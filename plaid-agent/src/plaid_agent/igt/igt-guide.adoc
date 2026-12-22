@@ -1181,6 +1181,19 @@ These assume fields named Gloss, POS and Translation:
 | words with the same morpheme form twice in a row
 |===
 
+A list under the caret completes the pattern as you type:
+
+* After `[`, `&` or `|`, the fields of the word, morpheme, or sentence.
+* After `=` or `!=`, the values the field has in the project, the most frequent first, each with its count. Typing narrows them to those with that text anywhere in them, with or without the opening quote. The list shows 50 at a time and says how many more there are.
+* Where a word, morpheme, or sentence can start, `s`, `w` and `m`.
+* After `.prov =`, the five states. After `count by` and in `where`, the names given with `@` and their fields, and the fields of documents.
+
+**↑** and **↓** move through the list, **Enter** or **Tab** takes the highlighted row, and **Esc** closes the list.
+**Alt+↓** opens it at the caret.
+The box in **Bulk Edit** and the one in **Grammar notes** complete a pattern the same way.
+
+In the table of a `count by`, and in **Frequencies**, a click on a value narrows the search to it and shows the hits, with the narrower pattern in the box.
+
 **Pattern examples** above the box has more, with this project's own fields, and a click puts one in the box.
 **Pattern syntax** beside it lists the parts of the language in short.
 When a pattern has an error, a message under the box gives the line and column and what was expected there.
@@ -2873,6 +2886,22 @@ Enter and Tab, each with or without Shift, the arrow keys, Escape, Backspace, De
 | Shortcut | Action
 
 | **/** | Focus the search box on the screen, when it has one and you are not typing in a box.
+|===
+
+[[_pattern_keys]]
+== The pattern box
+
+In the box a search pattern is typed in:
+
+[cols="1,3"]
+|===
+| Shortcut | Action
+
+| **Alt+↓** | List the completions at the caret.
+
+| **↑** / **↓** (list open) | Move through the list. **Enter** or **Tab** takes the highlighted row, and **Esc** closes the list.
+
+| **Ctrl/Cmd+Enter** | Run the pattern. In **Bulk Edit**, preview the change, and in a grammar note, save the search.
 |===
 
 == Analyze grid

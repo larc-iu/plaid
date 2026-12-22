@@ -1,9 +1,13 @@
+import { useRef } from 'react';
 import { Button } from '@ui/components/ui/button';
 import { CodeEditor } from '@ui/components/shared/CodeEditor.jsx';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
+import { keys } from '@/lib/keymap.js';
+import { CompletionList } from './CompletionList.jsx';
 import { highlightPattern } from './patternSyntax.js';
+import { usePatternCompletion } from './usePatternCompletion.js';
 
 // Every metric that decides where a glyph lands, for both of CodeEditor's
 // layers.
@@ -14,43 +18,60 @@ const EDITOR_STYLE = {
   minHeight: 60,
 };
 
-/** The box a pattern is typed in, with its label. `onRun` is Ctrl/Cmd+Enter. */
-export const PatternField = ({ value, onChange, onRun }) => (
-  <>
-    <label htmlFor="search-pattern" className="text-sm font-medium">
-      {t('Pattern')}
-    </label>
-    {/* A pattern is a format and reads one way in any project. */}
-    <div
-      dir="ltr"
-      className="max-h-60 overflow-auto rounded-md border bg-background focus-within:ring-1 focus-within:ring-ring"
-    >
-      <CodeEditor
-        value={value}
-        onValueChange={onChange}
-        highlight={highlightPattern}
-        onKeyDown={(e) => {
-          if (isEnter(e) && (e.metaKey || e.ctrlKey)) {
-            e.preventDefault();
-            onRun();
-          }
-        }}
-        padding={10}
-        textareaId="search-pattern"
-        placeholder={'w{ m[gloss="NEG"] .. m[gloss="PST"] }'} // i18n-ignore: a search pattern
-        style={EDITOR_STYLE}
+/** The box a pattern is typed in, with its label and its completion from the
+ * project. `onRun` is Ctrl/Cmd+Enter. */
+export const PatternField = ({ value, onChange, onRun, client, project, layerInfo }) => {
+  const textarea = useRef(null);
+  const completion = usePatternCompletion({ client, project, layerInfo, value, textarea });
+  return (
+    <>
+      <label htmlFor="search-pattern" className="text-sm font-medium">
+        {t('Pattern')}
+      </label>
+      {/* A pattern is a format and reads one way in any project. */}
+      <div
+        dir="ltr"
+        className="max-h-60 overflow-auto rounded-md border bg-background focus-within:ring-1 focus-within:ring-ring"
+      >
+        <CodeEditor
+          value={value}
+          onValueChange={(text, element) => {
+            onChange(text);
+            completion.onType(text, element);
+          }}
+          textareaRef={textarea}
+          textareaProps={completion.textareaProps}
+          highlight={highlightPattern}
+          onKeyDown={(e) => {
+            if (isEnter(e) && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              completion.close();
+              onRun();
+            } else completion.onKeyDown(e);
+          }}
+          padding={10}
+          textareaId="search-pattern"
+          placeholder={'w{ m[gloss="NEG"] .. m[gloss="PST"] }'} // i18n-ignore: a search pattern
+          style={EDITOR_STYLE}
+        />
+      </div>
+      <CompletionList
+        list={completion.list}
+        textarea={textarea}
+        onAccept={completion.accept}
+        onClose={completion.close}
       />
-    </div>
-  </>
-);
+    </>
+  );
+};
 
 /** The search pattern, its Run button, and what is wrong with it. `error` is
  * { message } and, for one in the pattern, { line, col, sourceLine }. With
  * `hint`, the pattern is part of a larger form that has its own button: the
  * hint says what Ctrl/Cmd+Enter does, and there is no Run button. */
-export const PatternBox = ({ value, onChange, onRun, busy, error, hint = null }) => (
+export const PatternBox = ({ value, onRun, busy, error, hint = null, ...field }) => (
   <div className="flex flex-col gap-2">
-    <PatternField value={value} onChange={onChange} onRun={onRun} />
+    <PatternField value={value} onRun={onRun} {...field} />
     <div className="flex items-center gap-3">
       {!hint && (
         <Button onClick={onRun} disabled={busy || !value.trim()}>
@@ -58,6 +79,9 @@ export const PatternBox = ({ value, onChange, onRun, busy, error, hint = null })
         </Button>
       )}
       <span className="text-xs text-muted-foreground">{hint ?? t('Ctrl/Cmd+Enter to run')}</span>
+      <span className="text-xs text-muted-foreground">
+        {t('{key} to complete', { key: keys.words('pattern.complete') })}
+      </span>
     </div>
     {error && <PatternError error={error} />}
   </div>

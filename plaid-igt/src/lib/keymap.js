@@ -36,6 +36,7 @@ export const KEY_GROUPS = [
   { id: 'analyze', label: msg('Analyze') },
   { id: 'morphemes', label: msg('Analyze: morpheme forms') },
   { id: 'popover', label: msg('Analyze: lexicon popover') },
+  { id: 'pattern', label: msg('Search patterns') },
   { id: 'media', label: msg('Media') },
 ];
 
@@ -204,6 +205,18 @@ export const KEY_ACTIONS = [
     keys: ['Mod+Shift+Enter'],
   },
   ...fixed('popover', 'Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown'),
+
+  // ---- The box a search pattern is typed in. While its list is open the
+  // arrows go through it, Enter and Tab take an option and Escape closes it.
+  {
+    // The chord that lists the other values in the grid.
+    id: 'pattern.complete',
+    scope: 'pattern',
+    group: 'pattern',
+    label: msg('Complete the search pattern at the caret'),
+    keys: ['Alt+ArrowDown'],
+  },
+  ...fixed('pattern', 'Enter', 'Mod+Enter', 'Escape', 'Tab', 'Shift+Tab', 'ArrowUp', 'ArrowDown'),
 
   // ---- Media tab -----------------------------------------------------------
   {

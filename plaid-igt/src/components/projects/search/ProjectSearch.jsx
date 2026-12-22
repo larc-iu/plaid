@@ -7,7 +7,7 @@ import { ListHint } from '@ui/components/shared/list-search';
 import { DataTable } from '@ui/components/shared/data-table';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
-import { SearchPatternError, formOf } from '@/search/index.js';
+import { SearchPatternError, formOf, refinePattern } from '@/search/index.js';
 import { searchDomains } from './searchQueries.js';
 import { TooManyHitsError, downloadPattern, runPattern } from './patternRunner.js';
 import { CSV_ROW_CAP, countCsv, toSpreadsheetCsv } from './hitsCsv.js';
@@ -64,6 +64,22 @@ const DownloadButton = ({ busyText, refusal, onClick }) => (
     </Button>
   </span>
 );
+
+// A value of a count table, a button that narrows the search to its row. No
+// pattern asks for an empty value, so a row with one has none.
+const CountedValue = ({ value, onNarrow }) =>
+  onNarrow ? (
+    <button
+      type="button"
+      className="text-start hover:underline"
+      title={t('Narrow the search to this value')}
+      onClick={onNarrow}
+    >
+      <bdi>{value}</bdi>
+    </button>
+  ) : (
+    <bdi>{value}</bdi>
+  );
 
 export const ProjectSearch = ({ project, projectId, client, canManage = false }) => {
   const layerInfo = useMemo(() => getIgtLayerInfo(project), [project]);
@@ -174,6 +190,13 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
     if ((result || busy) && current && current === ran.current) run(written(v), form.text);
   };
 
+  // The hits of one row of a count table: the pattern narrowed to its values,
+  // which the form cannot show.
+  const narrow = (row) => {
+    setOwnArrived(true);
+    run(refinePattern(result.pattern, row.wanted));
+  };
+
   const switchMode = (mode) => {
     const toAdvanced = mode === 'advanced';
     if (toAdvanced === advanced) return;
@@ -239,7 +262,12 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
             key: i ? `value${i + 1}` : 'value',
             label: result.keys.length > 1 ? k.label : t('Value'),
             sort: (r) => r.values[i],
-            render: (r) => <bdi>{r.values[i]}</bdi>,
+            render: (r) => (
+              <CountedValue
+                value={r.values[i]}
+                onNarrow={r.wanted.every(Boolean) ? () => narrow(r) : null}
+              />
+            ),
           })),
           {
             key: 'count',
@@ -285,6 +313,9 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
             onChange={edit}
             onRun={() => run(pattern, pattern === written() ? form.text : null)}
             busy={busy}
+            client={client}
+            project={project}
+            layerInfo={layerInfo}
           />
         ) : (
           <SimpleForm

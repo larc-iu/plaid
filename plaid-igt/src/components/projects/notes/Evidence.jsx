@@ -35,6 +35,8 @@ export const Evidence = memo(({ at, place, page }) => {
       key={search?.id ?? 'new'}
       search={search}
       loose={loose}
+      client={page.client}
+      project={page.project}
       layerInfo={page.layerInfo}
       check={page.check}
       onCancel={() => setEditing(null)}

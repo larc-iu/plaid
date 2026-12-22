@@ -37,6 +37,8 @@ const SHARED = {
   tabSize: 2,
 };
 
+/** `onValueChange` is given the text and the textarea. `textareaProps` are for
+ * an app that lists completions: its aria attributes, onSelect and onBlur. */
 export const CodeEditor = ({
   value,
   onValueChange,
@@ -48,8 +50,9 @@ export const CodeEditor = ({
   placeholder,
   spellCheck = false,
   style,
+  textareaRef,
+  textareaProps = {},
 }) => {
-  const textareaRef = useRef(null);
   // Escape lets the next Tab leave the box. Any other key, leaving the box or a
   // click takes that back.
   const leaving = useRef(false);
@@ -90,9 +93,13 @@ export const CodeEditor = ({
         id={textareaId}
         aria-label={label}
         value={value}
-        onChange={(e) => onValueChange(e.target.value)}
+        {...textareaProps}
+        onChange={(e) => onValueChange(e.target.value, e.target)}
         onKeyDown={handleKeyDown}
-        onBlur={stay}
+        onBlur={(e) => {
+          stay();
+          textareaProps.onBlur?.(e);
+        }}
         onPointerDown={stay}
         placeholder={placeholder}
         spellCheck={spellCheck}
