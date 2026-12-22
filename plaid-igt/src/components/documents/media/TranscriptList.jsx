@@ -1353,7 +1353,6 @@ const NewSegmentRow = memo(function NewSegmentRow({
       // drawing the row as if it had the focus.
       const hadCaret = ref.current && ref.current === document.activeElement;
       leaveAlign();
-      if (stretch) onClearStretch?.();
       if (hadCaret) requestAnimationFrame(() => ref.current?.focus({ preventScroll: true }));
     } finally {
       setSaving(false);
@@ -1361,7 +1360,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
   };
 
   // Over a stretch marked on the timeline: the row empties once the segment
-  // shows, and keeps the text and the stretch when it is refused.
+  // shows (selected then in the stretch's place), and keeps the text and the stretch when it is refused.
   const submitStretch = async () => {
     const text = draft.trim();
     const sp = speaker.trim();
@@ -1377,7 +1376,6 @@ const NewSegmentRow = memo(function NewSegmentRow({
       if (sp || speakerTyped.current) setStickySpeaker(documentId, sp);
       setTyped(false);
       if (draftNow.current === draft) setDraft('');
-      onClearStretch?.();
     } finally {
       setSaving(false);
     }
@@ -2216,7 +2214,28 @@ export const TranscriptList = memo(function TranscriptList({
   // becomes a segment by exactly the path a hand-drawn one does, and the
   // proposal then falls out of the list because a real segment now covers that
   // stretch of time.
-  const handleCreate = useCallback((args) => doc.createAlignment(args), [doc]);
+  //
+  // The New segment row's: the segment it makes is selected as it shows, which
+  // brings its row into view (below), moves the timeline's buttons to it from
+  // the segment selected before, and lets the stretch marked for it go.
+  const selectMade = useCallback(
+    (write) => {
+      const had = new Set((doc.alignmentTokens || []).map((tok) => tok.id));
+      const saving = write();
+      const made = (doc.alignmentTokens || []).find((tok) => !had.has(tok.id));
+      if (made) opsRef.current.setSelection(segmentSelection(made));
+      return saving;
+    },
+    [doc],
+  );
+  const handleCreate = useCallback(
+    (args) => selectMade(() => doc.createAlignment(args)),
+    [doc, selectMade],
+  );
+  const handleMake = useCallback(
+    (args) => shownOrRefused(doc, () => selectMade(() => doc.createAlignment(args))),
+    [doc, selectMade],
+  );
   // A proposal typed into is gone once its segment shows, so its row moves on
   // then. The new-segment row stays, and waits for the answer only to put
   // refused text back.
@@ -2227,8 +2246,8 @@ export const TranscriptList = memo(function TranscriptList({
   // The new-segment row's Existing text: words of the baseline not yet in a
   // segment become one, over the row's stretch of time.
   const handleAlign = useCallback(
-    (args) => shownOrRefused(doc, () => doc.alignBaseline(args)),
-    [doc],
+    (args) => shownOrRefused(doc, () => selectMade(() => doc.alignBaseline(args))),
+    [doc, selectMade],
   );
   // The baseline text a segment starting at `time` may take: whatever lies
   // between the segments that start before it and those that start after.
@@ -2867,7 +2886,7 @@ export const TranscriptList = memo(function TranscriptList({
             playing={isPlaying}
             readCurrentTime={readCurrentTime}
             onCreate={handleCreate}
-            onMake={handleAccept}
+            onMake={handleMake}
             onAlign={handleAlign}
             availableAt={availableAt}
             stretch={stretch}

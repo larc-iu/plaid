@@ -17,6 +17,17 @@ vi.mock('@/utils/feedback', async (importOriginal) => ({
 // no segment holds yet, picked with Existing text. This is what the timeline's
 // popover did, and where each of its parts went.
 
+// The segment shows at once, as the document shows it.
+const made = (doc, { timeBegin, timeEnd }) => {
+  const at = doc.body.length;
+  doc.alignmentTokens = [
+    ...doc.alignmentTokens,
+    { id: 'made', begin: at, end: at, metadata: { timeBegin, timeEnd } },
+  ];
+  doc.dataVersion++;
+  return true;
+};
+
 function makeDoc({ body, tokens }) {
   return {
     id: 'doc-1',
@@ -27,13 +38,11 @@ function makeDoc({ body, tokens }) {
     knownSpeakers: ['Ana'],
     subscribe: () => () => {},
     getSnapshot: () => 0,
-    createAlignment: vi.fn(async function () {
-      this.dataVersion++;
-      return true;
+    createAlignment: vi.fn(async function (args) {
+      return made(this, args);
     }),
-    alignBaseline: vi.fn(async function () {
-      this.dataVersion++;
-      return true;
+    alignBaseline: vi.fn(async function (args) {
+      return made(this, args);
     }),
     segmentEditLoss: vi.fn(),
     segmentDeleteLoss: vi.fn(),
@@ -99,7 +108,7 @@ describe('the new-segment row and a stretch marked on the timeline', () => {
     await r.unmount();
   });
 
-  it('Enter makes the segment over the stretch, and lets the stretch go', async () => {
+  it('Enter makes the segment over the stretch, and selects it in its place', async () => {
     const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
     const ops = makeOps({ selection: { start: 4, end: 6.5, free: true } });
     const r = await renderComponent(element(doc, ops));
@@ -111,7 +120,12 @@ describe('the new-segment row and a stretch marked on the timeline', () => {
       timeEnd: 6.5,
       speaker: '',
     });
-    expect(ops.handleClearSelection).toHaveBeenCalled();
+    expect(ops.setSelection).toHaveBeenLastCalledWith({
+      start: 4,
+      end: 6.5,
+      kind: 'segment',
+      id: 'made',
+    });
     expect(newText(r.container).value).toBe('');
     await r.unmount();
   });
@@ -361,6 +375,28 @@ describe('when the new-segment row is drawn', () => {
     await r.unmount();
   });
 
+  // T2 M3: the rows did not move, and the segment selected before the run
+  // stayed the one selected, with its Split, Merge and delete buttons.
+  it('selects the segment made up to playback', async () => {
+    const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
+    doc.editAlignment = vi.fn(async () => true);
+    const ops = makeOps({ currentTime: 5 });
+    const r = await renderComponent(element(doc, ops));
+    const last = lastText(r.container);
+    await r.step(() => last.focus());
+    await r.step(() => press(last, 'Enter'));
+    await r.step(() => setValue(newText(r.container), 'dog'));
+    await r.step(() => press(newText(r.container), 'Enter'));
+    expect(ops.setSelection).toHaveBeenLastCalledWith({
+      start: 1.5,
+      end: 5,
+      kind: 'segment',
+      id: 'made',
+    });
+    expect(document.activeElement).toBe(newText(r.container));
+    await r.unmount();
+  });
+
   it('with playback past its start, Shift+Space plays on from playback', async () => {
     const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
     doc.editAlignment = vi.fn(async () => true);
@@ -462,7 +498,12 @@ describe('Existing text', () => {
       timeEnd: 6.5,
       speaker: '',
     });
-    expect(ops.handleClearSelection).toHaveBeenCalled();
+    expect(ops.setSelection).toHaveBeenLastCalledWith({
+      start: 4,
+      end: 6.5,
+      kind: 'segment',
+      id: 'made',
+    });
     await r.unmount();
   });
 

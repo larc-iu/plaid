@@ -300,7 +300,8 @@ The new segment runs from the end of the previous one to wherever playback is wh
 With playback before the end of the previous one, **Shift+Space** in the row plays from there, and **Enter** saves nothing and says so.
 The row is under the transcript only while you are making a new segment: in a document with no segments or proposals yet, after a drag on the timeline, or after **Enter** in the last row.
 It goes when you leave it with nothing typed and no stretch marked on the timeline.
-It takes the speaker of the last segment made in this document since the page was loaded, so a run of turns by one speaker needs nothing more than Enter.
+The segment you save is selected, and its row comes into view.
+The row takes the speaker of the last segment made in this document since the page was loaded, so a run of turns by one speaker needs nothing more than Enter.
 
 Every segment is a row you can edit:
 
