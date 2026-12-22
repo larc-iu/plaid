@@ -103,6 +103,7 @@ const formIsAnchors = (v) => {
   return false;
 };
 const anchorHas = ({ name, op, value }) => {
+  // name-ok: `form` is Grew's own feature name in a pattern, not a layer's display name.
   if (name.toLowerCase() !== 'form') return op === 'undefined';
   if (op === '=') return formIsAnchors(value);
   if (op === '<>') return !formIsAnchors(value);
