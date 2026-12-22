@@ -1,5 +1,6 @@
 // The edits queued behind a refused one (ruling err-queued-edit-after-refusal:
-// they are still sent). The refetch after the refusal takes the refused edit
+// they are still sent, and one that meets a conflict of its own is refused in
+// its turn). The refetch after the refusal takes the refused edit
 // off the screen. The edits behind it stay on screen while they wait their
 // turn, since every edit shows before the server answers. After a conflict
 // (409) the edits made on the same out-of-date document are refused as well,
@@ -35,6 +36,7 @@ function fakeServer() {
           client.documentVersions = { ...client.documentVersions, d1: server.version };
           return {
             id: 'd1',
+            version: server.version,
             values: { ...server.values },
             lists: JSON.parse(JSON.stringify(server.lists)),
           };
@@ -112,7 +114,10 @@ const load = ({ strict = false } = {}) => {
     client.strictModeDocumentId = 'd1';
     client.documentVersions = { d1: server.version };
   }
-  const doc = new Doc({ raw: { id: 'd1', values: {}, lists: {} }, client });
+  const doc = new Doc({
+    raw: { id: 'd1', version: server.version, values: {}, lists: {} },
+    client,
+  });
   doc._server = server;
   const errors = [];
   doc.onError = (message, err, label) => errors.push({ message, err, label });
@@ -248,19 +253,23 @@ describe('after a conflict', () => {
     expect(errors.every((x) => x.err.status === 409)).toBe(true);
   });
 
-  it('still sends the edits behind a refusal that was not a conflict, though the document changed elsewhere', async () => {
-    const { doc, server } = load({ strict: true });
+  // Nobody else writing. With someone else writing meanwhile, an edit their
+  // change touches is a conflict of its own (DocumentModel.shownVersion.test.js).
+  it('sends every edit behind a refusal that was not a conflict', async () => {
+    const { doc, server, errors } = load({ strict: true });
     const refused = deferred();
     server.writes.push(refused);
     const a = doc.set('a', 'UNO');
     const b = doc.set('b', 'DOS');
-    server.elsewhere('d', 'THEIRS');
+    const again = doc.set('a', 'TRES');
     refused.reject(Object.assign(new Error('HTTP 500 boom'), { status: 500 }));
     expect(await a).toBe(false);
     expect(await b).toBe(true);
+    expect(await again).toBe(true);
     await drain(doc);
-    expect(server.values).toEqual({ b: 'DOS', d: 'THEIRS' });
-    expect(doc.raw.values).toEqual({ b: 'DOS', d: 'THEIRS' });
+    expect(server.values).toEqual({ a: 'TRES', b: 'DOS' });
+    expect(doc.raw.values).toEqual({ a: 'TRES', b: 'DOS' });
+    expect(errors.map((x) => x.label)).toEqual(['Failed to set a']);
   });
 
   it('refuses nothing behind a conflict when strict mode is off', async () => {

@@ -240,6 +240,9 @@ export class DocumentModel {
         this._emit();
       },
     });
+    // The version of the document on screen: the last read's, moved on by this
+    // page's own writes. Every queued write claims it (`_claimShown`).
+    this._shownVersion = raw?.version ?? null;
     // The patches an edit showed, until its send starts (`_queueWrite`), so a
     // refetch can show them again on top of what it read (`_showUnsent`).
     // `_patches` holds the ones applied since the last write was queued. A
@@ -1109,6 +1112,7 @@ export class DocumentModel {
         if (unsent.stale) throw unsent.refusal ?? conflictError();
         // It names a row an edit before it made, and that edit was refused.
         if (this._namesRefused(unsent)) throw dependencyError();
+        this._claimShown();
         const before = this._checkedVersion();
         try {
           await run();
@@ -1125,8 +1129,10 @@ export class DocumentModel {
           if (next === null && isGone(err) && unsent.beside) await this._besideRefusal(unsent);
           if (next !== 'resend') throw unsent.refusal ?? err;
           unsent.keys = this._client?.keySeed?.() ?? null;
+          this._claimShown();
           await run();
         }
+        this._shownVersion = this._client.documentVersions?.[this.id] ?? this._shownVersion;
         if (reload) this._writes.reloadWhenDrained = true;
       },
       {
@@ -1340,6 +1346,50 @@ export class DocumentModel {
     return client.documentVersions?.[this.id] ?? null;
   }
 
+  // The client learns the document's version from every answer that names it,
+  // a read the screen never showed (an export's) among them. What it learned
+  // so says nothing of what the person has seen, so each queued write claims
+  // the version on screen, and one made on a page that is behind is refused
+  // rather than laid over what someone else wrote (H-TWO).
+  _claimShown() {
+    if (this._checkedVersion() != null && this._shownVersion != null) {
+      this._claimVersion(this._shownVersion);
+    }
+  }
+
+  _claimVersion(version) {
+    const client = this._client;
+    client.documentVersions = { ...client.documentVersions, [this.id]: version };
+  }
+
+  // Whether `updated`, just read, holds what someone else wrote since the
+  // document on screen was read, so the edits still waiting were made on a
+  // page that did not show it. `own` is how many of the versions since are
+  // this page's own writes. False when the server checks no version.
+  _wroteElsewhere(updated, own = 0) {
+    if (this._checkedVersion() == null || this._shownVersion == null) return false;
+    return updated?.version != null && updated.version !== this._shownVersion + own;
+  }
+
+  // From inside a send: a write the server takes whatever the document's
+  // version (a text edit, checked against the text's digest, and a
+  // recording's upload and delete). Its answer carries a version that may
+  // take in what someone else wrote since the page was read. Answers
+  // `{ answer, behind }`. `behind` says that happened: the caller reads the
+  // document (`_reloadInSend`) before it writes anything more, and until then
+  // the page claims no more than its own write. That one version is the page's
+  // own from here on, so a later step of the same save refused is not taken
+  // for a change someone else made (`_wroteElsewhere`).
+  async _sendUnchecked(write) {
+    const before = this._checkedVersion();
+    const answer = await write();
+    const after = this._checkedVersion();
+    const behind = before != null && after > before + 1;
+    if (behind) this._claimVersion(before + 1);
+    if (before != null && after > before) this._shownVersion = before + 1;
+    return { answer, behind };
+  }
+
   // What a patch producer is handed beside the clone of `_raw` (a fresh layer
   // info for the clone, a mutable copy of whatever else the subclass keeps
   // beside the document), and what the subclass keeps from it once the patch
@@ -1536,7 +1586,8 @@ export class DocumentModel {
   //   the wire, so every edit lands on the server and stays on screen. Never
   //   call it from inside a send, which the queue is waiting on.
   // - `_reloadInSend`, from inside a send that needs the server's state to go
-  //   on (an upload, a baseline edit, a re-analyze between its phases).
+  //   on (an upload, a baseline edit, a re-analyze between its phases), and
+  //   `_reloadLanded`, the same after the send's write has landed.
   // - `_reloadAfterFailure` and `_reloadDrained`, the queue's own.
   async _reload() {
     if (!this._client || !this.id) return;
@@ -1559,13 +1610,35 @@ export class DocumentModel {
   // so they are shown again on top of what the refetch read, and a refetch
   // once the queue has drained puts the screen in step with the server.
   // Answers the document as read: the screen may show more on top of it.
+  //
+  // When it reads what someone else wrote, the edits queued behind were made
+  // before that was on screen, so they are judged as after a conflict.
   async _reloadInSend() {
     if (!this._client || !this.id) return null;
+    const held = this._checkedVersion();
     const updated = await this._fetch();
     await this._adoptReload(updated);
-    this._showUnsent(updated);
+    const elsewhere = held != null && updated?.version != null && updated.version !== held;
+    this._showUnsent(updated, { recheck: elsewhere, keep: elsewhere });
     if (this._queuedBehind()) this._reloadOnceDrained();
     return updated;
+  }
+
+  // `_reloadInSend` once what the send wrote is stored. A read that fails then
+  // is no failure of the write: the document is read again once the queue has
+  // drained, and until it is the page claims the version it knows, so an edit
+  // made over someone else's work is still refused. Answers whether the
+  // document was read: a step that goes by what is stored now stops when it
+  // was not.
+  async _reloadLanded() {
+    try {
+      await this._reloadInSend();
+      return true;
+    } catch (err) {
+      console.error('Reading the document after a landed write failed:', err);
+      this._reloadOnceDrained();
+      return false;
+    }
   }
 
   // From inside a send: whether edits are queued behind the one being sent.
@@ -1590,12 +1663,15 @@ export class DocumentModel {
   // fetch has just learned, get past the check that refused the first, and
   // could make a second value where someone else has made one. Each one that
   // what changed touches (rebase.js) is refused as well, without being sent,
-  // and taken off the screen with it. The others go in turn.
+  // and taken off the screen with it. The others go in turn. The same after
+  // any other refusal when what was read holds what someone else wrote: with
+  // nobody else writing, every edit behind the refused one is sent.
   async _reloadAfterFailure(conflict = false) {
     if (!this._client || !this.id) return;
     const updated = await this._fetch();
     await this._adoptReload(updated);
-    if (conflict && this._client.strictModeDocumentId === this.id) {
+    const elsewhere = conflict || this._wroteElsewhere(updated);
+    if (elsewhere && this._client.strictModeDocumentId === this.id) {
       // Only those that what changed elsewhere touches (rebase.js). The rest
       // are shown again and sent in turn, each checked on its own.
       this._showUnsent(updated, { recheck: true, keep: true });
@@ -1673,6 +1749,7 @@ export class DocumentModel {
   // reach. About 3 ms for a document of 12,000 tokens.
   _swapRaw(updated) {
     this._raw = this._raw ? keepUnchanged(updated, this._raw) : updated;
+    this._shownVersion = updated?.version ?? null;
     this._dataVersion++;
     this._emit();
   }

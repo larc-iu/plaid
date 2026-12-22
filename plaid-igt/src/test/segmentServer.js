@@ -421,6 +421,15 @@ const writesOn = (raw, { mint, claim }) => {
       token.metadata = metadata;
       return {};
     },
+    'spans.update': (id, value) => {
+      const span = layersOf(raw)
+        .flatMap((l) => l.spanLayers || [])
+        .flatMap((sl) => sl.spans || [])
+        .find((s) => s.id === id);
+      if (!span) throw refused(404, { error: 'Not found.' });
+      span.value = value;
+      return { id };
+    },
     'tokens.bulkUpdate': (list) => {
       for (const e of list) if (e.metadata) on['tokens.patchMetadata'](e.id, e.metadata);
       return { count: list.length };
@@ -478,6 +487,12 @@ export function segmentServer(raw) {
     // What the client knows: the version it last heard, and the key frames of
     // the operations open, as plaid-client keeps them.
     let held = version;
+    Object.defineProperty(client, 'documentVersions', {
+      get: () => ({ [stored.id]: held }),
+      set: (versions) => {
+        held = versions[stored.id];
+      },
+    });
     const frames = [];
     let seeds = 0;
     client.keySeed = () => ({ seed: `seed-${user ?? ''}${++seeds}`, stamps: new Map() });
@@ -505,7 +520,7 @@ export function segmentServer(raw) {
 
     client.documents.get = async () => {
       held = version;
-      return structuredClone(stored);
+      return { ...structuredClone(stored), version };
     };
     client.documents.auditPage = async () => ({ entries: [...audit].reverse() });
 
@@ -603,6 +618,7 @@ export function segmentServer(raw) {
       'tokens.split',
       'tokens.patchMetadata',
       'tokens.bulkUpdate',
+      'spans.update',
     ];
     client.batched = async (fn) => {
       const ops = [];
@@ -611,7 +627,7 @@ export function segmentServer(raw) {
         (...args) => {
           ops.push([kind, args]);
         };
-      const b = { texts: {}, tokens: {} };
+      const b = { texts: {}, tokens: {}, spans: {} };
       for (const kind of BATCHED) {
         const [group, method] = kind.split('.');
         b[group][method] = queue(kind);
@@ -692,6 +708,13 @@ export function segmentServer(raw) {
           value: id,
           ops: [{ description: 'Edit body of text' }, { description: `Update token ${id}` }],
         };
+      });
+    },
+    // Another user's value on the span `id`.
+    otherRevalues(id, value, user = 'b') {
+      return other(user, (on) => {
+        on['spans.update'](id, value);
+        return { value: id, ops: [{ description: `Update span ${id}` }] };
       });
     },
     // Another user's segment `id` deleted with its text and made again over

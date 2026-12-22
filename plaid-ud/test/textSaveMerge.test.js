@@ -733,3 +733,56 @@ test('a cut refused after the text landed says the sentences were not split, and
   assert.equal(server.body, 'xy zw\nq');
   assert.deepEqual(errors, ['The text is saved. Its sentences were not split at line breaks.']);
 });
+
+// A text edit is taken whatever the document's version, so its answer may
+// bring the version of what someone else wrote in between. The page reads the
+// document then, or its next edit would be laid over their work unseen
+// (H-TWO).
+for (const [name, versionAfter, reads] of [
+  ['someone else wrote in the document reads it', 3, 1],
+  ['nobody else wrote in the document reads nothing', 2, 0],
+]) {
+  test(`a save while ${name}`, async () => {
+    const { doc, base, server } = setup();
+    const client = doc._client;
+    client.strictModeDocumentId = doc.id;
+    client.documentVersions = { [doc.id]: 1 };
+    const edit = client.texts.edit;
+    client.texts.edit = async (...args) => {
+      const answer = await edit(...args);
+      client.documentVersions = { [doc.id]: versionAfter };
+      return answer;
+    };
+    assert.equal(await doc.saveText(edited(base, `${base} home`)), true);
+    assert.equal(doc.body, `${base} home`);
+    assert.equal(server.reads, reads);
+  });
+}
+
+// The save has landed whatever becomes of that read, so it is not said to
+// have failed: the document is read again once the queue has drained (RV-TWO
+// L1).
+test('a save while someone else wrote, the read after it failing once, has landed', async () => {
+  const { doc, base, server } = setup();
+  const client = doc._client;
+  client.strictModeDocumentId = doc.id;
+  client.documentVersions = { [doc.id]: 1 };
+  doc._writes._retryDelay = () => 1;
+  const errors = [];
+  doc.onError = (message) => errors.push(message);
+  const edit = client.texts.edit;
+  client.texts.edit = async (...args) => {
+    const answer = await edit(...args);
+    client.documentVersions = { [doc.id]: 3 };
+    return answer;
+  };
+  const get = client.documents.get;
+  client.documents.get = async () => {
+    client.documents.get = get;
+    throw Object.assign(new Error('HTTP 500'), { status: 500, method: 'GET' });
+  };
+  assert.equal(await doc.saveText(edited(base, `${base} home`)), true);
+  assert.deepEqual(errors, []);
+  assert.equal(server.reads, 1);
+  assert.equal(doc.body, `${base} home`);
+});

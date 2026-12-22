@@ -364,18 +364,24 @@ export class ConlluDocument extends DocumentModel {
     // so its answer may be the first send's (a lost answer goes to the queue,
     // which runs this again with the plan as it is).
     let again = false;
+    // Whether someone else wrote in the document since the page read it.
+    let behind = false;
     const result = await sendTextPlan({
       prepare: async () => plan.keys != null || this._planText(text.id, plan),
       send: async () => {
         again = sendingPlan(plan);
-        return this._client.withOperation(
-          label,
-          () =>
-            this._client.texts.edit(text.id, gapsToOps(plan.gaps), undefined, {
-              base: plan.digest,
-            }),
-          { keys: plan.keys },
+        const sent = await this._sendUnchecked(() =>
+          this._client.withOperation(
+            label,
+            () =>
+              this._client.texts.edit(text.id, gapsToOps(plan.gaps), undefined, {
+                base: plan.digest,
+              }),
+            { keys: plan.keys },
+          ),
         );
+        behind = sent.behind;
+        return sent.answer;
       },
       sentBefore: () => again,
       readStored: async () => {
@@ -404,7 +410,9 @@ export class ConlluDocument extends DocumentModel {
       // sent again here, or by the client inside its own resend. The save
       // has landed either way, so a read that fails leaves the answer on
       // screen.
-      if (again || wasReplayed(answer)) {
+      if (behind) {
+        await this._reloadLanded();
+      } else if (again || wasReplayed(answer)) {
         try {
           const stored = await this._client.texts.get(text.id);
           if (stored?.digest !== answer.digest) await this._reloadInSend();
@@ -413,7 +421,7 @@ export class ConlluDocument extends DocumentModel {
         }
       }
     } else {
-      await this._reloadInSend();
+      await this._reloadLanded();
     }
     await this._cutMadeSentence(text.id, plan.sentences);
     const now = this._storedText(text.id);

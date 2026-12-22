@@ -211,7 +211,7 @@ export function twoWriterCore(raw) {
       documents: {
         get: async (id) => {
           client.documentVersions = { [id]: core.version };
-          return structuredClone(core.raw);
+          return { ...structuredClone(core.raw), version: core.version };
         },
         checkLock: async () => null,
         auditPage: async () => ({ entries: [], nextCursor: null }),

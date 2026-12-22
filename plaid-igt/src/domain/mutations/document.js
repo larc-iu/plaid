@@ -179,7 +179,7 @@ export const documentMutations = {
       });
       // Made under the ids shown, which are no longer pending.
       this._settle(new Map([newTextId, ...sentences.map((s) => s.id)].map((id) => [id, id])));
-      await this._reloadInSend();
+      await this._reloadLanded();
     });
   },
 
@@ -261,7 +261,9 @@ export const documentMutations = {
     // A text of whitespace only, before the edit (H1-3): its one sentence is
     // cut per line as a new text's is, as the Baseline tab's hint says.
     plan.blank ??= !/[^\s\u0085]/u.test(this.body);
-    if (await this._sendBaselineEdit(textId, plan)) await this._reloadInSend();
+    // The steps after the edit go by the document as stored. The edit is stored
+    // whether or not it can be read, so without it they are left out.
+    if ((await this._sendBaselineEdit(textId, plan)) && !(await this._reloadLanded())) return;
     await this._followSoleForms(plan.forms);
     await this._stampRetypedSegments(plan.segments);
     const body = this.body;
@@ -391,11 +393,14 @@ export const documentMutations = {
   // read: a batch is not patched from its answer, and an answer to a request
   // sent before under the same keys may be the first one's, replayed, with
   // the body as it was then, and so may one the client replayed inside its
-  // own resend (`wasReplayed`). `plan.landed` is set once the edit is stored.
+  // own resend (`wasReplayed`), and so is a document someone else wrote in
+  // since the page read it (`_sendUnchecked`). `plan.landed` is set once the edit is stored.
   async _sendBaselineEdit(textId, plan) {
     // Whether the request last sent went under keys it was sent with before,
-    // whether its answer was replayed from them, and whether it was a batch.
+    // whether its answer was replayed from them, whether it was a batch, and
+    // whether the page is behind what someone else wrote.
     let again = false;
+    let behind = false;
     let replayed = false;
     let batched = false;
     const sendOnce = async () => {
@@ -423,10 +428,14 @@ export const documentMutations = {
           plan.landed = true;
           return;
         }
-        const answer = await this._client.texts.edit(textId, ops, undefined, {
-          base: plan.digest,
-          tokenizeLayer,
-        });
+        const sent = await this._sendUnchecked(() =>
+          this._client.texts.edit(textId, ops, undefined, {
+            base: plan.digest,
+            tokenizeLayer,
+          }),
+        );
+        const { answer } = sent;
+        behind = sent.behind;
         plan.landed = true;
         this._applyRawPatch((next, infoNext, vocabs) => {
           Object.assign(next, applyReshape(next, textId, answer));
@@ -451,7 +460,7 @@ export const documentMutations = {
       plan.landed = true;
       return false;
     }
-    return batched || again || replayed;
+    return batched || again || replayed || behind;
   },
 
   // The body stored and its digest, from the copy on screen when it knows the
@@ -564,10 +573,13 @@ export const documentMutations = {
       async () => {
         sends += 1;
         try {
-          await this._client.documents.uploadMedia(this.id, file, undefined, {
-            onProgress,
-            signal,
-          });
+          const { behind } = await this._sendUnchecked(() =>
+            this._client.documents.uploadMedia(this.id, file, undefined, {
+              onProgress,
+              signal,
+            }),
+          );
+          if (behind) await this._reloadLanded();
         } catch (err) {
           const own =
             sends > 1 &&
@@ -595,7 +607,7 @@ export const documentMutations = {
             );
           }
         }
-        await this._reloadInSend();
+        await this._reloadLanded();
       },
       undefined,
       { signal },
@@ -617,15 +629,27 @@ export const documentMutations = {
         .map((key) => [key, null]),
     );
     const ops = Object.keys(gone).length ? metadataOps(gone) : [];
-    this._applyRawPatch((next) => {
-      next.mediaUrl = null;
-      if (ops.length) next.metadata = applyMetadataOps(next.metadata, ops);
-    });
+    const show = () =>
+      this._applyRawPatch((next) => {
+        next.mediaUrl = null;
+        if (ops.length) next.metadata = applyMetadataOps(next.metadata, ops);
+      });
+    show();
     return this._queueWrite(label, async () => {
+      let sent;
       try {
-        await this._client.documents.deleteMedia(this.id, undefined, { mediaVersion });
+        sent = await this._sendUnchecked(() =>
+          this._client.documents.deleteMedia(this.id, undefined, { mediaVersion }),
+        );
       } catch (err) {
         throw recordingReplaced(err) ?? err;
+      }
+      // Someone else wrote since the page was read: their work is shown. When
+      // it cannot be read, the keys are left: the cuts show for no other
+      // recording, and the next upload replaces the speakers.
+      if (sent.behind) {
+        if (!(await this._reloadLanded())) return;
+        if (ops.length) show();
       }
       if (ops.length) await this._client.documents.patchMetadata(this.id, ops);
     });
