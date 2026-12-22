@@ -3,21 +3,12 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Download, FileText } from 'lucide-react';
 import { cpSlice } from '@larc-iu/plaid-client';
 import { Button } from '@ui/components/ui/button';
-import { SearchInput, ListHint } from '@ui/components/shared/list-search';
+import { ListHint } from '@ui/components/shared/list-search';
 import { DataTable } from '@ui/components/shared/data-table';
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-  SelectGroup,
-  SelectLabel,
-} from '@ui/components/ui/select';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
-import { SearchPatternError, simplePattern } from '@/search/index.js';
-import { MATCH_TYPES, searchDomains } from './searchQueries.js';
+import { SearchPatternError } from '@/search/index.js';
+import { searchDomains } from './searchQueries.js';
 import { TooManyHitsError, downloadPattern, runPattern } from './patternRunner.js';
 import { CSV_ROW_CAP, countCsv, toSpreadsheetCsv } from './hitsCsv.js';
 import { saveBlob, sanitizeFilename } from '@ui/lib/download.js';
@@ -25,10 +16,11 @@ import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
 import { MarkedText } from '@ui/components/shared/MarkedText.jsx';
 import { hitTo, rememberCaret } from './hitLinks.js';
 import { t, tx, tc } from '@ui/lib/i18n.js';
-import { isEnter } from '@ui/lib/chords.js';
 import { NoteLine } from './NoteLine.jsx';
 import { PatternBox } from './PatternBox.jsx';
 import { PatternHelp } from './PatternHelp.jsx';
+import { SimpleForm } from './SimpleForm.jsx';
+import { useSimpleForm } from './useSimpleForm.js';
 
 // A pattern as it was run: its spaces kept and shown, left to right in a line
 // in the page's direction.
@@ -73,14 +65,10 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
   );
 
   // The simple form writes a pattern into the box and runs it, so there is one
-  // search. It does not read a pattern back, and starts empty.
-  const [text, setText] = useState('');
-  const [matchType, setMatchType] = useState('contains');
-  const [domainId, setDomainId] = useState(domains[0]?.id ?? '');
+  // search.
+  const form = useSimpleForm(domains);
   const [view, setView] = useState('hits');
-  const domain = domains.find((d) => d.id === domainId) ?? domains[0];
-  const written = (v = view) =>
-    text.trim() && domain ? simplePattern({ text, matchType, domain, values: v === 'values' }) : '';
+  const written = (v = view) => form.written(v === 'values');
 
   // The pattern that ran lives in the URL, so a search can be linked, and
   // leaving for another tab and coming back runs it again.
@@ -203,18 +191,6 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
         ]
       : [];
 
-  const grouped = useMemo(() => {
-    if (!domains.length) return [];
-    const word = domains.filter((d) => d.kind === 'token' || d.kind === 'morpheme');
-    const fields = domains.filter((d) => d.kind === 'span');
-    const lex = domains.filter((d) => d.kind === 'lexicon');
-    return [
-      { label: t('Forms'), items: word },
-      ...(fields.length ? [{ label: t('Annotations'), items: fields }] : []),
-      ...(lex.length ? [{ label: t('Lexicon'), items: lex }] : []),
-    ];
-  }, [domains]);
-
   const totals =
     result &&
     (result.totalSentences == null
@@ -231,48 +207,12 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
     <div className="flex flex-col gap-4">
       {/* Controls */}
       <div className="flex flex-col gap-4 rounded-lg border bg-card p-4">
-        <div className="flex flex-wrap items-end gap-2">
-          <SearchInput
-            className="min-w-64 flex-1"
-            placeholder={t('Search this project…')}
-            // A pattern is a format and reads one way. A plain search is
-            // whatever was typed into it.
-            dir={matchType === 'regex' ? 'ltr' : 'auto'}
-            value={text}
-            onChange={setText}
-            onKeyDown={(e) => {
-              if (isEnter(e)) run(written());
-            }}
-          />
-          <Select value={matchType} onValueChange={setMatchType}>
-            <SelectTrigger className="w-[240px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {MATCH_TYPES.map((m) => (
-                <SelectItem key={m.id} value={m.id}>
-                  {t(m.label)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select value={domainId} onValueChange={setDomainId}>
-            <SelectTrigger className="w-[210px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {grouped.map((g) => (
-                <SelectGroup key={g.label}>
-                  <SelectLabel>{g.label}</SelectLabel>
-                  {g.items.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>
-                      {d.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              ))}
-            </SelectContent>
-          </Select>
+        <SimpleForm
+          form={form}
+          onSubmit={() => run(written())}
+          submitLabel={busy ? t('Searching…') : t('Search')}
+          disabled={busy}
+        >
           <SegmentedControl
             label={tc('noun', 'View')}
             value={view}
@@ -282,10 +222,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
               { value: 'values', label: t('Frequencies') },
             ]}
           />
-          <Button onClick={() => run(written())} disabled={busy || !text.trim()}>
-            {busy ? t('Searching…') : t('Search')}
-          </Button>
-        </div>
+        </SimpleForm>
         <PatternBox
           value={pattern}
           onChange={edit}
