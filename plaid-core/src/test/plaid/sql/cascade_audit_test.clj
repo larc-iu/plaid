@@ -188,6 +188,8 @@
                                         [:= :target_id (str doc)]]
                                 :order-by [:seq]})]
       (is (= ["delete"] (mapv :change_type doc-writes)))
+      ;; The name is gone with the document, so the row says it.
+      (is (= (str "Delete document \"DocDeleteMetaDoc\" (" doc ")") (:description op)))
       (is (empty? (psc/q db {:select [:*] :from [:entity_metadata]
                              :where [:and [:= :entity_type "document"]
                                      [:= :entity_id (str doc)]]}))))))
