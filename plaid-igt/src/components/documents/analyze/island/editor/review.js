@@ -3,6 +3,7 @@ import { notifyError, notifyInfo } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
 import { keys } from '@/lib/keymap.js';
 import { tagsetEnforces, validateValue } from '@/domain/tagsets';
+import { violationText } from '@/domain/tagsetText.js';
 import {
   ADVANCE_BEAT_MS,
   cellByKey,
@@ -275,7 +276,7 @@ export const review = {
         validateValue(c.value, c.igtTagset).length > 0,
     );
     if (!el) return false;
-    notifyError(this._violationText(validateValue(el.value, el.igtTagset), el.igtTagset), title);
+    notifyError(violationText(validateValue(el.value, el.igtTagset), el.igtTagset), title);
     if (el !== from) el.focus();
     return true;
   },

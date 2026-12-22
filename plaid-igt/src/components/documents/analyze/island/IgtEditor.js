@@ -16,6 +16,7 @@ import { render, html, nothing } from 'lit-html';
 import { wideEnoughToDock } from '@ui/components/assistant/panelWidth.js';
 import { defaultGuessSource, VOCAB_ENTRY_SOURCE } from '@/domain/glossGuess';
 import { capsAreSmallCaps, tagsetEnforces, validateValue } from '@/domain/tagsets';
+import { violationText } from '@/domain/tagsetText.js';
 import { handleComposeBeforeInput } from '@/lib/composeInput';
 import { isVirtualMorphemeId, virtualMorphemeWordId } from '@/domain/virtualMorpheme.js';
 import { precedentFetchedAt } from '@/domain/precedentCache';
@@ -929,7 +930,7 @@ export class IgtEditor {
     const enforces = tagsetEnforces(tagset) ? '1' : nothing;
     const label = ariaLabel ?? nothing;
     const describedBy = this._conflictDescribedBy(key);
-    const violationTitle = violations.length ? this._violationText(violations, tagset) : null;
+    const violationTitle = violations.length ? violationText(violations, tagset) : null;
     const onBlur = (e) => this._commitField(e, apply, tagset);
     // Sentence-scoped fields (e.g. free Translation) are full free-text values —
     // an auto-growing textarea that wraps, rather than a one-line scrolling input.

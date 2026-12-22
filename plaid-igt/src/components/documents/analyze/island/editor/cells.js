@@ -11,6 +11,7 @@ import {
 import { readLexiconField } from '@/domain/igtConfig';
 import { notifyError, notifyInfo } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
+import { violationText } from '@/domain/tagsetText.js';
 import { arrowStep, caretAtArrowEdge } from '@ui/lib/bidi.js';
 import { isEnter, isImeKey } from '@ui/lib/chords.js';
 import { keys } from '@/lib/keymap.js';
@@ -579,7 +580,7 @@ export const cells = {
       next !== (el.dataset.orig ?? '') &&
       !isValueAllowed(next, tagset)
     ) {
-      const why = this._violationText(validateValue(next, tagset), tagset);
+      const why = violationText(validateValue(next, tagset), tagset);
       // A click elsewhere keeps its focus (HUNT-igt R3). Putting focus back
       // cancelled the click, and what was typed next replaced the refused
       // text and was saved into this cell over its stored value. So the cell
@@ -923,33 +924,6 @@ export const cells = {
     let hit = memo.get(key);
     if (!hit) memo.set(key, (hit = listAlternatives(args)));
     return hit;
-  },
-
-  // Why a cell is flagged, for its tooltip and for the rejection toast. Named
-  // parts, because "invalid value" tells a person nothing about which half of
-  // 1SG.ABL to fix.
-  _violationText(violations, tagset) {
-    const unknown = violations.filter((x) => x.reason === 'unknown').map((x) => x.part);
-    const bits = [];
-    if (unknown.length) {
-      const parts = unknown.map((u) => `"${u}"`).join(', ');
-      const n = unknown.length;
-      bits.push(
-        tagset?.name
-          ? t(
-              '{n, plural, one {{parts} is not in the {tagset} tagset} other {{parts} are not in the {tagset} tagset}}',
-              { n, parts, tagset: tagset.name },
-            )
-          : t(
-              "{n, plural, one {{parts} is not in this field's tagset} other {{parts} are not in this field's tagset}}",
-              { n, parts },
-            ),
-      );
-    }
-    if (violations.some((x) => x.reason === 'empty')) {
-      bits.push(t('There is a delimiter with nothing beside it'));
-    }
-    return bits.join('. ');
   },
 
   _onSentenceInput(e) {
