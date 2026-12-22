@@ -1290,11 +1290,14 @@
 ;; Assemble
 ;; ---------------------------------------------------------------------------
 
-(defn- find-select [st find-vars]
+(defn- find-select
+  "The id of each :find var, null for one in `absent` (an :optional's that has
+  no match in this branch)."
+  [st find-vars absent]
   (mapv (fn [v]
           (let [a (get-in @st [:var->alias v])]
-            (when (nil? a) (err-500! (str "Find var " v " was never bound to a table") {:var v}))
-            [(col a :id) (keyword (subs (name v) 1))]))
+            (when-not (or a (absent v)) (err-500! (str "Find var " v " was never bound to a table") {:var v}))
+            [(when-not (absent v) (col a :id)) (keyword (subs (name v) 1))]))
         find-vars))
 
 ;; ORDER BY: an :order-by attribute -> the column it sorts on (ast validated the
@@ -1312,11 +1315,11 @@
   "For each :order-by spec `[field-ref dir]`, a [hidden-select-pair order-by-pair].
   The select pair exposes the sort expression (`field-expr`, e.g. a decoded :value
   or a metadata subquery) under `:__ord_N`; the order-by pair references it."
-  [st order-by]
+  [st order-by absent]
   (map-indexed
    (fn [i [fr dir]]
      (let [ord-kw (keyword (str "__ord_" i))]
-       [[(:sql (field-expr st fr)) ord-kw]
+       [[(when-not (absent (clauses/field-var fr)) (:sql (field-expr st fr))) ord-kw]
         [ord-kw (if (= dir :desc) :desc-nulls-last :asc-nulls-last)]]))
    order-by))
 
@@ -1604,8 +1607,9 @@
             select-kw (if elide? :select :select-distinct)]
         (vary-meta (merge {select-kw select :where (into [:and] (:where @st))} (from-clause st))
                    assoc ::aggregate plan))
-      (let [order-pairs (order-projection st (:order-by resolved))
-            select (into (find-select st (:find resolved)) (map first) order-pairs)
+      (let [absent (or (:plaid.query.ast/padded-vars resolved) #{})
+            order-pairs (order-projection st (:order-by resolved) absent)
+            select (into (find-select st (:find resolved) absent) (map first) order-pairs)
             directive (mapv second order-pairs)
             hq (cond-> (merge {:select-distinct select
                                :where (into [:and] (:where @st))}

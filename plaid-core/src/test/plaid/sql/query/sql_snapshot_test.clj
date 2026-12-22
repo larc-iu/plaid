@@ -40,6 +40,7 @@
     plaid.sql.query.exec-m4-test
     plaid.sql.query.exec-metadata-test
     plaid.sql.query.exec-not-test
+    plaid.sql.query.exec-optional-test
     plaid.sql.query.exec-or-test
     plaid.sql.query.exec-orderby-test
     plaid.sql.query.exec-reference-test

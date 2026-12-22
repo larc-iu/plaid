@@ -501,6 +501,7 @@
 
 (defn- hydrate
   "Replace each id cell in `id-results` with its full REST-shape entity map.
+  A null id (an :optional's with no match) stays null.
   The distinct ids of each kind are read together (`kind->get-many`), so the
   wire shape is identical to the REST GET response at a few queries per kind,
   not several per entity."
@@ -508,7 +509,7 @@
   (let [kinds (::ast/var-kinds branch)
         find-kinds (mapv kinds find-vars)
         ids-by-kind (reduce (fn [m row]
-                              (reduce (fn [m [kind id]] (update m kind (fnil conj #{}) id))
+                              (reduce (fn [m [kind id]] (cond-> m id (update kind (fnil conj #{}) id)))
                                       m (map vector find-kinds row)))
                             {} id-results)
         entities (into {}

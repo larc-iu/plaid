@@ -445,7 +445,10 @@
   (run! validate-clause! (:where ast))
   (let [kinds (clauses/infer-kinds ast)
         positive (clauses/positive-binding-vars (:where ast))
-        find-unbound (remove positive (:find ast))]
+        ;; null in this branch: `desugar/absent-vars` under a :find,
+        ;; `desugar/aggregate-padded-vars` under an aggregate
+        padded? (fn [v] (and (contains? (:plaid.query.ast/padded-vars ast) v) (not (positive v))))
+        find-unbound (remove #(or (positive %) (padded? %)) (:find ast))]
     (when (seq find-unbound)
       (err! :validate (str "Var(s) " (vec find-unbound) " in :find are never positively bound "
                            "(a var that appears only inside :not is not bound)")
@@ -556,14 +559,13 @@
       (doseq [[fr _dir] (when-not (clauses/aggregate? ast) (:order-by ast))]
         (when-not (find-set (clauses/field-var fr))
           (err! :validate (str ":order-by may only reference :find vars; " (clauses/field-var fr) " is not selected")))
-        (validate-field-ref! kinds positive fr false)))
+        (when-not (padded? (clauses/field-var fr))
+          (validate-field-ref! kinds positive fr false))))
     ;; aggregate spec: group keys + sources must be bound. A group key and what a
     ;; count names is a var or field path, any other source a value variable or a
     ;; field path (not an entity id).
     (when (clauses/aggregate? ast)
-      (let [ret (:return ast)
-            ;; a var another alternative binds and this one does not reads null here (`desugar/aggregate-padded-vars`)
-            padded? (fn [v] (and (contains? (:plaid.query.ast/padded-vars ast) v) (not (positive v))))]
+      (let [ret (:return ast)]
         (doseq [v (clauses/aggregate-vars ret) :when (not (padded? v))]
           (when-not (positive v)
             (err! :validate (str ":return references unbound var " v))))

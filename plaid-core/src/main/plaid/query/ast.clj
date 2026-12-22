@@ -202,11 +202,11 @@
                (mapv #(normalize-clause % depth) g)))
         groups))
 
-(defn- normalize-not-clause
-  "Normalize a [:not clause ...] clause; the negated sub-pattern is the
-  conjunction of the given clauses (normalized recursively)."
-  [clauses depth]
-  (into [:not] (map #(normalize-clause % depth) clauses)))
+(defn- normalize-wrapper-clause
+  "Normalize a [:not clause ...] or [:optional clause ...] clause; the
+  sub-pattern is the conjunction of the given clauses (normalized recursively)."
+  [head clauses depth]
+  (into [head] (map #(normalize-clause % depth) clauses)))
 
 (defn- normalize-seq-clause
   "Normalize a [:seq {config} elem ...] clause."
@@ -238,7 +238,7 @@
      (cond
        (= head :seq) (normalize-seq-clause (rest clause) d)
        (= head :or)  (normalize-or-clause (rest clause) d)
-       (= head :not) (normalize-not-clause (rest clause) d)
+       (#{:not :optional} head) (normalize-wrapper-clause head (rest clause) d)
        ;; predicate: terms are vars or literals (numbers/strings pass through)
        ;; predicate terms may be field paths (?t.begin), vars, or literals
        (clauses/pred-ops head) (into [head] (map ->term) (rest clause))
@@ -478,8 +478,9 @@
         ;; group-key and named-count vars only some alternatives bind: null where unbound
         padded (when (and agg? (> (count branch-wheres) 1))
                  (desugar/aggregate-padded-vars branch-wheres (:return parsed)))]
+    (desugar/check-optionals! (:where parsed))
     (when (> (count branch-wheres) 1)
-      (desugar/check-branch-consistency! branch-wheres (remove (or padded #{}) projected)))
+      (desugar/check-branch-consistency! branch-wheres (remove (or padded #{}) projected) agg?))
     ;; Under aggregation every branch projects the SAME entity columns, and by
     ;; ruling those are the ones EVERY branch binds: what an alternative binds
     ;; alone does not make a match distinct, so a row satisfying two
@@ -492,6 +493,7 @@
                   (desugar/aggregate-branch-entities branch-wheres (or padded #{})))]
       (mapv (fn [w]
               (cond-> (validate/validate (cond-> (assoc base :where (vec w))
+                                           (not agg?) (assoc ::padded-vars (desugar/absent-vars w))
                                            (some? padded) (assoc ::padded-vars padded)))
                 (some? align) (assoc ::align-entities align)))
             branch-wheres))))

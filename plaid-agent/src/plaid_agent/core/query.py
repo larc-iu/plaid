@@ -65,6 +65,8 @@ Sequences over one token layer (adjacent tokens):
   Elements: ["span", {...}] a token covered by such a span; ["token", {...}] the token itself; "as" names one.
 ["or", [clauses...], [clauses...]]   any group matches (every find var bound in each group)
 ["not", clause, ...]                  no joint match (variables only inside the not are existential)
+["optional", clause, ...]             a joint match where there is one, else null for what only it binds: usable in find,
+                                      order_by, group and a named count, not in clauses outside it; no predicates inside
 Return shapes: "ids" (default), "entities" (full objects), "count" (distinct find tuples),
   aggregate {"group": ["?d"], "aggregates": [["count"], ["count","?w"], ["min","?b"], ["max","?b"], ["avg","?b"]]}
   (group by bound variables; no find). ["count"] counts matches, so extra joins inflate it; ["count","?w"] counts
@@ -269,7 +271,7 @@ def _clause(clause: Any) -> Any:
                                '...]], e.g. ["or", [["=", "?g.value", "A"]], [["=", "?g.value", "B"]]]. Got '
                                + _shown(clause) + '.')
         return [op, *[[_clause(c) for c in g] for g in groups]]
-    if name == 'not':
+    if name in ('not', 'optional'):
         return [op, *[_clause(c) for c in clause[1:]]]
     return clause
 

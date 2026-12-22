@@ -1,13 +1,13 @@
 (ns plaid.query.desugar
-  "Desugaring: `:seq`, `:or` and `:not` expanded into plain conjunctive
-  branches, which the executor UNIONs.
+  "Desugaring: `:seq`, `:or`, `:optional` and `:not` expanded into plain
+  conjunctive branches, which the executor UNIONs.
 
   `:seq` (CQP-style token sequences) unrolls into `:token` + `:covers` +
   `:precedes` clauses, one alternative per bounded-quantifier length combo;
   `:or` distributes to DNF; a `:not` body is expanded and De-Morganed so the
-  outer query does not branch. `expand-where` is the entry, and the two
-  `check-*!` functions are the cross-branch checks that only apply once a
-  query has more than one branch.
+  outer query does not branch; `:optional` is the sub-pattern, or else its
+  negation. `expand-where` is the entry, and the `check-*!` functions refuse
+  what the expansion would get wrong.
 
   Called by `plaid.query.ast/expand`."
   (:refer-clojure :exclude [var?])
@@ -130,6 +130,49 @@
 (declare expand-clauses)
 
 (defn- not-clause? [c] (= :not (first c)))
+(defn- optional-clause? [c] (= :optional (first c)))
+
+(defn- bound-in
+  "The vars a clause list binds positively, in any :or group. What only an
+  :optional in it binds is included when `optionals?`."
+  [clauses optionals?]
+  (into #{}
+        (mapcat (fn [[head & args :as c]]
+                  (cond
+                    (= :or head) (mapcat #(bound-in % optionals?) args)
+                    (= :optional head) (when optionals? (bound-in args true))
+                    (= :seq head) (filter var? (tree-seq coll? seq args))
+                    :else (clauses/positive-binding-vars [c]))))
+        clauses))
+
+(defn check-optionals!
+  "Refuse an :optional that its two alternatives (the sub-pattern, and its
+  negation) would not answer as written: a predicate in it, one inside a :not,
+  and a var it alone binds that a clause outside it uses, which would mean
+  something else where the var is null."
+  ([clauses] (check-optionals! clauses #{} []))
+  ([clauses bound outside]
+   (let [here (into bound (bound-in clauses false))]
+     (doseq [[i [head & args :as clause]] (map-indexed vector clauses)
+             :let [others (concat outside (keep-indexed #(when (not= i %1) %2) clauses))]]
+       (cond
+         (or-clause? clause) (doseq [g args] (check-optionals! g here others))
+         (not-clause? clause)
+         (when (some #{:optional} (tree-seq coll? seq args))
+           (err! :validate ":optional is not supported inside :not, where it would change nothing. Leave it out"))
+         (optional-clause? clause)
+         (do
+           (when (empty? args)
+             (err! :validate ":optional needs at least one clause"))
+           (when (some #(let [h (first %)] (or (clauses/pred-ops h) (clauses/attr-pred-ops h))) args)
+             (err! :validate (str "Predicate clauses are not supported inside :" (name head)
+                                  ". Constrain a clause in it instead, such as {\"value\": ...}")))
+           (let [used (set (filter var? (tree-seq coll? seq others)))]
+             (when-let [v (first (sort-by name (filter used (remove here (bound-in args true)))))]
+               (err! :validate (str "Var " v " is bound only inside an :optional clause, so no clause outside it may "
+                                    "use it. Move that clause into the :optional, or bind " v " outside it")
+                     {:var v})))
+           (check-optionals! args here others)))))))
 
 (defn- expand-clause
   "The alternatives (a vector of conjunctive clause-lists) one clause contributes:
@@ -137,7 +180,10 @@
   quantifier combo; an :or is the union of each group's expansions; a :not has
   its BODY expanded and De-Morganed — NOT(b1 OR b2 …) = NOT(b1) AND NOT(b2) …, so
   it yields ONE alternative (a conjunction of simple :nots), leaving any nested
-  :not in place for the compiler to emit as a nested NOT EXISTS."
+  :not in place for the compiler to emit as a nested NOT EXISTS. An :optional is
+  its body's alternatives, and one more in which the body has no match: the
+  negation, which carries the vars that are null there (`absent-vars`). The
+  alternatives share no row, and those with the body come first."
   [clause counter]
   (cond
     (seq-clause? clause) (seq-alternatives clause counter)
@@ -152,6 +198,11 @@
     (not-clause? clause)
     (let [body-branches (expand-clauses (vec (rest clause)) counter)]
       [(mapv #(into [:not] %) body-branches)])
+    (optional-clause? clause)
+    (let [body (vec (rest clause))
+          [no-match] (expand-clause (into [:not] (remove optional-clause?) body) counter)]
+      (conj (expand-clauses body counter)
+            (mapv #(vary-meta % assoc ::absent (bound-in body true)) no-match)))
     :else [[clause]]))
 
 (defn- expand-clauses
@@ -165,7 +216,7 @@
            next-branches (vec (for [b branches alt alts] (into b alt)))]
        (when (> (count next-branches) query-branch-cap)
          (err! :validate (str "Query expands to more than " query-branch-cap
-                              " branches — reduce :or / :seq disjunction")))
+                              " branches — reduce :or / :seq / :optional alternatives")))
        next-branches))
    [[]]
    clauses))
@@ -177,18 +228,30 @@
   [where]
   (expand-clauses (vec where) (atom 0)))
 
+(defn absent-vars
+  "The vars that are null in this branch: an :optional's, where it has no match."
+  [branch-where]
+  (reduce disj
+          (into #{} (mapcat (comp ::absent meta)) branch-where)
+          (clauses/positive-binding-vars branch-where)))
+
 (defn check-branch-consistency!
-  "Cross-branch checks for a query that expanded to >1 branch (via :or/:seq):
-  every :find var must be bound in EVERY branch (so the UNION columns are always
-  populated) and have the SAME kind across branches (so a result column is one
+  "Cross-branch checks for a query that expanded to >1 branch: every :find var
+  must be bound in EVERY branch, or null there because it is an :optional's
+  (`absent-vars`), and have the SAME kind across branches (so a result column is one
   entity type and :entities hydrates each row with the right reader)."
-  [branch-wheres find-vars]
-  (let [branch-kinds (mapv (fn [w] (clauses/infer-kinds {:where w})) branch-wheres)]
+  [branch-wheres find-vars agg?]
+  (let [branch-kinds (mapv (fn [w] (clauses/infer-kinds {:where w})) branch-wheres)
+        absent (mapv absent-vars branch-wheres)]
     (doseq [v find-vars]
-      (when-not (every? #(contains? % v) branch-kinds)
+      (when (and agg? (some #(contains? % v) absent))
+        (err! :validate (str "Var " v " is bound only inside an :optional clause. Under an aggregate :return only a "
+                             "group key or a count may name it")
+              {:var v}))
+      (when-not (every? true? (map #(or (contains? %1 v) (contains? %2 v)) branch-kinds absent))
         (err! :validate (str "Find var " v " is not bound in every branch — each :or alternative must bind it")
               {:var v}))
-      (let [ks (distinct (map #(get % v) branch-kinds))]
+      (let [ks (distinct (keep #(get % v) branch-kinds))]
         (when (> (count ks) 1)
           (err! :validate (str "Find var " v " has inconsistent kinds across branches: " (vec ks)
                                " — every branch must bind it to the same entity kind")

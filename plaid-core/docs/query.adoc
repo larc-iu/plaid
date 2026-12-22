@@ -658,6 +658,41 @@ A variable that is also used outside the `not` keeps its value there, so above, 
 A variable used only inside the `not` means "there is no such thing", so `?s` reads as "there is no NOUN span covering `?t`".
 Such a variable cannot be in `find`.
 
+== Optional match (`optional`)
+
+`["optional", clause, …]` binds a sub-pattern where there is one and keeps the match where there is none.
+In a match without one, the variables bound only inside it are null:
+
+[,python]
+----
+# every noun, with its lemma where it has one
+client.query({
+    "find": ["?t", "?l"],
+    "where": [["token", "?t", {"layer": "Words"}],
+              ["span",  "?p", {"layer": "UPOS", "value": "NOUN"}],
+              ["covers", "?p", "?t"],
+              ["optional", ["span", "?l", {"layer": "Lemma"}],
+                           ["covers", "?l", "?t"]]],
+})
+# -> "columns": ["t", "l"], "results": [["<id>", "<id>"], ["<id>", null], ...]
+----
+
+A sub-pattern with several matches gives one row for each, as it does outside an `optional`.
+The clauses inside must hold together, so `{"value": "x"}` inside it leaves a null where the value is another one.
+Several `optional` clauses are matched independently of each other, and one may sit inside another, where it is tried only when the outer one matched.
+
+A variable bound only inside an `optional` may be used in `find`, in `order-by`, where a null sorts last, and in an aggregate's `group` and named `count`.
+No clause outside the `optional` may use it.
+Like a `not`, an `optional` takes no predicates, so constrain a clause inside it instead.
+An `optional` inside a `not` is refused.
+
+Under an <<Aggregates,aggregate>>, a null group key is a group of its own, and a null is not counted.
+So `"group": ["?l.value"]` with `["count", "?t"]` counts the nouns of each lemma, and in one more group those without a lemma.
+A plain `["count"]` counts the matches of what is outside the `optional`, until `group` or a named count names a variable from inside it.
+The source of `sum`, `avg`, `min` and `max` must be bound outside it.
+
+Each `optional` doubles the reading of the rest of the pattern, so three of them read it eight times.
+
 == Layer addressing
 
 A `layer` is named by its **id**.
