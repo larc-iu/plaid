@@ -161,7 +161,8 @@ export const morphForm = {
         e.preventDefault();
         const pos = el.selectionStart ?? el.value.length;
         const left = el.value.slice(0, pos);
-        const right = el.value.slice(pos);
+        // Typed over a selection, which it replaces.
+        const right = el.value.slice(el.selectionEnd ?? pos);
         // Nothing before the caret: a split would leave an empty morpheme.
         if (left === '') return;
         const orig = el.value;

@@ -1254,3 +1254,15 @@ describe('Ctrl+Backspace from the second morpheme of a proposal', () => {
     );
   });
 });
+
+// H-ANALYZE-6: the right piece was cut from the start of the selection.
+it('a hyphen typed over selected letters of a form replaces them', async () => {
+  const { doc } = mount();
+  const c = cell('mf:m-1');
+  focus(c);
+  type(c, 'dogs');
+  c.setSelectionRange(3, 4);
+  key(c, '-');
+  await settle(6);
+  expect(formsOf(doc)).toEqual(['dog', '']);
+});
