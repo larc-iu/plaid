@@ -1672,11 +1672,11 @@ export const TranscriptList = memo(function TranscriptList({
 
   // A long transcript draws only the rows near the view of its scroll box,
   // with a block of the right height for the rest (rowWindow.js). The row
-  // last entered, the one selected, the one whose
+  // last entered with the rows beside it, the one selected, the one whose
   // times are open, those holding typing not saved or asking before a delete,
   // and one being scrolled to or moved into are drawn wherever they are, so
   // what is typed, a question asked, or the timeline's buttons keep their
-  // row.
+  // row, and Tab goes to the row beside.
   const windowed = rows.length > WINDOW_FROM;
   const indexOfId = useMemo(() => {
     const at = new Map();
@@ -2606,6 +2606,8 @@ export const TranscriptList = memo(function TranscriptList({
   const plan = useMemo(() => {
     if (!windowed) return null;
     const pins = pinKey.split('\n').map((id) => (id ? (indexOfId.get(settledId(id)) ?? -1) : -1));
+    // The browser's Tab goes to the next box in the page.
+    if (pins[0] >= 0) pins.push(pins[0] - 1, pins[0] + 1);
     return planOf(rows.length, range.start, range.end, pins);
   }, [windowed, rows.length, range, indexOfId, pinKey]);
   const rowElements = useMemo(() => {

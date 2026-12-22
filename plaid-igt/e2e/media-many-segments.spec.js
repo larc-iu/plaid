@@ -121,3 +121,33 @@ test('a 2,000-segment transcript opens at once, scrolls to its end, saves there,
   });
   expect(inBox).toBe(true);
 });
+
+test('Tab and Shift+Tab from a row scrolled out of view go to the rows beside it', async ({
+  page,
+}) => {
+  await seedAuth(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const text = (n) => page.locator(`textarea[aria-label="Segment ${n} text"]`);
+  const speaker = (n) => page.locator(`input[aria-label="Segment ${n} speaker"]`);
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
+  await expect(text(5)).toBeVisible({ timeout: 30000 });
+  const list = page.locator('[data-segment-id]').first().locator('xpath=..');
+  await text(5).click();
+  await list.hover();
+  await page.mouse.wheel(0, 2500);
+  await expect(text(5)).not.toBeInViewport();
+  await page.keyboard.press('Tab');
+  await expect(speaker(6)).toBeFocused();
+  await expect(speaker(6)).toBeInViewport();
+
+  await list.evaluate((el) => {
+    el.scrollTop = 48 * 70;
+  });
+  await speaker(73).click();
+  await list.hover();
+  await page.mouse.wheel(0, -2500);
+  await expect(speaker(73)).not.toBeInViewport();
+  await page.keyboard.press('Shift+Tab');
+  await expect(text(72)).toBeFocused();
+  await expect(text(72)).toBeInViewport();
+});

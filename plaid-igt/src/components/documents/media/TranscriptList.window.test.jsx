@@ -163,7 +163,7 @@ describe('a transcript of 5,000 segments', () => {
     // From far down the list back to the first row, drawn again for it.
     const scrollTo = scrollable(listOf(r.container));
     await r.step(() => scrollTo(48 * 4000));
-    expect(text(r.container, 1)).toBeNull();
+    expect(text(r.container, 2)).toBeNull();
     // The row typed in stays drawn, out of view.
     expect(document.activeElement).toBe(text(r.container, last + 2));
     await r.unmount();
@@ -289,6 +289,8 @@ describe('a long transcript row whose edit lost to another change', () => {
     });
     await drain();
     expect(noteOf(r.container, 2)).toBe('Yours: dos · Enter to keep yours');
+    // Out of the row beside it, which keeps it drawn.
+    await r.step(() => row(r.container, 6).focus());
     const scrollTo = scrollable(listOf(r.container));
     await r.step(() => scrollTo(48 * 250));
     expect(row(r.container, 2)).toBeNull();
@@ -411,6 +413,18 @@ describe('a row holding something not saved', () => {
       'Ana',
       '',
     ]);
+    await r.unmount();
+  });
+});
+
+describe('the rows beside the one with the caret', () => {
+  it('stay drawn while the rows scroll, so Tab goes to them', async () => {
+    const r = await renderComponent(element(makeDoc(150), makeOps()));
+    const scrollTo = scrollable(listOf(r.container));
+    await r.step(() => text(r.container, 5).focus());
+    await r.step(() => scrollTo(48 * 100));
+    // The browser's Tab goes to the next box in the page.
+    expect(drawn(r.container).slice(0, 5)).toEqual(expect.arrayContaining([4, 5, 6]));
     await r.unmount();
   });
 });
