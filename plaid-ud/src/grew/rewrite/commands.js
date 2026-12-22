@@ -169,9 +169,12 @@ function applyCommand(ctx, cmd) {
           e.src = tgt.id;
         } else continue;
         // Of two edges now the same, the stored one stays: it is moved, not
-        // deleted and made again.
+        // deleted and made again. A name given to the other is now its name.
         const twin = sameEdge(g, e);
-        if (twin) g.edges.delete(isFresh(twin) ? twin.id : e.id);
+        if (!twin) continue;
+        const [kept, gone] = isFresh(twin) ? [e, twin] : [twin, e];
+        g.edges.delete(gone.id);
+        for (const [name, id] of ctx.edges) if (id === gone.id) ctx.edges.set(name, kept.id);
       }
       return;
     }

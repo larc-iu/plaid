@@ -380,3 +380,17 @@ test('a shifted edge is dropped only for another edge like it', () => {
   for (const cmd of ['shift_in A ==> B', 'shift_in B ==> A'])
     assert.equal(onto(cmd).filter((e) => e.includes('-dep')).length, 1, cmd);
 });
+
+test('an edge a shift drops for another like it leaves its name to that one', () => {
+  const g = fresh();
+  const saw = byForm(g, 'saw');
+  const e = [...g.edges.values()].find((x) => x.tgt === byForm(g, 'the').id);
+  Object.assign(e, { src: saw.id, label: 'dep' });
+  const { graph } = once(
+    `pattern { V [form="saw"]; A [form="the"]; B [form="a"]; d: * -> B }
+     commands { del_edge d; add_edge f: V -[dep]-> B; shift_in A ==> B; f.label = "obl" }`,
+    g,
+  );
+  assert.equal(edgeList(graph).filter((x) => x.includes('-obl')).length, 1);
+  assert.equal(edgeList(graph).filter((x) => x.includes('-dep')).length, 0);
+});
