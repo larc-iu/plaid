@@ -34,11 +34,7 @@ import {
 import { splitLabel, compactLabel, bareLabel } from './edgeLabel.js';
 import { serverRegex } from './userRegex.js';
 
-const COLUMN_FEATS = {
-  upos: 'uposLayer',
-  xpos: 'xposLayer',
-  lemma: 'lemmaLayer',
-};
+const COLUMN_FEATS = { upos: 'uposLayer', xpos: 'xposLayer', lemma: 'lemmaLayer' };
 
 // The REGEXP UDF matches on `contains`, so "." means "at least one
 // character": any span carrying a value, and no span carrying null.
@@ -324,11 +320,7 @@ class Compiler {
       const bound = this.edgeLayerVar.get(node);
       const layer = bound || '?groupLayer';
       const cm = bound ? { value: { var: variable } } : { layer, value: { var: variable } };
-      return {
-        variable,
-        also: [layer],
-        where: [['relation', `?e_${node}`, cm]],
-      };
+      return { variable, also: [layer], where: [['relation', `?e_${node}`, cm]] };
     }
 
     if (!this.topNodeIds.has(node)) {
@@ -352,21 +344,13 @@ class Compiler {
       );
     }
 
-    const ctx = {
-      scope: 'top',
-      list: this.where,
-      localBound: new Set(),
-      localLemma: new Map(),
-    };
+    const ctx = { scope: 'top', list: this.where, localBound: new Set(), localLemma: new Map() };
     if (COLUMN_FEATS[lower]) {
       const layer = this.layerId(COLUMN_FEATS[lower], lower);
       const span = this.fresh('grp');
       this.where.push(['span', span, { layer }]);
       this.where.push(['covers', span, this.nodeTok(node, ctx)]);
-      return {
-        variable,
-        where: [['span', span, { value: { var: variable } }]],
-      };
+      return { variable, where: [['span', span, { value: { var: variable } }]] };
     }
 
     // FEATS as a whole: every feature span of the word, each its own group.
@@ -375,10 +359,7 @@ class Compiler {
       const FEATS = this.layerId('featuresLayer', 'Features');
       this.where.push(['span', span, { layer: FEATS, value: ANY_VALUE }]);
       this.where.push(['covers', span, this.nodeTok(node, ctx)]);
-      return {
-        variable,
-        where: [['span', span, { value: { var: variable } }]],
-      };
+      return { variable, where: [['span', span, { value: { var: variable } }]] };
     }
 
     // A FEATS key: the span's value is the whole `Key=Value`, so the group is
@@ -681,15 +662,8 @@ class Compiler {
       );
     }
     if (COLUMN_FEATS[lower])
-      return {
-        kind: 'column',
-        layer: this.layerId(COLUMN_FEATS[lower], lower),
-      };
-    return {
-      kind: 'feats',
-      name: feat,
-      layer: this.layerId('featuresLayer', 'Features'),
-    };
+      return { kind: 'column', layer: this.layerId(COLUMN_FEATS[lower], lower) };
+    return { kind: 'feats', name: feat, layer: this.layerId('featuresLayer', 'Features') };
   }
 
   bindFeatValueVar(side, layerSpec, vv, ctx) {
@@ -726,10 +700,7 @@ class Compiler {
     }
     if (split.enhanced) {
       const layer = this.layerId('enhancedRelationLayer', 'enhanced dependency');
-      sides.push({
-        layer,
-        value: this.edgeValueConstraint(split.enhanced, ctx) ?? ANY_VALUE,
-      });
+      sides.push({ layer, value: this.edgeValueConstraint(split.enhanced, ctx) ?? ANY_VALUE });
     }
     if (!sides.length) {
       throw new GrewUnsupportedError('edge-label', t('This edge label can match no edge.'));
@@ -774,10 +745,7 @@ class Compiler {
       ends.target ??= this.anyLemmaSpan(ctx);
       ends.source = ends.target;
     }
-    const sides = this.edgeSides(item.label, ctx).map((cm) => ({
-      ...cm,
-      ...ends,
-    }));
+    const sides = this.edgeSides(item.label, ctx).map((cm) => ({ ...cm, ...ends }));
     this.emitRelation(item, rv, sides, ctx);
     // Nor is a root its own word's dependent, though it is stored as that loop.
     if (item.src.id && !(ends.target && this.toldApart(item.src.id, item.tgt.id))) {
@@ -957,12 +925,7 @@ class Compiler {
     // length < k  /  length <= k  ==  -k (<|<=) delta (<|<=) k  ==  NOT(length >|>= ...)
     const strictOp = op === '<' ? '>=' : '>';
     const sub = [];
-    this.emitLength(a, b, strictOp, k, {
-      ...ctx,
-      list: sub,
-      depth: ctx.depth + 1,
-      inNot: true,
-    });
+    this.emitLength(a, b, strictOp, k, { ...ctx, list: sub, depth: ctx.depth + 1, inNot: true });
     this.checkDepth(ctx.depth + 1);
     ctx.list.push(['not', ...sub]);
   }
@@ -979,9 +942,7 @@ class Compiler {
     if (Math.abs(k) > MAX_LINEAR_DISTANCE) {
       throw new GrewUnsupportedError(
         'distance-too-large',
-        t('delta/length distances above {max} are not supported.', {
-          max: MAX_LINEAR_DISTANCE,
-        }),
+        t('delta/length distances above {max} are not supported.', { max: MAX_LINEAR_DISTANCE }),
       );
     }
   }
@@ -1236,19 +1197,14 @@ class Compiler {
     if (!lex.fields.includes(v.field)) {
       throw new GrewUnsupportedError(
         'lexicon-field',
-        t("Lexicon ''{lex}'' has no field ''{field}''.", {
-          lex: v.lex,
-          field: v.field,
-        }),
+        t("Lexicon ''{lex}'' has no field ''{field}''.", { lex: v.lex, field: v.field }),
       );
     }
     const values = [...new Set(lex.entries.map((e) => e[v.field]))];
     if (!values.length || values.length > MAX_LEXICON_VALUES) {
       throw new GrewUnsupportedError(
         'lexicon-size',
-        t("Lexicon ''{lex}'' is too large to narrow the search.", {
-          lex: v.lex,
-        }),
+        t("Lexicon ''{lex}'' is too large to narrow the search.", { lex: v.lex }),
       );
     }
     return values;

@@ -283,13 +283,7 @@ const randomLabel = (r) =>
     [1, () => ({ labels: [`E:${r.pick(DEPRELS)}`] })],
     [1, () => ({ labels: [r.pick(DEPRELS), `E:${r.pick(DEPRELS)}`] })],
     [2, () => ({ labels: [r.pick([...DEPRELS, 'root'])], negated: true })],
-    [
-      1,
-      () => ({
-        labels: [r.pick(DEPRELS), `E:${r.pick(DEPRELS)}`],
-        negated: true,
-      }),
-    ],
+    [1, () => ({ labels: [r.pick(DEPRELS), `E:${r.pick(DEPRELS)}`], negated: true })],
     [2, () => ({ parts: [[1, r.pick(['nsubj', 'obl', 'obj'])]] })],
     [1, () => ({ parts: [[2, r.pick(['pass', 'été'])]] })],
     [
@@ -301,13 +295,7 @@ const randomLabel = (r) =>
         ],
       }),
     ],
-    [
-      1,
-      () => ({
-        parts: [[1, r.pick(['nsubj', 'obj'])]],
-        enhanced: r.chance(0.5),
-      }),
-    ],
+    [1, () => ({ parts: [[1, r.pick(['nsubj', 'obj'])]], enhanced: r.chance(0.5) })],
     [0.5, () => ({ parts: [], enhanced: r.chance(0.5) })],
     [2, () => ({ regex: r.pick(LABEL_REGEXES) })],
     [0.4, () => ({ labels: ['root'] })],
@@ -376,13 +364,7 @@ const randomNode = (r, id) => ({
 
 const randomGlobal = (r) =>
   r.weighted([
-    [
-      4,
-      () => ({
-        kind: 'flag',
-        name: r.pick(['is_projective', 'is_not_projective']),
-      }),
-    ],
+    [4, () => ({ kind: 'flag', name: r.pick(['is_projective', 'is_not_projective']) })],
     [
       1,
       () => ({
@@ -410,22 +392,9 @@ const randomGlobal = (r) =>
     ],
     [
       1,
-      () => ({
-        kind: 'meta',
-        key: 'text',
-        op: '=',
-        regex: r.pick([{ src: 'du' }, { src: '^é' }]),
-      }),
+      () => ({ kind: 'meta', key: 'text', op: '=', regex: r.pick([{ src: 'du' }, { src: '^é' }]) }),
     ],
-    [
-      1,
-      () => ({
-        kind: 'meta',
-        key: 'text',
-        op: r.pick(['=', '<>']),
-        values: [r.pick(WORDS)],
-      }),
-    ],
+    [1, () => ({ kind: 'meta', key: 'text', op: r.pick(['=', '<>']), values: [r.pick(WORDS)] })],
     [0.6, () => ({ kind: 'meta', key: 'genre', op: 'present' })],
     [0.6, () => ({ kind: 'meta', key: 'genre', op: 'absent' })],
   ])();
@@ -503,13 +472,7 @@ export function randomPattern(r) {
     edges = 2;
     pattern.push(
       { kind: 'edge', id: 'e1', from: 'X', to: 'Y', label: randomLabel(r) },
-      {
-        kind: 'edge',
-        id: 'e2',
-        from: r.chance(0.2) ? 'X' : 'Z',
-        to: 'W',
-        label: randomLabel(r),
-      },
+      { kind: 'edge', id: 'e2', from: r.chance(0.2) ? 'X' : 'Z', to: 'W', label: randomLabel(r) },
       { kind: 'cross', a: 'e1', b: 'e2' },
     );
   }
@@ -520,10 +483,7 @@ export function randomPattern(r) {
       pattern.length > 1 && r.chance(0.1) ? 1 + r.int(pattern.length - 1) : pattern.length;
     blocks.push({ type: 'pattern', items: pattern.slice(0, cut) });
     if (cut < pattern.length)
-      blocks.push({
-        type: r.pick(['with', 'pattern']),
-        items: pattern.slice(cut),
-      });
+      blocks.push({ type: r.pick(['with', 'pattern']), items: pattern.slice(cut) });
   }
 
   const count = r.weighted([
@@ -561,13 +521,7 @@ export function randomPattern(r) {
           ['*', id],
           ['*', '*'],
         ]);
-        items.push({
-          kind,
-          id: `e${1 + r.int(edges)}`,
-          from,
-          to,
-          label: randomLabel(r),
-        });
+        items.push({ kind, id: `e${1 + r.int(edges)}`, from, to, label: randomLabel(r) });
       }
     }
     locals.forEach((id, i) => {
@@ -599,11 +553,7 @@ export function randomPattern(r) {
       i.kind === 'node' ? [i.id] : ['edge', 'below'].includes(i.kind) ? [i.from, i.to] : [],
     )
     .filter((id) => id !== '*');
-  return {
-    blocks,
-    loose: marked.length && r.chance(0.12) ? [r.pick(marked)] : [],
-    lexicon,
-  };
+  return { blocks, loose: marked.length && r.chance(0.12) ? [r.pick(marked)] : [], lexicon };
 }
 
 // --- a pattern as Grew text ---
@@ -682,23 +632,13 @@ export function smallerPatterns(q) {
   const replaced = (list, i, ...value) => [...list.slice(0, i), ...value, ...list.slice(i + 1)];
   q.blocks.forEach((block, b) => {
     if (q.blocks.length > 1) out.push({ ...q, blocks: replaced(q.blocks, b) });
-    const swap = (items) => ({
-      ...q,
-      blocks: replaced(q.blocks, b, { ...block, items }),
-    });
+    const swap = (items) => ({ ...q, blocks: replaced(q.blocks, b, { ...block, items }) });
     block.items.forEach((item, i) => {
       if (block.items.length > 1) out.push(swap(replaced(block.items, i)));
       if (item.kind === 'node') {
         item.alts.forEach((alt, a) => {
           if (item.alts.length > 1)
-            out.push(
-              swap(
-                replaced(block.items, i, {
-                  ...item,
-                  alts: replaced(item.alts, a),
-                }),
-              ),
-            );
+            out.push(swap(replaced(block.items, i, { ...item, alts: replaced(item.alts, a) })));
           alt.forEach((_, t) => {
             const alts = replaced(item.alts, a, replaced(alt, t));
             out.push(swap(replaced(block.items, i, { ...item, alts })));
