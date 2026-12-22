@@ -149,11 +149,12 @@ async function executeProjectSetupImpl({
   const failures = [];
 
   // Step 1: Create project if new (skip if a prior attempt already did).
-  if (isNewProject && !resumeProjectId && setupData.basicInfo?.projectName) {
+  // Trimmed, as a document's name is.
+  const projectName = setupData.basicInfo?.projectName?.trim();
+  if (isNewProject && !resumeProjectId && projectName) {
     updateProgress(10, t('Creating new project…'));
     // Keyed by the name, as the vocabularies are: a name changed in review
     // after a lost answer mints a fresh id rather than opening the old one.
-    const projectName = setupData.basicInfo.projectName;
     const newProject = await createOnce(mintOf(`project:${nameKey(projectName)}`), (id) =>
       client.projects.create(projectName, undefined, { id }),
     );

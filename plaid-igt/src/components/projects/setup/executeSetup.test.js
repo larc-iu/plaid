@@ -856,6 +856,20 @@ describe('setup makes the project and its vocabularies under minted ids', () => 
     expect(sent[1]).not.toBe(sent[0]);
   });
 
+  // H-PROJECT-5
+  it('stores the project name without the spaces around it', async () => {
+    const { client, calls } = stub(null);
+    const result = await executeProjectSetup({
+      client,
+      isNewProject: true,
+      resumeProjectId: null,
+      setupData: { ...SETUP_DATA, basicInfo: { projectName: '  Wiz 1 ' } },
+      onProgress: () => {},
+    });
+    expect(madeOf(calls, 'project').map((c) => c.name)).toEqual(['Wiz 1']);
+    expect(result.resources.project.name).toBe('Wiz 1');
+  });
+
   it('names the project in what it made when an earlier press made it', async () => {
     const { client } = stub(null);
     client.projects.create = async () => {
