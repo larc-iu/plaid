@@ -543,9 +543,10 @@ const SegmentRow = memo(function SegmentRow({
   const { conflict } = cell;
 
   // A row that is not being edited always shows what is stored, or the
-  // refused edit that waits for it.
+  // refused edit that waits for it. The ref, since something may have been typed
+  // after the render this runs for.
   useEffect(() => {
-    if (!dirty) {
+    if (!dirtyRef.current) {
       setDraft(cells.display(cellKey, text));
       setSpeaker(storedSpeaker);
     }
@@ -575,6 +576,7 @@ const SegmentRow = memo(function SegmentRow({
     const run = async () => {
       const taken = cell.leave();
       if (!dirtyRef.current && !taken) return true;
+      const sent = [draftRef.current, speakerRef.current];
       const nextText = draftRef.current.trim();
       const nextSpeaker = speakerRef.current.trim();
       if (!nextText) {
@@ -605,7 +607,8 @@ const SegmentRow = memo(function SegmentRow({
         return false;
       }
       // On failure the typing stays in the row; the document has already toasted why.
-      if (ok) setDirty(false);
+      // Typed since, the row is not saved yet, and is on its next leaving.
+      if (ok && draftRef.current === sent[0] && speakerRef.current === sent[1]) setDirty(false);
       return ok;
     };
     inFlight.current = run().finally(() => {

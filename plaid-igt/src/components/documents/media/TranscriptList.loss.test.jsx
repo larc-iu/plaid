@@ -444,3 +444,28 @@ describe("a row's question, however the row is left", () => {
     await r.unmount();
   });
 });
+
+// RV-MEDIA L4: the text arrives whole as the speaker before it is being saved.
+describe('text typed while the row saves its speaker', () => {
+  it.each([0, 1, 2, 3, 4])('stays and is saved, %i steps into the save', async (steps) => {
+    const { server, r, drain } = await mount(RAW(false));
+    const speaker = r.container.querySelector('input[aria-label="Segment 2 speaker"]');
+    await r.step(() => setValue(speaker, 'Ana'));
+    await r.step(async () => {
+      blur(speaker);
+      for (let i = 0; i < steps; i += 1) await Promise.resolve();
+      setValue(row(r.container, 2), 'cuatro cinco siete');
+      await settle();
+    });
+    await drain();
+    expect(row(r.container, 2).value).toBe('cuatro cinco siete');
+    await r.step(async () => {
+      blur(row(r.container, 2));
+      await settle();
+    });
+    await drain();
+    expect(server.body).toBe('uno dos tres\ncuatro cinco siete');
+    expect(server.segments().find((t) => t.id === 'a-2').metadata.speaker).toBe('Ana');
+    await r.unmount();
+  });
+});
