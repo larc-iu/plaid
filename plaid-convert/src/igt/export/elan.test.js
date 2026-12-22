@@ -830,8 +830,8 @@ describe('speakers', () => {
   });
 
   it('takes the speaker from the segments inside a sentence, not only a covering one', () => {
-    // Sentence 1 holds TWO segments by Ana. The covering-token rule the
-    // .flextext export uses finds nothing here, but the speaker is unambiguous.
+    // Sentence 1 holds TWO segments by Ana. The covering-token
+    // rule finds nothing here, but the speaker is unambiguous.
     const dom = build(
       twoSentenceDoc([
         makeAlignmentToken('a1', 0, 3, 0.5, 1.0, 'Ana'),
@@ -1035,5 +1035,31 @@ describe('a long document', () => {
     };
     const xml = buildEafDocument(doc, { segmentMorphemes: false }, CONTEXT);
     expect(xml.match(/<REF_ANNOTATION /g)).toHaveLength(n);
+  });
+});
+
+describe('a speaker whose name holds "@"', () => {
+  const xmlOf = (...speakers) =>
+    buildEafDocument(
+      twoSentenceDoc([
+        makeAlignmentToken('a1', 0, 7, 0.5, 2.0, speakers[0]),
+        makeAlignmentToken('a2', 8, 12, 3.0, 4.0, speakers[1]),
+      ]),
+      OPTIONS,
+      CONTEXT,
+    );
+
+  it('is written with brackets, and reads back as one tier set with one speaker', () => {
+    const { tiers } = readEaf(xmlOf('ana@radio', 'Bo'), 'x.eaf');
+    const names = tiers.map(tierName);
+    expect(new Set(names.map((n) => n.speaker))).toEqual(new Set(['ana [radio]', 'Bo']));
+    const rowsOf = (speaker) => names.filter((n) => n.speaker === speaker).map((n) => n.name);
+    expect(rowsOf('ana [radio]')).toEqual(rowsOf('Bo'));
+    expect(tiers.find((t) => t.id === 'Sentence@ana [radio]').participant).toBe('ana@radio');
+  });
+
+  it('keeps every tier name apart from that of a speaker named with brackets', () => {
+    const { tiers } = readEaf(xmlOf('ana@radio', 'ana [radio]'), 'x.eaf');
+    expect(new Set(tiers.map((t) => t.id)).size).toBe(tiers.length);
   });
 });

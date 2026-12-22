@@ -152,6 +152,15 @@ export const nameAllocator = () => {
   };
 };
 
+// An "@" in a speaker's name is written as brackets in the tier names,
+// "ana@radio" as "ana [radio]": what follows the last "@" of a tier's name is
+// its speaker, to ELAN and to our import. The PARTICIPANT keeps the name as it
+// is.
+const withoutAt = (name) =>
+  String(name ?? '')
+    .replace(/@([^@]*)/g, ' [$1]')
+    .trim();
+
 // Per-morpheme display form, each joint written once, on the side of the
 // bound form as FLEx's morph tiers write it: after a proclitic or a prefix
 // ("s=", "me-"), else in front of the next morpheme ("-s", "=lo"). The
@@ -382,7 +391,8 @@ const associationTier = (id, parentTier, participant, rows) =>
  *       the same keys the plain-text preset uses (so intersectSelection applies)
  *   segmentMorphemes  bool: emit the Morph tier and its fields
  *   affixMarkers      bool: prefix non-initial morphs with their -/= joint
- *   perSpeaker        bool: one tier set per speaker, suffixed "@Speaker"
+ *   perSpeaker        bool: one tier set per speaker, suffixed "@Speaker", an
+ *       "@" in the speaker's name written as brackets
  *   tierNames         {sentence, segment, word, morph}: structural tier names
  *
  * context: { exportedAt, author, mediaHref, mediaType, onWarning, onPlaceholderTimes }
@@ -468,9 +478,10 @@ export function buildEafDocument(igtDoc, options = {}, context = {}) {
   const emit = (more) => {
     for (const line of more) lines.push(line);
   };
+  const speakerAlloc = nameAllocator();
   // A document with no sentences still gets the tier set, under no speaker.
   for (const speaker of model.speakers.length ? model.speakers : ['']) {
-    const suffix = speaker ? `@${speaker}` : '';
+    const suffix = speaker ? `@${speakerAlloc(withoutAt(speaker), 'Speaker')}` : '';
     const t = (base) => `${base}${suffix}`;
     const sentences =
       model.speakers.length === 1
