@@ -13,7 +13,8 @@ const placeOf = (box) => box.getBoundingClientRect();
  * under it as the person types, or with ↓, and none is chosen until an arrow
  * chooses one, so Enter searches for the text as typed. `values` is
  * useFieldValues's, and `onPick(entry)` is one entry chosen of several spelled
- * alike, { id, form }, once its form is the text. A regular expression is no value, so nothing is listed.
+ * alike, { id, form }, once its form is the text. A regular expression is no
+ * value, so nothing is listed.
  */
 export const ValueBox = ({ row, onChange, onPick, onSubmit, values, ...props }) => {
   const box = useRef(null);

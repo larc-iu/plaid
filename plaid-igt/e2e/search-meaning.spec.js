@@ -97,7 +97,10 @@ test('patterns that name entries by id find what a reading by hand finds', async
       got = await answer(pattern);
     } catch (err) {
       if (err.name !== 'SearchPatternError') throw new Error(pattern, { cause: err });
-      expect(err.message, pattern).toMatch(/combine in too many ways|too large to run/);
+      // One beside a spelling that is not its own says so.
+      expect(err.message, pattern).toMatch(
+        /combine in too many ways|too large to run|The entry with this id is spelled/,
+      );
       continue;
     }
     expect(got, pattern).toEqual(byHand(pattern));
