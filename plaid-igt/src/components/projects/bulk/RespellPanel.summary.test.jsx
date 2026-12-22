@@ -61,7 +61,8 @@ describe('RespellPanel header', () => {
       .find((l) => l.textContent.includes('Also respell lexicon entries'))
       .querySelector('input[type="checkbox"]');
     await act(async () => box.click());
-    expect(header(container)).toBe('3 matches in 1 document, 3 selected');
+    await act(async () => preview.click());
+    await vi.waitFor(() => expect(header(container)).toBe('3 matches in 1 document, 3 selected'));
     await unmount();
   });
 });

@@ -20,7 +20,7 @@ const strong = (c) => <strong>{c}</strong>;
 export const ReanalyzePanel = ({ project, projectId, client, layerInfo }) => {
   const [form, setForm] = useState('');
   const [targetSig, setTargetSig] = useState(null);
-  const r = useRun();
+  const r = useRun(form);
   const cardRows = useMemo(() => cardRowsFor(layerInfo, project), [layerInfo, project]);
 
   // Re-analyze spreads ONE analysis to every occurrence, so a single off-tagset
@@ -127,7 +127,7 @@ export const ReanalyzePanel = ({ project, projectId, client, layerInfo }) => {
             />
           </div>
           <Button onClick={preview} disabled={r.busy || !form.trim()}>
-            {r.busy && !plan ? t('Searching…') : t('Find occurrences')}
+            {r.previewing ? t('Searching…') : t('Find occurrences')}
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">
