@@ -551,6 +551,7 @@ export const AssistantChat = ({
     if (!activeRef.current?.draft || activeRef.current.display.length) {
       setActive(newConversation());
       setInput('');
+      setAttachments([]);
       setTall(null);
     }
     if (convIdRef.current) setConvId(null);
@@ -1375,10 +1376,13 @@ export const AssistantChat = ({
           usage={usage}
           record={record}
           onStartNew={() => {
-            // What was typed goes with the reader into the new conversation.
+            // What was typed, and the files attached to it, go with the reader
+            // into the new conversation.
             const typed = input;
+            const files = attachments;
             startNew();
             setInput(typed);
+            setAttachments(files);
           }}
           focus={focus}
           onClearFocus={onClearFocus}
