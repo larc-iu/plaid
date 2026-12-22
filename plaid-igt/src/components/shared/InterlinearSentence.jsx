@@ -63,8 +63,8 @@ const Label = ({ children }) => (
 
 // The entries a word or morpheme is linked to, on one line, each with the
 // number it has now and highlighted by itself.
-const EntryLine = ({ entries, asked }) => (
-  <Line field={t('Entry')} look={VALUE} hit={!entries.length && asked?.has(ENTRY)}>
+const EntryLine = ({ entries, asked, look = VALUE }) => (
+  <Line field={t('Entry')} look={look} hit={!entries.length && asked?.has(ENTRY)}>
     {entries.length > 0 &&
       entries.map((e, i) => (
         <Fragment key={i}>
@@ -117,7 +117,14 @@ const Morphemes = ({ word, rows, matched }) => {
             <Line look={FORM} hit={asked} {...formLine[i]}>
               {forms[i]}
             </Line>
-            {entries && <EntryLine entries={entries[i]} asked={asked} />}
+            {/* Set apart by space: a joint is no part of an entry. */}
+            {entries && (
+              <EntryLine
+                entries={entries[i]}
+                asked={asked}
+                look={i < morphemes.length - 1 ? `${VALUE} pe-1.5` : VALUE}
+              />
+            )}
             {fieldLines.map(({ name, cells }) => (
               <Line key={name} field={name} look={VALUE} hit={asked?.has(name)} {...cells[i]}>
                 {cells[i].value &&

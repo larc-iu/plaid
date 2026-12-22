@@ -131,6 +131,8 @@ test.describe('in the app', () => {
   const ka = () => entries.filter((e) => e.form === 'ka');
   const hits = (page, n) =>
     expect(page.getByText(`${n.toLocaleString('en')} hits in`)).toBeVisible();
+  const lines = (page, label) =>
+    page.locator(`[data-interlinear] [data-labels] > *`).filter({ hasText: label });
   const COUNT = '( w[entry="ka"]@a | m[entry="ka"]@a ) count by a.entry';
 
   test('a click on each row of a count shows the hits of its row', async ({ page }) => {
@@ -258,6 +260,40 @@ test.describe('in the app', () => {
     await shot(page, 'entry-7-bulk');
   });
 
+  test('the hits show the entry of each word and morpheme, the one asked for marked', async ({
+    page,
+  }) => {
+    const [, second] = ka();
+    await open(page, `m[entry="ka" & entry.id="${second.id}"]`);
+    const block = page.locator('[data-interlinear]').first();
+    await expect(lines(page, /^Entry$/).first()).toBeVisible();
+    const marked = block.locator(`[data-morpheme] [data-entry="${second.id}"]`);
+    await expect(marked.first()).toHaveText('ka2');
+    await expect(marked.first()).toHaveClass(/bg-highlight/);
+    // None but those of that entry.
+    await expect(block.locator('[data-entry].bg-highlight')).toHaveCount(await marked.count());
+    await shot(page, 'entry-8-hits');
+    // A search for something else has no such row.
+    await open(page, 'w[form]');
+    await expect(page.locator('[data-interlinear]').first()).toBeVisible();
+    await expect(lines(page, /^Entry$/)).toHaveCount(0);
+  });
+
+  test('an entry respelled is found by its id, and named as it is now', async ({ page }) => {
+    const [, second] = ka();
+    const pattern = `m[entry="ka" & entry.id="${second.id}"]`;
+    await open(page, pattern);
+    const { total } = await countResults(client, compileSearch(pattern, target, { limits }));
+    await hits(page, total);
+    await client.vocabItems.update(second.id, 'kaa');
+    // The line follows without a reload when the search runs again.
+    await box(page).press('Control+Enter');
+    await expect(named(page)).toHaveText('Entry: kaa');
+    await hits(page, total);
+    await expect(page.locator(`[data-entry="${second.id}"]`).first()).toHaveText('kaa');
+    await client.vocabItems.update(second.id, 'ka');
+  });
+
   test('a deleted entry stops the search with an error', async ({ page }) => {
     const { id } = await client.vocabItems.create(lexicon.id, 'gone');
     await client.vocabItems.delete(id);
@@ -283,12 +319,10 @@ for (const pattern of [
     const run = (src) => compileSearch(src, target, { limits });
     const { rows } = await countByKeys(client, run(pattern));
     const byId = new Map(entries.map((e) => [e.id, e]));
-    // As a click writes it: an entry that shares its spelling is named by its id.
-    const wanted = (e) => (entries.some((o) => o !== e && o.form === e.form) ? e : e.form);
     expect(rows.length).toBeGreaterThan(20);
     const differ = [];
     for (const { values, count } of rows) {
-      const narrowed = refinePattern(pattern, [wanted(byId.get(values[0]))]);
+      const narrowed = refinePattern(pattern, [byId.get(values[0])]);
       const { total } = await countResults(client, run(narrowed));
       if (total !== count) differ.push({ narrowed, count, total });
     }
