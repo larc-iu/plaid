@@ -218,6 +218,7 @@
   "{next} / {before}: immediate / any precedence ({after} / {later} reversed)": "{next} / {before} : précédence immédiate / quelconque ({after} / {later} dans l’autre sens)",
   "{node}.lemma cannot be removed while the word has dependencies.": "{node}.lemma ne peut pas être retiré tant que le mot a des dépendances.",
   "{node}.{feat} is ambiguous: {entries} entries match, with {values} different values.": "{node}.{feat} est ambigu : {entries} entrées correspondent, avec {values} valeurs différentes.",
+  "{node}.{feat} has {n} values.": "{node}.{feat} a {n} valeurs.",
   "{node}.{feat} is undefined.": "{node}.{feat} n’est pas défini.",
   "{node}: node with features ({or} for \"or\", {unset} undefined, {neq} not-equal, {re} / {flags} regex)": "{node} : nœud avec des traits ({or} pour « ou », {unset} non défini, {neq} différent de, {re} / {flags} expression régulière)",
   "{op} takes exactly one strategy": "{op} prend exactement une stratégie",

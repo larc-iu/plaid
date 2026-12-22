@@ -11,7 +11,7 @@
 // where Grew's is arbitrary.
 
 import { GrewUnsupportedError } from '../errors.js';
-import { getFeat, liveNodes, structureEdges, sortedEdges } from './graph.js';
+import { getFeats, liveNodes, structureEdges, sortedEdges } from './graph.js';
 import { splitLabel, isEnhancedLabel, bareLabel } from '../edgeLabel.js';
 import { localMatches } from '../userRegex.js';
 import { t } from '../../../../plaid-ui/src/lib/i18n.js';
@@ -158,9 +158,8 @@ function reduceLexicons(constraints, base, graph, nodes) {
         t("Lexicon ''{lex}'' has no field ''{field}''.", { lex: c.lex, field: c.field }),
       );
     }
-    const v = getFeat(graph.nodes.get(nodes.get(c.node)), c.feat);
-    if (v === undefined) return null;
-    const entries = lex.entries.filter((e) => e[c.field] === String(v));
+    const held = getFeats(graph.nodes.get(nodes.get(c.node)), c.feat);
+    const entries = lex.entries.filter((e) => held.includes(e[c.field]));
     if (!entries.length) return null;
     out[c.lex] = { fields: lex.fields, entries };
   }
@@ -405,10 +404,9 @@ function checkClause(ctx, item, nodes) {
     case 'nodefeat':
       return checkFeatItem(node(item.node), { name: item.feat, op: item.op, value: item.value });
     case 'featcmp': {
-      const l = getFeat(node(item.left.node), item.left.feat);
-      const r = getFeat(node(item.right.node), item.right.feat);
-      if (l === undefined || r === undefined) return false;
-      return item.op === '=' ? l === r : l !== r;
+      const left = getFeats(node(item.left.node), item.left.feat);
+      const right = getFeats(node(item.right.node), item.right.feat);
+      return left.some((l) => right.some((r) => (item.op === '=' ? l === r : l !== r)));
     }
     case 'order': {
       const a = node(item.left).pos;
@@ -446,7 +444,9 @@ const compare = (x, op, n) =>
 const isFeatsWhole = (name) => String(name).toLowerCase() === 'feats';
 
 function checkFeatsWhole(node, fi) {
-  const pairs = [...node.feats].map(([key, value]) => `${key}=${value}`);
+  const pairs = [...node.feats.keys()].flatMap((key) =>
+    getFeats(node, key).map((value) => `${key}=${value}`),
+  );
   switch (fi.op) {
     case 'defined':
       return pairs.length > 0;
@@ -463,18 +463,19 @@ function checkFeatsWhole(node, fi) {
 
 function checkFeatItem(node, fi) {
   if (isFeatsWhole(fi.name)) return checkFeatsWhole(node, fi);
-  const v = getFeat(node, fi.name);
+  // A constraint holds when one of the values meets it, `<>` too.
+  const held = getFeats(node, fi.name);
   switch (fi.op) {
     case 'defined':
-      return v !== undefined;
+      return held.length > 0;
     case 'undefined':
-      return v === undefined;
+      return held.length === 0;
     case '=':
       // A lexicon value is settled once every node is bound (reduceLexicons).
-      if (fi.value?.type === 'lexref') return v !== undefined;
-      return v !== undefined && matchValue(v, fi.value);
+      if (fi.value?.type === 'lexref') return held.length > 0;
+      return held.some((v) => matchValue(v, fi.value));
     case '<>':
-      return v !== undefined && !matchValue(v, fi.value);
+      return held.some((v) => !matchValue(v, fi.value));
     default:
       return false;
   }

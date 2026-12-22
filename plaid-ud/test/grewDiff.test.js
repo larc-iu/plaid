@@ -385,3 +385,42 @@ test('a value written decomposed over the same value composed is no change', () 
   assert.deepEqual(r.changes, []);
   assert.deepEqual(r.writes.main, []);
 });
+
+// A file may give a word one feature twice, and the import keeps both spans. A
+// rule that sets or removes the feature speaks of the feature, so no value of
+// it may be left behind.
+test('a feature a word has twice is set and removed whole, and is no one value to read', () => {
+  const raw = rawDocFromConllu(
+    [
+      '1\ta\ta\tDET\t_\tCase=Acc|Case=Nom|Number=Sing\t2\tdet\t_\t_',
+      '2\tb\tb\tNOUN\t_\t_\t0\troot\t_\t_',
+    ].join('\n'),
+  );
+  const after = (commands) => {
+    const doc = new ConlluDocument({ raw: structuredClone(raw) });
+    const g = graphFromSentence(doc.sentences[0]);
+    const src = `pattern { X [upos=DET, !Done]; Y [upos=NOUN] } commands { ${commands}; X.Done = Yes }`;
+    const d = diffGraphs(g, rewriteSentence(parseGrs(src), g).graph, doc.layerInfo);
+    return {
+      text: d.changes.map((c) => c.text),
+      writes: d.writes.main.map((w) => [w.op, w.value]),
+      ids: d.writes.main.filter((w) => w.id).map((w) => w.id),
+    };
+  };
+  const set = after('X.Case = Gen');
+  assert.deepEqual(set.text, ['a: Case=Acc removed', 'a: Case Nom → Gen', 'a: Done=Yes added']);
+  assert.deepEqual(set.writes, [
+    ['deleteSpan', undefined],
+    ['updateSpan', 'Case=Gen'],
+    ['createSpan', 'Done=Yes'],
+  ]);
+  assert.equal(new Set(set.ids).size, 2);
+  const removed = after('del_feat X.Case');
+  assert.deepEqual(removed.text.slice(0, 2), ['a: Case=Acc removed', 'a: Case=Nom removed']);
+  assert.equal(new Set(removed.ids).size, 2);
+  // A rule that leaves the feature alone leaves both values.
+  assert.deepEqual(after('X.Number = Plur').text, ['a: Done=Yes added', 'a: Number Sing → Plur']);
+  for (const commands of ['Y.Case = X.Case', 'append_feats X ==> Y'])
+    assert.throws(() => after(commands), /X\.Case has 2 values\./, commands);
+  assert.doesNotThrow(() => after('append_feats Y ==> X'));
+});

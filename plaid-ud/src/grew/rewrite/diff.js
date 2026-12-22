@@ -94,6 +94,18 @@ export function diffGraphs(before, rewritten, layerInfo) {
     for (const key of [...keys].sort()) {
       const bv = b.feats.get(key);
       const av = a.feats.get(key);
+      // The other values of a feature given twice go once the rule has set the
+      // feature or removed it.
+      if (!a.moreFeats.has(key)) {
+        for (const { value, spanId } of b.moreFeats.get(key) || []) {
+          changes.push({
+            kind: 'feat',
+            node: id,
+            ...line(msg('{form}: {key}={value} removed'), { form: b.form, key, value }),
+          });
+          writes.main.push({ op: 'deleteSpan', id: spanId });
+        }
+      }
       if (sameStoredValue(bv, av)) continue;
       const spanId = b.spanIds.features.get(key);
       if (av === undefined) {

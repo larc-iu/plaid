@@ -296,3 +296,25 @@ test('a comment with no value is there, and holds no text', () => {
   assert.equal(all(g, 'global { checked = re"t" }').length, 0);
   assert.equal(all(g, 'global { checked <> "x" }').length, 1);
 });
+
+test('a feature a word has twice holds both its values', () => {
+  const g = graphFromSentence(
+    new ConlluDocument({
+      raw: rawDocFromConllu(
+        [
+          '1\ta\ta\tDET\t_\tCase=Acc|Case=Nom\t2\tdet\t_\t_',
+          '2\tb\tb\tNOUN\t_\tCase=Acc\t0\troot\t_\t_',
+        ].join('\n'),
+      ),
+    }).sentences[0],
+  );
+  const words = (src) => all(g, src).map((m) => forms(g, m, 'X')[0]);
+  assert.deepEqual(words('pattern { X [Case=Acc] }'), ['a', 'b']);
+  assert.deepEqual(words('pattern { X [Case=Nom] }'), ['a']);
+  assert.deepEqual(words('pattern { X [Case=re"^A"] }'), ['a', 'b']);
+  assert.deepEqual(words('pattern { X [Case<>Acc] }'), ['a']);
+  assert.deepEqual(words('pattern { X [FEATS="Case=Acc"] }'), ['a', 'b']);
+  assert.deepEqual(words('pattern { X [upos, !Case] }'), []);
+  assert.equal(all(g, 'pattern { X [upos=DET]; Y [upos=NOUN]; X.Case = Y.Case }').length, 1);
+  assert.equal(all(g, 'pattern { X [upos=DET]; Y [upos=NOUN]; X.Case <> Y.Case }').length, 1);
+});
