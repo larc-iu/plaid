@@ -621,6 +621,7 @@
                             "target" [:relation :span]
                             "within" [:token :token]
                             "first-in" [:token :token]
+                            "last-in" [:token :token]
                             "overlaps" [:span :span]
                             "contains" [:span :span]
                             "coextensive" [:span :span]

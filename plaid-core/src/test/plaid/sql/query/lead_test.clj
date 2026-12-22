@@ -115,6 +115,8 @@
      "two levels" (q ["?w" "?s" "?b"] (m "?a" "?ta" "A") (v-word "?w" "v") (m "?b" "?tb" "B") [s (in "?ta" "?w") (in "?w" "?s") (in "?tb" "?s")])
      "a tagged word and its morpheme" (q ["?w" "?a"] (v-word "?w" "v") (m "?a" "?ta" "A") [(in "?ta" "?w")])
      "first in" (q ["?ta" "?w"] (v-word "?w" "n") (m "?a" "?ta" "A") [["first-in" "?ta" "?w"]])
+     "last in" (q ["?ta" "?w"] (v-word "?w" "n") (m "?a" "?ta" "A") [["last-in" "?ta" "?w"]])
+     "two values at the two ends" (q ["?s"] (m "?a" "?ta" "A") (m "?b" "?tb" "A") [s ["first-in" "?ta" "?s"] ["last-in" "?tb" "?s"]])
      "a relation inside a sentence" (q ["?a" "?b" "?s"] (m "?a" "?ta" "A") (m "?b" "?tb" "B") [["relation" "?r" {"layer" rel "source" "?a" "target" "?b"}] s (in "?ta" "?s") (in "?tb" "?s")])
      "same document" (q ["?s"] (m "?a" "?ta" "A") (m "?b" "?tb" "B") [["token" "?ta" {"doc" {"var" "?d"}}] ["token" "?tb" {"doc" {"var" "?d"}}] ["token" "?s" {"layer" S "doc" {"var" "?d"}}] (in "?ta" "?s") (in "?tb" "?s")])
      "no value" (q ["?s"] [s] (not* (m "?a" "?ta" "A") [(in "?ta" "?s")]))
@@ -129,6 +131,7 @@
      "any extents in one token" (q ["?a" "?b" "?w"] (x "?a" "?ta" "A") (x "?b" "?tb" "B") [["token" "?w" {}] (in "?ta" "?w") (in "?tb" "?w")])
      "none within, any extents" (q ["?w"] [["token" "?w" {"layer" X}]] (not* (x "?a" "?ta" "A") [(in "?ta" "?w")]))
      "first in, any extents" (q ["?ta" "?tb"] (x "?a" "?ta" "A") (x "?b" "?tb" "B") [["first-in" "?ta" "?tb"]])
+     "last in, any extents" (q ["?ta" "?tb"] (x "?a" "?ta" "A") (x "?b" "?tb" "B") [["last-in" "?ta" "?tb"]])
      "counted" {"where" (into (m "?a" "?ta" "A") (concat (m "?b" "?tb" "B") [s (in "?ta" "?s") (in "?tb" "?s")]))
                 "return" {"group" ["?s"] "aggregates" [["count"]]}}}))
 

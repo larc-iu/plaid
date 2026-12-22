@@ -582,7 +582,7 @@
   they are distinct tokens. This is the token-hierarchy relation (derived purely
   from offsets). Containment is non-strict on the offsets so an equal-extent
   child (e.g. a full-width morpheme) still counts as within its parent; the
-  `id <> id` guard keeps a token from being `within` (or `first-in`) itself when
+  `id <> id` guard keeps a token from being `within` (or `first-in`, `last-in`) itself when
   child and parent resolve to the same layer.
 
   The document equality is a planning hint and changes no row (a text is in
@@ -626,17 +626,20 @@
                 [(col pt :id) :asc]]
      :limit 1}))
 
-(defn- first-in-subquery
+(defn- end-in-subquery
   "Correlated EXISTS body: a token of `t`'s own layer that is also within
-  `container` and strictly precedes `t`. `:first-in` asserts NOT EXISTS of this."
-  [st t container]
-  (let [fi (next-alias! st "fi")]
+  `container` and comes before `t` (`end` is :first-in) or after it
+  (:last-in) in canonical token order. The clause asserts NOT EXISTS of this."
+  [st end t container]
+  (let [o (next-alias! st (case end :first-in "fi" :last-in "la"))]
     {:select [1]
-     :from [[:tokens fi]]
+     :from [[:tokens o]]
      :where [:and
-             [:= (col fi :token_layer_id) (col t :token_layer_id)]
-             (within-pred fi container)
-             (precedes*-pred fi t)]}))
+             [:= (col o :token_layer_id) (col t :token_layer_id)]
+             (within-pred o container)
+             (case end
+               :first-in (precedes*-pred o t)
+               :last-in (precedes*-pred t o))]}))
 
 ;; --- span↔span topology (token-set semantics) -----------------------------
 ;; A span is the SET of tokens it covers (possibly discontinuous). So:
@@ -888,9 +891,10 @@
                    (add-where! st (precedes*-pred t1 t2)))
       :within    (let [c (av a) p (av b)]
                    (add-where! st (within-pred c p)))
-      :first-in  (let [t (av a) cont (av b)]
-                   (add-where! st (within-pred t cont))
-                   (add-where! st [:not [:exists (first-in-subquery st t cont)]]))
+      (:first-in :last-in)
+      (let [t (av a) cont (av b)]
+        (add-where! st (within-pred t cont))
+        (add-where! st [:not [:exists (end-in-subquery st head t cont)]]))
       :overlaps    (let [sa (av a) sb (av b)]
                      (add-where! st [:<> (col sa :id) (col sb :id)])
                      (add-where! st (span-overlap-pred st (col sa :id) (col sb :id))))
@@ -998,8 +1002,8 @@
 ;; ---------------------------------------------------------------------------
 ;; Implicit document co-location
 ;;
-;; The relationship operators (covers / precedes / within / first-in / source /
-;; target / span topology / related*) are PHYSICALLY document-internal: a token
+;; The relationship operators (covers / precedes / within / first-in / last-in /
+;; source / target / span topology / related*) are PHYSICALLY document-internal: a token
 ;; only precedes a token in the same text, a span only covers its own tokens, a
 ;; relation only links spans in its document. So entities connected by them share
 ;; a document — but the planner doesn't know that, so a relation matched in a
@@ -1009,7 +1013,7 @@
 ;; here.
 ;;
 ;; For each RELATION var we add `relation.document_id = container.document_id`,
-;; where the container is the within/first-in parent (the sentence/word spine) in
+;; where the container is the within/first-in/last-in parent (the sentence/word spine) in
 ;; the relation's connected component. Only relations get the extra predicate:
 ;; pinning the token/span join spine instead (a dense web of document_id
 ;; equalities) measurably perturbs the planner into worse join orders, whereas a
@@ -1021,7 +1025,7 @@
 ;; ---------------------------------------------------------------------------
 
 (def ^:private doc-local-rel-ops
-  #{:covers :precedes :precedes* :within :first-in
+  #{:covers :precedes :precedes* :within :first-in :last-in
     :overlaps :contains :coextensive :related* :source :target :link-token})
 
 (defn- doc-local-edges
@@ -1038,9 +1042,9 @@
           clauses))
 
 (defn- container-vars
-  "Token vars used as the within/first-in PARENT — the spine to anchor onto."
+  "Token vars used as the within/first-in/last-in PARENT — the spine to anchor onto."
   [clauses]
-  (into #{} (keep #(case (first %) (:within :first-in) (nth % 2) nil)) clauses))
+  (into #{} (keep #(case (first %) (:within :first-in :last-in) (nth % 2) nil)) clauses))
 
 (defn- anchor-relations!
   "Pin each relation var to the document of a container token in its connected

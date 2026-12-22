@@ -93,6 +93,61 @@
       (is (= [[(str inner) (str outer)]] (tuples r))))))
 
 ;; ---------------------------------------------------------------------------
+;; :last-in, the mirror of :first-in
+;; ---------------------------------------------------------------------------
+
+(defn- ends-of
+  "The [first last] tokens of `layer` in `container`, by the query language."
+  [layer container]
+  (let [one (fn [op]
+              (mapv (comp str first)
+                    (:results (qe/run db "admin@example.com"
+                                      {"find" ["?t"]
+                                       "where" [["token" "?t" {"layer" layer}] [op "?t" "?c"]
+                                                ["=" "?c.id" (str container)]]}))))]
+    [(one "first-in") (one "last-in")]))
+
+(deftest last-in-is-the-end-of-the-canonical-order
+  (let [pid  (h/create-test-project admin-request "LastIn")
+        txtl (id (h/create-text-layer admin-request pid "text"))
+        word (id (h/create-token-layer admin-request txtl "words"))
+        morph (id (h/create-token-layer admin-request txtl "morphs" "any"))
+        gl   (id (h/create-span-layer admin-request morph "gloss"))
+        doc  (h/create-test-document admin-request pid "d1")
+        text (id (h/create-text admin-request txtl doc "aaaa bbbb cccc dddd"))
+        w    (fn [b] (id (h/create-token admin-request word text b (+ b 4))))
+        m    (fn [b e & [p]] (id (h/create-token admin-request morph text b e p)))
+        [w0 w1 w2 w3] (mapv w [0 5 10 15])
+        ;; by precedence, whatever the order they were made in, a null one last
+        [a2 anull a1] [(m 0 4 2) (m 0 4) (m 0 4 1)]
+        ;; by offset, and precedence outranks the end
+        [b1 b2 b3] [(m 5 6) (m 6 9 1) (m 6 8 2)]
+        ;; no precedence: by the end, then by id
+        [c1 c2 c3] [(m 10 14) (m 10 12) (m 10 14)]]
+    (h/create-span admin-request gl [anull] "X")
+    (h/create-span admin-request gl [b1] "X")
+    (is (= [[(str a1)] [(str anull)]] (ends-of morph w0)))
+    (is (= [[(str b1)] [(str b3)]] (ends-of morph w1)))
+    (is (= [[(str c2)] [(last (sort [(str c1) (str c3)]))]] (ends-of morph w2)))
+    (testing "a container with nothing in it has no last token"
+      (is (= [[] []] (ends-of morph w3))))
+    (let [words (fn [& clauses] (set (map first (tuples (qe/run db "admin@example.com"
+                                                                {"find" ["?w"]
+                                                                 "where" (into [["token" "?w" {"layer" word}]] clauses)})))))]
+      (testing "beside an exact value, and inside a not"
+        (is (= #{(str w0)} (words ["span" "?s" {"layer" gl "value" "X"}] ["covers" "?s" "?m"] ["last-in" "?m" "?w"])))
+        (is (= #{(str w1) (str w2) (str w3)}
+               (words ["not" ["span" "?s" {"layer" gl "value" "X"}] ["covers" "?s" "?m"] ["last-in" "?m" "?w"]]))))
+      (testing "it answers what a not of a later token answers"
+        (let [q (fn [& clauses]
+                  (set (tuples (qe/run db "admin@example.com"
+                                       {"find" ["?m" "?w"]
+                                        "where" (into [["token" "?w" {"layer" word}] ["token" "?m" {"layer" morph}]] clauses)}))))]
+          (is (= (q ["last-in" "?m" "?w"])
+                 (q ["within" "?m" "?w"]
+                    ["not" ["token" "?x" {"layer" morph}] ["within" "?x" "?w"] ["precedes*" "?m" "?x"]]))))))))
+
+;; ---------------------------------------------------------------------------
 ;; Vocab: :vocab + :vocab-link
 ;; ---------------------------------------------------------------------------
 

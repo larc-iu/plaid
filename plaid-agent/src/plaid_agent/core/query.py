@@ -51,7 +51,7 @@ Relationship clauses  [op, "?a", "?b"]:
   ["covers", ?span, ?token]      the span sits on that token
   ["precedes", ?t1, ?t2]         ?t2 is the very next token on the same layer; ["precedes*", ...] = somewhere later
   ["within", ?child, ?parent]    one token's extent inside another's, across layers
-  ["first-in", ?token, ?container]   the first token of its layer inside the container token
+  ["first-in"|"last-in", ?token, ?container]   the first or last token of its layer inside the container token
   ["overlaps"|"contains"|"coextensive", ?span, ?span]   spans compared by the tokens they cover
   ["vocab-link", ?token, ?vocab] the token is linked to that entry
   ["link-token", ?link, ?token]  the link covers that token; ["link-item", ?link, ?vocab]  it points at that entry

@@ -370,7 +370,15 @@ They relate tokens of one layer in one text only, so a word never precedes a mor
               ?token
 ....
 
-These two compare tokens by their offsets, so they work across layers, and they are how you walk a hierarchy of morphemes within words within sentences.
+**Last token.** `["last-in", "?token", "?container"]` (`token`, `token`): `?token` is within `?container` and is the last token of its layer there.
+
+....
+   sentence  [ the dog runs ]
+   words     [the][dog][runs]
+                       ?token
+....
+
+These three compare tokens by their offsets, so they work across layers, and they are how you walk a hierarchy of morphemes within words within sentences.
 A child that exactly fills its parent counts as within it, but a token is never within itself.
 
 **Overlap.** `["overlaps", "?a", "?b"]` (`span`, `span`): the two spans share at least one token.

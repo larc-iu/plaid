@@ -206,6 +206,7 @@
    :target      [:relation :span]
    :within      [:token :token]          ; [:within ?child ?parent] offset containment
    :first-in    [:token :token]          ; [:first-in ?token ?container]
+   :last-in     [:token :token]          ; [:last-in ?token ?container]
    :overlaps    [:span :span]            ; spans share a covered token
    :contains    [:span :span]            ; span ?a covers every token ?b does
    :coextensive [:span :span]            ; spans cover the same tokens
