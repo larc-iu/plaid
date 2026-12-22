@@ -97,6 +97,7 @@
                           "a later sentence" [[:token '?s2 {:layer "s"}] [:precedes* '?s '?s2]]
                           "a gloss elsewhere in the document" [[:token '?s {:doc {:var '?d}}] [:span '?z {:doc {:var '?d}}]]}]
         (is (nil? (lead/regex-parts (concat where more))) why)))
+    (is (nil? (lead/regex-parts (cons [:token '?s {}] (remove #{sentence} where)))) "a container with no layer")
     (is (nil? (lead/regex-parts (concat (rx '?a '?ta) [sentence [:within '?ta '?s]]))) "one part")))
 
 (deftest only-a-literal-has-an-index-to-be-held-from
@@ -248,6 +249,7 @@
                           (@#'qe/run-bounded db (fn [c] (psc/q c (into [(str "EXPLAIN QUERY PLAN " sql)] params)))))))
         read-order (aliases "two regexes")]
     (is (= 7 (count read-order)) (pr-str read-order))
+    (is (= [\t \t \s \s] (map first (take 4 read-order))) "the sentence, then the first part")
     (let [[t j s] (take-last 3 read-order)]
       (is (= [\t \s \s] (map first [t j s])) "the last part is read token first, on its own")
       (is (str/starts-with? j "st_")))

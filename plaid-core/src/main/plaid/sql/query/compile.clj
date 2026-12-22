@@ -873,8 +873,9 @@
   "The FROM of state `st`: a comma join, or, when a `related*` closure leads
   it, that closure first and every other table after it in `join-order`, held
   there by CROSS JOIN, which SQLite never reorders. Where `:parts` are to be
-  read in turn, the first part and all outside the parts are a comma join, and
-  each later part's token, junctions, spans and text follow by CROSS JOIN."
+  read in turn, all outside the parts (their container and the spans over it)
+  is a comma join, and each part's token, junctions, spans and text follow by
+  CROSS JOIN."
   [st]
   (let [{:keys [from where drive parts var->alias junction-token token-text]} @st
         crossed (fn [es] (vec (mapcat (fn [e] [:cross-join [e]]) es)))]
@@ -886,7 +887,7 @@
 
       parts
       (let [entry (into {} (map (juxt second identity)) from)
-            later (for [[token & spans] (rest parts)
+            later (for [[token & spans] parts
                         a (concat [(var->alias token)]
                                   (keep (fn [[_ e]] (when (= token (junction-token e)) e)) from)
                                   (map var->alias spans)

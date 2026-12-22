@@ -116,18 +116,21 @@
   read them, each `[token span ..]`, or nil to leave the order to SQLite.
 
   Where two or more tokens meet only in one container, and all that is said of
-  each is a regex on a span over it, one token and its spans are read, with the
-  container, before the next token. SQLite takes a regex to pass nearly every
+  each is a regex on a span over it, the container is read first, then one token
+  and its spans before the next token. SQLite takes a regex to pass nearly every
   row and a container to hold about one token, so on some statistics it pairs
   all the tokens of a sentence first and tests the regexes on the pairs: 2 to
-  5 s on 22,500 words, against 0.3 s in this order on any statistics.
+  5 s on 22,500 words, against 0.3 s in this order on any statistics. The
+  container comes first because the way to it from a token reads half a
+  document: 8 s for a regex that most glosses match, against 2.7 s.
 
   Any other condition on a part (an exact value, a document, a relation, a
   neighbour) may be the better place to start from, so then there is no order.
   Nor is there one where the pattern binds anything but the parts, their
   container and the spans over it: every later sentence, say, would be read
-  before the second part, once for each (6 s against 0.2 s). A condition on the
-  container, or a `not`, is no matter."
+  before the parts, once for each (6 s against 0.2 s). Nor where the container
+  names no layer, since every token would be read as one. Any other condition
+  on the container, or a `not`, is no matter."
   [clauses]
   (let [positive (remove #(= :not (first %)) clauses)
         contained (filter #(containment (first %)) positive)
@@ -163,7 +166,9 @@
                (= (count covers) (count span?))
                (every? (fn [t] (some (comp with-regex second) (spans t))) tokens)
                (every? #(or (not (mentions? %)) (allowed? %)) positive)
-               (not-any? binds-more? positive))
+               (not-any? binds-more? positive)
+               (some (fn [[head a b]] (and (= :token head) (= a container) (:layer b) (not (clauses/var? (:layer b)))))
+                     positive))
       (mapv (fn [t] (into [t] (map second) (spans t))) tokens))))
 
 (def ^:private few
