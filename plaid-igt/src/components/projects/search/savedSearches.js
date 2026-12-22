@@ -13,9 +13,11 @@
 // elsewhere meanwhile (another tab, another computer) is refused, said, and
 // shown as it is there: the name given here goes.
 //
-// The list outlives the tab, so one saved just before leaving is written.
+// The list outlives the tab, so one saved just before leaving is written, and
+// while one is refused the page asks before it closes, whatever it shows.
 
 import { uuidv7 } from '@larc-iu/plaid-client';
+import { holdDocument } from '@ui/hooks/useSavingGuard.js';
 import { WriteQueue } from '@ui/domain/WriteQueue.js';
 import { compareNames } from '@ui/domain/collation.js';
 import { humanizeError, isUnknownOutcome, statusOf } from '@ui/lib/errors.js';
@@ -37,6 +39,7 @@ class SavedSearches {
     this._queue.subscribe(() => this._changed());
     this._snapshot = 0;
     this._listeners = new Set();
+    this._letGo = null;
   }
 
   // The shape useSavingGuard and SaveStatus watch.
@@ -56,6 +59,11 @@ class SavedSearches {
   }
   _changed() {
     this._snapshot += 1;
+    if (this.holdsUnsaved) this._letGo ??= holdDocument(this);
+    else {
+      this._letGo?.();
+      this._letGo = null;
+    }
     this._listeners.forEach((fn) => fn());
   }
 
@@ -147,6 +155,7 @@ class SavedSearches {
   }
 
   remove(id) {
+    const search = this._searches.get(id);
     this._searches = new Map(this._searches);
     this._searches.delete(id);
     this._unsaved.delete(id);
@@ -159,7 +168,15 @@ class SavedSearches {
     };
     this._queue.push(send, {
       resendWhenBack: isUnknownOutcome,
-      refused: (err) => notifyError(humanizeError(err, t('Failed to delete the search.'))),
+      refused: (err) => {
+        // It is still there, also when the list cannot be read again.
+        if (!this._searches.has(id)) this._searches = new Map(this._searches).set(id, search);
+        this._changed();
+        notifyError(
+          humanizeError(err, t('Try again in a moment.')),
+          t('“{name}” is not deleted', { name: search.name }),
+        );
+      },
       resync: async () => this._show(await this._store.list()),
     });
     this._changed();

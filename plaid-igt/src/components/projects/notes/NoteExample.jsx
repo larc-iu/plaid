@@ -58,7 +58,7 @@ export const NoteExample = ({
       current = false;
     };
   }, [documents, plan, doc]);
-  const matched = row && found ? matchedIn(row.sentence, found) : null;
+  const matched = row && found ? matchedIn(row.sentence, found, plan) : null;
 
   const mark = role && (
     <span className="text-xs font-medium text-foreground">{t(roleLabel(role))}</span>

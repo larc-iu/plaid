@@ -47,7 +47,15 @@ const show = async (doc, matched) => {
       sentence={doc.sentences[0]}
       fields={interlinearFields(doc.layerInfo)}
       dir={doc.textDirection}
-      matched={matched && new Map(Object.entries(matched).map(([id, f]) => [id, new Set(f)]))}
+      matched={
+        matched &&
+        new Map(
+          Object.entries(matched).map(([id, names]) => [
+            id,
+            { hit: true, elements: [0], fields: new Map(names.map((name) => [name, [0]])) },
+          ]),
+        )
+      }
     />,
   );
   return view.container.firstElementChild;

@@ -2,10 +2,14 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Pencil, Trash2 } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
+import { SearchInput } from '@ui/components/shared/list-search';
 import { LoadError } from '@ui/components/shared/LoadError.jsx';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { t } from '@ui/lib/i18n.js';
 import { SearchNameForm } from './SearchNameForm.jsx';
+
+/** The most searches listed without a box to filter them. */
+const UNFILTERED_MAX = 7;
 
 const renameId = (id) => `saved-search-rename-${id}`;
 const deleteId = (id) => `saved-search-delete-${id}`;
@@ -25,10 +29,18 @@ const RowButton = ({ icon: Icon, label, ...props }) => (
 
 /** A person's saved searches (SavedSearches), each a link to it by its name.
  * `hrefOf(search)` is its address, and `onOpen(search)` opens it here, which a
- * plain click does. `onRetryLoad` is given when they could not be read. */
-export const SavedSearchList = ({ saved, hrefOf, onOpen, onRetryLoad }) => {
+ * plain click does. `onRetryLoad` is given when they could not be read, and
+ * `onEmpty` is called when the last of them was deleted. */
+export const SavedSearchList = ({ saved, hrefOf, onOpen, onRetryLoad, onEmpty }) => {
   const confirm = useConfirm();
   const [renaming, setRenaming] = useState(null);
+  const [filter, setFilter] = useState('');
+  const filtered = saved.list.length > UNFILTERED_MAX;
+  const wanted = filtered ? filter.trim().normalize('NFC').toLowerCase() : '';
+  const shown = saved.list.filter(
+    ({ id, name, pattern }) =>
+      id === renaming || `${name}\n${pattern}`.normalize('NFC').toLowerCase().includes(wanted),
+  );
   const doneRenaming = (id) => {
     setRenaming(null);
     // The button is back in the row on the next frame.
@@ -43,11 +55,11 @@ export const SavedSearchList = ({ saved, hrefOf, onOpen, onRetryLoad }) => {
     });
     if (!ok) return;
     // The keyboard goes on to the next row, or the one before the last.
-    const { list } = saved;
-    const at = list.findIndex((s) => s.id === search.id);
-    const next = list[at + 1] ?? list[at - 1];
+    const at = shown.findIndex((s) => s.id === search.id);
+    const next = shown[at + 1] ?? shown[at - 1];
     saved.remove(search.id);
     if (next) setTimeout(() => document.getElementById(deleteId(next.id))?.focus());
+    else if (!saved.list.length) setTimeout(onEmpty);
   };
   const row = (search) => {
     const problem = saved.problemOf(search.id);
@@ -78,7 +90,8 @@ export const SavedSearchList = ({ saved, hrefOf, onOpen, onRetryLoad }) => {
             </Link>
             <code
               dir="ltr"
-              className="min-w-0 whitespace-pre-wrap break-words font-mono text-xs text-muted-foreground"
+              title={search.pattern}
+              className="line-clamp-2 min-w-0 whitespace-pre-wrap break-words font-mono text-xs text-muted-foreground"
             >
               {search.pattern}
             </code>
@@ -107,7 +120,18 @@ export const SavedSearchList = ({ saved, hrefOf, onOpen, onRetryLoad }) => {
       {onRetryLoad && (
         <LoadError onRetry={onRetryLoad}>{t('Failed to load the saved searches.')}</LoadError>
       )}
-      <ul className="flex flex-col gap-1">{saved.list.map(row)}</ul>
+      {filtered && (
+        <SearchInput
+          className="max-w-sm"
+          placeholder={t('Search saved searches…')}
+          value={filter}
+          onChange={setFilter}
+        />
+      )}
+      {filtered && !shown.length && (
+        <p className="text-sm text-muted-foreground">{t('No saved searches match.')}</p>
+      )}
+      <ul className="flex max-h-80 flex-col gap-1 overflow-y-auto">{shown.map(row)}</ul>
     </div>
   );
 };

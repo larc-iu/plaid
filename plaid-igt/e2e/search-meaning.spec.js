@@ -7,9 +7,11 @@ import {
   compileSearch,
   countByKeys,
   countResults,
+  findMarks,
   findResults,
   searchTarget,
 } from '../src/search/index.js';
+import { unitsOf } from '../src/search/check.js';
 import { parse } from '../src/search/parser.js';
 
 // What search patterns mean, against core itself: each compiled pattern finds
@@ -30,15 +32,29 @@ test.afterAll(async () => {
   if (corpus) await client.projects.delete(corpus.projectId);
 });
 
+/** Every token marked in the hits, with each element of the pattern it matched,
+ * as readByHand has them, or null for results of two units. */
+const markedTokens = (plan, results, marks) => {
+  const { units, placed, elements } = plan;
+  const pairs = new Set();
+  const add = (id, i) => pairs.add(`${id} ${elements[i].start}`);
+  for (const ids of results)
+    ids.forEach((id, k) => {
+      const own = Object.values(placed[k]);
+      if (units.length === 1 && own.length) add(id, own[0]);
+      else if (units.length === 1) expect(marks.has(id)).toBe(true);
+    });
+  for (const [id, own] of marks) for (const i of own) add(id, i);
+  return units.length === 1 ? [...pairs].sort() : null;
+};
+
 const answer = async (pattern, { target, documents } = corpus) => {
   const plan = compileSearch(pattern, target, { limits });
-  const [counts, found] = await Promise.all([
+  const documentIds = documents.map((d) => d.id);
+  const [counts, found, marks] = await Promise.all([
     countResults(client, plan),
-    findResults(
-      client,
-      plan,
-      documents.map((d) => d.id),
-    ),
+    findResults(client, plan, documentIds),
+    findMarks(client, plan, documentIds),
   ]);
   const rows = plan.kind === 'values' ? (await countByKeys(client, plan)).rows : null;
   const ids = [...found.byDoc.values()].flat().map((r) => r.join(' '));
@@ -47,18 +63,22 @@ const answer = async (pattern, { target, documents } = corpus) => {
     sentences: counts.sentences,
     byDoc: Object.fromEntries(counts.byDoc),
     results: [...new Set(ids)].sort(),
+    matched: markedTokens(plan, [...found.byDoc.values()].flat(), marks),
     rows: rows && rows.map((r) => [r.values.map((v) => v.id ?? v), r.count]).sort(),
   };
 };
+// A choice between words and morphemes, whose results do not say which they are.
+const isOfTwoUnits = (seq) => unitsOf(seq).length > 1;
 const byHand = (pattern) => {
   const tree = parse(pattern);
   const read = readByHand(tree, corpus.documents);
-  const ofSentences = tree.seq.items[0].unit === 's';
+  const ofSentences = unitsOf(tree.seq)[0] === 's';
   return {
     total: read.total,
     sentences: ofSentences ? null : read.sentences,
     byDoc: Object.fromEntries(read.byDoc),
     results: [...read.results].sort(),
+    matched: isOfTwoUnits(tree.seq) ? null : [...read.matched].sort(),
     rows: tree.output?.keys.length ? read.rows.sort() : null,
   };
 };
@@ -98,6 +118,14 @@ for (const pattern of [
   '( w[]@a | m[]@a ) count by a.form',
   'w{ m[]{2}@a } count by a.form',
   's{ w[]{2}@a } where a.form = a.form',
+  // What is marked: later copies, a run, one that may be absent, and items in
+  // items, but nothing between two items with `..`.
+  's{ m[gloss="-NEG"], w[form=/k/], !m[gloss="dog"] }',
+  's{ w[form]{ m[gloss] m[] } }',
+  'w[form=/a/] w[form=/k/]+',
+  's{ w[form=/a/] w[form=/k/]* .. w[form]? w[`Part of Speech`] }',
+  '( s{ w[`Part of Speech`="v"] } | s{ m[gloss="-PST"] } )',
+  's{ m[]@a, m[]@b } where a.gloss != b.gloss',
 ]) {
   test(`counts each outermost thing once: ${pattern}`, async () => {
     const got = await answer(pattern);

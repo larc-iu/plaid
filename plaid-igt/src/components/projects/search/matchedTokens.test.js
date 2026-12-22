@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { askedOf, matchedIn } from './matchedTokens.js';
 
-const named = (unit, name) => ({ [unit]: { fields: [{ id: name, name }] } });
+const element = (unit, name) => ({ unit, fields: [{ id: name, name }] });
+// A plan for a pattern of these elements side by side.
+const planOf = (...elements) => ({
+  elements,
+  shows: elements.map((e) => ({ [e.unit]: e })),
+  placed: elements.map((e, i) => ({ [e.unit]: i })),
+});
 const sentence = {
   id: 's',
   tokens: [
@@ -10,28 +16,45 @@ const sentence = {
     { id: 'w3', morphemes: [] },
   ],
 };
-const found = (plan, results) =>
-  [...matchedIn(sentence, askedOf(plan, results))].map(([id, fields]) => [id, [...fields]]);
+const found = (plan, results, marks) =>
+  [...matchedIn(sentence, askedOf(plan, results, marks), plan)].map(([id, m]) => [
+    id,
+    m.elements,
+    Object.fromEntries(m.fields),
+  ]);
 
-describe('the tokens a search found in a sentence', () => {
-  it('are those of its results, in reading order, with the fields asked of each', () => {
-    const plan = { shows: [named('w', 'POS'), named('m', 'Gloss')] };
+describe('the tokens a search matched in a sentence', () => {
+  it('are in reading order, with the elements and the fields asked of each', () => {
+    const plan = planOf(element('w', 'POS'), element('m', 'Gloss'));
     expect(found(plan, [['w3', 'm1']])).toEqual([
-      ['m1', ['Gloss']],
-      ['w3', ['POS']],
+      ['m1', [1], { Gloss: [1] }],
+      ['w3', [0], { POS: [0] }],
     ]);
   });
 
-  it('have the fields of every place they matched in', () => {
-    const plan = { shows: [named('w', 'POS'), named('w', 'Tone')] };
+  it('have the elements of every place they matched in', () => {
+    const plan = planOf(element('w', 'POS'), element('w', 'Tone'));
     const results = [
       ['w1', 'w2'],
       ['w2', 'w3'],
     ];
     expect(found(plan, results)).toEqual([
-      ['w1', ['POS']],
-      ['w2', ['Tone', 'POS']],
-      ['w3', ['Tone']],
+      ['w1', [0], { POS: [0] }],
+      ['w2', [0, 1], { POS: [0], Tone: [1] }],
+      ['w3', [1], { Tone: [1] }],
     ]);
+  });
+
+  it('are those marked too, in a sentence with a result', () => {
+    const plan = {
+      ...planOf(element('s', 'Translation')),
+      elements: [element('s', 'Translation'), element('w', 'POS'), element('w', 'POS')],
+    };
+    const marks = new Map([['w2', new Set([2, 1])]]);
+    expect(found(plan, [['s']], marks)).toEqual([
+      ['s', [0], { Translation: [0] }],
+      ['w2', [1, 2], { POS: [1, 2] }],
+    ]);
+    expect(found(plan, [], marks)).toEqual([]);
   });
 });

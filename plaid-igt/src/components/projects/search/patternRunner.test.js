@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildRawDoc } from '@/domain/test-helpers.js';
 import { readLayerIds } from '@/domain/documentReads';
 import { getIgtLayerInfo } from '@/domain/layerInfo.js';
@@ -35,16 +35,22 @@ const project = { id: 'proj-1', vocabs: [], textLayers: rawDoc('x').textLayers }
 const layerInfo = getIgtLayerInfo(project);
 
 // `counts` is { docId: n } as the count by document answers it, `sentences`
-// how many they are in, and `ids(docId)` the results found in a document.
-const client = ({ counts, sentences = 1, ids = () => [['w-2']], groups = [] }) => {
-  const asked = { reads: [], layers: [], finds: 0 };
+// how many they are in, `ids(docId)` the results found in a document, and
+// `marks` what each further item of the pattern matched there, or a promise.
+const client = ({ counts, sentences = 1, ids = () => [['w-2']], groups = [], marks = [] }) => {
+  const asked = { reads: [], layers: [], finds: 0, marks: 0 };
   return {
     asked,
     server: { limits: async () => ({}) },
     query: async (q) => {
       if (q.find) {
-        asked.finds += 1;
         const docs = q.where.at(-1)[2].doc;
+        if (!q.find[1].startsWith('?r')) {
+          asked.marks += 1;
+          const tokens = await marks[asked.marks - 1];
+          return { results: docs.flatMap((d) => tokens.map((id) => [d, id])) };
+        }
+        asked.finds += 1;
         return { results: docs.flatMap((d) => ids(d).map((r) => [d, ...r])) };
       }
       if (!q.return.group.length) return { results: [[sentences]] };
@@ -70,7 +76,9 @@ describe('the hits of a pattern', () => {
     expect(row).toMatchObject({ sentenceId: 's-1', sentenceIndex: 0, dir: 'ltr' });
     expect(row.sentence.annotations.Translation.value).toBe('le chat');
     return {
-      matched: Object.fromEntries([...row.matched].map(([id, fields]) => [id, [...fields]])),
+      matched: Object.fromEntries(
+        [...row.matched].map(([id, { fields }]) => [id, [...fields.keys()]]),
+      ),
       hitBegin: row.hitBegin,
     };
   };
@@ -106,7 +114,42 @@ describe('the hits of a pattern', () => {
     expect(Object.keys(row.matched)).toEqual(['w-1', 'w-2', 'w-3']);
   });
 
-  it('keep the first five hundred tokens of a document, in reading order', async () => {
+  // A sentence is found whole. The words are what was looked for in it.
+  it('name what the items inside a sentence matched, and which of them', async () => {
+    const found = { counts: { d1: 1 }, ids: () => [['s-1']] };
+    const c = client({ ...found, marks: [['m-2'], ['w-1']] });
+    const { groups, elements } = await run(c, 's{ m[Gloss="chat"], w[POS="D"] }');
+    const [row] = groups[0].rows;
+    expect([...row.matched].map(([id, m]) => [id, m.elements])).toEqual([
+      ['s-1', [0]],
+      ['w-1', [2]],
+      ['m-2', [1]],
+    ]);
+    expect(row.hitBegin).toBe(0);
+    expect(elements.map((e) => e.unit)).toEqual(['s', 'm', 'w']);
+  });
+
+  it('are shown before marks that take long, and without marks that fail', async () => {
+    let answer;
+    const slow = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const found = { counts: { d1: 1 }, ids: () => [['s-1']] };
+    const result = await run(client({ ...found, marks: [slow] }), 's{ w[POS="D"] }');
+    const keys = (groups) => [...groups[0].rows[0].matched.keys()];
+    expect(keys(result.groups)).toEqual(['s-1']);
+    answer(['w-1']);
+    expect(keys(await result.marked)).toEqual(['s-1', 'w-1']);
+
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failed = Promise.reject(new Error('timeout'));
+    const without = await run(client({ ...found, marks: [failed] }), 's{ w[POS="D"] }');
+    expect(keys(without.groups)).toEqual(['s-1']);
+    expect(logged).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
+  });
+
+  it('keep the sentences of the first five hundred tokens of a document', async () => {
     const body = Array.from({ length: 300 }, () => 'ka ka').join(' ');
     const words = Array.from({ length: 600 }, (_, i) => ({
       id: `w${i}`,
@@ -123,7 +166,7 @@ describe('the hits of a pattern', () => {
     const { groups } = await run(c, 'w[]');
     expect(groups[0].capped).toBe(true);
     expect(groups[0].rows.flatMap((r) => [...r.matched.keys()])).toEqual(
-      words.slice(0, 500).map((w) => w.id),
+      words.slice(0, 501).map((w) => w.id),
     );
   });
 

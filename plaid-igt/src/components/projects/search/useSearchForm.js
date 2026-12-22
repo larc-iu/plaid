@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formPattern, joinsFor, settledJoins } from '@/search/index.js';
+import { formOf, formPattern, joinsFor, settledJoins } from '@/search/index.js';
 import { MATCH_TYPES } from './searchQueries.js';
 
 /** A form's rows as an address or a saved search keeps them, each place by its
@@ -13,7 +13,7 @@ export const keptRows = (rows) =>
   })) ?? null;
 
 /** The rows kept so, or [] when they are none that can be read. */
-export const rowsOf = (kept, domains) => {
+const rowsOf = (kept, domains) => {
   const rows = (kept ?? []).map(({ text, match, in: place, join }, i) => ({
     text,
     matchType: MATCH_TYPES.find((m) => m.id === match)?.id,
@@ -30,13 +30,31 @@ export const rowsOf = (kept, domains) => {
 // from the second row on.
 const KEYS = ['text', 'match', 'in', 'join'];
 
-/** The rows an address holds, or [] when it holds none that can be read. */
-export const rowsIn = (params, domains) => {
+/** The rows an address holds, as keptRows gives them. */
+export const rowsIn = (params) => {
   const [texts, matches, places, joins] = KEYS.map((key) => params.getAll(key));
-  return rowsOf(
-    texts.map((text, i) => ({ text, match: matches[i], in: places[i], join: joins[i - 1] })),
-    domains,
-  );
+  return texts.map((text, i) => ({
+    text,
+    match: matches[i],
+    in: places[i],
+    join: joins[i - 1],
+  }));
+};
+
+const given = (row) => Object.fromEntries(Object.entries(row).filter(([, v]) => v));
+
+/** The form that wrote `pattern` (formOf) from what an address or a saved search
+ * keeps: `kept` rows, or its `text` alone, which goes with any match and place
+ * that write the pattern. */
+export const formFrom = (pattern, kept, domains) => {
+  const [only] = kept ?? [];
+  if (kept?.length !== 1 || (only.match && only.in)) return formOf(pattern, rowsOf(kept, domains));
+  for (const { id: match } of MATCH_TYPES)
+    for (const { id } of domains) {
+      const found = formOf(pattern, rowsOf([{ match, in: id, ...given(only) }], domains));
+      if (found) return found;
+    }
+  return null;
 };
 
 /** Puts kept rows in an address, or takes them out for none. */
@@ -52,7 +70,8 @@ export const putRows = (params, kept) => {
  * for them (formPattern), '' while a row has no text. It does not read a
  * pattern back. It starts with one empty row, or with `opened`, the rows that
  * wrote one (formOf), and `show(rows)` fills it in with others, or with one
- * empty row for null.
+ * empty row for null. `reset` is the rows, by index, whose join the last change
+ * set, since the one chosen could no longer stand.
  */
 export const useSearchForm = (domains, opened = null) => {
   // A row holds its place by id, since the project is read again under it.
@@ -69,12 +88,19 @@ export const useSearchForm = (domains, opened = null) => {
   });
   const [kept, setKept] = useState(() => (opened ?? [empty()]).map(held));
   const rows = kept.map(placed);
-  const keep = (next) => setKept((domains.length ? settledJoins(next) : next).map(held));
+  // The rows whose join the last change to the form set, by index.
+  const [reset, setReset] = useState([]);
+  const keep = (next) => {
+    const settled = domains.length ? settledJoins(next) : next;
+    setReset(settled.flatMap((row, i) => (i && row.join !== next[i].join ? [i] : [])));
+    setKept(settled.map(held));
+  };
   const filled = rows.every((row) => row.text.trim() && row.domain);
   return {
     domains,
     rows,
     filled,
+    reset,
     written: (values = false) => (filled ? formPattern(rows, { values }) : ''),
     set: (i, change) => keep(rows.map((row, k) => (k === i ? { ...row, ...change } : row))),
     /** A row under the last, for the same place. */

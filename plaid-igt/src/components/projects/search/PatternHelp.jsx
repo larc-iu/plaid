@@ -37,6 +37,11 @@ const EXAMPLES = [
     ({ m }) => m && `m[${m}="NEG"] .. m[${m}="DECL"]`,
   ],
   [msg('Two morphemes in order in one word'), ({ m }) => m && `w{ m[${m}="PL"] .. m[${m}="ACC"] }`],
+  [msg('Two morphemes side by side in one word'), ({ m }) => m && `m[${m}="PL"] m[${m}="ACC"]`],
+  [
+    msg('Last morpheme of a word and first of the next'),
+    ({ m }) => m && `w{ m[${m}="ACC"] $ } w{ ^ m[${m}="NEG"] }`,
+  ],
   [msg('First morpheme of a word'), ({ m }) => m && `w{ ^ m[${m}="NEG"] }`],
   [msg('Last word of a sentence'), ({ w }) => w && `s{ w[${w}="v"] $ }`],
   [msg('Last word filled in with another value'), ({ w }) => w && `s{ w[${w}!="v"] $ }`],
@@ -95,8 +100,14 @@ const SYNTAX = [
     },
   ],
   [
-    msg('{next}: directly after. {later}: later in the same sentence'),
+    msg(
+      '{next}: directly after, morphemes in the same word. {later}: later in the same sentence, in any word',
+    ),
     { next: 'm[] m[]', later: 'm[] .. m[]' },
+  ],
+  [
+    msg('{across}: the last morpheme of a word and the first of the next'),
+    { across: 'w{ m[...] $ } w{ ^ m[...] }' },
   ],
   [
     msg('{body}: a word that holds a morpheme. Commas separate parts found in any order'),
@@ -152,7 +163,8 @@ export const PatternHelp = ({
   };
   const closeSaved = () => {
     setOpen(null);
-    savedToggle.current.focus();
+    // Gone with the last saved search.
+    savedToggle.current?.focus();
   };
   const examples = useMemo(() => {
     const first = (scope) => {

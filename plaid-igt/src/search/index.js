@@ -7,15 +7,15 @@ export { SearchPatternError } from './errors.js';
 export { searchTarget } from './target.js';
 export {
   countedPlaces,
+  formElements,
   formOf,
   formPattern,
-  inOneWord,
   joinsFor,
   placeFields,
   settledJoins,
   simplePattern,
 } from './simple.js';
 export { targetChoices } from './targets.js';
-export { countByKeys, countResults, findResults, findTargets } from './run.js';
+export { countByKeys, countResults, findMarks, findResults, findTargets } from './run.js';
 export { completionAt, narrowed, valueOption } from './complete.js';
 export { refinePattern } from './refine.js';

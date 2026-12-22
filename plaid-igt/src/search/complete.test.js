@@ -67,6 +67,18 @@ describe('what is offered at the caret', () => {
     expect(offered('m[GL|')).toEqual(['gloss', '`Gloss (en)`']);
     expect(offered('m[`Gloss (|')).toEqual(['`Gloss (en)`']);
     expect(offered('m[entry|')).toEqual([]);
+    // By any part of the name, one that starts with it first.
+    const named = {
+      m: [
+        { id: 'a', name: 'Gloss (en)' },
+        { id: 'b', name: 'English' },
+      ],
+    };
+    expect(offered('m[en|', { ...target, fields: { ...target.fields, ...named } })).toEqual([
+      'English',
+      'entry',
+      '`Gloss (en)`',
+    ]);
     expect(at('m[gl|oss="x"]').replaces).toBe('gloss');
     expect(at('m[`Gl|').replaces).toBe('`Gl');
   });

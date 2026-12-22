@@ -99,7 +99,13 @@ const Morphemes = ({ word, rows, matched }) => {
               {forms[i]}
             </Line>
             {fieldLines.map(({ name, cells }) => (
-              <Line key={name} field={name} look={VALUE} hit={asked?.has(name)} {...cells[i]}>
+              <Line
+                key={name}
+                field={name}
+                look={VALUE}
+                hit={asked?.fields.has(name)}
+                {...cells[i]}
+              >
                 {cells[i].value &&
                   glossed(
                     cells[i].value,
@@ -148,7 +154,7 @@ const Word = ({ unit: { token: word, before, after }, rows, matched }) => {
         </Line>
       ))}
       {rows.wordFields.map((name) => (
-        <Line key={name} field={name} look={VALUE} hit={asked?.has(name)}>
+        <Line key={name} field={name} look={VALUE} hit={asked?.fields.has(name)}>
           {word.annotations?.[name]?.value && glossed(word.annotations[name].value)}
         </Line>
       ))}
@@ -173,7 +179,9 @@ export const InterlinearSentence = memo(({ sentence, fields, dir, matched }) => 
   const words = sentence.tokens || [];
   const morphemes = words.flatMap((w) => w.morphemes || []);
   const filled = (names, on) =>
-    names.filter((n) => on.some((x) => x.annotations?.[n]?.value || matched?.get(x.id)?.has(n)));
+    names.filter((n) =>
+      on.some((x) => x.annotations?.[n]?.value || matched?.get(x.id)?.fields.has(n)),
+    );
   const rows = {
     orthographies: fields.orthographies.filter((n) => words.some((w) => w.orthographies?.[n])),
     wordFields: filled(fields.wordFields, words),
@@ -213,7 +221,7 @@ export const InterlinearSentence = memo(({ sentence, fields, dir, matched }) => 
       </div>
       {filled(fields.sentFields, [sentence]).map((name) => {
         const value = sentence.annotations?.[name]?.value;
-        const hit = matched?.get(sentence.id)?.has(name);
+        const hit = matched?.get(sentence.id)?.fields.has(name);
         return (
           <Fragment key={name}>
             <Label>{name}</Label>

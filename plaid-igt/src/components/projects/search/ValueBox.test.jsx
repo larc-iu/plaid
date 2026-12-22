@@ -102,6 +102,23 @@ describe('the values listed under a row', () => {
     await view.unmount();
   });
 
+  it('stay through the Escape that ends an input method’s composition', async () => {
+    const view = await renderComponent(<Rows rows={[{ domain: gloss, matchType: 'exact' }]} />);
+    await type(view, 'n');
+    // This DOM leaves isComposing out of the events it makes.
+    const escape = (isComposing) =>
+      view.step(() => {
+        const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+        Object.defineProperty(e, 'isComposing', { value: isComposing });
+        box().dispatchEvent(e);
+      });
+    await escape(true);
+    expect(options()).toHaveLength(2);
+    await escape(false);
+    expect(options()).toEqual([]);
+    await view.unmount();
+  });
+
   it('are asked for once for all the rows, an entry’s for words and morphemes', async () => {
     const rows = [gloss, gloss, lexicon].map((domain) => ({ domain, matchType: 'exact' }));
     const view = await renderComponent(<Rows rows={rows} />);

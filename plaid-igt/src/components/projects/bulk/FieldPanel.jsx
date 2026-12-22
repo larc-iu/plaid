@@ -343,6 +343,8 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
           placeholder={t('Text to find')}
         />
         <PatternBox
+          // The values it lists are read again once a change has landed.
+          key={plan?.rows.filter((x) => x.applied).length ?? 0}
           value={pattern}
           onChange={editPattern}
           onRun={preview}

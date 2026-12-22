@@ -162,7 +162,7 @@ export const hitSentences = (client, documents, { plan, byDoc }) => {
         ]);
         docs.forEach((doc, i) => {
           (doc?.sentences || []).forEach((sentence, index) => {
-            const matched = matchedIn(sentence, found.get(ids[i]));
+            const matched = matchedIn(sentence, found.get(ids[i]), plan);
             if (matched.size) ready.push({ doc, sentence, index, matched });
           });
         });

@@ -1122,7 +1122,7 @@ A regular expression is read the same way in Search, in Bulk Edit, in a vocabula
 
 Results come in two views:
 
-* **Hits** lists the sentences with a match, grouped by document. Each shows its words, morphemes, and annotations in columns with the matches highlighted, and its translation. Click one to open that sentence in the Analyze tab.
+* **Hits** lists the sentences with a match, grouped by document. Each shows its words, morphemes, and annotations in columns, and its translation. Everything that the search matched is highlighted, also inside a sentence that was searched for as a whole. Click one to open that sentence in the Analyze tab.
 * **Frequencies** counts the distinct matching values instead. This is how you see every gloss a suffix has been given, or every spelling a word has had.
 
 As you type, the values the project has there are listed under the box, the most frequent first, each with its count.
@@ -1131,14 +1131,17 @@ With none highlighted, **Enter** searches for the text as typed.
 
 **Add row** adds a second text, with its own match and place, and a menu that says how it stands to the row above:
 
-* **directly followed by** and **later in the same sentence** find the two in that order. Both are words or both are morphemes.
-* **later in the same word** finds two morphemes in that order in one word. Among rows joined so, **directly followed by** reads **next in the same word**.
+* **directly followed by** finds the two side by side, two words or two morphemes. The two morphemes are in one word.
+* **directly followed by, in the next word** finds the last morpheme of a word and the first of the next.
+* **later in the same word** finds two morphemes in that order in one word.
+* **later in the same sentence** finds the two in that order, two words or two morphemes, and the morphemes may be in different words.
 * **in the same sentence** finds sentences with both, in any order.
 * **in a sentence with no** finds sentences with the row above and without this one.
 
 The menu lists only what is possible for the two places.
 When a place changes and the choice is no longer possible, it becomes **in the same sentence**.
-**Search** is off until every row has a text.
+The menu is outlined when a change elsewhere in the form set it.
+**Search** needs a text in every row, and goes to the first one that has none.
 **Frequencies** of several rows has a column for each row, except those a sentence is to be without.
 
 A search is **Simple** or **Advanced**, chosen at the top left.
@@ -1176,6 +1179,12 @@ These assume fields named Gloss, POS and Translation:
 | `w{ m[gloss="PL"] .. m[gloss="ACC"] }`
 | words with a plural and a later accusative
 
+| `m[gloss="PL"] m[gloss="ACC"]`
+| a plural and an accusative side by side in one word
+
+| `w{ m[gloss="ACC"] $ } w{ ^ m[gloss="NEG"] }`
+| a word that ends in an accusative before one that begins with a negative
+
 | `w{ ^ m[gloss="NEG"] }`
 | words whose first morpheme is a negative
 
@@ -1204,7 +1213,7 @@ These assume fields named Gloss, POS and Translation:
 A list under the caret completes the pattern as you type:
 
 * After `[`, `&` or `|`, the fields of the word, morpheme, or sentence.
-* After `=` or `!=`, the values the field has in the project, the most frequent first, each with its count. Typing narrows them to those with that text anywhere in them, with or without the opening quote, and puts a value that is exactly that text first. The list shows 50 at a time and says how many more there are.
+* After `=` or `!=`, the values the field has in the project, the most frequent first, each with its count. Typing narrows them to those with that text anywhere in them, as it does the fields, with or without the opening quote, and puts a value that is exactly that text first. The list shows 50 at a time and says how many more there are.
 * Where a word, morpheme, or sentence can start, `s`, `w` and `m`.
 * After `.prov =`, the five states. After `count by` and in `where`, the names given with `@` and their fields, and the fields of documents.
 
@@ -3415,10 +3424,13 @@ Units together:
 | Written | Meaning
 
 | `m[] m[]`
-| One directly after the other, across a word boundary too.
+| One directly after the other in the same word. `m[]{4}` is four in a row in one word. Words side by side are `w[] w[]`.
+
+| `w{ m[] $ } w{ ^ m[] }`
+| The last morpheme of a word and the first of the next.
 
 | `m[] .. m[]`
-| Later in the same sentence, or in the same word inside `w{ }`.
+| Later in the same sentence, in any word, or in the same word inside `w{ }`.
 
 | `w{ m[] }`
 | A word that holds a morpheme. Commas separate parts found in any order.
