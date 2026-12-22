@@ -1379,6 +1379,13 @@ Searches and examples that belong to no claim yet go under **Loose evidence**, w
 **Move to claim** puts one under a claim and gives it a role.
 A search takes its pinned examples with it.
 
+== Files
+
+**Add file** keeps the text of a paper, a style guide or a questionnaire with the note.
+The kinds and limits are those of a file attached to an assistant message (see <<_files_and_pdfs>>), with at most 5 files a note.
+The text is kept and not the file itself, so a PDF cannot be downloaded again.
+Deleting a note deletes its files.
+
 == Copying a note
 
 **Copy** at the top of a note copies all its claims, and the copy button of a claim copies that claim alone.
