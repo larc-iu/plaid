@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
@@ -40,9 +40,13 @@ export const ProjectNotes = ({ project, projectId, client, userId }) => {
     return () => book.flush();
   }, [load, book]);
 
-  // An address opened for a note made in another tab since.
+  // The list reads the notes again, for one changed in another tab since, and
+  // so does an address opened for a note made there. The first read is above.
+  const shown = useRef(noteId);
   useEffect(() => {
-    if (noteId && book.notes && !book.note(noteId)) load();
+    if (shown.current === noteId) return;
+    shown.current = noteId;
+    if (!noteId || !book.note(noteId)) load();
   }, [noteId, book, load]);
   // Once more on coming back to the tab, and when this one is signed in again.
   const signIn = useSignInAgain();

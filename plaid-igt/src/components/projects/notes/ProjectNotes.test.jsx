@@ -98,6 +98,18 @@ describe('the Grammar notes tab', () => {
     expect(view.text()).not.toContain('Negation');
   });
 
+  it('reads the notes again when the list opens, for one changed in another tab', async () => {
+    const view = await mount(note());
+    view.held.set(`ann igt:grammar-note:p1:${NOTE}`, note({ title: 'Changed elsewhere' }));
+    const back = view.container.querySelector('a[href$="tab=notes"]');
+    await view.step(() => back.click());
+    await view.settle();
+    await view.settle();
+    expect(view.text()).toContain('Changed elsewhere');
+    expect(view.text()).not.toContain('Negation');
+    await view.unmount();
+  });
+
   it('shows each count with its unit, and the counterexamples beside the evidence', async () => {
     countPattern.mockImplementation(async (_c, _p, _l, pattern) =>
       pattern === 'w[]' ? count(2440, 'w') : count(1, null),

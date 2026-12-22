@@ -503,6 +503,13 @@ test('a note open in two tabs is not written over by the older one', async ({ pa
   await saved(older);
   expect(await storedClaims('Two tabs')).toEqual(['First claim', 'Now from the older tab']);
 
+  // The list reads the notes again, so the note opens as it is now.
+  await page.goBack();
+  await page.getByRole('link', { name: 'Two tabs' }).click();
+  await expect(page.getByLabel('Claim', { exact: true }).last()).toHaveValue(
+    'Now from the older tab',
+  );
+
   // Deleted in one, it does not come back from the other.
   await page.reload();
   await page.getByRole('button', { name: 'Delete', exact: true }).first().click();
