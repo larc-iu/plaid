@@ -26,3 +26,17 @@
     box-shadow: inset 0 0 0 2px hsl(var(--ring));
   }
 }
+
+/* The search box paints its own syntax colors (patternSyntax.js emits an HTML
+   string rather than utility classes), so they are named here: the cloth's
+   dyes for the kinds, as ud's Grew box has them, and the theme's muted ink
+   for the quiet ones. Never violet or amber, a machine's and a contributor's
+   on every value. */
+:root {
+  --pattern-unit: var(--plaid-dye-indigo);
+  --pattern-word: var(--plaid-dye-green);
+  --pattern-value: var(--plaid-dye-madder);
+  --pattern-number: var(--plaid-dye-olive);
+  --pattern-operator: var(--plaid-dye-navy);
+  --pattern-quiet: hsl(var(--muted-foreground));
+}

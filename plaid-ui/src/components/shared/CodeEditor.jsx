@@ -1,9 +1,11 @@
 import { useRef } from 'react';
-import { isImeKey } from '@ui/lib/chords.js';
+import { isImeKey } from '../../lib/chords.js';
 
 // A textarea with syntax highlighting behind it: the text is painted once by
 // `highlight` into a <pre>, and a transparent textarea sits exactly on top so
 // the caret, selection, spellcheck and IME are all the browser's own.
+//
+// The one code box of the apps: ud's Grew queries and igt's search patterns.
 //
 // This replaces react-simple-code-editor, which did the same thing but is
 // CommonJS, unmaintained, and declares no React 19 support. Vite 8's dependency

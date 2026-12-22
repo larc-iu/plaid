@@ -16,7 +16,7 @@ import { queueTagsetValuesAdd, tagsetsWithValues } from '@/domain/tagsetsSave';
 import { fieldsOutOfForce, igtFields } from '@/domain/igtConstraints';
 import { putRulesInForce } from '../settings/putRulesInForce.js';
 import { ZERO_MORPH, looksLikeZeroMorph } from '@/domain/zeroMorph';
-import { freqQueries, metadataHitsQuery, searchDomains } from '../search/searchQueries.js';
+import { metadataHitsQuery, searchDomains, writtenFormsQuery } from '../search/searchQueries.js';
 import { runHitsSearch } from '../search/searchRunner.js';
 import { listedCount, locateFailing } from './locateFailing.js';
 import { findDoubles } from '@/domain/doubles';
@@ -37,10 +37,6 @@ import { msg, t, tx } from '@ui/lib/i18n.js';
 // the field's whole value inventory ([value, count]) and the diff against the
 // tagset happens here, so nothing loads a document until you click into a
 // specific value and ask where it is.
-
-// Every span in a layer regardless of value: the REGEXP UDF matches on
-// contains, so "." means "has at least one character".
-const ANY_VALUE = { regex: '.' };
 
 // Documents whose metadata field holds this value, shaped like a hit search so
 // one renderer handles both.
@@ -322,12 +318,9 @@ export const ProjectValidation = ({ project, projectId, client, onProjectUpdate 
         setZeros([]);
         return;
       }
-      const res = await Promise.all(
-        freqQueries(morphemes.domain, ANY_VALUE).map((q) => client.query(q)),
-      );
+      const forms = await client.query(writtenFormsQuery(morphemes.domain));
       setZeros(
-        res
-          .flatMap((r) => r?.results || [])
+        (forms?.results || [])
           .filter(([v]) => typeof v === 'string' && looksLikeZeroMorph(v))
           .map(([value, n]) => ({ value, count: n || 0 })),
       );

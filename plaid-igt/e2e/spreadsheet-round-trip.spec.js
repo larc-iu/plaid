@@ -43,9 +43,9 @@ test.afterAll(async () => {
   if (projectId) await client.projects.delete(projectId).catch(() => {});
 });
 
-// The search for `kai`, in the URL so the tab runs it on arrival.
-const searchAt = (mode = '') =>
-  `/#/projects/${projectId}?tab=search&q=kai&match=exact&in=words${mode ? `&mode=${mode}` : ''}`;
+// A search in the URL, which the tab runs on arrival.
+const searchAt = (pattern) =>
+  `/#/projects/${projectId}?tab=search&q=${encodeURIComponent(pattern)}`;
 
 const download = async (page) => {
   const [file] = await Promise.all([
@@ -63,11 +63,13 @@ const toCsv = (rows) =>
 
 test('hits go out to a file and come back into the words', async ({ page }, testInfo) => {
   await seedAuth(page);
-  await page.goto(searchAt());
-  await expect(page.getByText('2 hits in 1 document')).toBeVisible({ timeout: 20_000 });
+  await page.goto(searchAt('w[form="kai"]'));
+  await expect(page.getByText('2 hits in 1 sentence in 1 document')).toBeVisible({
+    timeout: 20_000,
+  });
 
   const out = await download(page);
-  expect(out.name).toBe('hits Words exact kai.csv');
+  expect(out.name).toBe('hits w[form= kai ].csv');
   expect(out.text.startsWith(BOM)).toBe(true);
   const [header, ...rows] = parseDelimited(out.text, ',').map((r) => r.cells);
   expect(header.slice(-3)).toEqual(['Plaid ID', 'Document ID', 'Check']);
@@ -109,11 +111,11 @@ test('hits go out to a file and come back into the words', async ({ page }, test
 
 test('the frequency table goes out to a file', async ({ page }) => {
   await seedAuth(page);
-  await page.goto(searchAt('freq'));
+  await page.goto(searchAt('w[form="kai"]@a count by a.form'));
   await expect(page.getByText('1 distinct value · 2 total occurrences')).toBeVisible({
     timeout: 20_000,
   });
   const out = await download(page);
-  expect(out.name).toBe('frequencies Words exact kai.csv');
+  expect(out.name).toBe('frequencies w[form= kai ]@a count by a.form.csv');
   expect(out.text).toBe(`${BOM}Value,Count\r\nkai,2\r\n`);
 });

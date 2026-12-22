@@ -1,0 +1,80 @@
+import { Button } from '@ui/components/ui/button';
+import { CodeEditor } from '@ui/components/shared/CodeEditor.jsx';
+import { Notice } from '@ui/components/shared/Notice.jsx';
+import { isEnter } from '@ui/lib/chords.js';
+import { t } from '@ui/lib/i18n.js';
+import { highlightPattern } from './patternSyntax.js';
+
+// Every metric that decides where a glyph lands, for both of CodeEditor's
+// layers.
+const EDITOR_STYLE = {
+  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+  fontSize: 13,
+  lineHeight: 1.5,
+  minHeight: 60,
+};
+
+/** The search pattern, its Run button, and what is wrong with it. `error` is
+ * { message } and, for one in the pattern, { line, col, sourceLine }. */
+export const PatternBox = ({ value, onChange, onRun, busy, error }) => (
+  <div className="flex flex-col gap-2">
+    <label htmlFor="search-pattern" className="text-sm font-medium">
+      {t('Pattern')}
+    </label>
+    {/* A pattern is a format and reads one way in any project. */}
+    <div
+      dir="ltr"
+      className="max-h-60 overflow-auto rounded-md border bg-background focus-within:ring-1 focus-within:ring-ring"
+    >
+      <CodeEditor
+        value={value}
+        onValueChange={onChange}
+        highlight={highlightPattern}
+        onKeyDown={(e) => {
+          if (isEnter(e) && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            onRun();
+          }
+        }}
+        padding={10}
+        textareaId="search-pattern"
+        placeholder={'w{ m[gloss="NEG"] .. m[gloss="PST"] }'} // i18n-ignore: a search pattern
+        style={EDITOR_STYLE}
+      />
+    </div>
+    <div className="flex items-center gap-3">
+      <Button onClick={onRun} disabled={busy || !value.trim()}>
+        {busy ? t('Searching…') : t('Run pattern')}
+      </Button>
+      <span className="text-xs text-muted-foreground">{t('Ctrl/Cmd+Enter to run')}</span>
+    </div>
+    {error && <PatternError error={error} />}
+  </div>
+);
+
+const PatternError = ({ error }) => (
+  <Notice tone="error" role="alert">
+    <div className="flex min-w-0 flex-col gap-1">
+      <p className="font-medium">
+        {error.line
+          ? t('Error in the pattern (line {line}, column {col})', {
+              line: error.line,
+              col: error.col,
+            })
+          : t('Failed to search')}
+      </p>
+      <p className="break-words">{error.message}</p>
+      {error.line && (
+        // The caret sits under the column, so nothing wraps or collapses.
+        <pre
+          dir="ltr"
+          className="overflow-x-auto rounded bg-background/60 p-2 text-xs text-foreground"
+        >
+          {error.sourceLine}
+          {'\n'}
+          {' '.repeat(error.col - 1)}^
+        </pre>
+      )}
+    </div>
+  </Notice>
+);

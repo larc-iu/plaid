@@ -1,13 +1,10 @@
-// Pure query builders for the project Search tab. Each domain (words,
-// morphemes, annotation fields, lexicon) maps a (queryText, matchType) pair
-// onto plaid query-language bodies. Three query shapes per search:
+// The places a project's values are found (searchDomains), and the pure query
+// builders of Bulk Edit and Validation over them. The Search tab writes a
+// pattern (src/search) for the same places and matches. Two query shapes:
 //   hits      — matching entity ids, for ONE document (capped per document)
 //   hitsByDoc — [docId, n] so we know which documents to load
-//   freq      — [value, n] frequency rows
 // All layer references are ids, so every query is inherently scoped to the
-// project that owns those layers. A vocabulary can be shared between
-// projects, so a lexicon query also pins the linked token to one of this
-// project's word and morpheme layers (one query per vocabulary and layer).
+// project that owns those layers.
 //
 // Match semantics: exact = literal equality (case-sensitive, canonically
 // equivalent text equal: core's equality reads a text with another spelling
@@ -21,6 +18,7 @@
 import { PatternError, translatePattern } from '@ui/domain/javaRegex.js';
 import { readIgnoredTokens, wordValueSpec } from '@/domain/igtConfig.js';
 import { metadataFreqQuery } from '@/domain/refusedMetadata.js';
+import { FILLED, formlessAlone, metadataSpec, wordsOnly } from '@/search/formQueries.js';
 import { msg, t } from '@ui/lib/i18n.js';
 
 // The case behaviour differs between these and it changes what comes back, so
@@ -49,10 +47,6 @@ export function buildMatchSpec(queryText, matchType) {
   if (error) throw new PatternError(error);
   return { regex: server };
 }
-
-// A value under `metadata`: a bare string beginning with "?" reads there as
-// a variable, so an exact string is written as a literal.
-const metadataSpec = (spec) => (typeof spec === 'string' ? { literal: spec } : spec);
 
 // The searchable domains for a project, derived from its IGT layer info.
 // kind: 'token' | 'morpheme' | 'span' | 'lexicon'.
@@ -97,8 +91,7 @@ export function searchDomains(layerInfo, vocabs) {
       id: 'lexicon',
       label: t('Lexicon (linked entries)'),
       kind: 'lexicon',
-      vocabIds: vocabs.map((v) => v.id),
-      tokenLayerIds: [layerInfo.primaryTokenLayer?.id, layerInfo.morphemeTokenLayer?.id].filter(
+      units: [layerInfo.primaryTokenLayer && 'w', layerInfo.morphemeTokenLayer && 'm'].filter(
         Boolean,
       ),
     });
@@ -106,45 +99,9 @@ export function searchDomains(layerInfo, vocabs) {
   return domains;
 }
 
-// A stored morpheme with no form of its own shows its word's surface when it
-// is alone in its word (beside others it is a gap, shown as ?), so a
-// Morphemes search matches it by that surface, as the assistant does
-// (plaid-agent Corpus.shown_morph). `doc` is the document: an id, or a var.
-const formlessAlone = (layer, spec, doc) => {
-  const at = (v, extra = {}) => [
-    'token',
-    v,
-    { layer, doc, begin: { var: '?fb' }, end: { var: '?fe' }, ...extra },
-  ];
-  return [
-    at('?t', { value: spec }),
-    ['not', ['token', '?t', { metadata: { form: { regex: '.' } } }]],
-    ['not', at('?fa'), at('?fz'), ['precedes', '?fa', '?fz']],
-  ];
-};
+const HIT_LIMIT = 500;
 
-// The clause that keeps a word search to words, or none.
-const wordsOnly = (domain) =>
-  domain.wordValue ? [['token', '?t', { value: domain.wordValue }]] : [];
-
-const DEFAULT_HIT_LIMIT = 500;
-
-// One query per (vocabulary, token layer) of a lexicon domain, the linked
-// token held to that layer. `token` is the token clause's other constraints.
-const lexiconQueries = (domain, spec, token, rest) =>
-  domain.vocabIds.flatMap((vid) =>
-    domain.tokenLayerIds.map((layer) => ({
-      where: [
-        ['vocab', '?v', { layer: vid, form: spec }],
-        ['vocab-link', '?t', '?v'],
-        ['token', '?t', { layer, ...token }],
-      ],
-      ...rest,
-    })),
-  );
-
-// Hit-id queries FOR ONE DOCUMENT. Lexicon returns ONE QUERY PER VOCAB (merge
-// results).
+// Hit-id queries FOR ONE DOCUMENT.
 //
 // Scoped to a document because `limit` is per query: asked project-wide, a
 // search with more than HIT_LIMIT hits came back with the first 500 ids and
@@ -153,16 +110,15 @@ const lexiconQueries = (domain, spec, token, rest) =>
 // a group headed "24 hits" whose body read "could not be located (it may have
 // changed since the search)". Nothing had changed; the ids were never asked
 // for. Per document the cap is per document, so a group is empty only when
-// that one document really has more than HIT_LIMIT hits. `limit` overrides
-// HIT_LIMIT, for a download that wants every hit.
-export function hitsQueries(domain, spec, docId, { limit: HIT_LIMIT = DEFAULT_HIT_LIMIT } = {}) {
+// that one document really has more than HIT_LIMIT hits.
+export function hitsQueries(domain, spec, docId) {
   if (domain.kind === 'token') {
     return [
       {
         find: ['?t'],
         where: [
           ['token', '?t', { layer: domain.layerId, value: spec, doc: docId }],
-          ...wordsOnly(domain),
+          ...wordsOnly(domain.wordValue),
         ],
         limit: HIT_LIMIT,
       },
@@ -186,18 +142,13 @@ export function hitsQueries(domain, spec, docId, { limit: HIT_LIMIT = DEFAULT_HI
       { find: ['?t'], where: formlessAlone(domain.layerId, spec, docId), limit: HIT_LIMIT },
     ];
   }
-  if (domain.kind === 'span') {
-    return [
-      {
-        find: ['?s'],
-        where: [['span', '?s', { layer: domain.layerId, value: spec, doc: docId }]],
-        limit: HIT_LIMIT,
-      },
-    ];
-  }
-  // lexicon: tokens linked to matching items. `vocab-link` takes no
-  // constraints of its own, so the document is pinned on the token.
-  return lexiconQueries(domain, spec, { doc: docId }, { find: ['?t'], limit: HIT_LIMIT });
+  return [
+    {
+      find: ['?s'],
+      where: [['span', '?s', { layer: domain.layerId, value: spec, doc: docId }]],
+      limit: HIT_LIMIT,
+    },
+  ];
 }
 
 export function hitsByDocQueries(domain, spec) {
@@ -207,7 +158,7 @@ export function hitsByDocQueries(domain, spec) {
       {
         where: [
           ['token', '?t', { layer: domain.layerId, value: spec, doc: { var: '?d' } }],
-          ...wordsOnly(domain),
+          ...wordsOnly(domain.wordValue),
         ],
         return: agg,
       },
@@ -228,73 +179,22 @@ export function hitsByDocQueries(domain, spec) {
       { where: formlessAlone(domain.layerId, spec, { var: '?d' }), return: agg },
     ];
   }
-  if (domain.kind === 'span') {
-    return [
-      {
-        where: [['span', '?s', { layer: domain.layerId, value: spec, doc: { var: '?d' } }]],
-        return: agg,
-      },
-    ];
-  }
-  return lexiconQueries(domain, spec, { doc: { var: '?d' } }, { return: agg });
+  return [
+    {
+      where: [['span', '?s', { layer: domain.layerId, value: spec, doc: { var: '?d' } }]],
+      return: agg,
+    },
+  ];
 }
 
-// Frequency queries: [groupValue, count] rows.
-// - token/span: bind the value with a second clause on the same entity var
-//   (first clause filters, second binds — verified shape).
-// - morpheme: filter on metadata.form, group by the ?t.metadata.form dot path.
-// - lexicon: group by the item entity (ids; caller maps id -> form).
-// `formless`: also count a stored morpheme with no form by its word's surface
-// (formlessAlone), as Search shows it. Validation's sweep of written forms
-// leaves it out.
-export function freqQueries(domain, spec, { formless = false } = {}) {
-  const agg = { group: null, aggregates: [['count']] };
-  if (domain.kind === 'token') {
-    return [
-      {
-        where: [
-          ['token', '?t', { layer: domain.layerId, value: spec }],
-          ...wordsOnly(domain),
-          ['token', '?t', { value: { var: '?val' } }],
-        ],
-        return: { ...agg, group: ['?val'] },
-      },
-    ];
-  }
-  if (domain.kind === 'morpheme') {
-    return [
-      {
-        where: [['token', '?t', { layer: domain.layerId, metadata: { form: metadataSpec(spec) } }]],
-        return: { ...agg, group: ['?t.metadata.form'] },
-      },
-      ...(formless
-        ? [
-            {
-              where: formlessAlone(domain.layerId, spec, { var: '?fd' }),
-              return: { ...agg, group: ['?t.value'] },
-            },
-          ]
-        : []),
-    ];
-  }
-  if (domain.kind === 'span') {
-    return [
-      {
-        where: [
-          ['span', '?s', { layer: domain.layerId, value: spec }],
-          ['span', '?s', { value: { var: '?val' } }],
-        ],
-        return: { ...agg, group: ['?val'] },
-      },
-    ];
-  }
-  return lexiconQueries(domain, spec, {}, { return: { ...agg, group: ['?v'] } });
-}
+/** Every form written on a morpheme, [form, count]: Validation's sweep. A
+ * morpheme with no form of its own is not in it. */
+export const writtenFormsQuery = (domain) => ({
+  where: [['token', '?t', { layer: domain.layerId, metadata: { form: FILLED } }]],
+  return: { group: ['?t.metadata.form'], aggregates: [['count']] },
+});
 
 // ---- a governed field's value inventory -----------------------------------
-
-/** Every span in a layer regardless of value (the REGEXP UDF matches on contains). */
-const ANY_VALUE = { regex: '.' };
 
 /**
  * The frequency queries for one field a tagset governs (a governedFields
@@ -316,7 +216,7 @@ const ANY_VALUE = { regex: '.' };
 export const governedFreqQueries = (g, projectId) => {
   if (g.kind === 'metadata') return [metadataFreqQuery(projectId, g.field)];
   const where = [
-    ['span', '?s', { layer: g.layerId, value: ANY_VALUE }],
+    ['span', '?s', { layer: g.layerId, value: FILLED }],
     ['span', '?s', { value: { var: '?val' } }],
   ];
   const aggregates = [['count']];

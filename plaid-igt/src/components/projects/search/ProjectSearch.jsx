@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Link } from 'react-router-dom';
+import { Link, useNavigationType, useSearchParams } from 'react-router-dom';
 import { Download, FileText } from 'lucide-react';
+import { cpSlice } from '@larc-iu/plaid-client';
 import { Button } from '@ui/components/ui/button';
 import { SearchInput, ListHint } from '@ui/components/shared/list-search';
 import { DataTable } from '@ui/components/shared/data-table';
@@ -15,12 +15,11 @@ import {
   SelectLabel,
 } from '@ui/components/ui/select';
 import { notifyError, humanizeError } from '@/utils/feedback';
-import { isQueryTimeout } from '@ui/lib/errors.js';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
+import { SearchPatternError, formOf, simplePattern } from '@/search/index.js';
 import { MATCH_TYPES, searchDomains } from './searchQueries.js';
-import { PatternError } from '@ui/domain/javaRegex.js';
-import { runHitsSearch, runFreqSearch, runHitsDownload, TooManyHitsError } from './searchRunner.js';
-import { CSV_ROW_CAP, freqCsv, hitLevel, toSpreadsheetCsv } from './hitsCsv.js';
+import { TooManyHitsError, downloadPattern, runPattern } from './patternRunner.js';
+import { CSV_ROW_CAP, countCsv, toSpreadsheetCsv } from './hitsCsv.js';
 import { saveBlob, sanitizeFilename } from '@ui/lib/download.js';
 import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
 import { MarkedText } from '@ui/components/shared/MarkedText.jsx';
@@ -28,10 +27,16 @@ import { hitTo, rememberCaret } from './hitLinks.js';
 import { t, tx, tc } from '@ui/lib/i18n.js';
 import { isEnter } from '@ui/lib/chords.js';
 import { NoteLine } from './NoteLine.jsx';
+import { PatternBox } from './PatternBox.jsx';
+import { PatternHelp } from './PatternHelp.jsx';
 
-// A query as it was searched, in quotes: its spaces kept and shown, and its
-// own direction kept inside a line in the page's.
-const searched = (query) => <bdi className="whitespace-pre-wrap">{query}</bdi>;
+// A pattern as it was run: its spaces kept and shown, left to right in a line
+// in the page's direction.
+const searched = (pattern) => (
+  <bdi dir="ltr" className="whitespace-pre-wrap font-mono text-xs">
+    {pattern}
+  </bdi>
+);
 
 // The absolute address that opens a sentence in Analyze, for a downloaded
 // row: off location.origin and pathname, since the packaged app is served
@@ -41,9 +46,13 @@ const sentenceHref = (projectId) => (docId, sentenceId) => {
   return `${`${origin}${pathname}`.replace(/\/$/, '')}/#${hitTo(projectId, docId, sentenceId)}`;
 };
 
-// A spreadsheet saved as a download.
-const saveCsv = (text, name) =>
-  saveBlob(new Blob([text], { type: 'text/csv;charset=utf-8' }), `${sanitizeFilename(name)}.csv`);
+// A spreadsheet saved as a download, named by what it holds and the pattern,
+// cut short where a file name would run too long.
+const saveCsv = (text, kind, pattern) =>
+  saveBlob(
+    new Blob([text], { type: 'text/csv;charset=utf-8' }),
+    `${sanitizeFilename(`${kind} ${cpSlice(pattern, 0, 80)}`)}.csv`,
+  );
 
 // `Download CSV` on a view's count line. Disabled with `refusal` as its title,
 // which a disabled button cannot show itself.
@@ -63,127 +72,117 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
     [layerInfo, project.vocabs],
   );
 
-  // The search that RAN lives in the URL; the boxes hold what is being typed.
-  // Leaving for the Documents tab and coming back used to give an empty box,
-  // `contains`, `Words`, `Hits` and no results, so checking one hit in the
-  // editor meant retyping the query, while the document list's sort and page
-  // beside it came back every time. It also makes a search shareable.
+  // The pattern that ran lives in the URL, so a search can be linked, and
+  // leaving for another tab and coming back runs it again.
   const [params, setParams] = useSearchParams();
-  const ran = {
-    q: params.get('q') || '',
-    match: params.get('match') || 'contains',
-    in: params.get('in') || domains[0]?.id || 'words',
-    mode: params.get('mode') === 'freq' ? 'freq' : 'hits',
-  };
+  const inUrl = params.get('q') || '';
+  // The form writes a pattern into the box and runs it, so there is one
+  // search. The text of one it wrote is in the URL too, and opens in the form.
+  // Any other pattern opens with the form empty.
+  const formInUrl = () => formOf(inUrl, params.get('text') || '', domains);
+  const [opened] = useState(formInUrl);
+  const [text, setText] = useState(opened?.text ?? '');
+  const [matchType, setMatchType] = useState(opened?.matchType ?? 'contains');
+  const [domainId, setDomainId] = useState((opened?.domain ?? domains[0])?.id ?? '');
+  const [view, setView] = useState(opened?.values ? 'values' : 'hits');
+  const domain = domains.find((d) => d.id === domainId) ?? domains[0];
+  const written = (v = view) =>
+    text.trim() && domain ? simplePattern({ text, matchType, domain, values: v === 'values' }) : '';
 
-  const [queryText, setQueryText] = useState(ran.q);
-  const [matchType, setMatchType] = useState(ran.match);
-  const [domainId, setDomainId] = useState(ran.in);
-  const [mode, setMode] = useState(ran.mode);
+  const [pattern, setPattern] = useState(inUrl);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
   // What a download running says it is doing, else null.
   const [downloading, setDownloading] = useState(null);
+  const ran = useRef('');
+  // A run counts its turn, so one that answers late says nothing.
+  const latest = useRef(0);
 
-  // Write what a run used, replacing rather than pushing: a search is where
-  // you already are, not somewhere you went, so Back leaves the tab.
-  const remember = (q, match, inDomain, m) =>
+  // `formText` is the form's text when the form wrote `source`.
+  const run = async (source, formText = null) => {
+    if (!source.trim()) return;
+    ran.current = source;
+    latest.current += 1;
+    const mine = latest.current;
+    setPattern(source);
+    setError(null);
+    setBusy(true);
+    // Replacing rather than pushing: a search is where you already are, not
+    // somewhere you went, so Back leaves the tab.
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        for (const [k, v] of [
-          ['q', q],
-          ['match', match],
-          ['in', inDomain],
-          ['mode', m === 'freq' ? 'freq' : ''],
-        ]) {
-          if (v) next.set(k, v);
-          else next.delete(k);
-        }
+        next.set('q', source);
+        for (const old of ['text', 'match', 'in', 'mode']) next.delete(old);
+        if (formText) next.set('text', formText);
         return next;
       },
       { replace: true },
     );
-
-  // A frequency row is [value, count]. Value orders by the locale rather than
-  // case-folded, since these are forms in the language being documented.
-  const freqColumns = [
-    { key: 'value', label: t('Value'), sort: (r) => r[0], render: (r) => r[0] },
-    {
-      key: 'count',
-      label: t('Count'),
-      sort: (r) => r[1],
-      align: 'right',
-      className: 'tabular-nums text-muted-foreground',
-      headerClassName: 'w-28',
-      render: (r) => r[1].toLocaleString(),
-    },
-  ];
-
-  const domain = domains.find((d) => d.id === domainId) ?? domains[0];
-
-  const runSearch = async (nextMode = mode) => {
-    if (!queryText.trim() || !domain || busy) return;
-    setBusy(true);
-    remember(queryText, matchType, domainId, nextMode);
     try {
-      const r =
-        nextMode === 'freq'
-          ? await runFreqSearch(client, domain, queryText, matchType)
-          : await runHitsSearch(client, project, layerInfo, domain, queryText, matchType);
-      // The query it was for, as searched, for the line that says it found
-      // nothing (a stray space then shows).
-      setResult({ ...r, query: queryText, domain, matchType });
+      const found = await runPattern(client, project, layerInfo, source);
+      if (latest.current === mine) setResult(found);
     } catch (err) {
-      // The box and the URL now say this query, so the last one's hits go.
+      if (latest.current !== mine) return;
+      // The box and the URL now say this pattern, so the last one's hits go.
       setResult(null);
-      if (!(err instanceof PatternError)) console.error('Search failed:', err);
-      // The server's 400 reads ":value has an invalid regex: Unclosed group
-      // near index 1 (" — keep only the engine's own explanation.
-      const detail = humanizeError(err, '').replace(/^.*?invalid regex:\s*/i, '');
-      notifyError(
-        err instanceof PatternError
-          ? t('Check your regex: {error}', { error: err.message })
-          : matchType === 'regex' && err?.status === 400
-            ? detail
-              ? t('Check your regex: {error}', { error: detail })
-              : t('Check your regex: the pattern is invalid.')
-            : isQueryTimeout(err)
-              ? detail
-              : t('Try again or simplify the query.'),
-        t('Failed to search'),
-      );
+      if (err instanceof SearchPatternError) setError(err);
+      else {
+        console.error('Search failed:', err);
+        setError({ message: humanizeError(err, t('Try again or simplify the pattern.')) });
+      }
     } finally {
-      setBusy(false);
+      if (latest.current === mine) setBusy(false);
     }
+  };
+
+  // Arriving with a pattern in the URL runs it, and so does a link to another
+  // while the tab is open. A run's own address, which replaces the last one,
+  // can arrive after the next run has started and is no search to run.
+  const arrival = useNavigationType();
+  useEffect(() => {
+    if (!inUrl || inUrl === ran.current || (ran.current && arrival === 'REPLACE')) return;
+    const form = formInUrl();
+    setText(form?.text ?? '');
+    if (form) {
+      setMatchType(form.matchType);
+      setDomainId(form.domain.id);
+      setView(form.values ? 'values' : 'hits');
+    }
+    run(inUrl, form?.text);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inUrl]);
+
+  const edit = (value) => {
+    setPattern(value);
+    setError(null);
+  };
+
+  // The other view of the form's own search, unless the box has moved on.
+  const switchView = (v) => {
+    const current = written();
+    setView(v);
+    if ((result || busy) && current && current === pattern) run(written(v), text);
   };
 
   // Every hit of the search on screen as a spreadsheet, for a maintainer.
   const downloadHits = async () => {
     if (downloading || !result) return;
-    const { domain: searchedIn, query, matchType: how } = result;
     setDownloading(t('Reading {done} of {total}…', { done: 0, total: result.totalDocs }));
     try {
-      const { header, rows } = await runHitsDownload(
-        client,
-        project,
-        layerInfo,
-        searchedIn,
-        query,
-        how,
-        {
-          onProgress: (done, total) =>
-            setDownloading(t('Reading {done} of {total}…', { done, total })),
-          linkOf: sentenceHref(projectId),
-        },
-      );
-      saveCsv(toSpreadsheetCsv(header, rows), `hits ${searchedIn.label} ${how} ${query}`); // i18n-ignore: a file name
+      const { header, rows } = await downloadPattern(client, project, layerInfo, result.pattern, {
+        onProgress: (done, total) =>
+          setDownloading(t('Reading {done} of {total}…', { done, total })),
+        linkOf: sentenceHref(projectId),
+      });
+      saveCsv(toSpreadsheetCsv(header, rows), 'hits', result.pattern);
     } catch (err) {
       if (!(err instanceof TooManyHitsError)) console.error('Download failed:', err);
       notifyError(
         err instanceof TooManyHitsError
           ? t('Over 20,000 hits. Narrow the search.')
-          : humanizeError(err, t('Try again or simplify the query.')),
+          : humanizeError(err, t('Try again or simplify the pattern.')),
         t('Failed to download'),
       );
     } finally {
@@ -191,30 +190,33 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
     }
   };
 
-  // The frequency table as a spreadsheet: every value the search counted.
-  const downloadFreq = () => {
-    const { domain: searchedIn, query, matchType: how } = result;
-    saveCsv(
-      freqCsv(result.allRows ?? result.rows),
-      `frequencies ${searchedIn.label} ${how} ${query}`,
-    ); // i18n-ignore: a file name
-  };
+  // The table as a spreadsheet: every row the search counted.
+  const downloadValues = () =>
+    saveCsv(countCsv(result.keys, result.allRows), 'frequencies', result.pattern);
 
-  const switchMode = (m) => {
-    setMode(m);
-    if (result && queryText.trim()) runSearch(m);
-  };
-
-  // Arriving with a search in the URL runs it: a filled box over no results is
-  // half of coming back. Once, guarded by a ref rather than by `result`, so a
-  // search that legitimately found nothing is not run again on every render.
-  const restored = useRef(false);
-  useEffect(() => {
-    if (restored.current || !ran.q || !domains.length) return;
-    restored.current = true;
-    runSearch(ran.mode);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ran.q, domains.length]);
+  // One column a key, named only when there are several, then the count.
+  // Values order by the locale rather than case-folded, since these are forms
+  // in the language being documented.
+  const valueColumns =
+    result?.mode === 'values'
+      ? [
+          ...result.keys.map((k, i) => ({
+            key: i ? `value${i + 1}` : 'value',
+            label: result.keys.length > 1 ? k.label : t('Value'),
+            sort: (r) => r.values[i],
+            render: (r) => <bdi>{r.values[i]}</bdi>,
+          })),
+          {
+            key: 'count',
+            label: t('Count'),
+            sort: (r) => r.count,
+            align: 'right',
+            className: 'tabular-nums text-muted-foreground',
+            headerClassName: 'w-28',
+            render: (r) => r.count.toLocaleString(),
+          },
+        ]
+      : [];
 
   const grouped = useMemo(() => {
     if (!domains.length) return [];
@@ -228,10 +230,22 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
     ];
   }, [domains]);
 
+  const totals =
+    result &&
+    (result.totalSentences == null
+      ? t(
+          '{n, plural, one {# hit} other {# hits}} in {docs, plural, one {# document} other {# documents}}',
+          { n: result.totalHits, docs: result.totalDocs },
+        )
+      : t(
+          '{n, plural, one {# hit} other {# hits}} in {sentences, plural, one {# sentence} other {# sentences}} in {docs, plural, one {# document} other {# documents}}',
+          { n: result.totalHits, sentences: result.totalSentences, docs: result.totalDocs },
+        ));
+
   return (
     <div className="flex flex-col gap-4">
       {/* Controls */}
-      <div className="rounded-lg border bg-card p-4">
+      <div className="flex flex-col gap-4 rounded-lg border bg-card p-4">
         <div className="flex flex-wrap items-end gap-2">
           <SearchInput
             className="min-w-64 flex-1"
@@ -239,10 +253,10 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
             // A pattern is a format and reads one way. A plain search is
             // whatever was typed into it.
             dir={matchType === 'regex' ? 'ltr' : 'auto'}
-            value={queryText}
-            onChange={setQueryText}
+            value={text}
+            onChange={setText}
             onKeyDown={(e) => {
-              if (isEnter(e)) runSearch();
+              if (isEnter(e)) run(written(), text);
             }}
           />
           <Select value={matchType} onValueChange={setMatchType}>
@@ -274,38 +288,37 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
               ))}
             </SelectContent>
           </Select>
-          <Button onClick={() => runSearch()} disabled={busy || !queryText.trim()}>
+          <SegmentedControl
+            label={tc('noun', 'View')}
+            value={view}
+            onChange={switchView}
+            options={[
+              { value: 'hits', label: t('Hits') },
+              { value: 'values', label: t('Frequencies') },
+            ]}
+          />
+          <Button onClick={() => run(written(), text)} disabled={busy || !text.trim()}>
             {busy ? t('Searching…') : t('Search')}
           </Button>
         </div>
-        <SegmentedControl
-          label={tc('noun', 'View')}
-          className="mt-3"
-          value={mode}
-          onChange={switchMode}
-          options={[
-            { value: 'hits', label: t('Hits') },
-            { value: 'freq', label: t('Frequencies') },
-          ]}
+        <PatternBox
+          value={pattern}
+          onChange={edit}
+          onRun={() => run(pattern, pattern === written() ? text : null)}
+          busy={busy}
+          error={error}
         />
+        <PatternHelp layerInfo={layerInfo} onPick={edit} />
       </div>
 
       {/* Results */}
+      {result?.mode === 'count' && <p className="text-sm text-muted-foreground">{totals}</p>}
+
       {result?.mode === 'hits' && (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-sm text-muted-foreground">
-              {result.truncated
-                ? t(
-                    '{n, plural, one {# hit} other {# hits}} in {docs, plural, one {# document} other {# documents}} (capped, so refine your search for exact totals)',
-                    { n: result.totalHits, docs: result.totalDocs },
-                  )
-                : t(
-                    '{n, plural, one {# hit} other {# hits}} in {docs, plural, one {# document} other {# documents}}',
-                    { n: result.totalHits, docs: result.totalDocs },
-                  )}
-            </p>
-            {canManage && result.totalHits > 0 && hitLevel(result.domain) && (
+            <p className="text-sm text-muted-foreground">{totals}</p>
+            {canManage && result.totalHits > 0 && result.level && (
               <DownloadButton
                 busyText={downloading}
                 refusal={
@@ -382,13 +395,13 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
           )}
           {result.totalHits === 0 && (
             <p className="break-words py-6 text-center text-sm text-muted-foreground">
-              {tx('No hits for “{query}”.', { query: searched(result.query) })}
+              {tx('No hits for {pattern}', { pattern: searched(result.pattern) })}
             </p>
           )}
         </div>
       )}
 
-      {result?.mode === 'freq' && (
+      {result?.mode === 'values' && (
         <div className="rounded-lg border bg-card p-4">
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <p className="text-sm text-muted-foreground">
@@ -397,17 +410,17 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
                 { n: result.totalValues, total: result.totalHits },
               )}
             </p>
-            {canManage && result.rows.length > 0 && <DownloadButton onClick={downloadFreq} />}
+            {canManage && result.rows.length > 0 && <DownloadButton onClick={downloadValues} />}
           </div>
           {result.rows.length === 0 ? (
             <p className="break-words py-6 text-center text-sm text-muted-foreground">
-              {tx('No matches for “{query}”.', { query: searched(result.query) })}
+              {tx('No matches for {pattern}', { pattern: searched(result.pattern) })}
             </p>
           ) : (
             <DataTable
               rows={result.rows}
-              columns={freqColumns}
-              rowKey={(r) => r[0]}
+              columns={valueColumns}
+              rowKey={(r) => r.id}
               id="search-freq"
               defaultSort={{ key: 'count', dir: 'desc' }}
               countLabel={(v) => t('{total} {n, plural, one {value} other {values}}', v)}
@@ -431,7 +444,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
         </div>
       )}
 
-      {!result && (
+      {!result && !error && !busy && (
         <p className="py-10 text-center text-sm text-muted-foreground">
           {t(
             'Search word forms, morphemes, annotations, or lexicon links across every document in this project.',
