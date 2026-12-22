@@ -1435,10 +1435,10 @@ A handle whose search was deleted or has no count stays as typed, in red, and is
 
 == Checked claims
 
-**Mark as checked** records that you have checked a claim, with the date, its text, and the pattern and count of each search.
-When the text, a pattern, a count or the list of searches is no longer the same, the claim says **Changed since checked** and lists what differs, such as "q2: was 27, now 31".
-It counts as checked again only after another **Mark as checked**.
-Editing the argument, a role or a label is not a change.
+**Mark as checked** records that you have checked a claim, with the date.
+When the text or a search's pattern or role is edited, or a search is added or deleted, the claim says **Changed since checked** and lists what was edited, such as "q2: pattern edited".
+It counts as checked again after another **Mark as checked**, or when the edit is undone.
+A count that is no longer the same is not a change, and neither is an edited argument or label.
 **Remove check** is in the claim's menu.
 
 The list of notes shows how many claims of each note are checked and how many have changed.
