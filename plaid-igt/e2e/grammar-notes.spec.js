@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import PlaidClient from '@larc-iu/plaid-client';
 import { test, expect, seedAuth, signInAdmin, CORE } from './fixtures.js';
 import { makeClient } from './fixtureProject.js';
@@ -8,6 +9,7 @@ import { createNotesCorpus } from './notesCorpus.js';
 // notesCorpus.js, which three words of have a negative prefix.
 
 const READER = { email: 'notes-reader@x.com', password: 'notes-pass-1' };
+const QUESTIONS = Buffer.from('Who came?\r\n');
 const NEGATED = 'w{ ^ m[gloss="NEG"] }';
 const PAST = 'w{ m[gloss="PST"] }';
 
@@ -141,6 +143,48 @@ test('the count and the results in place are those of the Search tab', async ({ 
   await expect(page.locator('#search-pattern')).toHaveValue(PAST);
   await expect(page.getByText(/^3 (hits|words)/)).toBeVisible();
   for (const href of inPlace) await expect(page.locator(`a[href="${href}"]`)).toHaveCount(1);
+});
+
+test('the results page through every sentence once', async ({ page }) => {
+  test.slow();
+  const own = await createNotesCorpus(
+    client,
+    `Grammar notes paged ${Date.now()}`,
+    [14, 20, 9, 25, 3, 10].map((n, d) => ({
+      name: `Text ${d}`,
+      sentences: Array.from({ length: n }, (_, i) => [
+        `Sentence ${i}.`,
+        ...['nasu', 'fish', 'n', 'me-kan-e', 'NEG-eat-PRS', 'v'],
+      ]),
+    })),
+  );
+  try {
+    await seedAuth(page);
+    await newNote(page, 'Paged', 'A claim.', own);
+    await addSearch(page, claimAt(page), NEGATED);
+    await expect(count(page, 'q1')).toHaveText('81 words');
+    await count(page, 'q1').click();
+    const links = search(page, 'q1').locator('[data-results] a');
+    const next = search(page, 'q1').getByRole('button', { name: 'Next page' });
+    const seen = [];
+    for (const [range, n] of [
+      ['1–25 of 25+', 25],
+      ['26–50 of 50+', 25],
+      ['51–75 of 75+', 25],
+      ['76–81 of 81', 6],
+    ]) {
+      await expect(search(page, 'q1').getByText(range)).toBeVisible();
+      await expect(links).toHaveCount(n);
+      seen.push(...(await links.evaluateAll((all) => all.map((a) => a.getAttribute('href')))));
+      if (n === 25) await next.click();
+    }
+    await expect(next).toBeDisabled();
+    const all = own.documents.flatMap((d) => d.sentences.map((s) => s.id));
+    const idOf = (href) => all.find((id) => href.includes(id));
+    expect(seen.map(idOf).sort()).toEqual([...all].sort());
+  } finally {
+    await client.projects.delete(own.projectId);
+  }
 });
 
 test('a loose search moves into a claim with a role, and a handle is not used again', async ({
@@ -314,7 +358,7 @@ test('a checked claim shows what has changed since', async ({ page }) => {
     await addSearch(page, claim, NEGATED);
     await addSearch(page, claim, PAST);
     await expect(count(page, 'q2')).toHaveText('3 words');
-    const check = claim.getByRole('button', { name: 'Check', exact: true });
+    const check = claim.getByRole('button', { name: 'Mark as checked' });
     const changes = claim.locator('[data-changed] li');
     await check.click();
     await expect(claim.locator('[data-checked]')).toContainText(/^Checked /);
@@ -355,6 +399,149 @@ test('a checked claim shows what has changed since', async ({ page }) => {
   }
 });
 
+const noteWrites = '**/users/*/data/**';
+const refuseWrites = (page, status) =>
+  page.route(noteWrites, (route) =>
+    route.request().method() === 'PUT'
+      ? route.fulfill({ status, contentType: 'application/json', body: '{"error":"no"}' })
+      : route.continue(),
+  );
+const storedClaims = async (title) => {
+  const notes = await client.userData.list('a@b.com', {
+    prefix: `igt:grammar-note:${corpus.projectId}:`,
+    includeValues: true,
+  });
+  return notes.find((n) => n.value.title === title)?.value.claims.map((c) => c.claim);
+};
+const asksToLeave = (page) =>
+  page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+
+for (const [status, reason] of [
+  [500, 'The server hit an unexpected error. Try again in a moment.'],
+  [403, "You don't have permission to do that."],
+  [401, 'Your sign-in is no longer valid.'],
+]) {
+  test(`a note refused with ${status} says it is not saved until it is`, async ({ page }) => {
+    await seedAuth(page);
+    const title = `Refused ${status}`;
+    await newNote(page, title, 'Before');
+    await saved(page);
+    await refuseWrites(page, status);
+    const claim = page.getByLabel('Claim', { exact: true });
+    await claim.fill('Before and after');
+    const problem = page.locator('[data-problem]');
+    await expect(problem).toContainText(`Not saved${reason}`);
+    // It goes on saying so, and asking, on another screen of the app too.
+    await page.waitForTimeout(6000);
+    await expect(problem).toBeVisible();
+    await expect(claim).toHaveValue('Before and after');
+    expect(await asksToLeave(page)).toBe(true);
+    await page.getByRole('link', { name: 'Grammar notes' }).last().click();
+    await expect(page.getByRole('row', { name: new RegExp(title) })).toContainText('Not saved');
+    await page.getByRole('tab', { name: 'Documents' }).click();
+    await expect(page.getByRole('row', { name: new RegExp(title) })).toHaveCount(0);
+    expect(await asksToLeave(page)).toBe(true);
+    await page.goBack();
+    await page.getByRole('link', { name: title }).click();
+    await expect(claim).toHaveValue('Before and after');
+    await expect(problem).toBeVisible();
+    expect(await storedClaims(title)).toEqual(['Before']);
+
+    await page.unroute(noteWrites);
+    await problem.getByRole('button', { name: 'Try again' }).click();
+    await expect(problem).toHaveCount(0);
+    await saved(page);
+    expect(await storedClaims(title)).toEqual(['Before and after']);
+  });
+}
+
+test('a refused note is saved with the next change', async ({ page }) => {
+  await seedAuth(page);
+  await newNote(page, 'Refused once', 'Before');
+  await saved(page);
+  await refuseWrites(page, 500);
+  await page.getByLabel('Claim', { exact: true }).fill('Refused');
+  await expect(page.locator('[data-problem]')).toBeVisible();
+  await page.unroute(noteWrites);
+  await page.getByLabel('Claim', { exact: true }).fill('Landed');
+  await expect(page.locator('[data-problem]')).toHaveCount(0);
+  await saved(page);
+  expect(await storedClaims('Refused once')).toEqual(['Landed']);
+});
+
+test('a note open in two tabs is not written over by the older one', async ({ page }) => {
+  await seedAuth(page);
+  await newNote(page, 'Two tabs', 'First claim');
+  await saved(page);
+  const older = await page.context().newPage();
+  await seedAuth(older);
+  await older.goto(page.url());
+  await expect(older.getByLabel('Claim', { exact: true })).toHaveValue('First claim');
+
+  await page.getByRole('button', { name: 'Add claim' }).click();
+  await page.getByLabel('Claim', { exact: true }).last().fill('An hour of work');
+  await saved(page);
+
+  await older.getByLabel('Claim', { exact: true }).fill('Typed in the older tab');
+  const problem = older.locator('[data-problem]');
+  await expect(problem).toContainText(
+    'This note was changed or deleted in another tab or browser. Reloading loses the changes made here.',
+  );
+  await older.getByLabel('Claim', { exact: true }).fill('Typed in the older tab, and more');
+  await older.waitForTimeout(1500);
+  await expect(problem).toBeVisible();
+  await expect(older.getByLabel('Claim', { exact: true })).toHaveValue(
+    'Typed in the older tab, and more',
+  );
+  expect(await asksToLeave(older)).toBe(true);
+  expect(await storedClaims('Two tabs')).toEqual(['First claim', 'An hour of work']);
+
+  await problem.getByRole('button', { name: 'Reload' }).click();
+  await expect(problem).toHaveCount(0);
+  await expect(older.getByLabel('Claim', { exact: true })).toHaveCount(2);
+  await older.getByLabel('Claim', { exact: true }).last().fill('Now from the older tab');
+  await saved(older);
+  expect(await storedClaims('Two tabs')).toEqual(['First claim', 'Now from the older tab']);
+
+  // Deleted in one, it does not come back from the other.
+  await page.reload();
+  await page.getByRole('button', { name: 'Delete', exact: true }).first().click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  await saved(page);
+  await older.getByLabel('Title').fill('Two tabs again');
+  await expect(problem).toBeVisible();
+  await problem.getByRole('button', { name: 'Reload' }).click();
+  await expect(older.getByText('Note not found.')).toBeVisible();
+  expect(await storedClaims('Two tabs again')).toBeUndefined();
+});
+
+test('writing a search or an argument starts and ends on the keyboard', async ({ page }) => {
+  await seedAuth(page);
+  await newNote(page, 'Keys', 'A claim.');
+  const claim = claimAt(page);
+  const add = claim.getByRole('button', { name: 'Add search' });
+  await add.click();
+  await page.keyboard.type(PAST);
+  await page.keyboard.press('Control+Enter');
+  await expect(search(page, 'q1')).toBeVisible();
+  await expect(add).toBeFocused();
+  const pencil = search(page, 'q1').getByRole('button', { name: 'Edit' });
+  await pencil.click();
+  await expect(page.locator('[data-search-editor]')).toContainText('q1');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(pencil).toBeFocused();
+  await claim.getByRole('button', { name: 'Add argument' }).click();
+  await expect(page.locator('.guideline-editor__doc')).toBeFocused();
+  await page.keyboard.type('*tol-me-a and <me> & {Q1}');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(claim.locator('.md-body')).toHaveText('*tol-me-a and <me> & 3');
+  await expect(claim.getByRole('button', { name: 'Edit' }).last()).toBeFocused();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  expect(await copyAs(page, page.getByRole('button', { name: 'Copy claim' }), 'Plain text')).toBe(
+    'A claim.\n\n*tol-me-a and <me> & 3\n',
+  );
+});
+
 test('a file is kept with its note, and goes with it', async ({ page }) => {
   const parts = async () =>
     (
@@ -367,19 +554,26 @@ test('a file is kept with its note, and goes with it', async ({ page }) => {
   await newNote(page, 'Reading', 'A claim.');
   const files = page.locator('[data-files]');
   await files.locator('input[type="file"]').setInputFiles([
-    { name: 'questionnaire.txt', mimeType: 'text/plain', buffer: Buffer.from('Who came?') },
+    { name: 'questionnaire.txt', mimeType: 'text/plain', buffer: QUESTIONS },
     { name: 'recording.wav', mimeType: 'audio/wav', buffer: Buffer.from('x') },
     { name: 'style.md', mimeType: 'text/markdown', buffer: Buffer.from('# Glosses') },
   ]);
-  await expect(page.getByText(/recording\.wav is not a kind/).first()).toBeVisible();
+  await expect(
+    page.getByText(/recording\.wav is not a kind of file that can be read/).first(),
+  ).toBeVisible();
   await expect(files.getByRole('listitem')).toHaveText([
-    'questionnaire.txt9 bytes',
+    'questionnaire.txt11 bytes',
     'style.md9 bytes',
   ]);
   await saved(page);
-  expect((await parts()).sort()).toEqual(['# Glosses', 'Who came?']);
+  expect((await parts()).sort()).toEqual(['# Glosses', 'Who came?\r\n']);
   await page.reload();
   await expect(files.getByRole('listitem')).toHaveCount(2);
+  const downloading = page.waitForEvent('download');
+  await files.getByRole('button', { name: 'Download questionnaire.txt' }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe('questionnaire.txt');
+  expect(readFileSync(await download.path())).toEqual(QUESTIONS);
 
   await files.getByRole('button', { name: 'Remove questionnaire.txt' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
