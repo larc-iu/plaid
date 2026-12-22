@@ -733,3 +733,28 @@ test('a cut refused after the text landed says the sentences were not split, and
   assert.equal(server.body, 'xy zw\nq');
   assert.deepEqual(errors, ['The text is saved. Its sentences were not split at line breaks.']);
 });
+
+// A text edit is taken whatever the document's version, so its answer may
+// bring the version of what someone else wrote in between. The page reads the
+// document then, or its next edit would be laid over their work unseen
+// (H-TWO).
+for (const [name, versionAfter, reads] of [
+  ['someone else wrote in the document reads it', 3, 1],
+  ['nobody else wrote in the document reads nothing', 2, 0],
+]) {
+  test(`a save while ${name}`, async () => {
+    const { doc, base, server } = setup();
+    const client = doc._client;
+    client.strictModeDocumentId = doc.id;
+    client.documentVersions = { [doc.id]: 1 };
+    const edit = client.texts.edit;
+    client.texts.edit = async (...args) => {
+      const answer = await edit(...args);
+      client.documentVersions = { [doc.id]: versionAfter };
+      return answer;
+    };
+    assert.equal(await doc.saveText(edited(base, `${base} home`)), true);
+    assert.equal(doc.body, `${base} home`);
+    assert.equal(server.reads, reads);
+  });
+}
