@@ -52,6 +52,14 @@ describe('RedeemInvite', () => {
     expect(container.textContent).toContain('You have been invited to join Lezgi as a writer.');
   });
 
+  it('names the app when the invitation joins no project', async () => {
+    authService.lookupInvite.mockResolvedValue({ status: 'active', kind: 'signup' });
+    const { container } = await mount();
+    expect(container.textContent).toContain(
+      'You have been invited to Plaid IGT. Choose an email address and password.',
+    );
+  });
+
   it('says why a dead code is dead, and offers the app’s own sign-in route', async () => {
     authService.lookupInvite.mockResolvedValue({ status: 'expired', kind: 'signup' });
     const { container } = await mount();
