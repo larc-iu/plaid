@@ -54,6 +54,9 @@ const SEARCH_ONLY_REFUSALS = {
   'query-size': "core's own limit on a query's length",
 };
 
+// Those of them that are of a `without`. A `with` is never refused for one.
+const WITHOUT_ONLY = ['feats-cmp-in-without', 'featcmp-neq-in-without', 'cross-unknown-edge'];
+
 /** A project holding `trees` as the sentences of one document. */
 export async function loadBank(client, trees, name) {
   const conllu = trees.map((tree, i) => treeConllu(tree, `s${i + 1}`)).join('\n');
@@ -123,7 +126,14 @@ async function searched(client, bank, ast) {
       limit: 100000,
     });
   } catch (e) {
-    return refusal(e);
+    const { refused } = refusal(e);
+    const blocks = ast.blocks.filter((b) => b.type !== 'without');
+    if (WITHOUT_ONLY.includes(refused) && blocks.length < ast.blocks.length) {
+      const rest = await searched(client, bank, { ...ast, blocks });
+      if (WITHOUT_ONLY.includes(rest.refused)) return { refused: `${refused}, in a \`with\`` };
+      return { refused };
+    }
+    return { refused: WITHOUT_ONLY.includes(refused) ? `${refused}, in a \`with\`` : refused };
   }
   if (compiled.impossible) return { matches: new Set() };
   const query = JSON.stringify(compiled.query);
@@ -186,7 +196,7 @@ async function discovered(client, bank, ast, search) {
 
 // The rule matcher's matches: `onWords` without those that put a node on the
 // root anchor, and `sentences` those a rule can change (a match of the anchor
-// alone names nothing that is stored).
+// alone, with no named edge, names nothing that is stored).
 function matched(bank, ast, graphOf) {
   const matches = new Set();
   const onWords = new Set();
@@ -204,7 +214,8 @@ function matched(bank, ast, graphOf) {
         matches.add(key);
         const placed = Object.values(nodes);
         if (!placed.includes(0)) onWords.add(key);
-        if (!placed.length || placed.some((i) => i > 0)) sentences.add(s);
+        if (!placed.length || placed.some((i) => i > 0) || Object.keys(edges).length)
+          sentences.add(s);
       }
     });
   } catch (e) {

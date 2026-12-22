@@ -5,7 +5,13 @@ import { test, expect, readToken, CORE } from './fixtures.js';
 import { PlaidClient } from '@larc-iu/plaid-client';
 import { parse } from '../src/grew/parser.js';
 import { GrewParseError, GrewUnsupportedError } from '../src/grew/errors.js';
-import { patternText, random, randomPattern, randomTree } from './grewAgree/generate.js';
+import {
+  patternText,
+  random,
+  randomAnchorPattern,
+  randomPattern,
+  randomTree,
+} from './grewAgree/generate.js';
 import { KNOWN_DIFFERENCES, comparePattern, loadBank, loadConllu } from './grewAgree/compare.js';
 import { shownCase, shrink } from './grewAgree/shrink.js';
 import { CASES } from './grewAgree/cases.js';
@@ -98,6 +104,7 @@ const SEEDS = [
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
 ];
 const PATTERNS_PER_SEED = 60;
+const ANCHOR_PATTERNS_PER_SEED = 30;
 const TREES_PER_SEED = 12;
 
 function chosenSeeds() {
@@ -130,22 +137,20 @@ async function withProject(bank, body) {
   }
 }
 
-test('random patterns over random trees match the same in a search, in a rule and in a plain reading', async () => {
+async function agree(what, { patternsPerSeed, treeOf, patternOf, least }) {
   const seeds = chosenSeeds();
   test.setTimeout((3 + seeds.length) * 60 * 1000);
   const only = process.env.GREW_AGREE_PATTERN;
-  const numbers = only
-    ? [Number(only)]
-    : Array.from({ length: PATTERNS_PER_SEED }, (_, i) => i + 1);
+  const numbers = only ? [Number(only)] : Array.from({ length: patternsPerSeed }, (_, i) => i + 1);
   const counts = { patterns: 0, pairs: 0, matching: 0 };
   const outcomes = {};
   const problems = [];
   for (const seed of seeds) {
     const r = random(seed);
-    const trees = Array.from({ length: TREES_PER_SEED }, () => randomTree(r));
-    await withProject(await loadBank(client, trees, name(`seed ${seed}`)), async (bank) => {
+    const trees = Array.from({ length: TREES_PER_SEED }, () => treeOf(r));
+    await withProject(await loadBank(client, trees, name(`${what} seed ${seed}`)), async (bank) => {
       for (const number of numbers) {
-        const pattern = randomPattern(random(seed, number));
+        const pattern = patternOf(random(seed, number));
         const text = patternText(pattern);
         const result = await comparePattern(client, bank, text, pattern);
         counts.patterns += 1;
@@ -157,7 +162,7 @@ test('random patterns over random trees match the same in a search, in a rule an
       }
     });
   }
-  console.log(`grew agreement, random: ${JSON.stringify({ ...counts, outcomes })}`);
+  console.log(`grew agreement, ${what}: ${JSON.stringify({ ...counts, outcomes })}`);
   const told = [];
   for (const { seed, number, pattern, trees, text, result } of problems.slice(0, 5)) {
     const small = await shrink(client, pattern, trees);
@@ -172,9 +177,27 @@ test('random patterns over random trees match the same in a search, in a rule an
   expect(problems.length, told.join('\n\n')).toBe(0);
   if (only) return;
   // The patterns must be ones that match, and nearly all have to be answered.
-  expect(counts.matching / counts.patterns).toBeGreaterThan(0.35);
+  expect(counts.matching / counts.patterns).toBeGreaterThan(least);
   expect((outcomes.unanswered || 0) / counts.patterns).toBeLessThan(0.01);
-});
+}
+
+test('random patterns over random trees match the same in a search, in a rule and in a plain reading', () =>
+  agree('random', {
+    patternsPerSeed: PATTERNS_PER_SEED,
+    treeOf: (r) => randomTree(r),
+    patternOf: randomPattern,
+    least: 0.35,
+  }));
+
+// Most trees here hang from the root anchor by an obj, a det and so on, which
+// is where the documents a rewrite reads need more than the search's own query.
+test('random patterns over trees whose roots have any label match the same', () =>
+  agree('any root', {
+    patternsPerSeed: ANCHOR_PATTERNS_PER_SEED,
+    treeOf: (r) => randomTree(r, 0.6),
+    patternOf: randomAnchorPattern,
+    least: 0.25,
+  }));
 
 test('the patterns of the shared list match the same in a search and in a rule', async () => {
   test.setTimeout(10 * 60 * 1000);

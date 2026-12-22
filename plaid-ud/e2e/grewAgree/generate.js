@@ -69,8 +69,9 @@ const NO_VALUE = true; // a comment that is a name alone, `# genre`
 // A sentence: `words` with 1-based heads (0 the root, null no head), `deps`
 // (its DEPS column as [head, label] pairs, null for `_`), `spans` the first
 // words of two-word tokens, `emptyAfter` the words an empty node follows. A
-// feature given twice has a list of its values.
-export function randomTree(r) {
+// feature given twice has a list of its values. `oddRoots` is how often a root
+// has another label than `root`.
+export function randomTree(r, oddRoots = 0.04) {
   const n = r.weighted([
     [2, 1],
     [2, 2],
@@ -111,7 +112,7 @@ export function randomTree(r) {
       // No head, though a word may still come to hang from it.
     } else if (!joined.length || r.chance(0.06)) {
       word.head = 0;
-      word.deprel = r.chance(0.04) ? r.pick(DEPRELS) : 'root';
+      word.deprel = r.chance(oddRoots) ? r.pick(DEPRELS) : 'root';
     } else {
       word.head = r.pick(joined);
       word.deprel = r.chance(0.02) ? 'root' : r.pick(DEPRELS);
@@ -607,6 +608,42 @@ export function randomPattern(r) {
   // The order the blocks are written in says nothing.
   if (r.chance(0.15)) blocks.reverse();
   return { blocks, lexicon };
+}
+
+// A pattern whose nodes may well stand on the root anchor, by a root with
+// another label than `root`: labelled edges, few of them, in the pattern and in
+// one or two `with` blocks. A rewrite asks for such sentences apart
+// (rewrite/discovery.js), and any other pattern seldom depends on it.
+export function randomAnchorPattern(r) {
+  const label = () => ({ labels: [r.pick(DEPRELS), r.pick(DEPRELS), r.pick(DEPRELS)] });
+  const clause = (ids) => {
+    const a = r.pick(ids);
+    const b = r.pick(ids.filter((id) => id !== a));
+    return r.weighted([
+      [8, () => ({ kind: 'edge', from: a, to: b, label: label() })],
+      [2, () => ({ kind: 'before', left: a, right: b, turned: false })],
+      [1, () => ({ kind: 'next', left: a, right: b, turned: false })],
+      [1, () => ({ kind: 'below', from: a, to: b, label: null })],
+    ])();
+  };
+  const nodes = ['X', 'Y', 'Z'].slice(0, 1 + r.int(3));
+  const items = r.chance(0.4) || nodes.length === 1 ? [randomNode(r, 'X')] : [];
+  if (nodes.length > 1) items.push(clause(nodes));
+  const written = items.flatMap((i) => [i.id, i.from, i.to, i.left, i.right]);
+  for (const id of nodes) if (!written.includes(id)) items.push({ kind: 'node', id, alts: [[]] });
+  const blocks = [{ type: 'pattern', items }];
+  for (let k = r.int(3); k >= 0; k -= 1) {
+    const ids = [...nodes, ...['P', 'Q'].slice(0, 1 + r.int(2))];
+    // Two blocks' own words are both the root anchor where each heads one word.
+    const own = Array.from({ length: 1 + r.int(2) }, () =>
+      r.chance(0.5) ? { kind: 'edge', from: 'P', to: r.pick(nodes), label: label() } : clause(ids),
+    );
+    const block = { type: 'with', items: own };
+    const marked = markedIn({ ...block, loose: ids });
+    if (marked.length && r.chance(0.5)) block.loose = [r.pick(marked)];
+    blocks.push(block);
+  }
+  return { blocks };
 }
 
 // --- a pattern as Grew text ---

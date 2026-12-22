@@ -117,3 +117,20 @@ test("a word the anchor's clause named is still the pattern's, and no `with` blo
       ['?n_Y'],
     );
 });
+
+test('a node on the anchor is there in the `with` blocks too, and a `$` of theirs is kept', () => {
+  // A block that no edge ties to the pattern is asked in a `not` of its own.
+  const flat = (where) =>
+    where.flatMap((c) =>
+      c[0] === 'not' ? flat(c.slice(1).flatMap((x) => (Array.isArray(x[0]) ? x : [x]))) : [c],
+    );
+  // X heads two odd roots, one in each block.
+  const [, onAnchor] = readings('pattern { X -[obj]-> Y } with { X -[det]-> Z }');
+  assert.deepEqual(
+    loops(flat(onAnchor)).map((m) => m.value),
+    ['obj', 'det'],
+  );
+  const unlike = (src) => clauses(flat(readings(src)[1]), '!=').length;
+  assert.equal(unlike('pattern { X [upos=VERB] } with { P -[obj]-> Q }'), 1);
+  assert.equal(unlike('pattern { X [upos=VERB] } with { P -[obj]-> Q$ }'), 0);
+});
