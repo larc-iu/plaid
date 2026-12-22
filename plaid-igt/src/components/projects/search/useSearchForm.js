@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formOf, formPattern, joinsFor, settledJoins } from '@/search/index.js';
+import { formOf, formPattern, joinUnder, joinsFor, settledJoins } from '@/search/index.js';
 import { t } from '@ui/lib/i18n.js';
 import { MATCH_TYPES } from './searchQueries.js';
 
@@ -112,7 +112,10 @@ export const useSearchForm = (domains, opened = null) => {
     written: (values = false) => (filled ? formPattern(rows, { values }) : ''),
     set: (i, change) => keep(rows.map((row, k) => (k === i ? { ...row, ...change } : row))),
     /** A row under the last, for the same place. */
-    add: () => keep([...rows, { ...empty(rows.at(-1)), join: 'next' }]),
+    add: () => {
+      const row = empty(rows.at(-1));
+      keep([...rows, { ...row, join: joinUnder([...rows, row]) }]);
+    },
     remove: (i) => keep(rows.filter((_, k) => k !== i)),
     show: (next) => keep(next ?? [empty(rows[0])]),
   };

@@ -37,7 +37,14 @@ const EXAMPLES = [
     ({ m }) => m && `m[${m}="NEG"] .. m[${m}="DECL"]`,
   ],
   [msg('Two morphemes in order in one word'), ({ m }) => m && `w{ m[${m}="PL"] .. m[${m}="ACC"] }`],
-  [msg('Two morphemes side by side in one word'), ({ m }) => m && `m[${m}="PL"] m[${m}="ACC"]`],
+  [
+    msg('Two morphemes side by side in one word'),
+    ({ m }) => m && `w{ m[${m}="PL"] m[${m}="ACC"] }`,
+  ],
+  [
+    msg('Two morphemes side by side in one word or two'),
+    ({ m }) => m && `m[${m}="PL"] m[${m}="ACC"]`,
+  ],
   [
     msg('Last morpheme of a word and first of the next'),
     ({ m }) => m && `w{ m[${m}="ACC"] $ } w{ ^ m[${m}="NEG"] }`,
@@ -110,10 +117,12 @@ const SYNTAX = [
     },
   ],
   [
-    msg(
-      '{next}: directly after, morphemes in the same word. {later}: later in the same sentence, in any word',
-    ),
+    msg('{next}: directly after. {later}: later in the same sentence'),
     { next: 'm[] m[]', later: 'm[] .. m[]' },
+  ],
+  [
+    msg('{next} can cross a word boundary. {held} stays in one word'),
+    { next: 'm[] m[]', held: 'w{ m[] m[] }' },
   ],
   [
     msg('{across}: the last morpheme of a word and the first of the next'),

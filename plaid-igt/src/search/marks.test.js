@@ -93,6 +93,28 @@ describe('the things a pattern looks for', () => {
         ['m[form="b"]', 1],
       ],
     ],
+    // So are two ways to say where the same things stand, and no others.
+    [
+      '( w{ m[gloss="X"] } .. w{ m[gloss="Y"] } | w{ m[gloss="X"] .. m[gloss="Y"] } )',
+      [
+        ['w', null],
+        ['m[gloss="X"]', 0],
+        ['w', null],
+        ['m[gloss="Y"]', 1],
+        ['w', null],
+        ['m[gloss="X"]', 0],
+        ['m[gloss="Y"]', 1],
+      ],
+    ],
+    [
+      '( w[form="a"] w[form="b"] | w[form="b"] w[form="a"] )',
+      [
+        ['w[form="a"]', 0],
+        ['w[form="b"]', 1],
+        ['w[form="b"]', 2],
+        ['w[form="a"]', 3],
+      ],
+    ],
     [
       '( w[form="a"] | m[form="b"] )',
       [
