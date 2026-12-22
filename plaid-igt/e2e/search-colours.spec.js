@@ -232,6 +232,15 @@ test('the form has the colour of each row beside it', async ({ page }) => {
   ]);
   await expect(page.locator('mark').nth(1)).toHaveAttribute('title', 'Row 1\nRow 4');
   await shot(page, '5-form');
+  // What the sentence must not have in a field of its own is not highlighted.
+  await row(3).getByRole('combobox').last().click();
+  await page.getByRole('option', { name: 'Translation (sentence)', exact: true }).click();
+  await card.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect.poll(swatches).toEqual(['0', '1', '2']);
+  expect(await hits(page)).toEqual([
+    ['nasu', [2]],
+    ['tapita', [1, 3]],
+  ]);
   // Another text is another search, whose hits these are not.
   await row(1).getByRole('textbox').fill('tap');
   expect(await swatches()).toEqual([]);
@@ -242,9 +251,16 @@ test('the tints keep to the text when it wraps, scrolls and is edited', async ({
   const pattern = `s{ ${['n', 'v', 'pron', 'part', 'x', 'y', 'z'].map((v) => `w[${POS}="${v}" | form=/^some long text/]`).join(',\n  ')} }`;
   await page.goto(`/#/projects/${corpus.projectId}?tab=search`);
   await page.getByRole('button', { name: 'Advanced', exact: true }).click();
-  await box(page).fill(pattern.replaceAll('\n  ', ' ') + '\n\n\n\n\n');
+  // Its tints come with its hits.
+  const run = async (text) => {
+    await box(page).fill(text);
+    expect(await tints(page)).toEqual([]);
+    await box(page).press('ControlOrMeta+Enter');
+    await expect.poll(() => tints(page)).toHaveLength(7);
+  };
+  await run(pattern.replaceAll('\n  ', ' ') + '\n\n\n\n\n');
   await expectAligned(page);
-  await box(page).fill(pattern);
+  await run(pattern);
   await expectAligned(page);
   expect((await tints(page)).map((x) => x[1])).toEqual([[1], [2], [3], [4], [5], [6], [1]]);
   await page.setViewportSize({ width: 480, height: 800 });
@@ -261,6 +277,26 @@ test('the tints keep to the text when it wraps, scrolls and is edited', async ({
     await box(page).press('ControlOrMeta+z');
   await expect(box(page)).toHaveValue(pattern);
   expect(await tints(page)).toHaveLength(7);
+});
+
+test('the tints keep to the text whatever it holds, at any zoom', async ({ browser }) => {
+  const pattern = [
+    's{ w[`Part of Speech`="n" | form=/ילד|א\u05b7ב/],',
+    '\t\tw[form!="😀👩‍👩‍👧" & form!="e\u0301\u0323ŋ́"], # שלום 😀',
+    '  w[form!="ज्ञ" & `Part of Speech`]\t}',
+  ].join('\n');
+  for (const zoom of [0.9, 1, 1.25]) {
+    const context = await browser.newContext({
+      deviceScaleFactor: zoom,
+      viewport: { width: Math.round(560 / zoom), height: Math.round(900 / zoom) },
+    });
+    const page = await context.newPage();
+    await seedAuth(page);
+    await search(page, pattern);
+    expect(await tints(page)).toHaveLength(3);
+    await expectAligned(page);
+    await context.close();
+  }
 });
 
 test('the box loses its tints when it no longer holds the search of the hits', async ({ page }) => {
@@ -324,4 +360,61 @@ test('a note has the colours under a search and beside its pinned sentence', asy
   expect(await painted(pinned, 'mark')).toEqual(words);
   expect(await legend()).toEqual(both);
   await shot(page, '7-note');
+
+  // The box the search is edited in is the legend of the pinned sentence too,
+  // while it holds the same search.
+  await one.getByRole('button', { name: 'Edit', exact: true }).click();
+  const edited = () => painted(editor.locator('pre'), '.pattern-mark');
+  await expect.poll(edited).toEqual(both);
+  await expectAligned(page);
+  await editor.getByLabel('Pattern', { exact: true }).press('ControlOrMeta+End');
+  await page.keyboard.type(' ');
+  expect(await edited()).toEqual([]);
+  await page.keyboard.press('Backspace');
+  expect(await edited()).toEqual(both);
+  await shot(page, '10-note-editor');
+});
+
+test('a preview of Bulk Edit has the colours of its pattern', async ({ page }) => {
+  const pattern = 's{ m[gloss="NEG"]@neg, m[gloss="PST"], w[form="oita"] }';
+  await page.goto(
+    `/#/projects/${corpus.projectId}?${new URLSearchParams({ tab: 'bulk', op: 'field', q: pattern })}`,
+  );
+  await page.getByRole('combobox', { name: 'Field', exact: true }).click();
+  await page.getByRole('option', { name: 'Gloss (morpheme)', exact: true }).click();
+  await page.getByRole('button', { name: 'Set the whole value', exact: true }).click();
+  await page.getByLabel('New value').fill('NOT');
+  const legend = () => painted(page.locator('pre'), '.pattern-mark');
+  expect(await legend()).toEqual([]);
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(page.getByText('2 matches in 1 document, 2 selected')).toBeVisible();
+  expect(await legend()).toEqual([
+    ['m[gloss="NEG"]', [1]],
+    ['m[gloss="PST"]', [2]],
+    ['w[form="oita"]', [3]],
+  ]);
+  await expectAligned(page);
+  // The word to change is in heavier type, and it is another in each row.
+  const rows = page.getByTitle('Open in Analyze');
+  const words = [
+    ['takata', [2]],
+    ['oita', [3]],
+    ['meikata', [1, 2]],
+    ['metapita', [1, 2]],
+  ];
+  expect(await painted(rows.nth(0), 'mark')).toEqual(words);
+  expect(await painted(rows.nth(1), 'mark')).toEqual(words);
+  await expect(rows.nth(0).locator('mark.font-semibold')).toHaveText(['meikata']);
+  await expect(rows.nth(1).locator('mark.font-semibold')).toHaveText(['metapita']);
+  await shot(page, '11-bulk');
+  // Another pattern takes the preview away, and the tints with it.
+  await box(page).press('ControlOrMeta+End');
+  await page.keyboard.type(' ');
+  expect(await legend()).toEqual([]);
+  // One thing looked for is marked as it always was.
+  await box(page).fill('m[gloss="NEG"]');
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(rows).toHaveCount(3);
+  expect(await painted(rows.nth(0), 'mark')).toEqual([['meikata', [1]]]);
+  expect(await legend()).toEqual([]);
 });

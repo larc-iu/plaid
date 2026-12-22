@@ -358,6 +358,8 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
           client={client}
           project={project}
           layerInfo={layerInfo}
+          // An edit of the pattern takes the preview away.
+          hitsOf={plan?.rows.length ? pattern : null}
         />
         <PatternHelp layerInfo={layerInfo} onPick={editPattern} />
       </div>
@@ -514,6 +516,7 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
             selected={r.selected}
             toggle={r.toggle}
             toggleMany={r.toggleMany}
+            marksOf={plan.marksOf}
             renderRow={(row) => <FieldChange row={row} target={plan.target} />}
           />
         </>

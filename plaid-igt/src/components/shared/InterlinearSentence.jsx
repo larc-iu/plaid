@@ -6,6 +6,7 @@ import { morphFormOf } from '@/domain/igtExport.js';
 import { ENTRY, entryNumber, linkedEntries } from '@/domain/linkedEntries.js';
 import { translationFieldOf } from '@/domain/sentenceRole.js';
 import { glossSmallCaps, morphemeGlossReading } from '@/domain/tagsets.js';
+import { elementsOfWord } from './marking.js';
 import { FormLabel } from '@/components/vocabularies/FormLabel.jsx';
 import { t } from '@ui/lib/i18n.js';
 
@@ -184,17 +185,13 @@ const Gaps = ({ pieces }) =>
 
 const Word = ({ unit: { token: word, before, after }, rows, matched, marking }) => {
   const asked = matched?.get(word.id);
-  const inside = (word.morphemes || []).flatMap((m) => matched?.get(m.id)?.elements ?? []);
-  const hit = asked || inside.length > 0;
-  // A word has the colour of what it matched itself, else of what is in it.
-  const own = asked?.elements ?? [];
-  const look = hit && marking?.look(marking.marksAt(own).length ? own : inside);
+  const hit = elementsOfWord(word, matched, marking);
   return (
     <span data-word>
       <span className={FORM}>
         <Gaps pieces={before} />
         {hit ? (
-          <mark className={WORD_HIT} {...look}>
+          <mark className={WORD_HIT} {...marking?.look(hit)}>
             {word.content}
           </mark>
         ) : (

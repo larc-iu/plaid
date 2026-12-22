@@ -1,4 +1,5 @@
 import { detectDirection } from '../../domain/textDirection.js';
+import { cn } from '../../lib/utils.js';
 import { MARK_CLASS, markContent } from './markParts.jsx';
 
 /**
@@ -7,11 +8,12 @@ import { MARK_CLASS, markContent } from './markParts.jsx';
  *
  * Props:
  * - `text`: the sentence.
- * - `marks`: `[{ begin, end, inner? }]`, code-point offsets into `text`,
+ * - `marks`: `[{ begin, end, inner?, look? }]`, code-point offsets into `text`,
  *   sorted and not overlapping. Out-of-range offsets are clamped. `inner`,
  *   optional, is `[{ begin, end }]` in the same offsets, sorted and not
  *   overlapping: the part of the hit that matched (a morpheme in its word),
- *   clamped to the mark.
+ *   clamped to the mark. `look`, optional, is `{ style, title, className }` of a
+ *   mark with a colour of its own.
  *
  * The excerpt is language data, set in Charis, and a hit wears the one
  * highlight every "this matched" mark in the apps shares. An inner stretch is
@@ -38,7 +40,7 @@ export const MarkedText = ({ text, marks }) => {
     const e = Math.max(b, Math.min(m.end, chars.length));
     if (b > pos) out.push(chars.slice(pos, b).join(''));
     out.push(
-      <mark key={i} className={MARK_CLASS}>
+      <mark key={i} {...m.look} className={cn(MARK_CLASS, m.look?.className)}>
         {markContent(chars, b, e, m.inner)}
       </mark>,
     );

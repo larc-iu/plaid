@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DYES } from '@ui/domain/dyes.js';
-import { MARK_COLOURS, markColour, markFill, markingOf } from './marking.js';
+import { MARK_COLOURS, elementsOfWord, markColour, markFill, markingOf } from './marking.js';
 
 const elements = [
   { mark: null, text: 's' },
@@ -38,6 +38,20 @@ describe('the colours of a search for several things', () => {
         const contrast = (luminance(ground) + 0.05) / (luminance(deep) + 0.05);
         expect(contrast, name).toBeGreaterThan(4.5);
       }
+  });
+
+  it('are on a word for what it matched, else for what its morphemes did', () => {
+    const word = { id: 'w', morphemes: [{ id: 'm1' }, { id: 'm2' }] };
+    const matched = (of) => new Map(Object.entries(of).map(([id, at]) => [id, { elements: at }]));
+    const inside = { m1: [1], m2: [2] };
+    const marking = markingOf(elements);
+    expect(elementsOfWord(word, matched(inside), marking)).toEqual([1, 2]);
+    expect(elementsOfWord(word, matched({ w: [2], ...inside }), marking)).toEqual([2]);
+    // A word that is only around them has no colour of its own.
+    expect(elementsOfWord(word, matched({ w: [0], ...inside }), marking)).toEqual([1, 2]);
+    expect(elementsOfWord(word, matched({ w: [0], ...inside }), null)).toEqual([0]);
+    expect(elementsOfWord(word, matched({}), marking)).toBe(null);
+    expect(elementsOfWord(word, undefined, null)).toBe(null);
   });
 
   it('stand in bands on what matched more than one', () => {

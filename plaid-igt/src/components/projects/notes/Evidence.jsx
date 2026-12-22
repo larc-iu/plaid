@@ -30,6 +30,10 @@ export const Evidence = memo(({ at, place, page }) => {
   const loose = at === LOOSE;
   const canMove = loose && page.hasClaims;
 
+  // The sentences pinned from a search, which are in its colours.
+  const hasExamples = (search) => place.examples.some((e) => e.search === search.id);
+  const isCounted = (search) => counts.countFor(search.pattern).state === 'ok';
+
   const editor = (search) => (
     <SearchEditor
       key={search?.id ?? 'new'}
@@ -39,6 +43,7 @@ export const Evidence = memo(({ at, place, page }) => {
       project={page.project}
       layerInfo={page.layerInfo}
       check={page.check}
+      hitsOf={search && hasExamples(search) && isCounted(search) ? search.pattern : null}
       onCancel={() => setEditing(null)}
       onSave={(typed) => {
         change((n) => (search ? changeSearch(n, at, search.id, typed) : addSearch(n, at, typed)));
@@ -73,7 +78,7 @@ export const Evidence = memo(({ at, place, page }) => {
                 key={search.id}
                 search={search}
                 count={counts.countFor(search.pattern)}
-                hasExamples={place.examples.some((e) => e.search === search.id)}
+                hasExamples={hasExamples(search)}
                 client={page.client}
                 projectId={page.projectId}
                 documents={page.documents}

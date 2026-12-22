@@ -22,7 +22,8 @@ export const RoleChoice = ({ value, onChange }) => (
 /**
  * A search of a note being written: its role, label and pattern. A pattern this
  * project cannot read is not saved, and its error shows under the box.
- * `check(pattern)` answers that error, or null.
+ * `check(pattern)` answers that error, or null. `hitsOf` is PatternField's, the
+ * pattern of the sentences pinned under it.
  */
 export const SearchEditor = ({
   search = null,
@@ -31,6 +32,7 @@ export const SearchEditor = ({
   project,
   layerInfo,
   check,
+  hitsOf = null,
   onSave,
   onCancel,
 }) => {
@@ -90,6 +92,7 @@ export const SearchEditor = ({
           client={client}
           project={project}
           layerInfo={layerInfo}
+          hitsOf={hitsOf}
         />
         {error && <PatternError error={error} />}
       </div>

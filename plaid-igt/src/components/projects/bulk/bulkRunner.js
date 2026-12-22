@@ -34,6 +34,8 @@ import {
   retypedSegmentStamps,
 } from '@larc-iu/plaid-client';
 import { findTargets } from '@/search/index.js';
+import { elementsOfWord, markingOf } from '@/components/shared/marking.js';
+import { matchesOf } from '../search/matchedTokens.js';
 import { compilePattern } from '../search/compilePattern.js';
 import { buildMatchSpec, hitsByDocQueries } from '../search/searchQueries.js';
 import { sentenceStates } from './sentenceStates.js';
@@ -374,6 +376,37 @@ const stoppedOrDone = (out, written) => {
 
 // ---- field ----------------------------------------------------------------
 
+/**
+ * For a pattern that looks for several things, the marks of a row's sentence: a
+ * function of a row that answers every word the pattern matched something in, in
+ * its colours, the word to change in heavier type. Null for a pattern that looks
+ * for one thing, whose rows mark the word to change alone. Worked out as asked,
+ * since a preview has thousands of rows and shows a page of them.
+ */
+function coloursOf(search, docById, byDoc) {
+  const marking = markingOf(search.elements);
+  if (!marking) return null;
+  const readOf = new Map();
+  return ({ docId, sentenceIndex, hitBegin }) => {
+    const doc = docById.get(docId);
+    if (!readOf.has(docId)) readOf.set(docId, matchesOf(search, doc, [[...byDoc.get(docId)]]));
+    const sentence = doc.sentences[sentenceIndex];
+    const matched = readOf.get(docId)(sentence)?.matched;
+    return sentence.tokens.flatMap((word) => {
+      const elements = elementsOfWord(word, matched, marking);
+      if (!elements) return [];
+      const className = word.begin === hitBegin ? 'font-semibold' : undefined;
+      return [
+        {
+          begin: word.begin - sentence.begin,
+          end: word.end - sentence.begin,
+          look: { ...marking.look(elements), className },
+        },
+      ];
+    });
+  };
+}
+
 /** A pattern with more matches than core answers with. */
 export class TooManyMatchesError extends Error {
   constructor() {
@@ -392,8 +425,9 @@ export class TooManyMatchesError extends Error {
  * The pattern is run once, here. Throws its SearchPatternError, or
  * TooManyMatchesError before any document is read, or an error where a matched
  * document was saved between the pattern's answer and its read. Returns { rows, versions,
- * replan, unchanged, hidden }: how many matches keep their value, and how
- * many are morphemes on ignored tokens, which no document shows.
+ * replan, unchanged, hidden, marksOf }: how many matches keep their value, how
+ * many are morphemes on ignored tokens, which no document shows, and what marks
+ * a row's sentence as the Search tab would (coloursOf).
  */
 export async function planField(
   client,
@@ -452,6 +486,7 @@ export async function planField(
     replan,
     unchanged: found - hidden - rows.length,
     hidden,
+    marksOf: coloursOf(search, docById, byDoc),
   };
 }
 

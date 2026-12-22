@@ -76,6 +76,8 @@ export const Change = ({ from, to }) => (
 // not for the part of it on screen: selection is what gets applied, and it must
 // not depend on where the reader happened to be standing. A row that
 // `selectable` refuses (one that would never be written) cannot be ticked.
+// `marksOf(row)`, if given, is what its sentence is marked with in place of the
+// row's own `marks`.
 export const MatchGroups = ({
   projectId,
   rows,
@@ -85,6 +87,7 @@ export const MatchGroups = ({
   renderRow,
   dim,
   selectable = () => true,
+  marksOf,
 }) => {
   const groups = useMemo(() => groupByDoc(rows), [rows]);
   // A row's tick is named by the row's own text (the change and the sentence).
@@ -148,7 +151,7 @@ export const MatchGroups = ({
                       title={t('Open in Analyze')}
                     >
                       <span className="mr-2 text-xs">#{r.sentenceIndex + 1}</span>
-                      <MarkedText text={r.text} marks={r.marks} />
+                      <MarkedText text={r.text} marks={marksOf ? marksOf(r) : r.marks} />
                     </Link>
                   )}
                 </div>

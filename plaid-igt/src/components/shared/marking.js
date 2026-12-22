@@ -28,6 +28,16 @@ export const markFill = (marks) => {
 // What matched only as the word around something that is not there.
 const NONE = 'hsl(var(--muted))';
 
+/** The elements a word is highlighted for: those it matched itself, else those
+ * its morphemes did. `matched` is matchesOf()'s, and `marking` markingOf()'s if
+ * there is one. Null for a word nothing matched in. */
+export const elementsOfWord = (word, matched, marking) => {
+  const own = matched?.get(word.id)?.elements;
+  const inside = (word.morphemes || []).flatMap((m) => matched?.get(m.id)?.elements ?? []);
+  if (!own && !inside.length) return null;
+  return own && (!marking || marking.marksAt(own).length) ? own : inside;
+};
+
 /**
  * How a hit of these `elements` (a plan's) shows which it matched, or null when
  * they are one thing: { marksAt, look }.

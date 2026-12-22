@@ -140,4 +140,23 @@ describe('a mark with a stretch inside it', () => {
     expect(view.container.textContent).toBe('ab cdefg hi');
     await view.unmount();
   });
+
+  it('gives a mark the look of its own that it has', async () => {
+    const look = { title: 'w[]', style: { background: 'red' }, className: 'font-semibold' };
+    const view = await renderComponent(
+      <MarkedText
+        text="ab cd"
+        marks={[
+          { begin: 0, end: 2, look },
+          { begin: 3, end: 5 },
+        ]}
+      />,
+    );
+    const [own, plain] = view.container.querySelectorAll('mark');
+    expect(own.title).toBe('w[]');
+    expect(own.style.background).toBe('red');
+    expect(own.className).toBe(`${plain.className} font-semibold`);
+    expect(plain.getAttribute('style')).toBe(null);
+    await view.unmount();
+  });
 });
