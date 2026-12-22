@@ -154,6 +154,11 @@ def t_search_pattern(ws, action: str, pattern: Optional[str] = None) -> str:
     if not text:
         raise ToolError('Give the pattern, e.g. w[form="..."]. Action "help" has the language.',
                         kind='invalid-argument')
+    if any('\ud800' <= c <= '\udfff' for c in text):
+        # Half of a pair, as a broken escape leaves it: no address can hold
+        # it, and the page fails on writing the card's link.
+        raise ToolError('The pattern holds half of a character without its other half. Write the whole character.',
+                        kind='invalid-argument')
     try:
         limits = ws.client.server.limits()
     except Exception:  # noqa: BLE001 - the server then refuses what is past them

@@ -112,6 +112,15 @@ def test_a_pattern_the_server_gives_up_on_is_not_shown(monkeypatch):
     assert ws.search_cards == []
 
 
+def test_a_pattern_with_half_a_character_gets_no_card():
+    """No address can hold one, so the page failed on drawing the card's link."""
+    ws = _ws()
+    out = _call(ws, 'show', 'w[form="\ud83d"]')
+    assert out.startswith('Error: The pattern holds half of a character'), out
+    assert ws.search_cards == []
+    assert _call(ws, 'show', 'w[form="\U0001f600"]').startswith('On your reply')
+
+
 def test_a_reply_shows_five_searches_at_most():
     ws = _ws()
     for i in range(MAX_CARDS):
