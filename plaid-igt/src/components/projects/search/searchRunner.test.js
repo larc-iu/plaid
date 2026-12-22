@@ -5,8 +5,8 @@ import { getIgtLayerInfo } from '@/domain/layerInfo.js';
 import { failsInCell } from '../validate/locateFailing.js';
 import { GLOSS_DOMAIN, MIXED, hitsClient } from '../validate/cellReadingFixture.js';
 
-// runHitsSearch with and without `keep`: the Search tab lists every
-// occurrence of a value, the Validation tab only the ones that fail.
+// runHitsSearch with and without `keep`: every occurrence of a value, or only
+// the ones that fail.
 
 const project = { id: 'p-1', vocabs: [] };
 const fails = failsInCell({ tagset: MIXED, domain: GLOSS_DOMAIN });
@@ -74,12 +74,10 @@ describe('contextLayers', () => {
     );
   });
 
-  it('reads the morphemes for a morpheme or lexicon search', () => {
-    for (const kind of ['morpheme', 'lexicon']) {
-      expect(contextLayers(tree, info, domain(kind)).sort()).toEqual(
-        [...base, 'morphL', ...sentenceFields].sort(),
-      );
-    }
+  it('reads the morphemes for a morpheme search', () => {
+    expect(contextLayers(tree, info, domain('morpheme')).sort()).toEqual(
+      [...base, 'morphL', ...sentenceFields].sort(),
+    );
   });
 
   it('reads the field searched and no other', () => {

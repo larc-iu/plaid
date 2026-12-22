@@ -59,7 +59,7 @@ const FORM = { form: true, fields: [] };
  * asked of it, and the translation. `places` is matched()'s, and the first
  * MAX_DOC_HITS tokens in reading order are taken.
  */
-export function hitRows(doc, plan, places) {
+function hitRows(doc, plan, places) {
   const translations = translationFieldsOf(doc.layerInfo.spanLayers?.sentence);
   let left = MAX_DOC_HITS;
   const shownFor = (entity, unit) => {

@@ -40,7 +40,7 @@ export const FIXED_HEADERS = Object.freeze(Object.values(COLUMNS));
 // The level a search domain's hits are at, which is what a row is: a word, a
 // stored morpheme or a sentence. A pattern's hits are units, found by their own
 // ids: { kind: 'units', scope }. Null for the lexicon, which has no download.
-export const hitLevel = (domain) => {
+const hitLevel = (domain) => {
   if (domain?.kind === 'token') return 'word';
   if (domain?.kind === 'morpheme') return 'morpheme';
   if (domain?.kind === 'span' || domain?.kind === 'units') return domain.scope;

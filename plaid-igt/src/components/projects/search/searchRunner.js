@@ -1,7 +1,7 @@
-// Orchestration for the project Search tab. Runs the query-language queries
-// from searchQueries.js, loads the hit documents, and locates each hit inside
-// the derived sentences (reusing the IgtDocument derive machinery) so the UI
-// can render sentence-context results with highlights.
+// Every occurrence of a value for the Validation tab, in its sentence: runs the
+// queries of searchQueries.js, loads the hit documents, and locates each hit
+// inside the derived sentences (reusing the IgtDocument derive machinery).
+// The Search tab runs patterns (patternRunner.js).
 //
 // The QL cannot project scalar fields in `find`, so sentence context comes
 // from fetching the hit documents — capped at MAX_DOCS, with honest "N more
@@ -9,24 +9,12 @@
 
 import { morphemeGlossReading } from '@/domain/tagsets';
 import { IgtDocument, loadProjectVocabularies, rebaseVocabLinks } from '@/domain/IgtDocument';
-import { buildMatchSpec, hitsQueries, hitsByDocQueries, freqQueries } from './searchQueries.js';
-import { buildItemNumbers, itemLabel } from '@/domain/vocabDictionary';
-import { readVocabulary } from '@/domain/vocabCache';
+import { buildMatchSpec, hitsQueries, hitsByDocQueries } from './searchQueries.js';
 import { readLayerIds } from '@/domain/documentReads';
-import { readAll } from '@ui/lib/documentReads.js';
-import { buildContextRows, locateHits } from '@/view/contextRows.js';
+import { buildContextRows } from '@/view/contextRows.js';
 import { isMessage, tm } from '@ui/lib/i18n.js';
-import {
-  CSV_ROW_CAP,
-  hasTranslation,
-  hitLevel,
-  hitsHeader,
-  hitsRows,
-  levelLayers,
-} from './hitsCsv.js';
 
 const MAX_DOCS = 12;
-const MAX_FREQ_ROWS = 200;
 
 const morphFormOf = (m) => {
   const meta = m?.metadata;
@@ -55,10 +43,8 @@ async function runAll(client, queries) {
   return Promise.all(queries.map((q) => client.query(q)));
 }
 
-// ---- hits mode -------------------------------------------------------------
-
-// locateHits and buildContextRows live with the view (view/contextRows.js).
-export { buildContextRows, locateHits };
+// buildContextRows lives with the view (view/contextRows.js).
+export { buildContextRows };
 
 // A row's notes with each part the view made a message (contextRows.js)
 // in the app's language.
@@ -86,14 +72,13 @@ function keptHits(doc, domain, hitIds, keep) {
       continue;
     }
     for (const token of sentence.tokens || []) {
-      if (domain.kind === 'token' || domain.kind === 'lexicon') ask(token.id, { sentence, token });
+      if (domain.kind === 'token') ask(token.id, { sentence, token });
       if (spanScope === 'word') {
         const span = token.annotations?.[domain.field];
         ask(span?.id, { sentence, token, span });
       }
       for (const morpheme of token.morphemes || []) {
-        if (domain.kind === 'morpheme' || domain.kind === 'lexicon')
-          ask(morpheme.id, { sentence, token, morpheme });
+        if (domain.kind === 'morpheme') ask(morpheme.id, { sentence, token, morpheme });
         if (spanScope === 'morpheme') {
           const span = morpheme.annotations?.[domain.field];
           ask(span?.id, { sentence, token, morpheme, span });
@@ -116,9 +101,7 @@ export function contextLayers(project, layerInfo, domain, keep = null) {
   const sentenceFields = (layerInfo?.spanLayers?.sentence || []).map((sl) => sl.id);
   const ids = readLayerIds(project, { spans: [...sentenceFields, ...spanField] });
   const onMorphemes =
-    domain.kind === 'morpheme' ||
-    domain.kind === 'lexicon' ||
-    (domain.kind === 'span' && domain.scope === 'morpheme');
+    domain.kind === 'morpheme' || (domain.kind === 'span' && domain.scope === 'morpheme');
   const morphemes = layerInfo?.morphemeTokenLayer?.id;
   return ids && !onMorphemes && morphemes ? ids.filter((id) => id !== morphemes) : ids;
 }
@@ -203,138 +186,5 @@ export async function runHitsSearch(
     remainingHits: keep ? null : totalHits - loadedHits,
     remainingDocs: docCounts.size - toLoad.length,
     truncated,
-  };
-}
-
-// ---- hits as a spreadsheet -------------------------------------------------
-
-/** A download refused for having more hits than a file takes. */
-export class TooManyHitsError extends Error {
-  constructor(n) {
-    super(`${n} hits`);
-    this.name = 'TooManyHitsError';
-  }
-}
-
-/**
- * Every hit of a search as a spreadsheet's rows: { header, rows }, rows in
- * hitsHeader's order (hitsCsv.js). Unlike the Hits view, every document with
- * a hit is read (four at a time, `onProgress(done, total)`), with all its hit
- * ids. More than CSV_ROW_CAP hits by the exact grouped counts throws
- * TooManyHitsError before any document is read. `linkOf(docId, sentenceId)`
- * is the absolute address of a sentence in Analyze.
- */
-export async function runHitsDownload(
-  client,
-  project,
-  layerInfo,
-  domain,
-  queryText,
-  matchType,
-  { onProgress, linkOf },
-) {
-  const level = hitLevel(domain);
-  if (!level) throw new Error(`No download for ${domain?.kind}`);
-  const spec = buildMatchSpec(queryText, matchType);
-  const counts = new Map();
-  for (const r of await runAll(client, hitsByDocQueries(domain, spec))) {
-    for (const [docId, n] of r?.results || [])
-      counts.set(String(docId), (counts.get(String(docId)) || 0) + n);
-  }
-  const total = [...counts.values()].reduce((a, b) => a + b, 0);
-  if (total > CSV_ROW_CAP) throw new TooManyHitsError(total);
-  const docIds = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
-
-  // The text, sentences, words, the morphemes for a morpheme's hits, the
-  // fields at the hit's level and the sentence fields (the translation).
-  const spans = [
-    ...levelLayers(layerInfo, level).map((l) => l.id),
-    ...levelLayers(layerInfo, 'sentence').map((l) => l.id),
-  ];
-  const all = readLayerIds(project, { spans });
-  const morphemes = layerInfo?.morphemeTokenLayer?.id;
-  const layers = all && level !== 'morpheme' ? all.filter((id) => id !== morphemes) : all;
-  const translation = level !== 'sentence' && hasTranslation(layerInfo);
-  const perDoc = await readAll(
-    docIds,
-    async (docId) => {
-      const [raw, idResults] = await Promise.all([
-        client.documents.get(docId, true, undefined, layers ?? undefined),
-        runAll(client, hitsQueries(domain, spec, docId, { limit: CSV_ROW_CAP })),
-      ]);
-      const hitIds = new Set();
-      for (const r of idResults) for (const row of r?.results || []) hitIds.add(String(row[0]));
-      const doc = new IgtDocument({
-        raw,
-        project,
-        vocabularies: {},
-        client,
-        projectId: project.id,
-      });
-      return hitsRows(doc, domain, hitIds, { layerInfo, translation, linkOf });
-    },
-    { onProgress },
-  );
-  return { header: hitsHeader(layerInfo, level, translation), rows: perDoc.flat() };
-}
-
-// ---- frequencies mode ------------------------------------------------------
-
-export async function runFreqSearch(client, domain, queryText, matchType) {
-  const spec = buildMatchSpec(queryText, matchType);
-  const results = await runAll(client, freqQueries(domain, spec, { formless: true }));
-
-  const counts = new Map();
-  for (const r of results) {
-    for (const [value, n] of r?.results || []) {
-      const k = value == null ? '' : String(value);
-      counts.set(k, (counts.get(k) || 0) + n);
-    }
-  }
-
-  // Lexicon rows are item ids. They read as the name the entry goes by
-  // everywhere else, form and dotted number, because a headword and every
-  // sense under it share a form: summing by the bare form would pile a
-  // headword and its senses into one row with nothing to tell them apart.
-  let display = counts;
-  if (domain.kind === 'lexicon') {
-    const nameById = new Map();
-    const vocabOfName = new Map(); // name -> the vocabularies that have an entry so named
-    await Promise.all(
-      domain.vocabIds.map(async (vid) => {
-        const layer = await readVocabulary(client, vid);
-        const numbers = buildItemNumbers(layer.items || []);
-        for (const it of layer.items || []) {
-          const name = itemLabel(it, numbers);
-          nameById.set(String(it.id), { name, vocab: layer.name ?? '' });
-          if (!vocabOfName.has(name)) vocabOfName.set(name, new Set());
-          vocabOfName.get(name).add(vid);
-        }
-      }),
-    );
-    display = new Map();
-    for (const [id, n] of counts) {
-      const named = nameById.get(id);
-      // Two vocabularies holding an entry of one name are two rows, each
-      // saying which lexicon it counts.
-      const name = !named
-        ? id
-        : vocabOfName.get(named.name)?.size > 1
-          ? `${named.name} (${named.vocab})`
-          : named.name;
-      display.set(name, (display.get(name) || 0) + n);
-    }
-  }
-
-  const rows = [...display.entries()]
-    .filter(([v]) => v !== '')
-    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
-  return {
-    mode: 'freq',
-    totalValues: rows.length,
-    totalHits: rows.reduce((a, [, n]) => a + n, 0),
-    rows: rows.slice(0, MAX_FREQ_ROWS),
-    // Every row, for the download.
-    allRows: rows,
   };
 }

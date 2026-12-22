@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useEffect } from 'react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { saveBlob } from '@ui/lib/download.js';
@@ -53,11 +54,14 @@ const values = (rows, keys = [{ label: 'a.form' }]) => ({
 });
 const counted = (count, ...cells) => ({ id: JSON.stringify(cells), values: cells, count });
 
-let url;
-let go;
+const seen = {};
 const Watch = () => {
-  url = new URLSearchParams(useLocation().search);
-  go = useNavigate();
+  const { search } = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    seen.url = Object.fromEntries(new URLSearchParams(search));
+    seen.go = navigate;
+  });
   return null;
 };
 const mount = (at = '/', canManage = true) =>
@@ -103,7 +107,7 @@ describe('the simple form', () => {
     await enter(view, field(view));
     expect(lastRun()).toBe('w[form=/a "b"/i]');
     expect(box(view).value).toBe('w[form=/a "b"/i]');
-    expect(Object.fromEntries(url)).toEqual({ tab: 'search', q: 'w[form=/a "b"/i]' });
+    expect(seen.url).toEqual({ tab: 'search', q: 'w[form=/a "b"/i]' });
     await view.unmount();
   });
 
@@ -159,7 +163,7 @@ describe('the pattern box', () => {
     await settle(view);
     expect(box(view).value).toBe('w[]');
     expect(runPattern).toHaveBeenCalledTimes(1);
-    await view.step(() => go('/?q=s%5B%5D'));
+    await view.step(() => seen.go('/?q=s%5B%5D'));
     await settle(view);
     expect(box(view).value).toBe('s[]');
     expect(runPattern).toHaveBeenCalledTimes(2);
@@ -207,7 +211,7 @@ describe('the pattern box', () => {
     const answers = [];
     runPattern.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
     const view = await mount('/?q=w%5B%5D');
-    await view.step(() => go('/?q=s%5B%5D'));
+    await view.step(() => seen.go('/?q=s%5B%5D'));
     await view.step(() => answers[1](hits(2)));
     await view.step(() => answers[0](hits(9)));
     expect(view.container.textContent).toContain('2 hits');

@@ -4,8 +4,8 @@ import {
   searchDomains,
   hitsQueries,
   hitsByDocQueries,
-  freqQueries,
   metadataHitsQuery,
+  writtenFormsQuery,
 } from './searchQueries.js';
 import { PatternError } from '@ui/domain/javaRegex.js';
 
@@ -57,7 +57,6 @@ describe('searchDomains', () => {
 describe('query shapes', () => {
   const ds = searchDomains(LAYER_INFO, [{ id: 'v1' }, { id: 'v2' }]);
   const morph = ds.find((d) => d.id === 'morphemes');
-  const lex = ds.find((d) => d.id === 'lexicon');
 
   it('morpheme hits constrain metadata.form (not value)', () => {
     const [q] = hitsQueries(morph, 'os', 'd1');
@@ -74,9 +73,8 @@ describe('query shapes', () => {
     const forms = [
       hitsQueries(morph, '?a', 'd1')[0].where[0][2].metadata.form,
       hitsByDocQueries(morph, '?a')[0].where[0][2].metadata.form,
-      freqQueries(morph, '?a')[0].where[0][2].metadata.form,
     ];
-    expect(forms).toEqual([{ literal: '?a' }, { literal: '?a' }, { literal: '?a' }]);
+    expect(forms).toEqual([{ literal: '?a' }, { literal: '?a' }]);
     expect(metadataHitsQuery('p1', 'Genre', '?').where[0][2].metadata).toEqual({
       Genre: { literal: '?' },
     });
@@ -95,41 +93,14 @@ describe('query shapes', () => {
     const span = ds.find((d) => d.id === 'span:posL');
     expect(hitsQueries(word, 'x', 'd1')[0].where[0][2].doc).toBe('d1');
     expect(hitsQueries(span, 'x', 'd1')[0].where[0][2].doc).toBe('d1');
-    // vocab-link takes no constraints, so the lexicon pins its token instead.
-    const [q] = hitsQueries(lex, 'x', 'd1');
-    expect(q.where.map((c) => c[0])).toEqual(['vocab', 'vocab-link', 'token']);
-    expect(q.where[2][2]).toEqual({ layer: 'wordL', doc: 'd1' });
   });
 
-  // H5-2: a vocabulary can be shared between projects, so its links reach
-  // other projects' documents. Each lexicon query pins the linked token to
-  // one of this project's word and morpheme layers.
-  it("lexicon queries reach only this project's word and morpheme tokens", () => {
-    const layersOf = (qs) =>
-      qs.map((q) => q.where.find((c) => c[0] === 'token' && c[1] === '?t')?.[2]?.layer);
-    const both = ['wordL', 'morphL', 'wordL', 'morphL'];
-    expect(layersOf(hitsQueries(lex, 'x', 'd1'))).toEqual(both);
-    expect(layersOf(hitsByDocQueries(lex, 'x'))).toEqual(both);
-    expect(layersOf(freqQueries(lex, 'x'))).toEqual(both);
-  });
-
-  it('morpheme frequencies group by the metadata dot path', () => {
-    const [q] = freqQueries(morph, { regex: 'os', flags: 'i' });
+  it('the written forms are every form of a morpheme with its count', () => {
+    const q = writtenFormsQuery(morph);
+    expect(q.where).toEqual([
+      ['token', '?t', { layer: 'morphL', metadata: { form: { regex: '.' } } }],
+    ]);
     expect(q.return.group).toEqual(['?t.metadata.form']);
-  });
-
-  it('lexicon emits one query per vocab and joins through vocab-link', () => {
-    expect(hitsQueries(lex, 'all')).toHaveLength(4);
-    const [q] = hitsByDocQueries(lex, 'all');
-    expect(q.where.map((c) => c[0])).toEqual(['vocab', 'vocab-link', 'token']);
-  });
-
-  it('token frequencies filter and bind via two clauses on the same var', () => {
-    const word = ds.find((d) => d.id === 'words');
-    const [q] = freqQueries(word, { regex: 'd', flags: 'i' });
-    expect(q.where).toHaveLength(2);
-    expect(q.where[1][2].value).toEqual({ var: '?val' });
-    expect(q.return.group).toEqual(['?val']);
   });
 });
 
@@ -148,7 +119,6 @@ describe('a words search under the ignored-tokens rule', () => {
     expect(words.wordValue.regex).toMatch(/^\[\^\\p\{P\}\\p\{S\}\]/);
     expect(hitsQueries(words, 'x', 'd1')[0].where).toContainEqual(keep);
     expect(hitsByDocQueries(words, 'x')[0].where).toContainEqual(keep);
-    expect(freqQueries(words, 'x')[0].where).toContainEqual(keep);
   });
 });
 
@@ -167,10 +137,5 @@ describe('a Morphemes search', () => {
     ]);
     expect(formless(bySurface.where)).toBe(true);
     expect(hitsByDocQueries(morphemes, 'kai')).toHaveLength(2);
-    expect(freqQueries(morphemes, 'kai', { formless: true })).toHaveLength(2);
-  });
-
-  it("leaves it out of the frequency query Validation's sweep reads", () => {
-    expect(freqQueries(morphemes, 'kai')).toHaveLength(1);
   });
 });
