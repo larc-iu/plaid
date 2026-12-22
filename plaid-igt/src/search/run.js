@@ -26,25 +26,6 @@ export async function findResults(client, plan, documentIds) {
   return { byDoc, truncated: Boolean(truncated) };
 }
 
-/** The tokens in `documentIds` that each element of the pattern matched, where
- * the results do not tell (a plan's marks()): a map from token id to a set of
- * indexes in the plan's `elements`. */
-export async function findMarks(client, plan, documentIds) {
-  const { elements, queries } = plan.marks();
-  const answers = await Promise.all(
-    documentIds.length ? queries(documentIds).map((q) => client.query(q)) : [],
-  );
-  const tokens = new Map();
-  answers.forEach(({ results }, i) => {
-    for (const [, id] of results) {
-      const key = String(id);
-      if (!tokens.has(key)) tokens.set(key, new Set());
-      tokens.get(key).add(elements[i]);
-    }
-  });
-  return tokens;
-}
-
 /**
  * What a plan for a change is to change: { byDoc, truncated }, `byDoc` a map
  * from document id to the ids of its matched tokens, each once. `truncated`

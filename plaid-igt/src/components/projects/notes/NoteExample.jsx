@@ -3,7 +3,6 @@ import { ArrowDown, ArrowUp, PinOff } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { t } from '@ui/lib/i18n.js';
 import { roleLabel } from './noteModel.js';
-import { matchedIn } from '@/components/projects/search/matchedTokens.js';
 import { sentenceOf } from './noteSearches.js';
 import { IconButton, MoveButton } from './NoteSearch.jsx';
 import { SentenceLine } from './SentenceLine.jsx';
@@ -50,7 +49,7 @@ export const NoteExample = ({
     setFound(null);
     if (plan) {
       documents.matches(plan, doc).then(
-        (ids) => current && setFound(ids),
+        (matchesIn) => current && setFound(() => matchesIn),
         () => {},
       );
     }
@@ -58,7 +57,7 @@ export const NoteExample = ({
       current = false;
     };
   }, [documents, plan, doc]);
-  const matched = row && found ? matchedIn(row.sentence, found, plan) : null;
+  const matches = row && found ? found(row.sentence) : undefined;
 
   const mark = role && (
     <span className="text-xs font-medium text-foreground">{t(roleLabel(role))}</span>
@@ -66,8 +65,14 @@ export const NoteExample = ({
   return (
     <li className="flex items-start gap-3 py-2" data-example={sentence}>
       {row ? (
-        <SentenceLine projectId={projectId} row={row} fields={fields} matched={matched} mark={mark}>
-          {matched?.size === 0 && (
+        <SentenceLine
+          projectId={projectId}
+          row={row}
+          fields={fields}
+          matched={matches?.matched}
+          mark={mark}
+        >
+          {matches === null && (
             <span>{t('No longer found by {handle}', { handle: search.handle })}</span>
           )}
         </SentenceLine>

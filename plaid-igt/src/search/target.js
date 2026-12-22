@@ -21,12 +21,14 @@ export const fieldNamed = (list, name) => {
 };
 
 /**
- * { projectId, layers: {s, w, m}, fields: {s, w, m}, wordValue, lexicon,
- *   documentFields }. A layer the project lacks is null, a field is {id, name},
- * and `wordValue` is the query value a word's surface has and an ignored
- * token's has not, or null.
+ * { projectId, layers: {s, w, m}, fields: {s, w, m}, wordValue, ignored,
+ *   lexicon, documentFields }. A layer the project lacks is null, a field is
+ * {id, name}, `wordValue` is the query value a word's surface has and an
+ * ignored token's has not, or null, and `ignored` is the same rule as
+ * isTokenIgnored reads it.
  */
 export function searchTarget(project, layerInfo = getIgtLayerInfo(project)) {
+  const ignored = readIgnoredTokens(layerInfo.primaryTokenLayer?.config);
   const fields = (scope) =>
     (layerInfo.spanLayers?.[scope] || []).map((sl) => ({ id: sl.id, name: sl.name }));
   return {
@@ -37,7 +39,8 @@ export function searchTarget(project, layerInfo = getIgtLayerInfo(project)) {
       m: layerInfo.morphemeTokenLayer?.id ?? null,
     },
     fields: { s: fields('sentence'), w: fields('word'), m: fields('morpheme') },
-    wordValue: wordValueSpec(readIgnoredTokens(layerInfo.primaryTokenLayer?.config)),
+    wordValue: wordValueSpec(ignored),
+    ignored,
     lexicon: (project.vocabs || []).length > 0,
     documentFields: (readDocumentMetadata(project.config) || []).map((f) => f.name),
   };

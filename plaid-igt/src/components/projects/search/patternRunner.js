@@ -14,20 +14,17 @@ import {
   compileSearch,
   countByKeys,
   countResults,
-  findMarks,
   findResults,
   searchTarget,
 } from '@/search/index.js';
 import { readAll } from '@ui/lib/documentReads.js';
 import { CSV_ROW_CAP, hasTranslation, hitsHeader, hitsRows, levelLayers } from './hitsCsv.js';
-import { askedOf, matchedIn } from './matchedTokens.js';
+import { matchesOf } from './matchedTokens.js';
 
 const MAX_DOCS = 12;
 const MAX_ROWS = 200;
 /** The most hits of one document that are shown. */
 const MAX_DOC_HITS = 500;
-/** How long found hits wait for the marks on them, in ms. */
-const MARKS_WAIT = 1500;
 
 const LEVEL = { s: 'sentence', w: 'word', m: 'morpheme' };
 
@@ -44,17 +41,19 @@ const planFor = async (client, project, layerInfo, pattern) =>
 // ---- the hits in their sentences -------------------------------------------
 
 /**
- * A row for each sentence of a document that holds a hit: the sentence as it
- * is derived, and matchedIn()'s of it. `asked` is askedOf()'s. Sentences are
- * taken until they hold MAX_DOC_HITS tokens the results name.
+ * A row for each sentence of a document that holds one of the `results` found
+ * in it: the sentence as it is derived, and what the pattern matched there
+ * (matchesOf). Sentences are taken until they hold MAX_DOC_HITS tokens the
+ * results name.
  */
-function hitRows(doc, plan, asked) {
+function hitRows(doc, plan, results) {
+  const matchesIn = matchesOf(plan, doc, results);
   let taken = 0;
   return (doc.sentences || []).flatMap((sentence, sentenceIndex) => {
-    if (taken >= MAX_DOC_HITS) return [];
-    const matched = matchedIn(sentence, asked, plan);
-    if (!matched.size) return [];
-    taken += [...matched.values()].filter((m) => m.hit).length;
+    const found = taken < MAX_DOC_HITS && matchesIn(sentence);
+    if (!found) return [];
+    taken += found.hits;
+    const { matched } = found;
     const first = sentence.tokens.find(
       (w) => matched.has(w.id) || w.morphemes.some((m) => matched.has(m.id)),
     );
@@ -65,7 +64,7 @@ function hitRows(doc, plan, asked) {
         sentence,
         matched,
         dir: doc.textDirection,
-        // Where the first hit is, for the editor to put the caret.
+        // Where the first marked word is, for the editor to put the caret.
         hitBegin: first?.begin ?? null,
       },
     ];
@@ -95,8 +94,7 @@ const openDocument = async (client, project, docId, layers, vocabularies = {}) =
  *     remainingHits, remainingDocs, elements }
  *
  * `capped` is a document with more hits than its rows show, and `elements` the
- * plan's. Where the marks on the hits take longer than the hits, the answer
- * has `marked` too, a promise of `groups` with them. */
+ * plan's. */
 async function runHits(client, project, plan, counts) {
   const toLoad = counts.byDoc.slice(0, MAX_DOCS);
   const ids = toLoad.map(([id]) => id);
@@ -107,39 +105,26 @@ async function runHits(client, project, plan, counts) {
     const { vocabularies } = await lexicons;
     return openDocument(client, project, id, layers, rebaseVocabLinks(vocabularies));
   };
-  // Hits with no marks on them are still hits.
-  const marking = findMarks(client, plan, ids).catch((err) => {
-    console.error('Reading the matched words failed:', err);
-    return null;
-  });
   const [found, docs] = await Promise.all([
     ids.length ? findResults(client, plan, ids) : { byDoc: new Map() },
     Promise.all(ids.map(open)),
   ]);
-  const groupsWith = (marks) =>
-    docs.map((doc, i) => {
-      const [docId, docHits] = toLoad[i];
-      const results = found.byDoc.get(docId);
-      return {
-        docId,
-        docName: doc.document?.name || '(untitled)',
-        docHits,
-        capped: new Set(results.flat()).size > MAX_DOC_HITS || results.length < docHits,
-        rows: hitRows(doc, plan, askedOf(plan, results, marks)),
-      };
-    });
-  let timer;
-  const late = new Promise((resolve) => {
-    timer = setTimeout(resolve, MARKS_WAIT, 'late');
+  const groups = docs.map((doc, i) => {
+    const [docId, docHits] = toLoad[i];
+    const results = found.byDoc.get(docId);
+    return {
+      docId,
+      docName: doc.document?.name || '(untitled)',
+      docHits,
+      capped: new Set(results.flat()).size > MAX_DOC_HITS || results.length < docHits,
+      rows: hitRows(doc, plan, results),
+    };
   });
-  const marks = await Promise.race([marking, late]);
-  clearTimeout(timer);
   return {
     ...counted(counts),
     mode: 'hits',
     elements: plan.elements,
-    groups: groupsWith(marks === 'late' ? null : marks),
-    ...(marks === 'late' && { marked: marking.then(groupsWith) }),
+    groups,
     remainingHits: counts.total - toLoad.reduce((n, [, k]) => n + k, 0),
     remainingDocs: counts.byDoc.length - toLoad.length,
   };

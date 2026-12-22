@@ -171,6 +171,24 @@ const everyWay = (seq, container) => {
   return sequences(seq, container);
 };
 
+// Where the items start that only fill a gap: `w[]*` between two words. They
+// are not marked, unless the pattern looks for no other word or morpheme.
+const gapsIn = (seq) => {
+  const items = [];
+  const walk = (s, repeated) => {
+    for (const it of s.items) {
+      if (it.absent || !(it.unit || it.alts)) continue;
+      const again = repeated || it.quant != null;
+      for (const inner of [...(it.alts ?? []), ...(it.parts ?? [])]) walk(inner, again);
+      if (it.unit && it.unit !== 's')
+        items.push({ start: it.start, gap: again && !it.cond && !it.parts && !it.name });
+    }
+  };
+  walk(seq, false);
+  const gaps = items.filter((it) => it.gap);
+  return new Set(gaps.length < items.length ? gaps.map((it) => String(it.start)) : []);
+};
+
 const keyValues = (key, way, doc) =>
   key.doc ? [{ id: doc.id, value: doc.name }] : held(key.field, way.names[key.name]);
 
@@ -180,7 +198,7 @@ const keyValues = (key, way, doc) =>
  * for a parsed pattern. `rows` is `count by`: [[key values], count]. `named`
  * is what each name matched, and under '' the pattern's first item: a map from
  * name to a set of token ids. `matched` is
- * every token matched, with the item, as "<token id> <where the item starts>".
+ * every token marked, with the item, as "<token id> <where the item starts>".
  */
 export const readByHand = (tree, documents) => {
   const results = new Set();
@@ -193,6 +211,7 @@ export const readByHand = (tree, documents) => {
     if (!named.has(name)) named.set(name, new Set());
     named.get(name).add(id);
   };
+  const gaps = gapsIn(tree.seq);
   const longest = width({ alts: [tree.seq] });
   for (const doc of documents) {
     for (const s of doc.sentences) {
@@ -234,7 +253,7 @@ export const readByHand = (tree, documents) => {
         if (!results.has(id)) byDoc.set(doc.id, (byDoc.get(doc.id) ?? 0) + 1);
         results.add(id);
         sentences.add(s.id);
-        for (const x of way.all) matched.add(x);
+        for (const x of way.all) if (!gaps.has(x.split(' ')[1])) matched.add(x);
         note('', way.found[0].id);
         for (const [name, x] of Object.entries(way.names)) note(name, x.id);
         const combos = (tree.output?.keys || []).reduce(

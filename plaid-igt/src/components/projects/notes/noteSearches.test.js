@@ -27,7 +27,7 @@ const corpus = (sizes) => {
   return {
     all: [...docs.values()].flatMap((d) => d.sentences.map((s) => s.id)),
     count: {
-      plan: { shows: [{}], placed: [{}], elements: [] },
+      plan: { elements: [], matcher: () => () => new Map() },
       byDoc: [...docs.keys()].map((id) => [id, hitsOf(id).length]),
     },
     documents: { read: async (id) => docs.get(id) },

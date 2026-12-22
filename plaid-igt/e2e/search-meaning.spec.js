@@ -7,7 +7,6 @@ import {
   compileSearch,
   countByKeys,
   countResults,
-  findMarks,
   findResults,
   searchTarget,
 } from '../src/search/index.js';
@@ -32,43 +31,51 @@ test.afterAll(async () => {
   if (corpus) await client.projects.delete(corpus.projectId);
 });
 
-/** Every token marked in the hits, with each element of the pattern it matched,
- * as readByHand has them, or null for results of two units. */
-const markedTokens = (plan, results, marks) => {
-  const { units, placed, elements } = plan;
-  const pairs = new Set();
-  const add = (id, i) => pairs.add(`${id} ${elements[i].start}`);
-  for (const ids of results)
-    ids.forEach((id, k) => {
-      const own = Object.values(placed[k]);
-      if (units.length === 1 && own.length) add(id, own[0]);
-      else if (units.length === 1) expect(marks.has(id)).toBe(true);
-    });
-  for (const [id, own] of marks) for (const i of own) add(id, i);
-  return units.length === 1 ? [...pairs].sort() : null;
+// The documents as a page reads them, each read once.
+const raws = new Map();
+const rawOf = (id) => {
+  if (!raws.has(id)) raws.set(id, client.documents.get(id, true));
+  return raws.get(id);
+};
+
+/** Every token marked in the sentences with a result, with each element of the
+ * pattern it matched, as readByHand has them. */
+const markedTokens = async (plan, byDoc, documents) => {
+  const pairs = [];
+  for (const { id, sentences = [] } of documents) {
+    const found = new Set(byDoc.get(id).flat());
+    const elementsIn = plan.matcher(await rawOf(id));
+    for (const s of sentences) {
+      const tokens = [s, ...s.words, ...s.words.flatMap((w) => w.morphemes)];
+      if (!tokens.some((x) => found.has(x.id))) continue;
+      for (const [token, at] of elementsIn(s.id))
+        for (const i of at) pairs.push(`${token} ${plan.elements[i].start}`);
+    }
+  }
+  return pairs.sort();
 };
 
 const answer = async (pattern, { target, documents } = corpus) => {
   const plan = compileSearch(pattern, target, { limits });
-  const documentIds = documents.map((d) => d.id);
-  const [counts, found, marks] = await Promise.all([
+  const [counts, { byDoc }] = await Promise.all([
     countResults(client, plan),
-    findResults(client, plan, documentIds),
-    findMarks(client, plan, documentIds),
+    findResults(
+      client,
+      plan,
+      documents.map((d) => d.id),
+    ),
   ]);
   const rows = plan.kind === 'values' ? (await countByKeys(client, plan)).rows : null;
-  const ids = [...found.byDoc.values()].flat().map((r) => r.join(' '));
+  const ids = [...byDoc.values()].flat().map((r) => r.join(' '));
   return {
     total: counts.total,
     sentences: counts.sentences,
     byDoc: Object.fromEntries(counts.byDoc),
     results: [...new Set(ids)].sort(),
-    matched: markedTokens(plan, [...found.byDoc.values()].flat(), marks),
+    matched: await markedTokens(plan, byDoc, documents),
     rows: rows && rows.map((r) => [r.values.map((v) => v.id ?? v), r.count]).sort(),
   };
 };
-// A choice between words and morphemes, whose results do not say which they are.
-const isOfTwoUnits = (seq) => unitsOf(seq).length > 1;
 const byHand = (pattern) => {
   const tree = parse(pattern);
   const read = readByHand(tree, corpus.documents);
@@ -78,7 +85,7 @@ const byHand = (pattern) => {
     sentences: ofSentences ? null : read.sentences,
     byDoc: Object.fromEntries(read.byDoc),
     results: [...read.results].sort(),
-    matched: isOfTwoUnits(tree.seq) ? null : [...read.matched].sort(),
+    matched: [...read.matched].sort(),
     rows: tree.output?.keys.length ? read.rows.sort() : null,
   };
 };
@@ -119,7 +126,8 @@ for (const pattern of [
   'w{ m[]{2}@a } count by a.form',
   's{ w[]{2}@a } where a.form = a.form',
   // What is marked: later copies, a run, one that may be absent, and items in
-  // items, but nothing between two items with `..`.
+  // items, but nothing between two items with `..` or `w[]*`.
+  'w[`Part of Speech`="v"] w[]* w[`Part of Speech`="n"]',
   's{ m[gloss="-NEG"], w[form=/k/], !m[gloss="dog"] }',
   's{ w[form]{ m[gloss] m[] } }',
   'w[form=/a/] w[form=/k/]+',

@@ -176,9 +176,6 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
         places: rows && countedPlaces(rows),
         elementRows: rows && formElements(rows),
       });
-      found.marked?.then((groups) => {
-        if (latest.current === mine) setResult((shown) => shown && { ...shown, groups });
-      });
     } catch (err) {
       if (latest.current !== mine) return;
       // The box and the URL now say this pattern, so the last one's hits go.
