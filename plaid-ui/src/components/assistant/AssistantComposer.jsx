@@ -286,7 +286,9 @@ export const AssistantComposer = ({
           }}
           placeholder={
             !service
-              ? t('No assistant online')
+              ? choice.settling
+                ? t('Looking for an assistant…')
+                : t('No assistant online')
               : held
                 ? t('Read-only in this tab')
                 : pendingPlan

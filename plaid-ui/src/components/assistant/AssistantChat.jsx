@@ -232,7 +232,13 @@ export const AssistantChat = ({
   });
   const { store } = list;
   const activeMeta = list.rows.find((m) => m.id === active?.id) || null;
-  const choice = useAssistantChoice({ client, projectId, app: adapter.app, meta: activeMeta });
+  const choice = useAssistantChoice({
+    client,
+    userId,
+    projectId,
+    app: adapter.app,
+    meta: activeMeta,
+  });
   const { service } = choice;
   // How many projects the answering assistant reads at once, home included. An
   // assistant that says nothing reads one, and then the conversation reads one.
@@ -1178,7 +1184,7 @@ export const AssistantChat = ({
         >
           <AssistantMark className="h-4 w-4 shrink-0" />
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            {choice.discovering && !choice.services.length ? (
+            {choice.settling || (choice.discovering && !choice.services.length) ? (
               <span className="truncate text-muted-foreground">
                 {t('Looking for an assistant…')}
               </span>

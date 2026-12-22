@@ -1,4 +1,5 @@
-import { test, expect, seedAuth } from './fixtures.js';
+import PlaidClient from '@larc-iu/plaid-client';
+import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
 import { getFixture } from './fixtureProject.js';
 import { assistantPanelHarness, assistantPanelTests } from '../../plaid-ui/e2e/assistantPanel.js';
 
@@ -47,4 +48,7 @@ assistantPanelTests({
     await expect(page.getByRole('tab', { name: 'Assistant' })).toHaveCount(0);
   },
   starterPrompt: 'Summarize the concepts used across the corpus.',
+  client: () => new PlaidClient(CORE, readToken().token),
+  userId: () => readToken().userId,
+  projectId: () => S.projectId,
 });

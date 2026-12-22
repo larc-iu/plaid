@@ -77,6 +77,7 @@
   "Failed to read {name}.": "Échec de la lecture de {name}.",
   "Failed to record the job card.": "Échec de l’enregistrement de la fiche de tâche.",
   "Failed to rename the conversation.": "Échec du renommage de la conversation.",
+  "Failed to save the choice of assistant.": "Échec de l’enregistrement du choix de l’assistant.",
   "Fetched: {names}": "Récupéré : {names}",
   "Files: {names}": "Fichiers : {names}",
   "Fills: {fills}, only on the words the job adds.": "Remplit : {fills}, seulement sur les mots que la tâche ajoute.",

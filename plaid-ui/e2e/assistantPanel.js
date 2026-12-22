@@ -73,7 +73,17 @@ export const assistantPanelHarness = ({
     await expect(page.locator(contentSelector).first()).toBeVisible({ timeout: 15000 });
   };
 
-  return { stub, foreign, two, withAssistant, panelOf, toggle, openDocument, contentSelector };
+  return {
+    app,
+    stub,
+    foreign,
+    two,
+    withAssistant,
+    panelOf,
+    toggle,
+    openDocument,
+    contentSelector,
+  };
 };
 
 // The tests themselves, for the app-agnostic half.
@@ -103,8 +113,14 @@ export const assistantPanelTests = ({
   // One of the prompts this app's full Assistant tab offers to start with. The
   // dock must not build it.
   starterPrompt,
+  // () => a PlaidClient signed in as the e2e admin, () => that user's id, and
+  // () => the project the document is in: a pick is kept on the account, and
+  // is taken away again after each test.
+  client,
+  userId,
+  projectId,
 }) => {
-  const { stub, foreign, two, withAssistant, panelOf, toggle, openDocument, contentSelector } =
+  const { app, stub, foreign, two, withAssistant, panelOf, toggle, openDocument, contentSelector } =
     harness;
 
   // Until the dock has finished sliding: two reads of its place agree.
@@ -130,6 +146,12 @@ export const assistantPanelTests = ({
   };
 
   test.describe('the assistant panel beside a document', () => {
+    test.afterEach(() =>
+      client()
+        .userData.delete(userId(), `${app}:assistant-choice:${projectId()}`)
+        .catch(() => {}),
+    );
+
     test('nothing offers an assistant when none is online', async ({ page }) => {
       // A control that opens an empty panel is worse than no control.
       await open(page, []);
@@ -233,6 +255,32 @@ export const assistantPanelTests = ({
       await expect(picker).toHaveText(stub[0].serviceName);
       await picker.click();
       await page.getByRole('option', { name: two[1].serviceName }).click();
+      await expect(picker).toHaveText(two[1].serviceName);
+    });
+
+    test('the pick is kept over a reload, and while its assistant is offline', async ({ page }) => {
+      const picker = panelOf(page).getByRole('combobox', { name: 'Assistant' });
+      await open(page, two);
+      await toggle(page).click();
+      await picker.click();
+      const saved = page.waitForResponse(
+        (r) => r.request().method() === 'PUT' && r.url().includes('assistant-choice'),
+      );
+      await page.getByRole('option', { name: two[1].serviceName }).click();
+      await saved;
+
+      // The panel comes back open.
+      await page.reload();
+      await expect(picker).toHaveText(two[1].serviceName);
+
+      // The picked one offline, the panel names the one that answers instead.
+      await withAssistant(page, [two[0], { ...two[1], online: false }]);
+      await page.reload();
+      await expect(panelOf(page).getByText(two[0].serviceName)).toBeVisible();
+      await expect(picker).toHaveCount(0);
+
+      await withAssistant(page, two);
+      await page.reload();
       await expect(picker).toHaveText(two[1].serviceName);
     });
 

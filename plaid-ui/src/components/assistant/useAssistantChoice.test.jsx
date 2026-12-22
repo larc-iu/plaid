@@ -1,7 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('../../lib/notify.js', () => ({ notifyError: vi.fn() }));
+
 import { renderComponent } from '../../test/renderComponent.jsx';
 import { useAssistantChoice } from './useAssistantChoice.js';
 import { serviceCache } from './jobs.js';
+import { remembered } from './rememberedChoice.js';
+import { notifyError } from '../../lib/notify.js';
 
 // Which assistant answers. A conversation keeps the one it started with, so
 // the picker is offered while a thread is new and again only where the one it
@@ -50,6 +55,7 @@ const mount = async (client, meta = null) => {
 
 beforeEach(() => {
   serviceCache.clear();
+  remembered.clear();
   vi.clearAllMocks();
 });
 
@@ -174,5 +180,157 @@ describe('an assistant a request found gone (H13-PANEL-2)', () => {
     expect(said.notLive).toBeUndefined();
     expect(read()).toBe('igt:one/fixed/online');
     await unmount();
+  });
+});
+
+describe('the remembered pick', () => {
+  const KEY = 'igt:assistant-choice:p1';
+
+  // An account's private store, and what discovery finds in every project.
+  const account = (found, records = {}) => {
+    const kept = new Map(Object.entries(records));
+    return {
+      kept,
+      messages: { discoverServices: vi.fn(async () => found) },
+      userData: {
+        list: vi.fn(async (_user, { prefix }) =>
+          [...kept].filter(([k]) => k.startsWith(prefix)).map(([key, value]) => ({ key, value })),
+        ),
+        put: vi.fn(async (_user, key, value) => {
+          kept.set(key, value);
+        }),
+      },
+    };
+  };
+
+  const open = async (client, props = {}) => {
+    const box = {};
+    const Probe = (p) => {
+      box.choice = useAssistantChoice({ client, userId: 'u1', projectId: 'p1', app: 'igt', ...p });
+      return null;
+    };
+    const r = await renderComponent(<Probe {...props} />);
+    const settle = () => r.step(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    await settle();
+    return {
+      ...r,
+      box,
+      settle,
+      answers: () => box.choice.service?.serviceId ?? null,
+      show: async (p) => {
+        await r.rerender(<Probe {...p} />);
+        await settle();
+      },
+    };
+  };
+
+  const two = [svc('igt:one'), svc('igt:two')];
+
+  it('is kept on the account and answers after a reload', async () => {
+    const client = account(two);
+    const first = await open(client);
+    expect(first.answers()).toBe('igt:one');
+    await first.step(() => first.box.choice.choose('igt:two'));
+    expect(first.answers()).toBe('igt:two');
+    expect(client.kept.get(KEY)).toEqual({ serviceId: 'igt:two' });
+    await first.unmount();
+
+    remembered.clear();
+    const again = await open(client);
+    expect(again.answers()).toBe('igt:two');
+    expect(again.box.choice.canChoose).toBe(true);
+    await again.unmount();
+  });
+
+  it('is of one project and one person', async () => {
+    const client = account(two, { [KEY]: { serviceId: 'igt:two' } });
+    const m = await open(client);
+    expect(m.answers()).toBe('igt:two');
+    await m.show({ projectId: 'p2' });
+    expect(m.answers()).toBe('igt:one');
+    await m.show({ projectId: 'p1' });
+    expect(m.answers()).toBe('igt:two');
+    client.kept.clear();
+    await m.show({ userId: 'u2' });
+    expect(m.answers()).toBe('igt:one');
+    await m.unmount();
+  });
+
+  it('gives way to the first online while its assistant is offline, and is kept', async () => {
+    const three = [...two, svc('igt:three', { online: false })];
+    const client = account(three, { [KEY]: { serviceId: 'igt:three' } });
+    const m = await open(client);
+    expect(m.answers()).toBe('igt:one');
+    expect(m.box.choice.wentOffline).toBe(false);
+    expect(client.userData.put).not.toHaveBeenCalled();
+    three[2] = svc('igt:three');
+    await m.step(() => m.box.choice.refresh());
+    expect(m.answers()).toBe('igt:three');
+    await m.unmount();
+  });
+
+  it('does not move a conversation that has its assistant', async () => {
+    const client = account(two, { [KEY]: { serviceId: 'igt:two' } });
+    const m = await open(client, { meta: { id: 'c1', serviceId: 'igt:one' } });
+    expect(m.answers()).toBe('igt:one');
+    expect(client.userData.list).not.toHaveBeenCalled();
+    await m.unmount();
+  });
+
+  it('is not changed by a stand-in picked for one conversation', async () => {
+    const client = account(two, { [KEY]: { serviceId: 'igt:one' } });
+    const m = await open(client, { meta: { id: 'c1', serviceId: 'igt:gone' } });
+    await m.step(() => m.box.choice.choose('igt:two'));
+    expect(m.answers()).toBe('igt:two');
+    expect(client.userData.put).not.toHaveBeenCalled();
+    await m.show({ meta: { id: 'c2', serviceId: 'igt:gone' } });
+    expect(m.answers()).toBe('igt:one');
+    await m.show({ meta: null });
+    expect(m.answers()).toBe('igt:one');
+    await m.unmount();
+  });
+
+  it('is not read where there is one assistant', async () => {
+    const client = account([svc('igt:one')]);
+    const m = await open(client);
+    expect(m.answers()).toBe('igt:one');
+    expect(client.userData.list).not.toHaveBeenCalled();
+    await m.unmount();
+  });
+
+  it('is waited for, so no message goes to another assistant first', async () => {
+    const client = account(two);
+    let land;
+    client.userData.list = vi.fn(() => new Promise((resolve) => (land = resolve)));
+    const m = await open(client);
+    expect(m.answers()).toBeNull();
+    expect(m.box.choice.settling).toBe(true);
+    await m.step(() => land([{ key: KEY, value: { serviceId: 'igt:two' } }]));
+    await m.settle();
+    expect(m.box.choice.settling).toBe(false);
+    expect(m.answers()).toBe('igt:two');
+    await m.unmount();
+  });
+
+  it('gives way to the first online when it cannot be read', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const client = account(two);
+    client.userData.list = vi.fn().mockRejectedValue(new Error('no'));
+    const m = await open(client);
+    expect(m.answers()).toBe('igt:one');
+    expect(m.box.choice.canChoose).toBe(true);
+    err.mockRestore();
+    await m.unmount();
+  });
+
+  it('holds on the page and says so when it cannot be saved', async () => {
+    const client = account(two);
+    client.userData.put = vi.fn().mockRejectedValue(new Error('no'));
+    const m = await open(client);
+    await m.step(() => m.box.choice.choose('igt:two'));
+    await m.settle();
+    expect(m.answers()).toBe('igt:two');
+    expect(notifyError).toHaveBeenCalledTimes(1);
+    await m.unmount();
   });
 });
