@@ -239,11 +239,12 @@ test('Shift+Space in a row pauses and plays on from there; only a finished segme
   });
   await row.press('Shift+Space');
   await expect.poll(paused).toBe(true);
-  const pausedAt = await page.evaluate(() => window.__pausedAt);
-  expect(pausedAt).toBeLessThan(4);
   await row.press('Shift+Space');
   await expect.poll(paused).toBe(false);
   const resumedAt = await time();
+  // Read only now: the element is paused a moment before its pause event.
+  const pausedAt = await page.evaluate(() => window.__pausedAt);
+  expect(pausedAt).toBeLessThan(4);
   expect(resumedAt).toBeGreaterThanOrEqual(pausedAt);
   expect(resumedAt).toBeLessThan(pausedAt + 1.5);
   await expect.poll(time).toBeGreaterThan(pausedAt);
