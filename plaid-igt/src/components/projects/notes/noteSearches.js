@@ -4,7 +4,8 @@
 
 import { statusOf } from '@ui/lib/errors.js';
 import { readAll } from '@ui/lib/documentReads.js';
-import { IgtDocument } from '@/domain/IgtDocument';
+import { askedOf, matchedIn } from '@/components/projects/search/matchedTokens.js';
+import { IgtDocument, loadProjectVocabularies, rebaseVocabLinks } from '@/domain/IgtDocument';
 import { readLayerIds } from '@/domain/documentReads';
 import { SearchPatternError, compileSearch, findResults, searchTarget } from '@/search/index.js';
 import { TALL_LIST_PAGE_SIZE } from '@ui/hooks/usePagedList.js';
@@ -59,10 +60,10 @@ export const countPattern = (client, project, layerInfo, pattern, stillWanted = 
     return { total: byDoc.reduce((n, [, k]) => n + k, 0), unit: unitOf(plan), plan, byDoc };
   }, stillWanted);
 
-/** The ids a pattern finds in some documents: a map from document id to a set. */
+/** What a pattern finds in some documents: a map from document id to askedOf()'s. */
 const matchesIn = async (client, plan, documentIds) => {
   const { byDoc } = await findResults(client, plan, documentIds);
-  return new Map([...byDoc].map(([id, results]) => [id, new Set(results.flat())]));
+  return new Map([...byDoc].map(([id, results]) => [id, askedOf(plan, results)]));
 };
 
 /** Whether a pattern can be read in this project: its error, or null. */
@@ -81,7 +82,8 @@ export const patternError = async (client, project, layerInfo, pattern) => {
  * What a note shows of the project's documents, each thing read once.
  *
  * `read(id)` answers a document as an IgtDocument, or null for one no longer
- * there. `matches(plan, id)` answers the ids a pattern finds in a document.
+ * there. `matches(plan, id)` answers what a pattern finds in a document, as
+ * askedOf()'s.
  */
 export const noteDocuments = (client, project) => {
   const layers = readLayerIds(project) ?? undefined;
@@ -99,10 +101,21 @@ export const noteDocuments = (client, project) => {
     }
     return held.get(key);
   };
+  // A linked morpheme's type, which its joint is drawn by, is its entry's.
+  const lexicons = new Map();
   const open = async (id) => {
     try {
-      const raw = await client.documents.get(id, true, undefined, layers);
-      return new IgtDocument({ raw, project, vocabularies: {}, client, projectId: project.id });
+      const [raw, { vocabularies }] = await Promise.all([
+        client.documents.get(id, true, undefined, layers),
+        once(lexicons, 'all', () => loadProjectVocabularies(client, project)),
+      ]);
+      return new IgtDocument({
+        raw,
+        project,
+        vocabularies: rebaseVocabLinks(vocabularies),
+        client,
+        projectId: project.id,
+      });
     } catch (err) {
       // The project is open, so a document refused is one deleted.
       if ([403, 404].includes(statusOf(err))) return null;
@@ -118,18 +131,6 @@ export const noteDocuments = (client, project) => {
       );
     },
   };
-};
-
-/** A sentence's tokens that are among `ids`, itself included. */
-export const matchedIn = (sentence, ids) => {
-  const found = new Set();
-  const look = (token) => ids.has(token.id) && found.add(token.id);
-  look(sentence);
-  for (const word of sentence.tokens || []) {
-    look(word);
-    (word.morphemes || []).forEach(look);
-  }
-  return found;
 };
 
 /**

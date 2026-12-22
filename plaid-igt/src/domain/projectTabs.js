@@ -25,9 +25,10 @@ const CONTENT_TABS = [
 ];
 
 // The query keys a tab keeps beside `tab`: the Models tab's own tab (`models`)
-// and a training's page (`training`), and the grammar note open (`note`).
+// and a training's page (`training`), the grammar note open (`note`) and the
+// page of a list (`page`).
 // Dropped when the project page moves to another tab.
-export const TAB_PARAMS = ['models', 'training', 'note'];
+export const TAB_PARAMS = ['models', 'training', 'note', 'page'];
 
 const MAINTAINER_TABS = new Set(['bulk', 'validate', 'activity']);
 

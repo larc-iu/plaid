@@ -3,7 +3,8 @@ import { ArrowDown, ArrowUp, PinOff } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { t } from '@ui/lib/i18n.js';
 import { roleLabel } from './noteModel.js';
-import { matchedIn, sentenceOf } from './noteSearches.js';
+import { matchedIn } from '@/components/projects/search/matchedTokens.js';
+import { sentenceOf } from './noteSearches.js';
 import { IconButton, MoveButton } from './NoteSearch.jsx';
 import { SentenceLine } from './SentenceLine.jsx';
 

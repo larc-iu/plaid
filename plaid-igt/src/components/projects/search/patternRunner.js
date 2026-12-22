@@ -6,11 +6,8 @@
 // comes from its document. MAX_DOCS documents are read, the ones with most
 // hits, and the rest are counted.
 
-import { cpSlice } from '@larc-iu/plaid-client';
-import { IgtDocument } from '@/domain/IgtDocument';
+import { IgtDocument, loadProjectVocabularies, rebaseVocabLinks } from '@/domain/IgtDocument';
 import { readLayerIds } from '@/domain/documentReads';
-import { translationFieldOf, translationFieldsOf } from '@/domain/sentenceRole.js';
-import { morphFormOf } from '@/domain/igtExport.js';
 import { readVocabulary } from '@/domain/vocabCache';
 import { buildItemNumbers, itemLabel } from '@/domain/vocabDictionary';
 import {
@@ -21,8 +18,8 @@ import {
   searchTarget,
 } from '@/search/index.js';
 import { readAll } from '@ui/lib/documentReads.js';
-import { t } from '@ui/lib/i18n.js';
 import { CSV_ROW_CAP, hasTranslation, hitsHeader, hitsRows, levelLayers } from './hitsCsv.js';
+import { askedOf, matchedIn } from './matchedTokens.js';
 
 const MAX_DOCS = 12;
 const MAX_ROWS = 200;
@@ -43,99 +40,46 @@ const planFor = async (client, project, layerInfo, pattern) =>
 
 // ---- the hits in their sentences -------------------------------------------
 
-/** The matched tokens of some results, each once: a map from token id to its
- * place in the pattern. */
-const matched = (results) => {
-  const places = new Map();
-  for (const ids of results) ids.forEach((id, k) => places.has(id) || places.set(id, k));
-  return places;
-};
-
-const FORM = { form: true, fields: [] };
-
 /**
- * A row for each sentence of a document that holds a hit: its text with the
- * matched words marked, a note for each matched token of what the pattern
- * asked of it, and the translation. `places` is matched()'s, and the first
+ * A row for each sentence of a document that holds a hit: the sentence as it
+ * is derived, and matchedIn()'s of it. `asked` is askedOf()'s, and the first
  * MAX_DOC_HITS tokens in reading order are taken.
  */
-function hitRows(doc, plan, places) {
-  const translations = translationFieldsOf(doc.layerInfo.spanLayers?.sentence);
+function hitRows(doc, asked) {
   let left = MAX_DOC_HITS;
-  const shownFor = (entity, unit) => {
-    const place = places.get(entity.id);
-    if (place === undefined || left === 0) return null;
-    left -= 1;
-    return plan.shows[place][unit] ?? FORM;
-  };
-  // A field's name and its value, the value reading in its own direction.
-  const valuesOf = (entity, fields) =>
-    fields.flatMap(({ name }) => {
-      const span = entity.annotations?.[name];
-      return span ? [[`${name}: `, { isolate: [String(span.value ?? '')] }]] : [];
-    });
-  const joined = (parts) => parts.flatMap((p, i) => (i ? [' · ', ...p] : p));
-
-  return (doc.sentences || []).flatMap((s, sentenceIndex) => {
-    const marks = [];
-    const notes = [];
-    let hit = false;
-    const mark = (word) => {
-      hit = true;
-      if (marks.at(-1)?.begin !== word.begin) marks.push({ begin: word.begin, end: word.end });
-    };
-    const note = (parts) => parts.length && notes.push(joined(parts));
-    const ofSentence = shownFor(s, 's');
-    if (ofSentence) {
-      hit = true;
-      note(valuesOf(s, ofSentence.fields));
-    }
-    for (const word of s.tokens || []) {
-      const ofWord = shownFor(word, 'w');
-      if (ofWord) {
-        mark(word);
-        note(valuesOf(word, ofWord.fields));
-      }
-      for (const m of word.morphemes || []) {
-        const ofMorpheme = shownFor(m, 'm');
-        if (!ofMorpheme) continue;
-        mark(word);
-        const form = { isolate: [morphFormOf(m)] };
-        const values = valuesOf(m, ofMorpheme.fields);
-        if (values.length) note([[form], ...values]);
-        // A morpheme found by its entry alone is marked and says no more.
-        else if (ofMorpheme.form || !ofMorpheme.entry) note([[t('morpheme:'), ' ', form]]);
-      }
-    }
-    if (!hit) return [];
-    const field = translationFieldOf(translations, s.annotations);
+  return (doc.sentences || []).flatMap((sentence, sentenceIndex) => {
+    const matched = new Map([...matchedIn(sentence, asked)].slice(0, left));
+    if (!matched.size) return [];
+    left -= matched.size;
+    const first = sentence.tokens.find(
+      (w) => matched.has(w.id) || w.morphemes.some((m) => matched.has(m.id)),
+    );
     return [
       {
-        sentenceId: s.id,
+        sentenceId: sentence.id,
         sentenceIndex,
-        text: cpSlice(doc.body || '', s.begin, s.end),
-        marks: marks.map((m) => ({ begin: m.begin - s.begin, end: m.end - s.begin })),
+        sentence,
+        matched,
+        dir: doc.textDirection,
         // Where the first hit is, for the editor to put the caret.
-        hitBegin: marks.length ? marks[0].begin : null,
-        notes,
-        translation: (field && s.annotations[field].value) || '',
+        hitBegin: first?.begin ?? null,
       },
     ];
   });
 }
 
-// The layers a row reads: the text, its sentences and words, the morphemes
-// when a hit is one, and the span layers given.
+// The layers a spreadsheet's rows read: the text, its sentences and words, the
+// morphemes when a hit is one, and the span layers given.
 const layersFor = (project, layerInfo, plan, spans) => {
   const ids = readLayerIds(project, { spans });
   const morphemes = layerInfo?.morphemeTokenLayer?.id;
   return ids && !plan.units.includes('m') && morphemes ? ids.filter((id) => id !== morphemes) : ids;
 };
-const openDocument = async (client, project, docId, layers) =>
+const openDocument = async (client, project, docId, layers, vocabularies = {}) =>
   new IgtDocument({
     raw: await client.documents.get(docId, true, undefined, layers ?? undefined),
     project,
-    vocabularies: {},
+    vocabularies,
     client,
     projectId: project.id,
   });
@@ -147,29 +91,29 @@ const openDocument = async (client, project, docId, layers) =>
  *     remainingHits, remainingDocs }
  *
  * `capped` is a document with more hits than its rows show. */
-async function runHits(client, project, layerInfo, plan, counts) {
+async function runHits(client, project, plan, counts) {
   const toLoad = counts.byDoc.slice(0, MAX_DOCS);
   const ids = toLoad.map(([id]) => id);
-  const spans = [
-    ...levelLayers(layerInfo, 'sentence').map((l) => l.id),
-    ...plan.shows.flatMap((byUnit) =>
-      Object.values(byUnit).flatMap((shown) => shown.fields.map((f) => f.id)),
-    ),
-  ];
-  const layers = layersFor(project, layerInfo, plan, [...new Set(spans)]);
+  const layers = readLayerIds(project);
+  // A linked morpheme's type, which its joint is drawn by, is its entry's.
+  const lexicons = ids.length ? loadProjectVocabularies(client, project) : null;
+  const open = async (id) => {
+    const { vocabularies } = await lexicons;
+    return openDocument(client, project, id, layers, rebaseVocabLinks(vocabularies));
+  };
   const [found, docs] = await Promise.all([
     ids.length ? findResults(client, plan, ids) : { byDoc: new Map() },
-    Promise.all(ids.map((id) => openDocument(client, project, id, layers))),
+    Promise.all(ids.map(open)),
   ]);
   const groups = docs.map((doc, i) => {
     const [docId, docHits] = toLoad[i];
-    const places = matched(found.byDoc.get(docId));
+    const asked = askedOf(plan, found.byDoc.get(docId));
     return {
       docId,
       docName: doc.document?.name || '(untitled)',
       docHits,
-      capped: places.size > MAX_DOC_HITS || found.byDoc.get(docId).length < docHits,
-      rows: hitRows(doc, plan, places),
+      capped: asked.size > MAX_DOC_HITS || found.byDoc.get(docId).length < docHits,
+      rows: hitRows(doc, asked),
     };
   });
   return {
@@ -253,7 +197,7 @@ export async function runPattern(client, project, layerInfo, pattern) {
   if (plan.kind === 'values') return { ...about, ...(await runValues(client, project, plan)) };
   const counts = await countResults(client, plan);
   if (plan.kind === 'count') return { ...about, ...counted(counts), mode: 'count' };
-  return { ...about, ...(await runHits(client, project, layerInfo, plan, counts)) };
+  return { ...about, ...(await runHits(client, project, plan, counts)) };
 }
 
 // ---- hits as a spreadsheet -------------------------------------------------
@@ -288,7 +232,7 @@ export async function downloadPattern(client, project, layerInfo, pattern, { onP
     docIds,
     async (docId) => {
       const doc = await openDocument(client, project, docId, layers);
-      const hitIds = new Set(matched(found.byDoc.get(docId)).keys());
+      const hitIds = new Set(found.byDoc.get(docId).flat());
       const units = { kind: 'units', scope: level };
       return hitsRows(doc, units, hitIds, { layerInfo, translation, linkOf });
     },

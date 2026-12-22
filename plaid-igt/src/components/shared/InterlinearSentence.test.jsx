@@ -1,0 +1,194 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { renderComponent } from '@ui/test/renderComponent.jsx';
+import { interlinearFields } from '@/domain/interlinearFields.js';
+import { buildRawDoc, makeIgtDoc } from '@/domain/test-helpers.js';
+import { InterlinearSentence } from './InterlinearSentence.jsx';
+
+let view;
+afterEach(() => view?.unmount());
+
+// "cats, ran" in one sentence: cat-s glossed, ran a word nobody has divided.
+const docOf = (over = {}, fill = {}) => {
+  const raw = buildRawDoc({
+    body: 'cats, ran',
+    words: [
+      { id: 'w-1', begin: 0, end: 4, metadata: { 'orthog:IPA': 'kæts' } },
+      { id: 'w-2', begin: 6, end: 9 },
+    ],
+    morphemes: [
+      { id: 'm-1', text: 'text-1', begin: 0, end: 4, precedence: 1, metadata: { form: 'cat' } },
+      { id: 'm-2', text: 'text-1', begin: 0, end: 4, precedence: 2, metadata: { form: 's' } },
+    ],
+    morphFields: ['Gloss', 'Class'],
+    wordFields: ['POS', 'Tone'],
+    sentFields: ['Note', 'Translation'],
+    ...over,
+  });
+  const values = {
+    'msl-0': { 'm-1': 'cat', 'm-2': 'PL' },
+    'wsl-0': { 'w-1': 'N', 'w-2': 'V' },
+    'ssl-0': { 's-1': 'fast' },
+    'ssl-1': { 's-1': 'The cats ran.' },
+    ...fill,
+  };
+  for (const layer of raw.textLayers[0].tokenLayers.flatMap((l) => l.spanLayers)) {
+    layer.spans = Object.entries(values[layer.id] ?? {}).map(([token, value]) => ({
+      id: `${layer.id}-${token}`,
+      tokens: [token],
+      value,
+    }));
+  }
+  return makeIgtDoc({ raw });
+};
+
+const show = async (doc, matched) => {
+  view = await renderComponent(
+    <InterlinearSentence
+      sentence={doc.sentences[0]}
+      fields={interlinearFields(doc.layerInfo)}
+      dir={doc.textDirection}
+      matched={matched && new Map(Object.entries(matched).map(([id, f]) => [id, new Set(f)]))}
+    />,
+  );
+  return view.container.firstElementChild;
+};
+// Each column as its lines, a line of morphemes as its cells.
+const columns = (block) =>
+  [...block.firstElementChild.children].map((column) =>
+    [...column.children].map((line) =>
+      line.classList.contains('flex')
+        ? [...line.children].map((m) => [...m.children].map((cell) => cell.textContent))
+        : line.textContent,
+    ),
+  );
+const highlighted = (block) =>
+  [...block.querySelectorAll('.bg-highlight')].map((el) => el.textContent);
+
+describe('a sentence as interlinear text', () => {
+  it('has a column a word, its rows in the project’s order, and the sentence’s fields', async () => {
+    const block = await show(docOf());
+    expect(columns(block)).toEqual([
+      [
+        'cats,',
+        'kæts',
+        [
+          ['cat', 'cat'],
+          ['-s', '-PL'],
+        ],
+        'N',
+      ],
+      // A cell with no value keeps its line.
+      ['ran', '', [['ran', '']], 'V'],
+    ]);
+    expect([...block.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+      'Note: fast',
+      '‘The cats ran.’',
+    ]);
+    expect(block.querySelector('.plaid-sc').textContent).toBe('PL');
+    expect([...block.querySelectorAll('[title]')].map((el) => el.title)).not.toContain('Tone');
+  });
+
+  it('follows the order of the fields when it changes', async () => {
+    const block = await show(
+      docOf(
+        { morphFields: ['Class', 'Gloss'], wordFields: ['Tone', 'POS'] },
+        {
+          'msl-0': { 'm-1': 'c1' },
+          'msl-1': { 'm-1': 'cat' },
+          'wsl-0': { 'w-2': 'H' },
+          'wsl-1': { 'w-1': 'N' },
+        },
+      ),
+    );
+    expect(columns(block)).toEqual([
+      [
+        'cats,',
+        'kæts',
+        [
+          ['cat', 'c1', 'cat'],
+          ['-s', '', ''],
+        ],
+        '',
+        'N',
+      ],
+      ['ran', '', [['ran', '', '']], 'H', ''],
+    ]);
+  });
+
+  it('leaves out the morphemes of a sentence nobody has divided', async () => {
+    const block = await show(docOf({ morphemes: [] }));
+    expect(columns(block)).toEqual([
+      ['cats,', 'kæts', 'N'],
+      ['ran', '', 'V'],
+    ]);
+  });
+
+  it('writes a clitic’s joint on its side', async () => {
+    const of = (types) =>
+      docOf({
+        morphemes: ['ni', 'cat'].map((form, i) => ({
+          id: `m-${i + 1}`,
+          text: 'text-1',
+          begin: 0,
+          end: 4,
+          precedence: i + 1,
+          metadata: { form, morphType: types[i] },
+        })),
+      });
+    expect(columns(await show(of(['proclitic', 'stem'])))[0][2]).toEqual([
+      ['ni=', 'cat='],
+      ['cat', 'PL'],
+    ]);
+    await view.unmount();
+    expect(columns(await show(of(['stem', 'enclitic'])))[0][2]).toEqual([
+      ['ni', 'cat'],
+      ['=cat', '=PL'],
+    ]);
+  });
+
+  it('marks a word, and the field asked of it', async () => {
+    let block = await show(docOf(), { 'w-1': [] });
+    expect(highlighted(block)).toEqual(['cats']);
+    expect(block.querySelector('mark').textContent).toBe('cats');
+    await view.unmount();
+    block = await show(docOf(), { 'w-2': ['POS'] });
+    expect(highlighted(block)).toEqual(['ran', 'V']);
+  });
+
+  it('marks a morpheme in its word, and the field asked of it', async () => {
+    let block = await show(docOf(), { 'm-2': [] });
+    expect(highlighted(block)).toEqual(['cats', 's']);
+    await view.unmount();
+    block = await show(docOf(), { 'm-2': ['Gloss'] });
+    expect(highlighted(block)).toEqual(['cats', 's', 'PL']);
+  });
+
+  it('marks nothing for a sentence found whole', async () => {
+    const block = await show(docOf(), { 's-1': ['Translation'] });
+    expect(highlighted(block)).toEqual([]);
+    expect(columns(block)).toHaveLength(2);
+  });
+
+  it('runs the way its document does, each value its own way', async () => {
+    const body = 'ولد جاء';
+    const words = [
+      { id: 'w-1', begin: 0, end: 3 },
+      { id: 'w-2', begin: 4, end: 7 },
+    ];
+    const block = await show(docOf({ body, words, morphemes: undefined }));
+    expect(block.dir).toBe('rtl');
+    expect(columns(block).map(([word]) => word)).toEqual(['ولد', 'جاء']);
+    const gloss = block.querySelector('[title="Gloss"]');
+    expect(gloss.querySelector('bdi').textContent).toBe('cat');
+    await view.unmount();
+    const set = docOf({ metadata: { plaid: { textDirection: 'rtl' } } });
+    expect((await show(set)).dir).toBe('rtl');
+  });
+
+  it('shows the text of a sentence with no words', async () => {
+    const block = await show(
+      docOf({ body: '...', words: [], morphemes: [] }, { 'msl-0': {}, 'wsl-0': {} }),
+    );
+    expect(block.firstElementChild.textContent).toBe('...');
+  });
+});

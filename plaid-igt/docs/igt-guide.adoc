@@ -1122,7 +1122,7 @@ A regular expression is read the same way in Search, in Bulk Edit, in a vocabula
 
 Results come in two views:
 
-* **Hits** lists every match grouped by document, each in its sentence with the translation. Click one to open that sentence in the Analyze tab.
+* **Hits** lists the sentences with a match, grouped by document. Each shows its words, morphemes, and annotations in columns with the matches highlighted, and its translation. Click one to open that sentence in the Analyze tab.
 * **Frequencies** counts the distinct matching values instead. This is how you see every gloss a suffix has been given, or every spelling a word has had.
 
 As you type, the values the project has there are listed under the box, the most frequent first, each with its count.

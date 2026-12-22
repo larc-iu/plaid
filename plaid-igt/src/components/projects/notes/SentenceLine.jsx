@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
+import { InterlinearSentence } from '@/components/shared/InterlinearSentence.jsx';
 import { hitTo } from '@/components/projects/search/hitLinks.js';
 import { t } from '@ui/lib/i18n.js';
-import { InterlinearSentence } from './InterlinearSentence.jsx';
 
 /** A sentence of the project as interlinear text, under a link that opens it in
  * Analyze. `mark` stands before the link and `children` after it. */
@@ -18,6 +18,11 @@ export const SentenceLine = ({ projectId, row, fields, matched, mark = null, chi
       </Link>
       {children}
     </div>
-    <InterlinearSentence sentence={row.sentence} fields={fields} matched={matched} />
+    <InterlinearSentence
+      sentence={row.sentence}
+      fields={fields}
+      dir={row.doc.textDirection}
+      matched={matched}
+    />
   </div>
 );

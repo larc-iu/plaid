@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { labelText } from '@ui/lib/bidi.js';
 import { buildRawDoc } from '@/domain/test-helpers.js';
+import { readLayerIds } from '@/domain/documentReads';
 import { getIgtLayerInfo } from '@/domain/layerInfo.js';
 import { TooManyHitsError, downloadPattern, runPattern } from './patternRunner.js';
 
@@ -67,42 +67,64 @@ describe('the hits of a pattern', () => {
   const rowOf = async (pattern, ids) => {
     const { groups } = await run(client({ counts: { d1: 1 }, ids: () => ids }), pattern);
     const [row] = groups[0].rows;
+    expect(row).toMatchObject({ sentenceId: 's-1', sentenceIndex: 0, dir: 'ltr' });
+    expect(row.sentence.annotations.Translation.value).toBe('le chat');
     return {
-      marks: row.marks.map((m) => row.text.slice(m.begin, m.end)),
-      notes: row.notes.map(labelText),
-      translation: row.translation,
+      matched: Object.fromEntries([...row.matched].map(([id, fields]) => [id, [...fields]])),
       hitBegin: row.hitBegin,
     };
   };
 
-  it('mark the words matched and say what each was asked', async () => {
-    const translation = 'le chat';
+  it('name the tokens matched and the fields each was asked', async () => {
     expect(await rowOf('w[form="cat"]', [['w-2']])).toEqual({
-      marks: ['cat'],
-      notes: [],
-      translation,
+      matched: { 'w-2': [] },
       hitBegin: 4,
     });
-    expect((await rowOf('w[POS]', [['w-1'], ['w-2']])).notes).toEqual(['POS: D', 'POS: N']);
-    expect(await rowOf('m[form="cat"]', [['m-2']])).toMatchObject({
-      marks: ['cat'],
-      notes: ['morpheme: cat'],
+    expect(await rowOf('w[POS]', [['w-1'], ['w-2']])).toEqual({
+      matched: { 'w-1': ['POS'], 'w-2': ['POS'] },
+      hitBegin: 0,
     });
-    expect((await rowOf('m[Gloss="chat"]', [['m-2']])).notes).toEqual(['cat · Gloss: chat']);
+    expect(await rowOf('m[form="cat"]', [['m-2']])).toEqual({
+      matched: { 'm-2': [] },
+      hitBegin: 4,
+    });
+    expect(await rowOf('m[Gloss="chat"]', [['m-2']])).toEqual({
+      matched: { 'm-2': ['Gloss'] },
+      hitBegin: 4,
+    });
     expect(await rowOf('s[Translation=/chat/]', [['s-1']])).toEqual({
-      marks: [],
-      notes: ['Translation: le chat'],
-      translation,
+      matched: { 's-1': ['Translation'] },
       hitBegin: null,
     });
   });
 
-  it('mark every item of a sequence, one in two results once', async () => {
+  it('name every item of a sequence, one in two results once', async () => {
     const row = await rowOf('w[] .. w[form]', [
       ['w-1', 'w-2'],
       ['w-1', 'w-3'],
     ]);
-    expect(row.marks).toEqual(['the', 'cat', 'sat']);
+    expect(Object.keys(row.matched)).toEqual(['w-1', 'w-2', 'w-3']);
+  });
+
+  it('keep the first five hundred tokens of a document, in reading order', async () => {
+    const body = Array.from({ length: 300 }, () => 'ka ka').join(' ');
+    const words = Array.from({ length: 600 }, (_, i) => ({
+      id: `w${i}`,
+      begin: i * 3,
+      end: i * 3 + 2,
+    }));
+    const sentences = Array.from({ length: 200 }, (_, i) => ({
+      id: `s${i}`,
+      begin: i * 9,
+      end: Math.min(i * 9 + 9, body.length),
+    }));
+    const c = client({ counts: { d1: 600 }, ids: () => words.map((w) => [w.id]) });
+    c.documents.get = async (id) => ({ ...buildRawDoc({ body, words, sentences }), id });
+    const { groups } = await run(c, 'w[]');
+    expect(groups[0].capped).toBe(true);
+    expect(groups[0].rows.flatMap((r) => [...r.matched.keys()])).toEqual(
+      words.slice(0, 500).map((w) => w.id),
+    );
   });
 
   it('are read in twelve documents at most, the ones with most hits, with one query', async () => {
@@ -128,17 +150,38 @@ describe('the hits of a pattern', () => {
     expect(groups[0]).toMatchObject({ docHits: 3, capped: true });
   });
 
-  // SCL2-2: a common term's hits are in the biggest documents, and each was
-  // read whole, every field of it, for a few context lines.
-  it('read only the layers their rows show', async () => {
-    const layersOf = async (pattern) => {
-      const c = client({ counts: { d1: 1 } });
-      await run(c, pattern);
-      return c.asked.layers[0].filter((id) => /^(m|w|s)sl|^morphL/.test(id)).sort();
+  // A row shows every field of its sentence, whatever the pattern named.
+  it('read every field of the project and nothing of another app', async () => {
+    const c = client({ counts: { d1: 1 } });
+    await run(c, 'w[form="cat"]');
+    expect(c.asked.layers[0].sort()).toEqual(readLayerIds(project).sort());
+    expect(c.asked.layers[0]).toEqual(
+      expect.arrayContaining(['morphL', 'msl-0', 'wsl-0', 'ssl-0']),
+    );
+  });
+
+  it('join a linked morpheme by the type of its entry', async () => {
+    const vocab = {
+      id: 'v-1',
+      name: 'Lexicon',
+      items: [{ id: 'e-1', form: 'cat', metadata: { morphType: 'enclitic' } }],
     };
-    expect(await layersOf('w[form="cat"]')).toEqual(['ssl-0']);
-    expect(await layersOf('w[POS="N"]')).toEqual(['ssl-0', 'wsl-0']);
-    expect(await layersOf('m[Gloss="chat"]')).toEqual(['morphL', 'msl-0', 'ssl-0']);
+    const c = client({ counts: { d1: 1 } });
+    c.vocabLayers = { get: async () => vocab };
+    c.documents.get = async (id) => {
+      const raw = rawDoc(id);
+      raw.textLayers[0].tokenLayers.find((l) => l.id === 'morphL').vocabs = [
+        { id: 'v-1', vocabLinks: [{ id: 'l-1', tokens: ['m-2'], vocabItem: { id: 'e-1' } }] },
+      ];
+      return raw;
+    };
+    const { groups } = await runPattern(
+      c,
+      { ...project, vocabs: [{ id: 'v-1' }] },
+      layerInfo,
+      'w[]',
+    );
+    expect(groups[0].rows[0].sentence.tokens[1].morphemes[0].morphType).toBe('enclitic');
   });
 });
 

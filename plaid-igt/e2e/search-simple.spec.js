@@ -34,24 +34,64 @@ test.afterAll(async () => {
 
 const plural = (n, one, many) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
 
-// The first hit in the order of documents: "Doc A 1: marked words | notes".
-const firstHit = (page) =>
+// The hits of the page shown, each its document and "1: marked words | the
+// rest". The rest is what else is marked, each once: a morpheme's form, with
+// the value of the field searched after it, or a word's value. A sentence
+// found whole has nothing marked, and the rest is its field.
+const hitsOnPage = (page) =>
   page.evaluate(() => {
-    const groups = [...document.querySelectorAll('[data-hits-of]')]
-      .filter((g) => g.querySelector('a'))
-      .map((g) => [g.querySelector('span[dir="auto"]').textContent, g])
-      .sort(([a], [b]) => (a < b ? -1 : 1));
-    if (!groups.length) return null;
-    const [name, group] = groups[0];
-    const [line, ...rest] = group.querySelectorAll('a')[0].querySelectorAll('p');
-    const number = line.querySelector('span').textContent.trim().slice(1);
-    const marks = [...line.querySelectorAll('mark')].map((m) => m.textContent).join(' ');
-    return `${name} ${number}: ${marks} | ${rest[0]?.textContent ?? ''}`;
+    const fieldOf = (el) => el?.closest('span[title]')?.title;
+    const read = (hit) => {
+      const number = hit.querySelector('bdi').textContent.trim().slice(1);
+      const marks = [...hit.querySelectorAll('mark')].map((m) => m.textContent).join(' ');
+      const inner = [...hit.querySelectorAll('.bg-highlight:not(mark)')];
+      const rest = inner.flatMap((el, i) => {
+        const field = fieldOf(el);
+        if (!field) return fieldOf(inner[i + 1]) ? [] : [`morpheme: ${el.textContent}`];
+        const form = i > 0 && !fieldOf(inner[i - 1]) ? `${inner[i - 1].textContent} · ` : '';
+        return [`${form}${field}: ${el.textContent}`];
+      });
+      const shown = marks
+        ? [...new Set(rest)].join(' · ')
+        : (hit.querySelector('p')?.textContent ?? '');
+      return `${number}: ${marks} | ${shown}`;
+    };
+    return [...document.querySelectorAll('[data-hits-of]')].flatMap((group) => {
+      const name = group.querySelector('span[dir="auto"]').textContent;
+      return [...group.querySelectorAll('a')].map((hit) => ({ name, line: read(hit) }));
+    });
   });
+
+// Every hit, page by page, and the first in the order of documents.
+const allHits = async (page) => {
+  const hits = await hitsOnPage(page);
+  const next = page.getByRole('button', { name: 'Next page' }).first();
+  while ((await next.count()) && (await next.isEnabled())) {
+    const url = page.url();
+    await next.click();
+    await expect.poll(() => page.url()).not.toBe(url);
+    hits.push(...(await hitsOnPage(page)));
+  }
+  return hits;
+};
+const firstOf = (hits) => {
+  const name = hits.map((h) => h.name).sort()[0];
+  return `${name} ${hits.find((h) => h.name === name).line}`;
+};
+
+// What of a case's `first` is on screen now. An empty value has no cell to
+// mark, and a morpheme found by its entry is marked, which that search left
+// unsaid, so of those only the words are compared.
+const expectedFirst = (c) => {
+  const [words, rest] = c.first.split(' | ');
+  if (c.in.startsWith('Lexicon')) return `${words} |`;
+  const shown = rest.split(' · ').filter((part) => !part.endsWith(': '));
+  return `${words} | ${shown.join(' · ')}`;
+};
 
 for (const place of new Set(CASES.map((c) => c.in))) {
   test(`${place}: the form finds what the single-field search found`, async ({ page }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(240_000);
     await seedAuth(page);
     await page.goto(`/#/projects/${corpus.projectId}?tab=search`);
     const text = page.getByPlaceholder('Search this project…');
@@ -82,9 +122,14 @@ for (const place of new Set(CASES.map((c) => c.in))) {
         ? ''
         : ` in ${plural(c.rows, 'sentence', 'sentences')}`;
       await expect(results, about).toContainText(`${hits}${inSentences} in ${docs}`);
-      await expect(page.getByTitle('Open in Analyze'), about).toHaveCount(c.rows);
-      if (c.hits) expect(await firstHit(page), about).toBe(c.first);
-      else await expect(page.getByText('No hits for'), about).toBeVisible();
+      const found = await allHits(page);
+      expect(found.length, about).toBe(c.rows);
+      if (c.hits) {
+        const first = firstOf(found);
+        if (place.startsWith('Lexicon'))
+          expect(first.startsWith(expectedFirst(c)), about).toBe(true);
+        else expect(first, about).toBe(expectedFirst(c));
+      } else await expect(page.getByText('No hits for'), about).toBeVisible();
 
       await page.getByRole('button', { name: 'Frequencies', exact: true }).click();
       await answered();
