@@ -32,7 +32,7 @@ import {
   notSentenceTextRegex,
 } from './regex.js';
 import { splitLabel, compactLabel, bareLabel } from './edgeLabel.js';
-import { localMatches, serverRegex } from './userRegex.js';
+import { serverRegex } from './userRegex.js';
 
 const COLUMN_FEATS = { upos: 'uposLayer', xpos: 'xposLayer', lemma: 'lemmaLayer' };
 
@@ -75,62 +75,6 @@ export function compileGrew(ast, layerInfo, opts = {}) {
   const c = new Compiler(layerInfo, opts);
   return c.compile(ast);
 }
-
-// Whether an edge label could stand for a root relation, whose head is the
-// anchor node and no word. A label read off another edge, or none at all,
-// could be anything.
-const labelCanBeRoot = (label) => {
-  if (!label) return true;
-  if (label.type === 'list') {
-    const names = label.labels.some((x) => bareLabel(x) === 'root');
-    return label.negated ? !names : names;
-  }
-  if (label.type === 'regex') {
-    try {
-      return localMatches(label, 'root');
-    } catch {
-      return true;
-    }
-  }
-  return true;
-};
-
-// The root anchor (graph.js) as a pattern meets it: a node before every word,
-// with a form and no other feature, and no head.
-const ANCHOR_FORM = '__0__';
-const formIsAnchors = (v) => {
-  if (v.type === 'any') return true;
-  if (v.type === 'lit') return v.value === ANCHOR_FORM;
-  if (v.type === 'disj') return v.items.some(formIsAnchors);
-  if (v.type === 'regex') return localMatches(v, ANCHOR_FORM);
-  return false;
-};
-const anchorHas = ({ name, op, value }) => {
-  // name-ok: `form` is Grew's own feature name in a pattern, not a layer's display name.
-  if (name.toLowerCase() !== 'form') return op === 'undefined';
-  if (op === '=') return formIsAnchors(value);
-  if (op === '<>') return !formIsAnchors(value);
-  return op === 'defined';
-};
-// Whether clause `item` leaves node `id` free to be the anchor.
-const allowsAnchor = (item, id) => {
-  switch (item.kind) {
-    case 'node':
-      return item.id !== id || item.alts.some((alt) => alt.every(anchorHas));
-    case 'nodefeat':
-      return item.node !== id || anchorHas({ name: item.feat, op: item.op, value: item.value });
-    case 'featcmp':
-      return item.left.node !== id && item.right.node !== id;
-    case 'order':
-      return item.right !== id;
-    case 'edge':
-      return item.tgt.id !== id && (item.src.id !== id || labelCanBeRoot(item.label));
-    case 'dominates':
-      return item.right.id !== id && (item.left.id !== id || labelCanBeRoot(item.label));
-    default:
-      return true;
-  }
-};
 
 // How many alternatives `clauses` expand to, as core counts them: an `or` has
 // its groups' together, and a `not` is one whatever is in it, but its own body
@@ -265,10 +209,6 @@ class Compiler {
       query,
       warnings: this.warnings,
       impossible: this.impossible,
-      // What this query cannot find, although the local matcher can: a match
-      // where a node is the root anchor, which is no word. A rewrite reads
-      // every document rather than the ones this query names.
-      partialDocs: this.anchorMayMatch(ast),
       // What the pattern named, so a caller can offer "count by" over it
       // without parsing the query text again.
       nodes: [...this.topNodeIds].sort(),
@@ -286,16 +226,6 @@ class Compiler {
     for (const other of others) {
       if (this.toldApart(id, other)) list.push(['!=', `?n_${id}`, `?n_${other}`]);
     }
-  }
-
-  // Whether the pattern could match with a node on the root anchor. A pattern
-  // of one node and no edge then says nothing about a word.
-  anchorMayMatch(ast) {
-    const items = ast.blocks
-      .filter((b) => b.type === 'pattern' || b.type === 'with')
-      .flatMap((b) => b.items);
-    if (this.topNodeIds.size < 2 && !items.some((item) => item.kind === 'edge')) return false;
-    return [...this.topNodeIds].some((id) => items.every((item) => allowsAnchor(item, id)));
   }
 
   topCtx() {
@@ -349,11 +279,11 @@ class Compiler {
         if (!item.right.wild) addNode(item.right.id);
         break;
       case 'edge':
-        if (!item.src.wild) addNode(item.src.id);
+        addNode(item.src.id);
         if (!item.tgt.wild) addNode(item.tgt.id);
         if (item.id)
           this.edgesById.set(item.id, {
-            srcId: item.src.wild ? null : item.src.id,
+            srcId: item.src.id ?? null,
             tgtId: item.tgt.wild ? null : item.tgt.id,
           });
         break;
@@ -481,6 +411,14 @@ class Compiler {
     ctx.list.push(['span', v, { layer: LEMMA }]);
     ctx.list.push(['covers', v, this.nodeTok(id, ctx)]);
     ctx.localLemma.set(id, v);
+    return v;
+  }
+
+  // The lemma span of some word of the sentence.
+  anyLemmaSpan(ctx) {
+    const [v, tok] = [this.fresh('lem'), this.fresh('t')];
+    ctx.list.push(['span', v, { layer: this.layerId('lemmaLayer', 'Lemma') }]);
+    ctx.list.push(['covers', v, tok], ['within', tok, '?S']);
     return v;
   }
 
@@ -776,11 +714,11 @@ class Compiler {
     // on its own word, so this clause would find nothing while the local
     // matcher finds every sentence. Refused, which sends a rewrite to read
     // every document, and tells a search the spelling that works. Every other
-    // label that could stand for a root is compiled as it is, and
-    // `anchorMayMatch` has a rewrite read every document.
+    // label is compiled as it is, and a rewrite asks for its roots apart
+    // (rewrite/discovery.js, which writes a source on the anchor as `anchor`).
     const l = item.label;
     if (
-      !item.src.wild &&
+      item.src.id &&
       l?.type === 'list' &&
       !l.negated &&
       l.labels.some((x) => bareLabel(x) === 'root')
@@ -801,12 +739,16 @@ class Compiler {
     // can't live inside a `without`/`not`).
     if (item.id && ctx.scope === 'top' && !this.find.includes(rv)) this.find.push(rv);
     const ends = {};
-    if (!item.src.wild) ends.source = this.lemmaSpan(item.src.id, ctx);
+    if (item.src.id) ends.source = this.lemmaSpan(item.src.id, ctx);
     if (!item.tgt.wild) ends.target = this.lemmaSpan(item.tgt.id, ctx);
+    if (item.src.anchor) {
+      ends.target ??= this.anyLemmaSpan(ctx);
+      ends.source = ends.target;
+    }
     const sides = this.edgeSides(item.label, ctx).map((cm) => ({ ...cm, ...ends }));
     this.emitRelation(item, rv, sides, ctx);
     // Nor is a root its own word's dependent, though it is stored as that loop.
-    if (!item.src.wild && !(ends.target && this.toldApart(item.src.id, item.tgt.id))) {
+    if (item.src.id && !(ends.target && this.toldApart(item.src.id, item.tgt.id))) {
       ctx.list.push(['!=', `${rv}.source`, `${rv}.target`]);
     }
   }

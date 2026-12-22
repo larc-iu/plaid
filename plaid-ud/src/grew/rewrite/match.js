@@ -231,6 +231,11 @@ const nodeRefsOf = (item) => {
 
 // --- public API ---
 
+/** Throws where `rule` asks what no sentence can be asked. */
+export function checkRule(rule) {
+  analyse(rule);
+}
+
 // Every match of `rule` in `graph`, in deterministic order. `limit` caps the
 // enumeration (the engine only ever needs the first).
 export function findMatches(rule, graph, { limit = Infinity } = {}) {

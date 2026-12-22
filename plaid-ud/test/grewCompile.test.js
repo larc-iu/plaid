@@ -217,18 +217,6 @@ test('two different features are not compared', () => {
   assert.doesNotThrow(() => compile('pattern { X.lemma = Y.upos }'));
 });
 
-test('a rule reads every document where one of its nodes may be the root anchor', () => {
-  const partial = (src) => compile(src).partialDocs;
-  assert.equal(partial('pattern { A [form="__0__"]; X []; A < X }'), true);
-  assert.equal(partial('pattern { X []; V [upos=VERB]; X < V }'), true);
-  assert.equal(partial('pattern { X []; Y [upos=VERB]; X -[^punct]-> Y }'), true);
-  // A word has a feature, a head, or a word before it.
-  assert.equal(partial('pattern { X [upos=NOUN]; V [upos=VERB]; X < V }'), false);
-  assert.equal(partial('pattern { X []; Y []; * -> X; X.lemma = Y.lemma }'), false);
-  assert.equal(partial('pattern { X [upos=DET]; Y []; X < Y }'), false);
-  assert.equal(partial('pattern { X []; Y [upos=VERB]; X -[nsubj]-> Y }'), false);
-});
-
 test('node feature-structure disjunction -> or with branch tracking', () => {
   const { query } = compile('pattern { X [upos=VERB,Tense=Past] | [upos=ADJ] }');
   const or = query.where.find((c) => c[0] === 'or');

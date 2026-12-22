@@ -12,11 +12,12 @@
 
 import { metadataOps, uuidv7, MAX_BATCH_OPS } from '@larc-iu/plaid-client';
 import { ConlluDocument } from '../../domain/ConlluDocument.js';
-import { compileGrew } from '../compile.js';
 import { GrewRuntimeError, GrewUnsupportedError } from '../errors.js';
 import { graphFromSentence } from './graph.js';
 import { rewriteSentence } from './engine.js';
+import { discoveryQueries } from './discovery.js';
 import { diffGraphs } from './diff.js';
+import { checkRule } from './match.js';
 import { bareLabel } from '../edgeLabel.js';
 import { t } from '../../../../plaid-ui/src/lib/i18n.js';
 import { makeValidators } from '../../utils/udVocabMode.js';
@@ -32,37 +33,34 @@ const LOAD_CONCURRENCY = 4;
 // Document ids with at least one server-side match for any rule, busiest
 // first, or null when some rule has to be matched everywhere. Without the
 // server's limits (an /info that failed) a rule is sent as it is, and a query
-// the server refuses (400) is matched everywhere too.
+// the server refuses (400) or gives up on (422, its time limit) is matched
+// everywhere too.
 async function findDocs(client, grs, layerInfo, projectId) {
   const counts = new Map();
   const limits = await client.server.limits().catch(() => undefined);
   for (const rule of grs.rules) {
-    let compiled;
+    let queries;
     try {
-      compiled = compileGrew(rule, layerInfo, { projectId, limits });
+      queries = discoveryQueries(rule, layerInfo, { projectId, limits });
     } catch (e) {
       if (e instanceof GrewUnsupportedError) return null;
       throw e;
     }
-    if (compiled.impossible) continue;
-    // A rule whose query cannot find everything the matcher can (a root from
-    // a named head, a form inside a multiword token): the list of documents
-    // it gives is short of the ones whose only match is one of those. Read
-    // them all.
-    if (compiled.partialDocs) return null;
-    let r;
-    try {
-      r = await client.query({
-        where: [...compiled.query.where, ['token', '?S', { doc: { var: '?d' } }]],
-        return: { group: ['?d'], aggregates: [['count']] },
-        scope: { projectIds: [projectId] },
-      });
-    } catch (e) {
-      if (e?.status === 400) return null;
-      throw e;
-    }
-    for (const [docId, n] of r?.results || []) {
-      counts.set(String(docId), (counts.get(String(docId)) || 0) + n);
+    for (const { where } of queries) {
+      let r;
+      try {
+        r = await client.query({
+          where: [...where, ['token', '?S', { doc: { var: '?d' } }]],
+          return: { group: ['?d'], aggregates: [['count']] },
+          scope: { projectIds: [projectId] },
+        });
+      } catch (e) {
+        if (e?.status === 400 || e?.status === 422) return null;
+        throw e;
+      }
+      for (const [docId, n] of r?.results || []) {
+        counts.set(String(docId), (counts.get(String(docId)) || 0) + n);
+      }
     }
   }
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
@@ -76,6 +74,7 @@ async function findDocs(client, grs, layerInfo, projectId) {
 export async function planRewrite(client, { project, user, layerInfo, grs }, onProgress) {
   const projectId = project.id;
   const validators = makeValidators(layerInfo);
+  grs.rules.forEach(checkRule);
   let docIds = await findDocs(client, grs, layerInfo, projectId);
   if (docIds === null) {
     const all = await client.projects.listDocuments(projectId);

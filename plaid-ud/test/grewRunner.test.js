@@ -173,6 +173,31 @@ test('without the server limits, a rule the server refuses is matched in every d
   assert.ok(plan.rows.length > 0);
 });
 
+test('a rule whose search runs out of time is matched in every document', async () => {
+  const { client, project, layerInfo } = setup();
+  client.query = async () => {
+    throw Object.assign(new Error('Query exceeded the 30s time limit'), { status: 422 });
+  };
+  const grs = parseGrs('pattern { X [upos=DET] } commands { X.upos = PRON }');
+  const plan = await planRewrite(client, { project, user: null, layerInfo, grs }, () => {});
+  assert.ok(plan.rows.length > 0);
+});
+
+test('a rule no sentence can be asked is refused though no document would be read', async () => {
+  const { client, project, layerInfo } = setup();
+  client.query = async () => ({ results: [] });
+  for (const without of ['X [FEATS=lex.p]', 'X [upos<>lex.p]']) {
+    const grs = parseGrs(
+      `pattern { X [lemma=lex.w] } without { ${without} } commands { X.Done = Yes }\n#BEGIN lex\nw\tp\ndog\tVERB\n#END`,
+    );
+    await assert.rejects(
+      planRewrite(client, { project, user: null, layerInfo, grs }, () => {}),
+      { name: 'GrewUnsupportedError' },
+      without,
+    );
+  }
+});
+
 test('plan: one row per rewritten sentence, with change lines and counts', async () => {
   const { client, project, layerInfo } = setup();
   const grs = parseGrs('pattern { X [upos=DET] } commands { X.upos = PRON }');
