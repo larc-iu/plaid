@@ -1586,7 +1586,8 @@ export class DocumentModel {
   //   the wire, so every edit lands on the server and stays on screen. Never
   //   call it from inside a send, which the queue is waiting on.
   // - `_reloadInSend`, from inside a send that needs the server's state to go
-  //   on (an upload, a baseline edit, a re-analyze between its phases).
+  //   on (an upload, a baseline edit, a re-analyze between its phases), and
+  //   `_reloadLanded`, the same after the send's write has landed.
   // - `_reloadAfterFailure` and `_reloadDrained`, the queue's own.
   async _reload() {
     if (!this._client || !this.id) return;
@@ -1621,6 +1622,23 @@ export class DocumentModel {
     this._showUnsent(updated, { recheck: elsewhere, keep: elsewhere });
     if (this._queuedBehind()) this._reloadOnceDrained();
     return updated;
+  }
+
+  // `_reloadInSend` once what the send wrote is stored. A read that fails then
+  // is no failure of the write: the document is read again once the queue has
+  // drained, and until it is the page claims the version it knows, so an edit
+  // made over someone else's work is still refused. Answers whether the
+  // document was read: a step that goes by what is stored now stops when it
+  // was not.
+  async _reloadLanded() {
+    try {
+      await this._reloadInSend();
+      return true;
+    } catch (err) {
+      console.error('Reading the document after a landed write failed:', err);
+      this._reloadOnceDrained();
+      return false;
+    }
   }
 
   // From inside a send: whether edits are queued behind the one being sent.

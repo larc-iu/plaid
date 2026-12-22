@@ -395,7 +395,7 @@ export const analysisCopyMutations = {
         await this._client.batched(async (b) => {
           this._queueConfirm(b, already);
         });
-        await this._reloadInSend();
+        await this._reloadLanded();
       }
     }))
       ? targets.length

@@ -114,7 +114,10 @@ const load = ({ strict = false } = {}) => {
     client.strictModeDocumentId = 'd1';
     client.documentVersions = { d1: server.version };
   }
-  const doc = new Doc({ raw: { id: 'd1', version: server.version, values: {}, lists: {} }, client });
+  const doc = new Doc({
+    raw: { id: 'd1', version: server.version, values: {}, lists: {} },
+    client,
+  });
   doc._server = server;
   const errors = [];
   doc.onError = (message, err, label) => errors.push({ message, err, label });

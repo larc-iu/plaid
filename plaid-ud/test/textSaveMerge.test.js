@@ -758,3 +758,31 @@ for (const [name, versionAfter, reads] of [
     assert.equal(server.reads, reads);
   });
 }
+
+// The save has landed whatever becomes of that read, so it is not said to
+// have failed: the document is read again once the queue has drained (RV-TWO
+// L1).
+test('a save while someone else wrote, the read after it failing once, has landed', async () => {
+  const { doc, base, server } = setup();
+  const client = doc._client;
+  client.strictModeDocumentId = doc.id;
+  client.documentVersions = { [doc.id]: 1 };
+  doc._writes._retryDelay = () => 1;
+  const errors = [];
+  doc.onError = (message) => errors.push(message);
+  const edit = client.texts.edit;
+  client.texts.edit = async (...args) => {
+    const answer = await edit(...args);
+    client.documentVersions = { [doc.id]: 3 };
+    return answer;
+  };
+  const get = client.documents.get;
+  client.documents.get = async () => {
+    client.documents.get = get;
+    throw Object.assign(new Error('HTTP 500'), { status: 500, method: 'GET' });
+  };
+  assert.equal(await doc.saveText(edited(base, `${base} home`)), true);
+  assert.deepEqual(errors, []);
+  assert.equal(server.reads, 1);
+  assert.equal(doc.body, `${base} home`);
+});

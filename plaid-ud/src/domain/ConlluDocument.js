@@ -411,7 +411,7 @@ export class ConlluDocument extends DocumentModel {
       // has landed either way, so a read that fails leaves the answer on
       // screen.
       if (behind) {
-        await this._reloadInSend();
+        await this._reloadLanded();
       } else if (again || wasReplayed(answer)) {
         try {
           const stored = await this._client.texts.get(text.id);
@@ -421,7 +421,7 @@ export class ConlluDocument extends DocumentModel {
         }
       }
     } else {
-      await this._reloadInSend();
+      await this._reloadLanded();
     }
     await this._cutMadeSentence(text.id, plan.sentences);
     const now = this._storedText(text.id);

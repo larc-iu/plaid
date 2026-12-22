@@ -528,9 +528,9 @@ describe('editBaselineText: what became of a save', () => {
       return get(...args);
     };
     const outcome = {};
-    expect(await doc.editBaselineText(append, outcome)).toBe(false);
+    expect(await doc.editBaselineText(append, outcome)).toBe(true);
     expect(server.body).toBe('the cats');
-    expect(outcome).toMatchObject({ landed: true });
+    expect(doc.body).toBe('the cats');
   });
 
   // REV4 J1: letting the document go stops refetches only, so a save whose
