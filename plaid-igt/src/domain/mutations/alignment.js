@@ -2105,7 +2105,7 @@ export const alignmentMutations = {
     const fresh = getIgtLayerInfo(updated);
     const again = reused && landed?.(fresh) ? { landed: true } : replan(fresh, updated);
     if (again.landed) {
-      this._showRead(updated);
+      this._showRead(updated, null, { landed: true });
       return null;
     }
     if (again.refusal) {
@@ -2140,7 +2140,7 @@ export const alignmentMutations = {
     }
     if (!landed(getIgtLayerInfo(updated))) throw err;
     await this._adoptReload(updated);
-    this._showRead(updated);
+    this._showRead(updated, null, { landed: true });
     return null;
   },
 
@@ -2151,9 +2151,15 @@ export const alignmentMutations = {
 
   // From inside a send: `updated`, just read, on screen, with `producer` (the
   // write being made again) and then the edits queued behind shown on top, as
-  // `_reloadInSend` does.
-  _showRead(updated, producer = null) {
-    this._showUnsent(producer ? this._patched(updated, producer) : updated);
+  // `_reloadInSend` does. When it holds what someone else wrote, those edits
+  // are judged as after a conflict. `landed`: the write was found stored, so
+  // one version of what was read is its own.
+  _showRead(updated, producer = null, { landed = false } = {}) {
+    const elsewhere = this._wroteElsewhere(updated, landed ? 1 : 0);
+    this._showUnsent(producer ? this._patched(updated, producer) : updated, {
+      recheck: elsewhere,
+      keep: elsewhere,
+    });
     if (this._queuedBehind()) this._reloadOnceDrained();
   },
 };

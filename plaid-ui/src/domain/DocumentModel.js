@@ -1362,6 +1362,15 @@ export class DocumentModel {
     client.documentVersions = { ...client.documentVersions, [this.id]: version };
   }
 
+  // Whether `updated`, just read, holds what someone else wrote since the
+  // document on screen was read, so the edits still waiting were made on a
+  // page that did not show it. `own` is how many of the versions since are
+  // this page's own writes. False when the server checks no version.
+  _wroteElsewhere(updated, own = 0) {
+    if (this._checkedVersion() == null || this._shownVersion == null) return false;
+    return updated?.version != null && updated.version !== this._shownVersion + own;
+  }
+
   // From inside a send: a write the server takes whatever the document's
   // version (a text edit, checked against the text's digest, and a
   // recording's upload and delete). Its answer carries a version that may
