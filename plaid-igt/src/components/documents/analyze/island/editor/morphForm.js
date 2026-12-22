@@ -1,6 +1,7 @@
 import { sameStoredValue } from '@larc-iu/plaid-client';
 import { splitChainText } from '@/domain/affixMarkers';
 import { composeAppend, composePending } from '@/domain/compose';
+import { blankAsEmpty } from '@/domain/blankValue';
 import { ZERO_MORPH } from '@/domain/zeroMorph';
 import { activeComposeTable, composePendingOn } from '@/lib/composeInput';
 import { morphFormOf } from './shared.js';
@@ -161,9 +162,10 @@ export const morphForm = {
         e.preventDefault();
         const pos = el.selectionStart ?? el.value.length;
         const left = el.value.slice(0, pos);
-        const right = el.value.slice(pos);
+        // Typed over a selection, which it replaces.
+        const right = el.value.slice(el.selectionEnd ?? pos);
         // Nothing before the caret: a split would leave an empty morpheme.
-        if (left === '') return;
+        if (blankAsEmpty(left) === '') return;
         const orig = el.value;
         el.value = left;
         el.dataset.suppressCommit = '1';
@@ -227,7 +229,7 @@ export const morphForm = {
             cursor: prevLen,
           };
           settleBaseline();
-          if (!(await this._showStructural(() => this.doc.mergeMorphemes(morph.id)))) {
+          if (!(await this._showStructural(() => this.doc.mergeMorphemes(morph.id, el.value)))) {
             restore(null);
           }
           return;
@@ -400,7 +402,7 @@ export const morphForm = {
       return;
     }
     if (!this._stillFocusedCell(el)) return;
-    const next = el.value;
+    const next = this._leftValue(el);
     this._syncCellClasses(el, next);
     if (sameStoredValue(next, el.dataset.orig ?? '')) return;
     this._runKeepingFocus(el, next, () =>

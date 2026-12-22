@@ -10,6 +10,7 @@ import { pendingId, settledId } from '@ui/domain/pendingIds.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
 import { writeLabel } from '../writeLabel.js';
+import { blankAsEmpty } from '../blankValue.js';
 
 export const findSpanLayer = (doc, scope, fieldName) => {
   const spanLayers = doc.layerInfo.spanLayers?.[scope] || [];
@@ -42,8 +43,9 @@ export const planSpan = (doc, targetLayer, targetTokenId, value, metadata, prob 
   // 2026-08-26): an empty span is indistinguishable from "unannotated" in the
   // grid, but it would still count as an annotation everywhere else (exports,
   // queries, loss counts) and, for a machine span, would be a "verified"
-  // empty value. Clearing an unannotated cell is a no-op.
-  if ((value ?? '') === '') return existing ? { kind: 'delete', span: existing } : null;
+  // empty value. Clearing an unannotated cell is a no-op. A value of only
+  // spaces is empty too.
+  if (blankAsEmpty(value) === '') return existing ? { kind: 'delete', span: existing } : null;
   if (existing) {
     // Re-committing the value already there is a no-op (user decision
     // 2026-08-26: retyping does not confirm a machine span; the editor guards

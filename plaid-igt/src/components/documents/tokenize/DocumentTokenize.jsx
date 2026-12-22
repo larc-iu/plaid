@@ -1,3 +1,4 @@
+import { cpLength } from '@larc-iu/plaid-client';
 import { useEffect, useState, useRef } from 'react';
 import { Info, ChevronUp, Scissors } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
@@ -409,7 +410,7 @@ export function DocumentTokenize() {
               loss={ops.pendingStructural}
             />{' '}
             {ops.pendingStructural?.kind === 'merge'
-              ? t('Word-level annotations are joined.')
+              ? t('Other word-level annotations are joined.')
               : t('Word-level annotations are unchanged.')}
           </p>
         )}
@@ -461,8 +462,9 @@ export function DocumentTokenize() {
 
 // "Deleting “kai” deletes 3 annotations on it, and shortens 1 vocabulary
 // link." What a delete, split or merge takes, by count only, on whatever layer
-// it lies, as one sentence per verb and per what it takes. A split or merge
-// keeps the words themselves, so what it deletes is under them.
+// it lies, as one sentence per verb and per what it takes. A split keeps the
+// word itself, so what it deletes is under it. A merge also drops the
+// orthography values of all but the first word.
 const LOSS_SENTENCES = {
   delete: {
     both: msg(
@@ -474,11 +476,9 @@ const LOSS_SENTENCES = {
   },
   merge: {
     both: msg(
-      'Merging <strong>“{name}”</strong> deletes <strong>{gone}</strong> under these words, and shortens <strong>{cut}</strong>.',
+      'Merging <strong>“{name}”</strong> deletes <strong>{gone}</strong> of these words, and shortens <strong>{cut}</strong>.',
     ),
-    gone: msg(
-      'Merging <strong>“{name}”</strong> deletes <strong>{gone}</strong> under these words.',
-    ),
+    gone: msg('Merging <strong>“{name}”</strong> deletes <strong>{gone}</strong> of these words.'),
     cut: msg('Merging <strong>“{name}”</strong> shortens <strong>{cut}</strong>.'),
     none: msg('Merging <strong>“{name}”</strong>.'),
   },
@@ -607,6 +607,22 @@ export function SentenceComponent({
   );
 }
 
+// Where Ctrl+click on a word starts a sentence: before the word and the plain
+// text that touches it, so an opening quote or ¿ goes with it. Text that also
+// touches the word before (a full stop with no space after it) stays with that
+// word. Null when nothing but space comes before it in its sentence.
+const sentenceStartAt = (pieces, index) => {
+  const before = pieces
+    .slice(0, index)
+    .map((p) => p.content)
+    .join('');
+  const gap = index > 0 && !pieces[index - 1].isToken ? pieces[index - 1].content : '';
+  let marks = gap.match(/\S*$/u)[0];
+  if (marks === gap && index > 1) marks = '';
+  if (before.slice(0, before.length - marks.length).trim() === '') return null;
+  return pieces[index].begin - cpLength(marks);
+};
+
 export function TokenComponent({
   ops,
   sentence,
@@ -639,9 +655,8 @@ export function TokenComponent({
 
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
-      if (pieceIndex > 0) {
-        await ops.splitSentence(piece.begin);
-      }
+      const at = sentenceStartAt(sentence.pieces, pieceIndex);
+      if (at !== null) await ops.splitSentence(at);
       return;
     }
 

@@ -215,7 +215,14 @@ export const analysisSuggestions = {
     );
     this._pulseWord(wordId);
     this._afterABeat(() => {
-      if (from?.isConnected && this._advanceToNextWord(from, wordId)) {
+      if (!from?.isConnected) return;
+      // Off the page's last word, the next page's first cell of the row, as
+      // the word's accept goes. A chip is on no row, and stays.
+      if (
+        this._advanceToNextWord(from, wordId) ||
+        (from.classList.contains('igt-field') &&
+          this._navAcrossPage(from, this._tierOf(from), 'next'))
+      ) {
         const key = document.activeElement?.dataset?.cellKey;
         if (key) this._pendingFocus = { cellKey: key };
       }

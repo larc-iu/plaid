@@ -105,9 +105,17 @@ export const useTokenOperations = () => {
   // (pendingDelete drives the dialog in DocumentTokenize).
   const [pendingDelete, setPendingDelete] = useState(null); // {tokenId, content, annotations, links}
   // A structural edit runs now: the document shows it before the call
-  // returns and sends it after any write still in flight.
-  const run = (fn) => fn();
+  // returns and sends it after any write still in flight. A Baseline save on
+  // its way is the exception: the text here is still the one before it, so an
+  // edit planned on it would land in the wrong place, and is refused.
+  const refusedWhileSaving = () => {
+    if (!doc.savingBaseline) return false;
+    notifyInfo(t('The baseline text is still being saved.'), t('Nothing changed'));
+    return true;
+  };
+  const run = (fn) => (refusedWhileSaving() ? false : fn());
   const deleteToken = async (tokenId) => {
+    if (refusedWhileSaving()) return false;
     const word = (doc.layerInfo.primaryTokenLayer?.tokens || []).find((w) => w.id === tokenId);
     const loss = countAnnotationLossForWord(doc.layerInfo, doc.vocabularies, word);
     if (!hasLoss(loss)) return run(() => doc.deleteToken(tokenId));
@@ -134,6 +142,7 @@ export const useTokenOperations = () => {
   // to lose).
   const [pendingStructural, setPendingStructural] = useState(null); // {kind: 'split'|'merge'|'sentence-split', payload, label, annotations, links}
   const splitToken = async (tokenId, splitOffset) => {
+    if (refusedWhileSaving()) return false;
     const word = (doc.layerInfo.primaryTokenLayer?.tokens || []).find((w) => w.id === tokenId);
     const loss = countSplitWordLoss(doc.layerInfo, doc.vocabularies, word);
     if (!hasLoss(loss)) return run(() => doc.splitToken(tokenId, splitOffset));
@@ -146,6 +155,7 @@ export const useTokenOperations = () => {
     return false; // nothing changed yet — the dialog decides
   };
   const mergeTokens = async (tokenIds) => {
+    if (refusedWhileSaving()) return false;
     const ids = tokenIds instanceof Set ? Array.from(tokenIds) : Array.from(tokenIds || []);
     const words = (doc.layerInfo.primaryTokenLayer?.tokens || []).filter((w) => ids.includes(w.id));
     // Only what igt shows: a punctuation token the merge takes in (ud's, say)
@@ -182,6 +192,7 @@ export const useTokenOperations = () => {
   // A split that deletes nothing asks through the plain confirm, as Split at
   // segments does: the red dialog is for a delete (REV-RL2-1).
   const splitSentence = async (charPos) => {
+    if (refusedWhileSaving()) return false;
     const loss = doc.sentenceSplitLoss([charPos]);
     const mwes = mweSplitSentences(loss);
     if (loss.annotations + loss.links === 0) {
@@ -208,26 +219,33 @@ export const useTokenOperations = () => {
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
     const range = selection.getRangeAt(0);
-    const selectedText = selection.toString().trim();
+    const selectedText = range.toString().trim();
     if (!selectedText) return;
 
-    const spanElement = event.target;
     try {
-      const spanRange = document.createRange();
-      spanRange.setStart(spanElement.firstChild || spanElement, 0);
-      spanRange.setEnd(range.startContainer, range.startOffset);
-      // Code-point counts: piece.begin / token offsets are code points, and the
-      // DOM Range strings are UTF-16, so measure them in code points too.
-      const selectionStart = cpLength(spanRange.toString());
-      const selectionLength = cpLength(selectedText);
-      if (
-        selectionStart < 0 ||
-        selectionStart + selectionLength > cpLength(spanElement.textContent)
-      ) {
+      // The part of the selection inside this piece, and the text before it.
+      const span = document.createRange();
+      span.selectNodeContents(event.target);
+      const inside = span.cloneRange();
+      if (range.compareBoundaryPoints(Range.START_TO_START, span) > 0) {
+        inside.setStart(range.startContainer, range.startOffset);
+      }
+      if (range.compareBoundaryPoints(Range.END_TO_END, span) < 0) {
+        inside.setEnd(range.endContainer, range.endOffset);
+      }
+      const text = inside.toString();
+      if (text.trim() !== selectedText) {
+        notifyInfo(t('Drag inside one stretch of plain text.'), t('No word made'));
         return;
       }
-      const actualStart = piece.begin + selectionStart;
-      const actualEnd = actualStart + selectionLength;
+      const before = span.cloneRange();
+      before.setEnd(inside.startContainer, inside.startOffset);
+      // The spaces at either end stay out of the word. Code-point counts:
+      // piece.begin / token offsets are code points, and the DOM Range strings
+      // are UTF-16, so measure them in code points too.
+      const leading = text.slice(0, text.length - text.trimStart().length);
+      const actualStart = piece.begin + cpLength(before.toString()) + cpLength(leading);
+      const actualEnd = actualStart + cpLength(selectedText);
       // Punctuation tokens in the selection (ud's, say) read as text here and
       // give way to the word, with what another app put on them, as
       // untokenized punctuation would: igt asks only about what it shows
@@ -246,6 +264,7 @@ export const useTokenOperations = () => {
   // we re-run granting overwrite. null = nothing destructive / not pending.
   const [pendingTokenize, setPendingTokenize] = useState(null); // {annotations, links, cut, version}
   const handleTokenize = async () => {
+    if (refusedWhileSaving()) return;
     if (spot.service) {
       // Block on unmet required service arguments before doing any work.
       const missing = Object.values(spot.params.errors);

@@ -51,3 +51,30 @@ describe('saveBaselineText on a document with no text yet', () => {
     ]);
   });
 });
+
+// H-TEXT-2: the Tokenize tab asks this before an edit planned on the text.
+describe('savingBaseline', () => {
+  it('holds while an edit of the text is on its way, refused or landed', async () => {
+    for (const fails of [false, true]) {
+      const client = makeFakeClient();
+      const raw = buildRawDoc({
+        body: 'the cat ran',
+        sentences: [{ id: 's-1', begin: 0, end: 11 }],
+      });
+      raw.textLayers[0].text.digest = 'd0';
+      const words = raw.textLayers[0].tokenLayers.find((l) => l.id === 'wordL');
+      words.config.igt.tokenizeNewText = false;
+      const doc = makeDoc({ raw, client });
+      if (fails) {
+        client.texts.edit = async () => {
+          throw Object.assign(new Error('no'), { status: 400 });
+        };
+      }
+      expect(doc.savingBaseline).toBe(false);
+      const saving = doc.saveBaselineText('the big cat ran');
+      expect(doc.savingBaseline).toBe(true);
+      expect(await saving).toBe(!fails);
+      expect(doc.savingBaseline).toBe(false);
+    }
+  });
+});

@@ -1137,7 +1137,7 @@ describe('Backspace at the start of a morpheme form', () => {
     const e = key(c, 'Backspace');
     await settle(6);
     expect(e.defaultPrevented).toBe(true);
-    expect(spy).toHaveBeenCalledWith('m-2');
+    expect(spy).toHaveBeenCalledWith('m-2', 'e');
   });
 
   it('is left to the browser under Alt, Ctrl or Cmd', async () => {
@@ -1155,5 +1155,154 @@ describe('Backspace at the start of a morpheme form', () => {
       expect(e.defaultPrevented).toBe(false);
     }
     expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+// H-ANALYZE-1: the merge joined the stored forms, so letters typed into the
+// cell and not yet committed were dropped without a word.
+describe('Backspace at the start of a morpheme just typed in', () => {
+  const the = () => cell('mf:m-1');
+  const second = () => host.querySelectorAll('input[data-word="w-1"][data-prec]')[1];
+
+  it('takes a split back with the letters typed since', async () => {
+    const { doc } = mount();
+    focus(the());
+    type(the(), 'dog');
+    key(the(), '-');
+    await settle(6);
+    type(second(), 's');
+    second().setSelectionRange(0, 0);
+    key(second(), 'Backspace');
+    await settle(6);
+    expect(formsOf(doc)).toEqual(['dogs']);
+    expect(formCells()).toEqual(['dogs']);
+  });
+
+  it('merges the text in the cell, not the form stored before it', async () => {
+    const { doc } = mount({
+      morphemes: [
+        { id: 'm-1', text: 'text-1', begin: 0, end: 3, precedence: 1, metadata: { form: 'dog' } },
+        { id: 'm-2', text: 'text-1', begin: 0, end: 3, precedence: 2, metadata: { form: 's' } },
+      ],
+    });
+    const c = cell('mf:m-2');
+    focus(c);
+    type(c, 'zes');
+    c.setSelectionRange(0, 0);
+    key(c, 'Backspace');
+    await settle(6);
+    expect(formsOf(doc)).toEqual(['dogzes']);
+    expect(formCells()).toEqual(['dogzes']);
+  });
+});
+
+// H-ANALYZE-3: the discard drew first and took the cell away, so the hop had
+// no place to start from and focus fell to the page.
+describe('Ctrl+Backspace from the second morpheme of a proposal', () => {
+  const PROPOSED = [
+    {
+      id: 'm-1',
+      text: 'text-1',
+      begin: 0,
+      end: 3,
+      precedence: 1,
+      metadata: { form: 'th', prov: 'inferred' },
+    },
+    {
+      id: 'm-2',
+      text: 'text-1',
+      begin: 0,
+      end: 3,
+      precedence: 2,
+      metadata: { form: 'e', prov: 'inferred' },
+    },
+  ];
+
+  for (const k of ['mf:m-2', 'ma:m-2:Gloss']) {
+    it(`goes to the next word on the row (${k})`, async () => {
+      const { doc } = mount({
+        morphemes: [
+          ...PROPOSED,
+          { id: 'm-3', text: 'text-1', begin: 4, end: 7, precedence: 1, metadata: {} },
+        ],
+      });
+      const c = cell(k);
+      focus(c);
+      key(c, 'Backspace', { ctrlKey: true });
+      await settle(6);
+      expect(doc.sentences[0].tokens[0].morphemes).toHaveLength(1);
+      expect(document.activeElement?.dataset.cellKey).toBe(k.replace('m-2', 'm-3'));
+    });
+  }
+
+  it('on the last word keeps focus on the word', async () => {
+    const at = (m) => ({ ...m, begin: 4, end: 7 });
+    const { doc } = mount({
+      morphemes: PROPOSED.map(at),
+      prepare: (raw) => {
+        const words = raw.textLayers[0].tokenLayers.find((l) => l.id === 'wordL');
+        words.tokens = words.tokens.filter((w) => w.begin <= 4);
+      },
+    });
+    const c = cell('ma:m-2:Gloss');
+    focus(c);
+    key(c, 'Backspace', { ctrlKey: true });
+    await settle(6);
+    expect(doc.sentences[0].tokens[1].morphemes).toHaveLength(1);
+    expect(document.activeElement?.closest('[data-word-col]')?.dataset.wordCol).toBe(
+      doc.sentences[0].tokens[1].id,
+    );
+  });
+});
+
+// H-ANALYZE-6: the right piece was cut from the start of the selection.
+it('a hyphen typed over selected letters of a form replaces them', async () => {
+  const { doc } = mount();
+  const c = cell('mf:m-1');
+  focus(c);
+  type(c, 'dogs');
+  c.setSelectionRange(3, 4);
+  key(c, '-');
+  await settle(6);
+  expect(formsOf(doc)).toEqual(['dog', '']);
+});
+
+// H-ANALYZE-7: a lone space was stored as a gloss that looked empty.
+describe('a value of only spaces', () => {
+  it('stores nothing in an empty cell, which shows empty', async () => {
+    const { doc, client } = mount();
+    const c = cell('ma:m-1:Gloss');
+    focus(c);
+    type(c, ' ');
+    key(c, 'Enter');
+    await settle(6);
+    expect(glossOf(doc)).toBeFalsy();
+    expect(client.calls.map((x) => x.kind)).not.toContain('spans.create');
+    expect(c.value).toBe('');
+    expect(c.classList.contains('igt-field--empty')).toBe(true);
+  });
+
+  it('clears a stored value, as an emptied cell does', async () => {
+    const { doc } = mount();
+    await doc.updateMorphemeSpan('m-1', 'Gloss', 'PL', null);
+    await settle(6);
+    const c = cell('ma:m-1:Gloss');
+    focus(c);
+    type(c, '  ');
+    c.blur();
+    await settle(6);
+    expect(glossOf(doc)).toBeFalsy();
+    expect(c.value).toBe('');
+  });
+
+  it('is an empty morpheme form', async () => {
+    const { doc } = mount();
+    const c = cell('mf:m-1');
+    focus(c);
+    type(c, ' ');
+    c.blur();
+    await settle(6);
+    expect(formsOf(doc)).toEqual(['']);
+    expect(c.value).toBe('');
   });
 });

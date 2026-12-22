@@ -8,6 +8,7 @@ import {
   tagsetEnforces,
   validateValue,
 } from '@/domain/tagsets';
+import { blankAsEmpty } from '@/domain/blankValue';
 import { readLexiconField } from '@/domain/igtConfig';
 import { notifyError, notifyInfo } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
@@ -547,6 +548,16 @@ export const cells = {
     return true;
   },
 
+  // The value a cell is left with. One of only spaces typed into it is empty,
+  // and the cell shows that.
+  _leftValue(el) {
+    if (el.value !== (el.dataset.orig ?? '')) {
+      const value = blankAsEmpty(el.value);
+      if (value !== el.value) el.value = value;
+    }
+    return el.value;
+  },
+
   // Commit an annotation/orthography cell on blur if its value changed. Routed
   // through the op chain so it serializes with structural edits. A value
   // adopted from a guess (see _maybeConfirmGuess) carries a born-verified
@@ -565,7 +576,7 @@ export const cells = {
       return;
     }
     if (!this._stillFocusedCell(el)) return;
-    const next = el.value;
+    const next = this._leftValue(el);
     this._syncCellClasses(el, next, tagset);
     // An enforcing tagset refuses a value it does not allow, here before any
     // request (core refuses a closed list's too, and mixed is this app's own).

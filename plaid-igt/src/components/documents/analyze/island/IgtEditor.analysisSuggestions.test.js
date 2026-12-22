@@ -7,6 +7,7 @@ import {
   settle,
   mountIsland,
 } from '@/domain/test-helpers.js';
+import { IgtEditor } from './IgtEditor.js';
 import { ANALYSIS_COPY_SOURCE } from '@/domain/analysisMemory.js';
 import { builtinDetail } from '@/domain/builtinVersion.js';
 import { BUILTIN_ANALYSIS_COPY, BUILTIN_LINK_PRECEDENT } from '@/domain/serviceDefaults.js';
@@ -71,6 +72,7 @@ function mount({
   hold = false,
   tagset = null,
   marked = false,
+  sentences = undefined,
 } = {}) {
   const raw = buildRawDoc({
     body: 'dogs kai dogs',
@@ -79,6 +81,7 @@ function mount({
       { id: 'w-2', begin: 5, end: 8 },
       { id: 'w-3', begin: 9, end: 13 },
     ],
+    ...(sentences ? { sentences } : {}),
   });
   const vocabLinks = local ? [analyzed(raw, 'w-1', 0, 4)] : [];
   const gloss = raw.textLayers[0].tokenLayers.find((l) => l.id === 'morphL').spanLayers[0];
@@ -343,5 +346,46 @@ describe('Accept suggestions with both kinds', () => {
     key(chip('m-2'), 'Enter');
     await settle(10);
     expect(acceptButton().disabled).toBe(false);
+  });
+});
+
+// H-ANALYZE-4: accepted on a page's last word, the focus stayed there, while a
+// typed value and Enter from the same cell went on to the next page.
+describe("an analysis suggestion on a page's last word", () => {
+  const PAGE_SIZE = IgtEditor.PAGE_SIZE;
+  afterEach(() => {
+    IgtEditor.PAGE_SIZE = PAGE_SIZE;
+  });
+  const TWO = [
+    { id: 's-1', begin: 0, end: 4 },
+    { id: 's-2', begin: 4, end: 13 },
+  ];
+
+  for (const init of [{}, { ctrlKey: true }]) {
+    it(`${init.ctrlKey ? 'Ctrl+Enter' : 'Enter'} goes on to the first word of the next page`, async () => {
+      IgtEditor.PAGE_SIZE = 1;
+      mount({ local: false, remote: remoteDoc(), sentences: TWO });
+      await settle(6);
+      const gloss = cell('ma:m-1:Gloss');
+      gloss.focus();
+      key(gloss, 'Enter', init);
+      await settle(10);
+      editor._flushBeat();
+      await settle(4);
+      expect(editor._page).toBe(1);
+      expect(document.activeElement?.dataset.cellKey).toBe('ma:m-2:Gloss');
+    });
+  }
+
+  it('accepted on its chip, the page stays', async () => {
+    IgtEditor.PAGE_SIZE = 1;
+    mount({ local: false, remote: remoteDoc(), sentences: TWO });
+    await settle(6);
+    chip('m-1').focus();
+    key(chip('m-1'), 'Enter');
+    await settle(10);
+    editor._flushBeat();
+    await settle(4);
+    expect(editor._page).toBe(0);
   });
 });

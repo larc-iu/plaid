@@ -234,7 +234,8 @@ export const documentMutations = {
       forms: null,
     };
     Object.assign(outcome, { landed: false, conflict: false });
-    return this._queueWrite(msg('Failed to save baseline text'), async () => {
+    this._baselineSaves = (this._baselineSaves || 0) + 1;
+    const saving = this._queueWrite(msg('Failed to save baseline text'), async () => {
       Object.assign(outcome, { landed: false, conflict: false });
       try {
         await this._saveBaselineEdit(textId, plan);
@@ -245,6 +246,11 @@ export const documentMutations = {
         throw err;
       }
     });
+    try {
+      return await saving;
+    } finally {
+      this._baselineSaves -= 1;
+    }
   },
 
   // The send of `editBaselineText`.

@@ -304,6 +304,27 @@ describe('gathering words into a multi-word expression', () => {
     expect(document.activeElement).toBe(cell);
   });
 
+  // H-ANALYZE-5: the same Esc also put the cell back, so what was typed in it
+  // was lost, and focus left the grid.
+  it('Esc ends the gathering only, with the text typed in the cell kept', () => {
+    mount();
+    const cell = host.querySelector('[data-cell-key="wa:w-1:POS"]');
+    cell.focus();
+    cell.value = 'DOGS';
+    cell.dispatchEvent(new Event('input', { bubbles: true }));
+    cell.setSelectionRange(4, 4);
+    key(cell, 'ArrowRight', { shiftKey: true });
+    expect(selectedForms()).toEqual(['w-1', 'w-2']);
+    key(cell, 'Escape');
+    expect(selectedForms()).toEqual([]);
+    expect(cell.value).toBe('DOGS');
+    expect(document.activeElement).toBe(cell);
+    // The next one is the cell's own.
+    key(cell, 'Escape');
+    expect(cell.value).toBe('');
+    expect(document.activeElement).not.toBe(cell);
+  });
+
   it('Cmd+Shift+→ skips a word too', () => {
     // Ctrl+Arrow is Mission Control on a Mac, so Cmd is the only key that can
     // carry this one there.

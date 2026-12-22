@@ -204,7 +204,7 @@ To tokenize by hand:
 * **Drag** across plain text to make a word of it, or across several words to merge them.
 * **Click** a word to split it at a character. **Esc** closes the split points.
 * **Right-click** a word to delete it.
-* **Ctrl/Cmd+click** a word to split its sentence there, making that word the first of a new one.
+* **Ctrl/Cmd+click** a word to split its sentence there, making that word, with any opening mark against it, the first of a new one.
 * **Alt+click** a word to open it on the Analyze tab.
 * The **↑** button on a sentence merges it with the previous one.
 

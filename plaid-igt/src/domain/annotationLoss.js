@@ -15,6 +15,7 @@ import {
   countPartitionLoss,
   holdsPersonsWork,
 } from '@ui/domain/annotationLoss.js';
+import { isOrthographyKey } from './igtConfig.js';
 
 const ZERO = () => ({ annotations: 0, links: 0, shortened: { annotations: 0, links: 0 } });
 
@@ -106,7 +107,8 @@ export const countReTokenizeCut = (layerInfo) => {
  * NOT lost (merge reparents word spans onto the survivor), so unlike
  * countAnnotationLossForWord this counts ONLY what lies under the words, a
  * token's own content (a morpheme's form, a person's stamp) included as for
- * a word delete.
+ * a word delete, and the orthography values of every word but the first, whose
+ * own the merged word keeps.
  * A split takes less: countSplitWordLoss.
  *
  * @param {object} layerInfo  getIgtLayerInfo result
@@ -122,13 +124,18 @@ export const countSubWordAnnotationLoss = (layerInfo, vocabularies, words) => {
   const list = (words || []).filter(Boolean);
   if (!layerInfo?.primaryTokenLayer || list.length === 0) return ZERO();
   const stay = new Set(list.map((w) => w.id));
-  return counted(
+  const loss = counted(
     countDeleteLoss(tokenLayersOf(layerInfo), [...stay], {
       under: stay,
       vocabLinks: linksOf(vocabularies),
       content: holdsPersonsWork,
     }),
   );
+  const [, ...merged] = [...list].sort((a, b) => a.begin - b.begin);
+  const spellings = merged.flatMap((w) =>
+    Object.entries(w.metadata || {}).filter(([key, value]) => isOrthographyKey(key) && value),
+  );
+  return { ...loss, annotations: loss.annotations + spellings.length };
 };
 
 /**
