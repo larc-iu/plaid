@@ -13,7 +13,10 @@
 //     each. A part with a name that `where` or `count by` uses is joined,
 //     since its match is needed.
 //   - A condition is written the same way, except an exact value of a field
-//     or an entry in a short run, which is joined: its index is the way in.
+//     or an entry on a token alone, which is joined: its index is the way in.
+//     Joined in a sequence, a common value is read again for every neighbour.
+//   - The sentences of the results are counted as the sentences there is one
+//     in, whatever finds the results.
 //   - Alternatives in brackets, in a body and under ! need no `or`: with
 //     negations an `or` is a conjunction. Alternatives and repetitions that
 //     are joined are written out, one group of an `or` for each.
@@ -38,10 +41,6 @@ const ROW_CAP = 100000;
 /** The most ways a pattern's alternatives and repetitions may combine, when the
  * server does not say (GET /info query-branches). */
 const BRANCH_CAP = 128;
-
-/** The longest run of tokens whose exact values are joined. SQLite takes 64
- * tables in a join, and an entry takes three beside its token. */
-const JOIN_MAX = 4;
 
 /** The most clauses one query is sent with. Past about 9,000 the statement
  * core writes is longer than SQLite takes. */
@@ -459,11 +458,6 @@ export function compileSearch(src, target, { limits } = {}) {
     return out;
   };
 
-  // Whether the exact values of a way are joined. Those of words in a project
-  // that ignores tokens are only for a word alone: core tests what is next to a
-  // word before it reads a joined value, and a condition before either.
-  const joins = (way) => way.nodes.length <= JOIN_MAX;
-
   // A part as conditions: one list of clauses for each way it can be there.
   const conditionWays = (seq, container) =>
     waysOfPart(seq, true).map((way) => {
@@ -471,7 +465,7 @@ export function compileSearch(src, target, { limits } = {}) {
       return [
         ...way.nodes.flatMap(({ it }, i) => [
           ['token', vars[i], { layer: layerOf(it) }],
-          ...holds(it.cond, vars[i], it.unit, !ignores(it) && joins(way)),
+          ...holds(it.cond, vars[i], it.unit, way.nodes.length === 1),
           ...bodyConditions(it, vars[i]),
         ]),
         ...placed(way, vars, container),
@@ -506,7 +500,7 @@ export function compileSearch(src, target, { limits } = {}) {
         const parts = it.parts || [];
         const own = [
           ['token', v, { layer: layerOf(it) }],
-          ...holds(it.cond, v, it.unit, ignores(it) ? way.nodes.length === 1 : joins(way)),
+          ...holds(it.cond, v, it.unit, !container && way.nodes.length === 1),
           ...bodyConditions(
             it,
             v,
@@ -554,15 +548,16 @@ export function compileSearch(src, target, { limits } = {}) {
     const slot = way.slots.indexOf(i);
     return slot >= 0 ? results[slot] : fresh('x');
   }).map((a) => {
-    const clauses = [...a.clauses];
     // A result variable with no item of its own is the item it stands in with.
-    a.way.slots.forEach((node, k) => {
-      if (a.vars[node] !== results[k])
-        clauses.push(
-          ['token', results[k], { layer: layerOf(a.way.nodes[node].it) }],
-          ['=', results[k], a.vars[node]],
-        );
-    });
+    const standIns = a.way.slots.flatMap((node, k) =>
+      a.vars[node] === results[k]
+        ? []
+        : [
+            ['token', results[k], { layer: layerOf(a.way.nodes[node].it) }],
+            ['=', results[k], a.vars[node]],
+          ],
+    );
+    const clauses = [...a.clauses, ...standIns];
     const sentence = ofSentences ? results[0] : '?S';
     const inSentence = !ofSentences && a.tokens.length > 1 && target.layers.s;
     if (inSentence) clauses.push(['token', sentence, { layer: target.layers.s }]);
@@ -573,7 +568,7 @@ export function compileSearch(src, target, { limits } = {}) {
       for (const { v } of a.tokens)
         if (v !== sentence && !direct.has(v)) clauses.push(['within', v, sentence]);
     }
-    return { ...a, clauses, hasSentence: Boolean(inSentence) };
+    return { ...a, clauses, standIns };
   });
 
   // The ways a field of a named item can be read: { clauses, path, entity }.
@@ -623,10 +618,11 @@ export function compileSearch(src, target, { limits } = {}) {
     return out;
   };
 
-  const byDocument = [
+  const documentOf = (v) => [
     ['document', '?D', {}],
-    ['=', `${results[0]}.doc`, '?D'],
+    ['=', `${v}.doc`, '?D'],
   ];
+  const byDocument = documentOf(results[0]);
   const everywhere = [];
   for (const w of tree.where) {
     if (w.kind === 'compare') {
@@ -642,7 +638,6 @@ export function compileSearch(src, target, { limits } = {}) {
       );
       continue;
     }
-    if (!everywhere.length) everywhere.push(...byDocument);
     const spec = valueSpec(w.value);
     const name = w.field && documentField(w.field);
     const constraint = (value) =>
@@ -684,11 +679,23 @@ export function compileSearch(src, target, { limits } = {}) {
             : 0),
       0,
     );
-  const where = [...either(alternatives.map((a) => a.clauses)), ...everywhere];
+  // The documents a result, or its sentence, is kept to.
+  const kept = (v) => (everywhere.length ? [...documentOf(v), ...everywhere] : []);
+  const where = [...either(alternatives.map((a) => a.clauses)), ...kept(results[0])];
   if (sizeOf(where) > CLAUSE_CAP) tooMany(tree.seq.at);
   if (depthOf(where) > depthCap) fail(tree.seq.at, t('The conditions here are nested too deep'));
   const withDocument = (clauses) => (everywhere.length ? clauses : [...clauses, ...byDocument]);
   const count = ['count', ...results];
+  // What makes `?S` a sentence with a result in it. Written as "there is one",
+  // core reads each sentence once and stops at its first result. Core takes no
+  // comparison of two fields in there, so a pattern with one is joined.
+  const inSentence = alternatives.map(({ clauses, standIns }) => {
+    const own = clauses.filter((c) => !standIns.includes(c));
+    return own.some((c) => c[0] === 'within' && c[1] === results[0] && c[2] === '?S')
+      ? own
+      : [...own, ['within', results[0], '?S']];
+  });
+  const compares = tree.where.some((w) => w.kind === 'compare');
 
   // The fields a result's brackets name, for each unit a result may be.
   const shows = results.map((_, k) => {
@@ -752,7 +759,7 @@ export function compileSearch(src, target, { limits } = {}) {
         scope,
         where: [
           ...either(group.map((a) => a.clauses)),
-          ...(needsDocument ? withDocument(everywhere) : everywhere),
+          ...(needsDocument ? withDocument(kept(results[0])) : kept(results[0])),
         ],
         return: {
           group: [...group[0].paths.flat(), ...(distinct ? results : [])],
@@ -783,18 +790,9 @@ export function compileSearch(src, target, { limits } = {}) {
         : {
             scope,
             where: [
-              ...either(
-                alternatives.map((a) =>
-                  a.hasSentence
-                    ? a.clauses
-                    : [
-                        ...a.clauses,
-                        ['token', '?S', { layer: target.layers.s }],
-                        ['within', results[0], '?S'],
-                      ],
-                ),
-              ),
-              ...everywhere,
+              ['token', '?S', { layer: target.layers.s }],
+              ...(compares ? either(inSentence) : [some(...inSentence)]),
+              ...kept('?S'),
             ],
             return: { group: [], aggregates: [['count', '?S']] },
           },
