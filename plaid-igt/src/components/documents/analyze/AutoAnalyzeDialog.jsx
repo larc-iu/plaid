@@ -10,7 +10,7 @@ import { morphemesEnabled } from '@/domain/igtConfig';
 import { existingFields, fieldIdsOf, fieldNamesOf, fieldRolesOf } from '@/domain/fieldInventory';
 import { writeRunRecord, clearRunRecord, holdRunPage } from '@ui/domain/runRecord.js';
 import { reloadAfterRun } from '@ui/lib/runReload.js';
-import { t, tc } from '@ui/lib/i18n.js';
+import { t, tc, listOf } from '@ui/lib/i18n.js';
 import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { runHeldNotice } from '@ui/components/services/runHeld.js';
 import { analyzeParts, partsNotice, tagParts, translateParts } from './analyzeNotice.js';
@@ -511,6 +511,11 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       // every service failure was toasted twice: once by its own name, and
       // again as "Auto-analyze failed".
       if (!err?.reported && !left) notifyError(t('Try again.'), t('Failed to run Auto-analyze'));
+      // A step still out is not over, so the reload that rejoins it says this.
+      const notRun = plan.slice(current + 1).map((p) => p.label);
+      if (notRun.length && !stillOut && !left) {
+        notifyWarning(t('{steps} did not run.', { steps: listOf(notRun) }), runLabel);
+      }
     } finally {
       // A record a left run keeps is for the page that comes back.
       if (!stillOut && !left) clearRunRecord(doc.id);

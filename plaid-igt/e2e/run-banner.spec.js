@@ -313,3 +313,15 @@ test('a second tab on the document follows the run to its end', async ({ page, c
   expect(await toastsOver(second, 1500)).toEqual([]);
   await second.close();
 });
+
+// H-SERVICES-7: only the step's failure was said.
+test('a step that fails names the steps after it that did not run', async ({ page }) => {
+  await open(page);
+  await start(page);
+  failHeld('The model is not loaded');
+  await expect(toasts(page).filter({ hasText: 'The model is not loaded' })).toBeVisible();
+  await expect(
+    toasts(page).filter({ hasText: 'Link to lexicon entries did not run.' }),
+  ).toBeVisible();
+  await expect(banner(page)).toHaveCount(0, { timeout: 15000 });
+});
