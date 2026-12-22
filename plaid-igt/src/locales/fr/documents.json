@@ -123,6 +123,7 @@
   "No matches": "Aucun résultat",
   "No matching values": "Aucune valeur correspondante",
   "No sentences yet": "Pas encore de phrases",
+  "No words. Split the text into words on the Tokenize tab.": "Aucun mot. Découpez le texte en mots dans l’onglet Tokeniser.",
   "No sentences. Split the text on the Tokenize tab.": "Aucune phrase. Découpez le texte dans l’onglet Tokeniser.",
   "No text. Add it on the Baseline tab.": "Aucun texte. Ajoutez-le dans l’onglet Texte de base.",
   "No translation service is online.": "Aucun service de traduction n’est en ligne.",
