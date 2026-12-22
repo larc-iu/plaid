@@ -1363,6 +1363,16 @@ A handle in braces, `+{q1}+`, stands for the count of that search, and is replac
 Any search of the note can be named.
 A handle whose search was deleted or has no count stays as typed, in red, and is listed before a copy.
 
+== Checked claims
+
+**Check** records that you have checked a claim, with the date, its text, and the pattern and count of each search.
+When the text, a pattern, a count or the list of searches is no longer the same, the claim says **Changed since checked** and lists what differs, such as "q2: was 27, now 31".
+It counts as checked again only after another **Check**.
+Editing the argument, a role or a label is not a change.
+**Remove check** is in the claim's menu.
+
+The list of notes shows how many claims of each note are checked and how many have changed.
+
 == Loose evidence
 
 Searches and examples that belong to no claim yet go under **Loose evidence**, without a role.
