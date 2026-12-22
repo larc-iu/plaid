@@ -1,0 +1,118 @@
+// A claim or a whole note as text to paste: the claim, the argument, and the
+// pinned examples as numbered interlinear examples. The examples are written by
+// formatSentence, as "Copy as IGT" writes one.
+
+import { COPY_FORMATS, formatSentence } from '@/domain/igtExport';
+import { morphemesEnabled } from '@/domain/igtConfig';
+import { translationFieldsOf } from '@/domain/sentenceRole.js';
+import { texEscape, texLine } from '@/domain/tex.js';
+import { markdownToSafeHtml } from '@ui/lib/markdown.js';
+
+/** The formats a note copies in: { id, label }, the label a message. */
+export const NOTE_FORMATS = COPY_FORMATS.filter((f) => ['plain', 'gb4e', 'expex'].includes(f.id));
+
+/** The fields an example shows and copies with, those of "Copy as IGT". */
+export const noteFields = (layerInfo) => {
+  const names = (layers) => (layers || []).map((l) => l.name);
+  const { word, morpheme, sentence } = layerInfo.spanLayers;
+  const morphemes = morphemesEnabled(layerInfo.morphemeTokenLayer);
+  return {
+    morphFields: morphemes ? names(morpheme) : [],
+    wordFields: names(word),
+    sentFields: names(sentence),
+    translationFields: translationFieldsOf(sentence),
+    ...(morphemes ? {} : { wordLine: 'surface' }),
+  };
+};
+
+// ---- Markdown as LaTeX -----------------------------------------------------
+
+// The argument is read as it is on screen (markdownToSafeHtml), and each
+// element it can hold is written in LaTeX. One not listed gives its content.
+const inline = (node) => [...node.childNodes].map(texOf).join('');
+const block = (text) => `${text.trim()}\n\n`;
+const environment = (name, node) =>
+  block(`\\begin{${name}}\n${inline(node).trim()}\n\\end{${name}}`);
+
+const table = (node) => {
+  const rows = [...node.querySelectorAll('tr')].map((tr) =>
+    [...tr.children].map((cell) => texLine(inline(cell))),
+  );
+  const width = Math.max(1, ...rows.map((r) => r.length));
+  const lines = rows.map((r) => `${r.join(' & ')} \\\\`);
+  return block(`\\begin{tabular}{${'l'.repeat(width)}}\n${lines.join('\n')}\n\\end{tabular}`);
+};
+
+const TEX = {
+  P: (n) => block(inline(n)),
+  BR: () => '\\\\\n',
+  HR: () => '',
+  STRONG: (n) => `\\textbf{${inline(n)}}`,
+  EM: (n) => `\\emph{${inline(n)}}`,
+  CODE: (n) => `\\texttt{${inline(n)}}`,
+  PRE: (n) => block(inline(n)),
+  UL: (n) => environment('itemize', n),
+  OL: (n) => environment('enumerate', n),
+  LI: (n) => `\\item ${inline(n).trim()}\n`,
+  BLOCKQUOTE: (n) => environment('quote', n),
+  H1: (n) => block(`\\subsection*{${texLine(inline(n))}}`),
+  H2: (n) => block(`\\subsection*{${texLine(inline(n))}}`),
+  TABLE: table,
+};
+const HEADING = /^H[3-6]$/;
+
+function texOf(node) {
+  // White space between elements is the HTML's own layout.
+  if (node.nodeType === 3)
+    return /^\s*\n\s*$/.test(node.nodeValue) ? '' : texEscape(node.nodeValue);
+  if (node.nodeType !== 1) return '';
+  if (HEADING.test(node.tagName)) return block(`\\subsubsection*{${texLine(inline(node))}}`);
+  return (TEX[node.tagName] ?? inline)(node);
+}
+
+/** Markdown as LaTeX. */
+export const markdownToTex = (markdown) => {
+  const { body } = new DOMParser().parseFromString(markdownToSafeHtml(markdown), 'text/html');
+  return inline(body)
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+};
+
+// ---- a claim, a note -------------------------------------------------------
+
+const numbered = (n, text) => {
+  const mark = `(${n}) `;
+  return text
+    .split('\n')
+    .map((line, i) => (i ? ' '.repeat(mark.length) : mark) + line)
+    .join('\n');
+};
+
+/**
+ * Claims as text in one of NOTE_FORMATS, the examples numbered through all of
+ * them. `claims` is [{ claim, argument, sentences }], the argument as it is to
+ * read and the sentences those of the pinned examples still there. `title` is
+ * the note's, left out for a claim alone.
+ */
+export function copyClaims(claims, { format, fields, title = '' }) {
+  const plain = format === 'plain';
+  let n = 0;
+  const example = (sentence) => {
+    n += 1;
+    const text = formatSentence(sentence, fields, format);
+    // gb4e and ExPex number their own.
+    return plain ? numbered(n, text) : text;
+  };
+  const parts = [];
+  if (title.trim()) {
+    parts.push(plain ? title.trim() : `\\section*{${texEscape(texLine(title))}}`);
+  }
+  for (const { claim, argument, sentences } of claims) {
+    if (claim.trim()) {
+      parts.push(plain ? claim.trim() : `\\textbf{${texEscape(texLine(claim))}}`);
+    }
+    if (argument.trim()) parts.push(plain ? argument.trim() : markdownToTex(argument));
+    parts.push(...sentences.map(example));
+  }
+  return `${parts.join('\n\n')}\n`;
+}

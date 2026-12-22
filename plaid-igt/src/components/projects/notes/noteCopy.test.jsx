@@ -1,0 +1,84 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from 'vitest';
+import { formatSentence } from '@/domain/igtExport';
+import { copyClaims, markdownToTex } from './noteCopy.js';
+
+const fields = {
+  morphFields: ['Gloss'],
+  wordFields: [],
+  sentFields: ['Translation'],
+  translationFields: ['Translation'],
+};
+const morpheme = (form, gloss) => ({
+  id: form,
+  metadata: { form },
+  content: form,
+  annotations: { Gloss: { value: gloss } },
+});
+const sentence = (word, forms, glosses, translation) => ({
+  pieces: [
+    {
+      type: 'token',
+      id: word,
+      content: word,
+      annotations: {},
+      morphemes: forms.map((f, i) => morpheme(f, glosses[i])),
+    },
+  ],
+  annotations: { Translation: { value: translation } },
+});
+const S1 = sentence('metola', ['me', 'tol', 'a'], ['NEG', 'come', 'PST'], 'It did not come.');
+const S2 = sentence('lem', ['lem'], ['slow'], '50% slow');
+const CLAIMS = [
+  { claim: 'Negation is a prefix.', argument: 'See *me-*.', sentences: [S1] },
+  { claim: '', argument: '', sentences: [S2] },
+];
+
+describe('copying a note', () => {
+  it('numbers the examples through the note, each as Copy as IGT writes it', () => {
+    const text = copyClaims(CLAIMS, { format: 'plain', fields, title: 'Negation' });
+    const own = (s) => formatSentence(s, fields, 'plain').split('\n');
+    const [a, b] = [own(S1), own(S2)];
+    expect(text).toBe(
+      [
+        'Negation',
+        '',
+        'Negation is a prefix.',
+        '',
+        'See *me-*.',
+        '',
+        `(1) ${a[0]}`,
+        ...a.slice(1).map((l) => `    ${l}`),
+        '',
+        `(2) ${b[0]}`,
+        ...b.slice(1).map((l) => `    ${l}`),
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it.each(['gb4e', 'expex'])('writes %s examples as Copy as IGT does', (format) => {
+    const text = copyClaims(CLAIMS, { format, fields, title: 'A & B' });
+    expect(text.startsWith('\\section*{A \\& B}\n\n\\textbf{Negation is a prefix.}')).toBe(true);
+    expect(text).toContain('See \\emph{me-}.');
+    for (const s of [S1, S2]) expect(text).toContain(formatSentence(s, fields, format));
+  });
+});
+
+describe('Markdown as LaTeX', () => {
+  it.each([
+    ['**a** and _b_', '\\textbf{a} and \\emph{b}'],
+    ['## Head & tail', '\\subsection*{Head \\& tail}'],
+    ['- x\n- y', '\\begin{itemize}\n\\item x\n\\item y\n\\end{itemize}'],
+    ['1. x\n2. y', '\\begin{enumerate}\n\\item x\n\\item y\n\\end{enumerate}'],
+    ['> q', '\\begin{quote}\nq\n\\end{quote}'],
+    ['a\n\nb', 'a\n\nb'],
+    ['50% of $x_1$', '50\\% of \\$x\\_1\\$'],
+    [
+      '| a | b |\n| --- | --- |\n| c | d |',
+      '\\begin{tabular}{ll}\na & b \\\\\nc & d \\\\\n\\end{tabular}',
+    ],
+  ])('%j', (markdown, tex) => {
+    expect(markdownToTex(markdown)).toBe(tex);
+  });
+});
