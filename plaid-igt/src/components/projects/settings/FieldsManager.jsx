@@ -44,6 +44,9 @@ import { isEnter } from '@ui/lib/chords.js';
 
 // Radix Select has no empty-string item value, so "no tagset" needs a sentinel.
 const NO_TAGSET = '__none__';
+
+// A select narrower than its value ends it with an ellipsis.
+const CUT_LABEL = '[&>span]:block [&>span]:truncate';
 const NO_LEXICON_FIELD = '__none__';
 const NO_ROLE = '__none__';
 
@@ -859,7 +862,7 @@ export const FieldsManager = ({
                         onValueChange={(v) => handleSetLexiconField(record.key, v)}
                       >
                         <SelectTrigger
-                          className="h-8 max-w-32 px-2"
+                          className={`h-8 max-w-32 px-2 ${CUT_LABEL}`}
                           aria-label={t('Lexicon field of {field}', {
                             field: fieldLabel(record.scope, record.name),
                           })}
@@ -891,7 +894,7 @@ export const FieldsManager = ({
                         onValueChange={(v) => handleSetSentenceRole(record.key, v)}
                       >
                         <SelectTrigger
-                          className="h-8 max-w-28 xl:max-w-32 px-2"
+                          className={`h-8 px-2 ${CUT_LABEL} ${tagsetNames.length > 0 ? 'max-w-28 xl:max-w-32' : ''}`}
                           aria-label={t('Role of {field}', {
                             field: fieldLabel(record.scope, record.name),
                           })}
@@ -916,7 +919,7 @@ export const FieldsManager = ({
                         onValueChange={(v) => handleSetTagset(record.key, v)}
                       >
                         <SelectTrigger
-                          className="h-8 max-w-24 xl:max-w-32 px-2"
+                          className={`h-8 max-w-24 px-2 xl:max-w-32 ${CUT_LABEL}`}
                           aria-label={t('Tagset of {field}', {
                             field: fieldLabel(record.scope, record.name),
                           })}
