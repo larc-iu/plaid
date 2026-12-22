@@ -1027,7 +1027,7 @@ export const FieldsManager = ({
         </p>
         <div className="mb-6 text-sm text-muted-foreground">
           {tx(
-            'Tokens with no <badge>Word</badge> scope annotations, and the built-in tokenizer’s word breaks.',
+            'Tokens, usually punctuation, that take no <badge>Word</badge> scope annotations. The built-in tokenizer splits words by the same rule.',
             { badge: wordBadge },
           )}
         </div>

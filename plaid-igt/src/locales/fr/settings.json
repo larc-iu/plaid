@@ -317,7 +317,7 @@
   "Vocabulary name cannot be empty": "Le nom du vocabulaire ne peut pas être vide",
   "Included when this preset runs.": "Inclus quand ce préréglage est exécuté.",
   "The language this project documents, and the one it is glossed in. Exports use this to identify the data: a CLDF dataset without a Glottocode cannot be linked to any other dataset, and a FLEx or ELAN file labels its text with the writing system tag.": "La langue que ce projet documente, et celle dans laquelle il est glosé. Les exports s’en servent pour identifier les données : un jeu de données CLDF sans Glottocode ne peut être relié à aucun autre, et un fichier FLEx ou ELAN marque son texte avec l’étiquette de système d’écriture.",
-  "Tokens with no <badge>Word</badge> scope annotations, and the built-in tokenizer’s word breaks.": "Les tokens sans annotations de portée <badge>Mot</badge>, et les coupures de mots du tokeniseur intégré.",
+  "Tokens, usually punctuation, that take no <badge>Word</badge> scope annotations. The built-in tokenizer splits words by the same rule.": "Les tokens, le plus souvent la ponctuation, qui ne reçoivent pas d’annotations de portée <badge>Mot</badge>. Le tokeniseur intégré sépare les mots selon la même règle.",
   "Writing system tag": "Étiquette de système d’écriture",
   "You cannot link it again.": "Vous ne pourrez pas le lier de nouveau.",
   "an empty part": "une partie vide",
