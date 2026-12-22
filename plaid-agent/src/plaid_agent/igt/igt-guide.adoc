@@ -357,7 +357,7 @@ When its text carries annotations, it asks first:
 
 === Segments and sentences
 
-The text of a new segment, typed or filled into a proposal, is a sentence of its own, unless it lands inside a sentence.
+The text of a new segment, typed or filled into a proposal, is a sentence of its own on a new line of the baseline, unless it lands inside a sentence.
 If it lands at the end or the start of a sentence, that sentence is cut there, and the part with the older text keeps the sentence's translation.
 If it lands inside a sentence, with older text on both sides, the sentences stay as they are.
 A transcription service also makes each segment's text a sentence of its own.

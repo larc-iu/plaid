@@ -68,7 +68,7 @@ describe('a segment text write carries the digest of the body it was planned on'
     expect(baseOf(writes[0])).toBe(read);
     expect(baseOf(writes[1])).toBe(digestOf('one too three'));
     expect(baseOf(writes[2])).toBe(digestOf('one too three!'));
-    expect(server.body).toBe('one too three! four');
+    expect(server.body).toBe('one too three!\nfour');
     expect(doc.body).toBe(server.body);
     // The copy on screen holds the digest of the body it shows.
     expect(doc.layerInfo.primaryTextLayer.text.digest).toBe(server.digest);
@@ -142,7 +142,7 @@ describe('refused because the body changed', () => {
     server.otherEdits('a-3', 'tres');
     expect(await doc.createAlignment({ text: 'four', timeBegin: 3, timeEnd: 4 })).toBe(true);
     await idle(doc);
-    expect(server.body).toBe('one two tres four');
+    expect(server.body).toBe('one two tres\nfour');
     const made = server.segments().find((t) => t.metadata.timeBegin === 3);
     expect([...server.body].slice(made.begin, made.end).join('')).toBe('four');
     expect(doc.body).toBe(server.body);
@@ -222,7 +222,7 @@ describe('made again after a refusal', () => {
       await idle(doc);
       expect(server.answers()).toEqual([409, 'lost', 'replayed']);
       expect(server.sent[2].key).toBe(server.sent[1].key);
-      expect(server.body).toBe(kind === 'an edit' ? 'uno! dos three' : 'uno! two three four');
+      expect(server.body).toBe(kind === 'an edit' ? 'uno! dos three' : 'uno! two three\nfour');
       expect(server.segments()).toHaveLength(kind === 'an edit' ? 3 : 4);
       expect(errors).toEqual([]);
       expect(doc.body).toBe(server.body);

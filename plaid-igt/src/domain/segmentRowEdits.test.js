@@ -400,7 +400,7 @@ describe('a row edit whose resend inside the client is refused (G1-gap)', () => 
       expect(outcome.landed).toBe(true);
       expect(errors).toEqual([]);
       expect(server.answers()).toEqual(['stored, then 500 in the client']);
-      expect(server.body).toBe(kind === 'an edit' ? 'one two! three' : 'one two three four');
+      expect(server.body).toBe(kind === 'an edit' ? 'one two! three' : 'one two three\nfour');
       expect(doc.body).toBe(server.body);
     });
   }

@@ -284,8 +284,8 @@ const planCreate = (info, trimmed, timeBegin, sentenceIds) => {
   const temporalInversion = leftBoundary > rightBoundary;
 
   // A space on each side the new text would touch other text, and none
-  // where whitespace is there already (a line break included), as the ASR
-  // transcription pads its segments.
+  // where whitespace is there already (a line break included). Where a
+  // sentence break falls there, the space is a line break (below).
   const at = Math.min(insertPosition, cpLength(existingText));
   const before = cpSlice(existingText, 0, at);
   const after = cpSlice(existingText, at);
@@ -339,8 +339,14 @@ const planCreate = (info, trimmed, timeBegin, sentenceIds) => {
     ids: sentenceIds,
   });
   const seeding = !(info.sentenceTokenLayer.tokens || []).length;
+  // The new sentence stands on a line of its own in the baseline, as each
+  // line typed or imported there is a sentence. One character either way, so
+  // the offsets above hold.
+  const starts = new Set(sentences.map((s) => s.begin));
+  const lead = spaceBefore && starts.has(tokenBegin) ? '\n' : spaceBefore;
+  const trail = spaceAfter && starts.has(tokenEnd + 1) ? '\n' : spaceAfter;
   return {
-    textOps: [{ type: 'insert', index: insertBegin, value: insertedText }],
+    textOps: [{ type: 'insert', index: insertBegin, value: lead + trimmed + trail }],
     token: { begin: tokenBegin, end: tokenEnd },
     cuts,
     seeded: seeding && sentences.length ? sentences : null,

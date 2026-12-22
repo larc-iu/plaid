@@ -2396,7 +2396,7 @@ describe('document-level + alignment mutations (tabs now depend on these)', () =
     const ok = await doc.createAlignment({ text: 'hi', timeBegin: 0, timeEnd: 1, speaker: 'Ana' });
     expect(ok).toBe(true);
     expect(kinds(doc.client)).not.toContain('documents.get');
-    expect(doc.body).toBe('the cat hi');
+    expect(doc.body).toBe('the cat\nhi');
     expect(doc.alignmentTokens).toHaveLength(1);
     const [a] = doc.alignmentTokens;
     expect(a.id).toMatch(/^tok-/); // the id the batch answered with, not a placeholder

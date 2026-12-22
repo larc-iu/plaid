@@ -429,7 +429,7 @@ describe('a new segment tied with an existing one', () => {
   });
 
   it('goes after the segment it ties with when no other segment exists', async () => {
-    expect(await placed('bbb', [seg('B', 0, 3, 4, 5, 'Ben')], 4)).toBe('bbb NEW');
+    expect(await placed('bbb', [seg('B', 0, 3, 4, 5, 'Ben')], 4)).toBe('bbb\nNEW');
   });
 
   it('goes after the segment it ties with when that is the only segment and untimed text follows it', async () => {
