@@ -58,7 +58,7 @@ async function ensureFixture() {
 }
 
 // The layer hierarchy and the config flags, on a project that has neither.
-async function initLayers(client, projectId) {
+export async function initLayers(client, projectId) {
   // 2. Text layer (primary) — tagged with the shared `baseline` role.
   const textLayer = await client.textLayers.create(projectId, 'Main Text');
   await client.textLayers.setConfig(textLayer.id, 'plaid', 'role', ROLES.BASELINE);
@@ -175,7 +175,7 @@ async function ensureVocab(client, projectId) {
 }
 
 // The ids of the baseline text layer and its sentence, word and morpheme layers.
-function resolveLayers(project) {
+export function resolveLayers(project) {
   const tl =
     (project.textLayers || []).find((l) => roleOf(l) === ROLES.BASELINE) ||
     (project.textLayers || [])[0];

@@ -151,12 +151,13 @@ export const language = () => i18next.language;
 
 /**
  * Names in a running list, joined as the language joins them: "A", "A and
- * B", "A, B and C" in English, "A, B et C" in French.
+ * B", "A, B and C" in English, "A, B et C" in French. `type: 'disjunction'`
+ * joins them with "or".
  */
-export const listOf = (names) => {
+export const listOf = (names, { type = 'conjunction' } = {}) => {
   // British English: American English would put a comma before "and".
   const lng = i18next.language === 'en' ? 'en-GB' : i18next.language;
-  return new Intl.ListFormat(lng, { type: 'conjunction' }).format(names.map(String));
+  return new Intl.ListFormat(lng, { type }).format(names.map(String));
 };
 
 const stored = () => {

@@ -1,0 +1,302 @@
+// The rules a parsed pattern keeps whatever the project is: which unit holds
+// which, where ^ and $ and ! stand, and what a name may be given to. Each
+// broken one is an error at its place, with the nearest thing that is allowed.
+
+import { t } from '../../../plaid-ui/src/lib/i18n.js';
+import { errorAt } from './errors.js';
+
+/** The units a body may hold, largest first. */
+const HOLDS = { s: ['w', 'm'], w: ['m'], m: [] };
+const q = (s) => `“${s}”`;
+const NAMELESS = new Set(['doc']);
+
+const isUnit = (it) => it.kind === 'unit';
+const isMatch = (it) => it.kind === 'unit' || it.kind === 'group';
+const optional = (it) => it.quant?.min === 0;
+
+/** The names given in a sequence, bodies included, in order. */
+const namesIn = (seq) =>
+  seq.items.flatMap((it) =>
+    isUnit(it)
+      ? [...(it.name ? [it.name] : []), ...(it.parts || []).flatMap(namesIn)]
+      : it.kind === 'group'
+        ? namesOfGroup(it)
+        : [],
+  );
+const namesOfGroup = (g) => [...new Set(g.alts.flatMap(namesIn))];
+
+const firstNamed = (seq, wanted) => {
+  for (const it of seq.items) {
+    if (isUnit(it)) {
+      if (it.name === wanted) return it.nameAt;
+      for (const p of it.parts || []) {
+        const at = firstNamed(p, wanted);
+        if (at) return at;
+      }
+    } else if (it.kind === 'group') {
+      for (const a of it.alts) {
+        const at = firstNamed(a, wanted);
+        if (at) return at;
+      }
+    }
+  }
+  return null;
+};
+
+/** The units of a sequence's items, each once. */
+export const unitsOf = (seq) => [
+  ...new Set(
+    seq.items.flatMap((it) =>
+      isUnit(it) ? [it.unit] : it.kind === 'group' ? it.alts.flatMap(unitsOf) : [],
+    ),
+  ),
+];
+
+/**
+ * Whether the whole search is one choice between alternatives, which may then
+ * be of words and of morphemes: "every word or morpheme linked to ...". What
+ * is found is one unit either way. Anywhere else a sequence is of one unit.
+ */
+export const isChoice = (seq) =>
+  seq.items.length === 1 && seq.items[0].kind === 'group' && !seq.items[0].quant;
+
+export function checkSearch(src, { seq, where, output }) {
+  const fail = (at, message) => {
+    throw errorAt(src, at, message);
+  };
+
+  // `within`: the unit whose body this is, or null at the top level. `start`
+  // and `end`: whether ^ and $ may stand at this sequence's own ends.
+  // `nameless`: a message for a name in here, where it could match nothing.
+  function checkSequence(s, { within, start, end, nameless }) {
+    const matches = s.items.filter(isMatch);
+    const n = s.items.length;
+
+    s.items.forEach((it, i) => {
+      if (it.kind === 'first' && !(start && i === 0)) {
+        fail(
+          it.at,
+          within
+            ? t('{mark} stands at the start of a part of a body', { mark: q('^') })
+            : t('{mark} needs a word or sentence around it, such as {example}', {
+                mark: q('^'),
+                example: q('w{ ^ m[...] }'),
+              }),
+        );
+      }
+      if (it.kind === 'last' && !(end && i === n - 1)) {
+        fail(
+          it.at,
+          within
+            ? t('{mark} stands at the end of a part of a body', { mark: q('$') })
+            : t('{mark} needs a word or sentence around it, such as {example}', {
+                mark: q('$'),
+                example: q('w{ m[...] $ }'),
+              }),
+        );
+      }
+    });
+    if (!matches.length)
+      fail(
+        s.at,
+        t('Expected an item beside {mark}', { mark: q(s.items[0].kind === 'last' ? '$' : '^') }),
+      );
+
+    // One unit, small enough for the body.
+    const first = matches[0];
+    let unit = null;
+    const oneUnit = (inner, at) => {
+      if (!unit) unit = inner;
+      else if (unit !== inner)
+        fail(
+          at,
+          t(
+            'A sequence is of one unit, and {a} and {b} are two. For one inside the other write {example}',
+            {
+              a: q(unit),
+              b: q(inner),
+              example: q(
+                HOLDS[inner].includes(unit)
+                  ? `${inner}{ ${unit}[...] }`
+                  : `${unit}{ ${inner}[...] }`,
+              ),
+            },
+          ),
+        );
+    };
+    const mixed = !within && isChoice(s);
+    const eachUnit = (seqIn) => {
+      for (const it of seqIn.items) {
+        if (isUnit(it)) oneUnit(it.unit, it.at);
+        else if (it.kind === 'group')
+          it.alts.forEach((a) => {
+            if (mixed && seqIn === s) unit = null;
+            eachUnit(a);
+          });
+      }
+    };
+    eachUnit(s);
+    if (within && !HOLDS[within].includes(unit)) {
+      fail(
+        first.at,
+        t('{outer} holds only smaller units: {units}', {
+          outer: q(within),
+          units: HOLDS[within].map(q).join(', '),
+        }),
+      );
+    }
+    const units = unitsOf(s);
+    if (!within && units.includes('s')) {
+      if (units.length > 1)
+        fail(
+          first.at,
+          t('Alternatives are of words and morphemes, not of sentences and another unit'),
+        );
+      const several = (seqIn) =>
+        seqIn.items.length > 1 ||
+        seqIn.items.some((it) => it.quant || (it.kind === 'group' && it.alts.some(several)));
+      if (several(s))
+        fail(s.at, t('A search stays inside one sentence, so one sentence cannot follow another'));
+    }
+
+    for (const it of matches) {
+      if (it.absent) {
+        if (!within)
+          fail(
+            it.at,
+            t('{mark} needs a place where the item is absent, such as {example}', {
+              mark: q('!'),
+              example: q(unit === 'm' ? 's{ !m[...] }' : 's{ !w[...] }'),
+            }),
+          );
+        if (n > 1)
+          fail(
+            it.at,
+            t(
+              '{mark} stands alone in its part. Set it off with a comma, or negate the condition, such as {example}',
+              {
+                mark: q('!'),
+                example: q(`${unit}[!pos]`),
+              },
+            ),
+          );
+      }
+    }
+    if (matches.every(optional))
+      fail(
+        first.at,
+        t('This may match nothing at all. At least one item must be there, without {marks}', {
+          marks: ['?', '*'].map(q).join(', '),
+        }),
+      );
+
+    // Names, bodies and alternatives.
+    s.items.forEach((it) => {
+      if (!isMatch(it)) return;
+      const no = it.absent
+        ? t('An item that is absent has no name')
+        : optional(it)
+          ? t('An item with {marks} may match nothing, so it has no name', {
+              marks: ['?', '*'].map(q).join(', '),
+            })
+          : nameless;
+      if (isUnit(it)) {
+        if (it.name && no) fail(it.nameAt, no);
+        if (it.name && NAMELESS.has(it.name))
+          fail(
+            it.nameAt,
+            t('{name} means the document. Choose another name', { name: q(it.name) }),
+          );
+        if (it.parts && !HOLDS[it.unit].length)
+          fail(
+            it.partsAt,
+            t(
+              'A morpheme holds nothing smaller. Conditions on it go in brackets, such as {example}',
+              {
+                example: q('m[gloss="..."]'),
+              },
+            ),
+          );
+        (it.parts || []).forEach((p) =>
+          checkSequence(p, {
+            within: it.unit,
+            start: true,
+            end: true,
+            nameless: no || (it.quant && it.quant.max !== 1 ? repeatedName() : null),
+          }),
+        );
+        return;
+      }
+      it.alts.forEach((a) =>
+        checkSequence(a, {
+          within,
+          start: start && isChoice(s),
+          end: end && isChoice(s),
+          nameless: no || (it.quant && it.quant.max !== 1 ? repeatedName() : null),
+        }),
+      );
+      if (it.alts.length > 1) {
+        for (const name of namesOfGroup(it)) {
+          if (!it.alts.every((a) => namesIn(a).includes(name)))
+            fail(
+              it.alts.map((a) => firstNamed(a, name)).find(Boolean),
+              t(
+                '{name} is not in every alternative, so it may match nothing. Give each alternative the name',
+                {
+                  name: q(name),
+                },
+              ),
+            );
+        }
+      }
+    });
+  }
+  const repeatedName = () => t('Something inside a repeated item has no name');
+
+  checkSequence(seq, { within: null, start: false, end: false, nameless: null });
+
+  // Each name once along any one way through the pattern.
+  const seen = new Set();
+  const once = (seqIn, taken) => {
+    for (const it of seqIn.items) {
+      if (isUnit(it)) {
+        if (it.name) {
+          if (taken.has(it.name)) fail(it.nameAt, t('{name} is given twice', { name: q(it.name) }));
+          taken.add(it.name);
+        }
+        (it.parts || []).forEach((p) => once(p, taken));
+      } else if (it.kind === 'group') {
+        const each = it.alts.map((a) => {
+          const own = new Set(taken);
+          once(a, own);
+          return own;
+        });
+        each.forEach((own) => own.forEach((x) => taken.add(x)));
+      }
+    }
+  };
+  once(seq, seen);
+
+  const named = (r) => {
+    if (!r.doc && !seen.has(r.name))
+      fail(
+        r.at,
+        seen.size
+          ? t('No item is named {name}. The names here are {names}', {
+              name: q(r.name),
+              names: [...seen].map((x) => q(x)).join(', '),
+            })
+          : t('No item is named {name}. A name is given after the item, such as {example}', {
+              name: q(r.name),
+              example: q(`m[...]@${r.name}`),
+            }),
+      );
+  };
+  for (const w of where) {
+    if (w.kind === 'compare') {
+      named(w.left);
+      named(w.right);
+    }
+  }
+  (output?.keys || []).forEach(named);
+}

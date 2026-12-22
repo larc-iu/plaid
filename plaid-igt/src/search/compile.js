@@ -1,0 +1,792 @@
+// A parsed pattern (parser.js) and a project (target.js) to core queries.
+//
+// What is found is the distinct combination of the top-level items that are
+// always there (an item's first `min` copies). Each is a variable ?r1, ?r2,
+// ... in every query, and every count is a count of those variables by name,
+// never core's plain count, which also counts whatever else a query binds.
+//
+// How the parts are written, and why:
+//   - A body part is a condition on its container: "there is one", written
+//     as a negation of its negation. So it binds nothing, multiplies
+//     nothing, and core reads from the container down. Joined the other way,
+//     from a morpheme up to its word, core reads half a document's words for
+//     each. A part with a name that `where` or `count by` uses is joined,
+//     since its match is needed.
+//   - A condition is written the same way, except an exact value of a field
+//     or an entry in a short run, which is joined: its index is the way in.
+//   - Alternatives in brackets, in a body and under ! need no `or`: with
+//     negations an `or` is a conjunction. Alternatives and repetitions that
+//     are joined are written out, one group of an `or` for each.
+//   - Two or more joined tokens are held to their sentence, which both means
+//     what the language says and gives core a near container to go by.
+
+import { listOf, t } from '../../../plaid-ui/src/lib/i18n.js';
+import { PROV } from '../../../plaid-convert/src/client/provenance.js';
+import { isChoice, unitsOf } from './check.js';
+import { errorAt } from './errors.js';
+import { FILLED, formlessAlone, metadataSpec, wordsOnly } from './formQueries.js';
+import { BUILT_IN_FIELDS, fieldName } from './literals.js';
+import { REPEAT_MAX, parse } from './parser.js';
+import { valueSpec } from './values.js';
+
+/** The most rows and groups core answers with. */
+export const ROW_CAP = 100000;
+/** The most ways a pattern's alternatives and repetitions may combine, when the
+ * server does not say (GET /info query-branches). */
+const BRANCH_CAP = 128;
+
+/** The longest run of tokens whose exact values are joined. SQLite takes 64
+ * tables in a join, and an entry takes three beside its token. */
+const JOIN_MAX = 4;
+
+/** The most clauses one query is sent with. Past about 9,000 the statement
+ * core writes is longer than SQLite takes. */
+const CLAUSE_CAP = 6000;
+
+const q = (s) => `“${s}”`;
+const sameText = (a, b) => a.normalize('NFC') === b.normalize('NFC');
+const fold = (s) => s.normalize('NFC').toLowerCase();
+
+/**
+ * Compile `src` for a project. `limits` is the server's (client.server.limits()).
+ * Throws a SearchPatternError. Returns a plan:
+ *
+ *   kind        'hits', 'count' or 'values'
+ *   results     the result variables, in order
+ *   shows       for each, {[unit]: {fields: [{id, name}], form, entry}}: what
+ *               its brackets name
+ *   units       the units the results are of
+ *   byDoc()     rows [document id, results]
+ *   sentences() one row [sentences], or null when a result is a sentence
+ *   hits(ids)   rows [document id, ...result ids], of the documents given or all
+ *   values()    for `count by`: { queries: [{query, columns}], keys }. A query
+ *               answers rows [...key columns, results], or, when `distinct`
+ *               is set, [...key columns, ...result ids], to count here.
+ */
+export function compileSearch(src, target, { limits } = {}) {
+  const tree = parse(src);
+  const branchCap = limits?.queryBranches ?? BRANCH_CAP;
+  const depthCap = limits?.queryClauseDepth ?? Infinity;
+  const fail = (at, message) => {
+    throw errorAt(src, at, message);
+  };
+
+  let counter = 0;
+  const fresh = (letter) => {
+    counter += 1;
+    return `?${letter}${counter}`;
+  };
+
+  // ---- the project's part: units and fields ----
+
+  const layerOf = (it) => {
+    const id = target.layers[it.unit];
+    if (id) return id;
+    return fail(
+      it.at,
+      {
+        s: () => t('This project has no sentences'),
+        w: () => t('This project has no words'),
+        m: () => t('This project has no morphemes'),
+      }[it.unit](),
+    );
+  };
+
+  // The unit's fields as a pattern writes them.
+  const fieldList = (unit) => [
+    ...(unit === 's' ? [] : ['form', ...(target.lexicon ? ['entry'] : [])]),
+    ...target.fields[unit].map((f) => fieldName(f.name)),
+  ];
+
+  // One of `names` ([{name}]) by the name typed: the one spelled so, else the
+  // one spelled so but for case. Two that fit equally is `many`.
+  const byName = (list, name) => {
+    const exact = list.filter((f) => sameText(f.name, name));
+    const found = exact.length ? exact : list.filter((f) => fold(f.name) === fold(name));
+    return { field: found.length === 1 ? found[0] : null, many: found.length > 1 };
+  };
+
+  const UNIT_FIELDS = {
+    s: (v) => t('A sentence has no field {name}. The fields of a sentence are {fields}', v),
+    w: (v) => t('A word has no field {name}. The fields of a word are {fields}', v),
+    m: (v) => t('A morpheme has no field {name}. The fields of a morpheme are {fields}', v),
+  };
+
+  // { kind: 'form' } | { kind: 'entry' } | { kind: 'span', id, name }
+  const resolveField = (f, unit) => {
+    const bare = !f.quoted && f.name.toLowerCase();
+    if (unit !== 's' && BUILT_IN_FIELDS.includes(bare)) {
+      if (bare === 'entry' && !target.lexicon) fail(f.at, t('This project has no lexicon'));
+      return { kind: bare };
+    }
+    const { field, many } = byName(target.fields[unit], f.name);
+    if (field) return { kind: 'span', ...field };
+    const names = fieldList(unit);
+    const v = { name: q(f.name), fields: listOf(names.map(q)) };
+    if (many) fail(f.at, t('More than one field is named {name}. The fields here are {fields}', v));
+    if (!names.length) fail(f.at, t('A sentence has no fields in this project'));
+    return fail(f.at, UNIT_FIELDS[unit](v));
+  };
+
+  const documentField = (f) => {
+    const list = target.documentFields.map((name) => ({ name }));
+    const { field, many } = byName(list, f.name);
+    if (field) return field.name;
+    const v = { name: q(f.name), fields: listOf(list.map((x) => q(fieldName(x.name)))) };
+    if (many) fail(f.at, t('More than one field is named {name}. The fields here are {fields}', v));
+    if (!list.length) fail(f.at, t('Documents have no fields in this project'));
+    return fail(f.at, t('Documents have no field {name}. The document fields are {fields}', v));
+  };
+
+  // ---- conditions ----
+
+  const not = (...clauses) => ['not', ...clauses];
+  // "There is one" of any of these alternatives, each a list of clauses.
+  const some = (...alts) => not(...alts.map((c) => not(...c)));
+
+  const spanOn = (v, layer, extra) => {
+    const s = fresh('s');
+    return {
+      s,
+      clauses: [
+        ['span', s, { layer, ...extra }],
+        ['covers', s, v],
+      ],
+    };
+  };
+  const formless = (v, spec) =>
+    formlessAlone(target.layers.m, spec, { var: fresh('d') }, { token: v, prefix: fresh('f') });
+  const hasForm = (v, spec) => ['token', v, { metadata: { form: metadataSpec(spec) } }];
+
+  // The provenance of what `base` finds, `has(metadata)` a clause on the
+  // entity that carries it, as the clients' provState reads it.
+  const provClauses = (state, base, has) => {
+    const marked = has({ [PROV.key]: FILLED });
+    const confirmed = has({ [PROV.confirmedKey]: true });
+    const contributed = has({ [PROV.key]: { literal: PROV.CONTRIBUTED } });
+    return [
+      ...base,
+      ...{
+        human: [not(marked)],
+        verified: [marked, confirmed],
+        contributed: [contributed, not(confirmed)],
+        // Any other `prov` reads as a machine's.
+        machine: [marked, not(contributed), not(confirmed)],
+        checked: [not(marked, not(confirmed))],
+      }[state],
+    ];
+  };
+
+  /** The alternatives, each a list of clauses, that make a test true of `v`. */
+  const testAlternatives = (c, v, unit) => {
+    const f = resolveField(c.field, unit);
+    const spec = c.kind === 'test' ? valueSpec(c.value) : FILLED;
+    const differs = c.kind === 'test' && c.op === '!=';
+    if (f.kind === 'span') {
+      const { s, clauses } = spanOn(v, f.id, { value: differs ? FILLED : spec });
+      if (c.kind === 'prov')
+        return [provClauses(c.state, clauses, (metadata) => ['span', s, { metadata }])];
+      return [differs ? [...clauses, not(['span', s, { value: spec }])] : clauses];
+    }
+    if (f.kind === 'entry') {
+      if (c.kind === 'prov') {
+        const l = fresh('l');
+        const e = fresh('e');
+        const base = [
+          ['vocab', e, {}],
+          ['link', l, {}],
+          ['link-item', l, e],
+          ['link-token', l, v],
+        ];
+        return [provClauses(c.state, base, (metadata) => ['link', l, { metadata }])];
+      }
+      const linked = (constraint) => {
+        const e = fresh('e');
+        return [
+          ['vocab', e, constraint],
+          ['vocab-link', v, e],
+        ];
+      };
+      if (differs) return [[...linked({}), not(...linked({ form: spec }))]];
+      return [linked(c.kind === 'filled' ? {} : { form: spec })];
+    }
+    const onToken = (metadata) => ['token', v, { metadata }];
+    if (unit === 'w') {
+      const isWord = wordsOnly(target.wordValue ?? FILLED, v);
+      if (c.kind === 'prov') return [provClauses(c.state, isWord, onToken)];
+      if (c.kind === 'filled') return [isWord];
+      const matches = ['token', v, { value: spec }];
+      return [differs ? [...isWord, not(matches)] : [matches, ...wordsOnly(target.wordValue, v)]];
+    }
+    if (c.kind === 'prov')
+      return [
+        provClauses(c.state, [hasForm(v, FILLED)], onToken),
+        provClauses(c.state, formless(v, FILLED), onToken),
+      ];
+    if (differs)
+      return [
+        [hasForm(v, FILLED), not(hasForm(v, spec))],
+        [...formless(v, FILLED), not(['token', v, { value: spec }])],
+      ];
+    return [[hasForm(v, spec)], formless(v, spec)];
+  };
+
+  const isExact = (c, unit) =>
+    c.kind === 'test' &&
+    c.op === '=' &&
+    c.value.text != null &&
+    resolveField(c.field, unit).kind !== 'form';
+  const onWord = (c, unit) => unit === 'w' && resolveField(c.field, unit).kind === 'form';
+
+  // Clauses that hold when a condition does.
+  const holds = (c, v, unit, join = true) => {
+    if (!c) return [];
+    if (c.kind === 'and') return c.args.flatMap((a) => holds(a, v, unit, join));
+    if (c.kind === 'or') return [not(...c.args.flatMap((a) => fails(a, v, unit)))];
+    if (c.kind === 'not') return fails(c.arg, v, unit);
+    const alts = testAlternatives(c, v, unit);
+    // Joined: an exact value, and a word's own form, which binds nothing.
+    if (alts.length === 1 && ((join && isExact(c, unit)) || onWord(c, unit))) return alts[0];
+    return [some(...alts)];
+  };
+  // Clauses that hold when it does not.
+  const fails = (c, v, unit) => {
+    if (c.kind === 'not') return holds(c.arg, v, unit);
+    if (c.kind === 'or') return c.args.flatMap((a) => fails(a, v, unit));
+    if (c.kind === 'and') return [not(...c.args.flatMap((a) => holds(a, v, unit)))];
+    return testAlternatives(c, v, unit).map((alt) => not(...alt));
+  };
+
+  // ---- sequences written out ----
+
+  const tooMany = (at) =>
+    fail(
+      at,
+      t(
+        'The alternatives and repetitions here combine in too many ways. Use fewer, or a smaller repetition such as {example}',
+        { example: q('{1,3}') },
+      ),
+    );
+  // Every combination of one fragment from each list, joined end to end.
+  const combine = (lists, at) =>
+    lists.reduce(
+      (acc, list) => {
+        if (acc.length * list.length > branchCap) tooMany(at);
+        return acc.flatMap((a) => list.map((f) => append(a, f)));
+      },
+      [NOTHING],
+    );
+  // How one item stands to the one before it: directly after it (null),
+  // somewhere after it (LOOSE), or after a run of items like `run` (a list of
+  // the units each may be). A link is loose when either part of it is.
+  const LOOSE = 'loose';
+  const NOTHING = { nodes: [], slots: [], trail: null };
+  const join = (a, b) => (a === LOOSE || b === LOOSE ? LOOSE : (a ?? b));
+  const after = (link, f) => {
+    if (!link) return f;
+    if (!f.nodes.length) return { ...f, trail: join(link, f.trail) };
+    const [head, ...rest] = f.nodes;
+    return { ...f, nodes: [{ ...head, link: join(link, head.link) }, ...rest] };
+  };
+  const append = (a, f) => {
+    if (!f.nodes.length) return { ...a, trail: join(a.trail, f.trail) };
+    return {
+      nodes: [...a.nodes, ...after(a.trail, f).nodes],
+      slots: [...a.slots, ...f.slots.map((i) => i + a.nodes.length)],
+      trail: f.trail,
+    };
+  };
+
+  // The units a repeated item may each be, or null when it repeats a longer
+  // sequence. Repeated without end it is then a run: no token between the
+  // two ends that is not one of these. Any unit at all is a loose link.
+  const eachOf = (it) => {
+    if (it.kind === 'unit') return [it];
+    const each = it.alts.map((a) => (a.items.length === 1 ? a.items[0] : null));
+    return each.every((x) => x?.kind === 'unit' && !x.quant) ? each : null;
+  };
+  const runOf = (each) => (each.some((x) => !x.cond && !x.parts) ? LOOSE : each);
+
+  // The ways an item can be matched. A fragment has `nodes` ({it, copy,
+  // link}), `slots` (the indexes of the nodes always there, one list as long
+  // in every way), and `trail`, a link left over at its end.
+  const waysOf = (it, { min, max }) => {
+    let one;
+    if (it.kind === 'unit')
+      one = [{ nodes: [{ it, copy: 0, link: null }], slots: [0], trail: null }];
+    else {
+      const ways = it.alts.flatMap((a) => waysOfSeq(a));
+      const width = Math.max(...ways.map((w) => w.slots.length));
+      // An alternative of fewer items stands in the missing ones with its last.
+      one = ways.map((w) => ({
+        ...w,
+        slots: [...w.slots, ...Array(width - w.slots.length).fill(w.slots.at(-1))],
+      }));
+    }
+    const copies = (n) =>
+      combine(
+        Array.from({ length: n }, (_, k) =>
+          one.map((f) => ({
+            ...f,
+            nodes: f.nodes.map((node) => ({ ...node, copy: node.copy || k })),
+            slots: k < min ? f.slots : [],
+          })),
+        ),
+        it.at,
+      );
+    const each = max === null ? eachOf(it) : null;
+    const out = [];
+    if (each) {
+      // None at all, or the least number and a run after the last of them.
+      if (!min) out.push(NOTHING);
+      out.push(...copies(min || 1).map((f) => ({ ...f, trail: runOf(each) })));
+    } else {
+      for (let n = min; n <= (max ?? REPEAT_MAX); n += 1) {
+        out.push(...copies(n));
+        if (out.length > branchCap) tooMany(it.at);
+      }
+    }
+    return out.map((f) => after(it.loose ? LOOSE : null, f));
+  };
+
+  // `whole` when nothing stands around this sequence. A repetition at its end
+  // is then held to its least, and an item that may be absent at either end
+  // says nothing, unless ^ or $ ties it down. In a condition, where only its
+  // being there counts, so is a repetition at its start.
+  const waysOfSeq = (seq, { whole = false, condition = false } = {}) => {
+    const items = seq.items.filter((it) => it.kind === 'unit' || it.kind === 'group');
+    const first = seq.items[0].kind === 'first';
+    const last = seq.items.at(-1).kind === 'last';
+    const quant = items.map((it) => it.quant ?? { min: 1, max: 1 });
+    const trim = (order, all) => {
+      for (const i of order) {
+        if (all || !quant[i].min) quant[i] = { min: quant[i].min, max: quant[i].min };
+        if (quant[i].min) break;
+      }
+    };
+    const order = items.map((_, i) => i);
+    if (whole && !first) trim(order, condition);
+    if (whole && !last) trim([...order].reverse(), true);
+    return combine(
+      items.map((it, i) => waysOf(it, quant[i])),
+      seq.at,
+    ).map((f) => ({ ...f, first, last }));
+  };
+
+  // A lone group holds its alternatives' own ^ and $.
+  const waysOfPart = (seq, condition = false) =>
+    isChoice(seq)
+      ? seq.items[0].alts.flatMap((a) => waysOfPart(a, condition))
+      : waysOfSeq(seq, { whole: true, condition });
+
+  // ---- names that are used ----
+
+  const used = [
+    ...new Set(
+      [
+        ...tree.where.flatMap((w) => (w.kind === 'compare' ? [w.left, w.right] : [])),
+        ...(tree.output?.keys || []).filter((k) => !k.doc),
+      ].map((r) => r.name),
+    ),
+  ];
+  const usesName = (seq) =>
+    seq.items.some((it) =>
+      it.kind === 'unit'
+        ? used.includes(it.name) || (it.parts || []).some(usesName)
+        : it.kind === 'group' && it.alts.some(usesName),
+    );
+
+  // ---- clauses of a sequence ----
+
+  // No token that is not one of `each`, held between by the clauses `where(y)`.
+  const noneBut = (each, where) => {
+    const y = fresh('y');
+    return not(
+      ['token', y, { layer: layerOf(each[0]) }],
+      ...where(y),
+      ...each.map((it) => not(...holds(it.cond, y, it.unit, false), ...bodyConditions(it, y))),
+    );
+  };
+
+  // How a way's nodes sit in their container and in order.
+  const placed = (way, vars, container) => {
+    const out = [];
+    way.nodes.forEach(({ link }, i) => {
+      if (container) {
+        const isFirst = way.first && i === 0 && !link;
+        const isLast = way.last && i === way.nodes.length - 1 && !way.trail;
+        if (isFirst) out.push(['first-in', vars[i], container]);
+        if (isLast) out.push(['last-in', vars[i], container]);
+        if (!isFirst && !isLast) out.push(['within', vars[i], container]);
+      }
+      if (!i) return;
+      out.push([link ? 'precedes*' : 'precedes', vars[i - 1], vars[i]]);
+      if (link && link !== LOOSE)
+        out.push(
+          noneBut(link, (y) => [
+            ['precedes*', vars[i - 1], y],
+            ['precedes*', y, vars[i]],
+          ]),
+        );
+    });
+    if (container && way.last && way.trail && way.trail !== LOOSE)
+      out.push(
+        noneBut(way.trail, (y) => [
+          ['precedes*', vars.at(-1), y],
+          ['within', y, container],
+        ]),
+      );
+    return out;
+  };
+
+  // A part as conditions: one list of clauses for each way it can be there.
+  const conditionWays = (seq, container) =>
+    waysOfPart(seq, true).map((way) => {
+      const vars = way.nodes.map(() => fresh('x'));
+      return [
+        ...way.nodes.flatMap(({ it }, i) => [
+          ['token', vars[i], { layer: layerOf(it) }],
+          ...holds(it.cond, vars[i], it.unit, way.nodes.length <= JOIN_MAX),
+          ...bodyConditions(it, vars[i]),
+        ]),
+        ...placed(way, vars, container),
+      ];
+    });
+  const partCondition = (part, container) => {
+    if (part.items[0].absent) {
+      const present = { ...part, items: [{ ...part.items[0], absent: false }] };
+      return conditionWays(present, container).map((c) => not(...c));
+    }
+    return [some(...conditionWays(part, container))];
+  };
+  const bodyConditions = (it, v, parts = it.parts) =>
+    (parts || []).flatMap((p) => partCondition(p, v));
+
+  // A sequence joined: one alternative for each way, { clauses, names,
+  // tokens, slots }. `varOf(i, way)` names a node's variable.
+  const joinedWays = (ways, container, varOf) =>
+    ways.flatMap((way) => {
+      const vars = way.nodes.map((node, i) => varOf(i, way, node));
+      let alts = [
+        {
+          clauses: [],
+          names: {},
+          tokens: way.nodes.map(({ it }, i) => ({ v: vars[i], unit: it.unit })),
+          vars,
+          way,
+        },
+      ];
+      way.nodes.forEach(({ it, copy }, i) => {
+        const v = vars[i];
+        const parts = it.parts || [];
+        const own = [
+          ['token', v, { layer: layerOf(it) }],
+          ...holds(it.cond, v, it.unit, way.nodes.length <= JOIN_MAX),
+          ...bodyConditions(
+            it,
+            v,
+            parts.filter((p) => !usesName(p)),
+          ),
+        ];
+        const name = it.name && copy === 0 ? { [it.name]: { v, unit: it.unit } } : {};
+        alts = alts.map((a) => ({
+          ...a,
+          clauses: [...a.clauses, ...own],
+          names: { ...a.names, ...name },
+        }));
+        for (const p of parts.filter(usesName)) {
+          const inner = joinedWays(waysOfPart(p), v, (_i, _w, node) =>
+            used.includes(node.it.name) ? `?n${used.indexOf(node.it.name) + 1}` : fresh('x'),
+          );
+          if (alts.length * inner.length > branchCap) tooMany(p.at);
+          alts = alts.flatMap((a) =>
+            inner.map((b) => ({
+              ...a,
+              clauses: [...a.clauses, ...b.clauses],
+              names: { ...a.names, ...b.names },
+              tokens: [...a.tokens, ...b.tokens],
+            })),
+          );
+        }
+      });
+      const place = placed(way, vars, container);
+      return alts.map((a) => ({ ...a, clauses: [...a.clauses, ...place] }));
+    });
+
+  // ---- the top level ----
+
+  const ways = waysOfPart(tree.seq);
+  if (ways.length > branchCap) tooMany(tree.seq.at);
+  const width = Math.max(...ways.map((w) => w.slots.length));
+  for (const w of ways) while (w.slots.length < width) w.slots.push(w.slots.at(-1));
+  const results = Array.from({ length: width }, (_, i) => `?r${i + 1}`);
+  const units = unitsOf(tree.seq);
+  const ofSentences = units[0] === 's';
+
+  let alternatives = joinedWays(ways, null, (i, way) => {
+    const slot = way.slots.indexOf(i);
+    return slot >= 0 ? results[slot] : fresh('x');
+  }).map((a) => {
+    const clauses = [...a.clauses];
+    // A result variable with no item of its own is the item it stands in with.
+    a.way.slots.forEach((node, k) => {
+      if (a.vars[node] !== results[k])
+        clauses.push(
+          ['token', results[k], { layer: layerOf(a.way.nodes[node].it) }],
+          ['=', results[k], a.vars[node]],
+        );
+    });
+    const sentence = ofSentences ? results[0] : '?S';
+    const inSentence = !ofSentences && a.tokens.length > 1 && target.layers.s;
+    if (inSentence) clauses.push(['token', sentence, { layer: target.layers.s }]);
+    if (inSentence || ofSentences) {
+      const direct = new Set(
+        clauses.filter((c) => c[2] === sentence && c[0] !== 'token').map((c) => c[1]),
+      );
+      for (const { v } of a.tokens)
+        if (v !== sentence && !direct.has(v)) clauses.push(['within', v, sentence]);
+    }
+    return { ...a, clauses, hasSentence: Boolean(inSentence) };
+  });
+
+  // The ways a field of a named item can be read: { clauses, path, entity }.
+  const readings = (r, names, label) => {
+    const { v, unit } = names[r.name];
+    const f = resolveField(r.field, unit);
+    if (f.kind === 'span') {
+      const s = label ?? fresh('s');
+      return [
+        {
+          clauses: [
+            ['span', s, { layer: f.id, value: FILLED }],
+            ['covers', s, v],
+          ],
+          path: `${s}.value`,
+        },
+      ];
+    }
+    if (f.kind === 'entry') {
+      const e = label ?? fresh('e');
+      return [
+        {
+          clauses: [
+            ['vocab', e, {}],
+            ['vocab-link', v, e],
+          ],
+          path: `${e}.form`,
+          entity: e,
+        },
+      ];
+    }
+    if (unit === 'w')
+      return [{ clauses: wordsOnly(target.wordValue ?? FILLED, v), path: `${v}.value` }];
+    return [
+      { clauses: [hasForm(v, FILLED)], path: `${v}.metadata.form` },
+      { clauses: formless(v, FILLED), path: `${v}.value` },
+    ];
+  };
+  const widen = (alts, choicesOf, at) => {
+    const out = alts.flatMap((a) =>
+      choicesOf(a).map((c) => ({
+        ...a,
+        clauses: [...a.clauses, ...c.clauses],
+        paths: [...(a.paths || []), ...(c.paths || [])],
+      })),
+    );
+    if (out.length > branchCap) tooMany(at);
+    return out;
+  };
+
+  const byDocument = [
+    ['document', '?D', {}],
+    ['=', `${results[0]}.doc`, '?D'],
+  ];
+  const everywhere = [];
+  for (const w of tree.where) {
+    if (w.kind === 'compare') {
+      alternatives = widen(
+        alternatives,
+        ({ names }) =>
+          readings(w.left, names).flatMap((l) =>
+            readings(w.right, names).map((r) => ({
+              clauses: [...l.clauses, ...r.clauses, [w.op, l.path, r.path]],
+            })),
+          ),
+        w.at,
+      );
+      continue;
+    }
+    if (!everywhere.length) everywhere.push(...byDocument);
+    const spec = valueSpec(w.value);
+    const name = w.field && documentField(w.field);
+    const constraint = (value) =>
+      name ? { metadata: { [name]: metadataSpec(value) } } : { name: value };
+    if (w.op === '=') everywhere.push(['document', '?D', constraint(spec)]);
+    else
+      everywhere.push(
+        ['document', '?D', constraint(FILLED)],
+        not(['document', '?D', constraint(spec)]),
+      );
+  }
+
+  // ---- queries ----
+
+  const scope = { projectIds: [target.projectId] };
+  const either = (lists) => (lists.length === 1 ? lists[0] : [['or', ...lists]]);
+  const depthOf = (clauses) =>
+    clauses.reduce(
+      (n, c) =>
+        Math.max(
+          n,
+          c[0] === 'not'
+            ? 1 + depthOf(c.slice(1))
+            : c[0] === 'or'
+              ? 1 + Math.max(...c.slice(1).map(depthOf))
+              : 0,
+        ),
+      0,
+    );
+  const sizeOf = (clauses) =>
+    clauses.reduce(
+      (n, c) =>
+        n +
+        1 +
+        (c[0] === 'not'
+          ? sizeOf(c.slice(1))
+          : c[0] === 'or'
+            ? c.slice(1).reduce((k, g) => k + sizeOf(g), 0)
+            : 0),
+      0,
+    );
+  const where = [...either(alternatives.map((a) => a.clauses)), ...everywhere];
+  if (sizeOf(where) > CLAUSE_CAP) tooMany(tree.seq.at);
+  if (depthOf(where) > depthCap) fail(tree.seq.at, t('The conditions here are nested too deep'));
+  const withDocument = (clauses) => (everywhere.length ? clauses : [...clauses, ...byDocument]);
+  const count = ['count', ...results];
+
+  // The fields a result's brackets name, for each unit a result may be.
+  const shows = results.map((_, k) => {
+    const byUnit = {};
+    for (const it of new Set(ways.map((way) => way.nodes[way.slots[k]].it))) {
+      const shown = (byUnit[it.unit] ??= { fields: [], form: false, entry: false });
+      const visit = (c) => {
+        if (c.args) c.args.forEach(visit);
+        else if (c.kind === 'not') visit(c.arg);
+        else {
+          const f = resolveField(c.field, it.unit);
+          if (f.kind !== 'span') shown[f.kind] = true;
+          else if (!shown.fields.some((x) => x.id === f.id))
+            shown.fields.push({ id: f.id, name: f.name });
+        }
+      };
+      if (it.cond) visit(it.cond);
+    }
+    return byUnit;
+  });
+
+  const values = () => {
+    const { keys } = tree.output;
+    let alts = alternatives;
+    keys.forEach((k, i) => {
+      alts = widen(
+        alts,
+        ({ names }) =>
+          k.doc
+            ? [{ clauses: [], paths: [['?D', '?D.name']] }]
+            : readings(k, names, `?k${i + 1}`).map((r) => ({
+                clauses: r.clauses,
+                paths: [r.entity ? [r.entity] : [r.path]],
+              })),
+        k.at,
+      );
+    });
+    const bySignature = new Map();
+    for (const a of alts) {
+      const signature = JSON.stringify(a.paths);
+      if (!bySignature.has(signature)) bySignature.set(signature, []);
+      bySignature.get(signature).push(a);
+    }
+    // One result can have one value by two readings (a morpheme's own form and
+    // another's surface) unless each key's item is one of the results.
+    const fixed = keys.every(
+      (k) =>
+        k.doc ||
+        (new Set(alternatives.map((a) => a.names[k.name].v)).size === 1 &&
+          results.includes(alternatives[0].names[k.name].v)),
+    );
+    const distinct = bySignature.size > 1 && !fixed;
+    const needsDocument = keys.some((k) => k.doc);
+    return {
+      keys: keys.map((k) => ({
+        kind: k.doc ? 'doc' : resolveKind(k),
+        label: k.doc ? 'doc' : `${k.name}.${fieldText(k.field)}`,
+      })),
+      distinct,
+      queries: [...bySignature.values()].map((group) => ({
+        scope,
+        where: [
+          ...either(group.map((a) => a.clauses)),
+          ...(needsDocument ? withDocument(everywhere) : everywhere),
+        ],
+        return: {
+          group: [...group[0].paths.flat(), ...(distinct ? results : [])],
+          aggregates: [count],
+        },
+        limit: ROW_CAP,
+      })),
+    };
+  };
+  const fieldText = (f) => (f.quoted ? `\`${f.name}\`` : f.name);
+  const resolveKind = (k) => resolveField(k.field, alternatives[0].names[k.name].unit).kind;
+
+  const plan = {
+    kind: !tree.output ? 'hits' : tree.output.keys.length ? 'values' : 'count',
+    results,
+    shows,
+    units,
+    where,
+    byDoc: () => ({
+      scope,
+      where,
+      return: { group: [`${results[0]}.doc`], aggregates: [count] },
+      limit: ROW_CAP,
+    }),
+    sentences: () =>
+      ofSentences || !target.layers.s
+        ? null
+        : {
+            scope,
+            where: [
+              ...either(
+                alternatives.map((a) =>
+                  a.hasSentence
+                    ? a.clauses
+                    : [
+                        ...a.clauses,
+                        ['token', '?S', { layer: target.layers.s }],
+                        ['within', results[0], '?S'],
+                      ],
+                ),
+              ),
+              ...everywhere,
+            ],
+            return: { group: [], aggregates: [['count', '?S']] },
+          },
+    hits: (documentIds = null) => ({
+      scope,
+      find: ['?D', ...results],
+      where: [
+        ...withDocument(where),
+        ...(documentIds ? [['token', results[0], { doc: documentIds }]] : []),
+      ],
+      limit: ROW_CAP,
+    }),
+    values: tree.output?.keys.length ? values : null,
+  };
+  // The errors of `count by` belong to reading the pattern, not to asking.
+  if (plan.values) {
+    const built = values();
+    plan.values = () => built;
+  }
+  return plan;
+}
