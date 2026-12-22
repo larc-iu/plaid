@@ -664,6 +664,9 @@ export const useMediaOperations = () => {
   // effect below lets the URL go, would otherwise still hand the element the
   // old one.
   const [file, setFile] = useState(null); // { blob, url }
+  // The URL the element has loaded, null from the moment another is on its way
+  // to it (see `mediaReady`).
+  const loadedUrlRef = useRef(null);
   useEffect(() => {
     const blob = media.blob;
     if (!blob || blob.size > PLAY_FROM_FILE_LIMIT) return undefined;
@@ -684,14 +687,24 @@ export const useMediaOperations = () => {
       if (relinkRef.current.key !== key) return;
       if (el) {
         relinkRef.current.resume = { time: el.currentTime, playing: false };
+        // From here on the element is waited for, also until the page has
+        // handed it the file: a play made on it meanwhile goes with the link.
+        loadedUrlRef.current = null;
         el.addEventListener('seeking', follow);
       }
       setFile({ blob, url });
     };
+    // Its pause is told a moment after it was made. An element played again
+    // by then is in the middle of a play, and is left to its next pause.
+    const onPause = () => {
+      if (!el.paused) return;
+      el.removeEventListener('pause', onPause);
+      swap();
+    };
     if (!el || el.paused) swap();
-    else el.addEventListener('pause', swap, { once: true });
+    else el.addEventListener('pause', onPause);
     return () => {
-      el?.removeEventListener('pause', swap);
+      el?.removeEventListener('pause', onPause);
       el?.removeEventListener('seeking', follow);
       setFile((f) => (f?.url === url ? null : f));
       URL.revokeObjectURL(url);
@@ -849,6 +862,10 @@ export const useMediaOperations = () => {
   // keep their identity across renders.
   const [loadedUrl, setLoadedUrl] = useState(null);
   const mediaReady = !!srcUrl && loadedUrl === srcUrl;
+  // Whether the element is taking the whole file in place of the link it has
+  // loaded. A play can be asked for then: it is kept until the file has loaded
+  // (`swapping`).
+  const mediaSwapping = !!fileUrl && !!loadedUrl && loadedUrl === media.url;
   // The link, for what reads the recording over the network. The element
   // plays `srcUrl`, the link or the file once it is here.
   const mediaUrlRef = useRef(media.url);
@@ -857,7 +874,6 @@ export const useMediaOperations = () => {
   srcUrlRef.current = srcUrl;
   const fileUrlRef = useRef(fileUrl);
   fileUrlRef.current = fileUrl;
-  const loadedUrlRef = useRef(null);
   const handleMediaLoaded = useCallback(
     (url) => {
       loadedUrlRef.current = url;
@@ -890,6 +906,15 @@ export const useMediaOperations = () => {
     const url = srcUrlRef.current;
     return el && url && loadedUrlRef.current === url ? el : null;
   }, []);
+  // What a play or a pause asked for while the element takes another source of
+  // this recording (the whole file in place of the link, or a renewed link) is
+  // kept in, `{ time, playing }`, and done from once that has loaded
+  // (handleMediaLoaded). Null when the element has its file, and before the
+  // first load, when there is nothing to go on from and the ask is dropped.
+  const swapping = useCallback(
+    () => (playableElement() ? null : relinkRef.current.resume),
+    [playableElement],
+  );
 
   // Get alignment token layer and tokens
   const alignmentTokenLayer = doc.layerInfo.alignmentTokenLayer;
@@ -1148,15 +1173,22 @@ export const useMediaOperations = () => {
   // promise is ignored: a rejection here is the browser's autoplay policy, and
   // every caller runs from a user gesture.
   const playRange = useCallback(
-    (range) => {
+    (range, { fromHere = false } = {}) => {
       const el = playableElement();
-      if (!range || !el) return;
-      el.currentTime = range.start;
-      setCurrentTime(range.start);
+      const swap = swapping();
+      if (!range || !(el || swap)) return;
+      const at = el ? el.currentTime : swap.time;
+      const inside = Number.isFinite(at) && at >= range.start && at < range.end - 0.05;
+      if (!(fromHere && inside)) {
+        if (el) el.currentTime = range.start;
+        else swap.time = range.start;
+        setCurrentTime(range.start);
+      }
       setPlayingSelection(playingOf(range));
-      el.play().catch(() => {});
+      if (el) el.play().catch(() => {});
+      else swap.playing = true;
     },
-    [playableElement, setCurrentTime],
+    [playableElement, swapping, setCurrentTime],
   );
 
   // Play a stretch the way a transcriber expects of a segment they paused in:
@@ -1165,19 +1197,8 @@ export const useMediaOperations = () => {
   // when playback is elsewhere or already at the end. Stops at the end
   // either way.
   const playRangeFromHere = useCallback(
-    (range) => {
-      const el = playableElement();
-      if (!range || !el) return;
-      const at = el.currentTime;
-      const inside = Number.isFinite(at) && at >= range.start && at < range.end - 0.05;
-      if (!inside) {
-        el.currentTime = range.start;
-        setCurrentTime(range.start);
-      }
-      setPlayingSelection(playingOf(range));
-      el.play().catch(() => {});
-    },
-    [playableElement, setCurrentTime],
+    (range) => playRange(range, { fromHere: true }),
+    [playRange],
   );
 
   // The start of a stretch about to be played, read while paused
@@ -1250,17 +1271,21 @@ export const useMediaOperations = () => {
   }, [mediaElement, countFinished]);
 
   const pausePlayback = useCallback(() => {
-    mediaElementRef.current?.pause();
-  }, []);
+    const swap = swapping();
+    if (swap) swap.playing = false;
+    else mediaElementRef.current?.pause();
+  }, [swapping]);
 
   // Whether the recording is playing now, read from the element. Every choice
   // between play and pause reads this and not `isPlaying`, which is drawn from
   // the element's events on the next render: a key pressed between a pause
   // and that render paused a paused recording, and nothing played.
   const playingNow = useCallback(() => {
+    const swap = swapping();
+    if (swap) return swap.playing;
     const el = mediaElementRef.current;
     return !!el && !el.paused;
-  }, []);
+  }, [swapping]);
 
   // The timeline's play button for the selection: pause while it plays,
   // otherwise play on from where it stopped, as a transcript row's button and
@@ -1271,30 +1296,35 @@ export const useMediaOperations = () => {
     else playRangeFromHere(selection);
   }, [selection, playingSelection, playingNow, pausePlayback, playRangeFromHere]);
 
-  // A play or a pause asked for while the element takes another source of
-  // this recording (the whole file in place of the link, or a renewed link)
-  // is done once that has loaded, from the place kept for it, as a click or a
-  // seek made then is. Before the first load there is nothing to go on from,
-  // and the ask is dropped.
-  const askWhileSwapping = useCallback(() => {
-    const resume = relinkRef.current.resume;
-    if (resume) resume.playing = !resume.playing;
-  }, []);
+  // Play on from the playhead.
+  const playOn = useCallback(() => {
+    const swap = swapping();
+    // Swallowed like every other play() here: a rejection is the browser's
+    // autoplay policy.
+    if (swap) swap.playing = true;
+    else
+      playableElement()
+        ?.play()
+        .catch(() => {});
+  }, [playableElement, swapping]);
 
   // Play from the playhead, or pause. Free playback (no range) never auto-stops.
   const togglePlayback = useCallback(() => {
-    const el = playableElement();
-    if (!el) {
-      askWhileSwapping();
-      return;
-    }
-    if (!el.paused) {
-      el.pause();
+    if (playingNow()) {
+      pausePlayback();
     } else {
       setPlayingSelection(null);
-      el.play().catch(() => {});
+      playOn();
     }
-  }, [playableElement, askWhileSwapping]);
+  }, [playingNow, pausePlayback, playOn]);
+
+  // The player's own Play button, which drives the element itself: true when
+  // the press was kept for a source on its way to the element.
+  const keepWhileSwapping = useCallback(() => {
+    if (!swapping()) return false;
+    togglePlayback();
+    return true;
+  }, [swapping, togglePlayback]);
 
   // Move playback by `delta` seconds, keeping it in the recording. Any range
   // being played is dropped: after a seek the user is listening freely.
@@ -2517,11 +2547,9 @@ export const useMediaOperations = () => {
         // Once per press: each repeat of a held key toggled again, so a long
         // press ended wherever the count left it.
         if (e.repeat) return;
-        const el = playableElement();
-        if (!el) return;
-        if (!el.paused) el.pause();
+        if (playingNow()) pausePlayback();
         else if (selection) playRangeFromHere(selection);
-        else el.play().catch(() => {});
+        else playOn();
         return;
       }
       const inDialog = !!e.target?.closest?.('[role="dialog"], [role="alertdialog"]');
@@ -2609,18 +2637,9 @@ export const useMediaOperations = () => {
       } else if (keys.is('media.playPause', e)) {
         // Space key to toggle playback, once per press, as Shift+Space.
         e.preventDefault();
-        const el = e.repeat ? null : playableElement();
-        if (el) {
-          if (!el.paused) {
-            el.pause();
-          } else {
-            // Swallowed like every other play() here: a rejection is the
-            // browser's autoplay policy, and this one runs from a keystroke.
-            el.play().catch(() => {});
-          }
-        } else if (!e.repeat) {
-          askWhileSwapping();
-        }
+        if (e.repeat) return;
+        if (playingNow()) pausePlayback();
+        else playOn();
       }
     };
     document.addEventListener('keydown', onKeyDown);
@@ -2629,8 +2648,9 @@ export const useMediaOperations = () => {
     selection,
     playRangeFromHere,
     seekBy,
-    playableElement,
-    askWhileSwapping,
+    playingNow,
+    pausePlayback,
+    playOn,
     readOnly,
     handleSplitSegment,
     handleMergeSegment,
@@ -2683,6 +2703,7 @@ export const useMediaOperations = () => {
     // Media state
     mediaElement,
     mediaReady,
+    mediaSwapping,
     moveTo,
     setCurrentTime,
     clock,
@@ -2735,6 +2756,7 @@ export const useMediaOperations = () => {
     pausePlayback,
     playingNow,
     togglePlayback,
+    keepWhileSwapping,
     seekBy,
 
     // Listening preferences

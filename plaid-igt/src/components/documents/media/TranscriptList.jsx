@@ -1622,16 +1622,10 @@ export const TranscriptList = memo(function TranscriptList({
   // The body spread into code points once, and every row's text cut from
   // that: `cpSlice` per row spread the whole body once per row.
   const sliceBody = useMemo(() => cpSlicer(body), [body]);
-  const {
-    clock,
-    isPlaying,
-    playingSelection,
-    selection,
-    segmentFocusRequest,
-    // The rows draw before the recording has loaded, and their play waits for
-    // it, as the player's transport does.
-    mediaReady: canPlay = false,
-  } = mediaOps;
+  const { clock, isPlaying, playingSelection, selection, segmentFocusRequest } = mediaOps;
+  // The rows draw before the recording has loaded, and their play waits for
+  // it, as the player's Play does.
+  const canPlay = !!(mediaOps.mediaReady || mediaOps.mediaSwapping);
   const readCurrentTime = useCallback(() => opsRef.current.getCurrentTime?.() ?? null, []);
 
   // Speech detection's proposals sit in this list among the real segments, in

@@ -208,6 +208,9 @@ test('Shift+Space in a row pauses and plays on from there; only a finished segme
   await openMedia(page);
   const row = page.getByLabel('Segment 1 text');
   await expect(row).toHaveValue('hello there friend', { timeout: 15000 });
+  // The rows are drawn before the recording has loaded, and a play asked for
+  // before then is dropped. The row's play button waits for it too.
+  await expect(page.getByRole('button', { name: 'Play segment' })).toBeEnabled({ timeout: 15000 });
   const state = () =>
     page.evaluate(() => {
       const el = document.querySelector('audio, video');
@@ -226,9 +229,17 @@ test('Shift+Space in a row pauses and plays on from there; only a finished segme
   // Pause mid-segment, then the chord again at once: playback goes on from
   // where it stopped, never back to the start. The chord comes before the
   // page has drawn the pause, as a quick hand's does.
+  // The first pause is when the player takes the whole recording in place of
+  // the link, and its time is 0 until it has loaded it, so where it stopped is
+  // read as it stops.
+  await page.evaluate(() => {
+    const el = document.querySelector('audio, video');
+    const stopped = () => (window.__pausedAt = el.currentTime);
+    el.addEventListener('pause', stopped, { once: true, capture: true });
+  });
   await row.press('Shift+Space');
   await expect.poll(paused).toBe(true);
-  const { t: pausedAt } = await state();
+  const pausedAt = await page.evaluate(() => window.__pausedAt);
   expect(pausedAt).toBeLessThan(4);
   await row.press('Shift+Space');
   await expect.poll(paused).toBe(false);

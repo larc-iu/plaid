@@ -85,6 +85,7 @@ export const MediaPlayer = memo(function MediaPlayer({
     handleVolumeChange: onVolumeChange,
     setMediaElement: onMediaElementReady,
     mediaReady: ready,
+    mediaSwapping: swapping = false,
     handleMediaLoaded: onMediaLoaded,
     handleSeek: onSeek,
     handleDeleteMedia: onDeleteMedia,
@@ -144,6 +145,9 @@ export const MediaPlayer = memo(function MediaPlayer({
   );
 
   const togglePlayback = async () => {
+    // While the element takes another source of the recording, the tab keeps
+    // what is asked for until it has loaded.
+    if (mediaOps.keepWhileSwapping?.()) return;
     if (mediaRef.current) {
       try {
         // The element, not `isPlaying`, which is drawn after its events.
@@ -307,7 +311,7 @@ export const MediaPlayer = memo(function MediaPlayer({
               size="icon"
               className="h-9 w-9 shrink-0 rounded-full"
               onClick={togglePlayback}
-              disabled={!ready}
+              disabled={!ready && !swapping}
               aria-label={isPlaying ? t('Pause') : t('Play')}
             >
               {isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}

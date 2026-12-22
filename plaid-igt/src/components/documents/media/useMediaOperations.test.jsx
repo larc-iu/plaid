@@ -672,6 +672,67 @@ describe('useMediaOperations: playing from the whole file', () => {
     await h.unmount();
   });
 
+  // A quick hand's second Shift+Space, or a click on a row's play button, in
+  // the moment the file goes to the element was dropped (media-ui.spec.js
+  // failed on it now and then).
+  it('plays a stretch once the file has loaded when it was asked for while the element took it', async () => {
+    const h = await mountMedia();
+    const el = element({ currentTime: 6 });
+    await loadRecording(h, el);
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+    });
+    expect(h.api.mediaReady).toBe(false);
+    expect(h.api.mediaSwapping).toBe(true);
+    // On from the place kept, which is inside the stretch.
+    await h.step(() => h.api.playRangeFromHere({ start: 5, end: 9, id: 's-1' }));
+    expect(h.api.playingNow()).toBe(true);
+    expect(el.play).not.toHaveBeenCalled();
+    el.currentTime = 0;
+    await h.step(() => h.api.handleMediaLoaded(h.api.authenticatedMediaUrl));
+    expect(h.api.mediaSwapping).toBe(false);
+    expect(el.currentTime).toBe(6);
+    expect(el.play).toHaveBeenCalledTimes(1);
+    expect(h.api.playingSelection).toEqual({ start: 5, end: 9, id: 's-1' });
+    await h.unmount();
+  });
+
+  it('goes to the start of a stretch asked for while the element took the file, and a pause takes it back', async () => {
+    const h = await mountMedia();
+    const el = element({ currentTime: 6 });
+    await loadRecording(h, el);
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+    });
+    await h.step(() => h.api.playRange({ start: 20, end: 25 }));
+    await h.step(() => h.api.pausePlayback());
+    expect(h.api.playingNow()).toBe(false);
+    el.currentTime = 0;
+    await h.step(() => h.api.handleMediaLoaded(h.api.authenticatedMediaUrl));
+    expect(el.currentTime).toBe(20);
+    expect(el.play).not.toHaveBeenCalled();
+    await h.unmount();
+  });
+
+  it('leaves an element played again before its pause was told to its next pause', async () => {
+    const h = await mountMedia();
+    const el = element({ paused: false });
+    await loadRecording(h, el);
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+    });
+    // Paused and played again: the pause is told while it plays.
+    await h.step(() => el.dispatchEvent(new Event('pause')));
+    expect(h.api.authenticatedMediaUrl).toBe('link:a');
+    el.paused = true;
+    await h.step(() => el.dispatchEvent(new Event('pause')));
+    expect(h.api.authenticatedMediaUrl).toMatch(/^blob:/);
+    await h.unmount();
+  });
+
   it('keeps a click made while the element takes the file, and takes none before its first load', async () => {
     const h = await mountMedia();
     // No file read yet: nothing moves.
