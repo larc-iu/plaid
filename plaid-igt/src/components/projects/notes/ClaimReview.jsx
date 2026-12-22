@@ -1,20 +1,30 @@
 import { Check } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { fullDate } from '@ui/lib/formatTime.js';
-import { t, tc } from '@ui/lib/i18n.js';
-
-const shown = (count) => (count === null ? t('no count') : count.toLocaleString());
+import { t } from '@ui/lib/i18n.js';
 
 const CHANGE = {
   claim: () => t('Claim edited'),
   added: ({ handle }) => t('{handle}: added', { handle }),
   deleted: ({ handle }) => t('{handle}: deleted', { handle }),
   pattern: ({ handle }) => t('{handle}: pattern edited', { handle }),
-  count: ({ handle, was, now }) =>
-    t('{handle}: was {was}, now {now}', { handle, was: shown(was), now: shown(now) }),
+  // null is a pattern that could not be read.
+  count: ({ handle, was, now }) => {
+    if (now === null) {
+      return t('{handle}: was {was}, now an error', { handle, was: was.toLocaleString() });
+    }
+    if (was === null) {
+      return t('{handle}: was an error, now {now}', { handle, now: now.toLocaleString() });
+    }
+    return t('{handle}: was {was}, now {now}', {
+      handle,
+      was: was.toLocaleString(),
+      now: now.toLocaleString(),
+    });
+  },
 };
 
-/** The Check button of a claim, or the date it was checked. `onCheck` is null
+/** The Mark as checked button of a claim, or the date it was checked. `onCheck` is null
  * while a count is not known. */
 export const ReviewState = ({ claim, review, onCheck }) =>
   review.state === 'unchecked' || review.state === 'changed' ? (
@@ -25,7 +35,7 @@ export const ReviewState = ({ claim, review, onCheck }) =>
       disabled={!onCheck || !claim.claim.trim()}
       onClick={onCheck}
     >
-      {tc('claim', 'Check')}
+      {t('Mark as checked')}
     </Button>
   ) : (
     <span className="flex items-center gap-1 px-1 text-xs text-muted-foreground" data-checked>

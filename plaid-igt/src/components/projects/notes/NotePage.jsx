@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Plus } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
@@ -18,6 +18,7 @@ import { Evidence } from './Evidence.jsx';
 import { NoteFiles } from './NoteFiles.jsx';
 import { NoteProblem } from './NoteProblem.jsx';
 import { MoveDialog } from './MoveDialog.jsx';
+import { addSearchId, openerOf } from './noteFocus.js';
 import { LOOSE, addClaim, moveExample, moveSearch, searchesOf } from './noteModel.js';
 import { copyClaims, noteFields } from './noteCopy.js';
 import { fillHandles, handleReader, handlesIn } from './noteHandles.js';
@@ -58,14 +59,20 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
     (pattern) => patternError(client, project, layerInfo, pattern),
     [client, project, layerInfo],
   );
-  // Opening another part to write leaves the one open now.
+  // Opening another part to write leaves the one open now. Closing one goes
+  // back to the button that opened it.
+  const opener = useRef(null);
   const edit = useCallback(
     async (next) => {
       if (next && editing && !(await guard())) return;
+      opener.current = !next && editing ? openerOf(editing) : null;
       setEditing(next);
     },
     [editing, guard],
   );
+  useEffect(() => {
+    if (!editing && opener.current) document.getElementById(opener.current)?.focus();
+  }, [editing]);
 
   const { countFor } = counts;
   const readHandle = useMemo(() => handleReader(searches, countFor), [searches, countFor]);
@@ -239,7 +246,12 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
         <Evidence at={LOOSE} place={loose} page={page} />
         {!(editing?.at === LOOSE && editing.id === null) && (
           <div>
-            <Button variant="outline" size="sm" onClick={() => edit({ at: LOOSE, id: null })}>
+            <Button
+              id={addSearchId(LOOSE)}
+              variant="outline"
+              size="sm"
+              onClick={() => edit({ at: LOOSE, id: null })}
+            >
               <Plus className="h-3.5 w-3.5" />
               {t('Add search')}
             </Button>

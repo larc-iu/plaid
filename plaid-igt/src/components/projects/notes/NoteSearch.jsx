@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronDown, CornerUpLeft, Loader2, Pencil, Search, Trash2 } from 'lucide-react';
+import { ChevronDown, Loader2, Pencil, Search, Trash2 } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { cn } from '@ui/lib/utils';
 import { t } from '@ui/lib/i18n.js';
 import { humanizeError } from '@/utils/feedback';
 import { SearchPatternError } from '@/search/index.js';
 import { highlightPattern } from '@/components/projects/search/patternSyntax.js';
+import { editId } from './noteFocus.js';
 import { roleLabel } from './noteModel.js';
 import { SearchResults } from './SearchResults.jsx';
 
@@ -28,6 +29,17 @@ export const IconButton = ({ icon: Icon, label, className, ...props }) => (
     {...props}
   >
     <Icon className="h-3.5 w-3.5" />
+  </Button>
+);
+
+export const MoveButton = ({ onClick }) => (
+  <Button
+    variant="ghost"
+    size="sm"
+    className="h-7 px-2 text-xs text-muted-foreground"
+    onClick={onClick}
+  >
+    {t('Move to claim')}
   </Button>
 );
 
@@ -60,7 +72,7 @@ export const NoteSearch = ({ search, count, onRetry, onEdit, onDelete, onMove, .
             {t(roleLabel(search.role))}
           </span>
         )}
-        <div className="min-w-0 flex-1 pt-0.5">
+        <div className={cn('min-w-0 flex-1', search.label ? 'pt-0.5' : 'pt-1')}>
           {search.label && (
             <p dir="auto" className="text-sm">
               {search.label}
@@ -83,7 +95,7 @@ export const NoteSearch = ({ search, count, onRetry, onEdit, onDelete, onMove, .
             <Button
               variant="ghost"
               size="sm"
-              className="h-7 px-2 text-sm tabular-nums"
+              className="h-7 px-2 text-sm tabular-nums disabled:opacity-100"
               aria-expanded={open && known}
               aria-label={known ? undefined : t('Counting…')}
               disabled={!known || count.total === 0}
@@ -91,7 +103,7 @@ export const NoteSearch = ({ search, count, onRetry, onEdit, onDelete, onMove, .
               data-count
             >
               {known ? countText(count) : <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {known && (
+              {known && count.total > 0 && (
                 <ChevronDown
                   className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')}
                 />
@@ -107,8 +119,8 @@ export const NoteSearch = ({ search, count, onRetry, onEdit, onDelete, onMove, .
               <Search className="h-3.5 w-3.5" />
             </Link>
           </Button>
-          {onMove && <IconButton icon={CornerUpLeft} label={t('Move to claim')} onClick={onMove} />}
-          <IconButton icon={Pencil} label={t('Edit')} onClick={onEdit} />
+          {onMove && <MoveButton onClick={onMove} />}
+          <IconButton id={editId(search.id)} icon={Pencil} label={t('Edit')} onClick={onEdit} />
           <IconButton
             icon={Trash2}
             label={t('Delete')}

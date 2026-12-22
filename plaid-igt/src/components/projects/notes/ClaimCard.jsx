@@ -15,6 +15,7 @@ import { ReviewChanges, ReviewState } from './ClaimReview.jsx';
 import { CopyMenu } from './CopyMenu.jsx';
 import { Evidence, PartHeading } from './Evidence.jsx';
 import { NoteArgument } from './NoteArgument.jsx';
+import { addSearchId, argumentId } from './noteFocus.js';
 import { changeClaim, moveClaim, removeClaim } from './noteModel.js';
 import { checkOf, reviewOf } from './noteReview.js';
 
@@ -106,6 +107,7 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
         <section className="flex flex-col gap-1">
           <PartHeading>{t('Argument')}</PartHeading>
           <NoteArgument
+            id={argumentId(id)}
             value={claim.argument}
             writing={writing}
             read={page.readHandle}
@@ -116,13 +118,19 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
       )}
       <div className="flex flex-wrap gap-2">
         {!adding && (
-          <Button variant="outline" size="sm" onClick={() => setEditing({ at: id, id: null })}>
+          <Button
+            id={addSearchId(id)}
+            variant="outline"
+            size="sm"
+            onClick={() => setEditing({ at: id, id: null })}
+          >
             <Plus className="h-3.5 w-3.5" />
             {t('Add search')}
           </Button>
         )}
         {!claim.argument && !writing && (
           <Button
+            id={argumentId(id)}
             variant="outline"
             size="sm"
             onClick={() => setEditing({ at: id, argument: true })}

@@ -18,7 +18,7 @@ const GuidelineEditor = lazyNamed(
 // A handle by what it stands for: its count, underlined as a number that moves
 // with the texts, or the handle as typed.
 const HANDLE_CLASS = {
-  ok: 'underline decoration-muted-foreground decoration-dotted underline-offset-4',
+  ok: 'underline decoration-muted-foreground/60 underline-offset-4',
   loading: 'text-muted-foreground',
   gone: 'text-destructive',
   error: 'text-destructive',
@@ -27,8 +27,9 @@ const handleTitle = (state, handle) =>
   ({ ok: handle, gone: t('No search {handle}', { handle }), error: t('No count') })[state];
 
 /** A claim's argument, read or written. Typing is kept as it is made. `read`
- * answers what a handle in it stands for (handleReader). */
-export const NoteArgument = ({ value, writing, read, onWrite, onChange }) => {
+ * answers what a handle in it stands for (handleReader), and `id` is the edit
+ * button's. */
+export const NoteArgument = ({ id, value, writing, read, onWrite, onChange }) => {
   const markText = useCallback(
     (text) =>
       handleParts(text)?.map((part) => {
@@ -46,14 +47,14 @@ export const NoteArgument = ({ value, writing, read, onWrite, onChange }) => {
     return (
       <div className="flex flex-col gap-2">
         <Suspended>
-          <GuidelineEditor value={value} onChange={onChange} compact />
+          <GuidelineEditor value={value} onChange={onChange} compact autoFocus />
         </Suspended>
         <div className="flex items-center gap-3">
           <Button size="sm" onClick={() => onWrite(false)}>
             {t('Done')}
           </Button>
           <span className="text-xs text-muted-foreground">
-            {tx('{handle} shows the count of q1', { handle: <code>{'{q1}'}</code> })}
+            {tx('{handle}: count of q1', { handle: <code>{'{q1}'}</code> })}
           </span>
         </div>
       </div>
@@ -66,7 +67,7 @@ export const NoteArgument = ({ value, writing, read, onWrite, onChange }) => {
           {value}
         </SafeMarkdown>
       </div>
-      <IconButton icon={Pencil} label={t('Edit')} onClick={() => onWrite(true)} />
+      <IconButton id={id} icon={Pencil} label={t('Edit')} onClick={() => onWrite(true)} />
     </div>
   );
 };

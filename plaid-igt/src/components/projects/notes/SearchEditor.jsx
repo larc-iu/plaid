@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@ui/components/ui/button';
 import { Input } from '@ui/components/ui/input';
 import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
@@ -30,10 +30,20 @@ export const SearchEditor = ({ search = null, loose, layerInfo, check, onSave, o
   const [pattern, setPattern] = useState(search?.pattern ?? '');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const typed = pattern !== (search?.pattern ?? '') || label !== (search?.label ?? '');
+  const typed =
+    pattern !== (search?.pattern ?? '') ||
+    label !== (search?.label ?? '') ||
+    (search && !loose && role !== search.role);
   useUnsavedDraft(typed ? t('The search you have typed') : null, null, {
-    one: t('The search you have typed is not saved. Leaving loses it.'),
+    one: t('The search is not saved.'),
   });
+
+  const box = useRef(null);
+  useEffect(() => {
+    const field = box.current.querySelector('textarea');
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  }, []);
 
   const edit = (value) => {
     setPattern(value);
@@ -55,12 +65,15 @@ export const SearchEditor = ({ search = null, loose, layerInfo, check, onSave, o
 
   return (
     <div className="flex flex-col gap-3 rounded-md border bg-muted/30 p-3" data-search-editor>
-      {!loose && (
-        <div>
-          <RoleChoice value={role} onChange={setRole} />
+      {(search || !loose) && (
+        <div className="flex items-center gap-3">
+          {search && (
+            <span className="font-mono text-xs text-muted-foreground">{search.handle}</span>
+          )}
+          {!loose && <RoleChoice value={role} onChange={setRole} />}
         </div>
       )}
-      <div className="flex flex-col gap-2">
+      <div ref={box} className="flex flex-col gap-2">
         <PatternField value={pattern} onChange={edit} onRun={save} />
         {error && <PatternError error={error} />}
       </div>

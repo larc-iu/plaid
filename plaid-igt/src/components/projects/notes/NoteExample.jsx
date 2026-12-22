@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, CornerUpLeft, PinOff } from 'lucide-react';
+import { ArrowDown, ArrowUp, PinOff } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { t } from '@ui/lib/i18n.js';
 import { roleLabel } from './noteModel.js';
 import { matchedIn, sentenceOf } from './noteSearches.js';
-import { IconButton } from './NoteSearch.jsx';
+import { IconButton, MoveButton } from './NoteSearch.jsx';
 import { SentenceLine } from './SentenceLine.jsx';
 
 /**
@@ -107,7 +107,7 @@ export const NoteExample = ({
             />
           </>
         )}
-        {onMove && <IconButton icon={CornerUpLeft} label={t('Move to claim')} onClick={onMove} />}
+        {onMove && <MoveButton onClick={onMove} />}
         {row === null ? (
           <Button variant="outline" size="sm" className="h-7" onClick={onUnpin}>
             {t('Remove')}

@@ -47,7 +47,7 @@ export const InterlinearSentence = ({ sentence, fields, matched }) => {
   const dir = detectDirection(cells.map((c) => c.surface).join(' '));
   return (
     <div className="flex min-w-0 flex-col gap-1 text-sm">
-      <div dir={dir} className="flex flex-wrap gap-x-3 gap-y-1.5">
+      <div dir={dir} className="flex w-fit max-w-full flex-wrap gap-x-3 gap-y-1.5">
         {cells.map((c, i) => (
           <span key={i} className="max-w-full">
             <Line>
