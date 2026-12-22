@@ -65,7 +65,7 @@ On your profile you set a display name and a picture, change your password, and 
 The editor has a few levels you move between:
 
 * **Projects**: the list of all projects you can access. This is your home screen after signing in.
-* **Documents**: the texts inside one project. Beside the document list sit the project's own tabs: **Search**, **Guidelines**, **Assistant** (when an assistant is running), **Jobs**, **Models** (when the server trains models), and **Export** for everyone, and **Bulk Edit**, **Validation**, **Activity**, and **Settings** for maintainers.
+* **Documents**: the texts inside one project. Beside the document list sit the project's own tabs: **Search**, **Guidelines**, **Grammar notes**, **Assistant** (when an assistant is running), **Jobs**, **Models** (when the server trains models), and **Export** for everyone, and **Bulk Edit**, **Validation**, **Activity**, and **Settings** for maintainers.
 * **A document's tabs**: **Baseline**, **Media**, **Tokenize**, **Analyze**, **Comments**, **Export**, and **Details**, switched at the top of an open document.
 
 The **Vocabularies** link in the header leads to the vocabularies (see <<_vocabularies>>), and **Guide** opens this document.
@@ -1325,6 +1325,53 @@ When it changes a guideline that already exists, the card shows the passage it i
 
 Every change to a guideline is recorded in the project's Activity, with who made it and when.
 Guidelines travel in the Plaid IGT archive and come back on import, so a project handed to somebody else arrives with the conventions it was annotated under.
+
+= Grammar notes
+
+The **Grammar notes** tab, under **More**, holds claims about the grammar with their evidence.
+Notes are private: each person sees only their own, and nothing of them is written to the project or its exports.
+Anyone who can open the project can keep notes.
+
+A note has a title and any number of claims.
+Changes are saved as they are made.
+
+== Claims and searches
+
+A claim is a sentence or two of plain text.
+**Add search** puts a search under it, written as a pattern (see <<_search_patterns>>) and given a role:
+
+* **Evidence** finds what supports the claim.
+* **Counterexample** finds what speaks against it.
+* **Not annotated** finds data that cannot decide it, such as words with no part of speech.
+
+Each search has a handle (`q1`, `q2`) that is unique in the note and is not used again after the search is deleted.
+Its count is the number of results in the project now, read each time the note is opened.
+Clicking the count shows the sentences found, with the matches highlighted, and the magnifying glass opens the same pattern in the Search tab.
+
+A pattern the project can no longer read, for instance because a field was renamed, shows its error in place of the count.
+
+== Examples
+
+**Pin** keeps a sentence as an example of the claim, marked with the role of its search.
+An example always shows the sentence as it is now.
+It says so when its search no longer finds it, and when the sentence no longer exists.
+
+== Argument
+
+**Add argument** opens the editor guidelines are written in.
+
+== Loose evidence
+
+Searches and examples that belong to no claim yet go under **Loose evidence**, without a role.
+**Move to claim** puts one under a claim and gives it a role.
+A search takes its pinned examples with it.
+
+== Copying a note
+
+**Copy** at the top of a note copies all its claims, and the copy button of a claim copies that claim alone.
+The formats are plain text and LaTeX (gb4e or ExPex).
+Examples are numbered and written as <<_copying_a_sentence>> writes them.
+Searches and loose evidence are not copied.
 
 = History
 
