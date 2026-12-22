@@ -629,6 +629,14 @@ export const chrome = {
               },
               (m) => t('{enter} or {tab} to the next cell, {shift}+ to the previous', m),
             ),
+            ...(ctx.sentFields.length
+              ? [
+                  tlit(
+                    { enter: cap('Enter') }, // i18n-ignore: a key's name
+                    (m) => t('{enter} in a sentence field to save it and leave it', m),
+                  ),
+                ]
+              : []),
             tlit({ up: cap('↑'), down: cap('↓') }, (m) =>
               t('{up} {down} the row above or below', m),
             ),

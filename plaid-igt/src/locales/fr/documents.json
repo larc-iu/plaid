@@ -365,6 +365,7 @@
   "{key} to discard its proposal": "{key} pour en écarter la proposition",
   "{prev} {next} the previous / next proposal": "{prev} {next} la proposition précédente / suivante",
   "Grid": "Grille",
+  "{enter} in a sentence field to save it and leave it": "{enter} dans un champ de phrase pour l’enregistrer et le quitter",
   "{enter} or {tab} to the next cell, {shift}+ to the previous": "{enter} ou {tab} vers la cellule suivante, {shift}+ vers la précédente",
   "{up} {down} the row above or below": "{up} {down} la ligne au-dessus ou en dessous",
   "{left} {right} along the row, from the ends of a value": "{left} {right} le long de la ligne, depuis les bords d’une valeur",
