@@ -506,18 +506,20 @@ export const TagsetsManager = ({
                     </Notice>
                   )}
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {tx('<mono>{sample}</mono> is checked as {parts}', {
-                      sample: SAMPLE,
-                      mono,
-                      parts: preview.map((p, i) => (
-                        <span key={i}>
-                          {i > 0 && ' + '}
-                          <span className="rounded-sm bg-background px-1 font-mono">
-                            {p.text || t('(empty)')}
-                          </span>
-                        </span>
-                      )),
-                    })}
+                    {preview.length > 1
+                      ? tx('<mono>{sample}</mono> is checked as {parts}', {
+                          sample: SAMPLE,
+                          mono,
+                          parts: preview.map((p, i) => (
+                            <span key={i}>
+                              {i > 0 && ' + '}
+                              <span className="rounded-sm bg-background px-1 font-mono">
+                                {p.text || t('(empty)')}
+                              </span>
+                            </span>
+                          )),
+                        })
+                      : tx('<mono>{sample}</mono> is checked as one tag', { sample: SAMPLE, mono })}
                   </p>
                 </div>
 
