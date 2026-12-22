@@ -1188,7 +1188,7 @@ These assume fields named Gloss, POS and Translation:
 A list under the caret completes the pattern as you type:
 
 * After `[`, `&` or `|`, the fields of the word, morpheme, or sentence.
-* After `=` or `!=`, the values the field has in the project, the most frequent first, each with its count. Typing narrows them to those with that text anywhere in them, with or without the opening quote. The list shows 50 at a time and says how many more there are.
+* After `=` or `!=`, the values the field has in the project, the most frequent first, each with its count. Typing narrows them to those with that text anywhere in them, with or without the opening quote, and puts a value that is exactly that text first. The list shows 50 at a time and says how many more there are.
 * Where a word, morpheme, or sentence can start, `s`, `w` and `m`.
 * After `.prov =`, the five states. After `count by` and in `where`, the names given with `@` and their fields, and the fields of documents.
 

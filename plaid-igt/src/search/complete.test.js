@@ -142,6 +142,19 @@ describe('the values offered', () => {
     expect(typing('NEG').shown.map((o) => o.text)).toEqual(['-NEG', 'neg.x']);
     expect(typing('לו').shown.map((o) => o.insert)).toEqual(['"שלום"']);
   });
+  it('puts the value that is exactly what is typed first, whatever the cap', () => {
+    const forms = ['Ka', 'kaba', 'ka', 'e\u0301', 'E\u0301'].map((value, i) =>
+      valueOption({ value, count: 80 - i }),
+    );
+    const first = (typed, cap = 50) =>
+      narrowed({ typed, values: {} }, forms, cap).shown.map((o) => o.text);
+    expect(first('ka')).toEqual(['ka', 'Ka', 'kaba']);
+    expect(first('ka', 1)).toEqual(['ka']);
+    expect(first('Ka')).toEqual(['Ka', 'kaba', 'ka']);
+    expect(first('KA')).toEqual(['Ka', 'kaba', 'ka']);
+    // The same text spelled another way is the same value to a search.
+    expect(first('\u00c9')).toEqual(['E\u0301', 'e\u0301']);
+  });
   it('writes a value with its quotes and escapes', () => {
     expect(typing('say').shown[0].insert).toBe('"say \\"no\\"\\\\"');
   });

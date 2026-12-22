@@ -250,14 +250,20 @@ export const valueOption = ({ value, count }) => ({ text: value, insert: quote(v
 /**
  * The options that go on from what is typed: a word of the pattern by its
  * start, a value by any part of it, both whatever the case and in the order
- * given. At most `cap`, `more` the number left out. None when the only one is
- * there already.
+ * given, but for a value that is just what is typed, which comes first. At
+ * most `cap`, `more` the number left out. None when the only one is there
+ * already.
  */
 export function narrowed(completion, options, cap) {
   const typed = fold(completion.typed);
   const fits = options.filter(({ text }) =>
     completion.values ? fold(text).includes(typed) : fold(text).startsWith(typed),
   );
+  if (completion.values) {
+    // Stable, so the others keep their order.
+    const other = ({ text }) => text.normalize('NFC') !== completion.typed.normalize('NFC');
+    fits.sort((a, b) => other(a) - other(b));
+  }
   const done = !completion.values && fits.length === 1 && fits[0].insert === completion.typed;
   return done
     ? { shown: [], more: 0 }
