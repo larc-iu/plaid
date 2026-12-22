@@ -90,4 +90,27 @@ describe('the book of notes', () => {
     await vi.runAllTimersAsync();
     expect(at.held.size).toBe(0);
   });
+
+  it('attaches a file and takes it away, text and all', async () => {
+    const at = await setup();
+    const id = at.book.create();
+    await at.book.attach(id, { id: 'f', name: 'a.txt', bytes: 2, parts: ['a', 'b'] });
+    await vi.runAllTimersAsync();
+    expect(at.book.note(id).files).toEqual([{ id: 'f', name: 'a.txt', bytes: 2, chunks: 2 }]);
+    expect(at.held.size).toBe(3);
+    at.book.detach(id, 'f');
+    await vi.runAllTimersAsync();
+    expect(at.book.note(id).files).toEqual([]);
+    expect(at.held.size).toBe(1);
+  });
+
+  it('keeps no text of a file whose note was deleted meanwhile', async () => {
+    const at = await setup();
+    const id = at.book.create();
+    const attaching = at.book.attach(id, { id: 'f', name: 'a.txt', bytes: 1, parts: ['a'] });
+    at.book.remove(id);
+    await attaching;
+    await vi.runAllTimersAsync();
+    expect(at.held.size).toBe(0);
+  });
 });

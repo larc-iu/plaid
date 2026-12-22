@@ -182,3 +182,11 @@ export const moveExample = (note, sentence, claimId, role) => {
 /** The role an example is marked with, or null for a loose one. */
 export const exampleRole = (place, example) =>
   place.searches.find((s) => s.id === example.search)?.role ?? example.role ?? null;
+
+// ---- files -----------------------------------------------------------------
+
+export const addFile = (note, file) => ({ ...note, files: [...note.files, file] });
+export const removeFile = (note, id) => ({
+  ...note,
+  files: note.files.filter((f) => f.id !== id),
+});

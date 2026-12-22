@@ -32,4 +32,33 @@ describe('the store of grammar notes', () => {
     await store.remove(note.id);
     expect(held.size).toBe(0);
   });
+
+  it('keeps a file in parts beside its note, and deletes them with it', async () => {
+    const { client, held } = fakeUserData();
+    const store = notesStore(client, 'ann', 'p1');
+    const [note, other] = [newNote(), newNote()];
+    for (const n of [note, other]) {
+      await store.save(n);
+      await store.saveFile(n.id, { id: 'f1', parts: ['a', 'b'] });
+    }
+    const at = `ann igt:grammar-note:p1:file:${note.id}:f1:part:`;
+    expect([held.get(`${at}0`), held.get(`${at}1`)]).toEqual(['a', 'b']);
+    await store.remove(note.id);
+    expect([...held.keys()].filter((k) => k.includes(note.id))).toEqual([]);
+    expect(held.size).toBe(3);
+    await store.removeFile(other.id, 'f1');
+    expect(held.size).toBe(1);
+  });
+
+  it('leaves no part of a file that could not be kept whole', async () => {
+    const { client, held } = fakeUserData();
+    const put = client.userData.put;
+    client.userData.put = async (user, key, value) => {
+      if (key.endsWith(':1')) throw new Error('full');
+      return put(user, key, value);
+    };
+    const store = notesStore(client, 'ann', 'p1');
+    await expect(store.saveFile('n', { id: 'f', parts: ['a', 'b'] })).rejects.toThrow('full');
+    expect(held.size).toBe(0);
+  });
 });

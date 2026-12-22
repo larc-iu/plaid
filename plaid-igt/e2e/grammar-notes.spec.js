@@ -355,6 +355,42 @@ test('a checked claim shows what has changed since', async ({ page }) => {
   }
 });
 
+test('a file is kept with its note, and goes with it', async ({ page }) => {
+  const parts = async () =>
+    (
+      await client.userData.list('a@b.com', {
+        prefix: `igt:grammar-note:${corpus.projectId}:file:`,
+        includeValues: true,
+      })
+    ).map((e) => e.value);
+  await seedAuth(page);
+  await newNote(page, 'Reading', 'A claim.');
+  const files = page.locator('[data-files]');
+  await files.locator('input[type="file"]').setInputFiles([
+    { name: 'questionnaire.txt', mimeType: 'text/plain', buffer: Buffer.from('Who came?') },
+    { name: 'recording.wav', mimeType: 'audio/wav', buffer: Buffer.from('x') },
+    { name: 'style.md', mimeType: 'text/markdown', buffer: Buffer.from('# Glosses') },
+  ]);
+  await expect(page.getByText(/recording\.wav is not a kind/).first()).toBeVisible();
+  await expect(files.getByRole('listitem')).toHaveText([
+    'questionnaire.txt9 bytes',
+    'style.md9 bytes',
+  ]);
+  await saved(page);
+  expect((await parts()).sort()).toEqual(['# Glosses', 'Who came?']);
+  await page.reload();
+  await expect(files.getByRole('listitem')).toHaveCount(2);
+
+  await files.getByRole('button', { name: 'Remove questionnaire.txt' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(files.getByRole('listitem')).toHaveCount(1);
+  await expect.poll(parts).toEqual(['# Glosses']);
+
+  await page.getByRole('button', { name: 'Delete', exact: true }).first().click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  await expect.poll(parts).toEqual([]);
+});
+
 test('a reader keeps notes too, and nobody sees another person’s', async ({ page }) => {
   const { token } = await PlaidClient.login(CORE, READER.email, READER.password);
   await seedAuth(page);

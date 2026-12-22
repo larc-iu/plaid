@@ -10,7 +10,7 @@ import { humanizeError, isUnknownOutcome } from '@ui/lib/errors.js';
 import { notifyError } from '@ui/lib/notify.js';
 import { WriteQueue } from '@ui/domain/WriteQueue.js';
 import { t } from '@ui/lib/i18n.js';
-import { newNote } from './noteModel.js';
+import { addFile, newNote, removeFile } from './noteModel.js';
 import { notesStore } from './notesStore.js';
 
 const WRITE_AFTER_MS = 600;
@@ -124,6 +124,24 @@ export class NoteBook {
       );
     }
     this._changed();
+  }
+
+  /** Keep a file with a note: its text first, then its place in the note. */
+  async attach(id, { parts, ...file }) {
+    await this._store.saveFile(id, { id: file.id, parts });
+    if (this.note(id)) this.change(id, (n) => addFile(n, { ...file, chunks: parts.length }));
+    else await this._store.removeFile(id, file.id);
+  }
+
+  /** Take a file from a note: its place in the note first, then its text. */
+  detach(id, fileId) {
+    this.change(id, (n) => removeFile(n, fileId));
+    this.flush();
+    this._writes.push(() => this._store.removeFile(id, fileId), {
+      shown: false,
+      resendWhenBack: isUnknownOutcome,
+      refused: (err) => notifyError(humanizeError(err, t('Failed to delete the file.'))),
+    });
   }
 
   remove(id) {

@@ -15,6 +15,7 @@ import { t } from '@ui/lib/i18n.js';
 import { ClaimCard } from './ClaimCard.jsx';
 import { CopyMenu } from './CopyMenu.jsx';
 import { Evidence } from './Evidence.jsx';
+import { NoteFiles } from './NoteFiles.jsx';
 import { MoveDialog } from './MoveDialog.jsx';
 import { LOOSE, addClaim, moveExample, moveSearch, searchesOf } from './noteModel.js';
 import { copyClaims, noteFields } from './noteCopy.js';
@@ -145,7 +146,7 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
             )}
           />
           <CopyMenu
-            disabled={counting(note.claims)}
+            disabled={!note.claims.length || counting(note.claims)}
             label={t('Copy note')}
             onCopy={(f) => copy(note.claims, f, note.title)}
           />
@@ -191,6 +192,8 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
           </div>
         )}
       </section>
+
+      <NoteFiles note={note} book={book} client={client} />
 
       {moving && (
         <MoveDialog

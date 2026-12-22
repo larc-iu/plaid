@@ -61,9 +61,11 @@ export const NoteArgument = ({ value, writing, read, onWrite, onChange }) => {
   }
   return (
     <div className="flex items-start gap-3">
-      <SafeMarkdown className="min-w-0 max-w-3xl flex-1" markText={markText}>
-        {value}
-      </SafeMarkdown>
+      <div className="min-w-0 flex-1">
+        <SafeMarkdown className="max-w-3xl" markText={markText}>
+          {value}
+        </SafeMarkdown>
+      </div>
       <IconButton icon={Pencil} label={t('Edit')} onClick={() => onWrite(true)} />
     </div>
   );

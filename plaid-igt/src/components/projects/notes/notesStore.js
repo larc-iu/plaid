@@ -3,7 +3,9 @@
 //
 // Each person's notes are in core's per-person store (`userData`), one value a
 // note under `igt:grammar-note:<project id>:<note id>`. The write is whole, and
-// the last one wins.
+// the last one wins. The text of a file of a note is beside it, in parts that
+// each fit one value, under
+// `igt:grammar-note:<project id>:file:<note id>:<file id>:part:<n>`.
 
 import { statusOf } from '@ui/lib/errors.js';
 
@@ -24,6 +26,11 @@ const deleted = async (promise) => {
 
 export const notesStore = (client, userId, projectId) => {
   const prefix = `igt:grammar-note:${projectId}:`;
+  const filesOf = (noteId) => `${prefix}file:${noteId}:`;
+  const removeUnder = async (under) => {
+    const entries = await client.userData.list(userId, { prefix: under });
+    for (const { key } of entries) await deleted(client.userData.delete(userId, key));
+  };
   return {
     /** Every note of this person in this project. */
     async list() {
@@ -40,8 +47,28 @@ export const notesStore = (client, userId, projectId) => {
       await client.userData.put(userId, `${prefix}${id}`, value);
     },
 
+    /** Delete a note and its files, the files first, so that none is left with
+     * no note to reach it by. */
     async remove(id) {
+      await removeUnder(filesOf(id));
       await deleted(client.userData.delete(userId, `${prefix}${id}`));
+    },
+
+    /** Keep a file's parts. One that fails leaves none of them. */
+    async saveFile(noteId, { id, parts }) {
+      const under = `${filesOf(noteId)}${id}:`;
+      try {
+        for (const [n, part] of parts.entries()) {
+          await client.userData.put(userId, `${under}part:${n}`, part);
+        }
+      } catch (err) {
+        await removeUnder(under).catch(() => {});
+        throw err;
+      }
+    },
+
+    async removeFile(noteId, fileId) {
+      await removeUnder(`${filesOf(noteId)}${fileId}:`);
     },
   };
 };

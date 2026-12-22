@@ -59,7 +59,9 @@ export const NoteExample = ({
   }, [documents, plan, doc]);
   const matched = row && found ? matchedIn(row.sentence, found) : null;
 
-  const mark = role && <span className="font-medium text-foreground">{t(roleLabel(role))}</span>;
+  const mark = role && (
+    <span className="text-xs font-medium text-foreground">{t(roleLabel(role))}</span>
+  );
   return (
     <li className="flex items-start gap-3 py-2" data-example={sentence}>
       {row ? (
