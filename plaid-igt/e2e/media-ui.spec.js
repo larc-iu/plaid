@@ -231,18 +231,17 @@ test('Shift+Space in a row pauses and plays on from there; only a finished segme
   // page has drawn the pause, as a quick hand's does.
   // The first pause is when the player takes the whole recording in place of
   // the link, and its time is 0 until it has loaded it, so where it stopped is
-  // read as it stops.
+  // read as the key goes down. The pause event comes up to 100 ms late.
   await page.evaluate(() => {
     const el = document.querySelector('audio, video');
-    const stopped = () => (window.__pausedAt = el.currentTime);
-    el.addEventListener('pause', stopped, { once: true, capture: true });
+    const pressed = () => (window.__pausedAt = el.currentTime);
+    document.addEventListener('keydown', pressed, { once: true, capture: true });
   });
   await row.press('Shift+Space');
   await expect.poll(paused).toBe(true);
   await row.press('Shift+Space');
   await expect.poll(paused).toBe(false);
   const resumedAt = await time();
-  // Read only now: the element is paused a moment before its pause event.
   const pausedAt = await page.evaluate(() => window.__pausedAt);
   expect(pausedAt).toBeLessThan(4);
   expect(resumedAt).toBeGreaterThanOrEqual(pausedAt);
