@@ -118,7 +118,8 @@ export const RespellPanel = ({ project, projectId, client, layerInfo }) => {
   const [repl, setRepl] = useState('');
   const [includeMorphemes, setIncludeMorphemes] = useState(true);
   const [includeLexicon, setIncludeLexicon] = useState(false);
-  const r = useRun();
+  const inputs = JSON.stringify([find, matchType, repl, includeMorphemes, includeLexicon]);
+  const r = useRun(inputs);
   // Respelling an entry renames it, which only a maintainer of its
   // vocabulary's project may do (core refuses anyone else), wherever they
   // stand. For a vocabulary this project borrows, that project is read, and
@@ -145,7 +146,7 @@ export const RespellPanel = ({ project, projectId, client, layerInfo }) => {
     [find, matchType, repl],
   );
 
-  const results = usePreviewFocus([find, matchType, repl].join('\u0000'));
+  const results = usePreviewFocus(inputs);
   const preview = async () => {
     if (!find || error) return;
     results.begin();
@@ -254,7 +255,7 @@ export const RespellPanel = ({ project, projectId, client, layerInfo }) => {
             {t('Also respell lexicon entries')}
           </label>
           <Button className="ml-auto" onClick={preview} disabled={r.busy || !find || !!error}>
-            {r.busy && !plan ? t('Searching…') : t('Preview')}
+            {r.previewing ? t('Searching…') : t('Preview')}
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">

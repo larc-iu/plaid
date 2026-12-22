@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { isReviewed, writerPolicy } from '@larc-iu/plaid-client';
 import { useAuth } from '@/contexts/AuthContext';
 import { notifyError, notifyWarning, humanizeError } from '@/utils/feedback';
@@ -100,12 +100,28 @@ export const tagsetForTarget = (target, layerInfo, project) => {
 
 // Per-run state: busy flag, progress line, when the run started (for its
 // clock), and the plan + selection.
-export const useRun = () => {
-  const [busy, setBusy] = useState(false);
+//
+// `inputs` is all that the panel's preview is made from, as one string. What
+// Apply writes is the preview on the screen, so any edit of the inputs drops
+// the plan, taking the edit back does not return it, and a preview whose
+// inputs changed while it ran answers null.
+export const useRun = (inputs) => {
+  // The label of the run that is on, or null.
+  const [running, setRunning] = useState(null);
+  const busy = running !== null;
   const [progress, setProgress] = useState('');
   const [startedAt, setStartedAt] = useState(null);
   const [plan, setPlan] = useState(null);
   const [selected, setSelected] = useState(() => new Set());
+  const latest = useRef(inputs);
+  latest.current = inputs;
+  // Dropped while rendering, so no frame shows the new form over the old plan.
+  const [seen, setSeen] = useState(inputs);
+  if (seen !== inputs) {
+    setSeen(inputs);
+    setPlan(null);
+    setSelected(new Set());
+  }
 
   // `reset` drops the previous plan and selection up front, so a re-run with
   // different input never shows stale results under the progress line.
@@ -117,7 +133,7 @@ export const useRun = () => {
   const run = async (label, fn, { reset = false } = {}) => {
     if (busy) return null;
     const applying = label === 'Apply';
-    setBusy(true);
+    setRunning(label);
     setStartedAt(Date.now());
     setProgress(applying ? t('Applying…') : t('Searching…'));
     if (reset) {
@@ -133,13 +149,14 @@ export const useRun = () => {
             : t('Loading document {done} of {total}…', { done, total }),
       );
     try {
-      return await fn(onProgress);
+      const out = await fn(onProgress);
+      return applying || latest.current === inputs ? out : null;
     } catch (err) {
       console.error(`${label}:`, err);
       notifyError(humanizeError(err), applying ? t('Failed to apply') : t('Failed to preview'));
       return null;
     } finally {
-      setBusy(false);
+      setRunning(null);
       setProgress('');
       setStartedAt(null);
     }
@@ -161,6 +178,7 @@ export const useRun = () => {
 
   return {
     busy,
+    previewing: running === 'Preview',
     progress,
     startedAt,
     plan,
