@@ -19,6 +19,7 @@ import { MarkedText } from '@ui/components/shared/MarkedText.jsx';
 import { hitTo, rememberCaret } from './hitLinks.js';
 import { t, tx, tc } from '@ui/lib/i18n.js';
 import { NoteLine } from './NoteLine.jsx';
+import { hitsLine, valuesLine } from './searchTotals.js';
 import { PatternBox, PatternError } from './PatternBox.jsx';
 import { PatternHelp } from './PatternHelp.jsx';
 import { SimpleForm } from './SimpleForm.jsx';
@@ -253,15 +254,11 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
 
   const totals =
     result &&
-    (result.totalSentences == null
-      ? t(
-          '{n, plural, one {# hit} other {# hits}} in {docs, plural, one {# document} other {# documents}}',
-          { n: result.totalHits, docs: result.totalDocs },
-        )
-      : t(
-          '{n, plural, one {# hit} other {# hits}} in {sentences, plural, one {# sentence} other {# sentences}} in {docs, plural, one {# document} other {# documents}}',
-          { n: result.totalHits, sentences: result.totalSentences, docs: result.totalDocs },
-        ));
+    hitsLine({
+      hits: result.totalHits,
+      sentences: result.totalSentences,
+      documents: result.totalDocs,
+    });
 
   return (
     <div className="overflow-hidden rounded-lg border bg-card" data-search-card>
@@ -400,10 +397,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
         <div className="border-t p-4">
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <p className="text-sm text-muted-foreground">
-              {t(
-                '{n, plural, one {# distinct value} other {# distinct values}} · {total, plural, one {# total occurrence} other {# total occurrences}}',
-                { n: result.totalValues, total: result.totalHits },
-              )}
+              {valuesLine({ values: result.totalValues, hits: result.totalHits })}
             </p>
             {canManage && result.rows.length > 0 && <DownloadButton onClick={downloadValues} />}
           </div>

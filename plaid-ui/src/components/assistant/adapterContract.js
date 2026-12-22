@@ -68,6 +68,10 @@ export const ADAPTER_MEMBERS = [
 // waits. `onSettle({outcome, brief, reason, activeJob})` tells the service how
 // the card ended once the page has started the job, or did not.
 // An app with no jobs has none, and its replies carry no card.
+// Optional: `SearchCard`, the component drawing a search a reply wrote for the
+// reader to run in the app (one of the reply's `searches`), given `{card}`. A
+// `card` holds `project` and `pattern`, and whatever else the app's own service
+// and card agree on.
 
 export const missingFromAdapter = (adapter) =>
   adapter ? ADAPTER_MEMBERS.filter((k) => adapter[k] == null) : ADAPTER_MEMBERS;

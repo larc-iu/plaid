@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, Loader2, Pencil, Search, Trash2 } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
@@ -6,7 +6,8 @@ import { cn } from '@ui/lib/utils';
 import { t } from '@ui/lib/i18n.js';
 import { humanizeError } from '@/utils/feedback';
 import { SearchPatternError } from '@/search/index.js';
-import { highlightPattern } from '@/components/projects/search/patternSyntax.js';
+import { PatternText } from '@/components/projects/search/PatternText.jsx';
+import { searchPath } from '@/components/projects/search/searchTotals.js';
 import { editId } from './noteFocus.js';
 import { roleLabel } from './noteModel.js';
 import { SearchResults } from './SearchResults.jsx';
@@ -43,17 +44,6 @@ export const MoveButton = ({ onClick }) => (
   </Button>
 );
 
-const Pattern = ({ pattern }) => {
-  const html = useMemo(() => highlightPattern(pattern), [pattern]);
-  return (
-    <code
-      dir="ltr"
-      className="block whitespace-pre-wrap break-words font-mono text-xs"
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
-  );
-};
-
 /** One search of a note: its handle, role, label and pattern, its live count,
  * which opens the results in place, and a link to them in the Search tab. */
 export const NoteSearch = ({ search, count, onRetry, onEdit, onDelete, onMove, ...results }) => {
@@ -78,7 +68,7 @@ export const NoteSearch = ({ search, count, onRetry, onEdit, onDelete, onMove, .
               {search.label}
             </p>
           )}
-          <Pattern pattern={search.pattern} />
+          <PatternText pattern={search.pattern} />
           {count.state === 'error' && (
             <p className="mt-1 break-words text-xs text-destructive" role="alert">
               {unreadable ? count.error.message : humanizeError(count.error, t('Failed to search'))}
@@ -112,7 +102,7 @@ export const NoteSearch = ({ search, count, onRetry, onEdit, onDelete, onMove, .
           )}
           <Button asChild variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground">
             <Link
-              to={`/projects/${projectId}?tab=search&q=${encodeURIComponent(search.pattern)}`}
+              to={searchPath(projectId, search.pattern)}
               title={t('Open in Search')}
               aria-label={t('Open in Search')}
             >

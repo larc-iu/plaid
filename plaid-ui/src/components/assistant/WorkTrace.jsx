@@ -87,7 +87,7 @@ const Details = ({ label, className, children }) => (
   </details>
 );
 
-const CopyButton = ({ text }) => {
+export const CopyButton = ({ text }) => {
   const [done, setDone] = useState(false);
   useEffect(() => {
     if (!done) return undefined;

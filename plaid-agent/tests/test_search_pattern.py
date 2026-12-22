@@ -216,3 +216,4 @@ def test_a_search_of_another_project_is_on_this_reply_and_names_that_project():
     home.reach = there.reach = SimpleNamespace(home=home)
     t_search_pattern(there, 'show', 'w[form="gam"]')
     assert there.search_cards == [] and home.search_cards[0]['project'] == there.project.id
+    assert home.search_cards[0]['project_name'] == there.project.name

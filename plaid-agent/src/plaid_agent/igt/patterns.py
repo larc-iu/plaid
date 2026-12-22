@@ -164,7 +164,8 @@ def t_search_pattern(ws, action: str, pattern: Optional[str] = None) -> str:
         raise ToolError(_refusal(e) + '\nNothing was shown to the user. Action "help" has the language and this '
                         'project\'s fields.', kind='query-refused') from None
     home = ws.reach.home if ws.reach is not None else ws
-    card = {'project': ws.project.id, 'pattern': text}
+    card = {'project': ws.project.id, 'pattern': text,
+            **({} if home is ws else {'project_name': ws.project.name})}
     cards = [c for c in home.search_cards if (c['project'], c['pattern']) != (card['project'], text)]
     if act == 'show' and len(cards) >= MAX_CARDS:
         raise ToolError(f'This reply already shows {MAX_CARDS} searches. Offer the rest in your reply, for the user '
