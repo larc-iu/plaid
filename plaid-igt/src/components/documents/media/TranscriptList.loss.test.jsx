@@ -12,6 +12,7 @@ import { DocumentProvider } from '../contexts/DocumentContext.jsx';
 import { TranscriptList } from './TranscriptList.jsx';
 import { buildRawDoc, resetIds, makeIgtDoc, settle } from '@/domain/test-helpers.js';
 import { segmentServer } from '@/test/segmentServer.js';
+import { notifyWarning } from '@/utils/feedback';
 import { createPlaybackClock } from './playbackClock.js';
 
 const clockAt = (time) => {
@@ -21,7 +22,7 @@ const clockAt = (time) => {
 };
 
 vi.mock('@/utils/feedback', () => ({
-  notifyWarning: () => {},
+  notifyWarning: vi.fn(),
   notifyError: () => {},
 }));
 
@@ -165,14 +166,17 @@ const glosses = (doc) =>
     .spanLayers[0].spans.map((s) => s.value)
     .sort();
 
-beforeEach(() => resetIds());
+beforeEach(() => {
+  resetIds();
+  notifyWarning.mockClear();
+});
 
 describe('a transcript row retyped over glossed words (H10-3)', () => {
   it('asks first, with the counts the Baseline tab gives, and Cancel writes nothing', async () => {
     const { server, doc, r, drain } = await mount(RAW());
     await retype(r, 2, 'nueve diez once');
     await drain();
-    expect(dialog()?.textContent).toContain('Save segment text?');
+    expect(dialog()?.textContent).toContain('Save text of segment at 0:04.000?');
     expect(dialog()?.textContent).toContain('Deletes 3 words and 3 annotations.');
     await r.step(async () => {
       button('Cancel').click();
@@ -181,8 +185,35 @@ describe('a transcript row retyped over glossed words (H10-3)', () => {
     await drain();
     expect(server.body).toBe(BODY);
     expect(glosses(doc)).toEqual(['g.cinco', 'g.cuatro', 'g.seis']);
-    // The typing stays in the row.
-    expect(row(r.container, 2).value).toBe('nueve diez once');
+    // T2 M2: the row shows what is stored, and the typing is under Not saved.
+    // It stayed in the row with no mark, and the question came back on the
+    // next blur, over whatever tab was open by then.
+    expect(row(r.container, 2).value).toBe('cuatro cinco seis');
+    expect(notSaved(r.container)).toEqual(['Not saved, 0:04.000 to 0:06.000: nueve diez once']);
+    expect(notifyWarning).not.toHaveBeenCalled();
+    await r.step(async () => {
+      blur(row(r.container, 2));
+      await settle();
+    });
+    await drain();
+    expect(dialog()).toBeNull();
+    expect(notSaved(r.container)).toHaveLength(1);
+    await r.unmount();
+  });
+
+  it('saves a speaker typed with the text on Cancel, which is no part of the question', async () => {
+    const { server, r, drain } = await mount(RAW());
+    const speaker = r.container.querySelector('input[aria-label="Segment 2 speaker"]');
+    await r.step(() => setValue(speaker, 'Ana'));
+    await retype(r, 2, 'nueve diez once');
+    await drain();
+    await r.step(async () => {
+      button('Cancel').click();
+      await settle();
+    });
+    await drain();
+    expect(server.body).toBe(BODY);
+    expect(server.segments().find((t) => t.id === 'a-2').metadata.speaker).toBe('Ana');
     await r.unmount();
   });
 
@@ -263,6 +294,8 @@ describe("a row's question, however the row is left", () => {
     await drain();
     expect(server.body).toBe(BODY);
     expect(doc.unsavedRows).toMatchObject([{ typed: 'nueve diez once', timeBegin: 4, timeEnd: 6 }]);
+    // Said where the person is, since the list is not on screen there.
+    expect(notifyWarning).toHaveBeenCalledWith('Not saved, 0:04.000 to 0:06.000: nueve diez once');
     await r.step(() => host.show(true));
     expect(notSaved(r.container).join(' ')).toContain('nueve diez once');
     await r.unmount();

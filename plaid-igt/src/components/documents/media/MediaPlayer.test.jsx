@@ -63,6 +63,28 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('Play while the player takes the whole recording in place of the link', () => {
+  it('can be pressed, and the tab keeps the press', async () => {
+    const keepWhileSwapping = vi.fn(() => true);
+    const view = await renderComponent(
+      <MediaPlayer
+        mediaOps={mediaOps({ mediaReady: false, mediaSwapping: true, keepWhileSwapping })}
+      />,
+    );
+    const element = view.container.querySelector('video');
+    element.play = vi.fn(async () => {});
+    const button = (name) =>
+      all(view.container, 'button').find((b) => b.getAttribute('aria-label') === name);
+    expect(button('Play').disabled).toBe(false);
+    // A skip has nothing to move until the recording has loaded.
+    expect(button('Skip forward 5 seconds').disabled).toBe(true);
+    await view.step(() => button('Play').click());
+    expect(keepWhileSwapping).toHaveBeenCalledTimes(1);
+    expect(element.play).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+});
+
 describe('a play() the browser refuses', () => {
   it('says nothing when a seek or a pause aborted it', async () => {
     const view = await mountWith(

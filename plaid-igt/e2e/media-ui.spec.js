@@ -208,6 +208,9 @@ test('Shift+Space in a row pauses and plays on from there; only a finished segme
   await openMedia(page);
   const row = page.getByLabel('Segment 1 text');
   await expect(row).toHaveValue('hello there friend', { timeout: 15000 });
+  // The rows are drawn before the recording has loaded, and a play asked for
+  // before then is dropped. The row's play button waits for it too.
+  await expect(page.getByRole('button', { name: 'Play segment' })).toBeEnabled({ timeout: 15000 });
   const state = () =>
     page.evaluate(() => {
       const el = document.querySelector('audio, video');
@@ -226,20 +229,29 @@ test('Shift+Space in a row pauses and plays on from there; only a finished segme
   // Pause mid-segment, then the chord again at once: playback goes on from
   // where it stopped, never back to the start. The chord comes before the
   // page has drawn the pause, as a quick hand's does.
+  // The first pause is mostly when the player takes the whole recording in place of
+  // the link, and its time is 0 until it has loaded it, so where it stopped is
+  // read as the key goes down. The pause event comes up to 100 ms late.
+  await page.evaluate(() => {
+    const el = document.querySelector('audio, video');
+    const pressed = () => (window.__pausedAt = el.currentTime);
+    document.addEventListener('keydown', pressed, { once: true, capture: true });
+  });
   await row.press('Shift+Space');
   await expect.poll(paused).toBe(true);
-  const { t: pausedAt } = await state();
-  expect(pausedAt).toBeLessThan(4);
   await row.press('Shift+Space');
   await expect.poll(paused).toBe(false);
   const resumedAt = await time();
+  const pausedAt = await page.evaluate(() => window.__pausedAt);
+  expect(pausedAt).toBeLessThan(4);
   expect(resumedAt).toBeGreaterThanOrEqual(pausedAt);
   expect(resumedAt).toBeLessThan(pausedAt + 1.5);
   await expect.poll(time).toBeGreaterThan(pausedAt);
 
   // It stops at the segment's end; from there the chord starts the segment over.
   await expect.poll(paused, { timeout: 10000 }).toBe(true);
-  expect(await time()).toBeGreaterThan(4.5);
+  // Polled: this may be the pause the player takes the whole recording at.
+  await expect.poll(time).toBeGreaterThan(4.5);
   await row.press('Shift+Space');
   await expect.poll(paused).toBe(false);
   expect(await time()).toBeLessThan(1.5);
@@ -326,8 +338,12 @@ test('deleting a segment takes its text, and existing text is aligned by selecti
   await expect(start).toHaveText(/^0:0[01]\./);
   await expect.poll(bodyNow).toBe(bodyAfter);
 
-  // Deleting it takes those words out of the baseline too.
-  await page.getByRole('button', { name: 'Delete segment', exact: true }).click();
+  // Deleting it takes those words out of the baseline too. The segment just
+  // made is selected, so the timeline has a delete button for it as well.
+  await page
+    .locator('[data-segment-id]')
+    .getByRole('button', { name: 'Delete segment', exact: true })
+    .click();
   await expect(page.getByLabel('Segment 1 text')).toHaveCount(0);
   // Two writes, one after the other (the segment, then its words).
   await expect.poll(bodyNow, { timeout: 15000 }).toBe(bodyAfter.replace('the quick brown ', ''));

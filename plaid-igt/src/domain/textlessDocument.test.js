@@ -68,7 +68,7 @@ describe('a document with no text', () => {
     const { doc, server } = open();
     const first = doc.createAlignment({ text: 'kai', timeBegin: 0, timeEnd: 1 });
     const second = doc.createAlignment({ text: 'pele', timeBegin: 1, timeEnd: 2 });
-    expect(doc.body).toBe('kai pele');
+    expect(doc.body).toBe('kai\npele');
     expect(await first).toBe(true);
     expect(await second).toBe(true);
     await idle(doc);
@@ -76,12 +76,12 @@ describe('a document with no text', () => {
       .flatMap((r) => (r.kind === 'batch' ? r.ops : [r]))
       .filter((w) => w.kind === 'texts.create');
     expect(creates).toHaveLength(1);
-    expect(server.body).toBe('kai pele');
+    expect(server.body).toBe('kai\npele');
     expect(server.segments().map((s) => [s.begin, s.end])).toEqual([
       [0, 3],
       [4, 8],
     ]);
-    expect(doc.body).toBe('kai pele');
+    expect(doc.body).toBe('kai\npele');
     expect(isPendingId(doc.layerInfo.primaryTextLayer.text.id)).toBe(false);
   });
 
@@ -152,7 +152,7 @@ describe('a document with no text', () => {
     expect(await second).toBe(true);
     await idle(doc);
     expect(errors).toEqual([]);
-    expect(server.body).toBe('kai pele');
+    expect(server.body).toBe('kai\npele');
     expect(server.segments()).toHaveLength(2);
     expect(doc.alignmentTokens).toHaveLength(2);
   });

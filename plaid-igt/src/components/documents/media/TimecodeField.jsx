@@ -1,7 +1,7 @@
 import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSavedOnLeave } from './useSavedOnLeave.js';
 import { cn } from '@ui/lib/utils';
-import { formatTime, parseTime } from './formatTime.js';
+import { formatTime, parseTime } from '@/domain/media/formatTime.js';
 import { keys as keymap } from '@/lib/keymap.js';
 import { isEnter } from '@ui/lib/chords.js';
 import { msg, t } from '@ui/lib/i18n.js';

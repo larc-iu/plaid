@@ -117,7 +117,7 @@ describe('New document', () => {
     expect(await b.doc.createAlignment({ text: 'pele', timeBegin: 1, timeEnd: 2 })).toBe(true);
     await idle(b.doc);
     expect(b.errors).toEqual([]);
-    expect(server.body).toBe('kai pele');
+    expect(server.body).toBe('kai\npele');
     expect(server.segments()).toHaveLength(2);
   });
 
