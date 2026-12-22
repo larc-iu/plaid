@@ -324,7 +324,7 @@ export function collectFieldRows(doc, target, change, ids) {
   return rows;
 }
 
-/** How many of `ids` the document does not show: the ignored tokens. */
+/** How many of `ids` the document does not show: morphemes on ignored tokens. */
 export function countHidden(doc, ids) {
   let shown = 0;
   const see = (x) => {

@@ -389,7 +389,7 @@ export class TooManyMatchesError extends Error {
  * TooManyMatchesError before any document is read, or an error where a matched
  * document was saved between the pattern's answer and its read. Returns { rows, versions,
  * replan, unchanged, hidden }: how many matches keep their value, and how
- * many are ignored tokens, which no document shows.
+ * many are morphemes on ignored tokens, which no document shows.
  */
 export async function planField(
   client,
