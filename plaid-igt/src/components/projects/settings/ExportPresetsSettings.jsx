@@ -184,7 +184,7 @@ export const ExportPresetsSettings = ({ projectId, client, onProjectUpdate }) =>
         className="mb-2"
         title={tc('noun', 'Export')}
         description={t(
-          'A preset fixes an export format and the orthographies, fields and options it includes. Open one to edit it and to run it.',
+          'A preset holds an export format and the orthographies, fields and options it includes. Open one to edit it and to run it.',
         )}
         actions={
           <Button onClick={openCreate}>
@@ -224,9 +224,7 @@ export const ExportPresetsSettings = ({ projectId, client, onProjectUpdate }) =>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>{t('New export preset')}</DialogTitle>
-            <DialogDescription>
-              {t('Pick a name and a format. You will configure its contents next.')}
-            </DialogDescription>
+            <DialogDescription>{t('Pick a name and a format.')}</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">

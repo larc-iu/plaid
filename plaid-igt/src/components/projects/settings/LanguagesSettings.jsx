@@ -141,7 +141,16 @@ const Field = ({
   </div>
 );
 
-const LanguageGroup = ({ prefix, title, description, lang, onChange, coordinates, elsewhere }) => {
+const LanguageGroup = ({
+  prefix,
+  title,
+  description,
+  lang,
+  onChange,
+  coordinates,
+  elsewhere,
+  examples,
+}) => {
   const set = (patch) => onChange({ ...lang, ...patch });
   const theirs = (k) => (Object.hasOwn(elsewhere, k) ? elsewhere[k] : undefined);
   return (
@@ -161,7 +170,7 @@ const LanguageGroup = ({ prefix, title, description, lang, onChange, coordinates
         elsewhere={theirs('name')}
         label={t('Name')}
         value={lang.name}
-        placeholder={t('e.g. Lezgian')}
+        placeholder={t('e.g. {example}', { example: examples.name })}
         onChange={(v) => set({ name: v })}
       />
       <div className="grid grid-cols-3 gap-3">
@@ -170,7 +179,7 @@ const LanguageGroup = ({ prefix, title, description, lang, onChange, coordinates
           elsewhere={theirs('tag')}
           label={t('Writing system tag')}
           value={lang.tag}
-          placeholder={t('e.g. {address}', { address: 'lez' })}
+          placeholder={t('e.g. {address}', { address: examples.tag })}
           hint={t('A tag is letters and hyphens, like lez or qaa-x-lezgi.')}
           invalid={lang.tag !== '' && !isLangTag(lang.tag)}
           onChange={(v) => set({ tag: v.trim() })}
@@ -180,7 +189,7 @@ const LanguageGroup = ({ prefix, title, description, lang, onChange, coordinates
           elsewhere={theirs('glottocode')}
           label="Glottocode" // i18n-ignore: a proper name
           value={lang.glottocode}
-          placeholder={t('e.g. {address}', { address: 'lezg1247' })}
+          placeholder={t('e.g. {address}', { address: examples.glottocode })}
           hint={t('Glottocodes look like lezg1247 (four letters, four digits).')}
           invalid={lang.glottocode !== '' && !GLOTTOCODE_RE.test(lang.glottocode)}
           onChange={(v) => set({ glottocode: v.trim() })}
@@ -192,7 +201,7 @@ const LanguageGroup = ({ prefix, title, description, lang, onChange, coordinates
           elsewhere={theirs('iso639P3')}
           label="ISO 639-3" // i18n-ignore: a standard's name
           value={lang.iso639P3}
-          placeholder={t('e.g. {address}', { address: 'lez' })}
+          placeholder={t('e.g. {address}', { address: examples.iso })}
           hint={t('ISO 639-3 codes are three letters.')}
           invalid={lang.iso639P3 !== '' && !ISO_RE.test(lang.iso639P3)}
           onChange={(v) => set({ iso639P3: v.trim() })}
@@ -318,6 +327,7 @@ export const LanguagesSettings = ({ project, projectId, client, onProjectUpdate 
             lang={draft.object}
             elsewhere={draft.elsewhere?.object ?? {}}
             coordinates
+            examples={{ name: t('Lezgian'), tag: 'lez', glottocode: 'lezg1247', iso: 'lez' }}
             onChange={(object) => setDraft((d) => ({ ...d, object }))}
           />
           <LanguageGroup
@@ -326,6 +336,7 @@ export const LanguagesSettings = ({ project, projectId, client, onProjectUpdate 
             description={t('The language glosses and translations are written in.')}
             lang={draft.meta}
             elsewhere={draft.elsewhere?.meta ?? {}}
+            examples={{ name: t('English'), tag: 'en', glottocode: 'stan1293', iso: 'eng' }}
             onChange={(meta) => setDraft((d) => ({ ...d, meta }))}
           />
         </div>
