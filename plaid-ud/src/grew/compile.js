@@ -936,12 +936,14 @@ class Compiler {
       return;
     }
     if (op === '>=') {
-      if (k === 0) ctx.list.push(['precedes*', a, b]);
+      // Not before, rather than after: with `$` the two may be one word.
+      if (k === 0) notBlock((sub) => sub.push(['precedes*', b, a]));
       else chainAtLeast(ctx.list, a, b, k);
       return;
     }
     if (op === '<') {
-      notBlock((sub) => chainAtLeast(sub, a, b, k));
+      if (k === 0) ctx.list.push(['precedes*', b, a]);
+      else notBlock((sub) => chainAtLeast(sub, a, b, k));
       return;
     }
     if (op === '<=') {

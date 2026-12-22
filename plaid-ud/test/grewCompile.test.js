@@ -170,6 +170,17 @@ test('a distance of 0 is one word, not a request with no answer', () => {
   assert.equal(compile('pattern { X []; Y$ []; length(X,Y) = 0 }').impossible, false);
 });
 
+test('a distance compared with 0 is right for one word named twice', () => {
+  const last = (src) => compile(src).query.where.filter((c) => /^(not|precedes)/.test(c[0]));
+  // One word is at no distance from itself: 0 >= 0, and not 0 < 0.
+  assert.deepEqual(last('pattern { X []; Y$ []; delta(X,Y) >= 0 }'), [
+    ['not', ['precedes*', '?n_Y', '?n_X']],
+  ]);
+  assert.deepEqual(last('pattern { X []; Y$ []; delta(X,Y) < 0 }'), [
+    ['precedes*', '?n_Y', '?n_X'],
+  ]);
+});
+
 test('a sentence text is compared without the space that ends it', () => {
   const find = (src, text) => {
     const { value } = clauses(compile(src).query.where, 'token').find((c) => c[2].value)[2];

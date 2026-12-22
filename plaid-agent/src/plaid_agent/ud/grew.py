@@ -785,12 +785,16 @@ class _Compiler:
             else:
                 chain(ctx.list, a, b, k + 1, 'precedes*')
         elif op == '>=':
+            # Not before, rather than after: with `$` the two may be one word.
             if k == 0:
-                ctx.list.append(['precedes*', a, b])
+                not_block(lambda sub: sub.append(['precedes*', b, a]))
             else:
                 chain(ctx.list, a, b, k, 'precedes*')
         elif op == '<':
-            not_block(lambda sub: chain(sub, a, b, k, 'precedes*'))
+            if k == 0:
+                ctx.list.append(['precedes*', b, a])
+            else:
+                not_block(lambda sub: chain(sub, a, b, k, 'precedes*'))
         elif op == '<=':
             not_block(lambda sub: chain(sub, a, b, k + 1, 'precedes*'))
 
