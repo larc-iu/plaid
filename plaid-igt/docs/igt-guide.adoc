@@ -65,7 +65,7 @@ On your profile you set a display name and a picture, change your password, and 
 The editor has a few levels you move between:
 
 * **Projects**: the list of all projects you can access. This is your home screen after signing in.
-* **Documents**: the texts inside one project. Beside the document list sit the project's own tabs: **Search**, **Guidelines**, **Assistant** (when an assistant is running), **Jobs**, **Models** (when the server trains models), and **Export** for everyone, and **Bulk Edit**, **Validation**, **Activity**, and **Settings** for maintainers.
+* **Documents**: the texts inside one project. Beside the document list sit the project's own tabs: **Search**, **Guidelines**, **Grammar notes**, **Assistant** (when an assistant is running), **Jobs**, **Models** (when the server trains models), and **Export** for everyone, and **Bulk Edit**, **Validation**, **Activity**, and **Settings** for maintainers.
 * **A document's tabs**: **Baseline**, **Media**, **Tokenize**, **Analyze**, **Comments**, **Export**, and **Details**, switched at the top of an open document.
 
 The **Vocabularies** link in the header leads to the vocabularies (see <<_vocabularies>>), and **Guide** opens this document.
@@ -1374,6 +1374,77 @@ When it changes a guideline that already exists, the card shows the passage it i
 
 Every change to a guideline is recorded in the project's Activity, with who made it and when.
 Guidelines travel in the Plaid IGT archive and come back on import, so a project handed to somebody else arrives with the conventions it was annotated under.
+
+= Grammar notes
+
+The **Grammar notes** tab, under **More**, holds claims about the grammar with their evidence.
+Notes are private: each person sees only their own, and nothing of them is written to the project or its exports.
+Anyone who can open the project can keep notes.
+
+A note has a title and any number of claims.
+Changes are saved as they are made.
+A note the server could not save says **Not saved** and why, until **Try again** or the next change saves it.
+A note that was changed or deleted in another tab or browser is not saved over: the text typed here stays on screen to copy, and **Reload** replaces it with the newer note.
+
+== Claims and searches
+
+A claim is a sentence or two of plain text.
+**Add search** puts a search under it, written as a pattern (see <<_search_patterns>>) and given a role:
+
+* **Evidence** finds what supports the claim.
+* **Counterexample** finds what speaks against it.
+* **Not annotated** finds data that cannot decide it, such as words with no part of speech.
+
+Each search has a handle (`q1`, `q2`) that is unique in the note and is not used again after the search is deleted.
+Its count is the number of results in the project now, read each time the note is opened.
+Clicking the count shows the sentences found, with the matches highlighted, and the magnifying glass opens the same pattern in the Search tab.
+
+A pattern the project can no longer read, for instance because a field was renamed, shows its error in place of the count.
+
+== Examples
+
+**Pin** keeps a sentence as an example of the claim, marked with the role of its search.
+An example always shows the sentence as it is now.
+It says so when its search no longer finds it, and when the sentence no longer exists.
+
+== Argument
+
+**Add argument** opens the editor guidelines are written in.
+A handle in braces, `+{q1}+`, stands for the count of that search, and is replaced by the number while reading and in a copy.
+Any search of the note can be named.
+A handle whose search was deleted or has no count stays as typed, in red, and is listed before a copy.
+
+== Checked claims
+
+**Mark as checked** records that you have checked a claim, with the date, its text, and the pattern and count of each search.
+When the text, a pattern, a count or the list of searches is no longer the same, the claim says **Changed since checked** and lists what differs, such as "q2: was 27, now 31".
+It counts as checked again only after another **Mark as checked**.
+Editing the argument, a role or a label is not a change.
+**Remove check** is in the claim's menu.
+
+The list of notes shows how many claims of each note are checked and how many have changed.
+
+== Loose evidence
+
+Searches and examples that belong to no claim yet go under **Loose evidence**, without a role.
+**Move to claim** puts one under a claim and gives it a role.
+A search takes its pinned examples with it.
+
+== Files
+
+**Add file** keeps the text of a paper, a style guide or a questionnaire with the note.
+The kinds and limits are those of a file attached to an assistant message (see <<_files_and_pdfs>>), with at most 5 files a note.
+Clicking a file downloads it.
+The text is kept and not the file itself, so a PDF downloads as its text.
+Deleting a note deletes its files.
+
+== Copying a note
+
+**Copy** at the top of a note copies all its claims, and the copy button of a claim copies that claim alone.
+The formats are plain text and LaTeX (gb4e or ExPex).
+Examples are numbered and written as <<_copying_a_sentence>> writes them.
+In plain text the argument is written as it reads on screen, without its formatting.
+Searches and loose evidence are not copied.
 
 = History
 

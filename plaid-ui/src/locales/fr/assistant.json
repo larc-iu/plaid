@@ -254,6 +254,7 @@
   "{name} is locked with a password.": "{name} est protégé par un mot de passe.",
   "{name} is no longer stored.": "{name} n’est plus stocké.",
   "{name} is not UTF-8 text. Save it as UTF-8 and attach it again.": "{name} n’est pas du texte UTF-8. Enregistrez-le en UTF-8 et joignez-le de nouveau.",
+  "{name} is not a kind of file that can be read. Kinds: {kinds}.": "{name} n’est pas d’un type de fichier lisible. Types : {kinds}.",
   "{name} is not a kind the assistant can read. It reads {kinds}.": "{name} n’est pas d’un type que l’assistant sait lire. Il lit {kinds}.",
   "{name} is {size} MB, over the {max} MB limit for a PDF.": "{name} fait {size} Mo, au-delà de la limite de {max} Mo pour un PDF.",
   "{name} is {size} MB, over the {max} MB limit for an attachment. Import a file this size from the project's import screen instead.": "{name} fait {size} Mo, au-delà de la limite de {max} Mo pour une pièce jointe. Importez plutôt un fichier de cette taille depuis l’écran d’import du projet.",

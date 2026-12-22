@@ -260,6 +260,7 @@ describe('the project page header', () => {
     const items = [...document.body.querySelectorAll('[role="menuitem"]')];
     expect(items.map((i) => [i.textContent, i.getAttribute('href')])).toEqual([
       ['Guidelines', '/projects/A?tab=guidelines'],
+      ['Grammar notes', '/projects/A?tab=notes'],
       ['Jobs', '/projects/A?tab=jobs'],
       ['Bulk Edit', '/projects/A?tab=bulk'],
       ['Validation', '/projects/A?tab=validate'],

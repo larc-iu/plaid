@@ -132,9 +132,10 @@ const LinkButton = ({ editor }) => {
  *
  * `value` is Markdown and `onChange` is handed Markdown. The component holds
  * the Tiptap document in between, so a parent never sees the editor's shape.
- * `compact` gives it a shorter box, for a form with other fields to show.
+ * `compact` gives it a shorter box, for a form with other fields to show, and
+ * `autoFocus` puts the cursor at the end of the text.
  */
-export function GuidelineEditor({ value, onChange, disabled, compact = false }) {
+export function GuidelineEditor({ value, onChange, disabled, compact = false, autoFocus = false }) {
   const [source, setSource] = useState(false);
 
   const editor = useEditor(
@@ -143,6 +144,7 @@ export function GuidelineEditor({ value, onChange, disabled, compact = false }) 
       content: value ?? '',
       contentType: 'markdown',
       editable: !disabled,
+      autofocus: autoFocus ? 'end' : false,
       // The editor mounts in an effect rather than during render, which is what
       // React 19's stricter double-render wants.
       immediatelyRender: false,

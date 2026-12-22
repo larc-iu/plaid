@@ -36,6 +36,7 @@ describe('contentTabsFor', () => {
       'documents',
       'search',
       'guidelines',
+      'notes',
       'assistant',
       'jobs',
     ]);

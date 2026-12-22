@@ -1,0 +1,120 @@
+import { memo } from 'react';
+import { useConfirm } from '@ui/components/shared/ConfirmProvider';
+import { t } from '@ui/lib/i18n.js';
+import {
+  LOOSE,
+  addSearch,
+  changeSearch,
+  exampleRole,
+  holds,
+  moveExampleBy,
+  pin,
+  removeSearch,
+  unpin,
+} from './noteModel.js';
+import { NoteExample } from './NoteExample.jsx';
+import { NoteSearch } from './NoteSearch.jsx';
+import { SearchEditor } from './SearchEditor.jsx';
+
+export const PartHeading = ({ children }) => (
+  <h4 className="text-xs font-semibold text-muted-foreground">{children}</h4>
+);
+
+/**
+ * The searches and the pinned examples of one place of a note, a claim or the
+ * loose evidence (`at`, `place`). `page` is what NotePage hands all of them.
+ */
+export const Evidence = memo(({ at, place, page }) => {
+  const { change, editing, setEditing, counts, setMoving } = page;
+  const confirm = useConfirm();
+  const loose = at === LOOSE;
+  const canMove = loose && page.hasClaims;
+
+  const editor = (search) => (
+    <SearchEditor
+      key={search?.id ?? 'new'}
+      search={search}
+      loose={loose}
+      layerInfo={page.layerInfo}
+      check={page.check}
+      onCancel={() => setEditing(null)}
+      onSave={(typed) => {
+        change((n) => (search ? changeSearch(n, at, search.id, typed) : addSearch(n, at, typed)));
+        counts.ask(typed.pattern);
+        setEditing(null);
+      }}
+    />
+  );
+  const isEditing = (id) => editing?.at === at && editing.id === id;
+
+  const remove = async (search) => {
+    const ok = await confirm({
+      title: t('Delete search {handle}?', { handle: search.handle }),
+      description: search.label || search.pattern,
+      confirmLabel: t('Delete'),
+      destructive: true,
+    });
+    if (ok) change((n) => removeSearch(n, at, search.id));
+  };
+
+  return (
+    <>
+      {place.searches.length > 0 && (
+        <ul className="divide-y">
+          {place.searches.map((search) =>
+            isEditing(search.id) ? (
+              <li key={search.id} className="py-2">
+                {editor(search)}
+              </li>
+            ) : (
+              <NoteSearch
+                key={search.id}
+                search={search}
+                count={counts.countFor(search.pattern)}
+                client={page.client}
+                projectId={page.projectId}
+                documents={page.documents}
+                fields={page.fields}
+                held={(sentence) => holds(place, sentence)}
+                onPin={(hit) => change((n) => pin(n, at, { ...hit, search: search.id }))}
+                onRetry={() => counts.ask(search.pattern)}
+                onEdit={() => setEditing({ at, id: search.id })}
+                onDelete={() => remove(search)}
+                onMove={canMove ? () => setMoving({ search: search.id }) : null}
+              />
+            ),
+          )}
+        </ul>
+      )}
+      {isEditing(null) && editor(null)}
+      {place.examples.length > 0 && (
+        <section className="flex flex-col gap-1">
+          <PartHeading>{t('Examples')}</PartHeading>
+          <ol className="divide-y">
+            {place.examples.map((example, i) => {
+              const search = place.searches.find((s) => s.id === example.search);
+              return (
+                <NoteExample
+                  key={example.sentence}
+                  example={example}
+                  role={exampleRole(place, example)}
+                  search={search}
+                  count={search && counts.countFor(search.pattern)}
+                  documents={page.documents}
+                  projectId={page.projectId}
+                  fields={page.fields}
+                  first={i === 0}
+                  last={i === place.examples.length - 1}
+                  onUnpin={() => change((n) => unpin(n, at, example.sentence))}
+                  onMoveBy={(by) => change((n) => moveExampleBy(n, at, example.sentence, by))}
+                  onMove={canMove ? () => setMoving({ sentence: example.sentence }) : null}
+                />
+              );
+            })}
+          </ol>
+        </section>
+      )}
+    </>
+  );
+});
+Evidence.displayName = 'Evidence';

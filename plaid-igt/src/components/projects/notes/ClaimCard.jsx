@@ -1,0 +1,146 @@
+import { memo } from 'react';
+import { MoreHorizontal, Plus } from 'lucide-react';
+import { Button } from '@ui/components/ui/button';
+import { Textarea } from '@ui/components/ui/textarea';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@ui/components/ui/dropdown-menu';
+import { useConfirm } from '@ui/components/shared/ConfirmProvider';
+import { t } from '@ui/lib/i18n.js';
+import { ReviewChanges, ReviewState } from './ClaimReview.jsx';
+import { CopyMenu } from './CopyMenu.jsx';
+import { Evidence, PartHeading } from './Evidence.jsx';
+import { NoteArgument } from './NoteArgument.jsx';
+import { addSearchId, argumentId } from './noteFocus.js';
+import { changeClaim, moveClaim, removeClaim } from './noteModel.js';
+import { checkOf, reviewOf } from './noteReview.js';
+
+/** One claim of a note: its text, its searches and examples, its argument. */
+export const ClaimCard = memo(({ claim, number, first, last, page }) => {
+  const { change, editing, setEditing } = page;
+  const confirm = useConfirm();
+  const { id } = claim;
+  const writing = editing?.at === id && editing.argument;
+  const adding = editing?.at === id && editing.id === null;
+
+  const { countFor } = page.counts;
+  const review = reviewOf(claim, countFor);
+  const check = () => checkOf(claim, countFor, page.userId);
+
+  const remove = async () => {
+    const ok = await confirm({
+      title: t('Delete claim?'),
+      description: claim.claim,
+      confirmLabel: t('Delete'),
+      destructive: true,
+    });
+    if (ok) change((n) => removeClaim(n, id));
+  };
+
+  return (
+    <article className="flex flex-col gap-3 rounded-lg border bg-card p-4" data-claim={id}>
+      <div className="flex items-start gap-2">
+        <span className="pt-1.5 text-sm tabular-nums text-muted-foreground">{number}</span>
+        <Textarea
+          value={claim.claim}
+          rows={1}
+          aria-label={t('Claim')}
+          placeholder={t('Claim')}
+          autoFocus={page.newClaim === id}
+          onChange={(e) => change((n) => changeClaim(n, id, { claim: e.target.value }))}
+          className="min-h-0 flex-1 resize-none border-transparent px-2 py-1 text-base font-medium shadow-none [field-sizing:content] hover:border-input"
+        />
+        <div className="flex shrink-0 items-center">
+          <ReviewState
+            claim={claim}
+            review={review}
+            onCheck={check() && (() => change((n) => changeClaim(n, id, { checked: check() })))}
+          />
+          <CopyMenu
+            iconOnly
+            disabled={page.counting([claim])}
+            label={t('Copy claim')}
+            onCopy={(format) => page.copy([claim], format)}
+          />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 text-muted-foreground"
+                aria-label={t('Claim actions')}
+                title={t('Claim actions')}
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                disabled={first}
+                onSelect={() => change((n) => moveClaim(n, id, -1))}
+              >
+                {t('Move up')}
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={last} onSelect={() => change((n) => moveClaim(n, id, 1))}>
+                {t('Move down')}
+              </DropdownMenuItem>
+              {claim.checked && (
+                <DropdownMenuItem
+                  onSelect={() => change((n) => changeClaim(n, id, { checked: undefined }))}
+                >
+                  {t('Remove check')}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={remove}>{t('Delete claim')}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+      <ReviewChanges claim={claim} review={review} />
+      <Evidence at={id} place={claim} page={page} />
+      {(claim.argument || writing) && (
+        <section className="flex flex-col gap-1">
+          <PartHeading>{t('Argument')}</PartHeading>
+          <NoteArgument
+            id={argumentId(id)}
+            value={claim.argument}
+            writing={writing}
+            read={page.readHandle}
+            onWrite={(on) => setEditing(on ? { at: id, argument: true } : null)}
+            onChange={(argument) => change((n) => changeClaim(n, id, { argument }))}
+          />
+        </section>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {!adding && (
+          <Button
+            id={addSearchId(id)}
+            variant="outline"
+            size="sm"
+            onClick={() => setEditing({ at: id, id: null })}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {t('Add search')}
+          </Button>
+        )}
+        {!claim.argument && !writing && (
+          <Button
+            id={argumentId(id)}
+            variant="outline"
+            size="sm"
+            onClick={() => setEditing({ at: id, argument: true })}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {t('Add argument')}
+          </Button>
+        )}
+      </div>
+    </article>
+  );
+});
+ClaimCard.displayName = 'ClaimCard';

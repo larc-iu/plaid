@@ -1,0 +1,192 @@
+// A grammar note as a value, and every change to one. Pure: a change answers a
+// new note and leaves the old one alone.
+//
+//   { id, title, nextHandle,
+//     claims: [{ id, claim, searches, examples, argument, checked }],
+//     loose: { searches, examples },
+//     files: [{ id, name, bytes, chunks, bom }] }
+//
+// A search is { id, handle, role, label, pattern } and an example
+// { doc, sentence, search, role }: a document id and a sentence's token id,
+// never a copy of the text. An example's role is its search's, and it holds one
+// of its own only where it has no search in the claim to take it from.
+//
+// `at` names a place that holds searches and examples: a claim's id, or LOOSE.
+
+import { uuidv7 } from '@larc-iu/plaid-client';
+import { msg } from '@ui/lib/i18n.js';
+
+export const LOOSE = 'loose';
+
+export const ROLES = [
+  { value: 'evidence', label: msg('Evidence') },
+  { value: 'counter', label: msg('Counterexample') },
+  { value: 'unannotated', label: msg('Not annotated') },
+];
+export const roleLabel = (role) => ROLES.find((r) => r.value === role)?.label ?? null;
+
+export const newNote = () => ({
+  id: uuidv7(),
+  title: '',
+  nextHandle: 1,
+  claims: [],
+  loose: { searches: [], examples: [] },
+  files: [],
+});
+
+const newClaim = () => ({ id: uuidv7(), claim: '', searches: [], examples: [], argument: '' });
+
+const without = (object, key) => {
+  const { [key]: _, ...rest } = object;
+  return rest;
+};
+
+/** Every place of a note that holds searches and examples. */
+const placesOf = (note) => [...note.claims, note.loose];
+export const searchesOf = (note) => placesOf(note).flatMap((p) => p.searches);
+
+const changePlace = (note, at, fn) =>
+  at === LOOSE
+    ? { ...note, loose: fn(note.loose) }
+    : { ...note, claims: note.claims.map((c) => (c.id === at ? fn(c) : c)) };
+
+const moved = (list, index, by) => {
+  const to = index + by;
+  if (index < 0 || to < 0 || to >= list.length) return list;
+  const next = [...list];
+  [next[index], next[to]] = [next[to], next[index]];
+  return next;
+};
+
+// ---- claims ----------------------------------------------------------------
+
+export const addClaim = (note) => ({ ...note, claims: [...note.claims, newClaim()] });
+export const changeClaim = (note, id, changes) =>
+  changePlace(note, id, (c) => ({ ...c, ...changes }));
+export const removeClaim = (note, id) => ({
+  ...note,
+  claims: note.claims.filter((c) => c.id !== id),
+});
+export const moveClaim = (note, id, by) => ({
+  ...note,
+  claims: moved(
+    note.claims,
+    note.claims.findIndex((c) => c.id === id),
+    by,
+  ),
+});
+
+// ---- searches --------------------------------------------------------------
+
+/** A new search, under the note's next handle, which no search had before. */
+export const addSearch = (note, at, { role, label, pattern }) => ({
+  ...changePlace(note, at, (p) => ({
+    ...p,
+    searches: [
+      ...p.searches,
+      {
+        id: uuidv7(),
+        handle: `q${note.nextHandle}`,
+        ...(at === LOOSE ? {} : { role }),
+        ...(label ? { label } : {}),
+        pattern,
+      },
+    ],
+  })),
+  nextHandle: note.nextHandle + 1,
+});
+
+export const changeSearch = (note, at, id, { role, label, pattern }) =>
+  changePlace(note, at, (p) => ({
+    ...p,
+    searches: p.searches.map((s) =>
+      s.id === id
+        ? {
+            ...without(s, 'label'),
+            ...(at === LOOSE ? {} : { role }),
+            ...(label ? { label } : {}),
+            pattern,
+          }
+        : s,
+    ),
+  }));
+
+/** Delete a search. The examples pinned from it stay, with its role. */
+export const removeSearch = (note, at, id) =>
+  changePlace(note, at, (p) => {
+    const role = p.searches.find((s) => s.id === id)?.role;
+    return {
+      ...p,
+      searches: p.searches.filter((s) => s.id !== id),
+      examples: p.examples.map((e) =>
+        e.search === id ? { ...without(e, 'search'), ...(role ? { role } : {}) } : e,
+      ),
+    };
+  });
+
+/** Move a loose search into a claim under a role, its pinned examples with it. */
+export const moveSearch = (note, id, claimId, role) => {
+  const search = note.loose.searches.find((s) => s.id === id);
+  if (!search) return note;
+  const mine = note.loose.examples.filter((e) => e.search === id);
+  const left = {
+    ...note,
+    loose: {
+      searches: note.loose.searches.filter((s) => s.id !== id),
+      examples: note.loose.examples.filter((e) => e.search !== id),
+    },
+  };
+  return changePlace(left, claimId, (c) => ({
+    ...c,
+    searches: [...c.searches, { ...search, role }],
+    examples: [...c.examples, ...mine.filter((e) => !holds(c, e.sentence))],
+  }));
+};
+
+// ---- examples --------------------------------------------------------------
+
+/** Whether a place has a sentence pinned already. */
+export const holds = (place, sentence) => place.examples.some((e) => e.sentence === sentence);
+
+export const pin = (note, at, { doc, sentence, search }) =>
+  changePlace(note, at, (p) =>
+    holds(p, sentence) ? p : { ...p, examples: [...p.examples, { doc, sentence, search }] },
+  );
+export const unpin = (note, at, sentence) =>
+  changePlace(note, at, (p) => ({
+    ...p,
+    examples: p.examples.filter((e) => e.sentence !== sentence),
+  }));
+export const moveExampleBy = (note, at, sentence, by) =>
+  changePlace(note, at, (p) => ({
+    ...p,
+    examples: moved(
+      p.examples,
+      p.examples.findIndex((e) => e.sentence === sentence),
+      by,
+    ),
+  }));
+
+/** Move a loose example into a claim under a role. Its search stays behind, so
+ * it keeps the role itself. */
+export const moveExample = (note, sentence, claimId, role) => {
+  const example = note.loose.examples.find((e) => e.sentence === sentence);
+  if (!example) return note;
+  return changePlace(unpin(note, LOOSE, sentence), claimId, (c) =>
+    holds(c, sentence)
+      ? c
+      : { ...c, examples: [...c.examples, { doc: example.doc, sentence, role }] },
+  );
+};
+
+/** The role an example is marked with, or null for a loose one. */
+export const exampleRole = (place, example) =>
+  place.searches.find((s) => s.id === example.search)?.role ?? example.role ?? null;
+
+// ---- files -----------------------------------------------------------------
+
+export const addFile = (note, file) => ({ ...note, files: [...note.files, file] });
+export const removeFile = (note, id) => ({
+  ...note,
+  files: note.files.filter((f) => f.id !== id),
+});

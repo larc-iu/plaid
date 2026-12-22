@@ -84,6 +84,9 @@ describe('what may be attached', () => {
     expect(refuse({ name: 'story.flextext', size: 10 })).toBeNull();
     expect(refuse({ name: 'photo.png', size: 10 })).toContain('It reads .csv');
     expect(refuse({ name: 'photo.png', size: 10 })).toContain('.pdf');
+    expect(refuse({ name: 'recording.wav', size: 10 }, { inNote: true })).toMatch(
+      /^recording\.wav is not a kind of file that can be read\. Kinds: \.csv, /,
+    );
     expect(refuse({ name: 'corpus.csv', size: MAX_BYTES + 1 })).toContain('import screen');
   });
 

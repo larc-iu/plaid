@@ -1,0 +1,280 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowLeft, Plus } from 'lucide-react';
+import { Button } from '@ui/components/ui/button';
+import { Input } from '@ui/components/ui/input';
+import { SaveStatus } from '@ui/components/shared/SaveStatus.jsx';
+import { useConfirm } from '@ui/components/shared/ConfirmProvider';
+import { useUnsavedGuard } from '@ui/hooks/useUnsavedDraft.js';
+import { copyText } from '@ui/lib/download.js';
+import { TYPE } from '@ui/lib/typeScale.js';
+import { cn } from '@ui/lib/utils';
+import { humanizeError, notifyError, notifySuccess } from '@/utils/feedback';
+import { getIgtLayerInfo } from '@/domain/layerInfo';
+import { t } from '@ui/lib/i18n.js';
+import { ClaimCard } from './ClaimCard.jsx';
+import { CopyMenu } from './CopyMenu.jsx';
+import { Evidence } from './Evidence.jsx';
+import { NoteFiles } from './NoteFiles.jsx';
+import { NoteProblem } from './NoteProblem.jsx';
+import { MoveDialog } from './MoveDialog.jsx';
+import { addSearchId, openerOf } from './noteFocus.js';
+import { LOOSE, addClaim, moveExample, moveSearch, searchesOf } from './noteModel.js';
+import { copyClaims, noteFields } from './noteCopy.js';
+import { fillHandles, handleReader, handlesIn } from './noteHandles.js';
+import { noteDocuments, patternError, sentenceOf } from './noteSearches.js';
+import { useNoteCounts } from './useNoteCounts.js';
+
+/** The searches of a note, the same array until one of them changes, so that a
+ * key typed in a claim draws no argument again. */
+const useSameSearches = (note) => {
+  const held = useRef([]);
+  const now = searchesOf(note);
+  const same = now.length === held.current.length && now.every((s, i) => s === held.current[i]);
+  if (!same) held.current = now;
+  return held.current;
+};
+
+const argumentsOf = (claims) => claims.map((c) => c.argument);
+
+/** One grammar note, written in place: every change is kept as it is made. */
+export const NotePage = ({ note, book, client, project, projectId, userId, backTo, onDelete }) => {
+  const layerInfo = useMemo(() => getIgtLayerInfo(project), [project]);
+  const fields = useMemo(() => noteFields(layerInfo), [layerInfo]);
+  const documents = useMemo(() => noteDocuments(client, project), [client, project]);
+  const searches = useSameSearches(note);
+  const patterns = useMemo(() => searches.map((s) => s.pattern), [searches]);
+  const counts = useNoteCounts(client, project, layerInfo, patterns);
+  // The one part being written: { at, id } a search (null a new one), or
+  // { at, argument: true }.
+  const [editing, setEditing] = useState(null);
+  // The loose { search } or { sentence } a claim is being chosen for.
+  const [moving, setMoving] = useState(null);
+  const [newClaim, setNewClaim] = useState(null);
+  const confirm = useConfirm();
+  const guard = useUnsavedGuard();
+
+  const change = useCallback((fn) => book.change(note.id, fn), [book, note.id]);
+  const check = useCallback(
+    (pattern) => patternError(client, project, layerInfo, pattern),
+    [client, project, layerInfo],
+  );
+  // Opening another part to write leaves the one open now. Closing one goes
+  // back to the button that opened it.
+  const opener = useRef(null);
+  const edit = useCallback(
+    async (next) => {
+      if (next && editing && !(await guard())) return;
+      opener.current = !next && editing ? openerOf(editing) : null;
+      setEditing(next);
+    },
+    [editing, guard],
+  );
+  useEffect(() => {
+    if (!editing && opener.current) document.getElementById(opener.current)?.focus();
+  }, [editing]);
+
+  const { countFor } = counts;
+  const readHandle = useMemo(() => handleReader(searches, countFor), [searches, countFor]);
+  // Copying waits for the counts its arguments name.
+  const counting = useCallback(
+    (claims) => handlesIn(argumentsOf(claims), readHandle, ['loading']).length > 0,
+    [readHandle],
+  );
+
+  const copy = useCallback(
+    async (claims, format, title) => {
+      const dead = handlesIn(argumentsOf(claims), readHandle, ['gone', 'error']);
+      if (dead.length) {
+        const ok = await confirm({
+          title: t('Copy without these counts?'),
+          description: dead.map((handle) => `{${handle}}`).join(', '),
+          confirmLabel: t('Copy'),
+        });
+        if (!ok) return;
+      }
+      try {
+        const texts = await Promise.all(
+          claims.map(async (c) => ({
+            claim: c.claim,
+            argument: fillHandles(c.argument, readHandle),
+            sentences: (await Promise.all(c.examples.map((e) => sentenceOf(documents, e)))).flatMap(
+              (row) => (row ? [row.sentence] : []),
+            ),
+          })),
+        );
+        const text = copyClaims(texts, { format, fields, title });
+        if (await copyText(text, t('Failed to copy to the clipboard.'), t('Not copied'))) {
+          notifySuccess(t('Copied'));
+        }
+      } catch (err) {
+        notifyError(humanizeError(err, t('Failed to copy')));
+      }
+    },
+    [readHandle, confirm, documents, fields],
+  );
+
+  const reload = async () => {
+    if (!(await guard())) return;
+    try {
+      await book.reload(note.id);
+    } catch (err) {
+      notifyError(humanizeError(err, t('Failed to load the note.')));
+    }
+  };
+
+  const remove = async () => {
+    const ok = await confirm({
+      title: t('Delete note?'),
+      description: note.title,
+      confirmLabel: t('Delete'),
+      destructive: true,
+    });
+    if (ok) onDelete();
+  };
+
+  // What the parts of the note share, the same object while someone types in one
+  // of them, so that the others are not drawn again.
+  const hasClaims = note.claims.length > 0;
+  const page = useMemo(
+    () => ({
+      hasClaims,
+      client,
+      projectId,
+      userId,
+      layerInfo,
+      fields,
+      documents,
+      counts,
+      change,
+      check,
+      copy,
+      counting,
+      readHandle,
+      editing,
+      setEditing: edit,
+      setMoving,
+      newClaim,
+    }),
+    [
+      hasClaims,
+      client,
+      projectId,
+      userId,
+      layerInfo,
+      fields,
+      documents,
+      counts,
+      change,
+      check,
+      copy,
+      counting,
+      readHandle,
+      editing,
+      edit,
+      newClaim,
+    ],
+  );
+  const { loose } = note;
+  const problem = book.problemOf(note.id);
+  return (
+    <div className="flex max-w-5xl flex-col gap-4">
+      {problem && <NoteProblem problem={problem} onRetry={() => book.retry()} onReload={reload} />}
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between gap-2">
+          <Link
+            to={backTo}
+            className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            {t('Grammar notes')}
+          </Link>
+          <SaveStatus doc={book} />
+        </div>
+        <div className="flex items-center gap-2">
+          <Input
+            value={note.title}
+            aria-label={t('Title')}
+            placeholder={t('Title')}
+            autoFocus={!note.title && !note.claims.length}
+            onChange={(e) => {
+              const title = e.target.value;
+              change((n) => ({ ...n, title }));
+            }}
+            className={cn(
+              '-ms-2 h-10 border-transparent px-2 shadow-none hover:border-input',
+              TYPE.section,
+            )}
+          />
+          <CopyMenu
+            disabled={!note.claims.length || counting(note.claims)}
+            label={t('Copy note')}
+            onCopy={(f) => copy(note.claims, f, note.title)}
+          />
+          <Button variant="outline" size="sm" onClick={remove}>
+            {t('Delete')}
+          </Button>
+        </div>
+      </div>
+
+      {note.claims.map((claim, i) => (
+        <ClaimCard
+          key={claim.id}
+          claim={claim}
+          number={i + 1}
+          first={i === 0}
+          last={i === note.claims.length - 1}
+          page={page}
+        />
+      ))}
+      <div>
+        <Button
+          size="sm"
+          onClick={() => {
+            const next = addClaim(note);
+            setNewClaim(next.claims.at(-1).id);
+            change(() => next);
+          }}
+        >
+          <Plus className="h-4 w-4" />
+          {t('Add claim')}
+        </Button>
+      </div>
+
+      <section className="mt-2 flex flex-col gap-3 rounded-lg border p-4" data-loose>
+        <h3 className="text-sm font-semibold">{t('Loose evidence')}</h3>
+        <Evidence at={LOOSE} place={loose} page={page} />
+        {!(editing?.at === LOOSE && editing.id === null) && (
+          <div>
+            <Button
+              id={addSearchId(LOOSE)}
+              variant="outline"
+              size="sm"
+              onClick={() => edit({ at: LOOSE, id: null })}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {t('Add search')}
+            </Button>
+          </div>
+        )}
+      </section>
+
+      <NoteFiles note={note} book={book} client={client} />
+
+      {moving && (
+        <MoveDialog
+          claims={note.claims}
+          onClose={() => setMoving(null)}
+          onMove={(claimId, role) => {
+            change((n) =>
+              moving.search
+                ? moveSearch(n, moving.search, claimId, role)
+                : moveExample(n, moving.sentence, claimId, role),
+            );
+            setMoving(null);
+          }}
+        />
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,134 @@
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { Link } from 'react-router-dom';
+import { Plus } from 'lucide-react';
+import { Button } from '@ui/components/ui/button';
+import { EmptyState } from '@ui/components/shared/EmptyState.jsx';
+import { LoadError } from '@ui/components/shared/LoadError.jsx';
+import { Loading } from '@ui/components/shared/Loading.jsx';
+import { SectionHeader } from '@ui/components/shared/SectionHeader.jsx';
+import { useDetailParam } from '@ui/hooks/useDetailParam.js';
+import { useSavingGuard } from '@ui/hooks/useSavingGuard.js';
+import { useSignInAgain } from '@ui/lib/signInAgain.js';
+import { t } from '@ui/lib/i18n.js';
+import { noteBookFor } from './noteBook.js';
+import { NoteList } from './NoteList.jsx';
+import { NotePage } from './NotePage.jsx';
+
+/**
+ * The project's Grammar notes tab: this person's own notes, listed by title,
+ * and the one open, which `?note=` names. Anyone who opens the project keeps
+ * notes, and nothing of them is written to it.
+ */
+export const ProjectNotes = ({ project, projectId, client, userId }) => {
+  const book = useMemo(() => noteBookFor(client, userId, projectId), [client, userId, projectId]);
+  useSyncExternalStore(book.subscribe, book.getSnapshot);
+  useSavingGuard(book);
+  const [failed, setFailed] = useState(false);
+  const [noteId, setNoteId, noteTo] = useDetailParam('note');
+
+  const load = useCallback(async () => {
+    setFailed(false);
+    try {
+      await book.load();
+    } catch (err) {
+      console.error('Reading the grammar notes failed:', err);
+      setFailed(true);
+    }
+  }, [book]);
+  useEffect(() => {
+    load();
+    return () => book.flush();
+  }, [load, book]);
+
+  // An address opened for a note made in another tab since.
+  useEffect(() => {
+    if (noteId && book.notes && !book.note(noteId)) load();
+  }, [noteId, book, load]);
+  // Once more on coming back to the tab, and when this one is signed in again.
+  const signIn = useSignInAgain();
+  useEffect(() => book.retry(), [book, signIn]);
+
+  const { notes } = book;
+  const start = () => setNoteId(book.create());
+  const newButton = (
+    <Button size="sm" onClick={start}>
+      <Plus className="h-4 w-4" />
+      {t('New note')}
+    </Button>
+  );
+
+  if (!notes) {
+    return (
+      <>
+        <SectionHeader title={t('Grammar notes')} />
+        {failed ? (
+          <LoadError onRetry={load}>{t('Failed to load the notes.')}</LoadError>
+        ) : (
+          <Loading />
+        )}
+      </>
+    );
+  }
+
+  if (noteId) {
+    const note = book.note(noteId);
+    return (
+      <>
+        <SectionHeader title={t('Grammar notes')} />
+        {note ? (
+          <NotePage
+            // A note replaced by what another tab wrote is a new page, or a box
+            // open on it would write back the text it was opened with.
+            key={`${note.id} ${book.openedAt(note.id)}`}
+            note={note}
+            book={book}
+            client={client}
+            project={project}
+            projectId={projectId}
+            userId={userId}
+            backTo={noteTo(null)}
+            onDelete={() => {
+              setNoteId(null, { replace: true });
+              book.remove(note.id);
+            }}
+          />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {t('Note not found.')}{' '}
+            <Link to={noteTo(null)} className="text-primary hover:underline">
+              {t('Grammar notes')}
+            </Link>
+          </p>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <SectionHeader
+        title={t('Grammar notes')}
+        description={t('Private notes, not shown to other members of the project.')}
+        actions={notes.length > 0 && newButton}
+      />
+      {notes.length ? (
+        <NoteList
+          notes={notes}
+          problemOf={(id) => book.problemOf(id)}
+          client={client}
+          project={project}
+          hrefOf={noteTo}
+        />
+      ) : (
+        <div className="rounded-md border">
+          <EmptyState
+            project={project}
+            title={t('No grammar notes yet.')}
+            className="py-16"
+            action={newButton}
+          />
+        </div>
+      )}
+    </>
+  );
+};

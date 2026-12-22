@@ -60,6 +60,24 @@ describe('SafeMarkdown', () => {
     expect(out.className).toContain('prose');
   });
 
+  it('shows the marked parts of a run of text, as text', async () => {
+    const markText = (text) =>
+      text.includes('{q1}')
+        ? [
+            { text: 'n = ' },
+            { text: '<img src=x onerror=alert(1)>', className: 'mark', title: 'q1' },
+          ]
+        : null;
+    mounted = await renderComponent(
+      <SafeMarkdown markText={markText}>{'n = {q1}\n\n**b**'}</SafeMarkdown>,
+    );
+    const out = mounted.container.querySelector('.md-body');
+    expect(out.querySelector('img')).toBeNull();
+    expect(out.querySelector('p').textContent).toBe('n = <img src=x onerror=alert(1)>');
+    expect(out.querySelector('.mark').title).toBe('q1');
+    expect(out.querySelector('strong').textContent).toBe('b');
+  });
+
   it('renders nothing for empty input rather than stale markup', async () => {
     const out = await show('   ');
     expect(out.innerHTML).toBe('');

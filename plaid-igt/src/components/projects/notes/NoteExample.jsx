@@ -1,0 +1,121 @@
+import { useEffect, useState } from 'react';
+import { ArrowDown, ArrowUp, PinOff } from 'lucide-react';
+import { Button } from '@ui/components/ui/button';
+import { t } from '@ui/lib/i18n.js';
+import { roleLabel } from './noteModel.js';
+import { matchedIn, sentenceOf } from './noteSearches.js';
+import { IconButton, MoveButton } from './NoteSearch.jsx';
+import { SentenceLine } from './SentenceLine.jsx';
+
+/**
+ * A pinned sentence as it is now, marked with its role. `search` is the one it
+ * was pinned from and `count` that search's count, when there still is one: an
+ * example the search no longer finds says so.
+ */
+export const NoteExample = ({
+  example,
+  role,
+  search,
+  count,
+  documents,
+  projectId,
+  fields,
+  onUnpin,
+  onMoveBy,
+  onMove,
+  first,
+  last,
+}) => {
+  // undefined while it is read, null when it is gone, false when it failed.
+  const [row, setRow] = useState(undefined);
+  const [attempt, setAttempt] = useState(0);
+  const { doc, sentence } = example;
+  useEffect(() => {
+    let current = true;
+    setRow(undefined);
+    sentenceOf(documents, { doc, sentence }).then(
+      (found) => current && setRow(found),
+      () => current && setRow(false),
+    );
+    return () => {
+      current = false;
+    };
+  }, [documents, doc, sentence, attempt]);
+
+  const plan = count?.plan;
+  const [found, setFound] = useState(null);
+  useEffect(() => {
+    let current = true;
+    setFound(null);
+    if (plan) {
+      documents.matches(plan, doc).then(
+        (ids) => current && setFound(ids),
+        () => {},
+      );
+    }
+    return () => {
+      current = false;
+    };
+  }, [documents, plan, doc]);
+  const matched = row && found ? matchedIn(row.sentence, found) : null;
+
+  const mark = role && (
+    <span className="text-xs font-medium text-foreground">{t(roleLabel(role))}</span>
+  );
+  return (
+    <li className="flex items-start gap-3 py-2" data-example={sentence}>
+      {row ? (
+        <SentenceLine projectId={projectId} row={row} fields={fields} matched={matched} mark={mark}>
+          {matched?.size === 0 && (
+            <span>{t('No longer found by {handle}', { handle: search.handle })}</span>
+          )}
+        </SentenceLine>
+      ) : (
+        <p className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
+          {mark}
+          {row === null && t('This sentence no longer exists.')}
+          {row === undefined && t('Loading…')}
+          {row === false && (
+            <>
+              {t('Failed to load this sentence.')}
+              <Button
+                variant="link"
+                size="sm"
+                className="h-auto p-0"
+                onClick={() => setAttempt((n) => n + 1)}
+              >
+                {t('Try again')}
+              </Button>
+            </>
+          )}
+        </p>
+      )}
+      <div className="flex shrink-0 items-center">
+        {!(first && last) && (
+          <>
+            <IconButton
+              icon={ArrowUp}
+              label={t('Move up')}
+              disabled={first}
+              onClick={() => onMoveBy(-1)}
+            />
+            <IconButton
+              icon={ArrowDown}
+              label={t('Move down')}
+              disabled={last}
+              onClick={() => onMoveBy(1)}
+            />
+          </>
+        )}
+        {onMove && <MoveButton onClick={onMove} />}
+        {row === null ? (
+          <Button variant="outline" size="sm" className="h-7" onClick={onUnpin}>
+            {t('Remove')}
+          </Button>
+        ) : (
+          <IconButton icon={PinOff} label={t('Unpin')} onClick={onUnpin} />
+        )}
+      </div>
+    </li>
+  );
+};
