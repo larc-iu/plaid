@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 // "cats, ran": cat-s glossed, ran a word nobody has divided.
-const mount = async () => {
+const mount = async ({ links = {}, lexicons } = {}) => {
   const raw = buildRawDoc({
     body: 'cats, ran',
     words: [
@@ -40,12 +40,20 @@ const mount = async () => {
     }));
   }
   const doc = makeIgtDoc({ raw });
+  const [sentence] = doc.sentences;
+  for (const m of sentence.tokens[0].morphemes) if (links[m.id]) m.vocabItem = links[m.id];
   const fields = interlinearFields(doc.layerInfo);
   view = await renderComponent(
     <div onCopy={copyInterlinear}>
       <p>Before</p>
       {[1, 2].map((n) => (
-        <InterlinearSentence key={n} sentence={doc.sentences[0]} fields={fields} dir="ltr" />
+        <InterlinearSentence
+          key={n}
+          sentence={sentence}
+          fields={fields}
+          dir="ltr"
+          lexicons={lexicons}
+        />
       ))}
     </div>,
   );
@@ -72,6 +80,19 @@ describe('copying interlinear text', () => {
     const [one, two] = first.querySelectorAll('[data-word]');
     expect(await copied(one, two)).toBe(ROWS);
     expect(await copied(one, first.querySelector('[data-field]'))).toBe(`${ROWS}\n‘The cats ran.’`);
+  });
+
+  it('writes the entries of the morphemes apart, a dash for none', async () => {
+    const lexicons = { A: { id: 'A', items: ['k1', 'k2'].map((id) => ({ id, form: 'cat' })) } };
+    const cat = { id: 'k2', form: 'cat', vocabId: 'A' };
+    const linesWith = async (links) => {
+      const root = await mount({ links, lexicons });
+      const [one, two] = root.querySelectorAll('[data-word]');
+      return (await copied(one, two)).split('\n');
+    };
+    expect(await linesWith({ 'm-1': cat, 'm-2': { ...cat, id: 'k1' } })).toContain('cat2 cat1');
+    await view.unmount();
+    expect(await linesWith({ 'm-1': cat })).toContain('cat2 -');
   });
 
   it('writes several sentences with a line between', async () => {

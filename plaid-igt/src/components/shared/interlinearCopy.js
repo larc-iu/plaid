@@ -2,14 +2,18 @@
 
 import { displayWidth, padToWidth } from '@ui/lib/displayWidth.js';
 
-// The lines of a word's column, a line of morphemes joined.
+// The lines of a word's column, a line of morphemes joined, and their entries,
+// which have no joints, set apart by a space.
 const linesOf = (word) =>
   [...word.children].flatMap((line) => {
     const morphemes = [...line.children].filter((m) => m.hasAttribute('data-morpheme'));
     return morphemes.length
-      ? [...morphemes[0].children].map((_, i) =>
-          morphemes.map((m) => m.children[i].textContent).join(''),
-        )
+      ? [...morphemes[0].children].map((_, i) => {
+          const cells = morphemes.map((m) => m.children[i]);
+          return cells.some((cell) => cell.querySelector('[data-entry]'))
+            ? cells.map((cell) => cell.textContent || '-').join(' ')
+            : cells.map((cell) => cell.textContent).join('');
+        })
       : [line.textContent];
   });
 
