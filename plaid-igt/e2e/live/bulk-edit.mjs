@@ -12,7 +12,7 @@
 import PlaidClient, { ROLES, cpLength, writerPolicy } from '@larc-iu/plaid-client';
 import { IgtDocument, loadProjectVocabularies } from '../../src/domain/IgtDocument.js';
 import { executeProjectSetup } from '../../src/components/projects/setup/executeSetup.js';
-import { buildReplacer } from '../../src/components/projects/bulk/bulkPlan.js';
+import { buildChange, buildReplacer } from '../../src/components/projects/bulk/bulkPlan.js';
 import {
   planRespell,
   applyRespell,
@@ -29,6 +29,7 @@ import { fieldPruneWrites } from '../../src/domain/vocabFieldPrune.js';
 import { validateVocabRefs } from '../../src/domain/vocabDictionary.js';
 import { FIELD_TYPES } from '../../src/domain/vocabFields.js';
 import { getIgtLayerInfo } from '../../src/domain/layerInfo.js';
+import { simplePattern } from '../../src/search/index.js';
 import { searchDomains } from '../../src/components/projects/search/searchQueries.js';
 import { readToken } from '../fixtures.js';
 
@@ -202,11 +203,11 @@ try {
     const target = searchDomains(info(), [])
       .filter((d) => d.kind === 'span')
       .find((d) => d.layerId === glossLayer.id);
-    const { apply } = buildReplacer('old', 'contains', 'new');
-    const plan = await planField(client, project, target, {
-      find: 'old',
-      matchType: 'contains',
-      apply,
+    const plan = await planField(client, project, info(), {
+      pattern: simplePattern({ text: 'old', matchType: 'contains', domain: target }),
+      name: null,
+      target,
+      change: buildChange({ action: 'replace', find: 'old', matchType: 'contains', repl: 'new' }),
     });
     check(plan.rows.length === 3, 'previews the glosses in both documents', `${plan.rows.length}`);
     const res = await applyField(client, plan, { writer, label: 'Replace (live check)' });

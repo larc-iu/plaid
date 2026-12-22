@@ -22,8 +22,10 @@ const ISOLATES = /[\u2066-\u2069]/;
 describe('the History labels Bulk Edit and Replace save', () => {
   const labels = [
     [respellLabel(AR, AR2), [AR, AR2]],
-    [fieldApplyLabel(AR, AR2, 'Gloss'), [AR, AR2]],
-    [fieldApplyLabel(AR, '', 'Gloss'), [AR]],
+    [fieldApplyLabel({ action: 'replace', find: AR, repl: AR2 }, 'Gloss'), [AR, AR2]],
+    [fieldApplyLabel({ action: 'replace', find: AR, repl: '' }, 'Gloss'), [AR]],
+    [fieldApplyLabel({ action: 'set', value: AR2 }, 'Gloss'), [AR2]],
+    [fieldApplyLabel({ action: 'clear' }, 'Gloss'), []],
     [
       replaceLabel({ filling: false, find: AR, repl: AR2, field: 'Gloss', vocabularyName: 'Lex' }),
       [AR, AR2],
@@ -40,6 +42,8 @@ describe('the History labels Bulk Edit and Replace save', () => {
       `Respell “${AR}” → “${AR2}”`,
       `Replace “${AR}” → “${AR2}” in Gloss`,
       `Clear “${AR}” in Gloss`,
+      `Set Gloss to “${AR2}”`,
+      'Clear Gloss',
       `Replace “${AR}” → “${AR2}” in Gloss of Lex`,
       `Set Gloss to “${AR2}” where empty in Lex`,
     ]);

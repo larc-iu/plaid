@@ -7,26 +7,29 @@
 //   respell    — word tokens whose surface form changes under a substitution
 //                (plus the morpheme forms and lexicon entries that should
 //                follow the respelling);
-//   field      — annotation spans (or morpheme forms) whose value changes;
+//   field      — matches of a search pattern whose value in one field (or
+//                whose form, for a morpheme) changes;
 //   reanalyze  — every occurrence of one word form, with its current analysis,
 //                so one analysis can be applied to all of them;
 //   merge      — lexicon entries folded into one survivor (no rows here: the
 //                server moves the links);
 //   sheet      — field values read from a hits spreadsheet (sheetPlan.js).
 //
-// Match semantics are the Search tab's (searchQueries.js): `contains` is a
-// case-insensitive literal, `exact` is whole-value equality (canonically
-// equivalent text is equal), `regex` is a Java pattern with $1-style groups
-// in the replacement. The documents come
-// from the server's search and the rows from buildReplacer in the browser,
-// and both read the pattern through translatePattern (plaid-ui domain/javaRegex.js),
-// so they match the same values.
+// A field's matches are the server's answer to a pattern (src/search), and
+// nothing here matches them again: buildChange only says what each value
+// becomes. Respell's documents come from the server's search and its rows
+// from buildReplacer in the browser. `contains` is a case-insensitive
+// literal, `exact` is whole-value equality (canonically equivalent text is
+// equal), `regex` is a Java pattern with $1-style groups in the replacement,
+// and both sides read it through translatePattern (plaid-ui
+// domain/javaRegex.js), so they match the same values.
 
-import { cpSlice, entryForm } from '@larc-iu/plaid-client';
+import { cpSlice, entryForm, sameStoredValue } from '@larc-iu/plaid-client';
 import { extractAnalysis, analysisSignature } from '../../../domain/analysisMemory.js';
 import { equalsBefore, morphemeJoiner } from '../../../domain/affixMarkers.js';
 import { morphemeGlossReading } from '../../../domain/tagsets.js';
 import { RESPELL_UNCHANGED, respellIgnoredRule, respellRefusal } from '../../../domain/respell.js';
+import { buildReplacer } from '../../../domain/replacer.js';
 import { msg, t } from '@ui/lib/i18n.js';
 
 export const OPERATIONS = [
@@ -38,7 +41,7 @@ export const OPERATIONS = [
   {
     id: 'field',
     label: msg('Replace in a field'),
-    blurb: msg('Find and replace inside one annotation field, or inside morpheme forms.'),
+    blurb: msg('Replace, set or clear the values of one field wherever a search pattern matches.'),
   },
   {
     id: 'reanalyze',
@@ -59,7 +62,7 @@ export const OPERATIONS = [
   },
 ];
 
-export { buildReplacer } from '../../../domain/replacer.js';
+export { buildReplacer };
 
 const morphFormOf = (m) => {
   const meta = m?.metadata;
@@ -216,89 +219,125 @@ export { respellOps } from '../../../domain/respell.js';
 
 // ---- field ------------------------------------------------------------------
 
+/** The ways a field's values change. */
+export const CHANGE_ACTIONS = [
+  { id: 'replace', label: msg('Replace text') },
+  { id: 'set', label: msg('Set the whole value') },
+  { id: 'clear', label: msg('Clear the value') },
+];
+
+/**
+ * One change of a field's values: { action, apply, error }. `apply(value)` is
+ * the value after, or null when it does not change. An empty value is '', and
+ * only `set` gives it one. A replacement that cannot be used has its `error`.
+ */
+export function buildChange({ action, find, matchType, repl, value }) {
+  if (action === 'set')
+    return {
+      action,
+      apply: (v) => (blank(value) || sameStoredValue(v, value) ? null : value),
+      error: null,
+    };
+  if (action === 'clear') return { action, apply: (v) => (v === '' ? null : ''), error: null };
+  return { action, ...buildReplacer(find, matchType, repl) };
+}
+
 // How a morpheme's new gloss is read under a tagset (morphemeGlossReading),
-// with the word's other glosses as this replace leaves them.
-const glossReadingAfter = (morphemes, m, field, apply) =>
+// with the word's other glosses as this change leaves them.
+const glossReadingAfter = (morphemes, m, field, change, ids) =>
   morphemeGlossReading(
     morphemes.map((x) => {
       const old = x.annotations?.[field]?.value ?? '';
       return {
         morphType: x.morphType,
         form: morphFormOf(x),
-        gloss: x.annotations?.[field]?.id ? (apply(old) ?? old) : old,
+        gloss: ids.has(x.id) ? (change.apply(old) ?? old) : old,
       };
     }),
     morphemes.indexOf(m),
   );
 
-// Spans (or morpheme forms) in `doc` whose value changes. A morpheme span's
-// row carries the `reading` its new value is checked by (readingTagset). A
-// span the replacement empties is cleared (the runner deletes it, since an
-// annotation is never stored as ''), and a morpheme form it empties is
-// `invalid: 'empty'`. `target` is a
-// Search-tab domain: { kind: 'span', layerId, scope, field } or
-// { kind: 'morpheme' } (morpheme forms live in token metadata).
-export function collectFieldRows(doc, target, apply) {
+// The matches of `doc` (`ids`, token ids found by the pattern) whose value
+// changes, one row each. `target` is a Search-tab domain: { kind: 'span',
+// layerId, scope, field } or { kind: 'morpheme' } (morpheme forms live in
+// token metadata). A row is of the annotation (`kind: 'span'`, under the
+// span's id), of a token that has none (`kind: 'create'`, under the token's
+// id) or of a morpheme's form (`kind: 'morphForm'`).
+//
+// A morpheme's gloss carries the `reading` its new value is checked by
+// (readingTagset). An annotation left with nothing is cleared (the runner
+// deletes it, since an annotation is never stored as ''), and a morpheme form
+// left with nothing is `invalid: 'empty'`.
+export function collectFieldRows(doc, target, change, ids) {
   const rows = [];
-  const push = (s, idx, entity, old, marks, extra = {}, isForm = false) => {
-    const next = apply(old);
+  const push = (s, idx, old, marks, ofEntity) => {
+    const next = change.apply(old);
     if (next == null) return;
-    rows.push({
-      id: entity.id,
-      old,
-      new: next,
-      // What the write's provenance stamp is read from (applyField).
-      metadata: entity.metadata ?? null,
-      ...extra,
-      ...(isForm && blank(next) ? { invalid: 'empty' } : {}),
-      ...sentenceContext(doc, s, idx, marks),
-    });
+    rows.push({ old, new: next, ...ofEntity(next), ...sentenceContext(doc, s, idx, marks) });
+  };
+  const annotation = (s, idx, entity, marks, context) => {
+    const span = entity.annotations?.[target.field];
+    push(s, idx, span?.value ?? '', marks, () => ({
+      ...(span?.id
+        ? // What the write's provenance stamp is read from (applyField).
+          { id: span.id, kind: 'span', metadata: span.metadata ?? null }
+        : { id: entity.id, kind: 'create', layerId: target.layerId, metadata: null }),
+      ...context?.(),
+    }));
+  };
+  // A morpheme with no form of its own is spelled as its word when it is alone
+  // in it, and beside others it has no form yet. Text inside the word's
+  // spelling belongs to Respell, so replacing it is barred (`invalid:
+  // 'formless'`). Set gives the morpheme a form, as typing one does.
+  const form = (s, idx, token, m, marks) => {
+    const own = hasOwnForm(m);
+    const old = own ? m.metadata.form : token.morphemes.length === 1 ? morphFormOf(m) : '';
+    push(s, idx, old, marks, (next) => ({
+      id: m.id,
+      kind: 'morphForm',
+      metadata: m.metadata ?? null,
+      word: token.content,
+      ...(!own && change.action !== 'set'
+        ? { invalid: 'formless' }
+        : blank(next)
+          ? { invalid: 'empty' }
+          : {}),
+    }));
   };
   (doc.sentences || []).forEach((s, idx) => {
-    if (target.kind === 'span' && target.scope === 'sentence') {
-      const span = s.annotations?.[target.field];
-      if (span?.id) push(s, idx, span, span.value ?? '', [], { kind: 'span' });
-      return;
-    }
+    if (ids.has(s.id)) annotation(s, idx, s, []);
     for (const tok of s.tokens || []) {
       const mark = [{ begin: tok.begin, end: tok.end }];
-      if (target.kind === 'span' && target.scope === 'word') {
-        const span = tok.annotations?.[target.field];
-        if (span?.id)
-          push(s, idx, span, span.value ?? '', mark, { kind: 'span', word: tok.content });
-        continue;
-      }
+      if (ids.has(tok.id)) annotation(s, idx, tok, mark, () => ({ word: tok.content }));
       for (const m of tok.morphemes || []) {
-        if (target.kind === 'morpheme') {
-          // Only a morpheme's own form can be rewritten; a derived one is the
-          // word's surface and belongs to the respell operation. A stored one
-          // alone in its word shows that surface, and Search finds it by it,
-          // so it is listed and barred (`invalid: 'formless'`). A virtual one
-          // is not stored, and Search does not find it.
-          if (hasOwnForm(m)) {
-            push(s, idx, m, m.metadata.form, mark, { kind: 'morphForm', word: tok.content }, true);
-          } else if (!m.virtual && tok.morphemes.length === 1) {
-            push(s, idx, m, morphFormOf(m), mark, {
-              kind: 'morphForm',
-              word: tok.content,
-              invalid: 'formless',
-            });
-          }
-        } else if (target.kind === 'span' && target.scope === 'morpheme') {
-          const span = m.annotations?.[target.field];
-          if (span?.id) {
-            push(s, idx, span, span.value ?? '', mark, {
-              kind: 'span',
-              word: tok.content,
-              morpheme: morphFormOf(m),
-              reading: glossReadingAfter(tok.morphemes, m, target.field, apply),
-            });
-          }
-        }
+        if (!ids.has(m.id)) continue;
+        if (target.kind === 'morpheme') form(s, idx, tok, m, mark);
+        else
+          annotation(s, idx, m, mark, () => ({
+            word: tok.content,
+            morpheme: morphFormOf(m),
+            reading: glossReadingAfter(tok.morphemes, m, target.field, change, ids),
+          }));
       }
     }
   });
   return rows;
+}
+
+/** How many of `ids` the document does not show: the ignored tokens. */
+export function countHidden(doc, ids) {
+  let shown = 0;
+  const see = (x) => {
+    if (ids.has(x.id)) shown += 1;
+  };
+  for (const s of doc.sentences || []) {
+    see(s);
+    for (const tok of s.tokens || []) {
+      see(tok);
+      (tok.morphemes || []).forEach(see);
+    }
+  }
+  return ids.size - shown;
 }
 
 // ---- reanalyze ----------------------------------------------------------------

@@ -4,10 +4,12 @@
 // History drawer shows a single revertable "Respell kat → cat (412 words)"
 // entry per document rather than hundreds of writes.
 //
-// Discovery reuses the Search tab's per-document count queries: the server
-// tells us WHICH documents contain matches (fast, uncapped), and the rows are
-// then computed locally from each document's derived sentences with the same
-// code the editor renders from. That keeps the preview exact (offsets, morpheme
+// A change of a field finds its matches with a search pattern (src/search),
+// which answers with the very tokens to change. Respell and Re-analyze use
+// Validation's per-document count queries: the server tells us WHICH documents
+// contain matches (fast, uncapped). The rows are then computed locally from
+// each document's derived sentences with the same code the editor renders
+// from. That keeps the preview exact (offsets, morpheme
 // forms, current analyses) without asking the query language to project things
 // it can't.
 
@@ -31,11 +33,14 @@ import {
   VALUE_PROBS_KEY,
   retypedSegmentStamps,
 } from '@larc-iu/plaid-client';
+import { compileSearch, findTargets, searchTarget } from '@/search/index.js';
 import { buildMatchSpec, hitsByDocQueries } from '../search/searchQueries.js';
+import { sentenceStates } from './sentenceStates.js';
 import {
   collectRespellRows,
   collectLexiconRows,
   collectFieldRows,
+  countHidden,
   collectOccurrenceRows,
   respellOps,
   respellBarred,
@@ -46,7 +51,8 @@ import {
 // open, so the project precedent reads an editor took before them (the
 // guesses, the lexicon popover's ranking) are dropped, whether the writes
 // all landed or not. The operation is a bulk edit, and `action` (respell,
-// replace, reanalyze, merge) says which, for a reader of the audit log.
+// replace, set, clear, reanalyze, merge, spreadsheet) says which, for a reader
+// of the audit log.
 async function writeAcrossDocuments(client, label, action, fn) {
   try {
     return await client.withOperation(label, fn, { kind: 'bulk-edit', ref: `action:${action}` });
@@ -364,22 +370,96 @@ const stoppedOrDone = (out, written) => {
 
 // ---- field ----------------------------------------------------------------
 
-export async function planField(client, project, target, { find, matchType, apply }, onProgress) {
-  const docEntries = await findDocs(client, target, buildMatchSpec(find, matchType));
-  // The one field replaced, or none for morpheme forms.
-  const layers = readLayerIds(project, { spans: target.kind === 'span' ? [target.layerId] : [] });
-  const docs = await loadDocs(client, project, docEntries, {}, onProgress, layers);
-  const rows = docs.flatMap((doc) => collectFieldRows(doc, target, apply));
+/** A pattern with more matches than core answers with. */
+export class TooManyMatchesError extends Error {
+  constructor() {
+    super(t('Over 100,000 matches. Narrow the pattern.'));
+    this.name = 'TooManyMatchesError';
+  }
+}
+
+/**
+ * Plan a change of one field on what a search pattern matches. `name` is the
+ * item of the pattern to change (one of targetChoices()'s, null for its only
+ * item), `target` the field (a Search-tab domain, of the item's unit) and
+ * `change` buildChange's. `entryTypes` reads the lexicon too, for a tagset
+ * that reads a gloss by its morpheme's type.
+ *
+ * The pattern is run once, here. Throws its SearchPatternError, or
+ * TooManyMatchesError before any document is read. Returns { rows, versions,
+ * replan, unchanged, hidden }: how many matches keep their value, and how
+ * many are ignored tokens, which no document shows.
+ */
+export async function planField(
+  client,
+  project,
+  layerInfo,
+  { pattern, name, target, change, entryTypes = false },
+  onProgress,
+) {
+  const search = compileSearch(pattern, searchTarget(project, layerInfo), {
+    limits: await client.server.limits(),
+    change: { name },
+  });
+  const { byDoc, truncated } = await findTargets(client, search);
+  if (truncated) throw new TooManyMatchesError();
+  const vocabularies =
+    entryTypes && byDoc.size ? (await loadProjectVocabularies(client, project)).vocabularies : {};
+  // The field changed and the fields the pattern reads.
+  const spans = new Set(search.reads.layers);
+  if (target.kind === 'span') spans.add(target.layerId);
+  const layers = readLayerIds(project, { spans: [...spans] });
+  const docs = await loadDocs(
+    client,
+    project,
+    // Most matches first.
+    [...byDoc].sort((a, b) => b[1].size - a[1].size),
+    vocabularies,
+    onProgress,
+    layers,
+  );
+  const found = docs.reduce((n, d) => n + byDoc.get(d.id).size, 0);
+  const rows = docs.flatMap((d) => collectFieldRows(d, target, change, byDoc.get(d.id)));
+  const hidden = docs.reduce((n, d) => n + countHidden(d, byDoc.get(d.id)), 0);
+  const docById = new Map(docs.map((d) => [d.id, d]));
+  const reads = { ...search.reads, layers: spans };
+  // One document read again, for one that changed between Preview and Apply:
+  // the same matches, but only in the sentences that read as they did, since
+  // in any other the pattern may no longer match.
   const replan = async (docId) => {
-    const [doc] = await loadDocs(client, project, [[docId]], {}, undefined, layers);
+    const [doc] = await loadDocs(client, project, [[docId]], vocabularies, undefined, layers);
+    const was = sentenceStates(docById.get(docId), reads);
+    const is = sentenceStates(doc, reads);
+    const ids = byDoc.get(docId);
     return {
       version: doc.raw?.version,
-      rows: collectFieldRows(doc, target, apply),
-      now: readingNow(collectFieldRows, doc, target, (v) => v),
+      rows: collectFieldRows(doc, target, change, ids).filter(
+        (r) => is.get(r.sentenceId) === was.get(r.sentenceId),
+      ),
+      now: fieldValuesNow(doc, target, ids),
     };
   };
-  return { rows, docs, versions: versionsOf(docs), replan };
+  return {
+    rows,
+    versions: versionsOf(docs),
+    replan,
+    unchanged: found - hidden - rows.length,
+    hidden,
+  };
 }
+
+// The value each match has now, under its token's id and its annotation's:
+// { old }.
+const fieldValuesNow = (doc, target, ids) => {
+  const now = new Map();
+  for (const r of collectFieldRows(doc, target, { action: 'read', apply: (v) => v }, ids))
+    now.set(r.id, r);
+  if (target.kind !== 'span') return now;
+  const layer = doc.layerInfo.spanLayers[target.scope].find((l) => l.id === target.layerId);
+  for (const span of layer?.spans || [])
+    for (const id of span.tokens || []) if (ids.has(id)) now.set(id, { old: span.value ?? '' });
+  return now;
+};
 
 // A value still reads as the preview showed it.
 const sameValue = (a, b) => a.old === b.old && a.new === b.new;
@@ -390,8 +470,8 @@ const landedValue = (row, now) => (now ? now.old === row.new : clears(row));
 // A span row the replacement empties: the span is deleted, never stored as ''.
 const clears = (row) => row.kind === 'span' && blank(row.new);
 
-// Span values, or morpheme forms, one document at a time, each document's in
-// one batch carrying the version the preview read. A document changed since
+// Annotation values, new ones among them, or morpheme forms, one document at a
+// time, each document's in one batch carrying the version the preview read. A document changed since
 // then is read again, and only the values that still read as the preview
 // showed them are replaced (see sendDocument). Returns { changed, skipped,
 // failed }, and `cleared`, how many of `changed` were cleared, when any were.
@@ -406,11 +486,12 @@ const clears = (row) => row.kind === 'span' && blank(row.new);
 // replace makes machine and contributed values theirs, every provenance key
 // gone, and a contributor's marks them contributed, with the producer's
 // probability for the new value when it weighed one and none when it did
-// not, as a typed edit does.
+// not, as a typed edit does. A new annotation carries the writer's create
+// stamp. `action` is what the change does (buildChange), for the audit log.
 export async function applyField(
   client,
   { rows, versions, replan },
-  { writer, label, onProgress },
+  { writer, label, action = 'replace', onProgress },
 ) {
   const stampOps = (r) =>
     metadataOps(
@@ -430,7 +511,8 @@ export async function applyField(
     const docRows = planned.filter((r) => !r.invalid);
     if (!docRows.length) return Promise.resolve([]);
     return client.batched(async (b) => {
-      const spanRows = docRows.filter((r) => r.kind !== 'morphForm' && !clears(r));
+      const spanRows = docRows.filter((r) => r.kind === 'span' && !clears(r));
+      const createRows = docRows.filter((r) => r.kind === 'create');
       const clearRows = docRows.filter(clears);
       const morphRows = docRows.filter((r) => r.kind === 'morphForm');
       for (const part of chunk(spanRows)) {
@@ -439,6 +521,18 @@ export async function applyField(
             const ops = stampOps(r);
             return { id: r.id, value: r.new, ...(ops.length ? { metadata: ops } : {}) };
           }),
+        );
+      }
+      for (const part of chunk(createRows)) {
+        b.spans.bulkCreate(
+          withMintedIds(
+            part.map((r) => ({
+              spanLayerId: r.layerId,
+              tokens: [r.id],
+              value: r.new,
+              ...(writer.createStamp ? { metadata: { ...writer.createStamp } } : {}),
+            })),
+          ),
         );
       }
       for (const part of chunk(clearRows)) b.spans.bulkDelete(part.map((r) => r.id));
@@ -452,7 +546,7 @@ export async function applyField(
       }
     });
   };
-  await writeAcrossDocuments(client, label, 'replace', async () => {
+  await writeAcrossDocuments(client, label, action, async () => {
     const byDoc = rowsByDoc(rows.filter((r) => !r.applied && !r.invalid));
     let n = 0;
     for (const [docId, docRows] of byDoc) {

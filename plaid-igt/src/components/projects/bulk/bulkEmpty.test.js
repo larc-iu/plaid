@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { writerPolicy } from '@larc-iu/plaid-client';
 import { IgtDocument } from '../../../domain/IgtDocument.js';
-import { buildRawDoc, makeFakeClient } from '../../../domain/test-helpers.js';
+import { buildRawDoc, everyTokenId, makeFakeClient } from '../../../domain/test-helpers.js';
 import {
   buildReplacer,
   collectFieldRows,
@@ -17,6 +17,10 @@ const VERIFIER = writerPolicy(null);
 // deleted with its analysis, and a form or an entry always has one. A field
 // value it empties is cleared, which deletes the span (an annotation is never
 // stored as '').
+
+// A replace of every value the pattern can have found.
+const fieldRows = (doc, target, apply) =>
+  collectFieldRows(doc, target, { action: 'replace', apply }, everyTokenId(doc));
 
 const docOf = (opts) => new IgtDocument({ raw: buildRawDoc(opts), client: makeFakeClient() });
 
@@ -158,9 +162,9 @@ describe('Replace in a field to nothing', () => {
   const wordTarget = { kind: 'span', scope: 'word', field: 'POS', layerId: 'wsl-0' };
 
   it('a cleared value is deleted, never stored as an empty string', async () => {
-    const rows = collectFieldRows(doc, wordTarget, buildReplacer('PL', 'exact', '').apply);
+    const rows = fieldRows(doc, wordTarget, buildReplacer('PL', 'exact', '').apply);
     expect(rows.map((r) => [r.id, r.new, r.invalid ?? null])).toEqual([['sp-1', '', null]]);
-    const rows2 = collectFieldRows(doc, wordTarget, buildReplacer('N.PL', 'exact', '  ').apply);
+    const rows2 = fieldRows(doc, wordTarget, buildReplacer('N.PL', 'exact', '  ').apply);
     const client = Object.assign(makeFakeClient(), strictMode());
     const out = await applyField(
       client,
@@ -176,7 +180,7 @@ describe('Replace in a field to nothing', () => {
   });
 
   it('a value with something left is still replaced', async () => {
-    const rows = collectFieldRows(doc, wordTarget, buildReplacer('.PL', 'contains', '').apply);
+    const rows = fieldRows(doc, wordTarget, buildReplacer('.PL', 'contains', '').apply);
     const client = Object.assign(makeFakeClient(), strictMode());
     await applyField(
       client,
@@ -189,11 +193,7 @@ describe('Replace in a field to nothing', () => {
   });
 
   it('a morpheme form it empties is marked and never written', async () => {
-    const rows = collectFieldRows(
-      doc,
-      { kind: 'morpheme' },
-      buildReplacer('PL', 'exact', '').apply,
-    );
+    const rows = fieldRows(doc, { kind: 'morpheme' }, buildReplacer('PL', 'exact', '').apply);
     expect(rows.map((r) => [r.id, r.invalid])).toEqual([['m-2', 'empty']]);
     const client = Object.assign(makeFakeClient(), strictMode());
     const out = await applyField(

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { writerPolicy } from '@larc-iu/plaid-client';
 import { IgtDocument } from '../../../domain/IgtDocument.js';
-import { buildRawDoc, makeFakeClient } from '../../../domain/test-helpers.js';
+import { buildRawDoc, everyTokenId, makeFakeClient } from '../../../domain/test-helpers.js';
 import { buildReplacer, collectFieldRows, collectRespellRows } from './bulkPlan.js';
 import { applyField, applyRespell } from './bulkRunner.js';
 
@@ -12,6 +12,10 @@ import { applyField, applyRespell } from './bulkRunner.js';
 // probability for the new value, none when it never weighed it.
 
 const MACHINE = { prov: 'inferred', provSource: 'service:m', provProb: 0.6 };
+
+// A replace of every value the pattern can have found.
+const fieldRows = (doc, target, apply) =>
+  collectFieldRows(doc, target, { action: 'replace', apply }, everyTokenId(doc));
 
 const strictMode = () => ({
   documentVersions: {},
@@ -31,7 +35,7 @@ const wordTarget = { kind: 'span', scope: 'word', field: 'POS', layerId: 'wsl-0'
 
 const run = async (target, writer) => {
   const doc = docWithMachineWork();
-  const rows = collectFieldRows(doc, target, buildReplacer('DOG', 'exact', 'dog').apply);
+  const rows = fieldRows(doc, target, buildReplacer('DOG', 'exact', 'dog').apply);
   const client = Object.assign(makeFakeClient(), strictMode());
   await applyField(client, { rows, versions: { [doc.id]: 1 } }, { writer, label: 'Replace' });
   return client;
@@ -84,7 +88,7 @@ describe('Bulk Edit replace stamps through the writer', () => {
   it("a person's own value is replaced with no stamp", async () => {
     const doc = docWithMachineWork();
     doc._raw.textLayers[0].tokenLayers[1].spanLayers[0].spans[0].metadata = {};
-    const rows = collectFieldRows(doc, wordTarget, buildReplacer('DOG', 'exact', 'dog').apply);
+    const rows = fieldRows(doc, wordTarget, buildReplacer('DOG', 'exact', 'dog').apply);
     const client = Object.assign(makeFakeClient(), strictMode());
     await applyField(
       client,
@@ -156,7 +160,7 @@ describe('Bulk Edit carries the probability of a value the producer weighed', ()
   };
   const replace = async (target) => {
     const doc = weighedDoc();
-    const rows = collectFieldRows(doc, target, buildReplacer('DOG', 'exact', 'dog').apply);
+    const rows = fieldRows(doc, target, buildReplacer('DOG', 'exact', 'dog').apply);
     const client = Object.assign(makeFakeClient(), strictMode());
     await applyField(
       client,
@@ -217,7 +221,7 @@ describe('Bulk Edit takes the same value in another Unicode form as no change', 
     const NFD = 'cafe' + String.fromCodePoint(0x301);
     const doc = docWithMachineWork();
     doc._raw.textLayers[0].tokenLayers[1].spanLayers[0].spans[0].value = NFC;
-    const rows = collectFieldRows(doc, wordTarget, (v) => (v === NFC ? NFD : null));
+    const rows = fieldRows(doc, wordTarget, (v) => (v === NFC ? NFD : null));
     expect(rows.map((r) => [r.old, r.new])).toEqual([[NFC, NFD]]);
     const client = Object.assign(makeFakeClient(), strictMode());
     await applyField(

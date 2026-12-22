@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-import { renderComponent, all } from '@ui/test/renderComponent.jsx';
+import { renderComponent, all, byText } from '@ui/test/renderComponent.jsx';
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 const { ProjectBulkEdit } = await import('./ProjectBulkEdit.jsx');
@@ -98,26 +98,19 @@ describe('ProjectBulkEdit, a link that fills in the field replace', () => {
 
   it('fills in the field, the value and the replacement', async () => {
     const { container, unmount } = await open(
-      '/projects/p1?tab=bulk&op=field&in=span%3Ag2&q=1SG.ABL&match=exact&repl=%E2%88%85',
+      '/projects/p1?tab=bulk&op=field&q=w%5BNote%3D%221SG.ABL%22%5D&in=span%3Ag2&find=1SG.ABL&match=exact&repl=%E2%88%85',
     );
     expect(container.textContent).toContain('Note (word)');
     expect(container.textContent).toContain('is exactly');
     expect(inputs(container)).toEqual(expect.arrayContaining(['1SG.ABL', '\u2205']));
-    await unmount();
-  });
-
-  // H6-1: Validation lists no blank cells, so the hint does not send people
-  // there.
-  it('says it replaces values already there, and points nowhere for blanks', async () => {
-    const { container, unmount } = await open('/projects/p1?tab=bulk&op=field');
-    expect(container.textContent).toContain('Replaces values that are already there.');
-    expect(container.textContent).not.toContain('Validation');
+    expect(container.querySelector('textarea').value).toBe('w[Note="1SG.ABL"]');
     await unmount();
   });
 
   it('opens empty without them', async () => {
     const { container, unmount } = await open('/projects/p1?tab=bulk&op=field');
-    expect(container.textContent).toContain('Gloss (word)');
+    expect(container.querySelector('textarea').value).toBe('');
+    expect(byText(container, 'button', 'Preview').disabled).toBe(true);
     expect(container.textContent).toContain('contains');
     expect(inputs(container).every((v) => v === '')).toBe(true);
     await unmount();

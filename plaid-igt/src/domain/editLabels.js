@@ -5,9 +5,15 @@
 
 export const respellLabel = (find, repl) => `Respell “${find}” → “${repl}”`;
 
-// An empty `repl` clears.
-export const fieldApplyLabel = (find, repl, target) =>
-  repl === '' ? `Clear “${find}” in ${target}` : `Replace “${find}” → “${repl}” in ${target}`;
+// `change` is Bulk Edit's: an `action`, with the text it finds and the
+// replacement (an empty one clears), or the value it sets.
+export const fieldApplyLabel = ({ action, find, repl, value }, target) => {
+  if (action === 'set') return `Set ${target} to “${value}”`;
+  if (action === 'clear') return `Clear ${target}`;
+  return repl === ''
+    ? `Clear “${find}” in ${target}`
+    : `Replace “${find}” → “${repl}” in ${target}`;
+};
 
 export const replaceLabel = ({ filling, find, repl, field, vocabularyName }) =>
   filling
