@@ -95,7 +95,7 @@ export const SavedSearchList = ({ saved, hrefOf, onOpen, onRetryLoad }) => {
       {onRetryLoad && (
         <LoadError onRetry={onRetryLoad}>{t('Failed to load the saved searches.')}</LoadError>
       )}
-      <ul className="flex flex-col gap-0.5">{saved.list.map(row)}</ul>
+      <ul className="flex flex-col gap-1">{saved.list.map(row)}</ul>
     </div>
   );
 };

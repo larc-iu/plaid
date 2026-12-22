@@ -24,7 +24,7 @@ export const SearchNameForm = ({ name: initial = '', onSave, onCancel }) => {
         value={name}
         onFocus={(e) => e.target.select()}
         onChange={(e) => setName(e.target.value)}
-        className="h-8 w-64 bg-background"
+        className="h-8 w-44 bg-background sm:w-64"
       />
       <Button type="submit" size="sm" disabled={!name.trim()}>
         {t('Save')}
