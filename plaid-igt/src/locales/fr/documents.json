@@ -27,7 +27,7 @@
   "Changed": "Modifié",
   "Changed again later": "Modifié de nouveau plus tard",
   "Changed elsewhere in the same passage.": "Modifié ailleurs dans le même passage.",
-  "Changes {n, plural, one {# word} other {# words}}.": "{n, plural, one {Modifie # mot.} other {Modifie # mots.}}",
+  "{n, plural, one {Changes # word. Its annotations are kept.} other {Changes # words. Their annotations are kept.}}": "{n, plural, one {Modifie # mot. Ses annotations sont conservées.} other {Modifie # mots. Leurs annotations sont conservées.}}",
   "Choose copy format": "Choisir le format de copie",
   "Choose lexicon": "Choisir le lexique",
   "Clear all tokens?": "Effacer tous les tokens ?",

@@ -3,7 +3,11 @@ import { act } from 'react';
 import { applyTextOps, gapsToOps } from '@larc-iu/plaid-client';
 import { fakeDocument, mountDocumentHook } from '../../../test/mountDocumentHook.jsx';
 import { removedStretches } from '@ui/lib/editLog.js';
-import { baselineLossSentence, useBaselineOperations } from './useBaselineOperations.js';
+import {
+  baselineChangeSentence,
+  baselineLossSentence,
+  useBaselineOperations,
+} from './useBaselineOperations.js';
 
 const removesText = (base, gaps) => removedStretches(base, gaps).length > 0;
 
@@ -202,14 +206,38 @@ describe('useBaselineOperations, the counts in the confirm', () => {
     }
   });
 
+  // T1 M7: one letter fixed asked with a warning triangle and a red "Save
+  // anyway", as a delete does.
+  it('asks about a respelled word without a warning, and about a deleted one with one', async () => {
+    const respelled = await save(anaKuti(false), (h) => change(h, 0, 1, 'Ona, kuti', 1));
+    const dialog = () => document.body.querySelector('[role="alertdialog"]');
+    const confirmButton = () => [...dialog().querySelectorAll('button')].at(-1);
+    expect(dialog().textContent).toContain('Changes 1 word. Its annotations are kept.');
+    expect(confirmButton().textContent).toBe('Save');
+    expect(dialog().querySelector('svg')).toBe(null);
+    await respelled.unmount();
+    document.body.innerHTML = '';
+    const deleted = await save(anaKuti(false), (h) => change(h, 0, 5, 'kuti', 0));
+    expect(confirmButton().textContent).toBe('Save anyway');
+    expect(dialog().querySelector('svg')).not.toBe(null);
+    await deleted.unmount();
+  });
+
   it('says the same with or without ud punctuation tokens when a word goes or changes', () => {
     for (const ud of [false, true]) {
       const doc = anaKuti(ud);
       expect(baselineLossSentence(doc, [[0, 4]])).toBe('Deletes 1 word.');
       // P1-7: the question names how many words change, as the guide says.
-      expect(baselineLossSentence(doc, [[2, 4]])).toBe('Changes 1 word.');
-      expect(baselineLossSentence(doc, [[2, 7]])).toBe('Changes 2 words.');
+      // A respelling deletes nothing, and says so (T1 M7).
+      expect(baselineLossSentence(doc, [[2, 4]])).toBe('');
+      expect(baselineChangeSentence(doc, [[2, 4]])).toBe(
+        'Changes 1 word. Its annotations are kept.',
+      );
+      expect(baselineChangeSentence(doc, [[2, 7]])).toBe(
+        'Changes 2 words. Their annotations are kept.',
+      );
       expect(baselineLossSentence(doc, [[3, 5]])).toBe('');
+      expect(baselineChangeSentence(doc, [[3, 5]])).toBe('');
     }
   });
 

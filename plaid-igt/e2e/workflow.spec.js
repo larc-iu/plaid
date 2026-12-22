@@ -183,7 +183,7 @@ test('C3-01/02: appending needs no confirm and extends the sentence; a mid-text 
   const confirm = page.getByRole('alertdialog');
   await expect(confirm).toBeVisible();
   await expect(confirm).toContainText('Save baseline changes?');
-  await confirm.getByRole('button', { name: 'Save anyway' }).click();
+  await confirm.getByRole('button', { name: /^Save( anyway)?$/ }).click();
   await page.waitForLoadState('networkidle');
   await expect
     .poll(async () => (await rawDoc()).textLayers[0].text.body)

@@ -129,7 +129,7 @@ async function save(page) {
     .or(page.getByText('The same passage was changed elsewhere.', { exact: false }));
   await expect(confirm.or(ended).first()).toBeVisible({ timeout: 10_000 });
   if (await confirm.isVisible().catch(() => false)) {
-    await confirm.getByRole('button', { name: 'Save anyway' }).click();
+    await confirm.getByRole('button', { name: /^Save( anyway)?$/ }).click();
   }
 }
 
