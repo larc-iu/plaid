@@ -41,17 +41,20 @@ export const ItemPicker = ({
   const matches = useMemo(() => {
     const q = collationKey(query.trim());
     if (!q) return [];
+    // The entries spelled as typed, then those that start with it, then those
+    // that hold it in the form or the gloss.
+    const exact = [];
     const starts = [];
     const rest = [];
     for (const it of items || []) {
       if (exclude?.has(it.id)) continue;
       const form = collationKey(it.form);
       const gloss = collationKey(it.metadata?.gloss);
-      if (form.startsWith(q)) starts.push(it);
+      if (form === q) exact.push(it);
+      else if (form.startsWith(q)) starts.push(it);
       else if (form.includes(q) || gloss.includes(q)) rest.push(it);
-      if (starts.length >= LIMIT) break;
     }
-    return [...starts, ...rest].slice(0, LIMIT);
+    return [...exact, ...starts, ...rest].slice(0, LIMIT);
   }, [items, exclude, query]);
 
   const pick = (it) => {
