@@ -1,6 +1,6 @@
 import { test, expect, seedAuth, readToken, signInAdmin, CORE } from './fixtures.js';
 import PlaidClient from '@larc-iu/plaid-client';
-import { makeClient } from './fixtureProject.js';
+import { makeClient, resolveLayers } from './fixtureProject.js';
 import { createSmallProject, EXAMPLE } from './smallProject.js';
 
 // Bulk Edit's "Replace in a field" on the screen: a pattern finds the values,
@@ -144,6 +144,67 @@ test('a closed tagset refuses the value in the preview, and nothing can be appli
   await button(page, 'Preview').click();
   await apply(page, '2 changes');
   await expect(page.getByText('2 values set in Gloss.')).toBeVisible();
+});
+
+test('a mixed tagset refuses on a suffix a gloss it takes on a stem', async ({ page }) => {
+  await client.projects.setConfig(small.projectId, 'igt', 'tagsets', {
+    Glosses: { mode: 'mixed', delimiters: '.', values: [{ value: 'PERF' }] },
+  });
+  await client.spanLayers.setConfig(small.fields.gloss, 'igt', 'tagset', 'Glosses');
+  await client.tokens.patchMetadata(small.morphemes[1].id, [
+    { op: 'set', path: ['morphType'], value: 'suffix' },
+  ]);
+  await open(page, 'w[form="walked"]{ m[]@a }');
+  await pick(page, 'Field', 'Gloss (morpheme)');
+  await button(page, 'Set the whole value').click();
+  const set = async (value) => {
+    await page.getByLabel('New value').fill(value);
+    await button(page, 'Preview').click();
+  };
+  // A tag that is not listed is refused on both, and a word is taken on both.
+  await set('PST');
+  await expect(page.getByText('"PST" is not in the Glosses tagset')).toHaveCount(2);
+  await expect(button(page, 'Apply 0 changes')).toBeDisabled();
+  await set('went');
+  await expect(button(page, 'Apply 2 changes')).toBeEnabled();
+  await expect(page.getByText('is not in the Glosses tagset')).toHaveCount(0);
+  // An abbreviation beside a tag could name the stem, and never the suffix.
+  await set('def.PERF');
+  await expect(button(page, 'Apply 1 change')).toBeVisible();
+  await expect(page.getByText('"def" is not in the Glosses tagset')).toHaveCount(1);
+  await expect(ticks(page).nth(0)).toBeChecked();
+  await expect(ticks(page).nth(1)).toBeDisabled();
+  await apply(page, '1 change');
+  await expect(page.getByText('1 value set in Gloss.')).toBeVisible();
+  expect((await small.read('gloss')).slice(0, 2)).toEqual(['def.PERF', 'PERF']);
+});
+
+test('over 100,000 matches are refused, and nothing can be applied', async ({ page }) => {
+  test.setTimeout(300_000);
+  const n = 100_001;
+  const { sentenceLayerId, wordLayerId, textLayerId } = resolveLayers(small.project);
+  const { id } = await client.documents.create(small.projectId, 'Long');
+  const text = await client.texts.create(textLayerId, id, 'a '.repeat(n));
+  await client.tokens.bulkCreate([
+    { tokenLayerId: sentenceLayerId, text: text.id, begin: 0, end: 2 * n },
+  ]);
+  const words = Array.from({ length: n }, (_, i) => ({
+    tokenLayerId: wordLayerId,
+    text: text.id,
+    begin: 2 * i,
+    end: 2 * i + 1,
+  }));
+  for (let i = 0; i < n; i += 10_000) await client.tokens.bulkCreate(words.slice(i, i + 10_000));
+  await open(page, 'w[]');
+  await pick(page, 'Field', 'pos (word)');
+  await button(page, 'Set the whole value').click();
+  await page.getByLabel('New value').fill('n');
+  await button(page, 'Preview').click();
+  await expect(page.getByText('Over 100,000 matches. Narrow the pattern.')).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(page.getByRole('button', { name: /^Apply/ })).toHaveCount(0);
+  await expect(ticks(page)).toHaveCount(0);
 });
 
 test('a match changed after the preview is left alone, and counted', async ({ page }) => {
