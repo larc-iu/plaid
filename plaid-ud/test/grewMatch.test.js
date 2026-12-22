@@ -156,6 +156,38 @@ test('global block: projectivity, tree flags, and sentence metadata', () => {
   assert.equal(all(g3, 'pattern { X [] } global { is_not_forest }').length, 0);
 });
 
+// As the search reads it, which looks for crossing arcs and for an
+// arc over the root word (compile.js).
+test('a word with no head does not make a sentence non-projective', () => {
+  const sentence = (heads) =>
+    graphFromSentence(
+      new ConlluDocument({
+        raw: rawDocFromConllu(
+          heads
+            .map((h, i) => {
+              const rel = h === '_' ? '_' : h === 0 ? 'root' : 'dep';
+              return `${i + 1}\tw${i + 1}\tw${i + 1}\tNOUN\t_\t_\t${h}\t${rel}\t_\t_`;
+            })
+            .join('\n'),
+        ),
+      }).sentences[0],
+    );
+  const is = (heads) => {
+    const g = sentence(heads);
+    const yes = all(g, 'global { is_projective }').length;
+    assert.equal(all(g, 'global { is_not_projective }').length, 1 - yes);
+    return yes === 1;
+  };
+  // "big uh dog": big under dog, uh with no head.
+  assert.equal(is([3, '_', 0]), true);
+  // The word with no head has a dependent of its own under the arc.
+  assert.equal(is([4, '_', 2, 0]), true);
+  // Its dependent lies outside the arc, so two arcs cross.
+  assert.equal(is([3, '_', 0, 2]), false);
+  // An arc over the root word.
+  assert.equal(is([3, 0, 2]), false);
+});
+
 test('edge crossing', () => {
   // s2: nsubj scheduled->hearing spans "is"; nmod hearing->today spans "is scheduled": they cross? No: nested.
   assert.equal(all(g2, 'pattern { e1: X -[nsubj]-> Y; e2: Y -[nmod]-> Z; e1 >< e2 }').length, 0);
