@@ -2189,7 +2189,7 @@ describe('document-level + alignment mutations (tabs now depend on these)', () =
     const doc = makeDoc({ raw });
     // Ana's second segment dragged back over Ana's first: refused, nothing written.
     expect(await doc.updateAlignmentBounds('a-2', { timeBegin: 1, timeEnd: 5 })).toBe(false);
-    expect(doc.error).toMatch(/previous segment ends at 2\.000 s/);
+    expect(doc.error).toMatch(/previous segment ends at 0:02\.000/);
     expect(kinds(doc.client)).not.toContain('tokens.patchMetadata');
     // Ben's segment dragged back over Ana's: cross-talk, allowed.
     expect(await doc.updateAlignmentBounds('a-3', { timeBegin: 4, timeEnd: 8 })).toBe(true);

@@ -11,7 +11,7 @@ import {
 import { cn } from '@ui/lib/utils';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { Play, Pause, Rewind, FastForward, Volume2, Trash2, Repeat } from 'lucide-react';
-import { formatTime } from './formatTime.js';
+import { formatTime } from '@/domain/media/formatTime.js';
 import { MediaHelpPopover } from './MediaHelp.jsx';
 import { ChannelList } from './ChannelList.jsx';
 import { PLAYBACK_RATE_MIN, PLAYBACK_RATE_MAX, PLAYBACK_RATE_STEP } from './useMediaOperations.js';

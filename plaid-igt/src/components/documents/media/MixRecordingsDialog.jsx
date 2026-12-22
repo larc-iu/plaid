@@ -14,7 +14,7 @@ import { formatBytes } from '@/utils/formatBytes';
 import { notifyError } from '@/utils/feedback';
 import { readTrack, mixTracks } from '@/domain/media/mixRecordings';
 import { mixBytes, mixRate, mixSeconds, startingQuality, trackNote } from '@/domain/media/mixdown';
-import { formatTime } from './formatTime.js';
+import { formatTime } from '@/domain/media/formatTime.js';
 import { QualityChoice } from './QualityChoice.jsx';
 import { t } from '@ui/lib/i18n.js';
 import { holdReload } from '@ui/lib/holdReload.js';

@@ -37,7 +37,7 @@ import { notifyError, notifyWarning } from '@/utils/feedback';
 import { PLAYBACK_RATE_STEP } from './useMediaOperations';
 import { useDocumentCtx, useUnsavedDraft } from '../contexts/DocumentContext.jsx';
 import { useDocumentModel } from '@ui/domain/useDocumentModel.js';
-import { formatTime } from './formatTime.js';
+import { formatTime } from '@/domain/media/formatTime.js';
 import { MIN_SEGMENT, mayOverlap, rangeProblem } from '../../../domain/alignmentTimes.js';
 import { allAsLabelled } from '../../../domain/placeholderSpeakers.js';
 import { TimecodeField } from './TimecodeField.jsx';

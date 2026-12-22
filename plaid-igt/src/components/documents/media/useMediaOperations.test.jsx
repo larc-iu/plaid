@@ -2672,14 +2672,17 @@ describe('useMediaOperations: split and merge of proposals', () => {
   it('says why when the stretched segment may not take the times, and changes nothing', async () => {
     notifyError.mockClear();
     const h = await mountWith({
-      segmentTimesProblem: vi.fn(() => 'The previous segment ends at 4.000 s.'),
+      segmentTimesProblem: vi.fn(() => 'The previous segment ends at 0:04.000.'),
     });
     let ok;
     await h.step(async () => {
       ok = await h.api.handleMergeSegment('vad-3.000-5.000');
     });
     expect(ok).toBe(false);
-    expect(notifyError).toHaveBeenCalledWith('The previous segment ends at 4.000 s.', 'Not merged');
+    expect(notifyError).toHaveBeenCalledWith(
+      'The previous segment ends at 0:04.000.',
+      'Not merged',
+    );
     expect(h.doc.updateAlignmentBounds).not.toHaveBeenCalled();
     expect(ids(h)).toHaveLength(3);
     await h.unmount();

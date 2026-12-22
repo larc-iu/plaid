@@ -35,6 +35,7 @@
 // word layer (`tokenizeLayerOf`), the server makes them, and they are shown
 // from its answer.
 
+import { formatTime } from '../media/formatTime.js';
 import {
   applyTextOps,
   composeText,
@@ -153,8 +154,6 @@ const alignmentMeta = (timeBegin, timeEnd, speaker) => {
   return meta;
 };
 
-const seconds = (s) => `${s.toFixed(3)} s`;
-
 // Why a segment with these times and this speaker may not be stored, by the
 // cross-talk rule (alignmentTimes.js), or null. `existing` is the segment as
 // stored when the write changes one: an overlap it already had is not counted.
@@ -173,8 +172,8 @@ const crossTalkProblem = (
     metadata: alignmentMeta(timeBegin, timeEnd, speaker),
   };
   return labelling
-    ? overlapProblem(allAsLabelled(tokens), asLabelled(candidate), { format: seconds })
-    : overlapProblem(tokens, candidate, { was: existing, format: seconds });
+    ? overlapProblem(allAsLabelled(tokens), asLabelled(candidate), { format: formatTime })
+    : overlapProblem(tokens, candidate, { was: existing, format: formatTime });
 };
 
 // The placeholder speakers a write gives (placeholderSpeakers.js), on the
@@ -1146,7 +1145,7 @@ export const alignmentMutations = {
     // the placeholder speakers the write would give (placeholderSpeakers.js).
     return rangeProblem(allAsLabelled(tokens), alignmentId, timeBegin, timeEnd, {
       minWidth: 0,
-      format: seconds,
+      format: formatTime,
     });
   },
 
@@ -1483,7 +1482,7 @@ export const alignmentMutations = {
       ...segment,
       metadata: { ...a, ...alignmentMeta(times.timeBegin, times.timeEnd, speaker) },
     };
-    const problem = overlapProblem(allAsLabelled(rest), asLabelled(merged), { format: seconds });
+    const problem = overlapProblem(allAsLabelled(rest), asLabelled(merged), { format: formatTime });
     if (problem) return { error: problem };
     const keys = Object.keys(b).filter(
       (k) => !MERGE_SETTLED.has(k) && JSON.stringify(b[k]) !== JSON.stringify(a[k]),
