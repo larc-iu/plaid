@@ -1,0 +1,83 @@
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { notifyError } from '@ui/lib/notify.js';
+import { fakeUserData } from './fakeUserData.js';
+import { NoteBook } from './noteBook.js';
+import { notesStore } from './notesStore.js';
+
+vi.mock('@ui/lib/notify.js', async (orig) => ({ ...(await orig()), notifyError: vi.fn() }));
+
+const setup = async () => {
+  const fake = fakeUserData();
+  const store = notesStore(fake.client, 'ann', 'p1');
+  const book = new NoteBook(store);
+  await book.load();
+  return { ...fake, store, book };
+};
+const stored = ({ held }) => [...held.values()].map((n) => n.title);
+const title = (text) => (n) => ({ ...n, title: text });
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  notifyError.mockClear();
+});
+afterEach(() => vi.useRealTimers());
+
+describe('the book of notes', () => {
+  it('shows a change at once and writes the last of a run of them', async () => {
+    const at = await setup();
+    const id = at.book.create();
+    const save = vi.spyOn(at.store, 'save');
+    for (const text of ['N', 'Ne', 'Neg']) at.book.change(id, title(text));
+    expect(at.book.note(id).title).toBe('Neg');
+    expect(at.book.isSaving).toBe(true);
+    await vi.runAllTimersAsync();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(stored(at)).toEqual(['Neg']);
+    expect(at.book.isSaving).toBe(false);
+  });
+
+  it('writes what waits when it is flushed', async () => {
+    const at = await setup();
+    at.book.change(at.book.create(), title('Tone'));
+    at.book.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stored(at)).toEqual(['Tone']);
+  });
+
+  it('keeps a refused change on screen and writes it with the next', async () => {
+    const at = await setup();
+    const id = at.book.create();
+    await vi.runAllTimersAsync();
+    at.fail.next = Object.assign(new Error('Too large'), { status: 413 });
+    at.book.change(id, title('Long'));
+    await vi.runAllTimersAsync();
+    expect(notifyError).toHaveBeenCalledTimes(1);
+    expect(at.book.note(id).title).toBe('Long');
+    expect(at.book.holdsUnsaved).toBe(true);
+    at.book.change(id, title('Longer'));
+    await vi.runAllTimersAsync();
+    expect(stored(at)).toEqual(['Longer']);
+    expect(at.book.holdsUnsaved).toBe(false);
+  });
+
+  it('keeps an unsaved change when the notes are read again', async () => {
+    const at = await setup();
+    const id = at.book.create();
+    await vi.runAllTimersAsync();
+    at.fail.next = Object.assign(new Error('Too large'), { status: 413 });
+    at.book.change(id, title('Mine'));
+    await vi.runAllTimersAsync();
+    await at.book.load();
+    expect(at.book.note(id).title).toBe('Mine');
+  });
+
+  it('deletes a note changed a moment before', async () => {
+    const at = await setup();
+    const id = at.book.create();
+    at.book.change(id, title('Gone'));
+    at.book.remove(id);
+    expect(at.book.notes).toEqual([]);
+    await vi.runAllTimersAsync();
+    expect(at.held.size).toBe(0);
+  });
+});
