@@ -11,7 +11,7 @@ import { morphemeGlossReading } from '@/domain/tagsets';
 import { IgtDocument, loadProjectVocabularies, rebaseVocabLinks } from '@/domain/IgtDocument';
 import { buildMatchSpec, hitsQueries, hitsByDocQueries } from './searchQueries.js';
 import { readLayerIds } from '@/domain/documentReads';
-import { buildContextRows } from '@/view/contextRows.js';
+import { buildContextRows, locateHits } from '@/view/contextRows.js';
 import { isMessage, tm } from '@ui/lib/i18n.js';
 
 const MAX_DOCS = 12;
@@ -43,8 +43,9 @@ async function runAll(client, queries) {
   return Promise.all(queries.map((q) => client.query(q)));
 }
 
-// buildContextRows lives with the view (view/contextRows.js).
-export { buildContextRows };
+// locateHits and buildContextRows live with the view (view/contextRows.js).
+// plaid-dict reads locateHits from here.
+export { buildContextRows, locateHits };
 
 // A row's notes with each part the view made a message (contextRows.js)
 // in the app's language.
