@@ -1,17 +1,17 @@
 // The simple form: one text, one way to match it and one place to look,
-// written as a pattern. It writes and never reads a pattern back.
+// written as a pattern. It never reads a pattern back: a search it wrote is
+// known again by its text, and by writing it again.
 
 import { fieldName, quote, regexLiteral } from './literals.js';
 import { escapeJsRegex } from '../../../plaid-ui/src/lib/jsRegex.js';
 
 const UNIT_OF_SCOPE = { word: 'w', morpheme: 'm', sentence: 's' };
 
-const valueOf = (text, matchType) =>
-  ({
-    exact: () => quote(text),
-    regex: () => regexLiteral(text),
-    contains: () => regexLiteral(escapeJsRegex(text), true),
-  })[matchType]();
+const VALUES = {
+  exact: (text) => quote(text),
+  regex: (text) => regexLiteral(text),
+  contains: (text) => regexLiteral(escapeJsRegex(text), true),
+};
 
 /**
  * The pattern for `text` matched as `matchType` (MATCH_TYPES) in `domain`
@@ -20,7 +20,7 @@ const valueOf = (text, matchType) =>
  */
 export function simplePattern({ text, matchType, domain, values = false }) {
   const name = values ? '@a' : '';
-  const value = valueOf(text, matchType);
+  const value = VALUES[matchType](text);
   const by = (field) => (values ? ` count by a.${field}` : '');
   if (domain.kind === 'lexicon') {
     // Entries are linked to words and to morphemes, and both are found.
@@ -35,3 +35,15 @@ export function simplePattern({ text, matchType, domain, values = false }) {
   }[domain.kind]();
   return `${unit}[${field}=${value}]${name}${by(field)}`;
 }
+
+/** The form's choices that write `pattern` for `text`, { text, matchType,
+ * domain, values }, or null when none does. */
+export const formOf = (pattern, text, domains) => {
+  for (const domain of domains)
+    for (const matchType of Object.keys(VALUES))
+      for (const values of [false, true]) {
+        const form = { text, matchType, domain, values };
+        if (simplePattern(form) === pattern) return form;
+      }
+  return null;
+};

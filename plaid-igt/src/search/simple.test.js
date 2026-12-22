@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { simplePattern } from './index.js';
+import { formOf, simplePattern } from './index.js';
 
 const words = { kind: 'token' };
 const gloss = { kind: 'span', scope: 'morpheme', field: 'Gloss (en)' };
@@ -31,5 +31,17 @@ describe('the simple form', () => {
     expect(write('x', 'exact', lexicon, true)).toBe(
       '( w[entry="x"]@a | m[entry="x"]@a ) count by a.entry',
     );
+  });
+
+  it('is known again by its text', () => {
+    const domains = [words, { kind: 'morpheme' }, gloss, lexicon];
+    for (const domain of domains)
+      for (const matchType of ['contains', 'exact', 'regex'])
+        for (const values of [false, true]) {
+          const form = { text: 'a.b', matchType, domain, values };
+          expect(formOf(simplePattern(form), 'a.b', domains)).toEqual(form);
+        }
+    expect(formOf('w[form="a.b"] count', 'a.b', domains)).toBeNull();
+    expect(formOf('w[form="a.b"]', 'a', domains)).toBeNull();
   });
 });

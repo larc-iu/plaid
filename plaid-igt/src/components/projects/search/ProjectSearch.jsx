@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigationType, useSearchParams } from 'react-router-dom';
 import { Download, FileText } from 'lucide-react';
 import { cpSlice } from '@larc-iu/plaid-client';
 import { Button } from '@ui/components/ui/button';
@@ -16,7 +16,7 @@ import {
 } from '@ui/components/ui/select';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
-import { SearchPatternError, simplePattern } from '@/search/index.js';
+import { SearchPatternError, formOf, simplePattern } from '@/search/index.js';
 import { MATCH_TYPES, searchDomains } from './searchQueries.js';
 import { TooManyHitsError, downloadPattern, runPattern } from './patternRunner.js';
 import { CSV_ROW_CAP, countCsv, toSpreadsheetCsv } from './hitsCsv.js';
@@ -72,20 +72,23 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
     [layerInfo, project.vocabs],
   );
 
-  // The simple form writes a pattern into the box and runs it, so there is one
-  // search. It does not read a pattern back, and starts empty.
-  const [text, setText] = useState('');
-  const [matchType, setMatchType] = useState('contains');
-  const [domainId, setDomainId] = useState(domains[0]?.id ?? '');
-  const [view, setView] = useState('hits');
-  const domain = domains.find((d) => d.id === domainId) ?? domains[0];
-  const written = (v = view) =>
-    text.trim() && domain ? simplePattern({ text, matchType, domain, values: v === 'values' }) : '';
-
   // The pattern that ran lives in the URL, so a search can be linked, and
   // leaving for another tab and coming back runs it again.
   const [params, setParams] = useSearchParams();
   const inUrl = params.get('q') || '';
+  // The form writes a pattern into the box and runs it, so there is one
+  // search. The text of one it wrote is in the URL too, and opens in the form.
+  // Any other pattern opens with the form empty.
+  const formInUrl = () => formOf(inUrl, params.get('text') || '', domains);
+  const [opened] = useState(formInUrl);
+  const [text, setText] = useState(opened?.text ?? '');
+  const [matchType, setMatchType] = useState(opened?.matchType ?? 'contains');
+  const [domainId, setDomainId] = useState((opened?.domain ?? domains[0])?.id ?? '');
+  const [view, setView] = useState(opened?.values ? 'values' : 'hits');
+  const domain = domains.find((d) => d.id === domainId) ?? domains[0];
+  const written = (v = view) =>
+    text.trim() && domain ? simplePattern({ text, matchType, domain, values: v === 'values' }) : '';
+
   const [pattern, setPattern] = useState(inUrl);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -96,7 +99,8 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
   // A run counts its turn, so one that answers late says nothing.
   const latest = useRef(0);
 
-  const run = async (source) => {
+  // `formText` is the form's text when the form wrote `source`.
+  const run = async (source, formText = null) => {
     if (!source.trim()) return;
     ran.current = source;
     latest.current += 1;
@@ -110,7 +114,8 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
       (prev) => {
         const next = new URLSearchParams(prev);
         next.set('q', source);
-        for (const old of ['match', 'in', 'mode']) next.delete(old);
+        for (const old of ['text', 'match', 'in', 'mode']) next.delete(old);
+        if (formText) next.set('text', formText);
         return next;
       },
       { replace: true },
@@ -133,9 +138,19 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
   };
 
   // Arriving with a pattern in the URL runs it, and so does a link to another
-  // while the tab is open.
+  // while the tab is open. A run's own address, which replaces the last one,
+  // can arrive after the next run has started and is no search to run.
+  const arrival = useNavigationType();
   useEffect(() => {
-    if (inUrl && inUrl !== ran.current) run(inUrl);
+    if (!inUrl || inUrl === ran.current || (ran.current && arrival === 'REPLACE')) return;
+    const form = formInUrl();
+    setText(form?.text ?? '');
+    if (form) {
+      setMatchType(form.matchType);
+      setDomainId(form.domain.id);
+      setView(form.values ? 'values' : 'hits');
+    }
+    run(inUrl, form?.text);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inUrl]);
 
@@ -148,7 +163,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
   const switchView = (v) => {
     const current = written();
     setView(v);
-    if (result && current && current === pattern) run(written(v));
+    if ((result || busy) && current && current === pattern) run(written(v), text);
   };
 
   // Every hit of the search on screen as a spreadsheet, for a maintainer.
@@ -241,7 +256,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
             value={text}
             onChange={setText}
             onKeyDown={(e) => {
-              if (isEnter(e)) run(written());
+              if (isEnter(e)) run(written(), text);
             }}
           />
           <Select value={matchType} onValueChange={setMatchType}>
@@ -282,14 +297,14 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
               { value: 'values', label: t('Frequencies') },
             ]}
           />
-          <Button onClick={() => run(written())} disabled={busy || !text.trim()}>
+          <Button onClick={() => run(written(), text)} disabled={busy || !text.trim()}>
             {busy ? t('Searching…') : t('Search')}
           </Button>
         </div>
         <PatternBox
           value={pattern}
           onChange={edit}
-          onRun={() => run(pattern)}
+          onRun={() => run(pattern, pattern === written() ? text : null)}
           busy={busy}
           error={error}
         />

@@ -5,5 +5,5 @@
 export { compileSearch } from './compile.js';
 export { SearchPatternError } from './errors.js';
 export { searchTarget } from './target.js';
-export { simplePattern } from './simple.js';
+export { formOf, simplePattern } from './simple.js';
 export { countByKeys, countResults, findResults } from './run.js';

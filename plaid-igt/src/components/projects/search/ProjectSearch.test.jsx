@@ -107,7 +107,7 @@ describe('the simple form', () => {
     await enter(view, field(view));
     expect(lastRun()).toBe('w[form=/a "b"/i]');
     expect(box(view).value).toBe('w[form=/a "b"/i]');
-    expect(seen.url).toEqual({ tab: 'search', q: 'w[form=/a "b"/i]' });
+    expect(seen.url).toEqual({ tab: 'search', q: 'w[form=/a "b"/i]', text: 'a "b"' });
     await view.unmount();
   });
 
@@ -146,7 +146,69 @@ describe('the simple form', () => {
   });
 });
 
+// A hit opened and Back again: a new page of the same address.
+describe('a search left and come back to', () => {
+  const address = (url) => `/?${new URLSearchParams(url)}`;
+  const pressed = (view, name) => button(view, name).getAttribute('aria-pressed');
+
+  it('has the form as it was, whose other view runs', async () => {
+    const first = await mount();
+    await type(first, field(first), 'neg');
+    await enter(first, field(first));
+    await first.step(() => button(first, /^Frequencies$/).click());
+    await settle(first);
+    const left = address(seen.url);
+    await first.unmount();
+
+    const view = await mount(left);
+    await settle(view);
+    expect(field(view).value).toBe('neg');
+    expect(pressed(view, /^Frequencies$/)).toBe('true');
+    expect(box(view).value).toBe('w[form=/neg/i]@a count by a.form');
+    await view.step(() => button(view, /^Hits$/).click());
+    expect(lastRun()).toBe('w[form=/neg/i]');
+    await view.unmount();
+  });
+
+  it('has the place and the match of the form too', async () => {
+    const view = await mount(address({ q: 'm[`Gloss (en)`="NEG"]', text: 'NEG' }));
+    await settle(view);
+    expect(field(view).value).toBe('NEG');
+    await enter(view, field(view));
+    expect(lastRun()).toBe('m[`Gloss (en)`="NEG"]');
+    await view.unmount();
+  });
+
+  it('has an empty form for a pattern the form did not write', async () => {
+    const view = await mount();
+    await type(view, field(view), 'neg');
+    await enter(view, field(view));
+    await type(view, box(view), 'm[]');
+    await enter(view, box(view), { ctrlKey: true });
+    expect(seen.url).toEqual({ q: 'm[]' });
+    await view.unmount();
+    const back = await mount(address({ q: 'm[]', text: 'neg' }));
+    await settle(back);
+    expect(field(back).value).toBe('');
+    await back.unmount();
+  });
+});
+
 describe('the pattern box', () => {
+  // The address follows a run a moment later, so the address of one search can
+  // arrive after the next has started.
+  it('is not put back by the late address of the search before', async () => {
+    const view = await mount('/?q=w%5B%5D');
+    await settle(view);
+    await type(view, box(view), 'm[]');
+    await enter(view, box(view), { ctrlKey: true });
+    await view.step(() => seen.go('/?q=w%5B%5D', { replace: true }));
+    await settle(view);
+    expect(box(view).value).toBe('m[]');
+    expect(lastRun()).toBe('m[]');
+    await view.unmount();
+  });
+
   it('runs with Ctrl+Enter, and Enter alone is a line break', async () => {
     const view = await mount();
     await type(view, box(view), 'm[]');
