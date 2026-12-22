@@ -354,6 +354,7 @@ const ProjectBody = ({ project, projectId, client, documents, reload }) => {
           project={project}
           projectId={projectId}
           client={client}
+          userId={user?.id}
           canManage={canManage}
         />
       </>

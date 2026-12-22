@@ -1130,6 +1130,10 @@ A search is **Simple** or **Advanced**, chosen at the top left.
 **Simple** goes back to the form.
 The browser remembers the choice for every project.
 
+**Save search**, on the line that gives the count, keeps a search under a name.
+**Saved searches** at the top lists the ones kept in this project: click a name to run that search again, or rename or delete it there.
+They are private to the person who saved them, and are not part of any export.
+
 A maintainer can save either view with **Download CSV**, on the line that gives the count.
 From **Frequencies** the file holds every value counted, with its count.
 From **Hits** the file has one row per matched word, morpheme, or sentence.

@@ -4,6 +4,7 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { saveBlob } from '@ui/lib/download.js';
 import { SearchPatternError } from '@/search/index.js';
+import { fakeUserData } from '@/test/fakeUserData.js';
 import { configureUi } from '@ui/lib/uiConfig.js';
 import { ProjectSearch } from './ProjectSearch.jsx';
 import { downloadPattern, runPattern } from './patternRunner.js';
@@ -75,7 +76,8 @@ const mount = (at = '/', canManage = true) =>
       <ProjectSearch
         project={{ id: 'p1', vocabs: [{ id: 'v1' }] }}
         projectId="p1"
-        client={{}}
+        client={fakeUserData().client}
+        userId="ann"
         canManage={canManage}
       />
     </MemoryRouter>,

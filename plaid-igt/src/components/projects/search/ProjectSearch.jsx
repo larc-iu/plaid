@@ -12,6 +12,7 @@ import { searchDomains } from './searchQueries.js';
 import { TooManyHitsError, downloadPattern, runPattern } from './patternRunner.js';
 import { CSV_ROW_CAP, countCsv, toSpreadsheetCsv } from './hitsCsv.js';
 import { saveBlob, sanitizeFilename } from '@ui/lib/download.js';
+import { SaveStatus } from '@ui/components/shared/SaveStatus.jsx';
 import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
 import { useStickyState } from '@ui/hooks/useStickyState.js';
 import { appPrefix } from '@ui/lib/uiConfig.js';
@@ -23,6 +24,9 @@ import { PatternBox, PatternError } from './PatternBox.jsx';
 import { PatternHelp } from './PatternHelp.jsx';
 import { SimpleForm } from './SimpleForm.jsx';
 import { useSimpleForm } from './useSimpleForm.js';
+import { SaveSearch } from './SaveSearch.jsx';
+import { SavedSearchList } from './SavedSearchList.jsx';
+import { useSavedSearches } from './useSavedSearches.js';
 
 const isBoolean = (v) => typeof v === 'boolean';
 
@@ -65,7 +69,7 @@ const DownloadButton = ({ busyText, refusal, onClick }) => (
   </span>
 );
 
-export const ProjectSearch = ({ project, projectId, client, canManage = false }) => {
+export const ProjectSearch = ({ project, projectId, client, userId, canManage = false }) => {
   const layerInfo = useMemo(() => getIgtLayerInfo(project), [project]);
   const domains = useMemo(
     () => searchDomains(layerInfo, project.vocabs),
@@ -79,8 +83,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
   // The form writes a pattern into the box and runs it, so there is one
   // search. The text of one it wrote is in the URL too, and opens in the form.
   // Any other pattern opens with the form empty.
-  const formInUrl = () => formOf(inUrl, params.get('text') || '', domains);
-  const [opened] = useState(formInUrl);
+  const [opened] = useState(() => formOf(inUrl, params.get('text') || '', domains));
   const form = useSimpleForm(domains, { opened });
   const [view, setView] = useState(opened?.values ? 'values' : 'hits');
   const written = (v = view) => form.written(v === 'values');
@@ -100,8 +103,8 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
   // What a download running says it is doing, else null.
   const [downloading, setDownloading] = useState(null);
   const ran = useRef('');
-  // Whether the form wrote the pattern that ran.
-  const ranForm = useRef(false);
+  // The form's text when the form wrote the pattern that ran.
+  const ranText = useRef(null);
   // A run counts its turn, so one that answers late says nothing.
   const latest = useRef(0);
 
@@ -111,7 +114,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
     // Another pattern's hits never stand under this one while it runs.
     if (ran.current !== source) setResult(null);
     ran.current = source;
-    ranForm.current = !!formText;
+    ranText.current = formText;
     latest.current += 1;
     const mine = latest.current;
     setPattern(source);
@@ -147,19 +150,42 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
     }
   };
 
+  // Open a pattern from elsewhere, in the form when it wrote it for `text`.
+  const show = (source, text) => {
+    const arrived = formOf(source, text || '', domains);
+    form.show(arrived);
+    setOwnArrived(!arrived);
+    if (arrived) setView(arrived.values ? 'values' : 'hits');
+    run(source, arrived?.text);
+  };
+
   // Arriving with a pattern in the URL runs it, and so does a link to another
   // while the tab is open. A run's own address, which replaces the last one,
   // can arrive after the next run has started and is no search to run.
   const arrival = useNavigationType();
   useEffect(() => {
     if (!inUrl || inUrl === ran.current || (ran.current && arrival === 'REPLACE')) return;
-    const arrived = formInUrl();
-    form.show(arrived);
-    setOwnArrived(!arrived);
-    if (arrived) setView(arrived.values ? 'values' : 'hits');
-    run(inUrl, arrived?.text);
+    show(inUrl, params.get('text'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inUrl]);
+
+  const { saved, retryLoad } = useSavedSearches(client, userId, projectId);
+  const savedTo = ({ pattern: q, text }) => {
+    const next = new URLSearchParams(params);
+    next.set('q', q);
+    if (text) next.set('text', text);
+    else next.delete('text');
+    return { search: `?${next}` };
+  };
+  // On the line that counts the results, whichever kind they are.
+  const saveSearch = result && (
+    <SaveSearch
+      key={result.pattern}
+      saved={saved}
+      pattern={result.pattern}
+      onSave={(name) => saved.save({ name, pattern: result.pattern, text: ranText.current })}
+    />
+  );
 
   const edit = (value) => {
     setPattern(value);
@@ -182,7 +208,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
     if (toAdvanced) {
       // The box shows the form's search, unless it was edited since the form.
       if (form.filled && form.written() !== formThen) setPattern(written());
-    } else if (ran.current && !ranForm.current) {
+    } else if (ran.current && !ranText.current) {
       // The results of a pattern the form cannot show go, and so does its
       // address, which would open advanced search again.
       ran.current = CLEARED;
@@ -268,7 +294,26 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
   return (
     <div className="overflow-hidden rounded-lg border bg-card" data-search-card>
       <div className="flex flex-col gap-3 p-4">
-        <PatternHelp layerInfo={layerInfo} onPick={edit} shown={advanced}>
+        <PatternHelp
+          layerInfo={layerInfo}
+          onPick={edit}
+          shown={advanced}
+          status={<SaveStatus doc={saved} />}
+          saved={
+            (saved.list.length > 0 || retryLoad) &&
+            ((close) => (
+              <SavedSearchList
+                saved={saved}
+                hrefOf={savedTo}
+                onOpen={(search) => {
+                  close();
+                  show(search.pattern, search.text);
+                }}
+                onRetryLoad={retryLoad}
+              />
+            ))
+          }
+        >
           <SegmentedControl
             label={t('Search mode')}
             value={advanced ? 'advanced' : 'simple'}
@@ -310,13 +355,17 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
 
       {/* Results */}
       {result?.mode === 'count' && (
-        <p className="border-t px-4 py-3 text-sm text-muted-foreground">{totals}</p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 py-3">
+          <p className="text-sm text-muted-foreground">{totals}</p>
+          {saveSearch}
+        </div>
       )}
 
       {result?.mode === 'hits' && (
         <div className="border-t">
-          <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
             <p className="text-sm text-muted-foreground">{totals}</p>
+            {saveSearch}
             {canManage && result.totalHits > 0 && result.level && (
               <DownloadButton
                 busyText={downloading}
@@ -402,13 +451,14 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
 
       {result?.mode === 'values' && (
         <div className="border-t p-4">
-          <div className="mb-3 flex flex-wrap items-center gap-2">
+          <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
             <p className="text-sm text-muted-foreground">
               {t(
                 '{n, plural, one {# distinct value} other {# distinct values}} · {total, plural, one {# total occurrence} other {# total occurrences}}',
                 { n: result.totalValues, total: result.totalHits },
               )}
             </p>
+            {saveSearch}
             {canManage && result.rows.length > 0 && <DownloadButton onClick={downloadValues} />}
           </div>
           {result.rows.length === 0 ? (
