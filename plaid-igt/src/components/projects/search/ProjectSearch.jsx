@@ -13,14 +13,18 @@ import { TooManyHitsError, downloadPattern, runPattern } from './patternRunner.j
 import { CSV_ROW_CAP, countCsv, toSpreadsheetCsv } from './hitsCsv.js';
 import { saveBlob, sanitizeFilename } from '@ui/lib/download.js';
 import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
+import { useStickyState } from '@ui/hooks/useStickyState.js';
+import { appPrefix } from '@ui/lib/uiConfig.js';
 import { MarkedText } from '@ui/components/shared/MarkedText.jsx';
 import { hitTo, rememberCaret } from './hitLinks.js';
 import { t, tx, tc } from '@ui/lib/i18n.js';
 import { NoteLine } from './NoteLine.jsx';
-import { PatternBox } from './PatternBox.jsx';
+import { PatternBox, PatternError } from './PatternBox.jsx';
 import { PatternHelp } from './PatternHelp.jsx';
 import { SimpleForm } from './SimpleForm.jsx';
 import { useSimpleForm } from './useSimpleForm.js';
+
+const isBoolean = (v) => typeof v === 'boolean';
 
 // A pattern as it was run: its spaces kept and shown, left to right in a line
 // in the page's direction.
@@ -45,6 +49,10 @@ const saveCsv = (text, kind, pattern) =>
     new Blob([text], { type: 'text/csv;charset=utf-8' }),
     `${sanitizeFilename(`${kind} ${cpSlice(pattern, 0, 80)}`)}.csv`,
   );
+
+// What `ran` holds once a search was put away: no pattern, and not the '' of a
+// tab that has run nothing.
+const CLEARED = ' ';
 
 // `Download CSV` on a view's count line. Disabled with `refusal` as its title,
 // which a disabled button cannot show itself.
@@ -80,17 +88,20 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
   const [pattern, setPattern] = useState(inUrl);
   // The pattern the form stood for when the box was last edited.
   const [formThen, setFormThen] = useState(null);
-  // The box holds a pattern the form did not write, and the form is empty or
-  // untouched since. The views are the form's, so neither can be chosen, and
-  // the control says which one the results are.
-  const ownPattern =
-    !!pattern.trim() && pattern !== written() && (!form.filled || form.written() === formThen);
+  // Simple search is the form and advanced search the box. The choice is this
+  // browser's, for every project. A pattern the form did not write opens in
+  // advanced search whatever the choice, which it leaves as it is.
+  const [chosen, setChosen] = useStickyState(`${appPrefix()}_search_advanced`, false, isBoolean);
+  const [ownArrived, setOwnArrived] = useState(!!inUrl && !opened);
+  const advanced = chosen || ownArrived;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
   // What a download running says it is doing, else null.
   const [downloading, setDownloading] = useState(null);
   const ran = useRef('');
+  // Whether the form wrote the pattern that ran.
+  const ranForm = useRef(false);
   // A run counts its turn, so one that answers late says nothing.
   const latest = useRef(0);
 
@@ -98,6 +109,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
   const run = async (source, formText = null) => {
     if (!source.trim()) return;
     ran.current = source;
+    ranForm.current = !!formText;
     latest.current += 1;
     const mine = latest.current;
     setPattern(source);
@@ -141,6 +153,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
     if (!inUrl || inUrl === ran.current || (ran.current && arrival === 'REPLACE')) return;
     const arrived = formInUrl();
     form.show(arrived);
+    setOwnArrived(!arrived);
     if (arrived) setView(arrived.values ? 'values' : 'hits');
     run(inUrl, arrived?.text);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -152,11 +165,36 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
     setError(null);
   };
 
-  // The other view of the form's own search, unless the box has moved on.
+  // The other view of the form's own search, unless the form has moved on.
   const switchView = (v) => {
     const current = written();
     setView(v);
-    if ((result || busy) && current && current === pattern) run(written(v), form.text);
+    if ((result || busy) && current && current === ran.current) run(written(v), form.text);
+  };
+
+  const switchMode = () => {
+    setChosen(!advanced);
+    setOwnArrived(false);
+    if (!advanced) {
+      // The box shows the form's search, unless it was edited since the form.
+      if (form.filled && form.written() !== formThen) setPattern(written());
+    } else if (ran.current && !ranForm.current) {
+      // The results of a pattern the form cannot show go, and so does its
+      // address, which would open advanced search again.
+      ran.current = CLEARED;
+      latest.current += 1;
+      setBusy(false);
+      setError(null);
+      setResult(null);
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('q');
+          return next;
+        },
+        { replace: true },
+      );
+    }
   };
 
   // Every hit of the search on screen as a spreadsheet, for a maintainer.
@@ -224,43 +262,54 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
         ));
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* Controls */}
-      <div className="flex flex-col gap-4 rounded-lg border bg-card p-4">
-        <SimpleForm
-          form={form}
-          onSubmit={() => run(written(), form.text)}
-          submitLabel={busy ? t('Searching…') : t('Search')}
-          placeholder={t('Search this project…')}
-          disabled={busy}
-        >
-          <SegmentedControl
-            label={tc('noun', 'View')}
-            value={ownPattern ? result?.mode : view}
-            onChange={switchView}
-            disabled={ownPattern}
-            options={[
-              { value: 'hits', label: t('Hits') },
-              { value: 'values', label: t('Frequencies') },
-            ]}
+    <div className="overflow-hidden rounded-lg border bg-card" data-search-card>
+      <div className="flex flex-col gap-3 p-4">
+        <PatternHelp layerInfo={layerInfo} onPick={edit} shown={advanced}>
+          <button
+            type="button"
+            onClick={switchMode}
+            className="ms-auto rounded-sm text-sm text-primary underline-offset-4 hover:underline"
+          >
+            {advanced ? t('Simple search') : t('Advanced search')}
+          </button>
+        </PatternHelp>
+        {advanced ? (
+          <PatternBox
+            value={pattern}
+            onChange={edit}
+            onRun={() => run(pattern, pattern === written() ? form.text : null)}
+            busy={busy}
           />
-        </SimpleForm>
-        <PatternBox
-          value={pattern}
-          onChange={edit}
-          onRun={() => run(pattern, pattern === written() ? form.text : null)}
-          busy={busy}
-          error={error}
-        />
-        <PatternHelp layerInfo={layerInfo} onPick={edit} />
+        ) : (
+          <SimpleForm
+            form={form}
+            onSubmit={() => run(written(), form.text)}
+            submitLabel={busy ? t('Searching…') : t('Search')}
+            placeholder={t('Search this project…')}
+            disabled={busy}
+          >
+            <SegmentedControl
+              label={tc('noun', 'View')}
+              value={view}
+              onChange={switchView}
+              options={[
+                { value: 'hits', label: t('Hits') },
+                { value: 'values', label: t('Frequencies') },
+              ]}
+            />
+          </SimpleForm>
+        )}
+        {error && <PatternError error={error} />}
       </div>
 
       {/* Results */}
-      {result?.mode === 'count' && <p className="text-sm text-muted-foreground">{totals}</p>}
+      {result?.mode === 'count' && (
+        <p className="border-t px-4 py-3 text-sm text-muted-foreground">{totals}</p>
+      )}
 
       {result?.mode === 'hits' && (
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="border-t">
+          <div className="flex flex-wrap items-center gap-2 px-4 py-3">
             <p className="text-sm text-muted-foreground">{totals}</p>
             {canManage && result.totalHits > 0 && result.level && (
               <DownloadButton
@@ -273,7 +322,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
             )}
           </div>
           {result.groups.map((g) => (
-            <div key={g.docId} className="rounded-lg border bg-card">
+            <div key={g.docId} className="border-t" data-hits-of={g.docId}>
               <div className="flex items-center gap-2 border-b bg-muted/50 px-4 py-2">
                 <FileText className="h-4 w-4 text-muted-foreground" />
                 <span dir="auto" className="font-text text-sm font-medium">
@@ -289,7 +338,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
                     key={row.sentenceId}
                     to={hitTo(projectId, g.docId, row.sentenceId)}
                     onClick={(e) => rememberCaret(e, g.docId, row.sentenceId, row.hitBegin ?? null)}
-                    className="block w-full px-4 py-2 text-left hover:bg-muted/50"
+                    className="block w-full px-4 py-2 text-left -outline-offset-2 hover:bg-muted/50"
                     title={t('Open in Analyze')}
                   >
                     <p className="text-sm">
@@ -330,7 +379,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
             </div>
           ))}
           {result.remainingDocs > 0 && (
-            <ListHint>
+            <ListHint className="border-t px-4 py-3">
               {t(
                 'Another {n, plural, one {# hit} other {# hits}} in {docs, plural, one {# more document} other {# more documents}} are not shown. Refine your search to see them.',
                 { n: result.remainingHits, docs: result.remainingDocs },
@@ -338,7 +387,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
             </ListHint>
           )}
           {result.totalHits === 0 && (
-            <p className="break-words py-6 text-center text-sm text-muted-foreground">
+            <p className="break-words px-4 py-6 text-center text-sm text-muted-foreground">
               {tx('No hits for {pattern}', { pattern: searched(result.pattern) })}
             </p>
           )}
@@ -346,7 +395,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
       )}
 
       {result?.mode === 'values' && (
-        <div className="rounded-lg border bg-card p-4">
+        <div className="border-t p-4">
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <p className="text-sm text-muted-foreground">
               {t(
@@ -388,8 +437,14 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
         </div>
       )}
 
+      {!result && busy && (
+        <p className="border-t px-4 py-10 text-center text-sm text-muted-foreground">
+          {t('Searching…')}
+        </p>
+      )}
+
       {!result && !error && !busy && (
-        <p className="py-10 text-center text-sm text-muted-foreground">
+        <p className="border-t px-4 py-10 text-center text-sm text-muted-foreground">
           {t(
             'Search word forms, morphemes, annotations, or lexicon links across every document in this project.',
           )}

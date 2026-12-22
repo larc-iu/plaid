@@ -19,9 +19,12 @@ test.afterAll(async () => {
 test.beforeEach(({ page }) => seedAuth(page));
 
 const box = (page) => page.getByLabel('Pattern', { exact: true });
+const mode = (page, name) => page.getByRole('button', { name, exact: true });
 const open = async (page, pattern) => {
   const q = pattern ? `&q=${encodeURIComponent(pattern)}` : '';
   await page.goto(`/#/projects/${corpus.projectId}?tab=search${q}`);
+  // A pattern in the address opens in advanced search by itself.
+  if (!pattern) await mode(page, 'Advanced search').click();
   await expect(box(page)).toBeVisible();
 };
 const inAddress = (page) =>
@@ -75,6 +78,7 @@ test('a pattern run is in the address, so a reload runs it again', async ({ page
     .or(page.getByRole('link', { name: 'Search' }))
     .first()
     .click();
+  await mode(page, 'Advanced search').click();
   await box(page).fill('w[form="ka"] count');
   await page.getByRole('button', { name: 'Run pattern' }).click();
   const ka = sentences().flatMap((s) => s.words.filter((w) => w.surface === 'ka')).length;
@@ -130,12 +134,15 @@ test('count by is a table of every value', async ({ page }) => {
 
 test('an example goes into the box and runs in this project', async ({ page }) => {
   await open(page);
-  await page.getByText('Pattern examples').click();
-  const examples = page.locator('details').filter({ hasText: 'Pattern examples' });
+  const link = page.getByRole('button', { name: 'Pattern examples' });
+  await link.press('Enter');
+  const examples = page.locator(`[id="${await link.getAttribute('aria-controls')}"]`);
   const names = await examples.getByRole('button').allTextContents();
   expect(names.length).toBeGreaterThan(10);
   for (const name of names) {
+    if (!(await examples.isVisible())) await link.click();
     await examples.getByRole('button', { name, exact: true }).click();
+    await expect(examples).toHaveCount(0);
     const pattern = await box(page).inputValue();
     expect(pattern, name).not.toBe('');
     await box(page).press('Control+Enter');
@@ -145,17 +152,20 @@ test('an example goes into the box and runs in this project', async ({ page }) =
   }
 });
 
-test('the simple form writes its pattern into the box and runs it', async ({ page }) => {
-  await open(page);
+test('simple search is what opens, and its pattern shows in advanced search', async ({ page }) => {
+  await page.goto(`/#/projects/${corpus.projectId}?tab=search`);
   const text = page.getByPlaceholder('Search this project…');
+  await expect(text).toBeVisible();
+  await expect(box(page)).toHaveCount(0);
+  await expect(page.getByText('Pattern examples')).toHaveCount(0);
   await text.fill('ka.');
   await text.press('Enter');
-  await expect(box(page)).not.toHaveValue('');
-  const contains = await box(page).inputValue();
-  expect(contains).toMatch(/^w\[form=\/.*\/i\]$/);
   await expect(page.getByText(/^No hits for/)).toBeVisible();
   await text.fill('ka');
   await text.press('Enter');
+  // The hits are in the card of the form.
+  const card = page.locator('[data-search-card]');
+  await expect(card.getByTitle('Open in Analyze').first()).toBeVisible();
   // A hit opened and Back again: the form is as it was, and its other view
   // runs.
   await page.getByTitle('Open in Analyze').first().click();
@@ -165,21 +175,36 @@ test('the simple form writes its pattern into the box and runs it', async ({ pag
   await expect(page.getByTitle('Open in Analyze').first()).toBeVisible();
   // The other view is the same search counted.
   await page.getByRole('button', { name: 'Frequencies', exact: true }).click();
-  await expect(box(page)).toHaveValue(/count by a\.form$/);
-  await expect(page.locator('table')).toBeVisible();
-  // A pattern changed by hand is not the form's, whose views are not offered
-  // for it. Search in the form offers them again.
-  const hits = page.getByRole('button', { name: 'Hits', exact: true });
-  const frequencies = page.getByRole('button', { name: 'Frequencies', exact: true });
+  await expect(card.locator('table')).toBeVisible();
+  expect(inAddress(page)).toBe('w[form=/ka/i]@a count by a.form');
+  await mode(page, 'Advanced search').click();
+  await expect(text).toHaveCount(0);
+  await expect(box(page)).toHaveValue('w[form=/ka/i]@a count by a.form');
+  await expect(card.locator('table')).toBeVisible();
+  // A pattern typed by hand is no search of the form's, so its hits go with it.
   await box(page).fill('w[form="ba"]');
-  await expect(hits).toBeDisabled();
-  await expect(frequencies).toBeDisabled();
   await box(page).press('Control+Enter');
-  await expect(page.locator('table')).toHaveCount(0);
-  await expect(hits).toHaveAttribute('aria-pressed', 'true');
-  await expect(box(page)).toHaveValue('w[form="ba"]');
+  await expect(card.locator('table')).toHaveCount(0);
+  await expect(card.getByTitle('Open in Analyze').first()).toBeVisible();
+  await mode(page, 'Simple search').click();
+  await expect(text).toHaveValue('ka');
+  await expect(page.getByTitle('Open in Analyze')).toHaveCount(0);
+  expect(inAddress(page)).toBe(null);
   await text.press('Enter');
-  await expect(page.locator('table')).toBeVisible();
-  await hits.click();
-  await expect(box(page)).toHaveValue('w[form=/ka/i]');
+  await expect(card.locator('table')).toBeVisible();
+});
+
+test('the browser remembers advanced search, and a linked pattern does not change it', async ({
+  page,
+}) => {
+  await open(page, 'w[form="ka"]');
+  await page.goto('/#/projects');
+  await page.goto(`/#/projects/${corpus.projectId}?tab=search`);
+  await expect(page.getByPlaceholder('Search this project…')).toBeVisible();
+  await mode(page, 'Advanced search').click();
+  await page.reload();
+  await expect(box(page)).toBeVisible();
+  await mode(page, 'Simple search').click();
+  await page.reload();
+  await expect(page.getByPlaceholder('Search this project…')).toBeVisible();
 });

@@ -1125,7 +1125,9 @@ Results come in two views:
 * **Hits** lists every match grouped by document, each in its sentence with the translation. Click one to open that sentence in the Analyze tab.
 * **Frequencies** counts the distinct matching values instead. This is how you see every gloss a suffix has been given, or every spelling a word has had.
 
-Each search is written into the **Pattern** box as a search pattern, where it can be changed and run again.
+**Advanced search** shows the same search as a search pattern in the **Pattern** box, where it can be changed and run again.
+**Simple search** goes back to the form.
+The browser remembers the choice for every project.
 
 A maintainer can save either view with **Download CSV**, on the line that gives the count.
 From **Frequencies** the file holds every value counted, with its count.
@@ -1140,7 +1142,7 @@ A pattern describes words, morphemes, and sentences, and how they stand to each 
 `w`, `m` and `s` stand for a word, a morpheme, and a sentence.
 Square brackets hold conditions on it, and braces hold smaller units inside it.
 
-Type one in the **Pattern** box and press **Run pattern**, or **Ctrl/Cmd+Enter**.
+Click **Advanced search** in the **Search** tab, type a pattern in the **Pattern** box and press **Run pattern**, or **Ctrl/Cmd+Enter**.
 These assume fields named Gloss, POS and Translation:
 
 [cols="1,1"]
@@ -1178,9 +1180,11 @@ These assume fields named Gloss, POS and Translation:
 | words with the same morpheme form twice in a row
 |===
 
-**Pattern examples** under the box has more, with this project's own fields, and a click puts one in the box.
+**Pattern examples** above the box has more, with this project's own fields, and a click puts one in the box.
+**Pattern syntax** beside it lists the parts of the language in short.
 When a pattern has an error, a message under the box gives the line and column and what was expected there.
 The address of the page holds the pattern, so it can be bookmarked or sent to another member of the project.
+An address with a pattern typed by hand opens in **Advanced search**.
 The whole language is under <<_ref_search_patterns>>.
 
 = Bulk Edit

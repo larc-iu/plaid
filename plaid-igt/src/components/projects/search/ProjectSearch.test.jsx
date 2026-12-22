@@ -4,6 +4,7 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { saveBlob } from '@ui/lib/download.js';
 import { SearchPatternError } from '@/search/index.js';
+import { configureUi } from '@ui/lib/uiConfig.js';
 import { ProjectSearch } from './ProjectSearch.jsx';
 import { downloadPattern, runPattern } from './patternRunner.js';
 
@@ -54,6 +55,9 @@ const values = (rows, keys = [{ label: 'a.form' }]) => ({
 });
 const counted = (count, ...cells) => ({ id: JSON.stringify(cells), values: cells, count });
 
+configureUi({ appPrefix: 'plaid_igt' });
+const STORED = 'plaid_igt_search_advanced';
+
 const seen = {};
 const Watch = () => {
   const { search } = useLocation();
@@ -92,20 +96,25 @@ const enter = (view, element, over = {}) =>
     element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...over }));
     await new Promise((r) => setTimeout(r, 0));
   });
+const simple = (view) => view.step(() => button(view, /^Simple search$/).click());
+const advanced = (view) => view.step(() => button(view, /^Advanced search$/).click());
 const lastRun = () => runPattern.mock.calls.at(-1)[3];
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   runPattern.mockResolvedValue(hits(1));
 });
 
 describe('the simple form', () => {
-  it('writes the pattern into the box, runs it and puts it in the URL', async () => {
+  it('runs its pattern, puts it in the URL and shows it in advanced search', async () => {
     const view = await mount('/?tab=search&q=old&match=exact&in=words&mode=freq');
     await settle(view);
+    await simple(view);
     await type(view, field(view), 'a "b"');
     await enter(view, field(view));
     expect(lastRun()).toBe('w[form=/a "b"/i]');
+    await advanced(view);
     expect(box(view).value).toBe('w[form=/a "b"/i]');
     expect(seen.url).toEqual({ tab: 'search', q: 'w[form=/a "b"/i]', text: 'a "b"' });
     await view.unmount();
@@ -136,46 +145,136 @@ describe('the simple form', () => {
     await view.step(() => button(view, /^Frequencies$/).click());
     await settle(view);
     expect(lastRun()).toBe('w[form=/x/i]@a count by a.form');
-    // A pattern typed since is not replaced by the form's.
-    await type(view, box(view), 'm[]');
+    // A text typed since is not run by a change of view.
+    await type(view, field(view), 'xy');
     const runs = runPattern.mock.calls.length;
     await view.step(() => button(view, /^Hits$/).click());
     expect(runPattern.mock.calls.length).toBe(runs);
+    await view.unmount();
+  });
+});
+
+describe('simple and advanced search', () => {
+  it('opens simple, with no pattern and no help', async () => {
+    const view = await mount();
+    expect(field(view)).not.toBeNull();
+    expect(box(view)).toBeNull();
+    expect(button(view, /^Pattern (examples|syntax)$/)).toBeUndefined();
+    await advanced(view);
+    expect(field(view)).toBeNull();
+    expect(box(view)).not.toBeNull();
+    expect(button(view, /^(Hits|Frequencies)$/)).toBeUndefined();
+    await view.unmount();
+  });
+
+  it('remembers the choice', async () => {
+    const view = await mount();
+    expect(localStorage.getItem(STORED)).toBeNull();
+    await advanced(view);
+    await view.unmount();
+    const again = await mount();
+    expect(box(again)).not.toBeNull();
+    await simple(again);
+    await again.unmount();
+    const last = await mount();
+    expect(field(last)).not.toBeNull();
+    await last.unmount();
+  });
+
+  it('opens a hand-typed pattern in advanced search for that visit', async () => {
+    const view = await mount('/?q=w%5B%5D');
+    await settle(view);
+    expect(box(view).value).toBe('w[]');
+    expect(localStorage.getItem(STORED)).toBeNull();
+    await view.unmount();
+    const next = await mount();
+    expect(field(next)).not.toBeNull();
+    // One linked to while the tab is open, and then a search of the form's.
+    await next.step(() => seen.go('/?q=s%5B%5D'));
+    await settle(next);
+    expect(box(next).value).toBe('s[]');
+    await next.step(() => seen.go(`/?${new URLSearchParams({ q: 'w[form="ka"]', text: 'ka' })}`));
+    await settle(next);
+    expect(field(next).value).toBe('ka');
+    expect(localStorage.getItem(STORED)).toBeNull();
+    await next.unmount();
+  });
+
+  it('puts a hand-typed pattern’s results away with it, and keeps its text', async () => {
+    const view = await mount('/?tab=search&q=w%5B%5D');
+    await settle(view);
+    expect(view.container.textContent).toContain('Story');
+    await simple(view);
+    expect(view.container.textContent).not.toContain('Story');
+    expect(seen.url).toEqual({ tab: 'search' });
+    await advanced(view);
+    expect(box(view).value).toBe('w[]');
+    // The same link again runs again.
+    await view.step(() => seen.go('/?tab=search&q=w%5B%5D'));
+    await settle(view);
+    expect(view.container.textContent).toContain('Story');
+    await view.unmount();
+  });
+
+  it('drops the answer of a hand-typed pattern still running', async () => {
+    let answer;
+    runPattern.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const view = await mount('/?q=w%5B%5D');
+    await simple(view);
+    await view.step(() => answer(hits(2)));
+    expect(view.container.textContent).not.toContain('2 hits');
+    await view.unmount();
+  });
+
+  it('keeps the form’s results both ways', async () => {
+    const view = await mount();
+    await type(view, field(view), 'ka');
+    await enter(view, field(view));
+    await advanced(view);
+    expect(view.container.textContent).toContain('Story');
+    await simple(view);
+    expect(view.container.textContent).toContain('Story');
+    expect(field(view).value).toBe('ka');
+    expect(runPattern).toHaveBeenCalledTimes(1);
+    await view.unmount();
+  });
+
+  it('shows a text not run yet as its pattern, and does not replace an edited one', async () => {
+    const view = await mount();
+    await type(view, field(view), 'ka');
+    await advanced(view);
+    expect(box(view).value).toBe('w[form=/ka/i]');
+    await type(view, box(view), 'm[]');
+    await simple(view);
+    await advanced(view);
     expect(box(view).value).toBe('m[]');
     await view.unmount();
   });
 
-  it('offers no other view of a pattern typed in the box, and shows the one it has', async () => {
+  it('keeps the keyboard on the control', async () => {
     const view = await mount();
-    const state = () =>
-      [/^Hits$/, /^Frequencies$/].map((name) => {
-        const b = button(view, name);
-        return [b.disabled, b.getAttribute('aria-pressed')];
-      });
-    await type(view, box(view), 'm[]');
-    await enter(view, box(view), { ctrlKey: true });
-    expect(state()).toEqual([
-      [true, 'true'],
-      [true, 'false'],
-    ]);
+    const control = button(view, /^Advanced search$/);
+    control.focus();
+    await advanced(view);
+    expect(document.activeElement).toBe(button(view, /^Simple search$/));
+    await view.unmount();
+  });
+
+  it('has the results in the card of the query', async () => {
+    const view = await mount('/?q=w%5B%5D');
+    await settle(view);
+    const card = box(view).closest('[data-search-card]');
+    expect(card.textContent).toContain('Story');
     runPattern.mockResolvedValue(values([counted(2, 'x')]));
-    await type(view, box(view), 'm[]@a count by a.form');
-    await enter(view, box(view), { ctrlKey: true });
-    expect(state()).toEqual([
-      [true, 'false'],
-      [true, 'true'],
-    ]);
-    // A text in the form is the next search, in either view.
-    await type(view, field(view), 'ka');
-    expect(state().map(([disabled]) => disabled)).toEqual([false, false]);
-    await view.step(() => button(view, /^Frequencies$/).click());
+    await simple(view);
+    await type(view, field(view), 'x');
     await enter(view, field(view));
-    expect(lastRun()).toBe('w[form=/ka/i]@a count by a.form');
-    // The box edited beside a form with a text, and the form's search again.
-    await type(view, box(view), 'm[]');
-    expect(state().map(([disabled]) => disabled)).toEqual([true, true]);
+    expect(field(view).closest('[data-search-card]').querySelector('table')).not.toBeNull();
+    runPattern.mockRejectedValue(new Error('no'));
     await enter(view, field(view));
-    expect(state().map(([disabled]) => disabled)).toEqual([false, false]);
+    expect(
+      field(view).closest('[data-search-card]').querySelector('[role="alert"]'),
+    ).not.toBeNull();
     await view.unmount();
   });
 });
@@ -198,7 +297,6 @@ describe('a search left and come back to', () => {
     await settle(view);
     expect(field(view).value).toBe('neg');
     expect(pressed(view, /^Frequencies$/)).toBe('true');
-    expect(box(view).value).toBe('w[form=/neg/i]@a count by a.form');
     await view.step(() => button(view, /^Hits$/).click());
     expect(lastRun()).toBe('w[form=/neg/i]');
     await view.unmount();
@@ -217,12 +315,14 @@ describe('a search left and come back to', () => {
     const view = await mount();
     await type(view, field(view), 'neg');
     await enter(view, field(view));
+    await advanced(view);
     await type(view, box(view), 'm[]');
     await enter(view, box(view), { ctrlKey: true });
     expect(seen.url).toEqual({ q: 'm[]' });
     await view.unmount();
     const back = await mount(address({ q: 'm[]', text: 'neg' }));
     await settle(back);
+    await simple(back);
     expect(field(back).value).toBe('');
     await back.unmount();
   });
@@ -245,6 +345,7 @@ describe('the pattern box', () => {
 
   it('runs with Ctrl+Enter, and Enter alone is a line break', async () => {
     const view = await mount();
+    await advanced(view);
     await type(view, box(view), 'm[]');
     await enter(view, box(view));
     expect(runPattern).not.toHaveBeenCalled();
@@ -317,11 +418,24 @@ describe('the pattern box', () => {
 
   it('takes an example in this project’s own fields, without running it', async () => {
     const view = await mount();
+    await advanced(view);
+    const examples = button(view, /^Pattern examples$/);
+    expect(examples.getAttribute('aria-expanded')).toBe('false');
+    await view.step(() => examples.click());
+    expect(examples.getAttribute('aria-expanded')).toBe('true');
     await view.step(() => button(view, /^First morpheme of a word$/).click());
     expect(box(view).value).toBe('w{ ^ m[`Gloss (en)`="NEG"] }');
     expect(runPattern).not.toHaveBeenCalled();
+    // The list closes on a choice, and the keyboard is back on its link.
+    expect(examples.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(examples);
     // This project has no field of words, so no example uses one.
+    await view.step(() => examples.click());
     expect(button(view, /^Empty field$/)).toBeUndefined();
+    // The syntax opens in the same place.
+    await view.step(() => button(view, /^Pattern syntax$/).click());
+    expect(examples.getAttribute('aria-expanded')).toBe('false');
+    expect(button(view, /^First morpheme of a word$/)).toBeUndefined();
     await view.unmount();
   });
 });

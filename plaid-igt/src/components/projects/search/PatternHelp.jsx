@@ -1,16 +1,23 @@
-import { useMemo } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { fieldName } from '@/search/literals.js';
+import { cn } from '@ui/lib/utils.js';
 import { msg, t, tx } from '@ui/lib/i18n.js';
 
-const Panel = ({ title, children }) => (
-  <details className="group rounded-md border bg-card">
-    <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
-      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 rtl:-scale-x-100" />
-      {title}
-    </summary>
-    <div className="border-t px-4 py-3">{children}</div>
-  </details>
+const Toggle = ({ title, id, open, onClick, buttonRef }) => (
+  <button
+    ref={buttonRef}
+    type="button"
+    aria-expanded={open}
+    aria-controls={id}
+    onClick={onClick}
+    className="-ms-1 flex items-center gap-1 rounded-sm text-sm text-muted-foreground hover:text-foreground"
+  >
+    <ChevronRight
+      className={cn('h-4 w-4 transition-transform rtl:-scale-x-100', open && 'rotate-90')}
+    />
+    {title}
+  </button>
 );
 
 const C = ({ children }) => (
@@ -117,9 +124,19 @@ const SYNTAX = [
   ],
 ];
 
-/** The pattern examples, each written into the box by `onPick`, and the
- * syntax in short. */
-export const PatternHelp = ({ layerInfo, onPick }) => {
+/** A row of two links that open the pattern examples and the syntax in short
+ * under it, one at a time. An example is written into the box by `onPick`, and
+ * the list closes, since it can stand between the reader and the box.
+ * `children` stand at the end of the row, and are all of it unless `shown`. */
+export const PatternHelp = ({ layerInfo, onPick, shown = true, children }) => {
+  const [open, setOpen] = useState(null);
+  const id = useId();
+  const examplesToggle = useRef(null);
+  const pick = (pattern) => {
+    onPick(pattern);
+    setOpen(null);
+    examplesToggle.current.focus();
+  };
   const examples = useMemo(() => {
     const first = (scope) => {
       const field = layerInfo.spanLayers?.[scope]?.[0];
@@ -133,33 +150,53 @@ export const PatternHelp = ({ layerInfo, onPick }) => {
     };
     return EXAMPLES.map(([label, write]) => [label, write(names)]).filter(([, p]) => p);
   }, [layerInfo]);
+  const toggle = (which, title, ref) => (
+    <Toggle
+      buttonRef={ref}
+      title={title}
+      id={id}
+      open={open === which}
+      onClick={() => setOpen(open === which ? null : which)}
+    />
+  );
   return (
-    <div className="flex flex-col gap-2">
-      <Panel title={t('Pattern examples')}>
-        <div className="flex flex-col gap-1.5">
-          {examples.map(([label, pattern]) => (
-            <div key={label} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-              <button
-                type="button"
-                className="text-start text-sm text-primary underline-offset-4 hover:underline"
-                onClick={() => onPick(pattern)}
-              >
-                {t(label)}
-              </button>
-              <C>{pattern}</C>
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {shown && toggle('examples', t('Pattern examples'), examplesToggle)}
+        {shown && toggle('syntax', t('Pattern syntax'))}
+        {children}
+      </div>
+      {shown && open && (
+        <div id={id} className="rounded-md bg-muted/50 px-4 py-3">
+          {open === 'examples' ? (
+            <div className="flex flex-col gap-1.5">
+              {examples.map(([label, pattern]) => (
+                <div key={label} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                  <button
+                    type="button"
+                    className="text-start text-sm text-primary underline-offset-4 hover:underline"
+                    onClick={() => pick(pattern)}
+                  >
+                    {t(label)}
+                  </button>
+                  <C>{pattern}</C>
+                </div>
+              ))}
             </div>
-          ))}
+          ) : (
+            <ul className="ms-5 list-disc space-y-1 text-sm">
+              {SYNTAX.map(([text, pieces]) => (
+                <li key={text}>
+                  {tx(
+                    text,
+                    Object.fromEntries(Object.entries(pieces).map(([k, v]) => [k, code(v)])),
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-      </Panel>
-      <Panel title={t('Pattern syntax')}>
-        <ul className="ms-5 list-disc space-y-1 text-sm">
-          {SYNTAX.map(([text, pieces]) => (
-            <li key={text}>
-              {tx(text, Object.fromEntries(Object.entries(pieces).map(([k, v]) => [k, code(v)])))}
-            </li>
-          ))}
-        </ul>
-      </Panel>
+      )}
     </div>
   );
 };

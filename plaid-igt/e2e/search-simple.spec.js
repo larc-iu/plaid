@@ -37,8 +37,8 @@ const plural = (n, one, many) => `${n.toLocaleString('en')} ${n === 1 ? one : ma
 // The first hit in the order of documents: "Doc A 1: marked words | notes".
 const firstHit = (page) =>
   page.evaluate(() => {
-    const groups = [...document.querySelectorAll('.rounded-lg.border.bg-card')]
-      .filter((g) => g.querySelector('a[title="Open in Analyze"]'))
+    const groups = [...document.querySelectorAll('[data-hits-of]')]
+      .filter((g) => g.querySelector('a'))
       .map((g) => [g.querySelector('span[dir="auto"]').textContent, g])
       .sort(([a], [b]) => (a < b ? -1 : 1));
     if (!groups.length) return null;
