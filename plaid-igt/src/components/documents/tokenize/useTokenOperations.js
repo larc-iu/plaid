@@ -208,26 +208,33 @@ export const useTokenOperations = () => {
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
     const range = selection.getRangeAt(0);
-    const selectedText = selection.toString().trim();
+    const selectedText = range.toString().trim();
     if (!selectedText) return;
 
-    const spanElement = event.target;
     try {
-      const spanRange = document.createRange();
-      spanRange.setStart(spanElement.firstChild || spanElement, 0);
-      spanRange.setEnd(range.startContainer, range.startOffset);
-      // Code-point counts: piece.begin / token offsets are code points, and the
-      // DOM Range strings are UTF-16, so measure them in code points too.
-      const selectionStart = cpLength(spanRange.toString());
-      const selectionLength = cpLength(selectedText);
-      if (
-        selectionStart < 0 ||
-        selectionStart + selectionLength > cpLength(spanElement.textContent)
-      ) {
+      // The part of the selection inside this piece, and the text before it.
+      const span = document.createRange();
+      span.selectNodeContents(event.target);
+      const inside = span.cloneRange();
+      if (range.compareBoundaryPoints(Range.START_TO_START, span) > 0) {
+        inside.setStart(range.startContainer, range.startOffset);
+      }
+      if (range.compareBoundaryPoints(Range.END_TO_END, span) < 0) {
+        inside.setEnd(range.endContainer, range.endOffset);
+      }
+      const text = inside.toString();
+      if (text.trim() !== selectedText) {
+        notifyInfo(t('Drag inside one stretch of plain text.'), t('No word made'));
         return;
       }
-      const actualStart = piece.begin + selectionStart;
-      const actualEnd = actualStart + selectionLength;
+      const before = span.cloneRange();
+      before.setEnd(inside.startContainer, inside.startOffset);
+      // The spaces at either end stay out of the word. Code-point counts:
+      // piece.begin / token offsets are code points, and the DOM Range strings
+      // are UTF-16, so measure them in code points too.
+      const leading = text.slice(0, text.length - text.trimStart().length);
+      const actualStart = piece.begin + cpLength(before.toString()) + cpLength(leading);
+      const actualEnd = actualStart + cpLength(selectedText);
       // Punctuation tokens in the selection (ud's, say) read as text here and
       // give way to the word, with what another app put on them, as
       // untokenized punctuation would: igt asks only about what it shows
