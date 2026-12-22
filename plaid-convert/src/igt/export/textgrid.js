@@ -41,7 +41,9 @@
 //
 // A word line has one item per word, so the n-th item of the Gloss tier
 // belongs to the n-th item of the Words tier. A word with no value is written
-// "_" to keep that count, and a line with no value at all is left empty.
+// "_" to keep that count, and a line with no value at all is left empty. A
+// value is written as it is, so one with a space in it ("go up") counts as more
+// than one item.
 // Punctuation is not a word and has no item: it stays on the Sentence tier.
 //   <sentence field>: the field's value
 //

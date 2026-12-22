@@ -2376,6 +2376,7 @@ Words and morphemes have no times of their own, so each word line is written who
 
 Each word line has one item per word, so the third item of **Gloss** belongs to the third item of **Words**.
 A word with no value is written `_` to keep the count.
+A value with a space in it, such as `go up`, counts as more than one item.
 A **Segment** tier holds the segments when some sentence has more than one, and is empty otherwise.
 A field whose name has an "@" is written with brackets: **Gloss@en** becomes the tier **Gloss [en]**, since Plaid reads what follows the last "@" of a TextGrid tier name as its speaker.
 Put the recording beside the TextGrid and open both in Praat, then select them together and click **View & Edit**.
@@ -2983,7 +2984,7 @@ In the grid, a `=` that is not a proclitic's or an enclitic's sits in the middle
 | An inner `=` is written in front of the morpheme after it, as FLEx writes an enclitic. A proclitic's `=` is written once, on the proclitic. Before a morpheme typed as anything but a clitic, such as a stem or a suffix, none is written, since FLEx has no way to say it.
 
 | ELAN
-| Every `=` is written in front of the morpheme after it.
+| A proclitic's `=` is written on the proclitic. Any other `=` is written in front of the morpheme after it.
 |===
 
 === Type list
@@ -3558,13 +3559,13 @@ When the import is complete, the changes on import are said again, with any the 
 | **Word line** prints the words as written, segmented into morphemes, or both, which is the four-line hand-in a field methods course asks for. **Number sentences** numbers them. **Document header** prints the document's name and metadata above its text.
 
 | **ELAN**
-| **Segment words into morphemes** decides whether the tiers reach below the word. **One tier set per speaker** gives each speaker their own tiers. A segment that crosses a sentence break is left out, and the export says how many. A document in which no sentence has a time is given placeholder times of 2 seconds per sentence and a mark, `plaid-igt:placeholderTimes`, by which Plaid reads them back as no times while every sentence still has one of these 2-second spans. Once a time is moved in ELAN, or a sentence is added at other times, Plaid imports every time in the file as a real time.
+| **Segment words into morphemes** decides whether the tiers reach below the word. **One tier set per speaker** gives each speaker their own tiers. An "@" in a speaker's name is written with brackets in the tier names: the tiers of `ana@radio` end in `@ana [radio]`. A segment that crosses a sentence break is left out, and the export says how many. A document in which no sentence has a time is given placeholder times of 2 seconds per sentence and a mark, `plaid-igt:placeholderTimes`, by which Plaid reads them back as no times while every sentence still has one of these 2-second spans. Once a time is moved in ELAN, or a sentence is added at other times, Plaid imports every time in the file as a real time.
 
 | **Praat**
 | **Word tiers** writes the words as written, segmented into morphemes, or both. **One tier set per speaker** gives each speaker their own tiers, and without it a sentence that overlaps the one before is left out. With **Include media files** on, the TextGrid lasts as long as a WAV or MP4 recording. Otherwise it ends at the last segment. The export says how many sentences it left out.
 
 | **Subtitles**
-| **Cue text** writes each segment's text, or a sentence field such as the translation. With a field, a cue shows the field of every sentence its segment overlaps, so a sentence of two segments shows its translation under both. **Speaker** writes the segment's speaker, as `Ana:` before the text in SubRip and as a voice, `<v Ana>`, in WebVTT. It is off in a new SubRip preset, since an imported `.srt` keeps `Ana:` in the text, and on in a new WebVTT preset, whose voices import as speakers. Overlapping segments stay overlapping cues. A segment with no time or no text is left out, and the export says how many. Text that looks like a tag, such as `<i>`, is written as it is in SubRip, and a video player reads it as one.
+| **Cue text** writes each segment's text, or a sentence field such as the translation. With a field, a cue shows the field of every sentence its segment overlaps, so a sentence of two segments shows its translation under both. **Speaker** writes the segment's speaker, as `Ana:` before the text in SubRip and as a voice, `<v Ana>`, in WebVTT. It is off in a new SubRip preset, since an imported `.srt` keeps `Ana:` in the text, and on in a new WebVTT preset, whose voices import as speakers. Overlapping segments stay overlapping cues. A segment with no time or no text is left out, and the export says how many. A document with no segments gives an empty file, and the export says so. Text that looks like a tag, such as `<i>`, is written as it is in SubRip, and a video player reads it as one.
 
 | **Plaid IGT JSON**
 | A project with two vocabularies of one name is refused: rename one first.
@@ -3592,6 +3593,7 @@ Which field goes where in a new preset:
 
 **Abbreviations.**
 The list of abbreviations names every one the texts use, with the description its tagset gives it or the meaning from the Leipzig Glossing Rules, and a blank to fill in where there is neither.
+A tag used only as a part of speech is given no meaning from the Leipzig rules.
 
 **Vocabulary chapter.**
 Each vocabulary, and each of its fields, can be switched off.
