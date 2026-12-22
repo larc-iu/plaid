@@ -161,6 +161,62 @@ describe('Replace in a field', () => {
     await unmount();
   });
 
+  const STALE = 'The form changed after the preview. Preview again.';
+  const applies = (c) => all(c, 'button').filter((b) => b.textContent.startsWith('Apply'));
+  for (const [what, edit] of [
+    ['pattern', (c) => type(box(c), 'm[Gloss="cat"]')],
+    ['action', (c) => choose(c, 'Clear the value')],
+    ['value', (c) => type(c.querySelector('#bulk-value'), 'CAT')],
+  ])
+    it(`drops a preview when the ${what} is edited, until the next one`, async () => {
+      const at = setUp({ results: [['doc-1', 'm-2']] });
+      const { container, unmount } = await mount(at, { q: 'm[Gloss="the"]', in: 'span:msl-0' });
+      await choose(container, 'Set the whole value');
+      await type(container.querySelector('#bulk-value'), 'DEF');
+      await click(previewButton(container));
+      await vi.waitFor(() => expect(applies(container)).toHaveLength(1));
+      expect(container.textContent).not.toContain(STALE);
+      await edit(container);
+      expect(applies(container)).toEqual([]);
+      expect(all(container, 'input[type="checkbox"]')).toEqual([]);
+      expect(container.textContent).toContain(STALE);
+      await click(previewButton(container));
+      await vi.waitFor(() => expect(applies(container)).toHaveLength(1));
+      expect(container.textContent).not.toContain(STALE);
+      await unmount();
+    });
+
+  it('does not bring a dropped preview back when the edit is undone', async () => {
+    const at = setUp({ results: [['doc-1', 'w-1']] });
+    const { container, unmount } = await mount(at, { q: 'w[]' });
+    await choose(container, 'Clear the value');
+    await click(previewButton(container));
+    await vi.waitFor(() => expect(applies(container)).toHaveLength(1));
+    await type(box(container), 'w[');
+    await type(box(container), 'w[]');
+    expect(applies(container)).toEqual([]);
+    await unmount();
+  });
+
+  it('shows no preview of a form edited while it ran', async () => {
+    const at = setUp({ results: [['doc-1', 'w-1']] });
+    let answer;
+    const { query } = at.client;
+    at.client.query = async (q) => {
+      await new Promise((resolve) => (answer = resolve));
+      return query(q);
+    };
+    const { container, unmount } = await mount(at, { q: 'w[]' });
+    await choose(container, 'Clear the value');
+    await click(previewButton(container));
+    await vi.waitFor(() => expect(answer).toBeTruthy());
+    await type(box(container), 'w[POS="DET"]');
+    await act(async () => answer());
+    await vi.waitFor(() => expect(container.textContent).toContain(STALE));
+    expect(applies(container)).toEqual([]);
+    await unmount();
+  });
+
   it('shows a field the project lacks as an error in the pattern', async () => {
     const at = setUp();
     const { container, unmount } = await mount(at, { q: 'm[Case="the"]', in: 'span:msl-0' });

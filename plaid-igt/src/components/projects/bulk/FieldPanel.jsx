@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Input } from '@ui/components/ui/input';
 import { Label } from '@ui/components/ui/label';
@@ -202,20 +202,34 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
     setMatchType(form.matchType);
   };
 
-  const results = usePreviewFocus(
-    [pattern, item?.name, target?.id, act, find, matchType, repl, value].join('\u0000'),
+  // All that a preview is made from. A plan is shown and applied only while the
+  // form still says what it was made from. Any edit drops it, and one made while
+  // the preview was running keeps its plan off the screen.
+  const inputs = [pattern, item?.name, target?.id, act, find, matchType, repl, value].join(
+    '\u0000',
   );
+  const plan = r.plan?.inputs === inputs ? r.plan : null;
+  const [dropped, setDropped] = useState(false);
+  const { setPlan } = r;
+  const outdated = !!r.plan && !plan;
+  useEffect(() => {
+    if (!outdated) return;
+    setPlan(null);
+    setDropped(true);
+  }, [outdated, setPlan]);
+
+  const results = usePreviewFocus(inputs);
   const ready = !r.busy && (complete || !!choices.error);
   const preview = async () => {
     if (!ready) return;
+    setDropped(false);
     if (choices.error) {
       setPatternError(choices.error);
-      r.setPlan(null);
       return;
     }
     setPatternError(null);
     results.begin();
-    const plan = await r.run(
+    const made = await r.run(
       'Preview',
       async (onProgress) => {
         try {
@@ -242,27 +256,26 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
       },
       { reset: true },
     );
-    if (!plan) return;
+    if (!made) return;
     // An enforcing tagset refuses the values this change would produce. Flag
     // rows and leave them unticked rather than blocking the whole preview: the
     // rest of the change is usually fine, and seeing WHICH values are refused
     // is how you decide whether to fix the replacement or the tagset. A value
     // left empty is cleared, which no tagset refuses.
     const rows = tagsetEnforces(tagset)
-      ? plan.rows.map((x) => {
+      ? made.rows.map((x) => {
           if (x.invalid || blank(x.new)) return x;
           const violations = validateValue(x.new, readingTagset(tagset, x.reading));
           return violations.length
             ? { ...x, invalid: 'tagset', why: violationText(violations, tagset) }
             : x;
         })
-      : plan.rows;
-    r.setPlan({ ...plan, rows, change: { action: act, find, repl, value }, target, tagset });
+      : made.rows;
+    setPlan({ ...made, inputs, rows, change: { action: act, find, repl, value }, target, tagset });
     results.shown();
     r.setSelected(new Set(rows.filter((x) => !x.invalid).map((x) => x.id)));
   };
 
-  const plan = r.plan;
   // What an Apply sends: the selected rows a stopped Apply has not already
   // sent or skipped (`applied`), so the count and the confirm say what is left.
   const selectedRows = plan ? plan.rows.filter((x) => r.selected.has(x.id) && !x.applied) : [];
@@ -316,7 +329,8 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
             ? t('Cleared')
             : t('Replaced'),
       );
-    r.setPlan(null);
+    setPlan(null);
+    setDropped(false);
   };
 
   const refused = plan ? plan.rows.filter((x) => x.invalid === 'tagset').length : 0;
@@ -416,6 +430,11 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
         </div>
       </div>
       <Progress text={r.progress} startedAt={r.startedAt} />
+      {dropped && !r.busy && (
+        <p className="text-sm text-muted-foreground">
+          {t('The form changed after the preview. Preview again.')}
+        </p>
+      )}
       {plan && (
         <>
           <ApplyBar

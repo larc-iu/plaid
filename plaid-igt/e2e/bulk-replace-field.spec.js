@@ -147,6 +147,57 @@ test('a match changed after the preview is left alone, and counted', async ({ pa
   expect([got[2], got[6]]).toEqual(['hound', 'dog']);
 });
 
+for (const [what, edit, changes, done, read] of [
+  [
+    'pattern',
+    (page) => box(page).fill('m[form="ka"]'),
+    '2 changes',
+    '2 values set in Gloss.',
+    { dog: 3, hound: 2, go: 0 },
+  ],
+  [
+    'action',
+    (page) => button(page, 'Clear the value').click(),
+    '3 changes',
+    '3 values cleared in Gloss.',
+    { dog: 0, hound: 0, go: 2 },
+  ],
+  [
+    'value',
+    (page) => page.getByLabel('New value').fill('wolf'),
+    '3 changes',
+    '3 values set in Gloss.',
+    { dog: 0, hound: 0, wolf: 3, go: 2 },
+  ],
+])
+  test(`a preview is gone once the ${what} is edited, and Apply writes the next one`, async ({
+    page,
+  }) => {
+    await open(page, 'm[Gloss="dog"]');
+    await pick(page, 'Field', 'Gloss (morpheme)');
+    await button(page, 'Set the whole value').click();
+    await page.getByLabel('New value').fill('hound');
+    await button(page, 'Preview').click();
+    await expect(button(page, 'Apply 3 changes')).toBeVisible();
+    await edit(page);
+    await expect(page.getByRole('button', { name: /^Apply/ })).toHaveCount(0);
+    await expect(ticks(page)).toHaveCount(0);
+    await expect(
+      page.getByText('The form changed after the preview. Preview again.'),
+    ).toBeVisible();
+    const before = await small.read('gloss');
+    await button(page, 'Preview').click();
+    await apply(page, changes);
+    await expect(page.getByText(done)).toBeVisible();
+    const after = await small.read('gloss');
+    expect(before.filter((v) => v === 'dog')).toHaveLength(3);
+    for (const [value, n] of Object.entries(read))
+      expect(
+        after.filter((v) => v === value),
+        value,
+      ).toHaveLength(n);
+  });
+
 test('a reader has no Bulk Edit, by the tabs or by address', async ({ page }) => {
   const email = `bulk-screen-reader-${Date.now()}@x.com`;
   await (await signInAdmin(CORE)).users.create(email, 'reader-pass-1', false);
