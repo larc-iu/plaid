@@ -1377,13 +1377,16 @@ export class DocumentModel {
   // take in what someone else wrote since the page was read. Answers
   // `{ answer, behind }`. `behind` says that happened: the caller reads the
   // document (`_reloadInSend`) before it writes anything more, and until then
-  // the page claims no more than its own write.
+  // the page claims no more than its own write. That one version is the page's
+  // own from here on, so a later step of the same save refused is not taken
+  // for a change someone else made (`_wroteElsewhere`).
   async _sendUnchecked(write) {
     const before = this._checkedVersion();
     const answer = await write();
     const after = this._checkedVersion();
     const behind = before != null && after > before + 1;
     if (behind) this._claimVersion(before + 1);
+    if (before != null && after > before) this._shownVersion = before + 1;
     return { answer, behind };
   }
 
@@ -1642,12 +1645,15 @@ export class DocumentModel {
   // fetch has just learned, get past the check that refused the first, and
   // could make a second value where someone else has made one. Each one that
   // what changed touches (rebase.js) is refused as well, without being sent,
-  // and taken off the screen with it. The others go in turn.
+  // and taken off the screen with it. The others go in turn. The same after
+  // any other refusal when what was read holds what someone else wrote: with
+  // nobody else writing, every edit behind the refused one is sent.
   async _reloadAfterFailure(conflict = false) {
     if (!this._client || !this.id) return;
     const updated = await this._fetch();
     await this._adoptReload(updated);
-    if (conflict && this._client.strictModeDocumentId === this.id) {
+    const elsewhere = conflict || this._wroteElsewhere(updated);
+    if (elsewhere && this._client.strictModeDocumentId === this.id) {
       // Only those that what changed elsewhere touches (rebase.js). The rest
       // are shown again and sent in turn, each checked on its own.
       this._showUnsent(updated, { recheck: true, keep: true });
