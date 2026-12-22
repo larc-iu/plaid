@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { formatSentence } from '@/domain/igtExport';
-import { copyClaims, markdownToTex } from './noteCopy.js';
+import { copyClaims, markdownToPlain, markdownToTex } from './noteCopy.js';
 
 const fields = {
   morphFields: ['Gloss'],
@@ -45,7 +45,7 @@ describe('copying a note', () => {
         '',
         'Negation is a prefix.',
         '',
-        'See *me-*.',
+        'See me-.',
         '',
         `(1) ${a[0]}`,
         ...a.slice(1).map((l) => `    ${l}`),
@@ -80,5 +80,25 @@ describe('Markdown as LaTeX', () => {
     ],
   ])('%j', (markdown, tex) => {
     expect(markdownToTex(markdown)).toBe(tex);
+  });
+});
+
+describe('Markdown as plain text', () => {
+  it.each([
+    [
+      'The form \\*tol-me-a is out, \\[meto:la\\] &amp; &lt;me&gt; are fine, see tol\\_a.',
+      'The form *tol-me-a is out, [meto:la] & <me> are fine, see tol_a.',
+    ],
+    ['**a**, _b_ and `c`', 'a, b and c'],
+    ['## Head\n\ntext', 'Head\n\ntext'],
+    ['a\nb\n\nc', 'a\nb\n\nc'],
+    ['- x\n- y\n  - z', '- x\n- y\n  - z'],
+    ['1. x\n2. y\n   more', '1. x\n2. y\n   more'],
+    ['> q\n\nr', 'q\n\nr'],
+    ['[Nay](https://example.org)', 'Nay'],
+    ['| a | b |\n| --- | --- |\n| c | d |', 'a\tb\nc\td'],
+    ['a\n\n---\n\nb', 'a\n\nb'],
+  ])('%j', (markdown, plain) => {
+    expect(markdownToPlain(markdown)).toBe(plain);
   });
 });

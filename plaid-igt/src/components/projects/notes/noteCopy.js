@@ -61,22 +61,63 @@ const TEX = {
 };
 const HEADING = /^H[3-6]$/;
 
+// White space between elements is the HTML's own layout.
+const isLayout = (node) => /^\s*\n\s*$/.test(node.nodeValue);
+
 function texOf(node) {
-  // White space between elements is the HTML's own layout.
-  if (node.nodeType === 3)
-    return /^\s*\n\s*$/.test(node.nodeValue) ? '' : texEscape(node.nodeValue);
+  if (node.nodeType === 3) return isLayout(node) ? '' : texEscape(node.nodeValue);
   if (node.nodeType !== 1) return '';
   if (HEADING.test(node.tagName)) return block(`\\subsubsection*{${texLine(inline(node))}}`);
   return (TEX[node.tagName] ?? inline)(node);
 }
 
-/** Markdown as LaTeX. */
-export const markdownToTex = (markdown) => {
+const asShown = (markdown, write) => {
   const { body } = new DOMParser().parseFromString(markdownToSafeHtml(markdown), 'text/html');
-  return inline(body)
+  return write(body)
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 };
+
+/** Markdown as LaTeX. */
+export const markdownToTex = (markdown) => asShown(markdown, inline);
+
+// ---- Markdown as plain text ------------------------------------------------
+
+const words = (node) => [...node.childNodes].map(plainOf).join('');
+
+// An item's own lines under its first, past the mark.
+const item = (mark, node) =>
+  words(node)
+    .trim()
+    .replace(/\n{2,}/g, '\n')
+    .split('\n')
+    .map((line, i) => (i ? ' '.repeat(mark.length) : mark) + line)
+    .join('\n');
+const list = (node, markOf) =>
+  `\n${block([...node.children].map((li, i) => item(markOf(i), li)).join('\n'))}`;
+
+const PLAIN = {
+  BR: () => '\n',
+  UL: (n) => list(n, () => '- '),
+  OL: (n) => list(n, (i) => `${i + 1}. `),
+  TABLE: (n) =>
+    block(
+      [...n.querySelectorAll('tr')]
+        .map((tr) => [...tr.children].map((cell) => words(cell).trim()).join('\t'))
+        .join('\n'),
+    ),
+};
+const BLOCK = /^(P|PRE|BLOCKQUOTE|H[1-6])$/;
+
+function plainOf(node) {
+  if (node.nodeType === 3) return isLayout(node) ? '' : node.nodeValue;
+  if (node.nodeType !== 1) return '';
+  if (BLOCK.test(node.tagName)) return block(words(node));
+  return (PLAIN[node.tagName] ?? words)(node);
+}
+
+/** Markdown as it reads on screen, with no marks of its own. */
+export const markdownToPlain = (markdown) => asShown(markdown, words);
 
 // ---- a claim, a note -------------------------------------------------------
 
@@ -111,7 +152,7 @@ export function copyClaims(claims, { format, fields, title = '' }) {
     if (claim.trim()) {
       parts.push(plain ? claim.trim() : `\\textbf{${texEscape(texLine(claim))}}`);
     }
-    if (argument.trim()) parts.push(plain ? argument.trim() : markdownToTex(argument));
+    if (argument.trim()) parts.push(plain ? markdownToPlain(argument) : markdownToTex(argument));
     parts.push(...sentences.map(example));
   }
   return `${parts.join('\n\n')}\n`;
