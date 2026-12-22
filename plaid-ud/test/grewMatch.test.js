@@ -147,6 +147,9 @@ test('global block: projectivity, tree flags, and sentence metadata', () => {
   assert.equal(all(g1, 'pattern { X [upos=VERB] } global { sent_id <> "s1" }').length, 0);
   assert.equal(all(g1, 'pattern { X [upos=VERB] } global { text = re".*dog.*" }').length, 1);
   assert.equal(all(g1, 'pattern { X [upos=VERB] } global { !newpar }').length, 1);
+  // Each sentence but the last ends in the line break before the next.
+  assert.equal(all(g1, 'global { text = "the dog saw a cat" }').length, 1);
+  assert.equal(all(g1, 'global { text <> "the dog saw a cat" }').length, 0);
   // A dangling head (3 has no node) drops that relation: y is then a root.
   const g3 = graphFromSentence(doc.sentences[2]);
   assert.equal(all(g3, 'pattern { X [upos] } global { is_forest }').length, 2);

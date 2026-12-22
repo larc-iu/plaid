@@ -11,12 +11,18 @@ import { literalRegex } from './literals.js';
 // Plaid supports only the case-insensitive flag; drop anything else.
 export const normalizeFlags = (flags) => (flags && flags.includes('i') ? 'i' : '');
 
+// One literal, or any of a list of them.
+const anyOf = (vals) => {
+  const list = [vals].flat().map(literalRegex);
+  return list.length === 1 ? list[0] : `(?:${list.join('|')})`;
+};
+
 // A FEATS span value that means "feature `name` is defined (any value)".
 export const featDefinedRegex = (name) => `^${literalRegex(name)}=`;
 
-// "feature `name` is defined AND its value is not `val`" — a negative lookahead
-// over the stored "name=value" string.
-export const featNeqRegex = (name, val) => `^${literalRegex(name)}=(?!${literalRegex(val)}$)`;
+// "feature `name` is defined AND its value is not `val`" (nor any of a list),
+// a negative lookahead over the stored "name=value" string.
+export const featNeqRegex = (name, val) => `^${literalRegex(name)}=(?!${anyOf(val)}$)`;
 
 // The exact stored value for `feat=val`.
 export const featEqValue = (name, val) => `${name}=${val}`;
@@ -71,14 +77,20 @@ const valueAnchors = (pattern, start) => {
 const FEATURE_PAIR = '[^=]*[^=\\s][^=]*=[\\s\\S]*\\S';
 export const featurePairRegex = `^${FEATURE_PAIR}`;
 
-// A FEATS span that holds a feature other than exactly `pair`.
-export const otherFeaturePairRegex = (pair) => `^(?!${literalRegex(pair)}$)${FEATURE_PAIR}`;
+// A FEATS span that holds a feature other than exactly `pair` (or a list's).
+export const otherFeaturePairRegex = (pair) => `^(?!${anyOf(pair)}$)${FEATURE_PAIR}`;
 
 // A deprel value that is NOT exactly one of `labels` (Grew `-[^a|b]->`).
 export const negatedLabelRegex = (labels) => `^(?!(?:${labels.map(literalRegex).join('|')})$)`;
 
-// "value is not exactly `val`" for a single-valued span layer (upos<>VERB).
-export const notExactlyRegex = (val) => `^(?!${literalRegex(val)}$)`;
+// "value is not exactly `val`" (nor any of a list) for a single-valued span
+// layer (upos<>VERB).
+export const notExactlyRegex = (val) => `^(?!${anyOf(val)}$)`;
+
+// A sentence whose text is `val`, or is not. The sentence token runs on over
+// the space or line break before the next one.
+export const sentenceTextRegex = (val) => `^${anyOf(val)}\\s*$`;
+export const notSentenceTextRegex = (val) => `^(?!${anyOf(val)}\\s*$)`;
 
 // The deprel regex for an edge-feature label like `1=nsubj, 2=pass`. Each
 // number names a part of the label by position (`nsubj:pass` is 1=nsubj,

@@ -648,6 +648,14 @@ function checkMeta(item, g) {
   const actual = key.toLowerCase() === 'text' ? g.sentence.text : g.sentence.metadata?.[key];
   if (op === 'undefined') return actual === undefined;
   if (actual === undefined) return false;
-  const hit = matchValue(actual, value);
+  const hit = key.toLowerCase() === 'text' ? matchText(actual, value) : matchValue(actual, value);
   return op === '=' ? hit : !hit;
+}
+
+// A sentence's text runs on over the space or line break before the next
+// sentence, which a literal does not hold (compile.js emitGlobalMeta).
+function matchText(text, value) {
+  if (value.type === 'disj') return value.items.some((it) => matchText(text, it));
+  if (value.type !== 'lit') return matchValue(text, value);
+  return matchValue(text.trimEnd(), { ...value, value: String(value.value).trimEnd() });
 }
