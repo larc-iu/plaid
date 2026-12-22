@@ -19,6 +19,17 @@ const LEXICONS = {
     ],
   },
   B: { name: 'Loans', items: [{ id: 'q2', form: 'q' }] },
+  // Two senses spelled da, each the first of a headword of its own.
+  D: {
+    name: 'Senses',
+    items: [
+      { id: 'mi', form: 'mi' },
+      { id: 'lo', form: 'lo' },
+      { id: 'mi1', form: 'da', metadata: { parent: 'mi', senseOrder: 1 } },
+      { id: 'lo1', form: 'da', metadata: { parent: 'lo', senseOrder: 1 } },
+      { id: 'lo2', form: 'da', metadata: { parent: 'lo', senseOrder: 2 } },
+    ],
+  },
   C: { name: 'Elsewhere', items: [{ id: 'z', form: 'ka' }] },
 };
 const project = {
@@ -58,6 +69,16 @@ describe('the entries of a project as a search shows them', () => {
     ]);
   });
 
+  it('say the headword of a sense that would read as another does', async () => {
+    const names = await readEntryNames(client(), { ...project, vocabs: [{ id: 'D' }] });
+    expect(['mi', 'mi1', 'lo1', 'lo2'].map((id) => names.get(id).name)).toEqual([
+      'mi 1',
+      'da 1.1 (sense of mi)',
+      'da 1.1 (sense of lo)',
+      'da 1.2',
+    ]);
+  });
+
   it('are the rows of a count, each asked for so that it finds itself alone', async () => {
     const rows = [
       ['k1', 5],
@@ -72,31 +93,40 @@ describe('the entries of a project as a search shows them', () => {
       ['ka 2'],
       ['ba'],
       ['q (Loans)'],
-      ['gone'],
+      ['Unknown entry'],
     ]);
-    expect(result.rows.map(({ wanted: [w] }) => (w.id ? [w.form, w.id] : w))).toEqual([
+    expect(result.rows.map(({ wanted: [w] }) => (w ? [w.form, w.id] : w))).toEqual([
       ['ka', 'k1'],
       ['ka', 'k2'],
-      'ba',
+      ['ba', 'b'],
       ['q', 'q2'],
-      '',
+      undefined,
     ]);
   });
 
   it('are listed under their spelling, words and morphemes together', async () => {
-    const rows = [
-      ['k1', 5],
-      ['k21', 4],
-      ['b', 3],
-      ['gone', 1],
-    ];
+    // By form, one word is linked to both.
+    const own = client();
+    own.query = async (q) => ({
+      results: q.return.group[0].endsWith('.form')
+        ? [
+            ['ka', 8],
+            ['ba', 5],
+          ]
+        : [
+            ['k1', 5],
+            ['k21', 4],
+            ['b', 5],
+            ['gone', 1],
+          ],
+    });
     const both = ['w', 'm'].map((unit) => ({ unit, field: 'entry' }));
-    const values = await readValues(client(rows), project, searchTarget(project), both);
+    const values = await readValues(own, project, searchTarget(project), both);
     expect(values.map((v) => [v.value, v.entry?.id, v.count])).toEqual([
-      ['ka', undefined, 18],
+      ['ka', undefined, 16],
       ['ka', 'k1', 10],
       ['ka', 'k21', 8],
-      ['ba', undefined, 6],
+      ['ba', undefined, 10],
     ]);
   });
 });
@@ -113,11 +143,9 @@ describe('a pattern that names an entry by its id', () => {
         message: 'No entry in the lexicons of this project has this id',
       });
   });
-  it('is refused when the entry was renamed, and fails when it cannot be read', async () => {
-    await expect(compile('b')).rejects.toMatchObject({
-      name: 'SearchPatternError',
-      message: 'The entry with this id is spelled "ba". Write “entry="ba"” beside it',
-    });
+  it('finds an entry spelled otherwise by now, and fails when it cannot be read', async () => {
+    const { where } = await compile('b');
+    expect(where).toEqual((await compile('b', 'ba')).where);
     await expect(compile('down')).rejects.toMatchObject({ status: 500 });
   });
 });

@@ -93,7 +93,7 @@ const SYNTAX = [
   ],
   [
     msg(
-      '{id}: one entry of several spelled alike. Chosen in the list after {entry}, or by a click on it in a count',
+      '{id}: one entry, whatever else is spelled like it. Chosen in the list after {entry}, or by a click on it in a count',
     ),
     { id: 'entry="ka" & entry.id="..."', entry: 'entry=' },
   ],

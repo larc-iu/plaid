@@ -1,14 +1,18 @@
 import { FormLabel } from '@/components/vocabularies/FormLabel.jsx';
+import { tx } from '@ui/lib/i18n.js';
 
-/** An entry of readEntryNames: its form, its number and, where another
- * vocabulary has an entry spelled the same, its own. */
-export const EntryName = ({ entry }) => (
+/** An entry of readEntryNames: its form, its number and, where another goes by
+ * the same ones, its vocabulary or the headword it is a sense of. */
+export const EntryName = ({ entry: { form, number, vocab, headword } }) => (
   <>
-    <FormLabel form={entry.form} index={entry.number} />
-    {entry.vocab && (
+    <FormLabel form={form} index={number} />
+    {(vocab || headword) && (
       <span className="text-muted-foreground">
         {' ('}
-        <bdi>{entry.vocab}</bdi>
+        {vocab && <bdi>{vocab}</bdi>}
+        {vocab && headword && ', '}
+        {headword &&
+          tx('sense of {headword}', { headword: <bdi className="font-text">{headword}</bdi> })}
         {')'}
       </span>
     )}
