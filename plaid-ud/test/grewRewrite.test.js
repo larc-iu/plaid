@@ -396,3 +396,34 @@ test('an edge a shift drops for another like it leaves its name to that one', ()
   assert.equal(edgeList(graph).filter((x) => x.includes('-obl')).length, 1);
   assert.equal(edgeList(graph).filter((x) => x.includes('-dep')).length, 0);
 });
+
+test('a command names no node or edge of a `with`', () => {
+  assert.throws(
+    () => rewrite('pattern { V [upos=VERB] } with { V -> X } commands { X.Done = Yes }'),
+    /'X' is not a node of the pattern/,
+  );
+  assert.throws(
+    () => rewrite('pattern { V [upos=VERB] } with { e: V -> X } commands { del_edge e }'),
+    /'e' is not an edge of the pattern/,
+  );
+});
+
+test('a `with` over a lexicon field asks of the entries the pattern left, and leaves them', () => {
+  const run = (blocks, entries) =>
+    rewrite(
+      `${blocks} commands { X.Gender = lex.g }\n#BEGIN lex\nnoun\tpos\tg\n${entries.map((e) => e.join('\t')).join('\n')}\n#END`,
+    ).applications.length;
+  const dog = ['dog', 'NOUN', 'Masc'];
+  const pattern = 'pattern { X [upos=NOUN, lemma=lex.noun, !Gender] }';
+  assert.equal(run(`${pattern} with { X [upos=lex.pos] }`, [dog]), 1);
+  assert.equal(run(`${pattern} with { X [upos=lex.pos] }`, [['dog', 'VERB', 'Masc']]), 0);
+  // Filtering by an entry does not choose it.
+  assert.throws(
+    () =>
+      run('pattern { X [upos=NOUN, !Gender] } with { X [lemma=lex.noun] }', [
+        dog,
+        ['cow', 'NOUN', 'Fem'],
+      ]),
+    /lex\.g is ambiguous/,
+  );
+});
