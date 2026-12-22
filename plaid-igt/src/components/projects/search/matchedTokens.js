@@ -3,12 +3,17 @@
 
 /**
  * What the pattern asked of each token of some results: a map from token id to
- * the plan's `shows` of its place in the pattern (compile.js). A token in
- * several results has the place of the first.
+ * the set of the plan's `shows` (compile.js) of its places in the pattern. A
+ * token can have another place in another result.
  */
 export const askedOf = (plan, results) => {
   const asked = new Map();
-  for (const ids of results) ids.forEach((id, k) => asked.has(id) || asked.set(id, plan.shows[k]));
+  for (const ids of results) {
+    ids.forEach((id, k) => {
+      if (!asked.has(id)) asked.set(id, new Set());
+      asked.get(id).add(plan.shows[k]);
+    });
+  }
   return asked;
 };
 
@@ -20,8 +25,10 @@ export const askedOf = (plan, results) => {
 export const matchedIn = (sentence, asked) => {
   const found = new Map();
   const look = (token, unit) => {
-    const shows = asked.get(token.id);
-    if (shows) found.set(token.id, new Set((shows[unit]?.fields ?? []).map((f) => f.name)));
+    const places = asked.get(token.id);
+    if (!places) return;
+    const fields = [...places].flatMap((shows) => shows[unit]?.fields ?? []);
+    found.set(token.id, new Set(fields.map((f) => f.name)));
   };
   look(sentence, 's');
   for (const word of sentence.tokens || []) {
