@@ -19,8 +19,8 @@ from typing import Any, Callable, Dict, List, Optional
 from plaid_client.workflows.igt.glossing import ZERO_MORPH
 from plaid_client.workflows.igt.punctuation_classes import LETTER_SYMBOLS
 
-from .pattern_syntax import (BUILT_IN_FIELDS, PROV_KEY, code, each_of, error_at, field_name, is_choice, list_of,
-                             parse, units_of, value_spec)
+from .pattern_syntax import (BUILT_IN_FIELDS, PROV_KEY, check_entries, code, each_of, error_at, field_name,
+                             is_choice, list_of, parse, units_of, value_spec)
 
 CONFIRMED_KEY = 'provConfirmed'
 CONTRIBUTED = 'contributed'
@@ -230,6 +230,8 @@ def compile_search(src: str, target: Dict[str, Any], limits: Optional[Dict[str, 
         fail(f['at'], f'Documents have no field {code(f["name"])}. The document fields are '
              + list_of([code(n) for n in names]))
 
+    implied = check_entries(tree, target.get('entries'), resolve_field, fail)
+
     # ---- conditions ----
 
     def formless(v, spec):
@@ -275,6 +277,12 @@ def compile_search(src: str, target: Dict[str, Any], limits: Optional[Dict[str, 
             def linked(constraint):
                 e = fresh('e')
                 return [['vocab', e, constraint], ['vocab-link', v, e]]
+
+            def linked_to(item_id):
+                li = fresh('l')
+                return [['link', li, {'item': item_id}], ['link-token', li, v]]
+            if c['kind'] == 'id':
+                return [linked_to(c['id']) if c['op'] == '=' else linked({}) + [_not(*linked_to(c['id']))]]
             if differs:
                 return [linked({}) + [_not(*linked({'form': spec}))]]
             return [linked({} if c['kind'] == 'filled' else {'form': spec})]
@@ -295,18 +303,23 @@ def compile_search(src: str, target: Dict[str, Any], limits: Optional[Dict[str, 
         return [[has_form(v, spec)], formless(v, spec)]
 
     def is_exact(c, unit) -> bool:
-        return (c['kind'] == 'test' and c['op'] == '=' and c['value'].get('text') is not None
-                and resolve_field(c['field'], unit)['kind'] != 'form')
+        return c.get('op') == '=' and (c['kind'] == 'id' or (
+            c['kind'] == 'test' and c['value'].get('text') is not None
+            and resolve_field(c['field'], unit)['kind'] != 'form'))
 
     def on_word(c, unit) -> bool:
         return unit == 'w' and resolve_field(c['field'], unit)['kind'] == 'form'
+
+    def needed(c) -> list:
+        """What must be looked for of several conditions that must all hold."""
+        return [a for a in c['args'] if not any(a is i for i in implied)]
 
     def holds(c, v, unit, join=True) -> list:
         """Clauses that hold when a condition does."""
         if not c:
             return []
         if c['kind'] == 'and':
-            return _flat(holds(a, v, unit, join) for a in c['args'])
+            return _flat(holds(a, v, unit, join) for a in needed(c))
         if c['kind'] == 'or':
             return [_not(*_flat(fails(a, v, unit) for a in c['args']))]
         if c['kind'] == 'not':
@@ -324,7 +337,7 @@ def compile_search(src: str, target: Dict[str, Any], limits: Optional[Dict[str, 
         if c['kind'] == 'or':
             return _flat(fails(a, v, unit) for a in c['args'])
         if c['kind'] == 'and':
-            return [_not(*_flat(holds(a, v, unit) for a in c['args']))]
+            return [_not(*_flat(holds(a, v, unit) for a in needed(c)))]
         return [_not(*alt) for alt in test_alternatives(c, v, unit)]
 
     # ---- sequences written out ----
@@ -716,7 +729,7 @@ def _measure(clauses: List[list]) -> Dict[str, int]:
             bound.add(c[1])
             if c[0] == 'token' and c[2].get('value'):
                 bound.add(f'{c[1]} text')
-    tables = len(bound) + sum({'covers': 1, 'vocab-link': 2}.get(c[0], 0) for c in clauses)
+    tables = len(bound) + sum({'covers': 1, 'vocab-link': 2, 'link-token': 1}.get(c[0], 0) for c in clauses)
     return {
         'depth': 1 + most('depth') if held else 0,
         'clauses': len(clauses) + sum(m['clauses'] for m in held),

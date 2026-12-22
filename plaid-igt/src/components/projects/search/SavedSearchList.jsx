@@ -5,6 +5,7 @@ import { Button } from '@ui/components/ui/button';
 import { LoadError } from '@ui/components/shared/LoadError.jsx';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { t } from '@ui/lib/i18n.js';
+import { PatternEntries } from './PatternEntries.jsx';
 import { SearchNameForm } from './SearchNameForm.jsx';
 
 const renameId = (id) => `saved-search-rename-${id}`;
@@ -26,7 +27,7 @@ const RowButton = ({ icon: Icon, label, ...props }) => (
 /** A person's saved searches (SavedSearches), each a link to it by its name.
  * `hrefOf(search)` is its address, and `onOpen(search)` opens it here, which a
  * plain click does. `onRetryLoad` is given when they could not be read. */
-export const SavedSearchList = ({ saved, hrefOf, onOpen, onRetryLoad }) => {
+export const SavedSearchList = ({ saved, hrefOf, onOpen, onRetryLoad, project, client }) => {
   const confirm = useConfirm();
   const [renaming, setRenaming] = useState(null);
   const doneRenaming = (id) => {
@@ -82,6 +83,7 @@ export const SavedSearchList = ({ saved, hrefOf, onOpen, onRetryLoad }) => {
             >
               {search.pattern}
             </code>
+            <PatternEntries pattern={search.pattern} project={project} client={client} />
             <span className="flex">
               <RowButton
                 id={renameId(search.id)}

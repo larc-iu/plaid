@@ -33,6 +33,7 @@ import { eachOf, isChoice, unitsOf } from './check.js';
 import { code, errorAt } from './errors.js';
 import { FILLED, formlessAlone, metadataSpec } from './formQueries.js';
 import { BUILT_IN_FIELDS, fieldName } from './literals.js';
+import { checkEntries } from './entries.js';
 import { parse } from './parser.js';
 import { fieldNamed } from './target.js';
 import { valueSpec } from './values.js';
@@ -152,6 +153,8 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
     return fail(f.at, t('Documents have no field {name}. The document fields are {fields}', v));
   };
 
+  const implied = checkEntries(tree, { entries: target.entries, resolveField, fail });
+
   // ---- conditions ----
 
   const not = (...clauses) => ['not', ...clauses];
@@ -214,6 +217,13 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
         ];
         return [provClauses(c.state, base, (metadata) => ['link', l, { metadata }])];
       }
+      const linkedTo = (id) => {
+        const l = fresh('l');
+        return [
+          ['link', l, { item: id }],
+          ['link-token', l, v],
+        ];
+      };
       const linked = (constraint) => {
         const e = fresh('e');
         return [
@@ -221,6 +231,8 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
           ['vocab-link', v, e],
         ];
       };
+      if (c.kind === 'id')
+        return [c.op === '=' ? linkedTo(c.id) : [...linked({}), not(...linkedTo(c.id))]];
       if (differs) return [[...linked({}), not(...linked({ form: spec }))]];
       return [linked(c.kind === 'filled' ? {} : { form: spec })];
     }
@@ -244,16 +256,17 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
   };
 
   const isExact = (c, unit) =>
-    c.kind === 'test' &&
     c.op === '=' &&
-    c.value.text != null &&
-    resolveField(c.field, unit).kind !== 'form';
+    (c.kind === 'id' ||
+      (c.kind === 'test' && c.value.text != null && resolveField(c.field, unit).kind !== 'form'));
   const onWord = (c, unit) => unit === 'w' && resolveField(c.field, unit).kind === 'form';
 
+  // What must be looked for of several conditions that must all hold.
+  const needed = (c) => c.args.filter((a) => !implied.has(a));
   // Clauses that hold when a condition does.
   const holds = (c, v, unit, join = true) => {
     if (!c) return [];
-    if (c.kind === 'and') return c.args.flatMap((a) => holds(a, v, unit, join));
+    if (c.kind === 'and') return needed(c).flatMap((a) => holds(a, v, unit, join));
     if (c.kind === 'or') return [not(...c.args.flatMap((a) => fails(a, v, unit)))];
     if (c.kind === 'not') return fails(c.arg, v, unit);
     const alts = testAlternatives(c, v, unit);
@@ -265,7 +278,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
   const fails = (c, v, unit) => {
     if (c.kind === 'not') return holds(c.arg, v, unit);
     if (c.kind === 'or') return c.args.flatMap((a) => fails(a, v, unit));
-    if (c.kind === 'and') return [not(...c.args.flatMap((a) => holds(a, v, unit)))];
+    if (c.kind === 'and') return [not(...needed(c).flatMap((a) => holds(a, v, unit)))];
     return testAlternatives(c, v, unit).map((alt) => not(...alt));
   };
 
@@ -671,7 +684,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
         .filter((c) => BINDS.has(c[0]))
         .flatMap(([kind, v, test]) => (kind === 'token' && test.value ? [v, `${v} text`] : [v])),
     );
-    const across = { covers: 1, 'vocab-link': 2 };
+    const across = { covers: 1, 'vocab-link': 2, 'link-token': 1 };
     const tables = clauses.reduce((n, c) => n + (across[c[0]] ?? 0), bound.size);
     return {
       depth: held.length ? 1 + most('depth') : 0,

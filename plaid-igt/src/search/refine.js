@@ -3,9 +3,12 @@
 //
 //   m[gloss="-NMZ"]@a count by a.form     bə
 //   m[gloss="-NMZ" & form="bə"]@a
+//
+//   m[]@a count by a.entry                ka, the second of three
+//   m[entry="ka" & entry.id="01a0..."]@a
 
 import { TT, lexPartial } from './lexer.js';
-import { fieldName, quote } from './literals.js';
+import { entryTests, fieldName, quote } from './literals.js';
 import { parse } from './parser.js';
 
 const unitsNamed = (seq, name) =>
@@ -17,9 +20,25 @@ const unitsNamed = (seq, name) =>
         : [],
   );
 
+// Whether an item asks for `value` in `field` as it is, so that the row's own
+// test would only say it again.
+const asks = (it, field, value) => {
+  const said = (c) =>
+    c?.kind === 'and'
+      ? c.args.some(said)
+      : c?.kind === (value.id ? 'id' : 'test') &&
+        c.op === '=' &&
+        // name-ok: format grammar, two fields as the pattern writes them
+        c.field.name === field.name &&
+        c.field.quoted === field.quoted &&
+        (value.id ? c.id === value.id : c.value.text === value);
+  return said(it.cond);
+};
+
 /**
  * `src`, a pattern with a `count by`, narrowed to the row with `values`, one
- * text for each key in order. Null when it cannot be: a pattern that does not
+ * text for each key in order, or { form, id } for one entry of several spelled
+ * alike. Null when it cannot be: a pattern that does not
  * parse or counts nothing by a value, or an empty value, which none can ask
  * for.
  */
@@ -48,13 +67,22 @@ export function refinePattern(src, values) {
       return;
     }
     const { name, quoted } = key.field;
-    const test = `${quoted ? fieldName(name) : name}=${quote(values[i])}`;
-    for (const it of unitsNamed(tree.seq, key.name))
-      added.set(it, [...(added.get(it) ?? []), test]);
+    const field = quoted ? fieldName(name) : name;
+    const value = values[i];
+    const [spelled, byId] = value.id
+      ? entryTests(value, field)
+      : [`${field}=${quote(value)}`, null];
+    for (const it of unitsNamed(tree.seq, key.name)) {
+      const tests = added.get(it) ?? [];
+      if (!asks(it, key.field, value.id ? value.form : value)) tests.push(spelled);
+      if (byId && !asks(it, key.field, value)) tests.push(byId);
+      added.set(it, tests);
+    }
   });
 
   const inserts = [];
   for (const [it, tests] of added) {
+    if (!tests.length) continue;
     const written = tests.join(' & ');
     const code = tokens.filter((tok) => tok.type !== TT.COMMENT);
     const at = code.findIndex((tok) => tok.start === it.start);

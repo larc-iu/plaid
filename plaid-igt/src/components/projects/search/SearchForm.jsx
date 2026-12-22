@@ -12,6 +12,7 @@ import {
 import { msg, t } from '@ui/lib/i18n.js';
 import { inOneWord, joinsFor } from '@/search/index.js';
 import { MatchSelects } from './MatchSelects.jsx';
+import { PatternEntries } from './PatternEntries.jsx';
 import { ValueBox } from './ValueBox.jsx';
 import { useFieldValues } from './useCompletionList.js';
 
@@ -95,17 +96,21 @@ export const SearchForm = ({ form, onSubmit, busy, client, project, layerInfo, c
             placeholder={i ? t('Search…') : t('Search this project…')}
             autoFocus={adding && i > 0}
             row={row}
-            onChange={(text) => form.set(i, { text })}
+            onChange={(text) => form.set(i, { text, entry: undefined })}
+            onPick={({ id, form: text }) => form.set(i, { text, entry: id, matchType: 'exact' })}
             onSubmit={onSubmit}
             values={values}
           />
           <MatchSelects
             domains={form.domains}
             matchType={row.matchType}
-            onMatchType={(matchType) => form.set(i, { matchType })}
+            onMatchType={(matchType) => form.set(i, { matchType, entry: undefined })}
             domain={row.domain}
             onDomainId={(id) =>
-              form.set(i, { domain: form.domains.find((domain) => domain.id === id) })
+              form.set(i, {
+                domain: form.domains.find((domain) => domain.id === id),
+                entry: undefined,
+              })
             }
           />
           {several ? (
@@ -126,6 +131,7 @@ export const SearchForm = ({ form, onSubmit, busy, client, project, layerInfo, c
           )}
         </div>
       ))}
+      <PatternEntries pattern={form.written()} project={project} client={client} />
       {/* At the end of the line, where the list of values under a text does not
           cover it. */}
       {several && <div className="flex flex-wrap items-center justify-end gap-2">{run}</div>}

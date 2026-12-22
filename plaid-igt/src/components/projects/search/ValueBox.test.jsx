@@ -17,6 +17,7 @@ const client = {};
 const gloss = { id: 'span:g', kind: 'span', scope: 'morpheme', field: 'gloss' };
 const lexicon = { id: 'lexicon', kind: 'lexicon', units: ['w', 'm'] };
 const ran = vi.fn();
+const picked = vi.fn();
 const Rows = ({ rows }) => {
   const [texts, setTexts] = useState(rows.map(() => ''));
   const values = useFieldValues({ client, project, layerInfo });
@@ -25,6 +26,7 @@ const Rows = ({ rows }) => {
       key={i}
       row={{ ...row, text: texts[i] }}
       onChange={(text) => setTexts((old) => old.map((x, k) => (k === i ? text : x)))}
+      onPick={picked}
       onSubmit={ran}
       values={values}
     />
@@ -115,6 +117,28 @@ describe('the values listed under a row', () => {
         { unit: 'm', field: 'entry' },
       ],
     ]);
+    await view.unmount();
+  });
+
+  it('have each entry of several spelled alike, which is told when it is taken', async () => {
+    readValues.mockResolvedValue([
+      { value: 'ka', count: 9 },
+      { value: 'ka', count: 5, entry: { id: 'E1', number: '1', vocab: 'Main' } },
+    ]);
+    const view = await renderComponent(
+      <Rows rows={[{ domain: lexicon, matchType: 'contains' }]} />,
+    );
+    await type(view, 'ka');
+    expect(options()).toEqual(['ka9', 'ka1 (Main)5']);
+    await press(view, 'ArrowDown');
+    await press(view, 'Enter');
+    expect(picked).not.toHaveBeenCalled();
+    await type(view, 'k');
+    await press(view, 'ArrowDown');
+    await press(view, 'ArrowDown');
+    await press(view, 'Enter');
+    expect(box().value).toBe('ka');
+    expect(picked.mock.calls).toEqual([[expect.objectContaining({ id: 'E1', form: 'ka' })]]);
     await view.unmount();
   });
 

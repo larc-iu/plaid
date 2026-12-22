@@ -7,7 +7,8 @@ import { readAll } from '@ui/lib/documentReads.js';
 import { askedOf, matchedIn } from '@/components/projects/search/matchedTokens.js';
 import { IgtDocument, loadProjectVocabularies, rebaseVocabLinks } from '@/domain/IgtDocument';
 import { readLayerIds } from '@/domain/documentReads';
-import { SearchPatternError, compileSearch, findResults, searchTarget } from '@/search/index.js';
+import { SearchPatternError, findResults } from '@/search/index.js';
+import { compilePattern } from '@/components/projects/search/compilePattern.js';
 import { TALL_LIST_PAGE_SIZE } from '@ui/hooks/usePagedList.js';
 
 // How many counts are asked for at once.
@@ -53,8 +54,7 @@ const unitOf = (plan) =>
  */
 export const countPattern = (client, project, layerInfo, pattern, stillWanted = () => true) =>
   inTurn(async () => {
-    const limits = await client.server.limits();
-    const plan = compileSearch(pattern, searchTarget(project, layerInfo), { limits });
+    const plan = await compilePattern(client, project, layerInfo, pattern);
     const { results } = await client.query(plan.byDoc());
     const byDoc = results.map(([id, n]) => [String(id), n]).sort((a, b) => b[1] - a[1]);
     return { total: byDoc.reduce((n, [, k]) => n + k, 0), unit: unitOf(plan), plan, byDoc };
@@ -68,9 +68,8 @@ const matchesIn = async (client, plan, documentIds) => {
 
 /** Whether a pattern can be read in this project: its error, or null. */
 export const patternError = async (client, project, layerInfo, pattern) => {
-  const limits = await client.server.limits();
   try {
-    compileSearch(pattern, searchTarget(project, layerInfo), { limits });
+    await compilePattern(client, project, layerInfo, pattern);
     return null;
   } catch (err) {
     if (err instanceof SearchPatternError) return err;

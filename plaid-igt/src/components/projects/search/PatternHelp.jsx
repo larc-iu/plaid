@@ -62,6 +62,10 @@ const EXAMPLES = [
     msg('Morpheme repeated in a word'),
     ({ morphemes }) => morphemes && 'w{ m[]@a m[]@b } where a.form = b.form',
   ],
+  [
+    msg('Entries linked to morphemes, counted'),
+    ({ morphemes, lexicon }) => morphemes && lexicon && 'm[entry]@a count by a.entry',
+  ],
   [msg('Unconfirmed values'), ({ m }) => m && `m[${m}.prov = machine | ${m}.prov = contributed]`],
 ];
 
@@ -86,6 +90,12 @@ const SYNTAX = [
       '{form}: the form of a word or morpheme. {entry}: the form of its lexicon entry. A field name that is not one plain word goes in backticks: {quoted}',
     ),
     { form: 'form', entry: 'entry', quoted: 'w[`Part of Speech`="v"]' },
+  ],
+  [
+    msg(
+      '{id}: one entry of several spelled alike. Chosen in the list after {entry}, or by a click on it in a count',
+    ),
+    { id: 'entry="ka" & entry.id="..."', entry: 'entry=' },
   ],
   [
     msg('{prov}: the origin of a value ({states})'),
@@ -125,7 +135,7 @@ const SYNTAX = [
 ];
 
 /** A row of two links that open the pattern examples and the syntax in short
- * under it, one at a time. An example is written into the box by `onPick`, and
+ * under it, one at a time. `lexicon` is whether the project has one. An example is written into the box by `onPick`, and
  * the list closes, since it can stand between the reader and the box.
  * `children` stand at the start of the row. The two links are there only when
  * `shown`. `saved(close)` draws the person's saved searches, which a link before
@@ -133,6 +143,7 @@ const SYNTAX = [
  * stands at the end of the row. */
 export const PatternHelp = ({
   layerInfo,
+  lexicon = false,
   onPick,
   shown = true,
   saved = null,
@@ -164,9 +175,10 @@ export const PatternHelp = ({
       w: first('word'),
       m: first('morpheme'),
       morphemes: Boolean(layerInfo.morphemeTokenLayer),
+      lexicon,
     };
     return EXAMPLES.map(([label, write]) => [label, write(names)]).filter(([, p]) => p);
-  }, [layerInfo]);
+  }, [layerInfo, lexicon]);
   const toggle = (which, title, ref) => (
     <Toggle
       buttonRef={ref}

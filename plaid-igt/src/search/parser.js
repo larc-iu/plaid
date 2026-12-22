@@ -17,6 +17,7 @@
 //           { kind: 'test', field, op: '='|'!=', value: Value }
 //           { kind: 'filled', field }
 //           { kind: 'origin', field, state }
+//           { kind: 'id', field, op, id, idAt }   the entry itself, by its id
 //   Field   { name, quoted, at }
 //   Value   { text } | { regex, ignoreCase }
 //   Where   { kind: 'doc', field: Field|null, op, value }
@@ -31,7 +32,7 @@ import { PROV } from '../../../plaid-convert/src/client/provenance.js';
 import { t } from '../../../plaid-ui/src/lib/i18n.js';
 import { regexError } from './values.js';
 import { code, errorAt, oneOf } from './errors.js';
-import { quote } from './literals.js';
+import { isEntryField, quote } from './literals.js';
 import { TT, lex } from './lexer.js';
 import { checkSearch } from './check.js';
 
@@ -463,8 +464,16 @@ export function parse(src) {
     const f = field();
     if (at('.')) {
       next();
+      if (word('id')) return entryId(f);
       if (!word(PROV.key))
-        fail(t('Expected {token} but found {found}', { token: code(PROV.key), found: found() }));
+        fail(
+          isEntryField(f)
+            ? t('Expected {tokens} but found {found}', {
+                tokens: oneOf([PROV.key, 'id']),
+                found: found(),
+              })
+            : t('Expected {token} but found {found}', { token: code(PROV.key), found: found() }),
+        );
       next();
       if (!at('='))
         fail(
@@ -495,6 +504,19 @@ export function parse(src) {
         ),
       );
     return { kind: 'filled', field: f, at: f.at };
+  }
+
+  // The entry linked to, by the id that stays its own whatever is spelled like
+  // it. Written out in place, so that entryIdsIn (entries.js) finds it.
+  function entryId(f) {
+    if (!isEntryField(f))
+      fail(t('Only {entry} has an {id}', { entry: code('entry'), id: code('id') }));
+    next();
+    const op = operator();
+    if (!at(TT.STRING))
+      fail(t('Expected the id of an entry in quotes but found {found}', { found: found() }));
+    const tok = next();
+    return { kind: 'id', field: f, op, id: tok.value, idAt: place(tok), at: f.at };
   }
 
   function operator() {

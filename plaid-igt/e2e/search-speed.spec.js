@@ -8,7 +8,8 @@ import { compileSearch, countByKeys, countResults, searchTarget } from '../src/s
 // a sequence or inside braces it took up to five times as long on this
 // document of 3,600 words, and 3 to 10 s on 22,000. The count of sentences of
 // a value alone showed only on the larger project: compile.test.js holds how
-// that one is written.
+// that one is written. One entry named by its id takes no longer than all
+// those of its spelling.
 
 const SENTENCES = 600;
 let client;
@@ -23,7 +24,17 @@ test.beforeAll(async () => {
   await initLayers(client, projectId);
   const project = await client.projects.get(projectId);
   const layers = resolveLayers(project);
-  target = searchTarget(project);
+  const lexicon = await client.vocabLayers.create(projectId, 'Lexicon');
+  const { ids: entryIds } = await client.vocabItems.bulkCreate(
+    ['ka', 'ka', ...Array.from({ length: 200 }, (_, i) => `x${i}`)].map((form) => ({
+      vocabLayerId: lexicon.id,
+      form,
+    })),
+  );
+  target = {
+    ...searchTarget(await client.projects.get(projectId)),
+    entries: entryIds.slice(0, 2).map((id) => ({ id, form: 'ka' })),
+  };
   limits = await client.server.limits();
 
   const rnd = seeded(3);
@@ -76,6 +87,14 @@ test.beforeAll(async () => {
     target.fields.m.find((f) => f.name === 'Gloss'),
     morphemeIds,
   );
+  await inParts(morphemeIds, (part) =>
+    client.vocabLinks.bulkCreate(
+      part.map((id) => ({
+        vocabItem: entryIds[rnd.chance(0.6) ? rnd.int(0, 1) : rnd.int(2, 201)],
+        tokens: [id],
+      })),
+    ),
+  );
 });
 test.afterAll(async () => {
   if (projectId) await client.projects.delete(projectId);
@@ -107,4 +126,20 @@ for (const write of [
     const regex = await timed(write('=/^n$/'));
     expect(exact.answer).toEqual(regex.answer);
     expect(exact.ms).toBeLessThan(2 * regex.ms + 150);
+  });
+
+for (const write of [
+  (v) => `m[${v}]`,
+  (v) => `( w[${v}]@a | m[${v}]@a ) count by a.entry`,
+  (v) => `m[${v}] m[${v}]`,
+  (v) => `w{ m[${v}]@a } count by a.form`,
+  (v) => `s{ !m[${v}] }`,
+])
+  test(`one entry is as fast as its spelling: ${write('entry="ka"')}`, async () => {
+    const spelled = await timed(write('entry="ka"'));
+    const [{ id }] = target.entries;
+    const one = await timed(write(`entry="ka" & entry.id="${id}"`));
+    console.log(`${Math.round(spelled.ms)} ms, one entry ${Math.round(one.ms)} ms`);
+    expect(one.answer).not.toEqual(spelled.answer);
+    expect(one.ms).toBeLessThan(1.5 * spelled.ms + 150);
   });

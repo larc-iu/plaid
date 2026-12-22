@@ -33,7 +33,8 @@ import {
   VALUE_PROBS_KEY,
   retypedSegmentStamps,
 } from '@larc-iu/plaid-client';
-import { compileSearch, findTargets, searchTarget } from '@/search/index.js';
+import { findTargets } from '@/search/index.js';
+import { compilePattern } from '../search/compilePattern.js';
 import { buildMatchSpec, hitsByDocQueries } from '../search/searchQueries.js';
 import { sentenceStates } from './sentenceStates.js';
 import {
@@ -401,10 +402,7 @@ export async function planField(
   { pattern, name, target, change, entryTypes = false },
   onProgress,
 ) {
-  const search = compileSearch(pattern, searchTarget(project, layerInfo), {
-    limits: await client.server.limits(),
-    change: { name },
-  });
+  const search = await compilePattern(client, project, layerInfo, pattern, { change: { name } });
   const versions = new Map(
     (await client.projects.listDocuments(project.id)).map((d) => [d.id, d.version]),
   );

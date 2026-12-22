@@ -6,6 +6,7 @@ import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 import { keys } from '@/lib/keymap.js';
 import { CompletionList } from './CompletionList.jsx';
+import { PatternEntries } from './PatternEntries.jsx';
 import { highlightPattern } from './patternSyntax.js';
 import { usePatternCompletion } from './usePatternCompletion.js';
 
@@ -89,6 +90,7 @@ export const PatternField = ({ value, onChange, onRun, client, project, layerInf
           style={EDITOR_STYLE}
         />
       </div>
+      <PatternEntries pattern={value} project={project} client={client} />
       <CompletionList
         list={completion.list}
         box={textarea}

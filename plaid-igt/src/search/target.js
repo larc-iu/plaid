@@ -25,6 +25,9 @@ export const fieldNamed = (list, name) => {
  *   documentFields }. A layer the project lacks is null, a field is {id, name},
  * and `wordValue` is the query value a word's surface has and an ignored
  * token's has not, or null.
+ *
+ * compileSearch also takes `entries`, the entries the pattern names by id that
+ * the project has (entries.js), which whoever runs a pattern reads first.
  */
 export function searchTarget(project, layerInfo = getIgtLayerInfo(project)) {
   const fields = (scope) =>
