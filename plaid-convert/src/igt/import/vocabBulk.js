@@ -333,9 +333,16 @@ const longEnough = (name) => {
   return weight >= 30;
 };
 
-/** Column 0 is the form, the rest follow the vocabulary's field order. */
-export const positionalMapping = (colCount, fieldNames) =>
-  Array.from({ length: colCount }, (_, i) => (i === 0 ? FORM : (fieldNames[i - 1] ?? IGNORE)));
+/**
+ * Column 0 is the form, the rest follow the vocabulary's field order, less the
+ * morph type: it is every vocabulary's first field and takes only a fixed list
+ * of values, so a plain list of forms and glosses would lose its glosses.
+ */
+export const positionalMapping = (colCount, fieldNames) => {
+  // name-ok: A15 built-in entry key
+  const names = fieldNames.filter((name) => name !== 'morphType');
+  return Array.from({ length: colCount }, (_, i) => (i === 0 ? FORM : (names[i - 1] ?? IGNORE)));
+};
 
 // How far down a file the header row is looked for. Exports put a title, a
 // date or a second header line above the real one, but not pages of them.
