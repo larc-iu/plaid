@@ -1246,11 +1246,13 @@ There are three changes:
 
 **Preview** runs the pattern and lists each value now and after.
 **Apply** writes the ticked ones and does not search again, so nothing outside the preview changes.
-A match that keeps its value is counted and not listed, and so is one on an ignored token.
+A match that keeps its value is counted and not listed, and so is a morpheme on an ignored token.
+Editing the pattern or the change drops the preview, and **Apply** needs a new one.
 A value outside a closed tagset is marked with the reason and cannot be ticked.
 A pattern with over 100,000 matches is refused, and has to be narrowed.
 
 Values are written as ones you typed would be.
+An **Apply** is one entry in the history of each document it changed, and **Undo** there takes it back in that document only.
 
 == Update from a spreadsheet
 
