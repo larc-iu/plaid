@@ -135,6 +135,7 @@ function globalHolds(tree, edges, item, text) {
   if (item.kind === 'meta') {
     const value = item.key === 'text' ? text : tree[item.key];
     if (item.op === 'absent') return value === undefined;
+    if (item.op === 'present') return value !== undefined;
     return value !== undefined && fits(value, item) === (item.op === '=');
   }
   // Heads are drawn so that no sentence has a cycle or a word two heads.

@@ -394,5 +394,6 @@
   "pattern { X [lemma=\"été\"] }",
   "pattern { X [lemma<>\"été\"] }",
   "pattern { X -[\"obl:été\"]-> Y }",
-  "pattern { X [upos]; X -[^\"obl:été\"]-> Y }"
+  "pattern { X [upos]; X -[^\"obl:été\"]-> Y }",
+  "global { genre = * }"
 ]

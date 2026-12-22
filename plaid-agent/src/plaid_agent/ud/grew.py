@@ -937,10 +937,13 @@ class _Compiler:
             inner = {'regex': not_exactly_regex(self.lit_value(value))}
         else:
             inner = self.value_constraint(value)
+            if inner is None:
+                # `key = *` asks that the sentence has the key, whatever it holds.
+                inner = {'regex': '^'}
         # A bare value beginning with `?` reads as a variable, which the engine
         # refuses, so a value or a list of them goes as a literal.
         spec = {'literal': inner} if isinstance(inner, (str, list)) else inner
-        self.where.append(['token', '?S', {'metadata': {} if spec is None else {key: spec}}])
+        self.where.append(['token', '?S', {'metadata': {key: spec}}])
 
     # --- values and labels ---
 

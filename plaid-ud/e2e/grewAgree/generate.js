@@ -261,7 +261,7 @@ function randomTest(r, name = featName(r)) {
     [2, () => ({ name, op: '<>', values: [r.pick(values)] })],
     [1, () => ({ name, op: '<>', values: [r.pick(values), r.pick(values)] })],
     [name === 'form' ? 0.1 : 2, () => ({ name, op: 'absent' })],
-    [1, () => ({ name, op: 'present' })],
+    [1, () => ({ name, op: 'present', starred: r.chance(0.5) })],
   ])();
 }
 
@@ -380,6 +380,7 @@ const randomGlobal = (r) =>
       () => ({ kind: 'meta', key: 'text', op: '=', regex: r.pick([{ src: 'du' }, { src: '^é' }]) }),
     ],
     [1, () => ({ kind: 'meta', key: 'text', op: r.pick(['=', '<>']), values: [r.pick(WORDS)] })],
+    [0.6, () => ({ kind: 'meta', key: 'genre', op: 'present' })],
     [0.1, () => ({ kind: 'meta', key: 'genre', op: 'absent' })],
   ])();
 
@@ -517,7 +518,7 @@ const valueText = ({ values, regex }) => {
 };
 const testText = (test) => {
   if (test.op === 'absent') return `!${test.name}`;
-  if (test.op === 'present') return test.name;
+  if (test.op === 'present') return test.starred ? `${test.name}=*` : test.name;
   return `${test.name}${test.op}${valueText(test)}`;
 };
 const labelText = (label) => {
@@ -557,7 +558,9 @@ function itemText(item, loose) {
     case 'flag':
       return item.name;
     case 'meta':
-      return item.op === 'absent' ? `!${item.key}` : `${item.key} ${item.op} ${valueText(item)}`;
+      if (item.op === 'absent') return `!${item.key}`;
+      if (item.op === 'present') return `${item.key} = *`;
+      return `${item.key} ${item.op} ${valueText(item)}`;
     default:
       throw new Error(`No text for ${item.kind}`);
   }

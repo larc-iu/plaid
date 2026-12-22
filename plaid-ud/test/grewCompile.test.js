@@ -477,3 +477,11 @@ test('a value typed decomposed is excluded as the composed one the server stores
   ])
     assert.equal(query(src.normalize('NFD')), query(src));
 });
+
+test('`key = *` asks for the metadata key, and not for any sentence', () => {
+  const { query } = compile('global { genre = * }');
+  assert.deepEqual(query.where, [
+    ['token', '?S', { layer: 'SENT' }],
+    ['token', '?S', { metadata: { genre: { regex: '^' } } }],
+  ]);
+});

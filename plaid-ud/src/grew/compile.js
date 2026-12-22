@@ -39,6 +39,9 @@ const COLUMN_FEATS = { upos: 'uposLayer', xpos: 'xposLayer', lemma: 'lemmaLayer'
 // The REGEXP UDF matches on `contains`, so "." means "at least one
 // character": any span carrying a value, and no span carrying null.
 const ANY_VALUE = { regex: '.' };
+// `key = *` asks that the sentence has the key, whatever it holds. A comment
+// with no value (`# checked`) is stored as true, which has no characters.
+const ANY_METADATA = { regex: '^' };
 // A lexicon field with more distinct values than this is not turned into a
 // value list for the search (the rule then visits every document).
 const MAX_LEXICON_VALUES = 500;
@@ -1187,7 +1190,7 @@ class Compiler {
     const inner =
       op === '<>'
         ? { regex: notExactlyRegex(this.litValue(value)) }
-        : this.valueConstraint(value, this.topCtx());
+        : (this.valueConstraint(value, this.topCtx()) ?? ANY_METADATA);
     // A bare metadata value beginning with `?` reads as a variable, which the
     // engine refuses (400), so a value or a list of them goes as a literal.
     const spec = typeof inner === 'string' || Array.isArray(inner) ? { literal: inner } : inner;
