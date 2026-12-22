@@ -47,7 +47,7 @@ test('Ctrl+Backspace keeps a gloss a person typed on a machine-made morpheme', a
 
   await seedAuth(page);
   await open(page, project.documentId, 'analyze');
-  const cell = (id) => page.locator(`.igt-field[data-cell-key="${id}:Gloss"]`);
+  const cell = (id) => page.locator(`.igt-field[data-cell-key*="${id}"][data-cell-key$=":Gloss"]`);
   await cell(second.id).fill('PL');
   await cell(second.id).press('Tab');
   await cell(first.id).focus();
