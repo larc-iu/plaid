@@ -11,6 +11,7 @@
   "A unit with {marks} may match nothing, so it has no name": "Une unité avec {marks} peut ne rien trouver, donc elle n’a pas de nom",
   "A word has no field {name}. The fields of a word are {fields}": "Un mot n’a pas de champ {name}. Les champs d’un mot : {fields}",
   "Add row": "Ajouter une ligne",
+  "At most {max} rows": "{max} lignes au plus",
   "Advanced": "Avancé",
   "Alternatives are of words and morphemes, not of sentences and another unit": "Les alternatives portent sur des mots et des morphèmes, pas sur des phrases et une autre unité",
   "An absent unit has no name": "Une unité absente n’a pas de nom",

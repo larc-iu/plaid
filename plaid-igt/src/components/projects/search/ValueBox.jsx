@@ -14,9 +14,19 @@ const placeOf = (box) => box.getBoundingClientRect();
  * under it as the person types, or with ↓, and none is chosen until an arrow
  * chooses one, so Enter searches for the text as typed. `values` is
  * useFieldValues's. A regular expression is no value, so nothing is listed.
- * `boxRef` takes the box, and `missing` marks it as one that needs a text.
+ * `boxRef` takes the box, and `missing` marks it as one that needs a text. With
+ * `listAbove` the list stands over the box, for one with more rows under it.
  */
-export const ValueBox = ({ row, onChange, onSubmit, values, boxRef, missing, ...props }) => {
+export const ValueBox = ({
+  row,
+  onChange,
+  onSubmit,
+  values,
+  boxRef,
+  missing,
+  listAbove = false,
+  ...props
+}) => {
   const box = useRef(null);
   const [listing, setListing] = useState(false);
   const accepting = useRef(false);
@@ -90,6 +100,7 @@ export const ValueBox = ({ row, onChange, onSubmit, values, boxRef, missing, ...
         onAccept={accept}
         onClose={close}
         fitBox
+        above={listAbove}
       />
     </>
   );

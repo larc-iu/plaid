@@ -6,6 +6,7 @@ export { compileSearch } from './compile.js';
 export { SearchPatternError } from './errors.js';
 export { searchTarget } from './target.js';
 export {
+  ROWS_MAX,
   countedPlaces,
   formElements,
   formOf,

@@ -18,6 +18,10 @@ const JOINS = Object.freeze(['next', 'across', 'word', 'later', 'with', 'without
 /** The ones that a word around the morphemes says. */
 const OF_WORDS = ['across', 'word'];
 
+/** The most rows a form takes for each of its two outputs. Whatever the rows
+ * are, that many are less than core refuses as too large (compile.js). */
+export const ROWS_MAX = Object.freeze({ hits: 15, values: 5 });
+
 const UNIT_OF_SCOPE = { word: 'w', morpheme: 'm', sentence: 's' };
 
 const VALUES = {

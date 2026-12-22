@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import conformance from './conformance.json';
 import {
+  ROWS_MAX,
   compileSearch,
   countedPlaces,
   formElements,
@@ -247,4 +248,33 @@ it('writes nothing the language refuses', () => {
   };
   for (const domain of places) grow([row('a"/\\', 'exact', domain, null)], 2);
   expect(written).toBeGreaterThan(500);
+});
+
+describe('a form with all the rows it takes', () => {
+  const limits = { queryBranches: 128 };
+  const target = {
+    ...conformance.projects[0].project,
+    fields: {
+      s: [{ id: 'translation', name: 'translation' }],
+      w: [{ id: 'pos', name: 'pos' }],
+      m: [{ id: 'gloss', name: 'Gloss (en)' }],
+    },
+  };
+  const places = { words, morphemes, pos, gloss, translation, lexicon };
+  const joins = ['next', 'across', 'word', 'later', 'with', 'without'];
+  it.each(Object.keys(places).flatMap((place) => joins.map((join) => [place, join])))(
+    'is never too large to run: %s, %s',
+    (place, join) => {
+      for (const values of [false, true]) {
+        const max = values ? ROWS_MAX.values : ROWS_MAX.hits;
+        for (const match of ['exact', 'contains', 'regex']) {
+          const all = Array.from({ length: max }, (_, i) =>
+            row(`x${i}`, match, places[place], join),
+          );
+          const pattern = formPattern(settledJoins(all), { values });
+          expect(() => compileSearch(pattern, target, { limits }), pattern).not.toThrow();
+        }
+      }
+    },
+  );
 });

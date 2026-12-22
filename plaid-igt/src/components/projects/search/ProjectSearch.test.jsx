@@ -218,6 +218,25 @@ describe('the form of several rows', () => {
     await view.unmount();
   });
 
+  // A search of more rows would be refused, for its size.
+  it('takes fifteen rows, and five for the frequencies', async () => {
+    const view = await mount();
+    const off = (name) => {
+      const { disabled, title } = button(view, name);
+      return disabled ? title : null;
+    };
+    for (let i = 1; i < 5; i += 1) await add(view);
+    expect([off(/^Add row$/), off(/^Frequencies$/)]).toEqual([null, null]);
+    await view.step(() => button(view, /^Frequencies$/).click());
+    expect(off(/^Add row$/)).toBe('At most 5 rows');
+    await view.step(() => button(view, /^Hits$/).click());
+    for (let i = 5; i < 15; i += 1) await add(view);
+    expect(texts(view)).toHaveLength(15);
+    expect(off(/^Add row$/)).toBe('At most 15 rows');
+    expect(off(/^Frequencies$/)).toBe('At most 5 rows');
+    await view.unmount();
+  });
+
   it('says what is wrong without the pattern, which it does not show', async () => {
     const view = await mount();
     runPattern.mockRejectedValueOnce(

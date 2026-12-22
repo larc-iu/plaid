@@ -268,6 +268,26 @@ test('the matched words of a sentence are marked', async ({ page }) => {
   expect((await marked()).every((n) => n > 0)).toBe(true);
 });
 
+// With several rows the list stands over its box, on what is filled in already.
+test('the values listed cover no row that is still to be filled in', async ({ page }) => {
+  for (const width of [1280, 1024]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.reload();
+    await choose(page, place(card(page)), 'Gloss (morpheme)');
+    await button(page, 'Add row').click();
+    await button(page, 'Add row').click();
+    for (const i of [0, 1, 2]) {
+      const text = texts(page).nth(i);
+      await text.pressSequentially('o');
+      await expect(options(page).first()).toBeVisible();
+      const list = await page.locator('[data-completion]').boundingBox();
+      const box = await text.boundingBox();
+      expect(list.y + list.height, `${width}, row ${i + 1}`).toBeLessThanOrEqual(box.y);
+      await shot(page, `15-values-row-${i + 1}-${width}`);
+    }
+  }
+});
+
 // The list of values covers none of the controls after the box.
 test('the values listed at 1024 px', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });

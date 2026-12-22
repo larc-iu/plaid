@@ -15,6 +15,7 @@ import { joinsFor } from '@/search/index.js';
 import { MatchSelects } from './MatchSelects.jsx';
 import { ValueBox } from './ValueBox.jsx';
 import { useFieldValues } from './useCompletionList.js';
+import { atMostRows } from './useSearchForm.js';
 
 // Each label is a message: the place that shows it calls t().
 const JOIN_LABELS = {
@@ -50,10 +51,10 @@ const JoinSelect = ({ rows, i, reset, onChange }) => {
 };
 
 /** The form that writes the Search tab's pattern, row by row. `form` is
- * useSearchForm's, `onSubmit` runs on Enter and on the button, and `children`
- * stand before the button. */
-export const SearchForm = ({ form, onSubmit, busy, client, project, layerInfo, children }) => {
-  const values = useFieldValues({ client, project, layerInfo });
+ * useSearchForm's, `onSubmit` runs on Enter and on the button, `max` is the
+ * most rows it takes, and `children` stand before the button. */
+export const SearchForm = ({ form, onSubmit, busy, max, children, ...reading }) => {
+  const values = useFieldValues(reading);
   const boxes = useRef([]);
   // Whether a search was asked for while a row had no text.
   const [asked, setAsked] = useState(false);
@@ -70,14 +71,13 @@ export const SearchForm = ({ form, onSubmit, busy, client, project, layerInfo, c
   // Rows that come later, of another search, take none.
   useEffect(() => setAdding(false), [rows.length]);
   const several = rows.length > 1;
-  // At the end of the line, where the list of values under a text does not
-  // cover it.
   const run = (
     <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
       <Button
         ref={addButton}
         variant="outline"
-        disabled={!form.domains.length}
+        disabled={!form.domains.length || rows.length >= max}
+        title={rows.length >= max ? atMostRows(max) : undefined}
         onClick={() => {
           setAdding(true);
           setAsked(false);
@@ -118,6 +118,7 @@ export const SearchForm = ({ form, onSubmit, busy, client, project, layerInfo, c
             onChange={(text) => form.set(i, { text })}
             onSubmit={submit}
             values={values}
+            listAbove={several}
             boxRef={(el) => {
               boxes.current[i] = el;
             }}

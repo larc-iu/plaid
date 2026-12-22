@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { formOf, formPattern, joinsFor, settledJoins } from '@/search/index.js';
+import { t } from '@ui/lib/i18n.js';
 import { MATCH_TYPES } from './searchQueries.js';
 
 /** A form's rows as an address or a saved search keeps them, each place by its
@@ -63,6 +64,9 @@ export const putRows = (params, kept) => {
   for (const row of kept ?? [])
     for (const key of KEYS) if (row[key] !== undefined) params.append(key, row[key]);
 };
+
+/** Why the form takes no more rows. */
+export const atMostRows = (max) => t('At most {max} rows', { max });
 
 /**
  * The state of the Search tab's form over `domains` (searchDomains): its rows

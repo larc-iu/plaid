@@ -8,7 +8,13 @@ import { DataTable } from '@ui/components/shared/data-table';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import { interlinearFields } from '@/domain/interlinearFields.js';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
-import { SearchPatternError, countedPlaces, formElements, refinePattern } from '@/search/index.js';
+import {
+  ROWS_MAX,
+  SearchPatternError,
+  countedPlaces,
+  formElements,
+  refinePattern,
+} from '@/search/index.js';
 import { searchDomains } from './searchQueries.js';
 import { TooManyHitsError, downloadPattern, runPattern } from './patternRunner.js';
 import { CSV_ROW_CAP, countCsv, toSpreadsheetCsv } from './hitsCsv.js';
@@ -24,7 +30,7 @@ import { hitsLine, valuesLine } from './searchTotals.js';
 import { PatternBox, PatternError } from './PatternBox.jsx';
 import { PatternHelp } from './PatternHelp.jsx';
 import { SearchForm } from './SearchForm.jsx';
-import { formFrom, keptRows, putRows, rowsIn, useSearchForm } from './useSearchForm.js';
+import { atMostRows, formFrom, keptRows, putRows, rowsIn, useSearchForm } from './useSearchForm.js';
 import { SaveSearch } from './SaveSearch.jsx';
 import { SavedSearchList } from './SavedSearchList.jsx';
 import { useSavedSearches } from './useSavedSearches.js';
@@ -401,6 +407,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
             client={client}
             project={project}
             layerInfo={layerInfo}
+            max={ROWS_MAX[view]}
           >
             <SegmentedControl
               label={tc('noun', 'View')}
@@ -408,7 +415,11 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
               onChange={switchView}
               options={[
                 { value: 'hits', label: t('Hits') },
-                { value: 'values', label: t('Frequencies') },
+                {
+                  value: 'values',
+                  label: t('Frequencies'),
+                  refusal: form.rows.length > ROWS_MAX.values ? atMostRows(ROWS_MAX.values) : null,
+                },
               ]}
             />
           </SearchForm>
