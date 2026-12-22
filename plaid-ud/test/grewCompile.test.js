@@ -462,3 +462,14 @@ test('the nesting limit is the one core publishes', () => {
   assert.equal(refusal(src, { limits: { queryClauseDepth: 0 } })?.feature, 'nesting-too-deep');
   assert.equal(refusal(src), null);
 });
+
+test('a value typed decomposed is excluded as the composed one the server stores', () => {
+  const query = (src) => JSON.stringify(compile(src).query);
+  for (const src of [
+    'pattern { X [lemma<>"é"] }',
+    'pattern { X [Typo<>"é"] }',
+    'pattern { X -[^"obl:é"]-> Y }',
+    'global { genre <> "é" }',
+  ])
+    assert.equal(query(src.normalize('NFD')), query(src));
+});

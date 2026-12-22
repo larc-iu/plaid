@@ -20,6 +20,7 @@ it (:mod:`plaid_agent.core.java_regex`, the twin of plaid-ui's
 """
 
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 from ..core.java_regex import PatternError, translate
@@ -242,7 +243,10 @@ def lex(src: str) -> List[Dict[str, Any]]:
         if st['i'] >= n:
             fail('Unterminated string')
         advance()  # the closing quote
-        return {'type': STRING, 'value': val, 'line': line, 'col': col}
+        # A string is composed, as everything the server stores is. A regex is
+        # left as typed.
+        return {'type': STRING, 'value': val if raw else unicodedata.normalize('NFC', val),
+                'line': line, 'col': col}
 
     while st['i'] < n:
         c = at()

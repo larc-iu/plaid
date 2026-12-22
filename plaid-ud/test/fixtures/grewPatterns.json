@@ -382,5 +382,17 @@
   "pattern { * -[root]-> X; * -> X }",
   "pattern { e: X -> Y; e: X -[obj]-> Y }",
   "pattern { e: X -> Y; e: X -[obj]-> Z }",
-  "pattern { e: X -> Y } without { e: * -[obj]-> * }"
+  "pattern { e: X -> Y } without { e: * -[obj]-> * }",
+  "pattern { X [lemma<>\"é\"] }",
+  "pattern { X [lemma<>\"é\"] }",
+  "pattern { X [Typo<>\"é\"] }",
+  "pattern { X -[^\"obl:é\"]-> Y }",
+  "global { genre <> \"é\" }",
+  "pattern { X [Typo<>\"é\"] }",
+  "pattern { X -[^\"obl:é\"]-> Y }",
+  "global { genre <> \"é\" }",
+  "pattern { X [lemma=\"été\"] }",
+  "pattern { X [lemma<>\"été\"] }",
+  "pattern { X -[\"obl:été\"]-> Y }",
+  "pattern { X [upos]; X -[^\"obl:été\"]-> Y }"
 ]

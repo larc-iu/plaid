@@ -22,6 +22,10 @@
 // one escape it reads (a quote inside the regex), and a pair `\\` is kept
 // whole, so `re"a\\"` ends at its last quote. A plain string reads `\n`, `\t`,
 // `\"` and `\\` as escapes.
+//
+// A string and a lexicon are composed (NFC), as everything the server stores
+// is, so a value typed as a letter and its mark is the stored one to every
+// test, `<>` among them. A regex is left as typed (userRegex.js reads both).
 
 import { GrewParseError } from './errors.js';
 import { t } from '../../../plaid-ui/src/lib/i18n.js';
@@ -133,7 +137,7 @@ export function lex(src) {
       const bodyLine = line;
       const endAt = src.indexOf('#END', i);
       if (endAt === -1) fail(t('Unterminated lexicon (#BEGIN without #END)'));
-      const body = src.slice(i, endAt);
+      const body = src.slice(i, endAt).normalize('NFC');
       advance(endAt - i + 4);
       push(TT.LEXICON, { name, body, bodyLine }, sl, sc);
       continue;
@@ -345,6 +349,6 @@ export function lex(src) {
     }
     if (i >= src.length) fail(t('Unterminated string'));
     advance(); // closing quote
-    return { type: TT.STRING, value: val, line: sl, col: sc };
+    return { type: TT.STRING, value: raw ? val : val.normalize('NFC'), line: sl, col: sc };
   }
 }

@@ -69,3 +69,9 @@ test('unterminated string fails with a location', () => {
     (e) => e.name === 'GrewParseError' && e.line === 1,
   );
 });
+
+test('a string is composed, a regex is left as typed', () => {
+  const ts = toks('a="e\u0301" b=re"e\u0301"');
+  assert.equal(ts.find((t) => t.type === TT.STRING).value, '\u00e9');
+  assert.equal(ts.find((t) => t.type === TT.REGEX).value.pattern, 'e\u0301');
+});

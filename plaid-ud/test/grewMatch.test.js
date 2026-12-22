@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ConlluDocument } from '../src/domain/ConlluDocument.js';
 import { rawDocFromConllu } from './helpers/rawDoc.js';
-import { parse } from '../src/grew/parser.js';
+import { parse, parseGrs } from '../src/grew/parser.js';
 import { graphFromSentence, liveNodes } from '../src/grew/rewrite/graph.js';
 import { findMatches, firstMatch, isProjective } from '../src/grew/rewrite/match.js';
 
@@ -220,4 +220,28 @@ test('clauses that give one name speak of one edge', () => {
   // Every match but the one whose own edge is the obj.
   const edges = all(g1, 'pattern { e: X -> Y }').length;
   assert.equal(all(g1, 'pattern { e: X -> Y } without { e: * -[obj]-> * }').length, edges - 1);
+});
+
+// Everything stored is composed, so a value typed decomposed is the same value.
+test('a value, a label and a lexicon typed decomposed are the composed ones', () => {
+  const g = graphFromSentence(
+    new ConlluDocument({
+      raw: rawDocFromConllu(
+        ['1\tété\tété\tNOUN\t_\t_\t2\tobl:été\t_\t_', '2\ty\ty\tVERB\t_\t_\t0\troot\t_\t_'].join(
+          '\n',
+        ),
+      ),
+    }).sentences[0],
+  );
+  const typed = (src) => all(g, src.normalize('NFD')).length;
+  assert.equal(typed('pattern { X [lemma="été"] }'), 1);
+  assert.equal(typed('pattern { X [lemma<>"été"] }'), 1);
+  assert.equal(typed('pattern { X -["obl:été"]-> Y }'), 1);
+  assert.equal(typed('pattern { X [upos]; X -[^"obl:été"]-> Y }'), 0);
+  const { rules } = parseGrs(
+    'pattern { X [lemma=lex.w] } commands { X.upos = PROPN }\n#BEGIN lex\nw\nété\n#END'.normalize(
+      'NFD',
+    ),
+  );
+  assert.equal(findMatches(rules[0], g).length, 1);
 });
