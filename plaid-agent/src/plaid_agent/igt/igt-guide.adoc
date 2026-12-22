@@ -1122,7 +1122,7 @@ A regular expression is read the same way in Search, in Bulk Edit, in a vocabula
 
 Results come in two views:
 
-* **Hits** lists every match grouped by document, each in its sentence with the translation. Click one to open that sentence in the Analyze tab.
+* **Hits** lists every match grouped by document, each in its sentence with the translation. Every word that matched is highlighted, or that holds a morpheme that matched. Click one to open that sentence in the Analyze tab.
 * **Frequencies** counts the distinct matching values instead. This is how you see every gloss a suffix has been given, or every spelling a word has had.
 
 As you type, the values the project has there are listed under the box, the most frequent first, each with its count.
@@ -1131,8 +1131,10 @@ With none highlighted, **Enter** searches for the text as typed.
 
 **Add row** adds a second text, with its own match and place, and a menu that says how it stands to the row above:
 
-* **directly followed by** and **later in the same sentence** find the two in that order. Both are words or both are morphemes.
-* **later in the same word** finds two morphemes in that order in one word. Among rows joined so, **directly followed by** reads **next in the same word**.
+* **directly followed by** finds the two side by side, two words or two morphemes. The two morphemes are in one word.
+* **directly followed by, in the next word** finds the last morpheme of a word and the first of the next.
+* **later in the same word** finds two morphemes in that order in one word.
+* **later in the same sentence** finds the two in that order, two words or two morphemes, and the morphemes may be in different words.
 * **in the same sentence** finds sentences with both, in any order.
 * **in a sentence with no** finds sentences with the row above and without this one.
 
@@ -1175,6 +1177,12 @@ These assume fields named Gloss, POS and Translation:
 
 | `w{ m[gloss="PL"] .. m[gloss="ACC"] }`
 | words with a plural and a later accusative
+
+| `m[gloss="PL"] m[gloss="ACC"]`
+| a plural and an accusative side by side in one word
+
+| `w{ m[gloss="ACC"] $ } w{ ^ m[gloss="NEG"] }`
+| a word that ends in an accusative before one that begins with a negative
 
 | `w{ ^ m[gloss="NEG"] }`
 | words whose first morpheme is a negative
@@ -3413,10 +3421,13 @@ Units together:
 | Written | Meaning
 
 | `m[] m[]`
-| One directly after the other, across a word boundary too.
+| One directly after the other in the same word. `m[]{4}` is four in a row in one word. Words side by side are `w[] w[]`.
+
+| `w{ m[] $ } w{ ^ m[] }`
+| The last morpheme of a word and the first of the next.
 
 | `m[] .. m[]`
-| Later in the same sentence, or in the same word inside `w{ }`.
+| Later in the same sentence, in any word, or in the same word inside `w{ }`.
 
 | `w{ m[] }`
 | A word that holds a morpheme. Commas separate parts found in any order.

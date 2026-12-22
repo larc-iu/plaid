@@ -10,10 +10,13 @@
 import { fieldName, quote, regexLiteral } from './literals.js';
 import { escapeJsRegex } from '../../../plaid-ui/src/lib/jsRegex.js';
 
-/** How a row is joined to the one above: directly followed by it, followed by
- * it later in the same word or later in the same sentence, in one sentence
- * with it, or in a sentence without it. */
-const JOINS = Object.freeze(['next', 'word', 'later', 'with', 'without']);
+/** How a row is joined to the one above: directly after it, morphemes in the
+ * same word, directly after it where a word ends and the next begins, later in
+ * the same word or later in the same sentence, in one sentence with it, or in a
+ * sentence without it. */
+const JOINS = Object.freeze(['next', 'across', 'word', 'later', 'with', 'without']);
+/** The ones that a word around the morphemes says. */
+const OF_WORDS = ['across', 'word'];
 
 const UNIT_OF_SCOPE = { word: 'w', morpheme: 'm', sentence: 's' };
 
@@ -57,15 +60,16 @@ const runsOf = (rows) => {
   return runs;
 };
 const joinsOf = (run) => run.rows.slice(1).map((row) => row.join);
+const isOfWords = (run) => joinsOf(run).some((join) => OF_WORDS.includes(join));
 
 /** The units a run can be of, all its rows of the same one. None when it
- * cannot be written: no sentence follows another, and a run in one word is of
- * morphemes and goes no further than the word. */
+ * cannot be written: no sentence follows another, and a run that says where its
+ * words begin and end is of morphemes, each in a word that is known. */
 const unitsOfRun = (run) => {
   const joins = joinsOf(run);
   const units = run.rows.map(unitsOf).reduce((a, b) => a.filter((u) => b.includes(u)));
   if (!joins.length) return units;
-  if (!joins.includes('word')) return units.filter((u) => u !== 's');
+  if (!isOfWords(run)) return units.filter((u) => u !== 's');
   return joins.includes('later') ? [] : units.filter((u) => u === 'm');
 };
 const fits = (rows) => runsOf(rows).every((run) => unitsOfRun(run).length);
@@ -81,10 +85,6 @@ export const settledJoins = (rows) =>
     const next = [...done, row];
     return fits(next) ? next : [...done, { ...row, join: 'with' }];
   }, []);
-
-/** Whether row `i` is in a run that stays inside one word. */
-export const inOneWord = (rows, i) =>
-  runsOf(rows).some((run) => run.rows.includes(rows[i]) && joinsOf(run).includes('word'));
 
 /** The rows whose values the frequencies count, with the name each has in the
  * pattern: every row but those absent from the sentence. */
@@ -108,11 +108,10 @@ export const countedPlaces = (rows) => {
   return [...byKey.values()];
 };
 
-/**
- * The pattern for the rows. `values` asks for the values the rows take
- * together and how often each occurs, rather than for the hits.
- */
-export function formPattern(rows, { values = false } = {}) {
+const GAPS = { next: ' ', word: ' .. ', later: ' .. ', across: ' $ } w{ ^ ' };
+
+// { pattern, elements } for the rows, `elements` as formElements gives them.
+const written = (rows, values) => {
   const runs = runsOf(rows);
   const counted = values ? countedRows(rows) : [];
   const nameOf = (row) => {
@@ -121,17 +120,22 @@ export function formPattern(rows, { values = false } = {}) {
   };
   const test = (row) => `${fieldOf(row)}=${VALUES[row.matchType](row.text)}`;
 
+  // { text, elements } of a run written of `unit`. Morphemes side by side are
+  // in one word by themselves.
   const writeRun = (run, unit) => {
-    const inWord = joinsOf(run).includes('word');
-    const sequence = run.rows
-      .map((row, i) => {
-        const gap = i === 0 ? '' : row.join === 'next' ? ' ' : ' .. ';
-        return `${gap}${unit}[${test(row)}]${nameOf(row)}`;
-      })
-      .join('');
-    const written = inWord ? `w{ ${sequence} }` : sequence;
-    if (!run.absent) return written;
-    return run.rows.length > 1 && !inWord ? `!( ${written} )` : `!${written}`;
+    const ofWords = isOfWords(run);
+    let text = '';
+    const elements = ofWords ? [[]] : [];
+    run.rows.forEach((row, i) => {
+      if (i) text += GAPS[row.join];
+      if (i && row.join === 'across') elements.push([]);
+      text += `${unit}[${test(row)}]${nameOf(row)}`;
+      elements.push([rows.indexOf(row)]);
+    });
+    if (ofWords) text = `w{ ${text} }`;
+    if (!run.absent) return { text, elements };
+    const alone = run.rows.length === 1 || (ofWords && !joinsOf(run).includes('across'));
+    return { text: alone ? `!${text}` : `!( ${text} )`, elements: [] };
   };
 
   // The whole search, `units` the ones each run is written of.
@@ -144,13 +148,19 @@ export function formPattern(rows, { values = false } = {}) {
     const tests = conditions.map((run) =>
       run.absent ? `!(${test(run.rows[0])})` : test(run.rows[0]),
     );
-    const positive = conditions.find((run) => !run.absent);
-    return [
-      's',
-      tests.length ? `[${tests.join(' & ')}]` : '',
-      parts.length ? `{ ${parts.join(', ')} }` : '',
-      positive ? nameOf(positive.rows[0]) : '',
-    ].join('');
+    const positive = conditions.filter((run) => !run.absent).map((run) => run.rows[0]);
+    return {
+      text: [
+        's',
+        tests.length ? `[${tests.join(' & ')}]` : '',
+        parts.length ? `{ ${parts.map((part) => part.text).join(', ')} }` : '',
+        positive.length ? nameOf(positive[0]) : '',
+      ].join(''),
+      elements: [
+        positive.map((row) => rows.indexOf(row)),
+        ...parts.flatMap((part) => part.elements),
+      ],
+    };
   };
 
   // A run of entries alone is of words or of morphemes: found as either, and
@@ -159,10 +169,25 @@ export function formPattern(rows, { values = false } = {}) {
     .map((run) => (run.absent ? [unitsOfRun(run)] : unitsOfRun(run).map((unit) => [unit])))
     .reduce((before, choices) => before.flatMap((way) => choices.map((c) => [...way, c])), [[]])
     .map(write);
-  const pattern = ways.length > 1 ? `( ${ways.join(' | ')} )` : ways[0];
+  const texts = ways.map((way) => way.text);
+  const pattern = ways.length > 1 ? `( ${texts.join(' | ')} )` : texts[0];
   const keys = [...new Set(counted.map((c) => c.key))];
-  return keys.length ? `${pattern} count by ${keys.join(', ')}` : pattern;
-}
+  return {
+    pattern: keys.length ? `${pattern} count by ${keys.join(', ')}` : pattern,
+    elements: ways.flatMap((way) => way.elements),
+  };
+};
+
+/**
+ * The pattern for the rows. `values` asks for the values the rows take
+ * together and how often each occurs, rather than for the hits.
+ */
+export const formPattern = (rows, { values = false } = {}) => written(rows, values).pattern;
+
+/** For each element of that pattern (`elements` of its plan, compile.js), the
+ * rows that wrote it, by index: none for a word or a sentence that is only
+ * around others, and several for a sentence with a row for each condition. */
+export const formElements = (rows) => written(rows, false).elements;
 
 /** The pattern for a single row. */
 export const simplePattern = (row) => formPattern([row]);

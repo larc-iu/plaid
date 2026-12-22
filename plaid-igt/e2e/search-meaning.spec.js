@@ -72,7 +72,7 @@ const isOfTwoUnits = (seq) => unitsOf(seq).length > 1;
 const byHand = (pattern) => {
   const tree = parse(pattern);
   const read = readByHand(tree, corpus.documents);
-  const ofSentences = tree.seq.items[0].unit === 's';
+  const ofSentences = unitsOf(tree.seq)[0] === 's';
   return {
     total: read.total,
     sentences: ofSentences ? null : read.sentences,

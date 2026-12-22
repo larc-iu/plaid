@@ -9,6 +9,25 @@ const compile = (pattern) => compileSearch(pattern, project);
 /** The clauses of a kind that a query joins, those under `not` left out. */
 const joined = (query, kind) => query.where.filter((c) => c[0] === kind);
 
+// Morphemes side by side are in one word, whatever holds them, and `..` alone
+// goes on to the next.
+describe('morphemes next to each other', () => {
+  const withMorphemes = conformance.projects[0].project;
+  const held = (pattern) =>
+    JSON.stringify(compileSearch(pattern, withMorphemes).byDoc().where).split('"begin"').length - 1;
+  it.each([
+    ['m[] m[]', 2],
+    ['m[]{4}', 4],
+    ['s{ m[gloss="a"] m[] }', 2],
+    ['m[] m[] .. m[]', 2],
+    ['m[] .. m[]', 0],
+    // A word around them says it already.
+    ['w{ m[] m[] }', 0],
+    ['w{ m[] $ } w{ ^ m[] }', 0],
+    ['w[] w[]', 0],
+  ])('%s', (pattern, n) => expect(held(pattern)).toBe(n));
+});
+
 describe('a name on a repeated unit', () => {
   it('is of the first copy, and each copy is a unit of its own', () => {
     const withMorphemes = conformance.projects[0].project;

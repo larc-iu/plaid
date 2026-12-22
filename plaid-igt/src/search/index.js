@@ -7,9 +7,9 @@ export { SearchPatternError } from './errors.js';
 export { searchTarget } from './target.js';
 export {
   countedPlaces,
+  formElements,
   formOf,
   formPattern,
-  inOneWord,
   joinsFor,
   placeFields,
   settledJoins,

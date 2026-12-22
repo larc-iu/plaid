@@ -7,7 +7,13 @@ import { ListHint } from '@ui/components/shared/list-search';
 import { DataTable } from '@ui/components/shared/data-table';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
-import { SearchPatternError, countedPlaces, formOf, refinePattern } from '@/search/index.js';
+import {
+  SearchPatternError,
+  countedPlaces,
+  formElements,
+  formOf,
+  refinePattern,
+} from '@/search/index.js';
 import { searchDomains } from './searchQueries.js';
 import { TooManyHitsError, downloadPattern, runPattern } from './patternRunner.js';
 import { CSV_ROW_CAP, countCsv, toSpreadsheetCsv } from './hitsCsv.js';
@@ -153,7 +159,13 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
     try {
       const found = await runPattern(client, project, layerInfo, source);
       if (latest.current !== mine) return;
-      setResult({ ...found, places: rows && countedPlaces(rows) });
+      setResult({
+        ...found,
+        // The form's rows for each column of the frequencies, and for each
+        // element of the pattern.
+        places: rows && countedPlaces(rows),
+        elementRows: rows && formElements(rows),
+      });
       found.marked?.then((groups) => {
         if (latest.current === mine) setResult((shown) => shown && { ...shown, groups });
       });

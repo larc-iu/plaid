@@ -160,6 +160,7 @@ test('each join of a row', async ({ page }) => {
   await join(row(page, 2)).click();
   await expect(page.getByRole('option')).toHaveText([
     'directly followed by',
+    'directly followed by, in the next word',
     'later in the same word',
     'later in the same sentence',
     'in the same sentence',
@@ -173,6 +174,7 @@ test('each join of a row', async ({ page }) => {
     ['in the same sentence', `s{ ${k}, ${a} ${b} }`],
     ['in a sentence with no', `s{ ${k}, !( ${a} ${b} ) }`],
     ['directly followed by', `${k} ${a} ${b}`],
+    ['directly followed by, in the next word', `w{ ${k} $ } w{ ^ ${a} ${b} }`],
     ['later in the same word', `w{ ${k} .. ${a} ${b} }`],
   ]) {
     await choose(page, join(row(page, 2)), name);
@@ -184,8 +186,8 @@ test('each join of a row', async ({ page }) => {
     await expect(page.locator('[role="alert"]')).toHaveCount(0);
     await shot(page, `06-three-${name.replaceAll(' ', '-')}`);
   }
-  // Rows in one word say so, and what leaves the word is not offered.
-  await expect(join(row(page, 3))).toHaveText('next in the same word');
+  // What a word around the rows cannot hold is not offered.
+  await expect(join(row(page, 3))).toHaveText('directly followed by');
   await join(row(page, 3)).click();
   await expect(page.getByRole('option', { name: 'later in the same sentence' })).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -224,6 +226,49 @@ test('an entry in a sentence with no value of a field', async ({ page }) => {
   await expect(page.getByTitle('Open in Analyze')).toHaveCount(sentences.length);
 });
 
+// Each hit is a whole sentence, and its words are marked: the ones with either
+// row's value, and none for the row that is to be absent.
+test('the matched words of a sentence are marked', async ({ page }) => {
+  await choose(page, place(card(page)), 'Gloss (morpheme)');
+  await texts(page).first().fill('-NEG');
+  await button(page, 'Add row').click();
+  await choose(page, join(row(page, 2)), 'in the same sentence');
+  await choose(page, place(row(page, 2)), 'Part of Speech (word)');
+  await texts(page).nth(1).fill('n');
+  await button(page, 'Add row').click();
+  await texts(page).nth(2).fill('zzz');
+  await choose(page, join(row(page, 3)), 'in a sentence with no');
+  const marked = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('[data-hits-of] a')].map(
+        (hit) => hit.querySelectorAll('mark').length,
+      ),
+    );
+  const isMarked = (w) =>
+    !w.ignored &&
+    (/n/i.test(w.fields['Part of Speech']?.value ?? '') ||
+      w.morphemes.some((m) => /-neg/i.test(m.fields.Gloss?.value ?? '')));
+  const wanted = corpus.documents
+    .flatMap((d) => d.sentences)
+    .filter(
+      ({ words }) =>
+        words.some((w) => !w.ignored && /n/i.test(w.fields['Part of Speech']?.value ?? '')) &&
+        words.some((w) => w.morphemes.some((m) => /-neg/i.test(m.fields.Gloss?.value ?? ''))),
+    )
+    .map((s) => s.words.filter(isMarked).length);
+  await button(page, 'Search').click();
+  await answered(page);
+  expect(wanted.length).toBeGreaterThan(1);
+  await expect.poll(async () => (await marked()).sort()).toEqual(wanted.sort());
+  await shot(page, '13-marked-in-sentences');
+  // The same for a pattern typed by hand.
+  await button(page, 'Advanced').click();
+  await box(page).fill('s{ m[Gloss="-NEG"] }');
+  await page.keyboard.press('Control+Enter');
+  await answered(page);
+  expect((await marked()).every((n) => n > 0)).toBe(true);
+});
+
 test('a value read right to left, and a narrow window', async ({ page }) => {
   await choose(page, place(card(page)), 'Gloss (morpheme)');
   await pick(page, texts(page).first(), 'שלום', HEBREW);
@@ -236,7 +281,10 @@ test('a value read right to left, and a narrow window', async ({ page }) => {
       .evaluate((el) => getComputedStyle(el).direction),
   ).toBe('rtl');
   await shot(page, '09-right-to-left-values');
-  await page.keyboard.press('Enter');
+  // One in each of two words.
+  await page.keyboard.press('Escape');
+  await choose(page, join(row(page, 2)), 'directly followed by, in the next word');
+  await button(page, 'Search').click();
   await expect(page.getByText('1 hit in 1 sentence in 1 document')).toBeVisible();
   await shot(page, '10-right-to-left');
   await page.setViewportSize({ width: 640, height: 900 });

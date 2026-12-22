@@ -10,7 +10,7 @@ import {
   SelectItem,
 } from '@ui/components/ui/select';
 import { msg, t } from '@ui/lib/i18n.js';
-import { inOneWord, joinsFor } from '@/search/index.js';
+import { joinsFor } from '@/search/index.js';
 import { MatchSelects } from './MatchSelects.jsx';
 import { ValueBox } from './ValueBox.jsx';
 import { useFieldValues } from './useCompletionList.js';
@@ -18,6 +18,7 @@ import { useFieldValues } from './useCompletionList.js';
 // Each label is a message: the place that shows it calls t().
 const JOIN_LABELS = {
   next: msg('directly followed by'),
+  across: msg('directly followed by, in the next word'),
   word: msg('later in the same word'),
   later: msg('later in the same sentence'),
   with: msg('in the same sentence'),
@@ -25,24 +26,15 @@ const JOIN_LABELS = {
 };
 
 const JoinSelect = ({ rows, i, onChange }) => {
-  // Rows held in one word are so from the first to the last.
-  const label = (join) =>
-    join === 'next' &&
-    inOneWord(
-      rows.map((row, k) => (k === i ? { ...row, join } : row)),
-      i,
-    )
-      ? t('next in the same word')
-      : t(JOIN_LABELS[join]);
   return (
     <Select value={rows[i].join} onValueChange={onChange}>
-      <SelectTrigger className="w-[240px]" aria-label={t('Relation to the row above')}>
+      <SelectTrigger className="w-auto min-w-[240px]" aria-label={t('Relation to the row above')}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
         {joinsFor(rows, i).map((join) => (
           <SelectItem key={join} value={join}>
-            {label(join)}
+            {t(JOIN_LABELS[join])}
           </SelectItem>
         ))}
       </SelectContent>
