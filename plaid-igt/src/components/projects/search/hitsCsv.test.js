@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { parseDelimited } from '@ui/lib/delimited.js';
 import { buildRawDoc, makeIgtDoc } from '@/domain/test-helpers.js';
 import {
+  countCsv,
   fieldHeader,
-  freqCsv,
   guardCell,
   hitEntities,
   hitsHeader,
@@ -76,13 +76,19 @@ describe('the CSV a download writes', () => {
     expect(unguardCell("''x")).toBe("''x");
   });
 
-  it('writes the frequency table as Value and Count', () => {
+  it('writes a table of one key as Value and Count, and of several by their names', () => {
+    const rows = [
+      { values: ['-PL'], count: 4 },
+      { values: ['dog'], count: 2 },
+    ];
+    expect(countCsv([{ label: 'a.gloss' }], rows).slice(1)).toBe(
+      "Value,Count\r\n'-PL,4\r\ndog,2\r\n",
+    );
     expect(
-      freqCsv([
-        ['-PL', 4],
-        ['dog', 2],
-      ]).slice(1),
-    ).toBe("Value,Count\r\n'-PL,4\r\ndog,2\r\n");
+      countCsv([{ label: 'a.form' }, { label: 'doc' }], [{ values: ['a', 'D'], count: 1 }]).slice(
+        1,
+      ),
+    ).toBe('a.form,doc,Count\r\na,D,1\r\n');
   });
 });
 
@@ -197,6 +203,14 @@ describe('the rows of a hits file', () => {
     expect(h.word.id).toBe('w-2');
     const sentence = { kind: 'span', scope: 'sentence', field: 'Translation', layerId: 'ssl-0' };
     expect(hitEntities(d, sentence, new Set(['t-1'])).map((x) => x.entity.id)).toEqual(['s-1']);
+  });
+
+  it('a unit is found by its own id, at each level', () => {
+    const ids = new Set(['s-1', 'w-2', 'm-2', 'g-2']);
+    const at = (scope) => hitEntities(doc(), { kind: 'units', scope }, ids).map((h) => h.entity.id);
+    expect(at('sentence')).toEqual(['s-1']);
+    expect(at('word')).toEqual(['w-2']);
+    expect(at('morpheme')).toEqual(['m-2']);
   });
 
   it('a morpheme field value that starts with = is guarded in the file', () => {

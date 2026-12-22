@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
+import { saveBlob } from '@ui/lib/download.js';
+import { SearchPatternError } from '@/search/index.js';
 import { ProjectSearch } from './ProjectSearch.jsx';
-import { runHitsSearch } from './searchRunner.js';
-import { notifyError } from '@/utils/feedback';
+import { downloadPattern, runPattern } from './patternRunner.js';
 
 vi.mock('@/utils/feedback', async () => {
   const { humanizeError } = await import('@ui/lib/errors.js');
@@ -15,155 +16,356 @@ vi.mock('@/utils/feedback', async () => {
   };
 });
 vi.mock('../../../../../plaid-convert/src/igt/domain/layerInfo.js', () => ({
-  getIgtLayerInfo: () => ({}),
+  getIgtLayerInfo: () => ({
+    primaryTokenLayer: { id: 'words' },
+    morphemeTokenLayer: { id: 'morphemes' },
+    spanLayers: { morpheme: [{ id: 'gloss', name: 'Gloss (en)' }] },
+  }),
 }));
-vi.mock('./searchQueries.js', async (orig) => ({
-  ...(await orig()),
-  searchDomains: () => [{ id: 'words', kind: 'token', label: 'Words' }],
+vi.mock('./patternRunner.js', () => ({
+  runPattern: vi.fn(),
+  downloadPattern: vi.fn(),
+  TooManyHitsError: class extends Error {},
 }));
-vi.mock('./searchRunner.js', () => ({ runHitsSearch: vi.fn(), runFreqSearch: vi.fn() }));
+vi.mock('@ui/lib/download.js', async (orig) => ({ ...(await orig()), saveBlob: vi.fn() }));
 
-const HITS = {
+const ROW = { sentenceId: 's1', sentenceIndex: 0, text: 'el gato', marks: [], notes: [] };
+const hits = (n, over = {}) => ({
   mode: 'hits',
-  totalHits: 1,
-  totalDocs: 1,
+  pattern: 'w[form="gato"]',
+  level: 'word',
+  totalHits: n,
+  totalSentences: n ? 1 : 0,
+  totalDocs: n ? 1 : 0,
   remainingDocs: 0,
-  groups: [
-    {
-      docId: 'd1',
-      docName: 'Story',
-      docHits: 1,
-      rows: [{ sentenceId: 's1', sentenceIndex: 0, text: 'el gato', marks: [], notes: [] }],
-    },
-  ],
-};
+  groups: n ? [{ docId: 'd1', docName: 'Story', docHits: n, rows: [ROW] }] : [],
+  ...over,
+});
+const values = (rows, keys = [{ label: 'a.form' }]) => ({
+  mode: 'values',
+  pattern: 'w[form]@a count by a.form',
+  level: 'word',
+  keys,
+  rows: rows.slice(0, 1),
+  allRows: rows,
+  totalValues: rows.length,
+  totalHits: rows.reduce((n, r) => n + r.count, 0),
+});
+const counted = (count, ...cells) => ({ id: JSON.stringify(cells), values: cells, count });
 
-const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-const search = async (view, q) => {
-  const box = view.container.querySelector('input[placeholder="Search this project…"]');
-  await view.step(() => {
-    setter.call(box, q);
-    box.dispatchEvent(new Event('input', { bubbles: true }));
+let url;
+let go;
+const Watch = () => {
+  url = new URLSearchParams(useLocation().search);
+  go = useNavigate();
+  return null;
+};
+const mount = (at = '/', canManage = true) =>
+  renderComponent(
+    <MemoryRouter initialEntries={[at]}>
+      <Watch />
+      <ProjectSearch
+        project={{ id: 'p1', vocabs: [{ id: 'v1' }] }}
+        projectId="p1"
+        client={{}}
+        canManage={canManage}
+      />
+    </MemoryRouter>,
+  );
+const settle = (view) => view.step(() => new Promise((r) => setTimeout(r, 0)));
+const box = (view) => view.container.querySelector('#search-pattern');
+const field = (view) => view.container.querySelector('input[placeholder="Search this project…"]');
+const button = (view, name) =>
+  [...view.container.querySelectorAll('button')].find((b) => name.test(b.textContent));
+const type = (view, element, text) =>
+  view.step(() => {
+    const proto = Object.getPrototypeOf(element);
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(element, text);
+    element.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await view.step(async () => {
-    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+const enter = (view, element, over = {}) =>
+  view.step(async () => {
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...over }));
     await new Promise((r) => setTimeout(r, 0));
   });
-};
+const lastRun = () => runPattern.mock.calls.at(-1)[3];
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  runPattern.mockResolvedValue(hits(1));
+});
 
-describe('ProjectSearch', () => {
-  // HUNT-igt R5: the box said the new query while the old query's hits stayed
-  // on screen under it, and only a toast said the search had failed.
-  it('a failed search clears the previous hits', async () => {
-    runHitsSearch.mockResolvedValue(HITS);
-    const view = await renderComponent(
-      <MemoryRouter>
-        <ProjectSearch project={{ id: 'p1', vocabs: [] }} projectId="p1" client={{}} />
-      </MemoryRouter>,
-    );
-    await search(view, 'gato');
-    expect(view.container.textContent).toContain('Story');
-    runHitsSearch.mockRejectedValue(Object.assign(new Error('bad'), { status: 400 }));
-    await search(view, 'per(');
-    expect(runHitsSearch.mock.calls.at(-1)[4]).toBe('per(');
-    expect(view.container.textContent).not.toContain('Story');
-    await view.unmount();
-  });
-
-  // SCL7-7: a search core stopped at its time limit (422 query-timeout) says
-  // so, as ud's Search does, never that the network failed.
-  it('a search past the time limit says it took too long', async () => {
-    runHitsSearch.mockRejectedValue(
-      Object.assign(new Error('HTTP 422 Query exceeded the 30s time limit'), {
-        status: 422,
-        url: 'http://x/api/v1/query',
-        responseData: { error: 'Query exceeded the 30s time limit', code: 'query-timeout' },
-      }),
-    );
-    const view = await renderComponent(
-      <MemoryRouter>
-        <ProjectSearch project={{ id: 'p1', vocabs: [] }} projectId="p1" client={{}} />
-      </MemoryRouter>,
-    );
-    await search(view, 'gato');
-    expect(notifyError).toHaveBeenCalledWith(
-      'The search took too long. Narrow it and try again.',
-      'Failed to search',
-    );
+describe('the simple form', () => {
+  it('writes the pattern into the box, runs it and puts it in the URL', async () => {
+    const view = await mount('/?tab=search&q=old&match=exact&in=words&mode=freq');
+    await settle(view);
+    await type(view, field(view), 'a "b"');
+    await enter(view, field(view));
+    expect(lastRun()).toBe('w[form=/a "b"/i]');
+    expect(box(view).value).toBe('w[form=/a "b"/i]');
+    expect(Object.fromEntries(url)).toEqual({ tab: 'search', q: 'w[form=/a "b"/i]' });
     await view.unmount();
   });
 
   // H5-4: Bulk Edit matches the text as typed, spaces included, and the
   // guide says it matches the way Search does.
   it('searches for the text as typed, its spaces included', async () => {
-    runHitsSearch.mockResolvedValue(HITS);
-    const view = await renderComponent(
-      <MemoryRouter>
-        <ProjectSearch project={{ id: 'p1', vocabs: [] }} projectId="p1" client={{}} />
-      </MemoryRouter>,
-    );
-    await search(view, ' the ');
-    expect(runHitsSearch.mock.calls.at(-1)[4]).toBe(' the ');
+    const view = await mount();
+    await type(view, field(view), ' the ');
+    await enter(view, field(view));
+    expect(lastRun()).toBe('w[form=/ the /i]');
     await view.unmount();
   });
 
-  // REV-HFV-5: a query is searched as typed, so a stray space finds nothing.
-  // The line says what was searched, the space visible, in its own direction.
-  it('says what found nothing, exactly as searched', async () => {
-    runHitsSearch.mockResolvedValue({
-      mode: 'hits',
-      totalHits: 0,
-      totalDocs: 0,
-      remainingDocs: 0,
-      groups: [],
-    });
-    const view = await renderComponent(
-      <MemoryRouter>
-        <ProjectSearch project={{ id: 'p1', vocabs: [] }} projectId="p1" client={{}} />
-      </MemoryRouter>,
-    );
-    await search(view, 'kala ');
-    const line = [...view.container.querySelectorAll('p')].find((p) =>
-      p.textContent.startsWith('No hits'),
-    );
-    expect(line.textContent).toBe('No hits for “kala ”.');
-    const q = line.querySelector('bdi');
-    expect(q.textContent).toBe('kala ');
-    expect(q.className).toContain('whitespace-pre-wrap');
+  it('does nothing for an empty text', async () => {
+    const view = await mount();
+    await type(view, field(view), '  ');
+    await enter(view, field(view));
+    expect(runPattern).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
+  it('asks for the frequencies, and again when the view changes', async () => {
+    const view = await mount();
+    await type(view, field(view), 'x');
+    await enter(view, field(view));
+    await view.step(() => button(view, /^Frequencies$/).click());
+    await settle(view);
+    expect(lastRun()).toBe('w[form=/x/i]@a count by a.form');
+    // A pattern typed since is not replaced by the form's.
+    await type(view, box(view), 'm[]');
+    const runs = runPattern.mock.calls.length;
+    await view.step(() => button(view, /^Hits$/).click());
+    expect(runPattern.mock.calls.length).toBe(runs);
+    expect(box(view).value).toBe('m[]');
     await view.unmount();
   });
 });
 
-// REV-G4-R2-1: a value copied from a hit's note line and pasted into the
-// Search box is searched as it is, with no invisible isolate character.
-describe('a value copied from a hit’s note line', () => {
-  it('is the value itself, drawn in a <bdi>, and searches as it is', async () => {
-    const value = '\u0630\u0647\u0628 Ahmed';
-    runHitsSearch.mockResolvedValue({
-      ...HITS,
-      groups: [
-        {
-          ...HITS.groups[0],
-          rows: [{ ...HITS.groups[0].rows[0], notes: [['Translation: ', { isolate: [value] }]] }],
-        },
-      ],
-    });
-    const view = await renderComponent(
-      <MemoryRouter>
-        <ProjectSearch project={{ id: 'p1', vocabs: [] }} projectId="p1" client={{}} />
-      </MemoryRouter>,
+describe('the pattern box', () => {
+  it('runs with Ctrl+Enter, and Enter alone is a line break', async () => {
+    const view = await mount();
+    await type(view, box(view), 'm[]');
+    await enter(view, box(view));
+    expect(runPattern).not.toHaveBeenCalled();
+    await enter(view, box(view), { ctrlKey: true });
+    expect(lastRun()).toBe('m[]');
+    expect(view.container.textContent).toContain('1 hit in 1 sentence in 1 document');
+    await view.unmount();
+  });
+
+  it('opens on the pattern of the URL and runs it, and one linked to later', async () => {
+    const view = await mount('/?q=w%5B%5D');
+    await settle(view);
+    expect(box(view).value).toBe('w[]');
+    expect(runPattern).toHaveBeenCalledTimes(1);
+    await view.step(() => go('/?q=s%5B%5D'));
+    await settle(view);
+    expect(box(view).value).toBe('s[]');
+    expect(runPattern).toHaveBeenCalledTimes(2);
+    await view.unmount();
+  });
+
+  it('shows where an error is, in place of the last hits', async () => {
+    const view = await mount('/?q=w%5B%5D');
+    await settle(view);
+    expect(view.container.textContent).toContain('Story');
+    runPattern.mockRejectedValue(
+      new SearchPatternError('Expected “]”', { line: 1, col: 3, sourceLine: 'w[ ' }),
     );
-    await search(view, 'Ahmed');
+    await type(view, box(view), 'w[ ');
+    await enter(view, box(view), { ctrlKey: true });
+    const alert = view.container.querySelector('[role="alert"]');
+    expect(alert.textContent).toContain('Error in the pattern (line 1, column 3)');
+    expect(alert.textContent).toContain('Expected “]”');
+    expect(alert.querySelector('pre').textContent).toBe('w[ \n  ^');
+    expect(view.container.textContent).not.toContain('Story');
+    await type(view, box(view), 'w[]');
+    expect(view.container.querySelector('[role="alert"]')).toBeNull();
+    await view.unmount();
+  });
+
+  // SCL7-7: a search core stopped at its time limit (422 query-timeout) says
+  // so, as ud's Search does, never that the network failed.
+  it('says that a search past the time limit took too long', async () => {
+    runPattern.mockRejectedValue(
+      Object.assign(new Error('HTTP 422 Query exceeded the 30s time limit'), {
+        status: 422,
+        url: 'http://x/api/v1/query',
+        responseData: { error: 'Query exceeded the 30s time limit', code: 'query-timeout' },
+      }),
+    );
+    const view = await mount('/?q=w%5B%5D');
+    await settle(view);
+    expect(view.container.querySelector('[role="alert"]').textContent).toBe(
+      'Failed to searchThe search took too long. Narrow it and try again.',
+    );
+    await view.unmount();
+  });
+
+  it('shows the answer of the last pattern run, whichever comes first', async () => {
+    const answers = [];
+    runPattern.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const view = await mount('/?q=w%5B%5D');
+    await view.step(() => go('/?q=s%5B%5D'));
+    await view.step(() => answers[1](hits(2)));
+    await view.step(() => answers[0](hits(9)));
+    expect(view.container.textContent).toContain('2 hits');
+    expect(view.container.textContent).not.toContain('9 hits');
+    await view.unmount();
+  });
+
+  it('takes an example in this project’s own fields, without running it', async () => {
+    const view = await mount();
+    await view.step(() => button(view, /^First morpheme of a word$/).click());
+    expect(box(view).value).toBe('w{ ^ m[`Gloss (en)`="NEG"] }');
+    expect(runPattern).not.toHaveBeenCalled();
+    // This project has no field of words, so no example uses one.
+    expect(button(view, /^Empty field$/)).toBeUndefined();
+    await view.unmount();
+  });
+});
+
+describe('the results', () => {
+  it('says what found nothing, exactly as it was run', async () => {
+    runPattern.mockResolvedValue(hits(0, { pattern: 'w[form="kala "]' }));
+    const view = await mount('/?q=x');
+    await settle(view);
+    const line = [...view.container.querySelectorAll('p')].find((p) =>
+      p.textContent.startsWith('No hits'),
+    );
+    expect(line.textContent).toBe('No hits for w[form="kala "]');
+    expect(line.querySelector('bdi').className).toContain('whitespace-pre-wrap');
+    await view.unmount();
+  });
+
+  // REV-G4-R2-1: a value copied from a hit's note line is the value itself,
+  // with no invisible isolate character.
+  it('draws a note’s value in its own direction', async () => {
+    const value = '\u0630\u0647\u0628 Ahmed';
+    const notes = [['Translation: ', { isolate: [value] }]];
+    runPattern.mockResolvedValue(
+      hits(1, {
+        groups: [{ docId: 'd1', docName: 'Story', docHits: 1, rows: [{ ...ROW, notes }] }],
+      }),
+    );
+    const view = await mount('/?q=x');
+    await settle(view);
     const line = [...view.container.querySelectorAll('p')].find((p) =>
       p.textContent.startsWith('Translation: '),
     );
     expect(line.textContent).toBe(`Translation: ${value}`);
-    const copied = line.querySelector('bdi').textContent;
-    expect(copied).toBe(value);
-    await search(view, copied);
-    expect(runHitsSearch.mock.calls.at(-1)[4]).toBe(value);
+    expect(line.querySelector('bdi').textContent).toBe(value);
+    await view.unmount();
+  });
+
+  it('counts sentences alone as documents hold them, and shows count alone', async () => {
+    runPattern.mockResolvedValue({ ...hits(4), mode: 'count', totalSentences: null, groups: null });
+    const view = await mount('/?q=x');
+    await settle(view);
+    expect(view.container.textContent).toContain('4 hits in 1 document');
+    expect(view.container.textContent).not.toContain('Story');
+    await view.unmount();
+  });
+
+  it('names the columns of a table with several keys', async () => {
+    runPattern.mockResolvedValue(
+      values([counted(3, 'ka', 'PL')], [{ label: 'a.form' }, { label: 'a.gloss' }]),
+    );
+    const view = await mount('/?q=x');
+    await settle(view);
+    const heads = [...view.container.querySelectorAll('th')].map((th) => th.textContent.trim());
+    expect(heads).toEqual(['a.form', 'a.gloss', 'Count']);
+    await view.unmount();
+  });
+});
+
+// Download CSV sits on the count line of the hits and of the table, for a
+// maintainer, once there are hits.
+describe('Download CSV', () => {
+  const download = (view) => button(view, /Download CSV|Reading/);
+
+  it('shows for a maintainer once there are hits', async () => {
+    const view = await mount('/?q=x');
+    await settle(view);
+    expect(download(view)?.disabled).toBe(false);
+    await view.unmount();
+  });
+
+  it('is not there for anyone else, nor with no hits', async () => {
+    const reader = await mount('/?q=x', false);
+    await settle(reader);
+    expect(reader.container.textContent).toContain('Story');
+    expect(download(reader)).toBeUndefined();
+    await reader.unmount();
+    runPattern.mockResolvedValue(hits(0));
+    const none = await mount('/?q=x');
+    await settle(none);
+    expect(download(none)).toBeUndefined();
+    await none.unmount();
+  });
+
+  it('is not there for hits of two units, as the lexicon search gives', async () => {
+    runPattern.mockResolvedValue(hits(3, { level: null }));
+    const view = await mount('/?q=x');
+    await settle(view);
+    expect(view.container.textContent).toContain('Story');
+    expect(download(view)).toBeUndefined();
+    await view.unmount();
+  });
+
+  it('is disabled over 20,000 hits, saying why', async () => {
+    runPattern.mockResolvedValue(hits(20001));
+    const view = await mount('/?q=x');
+    await settle(view);
+    expect(download(view).disabled).toBe(true);
+    expect(download(view).parentElement.title).toBe('Over 20,000 hits. Narrow the search.');
+    await view.unmount();
+  });
+
+  it('says how far it has read, then saves the file', async () => {
+    let finish;
+    downloadPattern.mockImplementation(
+      (_c, _p, _l, _pattern, { onProgress }) =>
+        new Promise((resolve) => {
+          onProgress(1, 2);
+          finish = () => resolve({ header: ['Plaid ID'], rows: [['w-1']] });
+        }),
+    );
+    const view = await mount('/?q=x');
+    await settle(view);
+    await view.step(() => download(view).click());
+    expect(download(view).textContent).toBe('Reading 1 of 2…');
+    expect(download(view).disabled).toBe(true);
+    await view.step(async () => {
+      finish();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    // The pattern the hits on screen are of, whatever the box says by now.
+    expect(downloadPattern.mock.calls[0][3]).toBe('w[form="gato"]');
+    expect(saveBlob).toHaveBeenCalledTimes(1);
+    expect(saveBlob.mock.calls[0][1]).toBe('hits w[form= gato ].csv');
+    expect(download(view).textContent).toBe('Download CSV');
+    await view.unmount();
+  });
+
+  it('downloads the table, every value counted', async () => {
+    runPattern.mockResolvedValue(values([counted(3, 'gato'), counted(2, 'gata')]));
+    const view = await mount('/?q=x');
+    await settle(view);
+    await view.step(() => download(view).click());
+    const [blob, name] = saveBlob.mock.calls[0];
+    expect(name).toBe('frequencies w[form]@a count by a.form.csv');
+    expect((await blob.text()).slice(1)).toBe('Value,Count\r\ngato,3\r\ngata,2\r\n');
+    await view.unmount();
+  });
+
+  it('has no table to download for anyone else', async () => {
+    runPattern.mockResolvedValue(values([counted(3, 'gato')]));
+    const view = await mount('/?q=x', false);
+    await settle(view);
+    expect(view.container.textContent).toContain('gato');
+    expect(download(view)).toBeUndefined();
     await view.unmount();
   });
 });

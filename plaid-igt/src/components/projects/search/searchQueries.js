@@ -21,6 +21,7 @@
 import { PatternError, translatePattern } from '@ui/domain/javaRegex.js';
 import { readIgnoredTokens, wordValueSpec } from '@/domain/igtConfig.js';
 import { metadataFreqQuery } from '@/domain/refusedMetadata.js';
+import { FILLED, formlessAlone, metadataSpec, wordsOnly } from '@/search/formQueries.js';
 import { msg, t } from '@ui/lib/i18n.js';
 
 // The case behaviour differs between these and it changes what comes back, so
@@ -49,10 +50,6 @@ export function buildMatchSpec(queryText, matchType) {
   if (error) throw new PatternError(error);
   return { regex: server };
 }
-
-// A value under `metadata`: a bare string beginning with "?" reads there as
-// a variable, so an exact string is written as a literal.
-const metadataSpec = (spec) => (typeof spec === 'string' ? { literal: spec } : spec);
 
 // The searchable domains for a project, derived from its IGT layer info.
 // kind: 'token' | 'morpheme' | 'span' | 'lexicon'.
@@ -98,6 +95,9 @@ export function searchDomains(layerInfo, vocabs) {
       label: t('Lexicon (linked entries)'),
       kind: 'lexicon',
       vocabIds: vocabs.map((v) => v.id),
+      units: [layerInfo.primaryTokenLayer && 'w', layerInfo.morphemeTokenLayer && 'm'].filter(
+        Boolean,
+      ),
       tokenLayerIds: [layerInfo.primaryTokenLayer?.id, layerInfo.morphemeTokenLayer?.id].filter(
         Boolean,
       ),
@@ -105,27 +105,6 @@ export function searchDomains(layerInfo, vocabs) {
   }
   return domains;
 }
-
-// A stored morpheme with no form of its own shows its word's surface when it
-// is alone in its word (beside others it is a gap, shown as ?), so a
-// Morphemes search matches it by that surface, as the assistant does
-// (plaid-agent Corpus.shown_morph). `doc` is the document: an id, or a var.
-const formlessAlone = (layer, spec, doc) => {
-  const at = (v, extra = {}) => [
-    'token',
-    v,
-    { layer, doc, begin: { var: '?fb' }, end: { var: '?fe' }, ...extra },
-  ];
-  return [
-    at('?t', { value: spec }),
-    ['not', ['token', '?t', { metadata: { form: { regex: '.' } } }]],
-    ['not', at('?fa'), at('?fz'), ['precedes', '?fa', '?fz']],
-  ];
-};
-
-// The clause that keeps a word search to words, or none.
-const wordsOnly = (domain) =>
-  domain.wordValue ? [['token', '?t', { value: domain.wordValue }]] : [];
 
 const DEFAULT_HIT_LIMIT = 500;
 
@@ -162,7 +141,7 @@ export function hitsQueries(domain, spec, docId, { limit: HIT_LIMIT = DEFAULT_HI
         find: ['?t'],
         where: [
           ['token', '?t', { layer: domain.layerId, value: spec, doc: docId }],
-          ...wordsOnly(domain),
+          ...wordsOnly(domain.wordValue),
         ],
         limit: HIT_LIMIT,
       },
@@ -207,7 +186,7 @@ export function hitsByDocQueries(domain, spec) {
       {
         where: [
           ['token', '?t', { layer: domain.layerId, value: spec, doc: { var: '?d' } }],
-          ...wordsOnly(domain),
+          ...wordsOnly(domain.wordValue),
         ],
         return: agg,
       },
@@ -254,7 +233,7 @@ export function freqQueries(domain, spec, { formless = false } = {}) {
       {
         where: [
           ['token', '?t', { layer: domain.layerId, value: spec }],
-          ...wordsOnly(domain),
+          ...wordsOnly(domain.wordValue),
           ['token', '?t', { value: { var: '?val' } }],
         ],
         return: { ...agg, group: ['?val'] },
@@ -293,9 +272,6 @@ export function freqQueries(domain, spec, { formless = false } = {}) {
 
 // ---- a governed field's value inventory -----------------------------------
 
-/** Every span in a layer regardless of value (the REGEXP UDF matches on contains). */
-const ANY_VALUE = { regex: '.' };
-
 /**
  * The frequency queries for one field a tagset governs (a governedFields
  * record). A morpheme field's values are grouped by what gives their
@@ -316,7 +292,7 @@ const ANY_VALUE = { regex: '.' };
 export const governedFreqQueries = (g, projectId) => {
   if (g.kind === 'metadata') return [metadataFreqQuery(projectId, g.field)];
   const where = [
-    ['span', '?s', { layer: g.layerId, value: ANY_VALUE }],
+    ['span', '?s', { layer: g.layerId, value: FILLED }],
     ['span', '?s', { value: { var: '?val' } }],
   ];
   const aggregates = [['count']];

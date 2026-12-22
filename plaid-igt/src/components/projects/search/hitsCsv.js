@@ -38,11 +38,12 @@ export const COLUMNS = Object.freeze({
 export const FIXED_HEADERS = Object.freeze(Object.values(COLUMNS));
 
 // The level a search domain's hits are at, which is what a row is: a word, a
-// stored morpheme or a sentence. Null for the lexicon, which has no download.
+// stored morpheme or a sentence. A pattern's hits are units, found by their own
+// ids: { kind: 'units', scope }. Null for the lexicon, which has no download.
 export const hitLevel = (domain) => {
   if (domain?.kind === 'token') return 'word';
   if (domain?.kind === 'morpheme') return 'morpheme';
-  if (domain?.kind === 'span') return domain.scope;
+  if (domain?.kind === 'span' || domain?.kind === 'units') return domain.scope;
   return null;
 };
 
@@ -117,7 +118,7 @@ export function hitEntities(doc, domain, hitIds) {
   const slice = cpSlicer(doc.body || '');
   (doc.sentences || []).forEach((sentence, sentenceIndex) => {
     if (level === 'sentence') {
-      if (hit(sentence)) {
+      if (hit(sentence, sentence.id)) {
         seen.add(sentence.id);
         const form = slice(sentence.begin, sentence.end);
         out.push({ level, sentence, sentenceIndex, entity: sentence, form });
@@ -248,5 +249,10 @@ const csvCell = (v) => {
 export const toSpreadsheetCsv = (header, rows) =>
   `${BOM}${[header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
 
-/** The frequency table as a file: Value, Count. */
-export const freqCsv = (rows) => toSpreadsheetCsv(['Value', 'Count'], rows);
+/** A `count by` table as a file: Value, Count, or a column for each of
+ * several keys by its name ("a.form"). */
+export const countCsv = (keys, rows) =>
+  toSpreadsheetCsv(
+    [...(keys.length > 1 ? keys.map((k) => k.label) : ['Value']), 'Count'],
+    rows.map((r) => [...r.values, r.count]),
+  );
