@@ -6,10 +6,10 @@
 // other document's words spelled as one of the open document's unanalyzed
 // forms or its lowercase (analysisMemory.js matchSpellings) are analyzed, one
 // row per distinct spelling and analysis with how many words have it, so
-// every document counts whatever the project's size. This is read on open,
-// once per document model. It is never read again on a timer or after
-// someone else's save: their work shows the next time the document is
-// opened. If the answer is cut at the server's cap, or the read fails, no
+// every document counts whatever the project's size. Each spelling is asked
+// about once per document model: those there on open, then any a later edit
+// brings. None is read again on a timer or after someone else's save: their
+// work shows the next time the document is opened. If the answer is cut at the server's cap, or the read fails, no
 // analysis is suggested at all, never a partial answer.
 //
 // The open document: each derived sentence's analyses are tallied once per
@@ -31,7 +31,9 @@ import {
   profilesRequest,
 } from './analysisMemory.js';
 
-// doc -> { status: 'loading' | 'ready' | 'failed', promise, remote }
+// doc -> { status: 'loading' | 'ready' | 'failed', promise, remote, reading, asked, seen }
+// `asked` holds the spellings asked about, `seen` the derived sentences last
+// looked through for new ones.
 const reads = new WeakMap();
 
 // The open document's unanalyzed word forms, which the other documents are
@@ -46,14 +48,20 @@ function targetForms(doc, ignoredCfg) {
   return forms;
 }
 
-// The other documents' tally. Throws when the answer was cut or could not be
-// read.
-async function readRemote(doc) {
+// The spellings the open document needs that `rec` has not asked about.
+function newSpellings(doc, rec) {
+  rec.seen = doc.sentences;
+  const forms = targetForms(doc, readIgnoredTokens(doc.layerInfo.primaryTokenLayer?.config));
+  return matchSpellings(forms).filter((s) => !rec.asked.has(s));
+}
+
+// The other documents' tally of `spellings`. Throws when the answer was cut
+// or could not be read.
+async function readRemote(doc, spellings) {
   const info = doc.layerInfo;
   const ignoredCfg = readIgnoredTokens(info.primaryTokenLayer?.config);
-  const forms = targetForms(doc, ignoredCfg);
-  if (!forms.size) return new Map();
-  const { tokenLayerId, values, options } = profilesRequest(info, matchSpellings(forms), doc.id);
+  if (!spellings.length) return new Map();
+  const { tokenLayerId, values, options } = profilesRequest(info, spellings, doc.id);
   const answer = await doc.client.tokenLayers.profiles(tokenLayerId, values, options);
   if (!answer || answer.truncated) throw new Error('the analyses were cut at the server cap');
   // Read with this project's vocabularies, so a linked morpheme goes by its
@@ -65,9 +73,27 @@ async function readRemote(doc) {
   });
 }
 
+function read(doc, rec, spellings) {
+  for (const s of spellings) rec.asked.add(s);
+  rec.reading = true;
+  rec.promise = readRemote(doc, spellings).then(
+    (remote) => {
+      rec.reading = false;
+      rec.status = 'ready';
+      rec.remote = rec.remote ? mergeTallies(rec.remote, remote) : remote;
+    },
+    (err) => {
+      console.warn('No analysis suggestions: the other documents could not be read.', err);
+      rec.reading = false;
+      rec.status = 'failed';
+    },
+  );
+}
+
 /**
- * Start reading the other documents for `doc`, once per document model.
- * Returns the read's promise, which never rejects, or null for a document
+ * Start reading the other documents for `doc`, or for the spellings an edit
+ * has brought since. What was read stands meanwhile. Returns the last read's
+ * promise, which never rejects, or null for a document
  * that gets no analysis suggestions (no morpheme layer, a past state).
  */
 export function openAnalysisSources(doc) {
@@ -76,18 +102,12 @@ export function openAnalysisSources(doc) {
   if (!info?.primaryTokenLayer?.id || !info?.morphemeTokenLayer?.id) return null;
   let rec = reads.get(doc);
   if (!rec) {
-    rec = { status: 'loading', remote: null, promise: null };
+    rec = { status: 'loading', remote: null, promise: null, asked: new Set(), seen: null };
     reads.set(doc, rec);
-    rec.promise = readRemote(doc).then(
-      (remote) => {
-        rec.status = 'ready';
-        rec.remote = remote;
-      },
-      (err) => {
-        console.warn('No analysis suggestions: the other documents could not be read.', err);
-        rec.status = 'failed';
-      },
-    );
+    read(doc, rec, newSpellings(doc, rec));
+  } else if (!rec.reading && rec.status === 'ready' && rec.seen !== doc.sentences) {
+    const spellings = newSpellings(doc, rec);
+    if (spellings.length) read(doc, rec, spellings);
   }
   return rec.promise;
 }
