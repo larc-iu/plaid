@@ -145,9 +145,10 @@
 (def op-match (keyword "~"))
 (def attr-pred-ops #{op-match :in})
 
-;; Aggregate ops for `:return {:group [...] :aggregates [[op src?]...]}`. `:count`
-;; counts matches (no source); the rest aggregate a scalar variable. SUM/AVG
-;; assume the scalar is numeric; MIN/MAX work on anything comparable.
+;; Aggregate ops for `:return {:group [...] :aggregates [[op src...]...]}`. `:count`
+;; counts matches, or with sources the distinct tuples of their values; the rest
+;; take one source and aggregate a scalar. SUM/AVG assume the scalar is numeric;
+;; MIN/MAX work on anything comparable.
 (def agg-ops #{:count :sum :avg :min :max})
 (def agg-needs-source #{:sum :avg :min :max})
 
@@ -496,8 +497,34 @@
 
 (defn aggregate-vars
   "The (head) vars an aggregate :return references: its group keys + each
-  aggregate's source. A field-path group/source contributes its head var (which
-  must be bound), so these are the vars every UNION branch must bind."
+  aggregate's sources. A field-path group/source contributes its head var."
   [ret]
-  (->> (into (vec (:group ret)) (keep second) (:aggregates ret))
+  (->> (into (vec (:group ret)) (mapcat rest) (:aggregates ret))
        (mapv #(if (field-ref? %) (field-var %) %))))
+
+(defn- term-label
+  "Output column label for an aggregate source / group key: a value var `?b` ->
+  \"b\"; a field path `?t.begin` -> \"t_begin\" (alnum-cleaned, so it's a safe
+  positional-free label)."
+  [t]
+  (if (field-ref? t)
+    (str/join "_" (cons (subs (name (field-var t)) 1)
+                        (map #(str/replace % #"[^A-Za-z0-9]+" "") (field-path t))))
+    (subs (name t) 1)))
+
+(defn aggregate-labels
+  "The result columns of an aggregate :return, as {:group [...] :aggregates [...]}.
+  An aggregate's is its op and its sources: `count`, `min_b`, `count_w`."
+  [{:keys [group aggregates]}]
+  {:group (mapv term-label group)
+   :aggregates (mapv (fn [[op & srcs]] (str/join "_" (cons (name op) (map term-label srcs)))) aggregates)})
+
+(defn aggregate-column
+  "The position among an aggregate :return's result columns of the one `k`
+  names in an :order-by or :having: a group key by its own term, an aggregate
+  by its label. nil when there is none."
+  [{:keys [group] :as ret} k]
+  (let [index-of (fn [xs] (first (keep-indexed #(when (= k %2) %1) xs)))]
+    (if (string? k)
+      (some-> (index-of (:aggregates (aggregate-labels ret))) (+ (count group)))
+      (index-of group))))

@@ -69,9 +69,9 @@
                                (catch clojure.lang.ExceptionInfo e
                                  (when (= 400 (:code (ex-data e))) (ex-message e)))))]
     (testing "a misspelled key is refused by name, with the allowed keys"
-      (is (= "Unknown query key(s) [:limti] (allowed: [:find :where :scope :limit :order-by :return :bindings])"
+      (is (= "Unknown query key(s) [:limti] (allowed: [:find :where :scope :limit :order-by :having :return :bindings])"
              (message (assoc q "limti" 5))))
-      (is (= "Unknown query key(s) [:orderBy] (allowed: [:find :where :scope :limit :order-by :return :bindings])"
+      (is (= "Unknown query key(s) [:orderBy] (allowed: [:find :where :scope :limit :order-by :having :return :bindings])"
              (message (assoc q :orderBy [["?t" "begin"]])))
           "an un-recased client key is refused too"))
     (testing "every key of the language passes, string- or keyword-keyed, with or without a colon"

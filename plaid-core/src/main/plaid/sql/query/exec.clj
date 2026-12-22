@@ -443,12 +443,28 @@
   set. The 30s watchdog still bounds runtime."
   100000)
 
+(defn- distinct-tuples
+  "SQL counting the distinct tuples of the inner columns `cols`, one with a null
+  in it left out. As a GROUP BY compares them, a number is one value however it
+  is written (3 and 3.0) and is never its own text (\"3\"). SQLite's COUNT
+  takes one DISTINCT argument, so several make a JSON array."
+  [cols]
+  [:count [:distinct (if (= 1 (count cols))
+                       (first cols)
+                       [:case (into [:and] (map (fn [c] [:is-not c nil])) cols)
+                        (into [:json_array]
+                              (map (fn [c] [:case [:= [:typeof c] [:inline "text"]] c :else [:* c [:inline 1.0]]]))
+                              cols)])]])
+
 (defn- aggregate-query
-  "Wrap the (union of) distinct-match branches in a GROUP BY per `plan`, under
-  `limit` group rows. Returns {:hq <honeysql> :read-kws [...] :labels [...]}: the
-  SQL aliases aggregates to safe `__c_N` keys; `labels` are the human column
-  names for the result envelope."
-  [hqs plan limit]
+  "Wrap the (union of) distinct-match branches in a GROUP BY per `plan`, with
+  `head`'s :having and :order-by over the result's columns, under `limit` group
+  rows. Returns {:hq <honeysql> :read-kws [...]}: the SQL aliases aggregates to
+  safe `__c_N` keys, and `:labels` of the plan are the human column names.
+
+  The group keys end every sort, so groups that tie keep one order and a limit
+  cuts the same rows on each run."
+  [hqs plan {ret :return :keys [order-by having]} limit]
   (let [inner (if (= 1 (count hqs)) (first hqs) {:union hqs})
         group-cols (:group-cols plan)
         ;; a key that depends only on another group key is read once per group
@@ -457,16 +473,24 @@
         group-selects (mapv (fn [c] (if-let [e (get deferred c)] [e c] c)) group-cols)
         grouping (vec (remove #(contains? deferred %) group-cols))
         agg-selects (map-indexed
-                     (fn [j {:keys [op col]}]
-                       [(if (= op :count) :%count.* [op col]) (keyword (str "__c_" j))])
+                     (fn [j {:keys [op cols]}]
+                       [(cond
+                          (not= op :count) [op (first cols)]
+                          (seq cols) (distinct-tuples cols)
+                          :else :%count.*)
+                        (keyword (str "__c_" j))])
                      (:aggs plan))
         read-kws (into (vec group-cols) (map second agg-selects))
-        labels (into (vec (:group-labels plan)) (map :label (:aggs plan)))
+        column (fn [k] (read-kws (clauses/aggregate-column ret k)))
+        sorted (map (fn [[k dir]] [(column k) (if (= dir :desc) :desc-nulls-last :asc-nulls-last)]) order-by)
+        ties (map (fn [c] [c :asc-nulls-last]) (remove (set (map first sorted)) grouping))
         hq (cond-> {:select (into group-selects agg-selects)
                     :from [[inner qc/aggregate-alias]]
                     :limit limit}
-             (seq grouping) (assoc :group-by grouping))]
-    {:hq hq :read-kws read-kws :labels labels}))
+             (seq grouping) (assoc :group-by grouping)
+             (seq having) (assoc :having (into [:and] (map (fn [[op k v]] [op (column k) v])) having))
+             (seq sorted) (assoc :order-by (vec (concat sorted ties))))]
+    {:hq hq :read-kws read-kws}))
 
 (def ^:private kind->get-many
   "Per-kind reader of many entities at once, `(fn [db ids])` -> `{id entity}`,
@@ -559,7 +583,7 @@
       (clauses/aggregate? head)
       (let [plan (qc/aggregate-plan (first hqs))
             lim (min (or (:limit head) agg-group-cap) agg-group-cap)
-            {:keys [hq read-kws labels]} (aggregate-query hqs plan (inc lim))
+            {:keys [hq read-kws]} (aggregate-query hqs plan head (inc lim))
             ;; Never inside a batch: the counts kept are of committed state.
             kept? (and (tokens-per-layer? branches)
                        (not (instance? java.sql.Connection db)))
@@ -572,7 +596,7 @@
             truncated? (> (count rows) lim)
             rows (vec (take lim rows))]
         {:return :aggregate
-         :columns labels
+         :columns (:labels plan)
          :results (mapv (fn [r] (mapv #(get r %) read-kws)) rows)
          :count (count rows)
          :truncated truncated?})

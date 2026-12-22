@@ -1330,38 +1330,22 @@
 ;; the DISTINCT when the projection cannot repeat a row anyway.
 
 (defn aggregate-plan
-  "The aggregate plan compile-query attached as metadata (or nil): :group-cols /
-  :group-labels and per-aggregate {:op :col :label}. exec builds the outer query."
+  "The aggregate plan compile-query attached as metadata (or nil): :group-cols,
+  :labels (every result column's) and per-aggregate {:op :cols}. exec builds the outer query."
   [hq]
   (::aggregate (meta hq)))
 
-(defn- term-label
-  "Output column label for an aggregate source / group key: a value var `?b` ->
-  \"b\"; a field path `?t.begin` -> \"t_begin\" (alnum-cleaned, so it's a safe
-  positional-free label)."
-  [t]
-  (if (clauses/field-ref? t)
-    (str/join "_" (cons (subs (name (clauses/field-var t)) 1)
-                        (map #(str/replace % #"[^A-Za-z0-9]+" "") (clauses/field-path t))))
-    (subs (name t) 1)))
-
-(defn- scalar-agg-expr
-  "SQL for an aggregate/group VALUE: a field path -> its (decoded) expression; a
-  scalar var -> its bound column (json_extract-decoded if JSON-encoded, e.g. :value)."
-  [st src]
-  (if (clauses/field-ref? src)
-    (:sql (field-expr st src))
-    (let [{:keys [sql json?]} (or (get-in @st [:scalar-col src])
-                                  (err-500! (str "Aggregate/group var " src " was never bound to a column") {:var src}))]
-      (if json? [:json_extract sql [:inline "$"]] sql))))
-
 (defn- group-expr
-  "SQL for a group key: a field path / scalar var -> its (decoded) value; an
-  entity/layer var -> its id."
+  "SQL for a group key or an aggregate's source: a field path -> its (decoded)
+  expression; a scalar var -> its bound column (json_extract-decoded if
+  JSON-encoded, e.g. :value); an entity/layer var -> its id."
   [st g]
   (cond
     (clauses/field-ref? g) (:sql (field-expr st g))
-    (= :scalar (get-in @st [:kinds g])) (scalar-agg-expr st g)
+    (= :scalar (get-in @st [:kinds g]))
+    (let [{:keys [sql json?]} (or (get-in @st [:scalar-col g])
+                                  (err-500! (str "Aggregate/group var " g " was never bound to a column") {:var g}))]
+      (if json? [:json_extract sql [:inline "$"]] sql))
     :else (col (or (get-in @st [:var->alias g])
                    (err-500! (str "Group var " g " was never bound to a table") {:var g}))
                :id)))
@@ -1435,9 +1419,9 @@
                                (when-not (contains? deferred i)
                                  [(when-not (unbound? v) (group-expr st v)) (g-cols i)]))
                              group-vars)
-        agg-srcs (distinct (keep second (:aggregates ret)))
+        agg-srcs (distinct (mapcat rest (:aggregates ret)))
         src->kw (into {} (map-indexed (fn [i v] [v (keyword (str "__a_" i))]) agg-srcs))
-        a-proj (mapv (fn [v] [(scalar-agg-expr st v) (src->kw v)]) agg-srcs)
+        a-proj (mapv (fn [v] [(when-not (unbound? v) (group-expr st v)) (src->kw v)]) agg-srcs)
         ;; every entity/layer var id makes a match distinct; sort by var name so
         ;; column N denotes the SAME variable in every branch of a UNION.
         ;; `align` (possibly empty, see `desugar/aggregate-branch-entities`) is
@@ -1449,12 +1433,11 @@
                   (let [alias (get-in @st [:var->alias v])]
                     [(if alias (col alias :id) nil) (keyword (str "__e_" i))]))
                 e-vars)
-        label (fn [op src] (if src (str (name op) "_" (term-label src)) (name op)))
+        labels (clauses/aggregate-labels ret)
         plan {:group-cols g-cols
               :deferred-group (into {} (map (fn [[i expr]] [(g-cols i) expr])) deferred)
-              :group-labels (mapv term-label group-vars)
-              :aggs (mapv (fn [[op src]] {:op op :col (when src (src->kw src)) :label (label op src)})
-                          (:aggregates ret))}
+              :labels (into (:group labels) (:aggregates labels))
+              :aggs (mapv (fn [[op & srcs]] {:op op :cols (mapv src->kw srcs)}) (:aggregates ret))}
         select (vec (concat g-proj a-proj e-proj))]
     {:select (if (seq select) select [[[:inline 1] :__e_0]])
      :plan plan

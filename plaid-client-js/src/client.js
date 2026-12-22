@@ -422,11 +422,12 @@ class PlaidClient {
      *
      * Optional keys: `scope` (restrict to projects by id, `{projectIds}`), `orderBy`
      * (sort rows), and `bindings` (substitute `?name` placeholders with literals).
-     * `return` may also be an aggregate spec `{group, aggregates}`. See the query
-     * language reference.
+     * `return` may also be an aggregate spec `{group, aggregates}`, whose groups
+     * `orderBy` sorts by result column and `having` filters: `having: [['>=',
+     * 'count', 3]], orderBy: [['count', 'desc']]`. See the query language reference.
      *
      * @param {Object} body - The query AST ({find, where, scope?, limit?, orderBy?,
-     *   return?, bindings?}).
+     *   having?, return?, bindings?}).
      * @returns {Promise<QueryResult>} For 'ids'/'entities': {columns, results, count, truncated}.
      *   For 'count': {return: 'count', count, truncated}, where `truncated` says
      *   the count stopped at the server's cap. Entity cells are full entity

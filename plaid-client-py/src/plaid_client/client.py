@@ -4631,12 +4631,13 @@ class PlaidClient(_Operations):
 
         Optional keys: ``scope`` (restrict to projects by id, ``{'project_ids': [...]}``),
         ``order_by`` (sort rows), and ``bindings`` (substitute ``?name`` placeholders
-        with literals). ``return`` may also be an aggregate spec ``{group, aggregates}``.
-        See the query language reference.
+        with literals). ``return`` may also be an aggregate spec ``{group, aggregates}``,
+        whose groups ``order_by`` sorts by result column and ``having`` filters:
+        ``'having': [['>=', 'count', 3]], 'order_by': [['count', 'desc']]``. See the query language reference.
 
         Args:
             body: The query AST ({find, where, scope?, limit?, order_by?,
-                return?, bindings?}).
+                having?, return?, bindings?}).
 
         Returns:
             For 'ids'/'entities': {columns, results, count, truncated}. For
