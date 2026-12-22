@@ -1012,6 +1012,7 @@ export const VocabularyItems = ({
   const handleExportTsv = () => {
     const tsv = serializeVocabTsv({
       items: list.filteredItems,
+      allItems: items,
       fieldNames,
       fieldLabels: fields.map(fieldLabel),
       usageCounts,

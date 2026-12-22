@@ -14,7 +14,9 @@ export const tsvCell = (v) => {
 };
 
 /**
- * items: [{ id, form, metadata }]; fieldNames: metadata keys to emit as
+ * items: [{ id, form, metadata }], the rows; allItems: the whole vocabulary,
+ * where the entries an Entry field refers to are looked up, when the rows are
+ * only some of it; fieldNames: metadata keys to emit as
  * columns; fieldLabels: optional display names for the header (parallel to
  * fieldNames); usageCounts: { [itemId]: n } or null to omit the Uses column.
  *
@@ -25,6 +27,7 @@ export const tsvCell = (v) => {
  */
 export function serializeVocabTsv({
   items,
+  allItems = items,
   fieldNames = [],
   fieldLabels = null,
   usageCounts = null,
@@ -32,7 +35,7 @@ export function serializeVocabTsv({
   refFields = [],
 }) {
   const refs = new Set(refFields);
-  const byId = new Map((items || []).map((it) => [it.id, it]));
+  const byId = new Map((allItems || []).map((it) => [it.id, it]));
   const nameOf = (id) => itemLabel(byId.get(id), numbers);
   const cell = (it, f) => {
     const v = it.metadata?.[f];
