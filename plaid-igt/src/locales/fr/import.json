@@ -510,5 +510,11 @@
   "Show next value not imported": "Afficher la valeur non importée suivante",
   "Value {i} of {n} not converted": "Valeur non convertie {i} sur {n}",
   "Show previous value not converted": "Afficher la valeur non convertie précédente",
-  "Show next value not converted": "Afficher la valeur non convertie suivante"
+  "Show next value not converted": "Afficher la valeur non convertie suivante",
+  "Download list of values": "Télécharger la liste des valeurs",
+  "{choice}: {field}": "{choice} : {field}",
+  "Destination": "Destination",
+  "Start [time]": "Début",
+  "End [time]": "Fin",
+  "Tier": "Tier"
 }

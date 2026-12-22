@@ -31,6 +31,7 @@ import { BECOMES_GROUPS, becomesHelp, becomesLabel } from './becomesLabels.js';
 import { tierLabels } from './tierLabels.js';
 import { ChangesOnImport } from './ElanChanges.jsx';
 import { ElanLost } from './ElanLost.jsx';
+import { ValueListButton } from './ValueListButton.jsx';
 import { lostValues } from './lostValues.js';
 import { CARD } from './screenState.js';
 import { HostWords, IMPORT_WORDS, useHostWords } from './hostWords.js';
@@ -552,6 +553,7 @@ export const ElanScreen = ({
                 onLeave={() => setStepping(false)}
               />
               <ChangesOnImport changes={changes} className="mt-3" />
+              {tbl.build && <ValueListButton tbl={tbl} />}
               {action}
             </section>
           </fieldset>

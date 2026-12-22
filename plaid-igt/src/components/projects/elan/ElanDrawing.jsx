@@ -37,6 +37,7 @@ import {
 import { LOST } from '@/import/elan/outcomes';
 import { byCodePoint } from '@/view/order';
 import { fieldsFor } from './becomesLabels.js';
+import { clock } from './drawnFile.js';
 import { SettingControl, SettingLine, SpeakerBox } from './ElanSetting.jsx';
 import { shortValue, valueTip } from './importSentences.js';
 import { useHostWords } from './hostWords.js';
@@ -67,14 +68,6 @@ const linesOf = (list, place) => {
     line.set(a.id, k);
   }
   return { line, count: Math.max(1, ends.length) };
-};
-
-const pad = (n, w = 2) => String(Math.floor(n)).padStart(w, '0');
-
-/** A time as ELAN writes it: 00:00:02.140. */
-const clock = (ms) => {
-  const s = ms / 1000;
-  return `${pad(s / 3600)}:${pad((s % 3600) / 60)}:${pad(s % 60)}.${pad(ms % 1000, 3)}`;
 };
 
 // The boxes' em in px, and their text's width in the type `font`, an

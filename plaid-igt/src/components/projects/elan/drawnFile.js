@@ -18,3 +18,11 @@ export const sentenceTiersOf = (file, settings) => {
     .map((x) => x.id);
   return set.length ? set : file.tiers.filter((x) => !x.parentRef).map((x) => x.id);
 };
+
+const pad = (n, w = 2) => String(Math.floor(n)).padStart(w, '0');
+
+/** A time as ELAN writes it: 00:00:02.140. */
+export const clock = (ms) => {
+  const s = ms / 1000;
+  return `${pad(s / 3600)}:${pad((s % 3600) / 60)}:${pad(s % 60)}.${pad(ms % 1000, 3)}`;
+};
