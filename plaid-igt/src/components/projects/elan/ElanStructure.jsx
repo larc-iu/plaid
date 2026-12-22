@@ -15,6 +15,7 @@ import { ElanPlaidPreview, PlaidHeading } from './ElanPlaidPreview.jsx';
 import { annotationOf, sentenceTiersOf } from './drawnFile.js';
 import { shortValue, valueTip } from './importSentences.js';
 import { useHostWords } from './hostWords.js';
+import { linksOf, litBy } from './links.js';
 
 const CARD = 'rounded-lg border bg-card p-4';
 
@@ -172,6 +173,28 @@ export const ElanStructure = ({
     [preview],
   );
 
+  // What is pointed at, or has the focus in In Plaid, `{ann}` or `{part}`:
+  // it is marked with what it became, or was made from, on the other side.
+  const [at, setAt] = useState(null);
+  const point = (ann, part) =>
+    setAt((was) => {
+      if (!ann && !part) return null;
+      return was?.ann === ann && was?.part === part ? was : { ann, part };
+    });
+  const pointAt = (e) => {
+    // A tooltip or a popover of the card's is outside it on the page.
+    const el = e.currentTarget.contains(e.target)
+      ? e.target.closest('[data-annotation], [data-part]')
+      : null;
+    point(el?.dataset.annotation, el?.dataset.part);
+  };
+  // Worked out once something is pointed at, then kept.
+  const links = useMemo(() => {
+    let made = null;
+    return () => (made ??= linksOf(preview?.outcomes ?? [], settings));
+  }, [preview, settings]);
+  const lit = at ? litBy(links(), at) : null;
+
   // Why a value in no sentence is not imported, which no box can say.
   const o = saysWhy && missing ? outcomes.get(missing.id) : null;
   const lost =
@@ -210,6 +233,14 @@ export const ElanStructure = ({
           : t('{n, plural, one {# file} other {# files}}', { n: structure.files.length })
       }
       className={cn(CARD, 'flex min-w-0 scroll-mt-20 flex-col gap-3')}
+      onPointerOver={pointAt}
+      onPointerLeave={() => setAt(null)}
+      onFocus={(e) => {
+        if (e.target.dataset.part) pointAt(e);
+      }}
+      onBlur={(e) => {
+        if (e.target.dataset.part) setAt(null);
+      }}
     >
       <ElanDrawing
         count={count}
@@ -234,7 +265,9 @@ export const ElanStructure = ({
             </>
           )
         }
-        saysWhy={saysWhy}
+        // One reason at a time: the one pointed at.
+        saysWhy={saysWhy && !at?.ann}
+        lit={lit?.anns}
         onIndex={(i) => onView({ file: fileName, index: i, mark: null })}
         {...rest}
       />
@@ -265,6 +298,7 @@ export const ElanStructure = ({
             notChosen={notChosen}
             onSentences={onSentences}
             docFields={docFields}
+            lit={lit?.parts}
           />
         )}
       </div>

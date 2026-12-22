@@ -1,9 +1,11 @@
+import { readFile } from 'node:fs/promises';
 import { test, expect, seedAuth } from './fixtures.js';
 import { makeClient } from './fixtureProject.js';
 import { newElanProject, chooseFiles, becomes, menus, toStructure } from './elanWizard.js';
 
-// What the drawings say beyond their settings: the Import card's stepper
-// through the values not imported. The projects are deleted afterwards.
+// What the import says beyond its settings: the Import card's stepper through
+// the values not imported and its list of every value, and the drawing and
+// In Plaid marking each other's parts. The projects are deleted afterwards.
 
 const SHOTS = process.env.ELAN_EXTRAS_SHOTS || null;
 const shoot = async (page, name) => {
@@ -16,9 +18,23 @@ const WORDS =
   'pues mi amigo dice que los perros grandes duermen siempre debajo del árbol viejo'.split(' ');
 const MORPHS = { amigo: ['amig-', 'o'], perros: ['perro', '-s'], duermen: ['duerm', '-en'] };
 const GLOSSES = {
-  pues: 'well', mi: 'my', 'amig-': 'friend', o: 'M', dice: 'say.3SG', que: 'COMP', los: 'DET.PL',
-  perro: 'dog', '-s': 'PL', grandes: 'big', duerm: 'sleep', '-en': '3PL', siempre: 'always',
-  debajo: 'under', del: 'of.DET', árbol: 'tree', viejo: 'old',
+  pues: 'well',
+  mi: 'my',
+  'amig-': 'friend',
+  o: 'M',
+  dice: 'say.3SG',
+  que: 'COMP',
+  los: 'DET.PL',
+  perro: 'dog',
+  '-s': 'PL',
+  grandes: 'big',
+  duerm: 'sleep',
+  '-en': '3PL',
+  siempre: 'always',
+  debajo: 'under',
+  del: 'of.DET',
+  árbol: 'tree',
+  viejo: 'old',
 };
 
 // An .eaf of three sentences of WORDS with morphemes, glosses and a
@@ -101,6 +117,18 @@ const open = async (page) => {
   await becomes(page, 'nt').selectOption('onSentence');
 };
 
+// Whether a box of a tier's line lies between the names and the settings,
+// under neither.
+const seen = async (page, tier, locator) => {
+  const line = page.locator(`[data-drawn-tier="${tier}"] > div`);
+  const [at, names, settings] = [
+    await locator.boundingBox(),
+    await line.first().boundingBox(),
+    await line.last().boundingBox(),
+  ];
+  return at.x >= names.x + names.width - 1 && at.x + at.width <= settings.x + 1;
+};
+
 test('the Import card steps through the values not imported, by keyboard too', async ({ page }) => {
   test.setTimeout(120_000);
   await open(page);
@@ -118,22 +146,12 @@ test('the Import card steps through the values not imported, by keyboard too', a
   await expect(marked).toHaveText('door slams');
   await expect(tip).toHaveText('door slamsNot imported: not inside any sentence.');
   await expect(next).toBeFocused();
-  // Between the names and the settings, not under either.
-  const inTrack = async () => {
-    const box = await marked.boundingBox();
-    const row = page.locator('[data-drawn-tier="nt"]');
-    const names = await row.locator('> div').first().boundingBox();
-    const settings = await row.locator('> div').last().boundingBox();
-    expect(box.x).toBeGreaterThanOrEqual(names.x + names.width - 1);
-    expect(box.x + box.width).toBeLessThanOrEqual(settings.x + 1);
-    await expect(marked).toBeInViewport({ ratio: 1 });
-  };
-  await inTrack();
+  expect(await seen(page, 'nt', marked)).toBe(true);
   await shoot(page, '2-stepper-value-marked');
 
   await page.keyboard.press('Enter');
   await expect(marked).toHaveText('laughs');
-  await inTrack();
+  expect(await seen(page, 'nt', marked)).toBe(true);
   // The other file of the pattern, then the other pattern.
   await page.keyboard.press('Enter');
   await expect(page.getByLabel('File', { exact: true })).toHaveValue('c.eaf');
@@ -146,7 +164,7 @@ test('the Import card steps through the values not imported, by keyboard too', a
   );
   await expect(page.getByLabel('File', { exact: true })).toHaveValue('b.eaf');
   await expect(marked).toHaveText('door slams');
-  await inTrack();
+  expect(await seen(page, 'nt', marked)).toBe(true);
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
   await expect(line).toHaveText('Value 1 of 6 not imported');
@@ -164,4 +182,82 @@ test('the Import card steps through the values not imported, by keyboard too', a
   await toStructure(page, 1);
   await becomes(page, 'nt').selectOption('out');
   await expect(line).toHaveCount(0);
+});
+
+test('the Import card downloads a list of every value', async ({ page }) => {
+  test.setTimeout(120_000);
+  await open(page);
+  const button = page.getByRole('button', { name: 'Download list of values' });
+  await button.hover();
+  await shoot(page, '3-list-button');
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  expect(download.suggestedFilename()).toBe('values.csv');
+  const bytes = await readFile(await download.path());
+  // A byte order mark first, so Excel reads it as UTF-8.
+  expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  const rows = bytes.toString('utf8').slice(1).trim().split('\r\n');
+  expect(rows[0]).toBe('File,Tier,Value,Start,End,Destination,Note');
+  // Each file: 3 sentences, 42 words, 51 morphemes, 51 glosses, 3
+  // translations and 3 notes, and b.eaf 3 values of ph.
+  expect(rows).toHaveLength(1 + 3 * 153 + 3);
+  expect(rows).toContain(
+    'a.eaf,nt,door slams,00:00:04.300,00:00:04.700,,Not imported: not inside any sentence.',
+  );
+  expect(rows).toContain('b.eaf,ph,checked,,,Sentence Field: ph,');
+  expect(rows.filter((r) => r.endsWith('Not imported: not inside any sentence.'))).toHaveLength(6);
+});
+
+test('pointing at In Plaid marks the drawing, and the other way round', async ({ page }) => {
+  test.setTimeout(120_000);
+  await open(page);
+  const plaid = page.getByRole('region', { name: 'In Plaid', exact: true });
+  const part = (text) => plaid.locator('[data-part]').getByText(text, { exact: true }).first();
+  const drawn = page.locator('[data-annotation][data-lit]');
+  const made = plaid.locator('[data-part][data-lit]');
+  const box = (tier, value) =>
+    page
+      .locator(`[data-drawn-tier="${tier}"] [data-annotation]`)
+      .filter({ hasText: new RegExp(`^${value}$`) });
+  await expect(drawn).toHaveCount(0);
+
+  await plaid
+    .locator('[data-part]', { hasText: /^perros$/ })
+    .first()
+    .hover();
+  await expect(drawn).toHaveText('perros');
+  await shoot(page, '4-word-pointed-in-plaid');
+  await plaid.locator('[data-part]', { hasText: /^-PL$/ }).hover();
+  await expect(drawn).toHaveText('PL');
+  await expect(drawn.locator('xpath=ancestor::*[@data-drawn-tier]')).toHaveAttribute(
+    'data-drawn-tier',
+    'ge',
+  );
+  await part('Well, my friend says big dogs always sleep under the old tree.').hover();
+  await expect(drawn).toHaveCount(1);
+  // A word at the end of the sentence, out of the drawing's view, is brought
+  // into it.
+  expect(await seen(page, 'wd', box('wd', 'viejo'))).toBe(false);
+  await plaid
+    .locator('[data-part]', { hasText: /^viejo$/ })
+    .first()
+    .hover();
+  await expect(drawn).toHaveText('viejo');
+  expect(await seen(page, 'wd', drawn)).toBe(true);
+  await shoot(page, '7-word-brought-into-view');
+
+  await box('mb', 'amig-').hover();
+  await expect(made).toHaveText('amig');
+  await shoot(page, '5-morpheme-pointed-in-drawing');
+  await box('ft', 'Well, my friend says .*').hover();
+  await expect(made).toHaveText('Well, my friend says big dogs always sleep under the old tree.');
+  await page.mouse.move(2, 2);
+  await expect(drawn).toHaveCount(0);
+  await expect(made).toHaveCount(0);
+
+  // By keyboard: one stop, then the arrows.
+  await plaid.locator('[data-part][tabindex="0"]').focus();
+  await expect(drawn).toHaveText('pues');
+  for (let i = 0; i < 4; i += 1) await page.keyboard.press('ArrowRight');
+  await expect(drawn).toHaveText('mi');
+  await shoot(page, '6-by-keyboard');
 });

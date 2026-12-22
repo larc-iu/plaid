@@ -15,8 +15,8 @@ const DOC = {
       sentenceIndex: 0,
       fields: { POS: 'v', 'orthog:IPA': 'aɡain' },
       morphemes: [
-        { form: 'a', morphType: null, fields: { Gloss: '3' } },
-        { form: 'gain', morphType: null, fields: { Gloss: 'take' } },
+        { form: 'a', morphType: null, fields: { Gloss: '3' }, annotation: 'm1' },
+        { form: 'gain', morphType: null, fields: { Gloss: 'take' }, annotation: 'm2' },
       ],
     },
     { begin: 6, end: 11, sentenceIndex: 0, fields: {}, morphemes: [] },
@@ -28,13 +28,38 @@ describe('previewSentence', () => {
   it('lays a sentence out as the rows the Analyze tab will show', () => {
     expect(previewSentence(DOC, 0)).toEqual({
       text: 'again fesan',
+      ann: null,
       words: ['again', 'fesan'],
+      wordAnns: [null, null],
       rows: [
-        { kind: 'orthography', label: 'IPA', cells: ['aɡain', ''] },
-        { kind: 'word', label: 'POS', cells: ['v', ''] },
+        { kind: 'orthography', name: 'orthog:IPA', label: 'IPA', cells: ['aɡain', ''] },
+        { kind: 'word', name: 'POS', label: 'POS', cells: ['v', ''] },
         // The word nobody segmented reads as itself, as it will in the grid.
-        { kind: 'morphemes', label: 'Morphemes', cells: ['a-gain', 'fesan'] },
-        { kind: 'morpheme', label: 'Gloss', cells: ['3-take', ''] },
+        {
+          kind: 'morphemes',
+          label: 'Morphemes',
+          cells: ['a-gain', 'fesan'],
+          pieces: [
+            [
+              { text: 'a', ann: 'm1', blank: false },
+              { text: '-gain', ann: 'm2', blank: false },
+            ],
+            [],
+          ],
+        },
+        {
+          kind: 'morpheme',
+          name: 'Gloss',
+          label: 'Gloss',
+          cells: ['3-take', ''],
+          pieces: [
+            [
+              { text: '3', ann: 'm1', blank: false },
+              { text: '-take', ann: 'm2', blank: false },
+            ],
+            [],
+          ],
+        },
       ],
       unanalyzed: [false, true],
       fields: [['Translation', 'he takes it']],
@@ -44,7 +69,9 @@ describe('previewSentence', () => {
   it('draws no morpheme rows for a sentence nobody has segmented', () => {
     expect(previewSentence(DOC, 1)).toEqual({
       text: 'yai',
+      ann: null,
       words: ['yai'],
+      wordAnns: [null],
       rows: [],
       unanalyzed: [false],
       fields: [],

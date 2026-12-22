@@ -7,7 +7,7 @@
 // glance. This is the same sentence the import would write, laid out the way
 // the Analyze tab will show it.
 
-import { joinMorphemes } from '@/domain/affixMarkers';
+import { joinerBetween } from '@/domain/affixMarkers';
 import { isOrthographyKey, orthographyName } from '@/domain/igtConfig';
 import { planEntries } from '@/import/analysisVocabulary';
 import { buildItemNumbers } from '@/domain/vocabDictionary';
@@ -25,21 +25,36 @@ const namesIn = (maps) => {
   return seen;
 };
 
-const joined = (morphemes, texts) =>
-  texts.some((t) => (t ?? '') !== '')
-    ? joinMorphemes(texts.map((text, i) => ({ text, morphType: morphemes[i].morphType })))
-    : '';
+// The text of each morpheme of a word, its joiner to the one before it
+// first, with the morpheme's annotation: `[{text, ann, blank}]`, none where
+// every one is blank.
+const piecesOf = (morphemes, texts) => {
+  if (!texts.some((x) => (x ?? '') !== '')) return [];
+  const items = texts.map((text, i) => ({ text, morphType: morphemes[i].morphType }));
+  return items.map((m, i) => ({
+    text: (i ? joinerBetween(items[i - 1], m) : '') + m.text,
+    ann: morphemes[i].annotation ?? null,
+    blank: (m.text ?? '') === '',
+  }));
+};
+const joined = (pieces) => pieces.map((p) => p.text).join('');
 
 /**
  * @param doc    one of the build's documents (writeDocuments.js)
  * @param index  which sentence
  * @returns {{
  *   text: string,
+ *   ann: string|null,
  *   words: string[],
- *   rows: Array<{kind: 'orthography'|'word'|'morphemes'|'morpheme', label: string, cells: string[]}>,
+ *   wordAnns: Array<string|null>,
+ *   rows: Array<{kind: 'orthography'|'word'|'morphemes'|'morpheme', name?: string, label: string,
+ *     cells: string[], pieces?: Array<Array<{text, ann, blank}>>}>,
  *   unanalyzed: boolean[],
  *   fields: Array<[string, string]>,
- * }|null}  null when the document has no such sentence
+ * }|null}  null when the document has no such sentence. `ann` and `wordAnns`
+ *   are the annotations the sentence and each word come from, `name` the
+ *   key a field's row is stored under, and `pieces` each cell of a row of
+ *   morphemes, morpheme by morpheme (piecesOf)
  */
 export function previewSentence(doc, index = 0) {
   const sentence = doc?.sentences?.[index];
@@ -52,51 +67,57 @@ export function previewSentence(doc, index = 0) {
   for (const name of wordFieldNames.filter((n) => isOrthographyKey(n))) {
     rows.push({
       kind: 'orthography',
+      name,
       label: orthographyName(name),
       cells: words.map((w) => w.fields?.[name] ?? ''),
     });
   }
   for (const name of wordFieldNames.filter((n) => !isOrthographyKey(n))) {
-    rows.push({ kind: 'word', label: name, cells: words.map((w) => w.fields?.[name] ?? '') });
+    rows.push({ kind: 'word', name, label: name, cells: words.map((w) => w.fields?.[name] ?? '') });
   }
 
   // A word the source never segmented has no morphemes, and reads as itself.
   const unanalyzed = words.map((w) => !(w.morphemes || []).length);
   const anyMorphemes = unanalyzed.some((u) => !u);
   if (anyMorphemes) {
+    const pieces = words.map((w, i) =>
+      unanalyzed[i]
+        ? []
+        : piecesOf(
+            w.morphemes,
+            // A sole morpheme with no form of its own shows the word's.
+            w.morphemes.map((m) => m.form ?? textOf(chars, w)),
+          ),
+    );
     rows.push({
       kind: 'morphemes',
       label: t('Morphemes'),
-      cells: words.map((w, i) =>
-        unanalyzed[i]
-          ? textOf(chars, w)
-          : joined(
-              w.morphemes,
-              // A sole morpheme with no form of its own shows the word's.
-              w.morphemes.map((m) => m.form ?? textOf(chars, w)),
-            ),
-      ),
+      cells: words.map((w, i) => (unanalyzed[i] ? textOf(chars, w) : joined(pieces[i]))),
+      pieces,
     });
     const morphFieldNames = namesIn(words.flatMap((w) => (w.morphemes || []).map((m) => m.fields)));
     for (const name of morphFieldNames) {
+      const values = words.map((w) =>
+        piecesOf(
+          w.morphemes || [],
+          (w.morphemes || []).map((m) => m.fields?.[name] ?? ''),
+        ),
+      );
       rows.push({
         kind: 'morpheme',
+        name,
         label: name,
-        cells: words.map((w) =>
-          (w.morphemes || []).length
-            ? joined(
-                w.morphemes,
-                w.morphemes.map((m) => m.fields?.[name] ?? ''),
-              )
-            : '',
-        ),
+        cells: values.map(joined),
+        pieces: values,
       });
     }
   }
 
   return {
     text: textOf(chars, sentence).trim(),
+    ann: sentence.annotation ?? null,
     words: words.map((w) => textOf(chars, w)),
+    wordAnns: words.map((w) => w.annotation ?? null),
     rows,
     unanalyzed: anyMorphemes ? unanalyzed : words.map(() => false),
     fields: Object.entries(sentence.fields || {}).filter(([, v]) => (v ?? '') !== ''),
