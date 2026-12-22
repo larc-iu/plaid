@@ -2555,7 +2555,7 @@ A maintainer mints a link that grants a role on the project, good for a set numb
 Whoever opens it chooses their own password and lands in the project.
 Someone who already has an account signs in from the link instead and joins the project with the link's role.
 
-A link is not addressed to anyone, so record who it was meant for in its private **Label**.
+A link is not addressed to anyone, so record who it was meant for in its private **Note**.
 A link can be revoked at any time, and it stops working if its maker loses the access it grants.
 
 An **administrator** can also create accounts directly from the same Access section, each added to the project with the role chosen, and can mint a password-reset link for someone who is locked out.

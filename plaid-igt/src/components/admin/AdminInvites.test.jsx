@@ -36,7 +36,7 @@ describe('Create link', () => {
       'Project',
       'Role',
       'Expires in (days)',
-      'Label',
+      'Note',
     ]);
     for (const label of labels) {
       const id = label.getAttribute('for');

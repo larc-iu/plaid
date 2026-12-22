@@ -321,7 +321,7 @@ export const AdminInvites = ({ client }) => {
           <DialogHeader>
             <DialogTitle>{t('Create link')}</DialogTitle>
             <DialogDescription>
-              {t('One link that creates as many accounts as it has uses.')}
+              {t('One link for several people. Each use creates one account.')}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-4">
@@ -388,7 +388,7 @@ export const AdminInvites = ({ client }) => {
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="invite-label">{t('Label')}</Label>
+              <Label htmlFor="invite-label">{t('Note')}</Label>
               <Input
                 id="invite-label"
                 placeholder={t('Field methods Fall 2026')}
