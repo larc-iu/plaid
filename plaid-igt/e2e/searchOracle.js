@@ -109,8 +109,6 @@ const sequences = (seq, container) => {
       );
     return list.flatMap((x, i) => {
       if (s.any ? i <= s.at : i !== s.at + 1) return [];
-      // A morpheme next to another is in its word.
-      if (!s.any && s.at >= 0 && x.word !== list[s.at].word) return [];
       if (!holds(it.cond, x)) return [];
       return bodies(it.parts || [], x).map(({ names, all }) => ({
         at: i,

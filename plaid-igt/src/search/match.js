@@ -14,7 +14,7 @@
 import { PROV_STATES, provState } from '../../../plaid-convert/src/client/provenance.js';
 import { translatePattern } from '../../../plaid-ui/src/domain/javaRegex.js';
 import { isChoice, unitsOf } from './check.js';
-import { sameExtent, tokensWithin } from './documentTokens.js';
+import { tokensWithin } from './documentTokens.js';
 
 const nfc = (value) => String(value).normalize('NFC');
 
@@ -128,10 +128,6 @@ export const fillersOf = (seq) => {
   return others ? fillers : new Set();
 };
 
-/** Whether nothing stands between two tokens that are one after the other in
- * reading order: morphemes next to each other are of one word. */
-const beside = (a, b) => a.unit !== 'm' || sameExtent(a, b);
-
 /** The nodes of a graph that each token of `list` is matched by on some way
  * from the start to the end, a set for each, or null when there is no way.
  * `isAt(node, token)` says whether a token is what a node asks for. */
@@ -144,7 +140,7 @@ const matchedNodes = ({ nodes, first, last }, list, isAt) => {
         (first.free.has(node) ||
           (i === 0 && first.tied.has(node)) ||
           later.has(node) ||
-          (next.has(node) && beside(list[i - 1], x))) &&
+          next.has(node)) &&
         isAt(node, x),
     );
     next = new Set();
@@ -155,8 +151,7 @@ const matchedNodes = ({ nodes, first, last }, list, isAt) => {
   const out = [];
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const after = out[i + 1];
-    const leads = ([to, loose]) =>
-      loose ? ahead.has(to) : after?.has(to) && beside(list[i], list[i + 1]);
+    const leads = ([to, loose]) => (loose ? ahead.has(to) : after?.has(to));
     out[i] = new Set(
       reached[i].filter(
         (node) =>
