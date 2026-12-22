@@ -118,9 +118,10 @@ const DOCUMENT_WRITERS = {
   // A CLDF dataset is assembled from every document at once, so the
   // per-document loop only collects them.
   cldf: () => null,
-  latex: (view, { preset, layers, latexEntries }) =>
+  latex: (view, { preset, layers, latexEntries, latexGlossTags }) =>
     formatChapter(view, latexSelection(preset.options || {}, layers), {
       entries: latexEntries,
+      glossTags: latexGlossTags,
     }),
   'plaid-igt-json': (view, { mediaFile, comments, onWarning }) =>
     toJson(serializeDocumentNative(view, { mediaFile, comments, onWarning })),
@@ -489,6 +490,8 @@ export async function writeExport(
   const docFiles = [];
   // FLEx: the morphemes it will read as stems for want of a type (H5-7).
   let untypedMorphs = 0;
+  // LaTeX: the abbreviations the texts use other than as a part of speech.
+  const latexGlossTags = new Set();
   // ELAN: the documents with no time, given placeholder times, warned of once.
   let placeholderDocs = 0;
   // A run left early (a cancel, a throw) starts no further reads: the
@@ -602,6 +605,7 @@ export async function writeExport(
           preset,
           layers,
           latexEntries,
+          latexGlossTags,
           mediaFile,
           comments: docComments,
           onWarning,
@@ -758,6 +762,7 @@ export async function writeExport(
               : project.name || 'Texts', // i18n-ignore: the title inside the exported book
           texts: docFiles.map((f) => ({ name: f.docName, tex: f.data })),
           projectConfig: project.config,
+          glossTags: latexGlossTags,
           vocabulary: wantVocabChapter
             ? formatVocabulary({
                 vocabularies: vocabs,

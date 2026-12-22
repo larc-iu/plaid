@@ -1262,3 +1262,38 @@ describe('the vocabulary chapter', () => {
     expect(without.find((f) => f.path === 'main.tex').data).not.toContain('\\include{vocabulary}');
   });
 });
+
+describe('a part of speech in the abbreviations (H-EXPORT-3)', () => {
+  const layers = { ...LAYERS, wordFields: ['POS'], fieldRoles: { 'Word:POS': 'pos' } };
+  const sel = latexSelection(defaultLatexOptions(layers), layers);
+  const abbreviationsOf = (tokens, projectConfig = {}) => {
+    const doc = makeFixtureDoc();
+    doc.sortedSentences = [makeSentence({ begin: 0, end: 5, tokens })];
+    const glossTags = new Set();
+    const tex = formatChapter(doc, sel, { glossTags });
+    return buildLatexBook({
+      title: 'T',
+      texts: [{ name: 'x', tex }],
+      projectConfig,
+      glossTags,
+    }).find((f) => f.path === 'abbreviations.tex').data;
+  };
+  const noun = (gloss) => word('kai', [['kai', gloss]], { POS: { value: 'N' } });
+
+  it('is listed with no Leipzig meaning', () => {
+    const tex = abbreviationsOf([noun('PL')]);
+    expect(tex).toContain('\\textsc{n}}{}');
+    expect(tex).toContain('\\textsc{pl}}{plural}');
+  });
+
+  it('keeps the meaning a tagset gives it', () => {
+    const tex = abbreviationsOf([noun('PL')], {
+      igt: { tagsets: { P: { values: [{ value: 'N', description: 'noun' }] } } },
+    });
+    expect(tex).toContain('\\textsc{n}}{noun}');
+  });
+
+  it('has its Leipzig meaning where a gloss uses the same tag', () => {
+    expect(abbreviationsOf([noun('N')])).toContain('\\textsc{n}}{neuter}');
+  });
+});
