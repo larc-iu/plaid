@@ -648,3 +648,22 @@ describe('TagsetsManager: rename, seed and value rows', () => {
     await unmount();
   });
 });
+
+// T3 LOW 8: only the small arrow opened a tagset, and neither it nor the trash
+// button said which tagset it was for.
+it('opens a tagset from its name, and names it on both buttons', async () => {
+  const { container, step, unmount } = await renderComponent(
+    <TagsetsManager
+      tagsets={{ POS: { mode: 'closed', delimiters: '', values: [{ value: 'N' }] } }}
+      usage={{}}
+    />,
+  );
+  const toggle = all(container, 'button').find((b) => b.textContent.trim() === 'POS');
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(container.querySelector('[aria-label="Delete tagset POS"]')).not.toBe(null);
+  await step(async () => toggle.click());
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  // With no delimiters nothing is split (T3 LOW 6).
+  expect(container.textContent).toContain('1SG.NOM is checked as one tag');
+  await unmount();
+});

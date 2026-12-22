@@ -1,4 +1,5 @@
 {
+  "Delete tagset {name}": "Supprimer le jeu d’étiquettes {name}",
   "<mono>{sample}</mono> is checked as one tag": "<mono>{sample}</mono> est vérifié comme une seule étiquette",
   "English": "anglais",
   "\"{value}\" is already in the tagset": "« {value} » est déjà dans le jeu d’étiquettes",
