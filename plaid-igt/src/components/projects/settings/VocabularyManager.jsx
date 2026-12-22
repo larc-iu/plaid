@@ -15,6 +15,7 @@ import { t, tx } from '@ui/lib/i18n.js';
 import { sameNameIgnoringCase } from '@/domain/nameMatch';
 import { RowControls } from '@/components/shared/RowControls';
 import { isEnter } from '@ui/lib/chords.js';
+import { useUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 
 // A row the user may not change: a vocabulary of this project (`own`, linked
 // for good), or an unlinked vocabulary whose row says so (`canLink: false`,
@@ -51,6 +52,10 @@ export const VocabularyManager = ({
 }) => {
   const [vocabularies, setVocabularies] = useState([]);
   const [newVocabName, setNewVocabName] = useState('');
+  // Typed and not added: leaving the screen or the setup step asks first.
+  useUnsavedDraft(newVocabName.trim() ? 'The name you have typed' : null, null, {
+    one: t('The name you have typed is not saved. Leaving loses it.'),
+  });
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');

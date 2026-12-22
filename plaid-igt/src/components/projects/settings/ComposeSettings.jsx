@@ -341,7 +341,7 @@ export const ComposeSettings = ({ project, projectId, client, onProjectUpdate })
         IGT_NAMESPACE,
         'compose',
         value,
-        undefined,
+        'Change the special characters',
         expectStored(project, IGT_NAMESPACE, 'compose'),
       );
       // What the edits made after this save are made on.

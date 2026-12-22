@@ -144,7 +144,7 @@ describe('the scan', () => {
     // Only the clean metadata field reads as clean.
     expect(container.textContent.match(/All in the tagset/g)).toHaveLength(1);
     expect(container.textContent).not.toContain('outside the tagset');
-    expect(container.textContent).not.toContain('is in its tagset');
+    expect(container.textContent).not.toContain('Every value is in its field’s tagset.');
     expect(byText(container, 'button', 'Add to tagset')).toBeTruthy();
     await unmount();
   });
@@ -197,7 +197,7 @@ describe('the scan', () => {
   it('says everything is clean when it is', async () => {
     const client = clientWith([[['1SG.PL', 7]], [['Song', 4]]]);
     const { container, unmount } = await render(client);
-    expect(container.textContent).toContain('is in its tagset');
+    expect(container.textContent).toContain('Every value is in its field’s tagset.');
     await unmount();
   });
 

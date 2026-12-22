@@ -2713,6 +2713,8 @@ Moving and editing:
 
 | **Esc** | Cancel the edit and leave the cell. With a value list open, close the list first.
 
+| **Ctrl/Cmd+Z** | Undo typing in the current cell. A value saved in another cell stays as it is.
+
 | **Alt+↓** | List every value the project has given this form, with counts. On a morpheme field with a lexicon field, list the senses with their values.
 
 | **↑** / **↓** (value list) | Move through the list. **Enter** takes the highlighted row, and **Esc** closes the list.

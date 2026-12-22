@@ -296,6 +296,23 @@ describe('a gray link suggestion', () => {
     const rows = [...host.querySelectorAll('.igt-vocab-pop__item')];
     expect(rows[0].textContent).toContain('run');
   });
+
+  it('starts on the entry whose own gloss is the one typed, before the suggested one', async () => {
+    const { doc } = mount({
+      linkRows: [['i-kei2', null, 'kei', 'morpheme', null, null, null, 1]],
+    });
+    await settle(4);
+    await doc.setMorphemePair('m-2', { field: 'Gloss', value: 'walk' });
+    await settle(4);
+    chip('m-2').click();
+    const rows = [...host.querySelectorAll('.igt-vocab-pop__item')];
+    // The suggested entry is first, and would keep the gloss a person typed.
+    expect(rows[0].textContent).toContain('run');
+    const active = host.querySelector('.igt-vocab-pop__item.is-active');
+    expect(active.textContent).toContain('walk');
+    expect(active.textContent).not.toContain('run');
+    expect(active.textContent).not.toContain('no entry');
+  });
 });
 
 describe('Accept suggestions', () => {
@@ -320,7 +337,7 @@ describe('Accept suggestions', () => {
     ]);
     expect(notifySuccess).toHaveBeenCalledWith(
       'Linked 1 word or morpheme, unconfirmed.',
-      'Suggestions accepted',
+      'Suggestions written',
     );
     // Nothing left to accept.
     expect(acceptButton().disabled).toBe(true);

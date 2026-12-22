@@ -19,6 +19,7 @@ import {
 } from '@ui/components/ui/select';
 import { notifySuccess, notifyError, notifyInfo } from '@/utils/feedback';
 import { isEnter } from '@ui/lib/chords.js';
+import { useUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 
 // Radix Select has no empty-string item value, so "no tagset" needs a sentinel.
 const NO_TAGSET = '__none__';
@@ -60,6 +61,10 @@ export const DocumentMetadataManager = ({
     autoSaveDefaults,
   });
   const [newFieldName, setNewFieldName] = useState('');
+  // Typed and not added: leaving the screen or the setup step asks first.
+  useUnsavedDraft(newFieldName.trim() ? 'The name you have typed' : null, null, {
+    one: t('The name you have typed is not saved. Leaving loses it.'),
+  });
 
   const handleFieldToggle = async (fieldName, enabled) => {
     const updatedFields = enabledFields.map((field) =>

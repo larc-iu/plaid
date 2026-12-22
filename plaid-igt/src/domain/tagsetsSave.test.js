@@ -8,6 +8,7 @@ import {
   queueTagsetsSave,
   tagsetsChangedError,
   tagsetsSaveFields,
+  tagsetsSaveLabel,
 } from './tagsetsSave.js';
 import { buildRawDoc } from './test-helpers.js';
 
@@ -267,5 +268,23 @@ describe("a lexicon's Tagsets save carries its fields along", () => {
     expect(lexiconFieldsAfterTagsetsSave(fields, before, { ...before, X: LEIPZIG }, null)).toBe(
       null,
     );
+  });
+});
+
+// T3 M5: Activity read "Set editor config igt/tagsets" for each of these.
+describe('what a tagsets save is called in Activity', () => {
+  const before = { Leipzig: LEIPZIG, POS: { ...LEIPZIG, mode: 'suggest' } };
+
+  it('names the tagset and what is done to it', () => {
+    const { POS, ...withoutPos } = before;
+    const longer = { ...LEIPZIG, values: [...LEIPZIG.values, { value: 'SG' }] };
+    expect(tagsetsSaveLabel(withoutPos, before)).toBe('Create tagset “POS”');
+    expect(tagsetsSaveLabel(before, withoutPos)).toBe('Delete tagset “POS”');
+    expect(tagsetsSaveLabel(before, { ...before, Leipzig: longer })).toBe(
+      'Change tagset “Leipzig”',
+    );
+    expect(
+      tagsetsSaveLabel(before, { ...withoutPos, Tags: POS }, { from: 'POS', to: 'Tags' }),
+    ).toBe('Rename tagset “POS” to “Tags”');
   });
 });

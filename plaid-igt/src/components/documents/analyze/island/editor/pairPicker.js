@@ -142,8 +142,25 @@ export const pairPicker = {
     return { rows, more, field, morph };
   },
 
-  // The row a list starts on: the current link, else the first sense that
-  // keeps the value there is, else the first sense, else the first row. -1,
+  // The sense whose own value is the one the morpheme has, or -1. From the
+  // chip every other sense shows that value too, kept over its own
+  // (`senseValue`), so the value alone does not tell them apart.
+  _ownValueRow(rows) {
+    const value = rows.find((r) => r.current)?.value ?? '';
+    if (!value) return -1;
+    return rows.findIndex(
+      (r) =>
+        r.named &&
+        r.itemId &&
+        !r.context &&
+        !r.current &&
+        r.value === value &&
+        r.senseValue === undefined,
+    );
+  },
+
+  // The row a list starts on: the current link, else the sense with the
+  // value there is, else the first that keeps it, else the first sense, else the first row. -1,
   // no row, when that sense shows exactly what another one shows (told apart
   // only by its number), since Enter would take one of two a person cannot
   // tell apart. Only while nothing is typed: the callers start on the first
@@ -153,7 +170,8 @@ export const pairPicker = {
     if (current >= 0) return current;
     const value = rows.find((r) => r.current)?.value ?? '';
     const sense = (r) => r.named && r.itemId && !r.context && !r.current;
-    const keeps = value ? rows.findIndex((r) => sense(r) && r.value === value) : -1;
+    const own = this._ownValueRow(rows);
+    const keeps = own >= 0 || !value ? own : rows.findIndex((r) => sense(r) && r.value === value);
     const at = keeps >= 0 ? keeps : rows.findIndex(sense);
     if (at < 0) return 0;
     const multiVocab = Object.keys(this.doc.vocabularies || {}).length > 1;

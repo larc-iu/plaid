@@ -8,8 +8,9 @@ import { RestoreDialog } from './RestoreDialog.jsx';
  *
  * `history` is what `useHistoryView` returns. `raw` is the LIVE document's,
  * which the restore compares the past state against. `canRestore` is the app's
- * (maintainers, and never while a service run is writing). `roleWords` and
- * `layerWords` name the app's layers in the restore's list of changes.
+ * (maintainers, and never while a service run is writing), and
+ * `maintainersRestore` says the person is not one. `roleWords` and `layerWords`
+ * name the app's layers in the restore's list of changes.
  */
 export const DocumentHistoryPanel = ({
   history,
@@ -17,6 +18,7 @@ export const DocumentHistoryPanel = ({
   documentId,
   raw,
   canRestore,
+  maintainersRestore,
   roleWords,
   layerWords,
 }) => (
@@ -30,6 +32,7 @@ export const DocumentHistoryPanel = ({
       onSelectEntry={history.selectEntry}
       selectedEntry={history.selectedEntry}
       canRestore={canRestore}
+      maintainersRestore={maintainersRestore}
       onRestore={history.setRestoreEntry}
       onLoadMoreOps={history.loadMoreOps}
       loadingMoreOps={history.loadingMoreOps}

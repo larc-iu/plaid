@@ -49,7 +49,7 @@ export const ProjectPicker = ({ client, onPick, onHide, noAssistantFor = null })
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex items-center gap-2 border-b px-3 py-2 text-sm">
         <AssistantMark className="h-4 w-4 shrink-0" />
-        <span className="text-muted-foreground">{t('Choose a project')}</span>
+        <span className="text-muted-foreground">{t('Choose a project for the assistant')}</span>
         {onHide && (
           <Button
             type="button"

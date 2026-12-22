@@ -205,14 +205,14 @@ export const suggestions = {
 
   // A morpheme chip's pair rows (pairPicker.js) with the suggested entry's
   // rows first and the keyboard on the first of them, while nothing is typed.
+  // A gloss already there that is another entry's own puts the keyboard on
+  // that entry: "sing" typed on sai is sai 2 "sing", not the suggested sai 1
+  // "water".
   _suggestedPairsFirst({ rows, more }, suggestedId, search) {
     const mine = suggestedId && !search.trim() ? rows.filter((r) => r.itemId === suggestedId) : [];
     if (!mine.length) return { limited: rows, truncated: more, best: this._pairDefaultRow(rows) };
-    return {
-      limited: [...mine, ...rows.filter((r) => r.itemId !== suggestedId)],
-      truncated: more,
-      best: 0,
-    };
+    const limited = [...mine, ...rows.filter((r) => r.itemId !== suggestedId)];
+    return { limited, truncated: more, best: Math.max(0, this._ownValueRow(limited)) };
   },
 
   // Enter on a gray chip: write its link, stamped as an adopted guess, and
@@ -320,7 +320,7 @@ export const suggestions = {
           )
         : t('Linked {n, plural, one {# word} other {# words}}, unconfirmed.', { n: m });
     }
-    notifySuccess(said, t('Suggestions accepted'));
+    notifySuccess(said, t('Suggestions written'));
   },
 };
 

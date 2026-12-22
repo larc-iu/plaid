@@ -59,6 +59,7 @@ const fakeClient = ({ refuse = false } = {}) => {
         if (refuse) throw Object.assign(new Error('HTTP 409 Changed elsewhere'), { status: 409 });
       },
     },
+    withOperation: async (_label, fn) => fn(),
     batched: async () => [],
     query: async () => ({ results: [[0]] }),
   };
@@ -166,7 +167,14 @@ describe('Settings > Fields > Enable morphemes', () => {
       await settle();
     });
     expect(client.writes).toEqual([
-      ['morph', 'igt', 'showInAnalyze', false, undefined, { expected: undefined }],
+      [
+        'morph',
+        'igt',
+        'showInAnalyze',
+        false,
+        'Turn off “Enable morphemes”',
+        { expected: undefined },
+      ],
     ]);
     expect(onProjectUpdate).toHaveBeenCalled();
     await view.unmount();

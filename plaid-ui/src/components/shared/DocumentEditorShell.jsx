@@ -589,6 +589,7 @@ const DocumentEditor = ({ app, documentClient }) => {
         // A restore rewrites the whole document, which is exactly what a
         // running service is doing.
         canRestore={canManageProject(project, user) && !writeLock.held}
+        maintainersRestore={!!project && !canManageProject(project, user)}
         roleWords={app.roleWords}
         layerWords={app.layerWords}
       />

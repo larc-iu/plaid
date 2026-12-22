@@ -81,6 +81,8 @@ export const HistoryDrawer = ({
   onSelectEntry,
   selectedEntry,
   canRestore = false,
+  // The person's role cannot restore, so the footer says whose does.
+  maintainersRestore = false,
   onRestore,
   onLoadMoreOps,
   loadingMoreOps = null,
@@ -450,6 +452,11 @@ export const HistoryDrawer = ({
                 </Button>
               )}
             </div>
+            {maintainersRestore && (
+              <p className="text-xs text-muted-foreground">
+                {t('A project maintainer can restore this version.')}
+              </p>
+            )}
           </div>
         </div>
       )}

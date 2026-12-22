@@ -1364,7 +1364,7 @@ describe("a field's switch", () => {
       'igt',
       'trainedModels',
       { fields: { tr: true } },
-      undefined,
+      'Change the fields models are trained for',
       // The value read, so a write over another maintainer's is refused.
       { expected: { fields: { g1: true, tr: true } } },
     );
@@ -1378,7 +1378,7 @@ describe("a field's switch", () => {
       'igt',
       'trainedModels',
       { fields: { g2: true, tr: true } },
-      undefined,
+      'Change the fields models are trained for',
       { expected: { fields: { tr: true } } },
     );
     await v.step(async () => answer());
@@ -1442,7 +1442,7 @@ describe("a field's switch", () => {
     await settle(v);
     expect(client.projects.setConfig.mock.calls[1].slice(3)).toEqual([
       { fields: { g1: true, g2: true } },
-      undefined,
+      'Change the fields models are trained for',
       { expected: { fields: { g2: true } } },
     ]);
   });

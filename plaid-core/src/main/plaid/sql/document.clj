@@ -718,7 +718,12 @@
         result (submit-operation! [tx db {:type :document/delete
                                           :project prj-id
                                           :document eid
-                                          :description (str "Delete document " eid)
+                                          ;; By name too, as a project's: it is
+                                          ;; all that is left of the document.
+                                          :description (let [dname (:name (psc/fetch-by-id db :documents eid))]
+                                                         (if dname
+                                                           (str "Delete document \"" dname "\" (" eid ")")
+                                                           (str "Delete document " eid)))
                                           :user user-id
                                           :skip-doc-version-bump? true}]
                                   (let [existing (psc/fetch-by-id tx :documents eid)]

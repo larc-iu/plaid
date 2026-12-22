@@ -63,6 +63,7 @@ const fakeClient = (answer) => {
         return answer;
       },
     },
+    withOperation: async (_label, fn) => fn(),
     batched: async (fn) => {
       client.batches += 1;
       const sink = new Proxy({}, { get: () => new Proxy({}, { get: () => () => {} }) });

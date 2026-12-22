@@ -349,6 +349,14 @@ export class IgtEditor {
     // for why this is not a keydown handler.
     this._onBeforeInput = (e) => {
       const el = e.target;
+      // The browser's undo spans every input of the page, and its event names
+      // the one it is about to change. A cell already left is saved, so its
+      // earlier text would come back on screen and not be what is stored.
+      // Ctrl+Z here undoes typing in the cell with focus, and no other.
+      if (/^history(Undo|Redo)$/.test(e.inputType) && el !== document.activeElement) {
+        e.preventDefault();
+        return;
+      }
       const tag = el?.tagName;
       const typed = el?.type;
       if (tag === 'TEXTAREA' || (tag === 'INPUT' && (!typed || typed === 'text'))) {

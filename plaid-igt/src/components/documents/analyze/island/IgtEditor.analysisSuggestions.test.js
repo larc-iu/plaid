@@ -330,7 +330,7 @@ describe('Accept suggestions with both kinds', () => {
     ]);
     expect(notifySuccess).toHaveBeenCalledWith(
       'Analyzed 1 word and linked 1 word or morpheme, unconfirmed.',
-      'Suggestions accepted',
+      'Suggestions written',
     );
     expect(acceptButton().disabled).toBe(true);
   });

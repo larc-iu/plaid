@@ -64,3 +64,17 @@ it('sends a document with no text to the Baseline tab, and one with text to Toke
     editor = null;
   }
 });
+
+// T3 M2: cleared of its words, a document with five sentences and their
+// translations read "No sentences".
+it('says words are missing when the sentences are there', () => {
+  resetIds();
+  const doc = makeIgtDoc({
+    raw: buildRawDoc({ body: 'ab cd', words: [], morphemes: [] }),
+    client: makeFakeClient(),
+  });
+  ({ host, editor } = mountIsland(doc));
+  expect(host.querySelector('.igt-island__empty p').textContent).toBe(
+    'No words. Split the text into words on the Tokenize tab.',
+  );
+});

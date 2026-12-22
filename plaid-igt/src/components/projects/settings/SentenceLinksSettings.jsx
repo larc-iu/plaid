@@ -68,22 +68,31 @@ export const SentenceLinksSettings = ({ project, client, onProjectUpdate }) => {
   const save = async (next) => {
     setSaving(true);
     try {
-      await client.batched((b) => {
-        if (!linksLayer) {
-          queueSentenceLinkLayers(b, sentenceLayer.id, next);
-          return;
-        }
-        b.relationLayers.setConfig(linksLayer.id, IGT_NAMESPACE, LINK_LABELS_KEY, next, undefined, {
-          expected: linksLayer.config?.[IGT_NAMESPACE]?.[LINK_LABELS_KEY] ?? null,
-        });
-        b.relationLayers.setConstraints(
-          linksLayer.id,
-          IGT_NAMESPACE,
-          linksConstraints(next),
-          undefined,
-          { expected: linksLayer.constraints?.[IGT_NAMESPACE] ?? null },
-        );
-      });
+      await client.withOperation('Change the sentence link labels', () =>
+        client.batched((b) => {
+          if (!linksLayer) {
+            queueSentenceLinkLayers(b, sentenceLayer.id, next);
+            return;
+          }
+          b.relationLayers.setConfig(
+            linksLayer.id,
+            IGT_NAMESPACE,
+            LINK_LABELS_KEY,
+            next,
+            undefined,
+            {
+              expected: linksLayer.config?.[IGT_NAMESPACE]?.[LINK_LABELS_KEY] ?? null,
+            },
+          );
+          b.relationLayers.setConstraints(
+            linksLayer.id,
+            IGT_NAMESPACE,
+            linksConstraints(next),
+            undefined,
+            { expected: linksLayer.constraints?.[IGT_NAMESPACE] ?? null },
+          );
+        }),
+      );
       await reload();
       return true;
     } catch (error) {

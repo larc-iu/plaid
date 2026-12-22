@@ -401,4 +401,17 @@ describe('an entry holding only some of its actions', () => {
     expect(bare.container.querySelector('[data-history-item^="m:"]')).toBeNull();
     await bare.unmount();
   });
+
+  // T3 M3: a student who had cleared a document saw only Return to current,
+  // and nothing said who can bring the version back.
+  it('says a maintainer can restore the version shown to someone who cannot', async () => {
+    const past = { id: 'batch-1', time: entry.endTime, label: 'Clear tokens' };
+    const said = 'A project maintainer can restore this version.';
+    const view = await renderComponent(open({ selectedEntry: past, maintainersRestore: true }));
+    expect(view.container.textContent).toContain(said);
+    await view.unmount();
+    const theirs = await renderComponent(open({ selectedEntry: past, canRestore: true }));
+    expect(theirs.container.textContent).not.toContain(said);
+    await theirs.unmount();
+  });
 });

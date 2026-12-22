@@ -37,6 +37,20 @@ import {
 // text typed during a save that landed that cannot be moved onto it. It lasts
 // until the next save or Cancel.
 
+// The word tokens that show as words, and those the ignored-tokens rule reads
+// as text.
+const shownWords = (doc) => {
+  const layer = doc.layerInfo?.primaryTokenLayer;
+  const cfg = readIgnoredTokens(layer?.config);
+  const body = Array.from(doc.body || '');
+  const ignored = [];
+  const shown = [];
+  for (const tok of layer?.tokens || []) {
+    (isTokenIgnored(body.slice(tok.begin, tok.end).join(''), cfg) ? ignored : shown).push(tok);
+  }
+  return { shown, ignored };
+};
+
 // What a save that takes away `ranges` (plaid-ui removedStretches) deletes,
 // as a sentence for its question, or '' when it deletes nothing that asks:
 // - the words wholly inside a removed stretch
@@ -52,18 +66,13 @@ import {
 // ud's Tokenize made, say), so neither it nor what another app nested in it
 // or put on it is counted: the question is the one the same text with no
 // such token gets (ruling 29). A sentence with nothing on it asks nothing
-// when it goes alone. A stretch that only cuts a word down changes that word.
+// when it goes alone. A stretch that only cuts a word down changes that word
+// (baselineChangeSentence).
 export function baselineLossSentence(doc, ranges) {
   const info = doc.layerInfo;
   const layer = info?.primaryTokenLayer;
   const tokenLayers = info?.primaryTextLayer?.tokenLayers || [];
-  const cfg = readIgnoredTokens(layer?.config);
-  const body = Array.from(doc.body || '');
-  const ignored = [];
-  const shown = [];
-  for (const tok of layer?.tokens || []) {
-    (isTokenIgnored(body.slice(tok.begin, tok.end).join(''), cfg) ? ignored : shown).push(tok);
-  }
+  const { shown, ignored } = shownWords(doc);
   const inIgnored = (tok) => ignored.some((g) => g.begin <= tok.begin && tok.end <= g.end);
   const held = new Set(
     [info?.sentenceTokenLayer?.id, info?.alignmentTokenLayer?.id].filter(Boolean),
@@ -124,17 +133,23 @@ export function baselineLossSentence(doc, ranges) {
     ].filter(Boolean),
   );
   const cut = lossPhrase(loss.shortened);
-  const said = [
-    asks && what && t('Deletes {what}.', { what }),
-    cut && t('Shortens {cut}.', { cut }),
-  ]
+  return [asks && what && t('Deletes {what}.', { what }), cut && t('Shortens {cut}.', { cut })]
     .filter(Boolean)
     .join(' ');
-  if (said) return said;
-  const touched = shown.filter((tok) =>
+}
+
+// What a save that takes away `ranges` says when it deletes nothing
+// (baselineLossSentence is ''): how many words it respells, or '' for none.
+export function baselineChangeSentence(doc, ranges) {
+  const n = shownWords(doc).shown.filter((tok) =>
     ranges.some(([b, e]) => b < tok.end && tok.begin < e),
   ).length;
-  return touched ? t('Changes {n, plural, one {# word} other {# words}}.', { n: touched }) : '';
+  return n
+    ? t(
+        '{n, plural, one {Changes # word. Its annotations are kept.} other {Changes # words. Their annotations are kept.}}',
+        { n },
+      )
+    : '';
 }
 
 export const useBaselineOperations = () => {
@@ -197,7 +212,8 @@ export const useBaselineOperations = () => {
     }
   };
 
-  // The question a save of the box asks, as the document is stored now, or ''.
+  // The question a save of the box asks, as the document is stored now:
+  // `{ said, loses }`, `loses` when it deletes something, or null for none.
   // A save that removes no text deletes nothing, whatever was added
   // elsewhere, and reads nothing. Otherwise the document is read, and the
   // edits are moved onto the text stored when someone saved it meanwhile, as
@@ -210,15 +226,18 @@ export const useBaselineOperations = () => {
     ]);
     return removedStretches(body, gaps, words);
   };
-  const lossOfSave = async (gaps) => {
+  const questionOfSave = async (gaps) => {
     const base = editLog.log.base;
-    if (removedOn(base, gaps).length === 0) return '';
+    if (removedOn(base, gaps).length === 0) return null;
     await doc.reload();
     const stored = doc.body || '';
     const moved = stored === base ? { gaps } : rebaseEdits(base, gaps, stored);
-    if (moved.conflict) return '';
+    if (moved.conflict) return null;
     const removed = removedOn(stored, moved.gaps);
-    return removed.length > 0 ? baselineLossSentence(doc, removed) : '';
+    if (!removed.length) return null;
+    const lost = baselineLossSentence(doc, removed);
+    const said = lost || baselineChangeSentence(doc, removed);
+    return said ? { said, loses: !!lost } : null;
   };
 
   const save = async (at) => {
@@ -246,20 +265,20 @@ export const useBaselineOperations = () => {
     let asked = '';
     for (;;) {
       const gaps = editLog.gaps();
-      const loses = await lossOfSave(gaps);
+      const question = await questionOfSave(gaps);
       if (JSON.stringify(gaps) !== JSON.stringify(editLog.gaps())) continue;
-      if (!loses || loses === asked) break;
+      if (!question || question.said === asked) break;
       const yes = await confirm({
         title: t('Save baseline changes?'),
-        description: loses,
-        confirmLabel: t('Save anyway'),
-        destructive: true,
+        description: question.said,
+        confirmLabel: question.loses ? t('Save anyway') : t('Save'),
+        destructive: question.loses,
       });
       if (!yes) {
         setSaving(false);
         return;
       }
-      asked = loses;
+      asked = question.said;
     }
     // Typed back to what it was during a read: nothing to send.
     if (editLog.gaps().length === 0) {

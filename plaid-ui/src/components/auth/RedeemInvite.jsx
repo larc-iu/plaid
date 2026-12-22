@@ -191,7 +191,9 @@ export const RedeemInvite = ({ loginPath, homePath, projectPath }) => {
             'You have been invited to join {project} as {role, select, reader {a reader} writer {a writer} maintainer {a maintainer} other {a {role}}}.',
             { project: preview.projectName, role: preview.projectRole },
           )
-        : t('Choose an email address and password.');
+        : t('You have been invited to {app}. Choose an email address and password.', {
+            app: appName(),
+          });
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-muted/40 p-4">

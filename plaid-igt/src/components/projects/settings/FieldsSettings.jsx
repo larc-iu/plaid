@@ -82,9 +82,11 @@ export const FieldsSettings = ({
   const saveNow = async (data) => {
     // A save that sets a field's tagset states the tagsets this page read,
     // so one changed elsewhere since refuses it.
-    await saveFields(client, projectId, data, {
-      tagsetsRead: storedConfig(project, IGT_NAMESPACE, 'tagsets'),
-    });
+    await client.withOperation('Change the annotation fields', () =>
+      saveFields(client, projectId, data, {
+        tagsetsRead: storedConfig(project, IGT_NAMESPACE, 'tagsets'),
+      }),
+    );
     setRefused(null);
     // Every field's rules as the settings now want them, read after the
     // save: a tagset another maintainer changed while this save was on its
@@ -187,7 +189,7 @@ export const FieldsSettings = ({
         IGT_NAMESPACE,
         TOKENIZE_NEW_TEXT_KEY,
         next,
-        undefined,
+        next ? 'Turn on “Tokenize new text”' : 'Turn off “Tokenize new text”',
         { expected: storedConfig(primary, IGT_NAMESPACE, TOKENIZE_NEW_TEXT_KEY) },
       );
       await Promise.resolve(onProjectUpdate?.()).catch((err) =>
@@ -211,7 +213,7 @@ export const FieldsSettings = ({
         IGT_NAMESPACE,
         SHOW_MORPHEMES_KEY,
         next,
-        undefined,
+        next ? 'Turn on “Enable morphemes”' : 'Turn off “Enable morphemes”',
         { expected: storedConfig(morpheme, IGT_NAMESPACE, SHOW_MORPHEMES_KEY) },
       );
       await Promise.resolve(onProjectUpdate?.()).catch((err) =>

@@ -60,6 +60,22 @@ const removedTagsets = (live, next, renamed) =>
   );
 
 /**
+ * What a Tagsets save of `next` over `before` (tagsets by name) is called in
+ * Activity: what it does to which tagset. `renamed` is `{from, to}` or null.
+ */
+export const tagsetsSaveLabel = (before, next, renamed = null) => {
+  if (renamed) return `Rename tagset “${renamed.from}” to “${renamed.to}”`;
+  const names = [...new Set([...Object.keys(before), ...Object.keys(next)])].filter(
+    (name) => !sameConfig(before[name] ?? null, next[name] ?? null),
+  );
+  if (names.length !== 1) return 'Change the tagsets';
+  const [name] = names;
+  if (!Object.hasOwn(before, name)) return `Create tagset “${name}”`;
+  if (!Object.hasOwn(next, name)) return `Delete tagset “${name}”`;
+  return `Change tagset “${name}”`;
+};
+
+/**
  * What a Tagsets save of `next` over `live` (the project as the save read
  * it) does to the fields: `fields`, every IGT field as it will be after the
  * save (a field naming the renamed tagset read under its new name, with

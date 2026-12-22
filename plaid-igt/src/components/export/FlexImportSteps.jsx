@@ -18,7 +18,7 @@ export const FlexImportSteps = ({ lexicon }) => (
       <ol className="mt-1 list-inside list-decimal space-y-0.5">
         <li>
           {t(
-            'In the Lexicon area: File > Import > LIFT Lexicon, and choose the .lift. Keep the .lift-ranges beside it.',
+            'In the Lexicon area: File > Import > LIFT Lexicon, and choose the .lift. If there is a .lift-ranges file, keep it beside the .lift.',
           )}
         </li>
         <li>{t(TEXTS_STEP)}</li>

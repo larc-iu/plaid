@@ -194,7 +194,7 @@ export const AdminInvites = ({ client }) => {
   const columns = [
     {
       key: 'note',
-      label: t('Note'),
+      label: t('Label'),
       sort: (i) => (i.note || '').toLowerCase(),
       render: (i) => i.note || <span className="text-muted-foreground">{t('Untitled')}</span>,
     },
@@ -321,7 +321,7 @@ export const AdminInvites = ({ client }) => {
           <DialogHeader>
             <DialogTitle>{t('Create link')}</DialogTitle>
             <DialogDescription>
-              {t('One link that creates as many accounts as it has uses.')}
+              {t('One link for several people. Each use creates one account.')}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-4">

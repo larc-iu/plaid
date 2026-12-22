@@ -1,4 +1,5 @@
 {
+  "Choose a project": "Choisir un projet",
   "95th percentile": "95e centile",
   "A job worker is running ({model}).": "Un exécuteur de tâches fonctionne ({model}).",
   "API token": "Jeton d’API",
@@ -145,7 +146,7 @@
   "Now": "Maintenant",
   "Off": "Désactivé",
   "Offline": "Hors ligne",
-  "One link that creates as many accounts as it has uses.": "Un seul lien, qui crée autant de comptes qu’il a d’utilisations.",
+  "One link for several people. Each use creates one account.": "Un seul lien pour plusieurs personnes. Chaque utilisation crée un compte.",
   "Online": "En ligne",
   "Open documents": "Documents ouverts",
   "Other": "Autre",

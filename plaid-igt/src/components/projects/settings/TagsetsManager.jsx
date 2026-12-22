@@ -371,9 +371,9 @@ export const TagsetsManager = ({
           <div key={name} className="overflow-hidden rounded-md border">
             <div className="flex items-center gap-2 px-3 py-2">
               <Button
-                size="icon"
                 variant="ghost"
-                className="h-7 w-7 shrink-0"
+                className="h-7 shrink-0 gap-2 px-1.5 font-medium"
+                aria-expanded={isOpen}
                 onClick={() => {
                   setOpenName(isOpen ? null : name);
                   setValueQuery('');
@@ -387,8 +387,8 @@ export const TagsetsManager = ({
                 ) : (
                   <ChevronRight className="h-4 w-4" />
                 )}
+                {name}
               </Button>
-              <span className="font-medium">{name}</span>
               <Badge variant="secondary" className={MODES_UI[ts.mode].badge}>
                 {MODES_UI[ts.mode].label()}
               </Badge>
@@ -409,6 +409,7 @@ export const TagsetsManager = ({
                 className="ml-auto h-7 w-7 text-muted-foreground hover:text-destructive"
                 onClick={() => setPendingDelete(name)}
                 title={t('Delete tagset')}
+                aria-label={t('Delete tagset {name}', { name })}
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </Button>
@@ -506,18 +507,20 @@ export const TagsetsManager = ({
                     </Notice>
                   )}
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {tx('<mono>{sample}</mono> is checked as {parts}', {
-                      sample: SAMPLE,
-                      mono,
-                      parts: preview.map((p, i) => (
-                        <span key={i}>
-                          {i > 0 && ' + '}
-                          <span className="rounded-sm bg-background px-1 font-mono">
-                            {p.text || t('(empty)')}
-                          </span>
-                        </span>
-                      )),
-                    })}
+                    {preview.length > 1
+                      ? tx('<mono>{sample}</mono> is checked as {parts}', {
+                          sample: SAMPLE,
+                          mono,
+                          parts: preview.map((p, i) => (
+                            <span key={i}>
+                              {i > 0 && ' + '}
+                              <span className="rounded-sm bg-background px-1 font-mono">
+                                {p.text || t('(empty)')}
+                              </span>
+                            </span>
+                          )),
+                        })
+                      : tx('<mono>{sample}</mono> is checked as one tag', { sample: SAMPLE, mono })}
                   </p>
                 </div>
 

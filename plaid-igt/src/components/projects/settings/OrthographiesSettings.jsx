@@ -119,7 +119,7 @@ export const OrthographiesSettings = ({ project, client, onProjectUpdate }) => {
           IGT_NAMESPACE,
           'orthographies',
           nonBaselineOrthographies,
-          undefined,
+          'Change the orthographies',
           { expected },
         );
         return nonBaselineOrthographies;

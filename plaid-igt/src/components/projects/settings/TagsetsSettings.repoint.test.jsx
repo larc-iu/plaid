@@ -44,6 +44,7 @@ describe('the project tagsets section', () => {
       spanLayers: { setConfig: async () => {}, setConstraints: async () => {} },
       // A batch lands whole or not at all.
       batches: 0,
+      withOperation: async (_label, fn) => fn(),
       async batched(fn) {
         this.batches += 1;
         const saved = structuredClone(server.config);
@@ -109,6 +110,7 @@ describe('the project tagsets section', () => {
       spanLayers: { setConfig: async () => {}, setConstraints: async () => {} },
       // A batch queues its writes and sends them in turn on submit, a refusal
       // refusing the batch.
+      withOperation: async (_label, fn) => fn(),
       async batched(fn) {
         const ops = [];
         const queue = (bundle) =>

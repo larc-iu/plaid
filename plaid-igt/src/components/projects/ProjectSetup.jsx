@@ -5,6 +5,7 @@ import { Info, Layers, FileText, Languages, List, BookOpen, Check } from 'lucide
 import { Button } from '@ui/components/ui/button';
 import { cn } from '@ui/lib/utils';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
+import { useUnsavedGuard } from '@ui/hooks/useUnsavedDraft.js';
 import { Breadcrumb } from '@ui/components/shared/Breadcrumb.jsx';
 
 // Step components
@@ -139,21 +140,15 @@ export const ProjectSetup = () => {
   const currentStepData = steps[currentStep];
   const StepComponent = currentStepData.component;
 
-  const handleNext = () => {
-    if (currentStep < steps.length - 1) {
-      setCurrentStep(currentStep + 1);
-    }
+  // Every way off a step goes through here: a name typed into a step's Add box
+  // and not added goes with the step, so leaving asks first.
+  const guardLeaving = useUnsavedGuard();
+  const goToStep = async (index) => {
+    if (index < 0 || index >= steps.length || !(await guardLeaving())) return;
+    setCurrentStep(index);
   };
-
-  const handlePrevious = () => {
-    if (currentStep > 0) {
-      setCurrentStep(currentStep - 1);
-    }
-  };
-
-  const handleStepClick = (stepIndex) => {
-    setCurrentStep(stepIndex);
-  };
+  const handleNext = () => goToStep(currentStep + 1);
+  const handlePrevious = () => goToStep(currentStep - 1);
 
   const updateSetupData = (stepKey, data) => {
     setSetupData((prev) => ({
@@ -230,7 +225,7 @@ export const ProjectSetup = () => {
                       <button
                         type="button"
                         disabled={!done}
-                        onClick={() => handleStepClick(index)}
+                        onClick={() => goToStep(index)}
                         className={cn(
                           'flex items-center gap-2 text-left',
                           done ? 'cursor-pointer hover:underline' : 'cursor-default',
@@ -279,7 +274,7 @@ export const ProjectSetup = () => {
                     }
                     setupData={setupData}
                     onNext={() => {
-                      if (currentStep < steps.length - 1 && isCurrentStepValid()) handleNext();
+                      if (isCurrentStepValid()) handleNext();
                     }}
                     isNewProject={isNewProject}
                     projectId={projectId}

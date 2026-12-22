@@ -159,6 +159,7 @@ const CORE_SHAPES = [
   [`Update document ${ID}`, 'Update document'],
   ['Copy "Notes" as "Notes 2"', 'Copy "Notes" as "Notes 2"'],
   [`Delete document ${ID}`, 'Delete document'],
+  [`Delete document "Notes" (${ID})`, 'Delete document "Notes"'],
   [
     'Rename document "a" to "a 2": another document of the project had the same name',
     'Rename document "a" to "a 2": another document of the project had the same name',

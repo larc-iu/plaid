@@ -12,6 +12,7 @@ import { useListManager } from './useListManager';
 import { t, tx } from '@ui/lib/i18n.js';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { isEnter } from '@ui/lib/chords.js';
+import { useUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 
 // The Baseline is first, and cannot be moved or removed. Its row is marked by
 // `isBaseline`, never by its name: an orthography may be called Baseline too.
@@ -52,6 +53,10 @@ export const OrthographiesManager = ({
     autoSaveDefaults,
   });
   const [newOrthographyName, setNewOrthographyName] = useState('');
+  // Typed and not added: leaving the screen or the setup step asks first.
+  useUnsavedDraft(newOrthographyName.trim() ? 'The name you have typed' : null, null, {
+    one: t('The name you have typed is not saved. Leaving loses it.'),
+  });
   const nameId = useId();
   // { name, count } — count: undefined while counting, null if unknown.
   const [pendingDelete, setPendingDelete] = useState(null);
