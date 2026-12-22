@@ -1423,7 +1423,7 @@ A handle whose search was deleted or has no count stays as typed, in red, and is
 
 **Mark as checked** records that you have checked a claim, with the date.
 When the text or a search's pattern or role is edited, or a search is added or deleted, the claim says **Changed since checked** and lists what was edited, such as "q2: pattern edited".
-It counts as checked again only after another **Mark as checked**.
+It counts as checked again after another **Mark as checked**, or when the edit is undone.
 A count that is no longer the same is not a change, and neither is an edited argument or label.
 **Remove check** is in the claim's menu.
 
