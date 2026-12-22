@@ -1,6 +1,8 @@
 // A new segment's text stands apart from the text beside it: a space on each
 // side it would touch other text, none where whitespace is there already (a
-// line break included). Against test/segmentServer.js.
+// line break included). Where the new text is a sentence of its own, the space is
+// a line break, so the Baseline tab has a line per sentence. Against
+// test/segmentServer.js.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildRawDoc, resetIds, makeIgtDoc } from './test-helpers.js';
 import { segmentServer } from '../test/segmentServer.js';
@@ -65,5 +67,18 @@ describe("a new segment's text", () => {
     await open(server).createAlignment({ text: 'two', timeBegin: 2, timeEnd: 3 });
     expect(server.body).toBe('one two three');
     expect(segmentTexts(server)).toEqual(['one', 'two', 'three']);
+  });
+
+  it('stands on a line of its own where it is a sentence of its own', async () => {
+    const server = segmentServer(
+      buildRawDoc({ body: '', words: [], morphemes: [], sentences: [] }),
+    );
+    const doc = open(server);
+    await doc.createAlignment({ text: 'two', timeBegin: 2, timeEnd: 3 });
+    await doc.createAlignment({ text: 'four', timeBegin: 6, timeEnd: 7 });
+    await doc.createAlignment({ text: 'one', timeBegin: 0, timeEnd: 1 });
+    await doc.createAlignment({ text: 'three', timeBegin: 4, timeEnd: 5 });
+    expect(server.body).toBe('one\ntwo\nthree\nfour');
+    expect(segmentTexts(server)).toEqual(['one', 'two', 'three', 'four']);
   });
 });

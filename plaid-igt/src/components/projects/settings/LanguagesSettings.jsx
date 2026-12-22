@@ -170,7 +170,7 @@ const LanguageGroup = ({
         elsewhere={theirs('name')}
         label={t('Name')}
         value={lang.name}
-        placeholder={t('e.g. {address}', { address: example.name })}
+        placeholder={t('e.g. {example}', { example: example.name })}
         onChange={(v) => set({ name: v })}
       />
       <div className="grid grid-cols-3 gap-3">
@@ -179,7 +179,7 @@ const LanguageGroup = ({
           elsewhere={theirs('tag')}
           label={t('Writing system tag')}
           value={lang.tag}
-          placeholder={t('e.g. {address}', { address: example.tag })}
+          placeholder={t('e.g. {example}', { example: example.tag })}
           hint={t('A tag is letters and hyphens, like lez or qaa-x-lezgi.')}
           invalid={lang.tag !== '' && !isLangTag(lang.tag)}
           onChange={(v) => set({ tag: v.trim() })}
@@ -189,7 +189,7 @@ const LanguageGroup = ({
           elsewhere={theirs('glottocode')}
           label="Glottocode" // i18n-ignore: a proper name
           value={lang.glottocode}
-          placeholder={t('e.g. {address}', { address: example.glottocode })}
+          placeholder={t('e.g. {example}', { example: example.glottocode })}
           hint={t('Glottocodes look like lezg1247 (four letters, four digits).')}
           invalid={lang.glottocode !== '' && !GLOTTOCODE_RE.test(lang.glottocode)}
           onChange={(v) => set({ glottocode: v.trim() })}
@@ -201,7 +201,7 @@ const LanguageGroup = ({
           elsewhere={theirs('iso639P3')}
           label="ISO 639-3" // i18n-ignore: a standard's name
           value={lang.iso639P3}
-          placeholder={t('e.g. {address}', { address: example.iso })}
+          placeholder={t('e.g. {example}', { example: example.iso })}
           hint={t('ISO 639-3 codes are three letters.')}
           invalid={lang.iso639P3 !== '' && !ISO_RE.test(lang.iso639P3)}
           onChange={(v) => set({ iso639P3: v.trim() })}
@@ -216,7 +216,7 @@ const LanguageGroup = ({
             elsewhere={theirs('latitude')}
             label={t('Latitude')}
             value={lang.latitude ?? ''}
-            placeholder={t('e.g. {address}', { address: '41.5' })}
+            placeholder={t('e.g. {example}', { example: '41.5' })}
             hint={t('Latitude is a number from -90 to 90.')}
             invalid={!coordinateOk(lang.latitude, LIMITS.latitude)}
             onChange={(v) => set({ latitude: v })}
@@ -226,7 +226,7 @@ const LanguageGroup = ({
             elsewhere={theirs('longitude')}
             label={t('Longitude')}
             value={lang.longitude ?? ''}
-            placeholder={t('e.g. {address}', { address: '48.0' })}
+            placeholder={t('e.g. {example}', { example: '48.0' })}
             hint={t('Longitude is a number from -180 to 180.')}
             invalid={!coordinateOk(lang.longitude, LIMITS.longitude)}
             onChange={(v) => set({ longitude: v })}

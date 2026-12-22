@@ -37,7 +37,7 @@ import { notifyError, notifyWarning } from '@/utils/feedback';
 import { PLAYBACK_RATE_STEP } from './useMediaOperations';
 import { useDocumentCtx, useUnsavedDraft } from '../contexts/DocumentContext.jsx';
 import { useDocumentModel } from '@ui/domain/useDocumentModel.js';
-import { formatTime } from './formatTime.js';
+import { formatTime } from '@/domain/media/formatTime.js';
 import { MIN_SEGMENT, mayOverlap, rangeProblem } from '../../../domain/alignmentTimes.js';
 import { allAsLabelled } from '../../../domain/placeholderSpeakers.js';
 import { TimecodeField } from './TimecodeField.jsx';
@@ -205,6 +205,9 @@ const autoGrow = (el) => {
 // The cell engine's outcomes that leave a row's edit waiting to be sent
 // again (Enter keeps yours, or taken up again by the row).
 const WAITS_TO_RESEND = new Set(['conflict', 'takenUp', 'putBack']);
+
+// What a row's save answers when its question was answered Cancel.
+const CANCELLED = 'cancelled';
 
 // Whether a Save anyway given for `answer` covers saving `text` now with
 // `loss`: the same text, and no count above the one asked about.
@@ -425,6 +428,15 @@ const TimeText = ({ which, label, time, shortcut }) => (
   </span>
 );
 
+// A long transcript keeps a row drawn while it holds what only the row has:
+// typing not saved, or a question asked. `onKeep` is the list's.
+const useKeptDrawn = (id, keep, onKeep) =>
+  useEffect(() => {
+    if (!keep || !onKeep) return undefined;
+    onKeep(id, true);
+    return () => onKeep(id, false);
+  }, [id, keep, onKeep]);
+
 const SegmentRow = memo(function SegmentRow({
   segmentId,
   metadata,
@@ -445,7 +457,7 @@ const SegmentRow = memo(function SegmentRow({
   onAdvance,
   onStep,
   onDelete,
-  onAsking,
+  onKeep,
   onSplit,
   onMerge,
   lossFor,
@@ -468,13 +480,6 @@ const SegmentRow = memo(function SegmentRow({
   // its text, since a segment is its utterance. An annotated one asks whether
   // the text goes too, the same gate a word gets on the Tokenize tab.
   const [askText, setAskText] = useState(null);
-  // A long transcript keeps the row drawn while it asks.
-  const asking = !!askText;
-  useEffect(() => {
-    if (!asking || !onAsking) return undefined;
-    onAsking(segmentId, true);
-    return () => onAsking(segmentId, false);
-  }, [asking, segmentId, onAsking]);
   // The question asked by the delete key rather than the trash: 'open', then
   // 'chosen' once answered. Focus goes on to the next row after an answer,
   // and back to the text when the question is closed unanswered.
@@ -486,11 +491,15 @@ const SegmentRow = memo(function SegmentRow({
   const [draft, setDraftState] = useState(text);
   const [speaker, setSpeakerState] = useState(storedSpeaker);
   const [dirty, setDirtyState] = useState(false);
+  useKeptDrawn(segmentId, dirty || !!askText, onKeep);
   const draftRef = useRef(text);
   const speakerRef = useRef(storedSpeaker);
   const dirtyRef = useRef(false);
   const textRef = useRef(null);
   const inFlight = useRef(null);
+  // The text stored now, for a save answered after its question was open.
+  const textNow = useRef(text);
+  textNow.current = text;
   // Whether the text box has focus, and whether anything was typed into it
   // since it took focus, for the cell engine.
   const editingRef = useRef(false);
@@ -588,6 +597,13 @@ const SegmentRow = memo(function SegmentRow({
         saved: taken?.saved,
         what: `Segment ${index + 1} text`,
       });
+      // Cancelled: the row shows what is stored again, and the list keeps the
+      // typing under Not saved.
+      if (ok === CANCELLED) {
+        setDraft(textNow.current);
+        setDirty(false);
+        return false;
+      }
       // On failure the typing stays in the row; the document has already toasted why.
       if (ok) setDirty(false);
       return ok;
@@ -951,6 +967,7 @@ const ProposalRow = memo(function ProposalRow({
   onAdvance,
   onStep,
   onDiscard,
+  onKeep,
   onPlayToggle,
   onReshape,
   registerText,
@@ -978,7 +995,14 @@ const ProposalRow = memo(function ProposalRow({
   const draftRef = useRef('');
   const speakerRef = useRef(speaker);
   const inFlight = useRef(null);
+  // A ref, read by the saves, and state, for the list, as in NewSegmentRow.
   const speakerTyped = useRef(false);
+  const [speakerHeld, setSpeakerHeld] = useState(false);
+  const setTyped = (typed) => {
+    speakerTyped.current = typed;
+    setSpeakerHeld(typed);
+  };
+  useKeptDrawn(proposal.id, draft !== '' || speakerHeld, onKeep);
 
   const setDraft = (value) => {
     draftRef.current = value;
@@ -1021,7 +1045,7 @@ const ProposalRow = memo(function ProposalRow({
       if (ok) {
         setStickySpeaker(documentId, speakerRef.current);
         setDraft('');
-        speakerTyped.current = false;
+        setTyped(false);
         setSpeaker(own ? proposal.speaker || '' : speakerRef.current);
       }
       return ok;
@@ -1134,7 +1158,7 @@ const ProposalRow = memo(function ProposalRow({
         autoComplete="off"
         className="h-8 text-xs"
         onChange={(e) => {
-          speakerTyped.current = true;
+          setTyped(true);
           setSpeaker(e.target.value);
         }}
         onKeyDown={onKeyDown}
@@ -1263,7 +1287,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
   const canAlign = available.text.trim().length > 0;
   const aligning = mode === 'align' && canAlign;
   const pickedText = aligning && picked ? available.text.slice(picked.start, picked.end) : '';
-  const canCreate = ready && !saving && (aligning ? !!picked : draft.trim().length > 0);
+  const holdsText = aligning ? !!picked : draft.trim().length > 0;
   // Only Enter saves this row, so what it holds is asked about on every way
   // out, as Baseline's edit box is.
   useUnsavedDraft(draft.trim() ? 'The new segment you have typed' : null, null, {
@@ -1340,7 +1364,6 @@ const NewSegmentRow = memo(function NewSegmentRow({
       // drawing the row as if it had the focus.
       const hadCaret = ref.current && ref.current === document.activeElement;
       leaveAlign();
-      if (stretch) onClearStretch?.();
       if (hadCaret) requestAnimationFrame(() => ref.current?.focus({ preventScroll: true }));
     } finally {
       setSaving(false);
@@ -1348,7 +1371,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
   };
 
   // Over a stretch marked on the timeline: the row empties once the segment
-  // shows, and keeps the text and the stretch when it is refused.
+  // shows (selected then in the stretch's place), and keeps the text and the stretch when it is refused.
   const submitStretch = async () => {
     const text = draft.trim();
     const sp = speaker.trim();
@@ -1364,7 +1387,6 @@ const NewSegmentRow = memo(function NewSegmentRow({
       if (sp || speakerTyped.current) setStickySpeaker(documentId, sp);
       setTyped(false);
       if (draftNow.current === draft) setDraft('');
-      onClearStretch?.();
     } finally {
       setSaving(false);
     }
@@ -1376,14 +1398,23 @@ const NewSegmentRow = memo(function NewSegmentRow({
   // before the first was refused both come back, in order: the second is not
   // sent once the first fails.
   const submit = async () => {
-    if (!canCreate) return;
-    if (aligning) return submitAlign();
-    if (stretch) return submitStretch();
-    const text = draft.trim();
+    if (saving || !holdsText) return;
     // `currentTime` is the displayed clock, which redraws a few times a
     // second; the recording's own clock is the one that gets saved. While
     // playing it can only be ahead of the display, never behind `prevEnd`.
     const exact = readCurrentTime?.();
+    // Playback has not passed the row's start, so there is no segment to
+    // make: the text stays, and Enter says why.
+    if (!ready && !(exact > prevEnd + MIN_SEGMENT)) {
+      notifyError(
+        t('Playback must be past {time}.', { time: formatTime(prevEnd) }),
+        t('Segment not saved'),
+      );
+      return;
+    }
+    if (aligning) return submitAlign();
+    if (stretch) return submitStretch();
+    const text = draft.trim();
     setDraft('');
     setTyped(false);
     setStickySpeaker(documentId, speaker);
@@ -1405,7 +1436,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
     // A key pressed while an input method composes is the input method's.
     if (isImeKey(e)) return;
     if (isPlayChord(e)) {
-      if (playKeyPressed(e)) onToggle();
+      if (playKeyPressed(e)) onToggle(prevEnd);
     } else if (isEnter(e)) {
       e.preventDefault();
       submit();
@@ -1602,16 +1633,10 @@ export const TranscriptList = memo(function TranscriptList({
   // The body spread into code points once, and every row's text cut from
   // that: `cpSlice` per row spread the whole body once per row.
   const sliceBody = useMemo(() => cpSlicer(body), [body]);
-  const {
-    clock,
-    isPlaying,
-    playingSelection,
-    selection,
-    segmentFocusRequest,
-    // The rows draw before the recording has loaded, and their play waits for
-    // it, as the player's transport does.
-    mediaReady: canPlay = false,
-  } = mediaOps;
+  const { clock, isPlaying, playingSelection, selection, segmentFocusRequest } = mediaOps;
+  // The rows draw before the recording has loaded, and their play waits for
+  // it, as the player's Play does.
+  const canPlay = !!(mediaOps.mediaReady || mediaOps.mediaSwapping);
   const readCurrentTime = useCallback(() => opsRef.current.getCurrentTime?.() ?? null, []);
 
   // Speech detection's proposals sit in this list among the real segments, in
@@ -1647,10 +1672,11 @@ export const TranscriptList = memo(function TranscriptList({
 
   // A long transcript draws only the rows near the view of its scroll box,
   // with a block of the right height for the rest (rowWindow.js). The row
-  // last entered, the one selected, the one whose times are open, the one
-  // asking before a delete, and one being scrolled to or moved into are
-  // drawn wherever they are, so what is typed, a question asked, or the
-  // timeline's buttons keep their row.
+  // last entered with the rows beside it, the one selected, the one whose
+  // times are open, those holding typing not saved or asking before a delete,
+  // and one being scrolled to or moved into are drawn wherever they are, so
+  // what is typed, a question asked, or the timeline's buttons keep their
+  // row, and Tab goes to the row beside.
   const windowed = rows.length > WINDOW_FROM;
   const indexOfId = useMemo(() => {
     const at = new Map();
@@ -1743,10 +1769,10 @@ export const TranscriptList = memo(function TranscriptList({
   });
   const [held, setHeld] = useState(null);
   const [forced, setForced] = useState(null);
-  // The row whose delete question is open.
-  const [asking, setAsking] = useState(null);
-  const handleAsking = useCallback(
-    (id, open) => setAsking((was) => (open ? id : was === id ? null : was)),
+  // The rows holding typing not saved, or a delete question (useKeptDrawn).
+  const [kept, setKept] = useState(EMPTY);
+  const handleKeep = useCallback(
+    (id, keep) => setKept((was) => (keep ? [...was, id] : was.filter((k) => k !== id))),
     [],
   );
 
@@ -2078,7 +2104,7 @@ export const TranscriptList = memo(function TranscriptList({
         if (loses) {
           const times = { timeBegin: timeBeginOf(token), timeEnd: timeEndOf(token) };
           const yes = await confirm({
-            title: t('Save segment text?'),
+            title: t('Save text of segment at {time}?', { time: formatTime(times.timeBegin) }),
             description: loses,
             confirmLabel: t('Save anyway'),
             destructive: true,
@@ -2087,15 +2113,27 @@ export const TranscriptList = memo(function TranscriptList({
           // question was open is not written back.
           token = doc.alignmentTokens.find((tok) => tok.id === id);
           if (!yes || !token) {
-            // A row no longer on screen (the person left the tab, or another
-            // question answered this one) keeps its typing under Not saved.
+            // The row goes back to the text stored, and what was typed is
+            // listed under Not saved, so no row shows text that is not stored
+            // and leaving the row asks nothing again. A row no longer on
+            // screen (the person left the tab, or another question answered
+            // this one) has no list beside it, so it is said too.
+            const at = token ? { timeBegin: timeBeginOf(token), timeEnd: timeEndOf(token) } : times;
+            doc.keepUnsavedRow({ typed: text, ...at });
             if (!textRefs.current.get(id)?.isConnected) {
-              doc.keepUnsavedRow({
-                typed: text,
-                ...(token ? { timeBegin: timeBeginOf(token), timeEnd: timeEndOf(token) } : times),
-              });
+              notifyWarning(
+                t('Not saved, {from} to {to}: {typed}', {
+                  from: formatTime(at.timeBegin),
+                  to: formatTime(at.timeEnd),
+                  typed: text,
+                }),
+              );
             }
-            return false;
+            // A speaker typed with the text is no part of the question.
+            if (token && speaker !== (token.metadata?.speaker || '')) {
+              doc.updateAlignmentSpeaker(id, speaker);
+            }
+            return CANCELLED;
           }
           answered.current.set(id, { text, loss });
           storedText = cpSlice(doc.body || '', token.begin, token.end);
@@ -2182,7 +2220,28 @@ export const TranscriptList = memo(function TranscriptList({
   // becomes a segment by exactly the path a hand-drawn one does, and the
   // proposal then falls out of the list because a real segment now covers that
   // stretch of time.
-  const handleCreate = useCallback((args) => doc.createAlignment(args), [doc]);
+  //
+  // The New segment row's: the segment it makes is selected as it shows, which
+  // brings its row into view (below), moves the timeline's buttons to it from
+  // the segment selected before, and lets the stretch marked for it go.
+  const selectMade = useCallback(
+    (write) => {
+      const had = new Set((doc.alignmentTokens || []).map((tok) => tok.id));
+      const saving = write();
+      const made = (doc.alignmentTokens || []).find((tok) => !had.has(tok.id));
+      if (made) opsRef.current.setSelection(segmentSelection(made));
+      return saving;
+    },
+    [doc],
+  );
+  const handleCreate = useCallback(
+    (args) => selectMade(() => doc.createAlignment(args)),
+    [doc, selectMade],
+  );
+  const handleMake = useCallback(
+    (args) => shownOrRefused(doc, () => selectMade(() => doc.createAlignment(args))),
+    [doc, selectMade],
+  );
   // A proposal typed into is gone once its segment shows, so its row moves on
   // then. The new-segment row stays, and waits for the answer only to put
   // refused text back.
@@ -2193,8 +2252,8 @@ export const TranscriptList = memo(function TranscriptList({
   // The new-segment row's Existing text: words of the baseline not yet in a
   // segment become one, over the row's stretch of time.
   const handleAlign = useCallback(
-    (args) => shownOrRefused(doc, () => doc.alignBaseline(args)),
-    [doc],
+    (args) => shownOrRefused(doc, () => selectMade(() => doc.alignBaseline(args))),
+    [doc, selectMade],
   );
   // The baseline text a segment starting at `time` may take: whatever lies
   // between the segments that start before it and those that start after.
@@ -2488,14 +2547,20 @@ export const TranscriptList = memo(function TranscriptList({
 
   // Shift+Space in the New segment row pauses whatever plays. Paused, it
   // plays the stretch marked on the timeline on from where playback is, as a
-  // segment's row does (REV M1), and with none the whole recording, from
-  // where it is.
-  const handleToggleFree = useCallback(() => {
+  // segment's row does (REV M1), and with none the recording, from where it
+  // is, or from the row's start (`from`) when playback is before that. A row
+  // that starts at the recording's end has nothing to play from there.
+  const handleToggleFree = useCallback((from) => {
     const ops = opsRef.current;
     const sel = ops.selection;
     if (ops.playingNow()) ops.pausePlayback();
     else if (sel?.free) ops.playRangeFromHere({ start: sel.start, end: sel.end });
-    else ops.togglePlayback();
+    else {
+      const at = ops.getCurrentTime?.();
+      const before = Number.isFinite(at) && at < from;
+      if (before && from + MIN_SEGMENT < ops.duration) ops.seekBy(from - at);
+      ops.togglePlayback();
+    }
   }, []);
 
   // The row of the segment or proposal selected, by its id: one picked on
@@ -2537,10 +2602,12 @@ export const TranscriptList = memo(function TranscriptList({
   // what a frame of playback cost.
   // A long transcript's rows are those of the window and the pinned ones, in
   // order, with a block standing in for each run of rows left out.
-  const pinKey = [held, forced, selectedId, timeEdit?.id, asking].map((id) => id ?? '').join('\n');
+  const pinKey = [held, forced, selectedId, timeEdit?.id, ...kept].map((id) => id ?? '').join('\n');
   const plan = useMemo(() => {
     if (!windowed) return null;
     const pins = pinKey.split('\n').map((id) => (id ? (indexOfId.get(settledId(id)) ?? -1) : -1));
+    // The browser's Tab goes to the next box in the page.
+    if (pins[0] >= 0) pins.push(pins[0] - 1, pins[0] + 1);
     return planOf(rows.length, range.start, range.end, pins);
   }, [windowed, rows.length, range, indexOfId, pinKey]);
   const rowElements = useMemo(() => {
@@ -2569,7 +2636,7 @@ export const TranscriptList = memo(function TranscriptList({
           onAdvance={handleAdvance}
           onStep={handleStep}
           onDelete={handleDelete}
-          onAsking={handleAsking}
+          onKeep={handleKeep}
           registerRemove={registerRemove}
           registerReshape={registerReshape}
           onSplit={handleSplit}
@@ -2594,6 +2661,7 @@ export const TranscriptList = memo(function TranscriptList({
           onAdvance={handleAdvance}
           onStep={handleStep}
           onDiscard={handleDiscardProposal}
+          onKeep={handleKeep}
           registerRemove={registerRemove}
           registerReshape={registerReshape}
           onPlayToggle={handlePlayToggleProposal}
@@ -2637,7 +2705,7 @@ export const TranscriptList = memo(function TranscriptList({
     handleStep,
     rowsNow,
     handleDelete,
-    handleAsking,
+    handleKeep,
     handleSplit,
     handleMerge,
     lossFor,
@@ -2827,7 +2895,7 @@ export const TranscriptList = memo(function TranscriptList({
             playing={isPlaying}
             readCurrentTime={readCurrentTime}
             onCreate={handleCreate}
-            onMake={handleAccept}
+            onMake={handleMake}
             onAlign={handleAlign}
             availableAt={availableAt}
             stretch={stretch}

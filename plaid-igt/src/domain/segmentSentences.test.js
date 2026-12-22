@@ -115,7 +115,7 @@ describe('a new segment on a document with sentences', () => {
     // Shown at once, before the server answers.
     expect(sentencesOf(doc._raw)).toEqual([
       { text: 'Alpha one. ', tr: ['T-one'] },
-      { text: 'Beta two. ', tr: ['T-two'] },
+      { text: 'Beta two.\n', tr: ['T-two'] },
       { text: 'Gamma', tr: [] },
     ]);
     await idle(doc);
@@ -160,7 +160,7 @@ describe('a new segment on a document with sentences', () => {
     expect(await doc.createAlignment({ text: 'Mid', timeBegin: 3, timeEnd: 4 })).toBe(true);
     await idle(doc);
     expect(sentencesOf(server.stored)).toEqual([
-      { text: 'Alpha one. ', tr: ['T-one'] },
+      { text: 'Alpha one.\n', tr: ['T-one'] },
       { text: 'Mid ', tr: [] },
       { text: 'Beta two.', tr: ['T-two'] },
     ]);
@@ -174,12 +174,12 @@ describe('a new segment on a document with sentences', () => {
     const doc = open(server);
     expect(await doc.createAlignment({ text: 'Zero', timeBegin: 0, timeEnd: 0.5 })).toBe(true);
     expect(sentencesOf(doc._raw)).toEqual([
-      { text: 'Zero ', tr: [] },
+      { text: 'Zero\n', tr: [] },
       { text: 'Alpha one. ', tr: ['T-one'] },
       { text: 'Beta two.', tr: ['T-two'] },
     ]);
     await idle(doc);
-    expect(server.body).toBe('Zero Alpha one. Beta two.');
+    expect(server.body).toBe('Zero\nAlpha one. Beta two.');
     expect(sentencesOf(server.stored)).toEqual(sentencesOf(doc._raw));
     const [cut] = server.sent[0].ops.filter((o) => o.kind === 'tokens.split').map((o) => o.args);
     expect(cut.slice(0, 2)).toEqual(['s-1', 5]);
@@ -264,11 +264,11 @@ describe('a new segment on a document with no sentences', () => {
     await doc.createAlignment({ text: 'one', timeBegin: 0, timeEnd: 1 });
     await doc.createAlignment({ text: 'one and a half', timeBegin: 1.2, timeEnd: 1.8 });
     await idle(doc);
-    expect(server.body).toBe('one one and a half two three');
+    expect(server.body).toBe('one\none and a half\ntwo\nthree');
     expect(sentencesOf(server.stored).map((s) => s.text)).toEqual([
-      'one ',
-      'one and a half ',
-      'two ',
+      'one\n',
+      'one and a half\n',
+      'two\n',
       'three',
     ]);
     consistent(server, doc);
@@ -282,8 +282,8 @@ describe('a new segment on a document with no sentences', () => {
     const doc = open(server);
     await doc.createAlignment({ text: 'new', timeBegin: 0, timeEnd: 1 });
     await idle(doc);
-    expect(server.body).toBe('old words new');
-    expect(sentencesOf(server.stored).map((s) => s.text)).toEqual(['old words ', 'new']);
+    expect(server.body).toBe('old words\nnew');
+    expect(sentencesOf(server.stored).map((s) => s.text)).toEqual(['old words\n', 'new']);
     // One bulk create of the whole partition.
     const create = server.sent[0].ops.find((o) => o.kind === 'tokens.bulkCreate').args[0];
     expect(create.map((s) => [s.begin, s.end])).toEqual([
@@ -346,10 +346,10 @@ describe('refusals, resends and two people', () => {
     const shownIds = sentL(doc._raw).tokens.map((t) => t.id);
     await idle(doc);
     expect(server.answers()).toEqual([409, 200]);
-    expect(server.body).toBe('Alpha! one. Beta two. Gamma');
+    expect(server.body).toBe('Alpha! one. Beta two.\nGamma');
     expect(sentencesOf(server.stored).map((s) => s.text)).toEqual([
       'Alpha! one. ',
-      'Beta two. ',
+      'Beta two.\n',
       'Gamma',
     ]);
     expect(sentL(server.stored).tokens.map((t) => t.id)).toEqual(shownIds);
@@ -377,11 +377,11 @@ describe('refusals, resends and two people', () => {
     expect(await b).toBe(true);
     await idle(mine);
     await idle(theirs);
-    expect(server.body).toBe('Alpha one. Mid Beta two. Gamma');
+    expect(server.body).toBe('Alpha one.\nMid Beta two.\nGamma');
     expect(sentencesOf(server.stored)).toEqual([
-      { text: 'Alpha one. ', tr: ['T-one'] },
+      { text: 'Alpha one.\n', tr: ['T-one'] },
       { text: 'Mid ', tr: [] },
-      { text: 'Beta two. ', tr: ['T-two'] },
+      { text: 'Beta two.\n', tr: ['T-two'] },
       { text: 'Gamma', tr: [] },
     ]);
     // Each page, read again, shows what is stored.

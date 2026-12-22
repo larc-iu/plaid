@@ -171,4 +171,11 @@ test('each new segment is a sentence of its own, and split and merge take the se
   s = await stored();
   expect(s.sentences).toEqual(s.segments);
   expect(await analyzed(page)).toBe(6);
+  // A line per sentence on the Baseline tab, as an import gives.
+  expect(s.body).toBe('uno\ndos tres\ncuatro\ncinco\nseis\nsiete');
+  await openTab(page, 'baseline');
+  await expect(page.locator('p.whitespace-pre-wrap').first()).toHaveText(
+    /^uno\ndos tres\ncuatro\ncinco\nseis\nsiete$/,
+    { timeout: 20000 },
+  );
 });

@@ -11,7 +11,7 @@ import {
 import { cn } from '@ui/lib/utils';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { Play, Pause, Rewind, FastForward, Volume2, Trash2, Repeat } from 'lucide-react';
-import { formatTime } from './formatTime.js';
+import { formatTime } from '@/domain/media/formatTime.js';
 import { MediaHelpPopover } from './MediaHelp.jsx';
 import { ChannelList } from './ChannelList.jsx';
 import { PLAYBACK_RATE_MIN, PLAYBACK_RATE_MAX, PLAYBACK_RATE_STEP } from './useMediaOperations.js';
@@ -85,6 +85,7 @@ export const MediaPlayer = memo(function MediaPlayer({
     handleVolumeChange: onVolumeChange,
     setMediaElement: onMediaElementReady,
     mediaReady: ready,
+    mediaSwapping: swapping = false,
     handleMediaLoaded: onMediaLoaded,
     handleSeek: onSeek,
     handleDeleteMedia: onDeleteMedia,
@@ -144,6 +145,9 @@ export const MediaPlayer = memo(function MediaPlayer({
   );
 
   const togglePlayback = async () => {
+    // While the element takes another source of the recording, the tab keeps
+    // what is asked for until it has loaded.
+    if (mediaOps.keepWhileSwapping?.()) return;
     if (mediaRef.current) {
       try {
         // The element, not `isPlaying`, which is drawn after its events.
@@ -307,7 +311,7 @@ export const MediaPlayer = memo(function MediaPlayer({
               size="icon"
               className="h-9 w-9 shrink-0 rounded-full"
               onClick={togglePlayback}
-              disabled={!ready}
+              disabled={!ready && !swapping}
               aria-label={isPlaying ? t('Pause') : t('Play')}
             >
               {isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}

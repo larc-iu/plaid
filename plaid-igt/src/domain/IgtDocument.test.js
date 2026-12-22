@@ -2189,7 +2189,7 @@ describe('document-level + alignment mutations (tabs now depend on these)', () =
     const doc = makeDoc({ raw });
     // Ana's second segment dragged back over Ana's first: refused, nothing written.
     expect(await doc.updateAlignmentBounds('a-2', { timeBegin: 1, timeEnd: 5 })).toBe(false);
-    expect(doc.error).toMatch(/previous segment ends at 2\.000 s/);
+    expect(doc.error).toMatch(/previous segment ends at 0:02\.000/);
     expect(kinds(doc.client)).not.toContain('tokens.patchMetadata');
     // Ben's segment dragged back over Ana's: cross-talk, allowed.
     expect(await doc.updateAlignmentBounds('a-3', { timeBegin: 4, timeEnd: 8 })).toBe(true);
@@ -2396,7 +2396,7 @@ describe('document-level + alignment mutations (tabs now depend on these)', () =
     const ok = await doc.createAlignment({ text: 'hi', timeBegin: 0, timeEnd: 1, speaker: 'Ana' });
     expect(ok).toBe(true);
     expect(kinds(doc.client)).not.toContain('documents.get');
-    expect(doc.body).toBe('the cat hi');
+    expect(doc.body).toBe('the cat\nhi');
     expect(doc.alignmentTokens).toHaveLength(1);
     const [a] = doc.alignmentTokens;
     expect(a.id).toMatch(/^tok-/); // the id the batch answered with, not a placeholder

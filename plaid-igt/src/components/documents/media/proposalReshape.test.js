@@ -167,7 +167,7 @@ describe('merging with the next row', () => {
     const b = prop(3, 4, { speaker: 'Ana' });
     expect(mergePlan([seg('s7', 0.5, 2.5, 'Ana')], [a, b], a.id)).toEqual({
       error:
-        'Overlaps the segment from 0.500 s to 2.500 s. Only segments with different speakers may overlap.',
+        'Overlaps the segment from 0:00.500 to 0:02.500. Only segments with different speakers may overlap.',
     });
   });
 

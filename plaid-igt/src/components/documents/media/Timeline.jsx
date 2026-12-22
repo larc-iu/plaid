@@ -13,7 +13,7 @@ import { useTimelineOperations, clampZoom, MIN_ZOOM, MAX_ZOOM } from './useTimel
 import { drawWaveform } from './useWaveform.js';
 import { TIMELINE_HEIGHT as TRACK_HEIGHT } from './waveform.js';
 import { WaveformPlaceholder } from './WaveformPlaceholder.jsx';
-import { formatTime } from './formatTime.js';
+import { formatTime } from '@/domain/media/formatTime.js';
 import { ribbonPlace } from './ribbonPlace.js';
 import { TimeRuler, RULER_BAND } from './TimeRuler.jsx';
 import { assignLanes } from '../../../domain/alignmentTimes.js';

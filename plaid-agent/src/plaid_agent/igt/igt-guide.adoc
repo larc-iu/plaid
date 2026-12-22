@@ -297,9 +297,11 @@ The options of a mix, and what happens to each kind of file, are in the referenc
 The transcript is a list of segments in time order, and it is built for typing what you hear.
 Play the recording, then type the utterance you just heard into the **New segment** row and press Enter.
 The new segment runs from the end of the previous one to wherever playback is when you save.
+With playback before the end of the previous one, **Shift+Space** in the row plays from there, and **Enter** saves nothing and says so.
 The row is under the transcript only while you are making a new segment: in a document with no segments or proposals yet, after a drag on the timeline, or after **Enter** in the last row.
 It goes when you leave it with nothing typed and no stretch marked on the timeline.
-It takes the speaker of the last segment made in this document since the page was loaded, so a run of turns by one speaker needs nothing more than Enter.
+The segment you save is selected, and its row comes into view.
+The row takes the speaker of the last segment made in this document since the page was loaded, so a run of turns by one speaker needs nothing more than Enter.
 
 Every segment is a row you can edit:
 
@@ -331,6 +333,7 @@ Merging a segment with a proposal next to it stretches the segment over the prop
 A change to a row's text is saved as it is on the Baseline tab (see <<_later_edits>>).
 The words in it keep their analysis unless all of a word's letters are replaced, and a segment whose exact text you replace keeps its times.
 A change that deletes annotations this way asks first, with counts.
+On **Cancel** the row shows the saved text again, and what you typed is listed above the rows, under **Not saved**, until you dismiss it.
 
 When someone else changed the same segment's text while you were editing it, the row shows their text with yours under it.
 **Enter** keeps yours, and **Esc** lets it go.
@@ -357,7 +360,7 @@ When its text carries annotations, it asks first:
 
 === Segments and sentences
 
-The text of a new segment, typed or filled into a proposal, is a sentence of its own, unless it lands inside a sentence.
+The text of a new segment, typed or filled into a proposal, is a sentence of its own on a new line of the baseline, unless it lands inside a sentence.
 If it lands at the end or the start of a sentence, that sentence is cut there, and the part with the older text keeps the sentence's translation.
 If it lands inside a sentence, with older text on both sides, the sentences stay as they are.
 A transcription service also makes each segment's text a sentence of its own.
@@ -2307,7 +2310,7 @@ Wherever it would open, it reads **This import did not finish. Delete it and imp
 == Exporting
 
 Exports are driven by **presets**.
-A preset fixes a format and which orthographies, fields, and options it includes, so the same export can be run again later, or by someone else.
+A preset holds a format and which orthographies, fields, and options it includes, so the same export can be run again later, or by someone else.
 
 Maintainers create presets on the project's **Export** tab.
 Anyone can run one from there or from a document's Export tab, on this document, selected documents, or the whole project.

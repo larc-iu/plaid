@@ -1,3 +1,4 @@
+import { formatTime } from '@/domain/media/formatTime.js';
 import { t } from '@ui/lib/i18n.js';
 import { MIN_SEGMENT, mayOverlap, overlapProblem } from '../../../domain/alignmentTimes.js';
 
@@ -222,7 +223,7 @@ export const mergePlan = (tokens, proposals, id) => {
     const problem = overlapProblem(
       tokens,
       { id: null, metadata: { ...times, speaker: merged.speaker ?? '' } },
-      { format: (s) => `${s.toFixed(3)} s` },
+      { format: formatTime },
     );
     if (problem) return { error: problem };
     return { kind: 'proposals', first, next: next.item, merged };

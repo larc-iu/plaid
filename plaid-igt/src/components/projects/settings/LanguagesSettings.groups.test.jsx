@@ -104,6 +104,20 @@ describe('LanguagesSettings', () => {
     );
     expect(examples.length).toBeGreaterThan(0);
     for (const e of examples) expect(e).toMatch(/^e\.g\. /);
+    // Each box has its own language's examples.
+    const example = (id) => view.container.querySelector(`#${id}`).getAttribute('placeholder');
+    expect(['name', 'tag', 'glottocode', 'iso'].map((k) => example(`obj-lang-${k}`))).toEqual([
+      'e.g. Lezgian',
+      'e.g. lez',
+      'e.g. lezg1247',
+      'e.g. lez',
+    ]);
+    expect(['name', 'tag', 'glottocode', 'iso'].map((k) => example(`meta-lang-${k}`))).toEqual([
+      'e.g. English',
+      'e.g. en',
+      'e.g. stan1293',
+      'e.g. eng',
+    ]);
     await view.unmount();
   });
 

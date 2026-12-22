@@ -37,7 +37,7 @@ export const ElanOptions = ({ options, layers, onChange }) => {
       />
       <CheckGroup
         title={t('Sentence fields')}
-        description={t('One Symbolic_Association tier per field, under Sentence.')}
+        description={t('One tier per field, under Sentence.')}
         names={layers.sentFields}
         selected={options.sentFields || []}
         onChange={(v) => set({ sentFields: v })}
@@ -47,7 +47,7 @@ export const ElanOptions = ({ options, layers, onChange }) => {
         {layers.hasMorphemes && (
           <Toggle
             label={t('Segment words into morphemes')}
-            description={t('Adds a Morph tier beneath Word, subdivided symbolically.')}
+            description={t('Adds a Morph tier under Word.')}
             checked={segmenting}
             onChange={(v) => set({ segmentMorphemes: v })}
           />
@@ -55,9 +55,7 @@ export const ElanOptions = ({ options, layers, onChange }) => {
         {layers.hasMorphemes && segmenting && (
           <Toggle
             label={t('Show affix markers on morphemes')}
-            description={t(
-              'Writes “-s” rather than “s”. Turn off for exact-form searching in ELAN.',
-            )}
+            description={t('Writes “-s” rather than “s”.')}
             checked={options.affixMarkers !== false}
             onChange={(v) => set({ affixMarkers: v })}
           />
@@ -72,7 +70,7 @@ export const ElanOptions = ({ options, layers, onChange }) => {
         />
         <Toggle
           label={t('Include media files')}
-          description={t('Bundles the audio or video beside the .eaf so its media link resolves.')}
+          description={t('Puts the audio or video beside the .eaf.')}
           checked={options.includeMedia !== false}
           onChange={(v) => set({ includeMedia: v })}
         />

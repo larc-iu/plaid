@@ -163,7 +163,7 @@ describe('a transcript of 5,000 segments', () => {
     // From far down the list back to the first row, drawn again for it.
     const scrollTo = scrollable(listOf(r.container));
     await r.step(() => scrollTo(48 * 4000));
-    expect(text(r.container, 1)).toBeNull();
+    expect(text(r.container, 2)).toBeNull();
     // The row typed in stays drawn, out of view.
     expect(document.activeElement).toBe(text(r.container, last + 2));
     await r.unmount();
@@ -289,6 +289,8 @@ describe('a long transcript row whose edit lost to another change', () => {
     });
     await drain();
     expect(noteOf(r.container, 2)).toBe('Yours: dos · Enter to keep yours');
+    // Out of the row beside it, which keeps it drawn.
+    await r.step(() => row(r.container, 6).focus());
     const scrollTo = scrollable(listOf(r.container));
     await r.step(() => scrollTo(48 * 250));
     expect(row(r.container, 2)).toBeNull();
@@ -337,6 +339,92 @@ describe('the rows drawn as the box scrolls', () => {
     expect(rows(r.container).length).toBeLessThan(60);
     expect(r.container.querySelector('[data-segment-id="s47"]')).toBe(before);
     expect(document.activeElement).toBe(text(r.container, 50));
+    await r.unmount();
+  });
+});
+
+describe('a row holding something not saved', () => {
+  const regions = (n, over = () => ({})) =>
+    Array.from({ length: n }, (_, i) => ({
+      id: `vad-${i}`,
+      timeBegin: i,
+      timeEnd: i + 0.8,
+      ...over(i),
+    }));
+  const box = (root, i, which) =>
+    root
+      .querySelector(`[data-vad-proposal-row="vad-${i}"]`)
+      ?.querySelector(which === 'speaker' ? 'input' : 'textarea');
+
+  it('stays drawn with the text and speaker of a proposal whose save was refused', async () => {
+    const doc = makeDoc(150);
+    doc.createAlignment = vi.fn(async () => false);
+    const proposals = [{ id: 'vad-0', timeBegin: 2.2, timeEnd: 2.7, speaker: 'Ben' }];
+    const ops = makeOps({ vad: { proposals, dismiss: vi.fn() } });
+    const r = await renderComponent(element(doc, ops));
+    const scrollTo = scrollable(listOf(r.container));
+    await r.step(() => box(r.container, 0, 'speaker').focus());
+    await r.step(() => setValue(box(r.container, 0, 'speaker'), 'Ana'));
+    await r.step(() => box(r.container, 0, 'text').focus());
+    await r.step(() => setValue(box(r.container, 0, 'text'), 'a long sentence typed'));
+    await r.step(() => text(r.container, 6).focus());
+    const asked = doc.createAlignment.mock.calls.length;
+    expect(asked).toBeGreaterThan(0);
+    await r.step(() => scrollTo(48 * 100));
+    await r.step(() => scrollTo(0));
+    expect(box(r.container, 0, 'text').value).toBe('a long sentence typed');
+    expect(box(r.container, 0, 'speaker').value).toBe('Ana');
+    // Not sent, and refused, a second time by the scroll.
+    expect(doc.createAlignment).toHaveBeenCalledTimes(asked);
+    await r.unmount();
+  });
+
+  it("stays drawn with a segment's refused speaker", async () => {
+    const doc = makeDoc(150);
+    doc.updateAlignmentSpeaker = vi.fn(async () => false);
+    const r = await renderComponent(element(doc, makeOps()));
+    const scrollTo = scrollable(listOf(r.container));
+    const speaker = () => r.container.querySelector('input[aria-label="Segment 3 speaker"]');
+    await r.step(() => speaker().focus());
+    await r.step(() => setValue(speaker(), 'Ana'));
+    await r.step(() => text(r.container, 6).focus());
+    await r.step(() => scrollTo(48 * 100));
+    await r.step(() => scrollTo(0));
+    expect(speaker().value).toBe('Ana');
+    expect(doc.updateAlignmentSpeaker).toHaveBeenCalledTimes(1);
+    await r.unmount();
+  });
+
+  it('stays drawn with a speaker typed into a proposal without text', async () => {
+    const ops = makeOps({ vad: { proposals: regions(150), dismiss: vi.fn() } });
+    const r = await renderComponent(element(makeDoc(0), ops));
+    const scrollTo = scrollable(listOf(r.container));
+    for (const [i, name] of ['Ana', 'Ben', 'Ana'].entries()) {
+      await r.step(() => box(r.container, i, 'speaker').focus());
+      await r.step(() => setValue(box(r.container, i, 'speaker'), name));
+    }
+    await r.step(() => scrollTo(48 * 100));
+    // A row with nothing typed is let go.
+    expect(box(r.container, 5, 'speaker')).toBeUndefined();
+    await r.step(() => scrollTo(0));
+    expect([0, 1, 2, 3].map((i) => box(r.container, i, 'speaker').value)).toEqual([
+      'Ana',
+      'Ben',
+      'Ana',
+      '',
+    ]);
+    await r.unmount();
+  });
+});
+
+describe('the rows beside the one with the caret', () => {
+  it('stay drawn while the rows scroll, so Tab goes to them', async () => {
+    const r = await renderComponent(element(makeDoc(150), makeOps()));
+    const scrollTo = scrollable(listOf(r.container));
+    await r.step(() => text(r.container, 5).focus());
+    await r.step(() => scrollTo(48 * 100));
+    // The browser's Tab goes to the next box in the page.
+    expect(drawn(r.container).slice(0, 5)).toEqual(expect.arrayContaining([4, 5, 6]));
     await r.unmount();
   });
 });

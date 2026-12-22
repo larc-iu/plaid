@@ -48,7 +48,7 @@ describe('a speaker edit keeps the cross-talk rule', () => {
     const doc = makeDoc(crossTalk());
     expect(await doc.updateAlignmentSpeaker('a-1', 'Ana')).toBe(false);
     expect(doc.error).toBe(
-      'Overlaps the segment from 6.200 s to 9.000 s. Only segments with different speakers may overlap.',
+      'Overlaps the segment from 0:06.200 to 0:09.000. Only segments with different speakers may overlap.',
     );
     expect(kinds(doc)).not.toContain('tokens.patchMetadata');
     expect(speakerOf(doc, 'a-1')).toBe('Ben');
@@ -57,7 +57,7 @@ describe('a speaker edit keeps the cross-talk rule', () => {
   it('refuses clearing the speaker of a segment in cross-talk', async () => {
     const doc = makeDoc(crossTalk());
     expect(await doc.updateAlignmentSpeaker('a-2', '')).toBe(false);
-    expect(doc.error).toMatch(/^Overlaps the segment from 4\.000 s to 6\.500 s\./);
+    expect(doc.error).toMatch(/^Overlaps the segment from 0:04\.000 to 0:06\.500\./);
     expect(kinds(doc)).not.toContain('tokens.patchMetadata');
     expect(speakerOf(doc, 'a-2')).toBe('Ana');
   });
@@ -77,7 +77,7 @@ describe('a speaker edit keeps the cross-talk rule', () => {
       speaker: 'Ana',
     });
     expect(ok).toBe(false);
-    expect(doc.error).toMatch(/^Overlaps the segment from 6\.200 s/);
+    expect(doc.error).toMatch(/^Overlaps the segment from 0:06\.200/);
     expect(kinds(doc)).toEqual([]);
     expect(doc.body).toBe('kai pele dunu kata');
   });
@@ -114,7 +114,7 @@ describe('a new segment keeps the cross-talk rule', () => {
       speaker: 'Ana',
     });
     expect(refused).toBe(false);
-    expect(doc.error).toMatch(/^Overlaps the segment from 6\.200 s to 9\.000 s\./);
+    expect(doc.error).toMatch(/^Overlaps the segment from 0:06\.200 to 0:09\.000\./);
     expect(kinds(doc)).toEqual([]);
     const ok = await doc.createAlignment({
       text: 'zzz',
@@ -200,7 +200,7 @@ describe('placeholder speakers on overlap', () => {
     const doc = makeDoc(raw);
     expect(await doc.updateAlignmentBounds('a-2', { timeBegin: 2, timeEnd: 8 })).toBe(false);
     expect(doc.error).toBe(
-      'The previous segment ends at 3.000 s. Only segments with different speakers may overlap.',
+      'The previous segment ends at 0:03.000. Only segments with different speakers may overlap.',
     );
     expect(writes(doc)).toEqual([]);
   });
@@ -249,7 +249,7 @@ describe('placeholder speakers on overlap', () => {
       expect(
         await doc.createAlignment({ text: 'zzz', timeBegin: 0.5, timeEnd: 9, speaker: 'Ana' }),
       ).toBe(false);
-      expect(doc.error).toMatch(/^Overlaps the segment from 6\.000 s to 8\.000 s\./);
+      expect(doc.error).toMatch(/^Overlaps the segment from 0:06\.000 to 0:08\.000\./);
       expect(writes(doc)).toEqual([]);
     });
   });
@@ -312,7 +312,7 @@ describe('placeholder speakers on overlap', () => {
   it('refuses clearing the speaker of a segment that overlaps another, as before', async () => {
     const doc = makeDoc(crossTalk());
     expect(await doc.updateAlignmentSpeaker('a-1', '')).toBe(false);
-    expect(doc.error).toMatch(/^Overlaps the segment from 6\.200 s/);
+    expect(doc.error).toMatch(/^Overlaps the segment from 0:06\.200/);
   });
 });
 
@@ -429,7 +429,7 @@ describe('a new segment tied with an existing one', () => {
   });
 
   it('goes after the segment it ties with when no other segment exists', async () => {
-    expect(await placed('bbb', [seg('B', 0, 3, 4, 5, 'Ben')], 4)).toBe('bbb NEW');
+    expect(await placed('bbb', [seg('B', 0, 3, 4, 5, 'Ben')], 4)).toBe('bbb\nNEW');
   });
 
   it('goes after the segment it ties with when that is the only segment and untimed text follows it', async () => {
