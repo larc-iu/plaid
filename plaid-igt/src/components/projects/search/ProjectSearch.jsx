@@ -7,7 +7,7 @@ import { ListHint } from '@ui/components/shared/list-search';
 import { DataTable } from '@ui/components/shared/data-table';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
-import { SearchPatternError, formOf, refinePattern } from '@/search/index.js';
+import { SearchPatternError, countedPlaces, formOf, refinePattern } from '@/search/index.js';
 import { searchDomains } from './searchQueries.js';
 import { TooManyHitsError, downloadPattern, runPattern } from './patternRunner.js';
 import { CSV_ROW_CAP, countCsv, toSpreadsheetCsv } from './hitsCsv.js';
@@ -21,8 +21,8 @@ import { t, tx, tc } from '@ui/lib/i18n.js';
 import { NoteLine } from './NoteLine.jsx';
 import { PatternBox, PatternError } from './PatternBox.jsx';
 import { PatternHelp } from './PatternHelp.jsx';
-import { SimpleForm } from './SimpleForm.jsx';
-import { useSimpleForm } from './useSimpleForm.js';
+import { SearchForm } from './SearchForm.jsx';
+import { putRows, rowsIn, useSearchForm } from './useSearchForm.js';
 
 const isBoolean = (v) => typeof v === 'boolean';
 
@@ -93,11 +93,11 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
   const [params, setParams] = useSearchParams();
   const inUrl = params.get('q') || '';
   // The form writes a pattern into the box and runs it, so there is one
-  // search. The text of one it wrote is in the URL too, and opens in the form.
+  // search. The rows that wrote one are in the URL too, and open in the form.
   // Any other pattern opens with the form empty.
-  const formInUrl = () => formOf(inUrl, params.get('text') || '', domains);
+  const formInUrl = () => formOf(inUrl, rowsIn(params, domains));
   const [opened] = useState(formInUrl);
-  const form = useSimpleForm(domains, { opened });
+  const form = useSearchForm(domains, opened?.rows);
   const [view, setView] = useState(opened?.values ? 'values' : 'hits');
   const written = (v = view) => form.written(v === 'values');
 
@@ -121,17 +121,17 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
   // A run counts its turn, so one that answers late says nothing.
   const latest = useRef(0);
 
-  // `formText` is the form's text when the form wrote `source`.
-  const run = async (source, formText = null) => {
+  // `rows` is the form's rows when the form wrote `source`.
+  const run = async (source, rows = null) => {
     if (!source.trim()) return;
     // Another pattern's hits never stand under this one while it runs.
     if (ran.current !== source) setResult(null);
     ran.current = source;
-    ranForm.current = !!formText;
+    ranForm.current = !!rows;
     latest.current += 1;
     const mine = latest.current;
     setPattern(source);
-    if (formText) setFormThen(null);
+    if (rows) setFormThen(null);
     setError(null);
     setBusy(true);
     // Replacing rather than pushing: a search is where you already are, not
@@ -140,15 +140,15 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
       (prev) => {
         const next = new URLSearchParams(prev);
         next.set('q', source);
-        for (const old of ['text', 'match', 'in', 'mode']) next.delete(old);
-        if (formText) next.set('text', formText);
+        next.delete('mode');
+        putRows(next, rows);
         return next;
       },
       { replace: true },
     );
     try {
       const found = await runPattern(client, project, layerInfo, source);
-      if (latest.current === mine) setResult(found);
+      if (latest.current === mine) setResult({ ...found, places: rows && countedPlaces(rows) });
     } catch (err) {
       if (latest.current !== mine) return;
       // The box and the URL now say this pattern, so the last one's hits go.
@@ -170,10 +170,10 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
   useEffect(() => {
     if (!inUrl || inUrl === ran.current || (ran.current && arrival === 'REPLACE')) return;
     const arrived = formInUrl();
-    form.show(arrived);
+    form.show(arrived?.rows);
     setOwnArrived(!arrived);
     if (arrived) setView(arrived.values ? 'values' : 'hits');
-    run(inUrl, arrived?.text);
+    run(inUrl, arrived?.rows);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inUrl]);
 
@@ -187,7 +187,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
   const switchView = (v) => {
     const current = written();
     setView(v);
-    if ((result || busy) && current && current === ran.current) run(written(v), form.text);
+    if ((result || busy) && current && current === ran.current) run(written(v), form.rows);
   };
 
   // The hits of one row of a count table: the pattern narrowed to its values,
@@ -252,7 +252,8 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
   const downloadValues = () =>
     saveCsv(countCsv(result.keys, result.allRows), 'frequencies', result.pattern);
 
-  // One column a key, named only when there are several, then the count.
+  // One column a key, named only when there are several, then the count. The
+  // form names its places, and a pattern the keys as it has them.
   // Values order by the locale rather than case-folded, since these are forms
   // in the language being documented.
   const valueColumns =
@@ -260,7 +261,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
       ? [
           ...result.keys.map((k, i) => ({
             key: i ? `value${i + 1}` : 'value',
-            label: result.keys.length > 1 ? k.label : t('Value'),
+            label: result.keys.length > 1 ? (result.places?.[i].label ?? k.label) : t('Value'),
             sort: (r) => r.values[i],
             render: (r) => (
               <CountedValue
@@ -311,19 +312,20 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
           <PatternBox
             value={pattern}
             onChange={edit}
-            onRun={() => run(pattern, pattern === written() ? form.text : null)}
+            onRun={() => run(pattern, pattern === written() ? form.rows : null)}
             busy={busy}
             client={client}
             project={project}
             layerInfo={layerInfo}
           />
         ) : (
-          <SimpleForm
+          <SearchForm
             form={form}
-            onSubmit={() => run(written(), form.text)}
-            submitLabel={busy ? t('Searching…') : t('Search')}
-            placeholder={t('Search this project…')}
-            disabled={busy}
+            onSubmit={() => run(written(), form.rows)}
+            busy={busy}
+            client={client}
+            project={project}
+            layerInfo={layerInfo}
           >
             <SegmentedControl
               label={tc('noun', 'View')}
@@ -334,7 +336,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
                 { value: 'values', label: t('Frequencies') },
               ]}
             />
-          </SimpleForm>
+          </SearchForm>
         )}
         {error && <PatternError error={error} />}
       </div>
