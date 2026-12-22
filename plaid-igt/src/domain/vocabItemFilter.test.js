@@ -92,6 +92,15 @@ describe('filterVocabItems', () => {
     expect(fieldEmpty(items[3], 'gloss')).toBe(true);
   });
 
+  it('never calls a Headword only field empty on a sense, whose form does not offer it (H-VOCAB-7)', () => {
+    const fields = [{ name: 'etymology', scope: 'entry' }, { name: 'gloss' }];
+    const headword = { id: 'h', form: 'ka', metadata: {} };
+    const sense = { id: 's', form: 'ka', metadata: { parent: 'h' } };
+    expect(fieldEmpty(headword, 'etymology', fields)).toBe(true);
+    expect(fieldEmpty(sense, 'etymology', fields)).toBe(false);
+    expect(fieldEmpty(sense, 'gloss', fields)).toBe(true);
+  });
+
   it('reads a field as the text the table shows', () => {
     expect(fieldText(items[0], 'form')).toBe('perro');
     expect(fieldText(items[0], 'gloss')).toBe('dog');

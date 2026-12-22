@@ -292,8 +292,9 @@ export const VocabularyItems = ({
   // A field holding only references to entries that are gone is empty, as
   // the form reads it.
   const emptyOf = useCallback(
-    (it, field) => fieldEmpty({ ...it, metadata: readMetadata.get(it.id) ?? it.metadata }, field),
-    [readMetadata],
+    (it, field) =>
+      fieldEmpty({ ...it, metadata: readMetadata.get(it.id) ?? it.metadata }, field, fields),
+    [readMetadata, fields],
   );
   const emptyField = emptyFieldOf(scope.field);
   const emptyCount = useMemo(
