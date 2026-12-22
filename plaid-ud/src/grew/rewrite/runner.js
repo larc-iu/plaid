@@ -46,6 +46,7 @@ async function findDocs(client, grs, layerInfo, projectId) {
       if (e instanceof GrewUnsupportedError) return null;
       throw e;
     }
+    if (!queries) return null;
     for (const { where } of queries) {
       let r;
       try {

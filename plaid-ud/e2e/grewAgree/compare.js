@@ -165,6 +165,7 @@ async function discovered(client, bank, ast, search) {
   } catch (e) {
     return refusal(e) && null;
   }
+  if (!queries) return null;
   const at = new Map(bank.sentences.map((s, i) => [s.id, i]));
   const listed = new Set();
   for (const query of queries) {

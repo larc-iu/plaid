@@ -14,8 +14,8 @@ const LAYERS = {
   enhancedRelationLayer: { id: 'EREL' },
 };
 
-const wheres = (rule, layers = LAYERS) => discoveryQueries(rule, layers, {}).map((q) => q.where);
-const readings = (src, layers) => wheres(parse(src), layers);
+const wheres = (rule) => discoveryQueries(rule, LAYERS, {})?.map((q) => q.where);
+const readings = (src) => wheres(parse(src));
 const clauses = (where, kind) => where.filter((c) => c[0] === kind);
 // The relations a reading asks for as stored loops.
 const loops = (where) =>
@@ -23,24 +23,34 @@ const loops = (where) =>
     .map((c) => c[2])
     .filter((m) => m.source && m.source === m.target);
 
-test('a rule is asked again for each node that can stand on the root anchor', () => {
-  const n = (src) => readings(src).length;
-  assert.equal(n('pattern { A [form="__0__"]; X []; A < X }'), 2);
-  assert.equal(n('pattern { X []; V [upos=VERB]; X < V }'), 2);
-  assert.equal(n('pattern { X []; Y [upos=VERB]; X -[^punct]-> Y }'), 2);
-  assert.equal(n('pattern { X []; Y [upos=VERB]; X -[nsubj]-> Y }'), 2);
-  assert.equal(n('pattern { X -[obj]-> Y; Z [upos=DET] }'), 2);
+test('a rule reads every document where one of its nodes may be the anchor of an ordinary root', () => {
+  const all = (src) => readings(src) === undefined;
+  assert.equal(all('pattern { A [form="__0__"]; X []; A < X }'), true);
+  assert.equal(all('pattern { X []; V [upos=VERB]; X < V }'), true);
+  assert.equal(all('pattern { X []; Y [upos=VERB]; X -[^punct]-> Y }'), true);
+  assert.equal(all('pattern { X -> Y }'), true);
+  assert.equal(all('pattern { X ->> Y }'), true);
+  assert.equal(all('pattern { X -[1=root]-> Y }'), true);
+  assert.equal(all('pattern { X -[!enhanced]-> Y }'), true);
+  assert.equal(all('pattern { X -[1=nsubj]-> Y }'), false);
   // A word has a feature, a head, or a word before it.
-  assert.equal(n('pattern { X [upos=NOUN]; V [upos=VERB]; X < V }'), 1);
-  assert.equal(n('pattern { X []; Y []; * -> X; X.lemma = Y.lemma }'), 1);
-  assert.equal(n('pattern { X [upos=DET]; Y []; X < Y }'), 1);
+  assert.equal(all('pattern { X [upos=NOUN]; V [upos=VERB]; X < V }'), false);
+  assert.equal(all('pattern { X []; Y []; * -> X; X.lemma = Y.lemma }'), false);
+  assert.equal(all('pattern { X [upos=DET]; Y []; X < Y }'), false);
+  assert.equal(all('pattern { X []; Y [upos=VERB]; X -[nsubj]-> Y }'), false);
   // On the anchor alone a rule finds nothing that is stored.
-  assert.equal(n('pattern { X [] }'), 1);
+  assert.equal(all('pattern { X [] }'), false);
 });
 
-test('two nodes stand on the anchor together only where one is written with $', () => {
-  assert.equal(readings('pattern { X []; Y []; Z [upos=DET] }').length, 3);
-  assert.equal(readings('pattern { X []; Y$ []; Z [upos=DET] }').length, 4);
+test('a node whose edges are no ordinary root is asked for on the anchor apart', () => {
+  const n = (src) => readings(src).length;
+  assert.equal(n('pattern { X -[obj]-> Y }'), 2);
+  assert.equal(n('pattern { X -[^root]-> Y }'), 2);
+  assert.equal(n('pattern { X -[obj]-> Y; Y -[det]-> Z }'), 2);
+  assert.equal(n('pattern { X [upos=VERB]; X -[obj]-> Y }'), 1);
+  assert.equal(n('pattern { X -[obj]-> Y; A -[det]-> B }'), 3);
+  // Two nodes stand there together only where one is written with $.
+  assert.equal(n('pattern { X -[obj]-> Y; A$ -[det]-> B }'), 4);
 });
 
 test('an edge from the anchor is asked as a root relation, by the label it has', () => {
@@ -58,15 +68,6 @@ test('an edge from the anchor is asked as a root relation, by the label it has',
       ['obj'],
       src,
     );
-});
-
-test('a path with no label needs no enhanced layer', () => {
-  const layers = { ...LAYERS, enhancedRelationLayer: null };
-  const [, onAnchor] = readings('pattern { X ->> Y }', layers);
-  assert.deepEqual(
-    loops(onAnchor).map((m) => m.layer),
-    ['REL'],
-  );
 });
 
 test('a `without` is left out of the anchor readings', () => {

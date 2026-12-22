@@ -416,5 +416,13 @@
   "pattern { X [FEATS=\"Case=Acc\"] }",
   "pattern { X [upos, !Case] }",
   "pattern { X [upos=DET]; Y [upos=NOUN]; X.Case = Y.Case }",
-  "pattern { X [upos=DET]; Y [upos=NOUN]; X.Case <> Y.Case }"
+  "pattern { X [upos=DET]; Y [upos=NOUN]; X.Case <> Y.Case }",
+  "pattern { X -[obj]-> Y }",
+  "pattern { X -[^root]-> Y }",
+  "pattern { X -[obj]-> Y; Y -[det]-> Z }",
+  "pattern { X [upos=VERB]; X -[obj]-> Y }",
+  "pattern { X -[obj]-> Y; A -[det]-> B }",
+  "pattern { X -[obj]-> Y; A$ -[det]-> B }",
+  "pattern { X -[1=root]-> Y }",
+  "pattern { X -[!enhanced]-> Y }"
 ]
