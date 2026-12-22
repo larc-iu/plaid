@@ -1,0 +1,329 @@
+import PlaidClient from '@larc-iu/plaid-client';
+import { test, expect, seedAuth, signInAdmin, CORE } from './fixtures.js';
+import { makeClient } from './fixtureProject.js';
+import { createNotesCorpus } from './notesCorpus.js';
+
+// The Grammar notes tab: a person's own notes, claims with searches counted
+// live, and the sentences pinned from them. The numbers are read off
+// notesCorpus.js, which three words of have a negative prefix.
+
+const READER = { email: 'notes-reader@x.com', password: 'notes-pass-1' };
+const NEGATED = 'w{ ^ m[gloss="NEG"] }';
+const PAST = 'w{ m[gloss="PST"] }';
+
+let client;
+let corpus;
+
+test.beforeAll(async () => {
+  client = makeClient();
+  corpus = await createNotesCorpus(client, `Grammar notes ${Date.now()}`);
+  const exists = await client.users.get(READER.email).then(
+    () => true,
+    () => false,
+  );
+  if (!exists) await (await signInAdmin(CORE)).users.create(READER.email, READER.password, false);
+  await client.projects.addReader(corpus.projectId, READER.email);
+});
+test.afterAll(async () => {
+  if (corpus) await client.projects.delete(corpus.projectId).catch(() => {});
+});
+
+const tab = (of = corpus) => `/#/projects/${of.projectId}?tab=notes`;
+const claimAt = (page, n = 0) => page.locator('[data-claim]').nth(n);
+const loose = (page) => page.locator('[data-loose]');
+const search = (page, handle) => page.locator(`[data-search="${handle}"]`);
+const count = (page, handle) => search(page, handle).locator('[data-count]');
+const examples = (page) => page.locator('[data-example]');
+// Nothing waits to be written: leaving the page would ask nothing.
+const saved = (page) =>
+  expect
+    .poll(() =>
+      page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))),
+    )
+    .toBe(true);
+
+const newNote = async (page, title, claim, of = corpus) => {
+  await page.goto(tab(of));
+  await page.getByRole('button', { name: 'New note' }).click();
+  await page.getByLabel('Title').fill(title);
+  if (claim) {
+    await page.getByRole('button', { name: 'Add claim' }).click();
+    await page.getByLabel('Claim', { exact: true }).last().fill(claim);
+  }
+};
+const addSearch = async (page, place, pattern, { role, label } = {}) => {
+  await place.getByRole('button', { name: 'Add search' }).click();
+  const editor = page.locator('[data-search-editor]');
+  if (role) await editor.getByRole('button', { name: role, exact: true }).click();
+  await editor.getByLabel('Pattern', { exact: true }).fill(pattern);
+  if (label) await editor.getByLabel('Label').fill(label);
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+};
+const pinFirst = async (page, handle) => {
+  await count(page, handle).click();
+  await search(page, handle).getByRole('button', { name: 'Pin', exact: true }).first().click();
+  await count(page, handle).click();
+};
+const copyAs = async (page, button, format) => {
+  await button.click();
+  await page.getByRole('menuitem', { name: format }).click();
+  await expect(page.getByText('Copied', { exact: true }).first()).toBeVisible();
+  return page.evaluate(() => navigator.clipboard.readText());
+};
+
+test('a note is written, its searches are counted, and a reload shows all of it', async ({
+  page,
+}) => {
+  await seedAuth(page);
+  await page.goto(tab());
+  await expect(
+    page.getByText('Private notes, not shown to other members of the project.'),
+  ).toBeVisible();
+  await newNote(page, 'Negation', 'The negative prefix is word-initial.');
+  const claim = claimAt(page);
+  await addSearch(page, claim, NEGATED);
+  await addSearch(page, claim, 'w{ m[] .. m[gloss="NEG"] }', { role: 'Counterexample' });
+  await addSearch(page, claim, 'w[!`Part of Speech`]', {
+    role: 'Not annotated',
+    label: 'Untagged',
+  });
+  await expect(count(page, 'q1')).toHaveText('3 words');
+  await expect(count(page, 'q2')).toHaveText('0 words');
+  await expect(count(page, 'q3')).toHaveText('1 word');
+
+  await pinFirst(page, 'q1');
+  await claim.getByRole('button', { name: 'Add argument' }).click();
+  await page.locator('.guideline-editor__doc').click();
+  await page.keyboard.type('It opens every negated verb.');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await saved(page);
+
+  await page.reload();
+  await expect(page.getByLabel('Title')).toHaveValue('Negation');
+  await expect(page.getByLabel('Claim', { exact: true })).toHaveValue(
+    'The negative prefix is word-initial.',
+  );
+  await expect(count(page, 'q1')).toHaveText('3 words');
+  await expect(search(page, 'q2')).toContainText('Counterexample');
+  await expect(search(page, 'q3')).toContainText('Untagged');
+  await expect(examples(page)).toHaveCount(1);
+  await expect(examples(page)).toContainText('Evidence');
+  await expect(examples(page)).toContainText('The heron did not come.');
+  await expect(page.getByText('It opens every negated verb.')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Grammar notes' }).last().click();
+  await expect(page.getByRole('row', { name: /Negation/ })).toContainText('1');
+});
+
+test('the count and the results in place are those of the Search tab', async ({ page }) => {
+  await seedAuth(page);
+  await newNote(page, 'Past', 'The past suffix is final.');
+  await addSearch(page, claimAt(page), PAST);
+  await expect(count(page, 'q1')).toHaveText('3 words');
+  await count(page, 'q1').click();
+  const rows = search(page, 'q1').locator('[data-results] a');
+  await expect(rows).toHaveCount(3);
+  const inPlace = await rows.evaluateAll((links) => links.map((a) => a.getAttribute('href')));
+  await expect(search(page, 'q1').locator('.bg-highlight')).toHaveText([
+    'me-tol-a',
+    'tol-a',
+    'tapi-a',
+  ]);
+  await saved(page);
+
+  await search(page, 'q1').getByRole('link', { name: 'Open in Search' }).click();
+  await expect(page.locator('#search-pattern')).toHaveValue(PAST);
+  await expect(page.getByText(/^3 (hits|words)/)).toBeVisible();
+  for (const href of inPlace) await expect(page.locator(`a[href="${href}"]`)).toHaveCount(1);
+});
+
+test('a loose search moves into a claim with a role, and a handle is not used again', async ({
+  page,
+}) => {
+  await seedAuth(page);
+  await newNote(page, 'Case', 'The locative is a suffix.');
+  await addSearch(page, loose(page), 'm[gloss="LOC"]');
+  await expect(count(page, 'q1')).toHaveText('2 morphemes');
+  await pinFirst(page, 'q1');
+  await loose(page).getByRole('button', { name: 'Move to claim' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Counterexample' }).click();
+  await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(loose(page).locator('[data-search]')).toHaveCount(0);
+  await expect(claimAt(page).locator('[data-search="q1"]')).toContainText('Counterexample');
+  await expect(claimAt(page).locator('[data-example]')).toContainText('Counterexample');
+
+  await search(page, 'q1').getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.locator('[data-search]')).toHaveCount(0);
+  await expect(examples(page)).toContainText('Counterexample');
+  await addSearch(page, claimAt(page), PAST);
+  await expect(search(page, 'q2')).toBeVisible();
+});
+
+test('a pattern that cannot be read is not saved, and one a changed field broke leaves the rest', async ({
+  page,
+}) => {
+  const own = await createNotesCorpus(client, `Grammar notes broken ${Date.now()}`);
+  try {
+    await seedAuth(page);
+    await newNote(page, 'Broken', 'A claim.', own);
+    await claimAt(page).getByRole('button', { name: 'Add search' }).click();
+    const editor = page.locator('[data-search-editor]');
+    await editor.getByLabel('Pattern', { exact: true }).fill('w[colour="red"]');
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(editor.getByRole('alert')).toContainText('A word has no field “colour”');
+    await editor.getByLabel('Pattern', { exact: true }).fill('w[`Part of Speech`="v"]');
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await addSearch(page, claimAt(page), PAST);
+    await saved(page);
+
+    await client.spanLayers.update(own.layerNamed('Part of Speech'), 'Class');
+    await page.reload();
+    await expect(search(page, 'q1').getByRole('alert')).toContainText(
+      'A word has no field “Part of Speech”',
+    );
+    await expect(count(page, 'q2')).toHaveText('3 words');
+  } finally {
+    await client.projects.delete(own.projectId);
+  }
+});
+
+test('counts and examples follow the texts', async ({ page }) => {
+  const own = await createNotesCorpus(client, `Grammar notes live ${Date.now()}`);
+  try {
+    await seedAuth(page);
+    await newNote(page, 'Live', 'A claim.', own);
+    await addSearch(page, claimAt(page), NEGATED);
+    await count(page, 'q1').click();
+    const pins = search(page, 'q1').getByRole('button', { name: 'Pin', exact: true });
+    for (let left = 3; left > 0; left -= 1) {
+      await expect(pins).toHaveCount(left);
+      await pins.first().click();
+    }
+    await saved(page);
+
+    // The first verb loses its NEG, the third sentence is joined to the second,
+    // and the other text goes.
+    const [first, second] = own.documents;
+    const raw = await client.documents.get(first.id, true);
+    const glosses = raw.textLayers[0].tokenLayers
+      .flatMap((l) => l.spanLayers)
+      .find((l) => l.name === 'Gloss').spans;
+    await client.spans.update(glosses.find((s) => s.value === 'NEG').id, 'not');
+    await client.tokens.merge(first.sentences[1].id, first.sentences[2].id);
+    await client.documents.delete(second.id);
+
+    await page.reload();
+    await expect(count(page, 'q1')).toHaveText('1 word');
+    await expect(examples(page).nth(0)).toContainText('No longer found by q1');
+    await expect(examples(page).nth(0)).toContainText('The heron did not come.');
+    for (const n of [1, 2]) {
+      await expect(examples(page).nth(n)).toContainText('This sentence no longer exists.');
+    }
+    await examples(page).nth(1).getByRole('button', { name: 'Remove' }).click();
+    await expect(examples(page)).toHaveCount(2);
+    await examples(page).nth(1).getByRole('button', { name: 'Move up' }).click();
+    await expect(examples(page).nth(0)).toContainText('This sentence no longer exists.');
+    await examples(page).nth(1).getByRole('button', { name: 'Unpin' }).click();
+    await expect(examples(page)).toHaveCount(1);
+  } finally {
+    await client.projects.delete(own.projectId);
+  }
+});
+
+test('a claim copies with its examples as Copy as IGT writes them', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await seedAuth(page);
+  await newNote(page, 'Copy', 'Negation is a prefix.');
+  await addSearch(page, claimAt(page), NEGATED);
+  await pinFirst(page, 'q1');
+  const { id: docId, sentences } = corpus.documents[0];
+  const own = {};
+  const plain = await copyAs(page, page.getByRole('button', { name: 'Copy note' }), 'Plain text');
+  await expect(page.getByText('Copied', { exact: true })).toHaveCount(0, { timeout: 15000 });
+  const tex = await copyAs(page, page.getByRole('button', { name: 'Copy claim' }), /gb4e/);
+  await saved(page);
+
+  await page.goto(`/#/projects/${corpus.projectId}/documents/${docId}?tab=analyze`);
+  const row = page.locator(`[data-sentence-id="${sentences[0].id}"]`).first();
+  for (const format of ['Plain text', 'gb4e']) {
+    await row.hover();
+    await row.locator('.igt-copy__caret').click();
+    await row.locator('.igt-copy__item', { hasText: format }).click();
+    await expect(row.locator('.igt-copy__btn')).toHaveText(/Copied/);
+    own[format] = await page.evaluate(() => navigator.clipboard.readText());
+    await expect(row.locator('.igt-copy__btn')).not.toHaveText(/Copied/);
+  }
+  expect(plain.startsWith('Copy\n\nNegation is a prefix.\n\n(1) ')).toBe(true);
+  for (const line of own['Plain text'].trim().split('\n')) expect(plain).toContain(line);
+  expect(tex).toContain('\\textbf{Negation is a prefix.}');
+  expect(tex).toContain(own.gb4e.trim());
+});
+
+test('a reader keeps notes too, and nobody sees another person’s', async ({ page }) => {
+  const { token } = await PlaidClient.login(CORE, READER.email, READER.password);
+  await seedAuth(page);
+  await newNote(page, 'Of the maintainer');
+  await saved(page);
+  const url = page.url();
+  const context = await page.context().browser().newContext();
+  try {
+    const theirs = await context.newPage();
+    await seedAuth(theirs, { token, userId: READER.email, isAdmin: false });
+    await theirs.goto(tab());
+    await expect(theirs.getByText('No grammar notes yet.')).toBeVisible();
+    await theirs.goto(url);
+    await theirs.reload();
+    await expect(theirs.getByText('Note not found.')).toBeVisible();
+    await newNote(theirs, 'Of the reader', 'A claim.');
+    await addSearch(theirs, claimAt(theirs), NEGATED);
+    await expect(count(theirs, 'q1')).toHaveText('3 words');
+    await saved(theirs);
+    await theirs.reload();
+    await expect(theirs.getByLabel('Title')).toHaveValue('Of the reader');
+  } finally {
+    await context.close();
+  }
+  await page.goto(tab());
+  await expect(page.getByRole('link', { name: 'Of the maintainer' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Of the reader' })).toHaveCount(0);
+});
+
+test('a note is deleted', async ({ page }) => {
+  await seedAuth(page);
+  await newNote(page, 'Short-lived');
+  await saved(page);
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('button', { name: 'New note' })).toBeVisible();
+  await saved(page);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'New note' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Short-lived' })).toHaveCount(0);
+});
+
+test('a right-to-left project shows its sentences from the right', async ({ page }) => {
+  const own = await createNotesCorpus(client, `Grammar notes rtl ${Date.now()}`, [
+    {
+      name: 'نص',
+      sentences: [['He wrote the book.', 'كتب', 'wrote', 'v', 'ال-كتاب', 'DEF-book', 'n']],
+    },
+  ]);
+  try {
+    await seedAuth(page);
+    await newNote(page, 'Definite', 'The article is a prefix.', own);
+    await addSearch(page, claimAt(page), 'w{ ^ m[gloss="DEF"] }');
+    await expect(count(page, 'q1')).toHaveText('1 word');
+    await pinFirst(page, 'q1');
+    const line = examples(page).locator('[dir="rtl"]');
+    await expect(line).toBeVisible();
+    const [verb, noun] = await line
+      .locator(':scope > span')
+      .evaluateAll((words) => words.map((w) => w.getBoundingClientRect().x));
+    expect(verb).toBeGreaterThan(noun);
+  } finally {
+    await client.projects.delete(own.projectId);
+  }
+});
