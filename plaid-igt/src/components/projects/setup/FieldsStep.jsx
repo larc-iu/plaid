@@ -80,7 +80,7 @@ export const FieldsStep = ({ data, onDataChange }) => {
             fields went out blank. */}
         <p className="mt-2 text-sm text-muted-foreground">
           {tx(
-            'Every field listed here is created. <strong>Language</strong> is the writing-system tag for FLEx export, such as <code>en</code> or <code>tur</code>. <strong>Lexicon field</strong> is the entry field that holds the same value.',
+            'Every field listed here is created. <strong>Language</strong> is the language the field’s values are written in, such as <code>eng</code> for glosses in English. <strong>Lexicon field</strong> is the field of a vocabulary entry that holds the same value.',
             { strong: (c) => <strong>{c}</strong>, code: (c) => <code>{c}</code> },
           )}
         </p>
