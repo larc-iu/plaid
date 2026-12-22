@@ -121,7 +121,7 @@ export const useAssistantChoice = ({ client, userId, projectId, app, meta }) => 
     redraw();
     if (!userId) return;
     saveChoice({ client, userId, app, projectId }, serviceId).catch((e) =>
-      notifyError(humanizeError(e, t('Failed to save the choice of assistant.'))),
+      notifyError(humanizeError(e), t('Failed to save the choice of assistant')),
     );
   };
 

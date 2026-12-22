@@ -331,6 +331,8 @@ describe('the remembered pick', () => {
     await m.settle();
     expect(m.answers()).toBe('igt:two');
     expect(notifyError).toHaveBeenCalledTimes(1);
+    // Named in the title: the server's own sentence does not say what failed.
+    expect(notifyError.mock.calls[0][1]).toBe('Failed to save the choice of assistant');
     await m.unmount();
   });
 });
