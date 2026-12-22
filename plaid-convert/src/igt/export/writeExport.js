@@ -61,6 +61,7 @@ import { buildItemNumbers, exampleKey } from '../domain/vocabDictionary.js';
 import { buildEafDocument, placeholderTimesWarning } from './elan.js';
 import { buildTextGrid } from './textgrid.js';
 import { buildSubtitles } from './subtitles.js';
+import { byFolded } from '../view/order.js';
 import { serializeVocabTsv } from './vocabTsv.js';
 import { buildCldfDataset } from './cldf.js';
 import {
@@ -344,7 +345,11 @@ export async function writeExport(
   else {
     const listed = await source.listDocuments();
     docNameById = new Map(listed.map((d) => [d.id, d.name]));
-    docIds = listed.map((d) => d.id);
+    // Core lists them in plain string order, "Text 10" before "Text 2". Every
+    // export a person reads goes in number order, and the archive, which only
+    // a program reads, stays as listed.
+    const inOrder = format.archive ? listed : [...listed].sort((a, b) => byFolded(a.name, b.name));
+    docIds = inOrder.map((d) => d.id);
   }
   const docLabel = async (id) => {
     if (!docNameById) {

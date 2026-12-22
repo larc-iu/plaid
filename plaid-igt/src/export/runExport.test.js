@@ -192,6 +192,27 @@ describe('runExport', () => {
     expect(progress.at(-1)).toEqual({ done: 2, total: 2, name: null, writing: true });
   });
 
+  it('puts a whole project in number order by name, whatever order it is listed in (H-EXPORT-4)', async () => {
+    const names = ['Text 1', 'Text 10', 'Text 2', 'Zebra', 'apple'];
+    const docs = names.map((name, i) => rawDoc(`d${i}`, name, 'hi'));
+    const read = async (preset) => {
+      const client = stubClient({ docs });
+      await runExport({ client, project: PROJECT, preset, scope: { type: 'project' } });
+      return client.calls
+        .filter(([call]) => call === 'documents.get')
+        .map(([, id]) => names[Number(id.slice(1))]);
+    };
+    expect(await read(newPreset('latex', discoverExportLayers(PROJECT)))).toEqual([
+      'apple',
+      'Text 1',
+      'Text 2',
+      'Text 10',
+      'Zebra',
+    ]);
+    // The archive is a data file, and keeps core's own order.
+    expect(await read(newPreset('plaid-igt-json', discoverExportLayers(PROJECT)))).toEqual(names);
+  });
+
   it('exports a single document as a bare file without listing', async () => {
     const docs = [rawDoc('d1', 'Solo Doc', 'hi')];
     const client = stubClient({ docs });
