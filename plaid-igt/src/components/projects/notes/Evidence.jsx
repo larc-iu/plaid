@@ -73,6 +73,7 @@ export const Evidence = memo(({ at, place, page }) => {
                 key={search.id}
                 search={search}
                 count={counts.countFor(search.pattern)}
+                hasExamples={place.examples.some((e) => e.search === search.id)}
                 client={page.client}
                 projectId={page.projectId}
                 documents={page.documents}

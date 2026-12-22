@@ -40,3 +40,28 @@
   --pattern-operator: var(--plaid-dye-navy);
   --pattern-quiet: hsl(var(--muted-foreground));
 }
+
+/* The hits of a search that looks for several things, a wash for each in the
+   order the pattern names them (components/shared/marking.js). The first is the
+   highlight every search has. Told apart under each kind of colour blindness,
+   the first three best. None is violet, red or amber, which mean something. */
+:root {
+  --search-mark-1: hsl(var(--plaid-highlight));
+  --search-mark-2: #a6d3fb;
+  --search-mark-3: #ebbb9e;
+  --search-mark-4: #dbf4cf;
+  --search-mark-5: #9ac3c4;
+  --search-mark-6: #d3cdc8;
+}
+
+/* An element of a pattern on the ground of its hits. No padding: the box draws
+   its text under a textarea that has to line up. The inks are deeper than on
+   white. */
+.pattern-mark {
+  --pattern-unit: color-mix(in srgb, var(--plaid-dye-indigo) 62%, black);
+  --pattern-value: color-mix(in srgb, var(--plaid-dye-madder) 62%, black);
+  --pattern-quiet: color-mix(in srgb, hsl(var(--muted-foreground)) 62%, black);
+  border-radius: 3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}

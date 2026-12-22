@@ -8,7 +8,7 @@ import { InterlinearSentence } from '@/components/shared/InterlinearSentence.jsx
 import { copyInterlinear } from '@/components/shared/interlinearCopy.js';
 import { hitTo, rememberCaret } from './hitLinks.js';
 
-const Hit = ({ row, docId, projectId, fields }) => (
+const Hit = ({ row, docId, projectId, fields, marking }) => (
   <Link
     to={hitTo(projectId, docId, row.sentenceId)}
     onClick={(e) => rememberCaret(e, docId, row.sentenceId, row.hitBegin ?? null)}
@@ -24,6 +24,7 @@ const Hit = ({ row, docId, projectId, fields }) => (
       fields={fields}
       dir={row.dir}
       matched={row.matched}
+      marking={marking}
       lexicons={row.lexicons}
     />
   </Link>
@@ -32,10 +33,10 @@ const Hit = ({ row, docId, projectId, fields }) => (
 /**
  * The sentences a search found (patternRunner.js runHits), as interlinear text
  * under the documents they are in, a page at a time. `fields` is
- * interlinearFields()'s. The page is in the URL (`?page=`), so Back from a hit
+ * interlinearFields()'s and `marking` markingOf()'s. The page is in the URL (`?page=`), so Back from a hit
  * returns to it, and another search drops it (ProjectSearch).
  */
-export const HitList = ({ groups, projectId, fields }) => {
+export const HitList = ({ groups, projectId, fields, marking = null }) => {
   // A document whose hits could not be located has its place in the list too.
   const items = useMemo(
     () => groups.flatMap((g) => (g.rows.length ? g.rows.map((row) => ({ g, row })) : [{ g }])),
@@ -78,6 +79,7 @@ export const HitList = ({ groups, projectId, fields }) => {
                 docId={g.docId}
                 projectId={projectId}
                 fields={fields}
+                marking={marking}
               />
             ))}
             {g.capped

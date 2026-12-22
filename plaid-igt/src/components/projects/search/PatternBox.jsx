@@ -53,7 +53,8 @@ const placeOf = (textarea, offset) => {
 
 /** The box a pattern is typed in, with its label and its completion from the
  * project. `onRun` is Ctrl/Cmd+Enter and `since` the last result
- * (PatternEntries). */
+ * (PatternEntries). `marks` is patternMarks()'s of the text, where hits of it
+ * are shown in those colours. */
 export const PatternField = ({
   value,
   onChange,
@@ -62,6 +63,7 @@ export const PatternField = ({
   project,
   layerInfo,
   since = null,
+  marks = [],
 }) => {
   const textarea = useRef(null);
   const completion = usePatternCompletion({ client, project, layerInfo, value, textarea });
@@ -100,7 +102,7 @@ export const PatternField = ({
           }}
           textareaRef={textarea}
           textareaProps={completion.textareaProps}
-          highlight={highlightPattern}
+          highlight={(code) => highlightPattern(code, marks)}
           onKeyDown={(e) => {
             if (isEnter(e) && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();

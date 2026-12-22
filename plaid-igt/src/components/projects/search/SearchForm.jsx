@@ -9,6 +9,7 @@ import {
   SelectContent,
   SelectItem,
 } from '@ui/components/ui/select';
+import { markColour } from '@/components/shared/marking.js';
 import { cn } from '@ui/lib/utils.js';
 import { msg, t } from '@ui/lib/i18n.js';
 import { joinsFor } from '@/search/index.js';
@@ -51,10 +52,21 @@ const JoinSelect = ({ rows, i, reset, onChange }) => {
   );
 };
 
+// The colour of a row's hits, and its place for a row that has none.
+const Swatch = ({ mark = null }) => (
+  <span
+    aria-hidden="true"
+    data-swatch={mark ?? undefined}
+    className={cn('h-4 w-4 shrink-0 rounded-sm', mark !== null && 'border border-foreground/20')}
+    style={mark === null ? undefined : { background: markColour(mark) }}
+  />
+);
+
 /** The form that writes the Search tab's pattern, row by row. `form` is
  * useSearchForm's, `onSubmit` runs on Enter and on the button, `max` is the
  * most rows it takes, and `children` stand before the button. `since` is the
- * last result (PatternEntries). */
+ * last result (PatternEntries). `marks` is the mark of each row's hits, or [] for
+ * a form that does not tell them apart. */
 export const SearchForm = ({
   form,
   onSubmit,
@@ -64,6 +76,7 @@ export const SearchForm = ({
   project,
   layerInfo,
   since = null,
+  marks = [],
   children,
 }) => {
   const values = useFieldValues({ client, project, layerInfo });
@@ -114,6 +127,7 @@ export const SearchForm = ({
           aria-label={several ? t('Row {n}', { n: i + 1 }) : undefined}
           className="flex flex-wrap items-center gap-2"
         >
+          {marks.length > 0 && <Swatch mark={marks[i]} />}
           {i > 0 && (
             <JoinSelect
               rows={rows}

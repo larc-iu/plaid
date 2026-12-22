@@ -13,6 +13,7 @@ import {
   SearchPatternError,
   countedPlaces,
   formElements,
+  patternMarks,
   refinePattern,
 } from '@/search/index.js';
 import { searchDomains } from './searchQueries.js';
@@ -26,6 +27,7 @@ import { useStickyState } from '@ui/hooks/useStickyState.js';
 import { appPrefix } from '@ui/lib/uiConfig.js';
 import { hitTo } from './hitLinks.js';
 import { HitList } from './HitList.jsx';
+import { markingOf } from '@/components/shared/marking.js';
 import { t, tx, tc } from '@ui/lib/i18n.js';
 import { hitsLine, valuesLine } from './searchTotals.js';
 import { PatternBox, PatternError } from './PatternBox.jsx';
@@ -349,6 +351,30 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
         ]
       : [];
 
+  // The hits on screen are in the colours of the pattern that ran. The box and
+  // the form say which is which, and nothing while they hold another one.
+  const typed = advanced ? pattern : written();
+  const ofHits = result?.mode === 'hits' ? result : null;
+  const marks = useMemo(
+    () => (!ofHits || ofHits.pattern === typed ? patternMarks(typed) : []),
+    [ofHits, typed],
+  );
+  const rowMarks = useMemo(() => {
+    const byRow = [];
+    if (marks.length && !advanced)
+      formElements(form.rows).forEach((rows, i) => {
+        for (const row of rows) byRow[row] = marks[i].mark ?? byRow[row];
+      });
+    return byRow;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [marks, advanced]);
+  const marking = useMemo(() => {
+    if (!ofHits) return null;
+    const rows = advanced ? null : ofHits.elementRows;
+    const nameOf = rows && ((i) => rows[i].map((n) => t('Row {n}', { n: n + 1 })).join(', '));
+    return markingOf(ofHits.elements, nameOf ?? undefined);
+  }, [ofHits, advanced]);
+
   const totals =
     result &&
     hitsLine({
@@ -407,6 +433,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
             client={client}
             project={project}
             layerInfo={layerInfo}
+            marks={marks}
           />
         ) : (
           <SearchForm
@@ -418,6 +445,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
             project={project}
             layerInfo={layerInfo}
             max={ROWS_MAX[view]}
+            marks={rowMarks}
           >
             <SegmentedControl
               label={tc('noun', 'View')}
@@ -461,7 +489,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
               />
             )}
           </div>
-          <HitList groups={result.groups} projectId={projectId} fields={fields} />
+          <HitList groups={result.groups} projectId={projectId} fields={fields} marking={marking} />
           {result.remainingDocs > 0 && (
             <ListHint className="border-t px-4 py-3">
               {t(

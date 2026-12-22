@@ -46,8 +46,18 @@ export const MoveButton = ({ onClick }) => (
 );
 
 /** One search of a note: its handle, role, label and pattern, its live count,
- * which opens the results in place, and a link to them in the Search tab. */
-export const NoteSearch = ({ search, count, onRetry, onEdit, onDelete, onMove, ...results }) => {
+ * which opens the results in place, and a link to them in the Search tab. With
+ * `hasExamples`, sentences it found are pinned below. */
+export const NoteSearch = ({
+  search,
+  count,
+  hasExamples,
+  onRetry,
+  onEdit,
+  onDelete,
+  onMove,
+  ...results
+}) => {
   const [open, setOpen] = useState(false);
   const { projectId } = results;
   const known = count.state === 'ok';
@@ -69,7 +79,7 @@ export const NoteSearch = ({ search, count, onRetry, onEdit, onDelete, onMove, .
               {search.label}
             </p>
           )}
-          <PatternText pattern={search.pattern} />
+          <PatternText pattern={search.pattern} marked={known && (open || hasExamples)} />
           <PatternEntries
             pattern={search.pattern}
             projectId={projectId}

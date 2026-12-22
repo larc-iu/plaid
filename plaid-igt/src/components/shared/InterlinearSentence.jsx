@@ -33,17 +33,20 @@ const glossed = (value, reading) =>
   );
 
 // One line of a column, there for every column so that they stay level. The
-// line runs the way the sentence does and the value its own way.
-const Line = ({ field, look, hit, before, after, children }) => (
+// line runs the way the sentence does and the value its own way. `hit` is the
+// elements of the pattern that its value matched, if any.
+const Line = ({ field, look, hit, marking, before, after, children }) => (
   <span title={field} className={look}>
     {children ? (
       <>
         {before}
-        <bdi className={hit ? HIT : undefined}>{children}</bdi>
+        <bdi className={hit ? HIT : undefined} {...(hit && marking?.look(hit, field))}>
+          {children}
+        </bdi>
         {after}
       </>
     ) : (
-      hit && <span className={EMPTY_HIT} />
+      hit && <span className={EMPTY_HIT} {...marking?.look(hit, field)} />
     )}
   </span>
 );
@@ -63,21 +66,33 @@ const Label = ({ children }) => (
 
 // The entries a word or morpheme is linked to, on one line, each with the
 // number it has now and highlighted by itself.
-const EntryLine = ({ entries, asked, look = VALUE }) => (
-  <Line field={t('Entry')} look={look} hit={!entries.length && asked?.entries.has(ENTRY)}>
+const EntryLine = ({ entries, asked, marking, look = VALUE }) => (
+  <Line
+    field={t('Entry')}
+    look={look}
+    hit={!entries.length && asked?.entries.get(ENTRY)}
+    marking={marking}
+  >
     {entries.length > 0 &&
-      entries.map((e, i) => (
-        <Fragment key={i}>
-          {i > 0 && ' · '}
-          <span data-entry={e.id} className={asked?.entries.has(e.id) ? HIT : undefined}>
-            <FormLabel form={e.form} index={e.number} />
-          </span>
-        </Fragment>
-      ))}
+      entries.map((e, i) => {
+        const hit = asked?.entries.get(e.id);
+        return (
+          <Fragment key={i}>
+            {i > 0 && ' · '}
+            <span
+              data-entry={e.id}
+              className={hit ? HIT : undefined}
+              {...(hit && marking?.look(hit, t('Entry')))}
+            >
+              <FormLabel form={e.form} index={e.number} />
+            </span>
+          </Fragment>
+        );
+      })}
   </Line>
 );
 
-const Morphemes = ({ word, rows, matched }) => {
+const Morphemes = ({ word, rows, matched, marking }) => {
   const morphemes = word.morphemes || [];
   const forms = morphemes.map(morphFormOf);
   // A row's value for each morpheme, with the joint on its side of the
@@ -114,7 +129,7 @@ const Morphemes = ({ word, rows, matched }) => {
         const asked = matched?.get(m.id);
         return (
           <span key={m.id} data-morpheme>
-            <Line look={FORM} hit={asked} {...formLine[i]}>
+            <Line look={FORM} hit={asked?.elements} marking={marking} {...formLine[i]}>
               {forms[i]}
             </Line>
             {/* Set apart by space: a joint is no part of an entry. */}
@@ -122,6 +137,7 @@ const Morphemes = ({ word, rows, matched }) => {
               <EntryLine
                 entries={entries[i]}
                 asked={asked}
+                marking={marking}
                 look={i < morphemes.length - 1 ? `${VALUE} pe-1.5` : VALUE}
               />
             )}
@@ -130,7 +146,8 @@ const Morphemes = ({ word, rows, matched }) => {
                 key={name}
                 field={name}
                 look={VALUE}
-                hit={asked?.fields.has(name)}
+                hit={asked?.fields.get(name)}
+                marking={marking}
                 {...cells[i]}
               >
                 {cells[i].value &&
@@ -165,28 +182,40 @@ const Gaps = ({ pieces }) =>
     </span>
   );
 
-const Word = ({ unit: { token: word, before, after }, rows, matched }) => {
+const Word = ({ unit: { token: word, before, after }, rows, matched, marking }) => {
   const asked = matched?.get(word.id);
-  const hit = asked || (word.morphemes || []).some((m) => matched?.has(m.id));
+  const inside = (word.morphemes || []).flatMap((m) => matched?.get(m.id)?.elements ?? []);
+  const hit = asked || inside.length > 0;
+  // A word has the colour of what it matched itself, else of what is in it.
+  const own = asked?.elements ?? [];
+  const look = hit && marking?.look(marking.marksAt(own).length ? own : inside);
   return (
     <span data-word>
       <span className={FORM}>
         <Gaps pieces={before} />
-        {hit ? <mark className={WORD_HIT}>{word.content}</mark> : word.content}
+        {hit ? (
+          <mark className={WORD_HIT} {...look}>
+            {word.content}
+          </mark>
+        ) : (
+          word.content
+        )}
         <Gaps pieces={after} />
       </span>
-      {rows.wordEntries && <EntryLine entries={rows.entriesOf(word)} asked={asked} />}
+      {rows.wordEntries && (
+        <EntryLine entries={rows.entriesOf(word)} asked={asked} marking={marking} />
+      )}
       {rows.orthographies.map((name) => (
         <Line key={name} field={name} look={VALUE}>
           {word.orthographies?.[name]}
         </Line>
       ))}
       {rows.wordFields.map((name) => (
-        <Line key={name} field={name} look={VALUE} hit={asked?.fields.has(name)}>
+        <Line key={name} field={name} look={VALUE} hit={asked?.fields.get(name)} marking={marking}>
           {word.annotations?.[name]?.value && glossed(word.annotations[name].value)}
         </Line>
       ))}
-      {rows.morphemes && <Morphemes word={word} rows={rows} matched={matched} />}
+      {rows.morphemes && <Morphemes word={word} rows={rows} matched={matched} marking={marking} />}
     </span>
   );
 };
@@ -201,11 +230,13 @@ const Word = ({ unit: { token: word, before, after }, rows, matched }) => {
  * left out, unless the search asked for it, and so are the morphemes of a
  * sentence nobody has divided. `dir` is the document's direction. `matched` is
  * matchesOf()'s: the words and morphemes in it are highlighted, with the
- * fields the search named. `lexicons`, the document's vocabularies, is given by
+ * fields the search named, in the colours of `marking` (markingOf) when there is
+ * one. `lexicons`, the document's vocabularies, is given by
  * a search that asked about entries: the entry of each word and morpheme then
  * has its row, as in Analyze.
  */
-export const InterlinearSentence = memo(({ sentence, fields, dir, matched, lexicons = null }) => {
+export const InterlinearSentence = memo((props) => {
+  const { sentence, fields, dir, matched, marking = null, lexicons = null } = props;
   const words = sentence.tokens || [];
   const morphemes = words.flatMap((w) => w.morphemes || []);
   const filled = (names, on) =>
@@ -251,7 +282,7 @@ export const InterlinearSentence = memo(({ sentence, fields, dir, matched, lexic
       >
         {columnUnits(sentence.pieces).map((unit, i) =>
           unit.token ? (
-            <Word key={unit.token.id} unit={unit} rows={rows} matched={matched} />
+            <Word key={unit.token.id} unit={unit} rows={rows} matched={matched} marking={marking} />
           ) : (
             <span key={i} data-word className={FORM}>
               <Gaps pieces={unit.before} />
@@ -261,7 +292,8 @@ export const InterlinearSentence = memo(({ sentence, fields, dir, matched, lexic
       </div>
       {filled(fields.sentFields, [sentence]).map((name) => {
         const value = sentence.annotations?.[name]?.value;
-        const hit = matched?.get(sentence.id)?.fields.has(name);
+        const hit = matched?.get(sentence.id)?.fields.get(name);
+        const look = hit && marking?.look(hit, name);
         return (
           <Fragment key={name}>
             <Label>{name}</Label>
@@ -271,11 +303,11 @@ export const InterlinearSentence = memo(({ sentence, fields, dir, matched, lexic
               className="min-w-0 ps-0.5 text-sm leading-5 text-muted-foreground [overflow-wrap:anywhere]"
             >
               {value ? (
-                <bdi className={hit ? HIT : undefined}>
+                <bdi className={hit ? HIT : undefined} {...look}>
                   {name === translation ? `‘${value}’` : value}
                 </bdi>
               ) : (
-                <span className={EMPTY_HIT} />
+                <span className={EMPTY_HIT} {...look} />
               )}
             </p>
           </Fragment>

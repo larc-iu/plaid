@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { saveBlob } from '@ui/lib/download.js';
-import { SearchPatternError } from '@/search/index.js';
+import { SearchPatternError, patternMarks } from '@/search/index.js';
 import { fakeUserData } from '@/test/fakeUserData.js';
 import { configureUi } from '@ui/lib/uiConfig.js';
 import { analyzeFocus } from '@/components/documents/hooks/focusHandoff.js';
@@ -49,7 +49,7 @@ const rowOf = (n) => {
     sentenceIndex: n - 1,
     sentence: { id: `s${n}`, tokens, pieces: tokens, annotations: {} },
     dir: 'ltr',
-    matched: new Map([[`w${n}b`, { hit: true, elements: [0], fields: new Map() }]]),
+    matched: new Map([[`w${n}b`, { elements: [0], fields: new Map(), entries: new Map() }]]),
     hitBegin: 3,
   };
 };
@@ -805,6 +805,68 @@ describe('the results', () => {
 
 // Download CSV sits on the count line of the hits and of the table, for a
 // maintainer, once there are hits.
+describe('a search for several things', () => {
+  beforeEach(() => {
+    runPattern.mockImplementation(async (client, project, layerInfo, pattern) =>
+      hits(1, { pattern, elements: patternMarks(pattern) }),
+    );
+  });
+  const tints = (view) =>
+    [...view.container.querySelectorAll('.pattern-mark')].map((x) => x.textContent);
+  const marked = (view) => view.container.querySelector('mark');
+  const swatches = (view) =>
+    [...view.container.querySelectorAll('[data-swatch]')].map((x) => x.style.background);
+
+  it('has its colours in the hits and in the box, while the box holds it', async () => {
+    const view = await mount(`/?q=${encodeURIComponent('w[form="a"] w[form="b"]')}`);
+    await settle(view);
+    expect(tints(view)).toEqual(['w[form="a"]', 'w[form="b"]']);
+    expect(marked(view).style.background).toBe('var(--search-mark-1)');
+    expect(marked(view).title).toBe('w[form="a"]');
+    // The hits stay those of the pattern that ran, so another has no colours.
+    await type(view, box(view), 'w[form="b"] w[form="a"]');
+    expect(tints(view)).toEqual([]);
+    expect(marked(view).style.background).toBe('var(--search-mark-1)');
+    await type(view, box(view), 'w[form="a"] w[form="b"]');
+    expect(tints(view)).toHaveLength(2);
+    await view.unmount();
+  });
+
+  it('is tinted as it is typed once it can be read, with no hits on screen', async () => {
+    const view = await mount();
+    await advanced(view);
+    await type(view, box(view), 'w[form="a"] w[form="b');
+    expect(tints(view)).toEqual([]);
+    await type(view, box(view), 'w[form="a"] w[form="b"]');
+    expect(tints(view)).toEqual(['w[form="a"]', 'w[form="b"]']);
+    await view.unmount();
+  });
+
+  it('has the colour of each row beside it, and names the row a hit is of', async () => {
+    const view = await mount();
+    await type(view, field(view), 'a');
+    await view.step(() => button(view, /^Add row$/).click());
+    expect(swatches(view)).toEqual([]);
+    const [, second] = view.container.querySelectorAll('input');
+    await type(view, second, 'b');
+    await enter(view, second);
+    expect(swatches(view)).toEqual(['var(--search-mark-1)', 'var(--search-mark-2)']);
+    expect(marked(view).title).toBe('Row 1');
+    await type(view, second, 'bc');
+    expect(swatches(view)).toEqual([]);
+    await view.unmount();
+  });
+
+  it('has the one highlight for a single thing', async () => {
+    const view = await mount(`/?q=${encodeURIComponent('s{ w[form="a"] }')}`);
+    await settle(view);
+    expect(tints(view)).toEqual([]);
+    expect(marked(view).getAttribute('style')).toBe(null);
+    expect(marked(view).title).toBe('');
+    await view.unmount();
+  });
+});
+
 describe('Download CSV', () => {
   const download = (view) => button(view, /Download CSV|Reading/);
 

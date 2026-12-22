@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, PinOff } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
+import { markingOf } from '@/components/shared/marking.js';
 import { t } from '@ui/lib/i18n.js';
 import { roleLabel } from './noteModel.js';
 import { sentenceOf } from './noteSearches.js';
@@ -43,6 +44,7 @@ export const NoteExample = ({
   }, [documents, doc, sentence, attempt]);
 
   const plan = count?.plan;
+  const marking = useMemo(() => markingOf(plan?.elements), [plan]);
   const [found, setFound] = useState(null);
   useEffect(() => {
     let current = true;
@@ -70,6 +72,7 @@ export const NoteExample = ({
           row={row}
           fields={fields}
           matched={matches?.matched}
+          marking={marking}
           entries={plan?.entries}
           mark={mark}
         >

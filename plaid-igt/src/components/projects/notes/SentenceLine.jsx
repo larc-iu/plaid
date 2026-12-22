@@ -4,13 +4,14 @@ import { hitTo } from '@/components/projects/search/hitLinks.js';
 import { t } from '@ui/lib/i18n.js';
 
 /** A sentence of the project as interlinear text, under a link that opens it in
- * Analyze. `entries` is whether its search asked about entries, which are then
+ * Analyze. `marking` is markingOf()'s of its search. `entries` is whether its search asked about entries, which are then
  * shown. `mark` stands before the link and `children` after it. */
 export const SentenceLine = ({
   projectId,
   row,
   fields,
   matched,
+  marking = null,
   entries = false,
   mark = null,
   children = null,
@@ -32,6 +33,7 @@ export const SentenceLine = ({
       fields={fields}
       dir={row.doc.textDirection}
       matched={matched}
+      marking={marking}
       lexicons={entries ? row.doc.vocabularies : null}
     />
   </div>

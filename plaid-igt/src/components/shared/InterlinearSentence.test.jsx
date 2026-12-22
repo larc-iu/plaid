@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { interlinearFields } from '@/domain/interlinearFields.js';
+import { markColour, markFill, markingOf } from './marking.js';
 import { ENTRY } from '@/domain/linkedEntries.js';
 import { buildRawDoc, makeIgtDoc } from '@/domain/test-helpers.js';
 import { InterlinearSentence } from './InterlinearSentence.jsx';
@@ -320,5 +321,52 @@ describe('the entries of a sentence, for a search that asked about them', () => 
     block = await show(doc, { 'm-2': [ENTRY] }, { lexicons });
     expect(labels(block)).toEqual(['Baseline', 'IPA', 'POS', 'Morphemes', 'Entry', 'Gloss']);
     expect(highlighted(block)).toEqual(['cats', 's', '']);
+  });
+});
+
+describe('a search for several things', () => {
+  // Three elements: a bare word around the second, which `s` and `w-2` show.
+  const elements = [
+    { mark: 0, text: 'A' },
+    { mark: null, text: 'w' },
+    { mark: 1, text: 'B' },
+  ];
+  const at = (elements, fields = {}) => ({
+    elements,
+    fields: new Map(Object.entries(fields)),
+    entries: new Map(),
+  });
+  it('colours each word, morpheme and value by what it matched', async () => {
+    const doc = docOf();
+    const matched = new Map([
+      ['s-1', at([0], { Translation: [0] })],
+      ['w-1', at([1])],
+      ['m-1', at([0, 2], { Gloss: [2] })],
+      ['m-2', at([0])],
+      ['w-2', at([1])],
+    ]);
+    view = await renderComponent(
+      <InterlinearSentence
+        sentence={doc.sentences[0]}
+        fields={interlinearFields(doc.layerInfo)}
+        matched={matched}
+        marking={markingOf(elements)}
+      />,
+    );
+    const both = markFill([0, 1]);
+    const seen = [...view.container.querySelectorAll('.bg-highlight')].map((el) => [
+      el.textContent,
+      el.style.background,
+      el.title,
+    ]);
+    expect(seen).toEqual([
+      // The word around them has the colours of its morphemes.
+      ['cats', both, 'A\nB'],
+      ['cat', both, 'A\nB'],
+      ['cat', markColour(1), 'Gloss\nB'],
+      ['s', markColour(0), 'A'],
+      ['ran', 'hsl(var(--muted))', ''],
+      ['‘The cats ran.’', markColour(0), 'Translation\nA'],
+    ]);
   });
 });

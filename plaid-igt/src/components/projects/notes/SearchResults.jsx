@@ -5,6 +5,7 @@ import { ListPager } from '@ui/components/shared/list-search';
 import { LoadError } from '@ui/components/shared/LoadError.jsx';
 import { Loading } from '@ui/components/shared/Loading.jsx';
 import { TALL_LIST_PAGE_SIZE, pageSlice } from '@ui/hooks/usePagedList.js';
+import { markingOf } from '@/components/shared/marking.js';
 import { t } from '@ui/lib/i18n.js';
 import { hitSentences } from './noteSearches.js';
 import { SentenceLine } from './SentenceLine.jsx';
@@ -13,6 +14,7 @@ import { SentenceLine } from './SentenceLine.jsx';
  * `count` is the search's, `held(sentenceId)` whether it is pinned already. */
 export const SearchResults = ({ client, projectId, documents, fields, count, held, onPin }) => {
   const source = useMemo(() => hitSentences(client, documents, count), [client, documents, count]);
+  const marking = useMemo(() => markingOf(count.plan.elements), [count]);
   const [rows, setRows] = useState([]);
   const [done, setDone] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -62,6 +64,7 @@ export const SearchResults = ({ client, projectId, documents, fields, count, hel
               row={row}
               fields={fields}
               matched={row.matched}
+              marking={marking}
               entries={count.plan.entries}
             />
             <Button
