@@ -63,7 +63,7 @@
                          {:method :post :path "/api/v1/query"
                           :body (assoc noun-verb-query :limti 1)})]
       (fix/assert-status 400 resp)
-      (is (= "Unknown query key(s) [:limti] (allowed: [:find :where :scope :limit :order-by :return :bindings])"
+      (is (= "Unknown query key(s) [:limti] (allowed: [:find :where :scope :limit :order-by :having :return :bindings])"
              (-> resp :body :error))))))
 
 (deftest query-endpoint-requires-auth

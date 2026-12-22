@@ -29,6 +29,7 @@
     plaid.sql.query.exec-closure-test
     plaid.sql.query.exec-document-test
     plaid.sql.query.exec-fieldpath-test
+    plaid.sql.query.exec-grouped-counts-test
     plaid.sql.query.exec-layerrel-test
     plaid.sql.query.exec-layervar-test
     plaid.sql.query.exec-link-test
