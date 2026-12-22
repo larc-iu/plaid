@@ -112,7 +112,9 @@ export function DocumentBaseline() {
                   <div className="flex items-start gap-2">
                     <Info className="mt-0.5 h-4 w-4 shrink-0" />
                     <p className="text-sm">
-                      {t('Words inside deleted text are removed with their annotations.')}
+                      {t(
+                        'Words inside deleted text are removed with their annotations. A new line joins the sentence before it, and can be split off on the Tokenize tab.',
+                      )}
                     </p>
                   </div>
                 </div>

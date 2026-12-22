@@ -228,7 +228,7 @@
   "Word-level annotations are joined.": "Les annotations de niveau mot sont réunies.",
   "Word-level annotations are unchanged.": "Les annotations de niveau mot ne changent pas.",
   "Words in this multi-word expression": "Mots de cette expression polylexicale",
-  "Words inside deleted text are removed with their annotations.": "Les mots dans le texte supprimé sont retirés avec leurs annotations.",
+  "Words inside deleted text are removed with their annotations. A new line joins the sentence before it, and can be split off on the Tokenize tab.": "Les mots dans le texte supprimé sont retirés avec leurs annotations. Une nouvelle ligne rejoint la phrase qui la précède, et peut en être séparée dans l’onglet Tokeniser.",
   "Words split at spaces and punctuation": "Mots coupés aux espaces et à la ponctuation",
   "Words, morphemes, and their annotations are unchanged.": "Les mots, les morphèmes et leurs annotations ne changent pas.",
   "a person’s": "d’une personne",
