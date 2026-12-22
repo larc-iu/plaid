@@ -923,6 +923,18 @@ describe('the ELAN import', () => {
     expect(view.container.querySelector('[data-choice-help="glosses"]').textContent).toContain(
       'The gloss of each morpheme. At most one tier under each tier on Morphemes.',
     );
+    // Three, one under another: one line, with how often in all (LOW-4).
+    await onSelect(becomes('wd'), 'sentences');
+    await onSelect(becomes('mb'), 'sentences');
+    await onSelect(becomes('ft'), 'onSentence');
+    await wait(() => view.container.querySelectorAll('[data-doubled]').length === 1);
+    expect(
+      [...view.container.querySelectorAll('[data-doubled]')].map((p) => p.textContent),
+    ).toEqual([
+      'mb is under wd and utt, and all 3 are assigned to Sentences. Each sentence will be imported 3 times.',
+    ]);
+    await onSelect(becomes('wd'), 'words');
+    await onSelect(becomes('mb'), 'morphemes');
     // Side by side, not one under the other: nothing said.
     await onSelect(becomes('ft'), 'onSentence');
     await wait(() => !view.container.querySelector('[data-doubled]'));

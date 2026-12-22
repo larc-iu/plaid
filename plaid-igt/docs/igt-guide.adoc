@@ -2234,7 +2234,7 @@ The import writes what the card showed: when the vocabulary was changed since th
 The **Import** card gives the totals of the documents it writes, and **Changes on import**, folded, lists what the import changes or leaves out, one line for each kind, with the tiers and files of each.
 A file with no tier assigned to **Sentences** is named on the card, and **Import** waits.
 Where a tier assigned to **Words** in such a file lies under another tier, the card names that tier, such as "The words are under ref. Assign it to Sentences."
-Where a tier assigned to **Sentences** lies under another tier assigned to **Sentences**, the card names both, one line for each such pair, such as "tx2 is under tx, and both are assigned to Sentences. Each sentence will be imported twice.", and **Import** stays on.
+Where a tier assigned to **Sentences** lies under another tier assigned to **Sentences**, the card names both, such as "tx2 is under tx, and both are assigned to Sentences. Each sentence will be imported twice.", and **Import** stays on. Three or more, one under another, are named on one line.
 A file whose sentence tier holds only empty annotations becomes a document with no sentences, and the card names it.
 
 When an assistant is online for the project, **Files** has a choice of assistant, with **None**.

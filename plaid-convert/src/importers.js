@@ -708,7 +708,7 @@ function reviewElan(source, answers, { mint }) {
   // A tier on Sentences under another: allowed, said as the screen says it.
   for (const { key, over } of sentencesUnderSentences(files, settings))
     notes.push(
-      `${JSON.stringify(key)} is under ${JSON.stringify(over)}, and both are assigned to Sentences. Each sentence will be converted twice.`,
+      `${JSON.stringify(key)} is under ${over.map((k) => JSON.stringify(k)).join(' and ')}, and ${over.length > 1 ? `all ${over.length + 1}` : 'both'} are assigned to Sentences. Each sentence will be converted ${over.length > 1 ? `${over.length + 1} times` : 'twice'}.`,
     );
   // A file with no tiers is said as the screen says it, never as one with
   // no tier assigned to Sentences.

@@ -268,7 +268,8 @@ tier under no tier set to `"morphemes"` allows no other in its file. Two of
 either that break this are a problem naming them and the tier on
 `"morphemes"` they are under, and `convert` refuses.
 A tier set to `"sentences"` under another set to `"sentences"` is a note
-naming both, since each sentence is converted twice.
+naming both, since each sentence is converted twice. Three or more, one
+under another, give one note.
 
 `fieldNames` names the field each field setting fills, the tier's base name
 less a final "@" until given. Glosses fill the gloss field. A tier set to `"sentences"` keeps its

@@ -301,7 +301,7 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
      */
     twice: useMemo(() => twiceOnce(keyGroups(files), settings), [files, settings]),
     /**
-     * Each pair of tiers on Sentences one under the other in ELAN, `[{key,
+     * Each tier on Sentences under others on Sentences in ELAN, `[{key,
      * over}]` (sentencesUnderSentences), for the card to name. Import stays
      * allowed.
      */

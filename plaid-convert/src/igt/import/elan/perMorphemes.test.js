@@ -247,31 +247,29 @@ describe('sentencesUnderSentences', () => {
       'd.eaf',
     );
 
-  it('gives each pair of tiers on Sentences one under the other, by key, and nothing for tiers side by side', () => {
+  it('gives a tier on Sentences under another, by key with the tiers over it, and nothing for tiers side by side', () => {
     const f = file();
     expect(
       sentencesUnderSentences([f], settingsOf({ tx: B.SENTENCES, other: B.SENTENCES }, [f])),
     ).toEqual([]);
     expect(
       sentencesUnderSentences([f], settingsOf({ tx: B.SENTENCES, tx2: B.SENTENCES }, [f])),
-    ).toEqual([{ key: key(f, 'tx2'), over: 'tx' }]);
+    ).toEqual([{ key: key(f, 'tx2'), over: ['tx'] }]);
     // A tier between them on something else changes nothing.
     expect(
       sentencesUnderSentences(
         [f],
         settingsOf({ tx: B.SENTENCES, tx2: B.ON_SENTENCE, ft: B.SENTENCES }, [f]),
       ),
-    ).toEqual([{ key: key(f, 'ft'), over: 'tx' }]);
+    ).toEqual([{ key: key(f, 'ft'), over: ['tx'] }]);
   });
 
-  it('says a pair once for every file that has it, and every pair of three tiers one under another', () => {
+  it('gives three tiers one under another as one entry, once for every file that has them (LOW-4)', () => {
     const f = file();
     const g = { ...file(), fileName: 'e.eaf' };
     const all = settingsOf({ tx: B.SENTENCES, tx2: B.SENTENCES, ft: B.SENTENCES }, [f]);
     expect(sentencesUnderSentences([f, g], all)).toEqual([
-      { key: key(f, 'tx2'), over: 'tx' },
-      { key: key(f, 'ft'), over: key(f, 'tx2') },
-      { key: key(f, 'ft'), over: 'tx' },
+      { key: key(f, 'ft'), over: [key(f, 'tx2'), 'tx'] },
     ]);
   });
 });

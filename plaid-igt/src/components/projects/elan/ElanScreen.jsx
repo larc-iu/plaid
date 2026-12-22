@@ -524,9 +524,10 @@ export const ElanScreen = ({
               })}
               {tbl.doubled?.map((x) => (
                 <p key={`${x.key} ${x.over}`} className="mt-2 text-sm" data-doubled>
-                  {t(words.doubled, {
+                  {t(x.over.length > 1 ? words.repeated : words.doubled, {
                     tier: allLabels.get(x.key) ?? x.key,
-                    over: allLabels.get(x.over) ?? x.over,
+                    over: listOf(x.over.map((k) => allLabels.get(k) ?? k)),
+                    n: x.over.length + 1,
                   })}
                 </p>
               ))}

@@ -620,30 +620,33 @@ export const twiceOnce = (groups, settings) =>
   );
 
 /**
- * Each pair of tiers on Sentences of which one lies under the other in
- * ELAN, at any depth, by the structure alone: `[{key, over}]`, `key` the
- * lower tier's key and `over` the upper's, each pair once across the files,
- * in the order the files give them, the nearest upper tier first. Each
- * sentence of the lower tier repeats one of the upper's, so it is imported
- * twice. Tiers on Sentences side by side give none.
+ * The tiers on Sentences that lie under others on Sentences in ELAN, at any
+ * depth, by the structure alone: `[{key, over}]`, `key` the lower tier's key
+ * and `over` the keys of those over it, the nearest first, each once across
+ * the files, in the order the files give them. A tier with one of its own
+ * under it is in that one's `over` and has no entry of its own. Each sentence
+ * of the lowest tier repeats one of each tier over it, so it is imported
+ * once for each. Tiers on Sentences side by side give none.
  */
 export function sentencesUnderSentences(files, settings) {
   const on = (k) => settings.get(k)?.becomes === B.SENTENCES;
-  const seen = new Set();
-  const out = [];
+  const out = new Map();
   for (const file of files) {
-    for (const [key, chains] of ancestry(file)) {
-      if (!on(key)) continue;
-      for (const over of chains.flat().filter(on)) {
-        const id = JSON.stringify([key, over]);
-        if (seen.has(id)) continue;
-        seen.add(id);
-        out.push({ key, over });
-      }
+    const lines = [...ancestry(file)]
+      .filter(([key]) => on(key))
+      .flatMap(([key, chains]) => chains.map((chain) => [key, ...chain.filter(on)]))
+      .filter((line) => line.length > 1);
+    const has = new Set(
+      lines.flatMap((line) => line.slice(1).map((_, i) => idOfLine(line, i + 1))),
+    );
+    for (const line of lines) {
+      const id = idOfLine(line);
+      if (!has.has(id)) out.set(id, { key: line[0], over: line.slice(1) });
     }
   }
-  return out;
+  return [...out.values()];
 }
+const idOfLine = (line, from = 0) => JSON.stringify(line.slice(from));
 
 /**
  * The patterns (structuresOf) none of whose tiers is assigned to Sentences,

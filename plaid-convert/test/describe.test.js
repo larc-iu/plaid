@@ -288,6 +288,16 @@ group('tiers nothing in the files sets', () => {
     );
     const side = await describe(files, { from: 'eaf', choices: answered('eaf') });
     expect(side.notes.filter((n) => /twice/.test(n))).toEqual([]);
+    // Three, one under another: one note (LOW-4).
+    const three = await describe(files, {
+      from: 'eaf',
+      choices: answered('eaf', {
+        roles: { value: { [WD]: BECOMES.SENTENCES, [MB]: BECOMES.SENTENCES } },
+      }),
+    });
+    expect(three.notes.filter((n) => /assigned to Sentences/.test(n))).toEqual([
+      `${JSON.stringify(MB)} is under ${JSON.stringify(WD)} and "A", and all 3 are assigned to Sentences. Each sentence will be converted 3 times.`,
+    ]);
     await convert(files, { from: 'eaf', to: 'plaintext', choices });
   });
 

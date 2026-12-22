@@ -41,6 +41,9 @@ export const IMPORT_WORDS = Object.freeze({
   doubled: msg(
     '{tier} is under {over}, and both are assigned to Sentences. Each sentence will be imported twice.',
   ),
+  repeated: msg(
+    '{tier} is under {over}, and all {n} are assigned to Sentences. Each sentence will be imported {n} times.',
+  ),
 });
 
 /** The converter page's words: the files are converted to another format. */
@@ -76,6 +79,9 @@ export const CONVERT_WORDS = Object.freeze({
   preview: msg('Preview'),
   doubled: msg(
     '{tier} is under {over}, and both are assigned to Sentences. Each sentence will be converted twice.',
+  ),
+  repeated: msg(
+    '{tier} is under {over}, and all {n} are assigned to Sentences. Each sentence will be converted {n} times.',
   ),
 });
 
