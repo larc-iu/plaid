@@ -301,9 +301,9 @@ describe('the analysis suggestions from the profiles read', () => {
   });
 });
 
-// kai glossed `gloss` on its morpheme, `count` times, as a profiles row.
-const glossedKai = (count = 1, gloss = 'go') => ({
-  value: 'kai',
+// A word glossed `gloss` on its morpheme, `count` times, as a profiles row.
+const glossed = (value, count = 1, gloss = 'go') => ({
+  value,
   count,
   profile: {
     metadata: {},
@@ -313,7 +313,7 @@ const glossedKai = (count = 1, gloss = 'go') => ({
       {
         layer: 'morphL',
         begin: 0,
-        end: 3,
+        end: value.length,
         metadata: {},
         links: [],
         spans: [{ layer: 'msl-0', value: gloss, metadata: {} }],
@@ -321,31 +321,38 @@ const glossedKai = (count = 1, gloss = 'go') => ({
     ],
   },
 });
+const glossedKai = (count, gloss) => glossed('kai', count, gloss);
 const answerFor = (rows, extra = {}) => ({ profiles: rows, truncated: false, ...extra });
 
-// The open document, "kai kai tolu", nothing analyzed, on a server that
-// answers the profiles read with `answer` (or throws it).
-function open(answer) {
+// The open document, nothing analyzed, on a server that answers the profiles
+// read with `answer`, or what it returns (or throws it).
+function open(answer, body = 'kai kai tolu') {
   const client = makeFakeClient();
   const asked = [];
   client.tokenLayers.profiles = async (...args) => {
     asked.push(args);
-    if (answer instanceof Error) throw answer;
-    return answer;
+    const given = typeof answer === 'function' ? answer() : answer;
+    if (given instanceof Error) throw given;
+    return given;
   };
   const doc = makeIgtDoc({
     raw: buildRawDoc({
-      body: 'kai kai tolu',
+      body,
       words: [
         { id: 'w-1', begin: 0, end: 3 },
-        { id: 'w-2', begin: 4, end: 7 },
-        { id: 'w-3', begin: 8, end: 12 },
+        { id: 'w-2', begin: 4, end: body.lastIndexOf(' ') },
+        { id: 'w-3', begin: body.lastIndexOf(' ') + 1, end: body.length },
       ],
     }),
     client,
   });
   return { doc, asked };
 }
+
+const respell = (doc, body) =>
+  doc._applyRawPatch((raw) => {
+    raw.textLayers[0].text.body = body;
+  });
 
 describe('the analysis suggestion sources', () => {
   it('asks once, about the open document’s unanalyzed forms and their lowercase', async () => {
@@ -414,6 +421,51 @@ describe('the analysis suggestion sources', () => {
     await openAnalysisSources(doc);
     expect(analysisSourcesStatus(doc)).toBe('failed');
     expect(analysisTable(doc)).toBe(null);
+  });
+
+  // RV-APP M1: one dropped read took every suggestion off the page until the
+  // document was opened again.
+  it('keeps what was read when a later read fails, and asks again after the next edit', async () => {
+    const answers = [answerFor([glossedKai()]), new Error('offline'), answerFor([glossed('Maka')])];
+    const { doc, asked } = open(() => answers.shift());
+    await openAnalysisSources(doc);
+    respell(doc, 'kai kai Maka');
+    await openAnalysisSources(doc);
+    expect(analysisSourcesStatus(doc)).toBe('ready');
+    expect(resolveAnalysisForForm('kai', analysisTable(doc)).morphemes[0].fields.Gloss).toBe('go');
+    // The redraw after the failed read does not ask by itself.
+    await openAnalysisSources(doc);
+    expect(asked).toHaveLength(2);
+    respell(doc, 'kai kai Maka');
+    await openAnalysisSources(doc);
+    expect(asked.map((a) => a[1]).slice(1)).toEqual([
+      ['Maka', 'maka'],
+      ['Maka', 'maka'],
+    ]);
+    expect(resolveAnalysisForForm('Maka', analysisTable(doc)).morphemes[0].fields.Gloss).toBe('go');
+  });
+
+  it('suggests nothing for the spellings a later read did not bring, not the open document’s count alone', async () => {
+    for (const cut of [false, true]) {
+      const later = cut ? answerFor([glossed('tolu')], { truncated: true }) : new Error('offline');
+      const answers = [answerFor([glossedKai()]), later, later];
+      const { doc, asked } = open(() => answers.shift(), 'kai tolu tolu');
+      // Both words are analyzed on open, so tolu is not asked about.
+      await doc.updateMorphemeSpan('virtual:w-2', 'Gloss', 'one');
+      await doc.updateMorphemeSpan('virtual:w-3', 'Gloss', 'one');
+      await openAnalysisSources(doc);
+      expect(asked[0][1]).toEqual(['kai']);
+      const span = doc.sentences[0].tokens[2].morphemes[0];
+      await doc.updateMorphemeSpan(span.id, 'Gloss', '');
+      await openAnalysisSources(doc);
+      expect(asked[1][1]).toEqual(['tolu']);
+      expect(resolveAnalysisForForm('tolu', analysisTable(doc))).toBe(null);
+      expect(resolveAnalysisForForm('kai', analysisTable(doc))).not.toBe(null);
+      // A cut answer would be cut again: it is not asked for twice.
+      respell(doc, 'kai tolu tolu');
+      await openAnalysisSources(doc);
+      expect(asked).toHaveLength(cut ? 2 : 3);
+    }
   });
 
   it('counts the open document live, and says which forms changed', async () => {

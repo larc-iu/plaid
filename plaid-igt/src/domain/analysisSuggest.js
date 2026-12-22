@@ -10,9 +10,12 @@
 // about once per document model: those there on open, then any a later edit
 // brings, by a new word, a respelling or a word whose analysis was cleared.
 // None is read again on a timer or after someone else's save: their work
-// shows the next time the document is opened. If the answer is cut at the
-// server's cap, or the read fails, no analysis is suggested at all, never a
-// partial answer.
+// shows the next time the document is opened. If the first answer is cut at
+// the server's cap, or that read fails, no analysis is suggested at all, never
+// a partial answer. When a later read fails or is cut, what was read before
+// stands and only its own spellings suggest nothing: after a failure the next
+// edit asks about them again, and a cut answer, which would be cut again, is
+// not asked for twice.
 //
 // The open document: each derived sentence's analyses are tallied once per
 // sentence object (derive makes a new one only for a sentence that changed),
@@ -33,9 +36,10 @@ import {
   profilesRequest,
 } from './analysisMemory.js';
 
-// doc -> { status: 'loading' | 'ready' | 'failed', promise, remote, reading, asked, seen }
-// `asked` holds the spellings asked about, `seen` the derived sentences last
-// looked through for new ones.
+// doc -> { status: 'loading' | 'ready' | 'failed', promise, remote, reading, asked, unread, seen }
+// `asked` holds the spellings asked about, `unread` those a later read did not
+// bring (a new set at each change), `seen` the derived sentences last looked
+// through for new ones.
 const reads = new WeakMap();
 
 // The open document's unanalyzed word forms, which the other documents are
@@ -65,7 +69,8 @@ async function readRemote(doc, spellings) {
   if (!spellings.length) return new Map();
   const { tokenLayerId, values, options } = profilesRequest(info, spellings, doc.id);
   const answer = await doc.client.tokenLayers.profiles(tokenLayerId, values, options);
-  if (!answer || answer.truncated) throw new Error('the analyses were cut at the server cap');
+  if (!answer || answer.truncated)
+    throw Object.assign(new Error('the analyses were cut at the server cap'), { cut: true });
   // Read with this project's vocabularies, so a linked morpheme goes by its
   // entry's type.
   return tallyProfiles(new Map(), answer.profiles, {
@@ -82,12 +87,18 @@ function read(doc, rec, spellings) {
     (remote) => {
       rec.reading = false;
       rec.status = 'ready';
+      rec.unread = new Set([...rec.unread].filter((s) => !spellings.includes(s)));
       rec.remote = rec.remote ? mergeTallies(rec.remote, remote) : remote;
     },
     (err) => {
       console.warn('No analysis suggestions: the other documents could not be read.', err);
       rec.reading = false;
-      rec.status = 'failed';
+      if (!rec.remote) {
+        rec.status = 'failed';
+        return;
+      }
+      rec.unread = new Set([...rec.unread, ...spellings]);
+      if (!err?.cut) for (const s of spellings) rec.asked.delete(s);
     },
   );
 }
@@ -104,7 +115,14 @@ export function openAnalysisSources(doc) {
   if (!info?.primaryTokenLayer?.id || !info?.morphemeTokenLayer?.id) return null;
   let rec = reads.get(doc);
   if (!rec) {
-    rec = { status: 'loading', remote: null, promise: null, asked: new Set(), seen: null };
+    rec = {
+      status: 'loading',
+      remote: null,
+      promise: null,
+      asked: new Set(),
+      unread: new Set(),
+      seen: null,
+    };
     reads.set(doc, rec);
     read(doc, rec, newSpellings(doc, rec));
   } else if (!rec.reading && rec.status === 'ready' && rec.seen !== doc.sentences) {
@@ -114,7 +132,7 @@ export function openAnalysisSources(doc) {
   return rec.promise;
 }
 
-/** 'loading', 'ready' or 'failed' for a document whose read started, else null. */
+/** 'loading', 'ready' or 'failed' for a document whose first read started, else null. */
 export const analysisSourcesStatus = (doc) => reads.get(doc)?.status ?? null;
 
 // sentence -> its own tally, by the ignore rule's digest.
@@ -142,11 +160,19 @@ export function analysisTable(doc, ignoredCfg = null) {
   const sentences = doc.sentences;
   const cfgKey = JSON.stringify(ignoredCfg ?? null);
   const kept = tables.get(doc);
-  if (kept && kept.sentences === sentences && kept.cfgKey === cfgKey && kept.remote === rec.remote)
+  if (
+    kept &&
+    kept.sentences === sentences &&
+    kept.cfgKey === cfgKey &&
+    kept.remote === rec.remote &&
+    kept.unread === rec.unread
+  )
     return kept.table;
   const local = (sentences || []).map((s) => tallyOf(s, ignoredCfg, cfgKey));
   const table = buildAnalysisTable(mergeTallies(rec.remote, ...local));
-  tables.set(doc, { sentences, cfgKey, remote: rec.remote, table });
+  // Undecided, as a tie is: the open document's count alone is no answer.
+  for (const form of rec.unread) table.set(form, { analysis: null, sig: null, contested: true });
+  tables.set(doc, { sentences, cfgKey, remote: rec.remote, unread: rec.unread, table });
   return table;
 }
 

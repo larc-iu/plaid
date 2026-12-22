@@ -97,3 +97,52 @@ test('words added on Baseline show their suggested analysis', async ({ page }) =
   await tab('Analyze').click();
   await expect.poll(guesses, { timeout: 15000 }).toContain('cat');
 });
+
+test('a connection dropped while a gloss is cleared leaves the other suggested analyses', async ({
+  page,
+}) => {
+  const { layer, gloss } = await morphemesOf();
+  for (const [begin, value] of [
+    [0, 'dog.PL'],
+    [5, 'cat'],
+  ]) {
+    await client.spans.create(gloss.id, [layer.tokens.find((m) => m.begin === begin).id], value);
+  }
+  const second = await client.documents.create(project.projectId, 'second');
+  await seedAuth(page);
+  await open(page, second.id, 'baseline');
+  const text = page.locator('textarea').first();
+  await text.fill('dogs gato');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByRole('tab', { name: 'Analyze' }).click();
+  const cells = page.locator('.igt-field[data-cell-key$=":Gloss"]');
+  await expect(cells.nth(0)).toHaveAttribute('placeholder', 'dog.PL', { timeout: 15000 });
+  await cells.nth(1).fill('puss');
+  await cells.nth(1).press('Tab');
+  const stored = async () => {
+    const raw = await client.documents.get(second.id, true);
+    const tokens = raw.textLayers.find((l) => roleOf(l) === 'baseline').tokenLayers;
+    const morphemes = tokens.find((l) => roleOf(l) === 'morpheme');
+    return morphemes.spanLayers.find((l) => l.name === 'Gloss').spans.map((s) => s.value);
+  };
+  await expect.poll(stored).toEqual(['puss']);
+  // Opened again, the word is analyzed and so is not asked about.
+  await page.reload();
+  await expect(cells.nth(0)).toHaveAttribute('placeholder', 'dog.PL', { timeout: 15000 });
+
+  await page.context().setOffline(true);
+  const dropped = page.waitForEvent('requestfailed', (r) => r.url().includes('/profiles'));
+  await cells.nth(1).fill('');
+  await cells.nth(1).press('Tab');
+  await dropped;
+  await page.waitForTimeout(500);
+  await expect(cells.nth(0)).toHaveAttribute('placeholder', 'dog.PL');
+  await page.context().setOffline(false);
+  await expect.poll(stored, { timeout: 30000 }).toEqual([]);
+  await expect(cells.nth(0)).toHaveAttribute('placeholder', 'dog.PL');
+
+  // The next edit asks about the cleared word again.
+  await cells.nth(0).fill('hound');
+  await cells.nth(0).press('Tab');
+  await expect(cells.nth(1)).toHaveAttribute('placeholder', 'cat', { timeout: 15000 });
+});

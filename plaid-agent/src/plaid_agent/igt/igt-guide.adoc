@@ -3068,6 +3068,7 @@ Words added to the document or respelled later are asked about in the same way.
 Work saved in other documents after that shows the next time the document is opened, and the open document's own work counts at once.
 While the answer is read, no analysis or link is suggested.
 If it cannot be read, or the project has more of these analyses than the server counts at once, no analysis is suggested at all.
+If only the answer for words added or respelled later, or cleared of their analysis, cannot be read, those words alone get no suggestion, and they are asked about again after the next edit.
 
 === Linking to the lexicon
 
