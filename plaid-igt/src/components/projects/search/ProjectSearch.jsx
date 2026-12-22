@@ -108,6 +108,8 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
   // `formText` is the form's text when the form wrote `source`.
   const run = async (source, formText = null) => {
     if (!source.trim()) return;
+    // Another pattern's hits never stand under this one while it runs.
+    if (ran.current !== source) setResult(null);
     ran.current = source;
     ranForm.current = !!formText;
     latest.current += 1;
