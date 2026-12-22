@@ -19,6 +19,9 @@ export const TT = Object.freeze({
   STRING: 'STRING',
   REGEX: 'REGEX', // value { pattern, ignoreCase }
   NUMBER: 'NUMBER',
+  // The next two only from lexPartial.
+  COMMENT: 'COMMENT',
+  UNKNOWN: 'UNKNOWN', // a character no pattern has
   EOF: 'EOF',
 });
 
@@ -51,7 +54,16 @@ const NAME_PART = /[\p{L}\p{M}\p{N}_]/u;
 const DIGIT = /[0-9]/;
 
 /** The tokens of `src`, an EOF token last. Throws a SearchPatternError. */
-export function lex(src) {
+export const lex = (src) => read(src, false);
+
+/**
+ * The tokens of a pattern being typed: what lex() gives, but nothing is an
+ * error. A text, regex or backticked name with no end runs to the end of its
+ * line and has `open` true, an empty one is kept, and comments are tokens too.
+ */
+export const lexPartial = (src) => read(src, true);
+
+function read(src, partial) {
   const chars = [...src];
   const tokens = [];
   let i = 0;
@@ -69,9 +81,11 @@ export function lex(src) {
   };
   const here = () => ({ line, col });
   const fail = (message, at = here()) => {
-    throw errorAt(src, at, message);
+    if (!partial) throw errorAt(src, at, message);
   };
-  const push = (type, value, from, start) =>
+  // Whether the delimiter opened last has no end.
+  let open = false;
+  const push = (type, value, from, start) => {
     tokens.push({
       type,
       value,
@@ -80,7 +94,10 @@ export function lex(src) {
       col: from.col,
       start,
       end: i,
+      ...(open && { open }),
     });
+    open = false;
+  };
 
   // What stands between the delimiter here and the next one, the escapes read
   // by `escape(c)`. The error of an open one is at its start.
@@ -90,7 +107,7 @@ export function lex(src) {
     let value = '';
     let escaped = false;
     while (chars[i] !== close) {
-      if (i >= chars.length || chars[i] === '\n')
+      if (i >= chars.length || chars[i] === '\n') {
         fail(
           escaped
             ? t(
@@ -100,6 +117,9 @@ export function lex(src) {
             : t('Expected a closing {quote} on this line but found none', { quote: close }),
           from,
         );
+        open = true;
+        return value;
+      }
       if (chars[i] === '\\' && i + 1 < chars.length && chars[i + 1] !== '\n') {
         value += escape(chars[i + 1]);
         escaped ||= chars[i + 1] === close;
@@ -120,12 +140,13 @@ export function lex(src) {
       advance();
       continue;
     }
-    if (c === '#') {
-      while (i < chars.length && chars[i] !== '\n') advance();
-      continue;
-    }
     const from = here();
     const start = i;
+    if (c === '#') {
+      while (i < chars.length && chars[i] !== '\n') advance();
+      if (partial) push(TT.COMMENT, null, from, start);
+      continue;
+    }
     if (c === '"') {
       const value = delimited('"', textEscape);
       if (!value)
@@ -170,7 +191,7 @@ export function lex(src) {
       push(TT.NUMBER, Number(chars.slice(start, i).join('')), from, start);
     } else {
       const mark = PUNCTUATION.find((p) => p === chars.slice(i, i + p.length).join(''));
-      if (!mark)
+      if (!mark) {
         fail(
           c === "'"
             ? t('Expected a double quote, {quote}, but found {found}', { quote: '"', found: c })
@@ -178,6 +199,10 @@ export function lex(src) {
               ? t('Expected a straight quote, {quote}, but found {found}', { quote: '"', found: c })
               : t('Expected a part of a pattern but found the character “{c}”', { c }),
         );
+        advance();
+        push(TT.UNKNOWN, c, from, start);
+        continue;
+      }
       advance(mark.length);
       push(mark, mark, from, start);
     }

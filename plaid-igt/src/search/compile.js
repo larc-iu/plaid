@@ -34,6 +34,7 @@ import { code, errorAt } from './errors.js';
 import { FILLED, formlessAlone, metadataSpec } from './formQueries.js';
 import { BUILT_IN_FIELDS, fieldName } from './literals.js';
 import { parse } from './parser.js';
+import { fieldNamed } from './target.js';
 import { valueSpec } from './values.js';
 
 /** The most rows and groups core answers with. */
@@ -49,9 +50,6 @@ const BRANCH_CAP = 128;
 const CLAUSE_CAP = 3500;
 const TABLE_CAP = 40;
 const CHAIN_CAP = 400;
-
-const sameText = (a, b) => a.normalize('NFC') === b.normalize('NFC');
-const fold = (s) => s.normalize('NFC').toLowerCase();
 
 /**
  * Compile `src` for a project. `limits` is the server's (client.server.limits()).
@@ -116,14 +114,6 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
     ...target.fields[unit].map((f) => fieldName(f.name)),
   ];
 
-  // One of `names` ([{name}]) by the name typed: the one spelled so, else the
-  // one spelled so but for case. Two that fit equally is `many`.
-  const byName = (list, name) => {
-    const exact = list.filter((f) => sameText(f.name, name));
-    const found = exact.length ? exact : list.filter((f) => fold(f.name) === fold(name));
-    return { field: found.length === 1 ? found[0] : null, many: found.length > 1 };
-  };
-
   const UNIT_FIELDS = {
     s: (v) => t('A sentence has no field {name}. The fields of a sentence are {fields}', v),
     w: (v) => t('A word has no field {name}. The fields of a word are {fields}', v),
@@ -140,7 +130,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
       if (bare === 'entry' && !target.lexicon) fail(f.at, t('This project has no lexicon'));
       return { kind: bare };
     }
-    const { field, many } = byName(target.fields[unit], f.name);
+    const { field, many } = fieldNamed(target.fields[unit], f.name);
     if (field) {
       fieldsRead.add(field.id);
       return { kind: 'span', ...field };
@@ -154,7 +144,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
 
   const documentField = (f) => {
     const list = target.documentFields.map((name) => ({ name }));
-    const { field, many } = byName(list, f.name);
+    const { field, many } = fieldNamed(list, f.name);
     if (field) return field.name;
     const v = { name: code(f.name), fields: listOf(list.map((x) => code(fieldName(x.name)))) };
     if (many) fail(f.at, t('More than one field is named {name}. The fields here are {fields}', v));
