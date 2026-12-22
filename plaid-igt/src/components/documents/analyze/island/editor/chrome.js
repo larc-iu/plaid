@@ -4,6 +4,7 @@ import { guard } from 'lit-html/directives/guard.js';
 import { PROV, PROV_STATES, reviewsAnyone } from '@larc-iu/plaid-client';
 import { readOrthographies, readIgnoredTokens, morphemesEnabled } from '@/domain/igtConfig';
 import { translationFieldsOf } from '@/domain/sentenceRole';
+import { columnUnits } from '@/domain/columnUnits.js';
 import { PRECEDENT_SOURCE, VOCAB_ENTRY_SOURCE } from '@/domain/glossGuess';
 import { bracketPieces } from '@/domain/mwe';
 import { shownWordLink } from '@/domain/wordLink.js';
@@ -721,21 +722,8 @@ export const chrome = {
     // Render word columns interleaved with the baseline text that no word token
     // covers (punctuation, stray characters): each such run gets a slim,
     // non-editable "gap" column so it stays visible in its true position.
-    // Whitespace-only gaps (ordinary inter-word spacing) are dropped.
-    const cols = sentence.pieces.filter((p) => p.isToken || (p.content || '').trim() !== '');
-    // A word and the uncovered text after it wrap as one, so a sentence's
-    // full stop never wraps into a band of its own (RP-3). Text before the
-    // first word goes with that word.
-    const units = [];
-    let lead = [];
-    for (const p of cols) {
-      if (p.isToken) {
-        units.push({ token: p, before: lead, after: [] });
-        lead = [];
-      } else if (units.length) units.at(-1).after.push(p);
-      else lead.push(p);
-    }
-    if (lead.length) units.push({ token: null, before: lead, after: [] });
+    // A word and the uncovered text after it wrap as one.
+    const units = columnUnits(sentence.pieces);
     // Multi-word expressions: the word band grows one line per lane of
     // brackets, and one more while words are being gathered in this sentence
     // (the pending bracket, drawn from the selection rather than the data).
