@@ -197,7 +197,6 @@ describe('Settings > Fields, the tagset changed while the save is on its way', (
         get: async () => structuredClone(pos()),
       },
       withOperation: async (_m, fn) => fn(),
-      withOperation: async (_label, fn) => fn(),
       batched: async (fn) => {
         server.config.igt.tagsets.POS.values.push({ value: 'V' });
         const ops = [];
