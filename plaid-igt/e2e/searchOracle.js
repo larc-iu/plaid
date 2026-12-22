@@ -53,7 +53,7 @@ const holds = (c, x) => {
   const values = held(c.field, x);
   if (c.kind === 'filled') return values.length > 0;
   if (c.kind === 'origin') return values.some((v) => PROV[c.state](v.metadata));
-  const hit = values.some((v) => matches(v.value, c.value));
+  const hit = values.some((v) => (c.kind === 'id' ? v.id === c.id : matches(v.value, c.value)));
   return c.op === '=' ? hit : values.length > 0 && !hit;
 };
 

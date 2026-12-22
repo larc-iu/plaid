@@ -72,6 +72,17 @@ def quote(text: str) -> str:
 BUILT_IN_FIELDS = ('form', 'entry')
 
 
+def is_entry_field(f: Dict[str, Any]) -> bool:
+    """Whether a field in a pattern is the pattern's own ``entry``."""
+    return not f['quoted'] and f['name'].lower() == 'entry'
+
+
+def entry_tests(form: str, item_id: str) -> str:
+    """The tests that name one entry among those spelled alike: its spelling,
+    to read, and its id."""
+    return f'entry={quote(form)} & entry.id={quote(item_id)}'
+
+
 def field_name(name: str) -> str:
     """A project's field name as it stands in a pattern: bare when it is a
     plain word, else in backticks."""
@@ -530,8 +541,11 @@ class _Parser:
         f = self.field()
         if self.at('.'):
             self.next()
+            if self.word('id'):
+                return self.entry_id(f)
             if not self.word(PROV_KEY):
-                self.fail(f'Expected {code(PROV_KEY)} but found {self.found()}')
+                expected = one_of([PROV_KEY, 'id']) if is_entry_field(f) else code(PROV_KEY)
+                self.fail(f'Expected {expected} but found {self.found()}')
             self.next()
             if not self.at('='):
                 self.fail(f'Expected {code("=")} but found {self.found()}. For the opposite write '
@@ -547,6 +561,18 @@ class _Parser:
             self.fail(f'Expected {one_of(["=", "!="])} after the field name but found {self.found()}. A field name '
                       f'that is not one plain word goes in backticks, such as {code("`Part of Speech`")}')
         return {'kind': 'filled', 'field': f, 'at': f['at']}
+
+    def entry_id(self, f):
+        """The entry linked to, by the id that stays its own whatever is
+        spelled like it."""
+        if not is_entry_field(f):
+            self.fail(ONLY_ENTRY)
+        self.next()
+        op = self.operator()
+        if not self.at(STRING):
+            self.fail(f'Expected the id of an entry in quotes but found {self.found()}')
+        tok = self.next()
+        return {'kind': 'id', 'field': f, 'op': op, 'id': tok['value'], 'idAt': self.place(tok), 'at': f['at']}
 
     def operator(self) -> str:
         if not self.at('=') and not self.at('!='):
@@ -637,6 +663,85 @@ def _first_named(seq, wanted: str):
             if at:
                 return at
     return None
+
+
+# --- entries by their ids (entries.js) ---------------------------------------
+
+ONLY_ENTRY = f'Only {code("entry")} has an {code("id")}'
+
+
+def entry_ids_in(src: str) -> List[str]:
+    """The ids of the entries a pattern names, each once and in order. None
+    in a pattern with no whole tokens, which compiling refuses anyway."""
+    try:
+        tokens = lex(src)
+    except SearchPatternError:
+        return []
+    out: Dict[str, None] = {}
+    for tok, dot, ident, op, value in zip(tokens, tokens[1:], tokens[2:], tokens[3:], tokens[4:]):
+        if (tok['type'] == IDENT and tok['value'].lower() == 'entry' and dot['type'] == '.'
+                and ident['type'] == IDENT and ident['value'] == 'id' and op['type'] in ('=', '!=')
+                and value['type'] == STRING):
+            out[value['value']] = None
+    return list(out)
+
+
+def check_entries(tree, entries, resolve_field, fail) -> None:
+    """Holds the entries a pattern names to the ones the project has:
+    ``entries``, [{id, form}], at least each of :func:`entry_ids_in` that is
+    still in its lexicons. An entry that is not is an error, and so is one that
+    is spelled otherwise than each spelling given beside its id."""
+    forms = {e['id']: e['form'] for e in entries or []}
+
+    def nfc(s):
+        return unicodedata.normalize('NFC', s)
+
+    def visit(cond, unit):
+        """``cond``: one condition, or several that must all hold."""
+        if cond['kind'] == 'not':
+            visit(cond['arg'], unit)
+            return
+        if cond['kind'] == 'or':
+            for a in cond['args']:
+                visit(a, unit)
+            return
+        together: List[dict] = []
+
+        def gather(c):
+            if c['kind'] == 'and':
+                for a in c['args']:
+                    gather(a)
+            else:
+                together.append(c)
+        gather(cond)
+        spellings = [c for c in together if c['kind'] == 'test' and c['op'] == '='
+                     and c['value'].get('text') is not None and is_entry_field(c['field'])]
+        for c in together:
+            if c['kind'] != 'id':
+                if c['kind'] in ('not', 'or'):
+                    visit(c, unit)
+                continue
+            if resolve_field(c['field'], unit)['kind'] != 'entry':
+                fail(c['at'], ONLY_ENTRY)
+            form = forms.get(c['id'])
+            if form is None:
+                fail(c['idAt'], 'No entry in the lexicons of this project has this id')
+            if c['op'] == '=' and spellings and not any(nfc(s['value']['text']) == nfc(form) for s in spellings):
+                fail(c['idAt'], f'The entry with this id is spelled {code(quote(form))}. Write '
+                     + code(f'entry={quote(form)}') + ' beside it')
+
+    def visit_sequence(seq):
+        for it in seq['items']:
+            if _is_group(it):
+                for a in it['alts']:
+                    visit_sequence(a)
+            if not _is_unit(it):
+                continue
+            if it['cond']:
+                visit(it['cond'], it['unit'])
+            for p in it['parts'] or []:
+                visit_sequence(p)
+    visit_sequence(tree['seq'])
 
 
 def units_of(seq) -> List[str]:

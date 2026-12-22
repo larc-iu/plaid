@@ -12,9 +12,10 @@ const placeOf = (box) => box.getBoundingClientRect();
  * The text of a row of the search form. The values its place holds are listed
  * under it as the person types, or with ↓, and none is chosen until an arrow
  * chooses one, so Enter searches for the text as typed. `values` is
- * useFieldValues's. A regular expression is no value, so nothing is listed.
+ * useFieldValues's, and `onPick(entry)` is one entry chosen of several spelled
+ * alike, { id, form }, once its form is the text. A regular expression is no value, so nothing is listed.
  */
-export const ValueBox = ({ row, onChange, onSubmit, values, ...props }) => {
+export const ValueBox = ({ row, onChange, onPick, onSubmit, values, ...props }) => {
   const box = useRef(null);
   const [listing, setListing] = useState(false);
   const accepting = useRef(false);
@@ -32,6 +33,7 @@ export const ValueBox = ({ row, onChange, onSubmit, values, ...props }) => {
     accepting.current = true;
     typeOver(box.current, 0, row.text.length, option.text);
     accepting.current = false;
+    if (option.entry) onPick(option.entry);
     close();
   };
   const { list, opening, onKeyDown, boxProps } = useCompletionList({

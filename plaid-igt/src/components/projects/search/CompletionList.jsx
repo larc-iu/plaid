@@ -3,6 +3,7 @@ import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { cn } from '@ui/lib/utils.js';
 import { scrollThroughLock } from '@ui/lib/scrollThroughLock.js';
 import { t } from '@ui/lib/i18n.js';
+import { EntryName } from './EntryName.jsx';
 
 /**
  * The options for what is typed in a box (useCompletionList), under the place
@@ -76,7 +77,7 @@ export const CompletionList = ({ list, box, placeOf, onAccept, onClose }) => {
                 ) : (
                   <>
                     <span dir="auto" className="min-w-0 flex-1 truncate text-left font-text">
-                      {option.text}
+                      {option.entry ? <EntryName entry={option.entry} /> : option.text}
                     </span>
                     <span className="tabular-nums text-xs text-muted-foreground">
                       {option.count.toLocaleString()}

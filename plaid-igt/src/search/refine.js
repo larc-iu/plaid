@@ -3,9 +3,12 @@
 //
 //   m[gloss="-NMZ"]@a count by a.form     bə
 //   m[gloss="-NMZ" & form="bə"]@a
+//
+//   m[]@a count by a.entry                ka, the second of three
+//   m[entry="ka" & entry.id="01a0..."]@a
 
 import { TT, lexPartial } from './lexer.js';
-import { fieldName, quote } from './literals.js';
+import { entryTests, fieldName, quote } from './literals.js';
 import { parse } from './parser.js';
 
 const unitsNamed = (seq, name) =>
@@ -19,7 +22,8 @@ const unitsNamed = (seq, name) =>
 
 /**
  * `src`, a pattern with a `count by`, narrowed to the row with `values`, one
- * text for each key in order. Null when it cannot be: a pattern that does not
+ * text for each key in order, or { form, id } for one entry of several spelled
+ * alike. Null when it cannot be: a pattern that does not
  * parse or counts nothing by a value, or an empty value, which none can ask
  * for.
  */
@@ -48,9 +52,10 @@ export function refinePattern(src, values) {
       return;
     }
     const { name, quoted } = key.field;
-    const test = `${quoted ? fieldName(name) : name}=${quote(values[i])}`;
+    const field = quoted ? fieldName(name) : name;
+    const tests = values[i].id ? entryTests(values[i], field) : [`${field}=${quote(values[i])}`];
     for (const it of unitsNamed(tree.seq, key.name))
-      added.set(it, [...(added.get(it) ?? []), test]);
+      added.set(it, [...(added.get(it) ?? []), ...tests]);
   });
 
   const inserts = [];

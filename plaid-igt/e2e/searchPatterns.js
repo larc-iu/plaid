@@ -21,11 +21,16 @@ const FIELDS = {
 };
 const REGEXES = ['/a$/', '/^k/i', '/^-/', '/[vn]/', '/o/', '/k.*b/'];
 
-const write = (rnd) => {
+const write = (rnd, entries) => {
   let names = [];
   const value = (values) => (rnd.chance(0.6) ? quote(rnd.pick(values)) : rnd.pick(REGEXES));
   const test = (unit) => {
     const [field, values] = rnd.pick(FIELDS[unit]);
+    if (field === 'entry' && entries.length && rnd.chance(0.4)) {
+      const one = rnd.pick(entries);
+      const spelled = rnd.chance(0.6) ? `entry=${quote(one.form)} & ` : '';
+      return `(${spelled}entry.id${rnd.chance(0.25) ? '!=' : '='}${quote(one.id)})`;
+    }
     if (rnd.chance(0.15)) return field;
     if (rnd.chance(0.12))
       return `${field}.prov = ${rnd.pick(['human', 'machine', 'contributed', 'verified', 'checked'])}`;
@@ -103,11 +108,12 @@ const write = (rnd) => {
   return out;
 };
 
-/** `n` valid patterns from `rnd` (seeded). */
-export const randomPatterns = (rnd, n) => {
+/** `n` valid patterns from `rnd` (seeded). With `entries`, [{ id, form }],
+ * some name one of them by its id. */
+export const randomPatterns = (rnd, n, entries = []) => {
   const out = [];
   while (out.length < n) {
-    const pattern = write(rnd);
+    const pattern = write(rnd, entries);
     try {
       parse(pattern);
       out.push(pattern);

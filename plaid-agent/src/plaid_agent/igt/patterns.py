@@ -15,13 +15,14 @@ and its manual is the user guide's own two sections on it.
 """
 
 import json
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 from ..core.limits import QUERY_SECONDS
 from ..core.tools import ToolError, is_query_timeout, truncate
 from .guide import guide_source, parse, sections_called
 from .pattern_compile import Plan, compile_search, field_list, search_target
-from .pattern_syntax import SearchPatternError, code, field_name
+from .pattern_syntax import SearchPatternError, code, entry_ids_in, entry_tests, field_name
 
 #: The most searches one reply carries.
 MAX_CARDS = 5
@@ -35,6 +36,8 @@ user is shown nothing.
 - action "show", with pattern: the same, and puts the pattern on your reply as a card, with its number of hits and a \
 link that runs it in the Search tab. Check a pattern you are unsure of before you show it: a card shown stays on the \
 reply. At most {cards} a reply.
+To search for one entry of several spelled alike, name it by its id: entry="ka" & entry.id="...". A search that \
+ends count by a.entry, checked, says how each such entry is written.
 In the reply, say in plain words what the search finds and how many hits it has. Do not write the pattern out there: \
 the card shows it.
 When you answered a question with other tools and the user asks for the search, show a pattern for it, and where its \
@@ -99,7 +102,24 @@ def _count_by_keys(ws, plan: Plan) -> List[Dict[str, Any]]:
     return sorted(out, key=lambda r: -r['n'])
 
 
-def _row_said(ws, keys: List[Dict[str, str]], cells: List[Any]) -> str:
+def _entries_named(ws, text: str) -> List[Dict[str, Any]]:
+    """The entries a pattern names by id that are in the project's lexicons:
+    compilePattern.js's ``namedEntries``."""
+    ids = set(entry_ids_in(text))
+    return [{'id': it['id'], 'form': it.get('form') or ''} for v in (ws.project.vocabs if ids else [])
+            for it in ws.lexicon(v) if it['id'] in ids]
+
+
+def _homonyms(ws) -> set:
+    """The ids of the entries another entry of the project is spelled like."""
+    alike: Dict[str, List[str]] = {}
+    for v in ws.project.vocabs:
+        for it in ws.lexicon(v):
+            alike.setdefault(unicodedata.normalize('NFC', it.get('form') or ''), []).append(it['id'])
+    return {i for ids in alike.values() if len(ids) > 1 for i in ids}
+
+
+def _row_said(ws, homonyms: set, keys: List[Dict[str, str]], cells: List[Any]) -> str:
     left = list(cells)
     said = []
     for k in keys:
@@ -107,8 +127,10 @@ def _row_said(ws, keys: List[Dict[str, str]], cells: List[Any]) -> str:
         if k['kind'] == 'doc':
             value = left.pop(0)
         elif k['kind'] == 'entry':
-            view = ws.view_of_item(value, removed=True)
-            value = view.label(value) if view else value
+            item_id, view = value, ws.view_of_item(value, removed=True)
+            value = view.label(item_id) if view else item_id
+            if item_id in homonyms:
+                value += f' ({entry_tests(view.tree.by_id[item_id].get("form") or "", item_id)})'
         said.append(str(value))
     return ' + '.join(said)
 
@@ -125,7 +147,9 @@ def _counted(ws, plan: Plan):
         ws.note_read(min(len(rows), ROWS_SAID), 'row', of=len(rows))
         said = f'{_n(len(rows), "distinct value")}, {_n(total, "occurrence")}'
         if rows:
-            most = ', '.join(f'{_row_said(ws, plan.values["keys"], r["cells"])} {r["n"]:,}' for r in rows[:ROWS_SAID])
+            entries = any(k['kind'] == 'entry' for k in plan.values['keys'])
+            alike = _homonyms(ws) if entries else set()
+            most = ', '.join(f'{_row_said(ws, alike, plan.values["keys"], r["cells"])} {r["n"]:,}' for r in rows[:ROWS_SAID])
             said += (': ' if len(rows) <= ROWS_SAID else '. The most frequent: ') + most
         return {'kind': 'values', 'values': len(rows), 'hits': total}, said + '.'
     found = _count(ws, plan)
@@ -164,7 +188,7 @@ def t_search_pattern(ws, action: str, pattern: Optional[str] = None) -> str:
     except Exception:  # noqa: BLE001 - the server then refuses what is past them
         limits = None
     try:
-        plan = compile_search(text, search_target(ws.project), limits)
+        plan = compile_search(text, {**search_target(ws.project), 'entries': _entries_named(ws, text)}, limits)
     except SearchPatternError as e:
         raise ToolError(_refusal(e) + '\nNothing was shown to the user. Action "help" has the language and this '
                         'project\'s fields.', kind='query-refused') from None

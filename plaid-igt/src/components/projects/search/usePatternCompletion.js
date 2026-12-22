@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { completionAt } from '@/search/index.js';
+import { accepted, completionAt } from '@/search/index.js';
 import { keys } from '@/lib/keymap.js';
 import { typeOver, useCompletionList, useFieldValues } from './useCompletionList.js';
 
@@ -24,7 +24,8 @@ export function usePatternCompletion({ client, project, layerInfo, value, textar
   const close = () => setPlace(null);
   const accept = (option) => {
     accepting.current = true;
-    typeOver(textarea.current, completion.start, completion.end, option.insert);
+    const { start, end, text } = accepted(completion, option);
+    typeOver(textarea.current, start, end, text);
     accepting.current = false;
     close();
   };

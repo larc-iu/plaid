@@ -216,6 +216,31 @@ describe('the form of several rows', () => {
     await first.unmount();
   });
 
+  it('keeps the one entry a row is for in its address, until the row is changed', async () => {
+    const test = 'entry="ka" & entry.id="E1"';
+    const q = `s{ m[form="x"], !w[${test}], !m[${test}] }`;
+    const view = await mount(
+      `/?${new URLSearchParams([
+        ['q', q],
+        ...[
+          { text: 'x', in: 'morphemes', entry: '' },
+          { text: 'ka', in: 'lexicon', join: 'without', entry: 'E1' },
+        ].flatMap((row) => Object.entries({ match: 'exact', ...row })),
+      ])}`,
+    );
+    await settle(view);
+    expect(texts(view).map((i) => i.value)).toEqual(['x', 'ka']);
+    await enter(view, texts(view)[1]);
+    expect(lastRun()).toBe(q);
+    expect(seen.url.entry).toBe('E1');
+    await type(view, texts(view)[1], 'kab');
+    await type(view, texts(view)[1], 'ka');
+    await enter(view, texts(view)[1]);
+    expect(lastRun()).toBe('s{ m[form="x"], !w[entry="ka"], !m[entry="ka"] }');
+    expect(seen.url.entry).toBeUndefined();
+    await view.unmount();
+  });
+
   it('opens in advanced search from an address whose rows are not whole', async () => {
     const view = await mount(
       `/?${new URLSearchParams({ q: 'w[form="ka"]', text: 'ka', match: 'exact', in: 'gone' })}`,

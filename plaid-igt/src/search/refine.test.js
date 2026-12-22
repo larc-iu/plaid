@@ -21,6 +21,16 @@ describe('narrowing a search to a row of its counts', () => {
       ['kai'],
       '( w[entry=/k/ & entry="kai"]@a | m[entry=/k/ & entry="kai"]@a )',
     ],
+    [
+      'm[]@a m[]@b count by a.Entry, b.form',
+      [{ form: 'say "ka"', id: 'E1' }, 'x'],
+      'm[Entry="say \\"ka\\"" & Entry.id="E1"]@a m[form="x"]@b',
+    ],
+    [
+      '( w[entry="ka"]@a | m[entry="a" | entry="ka"]@a ) count by a.entry',
+      [{ form: 'ka', id: 'E1' }],
+      '( w[entry="ka" & entry="ka" & entry.id="E1"]@a | m[(entry="a" | entry="ka") & entry="ka" & entry.id="E1"]@a )',
+    ],
     ['w[form="𐤀"]@a w[]@b count by b.form', ['ש'], 'w[form="𐤀"]@a w[form="ש"]@b'],
   ];
   it.each(cases)('%s', (src, values, out) => expect(refinePattern(src, values)).toBe(out));

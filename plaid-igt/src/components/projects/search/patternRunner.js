@@ -11,17 +11,11 @@ import { IgtDocument } from '@/domain/IgtDocument';
 import { readLayerIds } from '@/domain/documentReads';
 import { translationFieldOf, translationFieldsOf } from '@/domain/sentenceRole.js';
 import { morphFormOf } from '@/domain/igtExport.js';
-import { readVocabulary } from '@/domain/vocabCache';
-import { buildItemNumbers, itemLabel } from '@/domain/vocabDictionary';
-import {
-  compileSearch,
-  countByKeys,
-  countResults,
-  findResults,
-  searchTarget,
-} from '@/search/index.js';
+import { countByKeys, countResults, findResults } from '@/search/index.js';
 import { readAll } from '@ui/lib/documentReads.js';
 import { t } from '@ui/lib/i18n.js';
+import { compilePattern } from './compilePattern.js';
+import { readEntryNames } from './entryNames.js';
 import { CSV_ROW_CAP, hasTranslation, hitsHeader, hitsRows, levelLayers } from './hitsCsv.js';
 
 const MAX_DOCS = 12;
@@ -34,12 +28,6 @@ const LEVEL = { s: 'sentence', w: 'word', m: 'morpheme' };
 /** The level a plan's hits are at, or null when they are of two units, whose
  * rows no one table holds. */
 const planLevel = (plan) => (plan.units.length === 1 ? LEVEL[plan.units[0]] : null);
-
-/** The plan for a pattern in this project. Throws a SearchPatternError. */
-const planFor = async (client, project, layerInfo, pattern) =>
-  compileSearch(pattern, searchTarget(project, layerInfo), {
-    limits: await client.server.limits(),
-  });
 
 // ---- the hits in their sentences -------------------------------------------
 
@@ -189,48 +177,29 @@ const counted = ({ total, sentences, byDoc }) => ({
 
 // ---- count by --------------------------------------------------------------
 
-// An entry goes by its form and dotted number, since a headword and each
-// sense under it share a form. Two vocabularies with an entry of one name are
-// told apart by theirs. A map from an entry's id to { name, form }.
-async function entryNames(client, project) {
-  const named = [];
-  const vocabsOf = new Map();
-  await Promise.all(
-    (project.vocabs || []).map(async ({ id }) => {
-      const layer = await readVocabulary(client, id);
-      const numbers = buildItemNumbers(layer.items || []);
-      for (const item of layer.items || []) {
-        const name = itemLabel(item, numbers);
-        named.push([String(item.id), name, layer.name ?? '', item.form]);
-        vocabsOf.set(name, (vocabsOf.get(name) ?? new Set()).add(id));
-      }
-    }),
-  );
-  return new Map(
-    named.map(([id, name, vocab, form]) => [
-      id,
-      { name: vocabsOf.get(name).size > 1 ? `${name} (${vocab})` : name, form },
-    ]),
-  );
-}
-
 /** The `count by` table of a plan, most first: { mode: 'values', keys,
- * rows: [{ id, values, wanted, count }], allRows, totalValues, totalHits }.
- * `wanted` is each value as a pattern asks for it, an entry by its form.
+ * rows: [{ id, values, entries, wanted, count }], allRows, totalValues,
+ * totalHits }. `values` are texts, `entries` the entry each is or null
+ * (readEntryNames), and `wanted` each value as refinePattern takes it.
  * `rows` is what is shown and `allRows` every row, for the download. */
 async function runValues(client, project, plan) {
   const { keys, rows } = await countByKeys(client, plan);
-  const names = keys.some((k) => k.kind === 'entry') ? await entryNames(client, project) : null;
-  const shown = rows.map(({ values, count }) => ({
-    id: JSON.stringify(values),
-    values: values.map((v, i) =>
-      keys[i].kind === 'doc' ? v.name : keys[i].kind === 'entry' ? (names.get(v)?.name ?? v) : v,
-    ),
-    wanted: values.map((v, i) =>
-      keys[i].kind === 'doc' ? v.name : keys[i].kind === 'entry' ? (names.get(v)?.form ?? '') : v,
-    ),
-    count,
-  }));
+  const names = keys.some((k) => k.kind === 'entry') ? await readEntryNames(client, project) : null;
+  const shown = rows.map(({ values, count }) => {
+    const entries = values.map((v, i) =>
+      keys[i].kind === 'entry' ? (names.get(v) ?? null) : null,
+    );
+    const wantedEntry = (entry) => (entry?.shared ? entry : (entry?.form ?? ''));
+    return {
+      id: JSON.stringify(values),
+      values: values.map((v, i) => (keys[i].kind === 'doc' ? v.name : (entries[i]?.name ?? v))),
+      entries,
+      wanted: values.map((v, i) =>
+        keys[i].kind === 'doc' ? v.name : keys[i].kind === 'entry' ? wantedEntry(entries[i]) : v,
+      ),
+      count,
+    };
+  });
   const text = (r) => r.values.join('\u0000');
   shown.sort((a, b) => b.count - a.count || (text(a) < text(b) ? -1 : 1));
   return {
@@ -248,7 +217,7 @@ async function runValues(client, project, plan) {
 /** Run a pattern. Answers { pattern, level, mode, ... }, by its output: 'hits'
  * (runHits), 'count' (the totals alone) or 'values' (runValues). */
 export async function runPattern(client, project, layerInfo, pattern) {
-  const plan = await planFor(client, project, layerInfo, pattern);
+  const plan = await compilePattern(client, project, layerInfo, pattern);
   const about = { pattern, level: planLevel(plan) };
   if (plan.kind === 'values') return { ...about, ...(await runValues(client, project, plan)) };
   const counts = await countResults(client, plan);
@@ -274,7 +243,7 @@ export class TooManyHitsError extends Error {
  * `linkOf(docId, sentenceId)` is a sentence's absolute address in Analyze.
  */
 export async function downloadPattern(client, project, layerInfo, pattern, { onProgress, linkOf }) {
-  const plan = await planFor(client, project, layerInfo, pattern);
+  const plan = await compilePattern(client, project, layerInfo, pattern);
   const level = planLevel(plan);
   if (!level) throw new Error('No download for hits of two units');
   const { total, byDoc } = await countResults(client, plan);

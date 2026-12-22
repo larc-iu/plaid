@@ -9,6 +9,7 @@ import { notifyError, humanizeError } from '@/utils/feedback';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
 import { SearchPatternError, countedPlaces, formOf, refinePattern } from '@/search/index.js';
 import { searchDomains } from './searchQueries.js';
+import { EntryName } from './EntryName.jsx';
 import { TooManyHitsError, downloadPattern, runPattern } from './patternRunner.js';
 import { CSV_ROW_CAP, countCsv, toSpreadsheetCsv } from './hitsCsv.js';
 import { saveBlob, sanitizeFilename } from '@ui/lib/download.js';
@@ -72,19 +73,21 @@ const DownloadButton = ({ busyText, refusal, onClick }) => (
 
 // A value of a count table, a button that narrows the search to its row. No
 // pattern asks for an empty value, so a row with one has none.
-const CountedValue = ({ value, onNarrow }) =>
-  onNarrow ? (
+const CountedValue = ({ value, entry, onNarrow }) => {
+  const shown = entry ? <EntryName entry={entry} /> : <bdi>{value}</bdi>;
+  return onNarrow ? (
     <button
       type="button"
       className="text-start hover:underline"
       title={t('Narrow the search to this value')}
       onClick={onNarrow}
     >
-      <bdi>{value}</bdi>
+      {shown}
     </button>
   ) : (
-    <bdi>{value}</bdi>
+    shown
   );
+};
 
 export const ProjectSearch = ({ project, projectId, client, userId, canManage = false }) => {
   const layerInfo = useMemo(() => getIgtLayerInfo(project), [project]);
@@ -294,6 +297,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
             render: (r) => (
               <CountedValue
                 value={r.values[i]}
+                entry={r.entries?.[i]}
                 onNarrow={r.wanted.every(Boolean) ? () => narrow(r) : null}
               />
             ),
@@ -323,6 +327,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
       <div className="flex flex-col gap-3 p-4">
         <PatternHelp
           layerInfo={layerInfo}
+          lexicon={(project.vocabs || []).length > 0}
           onPick={edit}
           shown={advanced}
           status={<SaveStatus doc={saved} />}
@@ -337,6 +342,8 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
                   show(search.pattern, rowsOf(search.rows, domains));
                 }}
                 onRetryLoad={retryLoad}
+                project={project}
+                client={client}
               />
             ))
           }

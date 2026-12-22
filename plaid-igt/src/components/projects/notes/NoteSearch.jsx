@@ -6,6 +6,7 @@ import { cn } from '@ui/lib/utils';
 import { t } from '@ui/lib/i18n.js';
 import { humanizeError } from '@/utils/feedback';
 import { SearchPatternError } from '@/search/index.js';
+import { PatternEntries } from '@/components/projects/search/PatternEntries.jsx';
 import { PatternText } from '@/components/projects/search/PatternText.jsx';
 import { searchPath } from '@/components/projects/search/searchTotals.js';
 import { editId } from './noteFocus.js';
@@ -69,6 +70,7 @@ export const NoteSearch = ({ search, count, onRetry, onEdit, onDelete, onMove, .
             </p>
           )}
           <PatternText pattern={search.pattern} />
+          <PatternEntries pattern={search.pattern} projectId={projectId} client={results.client} />
           {count.state === 'error' && (
             <p className="mt-1 break-words text-xs text-destructive" role="alert">
               {unreadable ? count.error.message : humanizeError(count.error, t('Failed to search'))}
