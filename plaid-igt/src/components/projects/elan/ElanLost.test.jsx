@@ -1,5 +1,8 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { act } from 'react';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { eafOf, screenOf } from '@/test/elanScreen.js';
+import { ElanLost } from './ElanLost.jsx';
 
 // The Import card's stepper through the values not imported, on the
 // converter's page, which says "converted".
@@ -123,5 +126,22 @@ describe('the stepper through the values not imported', () => {
     expect(screen.host.querySelector('[data-missing]').textContent).toBe(
       '“zz” (note, a.eaf) is in no sentence shown here. Not converted: not inside any sentence.',
     );
+  });
+
+  it('steps nowhere while the build is behind the settings', async () => {
+    const lost = [{ file: 'a.eaf', ann: 'n1' }];
+    for (const busy of [true, false]) {
+      const onStep = vi.fn();
+      const view = await renderComponent(
+        <ElanLost lost={lost} shown={null} busy={busy} onStep={onStep} onLeave={() => {}} />,
+      );
+      const next = view.container.querySelector('[aria-label="Show next value not imported"]');
+      next.focus();
+      await act(async () => next.click());
+      expect(onStep).toHaveBeenCalledTimes(busy ? 0 : 1);
+      // The focus stays for the next press.
+      expect(document.activeElement).toBe(next);
+      await view.unmount();
+    }
   });
 });

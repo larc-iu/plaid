@@ -13,7 +13,8 @@ import { placeIn, stepFrom } from './lostValues.js';
 /**
  * @param lost  lostValues of the build
  * @param shown  the value marked in the drawing shown, `{file, ann}`, or null
- * @param busy  whether the build is behind the settings
+ * @param busy  whether the build, and `lost` with it, is behind the settings:
+ *   a step does nothing, since it could go to a value now imported
  * @param onStep  `(outcome)`, one stepped to
  * @param onLeave  the focus has left the buttons
  */
@@ -25,7 +26,10 @@ export const ElanLost = ({ lost, shown, busy, onStep, onLeave }) => {
     if (i >= 0) last.current = { file: lost[i].file, ann: lost[i].ann, i };
   }, [lost, i]);
   if (!lost.length) return null;
-  const step = (dir) => onStep(lost[stepFrom(lost, last.current, dir)]);
+  // Not `disabled` while busy, which would drop the keyboard focus.
+  const step = (dir) => {
+    if (!busy) onStep(lost[stepFrom(lost, last.current, dir)]);
+  };
   return (
     <div
       data-lost
@@ -50,6 +54,7 @@ export const ElanLost = ({ lost, shown, busy, onStep, onLeave }) => {
           size="icon"
           className="h-6 w-6"
           aria-label={t(label)}
+          aria-disabled={busy || undefined}
           onClick={() => step(dir)}
         >
           <Icon className="h-3.5 w-3.5" aria-hidden />
