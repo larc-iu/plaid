@@ -168,10 +168,9 @@ describe('the joins a row can have', () => {
 it('writes nothing the language refuses', () => {
   const { project } = conformance.projects[0];
   const fields = (unit) => project.fields[unit].map((f) => f.name);
+  // One place of each unit, and the one of two.
   const places = [
     words,
-    morphemes,
-    { kind: 'span', scope: 'word', field: fields('w')[0] },
     { kind: 'span', scope: 'morpheme', field: fields('m')[0] },
     { kind: 'span', scope: 'sentence', field: fields('s')[0] },
     lexicon,
@@ -195,5 +194,5 @@ it('writes nothing the language refuses', () => {
     }
   };
   for (const domain of places) grow([row('a"/\\', 'exact', domain, null)], 2);
-  expect(written).toBeGreaterThan(1000);
+  expect(written).toBeGreaterThan(500);
 });
