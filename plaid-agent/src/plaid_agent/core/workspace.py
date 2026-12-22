@@ -292,6 +292,10 @@ class BaseWorkspace:
         # stages it, and the reply carries it as ``job``), or None. It is
         # the turn's whole proposal: no change is staged beside it.
         self.job_card: Optional[Dict[str, Any]] = None
+        # The searches this turn hands the user to run themselves (an app's
+        # tool checks each, and the reply carries them as ``searches``). They
+        # change nothing, so a plan or a job card may stand beside them.
+        self.search_cards: List[Dict[str, Any]] = []
 
     def close(self) -> None:
         """Release what the turn held: the code worker and any reads still

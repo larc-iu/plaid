@@ -11,6 +11,7 @@ import { isFieldPlan, writeFieldPlan } from '../../../domain/fieldPlan.js';
 import { putRulesInForce } from '../settings/putRulesInForce.js';
 import { ExampleCard } from './ExampleCard.jsx';
 import { JobCard } from './JobCard.jsx';
+import { SearchCard } from './SearchCard.jsx';
 import { citationToMarkdown } from './citationMarkdown.js';
 import { citationHighlights, citationRows, citationTitle, sentenceHref } from './cite.js';
 import { msg, t } from '@ui/lib/i18n.js';
@@ -146,6 +147,8 @@ export const IGT_ASSISTANT = {
   citationToMarkdown,
   // An unattended job a reply drafted, which the page starts (JobCard.jsx).
   JobCard,
+  // A search a reply wrote for the reader to run (SearchCard.jsx).
+  SearchCard,
   changePlace,
   groupOf,
   parseCitationHref,

@@ -504,12 +504,18 @@ export const Turn = ({
           />
         ) : (
           !item.plan &&
-          !(item.job && adapter.JobCard) && (
+          !(item.job && adapter.JobCard) &&
+          !(item.searches?.length && adapter.SearchCard) && (
             <div className="text-sm italic text-muted-foreground">
               {t('(The assistant sent no text.)')}
             </div>
           )
         )}
+        {/* The searches the reply wrote for the reader, below its words. */}
+        {adapter.SearchCard &&
+          item.searches?.map((s) => (
+            <adapter.SearchCard key={`${s.project} ${s.pattern}`} card={s} />
+          ))}
         {/* What this turn staged, from the plan alone, right above its card.
             A job card stages nothing and has no line. */}
         {item.plan && stagedLine(item.plan) && (

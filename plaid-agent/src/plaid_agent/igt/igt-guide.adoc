@@ -1589,6 +1589,9 @@ The **Assistant** tab is a chat with a language model that knows your project.
 Ask it what is still unglossed, whether a suffix is glossed consistently, or to summarize the morphology it can see.
 It reads the documents, the lexicon, the search results, the project's guidelines, and the history to answer, and it shows what it read.
 
+Ask it for a search, such as one for verbs with neither a past nor a present, and it writes a pattern (see <<_search_patterns>>).
+The reply then shows the pattern with **Copy**, how many hits it has, and **Open in Search**, which runs it in the **Search** tab.
+
 A line above each answer sums up the work behind it, such as "read 87 sentences in 40 documents · 2 searches · 42 steps".
 Opened, it lists each step the assistant took, and a step opens to show exactly what it read.
 

@@ -334,6 +334,10 @@ class Turn:
         if card is not None:
             # The job the turn drafted, for the user to start from its card.
             item['job'] = {**card, 'status': None}
+        searches = getattr(ws, 'search_cards', None)
+        if searches:
+            # The searches the turn wrote for the user, each with its link.
+            item['searches'] = [dict(c) for c in searches]
         item['elapsed_ms'] = int((time.monotonic() - started) * 1000)
         keep_numbers(ws, item)
         if ws.keeper.refs:
