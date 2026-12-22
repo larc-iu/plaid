@@ -292,7 +292,7 @@ group('tiers nothing in the files sets', () => {
     const three = await describe(files, {
       from: 'eaf',
       choices: answered('eaf', {
-        roles: { value: { [WD]: BECOMES.SENTENCES, [MB]: BECOMES.SENTENCES } },
+        roles: { value: { 'wd@': BECOMES.SENTENCES, 'mb@': BECOMES.SENTENCES } },
       }),
     });
     expect(three.notes.filter((n) => /assigned to Sentences/.test(n))).toEqual([
