@@ -3442,7 +3442,8 @@ Units together:
 | No such morpheme, inside braces.
 
 | `( m[] \| m[] )`
-| Either one.
+| Either one. Where it stands alone, as the whole search or between commas, it may be `( w[] \| m[] )`.
+  Everything else in a sequence is of one unit, so a morpheme in a word is `w[]{ m[] }`.
 
 | `?`, `*`, `+`, `{4}`, `{2,4}`
 | Optional, any number, one or more, exactly four, two to four. The largest number is 16.

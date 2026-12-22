@@ -138,12 +138,23 @@ const written = (rows, values) => {
     return { text: alone ? `!${text}` : `!( ${text} )`, elements: [] };
   };
 
-  // The whole search, `units` the ones each run is written of.
-  const write = (units) => {
-    const conditions = runs.filter((_, i) => units[i][0] === 's');
-    const parts = runs.flatMap((run, i) =>
-      units[i][0] === 's' ? [] : units[i].map((unit) => writeRun(run, unit)),
-    );
+  // The parts of a run. A run of entries alone is of words or of morphemes:
+  // found as either, and absent as both.
+  const partsOf = (run) => {
+    const ways = unitsOfRun(run).map((unit) => writeRun(run, unit));
+    if (run.absent || ways.length === 1) return ways;
+    return [
+      {
+        text: `( ${ways.map((way) => way.text).join(' | ')} )`,
+        elements: ways.flatMap((way) => way.elements),
+      },
+    ];
+  };
+
+  const whole = () => {
+    const isCondition = (run) => unitsOfRun(run)[0] === 's';
+    const conditions = runs.filter(isCondition);
+    const parts = runs.filter((run) => !isCondition(run)).flatMap(partsOf);
     if (!conditions.length && parts.length === 1) return parts[0];
     const tests = conditions.map((run) =>
       run.absent ? `!(${test(run.rows[0])})` : test(run.rows[0]),
@@ -163,18 +174,11 @@ const written = (rows, values) => {
     };
   };
 
-  // A run of entries alone is of words or of morphemes: found as either, and
-  // absent as both.
-  const ways = runs
-    .map((run) => (run.absent ? [unitsOfRun(run)] : unitsOfRun(run).map((unit) => [unit])))
-    .reduce((before, choices) => before.flatMap((way) => choices.map((c) => [...way, c])), [[]])
-    .map(write);
-  const texts = ways.map((way) => way.text);
-  const pattern = ways.length > 1 ? `( ${texts.join(' | ')} )` : texts[0];
+  const { text: pattern, elements } = whole();
   const keys = [...new Set(counted.map((c) => c.key))];
   return {
     pattern: keys.length ? `${pattern} count by ${keys.join(', ')}` : pattern,
-    elements: ways.flatMap((way) => way.elements),
+    elements,
   };
 };
 

@@ -134,6 +134,8 @@ for (const pattern of [
   's{ w[form=/a/] w[form=/k/]* .. w[form]? w[`Part of Speech`] }',
   '( s{ w[`Part of Speech`="v"] } | s{ m[gloss="-PST"] } )',
   's{ m[]@a, m[]@b } where a.gloss != b.gloss',
+  's{ ( w[entry="ka"] | m[entry="ka"] ), ( w[entry="ba"] | m[entry="ba"] ) }',
+  's{ ( w[entry]@a | m[entry]@a ), !( w[form="ba"] | m[gloss="go"] ) } count by a.entry',
 ]) {
   test(`counts each outermost thing once: ${pattern}`, async () => {
     const got = await answer(pattern);

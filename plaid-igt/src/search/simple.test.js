@@ -121,7 +121,7 @@ describe('rows', () => {
     ],
     [
       [x(null, lexicon), x('with')],
-      [[], [0], [1], [], [0], [1]],
+      [[], [0], [0], [1]],
     ],
   ])('say which of them wrote each element: %#', (rows, wrote) => {
     expect(formElements(rows)).toEqual(wrote);
@@ -145,7 +145,7 @@ describe('rows', () => {
       '( w[entry="x"] w[entry="x"] | m[entry="x"] m[entry="x"] )',
     );
     expect(formPattern([x(null, lexicon), x('without')])).toBe(
-      '( s{ w[entry="x"], !m[form="x"] } | s{ m[entry="x"], !m[form="x"] } )',
+      's{ ( w[entry="x"] | m[entry="x"] ), !m[form="x"] }',
     );
   });
 
@@ -155,8 +155,8 @@ describe('rows', () => {
       's{ w[form="x"], !w[entry="x"], !m[entry="x"] }',
     );
     expect(formPattern([x(null, lexicon), x('without', lexicon), x('next', lexicon)])).toBe(
-      '( s{ w[entry="x"], !( w[entry="x"] w[entry="x"] ), !( m[entry="x"] m[entry="x"] ) }' +
-        ' | s{ m[entry="x"], !( w[entry="x"] w[entry="x"] ), !( m[entry="x"] m[entry="x"] ) } )',
+      's{ ( w[entry="x"] | m[entry="x"] ),' +
+        ' !( w[entry="x"] w[entry="x"] ), !( m[entry="x"] m[entry="x"] ) }',
     );
   });
 

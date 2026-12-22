@@ -84,6 +84,10 @@ describe('what a pattern matched in a sentence', () => {
     ['m[gloss="X"] m[gloss="Y"]+', ['a 0', 'b 1', 'e 0', 'f 1', 'g 1']],
     ['w[pos="N"] w[pos="V"]? w[pos="N"]', ['ab 0', 'cd 1', 'ef 2']],
     ['( w[pos="V"] | m[gloss="Z"] )', ['cd 0', 'd 1']],
+    [
+      's{ ( w[pos="V"] | m[gloss="Z"] ), m[gloss="X"] }',
+      ['a 3', 'c 3', 'cd 1', 'd 2', 'e 3', 's1 0'],
+    ],
     ['s{ ( ^ w[] | w[form="ef"] $ ) }', ['ab 1', 'ef 2', 's1 0']],
     // An entry of several words is each one's.
     ['w[entry="phrase"]', ['ab 0', 'ef 0']],
