@@ -110,6 +110,7 @@ describe('saving a search', () => {
     await type(view, nameField(), ' Forms with ka ');
     await press(view, /^Save$/);
     expect(view.container.textContent).toContain('Saved as “Forms with ka”');
+    expect(document.activeElement.textContent).toBe('Saved as “Forms with ka”');
     expect(stored(held)).toEqual([{ ...KA, savedBy: 'ann', savedAt: expect.any(String) }]);
     // Its frequencies are another search.
     await press(view, /^Frequencies$/);
@@ -142,6 +143,23 @@ describe('saving a search', () => {
     await saveAs(view, 'Words');
     expect(view.container.textContent).toContain('Saved as “Words”');
     expect(one('button', /^Saved searches$/)).toBeDefined();
+    await view.unmount();
+  });
+
+  it('is not said to be saved while the server cannot be reached', async () => {
+    const { client, held, fail } = fakeUserData();
+    const view = await mount(client, '/?q=w%5B%5D');
+    fail.always = Object.assign(new Error('gone'), { status: 502, method: 'PUT' });
+    await saveAs(view, 'Words');
+    expect(view.container.textContent).toContain("Can't reach the server, retrying");
+    expect(view.container.textContent).not.toContain('Saved as');
+    expect(one('button', /^Save search$/)).toBeUndefined();
+    fail.always = null;
+    await view.step(() => window.dispatchEvent(new Event('online')));
+    await settle(view);
+    expect(view.container.textContent).toContain('Saved as “Words”');
+    expect(view.container.textContent).not.toContain('retrying');
+    expect(held.size).toBe(1);
     await view.unmount();
   });
 
@@ -232,6 +250,18 @@ describe('the list of saved searches', () => {
     await settle(view);
     expect(held.size).toBe(0);
     expect(one('button', /^Saved searches$/)).toBeUndefined();
+    await view.unmount();
+  });
+
+  it('moves the keyboard to the next row after a deletion', async () => {
+    const { client } = fakeUserData(holding(KA, FIRST));
+    const view = await mount(client);
+    await press(view, /^Saved searches$/);
+    await press(view, /^Delete$/);
+    await view.step(() => document.querySelectorAll('[role="alertdialog"] button')[1].click());
+    await settle(view);
+    expect(rows().map((r) => r.textContent)).toEqual(['Forms with ka']);
+    expect(document.activeElement).toBe(one('button', /^Delete$/));
     await view.unmount();
   });
 

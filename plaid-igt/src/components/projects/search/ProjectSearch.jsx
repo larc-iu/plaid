@@ -12,6 +12,7 @@ import { searchDomains } from './searchQueries.js';
 import { TooManyHitsError, downloadPattern, runPattern } from './patternRunner.js';
 import { CSV_ROW_CAP, countCsv, toSpreadsheetCsv } from './hitsCsv.js';
 import { saveBlob, sanitizeFilename } from '@ui/lib/download.js';
+import { SaveStatus } from '@ui/components/shared/SaveStatus.jsx';
 import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
 import { useStickyState } from '@ui/hooks/useStickyState.js';
 import { appPrefix } from '@ui/lib/uiConfig.js';
@@ -297,6 +298,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
           layerInfo={layerInfo}
           onPick={edit}
           shown={advanced}
+          status={<SaveStatus doc={saved} />}
           saved={
             (saved.list.length > 0 || retryLoad) &&
             ((close) => (

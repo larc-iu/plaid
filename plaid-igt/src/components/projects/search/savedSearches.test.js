@@ -139,4 +139,21 @@ describe('saved searches', () => {
     expect(names(saved)).toEqual(['ka', 'Negatives']);
     expect(notifyError).toHaveBeenCalledTimes(1);
   });
+
+  it('stay deleted when a rename refused before it reads the list again', async () => {
+    const { held, tab } = setUp();
+    const [here, there] = [tab(), tab()];
+    here.save(NEG);
+    here.save({ name: 'ka', pattern: 'w[]' });
+    await landed(here);
+    await there.load();
+    const [ka, neg] = there.list;
+    here.rename(neg.id, 'Theirs');
+    await landed(here);
+    there.rename(neg.id, 'Mine');
+    there.remove(ka.id);
+    await landed(there);
+    expect(names(there)).toEqual(['Theirs']);
+    expect(held.size).toBe(1);
+  });
 });

@@ -129,8 +129,16 @@ const SYNTAX = [
  * the list closes, since it can stand between the reader and the box.
  * `children` stand at the start of the row. The two links are there only when
  * `shown`. `saved(close)` draws the person's saved searches, which a link before
- * the two opens in the same place, and is null when there are none. */
-export const PatternHelp = ({ layerInfo, onPick, shown = true, saved = null, children }) => {
+ * the two opens in the same place, and is null when there are none. `status`
+ * stands at the end of the row. */
+export const PatternHelp = ({
+  layerInfo,
+  onPick,
+  shown = true,
+  saved = null,
+  status = null,
+  children,
+}) => {
   const [open, setOpen] = useState(null);
   // The last saved search was deleted.
   if (open === 'saved' && !saved) setOpen(null);
@@ -180,6 +188,7 @@ export const PatternHelp = ({ layerInfo, onPick, shown = true, saved = null, chi
             {toggle('syntax', t('Pattern syntax'))}
           </div>
         )}
+        {status}
       </div>
       {saved && open === 'saved' && (
         <div id={id} className="rounded-md bg-muted/50 px-4 py-3">

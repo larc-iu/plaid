@@ -8,6 +8,7 @@ import { t } from '@ui/lib/i18n.js';
 import { SearchNameForm } from './SearchNameForm.jsx';
 
 const renameId = (id) => `saved-search-rename-${id}`;
+const deleteId = (id) => `saved-search-delete-${id}`;
 
 const RowButton = ({ icon: Icon, label, ...props }) => (
   <Button
@@ -40,7 +41,13 @@ export const SavedSearchList = ({ saved, hrefOf, onOpen, onRetryLoad }) => {
       confirmLabel: t('Delete'),
       destructive: true,
     });
-    if (ok) saved.remove(search.id);
+    if (!ok) return;
+    // The keyboard goes on to the next row, or the one before the last.
+    const { list } = saved;
+    const at = list.findIndex((s) => s.id === search.id);
+    const next = list[at + 1] ?? list[at - 1];
+    saved.remove(search.id);
+    if (next) setTimeout(() => document.getElementById(deleteId(next.id))?.focus());
   };
   const row = (search) => {
     const problem = saved.problemOf(search.id);
@@ -82,7 +89,12 @@ export const SavedSearchList = ({ saved, hrefOf, onOpen, onRetryLoad }) => {
                 label={t('Rename')}
                 onClick={() => setRenaming(search.id)}
               />
-              <RowButton icon={Trash2} label={t('Delete')} onClick={() => remove(search)} />
+              <RowButton
+                id={deleteId(search.id)}
+                icon={Trash2}
+                label={t('Delete')}
+                onClick={() => remove(search)}
+              />
             </span>
           </>
         )}

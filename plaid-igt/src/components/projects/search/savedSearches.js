@@ -38,7 +38,7 @@ class SavedSearches {
     this._listeners = new Set();
   }
 
-  // The shape useSavingGuard watches.
+  // The shape useSavingGuard and SaveStatus watch.
   subscribe = (fn) => {
     this._listeners.add(fn);
     return () => this._listeners.delete(fn);
@@ -46,6 +46,9 @@ class SavedSearches {
   getSnapshot = () => this._snapshot;
   get isSaving() {
     return this._queue.isSaving;
+  }
+  get isOffline() {
+    return this._queue.isOffline;
   }
   get holdsUnsaved() {
     return this._refused.size > 0;
@@ -63,6 +66,11 @@ class SavedSearches {
   /** Why a search is not saved, or null. */
   problemOf(id) {
     return this._refused.get(id) ?? null;
+  }
+
+  /** Whether a search waits for the server to be reachable. */
+  isWaiting(id) {
+    return this.isOffline && this._unsaved.has(id);
   }
 
   /** Read the searches again. One not written yet stays as it is here. */
@@ -142,7 +150,13 @@ class SavedSearches {
     this._searches.delete(id);
     this._unsaved.delete(id);
     this._refused.delete(id);
-    this._queue.push(() => this._store.remove(id), {
+    const send = async () => {
+      await this._store.remove(id);
+      // A refused rename before it may have read the list with this one still in it.
+      this._searches = new Map(this._searches);
+      this._searches.delete(id);
+    };
+    this._queue.push(send, {
       resendWhenBack: isUnknownOutcome,
       refused: (err) => notifyError(humanizeError(err, t('Failed to delete the search.'))),
       resync: async () => this._show(await this._store.list()),
