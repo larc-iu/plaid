@@ -130,6 +130,16 @@ describe('completion in the pattern box', () => {
     expect(options()).toEqual([]);
   });
 
+  it('lets a Tab leave the box after the Escape that closed the list', async () => {
+    const view = await renderComponent(<Box />);
+    await type(view, 'w[pos] ');
+    expect(options()).toEqual(['w']);
+    await press(view, 'Escape');
+    expect(options()).toEqual([]);
+    expect(await press(view, 'Tab')).toBe(false);
+    expect(box().value).toBe('w[pos] ');
+  });
+
   it('closes on Escape before the dialog around it does', async () => {
     const closed = vi.fn();
     const view = await renderComponent(

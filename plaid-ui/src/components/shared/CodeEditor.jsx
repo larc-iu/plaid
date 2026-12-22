@@ -64,11 +64,13 @@ export const CodeEditor = ({
     // An input method's keys are its own: its Escape cancels a composition.
     if (isImeKey(e)) return;
     onKeyDown?.(e);
-    if (e.defaultPrevented) return;
+    // The Escape that closes an app's list counts as well, or a list that opens
+    // at each Tab would hold the keyboard in the box.
     if (e.key === 'Escape') {
       leaving.current = true;
       return;
     }
+    if (e.defaultPrevented) return;
     const leave = leaving.current;
     leaving.current = false;
     if (e.key === 'Tab' && !e.shiftKey && !leave) {
