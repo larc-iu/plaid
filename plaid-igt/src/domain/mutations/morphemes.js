@@ -421,8 +421,10 @@ export const morphemeMutations = {
 
   // Merge a morpheme into its predecessor within the same word. Returns
   // false silently when there's no previous (the caller's Backspace-at-start
-  // shortcut is a no-op there, not an error).
-  async mergeMorphemes(morphemeId) {
+  // shortcut is a no-op there, not an error). `typed` is the text in the
+  // morpheme's cell, which a commit may not have stored yet: it is what is
+  // merged, else the stored form.
+  async mergeMorphemes(morphemeId, typed = null) {
     const info = this.layerInfo;
     const morphemeLayer = info.morphemeTokenLayer;
     // A virtual morpheme is its word's only one, so there is nothing before it
@@ -442,7 +444,7 @@ export const morphemeMutations = {
 
     const body = this.body;
     const previousForm = formOf(previous, body);
-    const currentForm = formOf(target, body);
+    const currentForm = typed ?? formOf(target, body);
     // A zero morph contributes no surface material, so merging across one
     // drops it rather than gluing the character on: Backspace at the start of
     // a cell after `dog` + `∅` gives `dog`, not `dog∅`. Merging two zeros

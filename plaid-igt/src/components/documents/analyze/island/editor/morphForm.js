@@ -227,7 +227,7 @@ export const morphForm = {
             cursor: prevLen,
           };
           settleBaseline();
-          if (!(await this._showStructural(() => this.doc.mergeMorphemes(morph.id)))) {
+          if (!(await this._showStructural(() => this.doc.mergeMorphemes(morph.id, el.value)))) {
             restore(null);
           }
           return;

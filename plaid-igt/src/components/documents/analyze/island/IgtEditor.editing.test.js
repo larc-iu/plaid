@@ -1137,7 +1137,7 @@ describe('Backspace at the start of a morpheme form', () => {
     const e = key(c, 'Backspace');
     await settle(6);
     expect(e.defaultPrevented).toBe(true);
-    expect(spy).toHaveBeenCalledWith('m-2');
+    expect(spy).toHaveBeenCalledWith('m-2', 'e');
   });
 
   it('is left to the browser under Alt, Ctrl or Cmd', async () => {
@@ -1155,5 +1155,43 @@ describe('Backspace at the start of a morpheme form', () => {
       expect(e.defaultPrevented).toBe(false);
     }
     expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+// H-ANALYZE-1: the merge joined the stored forms, so letters typed into the
+// cell and not yet committed were dropped without a word.
+describe('Backspace at the start of a morpheme just typed in', () => {
+  const the = () => cell('mf:m-1');
+  const second = () => host.querySelectorAll('input[data-word="w-1"][data-prec]')[1];
+
+  it('takes a split back with the letters typed since', async () => {
+    const { doc } = mount();
+    focus(the());
+    type(the(), 'dog');
+    key(the(), '-');
+    await settle(6);
+    type(second(), 's');
+    second().setSelectionRange(0, 0);
+    key(second(), 'Backspace');
+    await settle(6);
+    expect(formsOf(doc)).toEqual(['dogs']);
+    expect(formCells()).toEqual(['dogs']);
+  });
+
+  it('merges the text in the cell, not the form stored before it', async () => {
+    const { doc } = mount({
+      morphemes: [
+        { id: 'm-1', text: 'text-1', begin: 0, end: 3, precedence: 1, metadata: { form: 'dog' } },
+        { id: 'm-2', text: 'text-1', begin: 0, end: 3, precedence: 2, metadata: { form: 's' } },
+      ],
+    });
+    const c = cell('mf:m-2');
+    focus(c);
+    type(c, 'zes');
+    c.setSelectionRange(0, 0);
+    key(c, 'Backspace');
+    await settle(6);
+    expect(formsOf(doc)).toEqual(['dogzes']);
+    expect(formCells()).toEqual(['dogzes']);
   });
 });
