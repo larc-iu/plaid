@@ -12,7 +12,7 @@ const nfc = (v) => String(v).normalize('NFC');
 
 // The tree's edges, each `{ from, to, label, extra }`. DEPS names an extra edge
 // of the enhanced graph where it is not the tree's own.
-export function edgesOf(tree) {
+function edgesOf(tree) {
   const out = [];
   tree.words.forEach((w, k) => {
     const to = k + 1;

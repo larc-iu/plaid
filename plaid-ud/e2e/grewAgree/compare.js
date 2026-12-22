@@ -37,7 +37,7 @@ export const KNOWN_DIFFERENCES = {
 // What a search refuses and a rule reads, each with why. A rewrite with such a
 // rule reads every document, so nothing is lost by it. Every other refusal has
 // to come from both.
-export const SEARCH_ONLY_REFUSALS = {
+const SEARCH_ONLY_REFUSALS = {
   'root-source': 'the root has no head word to list, and the message gives the spelling that works',
   '!form': 'a query cannot ask for a token with no text, and every word has some',
   'form-cmp': 'a form is a span or the text itself, and a query cannot compare "one or the other"',
