@@ -1099,7 +1099,9 @@
   sub-state that shares the outer var->alias / kinds / scope / alias-counter but
   has its own :from/:where."
   [outer-st constraints clause]
-  (let [inner (rest clause)
+  (let [pred? (fn [[head]] (or (clauses/pred-ops head) (clauses/attr-pred-ops head)))
+        ;; predicates last, after the clause that binds a value they compare
+        inner (sort-by (comp boolean pred?) (rest clause))
         ;; the :not body's OWN constraints (used to scope inner-only vars). Outer
         ;; vars re-stated inside the body are correlated, so their predicates are
         ;; emitted against the outer alias INSIDE this subquery (see below).

@@ -495,7 +495,7 @@ Value variables and literals take all six operators.
 
 A predicate only filters, so its variables must be bound by other clauses.
 A term beginning with `?` is a variable, and a literal that begins with `?` is wrapped as `{"literal": "?PL"}`.
-Predicates may not appear inside `not`.
+A predicate inside a <<Negation (`not`),`not`>> may use the variables of the `not` and those outside it.
 
 Two more predicates work on a field path:
 
@@ -658,6 +658,22 @@ A variable that is also used outside the `not` keeps its value there, so above, 
 A variable used only inside the `not` means "there is no such thing", so `?s` reads as "there is no NOUN span covering `?t`".
 Such a variable cannot be in `find`.
 
+Two variables may stand for the same entity, inside a `not` as anywhere else.
+A `!=` asks for another one:
+
+[,python]
+----
+# words with no OTHER word tagged NOUN in their sentence
+["token", "?t", {"layer": "Words"}],
+["token", "?sent", {"layer": "Sentences"}],
+["within", "?t", "?sent"],
+["not", ["token", "?other", {"layer": "Words"}],
+        ["within", "?other", "?sent"],
+        ["covers", "?s", "?other"],
+        ["span", "?s", {"layer": "UPOS", "value": "NOUN"}],
+        ["!=", "?other", "?t"]]
+----
+
 == Optional match (`optional`)
 
 `["optional", clause, …]` binds a sub-pattern where there is one and keeps the match where there is none.
@@ -683,7 +699,7 @@ Several `optional` clauses are matched independently of each other, and one may 
 
 A variable bound only inside an `optional` may be used in `find`, in `order-by`, where a null sorts last, and in an aggregate's `group` and named `count`.
 No clause outside the `optional` may use it.
-Like a `not`, an `optional` takes no predicates, so constrain a clause inside it instead.
+An `optional` takes no predicates, so constrain a clause inside it instead.
 An `optional` inside a `not` is refused.
 
 Under an <<Aggregates,aggregate>>, a null group key is a group of its own, and a null is not counted.

@@ -793,11 +793,22 @@
   (testing "ordering ops on a reference field are rejected"
     (is (= 400 (code-of #(ast/parse+validate {"find" ["?s"] "where" [["span" "?s" {"layer" "?sl"}] ["span-layer" "?sl" {}]
                                                                      ["<" "?s.layer" "?sl"]]})))))
-  (testing "~ / in are not allowed inside :not (v0, like other predicates)"
-    (is (= 400 (code-of #(ast/parse+validate {"find" ["?s"] "where" [["span" "?s" {"layer" "p"}]
-                                                                     [:not ["~" "?s.value" "x"]]]}))))
-    (is (= 400 (code-of #(ast/parse+validate {"find" ["?s"] "where" [["span" "?s" {"layer" "p"}]
-                                                                     [:not ["in" "?s.value" ["x"]]]]})))))
+  (testing "a predicate inside :not may use what the :not or the query outside it binds, under the same checks"
+    (let [code (fn [& negated] (code-of #(ast/parse+validate {"find" ["?s"] "where" [["span" "?s" {"layer" "p"}]
+                                                                                     (into [:not] negated)]})))]
+      (doseq [fine [[["~" "?s.value" "x"]]
+                    [["in" "?s.value" ["x"]]]
+                    [["!=" "?o" "?s"] ["span" "?o" {"layer" "p"}]]
+                    [["span" "?o" {"layer" "p"}] [:not ["=" "?o.value" "?s.value"]]]]]
+        (is (not= 400 (apply code fine)) (pr-str fine)))
+      (doseq [refused [[["!=" "?s" "?nowhere"]]
+                       [["=" "?nowhere.value" "x"]]
+                       [["<" "?s" "?o"] ["span" "?o" {"layer" "p"}]]
+                       [["~" "?s.id" "x"]]
+                       [["in" "?s" ["NOUN"]]]
+                       ;; bound in a sibling :not alone
+                       [[:not ["span" "?o" {"layer" "p"}]] ["!=" "?s" "?o"]]]]
+        (is (= 400 (apply code refused)) (pr-str refused)))))
   (testing "a reference field on the wrong kind is an unknown-field 400 (document has no layer)"
     (is (= 400 (code-of #(ast/parse+validate {"find" ["?d"] "where" [["document" "?d" {}] ["=" "?d.layer" "?x"]]})))))
   (testing "the regex op does not alias a typed word (\"match\" is an unknown clause head)"

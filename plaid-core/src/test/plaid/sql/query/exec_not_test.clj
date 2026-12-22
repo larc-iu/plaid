@@ -118,3 +118,28 @@
                                 ["not" ["not" ["covers" "?s" "?t"]
                                         ["span" "?s" {"layer" sl "value" "NOUN"}]]]]})]
         (is (= [[(str t0)]] (tuples r)))))))
+
+(deftest predicates-inside-not
+  (let [{:keys [t0 t1 t2 tokl sl]} (build!)
+        kept (fn [& negated]
+               (set (map first (tuples (qe/run db "admin@example.com"
+                                               {"find" ["?t"]
+                                                "where" [["token" "?t" {"layer" tokl}]
+                                                         (into ["not"] negated)]})))))
+        ids (fn [& ts] (set (map str ts)))]
+    (testing "two entities of the negation are told apart, whichever clause comes first"
+      ;; no OTHER token with a NOUN on it: only the NOUN's own token has none
+      (is (= (ids t0) (kept ["!=" "?o" "?t"] ["token" "?o" {"layer" tokl}]
+                            ["span" "?s" {"layer" sl "value" "NOUN"}] ["covers" "?s" "?o"]))))
+    (testing "a field of an outer var against a literal, alone in the negation"
+      (is (= (ids t0 t1) (kept [">=" "?t.begin" 6])))
+      (is (= (ids t1 t2) (kept ["~" "?t.value" "^a"])))
+      (is (= (ids t2) (kept ["in" "?t.value" ["aa" "bb"]]))))
+    (testing "a value variable the negation binds, compared with a field of an outer var"
+      ;; no token begins later: the last one
+      (is (= (ids t2) (kept ["<" "?t.begin" "?b"] ["token" "?o" {"layer" tokl "begin" {"var" "?b"}}]))))
+    (testing "in a negation inside a negation"
+      ;; no token but itself: none is left, since each has two others
+      (is (= #{} (kept ["token" "?o" {"layer" tokl}] ["not" ["=" "?o" "?t"]]))))
+    (testing "in an or inside a negation, which is two negations"
+      (is (= (ids t1) (kept ["or" [["=" "?t.begin" 0]] [["=" "?t.begin" 6]]]))))))

@@ -146,12 +146,13 @@
         clauses))
 
 (defn- holds-predicate?
-  "Whether a predicate is among `clauses` or in an :or group of them."
+  "Whether a predicate is among `clauses`, in an :or group of them or in a :not."
   [clauses]
   (some (fn [[head & args]]
           (or (clauses/pred-ops head)
               (clauses/attr-pred-ops head)
-              (and (= :or head) (some holds-predicate? args))))
+              (and (= :or head) (some holds-predicate? args))
+              (and (= :not head) (holds-predicate? args))))
         clauses))
 
 (defn check-optionals!
