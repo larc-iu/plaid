@@ -111,3 +111,42 @@ test('B9-01: deleting a linked entry names the link count and removes the links'
     })
     .toBe(0);
 });
+
+// H-VOCAB-8: each row and the heading are laid out on their own, so a last
+// column as wide as its content moved the gloss from row to row.
+test('the glosses of the entry list stand in one column under their heading', async ({
+  page,
+  baseURL,
+}) => {
+  const lexicon = await client.vocabLayers.create(projectId, `vocab-columns ${Date.now()}`);
+  try {
+    await client.vocabLayers.setConfig(lexicon.id, 'igt', 'fields', {
+      gloss: { inline: true, role: 'gloss', tagset: 'G' },
+    });
+    await client.vocabLayers.setConfig(lexicon.id, 'igt', 'tagsets', {
+      G: { delimiters: '', mode: 'closed', values: [{ value: 'cat' }] },
+    });
+    // Enough entries for the list to scroll.
+    await client.vocabItems.bulkCreate(
+      Array.from({ length: 45 }, (_, i) => ({
+        vocabLayerId: lexicon.id,
+        form: `f${i}`,
+        metadata: { gloss: i === 1 ? 'dog' : 'cat' },
+      })),
+    );
+    await seedAuth(page, baseURL);
+    await page.goto(`/#/vocabularies/${lexicon.id}`);
+    const rows = page.locator('li a.grid');
+    await expect(rows.first()).toBeVisible();
+    await expect(rows.locator('svg.text-destructive')).toHaveCount(1);
+    const lefts = await rows.evaluateAll((els) =>
+      els.map((el) => Math.round(el.children[1].getBoundingClientRect().left)),
+    );
+    const heading = await page
+      .getByRole('button', { name: 'Gloss', exact: true })
+      .evaluate((el) => Math.round(el.getBoundingClientRect().left));
+    expect([...new Set([heading, ...lefts])]).toEqual([heading]);
+  } finally {
+    await client.vocabLayers.delete(lexicon.id).catch(() => {});
+  }
+});
