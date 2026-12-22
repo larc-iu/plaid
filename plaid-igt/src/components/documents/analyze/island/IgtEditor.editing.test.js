@@ -1195,3 +1195,62 @@ describe('Backspace at the start of a morpheme just typed in', () => {
     expect(formCells()).toEqual(['dogzes']);
   });
 });
+
+// H-ANALYZE-3: the discard drew first and took the cell away, so the hop had
+// no place to start from and focus fell to the page.
+describe('Ctrl+Backspace from the second morpheme of a proposal', () => {
+  const PROPOSED = [
+    {
+      id: 'm-1',
+      text: 'text-1',
+      begin: 0,
+      end: 3,
+      precedence: 1,
+      metadata: { form: 'th', prov: 'inferred' },
+    },
+    {
+      id: 'm-2',
+      text: 'text-1',
+      begin: 0,
+      end: 3,
+      precedence: 2,
+      metadata: { form: 'e', prov: 'inferred' },
+    },
+  ];
+
+  for (const k of ['mf:m-2', 'ma:m-2:Gloss']) {
+    it(`goes to the next word on the row (${k})`, async () => {
+      const { doc } = mount({
+        morphemes: [
+          ...PROPOSED,
+          { id: 'm-3', text: 'text-1', begin: 4, end: 7, precedence: 1, metadata: {} },
+        ],
+      });
+      const c = cell(k);
+      focus(c);
+      key(c, 'Backspace', { ctrlKey: true });
+      await settle(6);
+      expect(doc.sentences[0].tokens[0].morphemes).toHaveLength(1);
+      expect(document.activeElement?.dataset.cellKey).toBe(k.replace('m-2', 'm-3'));
+    });
+  }
+
+  it('on the last word keeps focus on the word', async () => {
+    const at = (m) => ({ ...m, begin: 4, end: 7 });
+    const { doc } = mount({
+      morphemes: PROPOSED.map(at),
+      prepare: (raw) => {
+        const words = raw.textLayers[0].tokenLayers.find((l) => l.id === 'wordL');
+        words.tokens = words.tokens.filter((w) => w.begin <= 4);
+      },
+    });
+    const c = cell('ma:m-2:Gloss');
+    focus(c);
+    key(c, 'Backspace', { ctrlKey: true });
+    await settle(6);
+    expect(doc.sentences[0].tokens[1].morphemes).toHaveLength(1);
+    expect(document.activeElement?.closest('[data-word-col]')?.dataset.wordCol).toBe(
+      doc.sentences[0].tokens[1].id,
+    );
+  });
+});

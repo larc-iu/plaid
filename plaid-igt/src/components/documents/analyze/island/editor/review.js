@@ -339,23 +339,21 @@ export const review = {
       return true;
     }
     e.target.dataset.suppressCommit = '1';
-    this.doc.discardWordAnalysis(wordId, { morphemes: this._morphemesShown() });
-    if (
+    // The hop comes first: the discard shows at once and can remove this very
+    // cell (a discarded machine morpheme takes its cells with it), and a cell
+    // no longer drawn has no next word.
+    const shown = { morphemes: this._morphemesShown() };
+    const moved =
       this._advanceToNextWord(e.target, wordId) ||
-      this._navAcrossPage(e.target, this._tierOf(e.target), 'next')
-    ) {
-      const key = document.activeElement?.dataset?.cellKey;
-      if (key) this._pendingFocus = { cellKey: key };
-    } else {
-      // Last word of the document: stay here rather than dropping focus to
-      // <body>, as confirm does. The reload may remove this very cell (a discarded
-      // machine morpheme takes its gloss cells with it), so the word's first
-      // remaining cell is the fallback.
-      const key = e.target.dataset.cellKey;
-      e.target.blur();
-      this._pendingFocus = { cellKey: key, wordId };
-      const same = key ? cellByKey(this.container, key) : null;
-      if (same) same.focus();
+      this._navAcrossPage(e.target, this._tierOf(e.target), 'next');
+    // On the last word of the document, stay here rather than dropping focus
+    // to <body>, as confirm does, or on the word's first remaining cell.
+    if (!moved) e.target.blur();
+    const key = moved ? document.activeElement?.dataset?.cellKey : e.target.dataset.cellKey;
+    if (key) this._pendingFocus = moved ? { cellKey: key } : { cellKey: key, wordId };
+    this.doc.discardWordAnalysis(wordId, shown);
+    if (!moved && !this.container.contains(document.activeElement)) {
+      cellByKey(this.container, key)?.focus();
     }
     return true;
   },
