@@ -1032,6 +1032,8 @@ export const useMediaOperations = () => {
   docIdRef.current = doc.id;
   const playingSelectionRef = useRef(playingSelection);
   playingSelectionRef.current = playingSelection;
+  // Where the last stretch played to its end left the playhead.
+  const endedAtRef = useRef(null);
   const loopSegmentRef = useRef(loopSegment);
   loopSegmentRef.current = loopSegment;
 
@@ -1064,6 +1066,7 @@ export const useMediaOperations = () => {
         } else {
           el.currentTime = range.end;
           el.pause();
+          endedAtRef.current = range.end;
           setPlayingSelection(null);
           setCurrentTime(range.end);
           return;
@@ -1162,15 +1165,20 @@ export const useMediaOperations = () => {
   // Play a stretch the way a transcriber expects of a segment they paused in:
   // on from where playback stopped when that is inside the stretch (pausing
   // to type must not throw the listener back to the start), from the start
-  // when playback is elsewhere or already at the end. Stops at the end
-  // either way.
+  // when playback is elsewhere or already at the end. From the start too where
+  // another stretch's play left the playhead inside this one, paused or ended,
+  // as with two people talking at once. Stops at the end either way.
   const playRangeFromHere = useCallback(
     (range) => {
       const el = playableElement();
       if (!range || !el) return;
       const at = el.currentTime;
       const inside = Number.isFinite(at) && at >= range.start && at < range.end - 0.05;
-      if (!inside) {
+      const last = playingSelectionRef.current;
+      const leftByAnother = last
+        ? !playsRange(last, range)
+        : endedAtRef.current != null && Math.abs(at - endedAtRef.current) < 0.05;
+      if (!inside || leftByAnother) {
         el.currentTime = range.start;
         setCurrentTime(range.start);
       }

@@ -927,6 +927,61 @@ describe('useMediaOperations: playing one stretch', () => {
   });
 });
 
+// Two people talking at once: the stretch asked for overlaps the one played
+// before it, whose play left the playhead inside it.
+describe('useMediaOperations: a stretch that overlaps the one played before', () => {
+  const MARY = { start: 0.5, end: 3, id: 'mary' };
+  const TOM = { start: 2.4, end: 5, id: 'tom' };
+  const mounted = async (raf) => {
+    raf.install();
+    const h = await mountMedia();
+    const el = fakeMediaElement([]);
+    await loadRecording(h, el);
+    await h.step(() => h.api.playRangeFromHere(MARY));
+    await h.step(() => h.api.handlePlayingChange(true));
+    return { h, el };
+  };
+
+  it('plays from its own start after the other played to its end', async () => {
+    const raf = fakeRaf();
+    const { h, el } = await mounted(raf);
+    el.currentTime = 3.01;
+    await h.step(() => raf.pump());
+    expect(el.currentTime).toBe(3);
+    await h.step(() => h.api.handlePlayingChange(false));
+    await h.step(() => h.api.playRangeFromHere(TOM));
+    expect(el.currentTime).toBe(2.4);
+    expect(h.api.clock.get()).toBe(2.4);
+    await h.unmount();
+  });
+
+  it('plays from its own start after the other was paused inside it, and then on from its own pause', async () => {
+    const raf = fakeRaf();
+    const { h, el } = await mounted(raf);
+    el.currentTime = 2.7;
+    await h.step(() => h.api.handlePlayingChange(false));
+    await h.step(() => h.api.playRangeFromHere(TOM));
+    expect(el.currentTime).toBe(2.4);
+    // Its own pause: on from there.
+    el.currentTime = 4;
+    await h.step(() => h.api.playRangeFromHere(TOM));
+    expect(el.currentTime).toBe(4);
+    await h.unmount();
+  });
+
+  it('plays on from a place gone to since', async () => {
+    const raf = fakeRaf();
+    const { h, el } = await mounted(raf);
+    el.currentTime = 3.01;
+    await h.step(() => raf.pump());
+    await h.step(() => h.api.handlePlayingChange(false));
+    await h.step(() => h.api.seekBy(1));
+    await h.step(() => h.api.playRangeFromHere(TOM));
+    expect(el.currentTime).toBe(4);
+    await h.unmount();
+  });
+});
+
 // Pause and resume, not replay (the owner's ruling): a stretch paused partway
 // is kept, so Space or the Play button plays on inside it and stops at its
 // end, and Loop goes on looping.
