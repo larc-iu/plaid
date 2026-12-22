@@ -37,6 +37,23 @@ export function timesOf(byId, ann) {
     : { begin: a.beginMs * 1000, end: a.endMs * 1000 };
 }
 
+/** Whether an annotation has times of its own. */
+export const ownTimes = (a) => a.kind === 'alignable' && isTimed(a);
+
+/**
+ * The times an annotation is placed by where no link decides: its own, else
+ * those of its nearest linked ancestor with times (`parentOf` of
+ * linkParents), or null.
+ */
+export function linkedTimesOf(ann, parentOf, byId) {
+  const seen = new Set();
+  for (let a = ann; a && !seen.has(a); a = parentOf.get(a)) {
+    seen.add(a);
+    if (ownTimes(a)) return timesOf(byId, a);
+  }
+  return null;
+}
+
 // One convention for every contains test (edge ruling 2): a unit holds
 // the instants in (start, end]. A value's instant is its midpoint, a
 // point's its time.

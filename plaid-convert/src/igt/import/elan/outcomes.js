@@ -32,7 +32,7 @@
 // found by, `name` its row name.
 
 import { BECOMES as B, KIND, fieldOf, speakersOf, tierKey, tierName } from './settings.js';
-import { AMBIGUOUS, linkParents, placeAmong, timesOf } from './place.js';
+import { AMBIGUOUS, linkParents, linkedTimesOf, ownTimes, placeAmong, timesOf } from './place.js';
 import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 import { SPACES, formsOf, placesExactly } from './sentenceText.js';
 import { INTERNAL_PROPERTIES } from './buildDocuments.js';
@@ -82,7 +82,7 @@ const lineOf = (a) =>
 // on a tie, else, where any has none, the file's order. Inherited times
 // are not read here: a word that inherits its sentence's start would come
 // before every timed word of the sentence.
-const inOrder = (anns, timesOfAnn) => {
+export const inOrder = (anns, timesOfAnn) => {
   const at = anns.map(timesOfAnn);
   if (!at.every(Boolean)) return anns;
   return anns
@@ -166,21 +166,12 @@ export function outcomesOfFile(file, settings, options = {}) {
     for (const t of tiers) {
       for (const a of t.tier.annotations) {
         if (levelOf.get(a) === level)
-          units.push({ ann: a, speaker: t.speaker, ...linkedTimesOf(a) });
+          units.push({ ann: a, speaker: t.speaker, ...linkedTimesOf(a, parentOf, byId) });
       }
     }
     return placeAmong(units);
   };
-  const own = (a) => a.kind === 'alignable' && a.beginMs != null && a.endMs != null;
-  const ownTimesOf = (a) => (own(a) ? timesOf(byId, a) : null);
-  const linkedTimesOf = (a) => {
-    const seen = new Set();
-    for (let x = a; x && !seen.has(x); x = parentOf.get(x)) {
-      seen.add(x);
-      if (own(x)) return timesOf(byId, x);
-    }
-    return null;
-  };
+  const ownTimesOf = (a) => (ownTimes(a) ? timesOf(byId, a) : null);
   const place = (a, level, among) => {
     const seen = new Set([a]);
     // The nearest tier it is linked under that is left out or unassigned.
@@ -203,7 +194,7 @@ export function outcomesOfFile(file, settings, options = {}) {
         off = { tier: tierOf.get(p).tier.id, why: 'notChosen' };
       else if (!off && s.becomes === B.OUT) off = { tier: tierOf.get(p).tier.id, why: 'leftOut' };
     }
-    const times = linkedTimesOf(a);
+    const times = linkedTimesOf(a, parentOf, byId);
     const r = times ? among(times, tierOf.get(a).speaker) : { why: 'noUnit' };
     return r.why === 'noUnit' && off ? { ...r, parentOff: off } : r;
   };
@@ -275,7 +266,7 @@ export function outcomesOfFile(file, settings, options = {}) {
       ...(long ? { lineTooLong: true } : {}),
     });
     words.forEach((w, order) => {
-      decide(w, 'word', { unit: s.id, ownTimes: own(w), order });
+      decide(w, 'word', { unit: s.id, ownTimes: ownTimes(w), order });
       levelOf.set(w, 'word');
     });
   }
@@ -357,7 +348,7 @@ export function outcomesOfFile(file, settings, options = {}) {
     const bare = raw != null && sameName(raw, lineOf(w));
     kept.forEach((m, order) => {
       if (bare) decide(m, null, { why: 'sameAsWord' });
-      else decide(m, 'morpheme', { unit: w.id, ownTimes: own(m), order });
+      else decide(m, 'morpheme', { unit: w.id, ownTimes: ownTimes(m), order });
     });
   }
 
