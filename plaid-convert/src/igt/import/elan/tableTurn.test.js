@@ -4,9 +4,12 @@ import {
   BECOMES,
   RENAMES,
   defaultField,
+  keyGroups,
   patternsWithoutSentences,
   speakerChoices,
+  tierKeys,
   tierSummary,
+  twiceOnce,
   withPresets,
   withRename,
 } from './settings.js';
@@ -55,7 +58,11 @@ const K = Object.fromEntries(tierSummary(files).map((n) => [n.name, n.key]));
 const requestOf = (chosen = new Map(), by = new Map(), more = {}) => {
   const settings = withPresets(files, chosen);
   const counts = countsOf(outcomesOf(files, settings)).byKey;
-  return turnRequest(tierSummary(files), settings, by, counts, { ...FIELDS, ...more });
+  return turnRequest(tierSummary(files), settings, by, counts, {
+    ...FIELDS,
+    groups: keyGroups(files),
+    ...more,
+  });
 };
 const idOf = (request, name) => [...request.ids].find(([, k]) => k === K[name])[0];
 
@@ -263,7 +270,10 @@ describe('an answer put on the settings', () => {
     ];
     const summary = tierSummary(two);
     const settings = withPresets(two, new Map());
-    const r = turnRequest(summary, settings, new Map(), null, FIELDS);
+    const r = turnRequest(summary, settings, new Map(), null, {
+      ...FIELDS,
+      groups: keyGroups(two),
+    });
     const id = (name) => r.idOf.get(summary.find((n) => n.name === name).key);
     const keyOf = (name) => summary.find((n) => n.name === name).key;
     // Under the morphemes, nothing is assigned yet: the assistant is asked.
@@ -300,6 +310,56 @@ describe('an answer put on the settings', () => {
         loose: null,
       },
     ]);
+  });
+
+  it('holds a tier under two tiers on Morphemes to both, as the screen does (LOW-2)', () => {
+    // Speaker B's morphemes are one-to-one with the words, so mb@ is two
+    // tiers, gl@ one tier under both, and ge@ one under B's alone.
+    const sp = (p, at, mb) => [
+      { id: `tx@${p}`, anns: [[`${p}1`, 'melo', at, at + 900]] },
+      { id: `wd@${p}`, type: 'sub', parent: `tx@${p}`, anns: [[`${p}2`, 'melo', `${p}1`]] },
+      { id: `mb@${p}`, type: mb, parent: `wd@${p}`, anns: [[`${p}3`, 'melo', `${p}2`]] },
+      { id: `gl@${p}`, type: 'assoc', parent: `mb@${p}`, anns: [[`${p}4`, 'bird', `${p}3`]] },
+    ];
+    const f = readEaf(
+      eafXml(
+        [
+          ...sp('A', 0, 'sub'),
+          ...sp('B', 1000, 'assoc'),
+          { id: 'ge@B', type: 'assoc', parent: 'mb@B', anns: [['B5', 'egg', 'B3']] },
+        ],
+        { sub: 'Symbolic_Subdivision', assoc: 'Symbolic_Association' },
+      ),
+      'c.eaf',
+    );
+    const keyOf = (id) => [...tierKeys(f)].find(([t]) => t.id === id)[1];
+    expect(keyOf('gl@A')).toBe(keyOf('gl@B'));
+    const r = turnRequest(tierSummary([f]), withPresets([f], new Map()), new Map(), null, {
+      ...FIELDS,
+      groups: keyGroups([f]),
+    });
+    const set = {};
+    for (const [id, becomes] of [
+      ['tx@A', 'sentences'],
+      ['wd@A', 'words'],
+      ['mb@A', 'morphemes'],
+      ['mb@B', 'morphemes'],
+      ['gl@A', 'glosses'],
+      ['ge@B', 'glosses'],
+    ])
+      set[r.idOf.get(keyOf(id))] = { becomes };
+    const out = applyTurn({ chosen: new Map(), by: new Map() }, { say: '', set }, r);
+    expect(out.noChoice).toEqual([
+      {
+        key: keyOf('ge@B'),
+        gave: 'glosses',
+        becomes: B.GLOSSES,
+        taken: keyOf('gl@A'),
+        under: keyOf('mb@B'),
+        loose: null,
+      },
+    ]);
+    expect(twiceOnce(keyGroups([f]), withPresets([f], out.chosen))).toEqual([]);
   });
 
   it('gives no tier Glosses while a person’s tier of the file has it', () => {

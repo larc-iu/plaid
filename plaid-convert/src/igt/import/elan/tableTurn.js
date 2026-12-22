@@ -180,12 +180,13 @@ const cut = (text, n) => {
  * @param options.defaultFields  each key's field where no name is given
  *   (settings.js defaultField), Map by key: a key not in it fills its row
  *   name's
+ * @param options.groups  the keys of each pattern with the keys above each
+ *   (settings.js keyGroups), which the settings of ONCE are checked on, as
+ *   the screen checks them
  * @returns {{task, data, schema, ids, idOf, rows, current, speakers, defaultFields, groups, tooBig}}
  *   `ids` maps a short id to its key, `idOf` the reverse, `rows` each key's
- *   summary, `current` the settings it was asked with, `groups` the keys of
- *   each file with the keys above each (closedChoices), from each tier's
- *   parent in the first file that has it, `tooBig` where it is over
- *   REQUEST_CHARS at its smallest.
+ *   summary, `current` the settings it was asked with, `tooBig` where it is
+ *   over REQUEST_CHARS at its smallest.
  */
 export function turnRequest(
   summary,
@@ -202,6 +203,7 @@ export function turnRequest(
     noSentences = [],
     speakers = { names: {}, bare: {} },
     defaultFields = new Map(),
+    groups = [],
   } = {},
 ) {
   const ids = new Map();
@@ -325,21 +327,6 @@ export function turnRequest(
     required: ['say', 'asks', 'set', 'noticed'],
     additionalProperties: false,
   };
-  // The keys of each file with the keys above each in ELAN, nearest first,
-  // for closedChoices (settings.js keyGroups), from the tiers' parents.
-  const rows = new Map(summary.map((n) => [n.key, n]));
-  const chainOf = (key) => {
-    const chain = [];
-    const seen = new Set([key]);
-    for (let k = rows.get(key)?.parentKey; k && !seen.has(k); k = rows.get(k)?.parentKey) {
-      seen.add(k);
-      chain.push(k);
-    }
-    return chain;
-  };
-  const groups = [...byFile.values()].map(
-    (keys) => new Map([...keys].map((k) => [k, [chainOf(k)]])),
-  );
   const make = (examples, entries) => ({
     task: TURN_TASK,
     data: {
@@ -375,7 +362,7 @@ export function turnRequest(
     schema,
     ids,
     idOf,
-    rows,
+    rows: new Map(summary.map((n) => [n.key, n])),
     current: settings,
     speakers,
     defaultFields,
@@ -513,9 +500,7 @@ export function applyTurn(state, reply, request) {
     // A setting the tier has already is no change, and leaves it unmarked.
     if (sameSetting(next, before) && !speaking) continue;
     const closed = ONCE.includes(becomes)
-      ? closedChoices(request.groups ?? [], effective)
-          .get(key)
-          ?.get(becomes)
+      ? closedChoices(request.groups, effective).get(key)?.get(becomes)
       : null;
     if (closed) {
       const { other: taken, under, loose } = closed;

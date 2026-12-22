@@ -873,6 +873,50 @@ describe('the ELAN import', () => {
     expect(drawn()).toEqual(['Pattern 2 of 2']);
   });
 
+  it('refuses the assistant a second Glosses under a tier on Morphemes the card would refuse, where one tier is under two (LOW-2)', async () => {
+    // B's morphemes are one-to-one with the words, so mb@ is two tiers, gl@
+    // one tier under both, and ge@ one under B's alone.
+    const speaker = (p, at, mb) => [
+      { id: `tx@${p}`, anns: [[`${p}1`, 'melo', at, at + 900]] },
+      { id: `wd@${p}`, type: 'sub', parent: `tx@${p}`, anns: [[`${p}2`, 'melo', `${p}1`]] },
+      { id: `mb@${p}`, type: mb, parent: `wd@${p}`, anns: [[`${p}3`, 'melo', `${p}2`]] },
+      { id: `gl@${p}`, type: 'assoc', parent: `mb@${p}`, anns: [[`${p}4`, 'bird', `${p}3`]] },
+    ];
+    const xml = eafXml(
+      [
+        ...speaker('A', 0, 'sub'),
+        ...speaker('B', 1000, 'assoc'),
+        { id: 'ge@B', type: 'assoc', parent: 'mb@B', anns: [['B5', 'egg', 'B3']] },
+      ],
+      { sub: 'Symbolic_Subdivision', assoc: 'Symbolic_Association' },
+    );
+    const GIVEN = {
+      'tx@': 'sentences',
+      'wd@': 'words',
+      'mb@': 'morphemes',
+      'gl@': 'glosses',
+      'ge@': 'glosses',
+    };
+    services.list = [ASSISTANT];
+    requests.answers.push(
+      (data) => ({
+        say: '',
+        asks: false,
+        set: Object.fromEntries(data.tiers.map((x) => [x.id, { becomes: GIVEN[x.tier] }])),
+        noticed: [],
+      }),
+      () => ({ say: '', asks: false, set: {}, noticed: [] }),
+    );
+    await open([new File([xml], 'a.eaf')], { first: 'tx@', pick: {} });
+    await wait(() => !!view.container.querySelector('[data-chat-entry]'));
+    expect(view.container.querySelector('[data-chat-entry]').textContent).toMatch(
+      /ge@: not assigned, gl@ under mb@.* is already assigned to Glosses/,
+    );
+    expect(becomes('gl@').value).toBe('glosses');
+    expect(becomes('ge@').value).toBe('');
+    expect(view.container.querySelector('[data-twice]')).toBeNull();
+  });
+
   it('names only the tiers under no tier on Morphemes as the ones to assign elsewhere, where others lie under one (LOW-1)', async () => {
     // Three speakers, each a tier of morphemes with its own gloss tier.
     const speaker = (p, at) => [

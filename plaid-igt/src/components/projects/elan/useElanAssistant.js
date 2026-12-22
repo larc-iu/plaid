@@ -35,6 +35,7 @@ import { language } from '@ui/lib/i18n.js';
 import { IGT_ASSISTANT } from '../assistant/adapter.js';
 import {
   defaultField,
+  keyGroups,
   patternsWithoutSentences,
   speakerChoices,
   withPresets,
@@ -139,6 +140,7 @@ export function useElanAssistant({
         noSentences,
         speakers: speakerChoices(start.files, settings),
         defaultFields,
+        groups: keyGroups(start.files),
       });
       if (request.tooBig) throw new NoAnswer(TOO_MANY);
       let settled = false;
