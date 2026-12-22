@@ -171,6 +171,65 @@
                      positive))
       (mapv (fn [t] (into [t] (map second) (spans t))) tokens))))
 
+(defn bare-parts
+  "The contained tokens of `clauses` (one conjunction) in the order to read
+  them, each `[token]`, or nil to leave the plan to SQLite. `outside` holds the
+  vars bound outside, when the conjunction is the body of a `not`.
+
+  Where all that is said of two or more tokens is their layer, the one
+  container they are `within`, which comes before which and perhaps their
+  document, the container is read first and then the tokens, each reached by
+  where it begins. A token directly after one already read comes next (it is one
+  seek), and those with such a neighbour come before the others. In a `not`
+  whose container is bound outside, the order is left to SQLite. This is how
+  igt's Search asks for words side by side (`w[] w[]`, and `w[POS=\"n\"] w[]`,
+  whose value stands in a `not`).
+
+  The other ways in are from a word to its sentence, which reads the sentences
+  of half a document, and to the words by where they end, which reads the words
+  of half a document. SQLite takes them where its statistics, sampled from short
+  documents, say a document holds a handful of tokens: 4 to 17 s for `w[] w[]`
+  on 22,500 words, against 0.2 s this way on any statistics.
+
+  Any other positive condition (a value, metadata, a span, a third token that
+  is in no container) may be the better place to start from, so then the SQL is
+  what it was. A `not` is no matter."
+  [clauses outside]
+  (let [positive (remove #(= :not (first %)) clauses)
+        in (filter #(= :within (first %)) positive)
+        [container & others] (distinct (map #(nth % 2) in))
+        token? (set (map second in))
+        orders (filter #(#{:precedes :precedes*} (first %)) positive)
+        [direct loose] ((juxt filter remove) #(= :precedes (first %)) orders)
+        tokens (distinct (mapcat rest (concat direct loose)))
+        doc-of? (fn [t] (and (clauses/field-ref? t) (= ["doc"] (clauses/field-path t))))
+        document? (into #{} (keep (fn [[head a]] (when (= :document head) a))) positive)
+        allowed? (fn [[head a b]]
+                   (case head
+                     :token (and (or (token? a) (= container a))
+                                 (every? #(or (#{:layer :doc} %) (qualified-keyword? %)) (keys b))
+                                 (not (clauses/var? (:layer b))) (not (map? (:doc b))))
+                     (:within :document) true
+                     (:precedes :precedes* :!=) (and (token? a) (token? b))
+                     := (and (doc-of? a) (document? b))
+                     false))
+        ;; nil where `precedes` goes round in a circle
+        in-order (loop [left tokens order []]
+                   (let [after (fn [ts] (into #{} (keep (fn [[_ a b]] (when (some #{a} ts) b))) direct))]
+                     (if (empty? left)
+                       order
+                       (when-let [t (or (first (filter (after order) left))
+                                        (first (remove (after left) left)))]
+                         (recur (remove #{t} left) (conj order t))))))
+        layered (into #{} (keep (fn [[head a b]] (when (and (= :token head) (:layer b)) a))) positive)]
+    (when (and (next tokens) (empty? others) (not (token? container))
+               (= token? (set tokens))
+               (not-any? (set outside) tokens)
+               (or (empty? outside) (some #{container} outside))
+               (every? layered (cons container tokens))
+               (every? allowed? positive))
+      (some->> in-order (mapv vector)))))
+
 (def ^:private few
   "Fewer spans of a value than this and a `not` reads them faster than it reads
   the tokens of its container: for a value nothing has, 30 ms against 140 on

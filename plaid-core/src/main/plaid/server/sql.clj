@@ -370,7 +370,8 @@
    documents plans badly: 3.7 s on 22,500 words against 0.1 s whole. Reading
    it whole sent every Grew pattern of two tagged nodes with a field in
    common (`X [upos=VERB]; Y [upos=NOUN]; X.Number = Y.Number`) from 0.5 s
-   to the 30 s limit on 375,000 tokens."
+   to the 30 s limit on 375,000 tokens. The compiler fixes the order of the
+   words side by side instead (`plaid.sql.query.lead/bare-parts`)."
   #{"spans"})
 
 (defn- analysis-limit
