@@ -44,6 +44,20 @@ describe('the book of notes', () => {
     expect(at.book.isSaving).toBe(false);
   });
 
+  it('keeps a new note out of the list and the store until something is in it', async () => {
+    const at = await setup();
+    const id = at.book.create();
+    await vi.runAllTimersAsync();
+    await at.book.load();
+    expect(at.book.note(id)).not.toBeNull();
+    expect(at.book.notes).toEqual([]);
+    expect(at.held.size).toBe(0);
+    at.book.change(id, title('N'));
+    expect(at.book.notes).toHaveLength(1);
+    await vi.runAllTimersAsync();
+    expect(stored(at)).toEqual(['N']);
+  });
+
   it('writes while someone types without a pause', async () => {
     const at = await setup();
     const id = at.book.create();

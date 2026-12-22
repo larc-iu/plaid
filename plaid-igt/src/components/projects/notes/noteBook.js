@@ -102,9 +102,13 @@ export class NoteBook {
     this._listeners.forEach((fn) => fn());
   }
 
-  /** The notes, or null before the first read. */
+  /** The notes, or null before the first read. A new one with nothing in it is
+   * not among them. */
   get notes() {
-    return this._notes && [...this._notes.values()];
+    return this._notes && [...this._notes.values()].filter((n) => !this._isBlank(n.id));
+  }
+  _isBlank(id) {
+    return !this._stored.has(id) && !this._unsaved.has(id);
   }
   note(id) {
     return this._notes?.get(id) ?? null;
@@ -124,7 +128,8 @@ export class NoteBook {
   }
 
   _show(read) {
-    this._notes = new Map(read.map(({ note }) => [note.id, note]));
+    const blank = [...(this._notes ?? [])].filter(([id]) => this._isBlank(id));
+    this._notes = new Map([...blank, ...read.map(({ note }) => [note.id, note])]);
     for (const { note, version } of read) {
       // One not written yet keeps the version it was made from, too.
       if (!this._unsaved.has(note.id)) this._readAt(note.id, version);
@@ -170,9 +175,12 @@ export class NoteBook {
     this._changed();
   }
 
+  /** A new note, written from its first change on. */
   create() {
     const note = newNote();
-    this._put(note);
+    this._edits += 1;
+    this._notes = new Map(this._notes).set(note.id, note);
+    this._changed();
     return note.id;
   }
 

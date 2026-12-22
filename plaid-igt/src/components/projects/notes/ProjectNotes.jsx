@@ -40,6 +40,10 @@ export const ProjectNotes = ({ project, projectId, client, userId }) => {
     return () => book.flush();
   }, [load, book]);
 
+  // An address opened for a note made in another tab since.
+  useEffect(() => {
+    if (noteId && book.notes && !book.note(noteId)) load();
+  }, [noteId, book, load]);
   // Once more on coming back to the tab, and when this one is signed in again.
   const signIn = useSignInAgain();
   useEffect(() => book.retry(), [book, signIn]);
