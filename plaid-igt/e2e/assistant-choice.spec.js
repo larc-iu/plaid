@@ -6,13 +6,14 @@ import {
   skipUnlessAgent,
   startIgtAssistant,
 } from './assistantService.js';
+import { openWizard, chooseFiles } from './elanWizard.js';
 
 // Two assistants online on one project: the one picked answers, the pick is
 // kept on the account for the next conversation, and a conversation keeps the
 // assistant it started with. Both are the real service, each against a
 // scripted model of its own (assistantService.js). What the panel does with a
 // kept pick whose assistant is offline is in plaid-ui/e2e/assistantPanel.js,
-// which every app runs.
+// which every app runs. The menu of the ELAN import starts on the pick too.
 
 const NAMES = ['Assistant Alder', 'Assistant Birch'];
 const IDS = ['igt:assist:e2e-alder', 'igt:assist:e2e-birch'];
@@ -99,4 +100,28 @@ test('the assistant picked answers, and answers the next conversation after a re
     includeValues: true,
   });
   expect(metas.map((m) => m.value.serviceId)).toEqual([pickedId, pickedId]);
+});
+
+test('the ELAN import starts on the assistant picked, and a choice there is not kept', async ({
+  page,
+}) => {
+  const key = `igt:assistant-choice:${projectId}`;
+  // Not the first in the menu.
+  await client.userData.put(userId, key, { serviceId: IDS[1] });
+  await seedAuth(page);
+  await openWizard(page, projectId);
+  await chooseFiles(page, [
+    {
+      name: 'story.srt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('1\n00:00:00,000 --> 00:00:01,000\nhola\n'),
+    },
+  ]);
+  const menu = page.getByRole('combobox', { name: 'Assistant' });
+  await expect(menu).toHaveValue(IDS[1]);
+  await expect(menu.locator('option')).toHaveText([...NAMES, 'None']);
+  await menu.selectOption(IDS[0]);
+  await expect(menu).toHaveValue(IDS[0]);
+  const kept = await client.userData.list(userId, { prefix: key, includeValues: true });
+  expect(kept.map((e) => e.value.serviceId)).toEqual([IDS[1]]);
 });

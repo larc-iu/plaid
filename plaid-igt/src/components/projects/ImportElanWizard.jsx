@@ -27,7 +27,7 @@ import { ElanImport } from './elan/ElanImport.jsx';
 export const ImportElanWizard = ({ praat = false }) => {
   const title = praat ? t('Add documents from Praat or subtitles') : t('Add documents from ELAN');
   useDocumentTitle(title);
-  const { client: session } = useAuth();
+  const { client: session, user } = useAuth();
   // The run's own client, so a write made elsewhere in the tab meanwhile is
   // neither stamped with its document version nor filed under its operation.
   const client = useClientApart(session);
@@ -85,6 +85,7 @@ export const ImportElanWizard = ({ praat = false }) => {
         <h1 className={TYPE.page}>{title}</h1>
         <ElanImport
           client={client}
+          userId={user?.id}
           project={project}
           onProject={setProject}
           newProject={newProject}
