@@ -1,0 +1,176 @@
+(ns plaid.sql.query.lead-test
+  "Which exact span values a containment pattern is held from starting at
+  (`plaid.sql.query.lead`), and that holding them, with the two-sided bound
+  `within` compiles to, never changes an answer: over random documents, a
+  broad set of shapes answers what it answers with neither."
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is testing use-fixtures]]
+            [plaid.fixtures :refer [with-db with-mount-states with-clean-db
+                                    with-rest-handler with-admin db admin-request]]
+            [plaid.test-helpers :as h :refer [id]]
+            [plaid.query.ast :as ast]
+            [plaid.sql.common :as psc]
+            [plaid.sql.query.compile :as qc]
+            [plaid.sql.query.exec :as qe]
+            [plaid.sql.query.lead :as lead]
+            [plaid.sql.query.resolve :as qr]))
+
+(use-fixtures :once with-db with-mount-states with-rest-handler with-admin)
+(use-fixtures :each with-clean-db)
+
+;; --- which spans are held --------------------------------------------------
+
+(defn- glossed [g t v] [[:span g {:layer "g" :value v}] [:covers g t] [:token t {:layer "m"}]])
+(def ^:private sentence [:token '?s {:layer "s"}])
+(defn- rows [m] (fn [[_ v]] (m v)))
+
+(deftest the-rarest-part-leads
+  (let [where (concat (glossed '?a '?ta "A") (glossed '?b '?tb "B") (glossed '?c '?tc "C")
+                      [sentence [:within '?ta '?s] [:within '?tb '?s] [:first-in '?tc '?s]])]
+    (is (= '#{?a ?c} (lead/held-spans where nil (rows '{?a 300 ?b 4 ?c 90}))))
+    (testing "the first of them when the counts are equal or unknown"
+      (is (= '#{?b ?c} (lead/held-spans where nil (rows '{?a 10 ?b 10 ?c 10}))))
+      (is (= '#{?b ?c} (lead/held-spans where nil (constantly nil)))))))
+
+(deftest parts-joined-by-more-than-containment-are-left-to-the-planner
+  (testing "a relation between the two spans' tokens"
+    (is (= #{} (lead/held-spans (concat (glossed '?a '?ta "A") (glossed '?b '?tb "B")
+                                        [[:relation '?r {:source '?a :target '?b}]
+                                         sentence [:within '?ta '?s] [:within '?tb '?s]])
+                                nil (constantly nil)))))
+  (testing "no containment at all"
+    (is (= #{} (lead/held-spans (concat (glossed '?a '?ta "A") (glossed '?b '?tb "B") [[:precedes* '?ta '?tb]])
+                                nil (constantly nil)))))
+  (testing "a shared document or layer does not join two parts"
+    (is (= '#{?b} (lead/held-spans
+                   (concat (glossed '?a '?ta "A") (glossed '?b '?tb "B")
+                           [[:token '?ta {:doc {:var '?d} :layer '?l}] [:token '?tb {:doc {:var '?d} :layer '?l}]
+                            sentence [:within '?ta '?s] [:within '?tb '?s]])
+                   nil (constantly nil))))))
+
+(deftest inside-a-not-what-is-contained-is-held
+  (let [body (concat (glossed '?p '?x "A") [[:within '?x '?s]])]
+    (is (= '#{?p} (lead/held-spans body '#{?s} (constantly nil))))
+    (testing "but not the value of a container of the outer token"
+      (is (= #{} (lead/held-spans (concat (glossed '?p '?w "A") [[:within '?t '?w]]) '#{?t} (constantly nil)))))
+    (testing "nor a pattern not tied to the outer row, which has a part of its own to start from"
+      (is (= #{} (lead/held-spans body '#{?other} (constantly nil)))))))
+
+(deftest only-a-literal-has-an-index-to-be-held-from
+  (doseq [[v exact?] {"A" true ["A" "B"] true 3 true nil true
+                      {:regex "A"} false {:var '?v} false "a\u0301" false ["A" "a\u0301"] false}]
+    (is (= exact? (some? (lead/exact-value [:span '?a {:value v}]))) (pr-str v))))
+
+;; --- the answers -----------------------------------------------------------
+
+(defn- pick [^java.util.Random rnd xs] (nth xs (.nextInt rnd (count xs))))
+
+(defn- build!
+  "Three documents of sentences, words and morphemes. A morpheme has its word's
+  extent and an order, or a part of it. Beside them a layer of tokens of any
+  extent, zero-width ones included, which end where others begin."
+  [^java.util.Random rnd seed]
+  (let [pid (h/create-test-project admin-request (str "Lead " seed))
+        txtl (id (h/create-text-layer admin-request pid "text"))
+        [S W M X] (mapv #(id (h/create-token-layer admin-request txtl % "any")) ["s" "w" "m" "x"])
+        [WP MG XG] (mapv #(id (h/create-span-layer admin-request % "v")) [W M X])
+        rel (id (h/create-relation-layer admin-request MG "dep"))]
+    (dotimes [i 3]
+      (let [doc (h/create-test-document admin-request pid (str "d" i))
+            n-s 4 per 3 n (* n-s per)
+            tx (id (h/create-text admin-request txtl doc (str/join (repeat n "abcd "))))
+            token! (fn [l b e & [p]] (id (h/create-token admin-request l tx b e p)))
+            span! (fn [l t v] (id (h/create-span admin-request l [t] v)))]
+        (dotimes [s n-s] (token! S (* 5 per s) (* 5 per (inc s))))
+        (dotimes [j n]
+          (let [b (* 5 j) w (token! W b (+ b 4))]
+            (when (.nextBoolean rnd) (span! WP w (pick rnd ["v" "n"])))
+            (let [spans (vec (for [k (range (inc (.nextInt rnd 3)))]
+                               (let [m (if (.nextBoolean rnd)
+                                         (token! M b (+ b 4) (when (.nextBoolean rnd) k))
+                                         (token! M (+ b k) (+ b k 1)))]
+                                 (span! MG m (pick rnd ["A" "A" "B" "C" 7])))))]
+              (when (next spans)
+                (h/create-relation admin-request rel (first spans) (second spans) "r")))))
+        (dotimes [_ 10]
+          (let [b (.nextInt rnd (* 5 n)) e (min (* 5 n) (+ b (pick rnd [0 0 1 3 8 15])))]
+            (span! XG (token! X b e) (pick rnd ["A" "B"]))))))
+    (into {} (map (fn [[k v]] [k (str v)])) {:S S :W W :M M :X X :WP WP :MG MG :XG XG :rel rel})))
+
+(defn- shapes [{:keys [S W M X WP MG XG rel]}]
+  (let [m (fn [g t v] [["span" g {"layer" MG "value" v}] ["covers" g t] ["token" t {"layer" M}]])
+        x (fn [g t v] [["span" g {"layer" XG "value" v}] ["covers" g t] ["token" t {"layer" X}]])
+        v-word (fn [w v] [["span" "?p" {"layer" WP "value" v}] ["covers" "?p" w] ["token" w {"layer" W}]])
+        s ["token" "?s" {"layer" S}]
+        in (fn [a b] ["within" a b])
+        q (fn [find & cs] {"find" find "where" (vec (apply concat cs)) "limit" 100000})
+        not* (fn [& cs] [(into ["not"] (apply concat cs))])]
+    {"two values in a sentence" (q ["?a" "?b" "?s"] (m "?a" "?ta" "A") (m "?b" "?tb" "B") [s (in "?ta" "?s") (in "?tb" "?s")])
+     "in order" (q ["?s" "?ta"] (m "?a" "?ta" "A") (m "?b" "?tb" "B") [s (in "?ta" "?s") (in "?tb" "?s") ["precedes*" "?ta" "?tb"]])
+     "adjacent" (q ["?s" "?ta"] (m "?a" "?ta" "A") (m "?b" "?tb" "B") [s (in "?ta" "?s") (in "?tb" "?s") ["precedes" "?ta" "?tb"]])
+     "three values" (q ["?s"] (m "?a" "?ta" "A") (m "?b" "?tb" "B") (m "?c" "?tc" "C") [s (in "?ta" "?s") (in "?tb" "?s") (in "?tc" "?s")])
+     "a list and a number" (q ["?s"] (m "?a" "?ta" ["A" "C"]) (m "?b" "?tb" 7) [s (in "?ta" "?s") (in "?tb" "?s")])
+     "a value and a regex" (q ["?s"] (m "?a" "?ta" "A") (m "?b" "?tb" {"regex" "B"}) [s (in "?ta" "?s") (in "?tb" "?s")])
+     "the same value twice" (q ["?a" "?b"] (m "?a" "?ta" "A") (m "?b" "?tb" "A") [s (in "?ta" "?s") (in "?tb" "?s") ["!=" "?a" "?b"]])
+     "two levels" (q ["?w" "?s" "?b"] (m "?a" "?ta" "A") (v-word "?w" "v") (m "?b" "?tb" "B") [s (in "?ta" "?w") (in "?w" "?s") (in "?tb" "?s")])
+     "a tagged word and its morpheme" (q ["?w" "?a"] (v-word "?w" "v") (m "?a" "?ta" "A") [(in "?ta" "?w")])
+     "first in" (q ["?ta" "?w"] (v-word "?w" "n") (m "?a" "?ta" "A") [["first-in" "?ta" "?w"]])
+     "a relation inside a sentence" (q ["?a" "?b" "?s"] (m "?a" "?ta" "A") (m "?b" "?tb" "B") [["relation" "?r" {"layer" rel "source" "?a" "target" "?b"}] s (in "?ta" "?s") (in "?tb" "?s")])
+     "same document" (q ["?s"] (m "?a" "?ta" "A") (m "?b" "?tb" "B") [["token" "?ta" {"doc" {"var" "?d"}}] ["token" "?tb" {"doc" {"var" "?d"}}] ["token" "?s" {"layer" S "doc" {"var" "?d"}}] (in "?ta" "?s") (in "?tb" "?s")])
+     "no value" (q ["?s"] [s] (not* (m "?a" "?ta" "A") [(in "?ta" "?s")]))
+     "none of a list" (q ["?s"] [s] (not* (m "?a" "?ta" ["B" "C"]) [(in "?ta" "?s")]))
+     "one but not the other" (q ["?a" "?s"] (m "?a" "?ta" "A") [s (in "?ta" "?s")] (not* (m "?b" "?tb" "B") [(in "?tb" "?s")]))
+     "not both" (q ["?s"] [s] (not* (m "?a" "?ta" "B") (m "?b" "?tb" "C") [(in "?ta" "?s") (in "?tb" "?s")]))
+     "a sentence with no such word" (q ["?a"] (m "?a" "?ta" "A") (not* (v-word "?w" "v") [(in "?ta" "?w")]))
+     "through a sentence of its own" (q ["?a"] (m "?a" "?ta" "A") (not* [s (in "?ta" "?s")] (m "?b" "?tb" "B") [(in "?tb" "?s")]))
+     "a not in a not" (q ["?s"] [s] (not* [["token" "?w" {"layer" W}] (in "?w" "?s")] (not* (m "?a" "?ta" "A") [(in "?ta" "?w")])))
+     "or" (q ["?s"] [s] [["or" (conj (m "?a" "?ta" "A") (in "?ta" "?s")) (into (conj (m "?b" "?tb" "B") (in "?tb" "?s")) (conj (m "?c" "?tc" "C") (in "?tc" "?s")))]])
+     "any extents" (q ["?a" "?b"] (x "?a" "?ta" "A") (x "?b" "?tb" "B") [(in "?ta" "?tb")])
+     "any extents in one token" (q ["?a" "?b" "?w"] (x "?a" "?ta" "A") (x "?b" "?tb" "B") [["token" "?w" {}] (in "?ta" "?w") (in "?tb" "?w")])
+     "none within, any extents" (q ["?w"] [["token" "?w" {"layer" X}]] (not* (x "?a" "?ta" "A") [(in "?ta" "?w")]))
+     "first in, any extents" (q ["?ta" "?tb"] (x "?a" "?ta" "A") (x "?b" "?tb" "B") [["first-in" "?ta" "?tb"]])
+     "counted" {"where" (into (m "?a" "?ta" "A") (concat (m "?b" "?tb" "B") [s (in "?ta" "?s") (in "?tb" "?s")]))
+                "return" {"group" ["?s"] "aggregates" [["count"]]}}}))
+
+(defn- answer [body]
+  (let [r (qe/run db "admin@example.com" body)]
+    (is (false? (:truncated r)))
+    (frequencies (:results r))))
+
+(def ^:private bounded-within-pred @#'qc/within-pred)
+
+(defn- unhinted
+  "What `body` answers with nothing held and `within` bounded as its definition says it."
+  [body]
+  (with-redefs [lead/held-spans (constantly #{})
+                qc/within-pred (fn [c p] (let [pred (bounded-within-pred c p)
+                                               hint [:<= (keyword (str (name c) ".begin")) (keyword (str (name p) ".end_"))]]
+                                           (is (some #{hint} pred) "the bound is there to be left out")
+                                           (vec (remove #{hint} pred))))]
+    (answer body)))
+
+(deftest holding-a-value-never-changes-an-answer
+  (let [found (atom {})]
+    (doseq [seed (range 4)]
+      (let [ids (build! (java.util.Random. seed) seed)]
+        (doseq [[label body] (shapes ids)
+                :let [plain (unhinted body)]]
+          (swap! found update label (fnil + 0) (count plain))
+          (is (= plain (answer body)) (str "seed " seed ": " label)))))
+    (is (empty? (filter (comp zero? val) @found)) "every shape matched something")))
+
+;; --- the plan --------------------------------------------------------------
+
+(defn- plan
+  "The tables SQLite reads for `body`, in order, each with its index."
+  [body]
+  (let [[sql & params] (psc/format-sql (qc/compile-query (qr/resolve-query db "admin@example.com" (first (ast/expand body)))))]
+    (keep #(second (re-find #"^(?:SEARCH|SCAN) \S+ USING (?:COVERING )?INDEX (\S+)" (str (:detail %))))
+          (psc/q db (into [(str "EXPLAIN QUERY PLAN " sql)] params)))))
+
+(deftest one-value-at-most-is-read-by-value
+  (let [ids (build! (java.util.Random. 1) 1)
+        by-value (fn [k] (count (filter #{"idx_spans_layer_value"} (plan (get (shapes ids) k)))))]
+    (is (= 0 (by-value "no value")))
+    (doseq [k ["two values in a sentence" "in order" "three values" "a list and a number"]]
+      (is (>= 1 (by-value k)) k))))

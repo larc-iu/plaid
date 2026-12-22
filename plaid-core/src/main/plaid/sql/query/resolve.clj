@@ -18,6 +18,7 @@
             [plaid.query.clauses :as clauses]
             [plaid.sql.common :as psc]
             [plaid.sql.project :as prj]
+            [plaid.sql.query.lead :as lead]
             [plaid.sql.user :as usr]))
 
 ;; Kind -> its layer table, keyed both by ENTITY kind (an entity's :layer) and
@@ -122,8 +123,9 @@
 
 (defn resolve-query
   "Resolve scope + layer references for a validated AST. Returns the AST with
-  `::scope` and per-entity-clause `::layer-ids` attached. The compiler consumes
-  only the resolved AST and never reads layer names from the DB."
+  `::scope` and per-entity-clause `::layer-ids` attached, and `::value-rows`
+  (`plaid.sql.query.lead/value-rows`). The compiler consumes only the resolved
+  AST and never reads the DB."
   [db user-id ast*]
   (let [scope (effective-scope db user-id (:scope ast*))
         _ (when (empty? scope)
@@ -168,7 +170,9 @@
                       cm)))
                 cmap
                 (clauses/layer-slots-for head))]
-              :else clause)))]
-    (-> ast*
-        (assoc :where (mapv resolve-clause (:where ast*)))
-        (assoc ::scope scope))))
+              :else clause)))
+        where (mapv resolve-clause (:where ast*))]
+    (assoc ast*
+           :where where
+           ::scope scope
+           ::value-rows (or (lead/value-rows db where #(::layer-ids (nth % 2))) {}))))

@@ -29,6 +29,7 @@
             [plaid.query.ast :as ast]
             [plaid.query.clauses :as clauses]
             [plaid.sql.common :as psc]
+            [plaid.sql.query.lead :as lead]
             [plaid.sql.query.resolve :as qr]
             [plaid.util.canonical :as canonical]))
 
@@ -76,6 +77,8 @@
          ;; the alias of the `related*` closure that leads this FROM, if any
          ;; (see from-clause)
          :drive nil
+         ;; span vars whose exact value no index may serve (plaid.sql.query.lead)
+         :held #{}
          :scoped #{}}))   ; entity vars that have received a scope predicate
 
 (defn- next-alias! [st prefix]
@@ -376,6 +379,13 @@
           [:= span (first lens)]
           [:in span lens])))))
 
+(defn- value-column
+  "Column `value` of span or relation alias `a`, bound to var `v`. For a held
+  span (`plaid.sql.query.lead`) it is written `+value`, which equals the same
+  rows and which SQLite serves by no index."
+  [st v a]
+  (if (contains? (:held @st) v) [:+ (col a :value)] (col a :value)))
+
 (defn- emit-entity-filters!
   "Emit the value/form/doc/begin/end/name/body/id/metadata predicates from one
   entity constraint map (`kind` is the host entity's kind, for metadata's
@@ -383,7 +393,7 @@
   scope predicate, idempotently) so these filters can be emitted in the RIGHT
   query scope: a constraint that re-states an outer var inside a `:not` must land
   inside that NOT EXISTS subquery as a correlated predicate, not on the outer alias."
-  [st kind a cmap]
+  [st kind v a cmap]
   ;; Each field's column is `clauses/field-columns`'. A JSON-encoded column (a
   ;; span's or relation's :value) is matched as stored, its literal encoded the
   ;; same, and its regex runs on the DECODED scalar. A token's :value is its
@@ -391,7 +401,8 @@
   ;; run on the slice expression directly.
   (doseq [[k {:keys [column json? id?]}] clauses/field-column-list
           :when (contains? cmap k)
-          :let [v (get cmap k)]]
+          :let [host v
+                v (get cmap k)]]
     (cond
       (surface-field? kind k)
       (let [surf (token-surface-sql st a)]
@@ -402,6 +413,9 @@
       ;; a link's :item by id(s); a vocab VARIABLE there is a join, emitted by
       ;; compile-relation-inline! (it needs the constraints to ensure the var)
       (and (= k :item) (symbol? v)) nil
+      ;; only an equality with a literal has an index to keep from
+      (and json? (not (map? v)))
+      (emit-field! st (value-column st host a) v psc/write-json [:json_extract (col a column) [:inline "$"]] true)
       json?
       (emit-field! st (col a column) v psc/write-json [:json_extract (col a column) [:inline "$"]] true)
       :else
@@ -579,13 +593,20 @@
   layer through `idx_tokens_layer_doc_end`: 0.3 s, and every Grew and
   assistant query measured got faster or stayed (SCL7-2). That holds on
   SAMPLED token statistics: read whole, a two-relation pattern is 25 times
-  slower (`plaid.server.sql/tables-analysed-whole` says how much and why)."
+  slower (`plaid.server.sql/tables-analysed-whole` says how much and why).
+
+  `child.begin <= parent.end` follows from the other bounds (a token begins no
+  later than it ends) and changes no row either. SQLite cannot derive it, and
+  without it the way from a container to the tokens inside it reads every
+  token of the document from the container on: 6 s for the sentences without a
+  given gloss on 22,500 words, 0.2 s with it."
   [child parent]
   [:and
    [:<> (col child :id) (col parent :id)]
    [:= (col child :text_id) (col parent :text_id)]
    [:= (col child :document_id) (col parent :document_id)]
    [:<= (col parent :begin) (col child :begin)]
+   [:<= (col child :begin) (col parent :end_)]
    [:<= (col child :end_) (col parent :end_)]])
 
 (defn- successor-subquery
@@ -1021,18 +1042,6 @@
   [clauses]
   (into #{} (keep #(case (first %) (:within :first-in) (nth % 2) nil)) clauses))
 
-(defn- union-find
-  "Returns a fn var->root for the components induced by `edges` over `vars`."
-  [vars edges]
-  (let [parent (atom (zipmap vars vars))]
-    (letfn [(root [x] (let [p (@parent x)]
-                        (if (or (nil? p) (= p x)) p
-                            (let [r (root p)] (swap! parent assoc x r) r))))]
-      (doseq [[a b] edges]
-        (let [ra (root a) rb (root b)]
-          (when (and ra rb (not= ra rb)) (swap! parent assoc ra rb))))
-      root)))
-
 (defn- anchor-relations!
   "Pin each relation var to the document of a container token in its connected
   component, so the planner can localize the relation by document (see the block
@@ -1042,8 +1051,8 @@
         v->alias (:var->alias @st)
         entity-var? (fn [v] (contains? entity-table (get kinds v)))
         evars (filter entity-var? (keys v->alias))
-        root (union-find evars (filter (fn [[a b]] (and (entity-var? a) (entity-var? b)))
-                                       (doc-local-edges clauses)))
+        root (lead/union-find evars (filter (fn [[a b]] (and (entity-var? a) (entity-var? b)))
+                                            (doc-local-edges clauses)))
         conts (filter #(and (entity-var? %) (= :token (get kinds %))) (container-vars clauses))]
     (doseq [r evars
             :when (= :relation (get kinds r))
@@ -1070,7 +1079,9 @@
         ;; the entity vars bound OUTSIDE this :not (correlated when re-stated in it)
         outer-vars (set (keys (:var->alias @outer-st)))
         sub-st (atom (assoc @outer-st :from [] :where [] :scoped #{}
-                            :drive nil :outside outer-vars :clauses inner))]
+                            :drive nil :outside outer-vars :clauses inner
+                            :held (lead/held-spans inner (into outer-vars (keys (:scalar-col @outer-st)))
+                                                   (constantly nil))))]
     ;; existential (inner-only) vars get a table + scope here; correlated (outer)
     ;; vars are already in var->alias, so ensure-var! no-ops for them. (A nested
     ;; :not's own vars are handled by its recursive compile-not! call, not here.)
@@ -1526,7 +1537,7 @@
     (cond
       (contains? entity-table head)
       (do
-        (emit-entity-filters! st head (get-in @st [:var->alias v]) (or cmap {}))
+        (emit-entity-filters! st head v (get-in @st [:var->alias v]) (or cmap {}))
         (when (contains? correlated v)
           (let [a    (get-in @st [:var->alias v])
                 kind (get-in @st [:kinds v])]
@@ -1577,7 +1588,8 @@
         ;; validate already inferred + attached the var-kinds; reuse it (fall back
         ;; to re-inferring if a caller hands us an AST that skipped validate).
         kinds (or (::ast/var-kinds resolved) (clauses/infer-kinds resolved))
-        st (doto (new-state scope kinds) (swap! assoc :clauses (:where resolved)))
+        st (doto (new-state scope kinds) (swap! assoc :clauses (:where resolved)
+                                                :held (lead/held-spans (:where resolved) nil (::qr/value-rows resolved))))
         constraints (collect-entity-constraints (:where resolved))]
     ;; Pass B: every POSITIVELY-bound var (entity + relationship-introduced) gets
     ;; a table + scope. Vars that appear only inside a :not are existential to the
