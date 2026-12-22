@@ -5,6 +5,7 @@ import { rawDocFromConllu } from './helpers/rawDoc.js';
 import { parseGrs } from '../src/grew/parser.js';
 import { graphFromSentence, liveNodes } from '../src/grew/rewrite/graph.js';
 import { rewriteSentence, mainStrategy } from '../src/grew/rewrite/engine.js';
+import { checkCommands } from '../src/grew/rewrite/commands.js';
 import { GrewRuntimeError, GrewUnsupportedError } from '../src/grew/errors.js';
 
 const liveWords = (g) => liveNodes(g).filter((n) => !n.anchor);
@@ -406,6 +407,50 @@ test('a command names no node or edge of a `with`', () => {
     () => rewrite('pattern { V [upos=VERB] } with { e: V -> X } commands { del_edge e }'),
     /'e' is not an edge of the pattern/,
   );
+});
+
+test('a rule whose command names what the pattern does not is refused before any sentence is read', () => {
+  const check = (src) => () => parseGrs(src).rules.forEach(checkCommands);
+  const p =
+    'pattern { V [upos=VERB]; e: V -> N } with { f: V -> X; X -[det]-> D } without { Z -> V }';
+  const inBlock = (name, block) => ({
+    name: 'GrewRuntimeError',
+    line: 1,
+    message: `'${name}' is named only in a \`${block}\` block. A command can use only names from \`pattern\`.`,
+  });
+  for (const [command, name, block] of [
+    ['X.upos = NOUN', 'X', 'with'],
+    ['V.upos = D.upos', 'D', 'with'],
+    ['del_feat X.upos', 'X', 'with'],
+    ['del_node X', 'X', 'with'],
+    ['shift X ==> V', 'X', 'with'],
+    ['shift V ==> X', 'X', 'with'],
+    ['append_feats V ==> X', 'X', 'with'],
+    ['del_edge f', 'f', 'with'],
+    ['f.label = obj', 'f', 'with'],
+    ['add_edge f: V -> N', 'f', 'with'],
+    ['add_edge V -[obj]-> X', 'X', 'with'],
+    ['del_edge X -[det]-> D', 'X', 'with'],
+    ['V.Done = Yes; del_node Z', 'Z', 'without'],
+  ])
+    assert.throws(check(`${p} commands { ${command} }`), inBlock(name, block), command);
+  assert.throws(check(`${p} commands { del_node Q }`), /'Q' is not a node of the pattern/);
+  assert.throws(check(`${p} commands { del_edge q }`), /'q' is not an edge of the pattern/);
+  // The line is the command's own, of the rule that is wrong.
+  assert.throws(
+    check(`rule a { pattern { V [] } commands { V.A = Yes } }
+rule b { pattern { V [] } with { V -> X }
+commands { V.A = Yes;
+X.A = Yes } }`),
+    { line: 4, rule: 'b' },
+  );
+  for (const command of [
+    'V.upos = N.upos; e.label = obj; del_edge e',
+    'add_edge g: V -[obj]-> N; g.label = det; add_edge g: N -> V',
+    'V.Gender = lex.g',
+    'shift N =[det]=> V; append_feats "/" V ==> N; del_node N',
+  ])
+    assert.doesNotThrow(check(`${p} commands { ${command} }\n#BEGIN lex\ng\nMasc\n#END`), command);
 });
 
 test('a `with` over a lexicon field asks of the entries the pattern left, and leaves them', () => {

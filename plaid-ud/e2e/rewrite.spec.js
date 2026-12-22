@@ -121,7 +121,12 @@ test('a rule with `with` blocks previews its change on the words of the pattern 
     box,
     'pattern { N [upos=NOUN] } with { N -[det]-> D } commands { D.upos = PRON }',
   );
-  await expect(page.getByText("'D' is not a node of the pattern.")).toHaveCount(3);
+  const refusal = page.getByRole('alert');
+  await expect(refusal).toContainText('Rule error (line 1)');
+  await expect(refusal).toContainText(
+    "'D' is named only in a `with` block. A command can use only names from `pattern`.",
+  );
+  await expect(page.getByText(/selected$/)).toHaveCount(0);
 });
 
 test('a feature rewrite: preview, apply, and the rule then matches nothing', async ({ page }) => {

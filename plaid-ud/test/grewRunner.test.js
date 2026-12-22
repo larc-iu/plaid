@@ -810,3 +810,13 @@ for (const status of [502, 504]) {
     );
   });
 }
+
+test('a rule whose command names a word of its `with` stops before any query or document', async () => {
+  const { client, project, layerInfo } = setup();
+  const grs = parseGrs('pattern { V [upos=PROPN] } with { V -> X } commands { X.Done = Yes }');
+  await assert.rejects(
+    planRewrite(client, { project, user: null, layerInfo, grs }, () => {}),
+    /'X' is named only in a `with` block/,
+  );
+  assert.equal(client.queries, 0);
+});

@@ -18,6 +18,7 @@ import { rewriteSentence } from './engine.js';
 import { discoveryQueries } from './discovery.js';
 import { diffGraphs } from './diff.js';
 import { checkRule } from './match.js';
+import { checkCommands } from './commands.js';
 import { bareLabel } from '../edgeLabel.js';
 import { t } from '../../../../plaid-ui/src/lib/i18n.js';
 import { makeValidators } from '../../utils/udVocabMode.js';
@@ -76,6 +77,7 @@ export async function planRewrite(client, { project, user, layerInfo, grs }, onP
   const projectId = project.id;
   const validators = makeValidators(layerInfo);
   grs.rules.forEach(checkRule);
+  grs.rules.forEach(checkCommands);
   let docIds = await findDocs(client, grs, layerInfo, projectId);
   if (docIds === null) {
     const all = await client.projects.listDocuments(projectId);

@@ -488,5 +488,6 @@
   "with { P [!upos] }",
   "pattern { V [upos=VERB]; * -[obj|E:obj]-> * }",
   "pattern { V [] } with { V -> X }",
-  "pattern { V [upos=VERB] } with { V -[obj]-> X; X -[det]-> Y } with { V -[nsubj]-> X; X -[det]-> Y }"
+  "pattern { V [upos=VERB] } with { V -[obj]-> X; X -[det]-> Y } with { V -[nsubj]-> X; X -[det]-> Y }",
+  "pattern { V [upos=VERB]; e: V -> N } with { f: V -> X; X -[det]-> D } without { Z -> V }"
 ]

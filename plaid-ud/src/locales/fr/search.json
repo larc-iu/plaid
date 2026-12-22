@@ -1,5 +1,6 @@
 {
   "''{name}'' is not a node of the pattern.": "« {name} » n’est pas un nœud du motif.",
+  "''{name}'' is named only in a `{block}` block. A command can use only names from `pattern`.": "« {name} » n’est nommé que dans un bloc `{block}`. Une commande ne peut utiliser que des noms de `pattern`.",
   "''{name}'' is not an edge of the pattern.": "« {name} » n’est pas un arc du motif.",
   "''{name}'' is the root anchor and cannot be deleted.": "« {name} » est l’ancre de la racine et ne peut pas être supprimé.",
   "''{name}'' was deleted by an earlier command.": "« {name} » a été supprimé par une commande précédente.",

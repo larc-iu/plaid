@@ -26,6 +26,7 @@ import {
 } from './graph.js';
 import { labelMatches } from './match.js';
 import { isEnhancedLabel, bareLabel, compactLabel } from '../edgeLabel.js';
+import { nodesOf, scopesOf } from '../scopes.js';
 import { t } from '../../../../plaid-ui/src/lib/i18n.js';
 
 export function applyCommands(rule, match, graph) {
@@ -38,6 +39,85 @@ export function applyCommands(rule, match, graph) {
   };
   for (const cmd of rule.commands) applyCommand(ctx, cmd);
 }
+
+/**
+ * Throws where a command of `rule` names what no match of it can have: a name
+ * that is nowhere in the pattern, or only in a filter block. So a rule says so
+ * before a document is read, and whether or not any sentence matches it.
+ */
+export function checkCommands(rule) {
+  const { pattern } = scopesOf(rule);
+  const nodes = new Set(pattern.nodes);
+  const edges = new Set(namesOfEdges(pattern.items));
+  const lexicons = rule.lexicons || {};
+  const ctx = { rule: rule.name };
+  const refuse = (cmd, name, msg) => {
+    const block = rule.blocks.find(
+      ({ type, items }) =>
+        (type === 'with' || type === 'without') &&
+        [...nodesOf(items), ...namesOfEdges(items)].includes(name),
+    );
+    if (!block) fail(ctx, cmd, msg);
+    fail(
+      ctx,
+      cmd,
+      t(
+        "''{name}'' is named only in a `{block}` block. A command can use only names from `pattern`.",
+        { name, block: block.type },
+      ),
+    );
+  };
+  const node = (cmd, name) => {
+    if (!nodes.has(name)) refuse(cmd, name, noNode(name));
+  };
+  const edge = (cmd, name) => {
+    if (!edges.has(name)) refuse(cmd, name, noEdge(name));
+  };
+  const either = (cmd, name) => {
+    if (!edges.has(name)) node(cmd, name);
+  };
+  for (const cmd of rule.commands) {
+    switch (cmd.kind) {
+      case 'del_edge':
+      case 'add_edge':
+        if (cmd.edge) {
+          edge(cmd, cmd.edge);
+          break;
+        }
+        node(cmd, cmd.src);
+        node(cmd, cmd.tgt);
+        if (cmd.id && !cmd.label) edge(cmd, cmd.id);
+        if (cmd.id) edges.add(cmd.id);
+        break;
+      case 'shift':
+      case 'append_feats':
+      case 'prepend_feats':
+        node(cmd, cmd.src);
+        node(cmd, cmd.tgt);
+        break;
+      case 'del_node':
+        node(cmd, cmd.node);
+        break;
+      case 'set_feat':
+        for (const atom of cmd.expr)
+          if (atom.type !== 'lit' && !Object.hasOwn(lexicons, atom.node)) either(cmd, atom.node);
+        either(cmd, cmd.node);
+        break;
+      case 'del_feat':
+        either(cmd, cmd.node);
+        break;
+      case 'add_node': // refused as it runs, for what it is
+        nodes.add(cmd.node);
+        break;
+      default:
+        break;
+    }
+  }
+}
+
+const namesOfEdges = (items) => items.filter((i) => i.kind === 'edge' && i.id).map((i) => i.id);
+const noNode = (name) => t("''{name}'' is not a node of the pattern.", { name });
+const noEdge = (name) => t("''{name}'' is not an edge of the pattern.", { name });
 
 const fail = (ctx, cmd, msg) => {
   throw new GrewRuntimeError(msg, { rule: ctx.rule, line: cmd.line });
@@ -59,7 +139,7 @@ function nodeOf(ctx, cmd, v) {
   const id = ctx.nodes.get(v);
   if (!id) {
     if (ctx.edges.has(v)) return null; // an edge variable
-    fail(ctx, cmd, t("''{name}'' is not a node of the pattern.", { name: v }));
+    fail(ctx, cmd, noNode(v));
   }
   const n = ctx.graph.nodes.get(id);
   if (!n || n.deleted)
@@ -68,8 +148,7 @@ function nodeOf(ctx, cmd, v) {
 }
 
 function edgeOf(ctx, cmd, v) {
-  if (!ctx.edges.has(v))
-    fail(ctx, cmd, t("''{name}'' is not an edge of the pattern.", { name: v }));
+  if (!ctx.edges.has(v)) fail(ctx, cmd, noEdge(v));
   return ctx.graph.edges.get(ctx.edges.get(v)) || null; // null: already deleted
 }
 
