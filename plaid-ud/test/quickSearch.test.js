@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { quickPattern, QUICK_FIELDS, MATCH_TYPES } from '../src/grew/quickSearch.js';
 import { parseAndCompile } from '../src/grew/index.js';
 import { parse } from '../src/grew/parser.js';
+import { discoveryQueries } from '../src/grew/rewrite/discovery.js';
 
 const LAYERS = {
   morphemeTokenLayer: { id: 'M' },
@@ -135,16 +136,15 @@ test('a search for root compiles, and asks nothing of the head', () => {
   ]) {
     const pattern = quickPattern('deprel', match, needle);
     assert.equal(pattern, expected);
-    const { query, partialDocs } = parseAndCompile(pattern, LAYERS, { projectId: 'p' });
+    const { query } = parseAndCompile(pattern, LAYERS, { projectId: 'p' });
     const relation = query.where.find((c) => c[0] === 'relation');
     assert.ok(relation?.[2]?.value !== undefined, `${match} compiled no value constraint`);
     // No source constraint: the head is free, so the self-loop the server
     // stores a root as is a match rather than a near miss.
     assert.equal(relation[2].source, undefined, `${match} constrained the head`);
-    // And nothing is left for a caller to compensate for: `partialDocs` is the
-    // flag the rewrite runner reads to fall back to every document, and only
-    // it reads it.
-    assert.equal(partialDocs, false, `${match} left the search partial`);
+    // And nothing is left for a rewrite to make up for: this one query names
+    // every document.
+    assert.deepEqual(discoveryQueries(parse(pattern), LAYERS, { projectId: 'p' }), [query]);
   }
 });
 

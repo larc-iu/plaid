@@ -15,6 +15,7 @@
 import { GrewRuntimeError, GrewUnsupportedError } from '../errors.js';
 import {
   getFeat,
+  getFeats,
   setFeat,
   delFeat,
   freshEdgeId,
@@ -96,6 +97,15 @@ function literalLabel(ctx, cmd, label) {
     t('A command names one label: add_edge X -[obj]-> Y.'),
     cmd.line,
   );
+}
+
+// The value a command reads of a feature. One a word has twice has no one value
+// to give.
+function oneValue(ctx, cmd, node, name, feat) {
+  const { length } = getFeats(node, feat);
+  if (length > 1)
+    fail(ctx, cmd, t('{node}.{feat} has {n} values.', { node: name, feat, n: length }));
+  return getFeat(node, feat);
 }
 
 const sameEdge = (g, { id, src, tgt, label }) =>
@@ -226,10 +236,12 @@ function applyCommand(ctx, cmd) {
       const tgt = nodeOf(ctx, cmd, cmd.tgt);
       for (const [name, v] of src.feats) {
         if (cmd.filter && !labelMatches(cmd.filter, name)) continue;
-        const cur = tgt.feats.get(name);
-        if (cur === undefined) tgt.feats.set(name, v);
+        const cur = oneValue(ctx, cmd, tgt, cmd.tgt, name);
+        oneValue(ctx, cmd, src, cmd.src, name);
+        if (cur === undefined) setFeat(tgt, name, v);
         else
-          tgt.feats.set(
+          setFeat(
+            tgt,
             name,
             cmd.kind === 'append_feats' ? `${cur}${cmd.sep}${v}` : `${v}${cmd.sep}${cur}`,
           );
@@ -291,7 +303,7 @@ function evalExpr(ctx, cmd, atoms) {
       let v;
       if (n) {
         refuseFeatsWhole(a.feat, cmd);
-        v = getFeat(n, a.feat);
+        v = oneValue(ctx, cmd, n, a.node, a.feat);
       } else {
         const e = edgeOf(ctx, cmd, a.node);
         if (!e) fail(ctx, cmd, t("Edge ''{name}'' was deleted.", { name: a.node }));

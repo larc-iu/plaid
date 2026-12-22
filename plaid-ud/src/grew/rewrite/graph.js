@@ -33,6 +33,7 @@ const emptyNode = (id, pos) => ({
   upos: undefined,
   xpos: undefined,
   feats: new Map(),
+  moreFeats: new Map(),
   spanIds: { form: null, lemma: null, upos: null, xpos: null, features: new Map() },
   spanMeta: { form: null, lemma: null, upos: null, xpos: null, features: new Map() },
   substring: '',
@@ -59,6 +60,17 @@ export function graphFromSentence(row) {
       // name and value, and this graph is what a rule matches and writes back.
       const feature = normalizeFeature(f.value);
       if (!feature) continue;
+      // A file may give a word one feature twice (`Case=Acc|Case=Nom`), which
+      // the import keeps. The last is the feature's value and the others stand
+      // beside it, each with its span: a pattern reads them all, as the search
+      // does, and a command that sets or removes the feature leaves none.
+      if (n.feats.has(feature.key)) {
+        if (!n.moreFeats.has(feature.key)) n.moreFeats.set(feature.key, []);
+        n.moreFeats.get(feature.key).push({
+          value: n.feats.get(feature.key),
+          spanId: n.spanIds.features.get(feature.key),
+        });
+      }
       n.feats.set(feature.key, feature.value);
       n.spanIds.features.set(feature.key, f.id);
       n.spanMeta.features.set(feature.key, f.metadata || null);
@@ -133,6 +145,7 @@ export function cloneGraph(g) {
     nodes.set(n.id, {
       ...n,
       feats: new Map(n.feats),
+      moreFeats: new Map(n.moreFeats),
       spanIds: { ...n.spanIds, features: new Map(n.spanIds.features) },
       spanMeta: { ...n.spanMeta, features: new Map(n.spanMeta.features) },
     });
@@ -166,16 +179,31 @@ export function getFeat(node, name) {
   return node.feats.get(String(name));
 }
 
+// Every value a node has under a feature name: none, one, or the several of a
+// feature given twice.
+export function getFeats(node, name) {
+  const value = getFeat(node, name);
+  if (value === undefined) return [];
+  const more = columnOf(name) ? null : node.moreFeats.get(String(name));
+  return [value, ...(more || []).map((m) => m.value)];
+}
+
 export function setFeat(node, name, value) {
   const col = columnOf(name);
   if (col) node[col] = value;
-  else node.feats.set(String(name), value);
+  else {
+    node.feats.set(String(name), value);
+    node.moreFeats.delete(String(name));
+  }
 }
 
 export function delFeat(node, name) {
   const col = columnOf(name);
   if (col) node[col] = undefined;
-  else node.feats.delete(String(name));
+  else {
+    node.feats.delete(String(name));
+    node.moreFeats.delete(String(name));
+  }
 }
 
 // Edges in a stable order: by source position, target position, then id.

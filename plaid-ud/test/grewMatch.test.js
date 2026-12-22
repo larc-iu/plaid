@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ConlluDocument } from '../src/domain/ConlluDocument.js';
 import { rawDocFromConllu } from './helpers/rawDoc.js';
-import { parse } from '../src/grew/parser.js';
+import { parse, parseGrs } from '../src/grew/parser.js';
 import { graphFromSentence, liveNodes } from '../src/grew/rewrite/graph.js';
 import { findMatches, firstMatch, isProjective } from '../src/grew/rewrite/match.js';
 
@@ -200,4 +200,121 @@ test('edge crossing', () => {
   const g = graphFromSentence(doc.sentences[1]);
   // Add a synthetic edge is(3)->today(5)? Instead cross nmod(2,5) with an edge (3,?)…: aux (4,3) and nsubj (4,2): [3,4] vs [2,4] share 4.
   assert.equal(all(g, 'pattern { e1: X -[nmod]-> Y; e2: Z -[aux]-> W; e1 >< e2 }').length, 0);
+});
+
+// Each edge clause asks for an edge of its own accord, as the search has it.
+test('one edge answers two clauses, in either order and named or not', () => {
+  const forEach = (src) =>
+    all(g1, src).map((m) => forms(g1, m, ...[...m.nodes.keys()].sort()).join(' '));
+  const expected = ['saw cat'];
+  assert.deepEqual(forEach('pattern { X -> Y; X -[obj]-> Y }'), expected);
+  assert.deepEqual(forEach('pattern { X -[obj]-> Y; X -> Y }'), expected);
+  assert.deepEqual(forEach('pattern { e: X -[obj]-> Y; X -> Y }'), expected);
+  assert.deepEqual(forEach('pattern { X -> Y; e: X -[obj]-> Y }'), expected);
+  assert.deepEqual(forEach('pattern { * -[root]-> X; * -> X }'), ['saw']);
+});
+
+test('clauses that give one name speak of one edge', () => {
+  assert.equal(all(g1, 'pattern { e: X -> Y; e: X -[obj]-> Y }').length, 1);
+  assert.equal(all(g1, 'pattern { e: X -> Y; e: X -[obj]-> Z }').length, 0);
+  // Every match but the one whose own edge is the obj.
+  const edges = all(g1, 'pattern { e: X -> Y }').length;
+  assert.equal(all(g1, 'pattern { e: X -> Y } without { e: * -[obj]-> * }').length, edges - 1);
+});
+
+// Everything stored is composed, so a value typed decomposed is the same value.
+test('a value, a label and a lexicon typed decomposed are the composed ones', () => {
+  const g = graphFromSentence(
+    new ConlluDocument({
+      raw: rawDocFromConllu(
+        ['1\tété\tété\tNOUN\t_\t_\t2\tobl:été\t_\t_', '2\ty\ty\tVERB\t_\t_\t0\troot\t_\t_'].join(
+          '\n',
+        ),
+      ),
+    }).sentences[0],
+  );
+  const typed = (src) => all(g, src.normalize('NFD')).length;
+  assert.equal(typed('pattern { X [lemma="été"] }'), 1);
+  assert.equal(typed('pattern { X [lemma<>"été"] }'), 1);
+  assert.equal(typed('pattern { X -["obl:été"]-> Y }'), 1);
+  assert.equal(typed('pattern { X [upos]; X -[^"obl:été"]-> Y }'), 0);
+  const { rules } = parseGrs(
+    'pattern { X [lemma=lex.w] } commands { X.upos = PROPN }\n#BEGIN lex\nw\nété\n#END'.normalize(
+      'NFD',
+    ),
+  );
+  assert.equal(findMatches(rules[0], g).length, 1);
+});
+
+test('what no rule may ask is refused, whether or not a sentence gets to it', () => {
+  // No word is a CCONJ, so nothing here ever reaches the second clause.
+  const refused = (clause, feature) => {
+    for (const src of [
+      `pattern { X [upos=CCONJ]; ${clause} }`,
+      `pattern { X [] } without { X [upos=CCONJ]; ${clause} }`,
+    ])
+      assert.throws(
+        () => all(g1, src),
+        (e) => e.name === 'GrewUnsupportedError' && e.feature === feature,
+        src,
+      );
+  };
+  refused('X -[a=b]-> Y', 'edge-feature');
+  refused('X ->> *', 'dominates-wildcard');
+  refused('X -[^a]->> Y', 'dominates-label');
+  refused('X -[obj|E:obj]->> Y', 'dominates-mixed');
+});
+
+test('the root word is the one with no head word, whatever the labels say', () => {
+  const projective = (...rows) =>
+    all(
+      graphFromSentence(
+        new ConlluDocument({
+          raw: rawDocFromConllu(
+            rows
+              .map(([h, rel], i) => `${i + 1}\tw${i}\tw${i}\tNOUN\t_\t_\t${h}\t${rel}\t_\t_`)
+              .join('\n'),
+          ),
+        }).sentences[0],
+      ),
+      'global { is_projective }',
+    ).length === 1;
+  // An arc over the root word, which is labelled `obj`.
+  assert.equal(projective([3, 'dep'], [0, 'obj'], [2, 'dep']), false);
+  // An arc over a word that is labelled `root` and hangs from another.
+  assert.equal(projective([3, 'dep'], [3, 'root'], [0, 'root']), true);
+});
+
+test('a comment with no value is there, and holds no text', () => {
+  const g = graphFromSentence(
+    new ConlluDocument({
+      raw: rawDocFromConllu('# checked\n1\ta\ta\tDET\t_\t_\t0\troot\t_\t_'),
+    }).sentences[0],
+  );
+  assert.equal(all(g, 'global { checked = * }').length, 1);
+  assert.equal(all(g, 'global { checked = "true" }').length, 0);
+  assert.equal(all(g, 'global { checked = re"t" }').length, 0);
+  assert.equal(all(g, 'global { checked <> "x" }').length, 1);
+});
+
+test('a feature a word has twice holds both its values', () => {
+  const g = graphFromSentence(
+    new ConlluDocument({
+      raw: rawDocFromConllu(
+        [
+          '1\ta\ta\tDET\t_\tCase=Acc|Case=Nom\t2\tdet\t_\t_',
+          '2\tb\tb\tNOUN\t_\tCase=Acc\t0\troot\t_\t_',
+        ].join('\n'),
+      ),
+    }).sentences[0],
+  );
+  const words = (src) => all(g, src).map((m) => forms(g, m, 'X')[0]);
+  assert.deepEqual(words('pattern { X [Case=Acc] }'), ['a', 'b']);
+  assert.deepEqual(words('pattern { X [Case=Nom] }'), ['a']);
+  assert.deepEqual(words('pattern { X [Case=re"^A"] }'), ['a', 'b']);
+  assert.deepEqual(words('pattern { X [Case<>Acc] }'), ['a']);
+  assert.deepEqual(words('pattern { X [FEATS="Case=Acc"] }'), ['a', 'b']);
+  assert.deepEqual(words('pattern { X [upos, !Case] }'), []);
+  assert.equal(all(g, 'pattern { X [upos=DET]; Y [upos=NOUN]; X.Case = Y.Case }').length, 1);
+  assert.equal(all(g, 'pattern { X [upos=DET]; Y [upos=NOUN]; X.Case <> Y.Case }').length, 1);
 });

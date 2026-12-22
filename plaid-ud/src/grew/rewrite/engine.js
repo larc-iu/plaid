@@ -130,7 +130,15 @@ function fingerprint(g) {
   const nodes = g.order.map((id) => {
     const n = g.nodes.get(id);
     if (n.deleted) return [id, 'deleted'];
-    return [id, n.form, n.lemma, n.upos, n.xpos, [...n.feats].sort()];
+    return [
+      id,
+      n.form,
+      n.lemma,
+      n.upos,
+      n.xpos,
+      [...n.feats].sort(),
+      [...n.moreFeats.keys()].sort(),
+    ];
   });
   const edges = [...g.edges.values()].map((e) => [e.src, e.tgt, e.label]).sort();
   return JSON.stringify([nodes, edges]);

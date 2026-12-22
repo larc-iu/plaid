@@ -7,6 +7,7 @@ import json
 import os
 import random
 import subprocess
+import unicodedata
 
 from node_exe import node_or_skip
 from plaid_agent.ud.grew import parse_and_compile
@@ -41,7 +42,8 @@ def test_a_value_with_a_backslash_or_a_newline_reads_back_as_itself():
     for value in _sweep():
         q = grew_string(value)
         assert '\n' not in q and '\t' not in q, repr(q)
-        assert _reads(q) == value, (value, q)
+        # The lexer composes a literal, as the server composes what it stores.
+        assert _reads(q) == unicodedata.normalize('NFC', value), (value, q)
     # Pasted from check_consistency into a pattern, it finds the form itself.
     form = 'C:' + chr(92) + 'x'
     where = parse_and_compile(f'pattern {{ X [form={grew_string(form)}] }}', LAYERS).query['where']

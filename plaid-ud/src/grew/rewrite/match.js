@@ -11,7 +11,7 @@
 // where Grew's is arbitrary.
 
 import { GrewUnsupportedError } from '../errors.js';
-import { getFeat, liveNodes, structureEdges, sortedEdges } from './graph.js';
+import { getFeats, liveNodes, structureEdges, sortedEdges } from './graph.js';
 import { splitLabel, isEnhancedLabel, bareLabel } from '../edgeLabel.js';
 import { localMatches } from '../userRegex.js';
 import { t } from '../../../../plaid-ui/src/lib/i18n.js';
@@ -32,6 +32,8 @@ function analyse(rule) {
     else if (block.type === 'global') globals.push(...block.items);
   }
   for (const item of [...positive, ...withouts.flat()]) {
+    if (item.kind === 'edge') refuseEdgeFeatures(item.label);
+    if (item.kind === 'dominates') refuseDominates(item);
     if (
       item.kind === 'featcmp' &&
       (isFeatsWhole(item.left.feat) || isFeatsWhole(item.right.feat))
@@ -56,6 +58,46 @@ function analyse(rule) {
   };
   analysed.set(rule, a);
   return a;
+}
+
+// What a pattern may not ask is refused before any sentence is read, as the
+// search refuses it: a clause met only once the ones before it hold would let
+// a rule run in silence wherever they do not.
+const refuseEdgeFeatures = (label) =>
+  Object.values(splitLabel(label)).forEach((side) => side && refuseUnnumbered(side));
+
+function refuseUnnumbered(label) {
+  if (label.type !== 'features') return;
+  if (!label.feats.every((f) => /^[1-9][0-9]*$/.test(f.key) && !f.neg)) {
+    throw new GrewUnsupportedError(
+      'edge-feature',
+      t('Only numbered edge features (1=, 2=, …) and `enhanced` are supported.'),
+    );
+  }
+}
+
+function refuseDominates({ left, right, label }) {
+  if (left.wild || right.wild) {
+    throw new GrewUnsupportedError(
+      'dominates-wildcard',
+      t('Transitive dominance (->>) requires named endpoints.'),
+    );
+  }
+  if (!label || label.type === 'any') return;
+  if (label.type !== 'list' || label.negated) {
+    throw new GrewUnsupportedError(
+      'dominates-label',
+      t(
+        'A transitive edge (->>) may only carry a plain label or label list, not a regex/negation/subtype.',
+      ),
+    );
+  }
+  if (label.labels.some(isEnhancedLabel) && !label.labels.every(isEnhancedLabel)) {
+    throw new GrewUnsupportedError(
+      'dominates-mixed',
+      t('A transitive edge (->>) follows basic labels or E: labels, not both at once.'),
+    );
+  }
 }
 
 // The `feat = lex.field` constraints in a clause list: each narrows the
@@ -116,9 +158,8 @@ function reduceLexicons(constraints, base, graph, nodes) {
         t("Lexicon ''{lex}'' has no field ''{field}''.", { lex: c.lex, field: c.field }),
       );
     }
-    const v = getFeat(graph.nodes.get(nodes.get(c.node)), c.feat);
-    if (v === undefined) return null;
-    const entries = lex.entries.filter((e) => e[c.field] === String(v));
+    const held = getFeats(graph.nodes.get(nodes.get(c.node)), c.feat);
+    const entries = lex.entries.filter((e) => held.includes(e[c.field]));
     if (!entries.length) return null;
     out[c.lex] = { fields: lex.fields, entries };
   }
@@ -189,6 +230,11 @@ const nodeRefsOf = (item) => {
 
 // --- public API ---
 
+/** Throws where `rule` asks what no sentence can be asked. */
+export function checkRule(rule) {
+  analyse(rule);
+}
+
 // Every match of `rule` in `graph`, in deterministic order. `limit` caps the
 // enumeration (the engine only ever needs the first).
 export function findMatches(rule, graph, { limit = Infinity } = {}) {
@@ -221,7 +267,7 @@ export function firstMatch(rule, graph) {
 // checking each clause as soon as everything it mentions is bound. Edge
 // clauses bind an edge id per qualifying edge (a branch each). `emit` is
 // called per complete assignment and returns false to stop the search.
-function solve(ctx, items, nodeVars, nodes, edges, emit, foreign = null) {
+function solve(ctx, items, nodeVars, nodes, edges, emit) {
   const localVars = nodeVars.filter((v) => !nodes.has(v));
   // Clauses that mention no unbound node can be checked right away.
   const pending = items.filter((it) => it.kind !== 'cross');
@@ -233,29 +279,22 @@ function solve(ctx, items, nodeVars, nodes, edges, emit, foreign = null) {
     // Check every clause whose nodes are now all bound; edge clauses branch.
     const ready = remaining.filter((it) => nodeRefsOf(it).every((v) => nodesB.has(v)));
     const later = remaining.filter((it) => !ready.includes(it));
-    runClauses(
-      ctx,
-      ready,
-      nodesB,
-      edgesB,
-      (edgesC) => {
+    runClauses(ctx, ready, nodesB, edgesB, (edgesC) => {
+      if (stopped) return;
+      if (i === localVars.length) {
+        if (!crosses.every((c) => checkCross(ctx, c, edgesC))) return;
+        if (emit(nodesB, edgesC) === false) stopped = true;
+        return;
+      }
+      const v = localVars[i];
+      for (const n of candidates(ctx, v, later, nodesB)) {
         if (stopped) return;
-        if (i === localVars.length) {
-          if (!crosses.every((c) => checkCross(ctx, c, edgesC))) return;
-          if (emit(nodesB, edgesC) === false) stopped = true;
-          return;
-        }
-        const v = localVars[i];
-        for (const n of candidates(ctx, v, later, nodesB)) {
-          if (stopped) return;
-          if (!ctx.nonInjective.has(v) && isBoundNode(nodesB, n.id, ctx.nonInjective)) continue;
-          nodesB.set(v, n.id);
-          step(i + 1, nodesB, edgesC, later);
-          nodesB.delete(v);
-        }
-      },
-      foreign,
-    );
+        if (!ctx.nonInjective.has(v) && isBoundNode(nodesB, n.id, ctx.nonInjective)) continue;
+        nodesB.set(v, n.id);
+        step(i + 1, nodesB, edgesC, later);
+        nodesB.delete(v);
+      }
+    });
   };
   step(0, nodes, edges, pending);
 }
@@ -304,7 +343,12 @@ const uniq = (arr) => {
 // Check the ready clauses against the bindings. Non-edge clauses are plain
 // predicates; each edge clause multiplies the continuation by its qualifying
 // edges. `k(edges)` runs once per consistent edge assignment.
-function runClauses(ctx, ready, nodes, edges, k, foreign = null) {
+//
+// Each clause asks for an edge on its own, so two of them may be answered by
+// one edge (`X -> Y; X -[obj]-> Y`), whether in one block or in a `without`
+// over the pattern's own edge, as the search reads them. Two clauses that give
+// one name speak of one edge.
+function runClauses(ctx, ready, nodes, edges, k) {
   const plain = ready.filter((it) => it.kind !== 'edge');
   const edgeClauses = ready.filter((it) => it.kind === 'edge');
   for (const it of plain) if (!checkClause(ctx, it, nodes)) return;
@@ -312,14 +356,12 @@ function runClauses(ctx, ready, nodes, edges, k, foreign = null) {
     if (j === edgeClauses.length) return k(edgesB);
     const it = edgeClauses[j];
     const key = it.id || it; // anonymous clauses key on their own AST node
-    for (const e of qualifyingEdges(ctx.graph, it, nodes)) {
-      // Distinct edges per clause, within one scope. An edge bound OUTSIDE
-      // this one does not count: a `without` asks whether its own pattern
-      // holds, and the edge the pattern already named is a perfectly good
-      // answer. Refusing it made `without { H -[discourse]-> X }` over the
-      // pattern's own edge match here while the server's query did not.
-      const mine = [...edgesB.entries()].filter(([key]) => !foreign?.has(key));
-      if (mine.some(([, id]) => id === e.id) && !it.id) continue;
+    const qualifying = qualifyingEdges(ctx.graph, it, nodes);
+    if (edgesB.has(key)) {
+      if (qualifying.some((e) => e.id === edgesB.get(key))) go(j + 1, edgesB);
+      return;
+    }
+    for (const e of qualifying) {
       edgesB.set(key, e.id);
       go(j + 1, edgesB);
       edgesB.delete(key);
@@ -343,21 +385,11 @@ function qualifyingEdges(g, it, nodes) {
 function hasExtension(ctx, items, nodes, edges, lexConstraints = [], lexicons = {}) {
   let found = false;
   const localVars = nodeIdsOf(items).filter((v) => !nodes.has(v));
-  solve(
-    ctx,
-    items,
-    [...nodes.keys(), ...localVars],
-    new Map(nodes),
-    new Map(edges),
-    (nodesB) => {
-      if (!reduceLexicons(lexConstraints, lexicons, ctx.graph, nodesB)) return true;
-      found = true;
-      return false;
-    },
-    // What the pattern outside already bound: this block's own clauses are
-    // free to name those edges again.
-    new Set(edges.keys()),
-  );
+  solve(ctx, items, [...nodes.keys(), ...localVars], new Map(nodes), new Map(edges), (nodesB) => {
+    if (!reduceLexicons(lexConstraints, lexicons, ctx.graph, nodesB)) return true;
+    found = true;
+    return false;
+  });
   return found;
 }
 
@@ -372,10 +404,9 @@ function checkClause(ctx, item, nodes) {
     case 'nodefeat':
       return checkFeatItem(node(item.node), { name: item.feat, op: item.op, value: item.value });
     case 'featcmp': {
-      const l = getFeat(node(item.left.node), item.left.feat);
-      const r = getFeat(node(item.right.node), item.right.feat);
-      if (l === undefined || r === undefined) return false;
-      return item.op === '=' ? l === r : l !== r;
+      const left = getFeats(node(item.left.node), item.left.feat);
+      const right = getFeats(node(item.right.node), item.right.feat);
+      return left.some((l) => right.some((r) => (item.op === '=' ? l === r : l !== r)));
     }
     case 'order': {
       const a = node(item.left).pos;
@@ -413,7 +444,9 @@ const compare = (x, op, n) =>
 const isFeatsWhole = (name) => String(name).toLowerCase() === 'feats';
 
 function checkFeatsWhole(node, fi) {
-  const pairs = [...node.feats].map(([key, value]) => `${key}=${value}`);
+  const pairs = [...node.feats.keys()].flatMap((key) =>
+    getFeats(node, key).map((value) => `${key}=${value}`),
+  );
   switch (fi.op) {
     case 'defined':
       return pairs.length > 0;
@@ -430,18 +463,19 @@ function checkFeatsWhole(node, fi) {
 
 function checkFeatItem(node, fi) {
   if (isFeatsWhole(fi.name)) return checkFeatsWhole(node, fi);
-  const v = getFeat(node, fi.name);
+  // A constraint holds when one of the values meets it, `<>` too.
+  const held = getFeats(node, fi.name);
   switch (fi.op) {
     case 'defined':
-      return v !== undefined;
+      return held.length > 0;
     case 'undefined':
-      return v === undefined;
+      return held.length === 0;
     case '=':
       // A lexicon value is settled once every node is bound (reduceLexicons).
-      if (fi.value?.type === 'lexref') return v !== undefined;
-      return v !== undefined && matchValue(v, fi.value);
+      if (fi.value?.type === 'lexref') return held.length > 0;
+      return held.some((v) => matchValue(v, fi.value));
     case '<>':
-      return v !== undefined && !matchValue(v, fi.value);
+      return held.some((v) => !matchValue(v, fi.value));
     default:
       return false;
   }
@@ -485,12 +519,7 @@ function bareLabelMatches(label, actual) {
   }
   if (label.type === 'regex') return localMatches(label, actual);
   if (label.type === 'features') {
-    if (!label.feats.every((f) => /^[1-9][0-9]*$/.test(f.key) && !f.neg)) {
-      throw new GrewUnsupportedError(
-        'edge-feature',
-        t('Only numbered edge features (1=, 2=, …) and `enhanced` are supported.'),
-      );
-    }
+    refuseUnnumbered(label); // a command's label comes here unread
     // Each number names a part by position: `2=pass` is the second part.
     const parts = actual.split(':');
     return label.feats.every((f) => {
@@ -504,30 +533,10 @@ function bareLabelMatches(label, actual) {
 // X ->> Y: Y is reachable from X along non-loop edges (optionally with one
 // of the listed labels).
 function checkDominates(g, item, nodes) {
-  if (item.left.wild || item.right.wild) {
-    throw new GrewUnsupportedError(
-      'dominates-wildcard',
-      t('Transitive dominance (->>) requires named endpoints.'),
-    );
-  }
   // A path runs through one graph, as the search compiler has it: the tree
   // when unlabelled, the extras when every label is an `E:` one.
   const labelled = item.label && item.label.type !== 'any';
-  if (labelled && !(item.label.type === 'list' && !item.label.negated)) {
-    throw new GrewUnsupportedError(
-      'dominates-label',
-      t(
-        'A transitive edge (->>) may only carry a plain label or label list, not a regex/negation/subtype.',
-      ),
-    );
-  }
   const enhanced = labelled && item.label.labels.some(isEnhancedLabel);
-  if (enhanced && !item.label.labels.every(isEnhancedLabel)) {
-    throw new GrewUnsupportedError(
-      'dominates-mixed',
-      t('A transitive edge (->>) follows basic labels or E: labels, not both at once.'),
-    );
-  }
   const allowed = labelled ? new Set(item.label.labels) : null;
   const start = nodes.get(item.left.id);
   const goal = nodes.get(item.right.id);
@@ -627,17 +636,16 @@ function hasCycle(g) {
 }
 
 // Projective as the search reads it (compile.js emitGlobalFlag): no two arcs of
-// the tree cross and none passes over the root word. A word with no head is
-// unfinished annotation, not a crossing.
+// the tree cross and none passes over the root word, the one the anchor heads
+// whatever its label. The anchor stands before every word, so such an arc
+// crosses the anchor's own. A word with no head is unfinished annotation, not a
+// crossing.
 export function isProjective(g) {
   const pos = (id) => g.nodes.get(id).pos;
-  const arcs = structureEdges(g).map((e) => [pos(e.src), pos(e.tgt)].sort((a, b) => a - b));
-  const roots = [...g.edges.values()].filter((e) => e.label === 'root').map((e) => pos(e.tgt));
-  return !arcs.some(
-    ([lo, hi]) =>
-      roots.some((r) => lo < r && r < hi) ||
-      arcs.some(([lo2, hi2]) => lo < lo2 && lo2 < hi && hi < hi2),
-  );
+  const arcs = [...g.edges.values()]
+    .filter((e) => !isEnhancedLabel(e.label))
+    .map((e) => [pos(e.src), pos(e.tgt)].sort((a, b) => a - b));
+  return !arcs.some(([lo, hi]) => arcs.some(([lo2, hi2]) => lo < lo2 && lo2 < hi && hi < hi2));
 }
 
 function checkMeta(item, g) {
@@ -645,6 +653,8 @@ function checkMeta(item, g) {
   const actual = key.toLowerCase() === 'text' ? g.sentence.text : g.sentence.metadata?.[key];
   if (op === 'undefined') return actual === undefined;
   if (actual === undefined) return false;
+  // A comment with no value (`# checked`) is stored as true, which is no text.
+  if (typeof actual !== 'string') return op === '<>' || value.type === 'any';
   const hit = key.toLowerCase() === 'text' ? matchText(actual, value) : matchValue(actual, value);
   return op === '=' ? hit : !hit;
 }

@@ -217,18 +217,6 @@ test('two different features are not compared', () => {
   assert.doesNotThrow(() => compile('pattern { X.lemma = Y.upos }'));
 });
 
-test('a rule reads every document where one of its nodes may be the root anchor', () => {
-  const partial = (src) => compile(src).partialDocs;
-  assert.equal(partial('pattern { A [form="__0__"]; X []; A < X }'), true);
-  assert.equal(partial('pattern { X []; V [upos=VERB]; X < V }'), true);
-  assert.equal(partial('pattern { X []; Y [upos=VERB]; X -[^punct]-> Y }'), true);
-  // A word has a feature, a head, or a word before it.
-  assert.equal(partial('pattern { X [upos=NOUN]; V [upos=VERB]; X < V }'), false);
-  assert.equal(partial('pattern { X []; Y []; * -> X; X.lemma = Y.lemma }'), false);
-  assert.equal(partial('pattern { X [upos=DET]; Y []; X < Y }'), false);
-  assert.equal(partial('pattern { X []; Y [upos=VERB]; X -[nsubj]-> Y }'), false);
-});
-
 test('node feature-structure disjunction -> or with branch tracking', () => {
   const { query } = compile('pattern { X [upos=VERB,Tense=Past] | [upos=ADJ] }');
   const or = query.where.find((c) => c[0] === 'or');
@@ -265,6 +253,10 @@ test('is_not_projective: positive top-level crossing/root-cover or, no negation'
   const or = query.where.find((c) => c[0] === 'or');
   assert.ok(or && or.length - 1 === 2, 'an or of crossing + root-cover groups');
   assert.ok(!flat(query.where).some((c) => c[0] === 'related*'));
+  // The root is the relation stored as a loop, not the one labelled `root`.
+  const loops = clauses(query.where, 'relation').filter((c) => c[2].source === c[2].target);
+  assert.equal(loops.length, 1);
+  assert.equal(loops[0][2].value, undefined);
 });
 
 test('is_cyclic constant-folds to impossible; is_forest is fine', () => {
@@ -461,4 +453,37 @@ test('the nesting limit is the one core publishes', () => {
   assert.equal(refusal(src, { limits: { queryClauseDepth: 1 } }), null);
   assert.equal(refusal(src, { limits: { queryClauseDepth: 0 } })?.feature, 'nesting-too-deep');
   assert.equal(refusal(src), null);
+});
+
+test('a value typed decomposed is excluded as the composed one the server stores', () => {
+  const query = (src) => JSON.stringify(compile(src).query);
+  for (const src of [
+    'pattern { X [lemma<>"é"] }',
+    'pattern { X [Typo<>"é"] }',
+    'pattern { X -[^"obl:é"]-> Y }',
+    'global { genre <> "é" }',
+  ])
+    assert.equal(query(src.normalize('NFD')), query(src));
+});
+
+test('`key = *` asks for the metadata key, and not for any sentence', () => {
+  const { query } = compile('global { genre = * }');
+  assert.deepEqual(query.where, [
+    ['token', '?S', { layer: 'SENT' }],
+    ['token', '?S', { metadata: { genre: { regex: '^' } } }],
+  ]);
+});
+
+test('a regex over a metadata key leaves out a comment with no value', () => {
+  assert.deepEqual(compile('global { checked = re".*" }').query.where.at(-1), [
+    'not',
+    ['token', '?S', { metadata: { checked: true } }],
+  ]);
+});
+
+test('`!key` asks for the sentences without the metadata key', () => {
+  assert.deepEqual(compile('global { !genre }').query.where.at(-1), [
+    'not',
+    ['token', '?S', { metadata: { genre: { regex: '^' } } }],
+  ]);
 });
