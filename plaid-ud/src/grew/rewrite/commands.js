@@ -18,6 +18,7 @@ import {
   setFeat,
   delFeat,
   freshEdgeId,
+  isFresh,
   labelParts,
   joinLabel,
   columnOf,
@@ -97,8 +98,15 @@ function literalLabel(ctx, cmd, label) {
   );
 }
 
-const sameEdge = (g, src, tgt, label) =>
-  [...g.edges.values()].find((e) => e.src === src && e.tgt === tgt && e.label === label);
+const sameEdge = (g, { id, src, tgt, label }) =>
+  [...g.edges.values()].find(
+    (e) => e.id !== id && e.src === src && e.tgt === tgt && e.label === label,
+  );
+
+// A feature or a label without a value is stored as one that says nothing.
+const refuseEmpty = (ctx, cmd, value, name) => {
+  if (value === '') fail(ctx, cmd, t('{name} cannot be empty.', { name }));
+};
 
 function applyCommand(ctx, cmd) {
   const g = ctx.graph;
@@ -129,7 +137,8 @@ function applyCommand(ctx, cmd) {
         if (!e) fail(ctx, cmd, t("Edge ''{name}'' was already deleted.", { name: cmd.id }));
         label = e.label;
       }
-      if (sameEdge(g, src.id, tgt.id, label)) return; // ineffective
+      refuseEmpty(ctx, cmd, bareLabel(label), `${cmd.src} -> ${cmd.tgt}`);
+      if (sameEdge(g, { src: src.id, tgt: tgt.id, label })) return; // ineffective
       const id = freshEdgeId(g);
       g.edges.set(id, { id, src: src.id, tgt: tgt.id, label, metadata: null });
       if (cmd.id && cmd.label) ctx.edges.set(cmd.id, id);
@@ -165,8 +174,10 @@ function applyCommand(ctx, cmd) {
         } else if (e.src === src.id && e.tgt !== tgt.id && cmd.mode !== 'in') {
           e.src = tgt.id;
         } else continue;
-        const dup = sameEdge(g, e.src, e.tgt, e.label);
-        if (dup && dup.id !== e.id) g.edges.delete(e.id);
+        // Of two edges now the same, the stored one stays: it is moved, not
+        // deleted and made again.
+        const twin = sameEdge(g, e);
+        if (twin) g.edges.delete(isFresh(twin) ? twin.id : e.id);
       }
       return;
     }
@@ -175,12 +186,14 @@ function applyCommand(ctx, cmd) {
       const value = evalExpr(ctx, cmd, cmd.expr);
       const n = nodeOf(ctx, cmd, cmd.node);
       if (n) {
+        refuseEmpty(ctx, cmd, value, `${cmd.node}.${cmd.feat}`);
         setFeat(n, cmd.feat, value);
         return;
       }
       const e = edgeOf(ctx, cmd, cmd.node);
       if (!e) fail(ctx, cmd, t("Edge ''{name}'' was deleted.", { name: cmd.node }));
       e.label = setLabelPart(e.label, cmd.feat, value);
+      refuseEmpty(ctx, cmd, bareLabel(e.label), `${cmd.node}.label`);
       return;
     }
     case 'del_feat': {
@@ -207,6 +220,7 @@ function applyCommand(ctx, cmd) {
       const e = edgeOf(ctx, cmd, cmd.node);
       if (!e) fail(ctx, cmd, t("Edge ''{name}'' was deleted.", { name: cmd.node }));
       e.label = setLabelPart(e.label, cmd.feat, null);
+      refuseEmpty(ctx, cmd, bareLabel(e.label), `${cmd.node}.label`);
       return;
     }
     case 'append_feats':

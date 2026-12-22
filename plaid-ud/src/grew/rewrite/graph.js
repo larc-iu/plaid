@@ -197,6 +197,9 @@ export function freshEdgeId(g) {
   return `new-${g.nextId++}`;
 }
 
+// Whether the commands added this edge, rather than the server storing it.
+export const isFresh = (e) => String(e.id).startsWith('new-');
+
 // The UD deprel split the way Grew sees an edge label: `nsubj:pass` is
 // `1=nsubj, 2=pass`. Returns ['nsubj', 'pass']. The `E:` of an enhanced edge
 // is no part of the deprel (it is `enhanced=yes`), so it is left out.

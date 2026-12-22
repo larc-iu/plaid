@@ -525,6 +525,9 @@ export function diffGraphs(before, rewritten, layerInfo) {
     }
     return { count, headOf };
   };
+  // The root anchor is no word, so no edge can end there.
+  if ([...after.edges.values()].some((e) => e.tgt === ANCHOR))
+    errors.push(t('{word} would have a head.', { word: formOf(after, ANCHOR) }));
   const was = tree(before);
   const now = tree(after);
   for (const [id, n] of now.count) {
