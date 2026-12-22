@@ -33,6 +33,15 @@ test('merges multiple matches in the same sentence', () => {
   ]);
 });
 
+test('sentences keep the order the rows came in', () => {
+  const at = (id, document) => [{ ...sent, id, document }];
+  const groups = groupResults([at('s9', 'd2'), at('s1', 'd2'), at('s5', 'd1')], S, N);
+  assert.deepEqual(
+    groups.map((g) => g.sentenceId),
+    ['s9', 's1', 's5'],
+  );
+});
+
 test('ignores non-node, non-sentence cells (e.g. relation entities)', () => {
   const rel = { id: 'r1', layer: 'REL' };
   const groups = groupResults([[sent, dog, rel]], S, N);
