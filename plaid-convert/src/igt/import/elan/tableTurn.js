@@ -28,6 +28,7 @@ import {
   withRename,
 } from './settings.js';
 import { REASONS } from './outcomes.js';
+import { linedUp } from './linedUp.js';
 
 /** The most characters of the assistant's sentence, as the schema says. */
 export const SAY_CHARS = 140;
@@ -66,13 +67,21 @@ export const NOTICED_TOTAL = 8;
  */
 export const REQUEST_CHARS = 95_000;
 
+// What the task says of `stretches`, only on a request that has them.
+// i18n-ignore: sent to the model.
+const STRETCHES_LINE = `
+- \`stretches\`: short pieces of the files, to see how the tiers line up. Each is all that lies inside one value of its first tier, a row for each \`tier\` with a value there: \`in\` is the tier its values lie in, by link or by time, and \`values\` has one list for each value of that tier, in the same order, empty where nothing lies in it (\`more\`: how many further values are not shown).`;
+
 // The owner, 2026-12-17: "make sure to tell it in its prompt to STFU: turns
 // should be as jargon-less and short as possible while still advancing the
 // task." This text is the whole of what the assistant is told about the
 // screen, beside plaid-agent's fixed line about the tool. The values of
 // `becomes` are the wire's (VALUE_OF), each with its name in the menu.
+// `stretches`: whether the request has them (turnRequest).
 // i18n-ignore: sent to the model, which answers in `language`.
-export const TURN_TASK = `A person is importing ELAN, Praat TextGrid or subtitle files into a collection of interlinear text. They may not be a linguist and may not know ELAN's terms. You get the tiers of all their files. On their screen, files with the same tiers are grouped into patterns, each drawn as ELAN draws it, with a menu at the end of every tier's line. Tiers with the same name, the same link type and the same parent tiers are one tier in every file, with one setting, and are listed once. Set every tier whose \`becomes\` is "not chosen": Import stays off until each one is set. Change a tier that already has a setting only where the person asks or its contents plainly say it is wrong. The person may change any setting in its menu, and sees the result under it, in Plaid. Your \`say\` goes in a chat beside the patterns, where they may reply.
+const taskText = (
+  stretches,
+) => `A person is importing ELAN, Praat TextGrid or subtitle files into a collection of interlinear text. They may not be a linguist and may not know ELAN's terms. You get the tiers of all their files. On their screen, files with the same tiers are grouped into patterns, each drawn as ELAN draws it, with a menu at the end of every tier's line. Tiers with the same name, the same link type and the same parent tiers are one tier in every file, with one setting, and are listed once. Set every tier whose \`becomes\` is "not chosen": Import stays off until each one is set. Change a tier that already has a setting only where the person asks or its contents plainly say it is wrong. The person may change any setting in its menu, and sees the result under it, in Plaid. Your \`say\` goes in a chat beside the patterns, where they may reply.
 
 Decide from the examples, the parent tiers and the link types, never from a name alone. Each setting below is the value to give in \`becomes\`, then in brackets its name in the person's menu, the name to use in \`say\`:
 - \`sentences\` (Sentences): the tier whose annotations are the sentences, usually the transcription. Where each speaker has a tier of their own, set each of them. Where a tier of words lies under it, the sentence keeps its own text where its words are found in it, else its text is made from its words and its own value, if any, is kept as a sentence field. So a tier the words lie under that holds only numbers, or is blank, is still the sentences. A translation of each sentence is never the sentences, also where no tier holds the sentence's own text: it is \`on every sentence\`, and the tier the words lie under is the sentences.
@@ -93,7 +102,7 @@ The data:
   - The reasons: notChosen (not set yet), leftOut (set to leave out), empty, noUnit (not inside any sentence, word or morpheme of the level its setting needs), over (in more than one of them: across two or more, or inside two of the same times), otherSpeaker (inside another speaker's only), tooLong (does not fit in its field, alone or joined with the other values of its unit), sameAsWord (a morpheme the same as its whole word), notAType (not one of the morpheme types).
   - \`fixed\`: the person set this tier. Never put it in \`set\`, on a reply too: it is not applied.
 - \`speakers\`: each speaker as the files name them, with \`name\`, the name it is imported under, and \`fixed\` where the person named it.
-- \`patterns\`: the tiers found together in a file, each such set once, by id.
+- \`patterns\`: the tiers found together in a file, each such set once, by id.${stretches ? STRETCHES_LINE : ''}
 - \`replied\`: true when this turn answers the person's reply.
 - \`conversation\`: this exchange so far, oldest first. An entry of yours has \`set\`, the settings your answer made, each tier by its id, and \`rename\`, the speakers it renamed.
 - \`noSentences\`, only with \`again\`: each of \`patterns\` your last answer left with no tier on sentences, with a tier the person did not set, though its words lie under a tier that no pattern with a tier on sentences has, \`pattern\` its tiers by id and \`wordsUnder\` those tiers. Every file needs a tier on sentences.
@@ -106,6 +115,7 @@ Each turn:
 - \`asks\`: true when \`say\` asks the person a question, else false.
 - \`noticed\`: only when something in the examples truly looks like it will need cleaning after the import, such as pause marks standing as words ("<p:>"), markers wrapped around words ("<<pr>O>"), two languages mixed in one tier, or glosses that do not line up with their morphemes. Each is \`what\`, a few plain words in the language whose code is \`language\`, and \`example\`, one example value as it is written. Give what these examples show, or an empty list. You cannot change the data yourself: never offer to, and never mention this list in \`say\`.
 - In \`say\` and \`what\`, never write the words tier type, linguistic type, stereotype, constraint, role, schema, layout, structure, pattern or node, unless they are a tier's name or part of an example, and never an id such as t3. Never explain how the import or this tool works. Never greet, thank, apologise or sum up.`;
+export const TURN_TASK = taskText(false);
 
 // What a setting is, as the assistant reads and writes it.
 const VALUE_OF = {
@@ -180,6 +190,9 @@ const cut = (text, n) => {
  * @param options.defaultFields  each key's field where no name is given
  *   (settings.js defaultField), Map by key: a key not in it fills its row
  *   name's
+ * @param options.stretches  the files as read (session.js), to show short
+ *   stretches of them with every tier's values lined up (linedUp.js), or
+ *   null for none. Left out of a request that is too big with them
  * @returns {{task, data, schema, ids, idOf, rows, current, speakers, defaultFields, groups, tooBig}}
  *   `ids` maps a short id to its key, `idOf` the reverse, `rows` each key's
  *   summary, `current` the settings it was asked with, `groups` the keys of
@@ -202,6 +215,7 @@ export function turnRequest(
     noSentences = [],
     speakers = { names: {}, bare: {} },
     defaultFields = new Map(),
+    stretches = null,
   } = {},
 ) {
   const ids = new Map();
@@ -340,8 +354,9 @@ export function turnRequest(
   const groups = [...byFile.values()].map(
     (keys) => new Map([...keys].map((k) => [k, [chainOf(k)]])),
   );
+  let lined = stretches ? linedUp(stretches, idOf) : [];
   const make = (examples, entries) => ({
-    task: TURN_TASK,
+    task: taskText(lined.length > 0),
     data: {
       language,
       replied,
@@ -361,6 +376,7 @@ export function turnRequest(
           }
         : {}),
       patterns,
+      ...(lined.length ? { stretches: lined } : {}),
       conversation: sent(entries),
       ...(again ? { again: asked.map((n) => idOf.get(n.key)) } : {}),
       ...(again && noSentences.length
@@ -381,14 +397,19 @@ export function turnRequest(
     defaultFields,
     groups,
   });
-  // Over the limit, the conversation goes first down to its last exchange,
-  // then the examples down to one a tier, then the rest of the conversation
-  // but the person's words this turn answers. Still over, the request is
-  // `tooBig`, never sent (a request with fewer tiers would be another one).
+  // Over the limit, the stretches go first, then the conversation down to
+  // its last exchange, then the examples down to one a tier, then the rest
+  // of the conversation but the person's words this turn answers. Still
+  // over, the request is `tooBig`, never sent (a request with fewer tiers
+  // would be another one).
   let entries = conversation.slice(-CONVERSATION_ENTRIES);
   let n = 4;
   let request = make(n, entries);
   const over = () => requestChars(request) > REQUEST_CHARS;
+  if (over()) {
+    lined = [];
+    request = make(n, entries);
+  }
   const least = replied ? 1 : 0;
   while (over() && entries.length > 2) request = make(n, (entries = entries.slice(1)));
   while (over() && n > 1) request = make((n -= 1), entries);
