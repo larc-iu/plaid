@@ -44,6 +44,7 @@ describe('the project tagsets section', () => {
       spanLayers: { setConfig: async () => {}, setConstraints: async () => {} },
       // A batch lands whole or not at all.
       batches: 0,
+      withOperation: async (_label, fn) => fn(),
       async batched(fn) {
         this.batches += 1;
         const saved = structuredClone(server.config);
@@ -109,6 +110,7 @@ describe('the project tagsets section', () => {
       spanLayers: { setConfig: async () => {}, setConstraints: async () => {} },
       // A batch queues its writes and sends them in turn on submit, a refusal
       // refusing the batch.
+      withOperation: async (_label, fn) => fn(),
       async batched(fn) {
         const ops = [];
         const queue = (bundle) =>
@@ -193,6 +195,7 @@ describe('a rename from a page read before a field was pointed at the tagset', (
         checkConstraints: async () => ({ violations: [], violationCount: 0 }),
       },
       withOperation: async (_m, fn) => fn(),
+      withOperation: async (_label, fn) => fn(),
       async batched(fn) {
         inBatch = true;
         fn({ projects: this.projects, spanLayers: this.spanLayers });
@@ -283,6 +286,7 @@ describe('a field pointed at the tagset while the save is on its way', () => {
         get: async (id) => structuredClone(spans().find((x) => x.id === id)),
       },
       withOperation: async (_m, fn) => fn(),
+      withOperation: async (_label, fn) => fn(),
       async batched(fn) {
         // The other maintainer's save lands first: Gloss on Leipzig, with
         // the list as they read it.

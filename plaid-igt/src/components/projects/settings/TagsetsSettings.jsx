@@ -6,7 +6,12 @@ import { getIgtLayerInfo } from '@/domain/layerInfo';
 import { byTagsetName, governedFields, readTagsets } from '@/domain/tagsets';
 import { refusedBySave, tagsetRefusal } from '@/domain/igtConstraints';
 import { refusedMetadataBySave } from '@/domain/refusedMetadata.js';
-import { queueTagsetsSave, tagsetsChangedError, tagsetsSaveFields } from '@/domain/tagsetsSave';
+import {
+  queueTagsetsSave,
+  tagsetsChangedError,
+  tagsetsSaveFields,
+  tagsetsSaveLabel,
+} from '@/domain/tagsetsSave';
 import { loadAttested, mergeAttested } from '../validate/attested.js';
 import { isConfigConflict, storedConfig } from '@ui/domain/configCells.js';
 import { useConfigCell } from '@ui/hooks/useConfigCell.js';
@@ -74,14 +79,17 @@ export const TagsetsSettings = ({ project, projectId, client, onProjectUpdate })
       }
       await tagsetsCell.write(async (expected) => {
         tagsetsRead = expected;
-        await client.batched((b) => {
-          repointed = queueTagsetsSave(b, projectId, live, next, {
-            renamed,
-            expected,
-            fields,
-            after,
-          });
-        });
+        const label = tagsetsSaveLabel(readTagsets(live?.config), next, renamed);
+        await client.withOperation(label, () =>
+          client.batched((b) => {
+            repointed = queueTagsetsSave(b, projectId, live, next, {
+              renamed,
+              expected,
+              fields,
+              after,
+            });
+          }),
+        );
         return next;
       });
     } catch (error) {

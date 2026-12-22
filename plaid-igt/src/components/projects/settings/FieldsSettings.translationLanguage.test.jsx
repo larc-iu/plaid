@@ -93,6 +93,7 @@ const fakeClient = () => {
     writes,
     projects: { get: async () => project() },
     ...bundle(),
+    withOperation: async (_label, fn) => fn(),
     batched: async (fn) => {
       fn(bundle());
       return [];

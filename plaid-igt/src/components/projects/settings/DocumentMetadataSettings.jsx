@@ -91,19 +91,21 @@ export const DocumentMetadataSettings = ({
       const tagsetsRead = storedConfig(project, IGT_NAMESPACE, 'tagsets');
       try {
         await metadataCell.write(async (expected) => {
-          await client.batched((b) => {
-            if (apiConfig.some((f) => f.tagset)) {
-              queueStated(b.projects, projectId, 'tagsets', tagsetsRead);
-            }
-            b.projects.setConfig(
-              projectId,
-              IGT_NAMESPACE,
-              'documentMetadata',
-              apiConfig,
-              undefined,
-              { expected },
-            );
-          });
+          await client.withOperation('Change the document metadata fields', () =>
+            client.batched((b) => {
+              if (apiConfig.some((f) => f.tagset)) {
+                queueStated(b.projects, projectId, 'tagsets', tagsetsRead);
+              }
+              b.projects.setConfig(
+                projectId,
+                IGT_NAMESPACE,
+                'documentMetadata',
+                apiConfig,
+                undefined,
+                { expected },
+              );
+            }),
+          );
           return apiConfig;
         });
       } catch (error) {

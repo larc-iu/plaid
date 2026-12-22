@@ -55,7 +55,7 @@ export const useFieldSwitches = ({ project, projectId, client, onProjectUpdate, 
           IGT_NAMESPACE,
           TRAINED_MODELS_KEY,
           value,
-          undefined,
+          'Change the fields models are trained for',
           { expected: read },
         );
         // What was just stored, should the read after it fail.

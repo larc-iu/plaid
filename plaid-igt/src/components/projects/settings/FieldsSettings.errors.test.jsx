@@ -58,6 +58,7 @@ const fakeClient = ({ refuseCreate = false, refuseBatch = false } = {}) => {
     calls,
     ...bundles(wire),
     projects: { ...bundles(wire).projects, get: async () => project() },
+    withOperation: async (_label, fn) => fn(),
     batched: async (fn) => {
       const ops = [];
       fn(bundles((kind, args) => ops.push([kind, ...args])));

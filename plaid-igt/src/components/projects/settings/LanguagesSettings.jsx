@@ -266,7 +266,7 @@ export const LanguagesSettings = ({ project, projectId, client, onProjectUpdate 
         IGT_NAMESPACE,
         'languages',
         stored,
-        undefined,
+        'Change the languages',
         expectStored(project, IGT_NAMESPACE, 'languages'),
       );
       // What the edits made after this save are made on. Its marks are

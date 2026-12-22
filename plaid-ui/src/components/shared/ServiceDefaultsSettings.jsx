@@ -413,28 +413,30 @@ export const ServiceDefaultsSettings = ({
         draft,
         storedConfig(project, namespace, 'serviceDefaults') || {},
       );
-      await client.batched(async (b) => {
-        if (defaultsChanged) {
-          b.projects.setConfig(
-            projectId,
-            namespace,
-            'serviceDefaults',
-            draft,
-            undefined,
-            expectStored(project, namespace, 'serviceDefaults'),
-          );
-        }
-        if (thresholdDirty) {
-          b.projects.setConfig(
-            projectId,
-            PLAID_NAMESPACE,
-            CONFIDENCE_KEY,
-            { threshold: thresholdValue },
-            undefined,
-            expectStored(project, PLAID_NAMESPACE, CONFIDENCE_KEY),
-          );
-        }
-      });
+      await client.withOperation('Change the service defaults', () =>
+        client.batched(async (b) => {
+          if (defaultsChanged) {
+            b.projects.setConfig(
+              projectId,
+              namespace,
+              'serviceDefaults',
+              draft,
+              undefined,
+              expectStored(project, namespace, 'serviceDefaults'),
+            );
+          }
+          if (thresholdDirty) {
+            b.projects.setConfig(
+              projectId,
+              PLAID_NAMESPACE,
+              CONFIDENCE_KEY,
+              { threshold: thresholdValue },
+              undefined,
+              expectStored(project, PLAID_NAMESPACE, CONFIDENCE_KEY),
+            );
+          }
+        }),
+      );
       if (thresholdDirty) {
         setProject((p) =>
           withStoredConfig(p, PLAID_NAMESPACE, CONFIDENCE_KEY, { threshold: thresholdValue }),

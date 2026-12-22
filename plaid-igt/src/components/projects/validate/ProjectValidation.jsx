@@ -398,7 +398,9 @@ export const ProjectValidation = ({ project, projectId, client, onProjectUpdate 
       }
       const { fresh, next } = tagsetsWithValues(p, g.tagsetName, parts);
       if (!fresh.length) return fresh;
-      await client.batched((b) => queueTagsetValuesAdd(b, projectId, p, next));
+      await client.withOperation(`Change tagset “${g.tagsetName}”`, () =>
+        client.batched((b) => queueTagsetValuesAdd(b, projectId, p, next)),
+      );
       return fresh;
     };
     try {

@@ -227,9 +227,16 @@ export const ProjectMembers = ({
         reviewMarks.current.get(id),
       ]);
       for (const [id, on] of carried) next = withReviewedUser(next, id, on);
-      await client.projects.setConfig(projectId, PLAID_NAMESPACE, REVIEW_KEY, next, undefined, {
-        expected: stored,
-      });
+      await client.projects.setConfig(
+        projectId,
+        PLAID_NAMESPACE,
+        REVIEW_KEY,
+        next,
+        'Change whose work is reviewed',
+        {
+          expected: stored,
+        },
+      );
       reviewWritten.current = { project: projectRef.current, value: next };
       for (const [id, on, click] of carried) {
         if (reviewMarks.current.get(id) !== click) continue;

@@ -36,6 +36,7 @@ const makeServer = () => {
     spanLayers: { setConfig: async () => {}, setConstraints: async () => {} },
     // A batch queues its writes and sends them in turn on submit, a refusal
     // refusing the batch.
+    withOperation: async (_label, fn) => fn(),
     async batched(fn) {
       const ops = [];
       const queue = (bundle) =>

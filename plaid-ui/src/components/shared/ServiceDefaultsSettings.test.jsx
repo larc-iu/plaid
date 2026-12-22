@@ -46,6 +46,7 @@ const makeClient = (over = {}) => {
     },
     ...over,
   };
+  client.withOperation = async (_label, fn) => fn();
   client.batched = vi.fn(async (fn) => {
     const queued = [];
     await fn({ projects: { setConfig: (...args) => queued.push(args) } });

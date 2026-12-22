@@ -146,7 +146,7 @@ describe('ProjectGeneralPage', () => {
       'ud',
       'language',
       'de',
-      undefined,
+      'Change the project language',
       {
         expected: 'en',
       },
@@ -154,9 +154,15 @@ describe('ProjectGeneralPage', () => {
     expect(onSaved).toHaveBeenCalledTimes(1);
     await view.step(() => typeInto(field, ''));
     await view.step(() => button.click());
-    expect(client.projects.deleteConfig).toHaveBeenCalledWith('p1', 'ud', 'language', undefined, {
-      expected: 'en',
-    });
+    expect(client.projects.deleteConfig).toHaveBeenCalledWith(
+      'p1',
+      'ud',
+      'language',
+      'Change the project language',
+      {
+        expected: 'en',
+      },
+    );
   });
 
   // REV-U3-1: the card stores any tag as typed, in every app's namespace.
@@ -178,7 +184,7 @@ describe('ProjectGeneralPage', () => {
           namespace,
           'language',
           tag,
-          undefined,
+          'Change the project language',
           { expected: 'en' },
         );
       }
@@ -224,7 +230,7 @@ describe('ProjectGeneralPage', () => {
         'plaid',
         'tartan',
         false,
-        undefined,
+        'Turn off “Project plaid”',
         { expected: undefined },
       );
       expect(onSaved).toHaveBeenCalledTimes(1);
@@ -288,7 +294,7 @@ describe('ProjectGeneralPage', () => {
         'plaid',
         'research',
         { telemetry: true },
-        undefined,
+        'Turn on “Record responses to suggestions”',
         // What the page read: nothing stored yet.
         { expected: undefined },
       );
@@ -307,7 +313,7 @@ describe('ProjectGeneralPage', () => {
         'plaid',
         'research',
         { telemetry: false },
-        undefined,
+        'Turn off “Record responses to suggestions”',
         { expected: { telemetry: true } },
       );
       expect(client.events.setEnabled).toHaveBeenCalledWith('p1', false);

@@ -155,11 +155,17 @@ const LanguageCard = ({ project, onSaved, namespace, saved, description, note })
           namespace,
           'language',
           next,
-          undefined,
+          'Change the project language',
           expected,
         );
       else
-        await client.projects.deleteConfig(project.id, namespace, 'language', undefined, expected);
+        await client.projects.deleteConfig(
+          project.id,
+          namespace,
+          'language',
+          'Change the project language',
+          expected,
+        );
       await onSaved?.();
       notifySuccess(t('Language saved'));
     } catch (err) {
@@ -218,7 +224,7 @@ const TartanCard = ({ project, onSaved }) => {
         PLAID_NAMESPACE,
         TARTAN_KEY,
         next,
-        undefined,
+        next ? 'Turn on “Project plaid”' : 'Turn off “Project plaid”',
         expectStored(project, PLAID_NAMESPACE, TARTAN_KEY),
       );
       await onSaved?.();
@@ -278,7 +284,9 @@ const ResearchCard = ({ project, onSaved }) => {
         PLAID_NAMESPACE,
         RESEARCH_KEY,
         { telemetry: next },
-        undefined,
+        next
+          ? 'Turn on “Record responses to suggestions”'
+          : 'Turn off “Record responses to suggestions”',
         expectStored(project, PLAID_NAMESPACE, RESEARCH_KEY),
       );
       client.events?.setEnabled?.(project.id, next);
