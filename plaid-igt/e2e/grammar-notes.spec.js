@@ -663,7 +663,7 @@ test('a right-to-left project shows its sentences from the right', async ({ page
     const line = examples(page).locator('[dir="rtl"]');
     await expect(line).toBeVisible();
     const [verb, noun] = await line
-      .locator(':scope > div > span')
+      .locator('[data-word]')
       .evaluateAll((words) => words.map((w) => w.getBoundingClientRect().x));
     expect(verb).toBeGreaterThan(noun);
   } finally {

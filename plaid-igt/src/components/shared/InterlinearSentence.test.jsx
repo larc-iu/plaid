@@ -54,13 +54,20 @@ const show = async (doc, matched) => {
 };
 // Each column as its lines, a line of morphemes as its cells.
 const columns = (block) =>
-  [...block.firstElementChild.children].map((column) =>
+  [...block.querySelector('[data-words]').children].map((column) =>
     [...column.children].map((line) =>
       line.classList.contains('flex')
         ? [...line.children].map((m) => [...m.children].map((cell) => cell.textContent))
         : line.textContent,
     ),
   );
+const labels = (block) =>
+  [...block.querySelector('[data-labels]').children].map((el) => el.textContent);
+const sentenceFields = (block) =>
+  [...block.querySelectorAll('[data-field]')].map((p) => [
+    p.previousElementSibling.textContent,
+    p.textContent,
+  ]);
 const highlighted = (block) =>
   [...block.querySelectorAll('.bg-highlight')].map((el) => el.textContent);
 
@@ -71,20 +78,22 @@ describe('a sentence as interlinear text', () => {
       [
         'cats,',
         'kæts',
+        'N',
         [
           ['cat', 'cat'],
           ['-s', '-PL'],
         ],
-        'N',
       ],
       // A cell with no value keeps its line.
-      ['ran', '', [['ran', '']], 'V'],
+      ['ran', '', 'V', [['ran', '']]],
     ]);
-    expect([...block.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
-      'Note: fast',
-      '‘The cats ran.’',
+    // Analyze's rows in Analyze's order, each named once.
+    expect(labels(block)).toEqual(['Baseline', 'IPA', 'POS', 'Morphemes', 'Gloss']);
+    expect(sentenceFields(block)).toEqual([
+      ['Note', 'fast'],
+      ['Translation', '‘The cats ran.’'],
     ]);
-    expect(block.querySelector('.plaid-sc').textContent).toBe('PL');
+    expect(block.querySelector('[data-morpheme] .plaid-sc').textContent).toBe('PL');
     expect([...block.querySelectorAll('[title]')].map((el) => el.title)).not.toContain('Tone');
   });
 
@@ -104,14 +113,23 @@ describe('a sentence as interlinear text', () => {
       [
         'cats,',
         'kæts',
+        '',
+        'N',
         [
           ['cat', 'c1', 'cat'],
           ['-s', '', ''],
         ],
-        '',
-        'N',
       ],
-      ['ran', '', [['ran', '', '']], 'H', ''],
+      ['ran', '', 'H', '', [['ran', '', '']]],
+    ]);
+    expect(labels(block)).toEqual([
+      'Baseline',
+      'IPA',
+      'Tone',
+      'POS',
+      'Morphemes',
+      'Class',
+      'Gloss',
     ]);
   });
 
@@ -121,6 +139,7 @@ describe('a sentence as interlinear text', () => {
       ['cats,', 'kæts', 'N'],
       ['ran', '', 'V'],
     ]);
+    expect(labels(block)).toEqual(['Baseline', 'IPA', 'POS']);
   });
 
   it('writes a clitic’s joint on its side', async () => {
@@ -135,12 +154,12 @@ describe('a sentence as interlinear text', () => {
           metadata: { form, morphType: types[i] },
         })),
       });
-    expect(columns(await show(of(['proclitic', 'stem'])))[0][2]).toEqual([
+    expect(columns(await show(of(['proclitic', 'stem'])))[0][3]).toEqual([
       ['ni=', 'cat='],
       ['cat', 'PL'],
     ]);
     await view.unmount();
-    expect(columns(await show(of(['stem', 'enclitic'])))[0][2]).toEqual([
+    expect(columns(await show(of(['stem', 'enclitic'])))[0][3]).toEqual([
       ['ni', 'cat'],
       ['=cat', '=PL'],
     ]);
@@ -178,7 +197,7 @@ describe('a sentence as interlinear text', () => {
     const block = await show(docOf({ body, words, morphemes: undefined }));
     expect(block.dir).toBe('rtl');
     expect(columns(block).map(([word]) => word)).toEqual(['ولد', 'جاء']);
-    const gloss = block.querySelector('[title="Gloss"]');
+    const gloss = block.querySelector('[data-words] [title="Gloss"]');
     expect(gloss.querySelector('bdi').textContent).toBe('cat');
     await view.unmount();
     const set = docOf({ metadata: { plaid: { textDirection: 'rtl' } } });
@@ -189,6 +208,6 @@ describe('a sentence as interlinear text', () => {
     const block = await show(
       docOf({ body: '...', words: [], morphemes: [] }, { 'msl-0': {}, 'wsl-0': {} }),
     );
-    expect(block.firstElementChild.textContent).toBe('...');
+    expect(columns(block)).toEqual([['...']]);
   });
 });

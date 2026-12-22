@@ -1,13 +1,16 @@
-import { memo } from 'react';
+import { Fragment, memo } from 'react';
 import { MARK_CLASS } from '@ui/components/shared/markParts.jsx';
 import { cliticSideOfJoint, equalsBefore, joinerBetween } from '@/domain/affixMarkers.js';
 import { columnUnits } from '@/domain/columnUnits.js';
 import { morphFormOf } from '@/domain/igtExport.js';
 import { translationFieldOf } from '@/domain/sentenceRole.js';
 import { glossSmallCaps, morphemeGlossReading } from '@/domain/tagsets.js';
+import { t } from '@ui/lib/i18n.js';
 
-const FORM = 'block min-h-[1.25rem] text-sm leading-5';
-const VALUE = 'block min-h-[1.25rem] text-xs leading-5 text-muted-foreground';
+// Every line is as tall as every other, so a row runs level through the labels
+// and all the words.
+const FORM = 'block h-5 text-sm leading-5';
+const VALUE = 'block h-5 text-xs leading-5 text-muted-foreground';
 // The padding of the highlight stands out of the column, so the word stays
 // level with the lines under it.
 const WORD_HIT = `${MARK_CLASS} -ms-0.5`;
@@ -36,6 +39,19 @@ const Line = ({ field, look, hit, before, after, children }) => (
         {after}
       </>
     )}
+  </span>
+);
+
+// The name of a row, at the start of the sentence. Not part of a selection.
+// Its face sits two pixels higher in a line than the text's.
+const Label = ({ children }) => (
+  <span
+    title={children}
+    className="flex h-5 select-none font-sans text-xs leading-5 text-muted-foreground"
+  >
+    <span dir="auto" className="relative top-0.5 min-w-0 truncate">
+      {children}
+    </span>
   </span>
 );
 
@@ -74,7 +90,7 @@ const Morphemes = ({ word, rows, matched }) => {
       {morphemes.map((m, i) => {
         const asked = matched?.get(m.id);
         return (
-          <span key={m.id} className="min-w-0">
+          <span key={m.id} data-morpheme>
             <Line look={FORM} hit={asked} {...formLine[i]}>
               {forms[i]}
             </Line>
@@ -116,7 +132,7 @@ const Word = ({ unit: { token: word, before, after }, rows, matched }) => {
   const asked = matched?.get(word.id);
   const hit = asked || (word.morphemes || []).some((m) => matched?.has(m.id));
   return (
-    <span className="max-w-full">
+    <span data-word>
       <span className={FORM}>
         <Gaps pieces={before} />
         {hit ? <mark className={WORD_HIT}>{word.content}</mark> : word.content}
@@ -127,25 +143,26 @@ const Word = ({ unit: { token: word, before, after }, rows, matched }) => {
           {word.orthographies?.[name]}
         </Line>
       ))}
-      {rows.morphemes && <Morphemes word={word} rows={rows} matched={matched} />}
       {rows.wordFields.map((name) => (
         <Line key={name} field={name} look={VALUE} hit={asked?.has(name)}>
           {word.annotations?.[name]?.value && glossed(word.annotations[name].value)}
         </Line>
       ))}
+      {rows.morphemes && <Morphemes word={word} rows={rows} matched={matched} />}
     </span>
   );
 };
 
 /**
- * A sentence as interlinear text, read only: a column per word, wrapping, with
- * the word, its spellings, its morphemes with their fields under each, and the
- * word's own fields, then the sentence's fields under them all.
+ * A sentence as interlinear text, read only, in the rows Analyze has and in
+ * their order: a column per word, wrapping, with the word, its spellings, its
+ * own fields and its morphemes with their fields under each, then the
+ * sentence's fields. The rows are named once, at the start.
  *
  * `fields` is interlinearFields()'s. A row no word of the sentence fills is
- * left out, and so are the morphemes of a sentence nobody has divided. `dir`
- * is the document's direction. `matched` is matchedIn()'s: the words and
- * morphemes in it are highlighted, with the fields the search named.
+ * left out, and so are the morphemes of a sentence nobody has divided. `dir` is the document's direction. `matched` is
+ * matchedIn()'s: the words and morphemes in it are highlighted, with the
+ * fields the search named.
  */
 export const InterlinearSentence = memo(({ sentence, fields, dir, matched }) => {
   const words = sentence.tokens || [];
@@ -153,37 +170,54 @@ export const InterlinearSentence = memo(({ sentence, fields, dir, matched }) => 
   const filled = (names, on) => names.filter((n) => on.some((x) => x.annotations?.[n]?.value));
   const rows = {
     orthographies: fields.orthographies.filter((n) => words.some((w) => w.orthographies?.[n])),
+    wordFields: filled(fields.wordFields, words),
     morphemes: fields.morphemes && morphemes.some((m) => !m.virtual),
     morphFields: filled(fields.morphFields, morphemes),
-    wordFields: filled(fields.wordFields, words),
   };
   const translation = translationFieldOf(fields.translationFields, sentence.annotations);
   return (
-    <div dir={dir} className="flex min-w-0 flex-1 flex-col items-start gap-1 font-text">
-      <div className="flex max-w-full flex-wrap gap-x-4 gap-y-2 [overflow-wrap:anywhere]">
+    <div
+      dir={dir}
+      data-interlinear
+      className="grid min-w-0 flex-1 grid-cols-[4rem_minmax(0,1fr)] gap-x-2 gap-y-1 font-text sm:grid-cols-[6rem_minmax(0,1fr)]"
+    >
+      <div data-labels>
+        <Label>{t('Baseline')}</Label>
+        {[...rows.orthographies, ...rows.wordFields].map((name, i) => (
+          <Label key={i}>{name}</Label>
+        ))}
+        {rows.morphemes &&
+          [t('Morphemes'), ...rows.morphFields].map((name, i) => <Label key={i}>{name}</Label>)}
+      </div>
+      {/* A column wider than the block scrolls, as in Analyze: broken over two
+          lines it would put its rows out of line with the others'. */}
+      <div
+        data-words
+        className="flex flex-wrap gap-x-4 gap-y-3 overflow-x-auto overflow-y-hidden whitespace-nowrap ps-0.5 [scrollbar-width:thin]"
+      >
         {columnUnits(sentence.pieces).map((unit, i) =>
           unit.token ? (
             <Word key={unit.token.id} unit={unit} rows={rows} matched={matched} />
           ) : (
-            <span key={i} className={FORM}>
+            <span key={i} data-word className={FORM}>
               <Gaps pieces={unit.before} />
             </span>
           ),
         )}
       </div>
       {filled(fields.sentFields, [sentence]).map((name) => {
-        const { value } = sentence.annotations[name];
+        const value = sentence.annotations?.[name]?.value;
         return (
-          <p key={name} title={name} className="max-w-full text-sm text-muted-foreground">
-            {name === translation ? (
-              <bdi>‘{value}’</bdi>
-            ) : (
-              <>
-                <bdi className="font-sans text-xs">{name}: </bdi>
-                <bdi>{value}</bdi>
-              </>
-            )}
-          </p>
+          <Fragment key={name}>
+            <Label>{name}</Label>
+            <p
+              title={name}
+              data-field={name}
+              className="min-w-0 ps-0.5 text-sm leading-5 text-muted-foreground [overflow-wrap:anywhere]"
+            >
+              <bdi>{name === translation ? `‘${value}’` : value}</bdi>
+            </p>
+          </Fragment>
         );
       })}
     </div>
