@@ -1,5 +1,6 @@
 import PlaidClient, { ROLES } from '@larc-iu/plaid-client';
 import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
+import { countingTab } from '../../plaid-ui/e2e/writeDelay.js';
 import { createScratchProject, roleOf } from './fixtureProject.js';
 
 // Two people in one document. Ben changes a word, and Ana, whose page has
@@ -40,6 +41,13 @@ async function seed({ forms = false, media = false } = {}) {
     }
   }
   if (media) {
+    const { raw } = await stored();
+    const tl = raw.textLayers.find((l) => roleOf(l) === ROLES.BASELINE);
+    const segments = tl.tokenLayers.find((l) => roleOf(l) === ROLES.TIME_ALIGNMENT);
+    await client.tokens.create(segments.id, tl.text.id, 0, 3, undefined, {
+      timeBegin: 0,
+      timeEnd: 1,
+    });
     await client.documents.uploadMedia(
       documentId,
       new File([silence()], 'x.wav', { type: 'audio/wav' }),
@@ -88,9 +96,10 @@ const formsStored = async () => {
   return morphemes.map((m) => m.metadata?.form ?? body.slice(m.begin, m.end));
 };
 
+// `hold` holds the writes the page sends until the function it answers is
+// called.
 async function person(browser, tab) {
-  const ctx = await browser.newContext();
-  const page = await ctx.newPage();
+  const { ctx, page, hold } = await countingTab(browser);
   const reads = [];
   page.on('request', (r) => {
     if (r.method() === 'GET' && r.url().includes(`/documents/${documentId}?include-body=true`)) {
@@ -99,13 +108,17 @@ async function person(browser, tab) {
   });
   await seedAuth(page);
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=${tab}`);
-  await (tab === 'analyze' ? cell(page, 'gloss') : page.getByRole('button', { name: 'Edit text' }))
-    .first()
-    .waitFor();
+  const first = {
+    analyze: () => cell(page, 'gloss'),
+    baseline: () => page.getByRole('button', { name: 'Edit text' }),
+    media: () => rowText(page),
+  };
+  await first[tab]().first().waitFor();
   await page.waitForLoadState('networkidle');
-  return { ctx, page, reads };
+  return { ctx, page, reads, hold };
 }
 
+const rowText = (page) => page.getByRole('textbox', { name: 'Segment 1 text', exact: true });
 const cell = (page, what) =>
   page.locator(`.igt-field[data-cell-key="${what === 'form' ? `mf:${dos}` : `ma:${dos}:Gloss`}"]`);
 const settled = (page) =>
@@ -229,6 +242,98 @@ test('an edit of a gloss someone else changed is refused after an export', async
   await expect(cell(ana.page, 'gloss')).toHaveValue('two');
   await type(ana.page, 'gloss', 'two.ANA');
   await refusedFor(ana.page, 'two.ANA');
+  await ana.ctx.close();
+  await ben.ctx.close();
+});
+
+// The edits Ana makes while an earlier write of hers is still on its way, and
+// Ben changes the same gloss before it is answered (RV-TWO M1, M2).
+test('a gloss typed behind a Media row save that is made again is refused over the one someone else changed', async ({
+  browser,
+}) => {
+  await seed({ media: true });
+  const ana = await person(browser, 'media');
+  const ben = await person(browser, 'analyze');
+  const release = ana.hold();
+  await rowText(ana.page).click();
+  await ana.page.keyboard.press('End');
+  await ana.page.keyboard.type('x');
+  await ana.page.keyboard.press('Enter');
+  await goTo(ana.page, 'Analyze');
+  await type(ana.page, 'gloss', 'two.ANA');
+  await type(ben.page, 'gloss', 'two.BEN');
+  await expect.poll(glosses).toEqual(['two.BEN']);
+  release();
+  await refusedFor(ana.page, 'two.ANA');
+  await settled(ana.page);
+  expect((await stored()).body).toBe('unox dos tres');
+  expect(await glosses()).toEqual(['two.BEN']);
+  await ana.ctx.close();
+  await ben.ctx.close();
+});
+
+test('a gloss typed behind one the server refused with an error is refused over the one someone else changed', async ({
+  browser,
+}) => {
+  await seed();
+  const ana = await person(browser, 'analyze');
+  const ben = await person(browser, 'analyze');
+  const uno = (await stored()).morphemes.find((m) => m.begin === 0).id;
+  let answered = false;
+  let release;
+  const held = new Promise((r) => (release = r));
+  await ana.page.route(/\/api\/v1\/(spans|batch)/, async (route) => {
+    if (route.request().method() === 'GET') return route.continue();
+    await held;
+    if (answered) return route.continue();
+    answered = true;
+    return route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: '{"error":"boom"}',
+    });
+  });
+  await ana.page.locator(`.igt-field[data-cell-key="ma:${uno}:Gloss"]`).click();
+  await ana.page.keyboard.type('one.ANA');
+  await ana.page.keyboard.press('Tab');
+  await type(ana.page, 'gloss', 'two.ANA');
+  await type(ben.page, 'gloss', 'two.BEN');
+  await expect.poll(glosses).toEqual(['two.BEN']);
+  release();
+  await refusedFor(ana.page, 'two.ANA');
+  await settled(ana.page);
+  expect(await glosses()).toEqual(['two.BEN']);
+  await ana.ctx.close();
+  await ben.ctx.close();
+});
+
+test('a Baseline save that landed is said to be saved when the read after it fails', async ({
+  browser,
+}) => {
+  await seed();
+  const ana = await person(browser, 'baseline');
+  const ben = await person(browser, 'analyze');
+  await draft(ana.page, 'tres', ' fin');
+  await type(ben.page, 'gloss', 'two.BEN');
+  await expect.poll(glosses).toEqual(['two.BEN']);
+  let failed = 0;
+  await ana.page.route(/\/documents\/[^/]+\?include-body=true/, async (route) => {
+    if (failed) return route.continue();
+    failed += 1;
+    return route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: '{"error":"boom"}',
+    });
+  });
+  await save(ana.page);
+  const toasts = ana.page.locator('[data-sonner-toast]');
+  await expect(toasts.filter({ hasText: 'Baseline text saved' })).toBeVisible();
+  await expect(toasts.filter({ hasText: 'Failed' })).toHaveCount(0);
+  expect(failed).toBe(1);
+  expect((await stored()).body).toBe('uno dos tres fin');
+  await goTo(ana.page, 'Analyze');
+  await expect(cell(ana.page, 'gloss')).toHaveValue('two.BEN');
   await ana.ctx.close();
   await ben.ctx.close();
 });
