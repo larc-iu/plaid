@@ -10,7 +10,7 @@ import {
   planReanalyze,
   planRespell,
 } from './bulkRunner.js';
-import { buildReplacer } from './bulkPlan.js';
+import { buildChange, buildReplacer } from './bulkPlan.js';
 import { openPrecedent } from '@/domain/precedentCache.js';
 import { buildRawDoc, makeFakeClient } from '@/domain/test-helpers.js';
 import { getIgtLayerInfo } from '@/domain/layerInfo.js';
@@ -310,27 +310,88 @@ describe('the previews read what they need', () => {
     expect(client.reads.map((r) => r.layers)).toEqual([substrate, substrate]);
   });
 
-  it('a field replace reads its one field too', async () => {
+  // A project the pattern language reads, and the documents it matches in.
+  const patternClient = (results) => {
     const client = readClient();
-    const target = { kind: 'span', layerId: 'msl-0', scope: 'morpheme', field: 'Gloss' };
-    await planField(client, project(), target, {
-      find: 'x',
-      matchType: 'exact',
-      apply: replace.apply,
-    });
-    expect(client.reads[0].layers).toEqual([...substrate, 'msl-0'].sort());
-    const forms = readClient();
-    await planField(
-      forms,
-      project(),
-      { kind: 'morpheme', layerId: 'morphL' },
-      {
-        find: 'x',
-        matchType: 'exact',
-        apply: replace.apply,
+    const queries = [];
+    return Object.assign(client, {
+      queries,
+      server: { limits: async () => ({}) },
+      projects: {
+        listDocuments: async () =>
+          ['d1', 'd2'].map((id) => ({ id, version: buildRawDoc().version })),
       },
-    );
-    expect(forms.reads[0].layers).toEqual(substrate);
+      query: async (q) => {
+        queries.push(q);
+        return { results, truncated: false };
+      },
+    });
+  };
+  const change = buildChange({ action: 'replace', find: 'x', matchType: 'exact', repl: 'y' });
+  const GLOSS = { kind: 'span', layerId: 'msl-0', scope: 'morpheme', field: 'Gloss' };
+
+  it('a field replace reads its field and the ones its pattern reads, and queries once', async () => {
+    const client = patternClient([
+      ['d1', 'm-1'],
+      ['d1', 'm-1'],
+      ['d2', 'm-1'],
+    ]);
+    const p = project();
+    const info = getIgtLayerInfo(p);
+    const [pos] = info.spanLayers.word;
+    await planField(client, p, info, {
+      pattern: `w[${pos.name}="v"]{ m[]@a }`,
+      name: 'a',
+      target: GLOSS,
+      change,
+    });
+    expect(client.queries).toHaveLength(1);
+    expect(client.reads.map((r) => r.id).sort()).toEqual(['d1', 'd2']);
+    expect(client.reads[0].layers).toEqual([...substrate, 'msl-0', pos.id].sort());
+  });
+
+  it('a change of morpheme forms reads no field its pattern does not', async () => {
+    const client = patternClient([['d1', 'm-1']]);
+    const p = project();
+    await planField(client, p, getIgtLayerInfo(p), {
+      pattern: 'm[form="x"]',
+      name: null,
+      target: { kind: 'morpheme', layerId: 'morphL' },
+      change,
+    });
+    expect(client.reads[0].layers).toEqual(substrate);
+  });
+
+  // The pattern is answered first and the documents are read after it, so one
+  // saved in between holds matches the pattern may no longer make.
+  it('a document saved while the preview was reading refuses the preview', async () => {
+    const client = patternClient([['d1', 'm-1']]);
+    const p = project();
+    const read = client.documents.get;
+    client.documents.get = async (...a) => ({ ...(await read(...a)), version: 99 });
+    await expect(
+      planField(client, p, getIgtLayerInfo(p), {
+        pattern: 'm[]',
+        name: null,
+        target: GLOSS,
+        change,
+      }),
+    ).rejects.toThrow('A document changed during the preview. Preview again.');
+  });
+
+  it('a pattern with more matches than core answers with reads no document', async () => {
+    const client = patternClient([['d1', 'm-1']]);
+    client.query = async () => ({ results: [['d1', 'm-1']], truncated: true });
+    const p = project();
+    await expect(
+      planField(client, p, getIgtLayerInfo(p), {
+        pattern: 'm[]',
+        name: null,
+        target: GLOSS,
+        change,
+      }),
+    ).rejects.toThrow('Over 100,000 matches. Narrow the pattern.');
+    expect(client.reads).toEqual([]);
   });
 
   it('a merge counts the links, as the server counts the ones it moves, and reads no document', async () => {

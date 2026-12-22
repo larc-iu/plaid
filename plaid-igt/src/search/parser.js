@@ -7,7 +7,8 @@
 //   Search  { seq, where: Where[], output: null | { keys: Key[], at } }
 //   Seq     { items: Item[], at }
 //   Item    { kind: 'unit', unit: 's'|'w'|'m', cond: Cond|null, parts: Seq[]|null,
-//             quant: Quant|null, name: string|null, nameAt, absent, loose, at }
+//             quant: Quant|null, name: string|null, nameAt, absent, loose, at,
+//             start, end }    where it stands in the pattern, its name left out
 //           { kind: 'group', alts: Seq[], quant, absent, loose, at }
 //           { kind: 'first' } | { kind: 'last' }              ^ and $
 //           `absent` is a ! in front, `loose` a .. before it
@@ -308,7 +309,7 @@ export function parse(src) {
       if (at('@')) fail(t('A name goes on a unit inside the parentheses, not on the parentheses'));
       return { kind: 'group', alts, quant, absent, at: from };
     }
-    const unit = next().value;
+    const { value: unit, start } = next();
     let cond = null;
     if (at('[')) {
       const open = next();
@@ -349,6 +350,7 @@ export function parse(src) {
       next();
     }
     const quant = quantifier();
+    const { end } = tokens[pos - 1];
     let name = null;
     let nameAt = null;
     if (at('@')) {
@@ -359,7 +361,20 @@ export function parse(src) {
       name = tok.value;
       nameAt = place(tok);
     }
-    return { kind: 'unit', unit, cond, parts, partsAt, quant, name, nameAt, absent, at: from };
+    return {
+      kind: 'unit',
+      unit,
+      cond,
+      parts,
+      partsAt,
+      quant,
+      name,
+      nameAt,
+      absent,
+      at: from,
+      start,
+      end,
+    };
   }
 
   function quantifier() {

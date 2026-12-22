@@ -42,9 +42,10 @@ import {
   storedLedger,
 } from '../../../plaid-ui/src/test/stampLedger.js';
 import { IgtDocument } from './IgtDocument.js';
-import { buildRawDoc, makeIgtDoc, resetIds } from './test-helpers.js';
+import { buildRawDoc, everyTokenId, makeIgtDoc, resetIds } from './test-helpers.js';
 import { PROVENANCE_KEYS, writerPolicy } from '../../../plaid-client-js/src/provenance.js';
 import {
+  buildChange,
   buildReplacer,
   collectFieldRows,
   collectRespellRows,
@@ -709,11 +710,32 @@ const BULK = {
           rows: collectFieldRows(
             doc,
             { kind: 'span', scope: 'word', field: 'POS', layerId: posLayer(doc) },
-            buildReplacer('N', 'exact', 'NOUN').apply,
+            buildChange({ action: 'replace', find: 'N', matchType: 'exact', repl: 'NOUN' }),
+            everyTokenId(doc),
           ),
           versions: { [doc.id]: doc.version },
         },
         { writer, label: 'Replace' },
+      ),
+    writes: ['p-2'],
+    contributor: C,
+    verifier: PLAIN,
+  },
+  // A value set over one held and on words that have none.
+  set: {
+    run: (client, doc, writer) =>
+      applyField(
+        client,
+        {
+          rows: collectFieldRows(
+            doc,
+            { kind: 'span', scope: 'word', field: 'POS', layerId: posLayer(doc) },
+            buildChange({ action: 'set', value: 'ADJ' }),
+            new Set(['w-2', 'w-5']),
+          ),
+          versions: { [doc.id]: doc.version },
+        },
+        { writer, action: 'set', label: 'Set POS' },
       ),
     writes: ['p-2'],
     contributor: C,

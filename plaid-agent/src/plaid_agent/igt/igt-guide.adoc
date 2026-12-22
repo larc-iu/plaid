@@ -1190,7 +1190,7 @@ You describe the change, preview every place it would touch, tick the ones you m
 There are five operations:
 
 * **Respell words**: change the spelling of a word everywhere it occurs, keeping its morphemes, glosses, links, and other annotations. Optionally respell the same string inside morpheme forms and lexicon entry forms too.
-* **Replace in a field**: find and replace across one field's values, as plain text or a regular expression, or across morpheme forms.
+* **Replace in a field**: replace, set, or clear the values of one field, or morpheme forms, wherever a search pattern matches (see <<_replace_in_a_field>>).
 * **Re-analyze a word**: give every occurrence of a word the same analysis, chosen from the analyses it already has in the project.
 * **Merge lexicon entries**: fold duplicate entries into one, moving every link and reference to the survivor.
 * **Update from a spreadsheet**: write the values of a downloaded hits file back to its words, morphemes, or sentences.
@@ -1203,13 +1203,59 @@ Some changes are skipped:
 * One that would leave a word, a morpheme form, or an entry empty.
 * One a closed tagset refuses.
 * A word whose new spelling the **Respell** box in Analyze would refuse.
-* A place that changed after the preview. The message after **Apply** says how many.
+* A place that changed after the preview. The message after **Apply** says how many. In **Replace in a field**, this is any match whose sentence reads differently where the pattern looks.
 
 A long preview is paged, and a document's heading ticks every match in that document.
 When **Apply** stops partway, the message says what was written, and **Apply** again writes the rest.
 
 Respelling a lexicon entry and merging entries need a maintainer of the project the entry's vocabulary belongs to.
 Entries of any other vocabulary are listed and left as they are, as *maintainers only*, or as *read only* when its project is one you cannot open.
+
+== Replace in a field
+
+A search pattern finds the places, and one field of them changes.
+The pattern is the one the **Search** tab reads (see <<_ref_search_patterns>>), and a pattern run in **Search** is there on opening **Bulk Edit**.
+The form above the box writes a pattern for one text in one place with **Write pattern**.
+
+A pattern can match several words and morphemes at once, so the one to change is given a name, such as `+@a+`:
+
+[cols="3,2",options="header"]
+|===
+| Pattern | Change
+
+| `+m[gloss=/PERF/]+`
+| `PERF` to `PFV` in every gloss that has it. A pattern of a single item needs no name.
+
+| `+w[pos="v"]{ m[gloss=/PERF/]@a }+`
+| the same, only in words tagged `v`
+
+| `+w{ m[pos="v"] m[form="bə" & gloss="-ADV"]@a }+`
+| the gloss of `bə` set to `-NMZ`, only directly after a verb
+
+| `+w[pos="n"]{ m[form="nə" & !gloss]@a }+`
+| a gloss given to every `nə` on a noun that has none
+|===
+
+When a pattern has several items and no name, **Name the item to change** lists them, and a click writes the name.
+When it has several names, choose one under **Item to change**.
+An item that is repeated or absent cannot be changed.
+
+**Field** lists the fields of that sentence, word, or morpheme, and **Morpheme form** for a morpheme.
+There are three changes:
+
+* **Replace text** changes the part of the value that **Find** matches. A value it does not match stays as it is.
+* **Set the whole value** writes the same value everywhere, also where there was none. A word nobody has analyzed has no morphemes for a pattern to find, so a change of a morpheme field leaves it as it is.
+* **Clear the value** removes the value. A morpheme form cannot be cleared.
+
+**Preview** runs the pattern and lists each value now and after.
+**Apply** writes the ticked ones and does not search again, so nothing outside the preview changes.
+A match that keeps its value is counted and not listed, and so is a morpheme on an ignored token.
+Editing the pattern or the change drops the preview, and **Apply** needs a new one.
+A value outside a closed tagset is marked with the reason and cannot be ticked.
+A pattern with over 100,000 matches is refused, and has to be narrowed.
+
+Values are written as ones you typed would be.
+An **Apply** is one entry in the history of each document it changed, and **Undo** there takes it back in that document only.
 
 == Update from a spreadsheet
 
@@ -3255,7 +3301,7 @@ Units together:
   A sequence in parentheses is repeated at most 4 times: `( m[] m[] ){1,4}`.
 
 | `m[]@a`
-| A name, for `where` and `count by`. On a repeated unit it is the first of them.
+| A name, for `where` and `count by`, and for the item Bulk Edit changes. On a repeated unit it is the first of them.
 |===
 
 After the units:

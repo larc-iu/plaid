@@ -15,8 +15,10 @@ const EDITOR_STYLE = {
 };
 
 /** The search pattern, its Run button, and what is wrong with it. `error` is
- * { message } and, for one in the pattern, { line, col, sourceLine }. */
-export const PatternBox = ({ value, onChange, onRun, busy, error }) => (
+ * { message } and, for one in the pattern, { line, col, sourceLine }. With
+ * `hint`, the pattern is part of a larger form that has its own button: the
+ * hint says what Ctrl/Cmd+Enter does, and there is no Run button. */
+export const PatternBox = ({ value, onChange, onRun, busy, error, hint = null }) => (
   <div className="flex flex-col gap-2">
     <label htmlFor="search-pattern" className="text-sm font-medium">
       {t('Pattern')}
@@ -43,10 +45,12 @@ export const PatternBox = ({ value, onChange, onRun, busy, error }) => (
       />
     </div>
     <div className="flex items-center gap-3">
-      <Button onClick={onRun} disabled={busy || !value.trim()}>
-        {busy ? t('Searching…') : t('Run pattern')}
-      </Button>
-      <span className="text-xs text-muted-foreground">{t('Ctrl/Cmd+Enter to run')}</span>
+      {!hint && (
+        <Button onClick={onRun} disabled={busy || !value.trim()}>
+          {busy ? t('Searching…') : t('Run pattern')}
+        </Button>
+      )}
+      <span className="text-xs text-muted-foreground">{hint ?? t('Ctrl/Cmd+Enter to run')}</span>
     </div>
     {error && <PatternError error={error} />}
   </div>

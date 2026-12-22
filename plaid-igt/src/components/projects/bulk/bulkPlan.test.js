@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { IgtDocument } from '../../../domain/IgtDocument.js';
-import { buildRawDoc, makeFakeClient } from '../../../domain/test-helpers.js';
+import { buildRawDoc, everyTokenId, makeFakeClient } from '../../../domain/test-helpers.js';
 import {
   buildReplacer,
   collectRespellRows,
@@ -8,7 +8,9 @@ import {
   collectLexiconRows,
   chainText,
   respellOps,
+  buildChange,
   collectFieldRows,
+  countHidden,
   collectOccurrenceRows,
   tallyCandidates,
   analysisLabel,
@@ -221,6 +223,10 @@ describe('collectRespellRows / respellOps', () => {
   });
 });
 
+// A replace of every value the pattern can have found.
+const fieldRows = (doc, target, apply) =>
+  collectFieldRows(doc, target, { action: 'replace', apply }, everyTokenId(doc));
+
 describe('collectFieldRows', () => {
   const raw = buildRawDoc({ body: 'the cat' });
   raw.textLayers[0].tokenLayers[1].spanLayers[0].spans = [
@@ -238,14 +244,14 @@ describe('collectFieldRows', () => {
 
   it('word-scoped spans', () => {
     const { apply } = buildReplacer('NOUN', 'exact', 'N');
-    const rows = collectFieldRows(doc, { kind: 'span', scope: 'word', field: 'POS' }, apply);
+    const rows = fieldRows(doc, { kind: 'span', scope: 'word', field: 'POS' }, apply);
     expect(rows.map((r) => [r.id, r.old, r.new, r.word])).toEqual([['sp-2', 'NOUN', 'N', 'cat']]);
     expect(rows[0].marks).toEqual([{ begin: 4, end: 7 }]);
   });
 
   it('morpheme-scoped spans', () => {
     const { apply } = buildReplacer('NOUN', 'contains', 'N');
-    const rows = collectFieldRows(doc, { kind: 'span', scope: 'morpheme', field: 'Gloss' }, apply);
+    const rows = fieldRows(doc, { kind: 'span', scope: 'morpheme', field: 'Gloss' }, apply);
     expect(rows.map((r) => [r.id, r.old, r.new, r.word, r.morpheme])).toEqual([
       ['sp-3', 'cat.NOUN', 'cat.N', 'cat', 'cat'],
     ]);
@@ -253,11 +259,7 @@ describe('collectFieldRows', () => {
 
   it('sentence-scoped spans have no token marks', () => {
     const { apply } = buildReplacer('cat', 'contains', 'dog');
-    const rows = collectFieldRows(
-      doc,
-      { kind: 'span', scope: 'sentence', field: 'Translation' },
-      apply,
-    );
+    const rows = fieldRows(doc, { kind: 'span', scope: 'sentence', field: 'Translation' }, apply);
     expect(rows.map((r) => [r.id, r.old, r.new])).toEqual([['sp-4', 'The cat.', 'The dog.']]);
     expect(rows[0].marks).toEqual([]);
   });
@@ -267,7 +269,7 @@ describe('collectFieldRows', () => {
   // word's and changes through Respell words.
   it('morpheme forms: own forms are written, one spelled as its word is listed and barred', () => {
     const { apply } = buildReplacer('t', 'contains', 'd');
-    const rows = collectFieldRows(doc, { kind: 'morpheme' }, apply);
+    const rows = fieldRows(doc, { kind: 'morpheme' }, apply);
     // m-1 (under "the") has no own form: it shows its word's spelling.
     expect(rows.map((r) => [r.id, r.kind, r.old, r.new, r.invalid ?? null])).toEqual([
       ['m-1', 'morphForm', 'the', 'dhe', 'formless'],
@@ -281,7 +283,76 @@ describe('collectFieldRows', () => {
     const bare = new IgtDocument({ raw, client: makeFakeClient() });
     expect(bare.sentences[0].tokens[0].morphemes.map((m) => !!m.virtual)).toEqual([true]);
     const { apply } = buildReplacer('t', 'contains', 'd');
-    expect(collectFieldRows(bare, { kind: 'morpheme' }, apply)).toEqual([]);
+    expect(fieldRows(bare, { kind: 'morpheme' }, apply)).toEqual([]);
+  });
+});
+
+describe('collectFieldRows: only the matches, set and clear', () => {
+  const raw = buildRawDoc({ body: 'the cat' });
+  const [sentL, wordL, morphL] = raw.textLayers[0].tokenLayers;
+  wordL.spanLayers[0].spans = [{ id: 'sp-1', tokens: ['w-1'], value: 'DET' }];
+  morphL.spanLayers[0].spans = [
+    { id: 'sp-2', tokens: ['m-1'], value: 'the' },
+    { id: 'sp-3', tokens: ['m-2'], value: 'the' },
+  ];
+  morphL.tokens[1].metadata = { form: 'cat' };
+  const doc = new IgtDocument({ raw, client: makeFakeClient() });
+  const POS = { kind: 'span', scope: 'word', field: 'POS', layerId: wordL.spanLayers[0].id };
+  const GLOSS = {
+    kind: 'span',
+    scope: 'morpheme',
+    field: 'Gloss',
+    layerId: morphL.spanLayers[0].id,
+  };
+  const rows = (target, change, ids) =>
+    collectFieldRows(doc, target, buildChange(change), new Set(ids)).map((r) => [
+      r.id,
+      r.kind,
+      r.old,
+      r.new,
+      r.invalid ?? null,
+    ]);
+
+  it('changes nothing the pattern did not match, whatever its value', () => {
+    const change = { action: 'replace', find: 'the', matchType: 'exact', repl: 'DEF' };
+    expect(rows(GLOSS, change, ['m-2'])).toEqual([['sp-3', 'span', 'the', 'DEF', null]]);
+    expect(rows(GLOSS, change, [])).toEqual([]);
+  });
+
+  it('sets a value over the one held, and on a word that has none', () => {
+    const change = { action: 'set', value: 'N' };
+    expect(rows(POS, change, ['w-1', 'w-2'])).toEqual([
+      ['sp-1', 'span', 'DET', 'N', null],
+      ['w-2', 'create', '', 'N', null],
+    ]);
+    const created = collectFieldRows(doc, POS, buildChange(change), new Set(['w-2']))[0];
+    expect(created).toMatchObject({ layerId: POS.layerId, word: 'cat' });
+  });
+
+  it('leaves out a value that is already the one set', () => {
+    expect(rows(POS, { action: 'set', value: 'DET' }, ['w-1'])).toEqual([]);
+  });
+
+  it('sets nothing where the new value is blank', () => {
+    expect(rows(POS, { action: 'set', value: '  ' }, ['w-1', 'w-2'])).toEqual([]);
+  });
+
+  it('clears a value, and does nothing where there is none', () => {
+    expect(rows(POS, { action: 'clear' }, ['w-1', 'w-2'])).toEqual([
+      ['sp-1', 'span', 'DET', '', null],
+    ]);
+  });
+
+  it('gives a morpheme with no form of its own the form set, as typing one does', () => {
+    expect(rows({ kind: 'morpheme' }, { action: 'set', value: 'ka' }, ['m-1', 'm-2'])).toEqual([
+      ['m-1', 'morphForm', 'the', 'ka', null],
+      ['m-2', 'morphForm', 'cat', 'ka', null],
+    ]);
+  });
+
+  it('counts the matches the document does not show', () => {
+    expect(countHidden(doc, new Set(['w-1', 'gone']))).toBe(1);
+    expect(sentL.tokens).toHaveLength(1);
   });
 });
 
@@ -316,7 +387,7 @@ describe('collectFieldRows: how a new gloss is read', () => {
 
   it("reads a suffix's new gloss as an affix's, so a mixed tagset holds it to the list", () => {
     const { apply } = buildReplacer('PFV', 'contains', 'pfv');
-    const rows = collectFieldRows(doc, { kind: 'span', scope: 'morpheme', field: 'Gloss' }, apply);
+    const rows = fieldRows(doc, { kind: 'span', scope: 'morpheme', field: 'Gloss' }, apply);
     expect(rows.map((r) => [r.id, r.new, r.reading])).toEqual([
       ['sp-2', 'sbj:3.pfv', { bound: true, beside: [] }],
     ]);
@@ -326,7 +397,7 @@ describe('collectFieldRows: how a new gloss is read', () => {
 
   it("reads a stem's new gloss with the word's other stems as the replace leaves them", () => {
     const { apply } = buildReplacer('pass.PST', 'exact', 'top.PL');
-    const rows = collectFieldRows(doc, { kind: 'span', scope: 'morpheme', field: 'Gloss' }, apply);
+    const rows = fieldRows(doc, { kind: 'span', scope: 'morpheme', field: 'Gloss' }, apply);
     expect(rows.map((r) => [r.id, r.reading])).toEqual([['sp-1', { bound: false, beside: [] }]]);
   });
 });

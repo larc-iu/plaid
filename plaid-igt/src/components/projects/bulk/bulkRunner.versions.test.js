@@ -32,7 +32,7 @@ function serverAndClient(versions, vocabs = {}) {
       const op = (kind) => (arg0, arg1) => ops.push({ kind, arg0, arg1 });
       await fn({
         texts: { update: op('texts.update') },
-        spans: { bulkUpdate: op('spans.bulkUpdate') },
+        spans: { bulkCreate: op('spans.bulkCreate'), bulkUpdate: op('spans.bulkUpdate') },
         tokens: { bulkUpdate: op('tokens.bulkUpdate') },
       });
       const doc = client.strictModeDocumentId;
@@ -162,6 +162,34 @@ describe('Replace in a field checks the version the preview read', () => {
     expect(server.batches[0].ops.map((o) => o.kind)).toEqual([
       'spans.bulkUpdate',
       'tokens.bulkUpdate',
+    ]);
+  });
+
+  it('a value on a word that has none is created in the same versioned batch, as a set', async () => {
+    const { server, client } = serverAndClient({ a: 1 });
+    const out = await applyField(
+      client,
+      {
+        rows: [
+          spanRow('a', 's1', 'CAT', 'N'),
+          { docId: 'a', id: 'w1', kind: 'create', layerId: 'L', old: '', new: 'N' },
+        ],
+        versions: { a: 1 },
+      },
+      { writer: writerPolicy('ann@x.com'), action: 'set', label: 'Set POS to “N”' },
+    );
+    expect(out).toEqual({ changed: 2, skipped: 0 });
+    expect(server.batches).toHaveLength(1);
+    const [, create] = server.batches[0].ops;
+    expect(create.kind).toBe('spans.bulkCreate');
+    expect(create.arg0).toEqual([
+      {
+        id: expect.any(String),
+        spanLayerId: 'L',
+        tokens: ['w1'],
+        value: 'N',
+        metadata: { prov: 'contributed', provSource: 'user:ann@x.com' },
+      },
     ]);
   });
 

@@ -17,6 +17,7 @@ import { fieldsOutOfForce, igtFields } from '@/domain/igtConstraints';
 import { putRulesInForce } from '../settings/putRulesInForce.js';
 import { ZERO_MORPH, looksLikeZeroMorph } from '@/domain/zeroMorph';
 import { metadataHitsQuery, searchDomains, writtenFormsQuery } from '../search/searchQueries.js';
+import { simplePattern } from '@/search/index.js';
 import { runHitsSearch } from '../search/searchRunner.js';
 import { listedCount, locateFailing } from './locateFailing.js';
 import { findDoubles } from '@/domain/doubles';
@@ -57,11 +58,18 @@ const locateMetadata = async (client, projectId, field, value) => {
 // Only an annotation field or a morpheme form can be replaced in Bulk Edit.
 const bulkFixable = (domain) => domain?.kind === 'span' || domain?.kind === 'morpheme';
 
-// Bulk Edit's field replace, filled in for one row: the field (or the morpheme
-// form), the value matched whole, and a replacement when the row has one.
+// Bulk Edit's field replace, filled in for one row: the pattern that finds the
+// value, the field (or the morpheme form), the value matched whole, and a
+// replacement when the row has one.
 const bulkFixHref = (projectId, domain, value, replacement = '') => {
-  const p = new URLSearchParams({ tab: 'bulk', op: 'field', in: domain.id, q: value });
-  p.set('match', 'exact');
+  const p = new URLSearchParams({
+    tab: 'bulk',
+    op: 'field',
+    q: simplePattern({ text: value, matchType: 'exact', domain }),
+    in: domain.id,
+    find: value,
+    match: 'exact',
+  });
   if (replacement) p.set('repl', replacement);
   return `/projects/${projectId}?${p}`;
 };

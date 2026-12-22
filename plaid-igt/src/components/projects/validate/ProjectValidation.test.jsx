@@ -225,8 +225,9 @@ describe('the scan', () => {
     expect(links).toContainEqual({
       tab: 'bulk',
       op: 'field',
+      q: 'm[form="0"]',
       in: 'morphemes',
-      q: '0',
+      find: '0',
       match: 'exact',
       repl: '\u2205',
     });
@@ -392,8 +393,9 @@ describe('what it offers to do about a violation', () => {
     expect(Object.fromEntries(params)).toEqual({
       tab: 'bulk',
       op: 'field',
+      q: 'm[Gloss="1SG.ABL"]',
       in: 'span:msl-0',
-      q: '1SG.ABL',
+      find: '1SG.ABL',
       match: 'exact',
     });
     await unmount();

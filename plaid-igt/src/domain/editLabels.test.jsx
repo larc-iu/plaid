@@ -22,8 +22,10 @@ const ISOLATES = /[\u2066-\u2069]/;
 describe('the History labels Bulk Edit and Replace save', () => {
   const labels = [
     [respellLabel(AR, AR2), [AR, AR2]],
-    [fieldApplyLabel(AR, AR2, 'Gloss'), [AR, AR2]],
-    [fieldApplyLabel(AR, '', 'Gloss'), [AR]],
+    [fieldApplyLabel({ action: 'replace', find: AR, repl: AR2 }, 'Gloss'), [AR, AR2]],
+    [fieldApplyLabel({ action: 'replace', find: AR, repl: '' }, 'Gloss'), [AR]],
+    [fieldApplyLabel({ action: 'set', value: AR2 }, 'Gloss'), [AR2]],
+    [fieldApplyLabel({ action: 'clear' }, 'Gloss'), []],
     [
       replaceLabel({ filling: false, find: AR, repl: AR2, field: 'Gloss', vocabularyName: 'Lex' }),
       [AR, AR2],
@@ -40,9 +42,23 @@ describe('the History labels Bulk Edit and Replace save', () => {
       `Respell “${AR}” → “${AR2}”`,
       `Replace “${AR}” → “${AR2}” in Gloss`,
       `Clear “${AR}” in Gloss`,
+      `Set Gloss to “${AR2}”`,
+      'Clear Gloss',
       `Replace “${AR}” → “${AR2}” in Gloss of Lex`,
       `Set Gloss to “${AR2}” where empty in Lex`,
     ]);
+  });
+
+  it('cut each text of a field change at 40 characters, as a cell edit is cut', () => {
+    const kept = '\u{10400}'.repeat(40);
+    const long = `${kept}x`;
+    const label = (change) => fieldApplyLabel(change, 'Gloss');
+    expect(label({ action: 'set', value: kept })).toBe(`Set Gloss to “${kept}”`);
+    expect(label({ action: 'set', value: long })).toBe(`Set Gloss to “${kept}…”`);
+    expect(label({ action: 'replace', find: long, repl: long })).toBe(
+      `Replace “${kept}…” → “${kept}…” in Gloss`,
+    );
+    expect(label({ action: 'replace', find: long, repl: '' })).toBe(`Clear “${kept}…” in Gloss`);
   });
 
   it('are drawn in History with each value in a <bdi>, the text the stored label', async () => {

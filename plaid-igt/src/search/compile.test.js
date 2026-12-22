@@ -38,8 +38,9 @@ describe('an exact value', () => {
   });
 });
 
-// Core answers 500 to a statement of more than 64 tables, or of a condition
-// a thousand deep, so a pattern that would write one is refused.
+// Core refuses a statement of more than 64 tables, or of a condition a thousand
+// deep. A pattern that would write one is refused here first, at its place in
+// the pattern and in the reader's language.
 describe('a pattern too large for the server', () => {
   const run = (n) => Array.from({ length: n }, () => 'w[]').join(' ');
   const many = (n, op) => Array.from({ length: n }, (_, i) => `pos!="x${i}"`).join(op);

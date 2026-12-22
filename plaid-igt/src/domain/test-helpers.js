@@ -232,6 +232,19 @@ const writeAnswers = (opts) => ({
   ),
 });
 
+/** The id of every stored sentence, word and morpheme of a document, as a
+ * pattern that matches everything finds them. */
+export const everyTokenId = (doc) =>
+  new Set(
+    doc.sentences.flatMap((s) => [
+      s.id,
+      ...s.tokens.flatMap((w) => [
+        w.id,
+        ...(w.morphemes || []).filter((m) => !m.virtual).map((m) => m.id),
+      ]),
+    ]),
+  );
+
 export function makeFakeClient(opts = {}) {
   const writes = writeAnswers(opts);
   const project = () => opts.project ?? { id: 'proj-1', vocabs: [] };

@@ -27,6 +27,22 @@ export async function findResults(client, plan, documentIds) {
 }
 
 /**
+ * What a plan for a change is to change: { byDoc, truncated }, `byDoc` a map
+ * from document id to the ids of its matched tokens, each once. `truncated`
+ * when core answers with only a part of them.
+ */
+export async function findTargets(client, plan) {
+  const { results, truncated } = await client.query(plan.targets());
+  const byDoc = new Map();
+  for (const [doc, id] of results) {
+    const key = String(doc);
+    if (!byDoc.has(key)) byDoc.set(key, new Set());
+    byDoc.get(key).add(String(id));
+  }
+  return { byDoc, truncated: Boolean(truncated) };
+}
+
+/**
  * The rows of `count by`: { keys, rows: [{ values: [...], count }], truncated }.
  * A key's value is its text, an entry's its id, and a document's { id, name }.
  */
