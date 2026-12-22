@@ -4,9 +4,9 @@
   Structure: tables go in `:from` as a comma-join and every condition goes in a
   single AND-ed `:where` (SQLite/Postgres plan this identically to explicit INNER
   JOINs, and it keeps the compiler from juggling ON-clause placement). The one
-  exceptions are a FROM that a `related*` closure leads and one whose parts are
-  told by regexes alone: their tables are held in join order by CROSS JOIN (see
-  from-clause).
+  exceptions are a FROM that a `related*` closure leads, one whose parts are
+  told by regexes alone and one of tokens side by side in a container: their
+  tables are held in join order by CROSS JOIN (see from-clause).
 
   Three passes:
     A. scan entity clauses -> per-var constraints (layer-ids, value, doc, begin/end)
@@ -80,9 +80,11 @@
          :drive nil
          ;; span vars whose exact value no index may serve (plaid.sql.query.lead)
          :held #{}
-         ;; the parts to read in turn (plaid.sql.query.lead/regex-parts), and
-         ;; the token var each `covers` junction alias belongs to
+         ;; the parts to read in turn (plaid.sql.query.lead/regex-parts and
+         ;; bare-parts), and the token var each `covers` junction alias belongs to
          :parts nil
+         ;; whether a contained token is reached by its `begin` alone (bare-parts)
+         :by-begin? false
          :junction-token {}
          :scoped #{}}))   ; entity vars that have received a scope predicate
 
@@ -605,15 +607,18 @@
   without it the way from a container to the tokens inside it reads every
   token of the document from the container on: 6 s for the sentences without a
   given gloss on 22,500 words, 0.2 s with it. Left out where `unhinted?`
-  (`plaid.sql.query.lead/unhinted-not?`)."
-  [child parent unhinted?]
+  (`plaid.sql.query.lead/unhinted-not?`).
+
+  Where `by-begin?` (`plaid.sql.query.lead/bare-parts`) the last bound is
+  written `+child.end_`, which no index serves and which changes no row."
+  [child parent unhinted? & [by-begin?]]
   (cond-> [:and
            [:<> (col child :id) (col parent :id)]
            [:= (col child :text_id) (col parent :text_id)]
            [:= (col child :document_id) (col parent :document_id)]
            [:<= (col parent :begin) (col child :begin)]]
     (not unhinted?) (conj [:<= (col child :begin) (col parent :end_)])
-    true (conj [:<= (col child :end_) (col parent :end_)])))
+    true (conj [:<= (cond->> (col child :end_) by-begin? (conj [:+])) (col parent :end_)])))
 
 (defn- successor-subquery
   "Correlated subquery returning the id of the token immediately after `t1` in
@@ -873,9 +878,9 @@
   "The FROM of state `st`: a comma join, or, when a `related*` closure leads
   it, that closure first and every other table after it in `join-order`, held
   there by CROSS JOIN, which SQLite never reorders. Where `:parts` are to be
-  read in turn, all outside the parts (their container and the spans over it)
-  is a comma join, and each part's token, junctions, spans and text follow by
-  CROSS JOIN."
+  read in turn, all outside the parts (their container, the spans over it and
+  its document) is a comma join, and each part's token, junctions, spans and
+  text follow by CROSS JOIN."
   [st]
   (let [{:keys [from where drive parts var->alias junction-token token-text]} @st
         crossed (fn [es] (vec (mapcat (fn [e] [:cross-join [e]]) es)))]
@@ -914,7 +919,7 @@
       :precedes* (let [t1 (av a) t2 (av b)]
                    (add-where! st (precedes*-pred t1 t2)))
       :within    (let [c (av a) p (av b)]
-                   (add-where! st (within-pred c p (:unhinted? @st))))
+                   (add-where! st (within-pred c p (:unhinted? @st) (:by-begin? @st))))
       (:first-in :last-in)
       (let [t (av a) cont (av b)]
         (add-where! st (within-pred t cont (:unhinted? @st)))
@@ -1110,6 +1115,7 @@
         unhinted? (lead/unhinted-not? inner bound (:value-rows @outer-st))
         sub-st (atom (assoc @outer-st :from [] :where [] :scoped #{}
                             :drive nil :parts nil :outside outer-vars :clauses inner :unhinted? unhinted?
+                            :by-begin? (boolean (and (not unhinted?) (lead/bare-parts inner bound)))
                             :held (if unhinted? #{} (lead/held-spans inner bound (constantly nil)))))]
     ;; existential (inner-only) vars get a table + scope here; correlated (outer)
     ;; vars are already in var->alias, so ensure-var! no-ops for them. (A nested
@@ -1633,9 +1639,11 @@
         ;; validate already inferred + attached the var-kinds; reuse it (fall back
         ;; to re-inferring if a caller hands us an AST that skipped validate).
         kinds (or (::ast/var-kinds resolved) (clauses/infer-kinds resolved))
+        bare (lead/bare-parts (:where resolved) nil)
         st (doto (new-state scope kinds) (swap! assoc :clauses (:where resolved)
                                                 :value-rows (or (::qr/value-rows resolved) {})
-                                                :parts (lead/regex-parts (:where resolved))
+                                                :parts (or bare (lead/regex-parts (:where resolved)))
+                                                :by-begin? (some? bare)
                                                 :held (lead/held-spans (:where resolved) nil (::qr/value-rows resolved))))
         constraints (collect-entity-constraints (:where resolved))]
     ;; Pass B: every POSITIVELY-bound var (entity + relationship-introduced) gets

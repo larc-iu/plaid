@@ -100,6 +100,56 @@
     (is (nil? (lead/regex-parts (cons [:token '?s {}] (remove #{sentence} where)))) "a container with no layer")
     (is (nil? (lead/regex-parts (concat (rx '?a '?ta) [sentence [:within '?ta '?s]]))) "one part")))
 
+;; two words side by side in a sentence, the first tagged as igt's Search says it
+(def ^:private side-by-side
+  [[:token '?a {:layer "w"}]
+   [:not [:not [:span '?p {:layer "p" :value "n"}] [:covers '?p '?a]]]
+   [:token '?b {:layer "w"}]
+   [:precedes '?a '?b]
+   sentence [:within '?a '?s] [:within '?b '?s]])
+
+(deftest bare-tokens-side-by-side-are-read-from-their-container
+  (is (= '[[?a] [?b]] (lead/bare-parts side-by-side nil)))
+  (let [before-a [[:token '?c {:layer "w"}] [:within '?c '?s] [:precedes '?c '?a]]]
+    (is (= '[[?c] [?a] [?b]] (lead/bare-parts (concat side-by-side before-a) nil)) "whichever clause comes first")
+    (is (= '[[?a] [?b] [?c]]
+           (lead/bare-parts (concat [[:precedes* '?c '?a] [:token '?c {:layer "w"}] [:within '?c '?s]] side-by-side) nil))
+        "two that are neighbours before a third that is not")
+    (is (= '[[?a] [?b] [?e] [?c] [?d]]
+           (lead/bare-parts (concat [[:precedes '?a '?b] [:precedes '?c '?d] [:precedes '?b '?e]] side-by-side
+                                    (mapcat (fn [t] [[:token t {:layer "w"}] [:within t '?s]]) '[?c ?d ?e]))
+                            nil))
+        "a neighbour of one already read before another pair")
+    (is (nil? (lead/bare-parts (concat side-by-side before-a [[:precedes '?b '?c]]) nil)) "nor in a circle"))
+  (testing "the document, another token and that they differ change nothing"
+    (is (= '[[?a] [?b] [?c]]
+           (lead/bare-parts (concat side-by-side
+                                    [[:document '?d {:name "d"}] [:= {clauses/field-key {:var '?a :path ["doc"]}} '?d]
+                                     [:token '?a {:doc ["d1"]}] [:!= '?a '?b]
+                                     [:token '?c {:layer "w"}] [:within '?c '?s] [:precedes* '?b '?c]])
+                            nil))))
+  (testing "anything else leaves the SQL as it was"
+    (doseq [[why more] {"a tag" [[:span '?q {:value "v"}] [:covers '?q '?b]]
+                        "a form" [[:token '?b {:value "x"}]]
+                        "metadata" [[:token '?b {:metadata {"k" "v"}}]]
+                        "a layer variable" [[:token '?b {:layer '?l}]]
+                        "a document variable on a token" [[:token '?b {:doc {:var '?d}}]]
+                        "a predicate on a place" [[:!= {clauses/field-key {:var '?a :path ["begin"]}} 3]]
+                        "a tag on the sentence" [[:span '?q {:value "v"}] [:covers '?q '?s]]
+                        "a later sentence" [[:token '?s2 {:layer "s"}] [:precedes* '?s '?s2]]
+                        "a second container" [[:within '?s '?t]]
+                        "a word in another sentence" [[:token '?c {:layer "w"}] [:token '?s2 {:layer "s"}] [:within '?c '?s2] [:precedes* '?b '?c]]
+                        "a word in no order" [[:token '?c {:layer "w"}] [:within '?c '?s]]
+                        "a word in no container" [[:token '?c {:layer "w"}] [:precedes '?b '?c]]
+                        "the first of the sentence" [[:first-in '?a '?s]]}]
+      (is (nil? (lead/bare-parts (concat side-by-side more) nil)) why))
+    (is (nil? (lead/bare-parts (remove #{[:precedes '?a '?b]} side-by-side) nil)) "no order at all")
+    (is (nil? (lead/bare-parts (cons [:token '?s {}] (remove #{sentence} side-by-side)) nil)) "a container with no layer"))
+  (testing "in a not, only where the container alone is bound outside"
+    (is (some? (lead/bare-parts side-by-side '#{?s ?z})))
+    (is (nil? (lead/bare-parts side-by-side '#{?z})))
+    (is (nil? (lead/bare-parts side-by-side '#{?s ?a})))))
+
 (deftest only-a-literal-has-an-index-to-be-held-from
   (doseq [[v exact?] {"A" true ["A" "B"] true 3 true nil true
                       {:regex "A"} false {:var '?v} false "a\u0301" false ["A" "a\u0301"] false}]
@@ -150,7 +200,9 @@
         s ["token" "?s" {"layer" S}]
         in (fn [a b] ["within" a b])
         q (fn [find & cs] {"find" find "where" (vec (apply concat cs)) "limit" 100000})
-        not* (fn [& cs] [(into ["not"] (apply concat cs))])]
+        not* (fn [& cs] [(into ["not"] (apply concat cs))])
+        pair (fn [op] [["token" "?w" {"layer" W}] ["token" "?x" {"layer" W}] [op "?w" "?x"] (in "?w" "?s") (in "?x" "?s")])
+        tagged (fn [w v] (not* (not* [["span" "?p" {"layer" WP "value" v}] ["covers" "?p" w]])))]
     {"two values in a sentence" (q ["?a" "?b" "?s"] (m "?a" "?ta" "A") (m "?b" "?tb" "B") [s (in "?ta" "?s") (in "?tb" "?s")])
      "in order" (q ["?s" "?ta"] (m "?a" "?ta" "A") (m "?b" "?tb" "B") [s (in "?ta" "?s") (in "?tb" "?s") ["precedes*" "?ta" "?tb"]])
      "adjacent" (q ["?s" "?ta"] (m "?a" "?ta" "A") (m "?b" "?tb" "B") [s (in "?ta" "?s") (in "?tb" "?s") ["precedes" "?ta" "?tb"]])
@@ -160,6 +212,14 @@
      "two regexes" (q ["?a" "?b" "?s"] (m "?a" "?ta" {"regex" "^A$"}) (m "?b" "?tb" {"regex" "^B$"}) [s (in "?ta" "?s") (in "?tb" "?s")])
      "two regexes in order, with a not" (q ["?s" "?tb"] (m "?a" "?ta" {"regex" "A|B"}) (m "?b" "?tb" {"regex" "B|C"}) [s (in "?ta" "?s") (in "?tb" "?s") ["precedes*" "?ta" "?tb"]] (not* (m "?c" "?tc" "RARE") [(in "?tc" "?s")]))
      "three regexes in a tagged word" (q ["?w" "?tc"] (v-word "?w" "v") (m "?a" "?ta" {"regex" "A|C"}) (m "?b" "?tb" {"regex" "A|B"}) (m "?c" "?tc" {"regex" "A|B"}) [["first-in" "?ta" "?w"] (in "?tb" "?w") ["last-in" "?tc" "?w"]])
+     "side by side" (q ["?w" "?x" "?s"] (pair "precedes") [s])
+     ;; some end where their sentence ends, which no word does
+     "one before the other, any extents" (q ["?a" "?b"] [["token" "?a" {"layer" X}] ["token" "?b" {"layer" X}] ["precedes*" "?a" "?b"]] [s (in "?a" "?s") (in "?b" "?s")])
+     "a sentence with two of any extents" (q ["?s"] [s] (not* (not* [["token" "?a" {"layer" X}] ["token" "?b" {"layer" X}] ["precedes*" "?a" "?b"]] [s (in "?a" "?s") (in "?b" "?s")])))
+     "one before the other, the first tagged" (q ["?w" "?x"] (pair "precedes*") [s] (tagged "?w" "v"))
+     "side by side, by document" {"where" (into (pair "precedes") (concat [s ["document" "?d" {}] ["=" "?w.doc" "?d"]] (tagged "?x" "n")))
+                                  "return" {"group" ["?d"] "aggregates" [["count" "?w" "?x"]]}}
+     "a sentence with one before the other" (q ["?s"] [s] (not* (not* (pair "precedes*") [s] (tagged "?w" "v") (tagged "?x" "n"))))
      "the same value twice" (q ["?a" "?b"] (m "?a" "?ta" "A") (m "?b" "?tb" "A") [s (in "?ta" "?s") (in "?tb" "?s") ["!=" "?a" "?b"]])
      "two levels" (q ["?w" "?s" "?b"] (m "?a" "?ta" "A") (v-word "?w" "v") (m "?b" "?tb" "B") [s (in "?ta" "?w") (in "?w" "?s") (in "?tb" "?s")])
      "a tagged word and its morpheme" (q ["?w" "?a"] (v-word "?w" "v") (m "?a" "?ta" "A") [(in "?ta" "?w")])
@@ -197,13 +257,15 @@
 (def ^:private bounded-within-pred @#'qc/within-pred)
 
 (defn- unhinted
-  "What `body` answers with nothing held and `within` bounded as its definition says it."
+  "What `body` answers with nothing held, no bare tokens read in turn, and
+  `within` bounded as its definition says it."
   [body]
   (with-redefs [lead/held-spans (constantly #{})
-                qc/within-pred (fn [c p _] (let [pred (bounded-within-pred c p false)
-                                                 hint [:<= (keyword (str (name c) ".begin")) (keyword (str (name p) ".end_"))]]
-                                             (is (some #{hint} pred) "the bound is there to be left out")
-                                             (vec (remove #{hint} pred))))]
+                lead/bare-parts (constantly nil)
+                qc/within-pred (fn [c p _ & _] (let [pred (bounded-within-pred c p false)
+                                                     hint [:<= (keyword (str (name c) ".begin")) (keyword (str (name p) ".end_"))]]
+                                                 (is (some #{hint} pred) "the bound is there to be left out")
+                                                 (vec (remove #{hint} pred))))]
     (answer body)))
 
 (deftest holding-a-value-never-changes-an-answer
@@ -256,3 +318,19 @@
     (testing "the text its form is cut from comes after the token"
       (let [order (aliases "two regexes, counted by the second one's form")]
         (is (= ["t" "st" "s" "txt"] (map #(first (str/split % #"_")) (take-last 4 order))) (pr-str order))))))
+
+(deftest tokens-side-by-side-are-read-from-their-sentence
+  ;; Left to itself SQLite may start from every word and look for its sentence
+  ;; through half a document, depending on its statistics.
+  (let [ids (build! (java.util.Random. 1) 1)
+        sql (fn [body] (first (psc/format-sql (qc/compile-query (qr/resolve-query db "admin@example.com" (first (ast/expand body)))))))
+        of (fn [k] (sql (get (shapes ids) k)))
+        by-end? (fn [s] (boolean (re-find #"\(t_\d+\.end_ <= t_\d+\.end_\)" s)))]
+    (is (re-find #"FROM tokens AS (t_\d+) CROSS JOIN tokens t_\d+ CROSS JOIN tokens t_\d+ WHERE .*\(\1\.begin <= t_\d+\.begin\)" (of "side by side")))
+    (is (re-find #"FROM tokens AS (t_\d+), documents AS d_\d+ CROSS JOIN tokens .*\(\1\.begin <= t_\d+\.begin\)" (of "side by side, by document")))
+    (testing "and by where they begin, in a not too"
+      (doseq [k ["side by side" "one before the other, the first tagged" "side by side, by document" "a sentence with one before the other"]]
+        (is (not (by-end? (of k))) k)))
+    (testing "a value on one of them leaves the SQL as it was"
+      (is (by-end? (of "in order")))
+      (is (not (str/includes? (of "in order") "CROSS JOIN"))))))
