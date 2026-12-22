@@ -1122,12 +1122,63 @@ Results come in two views:
 * **Hits** lists every match grouped by document, each in its sentence with the translation. Click one to open that sentence in the Analyze tab.
 * **Frequencies** counts the distinct matching values instead. This is how you see every gloss a suffix has been given, or every spelling a word has had.
 
+Each search is written into the **Pattern** box as a search pattern, where it can be changed and run again.
+
 A maintainer can save either view with **Download CSV**, on the line that gives the count.
 From **Frequencies** the file holds every value counted, with its count.
-From **Hits** the file has one row per hit: a word, a morpheme, or a sentence, depending on what was searched.
+From **Hits** the file has one row per matched word, morpheme, or sentence.
 Each row has the document, the sentence number, the context, the values of every field at that level, and a link that opens the sentence in Analyze.
 The last three columns, **Plaid ID**, **Document ID** and **Check**, let the file come back through Bulk Edit (see <<_update_from_a_spreadsheet>>).
-Lexicon hits have no download, and a search with more than 20,000 hits has to be narrowed first.
+A search whose hits are both words and morphemes, as in the lexicon, has no download, and one with more than 20,000 hits has to be narrowed first.
+
+== Search patterns
+
+A pattern describes words, morphemes, and sentences, and how they stand to each other.
+`w`, `m` and `s` stand for a word, a morpheme, and a sentence.
+Square brackets hold conditions on it, and braces hold smaller units inside it.
+
+Type one in the **Pattern** box and press **Run pattern**, or **Ctrl/Cmd+Enter**.
+These assume fields named Gloss, POS and Translation:
+
+[cols="1,1"]
+|===
+| Pattern | Finds
+
+| `m[gloss="NEG"] .. m[gloss="DECL"]`
+| a negative and, later in the same sentence, a declarative
+
+| `w{ m[gloss="PL"] .. m[gloss="ACC"] }`
+| words with a plural and a later accusative
+
+| `w{ ^ m[gloss="NEG"] }`
+| words whose first morpheme is a negative
+
+| `s{ w[pos="v"] $ }`
+| sentences whose last word is a verb
+
+| `w[!pos]`
+| words with no part of speech
+
+| `w[pos="v"]{ !m[gloss=/PST\|PRS/] }`
+| verbs with neither a past nor a present
+
+| `s{ m[gloss="NEG"], m[gloss="QUOT"] }`
+| sentences with both, in any order
+
+| `s[translation=/\bnot\b/i]{ !m[gloss="NEG"] }`
+| sentences translated with "not" that have no negative
+
+| `m[gloss="PL"]@a count by a.form`
+| the forms of the plural, counted
+
+| `w{ m[]@a m[]@b } where a.form = b.form`
+| words with the same morpheme form twice in a row
+|===
+
+**Pattern examples** under the box has more, with this project's own fields, and a click puts one in the box.
+When a pattern has an error, a message under the box gives the line and column and what was expected there.
+The address of the page holds the pattern, so it can be bookmarked or sent to another member of the project.
+The whole language is under <<_ref_search_patterns>>.
 
 = Bulk Edit
 
@@ -3124,6 +3175,89 @@ A regular expression is read the same way in Search, in Bulk Edit, in a vocabula
 |===
 
 A replacement cannot hold a backslash, so an accent goes in as the character itself.
+
+[[_ref_search_patterns]]
+=== Search patterns
+
+Conditions, inside square brackets:
+
+[cols="1,2"]
+|===
+| Written | Meaning
+
+| `pos="v"`
+| Exactly this value, same case.
+
+| `pos=/^v/`, `pos=/^v/i`
+| A regular expression, found anywhere in the value. `i` ignores case.
+
+| `pos`
+| Filled in.
+
+| `!pos`
+| Empty.
+
+| `pos!="v"`
+| Filled in with another value.
+
+| `gloss.prov = machine`
+| Where the value came from: `human`, `machine`, `contributed` (both unverified), `verified` (machine or contributed, then confirmed), or `checked` (human or verified).
+
+| `&`, `\|`, `!`, parentheses
+| And, or, not, grouping.
+|===
+
+Fields:
+
+* A field is written by its name, in any case. A name that is not one plain word goes in backticks: `+w[`Part of Speech`="v"]+`.
+* `form` is the form of a word or a morpheme. An ignored token has none, so `w[!form]` finds ignored tokens.
+* `entry` is the form of the lexicon entry linked to a word or morpheme, and `!entry` means no link.
+
+Units together:
+
+[cols="1,2"]
+|===
+| Written | Meaning
+
+| `m[] m[]`
+| One directly after the other, across a word boundary too.
+
+| `m[] .. m[]`
+| Later in the same sentence, or in the same word inside `w{ }`.
+
+| `w{ m[] }`
+| A word that holds a morpheme. Commas separate parts found in any order.
+
+| `^`, `$`
+| First and last in the word or sentence, inside braces.
+
+| `!m[]`
+| No such morpheme, inside braces.
+
+| `( m[] \| m[] )`
+| Either one.
+
+| `?`, `*`, `+`, `{4}`, `{2,4}`
+| Optional, any number, one or more, exactly four, two to four. The largest number is 16.
+
+| `m[]@a`
+| A name, for `where` and `count by`.
+|===
+
+After the units:
+
+* `where doc = "Kula"` keeps to one document, and `where doc.genre = "story"` to those with a value in a document field.
+* `where a.form = b.form` compares two named units. More conditions are joined with `and`.
+* `count` gives the totals alone, and `count by a.form` one row for each value. `count by a.form, b.gloss` counts pairs, and `count by doc` documents.
+* `let Case = /NOM|ACC/` before the units names a value, written `gloss=Case`.
+* `#` starts a comment.
+
+What is counted:
+
+* A search never crosses a sentence boundary.
+* What is inside braces is a condition and never adds hits. `w{ m[gloss="NEG"] }` finds a word with two negatives once.
+* Optional units add no hits of their own.
+* A value on an ignored token is counted, and has no line in the list, since Analyze shows no fields for it.
 
 [[_ref_tagsets]]
 == Tagsets
