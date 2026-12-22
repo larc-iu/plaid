@@ -43,11 +43,9 @@ export const DocumentMetadataManager = ({
   // even if never touched, and its review would otherwise leave them out.
   const {
     items: enabledFields,
-    setItems: setEnabledFields,
     isInitialized,
     save: saveChanges,
     move,
-    report,
   } = useListManager({
     listKey: 'enabledFields',
     loadFailed: t('Failed to load the metadata fields'),
@@ -106,13 +104,16 @@ export const DocumentMetadataManager = ({
       return;
     }
 
+    // Emptied at once: what is typed while the save is out is the next name.
+    setNewFieldName('');
     const saved = await saveChanges([
       ...enabledFields,
       { name: trimmedName, enabled: true, isCustom: true },
     ]);
-    if (!saved) return;
-
-    setNewFieldName('');
+    if (!saved) {
+      setNewFieldName((now) => now || trimmedName);
+      return;
+    }
     notifySuccess(t('Field “{name}” added', { name: trimmedName }));
   };
 
@@ -142,19 +143,9 @@ export const DocumentMetadataManager = ({
   // Point a metadata field at a tagset (or at none). Genre, Text type and
   // Region are the fields this is for: closed inventories far more naturally
   // than a gloss ever is.
-  const handleSetTagset = async (name, choice) => {
+  const handleSetTagset = (name, choice) => {
     const tagset = choice === NO_TAGSET ? null : choice;
-    const before = enabledFields;
-    const next = enabledFields.map((f) => (f.name === name ? { ...f, tagset } : f));
-    setEnabledFields(next);
-    try {
-      if (onSaveChanges) await onSaveChanges({ enabledFields: next });
-    } catch (error) {
-      // Shown at once, put back when refused.
-      console.error('Failed to save the metadata fields:', error);
-      setEnabledFields(before);
-      report(error, t('Failed to save the metadata fields'));
-    }
+    return saveChanges(enabledFields.map((f) => (f.name === name ? { ...f, tagset } : f)));
   };
 
   const tableData = enabledFields.map((field, index) => ({
@@ -184,27 +175,38 @@ export const DocumentMetadataManager = ({
               {tableData.map((record, index) => (
                 <tr
                   key={record.id}
-                  className="cursor-pointer border-t hover:bg-muted/50"
-                  onClick={() => handleFieldToggle(record.name, !record.enabled)}
+                  className={
+                    record.isCustom ? 'border-t' : 'cursor-pointer border-t hover:bg-muted/50'
+                  }
+                  onClick={
+                    record.isCustom
+                      ? undefined
+                      : () => handleFieldToggle(record.name, !record.enabled)
+                  }
                 >
                   <td className="px-3 py-2">
                     {/* A checkbox, not a tick-or-cross glyph, and the same
                         control the vocabulary list uses. A glyph reads as a
                         status and not something to click, so the row was the
                         only affordance and the only feedback was a mark
-                        changing shape at the far left. The row still toggles. */}
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 cursor-pointer accent-primary"
-                      checked={record.enabled}
-                      aria-label={
-                        record.enabled
-                          ? t('Disable {name}', { name: record.name })
-                          : t('Enable {name}', { name: record.name })
-                      }
-                      onClick={(event) => event.stopPropagation()}
-                      onChange={(event) => handleFieldToggle(record.name, event.target.checked)}
-                    />
+                        changing shape at the far left. The row still toggles.
+                        A custom field has none: only enabled fields are
+                        stored, so an unticked one would be gone, its tagset
+                        with it. Its trash button removes it. */}
+                    {!record.isCustom && (
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 cursor-pointer accent-primary"
+                        checked={record.enabled}
+                        aria-label={
+                          record.enabled
+                            ? t('Disable {name}', { name: record.name })
+                            : t('Enable {name}', { name: record.name })
+                        }
+                        onClick={(event) => event.stopPropagation()}
+                        onChange={(event) => handleFieldToggle(record.name, event.target.checked)}
+                      />
+                    )}
                   </td>
                   <td className="px-3 py-2">
                     <span className={record.enabled ? undefined : 'italic text-muted-foreground'}>
