@@ -25,6 +25,19 @@ test.beforeAll(async () => {
   client = makeClient();
   corpus = await createSearchCorpus(client, { name: `search meaning ${Date.now()}` });
   corpus.target = searchTarget(corpus.project);
+  // One link over the first and the last word of each document.
+  const linked = corpus.documents.flatMap((d) => {
+    const words = d.sentences.flatMap((x) => x.words).filter((w) => !w.ignored);
+    const link = d.sentences.flatMap((x) => x.words.flatMap((w) => w.links))[0];
+    return link && words.length > 1 ? [{ entry: link.entry, on: [words[0], words.at(-1)] }] : [];
+  });
+  expect(linked.length).toBeGreaterThan(0);
+  for (const { entry, on } of linked)
+    await client.vocabLinks.create(
+      entry.id,
+      on.map((w) => w.id),
+    );
+  for (const { entry, on } of linked) for (const w of on) w.links.push({ entry, metadata: {} });
   limits = await client.server.limits();
 });
 test.afterAll(async () => {

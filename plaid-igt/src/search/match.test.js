@@ -142,3 +142,21 @@ describe('what a pattern matched in a sentence', () => {
     }
   });
 });
+
+// As core reads one: `=` finds an empty value, nothing else does.
+it('an empty value is marked where its pattern fits it', () => {
+  const raw = rawDocument(['ab/N cd/V ef']);
+  const { id } = project.fields.w.find((f) => f.name.toLowerCase() === 'pos');
+  const layer = raw.textLayers[0].tokenLayers.find((l) => l.id === project.layers.w);
+  layer.spanLayers.find((l) => l.id === id).spans.push({ tokens: ['ef'], value: '' });
+  expect(marked('w[pos=/.*/]', raw)).toEqual(['ab 0', 'cd 0', 'ef 0']);
+  expect(marked('w[pos=/^$/]', raw)).toEqual(['ef 0']);
+  expect(marked('w[pos]', raw)).toEqual(['ab 0', 'cd 0']);
+  expect(marked('w[!pos]', raw)).toEqual(['ef 0']);
+  expect(marked('w[pos!="N"]', raw)).toEqual(['cd 0']);
+  expect(marked('s{ w[]@a, w[]@b } where a.pos != b.pos', raw)).toEqual([
+    'ab 1+2',
+    'cd 1+2',
+    's1 0',
+  ]);
+});

@@ -206,24 +206,29 @@ export function matcherOf({ seq, where }, tokens, { items, fieldOf }) {
   const presentOf = kept((part) => ({ ...part, items: [{ ...part.items[0], absent: false }] }));
   const testOf = kept(tester);
 
-  // What a field of a token holds, each { value, metadata }, filled ones only.
-  const valuesOf = (x, { kind, id }) =>
-    (kind === 'span'
-      ? (x.spans.get(id) ?? [])
-      : kind === 'entry'
-        ? x.links.map((l) => ({ value: l.vocabItem.form, metadata: l.metadata }))
-        : [{ value: x.unit === 'w' ? x.surface : x.form, metadata: x.metadata }]
-    ).filter(({ value }) => value != null && value !== '');
+  // What a field of a token holds, each { value, metadata }.
+  const valuesOf = (x, { kind, id }) => {
+    if (kind === 'span') return x.spans.get(id) ?? [];
+    if (kind === 'entry')
+      return x.links.map((l) => ({ value: l.vocabItem.form, metadata: l.metadata }));
+    const forms = x.unit === 'w' ? [x.surface] : [...new Set([x.metadata.form, x.form])];
+    return forms.filter((f) => f != null).map((value) => ({ value, metadata: x.metadata }));
+  };
   const testHolds = (c, x) => {
     const field = fieldOf(c.field, x.unit);
     const values = valuesOf(x, field);
-    if (c.kind === 'filled') return values.length > 0;
-    if (c.kind === 'origin') return values.some((v) => madeBy(c.state, v.metadata));
-    if (c.kind !== 'test') throw new Error(`A condition with no reading: ${c.kind}`);
     const fits = (v) => testOf(c.value)(v.value);
-    if (c.op === '=') return values.some(fits);
+    // An empty value is one that `=` can ask for, and none to the rest, save
+    // that a word and an entry always have their form.
+    if (c.kind === 'test' && c.op === '=') return values.some(fits);
+    const filled = values.filter(({ value }) => value !== '');
+    if (c.kind === 'filled') return filled.length > 0;
+    const there = field.kind === 'entry' || (field.kind !== 'span' && x.unit === 'w');
+    const read = there ? values : filled;
+    if (c.kind === 'origin') return read.some((v) => madeBy(c.state, v.metadata));
+    if (c.kind !== 'test') throw new Error(`A condition with no reading: ${c.kind}`);
     // Of several entries none may fit, and of several values of a field one may.
-    return field.kind === 'span' ? !values.every(fits) : values.length > 0 && !values.some(fits);
+    return field.kind === 'span' ? !read.every(fits) : read.length > 0 && !read.some(fits);
   };
   const holds = (c, x) => {
     if (c.kind === 'and') return c.args.every((a) => holds(a, x));
@@ -247,6 +252,7 @@ export function matcherOf({ seq, where }, tokens, { items, fieldOf }) {
     // of { name, fits(token) }.
     const reading = (named) => {
       const fits = ({ it, named: isNamed }, x) =>
+        // name-ok: the pattern's own names of its items.
         !isNamed || named.every((n) => n.name !== it.name || n.fits(x));
       const item = kept((it) =>
         kept(
@@ -285,7 +291,9 @@ export function matcherOf({ seq, where }, tokens, { items, fieldOf }) {
 
     // A comparison of two names is read for each value the first can have.
     const heldBy = (x, ref) =>
-      valuesOf(x, fieldOf(ref.field, x.unit)).map(({ value }) => nfc(value));
+      valuesOf(x, fieldOf(ref.field, x.unit))
+        .filter(({ value }) => value !== '')
+        .map(({ value }) => nfc(value));
     const tokensNamed = ({ name }) => [...unitsNamed(name)].flatMap((unit) => own[unit]);
     const solve = (left, named) => {
       const matches = reading(named);
