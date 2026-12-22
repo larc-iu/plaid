@@ -1,4 +1,5 @@
 {
+  "English": "anglais",
   "\"{value}\" is already in the tagset": "« {value} » est déjà dans le jeu d’étiquettes",
   "(empty)": "(vide)",
   "<b>{field}</b>: {total}, {values}": "<b>{field}</b> : {total}, {values}",
@@ -321,7 +322,7 @@
   "Writing system tag": "Étiquette de système d’écriture",
   "You cannot link it again.": "Vous ne pourrez pas le lier de nouveau.",
   "an empty part": "une partie vide",
-  "e.g. Lezgian": "p. ex. lezguien",
+  "Lezgian": "lezguien",
   "e.g. Plain text for the course": "p. ex. Texte brut pour le cours",
   "e.g. {example}": "p. ex. {example}",
   "key": "clé",
