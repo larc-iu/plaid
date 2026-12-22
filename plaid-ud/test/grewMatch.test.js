@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { ConlluDocument } from '../src/domain/ConlluDocument.js';
 import { rawDocFromConllu } from './helpers/rawDoc.js';
 import { parse } from '../src/grew/parser.js';
-import { graphFromSentence, liveWords } from '../src/grew/rewrite/graph.js';
+import { graphFromSentence, liveNodes } from '../src/grew/rewrite/graph.js';
 import { findMatches, firstMatch, isProjective } from '../src/grew/rewrite/match.js';
+
+const liveWords = (g) => liveNodes(g).filter((n) => !n.anchor);
 
 // "the dog saw a cat" with a passive-ish subtype and a projective tree, plus a
 // second, non-projective sentence.

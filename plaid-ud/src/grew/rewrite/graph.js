@@ -152,9 +152,6 @@ export function cloneGraph(g) {
 // Live nodes in linear order, the anchor first.
 export const liveNodes = (g) => g.order.map((id) => g.nodes.get(id)).filter((n) => !n.deleted);
 
-// Live words: the nodes that are tokens.
-export const liveWords = (g) => liveNodes(g).filter((n) => !n.anchor);
-
 // Edges between words: the dependency TREE, without the anchor's root edge and
 // without the enhanced graph's extra edges. The tree flags and projectivity
 // are questions about the tree.
