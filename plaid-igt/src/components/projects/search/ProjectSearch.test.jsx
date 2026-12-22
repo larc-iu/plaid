@@ -6,6 +6,7 @@ import { saveBlob } from '@ui/lib/download.js';
 import { SearchPatternError } from '@/search/index.js';
 import { fakeUserData } from '@/test/fakeUserData.js';
 import { configureUi } from '@ui/lib/uiConfig.js';
+import { analyzeFocus } from '@/components/documents/hooks/focusHandoff.js';
 import { ProjectSearch } from './ProjectSearch.jsx';
 import { downloadPattern, runPattern } from './patternRunner.js';
 
@@ -32,7 +33,27 @@ vi.mock('./patternRunner.js', () => ({
 }));
 vi.mock('@ui/lib/download.js', async (orig) => ({ ...(await orig()), saveBlob: vi.fn() }));
 
-const ROW = { sentenceId: 's1', sentenceIndex: 0, text: 'el gato', marks: [], notes: [] };
+const word = (id, content) => ({
+  type: 'token',
+  isToken: true,
+  id,
+  content,
+  begin: 0,
+  annotations: {},
+  morphemes: [],
+});
+const rowOf = (n) => {
+  const tokens = [word(`w${n}a`, 'el'), word(`w${n}b`, 'gato')];
+  return {
+    sentenceId: `s${n}`,
+    sentenceIndex: n - 1,
+    sentence: { id: `s${n}`, tokens, pieces: tokens, annotations: {} },
+    dir: 'ltr',
+    matched: new Map([[`w${n}b`, new Set()]]),
+    hitBegin: 3,
+  };
+};
+const ROW = rowOf(1);
 const hits = (n, over = {}) => ({
   mode: 'hits',
   pattern: 'w[form="gato"]',
@@ -473,23 +494,44 @@ describe('the results', () => {
     await view.unmount();
   });
 
-  // REV-G4-R2-1: a value copied from a hit's note line is the value itself,
-  // with no invisible isolate character.
-  it('draws a note’s value in its own direction', async () => {
-    const value = '\u0630\u0647\u0628 Ahmed';
-    const notes = [['Translation: ', { isolate: [value] }]];
-    runPattern.mockResolvedValue(
-      hits(1, {
-        groups: [{ docId: 'd1', docName: 'Story', docHits: 1, rows: [{ ...ROW, notes }] }],
-      }),
-    );
+  const links = (view) => [...view.container.querySelectorAll('a[title="Open in Analyze"]')];
+
+  it('are links to their sentence in Analyze, the word found marked', async () => {
+    runPattern.mockResolvedValue(hits(1));
     const view = await mount('/?q=x');
     await settle(view);
-    const line = [...view.container.querySelectorAll('p')].find((p) =>
-      p.textContent.startsWith('Translation: '),
+    const [link] = links(view);
+    expect(link.getAttribute('href')).toBe(
+      '/projects/p1/documents/d1?tab=analyze&focusSentence=s1',
     );
-    expect(line.textContent).toBe(`Translation: ${value}`);
-    expect(line.querySelector('bdi').textContent).toBe(value);
+    expect([...link.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['gato']);
+    await view.step(() =>
+      link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })),
+    );
+    expect(analyzeFocus.read()).toMatchObject({ docId: 'd1', sentenceId: 's1', begin: 3 });
+    await view.unmount();
+  });
+
+  it('come twenty-five sentences to a page, and another search opens on the first', async () => {
+    const long = Array.from({ length: 30 }, (_, i) => rowOf(i + 1));
+    const groups = [
+      { docId: 'd1', docName: 'Story', docHits: 40, capped: true, rows: long },
+      { docId: 'd2', docName: 'Lost', docHits: 1, rows: [] },
+    ];
+    runPattern.mockResolvedValue(hits(41, { groups }));
+    const view = await mount('/?q=x');
+    await settle(view);
+    const capped = 'Too many hits in this document to show them all.';
+    expect(links(view)).toHaveLength(25);
+    expect(view.container.textContent).not.toContain(capped);
+    await view.step(() => view.container.querySelector('[aria-label="Next page"]').click());
+    expect(seen.url.page).toBe('2');
+    expect(links(view)).toHaveLength(5);
+    expect(view.container.textContent).toContain(capped);
+    expect(view.container.textContent).toContain('Hits in this document could not be located.');
+    await view.step(() => seen.go('/?q=y'));
+    await settle(view);
+    expect(links(view)).toHaveLength(25);
     await view.unmount();
   });
 

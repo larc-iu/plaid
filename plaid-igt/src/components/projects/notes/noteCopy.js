@@ -3,27 +3,18 @@
 // formatSentence, as "Copy as IGT" writes one.
 
 import { COPY_FORMATS, formatSentence } from '@/domain/igtExport';
-import { morphemesEnabled } from '@/domain/igtConfig';
-import { translationFieldsOf } from '@/domain/sentenceRole.js';
 import { texEscape, texLine } from '@/domain/tex.js';
 import { markdownToSafeHtml } from '@ui/lib/markdown.js';
 
 /** The formats a note copies in: { id, label }, the label a message. */
 export const NOTE_FORMATS = COPY_FORMATS.filter((f) => ['plain', 'gb4e', 'expex'].includes(f.id));
 
-/** The fields an example shows and copies with, those of "Copy as IGT". */
-export const noteFields = (layerInfo) => {
-  const names = (layers) => (layers || []).map((l) => l.name);
-  const { word, morpheme, sentence } = layerInfo.spanLayers;
-  const morphemes = morphemesEnabled(layerInfo.morphemeTokenLayer);
-  return {
-    morphFields: morphemes ? names(morpheme) : [],
-    wordFields: names(word),
-    sentFields: names(sentence),
-    translationFields: translationFieldsOf(sentence),
-    ...(morphemes ? {} : { wordLine: 'surface' }),
-  };
-};
+/** The fields an example copies with, those of "Copy as IGT". `shown` is
+ * interlinearFields()'s, the ones it shows. */
+export const noteFields = ({ morphemes, orthographies: _, ...shown }) => ({
+  ...shown,
+  ...(morphemes ? {} : { wordLine: 'surface' }),
+});
 
 // ---- Markdown as LaTeX -----------------------------------------------------
 

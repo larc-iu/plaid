@@ -10,6 +10,7 @@ import { copyText } from '@ui/lib/download.js';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { cn } from '@ui/lib/utils';
 import { humanizeError, notifyError, notifySuccess } from '@/utils/feedback';
+import { interlinearFields } from '@/domain/interlinearFields.js';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
 import { t } from '@ui/lib/i18n.js';
 import { ClaimCard } from './ClaimCard.jsx';
@@ -40,7 +41,7 @@ const argumentsOf = (claims) => claims.map((c) => c.argument);
 /** One grammar note, written in place: every change is kept as it is made. */
 export const NotePage = ({ note, book, client, project, projectId, userId, backTo, onDelete }) => {
   const layerInfo = useMemo(() => getIgtLayerInfo(project), [project]);
-  const fields = useMemo(() => noteFields(layerInfo), [layerInfo]);
+  const fields = useMemo(() => interlinearFields(layerInfo), [layerInfo]);
   const documents = useMemo(() => noteDocuments(client, project), [client, project]);
   const searches = useSameSearches(note);
   const patterns = useMemo(() => searches.map((s) => s.pattern), [searches]);
@@ -103,7 +104,7 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
             ),
           })),
         );
-        const text = copyClaims(texts, { format, fields, title });
+        const text = copyClaims(texts, { format, fields: noteFields(fields), title });
         if (await copyText(text, t('Failed to copy to the clipboard.'), t('Not copied'))) {
           notifySuccess(t('Copied'));
         }
