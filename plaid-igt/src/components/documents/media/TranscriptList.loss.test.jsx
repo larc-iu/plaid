@@ -102,7 +102,7 @@ const makeOps = () => ({
 // does, and a button that asks a question of its own, as another part of the
 // page may while the row's question is open.
 const host = {};
-function Host({ doc }) {
+function Host({ doc, ops }) {
   const [shown, setShown] = useState(true);
   host.show = setShown;
   const confirm = useConfirm();
@@ -111,12 +111,12 @@ function Host({ doc }) {
       <button type="button" onClick={() => confirm({ title: 'Other question?' })}>
         Other
       </button>
-      {shown && <TranscriptList mediaOps={makeOps()} />}
+      {shown && <TranscriptList mediaOps={{ ...makeOps(), ...ops }} />}
     </DocumentProvider>
   );
 }
 
-async function mount(raw) {
+async function mount(raw, ops) {
   const server = segmentServer(raw);
   const doc = makeIgtDoc({
     raw: structuredClone(server.stored),
@@ -125,7 +125,7 @@ async function mount(raw) {
   });
   const r = await renderComponent(
     <ConfirmProvider>
-      <Host doc={doc} />
+      <Host doc={doc} ops={ops} />
     </ConfirmProvider>,
   );
   const drain = () =>
@@ -375,6 +375,29 @@ describe("a row's question, however the row is left", () => {
     await r.unmount();
   });
 
+  // RV-MEDIA L1: the list went on saying so once the text was saved, and
+  // leaving asked about it.
+  it('is no longer listed under Not saved once the same text is saved', async () => {
+    const { server, r, drain } = await mount(RAW());
+    const answer = async (typed, label) => {
+      await retype(r, 2, typed);
+      await drain();
+      await r.step(async () => {
+        button(label).click();
+        await settle();
+      });
+      await drain();
+    };
+    await answer('nueve diez once', 'Cancel');
+    await answer('doce', 'Cancel');
+    expect(notSaved(r.container)).toHaveLength(2);
+    await answer('nueve diez once', 'Save anyway');
+    expect(server.body).toBe('uno dos tres\nnueve diez once');
+    // Only what was saved goes.
+    expect(notSaved(r.container)).toEqual(['Not saved, 0:04.000 to 0:06.000: doce']);
+    await r.unmount();
+  });
+
   // REV-HFM-R2-1: the answer covers the loss it was given for, no more.
   it('asks again on Enter when a word was glossed between the two saves', async () => {
     const raw = RAW();
@@ -466,6 +489,50 @@ describe('text typed while the row saves its speaker', () => {
     await drain();
     expect(server.body).toBe('uno dos tres\ncuatro cinco siete');
     expect(server.segments().find((t) => t.id === 'a-2').metadata.speaker).toBe('Ana');
+    await r.unmount();
+  });
+});
+
+// RV-MEDIA L3: a segment shows, and its row empties, before the server
+// answers. Refused, its text was gone with it.
+describe('a segment the server refuses after it shows', () => {
+  it('typed into a proposal, is listed under Not saved until it is saved', async () => {
+    const proposals = [{ id: 'vad-7.000-9.000', timeBegin: 7, timeEnd: 9 }];
+    const { server, r, drain } = await mount(RAW(false), { vad: { proposals } });
+    const type = async () => {
+      const box = r.container.querySelector('[data-vad-proposal-row] textarea');
+      await r.step(() => box.focus());
+      await r.step(() => setValue(box, 'siete'));
+      await r.step(async () => {
+        press(box, 'Enter');
+        await settle();
+      });
+      await drain();
+    };
+    server.refuseNext(400, 'refused');
+    await type();
+    expect(server.body).toBe(BODY);
+    expect(notSaved(r.container)).toEqual(['Not saved, 0:07.000 to 0:09.000: siete']);
+    await type();
+    expect(server.body).toContain('siete');
+    expect(notSaved(r.container)).toEqual([]);
+    await r.unmount();
+  });
+
+  it('typed over a stretch, is listed under Not saved', async () => {
+    const { server, r, drain } = await mount(RAW(false), {
+      selection: { start: 7, end: 9, free: true },
+    });
+    const box = r.container.querySelector('textarea[aria-label="New segment text"]');
+    server.refuseNext(400, 'refused');
+    await r.step(() => setValue(box, 'siete'));
+    await r.step(async () => {
+      press(box, 'Enter');
+      await settle();
+    });
+    await drain();
+    expect(server.body).toBe(BODY);
+    expect(notSaved(r.container)).toEqual(['Not saved, 0:07.000 to 0:09.000: siete']);
     await r.unmount();
   });
 });

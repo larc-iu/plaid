@@ -2060,8 +2060,8 @@ export const TranscriptList = memo(function TranscriptList({
   const cellOptions = useMemo(() => segmentCellOptions(doc), [doc]);
   const cells = useCellEngine(doc, cellOptions);
 
-  // Row edits refused after their segment was deleted elsewhere, with no
-  // row to hold them, kept on the document so a switch of view keeps them
+  // Row edits refused after their segment was deleted elsewhere, and the text
+  // of segments refused, with no row to hold them, kept on the document so a switch of view keeps them
   // (`IgtDocument.keepUnsavedRow`).
   const unsaved = doc.unsavedRows ?? EMPTY;
   // Leaving the document by an in-app link asks first while they are shown.
@@ -2079,6 +2079,20 @@ export const TranscriptList = memo(function TranscriptList({
         { n: unsaved.length },
       ),
     },
+  );
+
+  // Text listed there that has been saved since, for its segment or over its
+  // times, is no longer listed.
+  const dismissSaved = useCallback(
+    (typed, { id = null, timeBegin, timeEnd }) => {
+      for (const u of doc.unsavedRows ?? EMPTY) {
+        const same =
+          (id != null && settledId(u.segmentId) === settledId(id)) ||
+          (u.timeBegin === timeBegin && u.timeEnd === timeEnd);
+        if (same && u.typed === typed) doc.dismissUnsavedRow(u.id);
+      }
+    },
+    [doc],
   );
 
   const confirm = useConfirm();
@@ -2122,7 +2136,7 @@ export const TranscriptList = memo(function TranscriptList({
             // screen (the person left the tab, or another question answered
             // this one) has no list beside it, so it is said too.
             const at = token ? { timeBegin: timeBeginOf(token), timeEnd: timeEndOf(token) } : times;
-            doc.keepUnsavedRow({ typed: text, ...at });
+            doc.keepUnsavedRow({ typed: text, segmentId: id, ...at });
             if (!textRefs.current.get(id)?.isConnected) {
               notifyWarning(
                 t('Not saved, {from} to {to}: {typed}', {
@@ -2179,6 +2193,7 @@ export const TranscriptList = memo(function TranscriptList({
           // Refused, and its segment is gone: the text stays on screen until
           // dismissed.
           if (kind === 'gone') doc.keepUnsavedRow({ typed: text, ...times });
+          if (o.landed) dismissSaved(text, { id, ...times });
         });
         return true;
       }
@@ -2187,7 +2202,7 @@ export const TranscriptList = memo(function TranscriptList({
       }
       return true;
     },
-    [doc, cells, confirm],
+    [doc, cells, confirm, dismissSaved],
   );
 
   // A typed or nudged boundary. Legal when the segment keeps a positive length,
@@ -2243,12 +2258,33 @@ export const TranscriptList = memo(function TranscriptList({
     [withMade],
   );
   const handleCreate = useCallback(
-    (args) => selectMade(() => doc.createAlignment(args)),
-    [doc, selectMade],
+    async (args) => {
+      const ok = await selectMade(() => doc.createAlignment(args));
+      if (ok) dismissSaved(args.text, args);
+      return ok;
+    },
+    [doc, selectMade, dismissSaved],
+  );
+  // A segment whose row empties once it shows. Refused by the server after
+  // that, its text is listed under Not saved, as no row holds it.
+  const makeShown = useCallback(
+    (args, then) =>
+      shownOrRefused(doc, () => {
+        const before = doc.dataVersion;
+        const saving = withMade(() => doc.createAlignment(args), then);
+        const { text, timeBegin, timeEnd } = args;
+        const shown = doc.dataVersion !== before;
+        saving.then((ok) => {
+          if (ok) dismissSaved(text, args);
+          else if (shown) doc.keepUnsavedRow({ typed: text, timeBegin, timeEnd });
+        });
+        return saving;
+      }),
+    [doc, withMade, dismissSaved],
   );
   const handleMake = useCallback(
-    (args) => shownOrRefused(doc, () => selectMade(() => doc.createAlignment(args))),
-    [doc, selectMade],
+    (args) => makeShown(args, (made) => opsRef.current.setSelection(segmentSelection(made))),
+    [makeShown],
   );
   // A proposal typed into is gone once its segment shows, so its row moves on
   // then. The new-segment row stays, and waits for the answer only to put
@@ -2256,14 +2292,8 @@ export const TranscriptList = memo(function TranscriptList({
   // The segment is what the proposal was played as, so it plays on from where
   // the proposal was paused.
   const handleAccept = useCallback(
-    (id, args) =>
-      shownOrRefused(doc, () =>
-        withMade(
-          () => doc.createAlignment(args),
-          (made) => opsRef.current.playedAs?.(id, made.id),
-        ),
-      ),
-    [doc, withMade],
+    (id, args) => makeShown(args, (made) => opsRef.current.playedAs?.(id, made.id)),
+    [makeShown],
   );
   // The new-segment row's Existing text: words of the baseline not yet in a
   // segment become one, over the row's stretch of time.
