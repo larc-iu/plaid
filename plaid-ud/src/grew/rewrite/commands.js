@@ -103,11 +103,6 @@ const sameEdge = (g, { id, src, tgt, label }) =>
     (e) => e.id !== id && e.src === src && e.tgt === tgt && e.label === label,
   );
 
-// A feature or a label without a value is stored as one that says nothing.
-const refuseEmpty = (ctx, cmd, value, name) => {
-  if (value === '') fail(ctx, cmd, t('{name} cannot be empty.', { name }));
-};
-
 function applyCommand(ctx, cmd) {
   const g = ctx.graph;
   switch (cmd.kind) {
@@ -137,7 +132,6 @@ function applyCommand(ctx, cmd) {
         if (!e) fail(ctx, cmd, t("Edge ''{name}'' was already deleted.", { name: cmd.id }));
         label = e.label;
       }
-      refuseEmpty(ctx, cmd, bareLabel(label), `${cmd.src} -> ${cmd.tgt}`);
       if (sameEdge(g, { src: src.id, tgt: tgt.id, label })) return; // ineffective
       const id = freshEdgeId(g);
       g.edges.set(id, { id, src: src.id, tgt: tgt.id, label, metadata: null });
@@ -186,14 +180,12 @@ function applyCommand(ctx, cmd) {
       const value = evalExpr(ctx, cmd, cmd.expr);
       const n = nodeOf(ctx, cmd, cmd.node);
       if (n) {
-        refuseEmpty(ctx, cmd, value, `${cmd.node}.${cmd.feat}`);
         setFeat(n, cmd.feat, value);
         return;
       }
       const e = edgeOf(ctx, cmd, cmd.node);
       if (!e) fail(ctx, cmd, t("Edge ''{name}'' was deleted.", { name: cmd.node }));
       e.label = setLabelPart(e.label, cmd.feat, value);
-      refuseEmpty(ctx, cmd, bareLabel(e.label), `${cmd.node}.label`);
       return;
     }
     case 'del_feat': {
@@ -220,7 +212,6 @@ function applyCommand(ctx, cmd) {
       const e = edgeOf(ctx, cmd, cmd.node);
       if (!e) fail(ctx, cmd, t("Edge ''{name}'' was deleted.", { name: cmd.node }));
       e.label = setLabelPart(e.label, cmd.feat, null);
-      refuseEmpty(ctx, cmd, bareLabel(e.label), `${cmd.node}.label`);
       return;
     }
     case 'append_feats':

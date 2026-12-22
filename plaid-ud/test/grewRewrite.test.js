@@ -380,17 +380,3 @@ test('a shifted edge is dropped only for another edge like it', () => {
   for (const cmd of ['shift_in A ==> B', 'shift_in B ==> A'])
     assert.equal(onto(cmd).filter((e) => e.includes('-dep')).length, 1, cmd);
 });
-
-test('a feature or a label made empty is refused', () => {
-  for (const [cmd, name] of [
-    ['X.Note = ""', 'X.Note'],
-    ['X.lemma = ""', 'X.lemma'],
-    ['e.label = ""', 'e.label'],
-    ['add_edge V -[""]-> X', 'V -> X'],
-  ])
-    assert.throws(
-      () => once(`pattern { X [form="dog"]; e: V -> X } commands { ${cmd} }`),
-      new RegExp(`${name.replace('.', '\\.')} cannot be empty`),
-      cmd,
-    );
-});
