@@ -1136,7 +1136,8 @@ With none highlighted, **Enter** searches for the text as typed.
 
 **Add row** adds a second text, with its own match and place, and a menu that says how it stands to the row above:
 
-* **directly followed by** finds the two side by side, two words or two morphemes. The two morphemes are in one word.
+* **directly followed by** finds two words side by side.
+* **directly followed by, in the same word** finds two morphemes side by side in one word.
 * **directly followed by, in the next word** finds the last morpheme of a word and the first of the next.
 * **later in the same word** finds two morphemes in that order in one word.
 * **later in the same sentence** finds the two in that order, two words or two morphemes, and the morphemes may be in different words.
@@ -1144,6 +1145,8 @@ With none highlighted, **Enter** searches for the text as typed.
 * **in a sentence with no** finds sentences with the row above and without this one.
 
 The menu lists only what is possible for the two places.
+A row that looks in the lexicon finds its entry on a word or on a morpheme, whichever the row next to it looks for.
+Between two such rows, **directly followed by, in the same word** finds the entries on two morphemes, and **directly followed by, in the next word** finds them on two words, or on the last morpheme of a word and the first of the next.
 When a place changes and the choice is no longer possible, it becomes **in the same sentence**.
 The menu is outlined when a change elsewhere in the form set it.
 **Search** needs a text in every row, and goes to the first one that has none.
@@ -1184,8 +1187,11 @@ These assume fields named Gloss, POS and Translation:
 | `w{ m[gloss="PL"] .. m[gloss="ACC"] }`
 | words with a plural and a later accusative
 
+| `w{ m[gloss="PL"] m[gloss="ACC"] }`
+| words with a plural and an accusative side by side
+
 | `m[gloss="PL"] m[gloss="ACC"]`
-| a plural and an accusative side by side in one word
+| a plural and an accusative side by side, in one word or in two
 
 | `w{ m[gloss="ACC"] $ } w{ ^ m[gloss="NEG"] }`
 | a word that ends in an accusative before one that begins with a negative
@@ -3441,13 +3447,16 @@ Units together:
 | Written | Meaning
 
 | `m[] m[]`
-| One directly after the other in the same word. `m[]{4}` is four in a row in one word. Words side by side are `w[] w[]`.
+| One directly after the other. The first can be the last of a word and the second the first of the next. A word with no morphemes between them is passed over. `m[]{4}` is four in a row.
+
+| `w{ m[] m[] }`
+| One directly after the other in one word. `w{ m[]{4} }` is four in a row in one word.
 
 | `w{ m[] $ } w{ ^ m[] }`
 | The last morpheme of a word and the first of the next.
 
 | `m[] .. m[]`
-| Later in the same sentence, in any word, or in the same word inside `w{ }`.
+| Later in the same sentence, or in the same word inside `w{ }`.
 
 | `w{ m[] }`
 | A word that holds a morpheme. Commas separate parts found in any order.

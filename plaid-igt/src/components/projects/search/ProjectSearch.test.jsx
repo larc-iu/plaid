@@ -218,6 +218,47 @@ describe('the form of several rows', () => {
     await view.unmount();
   });
 
+  const places = (texts, place, joins, q) =>
+    `/?${new URLSearchParams([
+      ['q', q],
+      ...texts.flatMap((text) => [
+        ['text', text],
+        ['match', 'exact'],
+        ['in', place],
+      ]),
+      ...joins.map((join) => ['join', join]),
+    ])}`;
+  const [neg, pst] = ['NEG', 'PST'].map((x) => `m[\`Gloss (en)\`="${x}"]`);
+
+  it('starts a row of morphemes in the same word, and opens again so', async () => {
+    const one = await mount(places(['NEG'], 'span:gloss', [], neg));
+    await settle(one);
+    await add(one);
+    await type(one, texts(one)[1], 'PST');
+    await enter(one, texts(one)[1]);
+    const q = `w{ ${neg} ${pst} }`;
+    expect(lastRun()).toBe(q);
+    expect(seen.url).toMatchObject({ q, join: 'same' });
+    await one.unmount();
+    const again = await mount(places(['NEG', 'PST'], 'span:gloss', ['same'], q));
+    await settle(again);
+    expect(texts(again).map((i) => i.value)).toEqual(['NEG', 'PST']);
+    expect(again.container.textContent).toContain('directly followed by, in the same word');
+    await again.unmount();
+  });
+
+  // No choice of the form says "in one word or in two".
+  it('opens morphemes side by side with no word around them in advanced search', async () => {
+    const q = `${neg} ${pst}`;
+    for (const joins of [['next'], ['same'], ['across']]) {
+      const view = await mount(places(['NEG', 'PST'], 'span:gloss', joins, q));
+      await settle(view);
+      expect(box(view).value, joins[0]).toBe(q);
+      expect(lastRun()).toBe(q);
+      await view.unmount();
+    }
+  });
+
   // A search of more rows would be refused, for its size.
   it('takes fifteen rows, and five for the frequencies', async () => {
     const view = await mount();

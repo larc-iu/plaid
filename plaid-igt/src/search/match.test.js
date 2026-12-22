@@ -70,8 +70,14 @@ describe('what a pattern matched in a sentence', () => {
     ['s{ w[pos="N"], w[form=/b/] }', ['ab 1+2', 'ef 1', 's1 0']],
     ['w[pos="V"]{ m[gloss="Z"] }', ['cd 0', 'd 1']],
     ['s{ w[pos="V"], !m[gloss="Q"] }', ['cd 1', 's1 0']],
-    // Morphemes side by side are in one word, and `..` goes on to the next.
-    ['m[gloss="Y"] m[gloss="X"]', []],
+    // Side by side goes over the end of a word, and a word around holds it in.
+    ['m[gloss="Y"] m[gloss="X"]', ['b 0', 'c 1']],
+    ['w{ m[gloss="Y"] m[gloss="X"] }', []],
+    ['s{ m[gloss="Y"] m[gloss="X"] }', ['b 1', 'c 2', 's1 0']],
+    ['m[gloss]{6} m[gloss="Y"]', [...'abcdef'].map((m) => `${m} 0`).concat('g 1')],
+    ['w{ m[gloss]{3} }', ['e 1', 'ef 0', 'f 1', 'g 1']],
+    ['m[gloss="Y"] m[gloss!="Y"]+ m[gloss="Y"]', ['b 0', 'c 1', 'd 1', 'e 1', 'f 2']],
+    ['w{ m[gloss="X"] m[gloss="Y"] }', ['a 1', 'ab 0', 'b 2', 'e 1', 'ef 0', 'f 2']],
     ['m[gloss="X"] m[gloss="Y"]', ['a 0', 'b 1', 'e 0', 'f 1']],
     ['m[gloss="Z"] .. m[gloss="Y"]', ['d 0', 'f 1', 'g 1']],
     ['w{ m[gloss="Z"] $ } w{ ^ m[gloss="X"] }', ['cd 0', 'd 1', 'e 3', 'ef 2']],

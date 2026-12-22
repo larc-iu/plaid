@@ -12,6 +12,7 @@ export {
   formElements,
   formOf,
   formPattern,
+  joinUnder,
   joinsFor,
   placeFields,
   settledJoins,

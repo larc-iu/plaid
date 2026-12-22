@@ -9,23 +9,32 @@ const compile = (pattern) => compileSearch(pattern, project);
 /** The clauses of a kind that a query joins, those under `not` left out. */
 const joined = (query, kind) => query.where.filter((c) => c[0] === kind);
 
-// Morphemes side by side are in one word, whatever holds them, and `..` alone
-// goes on to the next.
+// Side by side is next in the sentence and nothing more, for morphemes as for
+// words. Core reads such a query from the sentence down (lead.clj) as long as
+// it says nothing else of the morphemes.
 describe('morphemes next to each other', () => {
   const withMorphemes = conformance.projects[0].project;
-  const held = (pattern) =>
-    JSON.stringify(compileSearch(pattern, withMorphemes).byDoc().where).split('"begin"').length - 1;
-  it.each([
-    ['m[] m[]', 2],
-    ['m[]{4}', 4],
-    ['s{ m[gloss="a"] m[] }', 2],
-    ['m[] m[] .. m[]', 2],
-    ['m[] .. m[]', 0],
-    // A word around them says it already.
-    ['w{ m[] m[] }', 0],
-    ['w{ m[] $ } w{ ^ m[] }', 0],
-    ['w[] w[]', 0],
-  ])('%s', (pattern, n) => expect(held(pattern)).toBe(n));
+  const where = (pattern) => compileSearch(pattern, withMorphemes).byDoc().where;
+  it.each(['m[] m[]', 'm[gloss="a"] m[gloss="b"]', 'm[]{4}'])('%s', (pattern) => {
+    const tokens = compileSearch(pattern, withMorphemes).results;
+    const said = where(pattern).filter(([kind]) => kind !== 'not');
+    expect(said).toEqual(
+      expect.arrayContaining(tokens.map((v) => ['token', v, { layer: 'morphemes' }])),
+    );
+    expect(said.filter(([kind]) => kind === 'precedes')).toEqual(
+      tokens.slice(1).map((v, i) => ['precedes', tokens[i], v]),
+    );
+    expect(said.filter(([kind]) => kind === 'within')).toEqual(
+      tokens.map((v) => ['within', v, '?S']),
+    );
+    // Those, and the sentence.
+    expect(said).toHaveLength(3 * tokens.length);
+  });
+  it('are of one word only in a word', () => {
+    for (const pattern of ['m[] m[]', 's{ m[] m[] }', 'm[gloss="a"]+ m[]'])
+      expect(JSON.stringify(where(pattern)), pattern).not.toMatch(/"(begin|words)"/);
+    expect(JSON.stringify(where('w{ m[] m[] }'))).toContain('"words"');
+  });
 });
 
 describe('a name on a repeated unit', () => {

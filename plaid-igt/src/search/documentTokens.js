@@ -14,7 +14,7 @@ const inOrder = (a, b) =>
   (a.id < b.id ? -1 : 1);
 
 /** Whether two tokens take up the same text, as a word's morphemes do. */
-export const sameExtent = (a, b) => a.begin === b.begin && a.end === b.end;
+const sameExtent = (a, b) => a.begin === b.begin && a.end === b.end;
 
 /**
  * The tokens of `raw` (client.documents.get with its layers), a list for each

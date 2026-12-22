@@ -28,8 +28,9 @@ export const showsTest = (it, test, absent) => it.unit !== 's' || !absent || tes
  *   - one that only fills a gap, such as `w[]*` between two words
  *   - a sentence with no brackets, or whose brackets only say what it must not
  *     have, and a word with none around something that is looked for
- * Alternatives that ask the same of a word and of a morpheme look for one thing,
- * as `( w[entry="ka"] | m[entry="ka"] )` does, and have one number.
+ * Alternatives that ask the same things in the same order look for the same ones,
+ * and have their numbers: `( w[entry="ka"] | m[entry="ka"] )` looks for one, and
+ * `( w{ m[pos="n"] m[pos="v"] } | m[pos="n"] .. m[pos="v"] )` for two.
  */
 export function markedElements(seq, src) {
   // The parser goes by characters, and a string by UTF-16 units.
@@ -63,8 +64,7 @@ export function markedElements(seq, src) {
         const own = lookedForIn(first);
         for (const alt of others) {
           const its = lookedForIn(alt);
-          const same = (x, i) =>
-            x.unit !== own[i].unit && textOf(x).slice(1) === textOf(own[i]).slice(1);
+          const same = (x, i) => textOf(x).slice(1) === textOf(own[i]).slice(1);
           if (its.length === own.length && its.every(same))
             its.forEach((x, i) => marks.set(x, marks.get(own[i])));
           else visit(alt);

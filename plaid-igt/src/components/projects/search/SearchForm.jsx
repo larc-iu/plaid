@@ -22,6 +22,7 @@ import { atMostRows } from './useSearchForm.js';
 // Each label is a message: the place that shows it calls t().
 const JOIN_LABELS = {
   next: msg('directly followed by'),
+  same: msg('directly followed by, in the same word'),
   across: msg('directly followed by, in the next word'),
   word: msg('later in the same word'),
   later: msg('later in the same sentence'),
