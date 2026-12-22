@@ -119,21 +119,55 @@ describe('useServiceSpot', () => {
     expect(spot().params.values).toEqual({ threshold: 0.5 });
   });
 
+  // H-SERVICES-2: a Language typed in one project was sent in every other.
+  it("remembers a service's options in the project they were set in alone", async () => {
+    const services = [
+      service('a', {
+        extras: {
+          tasks: [TASKS.TOKENIZE],
+          parameters: [{ key: 'lang', label: 'Language', type: 'text' }],
+        },
+      }),
+    ];
+    const props = (id, lang) => ({
+      ...base,
+      builtins: [],
+      services,
+      project: {
+        id,
+        config: {
+          igt: {
+            serviceDefaults: {
+              [TASKS.TOKENIZE]: { service: { serviceId: 'a' }, params: { lang } },
+            },
+          },
+        },
+      },
+    });
+    const one = await mount(props('p1', 'de'));
+    await one.step(() => one.spot().params.setParam('lang', 'Lezgian'));
+    const two = await mount(props('p2', 'Kukama'));
+    expect(two.spot().params.coerced()).toEqual({ lang: 'Kukama' });
+    const again = await mount(props('p1', 'de'));
+    expect(again.spot().params.coerced()).toEqual({ lang: 'Lezgian' });
+  });
+
   it('persists a built-in option under the spot, and resets it', async () => {
     const { spot, step } = await mount({
       ...base,
+      project: { id: 'p1' },
       task: TASKS.DETECT_SPEECH,
       builtins: [BUILTIN_WITH_OPTS],
     });
     await step(() => spot().params.setParam('threshold', 0.8));
     expect(spot().params.values.threshold).toBe(0.8);
     expect(spot().params.isDirty).toBe(true);
-    expect(localStorage.getItem('plaid_igt_test_spot_params_builtin:silero')).toContain('0.8');
+    expect(localStorage.getItem('plaid_igt_test_spot_params_p1_builtin:silero')).toContain('0.8');
 
     await step(() => spot().params.reset());
     expect(spot().params.values.threshold).toBe(0.5);
     expect(spot().params.isDirty).toBe(false);
-    expect(localStorage.getItem('plaid_igt_test_spot_params_builtin:silero')).toBe(null);
+    expect(localStorage.getItem('plaid_igt_test_spot_params_p1_builtin:silero')).toBe(null);
   });
 
   it('applies the project default params only to the method they name', async () => {
