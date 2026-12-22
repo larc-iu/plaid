@@ -944,6 +944,10 @@ class _Compiler:
         # refuses, so a value or a list of them goes as a literal.
         spec = {'literal': inner} if isinstance(inner, (str, list)) else inner
         self.where.append(['token', '?S', {'metadata': {key: spec}}])
+        # A comment with no value is stored as true, which is no text, and a
+        # regex is matched against it as the text `1`.
+        if value['type'] == 'regex':
+            self.where.append(['not', ['token', '?S', {'metadata': {key: True}}]])
 
     # --- values and labels ---
 

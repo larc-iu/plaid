@@ -474,6 +474,13 @@ test('`key = *` asks for the metadata key, and not for any sentence', () => {
   ]);
 });
 
+test('a regex over a metadata key leaves out a comment with no value', () => {
+  assert.deepEqual(compile('global { checked = re".*" }').query.where.at(-1), [
+    'not',
+    ['token', '?S', { metadata: { checked: true } }],
+  ]);
+});
+
 test('`!key` asks for the sentences without the metadata key', () => {
   assert.deepEqual(compile('global { !genre }').query.where.at(-1), [
     'not',
