@@ -120,3 +120,21 @@ test('a segmentation typed faster than the server answers lands piece by piece',
   await expect(cells.nth(2)).toHaveValue('mi');
   expect.soft(diag.failures, 'no API failures').toEqual([]);
 });
+
+// H-ANALYZE-1: the letters typed in the new piece and not yet saved go with it.
+// Last here: it splits the first word again.
+test('Home and Backspace take a split back with the letters typed since', async ({ page }) => {
+  await openAnalyze(page);
+  const cells = formCells(page, ids.w[0]);
+  const before = await cells.count();
+  await cells.last().click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('walk-ed', { delay: 40 });
+  await expect(cells).toHaveCount(before + 1);
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Backspace');
+  await expect(cells).toHaveCount(before);
+  await expect(cells.last()).toHaveValue('walked');
+  await expect(cells.last()).toBeFocused();
+  await expect.poll(async () => (await storedForms(0)).at(-1)).toBe('walked');
+});
