@@ -474,13 +474,15 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
         // To the millisecond, as a kept proposal is. Still a proposal, and
         // still selected when it was.
         const times = { timeBegin: toMs(bounds.start), timeEnd: toMs(bounds.end) };
-        // Its id is its times, so the selection follows it to the new one.
+        // Its id is its times, so the selection and its play follow it to the new one.
         const retimed = { ...proposal, ...times };
+        const now = proposalId(retimed);
         mediaOps.setSelection((sel) =>
           sel?.kind === 'proposal' && sel.id === id
-            ? proposalSelection({ ...retimed, id: proposalId(retimed) })
+            ? proposalSelection({ ...retimed, id: now })
             : sel,
         );
+        mediaOps.playedAs(id, now);
         mediaOps.vad.reshape((regions) => retimeRegion(regions, id, times));
         return;
       }

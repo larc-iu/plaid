@@ -1032,7 +1032,7 @@ const ProposalRow = memo(function ProposalRow({
       // Nothing typed: still a proposal, and a segment cannot exist without
       // text anyway. A speaker on its own has nothing to attach to.
       if (!text) return false;
-      const ok = await onAccept({
+      const ok = await onAccept(proposal.id, {
         text,
         timeBegin: proposal.timeBegin,
         timeEnd: proposal.timeEnd,
@@ -2221,18 +2221,23 @@ export const TranscriptList = memo(function TranscriptList({
   // proposal then falls out of the list because a real segment now covers that
   // stretch of time.
   //
+  // `then` is given the segment `write` makes, as it shows.
+  const withMade = useCallback(
+    (write, then) => {
+      const had = new Set((doc.alignmentTokens || []).map((tok) => tok.id));
+      const saving = write();
+      const made = (doc.alignmentTokens || []).find((tok) => !had.has(tok.id));
+      if (made) then(made);
+      return saving;
+    },
+    [doc],
+  );
   // The New segment row's: the segment it makes is selected as it shows, which
   // brings its row into view (below), moves the timeline's buttons to it from
   // the segment selected before, and lets the stretch marked for it go.
   const selectMade = useCallback(
-    (write) => {
-      const had = new Set((doc.alignmentTokens || []).map((tok) => tok.id));
-      const saving = write();
-      const made = (doc.alignmentTokens || []).find((tok) => !had.has(tok.id));
-      if (made) opsRef.current.setSelection(segmentSelection(made));
-      return saving;
-    },
-    [doc],
+    (write) => withMade(write, (made) => opsRef.current.setSelection(segmentSelection(made))),
+    [withMade],
   );
   const handleCreate = useCallback(
     (args) => selectMade(() => doc.createAlignment(args)),
@@ -2245,9 +2250,17 @@ export const TranscriptList = memo(function TranscriptList({
   // A proposal typed into is gone once its segment shows, so its row moves on
   // then. The new-segment row stays, and waits for the answer only to put
   // refused text back.
+  // The segment is what the proposal was played as, so it plays on from where
+  // the proposal was paused.
   const handleAccept = useCallback(
-    (args) => shownOrRefused(doc, () => doc.createAlignment(args)),
-    [doc],
+    (id, args) =>
+      shownOrRefused(doc, () =>
+        withMade(
+          () => doc.createAlignment(args),
+          (made) => opsRef.current.playedAs?.(id, made.id),
+        ),
+      ),
+    [doc, withMade],
   );
   // The new-segment row's Existing text: words of the baseline not yet in a
   // segment become one, over the row's stretch of time.

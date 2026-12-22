@@ -1215,6 +1215,25 @@ describe('TranscriptList proposals', () => {
     });
   });
 
+  it('hands what was played of a proposal to the segment it makes', async () => {
+    const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+    doc.createAlignment = vi.fn(async ({ timeBegin, timeEnd }) => {
+      doc.alignmentTokens = [
+        ...doc.alignmentTokens,
+        { id: 'made', begin: 7, end: 9, metadata: { timeBegin, timeEnd } },
+      ];
+      return true;
+    });
+    const ops = { ...withVad(), playedAs: vi.fn() };
+    const r = await renderComponent(element(doc, ops));
+    const box = proposalText(r.container, 'vad-2');
+    setValue(box, 'yes');
+    press(box, 'Enter');
+    await settle();
+    expect(ops.playedAs).toHaveBeenCalledExactlyOnceWith('vad-2', 'made');
+    await r.unmount();
+  });
+
   it('a proposal with a speaker makes a segment with that speaker', async () => {
     // A document of its own, so the speaker saved here is no default for the
     // tests after it.

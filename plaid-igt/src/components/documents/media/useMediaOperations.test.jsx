@@ -1067,6 +1067,57 @@ describe('useMediaOperations: a stretch that overlaps the one played before', ()
   });
 });
 
+// The playhead left by the row itself: it plays on from there, also once it
+// has other times or another id (playFrom.test.js has every state).
+describe('useMediaOperations: a row played on after it changed', () => {
+  const MARY = { start: 0.5, end: 3, id: 'mary' };
+  const mounted = async () => {
+    const raf = fakeRaf().install();
+    const h = await mountMedia();
+    const el = fakeMediaElement([]);
+    await loadRecording(h, el);
+    await h.step(() => h.api.playRangeFromHere(MARY));
+    await h.step(() => h.api.handlePlayingChange(true));
+    const to = async (time) => {
+      el.currentTime = time;
+      await h.step(() => raf.pump());
+      await h.step(() => h.api.handlePlayingChange(false));
+    };
+    return { h, el, to };
+  };
+
+  it('played to its end and extended, goes on from the old end', async () => {
+    const { h, el, to } = await mounted();
+    await to(3.01);
+    await h.step(() => h.api.playRangeFromHere({ ...MARY, end: 4 }));
+    expect(el.currentTime).toBe(3);
+    await h.unmount();
+  });
+
+  it('paused partway or ended, goes on as the row it became', async () => {
+    const { h, el, to } = await mounted();
+    await to(1.5);
+    await h.step(() => h.api.playedAs('mary', 'made'));
+    await h.step(() => h.api.playRangeFromHere({ ...MARY, id: 'made' }));
+    expect(el.currentTime).toBe(1.5);
+    await h.step(() => h.api.handlePlayingChange(true));
+    await to(3.01);
+    await h.step(() => h.api.playedAs('made', 'merged'));
+    await h.step(() => h.api.playRangeFromHere({ start: 0.5, end: 6, id: 'merged' }));
+    expect(el.currentTime).toBe(3);
+    await h.unmount();
+  });
+
+  it('is not handed over by another row', async () => {
+    const { h, el, to } = await mounted();
+    await to(1.5);
+    await h.step(() => h.api.playedAs('tom', 'made'));
+    await h.step(() => h.api.playRangeFromHere({ ...MARY, id: 'made' }));
+    expect(el.currentTime).toBe(0.5);
+    await h.unmount();
+  });
+});
+
 // Pause and resume, not replay (the owner's ruling): a stretch paused partway
 // is kept, so Space or the Play button plays on inside it and stops at its
 // end, and Loop goes on looping.
@@ -2082,6 +2133,7 @@ describe('useMediaOperations: split and merge', () => {
       segmentSplitPlan: vi.fn((id) => ({ segment: SEGMENTS[0], at: 5, loss: NO_LOSS, id })),
       splitSegment: vi.fn(async () => true),
       segmentMergePlan: vi.fn(() => ({
+        next: SEGMENTS[1],
         speaker: 'Tom',
         times: { timeBegin: 0, timeEnd: 6 },
         loss: { speaker: null, keys: [] },
@@ -2187,6 +2239,7 @@ describe('useMediaOperations: split and merge', () => {
   it('merges the selected segment with the next, asking when its speaker would go', async () => {
     const h = await mountWith({
       segmentMergePlan: vi.fn(() => ({
+        next: SEGMENTS[1],
         speaker: 'Tom',
         times: { timeBegin: 0, timeEnd: 6 },
         loss: { speaker: 'Ana', keys: [] },
@@ -2292,6 +2345,7 @@ describe('useMediaOperations: the selected segment', () => {
       segmentSplitPlan: vi.fn(() => ({ segment: SEGMENTS[0], at: 5, loss: NO_LOSS })),
       splitSegment: vi.fn(async () => true),
       segmentMergePlan: vi.fn(() => ({
+        next: SEGMENTS[1],
         speaker: 'Tom',
         times: { timeBegin: 0, timeEnd: 6 },
         loss: { speaker: null, keys: [] },
@@ -2340,13 +2394,24 @@ describe('useMediaOperations: the selected segment', () => {
     await h.unmount();
   });
 
+  it('a segment paused partway and merged into the one before it plays on from the pause', async () => {
+    const h = await mountWith();
+    await h.step(() => h.api.playRangeFromHere({ start: 4, end: 6, id: 's2' }));
+    h.el.currentTime = 5;
+    await h.step(() => h.api.handleMergePrevious('s2'));
+    expect(h.doc.mergeSegment).toHaveBeenCalledWith('s1');
+    await h.step(() => h.api.playRangeFromHere({ start: 0, end: 6, id: 's1' }));
+    expect(h.el.currentTime).toBe(5);
+    await h.unmount();
+  });
+
   it('with Play segment on entry, a click plays the block from its start', async () => {
     const h = await mountWith();
     await h.step(() => h.api.setAutoPlayOnFocus(true));
     await h.step(() => h.api.selectBlock('s2', 5.2));
     expect(h.el.currentTime).toBe(4);
     expect(h.el.play).toHaveBeenCalled();
-    expect(h.api.playingSelection).toEqual({ start: 4, end: 6 });
+    expect(h.api.playingSelection).toEqual({ start: 4, end: 6, id: 's2' });
     await h.unmount();
   });
 

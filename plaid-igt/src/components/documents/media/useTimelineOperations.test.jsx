@@ -60,6 +60,7 @@ const makeOps = (over = {}) => {
     }),
     setPlayingSelection: vi.fn(),
     setSelection: vi.fn(),
+    playedAs: vi.fn(),
     selectBlock: vi.fn(),
     setPixelsPerSecond: vi.fn(),
     ...over,
@@ -1005,7 +1006,7 @@ describe("useTimelineOperations: a proposal's edge", () => {
     ];
     const reshape = vi.fn();
     const doc = { alignmentTokens: [], updateAlignmentBounds: vi.fn() };
-    const ops = makeOps({ doc, vad: { proposals, reshape } });
+    const ops = makeOps({ doc, vad: { proposals, reshape }, playedAs: vi.fn() });
     const h = await mount(ops);
     await h.step(() => h.api.handleResizeStart(grab(20), proposals[0].id, 'right'));
     await h.step(() => move(25));
@@ -1030,6 +1031,8 @@ describe("useTimelineOperations: a proposal's edge", () => {
     expect(keep(sel)).toEqual({ start: 1, end: 3, kind: 'proposal', id: 'vad-1.000-3.000' });
     const other = { start: 3, end: 4, kind: 'proposal', id: 'vad-3.000-4.000' };
     expect(keep(other)).toBe(other);
+    // So does what was played of it.
+    expect(ops.playedAs).toHaveBeenCalledExactlyOnceWith('vad-1.000-2.000', 'vad-1.000-3.000');
     await h.unmount();
   });
 

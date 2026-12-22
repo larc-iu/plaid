@@ -42,6 +42,8 @@ import {
   rowSelection,
   sameSelection,
 } from './selectionRow.js';
+import { playFrom } from './playFrom.js';
+import { settledId } from '@ui/domain/pendingIds.js';
 import { detectionSummary } from './detectionSummary.js';
 import { DETECT_SPEECH_BUILTIN, detectSpeechBuiltin } from './detectSpeechBuiltin.js';
 import { writeRunRecord, clearRunRecord } from '@ui/domain/runRecord.js';
@@ -1057,8 +1059,8 @@ export const useMediaOperations = () => {
   docIdRef.current = doc.id;
   const playingSelectionRef = useRef(playingSelection);
   playingSelectionRef.current = playingSelection;
-  // Where the last stretch played to its end left the playhead.
-  const endedAtRef = useRef(null);
+  // The last stretch played to its end, and where: `{ at, range }` (playFrom.js).
+  const endedRef = useRef(null);
   const loopSegmentRef = useRef(loopSegment);
   loopSegmentRef.current = loopSegment;
 
@@ -1091,7 +1093,7 @@ export const useMediaOperations = () => {
         } else {
           el.currentTime = range.end;
           el.pause();
-          endedAtRef.current = range.end;
+          endedRef.current = { at: range.end, range };
           setPlayingSelection(null);
           setCurrentTime(range.end);
           return;
@@ -1181,15 +1183,13 @@ export const useMediaOperations = () => {
       const swap = swapping();
       if (!range || !(el || swap)) return;
       const at = el ? el.currentTime : swap.time;
-      const inside = Number.isFinite(at) && at >= range.start && at < range.end - 0.05;
-      const last = playingSelectionRef.current;
-      const leftByAnother = last
-        ? !playsRange(last, range)
-        : endedAtRef.current != null && Math.abs(at - endedAtRef.current) < 0.05;
-      if (!fromHere || !inside || leftByAnother) {
-        if (el) el.currentTime = range.start;
-        else swap.time = range.start;
-        setCurrentTime(range.start);
+      const from = fromHere
+        ? playFrom(range, { at, played: playingSelectionRef.current, ended: endedRef.current })
+        : range.start;
+      if (!fromHere || from !== at) {
+        if (el) el.currentTime = from;
+        else swap.time = from;
+        setCurrentTime(from);
       }
       setPlayingSelection(playingOf(range));
       if (el) el.play().catch(() => {});
@@ -1199,15 +1199,26 @@ export const useMediaOperations = () => {
   );
 
   // Play a stretch the way a transcriber expects of a segment they paused in:
-  // on from where playback stopped when that is inside the stretch (pausing
-  // to type must not throw the listener back to the start), from the start
-  // when playback is elsewhere or already at the end. From the start too where
-  // another stretch's play left the playhead inside this one, paused or ended,
-  // as with two people talking at once. Stops at the end either way.
+  // on from the pause, or from its start (playFrom.js has the rule). Stops at
+  // the end either way.
   const playRangeFromHere = useCallback(
     (range) => playRange(range, { fromHere: true }),
     [playRange],
   );
+
+  // A row played before goes on as another: a proposal made a segment, moved
+  // (its id is its times), or a row merged into the one before it. What it was
+  // paused in or ended in is the new row's then, which plays on from there.
+  const playedAs = useCallback((id, now) => {
+    if (id == null || now == null || id === now) return;
+    const was = settledId(id);
+    const handed = (range) =>
+      range?.id != null && settledId(range.id) === was ? { ...range, id: now } : range;
+    if (endedRef.current) {
+      endedRef.current = { ...endedRef.current, range: handed(endedRef.current.range) };
+    }
+    setPlayingSelection(handed);
+  }, []);
 
   // The start of a stretch about to be played, read while paused
   // (readAhead.js) when a row is entered: the play then starts from bytes in
@@ -2348,8 +2359,11 @@ export const useMediaOperations = () => {
       }
       if (reshaped.kind === 'proposals') {
         const { first, next, merged } = reshaped;
+        const id = proposalId(merged);
         vad.reshape((regions) => mergeRegions(regions, first.id, next.id, merged));
-        setSelection(proposalSelection({ ...merged, id: proposalId(merged) }));
+        playedAs(first.id, id);
+        playedAs(next.id, id);
+        setSelection(proposalSelection({ ...merged, id }));
         return true;
       }
       if (reshaped.kind === 'stretch') {
@@ -2365,6 +2379,7 @@ export const useMediaOperations = () => {
         const ok = await shownOrRefused(doc, () => doc.updateAlignmentBounds(segment.id, times));
         if (ok) {
           vad.reshape((regions) => withoutRegion(regions, reshaped.proposal.id));
+          playedAs(reshaped.proposal.id, segment.id);
           setSelection({
             start: times.timeBegin,
             end: times.timeEnd,
@@ -2404,6 +2419,7 @@ export const useMediaOperations = () => {
       }
       const ok = await shownOrRefused(doc, () => doc.mergeSegment(target));
       if (ok) {
+        playedAs(plan.next.id, target);
         setSelection({
           start: plan.times.timeBegin,
           end: plan.times.timeEnd,
@@ -2413,7 +2429,7 @@ export const useMediaOperations = () => {
       }
       return ok;
     },
-    [doc, vad, proposals, confirm, segmentAtHand],
+    [doc, vad, proposals, confirm, segmentAtHand, playedAs],
   );
 
   // Merge a segment or a proposal with the row before it: that row's merge
@@ -2464,7 +2480,7 @@ export const useMediaOperations = () => {
     (id, time) => {
       const row = rowsNow().find((r) => r.id === id);
       if (!row) return;
-      const range = { start: row.timeBegin, end: row.timeEnd };
+      const range = { start: row.timeBegin, end: row.timeEnd, id: row.id };
       setSelection(rowSelection(row));
       if (autoPlayOnFocus) {
         playRange(range);
@@ -2761,6 +2777,7 @@ export const useMediaOperations = () => {
     getCurrentTime,
     playRange,
     playRangeFromHere,
+    playedAs,
     pausePlayback,
     playingNow,
     togglePlayback,
