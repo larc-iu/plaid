@@ -487,3 +487,69 @@ test('`!key` asks for the sentences without the metadata key', () => {
     ['token', '?S', { metadata: { genre: { regex: '^' } } }],
   ]);
 });
+
+test('a `with` finds nothing of its own: its names are left out of the match', () => {
+  const { query, nodes, edges } = compile('pattern { V [upos=VERB] } with { e: V -[obj]-> X }');
+  assert.deepEqual(query.find, ['?S', '?n_V']);
+  assert.deepEqual([nodes, edges], [['V'], []]);
+  // The block's own node is a word of the sentence other than V.
+  assert.deepEqual(
+    clauses(query.where, 'within').map((c) => c[1]),
+    ['?n_V', '?w1_n_X'],
+  );
+  assert.deepEqual(notEquals(query.where), [['!=', '?w1_n_X', '?n_V']]);
+  assert.equal(clauses(query.where, 'relation')[0][1], '?w1_e_e');
+});
+
+test('two `with` blocks that use one name ask for two words, which may be one', () => {
+  const { query } = compile(
+    'pattern { V [upos=VERB] } with { V -[nsubj]-> X } with { V -[obj]-> X }',
+  );
+  assert.deepEqual(notEquals(query.where), [
+    ['!=', '?w1_n_X', '?n_V'],
+    ['!=', '?w2_n_X', '?n_V'],
+  ]);
+});
+
+test('a `with` may ask of the nodes and the edges the pattern names', () => {
+  const { query } = compile(
+    'pattern { e: V -> N } with { e: * -[obj]-> * } with { N [upos=NOUN] }',
+  );
+  assert.deepEqual(query.find, ['?S', '?n_V', '?n_N', '?e_e']);
+  assert.deepEqual(
+    clauses(query.where, 'relation').map((c) => c[1]),
+    ['?e_e', '?e_e'],
+  );
+  assert.deepEqual(clauses(query.where, 'span').at(-1)[2], { layer: 'UPOS', value: 'NOUN' });
+  assert.deepEqual(clauses(query.where, 'covers').at(-1)[2], '?n_N');
+});
+
+test('a `with` crosses the edges it names itself, or one of them and one of the pattern', () => {
+  for (const src of [
+    'pattern { X [upos=VERB] } with { e: A -> B; f: C -> D; e >< f }',
+    'pattern { e: X -> Y } with { f: C -> D; e >< f }',
+  ])
+    assert.equal(clauses(compile(src).query.where, 'or').at(-1).length, 9, src);
+});
+
+test('a request that is a `with` alone finds sentences', () => {
+  assert.deepEqual(compile('with { X.lemma = Y.lemma }').query.find, ['?S']);
+});
+
+test('a `$` in a filter block is of that block, unless the node is of the pattern', () => {
+  const unlike = (src) => notEquals(flat(compile(src).query.where)).length;
+  // Y of the second block is another word than X, and Y$ of the first need not be.
+  assert.equal(unlike('pattern { X [upos] } with { Y$ [upos] } with { Y [upos] }'), 1);
+  assert.equal(unlike('pattern { X [upos] } without { Y$ [upos] } without { Y [upos] }'), 1);
+  assert.equal(unlike('pattern { X [upos] } with { X$ [upos]; Y [upos] }'), 0);
+});
+
+test('only the nodes of the pattern can be counted by', () => {
+  assert.throws(
+    () =>
+      compile('pattern { V [upos=VERB] } with { V -> X }', {
+        countBy: { node: 'X', field: 'upos' },
+      }),
+    (e) => e.feature === 'count-by',
+  );
+});

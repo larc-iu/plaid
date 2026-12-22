@@ -72,7 +72,8 @@ export function looksLikeGrs(src) {
 function createParser(src) {
   const tokens = lex(src);
   let pos = 0;
-  // Node ids marked `X$` in the blocks parsed since the last snapshot.
+  // Node ids marked `X$` in the blocks parsed since the last snapshot. Each
+  // block has those it marks itself as well (scopes.js).
   let nonInjective = new Set();
 
   const peek = (k = 0) => tokens[pos + k];
@@ -533,12 +534,16 @@ function createParser(src) {
     const kw = next();
     expectToken(TT.LBRACE, "'{'");
     const items = [];
+    const marked = nonInjective;
+    nonInjective = new Set();
     while (!at(TT.RBRACE) && !at(TT.EOF)) {
       items.push(kw.value === 'global' ? parseGlobalItem() : parseClause());
       while (at(TT.SEMI)) next(); // optional clause separators
     }
     expectToken(TT.RBRACE, "'}'");
-    return { type: kw.value, items, line: kw.line };
+    const own = nonInjective;
+    nonInjective = new Set([...marked, ...own]);
+    return { type: kw.value, items, nonInjective: [...own], line: kw.line };
   }
 
   // --- pattern/with/without clauses ---

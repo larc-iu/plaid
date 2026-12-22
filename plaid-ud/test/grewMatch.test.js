@@ -125,6 +125,71 @@ test('without blocks, with local nodes and named outer edges', () => {
   assert.equal(all(g1, 'pattern { e: V -[obj]-> N } without { V -[nsubj]-> * }').length, 1);
 });
 
+// "the dog saw a cat": saw has the dependents dog and cat.
+test('a `with` keeps the matches it holds of, once each, and adds nothing to them', () => {
+  const one = all(g1, 'pattern { V [upos=VERB] } with { V -> X }');
+  assert.deepEqual(
+    one.map((m) => [...m.nodes.keys()]),
+    [['V']],
+  );
+  assert.equal(all(g1, 'pattern { V [upos=VERB] } with { V -[iobj]-> X }').length, 0);
+  assert.equal(all(g1, 'pattern { N [upos=NOUN] } with { N -[det]-> D }').length, 2);
+  assert.equal(
+    all(g1, 'pattern { N [upos=NOUN] } with { N -[det]-> D; D [Definite=Ind] }').length,
+    1,
+  );
+});
+
+test('each `with` stands on its own, and a name may be used again', () => {
+  const src = 'pattern { V [upos=VERB] } with { V -[1=nsubj]-> X } with { V -[obj]-> X }';
+  assert.equal(all(g1, src).length, 1);
+  // In one block X is one word, and in the pattern too.
+  assert.equal(
+    all(g1, 'pattern { V [upos=VERB] } with { V -[1=nsubj]-> X; V -[obj]-> X }').length,
+    0,
+  );
+  assert.equal(
+    all(g1, 'pattern { V [upos=VERB]; X [] } with { V -[1=nsubj]-> X } with { V -[obj]-> X }')
+      .length,
+    0,
+  );
+  // So it is of a `with` and a `without`.
+  assert.equal(
+    all(g1, 'pattern { V [upos=VERB] } with { V -[obj]-> X } without { V -[iobj]-> X }').length,
+    1,
+  );
+});
+
+test("a node of a `with` is another word than the pattern's, unless it has a `$`", () => {
+  assert.equal(all(g1, 'pattern { V [upos=VERB] } with { X [upos=VERB] }').length, 0);
+  assert.equal(all(g1, 'pattern { V [upos=VERB] } with { X$ [upos=VERB] }').length, 1);
+  // The `$` of one block says nothing of another.
+  assert.equal(
+    all(g1, 'pattern { V [upos=VERB] } with { X$ [upos=VERB] } with { X [upos=VERB] }').length,
+    0,
+  );
+});
+
+test('a `with` that names an edge of the pattern asks of that edge', () => {
+  const src = 'pattern { V [upos=VERB]; e: V -> N } with { e: * -[obj]-> * }';
+  const [m, ...more] = all(g1, src);
+  assert.equal(more.length, 0);
+  assert.deepEqual(forms(g1, m, 'N'), ['cat']);
+  assert.deepEqual(
+    [...m.edges.keys()].filter((k) => typeof k === 'string'),
+    ['e'],
+  );
+});
+
+test('a request that is a `with` alone matches a sentence once', () => {
+  const ms = all(g1, 'with { X [upos=DET] }');
+  assert.deepEqual(
+    ms.map((m) => m.nodes.size),
+    [0],
+  );
+  assert.equal(all(g1, 'with { X [upos=INTJ] }').length, 0);
+});
+
 test('matches are deterministic and in linear order', () => {
   const ms = all(g1, 'pattern { X [upos=DET]; Y []; X < Y }');
   assert.deepEqual(

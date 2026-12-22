@@ -90,3 +90,30 @@ test('a `without` over a lexicon field is not asked', () => {
   assert.equal(nots('X.upos = lex.p'), 0);
   assert.equal(nots('X [upos=NOUN]'), 1);
 });
+
+// A word of a `with` may stand on the anchor too, which a search never says.
+test('a node of a `with` is asked for on the anchor apart, by its own block', () => {
+  const n = (src) => readings(src)?.length;
+  assert.equal(n('pattern { X [upos=VERB] } with { Y -> X }'), undefined);
+  assert.equal(n('pattern { X [upos=VERB] } with { X -> Y }'), 1);
+  assert.equal(n('pattern { X [upos=VERB] } with { Y -[obj]-> X }'), 2);
+  // Two blocks' own nodes may be one word, and so stand there together.
+  assert.equal(n('pattern { X [upos=VERB] } with { Y -[obj]-> X } with { Y -[obj]-> Z }'), 4);
+  const [, onAnchor] = readings('pattern { X [upos=VERB] } with { Y -[obj]-> X }');
+  assert.deepEqual(
+    loops(onAnchor).map((m) => [m.layer, m.value]),
+    [['REL', 'obj']],
+  );
+});
+
+test("a word the anchor's clause named is still the pattern's, and no `with` block's own", () => {
+  const readingsOf = readings('pattern { A -[obj]-> B; A << Y } with { Y [upos=VERB] }');
+  assert.ok(readingsOf.length > 1);
+  for (const where of readingsOf.slice(1))
+    assert.deepEqual(
+      clauses(where, 'token')
+        .map((c) => c[1])
+        .filter((v) => /_Y$/.test(v)),
+      ['?n_Y'],
+    );
+});
