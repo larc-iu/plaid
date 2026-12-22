@@ -3,10 +3,14 @@
 // of that moment together. A write whose answer was lost goes again until it is
 // answered.
 //
+// A refused write leaves the note on screen and marked as not saved
+// (`problemOf`) until a later one lands: the next change sends it again, and so
+// does `retry`. Leaving the page asks meanwhile, whichever screen is open.
+//
 // The book outlives the tab, so a note changed just before leaving is written,
 // and coming back shows it rather than what the server held a moment before.
 
-import { humanizeError, isUnknownOutcome } from '@ui/lib/errors.js';
+import { humanizeError, isUnknownOutcome, statusOf } from '@ui/lib/errors.js';
 import { notifyError } from '@ui/lib/notify.js';
 import { WriteQueue } from '@ui/domain/WriteQueue.js';
 import { t } from '@ui/lib/i18n.js';
@@ -22,9 +26,11 @@ export class NoteBook {
     this._notes = null;
     this._queue = new WriteQueue();
     this._queue.subscribe(() => this._changed());
-    // Notes changed and not yet written, and those a write was refused for.
+    // Notes changed and not yet written, those of them the timer is for, and
+    // why a write was refused, { message }.
     this._unsaved = new Map();
-    this._refused = new Set();
+    this._due = new Set();
+    this._refused = new Map();
     this._timer = null;
     this._edits = 0;
     this._version = 0;
@@ -45,6 +51,21 @@ export class NoteBook {
   }
   get holdsUnsaved() {
     return this._refused.size > 0;
+  }
+
+  /** Why a note is not saved, { message }, or null. */
+  problemOf(id) {
+    return this._refused.get(id) ?? null;
+  }
+  _askToLeave = (e) => {
+    e.preventDefault();
+    e.returnValue = '';
+  };
+  _setProblem(id, problem) {
+    if (problem) this._refused.set(id, problem);
+    else this._refused.delete(id);
+    if (this.holdsUnsaved) window.addEventListener('beforeunload', this._askToLeave);
+    else window.removeEventListener('beforeunload', this._askToLeave);
   }
 
   _changed() {
@@ -79,6 +100,7 @@ export class NoteBook {
     this._edits += 1;
     this._notes = new Map(this._notes).set(note.id, note);
     this._unsaved.set(note.id, note);
+    this._due.add(note.id);
     // From the first change, so that typing without a pause is written too.
     this._timer ??= setTimeout(() => this.flush(), WRITE_AFTER_MS);
     this._changed();
@@ -99,31 +121,45 @@ export class NoteBook {
 
   /** Write what waits, now. */
   flush() {
-    if (this._timer === null) return;
     clearTimeout(this._timer);
     this._timer = null;
-    for (const id of this._unsaved.keys()) {
-      this._queue.push(
-        async () => {
-          // The note as it stands when its turn comes.
-          const note = this._unsaved.get(id);
-          if (!note) return;
-          await this._store.save(note);
-          this._refused.delete(id);
-          if (this._unsaved.get(id) === note) this._unsaved.delete(id);
-        },
-        {
-          shown: false,
-          resendWhenBack: isUnknownOutcome,
-          refused: (err) => {
-            // The text stays on screen, and the next change writes it again.
-            this._refused.add(id);
-            notifyError(humanizeError(err, t('Failed to save the note.')));
-          },
-        },
-      );
-    }
+    if (!this._due.size) return;
+    for (const id of this._due) this._write(id);
+    this._due.clear();
     this._changed();
+  }
+
+  /** Write the refused notes again. */
+  retry() {
+    for (const id of this._refused.keys()) this._due.add(id);
+    this.flush();
+  }
+
+  _write(id) {
+    this._queue.push(
+      async () => {
+        // The note as it stands when its turn comes.
+        const note = this._unsaved.get(id);
+        if (!note) return;
+        await this._store.save(note);
+        this._setProblem(id, null);
+        if (this._unsaved.get(id) === note) this._unsaved.delete(id);
+      },
+      {
+        shown: false,
+        resendWhenBack: isUnknownOutcome,
+        refused: (err) => {
+          if (!this._unsaved.has(id)) return;
+          const message =
+            statusOf(err) === 413
+              ? t('This note is too large to save. Move some claims to another note.')
+              : humanizeError(err, t('Failed to save the note.'));
+          // Said once, and shown on the note from then on.
+          if (!this._refused.has(id)) notifyError(message);
+          this._setProblem(id, { message });
+        },
+      },
+    );
   }
 
   /** Keep a file with a note: its text first, then its place in the note. */
@@ -150,7 +186,7 @@ export class NoteBook {
     this.flush();
     this._edits += 1;
     this._unsaved.delete(id);
-    this._refused.delete(id);
+    this._setProblem(id, null);
     this._notes = new Map(this._notes);
     this._notes.delete(id);
     this._queue.push(() => this._store.remove(id), {

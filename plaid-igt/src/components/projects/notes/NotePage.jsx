@@ -16,6 +16,7 @@ import { ClaimCard } from './ClaimCard.jsx';
 import { CopyMenu } from './CopyMenu.jsx';
 import { Evidence } from './Evidence.jsx';
 import { NoteFiles } from './NoteFiles.jsx';
+import { NoteProblem } from './NoteProblem.jsx';
 import { MoveDialog } from './MoveDialog.jsx';
 import { LOOSE, addClaim, moveExample, moveSearch, searchesOf } from './noteModel.js';
 import { copyClaims, noteFields } from './noteCopy.js';
@@ -159,8 +160,10 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
     ],
   );
   const { loose } = note;
+  const problem = book.problemOf(note.id);
   return (
     <div className="flex max-w-5xl flex-col gap-4">
+      {problem && <NoteProblem problem={problem} onRetry={() => book.retry()} />}
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
           <Link

@@ -8,6 +8,7 @@ import { Loading } from '@ui/components/shared/Loading.jsx';
 import { SectionHeader } from '@ui/components/shared/SectionHeader.jsx';
 import { useDetailParam } from '@ui/hooks/useDetailParam.js';
 import { useSavingGuard } from '@ui/hooks/useSavingGuard.js';
+import { useSignInAgain } from '@ui/lib/signInAgain.js';
 import { t } from '@ui/lib/i18n.js';
 import { noteBookFor } from './noteBook.js';
 import { NoteList } from './NoteList.jsx';
@@ -38,6 +39,10 @@ export const ProjectNotes = ({ project, projectId, client, userId }) => {
     load();
     return () => book.flush();
   }, [load, book]);
+
+  // Once more on coming back to the tab, and when this one is signed in again.
+  const signIn = useSignInAgain();
+  useEffect(() => book.retry(), [book, signIn]);
 
   const { notes } = book;
   const start = () => setNoteId(book.create());
@@ -101,7 +106,13 @@ export const ProjectNotes = ({ project, projectId, client, userId }) => {
         actions={notes.length > 0 && newButton}
       />
       {notes.length ? (
-        <NoteList notes={notes} client={client} project={project} hrefOf={noteTo} />
+        <NoteList
+          notes={notes}
+          problemOf={(id) => book.problemOf(id)}
+          client={client}
+          project={project}
+          hrefOf={noteTo}
+        />
       ) : (
         <div className="rounded-md border">
           <EmptyState

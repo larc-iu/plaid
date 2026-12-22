@@ -9,8 +9,8 @@ import { reviewOf } from './noteReview.js';
 import { useNoteCounts } from './useNoteCounts.js';
 
 /** The notes with how many claims each has, how many are checked and how many
- * have changed since. Only the searches of checked claims are counted. */
-export const NoteList = ({ notes, client, project, hrefOf }) => {
+ * have changed since, and any that is not saved. Only the searches of checked claims are counted. */
+export const NoteList = ({ notes, problemOf, client, project, hrefOf }) => {
   const layerInfo = useMemo(() => getIgtLayerInfo(project), [project]);
   const patterns = useMemo(
     () =>
@@ -65,11 +65,16 @@ export const NoteList = ({ notes, client, project, hrefOf }) => {
       render: (row) =>
         cell(
           row,
-          row.note.title.trim() ? (
-            <span className="font-medium">{row.note.title}</span>
-          ) : (
-            <span className="text-muted-foreground">{t('Untitled')}</span>
-          ),
+          <>
+            {row.note.title.trim() ? (
+              <span className="font-medium">{row.note.title}</span>
+            ) : (
+              <span className="text-muted-foreground">{t('Untitled')}</span>
+            )}
+            {problemOf(row.note.id) && (
+              <span className="ms-2 text-xs text-destructive">{t('Not saved')}</span>
+            )}
+          </>,
         ),
       sort: (row) => row.note.title,
       compare: compareNames,

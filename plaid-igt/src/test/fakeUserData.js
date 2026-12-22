@@ -6,9 +6,10 @@ import { escapeJsRegex } from '@ui/lib/jsRegex.js';
 const notFound = () => Object.assign(new Error('Not found'), { status: 404 });
 
 export const fakeUserData = (held = new Map(), { valueBytes = 5_000_000 } = {}) => {
-  const fail = { next: null };
+  // What the next call fails with, and what every one does.
+  const fail = { next: null, always: null };
   const guard = () => {
-    const err = fail.next;
+    const err = fail.next ?? fail.always;
     fail.next = null;
     if (err) throw err;
   };

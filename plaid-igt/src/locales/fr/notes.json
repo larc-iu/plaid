@@ -16,6 +16,7 @@
   "Copy note": "Copier la note",
   "Delete note?": "Supprimer la note ?",
   "Failed to save the note.": "Échec de l’enregistrement de la note.",
+  "This note is too large to save. Move some claims to another note.": "Cette note est trop volumineuse pour être enregistrée. Déplacez des affirmations vers une autre note.",
   "Failed to delete the note.": "Échec de la suppression de la note.",
   "Evidence": "À l’appui",
   "Counterexample": "Contre-exemple",

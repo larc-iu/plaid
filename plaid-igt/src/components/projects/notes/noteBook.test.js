@@ -16,6 +16,8 @@ const setup = async () => {
 const stored = ({ held }) => [...held.values()].map((n) => n.title);
 const title = (text) => (n) => ({ ...n, title: text });
 
+const leavingAsks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+
 beforeEach(() => {
   vi.useFakeTimers();
   notifyError.mockClear();
@@ -68,6 +70,48 @@ describe('the book of notes', () => {
     await vi.runAllTimersAsync();
     expect(stored(at)).toEqual(['Longer']);
     expect(at.book.holdsUnsaved).toBe(false);
+  });
+
+  it.each([
+    [500, 'The server hit an unexpected error. Try again in a moment.'],
+    [403, "You don't have permission to do that."],
+    [401, 'Your sign-in is no longer valid.'],
+    [413, 'This note is too large to save. Move some claims to another note.'],
+  ])('says a note refused with %s is not saved until it is', async (status, message) => {
+    const at = await setup();
+    const id = at.book.create();
+    at.book.change(id, title('Before'));
+    await vi.runAllTimersAsync();
+    expect(at.book.problemOf(id)).toBeNull();
+    at.fail.always = Object.assign(new Error('No'), { status });
+    for (const text of ['Mine', 'Mine!']) {
+      at.book.change(id, title(text));
+      await vi.runAllTimersAsync();
+    }
+    expect(at.book.problemOf(id)).toMatchObject({ message });
+    expect(leavingAsks()).toBe(true);
+    // Said once, however many tries fail.
+    expect(notifyError.mock.calls).toEqual([[message]]);
+    at.fail.always = null;
+    await vi.runAllTimersAsync();
+    expect(stored(at)).toEqual(['Before']);
+    at.book.retry();
+    await vi.runAllTimersAsync();
+    expect(stored(at)).toEqual(['Mine!']);
+    expect(at.book.problemOf(id)).toBeNull();
+    expect(leavingAsks()).toBe(false);
+  });
+
+  it('does not send a refused note again when another one changes', async () => {
+    const at = await setup();
+    const [a, b] = [at.book.create(), at.book.create()];
+    at.book.change(a, title('A'));
+    at.fail.next = Object.assign(new Error('Too large'), { status: 413 });
+    await vi.runAllTimersAsync();
+    const save = vi.spyOn(at.store, 'save');
+    at.book.change(b, title('B'));
+    await vi.runAllTimersAsync();
+    expect(save.mock.calls.map(([n]) => n.title)).toEqual(['B']);
   });
 
   it('keeps an unsaved change when the notes are read again', async () => {
