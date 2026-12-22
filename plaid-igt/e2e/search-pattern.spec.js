@@ -24,7 +24,7 @@ const open = async (page, pattern) => {
   const q = pattern ? `&q=${encodeURIComponent(pattern)}` : '';
   await page.goto(`/#/projects/${corpus.projectId}?tab=search${q}`);
   // A pattern in the address opens in advanced search by itself.
-  if (!pattern) await mode(page, 'Advanced search').click();
+  if (!pattern) await mode(page, 'Advanced').click();
   await expect(box(page)).toBeVisible();
 };
 const inAddress = (page) =>
@@ -78,7 +78,7 @@ test('a pattern run is in the address, so a reload runs it again', async ({ page
     .or(page.getByRole('link', { name: 'Search' }))
     .first()
     .click();
-  await mode(page, 'Advanced search').click();
+  await mode(page, 'Advanced').click();
   await box(page).fill('w[form="ka"] count');
   await page.getByRole('button', { name: 'Run pattern' }).click();
   const ka = sentences().flatMap((s) => s.words.filter((w) => w.surface === 'ka')).length;
@@ -177,7 +177,7 @@ test('simple search is what opens, and its pattern shows in advanced search', as
   await page.getByRole('button', { name: 'Frequencies', exact: true }).click();
   await expect(card.locator('table')).toBeVisible();
   expect(inAddress(page)).toBe('w[form=/ka/i]@a count by a.form');
-  await mode(page, 'Advanced search').click();
+  await mode(page, 'Advanced').click();
   await expect(text).toHaveCount(0);
   await expect(box(page)).toHaveValue('w[form=/ka/i]@a count by a.form');
   await expect(card.locator('table')).toBeVisible();
@@ -186,7 +186,7 @@ test('simple search is what opens, and its pattern shows in advanced search', as
   await box(page).press('Control+Enter');
   await expect(card.locator('table')).toHaveCount(0);
   await expect(card.getByTitle('Open in Analyze').first()).toBeVisible();
-  await mode(page, 'Simple search').click();
+  await mode(page, 'Simple').click();
   await expect(text).toHaveValue('ka');
   await expect(page.getByTitle('Open in Analyze')).toHaveCount(0);
   expect(inAddress(page)).toBe(null);
@@ -201,10 +201,10 @@ test('the browser remembers advanced search, and a linked pattern does not chang
   await page.goto('/#/projects');
   await page.goto(`/#/projects/${corpus.projectId}?tab=search`);
   await expect(page.getByPlaceholder('Search this project…')).toBeVisible();
-  await mode(page, 'Advanced search').click();
+  await mode(page, 'Advanced').click();
   await page.reload();
   await expect(box(page)).toBeVisible();
-  await mode(page, 'Simple search').click();
+  await mode(page, 'Simple').click();
   await page.reload();
   await expect(page.getByPlaceholder('Search this project…')).toBeVisible();
 });

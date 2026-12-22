@@ -96,8 +96,8 @@ const enter = (view, element, over = {}) =>
     element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...over }));
     await new Promise((r) => setTimeout(r, 0));
   });
-const simple = (view) => view.step(() => button(view, /^Simple search$/).click());
-const advanced = (view) => view.step(() => button(view, /^Advanced search$/).click());
+const simple = (view) => view.step(() => button(view, /^Simple$/).click());
+const advanced = (view) => view.step(() => button(view, /^Advanced$/).click());
 const lastRun = () => runPattern.mock.calls.at(-1)[3];
 
 beforeEach(() => {
@@ -251,13 +251,31 @@ describe('simple and advanced search', () => {
     await view.unmount();
   });
 
-  it('keeps the keyboard on the control', async () => {
+  it('has a control that says which mode is open, and keeps the keyboard', async () => {
     const view = await mount();
-    const control = button(view, /^Advanced search$/);
+    const pressed = () =>
+      [/^Simple$/, /^Advanced$/].map((n) => button(view, n).getAttribute('aria-pressed'));
+    expect(pressed()).toEqual(['true', 'false']);
+    const control = button(view, /^Advanced$/);
     control.focus();
     await advanced(view);
-    expect(document.activeElement).toBe(button(view, /^Simple search$/));
+    expect(pressed()).toEqual(['false', 'true']);
+    expect(document.activeElement).toBe(control);
     await view.unmount();
+  });
+
+  it('does nothing on the mode already open', async () => {
+    const view = await mount('/?q=w%5B%5D');
+    await settle(view);
+    await advanced(view);
+    expect(box(view).value).toBe('w[]');
+    expect(view.container.textContent).toContain('Story');
+    expect(seen.url).toEqual({ q: 'w[]' });
+    await view.unmount();
+    // The stored choice is still simple.
+    const next = await mount();
+    expect(field(next)).not.toBeNull();
+    await next.unmount();
   });
 
   it('has the results in the card of the query', async () => {
