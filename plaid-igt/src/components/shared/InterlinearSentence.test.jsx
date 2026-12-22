@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { interlinearFields } from '@/domain/interlinearFields.js';
+import { ENTRY } from '@/domain/linkedEntries.js';
 import { buildRawDoc, makeIgtDoc } from '@/domain/test-helpers.js';
 import { InterlinearSentence } from './InterlinearSentence.jsx';
 
@@ -41,10 +42,11 @@ const docOf = (over = {}, fill = {}) => {
   return makeIgtDoc({ raw });
 };
 
-const show = async (doc, matched) => {
+const show = async (doc, matched, { sentence = doc.sentences[0], lexicons } = {}) => {
   view = await renderComponent(
     <InterlinearSentence
-      sentence={doc.sentences[0]}
+      sentence={sentence}
+      lexicons={lexicons}
       fields={interlinearFields(doc.layerInfo)}
       dir={doc.textDirection}
       matched={matched && new Map(Object.entries(matched).map(([id, f]) => [id, new Set(f)]))}
@@ -235,5 +237,75 @@ describe('a sentence as interlinear text', () => {
       docOf({ body: '...', words: [], morphemes: [] }, { 'msl-0': {}, 'wsl-0': {} }),
     );
     expect(columns(block)).toEqual([['...']]);
+  });
+});
+
+describe('the entries of a sentence, for a search that asked about them', () => {
+  const lexicons = {
+    A: {
+      id: 'A',
+      name: 'Main',
+      items: [
+        { id: 'k1', form: 'cat' },
+        { id: 'k2', form: 'cat' },
+        { id: 'x', form: 'cat ran' },
+      ],
+    },
+  };
+  const link = (id, form) => ({ id, form, vocabId: 'A' });
+  // cats is cat 2 and in an expression with ran, and so is its morpheme.
+  const linked = (doc) => {
+    const [sentence] = doc.sentences;
+    const [cats, ran] = sentence.tokens;
+    const [cat, s] = cats.morphemes;
+    const word = {
+      ...cats,
+      vocabItem: link('k2', 'cat'),
+      morphemes: [{ ...cat, vocabItem: link('k2', 'cat') }, s],
+    };
+    return {
+      ...sentence,
+      tokens: [word, ran],
+      pieces: sentence.pieces.map((p) => (p.id === 'w-1' ? { ...p, ...word } : p)),
+      mwes: [{ item: { id: 'x', form: 'cat ran' }, vocabId: 'A', memberTokenIds: ['w-1', 'w-2'] }],
+    };
+  };
+
+  it('stand under the word and under the morpheme, each with its number', async () => {
+    const doc = docOf();
+    const block = await show(doc, { 'm-1': ['k2'] }, { sentence: linked(doc), lexicons });
+    expect(labels(block)).toEqual([
+      'Baseline',
+      'Entry',
+      'IPA',
+      'POS',
+      'Morphemes',
+      'Entry',
+      'Gloss',
+    ]);
+    expect(columns(block)[0].slice(0, 2)).toEqual(['cats,', 'cat2 · cat ran']);
+    expect(columns(block)[1].slice(0, 2)).toEqual(['ran', 'cat ran']);
+    expect(columns(block)[0][4].map((m) => m[1])).toEqual(['cat2', '']);
+    // That of the morpheme alone, which is what matched.
+    expect(highlighted(block)).toEqual(['cats', 'cat', 'cat2']);
+  });
+
+  it('are marked one by one', async () => {
+    const doc = docOf();
+    const block = await show(doc, { 'w-1': ['x'] }, { sentence: linked(doc), lexicons });
+    expect(highlighted(block)).toEqual(['cats', 'cat ran']);
+  });
+
+  it('are absent without them, and an empty one asked for has its place', async () => {
+    const doc = docOf();
+    let block = await show(doc, { 'm-1': [] }, { sentence: linked(doc) });
+    expect(labels(block)).not.toContain('Entry');
+    await view.unmount();
+    block = await show(doc, { 'm-1': [] }, { lexicons });
+    expect(labels(block)).not.toContain('Entry');
+    await view.unmount();
+    block = await show(doc, { 'm-2': [ENTRY] }, { lexicons });
+    expect(labels(block)).toEqual(['Baseline', 'IPA', 'POS', 'Morphemes', 'Entry', 'Gloss']);
+    expect(highlighted(block)).toEqual(['cats', 's', '']);
   });
 });

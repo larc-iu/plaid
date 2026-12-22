@@ -4,8 +4,17 @@ import { hitTo } from '@/components/projects/search/hitLinks.js';
 import { t } from '@ui/lib/i18n.js';
 
 /** A sentence of the project as interlinear text, under a link that opens it in
- * Analyze. `mark` stands before the link and `children` after it. */
-export const SentenceLine = ({ projectId, row, fields, matched, mark = null, children = null }) => (
+ * Analyze. `entries` is whether its search asked about entries, which are then
+ * shown. `mark` stands before the link and `children` after it. */
+export const SentenceLine = ({
+  projectId,
+  row,
+  fields,
+  matched,
+  entries = false,
+  mark = null,
+  children = null,
+}) => (
   <div className="flex min-w-0 flex-1 flex-col gap-1">
     <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
       {mark}
@@ -23,6 +32,7 @@ export const SentenceLine = ({ projectId, row, fields, matched, mark = null, chi
       fields={fields}
       dir={row.doc.textDirection}
       matched={matched}
+      lexicons={entries ? row.doc.vocabularies : null}
     />
   </div>
 );

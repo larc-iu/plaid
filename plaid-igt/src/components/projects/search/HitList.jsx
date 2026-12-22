@@ -24,6 +24,7 @@ const Hit = ({ row, docId, projectId, fields }) => (
       fields={fields}
       dir={row.dir}
       matched={row.matched}
+      lexicons={row.lexicons}
     />
   </Link>
 );

@@ -3,8 +3,10 @@ import { MARK_CLASS } from '@ui/components/shared/markParts.jsx';
 import { cliticSideOfJoint, equalsBefore, joinerBetween } from '@/domain/affixMarkers.js';
 import { columnUnits } from '@/domain/columnUnits.js';
 import { morphFormOf } from '@/domain/igtExport.js';
+import { ENTRY, entryNumber, linkedEntries } from '@/domain/linkedEntries.js';
 import { translationFieldOf } from '@/domain/sentenceRole.js';
 import { glossSmallCaps, morphemeGlossReading } from '@/domain/tagsets.js';
+import { FormLabel } from '@/components/vocabularies/FormLabel.jsx';
 import { t } from '@ui/lib/i18n.js';
 
 // Every line is as tall as every other, so a row runs level through the labels
@@ -59,6 +61,22 @@ const Label = ({ children }) => (
   </span>
 );
 
+// The entries a word or morpheme is linked to, on one line, each with the
+// number it has now and highlighted by itself.
+const EntryLine = ({ entries, asked }) => (
+  <Line field={t('Entry')} look={VALUE} hit={!entries.length && asked?.has(ENTRY)}>
+    {entries.length > 0 &&
+      entries.map((e, i) => (
+        <Fragment key={i}>
+          {i > 0 && ' · '}
+          <span data-entry={e.id} className={asked?.has(e.id) ? HIT : undefined}>
+            <FormLabel form={e.form} index={e.number} />
+          </span>
+        </Fragment>
+      ))}
+  </Line>
+);
+
 const Morphemes = ({ word, rows, matched }) => {
   const morphemes = word.morphemes || [];
   const forms = morphemes.map(morphFormOf);
@@ -85,6 +103,7 @@ const Morphemes = ({ word, rows, matched }) => {
     }));
   };
   const formLine = line(forms);
+  const entries = rows.morphEntries && morphemes.map(rows.entriesOf);
   const fieldLines = rows.morphFields.map((name) => ({
     name,
     cells: line(morphemes.map((m) => m.annotations?.[name]?.value ?? '')),
@@ -98,6 +117,7 @@ const Morphemes = ({ word, rows, matched }) => {
             <Line look={FORM} hit={asked} {...formLine[i]}>
               {forms[i]}
             </Line>
+            {entries && <EntryLine entries={entries[i]} asked={asked} />}
             {fieldLines.map(({ name, cells }) => (
               <Line key={name} field={name} look={VALUE} hit={asked?.has(name)} {...cells[i]}>
                 {cells[i].value &&
@@ -142,6 +162,7 @@ const Word = ({ unit: { token: word, before, after }, rows, matched }) => {
         {hit ? <mark className={WORD_HIT}>{word.content}</mark> : word.content}
         <Gaps pieces={after} />
       </span>
+      {rows.wordEntries && <EntryLine entries={rows.entriesOf(word)} asked={asked} />}
       {rows.orthographies.map((name) => (
         <Line key={name} field={name} look={VALUE}>
           {word.orthographies?.[name]}
@@ -167,14 +188,23 @@ const Word = ({ unit: { token: word, before, after }, rows, matched }) => {
  * left out, unless the search asked for it, and so are the morphemes of a
  * sentence nobody has divided. `dir` is the document's direction. `matched` is
  * matchedIn()'s: the words and morphemes in it are highlighted, with the
- * fields the search named.
+ * fields the search named. `lexicons`, the document's vocabularies, is given by
+ * a search that asked about entries: the entry of each word and morpheme then
+ * has its row, as in Analyze.
  */
-export const InterlinearSentence = memo(({ sentence, fields, dir, matched }) => {
+export const InterlinearSentence = memo(({ sentence, fields, dir, matched, lexicons = null }) => {
   const words = sentence.tokens || [];
   const morphemes = words.flatMap((w) => w.morphemes || []);
   const filled = (names, on) =>
     names.filter((n) => on.some((x) => x.annotations?.[n]?.value || matched?.get(x.id)?.has(n)));
+  const entriesOf = (token) =>
+    linkedEntries(sentence, token).map((e) => ({ ...e, number: entryNumber(lexicons, e) }));
+  const linked = (on) =>
+    lexicons && on.some((x) => entriesOf(x).length || matched?.get(x.id)?.has(ENTRY));
   const rows = {
+    entriesOf,
+    wordEntries: linked(words),
+    morphEntries: linked(morphemes),
     orthographies: fields.orthographies.filter((n) => words.some((w) => w.orthographies?.[n])),
     wordFields: filled(fields.wordFields, words),
     morphemes: fields.morphemes && morphemes.some((m) => !m.virtual),
@@ -189,11 +219,14 @@ export const InterlinearSentence = memo(({ sentence, fields, dir, matched }) => 
     >
       <div data-labels>
         <Label>{t('Baseline')}</Label>
+        {rows.wordEntries && <Label>{t('Entry')}</Label>}
         {[...rows.orthographies, ...rows.wordFields].map((name, i) => (
           <Label key={i}>{name}</Label>
         ))}
         {rows.morphemes &&
-          [t('Morphemes'), ...rows.morphFields].map((name, i) => <Label key={i}>{name}</Label>)}
+          [t('Morphemes'), ...(rows.morphEntries ? [t('Entry')] : []), ...rows.morphFields].map(
+            (name, i) => <Label key={i}>{name}</Label>,
+          )}
       </div>
       {/* A column wider than the block scrolls, as in Analyze: broken over two
           lines it would put its rows out of line with the others'. */}

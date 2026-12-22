@@ -10,6 +10,7 @@ import { IgtDocument, loadProjectVocabularies, rebaseVocabLinks } from '@/domain
 import { readLayerIds } from '@/domain/documentReads';
 import { countByKeys, countResults, findResults } from '@/search/index.js';
 import { readAll } from '@ui/lib/documentReads.js';
+import { t } from '@ui/lib/i18n.js';
 import { compilePattern } from './compilePattern.js';
 import { readEntryNames } from './entryNames.js';
 import { CSV_ROW_CAP, hasTranslation, hitsHeader, hitsRows, levelLayers } from './hitsCsv.js';
@@ -31,9 +32,10 @@ const planLevel = (plan) => (plan.units.length === 1 ? LEVEL[plan.units[0]] : nu
 /**
  * A row for each sentence of a document that holds a hit: the sentence as it
  * is derived, and matchedIn()'s of it. `asked` is askedOf()'s, and the first
- * MAX_DOC_HITS tokens in reading order are taken.
+ * MAX_DOC_HITS tokens in reading order are taken. `entries` is whether the
+ * search asked about entries, which are then shown (`lexicons`).
  */
-function hitRows(doc, asked) {
+function hitRows(doc, asked, entries) {
   let left = MAX_DOC_HITS;
   return (doc.sentences || []).flatMap((sentence, sentenceIndex) => {
     const matched = new Map([...matchedIn(sentence, asked)].slice(0, left));
@@ -49,6 +51,7 @@ function hitRows(doc, asked) {
         sentence,
         matched,
         dir: doc.textDirection,
+        lexicons: entries ? doc.vocabularies : null,
         // Where the first hit is, for the editor to put the caret.
         hitBegin: first?.begin ?? null,
       },
@@ -101,7 +104,7 @@ async function runHits(client, project, plan, counts) {
       docName: doc.document?.name || '(untitled)',
       docHits,
       capped: asked.size > MAX_DOC_HITS || found.byDoc.get(docId).length < docHits,
-      rows: hitRows(doc, asked),
+      rows: hitRows(doc, asked, plan.entries),
     };
   });
   return {
@@ -133,13 +136,22 @@ async function runValues(client, project, plan) {
     const entries = values.map((v, i) =>
       keys[i].kind === 'entry' ? (names.get(v) ?? null) : null,
     );
-    const wantedEntry = (entry) => (entry?.shared ? entry : (entry?.form ?? ''));
     return {
       id: JSON.stringify(values),
-      values: values.map((v, i) => (keys[i].kind === 'doc' ? v.name : (entries[i]?.name ?? v))),
+      values: values.map((v, i) =>
+        keys[i].kind === 'doc'
+          ? v.name
+          : keys[i].kind === 'entry'
+            ? (entries[i]?.name ?? t('Unknown entry'))
+            : v,
+      ),
       entries,
       wanted: values.map((v, i) =>
-        keys[i].kind === 'doc' ? v.name : keys[i].kind === 'entry' ? wantedEntry(entries[i]) : v,
+        keys[i].kind === 'doc'
+          ? v.name
+          : keys[i].kind === 'entry'
+            ? entries[i]?.form && entries[i]
+            : v,
       ),
       count,
     };

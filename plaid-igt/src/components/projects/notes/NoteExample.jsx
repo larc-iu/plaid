@@ -66,7 +66,14 @@ export const NoteExample = ({
   return (
     <li className="flex items-start gap-3 py-2" data-example={sentence}>
       {row ? (
-        <SentenceLine projectId={projectId} row={row} fields={fields} matched={matched} mark={mark}>
+        <SentenceLine
+          projectId={projectId}
+          row={row}
+          fields={fields}
+          matched={matched}
+          entries={plan?.entries}
+          mark={mark}
+        >
           {matched?.size === 0 && (
             <span>{t('No longer found by {handle}', { handle: search.handle })}</span>
           )}
