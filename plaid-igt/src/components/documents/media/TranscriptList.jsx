@@ -428,6 +428,15 @@ const TimeText = ({ which, label, time, shortcut }) => (
   </span>
 );
 
+// A long transcript keeps a row drawn while it holds what only the row has:
+// typing not saved, or a question asked. `onKeep` is the list's.
+const useKeptDrawn = (id, keep, onKeep) =>
+  useEffect(() => {
+    if (!keep || !onKeep) return undefined;
+    onKeep(id, true);
+    return () => onKeep(id, false);
+  }, [id, keep, onKeep]);
+
 const SegmentRow = memo(function SegmentRow({
   segmentId,
   metadata,
@@ -448,7 +457,7 @@ const SegmentRow = memo(function SegmentRow({
   onAdvance,
   onStep,
   onDelete,
-  onAsking,
+  onKeep,
   onSplit,
   onMerge,
   lossFor,
@@ -471,13 +480,6 @@ const SegmentRow = memo(function SegmentRow({
   // its text, since a segment is its utterance. An annotated one asks whether
   // the text goes too, the same gate a word gets on the Tokenize tab.
   const [askText, setAskText] = useState(null);
-  // A long transcript keeps the row drawn while it asks.
-  const asking = !!askText;
-  useEffect(() => {
-    if (!asking || !onAsking) return undefined;
-    onAsking(segmentId, true);
-    return () => onAsking(segmentId, false);
-  }, [asking, segmentId, onAsking]);
   // The question asked by the delete key rather than the trash: 'open', then
   // 'chosen' once answered. Focus goes on to the next row after an answer,
   // and back to the text when the question is closed unanswered.
@@ -489,6 +491,7 @@ const SegmentRow = memo(function SegmentRow({
   const [draft, setDraftState] = useState(text);
   const [speaker, setSpeakerState] = useState(storedSpeaker);
   const [dirty, setDirtyState] = useState(false);
+  useKeptDrawn(segmentId, dirty || !!askText, onKeep);
   const draftRef = useRef(text);
   const speakerRef = useRef(storedSpeaker);
   const dirtyRef = useRef(false);
@@ -964,6 +967,7 @@ const ProposalRow = memo(function ProposalRow({
   onAdvance,
   onStep,
   onDiscard,
+  onKeep,
   onPlayToggle,
   onReshape,
   registerText,
@@ -991,7 +995,14 @@ const ProposalRow = memo(function ProposalRow({
   const draftRef = useRef('');
   const speakerRef = useRef(speaker);
   const inFlight = useRef(null);
+  // A ref, read by the saves, and state, for the list, as in NewSegmentRow.
   const speakerTyped = useRef(false);
+  const [speakerHeld, setSpeakerHeld] = useState(false);
+  const setTyped = (typed) => {
+    speakerTyped.current = typed;
+    setSpeakerHeld(typed);
+  };
+  useKeptDrawn(proposal.id, draft !== '' || speakerHeld, onKeep);
 
   const setDraft = (value) => {
     draftRef.current = value;
@@ -1034,7 +1045,7 @@ const ProposalRow = memo(function ProposalRow({
       if (ok) {
         setStickySpeaker(documentId, speakerRef.current);
         setDraft('');
-        speakerTyped.current = false;
+        setTyped(false);
         setSpeaker(own ? proposal.speaker || '' : speakerRef.current);
       }
       return ok;
@@ -1147,7 +1158,7 @@ const ProposalRow = memo(function ProposalRow({
         autoComplete="off"
         className="h-8 text-xs"
         onChange={(e) => {
-          speakerTyped.current = true;
+          setTyped(true);
           setSpeaker(e.target.value);
         }}
         onKeyDown={onKeyDown}
@@ -1661,10 +1672,11 @@ export const TranscriptList = memo(function TranscriptList({
 
   // A long transcript draws only the rows near the view of its scroll box,
   // with a block of the right height for the rest (rowWindow.js). The row
-  // last entered, the one selected, the one whose times are open, the one
-  // asking before a delete, and one being scrolled to or moved into are
-  // drawn wherever they are, so what is typed, a question asked, or the
-  // timeline's buttons keep their row.
+  // last entered, the one selected, the one whose
+  // times are open, those holding typing not saved or asking before a delete,
+  // and one being scrolled to or moved into are drawn wherever they are, so
+  // what is typed, a question asked, or the timeline's buttons keep their
+  // row.
   const windowed = rows.length > WINDOW_FROM;
   const indexOfId = useMemo(() => {
     const at = new Map();
@@ -1757,10 +1769,10 @@ export const TranscriptList = memo(function TranscriptList({
   });
   const [held, setHeld] = useState(null);
   const [forced, setForced] = useState(null);
-  // The row whose delete question is open.
-  const [asking, setAsking] = useState(null);
-  const handleAsking = useCallback(
-    (id, open) => setAsking((was) => (open ? id : was === id ? null : was)),
+  // The rows holding typing not saved, or a delete question (useKeptDrawn).
+  const [kept, setKept] = useState(EMPTY);
+  const handleKeep = useCallback(
+    (id, keep) => setKept((was) => (keep ? [...was, id] : was.filter((k) => k !== id))),
     [],
   );
 
@@ -2590,7 +2602,7 @@ export const TranscriptList = memo(function TranscriptList({
   // what a frame of playback cost.
   // A long transcript's rows are those of the window and the pinned ones, in
   // order, with a block standing in for each run of rows left out.
-  const pinKey = [held, forced, selectedId, timeEdit?.id, asking].map((id) => id ?? '').join('\n');
+  const pinKey = [held, forced, selectedId, timeEdit?.id, ...kept].map((id) => id ?? '').join('\n');
   const plan = useMemo(() => {
     if (!windowed) return null;
     const pins = pinKey.split('\n').map((id) => (id ? (indexOfId.get(settledId(id)) ?? -1) : -1));
@@ -2622,7 +2634,7 @@ export const TranscriptList = memo(function TranscriptList({
           onAdvance={handleAdvance}
           onStep={handleStep}
           onDelete={handleDelete}
-          onAsking={handleAsking}
+          onKeep={handleKeep}
           registerRemove={registerRemove}
           registerReshape={registerReshape}
           onSplit={handleSplit}
@@ -2647,6 +2659,7 @@ export const TranscriptList = memo(function TranscriptList({
           onAdvance={handleAdvance}
           onStep={handleStep}
           onDiscard={handleDiscardProposal}
+          onKeep={handleKeep}
           registerRemove={registerRemove}
           registerReshape={registerReshape}
           onPlayToggle={handlePlayToggleProposal}
@@ -2690,7 +2703,7 @@ export const TranscriptList = memo(function TranscriptList({
     handleStep,
     rowsNow,
     handleDelete,
-    handleAsking,
+    handleKeep,
     handleSplit,
     handleMerge,
     lossFor,
