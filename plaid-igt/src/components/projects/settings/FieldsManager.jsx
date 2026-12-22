@@ -36,6 +36,7 @@ import { moveItem } from './useListManager';
 import { newProjectField } from '../../../domain/fieldChange.js';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { isEnter } from '@ui/lib/chords.js';
+import { useUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 
 // A field's identity is its (scope, name) pair: the same name can exist at
 // two scopes (a FieldWorks import gives "Gloss" and "POS" at both Word and
@@ -205,6 +206,10 @@ export const FieldsManager = ({
   const [fields, setFields] = useState([]);
   const [ignoredTokens, setIgnoredTokens] = useState(defaultIgnoredTokensSetup);
   const [newFieldName, setNewFieldName] = useState('');
+  // Typed and not added: leaving the screen or the setup step asks first.
+  useUnsavedDraft(newFieldName.trim() ? 'The name you have typed' : null, null, {
+    one: t('The name you have typed is not saved. Leaving loses it.'),
+  });
   const [newFieldScope, setNewFieldScope] = useState('Word');
   const [isInitialized, setIsInitialized] = useState(false);
   // { name, count } — count: undefined while counting, null if unknown.
