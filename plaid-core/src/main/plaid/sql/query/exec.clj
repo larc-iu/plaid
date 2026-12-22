@@ -443,13 +443,38 @@
   set. The 30s watchdog still bounds runtime."
   100000)
 
+(defn- distinct-tuples
+  "SQL counting the distinct tuples of the inner columns `cols`, one with a null
+  in it left out. As a GROUP BY compares them, a number is one value however it
+  is written (3 and 3.0) and is never its own text (\"3\"). SQLite's COUNT
+  takes one DISTINCT argument, so several make a JSON array."
+  [cols]
+  [:count [:distinct (if (= 1 (count cols))
+                       (first cols)
+                       [:case (into [:and] (map (fn [c] [:is-not c nil])) cols)
+                        (into [:json_array]
+                              (map (fn [c] [:case [:= [:typeof c] [:inline "text"]] c :else [:* c [:inline 1.0]]]))
+                              cols)])]])
+
 (defn- aggregate-query
-  "Wrap the (union of) distinct-match branches in a GROUP BY per `plan`, under
-  `limit` group rows. Returns {:hq <honeysql> :read-kws [...] :labels [...]}: the
-  SQL aliases aggregates to safe `__c_N` keys; `labels` are the human column
-  names for the result envelope."
-  [hqs plan limit]
-  (let [inner (if (= 1 (count hqs)) (first hqs) {:union hqs})
+  "Wrap the (union of) distinct-match branches in a GROUP BY per `plan`, with
+  `head`'s :having and :order-by over the result's columns, under `limit` group
+  rows. Returns {:hq <honeysql> :read-kws [...]}: the SQL aliases aggregates to
+  safe `__c_N` keys, and `:labels` of the plan are the human column names.
+
+  The group keys end every sort, in the order of :group, so groups that tie
+  keep one order and a limit cuts the same rows on each run.
+
+  Where a named count splits one match into several rows (the plan's
+  :match-cols), every other aggregate reads the first row of each match alone."
+  [hqs plan {ret :return :keys [order-by having]} limit]
+  (let [rows (if (= 1 (count hqs)) (first hqs) {:union hqs})
+        match-cols (:match-cols plan)
+        inner (if-not match-cols
+                rows
+                {:select [:_m.* [[:over [[:row_number] (if (seq match-cols) {:partition-by match-cols} {})]] :__nth]]
+                 :from [[rows :_m]]})
+        per-match (fn [agg] (if match-cols [:filter agg {:where [:= :__nth [:inline 1]]}] agg))
         group-cols (:group-cols plan)
         ;; a key that depends only on another group key is read once per group
         ;; here, and does not take part in the grouping
@@ -457,16 +482,24 @@
         group-selects (mapv (fn [c] (if-let [e (get deferred c)] [e c] c)) group-cols)
         grouping (vec (remove #(contains? deferred %) group-cols))
         agg-selects (map-indexed
-                     (fn [j {:keys [op col]}]
-                       [(if (= op :count) :%count.* [op col]) (keyword (str "__c_" j))])
+                     (fn [j {:keys [op cols]}]
+                       [(cond
+                          (not= op :count) (per-match [op (first cols)])
+                          (seq cols) (distinct-tuples cols)
+                          :else (per-match :%count.*))
+                        (keyword (str "__c_" j))])
                      (:aggs plan))
         read-kws (into (vec group-cols) (map second agg-selects))
-        labels (into (vec (:group-labels plan)) (map :label (:aggs plan)))
+        column (fn [k] (read-kws (clauses/aggregate-column ret k)))
+        sorted (map (fn [[k dir]] [(column k) (if (= dir :desc) :desc-nulls-last :asc-nulls-last)]) order-by)
+        ties (map (fn [c] [c :asc-nulls-last]) (remove (set (map first sorted)) group-cols))
         hq (cond-> {:select (into group-selects agg-selects)
                     :from [[inner qc/aggregate-alias]]
                     :limit limit}
-             (seq grouping) (assoc :group-by grouping))]
-    {:hq hq :read-kws read-kws :labels labels}))
+             (seq grouping) (assoc :group-by grouping)
+             (seq having) (assoc :having (into [:and] (map (fn [[op k v]] [op (column k) v])) having))
+             (seq sorted) (assoc :order-by (vec (concat sorted ties))))]
+    {:hq hq :read-kws read-kws}))
 
 (def ^:private kind->get-many
   "Per-kind reader of many entities at once, `(fn [db ids])` -> `{id entity}`,
@@ -477,6 +510,7 @@
 
 (defn- hydrate
   "Replace each id cell in `id-results` with its full REST-shape entity map.
+  A null id (an :optional's with no match) stays null.
   The distinct ids of each kind are read together (`kind->get-many`), so the
   wire shape is identical to the REST GET response at a few queries per kind,
   not several per entity."
@@ -484,7 +518,7 @@
   (let [kinds (::ast/var-kinds branch)
         find-kinds (mapv kinds find-vars)
         ids-by-kind (reduce (fn [m row]
-                              (reduce (fn [m [kind id]] (update m kind (fnil conj #{}) id))
+                              (reduce (fn [m [kind id]] (cond-> m id (update kind (fnil conj #{}) id)))
                                       m (map vector find-kinds row)))
                             {} id-results)
         entities (into {}
@@ -498,6 +532,33 @@
                                             ids))]))
                        ids-by-kind)]
     (mapv (fn [row] (mapv (fn [kind id] (get-in entities [kind (str id)])) find-kinds row)) id-results)))
+
+(def ^:private size-limits
+  "What SQLite says of a statement past one of its limits, and what the query's
+  author is told. It checks them when it prepares the statement, before it
+  reads a row, so the refusal comes at once and exactly at the limit."
+  [[#"at most \d+ tables in a join"
+    (str "one pattern may join at most 64 tables. Each variable is one, and each covers, vocab-link and "
+         "link-token clause one or two more. Use fewer of them, or ask in several queries.")]
+   [#"Expression tree is too large|parser stack overflow"
+    (str "it has too many clauses, or clauses nested too deeply. Use fewer of them, a list for the values of one "
+         "field, or several queries.")]
+   [#"too many SQL variables"
+    "it has too many values. Use fewer of them, or ask in several queries."]
+   [#"statement too long"
+    "its clauses and alternatives are too long together. Use fewer of them, or ask in several queries."]
+   [#"too many (?:columns|terms|arguments)"
+    "it returns, groups by, sorts by or counts too many things. Name fewer of them."]])
+
+(defn- refusing-too-large
+  "`(f)`, with SQLite's refusal of a statement that is too large for it thrown
+  as a 400 that says what is too large."
+  [f]
+  (try (f)
+       (catch org.sqlite.SQLiteException e
+         (throw (if-let [said (some (fn [[re said]] (when (re-find re (str (ex-message e))) said)) size-limits)]
+                  (ex-info (str "Query is too large: " said) {:code 400 :query-error/stage :exec} e)
+                  e)))))
 
 (declare run-query)
 
@@ -534,8 +595,8 @@
   (if (instance? java.sql.Connection db)
     (binding [*in-transaction?* true
               *query-timeout-ms* (min *query-timeout-ms* *in-transaction-query-timeout-ms*)]
-      (run-query db user-id raw))
-    (run-query db user-id raw)))
+      (refusing-too-large #(run-query db user-id raw)))
+    (refusing-too-large #(run-query db user-id raw))))
 
 (defn- run-query
   "Execute a query. `raw` is the (JSON- or EDN-dialect) request body. Returns a
@@ -559,7 +620,7 @@
       (clauses/aggregate? head)
       (let [plan (qc/aggregate-plan (first hqs))
             lim (min (or (:limit head) agg-group-cap) agg-group-cap)
-            {:keys [hq read-kws labels]} (aggregate-query hqs plan (inc lim))
+            {:keys [hq read-kws]} (aggregate-query hqs plan head (inc lim))
             ;; Never inside a batch: the counts kept are of committed state.
             kept? (and (tokens-per-layer? branches)
                        (not (instance? java.sql.Connection db)))
@@ -572,7 +633,7 @@
             truncated? (> (count rows) lim)
             rows (vec (take lim rows))]
         {:return :aggregate
-         :columns labels
+         :columns (:labels plan)
          :results (mapv (fn [r] (mapv #(get r %) read-kws)) rows)
          :count (count rows)
          :truncated truncated?})

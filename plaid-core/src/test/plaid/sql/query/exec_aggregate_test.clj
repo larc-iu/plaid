@@ -211,11 +211,6 @@
          clojure.lang.ExceptionInfo #"must be a value variable"
          (ast/expand {"where" [["token" "?t" {"layer" "AggProj/words"}]]
                       "return" {"group" [] "aggregates" [["avg" "?t"]]}}))))
-  (testing "count takes no source"
-    (is (thrown-with-msg?
-         clojure.lang.ExceptionInfo #"takes no source"
-         (ast/expand {"where" [["token" "?t" {"layer" "AggProj/words" "begin" {"var" "?b"}}]]
-                      "return" {"group" [] "aggregates" [["count" "?b"]]}}))))
   (testing "an unknown aggregate op is a 400"
     (is (thrown-with-msg?
          clojure.lang.ExceptionInfo #"is not supported"

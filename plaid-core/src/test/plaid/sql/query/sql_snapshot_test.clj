@@ -17,8 +17,9 @@
 
 (def ^:private corpus
   "Every namespace of query tests whose queries are the same on each run: not
-  the property and oracle tests (random queries), the scale test (slow) or
-  the queue test (queries from several threads at once)."
+  the property and oracle tests (random queries), the scale test (slow),
+  the queue test (queries from several threads at once) or the test of a query
+  that is too large."
   '[plaid.rest-api.v1.query-test
     plaid.rest-api.v1.query-keyed-and-batched-test
     plaid.sql.query.exec-aggregate-test
@@ -29,6 +30,7 @@
     plaid.sql.query.exec-closure-test
     plaid.sql.query.exec-document-test
     plaid.sql.query.exec-fieldpath-test
+    plaid.sql.query.exec-grouped-counts-test
     plaid.sql.query.exec-layerrel-test
     plaid.sql.query.exec-layervar-test
     plaid.sql.query.exec-link-test
@@ -39,6 +41,7 @@
     plaid.sql.query.exec-m4-test
     plaid.sql.query.exec-metadata-test
     plaid.sql.query.exec-not-test
+    plaid.sql.query.exec-optional-test
     plaid.sql.query.exec-or-test
     plaid.sql.query.exec-orderby-test
     plaid.sql.query.exec-reference-test

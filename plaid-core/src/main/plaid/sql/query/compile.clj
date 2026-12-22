@@ -29,6 +29,7 @@
             [plaid.query.ast :as ast]
             [plaid.query.clauses :as clauses]
             [plaid.sql.common :as psc]
+            [plaid.sql.query.lead :as lead]
             [plaid.sql.query.resolve :as qr]
             [plaid.util.canonical :as canonical]))
 
@@ -76,6 +77,8 @@
          ;; the alias of the `related*` closure that leads this FROM, if any
          ;; (see from-clause)
          :drive nil
+         ;; span vars whose exact value no index may serve (plaid.sql.query.lead)
+         :held #{}
          :scoped #{}}))   ; entity vars that have received a scope predicate
 
 (defn- next-alias! [st prefix]
@@ -376,6 +379,13 @@
           [:= span (first lens)]
           [:in span lens])))))
 
+(defn- value-column
+  "Column `value` of span or relation alias `a`, bound to var `v`. For a held
+  span (`plaid.sql.query.lead`) it is written `+value`, which equals the same
+  rows and which SQLite serves by no index."
+  [st v a]
+  (if (contains? (:held @st) v) [:+ (col a :value)] (col a :value)))
+
 (defn- emit-entity-filters!
   "Emit the value/form/doc/begin/end/name/body/id/metadata predicates from one
   entity constraint map (`kind` is the host entity's kind, for metadata's
@@ -383,7 +393,7 @@
   scope predicate, idempotently) so these filters can be emitted in the RIGHT
   query scope: a constraint that re-states an outer var inside a `:not` must land
   inside that NOT EXISTS subquery as a correlated predicate, not on the outer alias."
-  [st kind a cmap]
+  [st kind v a cmap]
   ;; Each field's column is `clauses/field-columns`'. A JSON-encoded column (a
   ;; span's or relation's :value) is matched as stored, its literal encoded the
   ;; same, and its regex runs on the DECODED scalar. A token's :value is its
@@ -391,7 +401,8 @@
   ;; run on the slice expression directly.
   (doseq [[k {:keys [column json? id?]}] clauses/field-column-list
           :when (contains? cmap k)
-          :let [v (get cmap k)]]
+          :let [host v
+                v (get cmap k)]]
     (cond
       (surface-field? kind k)
       (let [surf (token-surface-sql st a)]
@@ -402,6 +413,9 @@
       ;; a link's :item by id(s); a vocab VARIABLE there is a join, emitted by
       ;; compile-relation-inline! (it needs the constraints to ensure the var)
       (and (= k :item) (symbol? v)) nil
+      ;; only an equality with a literal has an index to keep from
+      (and json? (not (map? v)))
+      (emit-field! st (value-column st host a) v psc/write-json [:json_extract (col a column) [:inline "$"]] true)
       json?
       (emit-field! st (col a column) v psc/write-json [:json_extract (col a column) [:inline "$"]] true)
       :else
@@ -568,7 +582,7 @@
   they are distinct tokens. This is the token-hierarchy relation (derived purely
   from offsets). Containment is non-strict on the offsets so an equal-extent
   child (e.g. a full-width morpheme) still counts as within its parent; the
-  `id <> id` guard keeps a token from being `within` (or `first-in`) itself when
+  `id <> id` guard keeps a token from being `within` (or `first-in`, `last-in`) itself when
   child and parent resolve to the same layer.
 
   The document equality is a planning hint and changes no row (a text is in
@@ -579,14 +593,22 @@
   layer through `idx_tokens_layer_doc_end`: 0.3 s, and every Grew and
   assistant query measured got faster or stayed (SCL7-2). That holds on
   SAMPLED token statistics: read whole, a two-relation pattern is 25 times
-  slower (`plaid.server.sql/tables-analysed-whole` says how much and why)."
-  [child parent]
-  [:and
-   [:<> (col child :id) (col parent :id)]
-   [:= (col child :text_id) (col parent :text_id)]
-   [:= (col child :document_id) (col parent :document_id)]
-   [:<= (col parent :begin) (col child :begin)]
-   [:<= (col child :end_) (col parent :end_)]])
+  slower (`plaid.server.sql/tables-analysed-whole` says how much and why).
+
+  `child.begin <= parent.end` follows from the other bounds (a token begins no
+  later than it ends) and changes no row either. SQLite cannot derive it, and
+  without it the way from a container to the tokens inside it reads every
+  token of the document from the container on: 6 s for the sentences without a
+  given gloss on 22,500 words, 0.2 s with it. Left out where `unhinted?`
+  (`plaid.sql.query.lead/unhinted-not?`)."
+  [child parent unhinted?]
+  (cond-> [:and
+           [:<> (col child :id) (col parent :id)]
+           [:= (col child :text_id) (col parent :text_id)]
+           [:= (col child :document_id) (col parent :document_id)]
+           [:<= (col parent :begin) (col child :begin)]]
+    (not unhinted?) (conj [:<= (col child :begin) (col parent :end_)])
+    true (conj [:<= (col child :end_) (col parent :end_)])))
 
 (defn- successor-subquery
   "Correlated subquery returning the id of the token immediately after `t1` in
@@ -605,17 +627,20 @@
                 [(col pt :id) :asc]]
      :limit 1}))
 
-(defn- first-in-subquery
+(defn- end-in-subquery
   "Correlated EXISTS body: a token of `t`'s own layer that is also within
-  `container` and strictly precedes `t`. `:first-in` asserts NOT EXISTS of this."
-  [st t container]
-  (let [fi (next-alias! st "fi")]
+  `container` and comes before `t` (`end` is :first-in) or after it
+  (:last-in) in canonical token order. The clause asserts NOT EXISTS of this."
+  [st end t container]
+  (let [o (next-alias! st (case end :first-in "fi" :last-in "la"))]
     {:select [1]
-     :from [[:tokens fi]]
+     :from [[:tokens o]]
      :where [:and
-             [:= (col fi :token_layer_id) (col t :token_layer_id)]
-             (within-pred fi container)
-             (precedes*-pred fi t)]}))
+             [:= (col o :token_layer_id) (col t :token_layer_id)]
+             (within-pred o container (:unhinted? @st))
+             (case end
+               :first-in (precedes*-pred o t)
+               :last-in (precedes*-pred t o))]}))
 
 ;; --- span↔span topology (token-set semantics) -----------------------------
 ;; A span is the SET of tokens it covers (possibly discontinuous). So:
@@ -866,10 +891,11 @@
       :precedes* (let [t1 (av a) t2 (av b)]
                    (add-where! st (precedes*-pred t1 t2)))
       :within    (let [c (av a) p (av b)]
-                   (add-where! st (within-pred c p)))
-      :first-in  (let [t (av a) cont (av b)]
-                   (add-where! st (within-pred t cont))
-                   (add-where! st [:not [:exists (first-in-subquery st t cont)]]))
+                   (add-where! st (within-pred c p (:unhinted? @st))))
+      (:first-in :last-in)
+      (let [t (av a) cont (av b)]
+        (add-where! st (within-pred t cont (:unhinted? @st)))
+        (add-where! st [:not [:exists (end-in-subquery st head t cont)]]))
       :overlaps    (let [sa (av a) sb (av b)]
                      (add-where! st [:<> (col sa :id) (col sb :id)])
                      (add-where! st (span-overlap-pred st (col sa :id) (col sb :id))))
@@ -977,8 +1003,8 @@
 ;; ---------------------------------------------------------------------------
 ;; Implicit document co-location
 ;;
-;; The relationship operators (covers / precedes / within / first-in / source /
-;; target / span topology / related*) are PHYSICALLY document-internal: a token
+;; The relationship operators (covers / precedes / within / first-in / last-in /
+;; source / target / span topology / related*) are PHYSICALLY document-internal: a token
 ;; only precedes a token in the same text, a span only covers its own tokens, a
 ;; relation only links spans in its document. So entities connected by them share
 ;; a document — but the planner doesn't know that, so a relation matched in a
@@ -988,7 +1014,7 @@
 ;; here.
 ;;
 ;; For each RELATION var we add `relation.document_id = container.document_id`,
-;; where the container is the within/first-in parent (the sentence/word spine) in
+;; where the container is the within/first-in/last-in parent (the sentence/word spine) in
 ;; the relation's connected component. Only relations get the extra predicate:
 ;; pinning the token/span join spine instead (a dense web of document_id
 ;; equalities) measurably perturbs the planner into worse join orders, whereas a
@@ -1000,7 +1026,7 @@
 ;; ---------------------------------------------------------------------------
 
 (def ^:private doc-local-rel-ops
-  #{:covers :precedes :precedes* :within :first-in
+  #{:covers :precedes :precedes* :within :first-in :last-in
     :overlaps :contains :coextensive :related* :source :target :link-token})
 
 (defn- doc-local-edges
@@ -1017,21 +1043,9 @@
           clauses))
 
 (defn- container-vars
-  "Token vars used as the within/first-in PARENT — the spine to anchor onto."
+  "Token vars used as the within/first-in/last-in PARENT — the spine to anchor onto."
   [clauses]
-  (into #{} (keep #(case (first %) (:within :first-in) (nth % 2) nil)) clauses))
-
-(defn- union-find
-  "Returns a fn var->root for the components induced by `edges` over `vars`."
-  [vars edges]
-  (let [parent (atom (zipmap vars vars))]
-    (letfn [(root [x] (let [p (@parent x)]
-                        (if (or (nil? p) (= p x)) p
-                            (let [r (root p)] (swap! parent assoc x r) r))))]
-      (doseq [[a b] edges]
-        (let [ra (root a) rb (root b)]
-          (when (and ra rb (not= ra rb)) (swap! parent assoc ra rb))))
-      root)))
+  (into #{} (keep #(case (first %) (:within :first-in :last-in) (nth % 2) nil)) clauses))
 
 (defn- anchor-relations!
   "Pin each relation var to the document of a container token in its connected
@@ -1042,8 +1056,8 @@
         v->alias (:var->alias @st)
         entity-var? (fn [v] (contains? entity-table (get kinds v)))
         evars (filter entity-var? (keys v->alias))
-        root (union-find evars (filter (fn [[a b]] (and (entity-var? a) (entity-var? b)))
-                                       (doc-local-edges clauses)))
+        root (lead/union-find evars (filter (fn [[a b]] (and (entity-var? a) (entity-var? b)))
+                                            (doc-local-edges clauses)))
         conts (filter #(and (entity-var? %) (= :token (get kinds %))) (container-vars clauses))]
     (doseq [r evars
             :when (= :relation (get kinds r))
@@ -1069,8 +1083,11 @@
         inner-cons (collect-entity-constraints inner)
         ;; the entity vars bound OUTSIDE this :not (correlated when re-stated in it)
         outer-vars (set (keys (:var->alias @outer-st)))
+        bound (into outer-vars (keys (:scalar-col @outer-st)))
+        unhinted? (lead/unhinted-not? inner bound (:value-rows @outer-st))
         sub-st (atom (assoc @outer-st :from [] :where [] :scoped #{}
-                            :drive nil :outside outer-vars :clauses inner))]
+                            :drive nil :outside outer-vars :clauses inner :unhinted? unhinted?
+                            :held (if unhinted? #{} (lead/held-spans inner bound (constantly nil)))))]
     ;; existential (inner-only) vars get a table + scope here; correlated (outer)
     ;; vars are already in var->alias, so ensure-var! no-ops for them. (A nested
     ;; :not's own vars are handled by its recursive compile-not! call, not here.)
@@ -1275,11 +1292,14 @@
 ;; Assemble
 ;; ---------------------------------------------------------------------------
 
-(defn- find-select [st find-vars]
+(defn- find-select
+  "The id of each :find var, null for one in `absent` (an :optional's that has
+  no match in this branch)."
+  [st find-vars absent]
   (mapv (fn [v]
           (let [a (get-in @st [:var->alias v])]
-            (when (nil? a) (err-500! (str "Find var " v " was never bound to a table") {:var v}))
-            [(col a :id) (keyword (subs (name v) 1))]))
+            (when-not (or a (absent v)) (err-500! (str "Find var " v " was never bound to a table") {:var v}))
+            [(when-not (absent v) (col a :id)) (keyword (subs (name v) 1))]))
         find-vars))
 
 ;; ORDER BY: an :order-by attribute -> the column it sorts on (ast validated the
@@ -1297,11 +1317,11 @@
   "For each :order-by spec `[field-ref dir]`, a [hidden-select-pair order-by-pair].
   The select pair exposes the sort expression (`field-expr`, e.g. a decoded :value
   or a metadata subquery) under `:__ord_N`; the order-by pair references it."
-  [st order-by]
+  [st order-by absent]
   (map-indexed
    (fn [i [fr dir]]
      (let [ord-kw (keyword (str "__ord_" i))]
-       [[(:sql (field-expr st fr)) ord-kw]
+       [[(when-not (absent (clauses/field-var fr)) (:sql (field-expr st fr))) ord-kw]
         [ord-kw (if (= dir :desc) :desc-nulls-last :asc-nulls-last)]]))
    order-by))
 
@@ -1315,38 +1335,23 @@
 ;; the DISTINCT when the projection cannot repeat a row anyway.
 
 (defn aggregate-plan
-  "The aggregate plan compile-query attached as metadata (or nil): :group-cols /
-  :group-labels and per-aggregate {:op :col :label}. exec builds the outer query."
+  "The aggregate plan compile-query attached as metadata (or nil): :group-cols,
+  :labels (every result column's), per-aggregate {:op :cols}, and :match-cols
+  (see `match-cols`). exec builds the outer query."
   [hq]
   (::aggregate (meta hq)))
 
-(defn- term-label
-  "Output column label for an aggregate source / group key: a value var `?b` ->
-  \"b\"; a field path `?t.begin` -> \"t_begin\" (alnum-cleaned, so it's a safe
-  positional-free label)."
-  [t]
-  (if (clauses/field-ref? t)
-    (str/join "_" (cons (subs (name (clauses/field-var t)) 1)
-                        (map #(str/replace % #"[^A-Za-z0-9]+" "") (clauses/field-path t))))
-    (subs (name t) 1)))
-
-(defn- scalar-agg-expr
-  "SQL for an aggregate/group VALUE: a field path -> its (decoded) expression; a
-  scalar var -> its bound column (json_extract-decoded if JSON-encoded, e.g. :value)."
-  [st src]
-  (if (clauses/field-ref? src)
-    (:sql (field-expr st src))
-    (let [{:keys [sql json?]} (or (get-in @st [:scalar-col src])
-                                  (err-500! (str "Aggregate/group var " src " was never bound to a column") {:var src}))]
-      (if json? [:json_extract sql [:inline "$"]] sql))))
-
 (defn- group-expr
-  "SQL for a group key: a field path / scalar var -> its (decoded) value; an
-  entity/layer var -> its id."
+  "SQL for a group key or an aggregate's source: a field path -> its (decoded)
+  expression; a scalar var -> its bound column (json_extract-decoded if
+  JSON-encoded, e.g. :value); an entity/layer var -> its id."
   [st g]
   (cond
     (clauses/field-ref? g) (:sql (field-expr st g))
-    (= :scalar (get-in @st [:kinds g])) (scalar-agg-expr st g)
+    (= :scalar (get-in @st [:kinds g]))
+    (let [{:keys [sql json?]} (or (get-in @st [:scalar-col g])
+                                  (err-500! (str "Aggregate/group var " g " was never bound to a column") {:var g}))]
+      (if json? [:json_extract sql [:inline "$"]] sql))
     :else (col (or (get-in @st [:var->alias g])
                    (err-500! (str "Group var " g " was never bound to a table") {:var g}))
                :id)))
@@ -1388,6 +1393,33 @@
                    [i (metadata-lookup st kind (col aggregate-alias (str "__g_" k)) res)])))))
           group-vars)))
 
+(defn- match-cols
+  "The projected columns that tell one match from another, or nil when every
+  projected row is a match of its own.
+
+  A named count must not change the aggregates beside it, but over `or`
+  alternatives the column it reads can split a match: a var only some of them
+  bind, or a value each of them binds on an entity of its own. So the matches
+  are told apart by the columns there would be without the named counts. nil
+  too when no aggregate beside them reads each match (`min` and `max` read the
+  same values from the split rows). `a-cols` and `e-cols` give each aggregate
+  source and each entity var its column, `g-cols` holds the group keys'."
+  [ret align padded g-cols a-cols e-cols]
+  (when (and (some? align)
+             (some (fn [[op & srcs]] (or (#{:sum :avg} op) (and (= :count op) (empty? srcs)))) (:aggregates ret)))
+    (let [{named true others false} (group-by (fn [[op & srcs]] (boolean (and (= :count op) (seq srcs)))) (:aggregates ret))
+          kept (set (mapcat rest others))
+          group-vars (set (clauses/aggregate-vars (assoc ret :aggregates [])))
+          own-var? (fn [v] (or (not (contains? padded v)) (contains? group-vars v)))
+          e-match (filterv (comp own-var? key) e-cols)
+          ;; a field of an entity that is in the match anyway splits nothing
+          of-match? (fn [src] (contains? (set (keys e-match)) (if (clauses/field-ref? src) (clauses/field-var src) src)))
+          extra (set (remove #(or (kept %) (of-match? %)) (mapcat rest named)))]
+      (when (or (seq extra) (not= (count e-match) (count e-cols)))
+        (-> (vec g-cols)
+            (into (keep (fn [[src c]] (when-not (extra src) c))) a-cols)
+            (into (map val) e-match))))))
+
 (defn- aggregate-projection
   "Returns {:select <distinct-match projection> :plan <plan for exec>
   :entity-vars <the vars whose ids are projected>}. ALL the internal aliases
@@ -1420,9 +1452,9 @@
                                (when-not (contains? deferred i)
                                  [(when-not (unbound? v) (group-expr st v)) (g-cols i)]))
                              group-vars)
-        agg-srcs (distinct (keep second (:aggregates ret)))
+        agg-srcs (distinct (mapcat rest (:aggregates ret)))
         src->kw (into {} (map-indexed (fn [i v] [v (keyword (str "__a_" i))]) agg-srcs))
-        a-proj (mapv (fn [v] [(scalar-agg-expr st v) (src->kw v)]) agg-srcs)
+        a-proj (mapv (fn [v] [(when-not (unbound? v) (group-expr st v)) (src->kw v)]) agg-srcs)
         ;; every entity/layer var id makes a match distinct; sort by var name so
         ;; column N denotes the SAME variable in every branch of a UNION.
         ;; `align` (possibly empty, see `desugar/aggregate-branch-entities`) is
@@ -1434,12 +1466,13 @@
                   (let [alias (get-in @st [:var->alias v])]
                     [(if alias (col alias :id) nil) (keyword (str "__e_" i))]))
                 e-vars)
-        label (fn [op src] (if src (str (name op) "_" (term-label src)) (name op)))
+        labels (clauses/aggregate-labels ret)
         plan {:group-cols g-cols
               :deferred-group (into {} (map (fn [[i expr]] [(g-cols i) expr])) deferred)
-              :group-labels (mapv term-label group-vars)
-              :aggs (mapv (fn [[op src]] {:op op :col (when src (src->kw src)) :label (label op src)})
-                          (:aggregates ret))}
+              :labels (into (:group labels) (:aggregates labels))
+              :aggs (mapv (fn [[op & srcs]] {:op op :cols (mapv src->kw srcs)}) (:aggregates ret))
+              :match-cols (match-cols ret align padded (map second g-proj) src->kw
+                                      (into {} (map vector e-vars (map second e-proj))))}
         select (vec (concat g-proj a-proj e-proj))]
     {:select (if (seq select) select [[[:inline 1] :__e_0]])
      :plan plan
@@ -1526,7 +1559,7 @@
     (cond
       (contains? entity-table head)
       (do
-        (emit-entity-filters! st head (get-in @st [:var->alias v]) (or cmap {}))
+        (emit-entity-filters! st head v (get-in @st [:var->alias v]) (or cmap {}))
         (when (contains? correlated v)
           (let [a    (get-in @st [:var->alias v])
                 kind (get-in @st [:kinds v])]
@@ -1577,7 +1610,9 @@
         ;; validate already inferred + attached the var-kinds; reuse it (fall back
         ;; to re-inferring if a caller hands us an AST that skipped validate).
         kinds (or (::ast/var-kinds resolved) (clauses/infer-kinds resolved))
-        st (doto (new-state scope kinds) (swap! assoc :clauses (:where resolved)))
+        st (doto (new-state scope kinds) (swap! assoc :clauses (:where resolved)
+                                                :value-rows (or (::qr/value-rows resolved) {})
+                                                :held (lead/held-spans (:where resolved) nil (::qr/value-rows resolved))))
         constraints (collect-entity-constraints (:where resolved))]
     ;; Pass B: every POSITIVELY-bound var (entity + relationship-introduced) gets
     ;; a table + scope. Vars that appear only inside a :not are existential to the
@@ -1605,8 +1640,9 @@
             select-kw (if elide? :select :select-distinct)]
         (vary-meta (merge {select-kw select :where (into [:and] (:where @st))} (from-clause st))
                    assoc ::aggregate plan))
-      (let [order-pairs (order-projection st (:order-by resolved))
-            select (into (find-select st (:find resolved)) (map first) order-pairs)
+      (let [absent (or (:plaid.query.ast/padded-vars resolved) #{})
+            order-pairs (order-projection st (:order-by resolved) absent)
+            select (into (find-select st (:find resolved) absent) (map first) order-pairs)
             directive (mapv second order-pairs)
             hq (cond-> (merge {:select-distinct select
                                :where (into [:and] (:where @st))}

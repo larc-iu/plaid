@@ -82,6 +82,7 @@ A query is a JSON object with these keys:
 | `scope`         | no  | Restrict to specific projects, by id (see <<Scope and access control>>). Default: every project you can read.
 | `limit`         | no  | Max rows. Default 1000, hard cap 100,000 (see <<Result-size guardrails>>).
 | `order-by`      | no  | Sort the rows (see <<Ordering>>). Without it, row order is unspecified.
+| `having`        | no  | With an aggregate `return`, keep only the groups whose counts pass a test (see <<Sorting and filtering groups>>).
 | `return`        | no  | `ids` (default), `entities`, `count`, or an aggregate spec (see <<Return shapes>>).
 | `bindings`      | no  | Substitute `?name` placeholders with literals you supply (see <<Bindings>>).
 |===
@@ -370,7 +371,15 @@ They relate tokens of one layer in one text only, so a word never precedes a mor
               ?token
 ....
 
-These two compare tokens by their offsets, so they work across layers, and they are how you walk a hierarchy of morphemes within words within sentences.
+**Last token.** `["last-in", "?token", "?container"]` (`token`, `token`): `?token` is within `?container` and is the last token of its layer there.
+
+....
+   sentence  [ the dog runs ]
+   words     [the][dog][runs]
+                       ?token
+....
+
+These three compare tokens by their offsets, so they work across layers, and they are how you walk a hierarchy of morphemes within words within sentences.
 A child that exactly fills its parent counts as within it, but a token is never within itself.
 
 **Overlap.** `["overlaps", "?a", "?b"]` (`span`, `span`): the two spans share at least one token.
@@ -620,7 +629,8 @@ So `"group": ["?w.value", "?m.metadata.form"]` over an `or` whose first group bi
 
 A key that is null of its own reads the same as one that is padded.
 Under `"group": ["?w.metadata.x", "?m.metadata.form"]`, the words without `x` and the morphemes without a form are counted in one group.
-An aggregate's source must still be bound in every group.
+A <<Counting one thing,count that names a variable>> may name one that only some groups bind too, and a null is not counted.
+The source of any other aggregate must still be bound in every group.
 
 == Negation (`not`)
 
@@ -647,6 +657,41 @@ An aggregate's source must still be bound in every group.
 A variable that is also used outside the `not` keeps its value there, so above, the `not` asks about one particular `?t`.
 A variable used only inside the `not` means "there is no such thing", so `?s` reads as "there is no NOUN span covering `?t`".
 Such a variable cannot be in `find`.
+
+== Optional match (`optional`)
+
+`["optional", clause, …]` binds a sub-pattern where there is one and keeps the match where there is none.
+In a match without one, the variables bound only inside it are null:
+
+[,python]
+----
+# every noun, with its lemma where it has one
+client.query({
+    "find": ["?t", "?l"],
+    "where": [["token", "?t", {"layer": "Words"}],
+              ["span",  "?p", {"layer": "UPOS", "value": "NOUN"}],
+              ["covers", "?p", "?t"],
+              ["optional", ["span", "?l", {"layer": "Lemma"}],
+                           ["covers", "?l", "?t"]]],
+})
+# -> "columns": ["t", "l"], "results": [["<id>", "<id>"], ["<id>", null], ...]
+----
+
+A sub-pattern with several matches gives one row for each, as it does outside an `optional`.
+The clauses inside must hold together, so `{"value": "x"}` inside it leaves a null where the value is another one.
+Several `optional` clauses are matched independently of each other, and one may sit inside another, where it is tried only when the outer one matched.
+
+A variable bound only inside an `optional` may be used in `find`, in `order-by`, where a null sorts last, and in an aggregate's `group` and named `count`.
+No clause outside the `optional` may use it.
+Like a `not`, an `optional` takes no predicates, so constrain a clause inside it instead.
+An `optional` inside a `not` is refused.
+
+Under an <<Aggregates,aggregate>>, a null group key is a group of its own, and a null is not counted.
+So `"group": ["?l.value"]` with `["count", "?t"]` counts the nouns of each lemma, and in one more group those without a lemma.
+A plain `["count"]`, `sum` and `avg` read the matches of what is outside the `optional`, until `group` names a variable from inside it.
+The source of `sum`, `avg`, `min` and `max` must be bound outside it.
+
+Each `optional` doubles the reading of the rest of the pattern, so three of them read it eight times.
 
 == Layer addressing
 
@@ -749,7 +794,7 @@ client.query({
 
 You can sort only by a variable you `find`, but by any of its fields, metadata included.
 Missing values sort last in either direction.
-Ordering cannot be combined with an aggregate `return`.
+With an aggregate `return`, you sort by the columns of the result instead (see <<Sorting and filtering groups>>).
 
 == Return shapes
 
@@ -812,12 +857,67 @@ client.query({
 ----
 
 The aggregates are `count`, and `sum`, `avg`, `min` and `max` over a value variable or field path.
+An aggregate's column is named after it and what it reads: `count`, `min_b`, and `sum_s_value` for `["sum", "?s.value"]`.
 `"group": []` gives one row for everything.
-`find` and `order-by` are not used with an aggregate.
+`find` is not used with an aggregate.
 
-Be careful what else the pattern binds.
-Each match is counted once, so adding `["covers", "?s", "?t"]` counts a span once per token it covers, which inflates `count`, `sum` and `avg`.
-Keep the pattern to the entity you are measuring and the filters on it.
+==== Counting one thing
+
+`["count"]` counts matches, and a match is one combination of everything the pattern binds.
+A word containing two negative morphemes is therefore two matches of "a word containing a negative morpheme".
+To count the words, name the variable:
+
+[,python]
+----
+# words containing a NEG morpheme, by document
+client.query({
+    "where": [["span", "?g", {"layer": "Gloss", "value": "NEG"}],
+              ["covers", "?g", "?m"],
+              ["within", "?m", "?w"],
+              ["token", "?w", {"layer": "Words", "doc": {"var": "?d"}}]],
+    "return": {"group": ["?d"],
+               "aggregates": [["count"], ["count", "?w"]]},
+})
+# -> "columns": ["d", "count", "count_w"],
+#    "results": [["<doc1>", 57, 55], ...]
+----
+
+`["count", "?w"]` counts the distinct values of `?w` in each group.
+It takes any variable or field path, and several of them count their distinct combinations: `["count", "?w", "?g.value"]` counts each word once per gloss value on it, in a column named `count_w_g_value`.
+Two values are distinct here when a group key would keep them apart.
+A null is not counted, and neither is a combination with a null in it.
+
+`sum` and `avg` read every match, so there the pattern must bind nothing beyond the entity you are measuring and the filters on it.
+Adding `["covers", "?s", "?t"]` reads a span once per token it covers.
+
+Each aggregate stands on its own: a named count never changes a plain `["count"]`, a `sum` or an `avg` beside it.
+A group key does change them where it names a variable that only some groups of an <<Disjunction (`or`),or>> bind, since the matches of that variable are then counted too.
+
+==== Sorting and filtering groups
+
+`order-by` sorts the groups by the columns of the result, each optionally followed by `"desc"`.
+Write a group key as it stands in `group`, and an aggregate by its column name.
+`having` keeps the groups whose aggregates pass every test in a list of `[op, column, value]`, where `op` is one of `=`, `!=`, `<`, `>`, `+<=+` and `>=` and the value is a number or a string.
+`limit` then keeps the first groups of what is left:
+
+[,python]
+----
+# the ten most frequent glosses that occur at least 50 times
+client.query({
+    "where": [["span", "?g", {"layer": "Gloss"}]],
+    "return": {"group": ["?g.value"], "aggregates": [["count"]]},
+    "having": [[">=", "count", 50]],
+    "order_by": [["count", "desc"]],
+    "limit": 10,
+})
+# -> "columns": ["g_value", "count"],
+#    "results": [["PST", 1210], ["NEG", 351], ...]
+----
+
+Groups that tie are ordered by their group keys, in the order of `group`, so a limited result is the same each time.
+Numbers sort before text, text sorts by code point, and a null sorts last in either direction.
+Without `order-by`, groups come back in no particular order, and a `limit` keeps an arbitrary part of them.
+To filter by a group key, constrain it in `where`.
 
 === Token profiles
 
@@ -863,12 +963,17 @@ A reader of the project may ask, and a layer named that is not of the project is
 == Result-size guardrails
 
 A query returns at most 1000 rows unless you set `limit`, which goes up to 100,000.
+An aggregate returns at most 100,000 groups, or the `limit` you set.
 `truncated: true` means there may be more.
 There is no paging, so to see more of a large result, narrow the pattern or query one project at a time.
 
 Every query has 30 seconds, after which it is stopped with HTTP 422 and `"code": "query-timeout"` beside the error.
 A query that takes that long is too broad, so add a more selective clause or narrow `scope`.
 A count or aggregate may also be refused with 503 when the server is busy with others.
+
+A query can also be too large to run, which is answered with a 400 that says what there is too much of.
+One pattern may join at most 64 tables, where each variable is one and each `covers`, `vocab-link` and `link-token` clause one or two more.
+A query with about a thousand clauses is past the limit too, so write the many values of one field as a list.
 
 == Errors
 

@@ -51,7 +51,7 @@ Relationship clauses  [op, "?a", "?b"]:
   ["covers", ?span, ?token]      the span sits on that token
   ["precedes", ?t1, ?t2]         ?t2 is the very next token on the same layer; ["precedes*", ...] = somewhere later
   ["within", ?child, ?parent]    one token's extent inside another's, across layers
-  ["first-in", ?token, ?container]   the first token of its layer inside the container token
+  ["first-in"|"last-in", ?token, ?container]   the first or last token of its layer inside the container token
   ["overlaps"|"contains"|"coextensive", ?span, ?span]   spans compared by the tokens they cover
   ["vocab-link", ?token, ?vocab] the token is linked to that entry
   ["link-token", ?link, ?token]  the link covers that token; ["link-item", ?link, ?vocab]  it points at that entry
@@ -65,9 +65,14 @@ Sequences over one token layer (adjacent tokens):
   Elements: ["span", {...}] a token covered by such a span; ["token", {...}] the token itself; "as" names one.
 ["or", [clauses...], [clauses...]]   any group matches (every find var bound in each group)
 ["not", clause, ...]                  no joint match (variables only inside the not are existential)
+["optional", clause, ...]             a joint match where there is one, else null for what only it binds: usable in find,
+                                      order_by, group and a named count, not in clauses outside it; no predicates inside
 Return shapes: "ids" (default), "entities" (full objects), "count" (distinct find tuples),
-  aggregate {"group": ["?d"], "aggregates": [["count"], ["min","?b"], ["max","?b"], ["avg","?b"]]} (group by
-  bound variables; no find and no order_by with aggregates; extra joins inflate counts).
+  aggregate {"group": ["?d"], "aggregates": [["count"], ["count","?w"], ["min","?b"], ["max","?b"], ["avg","?b"]]}
+  (group by bound variables; no find). ["count"] counts matches, so extra joins inflate it; ["count","?w"] counts
+  distinct ?w, and ["count","?a","?b"] distinct pairs. Its columns are named count, count_w, min_b, count_a_b.
+  With an aggregate, order_by takes group keys as written and those column names, "having" filters by a column,
+  and limit then keeps the top: "having": [[">=","count",3]], "order_by": [["count","desc"],["?d"]], "limit": 10.
 ''' + f'''\
 Limits: "ids" and "entities" stop at {QUERY_ROWS} rows, and past that the answer is cut ("truncated"): count with
   "count" or an aggregate return instead, or split the where (by document, say). This tool shows the
@@ -266,7 +271,7 @@ def _clause(clause: Any) -> Any:
                                '...]], e.g. ["or", [["=", "?g.value", "A"]], [["=", "?g.value", "B"]]]. Got '
                                + _shown(clause) + '.')
         return [op, *[[_clause(c) for c in g] for g in groups]]
-    if name == 'not':
+    if name in ('not', 'optional'):
         return [op, *[_clause(c) for c in clause[1:]]]
     return clause
 

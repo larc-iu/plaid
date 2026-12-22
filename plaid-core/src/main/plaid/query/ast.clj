@@ -202,11 +202,11 @@
                (mapv #(normalize-clause % depth) g)))
         groups))
 
-(defn- normalize-not-clause
-  "Normalize a [:not clause ...] clause; the negated sub-pattern is the
-  conjunction of the given clauses (normalized recursively)."
-  [clauses depth]
-  (into [:not] (map #(normalize-clause % depth) clauses)))
+(defn- normalize-wrapper-clause
+  "Normalize a [:not clause ...] or [:optional clause ...] clause; the
+  sub-pattern is the conjunction of the given clauses (normalized recursively)."
+  [head clauses depth]
+  (into [head] (map #(normalize-clause % depth) clauses)))
 
 (defn- normalize-seq-clause
   "Normalize a [:seq {config} elem ...] clause."
@@ -238,7 +238,7 @@
      (cond
        (= head :seq) (normalize-seq-clause (rest clause) d)
        (= head :or)  (normalize-or-clause (rest clause) d)
-       (= head :not) (normalize-not-clause (rest clause) d)
+       (#{:not :optional} head) (normalize-wrapper-clause head (rest clause) d)
        ;; predicate: terms are vars or literals (numbers/strings pass through)
        ;; predicate terms may be field paths (?t.begin), vars, or literals
        (clauses/pred-ops head) (into [head] (map ->term) (rest clause))
@@ -273,18 +273,43 @@
         (let [[v attr dir] spec]
           [{clauses/field-key {:var (clauses/->var v) :path [(name (->kw attr))]}} (if (nil? dir) :asc (->kw dir))]))))
 
+(defn- normalize-column
+  "A result column of an aggregate :return as :order-by and :having name it: a
+  group key's term, or an aggregate column's label (a string)."
+  [k]
+  (if (keyword? k) (name k) (->term k)))
+
+(defn- normalize-aggregate-order-spec
+  "Canonicalize one :order-by entry under an aggregate :return to `[column :dir]`."
+  [spec]
+  (when-not (and (sequential? spec) (<= 1 (count spec) 2))
+    (err! :parse (str ":order-by entry " (pr-str spec) " takes [column] or [column dir] under an aggregate :return")))
+  (let [[k dir] spec]
+    [(normalize-column k) (if (nil? dir) :asc (->kw dir))]))
+
+(defn- normalize-having
+  "Canonicalize :having, a list of `[op column value]` that must all hold."
+  [having]
+  (when-not (sequential? having)
+    (err! :parse (str ":having must be a list of [op, column, value] entries, got: " (pr-str having))))
+  (mapv (fn [entry]
+          (when-not (and (sequential? entry) (= 3 (count entry)))
+            (err! :parse (str ":having entry " (pr-str entry) " takes [op, column, value]")))
+          (let [[op k v] entry]
+            [(->kw op) (normalize-column k) (->term v)]))
+        having))
+
 (defn- normalize-agg-entry
-  "Canonicalize one aggregate to `[:op]` (count) or `[:op src]` (src = a value var
-  or a field path)."
+  "Canonicalize one aggregate to `[:op src...]` (a src is a var or a field path)."
   [entry]
-  (when-not (and (sequential? entry) (<= 1 (count entry) 2))
-    (err! :parse (str "Each aggregate must be [op] or [op var], got: " (pr-str entry))))
-  (let [[op src] entry]
-    (cond-> [(->kw op)] (some? src) (conj (->term src)))))
+  (when-not (and (sequential? entry) (seq entry))
+    (err! :parse (str "Each aggregate must be [op] or [op var ...], got: " (pr-str entry))))
+  (let [[op & srcs] entry]
+    (into [(->kw op)] (when-not (= [nil] srcs) (map ->term srcs)))))
 
 (defn- normalize-return
   "`:return` is either a keyword (:ids/:entities/:count) or an aggregate spec map
-  `{:group [vars] :aggregates [[op src?]...]}`."
+  `{:group [vars] :aggregates [[op src...]...]}`."
   [v]
   (if (map? v)
     (let [m (reduce-kv (fn [a k vv] (assoc a (->kw k) vv)) {} v)
@@ -359,7 +384,7 @@
 
 (def ^:private top-level-keys
   "Every key a query may carry, in the order the refusal lists them."
-  [:find :where :scope :limit :order-by :return :bindings])
+  [:find :where :scope :limit :order-by :having :return :bindings])
 
 (defn parse
   "Normalize a raw request map (string- or keyword-keyed; JSON or EDN dialect)
@@ -420,7 +445,8 @@
       (contains? m :order-by) (assoc :order-by (let [ob (:order-by m)]
                                                  (when-not (sequential? ob)
                                                    (err! :parse (str ":order-by must be a list of [var attr dir] entries, got: " (pr-str ob))))
-                                                 (mapv normalize-order-spec ob)))
+                                                 (mapv (if (map? (:return m)) normalize-aggregate-order-spec normalize-order-spec) ob)))
+      (contains? m :having) (assoc :having (normalize-having (:having m)))
       ;; a null :return means the default, as a null :limit does
       (some? (:return m)) (assoc :return (normalize-return (:return m)))
       (contains? m :as-of)  (assoc :as-of (:as-of m)))))     ; carried so validate can reject it
@@ -446,14 +472,15 @@
         agg? (clauses/aggregate? parsed)
         ;; the vars projected through the UNION: :find normally, or the aggregate
         ;; spec's group + source vars in aggregate mode. Every branch must bind
-        ;; them, except a group-key var some branch binds, which is padded.
+        ;; them, except a group-key or named-count var some branch binds, which is padded.
         projected (if agg? (clauses/aggregate-vars (:return parsed)) (:find parsed))
         branch-wheres (desugar/expand-where (vec (:where parsed)))
-        ;; group-key vars only some alternatives bind: null where unbound
+        ;; group-key and named-count vars only some alternatives bind: null where unbound
         padded (when (and agg? (> (count branch-wheres) 1))
                  (desugar/aggregate-padded-vars branch-wheres (:return parsed)))]
+    (desugar/check-optionals! (:where parsed))
     (when (> (count branch-wheres) 1)
-      (desugar/check-branch-consistency! branch-wheres (remove (or padded #{}) projected)))
+      (desugar/check-branch-consistency! branch-wheres (remove (or padded #{}) projected) agg?))
     ;; Under aggregation every branch projects the SAME entity columns, and by
     ;; ruling those are the ones EVERY branch binds: what an alternative binds
     ;; alone does not make a match distinct, so a row satisfying two
@@ -466,6 +493,7 @@
                   (desugar/aggregate-branch-entities branch-wheres (or padded #{})))]
       (mapv (fn [w]
               (cond-> (validate/validate (cond-> (assoc base :where (vec w))
+                                           (not agg?) (assoc ::padded-vars (desugar/absent-vars w))
                                            (some? padded) (assoc ::padded-vars padded)))
                 (some? align) (assoc ::align-entities align)))
             branch-wheres))))

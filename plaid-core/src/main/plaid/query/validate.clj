@@ -28,15 +28,46 @@
                            (pr-str (remove #(or (var? %) (clauses/field-ref? %)) group)))))
     (when-not (and (vector? aggregates) (seq aggregates))
       (err! :validate ":return :aggregates must be a non-empty list"))
-    (doseq [[op src] aggregates]
+    (doseq [[op & [src :as srcs]] aggregates]
       (when-not (clauses/agg-ops op)
         (err! :validate (str ":return aggregate op " (pr-str op) " is not supported (one of "
                              (vec (sort clauses/agg-ops)) ")")))
       (if (clauses/agg-needs-source op)
-        (when-not (or (var? src) (clauses/field-ref? src))
-          (err! :validate (str ":return aggregate :" (name op) " needs a source (a value variable or field path)")))
-        (when (some? src)
-          (err! :validate (str ":return aggregate :" (name op) " takes no source variable")))))))
+        (do (when-not (or (var? src) (clauses/field-ref? src))
+              (err! :validate (str ":return aggregate :" (name op) " needs a source (a value variable or field path)")))
+            (when (next srcs)
+              (err! :validate (str ":return aggregate :" (name op) " takes one source, got " (count srcs)))))
+        (when-let [bad (seq (remove #(or (var? %) (clauses/field-ref? %)) srcs))]
+          (err! :validate (str ":return aggregate :" (name op) " counts matches, or the distinct values of the variables or "
+                               "field paths it names, got: " (str/join ", " (map pr-str bad)))))))))
+
+(defn- validate-aggregate-columns!
+  "Every :order-by and :having entry of an aggregate query names a column of its result."
+  [{ret :return :keys [order-by having]}]
+  (let [{labels :aggregates} (clauses/aggregate-labels ret)
+        shown (fn [k] (if (clauses/field-ref? k) (clauses/field->str k) (str k)))
+        columns (str "an aggregate column (" (str/join ", " labels) ")")]
+    (doseq [[k] order-by :when (not (clauses/aggregate-column ret k))]
+      (err! :validate (str ":order-by " (pr-str (shown k)) " is not a column of this result. Sort by "
+                           (when (seq (:group ret))
+                             (str "a group key as written (" (str/join ", " (map shown (:group ret))) ") or "))
+                           columns)))
+    (doseq [[op k v :as entry] having
+            :let [refuse! (fn [& why] (err! :validate (apply str ":having [" (name op) ", " (shown k) ", "
+                                                             (if (string? v) (pr-str v) (shown v)) "] " why)))]]
+      (cond
+        (not (clauses/pred-ops op))
+        (refuse! "needs an op that is one of " (str/join ", " (sort (map name clauses/pred-ops))))
+        (not (and (string? k) (clauses/aggregate-column ret k)))
+        (refuse! "compares " columns ". To filter by a group key, constrain it in :where")
+        (not (or (number? v) (string? v)))
+        (refuse! "compares an aggregate column with a number or a string")))
+    ;; two different aggregates may clean to one label (`?a_b` and `?a.b`)
+    (doseq [k (distinct (concat (map first order-by) (map second having)))
+            :when (and (string? k)
+                       (next (distinct (keep (fn [[label agg]] (when (= k label) agg))
+                                             (map vector labels (:aggregates ret))))))]
+      (err! :validate (str "Two different aggregates are called " (pr-str k) ". Rename a variable of one of them")))))
 
 (defn- validate-shape!
   [ast]
@@ -85,8 +116,10 @@
       (map? r) (validate-aggregate-spec! r)
       (not (#{:ids :entities :count} r))
       (err! :validate (str ":return " (pr-str r) " is not supported (one of :ids, :entities, :count, or an aggregate spec)"))))
-  (when (and (clauses/aggregate? ast) (:order-by ast))
-    (err! :validate ":order-by is not supported with an aggregate :return (v0)"))
+  (if (clauses/aggregate? ast)
+    (validate-aggregate-columns! ast)
+    (when (contains? ast :having)
+      (err! :validate ":having needs an aggregate :return, whose columns it compares")))
   ;; order-by entries are [field-ref dir]; the dir is a shape concern here, the
   ;; field/find-var checks happen in `validate` (they need inferred kinds).
   (doseq [[_fr dir] (:order-by ast)]
@@ -412,7 +445,10 @@
   (run! validate-clause! (:where ast))
   (let [kinds (clauses/infer-kinds ast)
         positive (clauses/positive-binding-vars (:where ast))
-        find-unbound (remove positive (:find ast))]
+        ;; null in this branch: `desugar/absent-vars` under a :find,
+        ;; `desugar/aggregate-padded-vars` under an aggregate
+        padded? (fn [v] (and (contains? (:plaid.query.ast/padded-vars ast) v) (not (positive v))))
+        find-unbound (remove #(or (positive %) (padded? %)) (:find ast))]
     (when (seq find-unbound)
       (err! :validate (str "Var(s) " (vec find-unbound) " in :find are never positively bound "
                            "(a var that appears only inside :not is not bound)")
@@ -518,27 +554,28 @@
     ;; order-by: each entry is [field-ref dir]; the head must be a :find var (so
     ;; the sort column is present in every UNION branch). Any field is sortable
     ;; (ids give a stable order), so ordering? is false here.
+    ;; Under an aggregate it names result columns (`validate-aggregate-columns!`).
     (let [find-set (set (:find ast))]
-      (doseq [[fr _dir] (:order-by ast)]
+      (doseq [[fr _dir] (when-not (clauses/aggregate? ast) (:order-by ast))]
         (when-not (find-set (clauses/field-var fr))
           (err! :validate (str ":order-by may only reference :find vars; " (clauses/field-var fr) " is not selected")))
-        (validate-field-ref! kinds positive fr false)))
-    ;; aggregate spec: group keys + sources must be bound; a source is a value
-    ;; variable or a field path (not an entity id), a group is a var or field path.
+        (when-not (padded? (clauses/field-var fr))
+          (validate-field-ref! kinds positive fr false))))
+    ;; aggregate spec: group keys + sources must be bound. A group key and what a
+    ;; count names is a var or field path, any other source a value variable or a
+    ;; field path (not an entity id).
     (when (clauses/aggregate? ast)
-      (let [ret (:return ast)
-            ;; a group-key var another alternative binds and this one does not
-            ;; reads null here (`desugar/aggregate-padded-vars`)
-            padded? (fn [v] (and (contains? (:plaid.query.ast/padded-vars ast) v) (not (positive v))))]
+      (let [ret (:return ast)]
         (doseq [v (clauses/aggregate-vars ret) :when (not (padded? v))]
           (when-not (positive v)
             (err! :validate (str ":return references unbound var " v))))
         (doseq [g (:group ret) :when (and (clauses/field-ref? g) (not (padded? (clauses/field-var g))))]
           (validate-field-ref! kinds positive g false))
-        (doseq [[op src] (:aggregates ret) :when src]
+        (doseq [[op & srcs] (:aggregates ret), src srcs]
           (cond
-            (clauses/field-ref? src) (validate-field-ref! kinds positive src false)
-            (not= :scalar (get kinds src))
+            (clauses/field-ref? src) (when-not (padded? (clauses/field-var src))
+                                       (validate-field-ref! kinds positive src false))
+            (and (not= :count op) (not= :scalar (get kinds src)))
             (err! :validate (str ":return aggregate :" (name op) " source " src
                                  " must be a value variable or field path, not an entity"))))))
     (-> ast

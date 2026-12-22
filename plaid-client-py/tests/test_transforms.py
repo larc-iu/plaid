@@ -36,6 +36,15 @@ def test_field_path_value_is_not_recased():
     assert 'strict-layers' in out and 'strict_layers' not in out  # a key DID recase
 
 
+def test_an_aggregate_query_keeps_its_column_names_counted_variables_and_having_tests():
+    columns = [['count_my_word_value', 'desc'], ['?my_word.metadata.caseKey']]
+    having = [['>=', 'count_my_word_value', 3]]
+    ret = {'group': ['?my_word.metadata.caseKey'], 'aggregates': [['count'], ['count', '?my_word', '?s.metadata.caseKey']]}
+    out = transform_request({'where': [['last-in', '?t', '?my_word']], 'return': ret, 'having': having,
+                             'order_by': columns})
+    assert out == {'where': [['last-in', '?t', '?my_word']], 'return': ret, 'having': having, 'order-by': columns}
+
+
 def test_bindings_keys_and_values_pass_through_verbatim():
     out = transform_request({
         'find': ['?s'],

@@ -8,6 +8,7 @@
   Workflow:
     (setup! {:projects 5 :docs-per-project 10 :tokens-per-doc 500})
     (count-summary)
+    (time-containment user-id)
     (teardown!)
 
   When the dev server is running on the worktree's `data/plaid.db`, just
@@ -16,6 +17,7 @@
   (:require [plaid.sql.common :as psc]
             [plaid.sql.datasource :as psd]
             [plaid.server.config :as cfg]
+            [plaid.sql.query.exec :as qe]
             [clojure.string :as str]
             [next.jdbc :as jdbc])
   (:import [java.util UUID]))
@@ -67,6 +69,8 @@
   ;; "t000 t001 t002 …" — fixed 4-char tokens + 1 space = 5-char stride.
   (str/join " " (for [i (range k)] (format "t%03d" i))))
 
+(def ^:private words-per-sentence 6)
+
 (defn- token-extents [k]
   ;; [begin end] for each token in the body produced above.
   (mapv (fn [i] [(* i 5) (+ (* i 5) 4)]) (range k)))
@@ -83,6 +87,7 @@
         tokl-id   (uuid)
         pos-sl    (uuid)
         gloss-sl  (uuid)
+        sent-tl   (uuid)
         body      (mk-text-body tokens-per-doc)
         extents   (token-extents tokens-per-doc)
         empty-cfg "{}"
@@ -93,6 +98,8 @@
                              (str txtl-id) "txtl" (str prj-id) empty-cfg])
         _ (jdbc/execute! tx ["INSERT INTO token_layers (id, name, text_layer_id, project_id, overlap_mode, order_idx, config) VALUES (?, ?, ?, ?, 'any', 0, ?)"
                              (str tokl-id) "tokl" (str txtl-id) (str prj-id) empty-cfg])
+        _ (jdbc/execute! tx ["INSERT INTO token_layers (id, name, text_layer_id, project_id, overlap_mode, order_idx, config) VALUES (?, ?, ?, ?, 'any', 1, ?)"
+                             (str sent-tl) "sentl" (str txtl-id) (str prj-id) empty-cfg])
         _ (jdbc/execute! tx ["INSERT INTO span_layers (id, name, token_layer_id, project_id, order_idx, config) VALUES (?, ?, ?, ?, 0, ?)"
                              (str pos-sl) "pos" (str tokl-id) (str prj-id) empty-cfg])
         _ (jdbc/execute! tx ["INSERT INTO span_layers (id, name, token_layer_id, project_id, order_idx, config) VALUES (?, ?, ?, ?, 1, ?)"
@@ -110,6 +117,9 @@
             token-ids (vec (repeatedly tokens-per-doc uuid))]
         (swap! docs conj [(str doc-id) (str "d" doc-idx) (str prj-id) 1 ts ts])
         (swap! texts conj [(str text-id) body (str doc-id) (str txtl-id)])
+        (doseq [words (partition-all words-per-sentence extents)]
+          (swap! tokens conj [(str (uuid)) (str text-id) (str sent-tl) (str doc-id)
+                              (ffirst words) (second (last words))]))
         (dotimes [i tokens-per-doc]
           (let [[b e] (nth extents i)
                 tid (nth token-ids i)]
@@ -191,6 +201,52 @@
   []
   (->> (psc/q (db) ["SELECT id FROM projects WHERE name LIKE ?" (str probe-tag "%")])
        (mapv :id)))
+
+(defn- layer-id [project-id table layer-name]
+  (:id (psc/q1 (db) {:select [:id] :from [table]
+                     :where [:and [:= :project_id project-id] [:= :name layer-name]]})))
+
+(defn containment-shapes
+  "Sentences by the exact values in them: the shapes that must go through a
+  sentence's own tokens (`plaid.sql.query.lead`). Going through every span of
+  one of the values, once per sentence or once per span of the other, takes
+  them 4 to 20 times as long on this data, and took them 6 s to a timeout on
+  a real project of the size. POS values are thousands of spans each and
+  gloss values hundreds, so both sizes are here."
+  [project-id]
+  (let [S (layer-id project-id :token_layers "sentl")
+        W (layer-id project-id :token_layers "tokl")
+        pos (layer-id project-id :span_layers "pos")
+        gloss (layer-id project-id :span_layers "gloss")
+        has (fn [n layer v]
+              (let [s (str "?s" n) t (str "?t" n)]
+                [["span" s {"layer" layer "value" v}] ["covers" s t] ["token" t {"layer" W}] ["within" t "?c"]]))
+        q (fn [& clauses] {"find" ["?c"] "where" (into [["token" "?c" {"layer" S}]] cat clauses) "return" "count"})
+        [p1 p2 p3] (distinct pos-values)
+        [g1 g2] (distinct gloss-values)]
+    (array-map
+     "two frequent values" (q (has 1 pos p1) (has 2 pos p2))
+     "three frequent values" (q (has 1 pos p1) (has 2 pos p2) (has 3 pos p3))
+     "a frequent and a rarer value" (q (has 1 pos p1) (has 2 gloss g1))
+     "two values, one before the other" (q (has 1 gloss g1) (has 2 gloss g2) [["precedes*" "?t1" "?t2"]])
+     "none of a frequent value" (q [(into ["not"] (has 1 pos p1))])
+     "none of a rarer value" (q [(into ["not"] (has 1 gloss g1))])
+     "one value and not the other" (q (has 1 gloss g1) [(into ["not"] (has 2 pos p1))]))))
+
+(defn time-containment
+  "Prints how long each of `containment-shapes` takes on one probe project, as
+  the median of 5 runs after a first. Every one should be well under a second
+  on `(setup! {:projects 1 :docs-per-project 6 :tokens-per-doc 3750})`.
+  `user-id` must be able to read it, so an admin of the database."
+  [user-id]
+  (let [project-id (first (probe-project-ids))]
+    (doseq [[label q] (containment-shapes project-id)
+            :let [run (fn [_] (let [start (System/nanoTime)
+                                    n (:count (qe/run (db) user-id q))]
+                                [(/ (- (System/nanoTime) start) 1e6) n]))
+                  [[first-ms n] & more] (mapv run (range 6))]]
+      (println (format "%-36s first %7.0f ms  median %7.0f ms  %6d sentences"
+                       label first-ms (nth (sort (map first more)) 2) n)))))
 
 (defn teardown!
   "Erase synthetic probe data. ON DELETE CASCADE on the project FK

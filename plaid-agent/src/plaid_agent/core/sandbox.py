@@ -670,7 +670,7 @@ The project reaches the code through the functions here and any named further do
                                  then its aggregates, e.g. ["NOUN", 412]. "count" gives {{"count": n}}
                                  and no rows. "ids" and "entities" stop at {query_rows} rows, an aggregate
                                  at {group_rows} groups. An answer cut there raises, and so does an aggregate cut
-                                 at its own "limit" (groups come in no order): count with an aggregate
+                                 at its own "limit" without an order_by (groups then come in no order): count with an aggregate
                                  return, or split the where and query once per part.
   plan(tool, **args)          -> stage a proposal through a plan tool by name, with the same arguments
                                  the tool takes; returns the tool's own reply as text. Nothing is written:
@@ -848,7 +848,7 @@ def api(ws, view: Callable[[Any], Any], call_tool, write_tools,
         # never read "truncated" built a project-wide plan from 500 of 1,768
         # values (survey 2026-11-17 item 4). A printed line is as easily
         # missed as the key, so the code stops here (`cut_refusal`).
-        why = None if partial is True else cut_refusal(res, own)
+        why = None if partial is True else cut_refusal(res, own, bool(parsed.get('order_by') or parsed.get('order-by')))
         if why:
             raise ValueError(why)
         return res
@@ -863,12 +863,13 @@ def api(ws, view: Callable[[Any], Any], call_tool, write_tools,
 CODE_LABEL = 'Read across the corpus'
 
 
-def cut_refusal(res: Any, own: Optional[int]) -> Optional[str]:
+def cut_refusal(res: Any, own: Optional[int], ordered: bool = False) -> Optional[str]:
     """What query() in code raises on a cut answer, or None when it may pass.
 
     The fixed rule (core.query.cut_by): rows that stopped at the query's own
-    "limit" are the sample the code asked for, and pass. Groups that stopped
-    there do not: the engine returns groups in no order, so a "limit" on an
+    "limit" are the sample the code asked for, and pass, and so do groups the
+    query sorts (``ordered``), which are the top it asked for. Unsorted groups
+    that stopped there do not: they come in no order, so a "limit" on an
     aggregate keeps an arbitrary part (the survey's 500 of 1,768), and the
     way on is to leave it out (an aggregate then returns GROUP_LIMIT groups at most).
     Rows or groups cut at the cap, and a count stopped at it, raise with how
@@ -876,7 +877,7 @@ def cut_refusal(res: Any, own: Optional[int]) -> Optional[str]:
     the part taken knowingly."""
     from .query import cut_by
     by = cut_by(res, own)
-    if by is None or (by == 'own' and res.get('return') != 'aggregate'):
+    if by is None or (by == 'own' and (ordered or res.get('return') != 'aggregate')):
         return None
     if by == 'count':
         return (f'The count stopped at the engine\'s cap: there are at least {res.get("count")}. Split the where '
@@ -884,7 +885,7 @@ def cut_refusal(res: Any, own: Optional[int]) -> Optional[str]:
     n = len(res.get('results') or ())
     if by == 'own':
         return (f'The query answer was cut at its own "limit" of {n} groups, and groups come in no order, so it is '
-                f'an arbitrary part. Leave "limit" out for the whole answer.')
+                f'an arbitrary part. Leave "limit" out for the whole answer, or give an "order_by" for the top of it.')
     if res.get('return') == 'aggregate':
         return (f'The query answer was cut at {n} groups, the most the engine returns, so it is not the whole '
                 f'answer. Split the where (one document at a time) and query each part. query(q, partial=True) '

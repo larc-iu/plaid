@@ -37,6 +37,24 @@ test('layer structural slot keys recase; the layer-ref value does not', () => {
   assert.deepEqual(out.where[2][2], { 'text-layer': 'Transcription', 'parent-token-layer': '?p' });
 });
 
+test('an aggregate query keeps its column names, counted variables and having tests', () => {
+  const columns = [['count_myWord_value', 'desc'], ['?myWord.metadata.caseKey']];
+  const having = [['>=', 'count_myWord_value', 3]];
+  const aggregates = [['count'], ['count', '?myWord', '?s.metadata.caseKey']];
+  const out = transformRequest({
+    where: [['last-in', '?t', '?myWord']],
+    return: { group: ['?myWord.metadata.caseKey'], aggregates },
+    having,
+    orderBy: columns,
+  });
+  assert.deepEqual(out, {
+    where: [['last-in', '?t', '?myWord']],
+    return: { group: ['?myWord.metadata.caseKey'], aggregates },
+    having,
+    'order-by': columns,
+  });
+});
+
 test('bindings keys and values pass through verbatim', () => {
   const out = transformRequest({
     find: ['?s'],
