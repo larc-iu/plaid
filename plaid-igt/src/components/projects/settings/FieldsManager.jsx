@@ -32,6 +32,7 @@ import { t, tx, msg } from '@ui/lib/i18n.js';
 import { nameKey } from '@ui/lib/nameKey.js';
 import { sameNameIgnoringCase } from '@/domain/nameMatch';
 import { RowControls } from '@/components/shared/RowControls';
+import { useSavedOnLeave } from '@/components/documents/media/useSavedOnLeave.js';
 import { moveItem } from './useListManager';
 import { newProjectField } from '../../../domain/fieldChange.js';
 import { TYPE } from '@ui/lib/typeScale.js';
@@ -234,6 +235,8 @@ export const FieldsManager = ({
     explicitTextRef.current = text;
     setExplicitText(text);
   };
+  // The list typed in and not left since, 'exceptions' or 'explicit', or null.
+  const typedListRef = useRef(null);
   // Saves go one after another, each checked against what the one before it
   // stored (`saved`), never against what the screen showed when it was typed:
   // a key typed while the last key's save was out made a save whose
@@ -664,6 +667,7 @@ export const FieldsManager = ({
   // The lists go back to what is saved.
   const cancelHeldIgnored = () => {
     dropHeldIgnored();
+    typedListRef.current = null;
     writeExceptionsText((ignoredTokens.unicodePunctuationExceptions || []).join(', '));
     setRejectedExceptions([]);
     writeExplicitText((ignoredTokens.explicitIgnoredTokens || []).join(', '));
@@ -704,16 +708,28 @@ export const FieldsManager = ({
   // typed so an entry can be corrected in place, saves the characters, and
   // names what it would not take.
   const commitExceptions = async () => {
+    typedListRef.current = null;
     const chars = exceptionChars(exceptionsText);
     if (sameChars(chars, shownIgnored.unicodePunctuationExceptions || [])) return;
     await changeIgnored({ ...shownIgnored, unicodePunctuationExceptions: chars });
   };
 
   const commitExplicitTokens = async () => {
+    typedListRef.current = null;
     const tokens = explicitEntries(explicitText);
     if (sameChars(tokens, shownIgnored.explicitIgnoredTokens || [])) return;
     await changeIgnored({ ...shownIgnored, explicitIgnoredTokens: tokens });
   };
+
+  // A list typed in, and a change held for Save, are not stored yet: a reload
+  // asks first, and the screen going with no blur (Back) saves the list.
+  useSavedOnLeave(
+    () => typedListRef.current !== null || heldIgnored !== null,
+    () => {
+      if (typedListRef.current === 'exceptions') commitExceptions();
+      if (typedListRef.current === 'explicit') commitExplicitTokens();
+    },
+  );
 
   if (!isInitialized) {
     return <Loading />;
@@ -1084,6 +1100,7 @@ export const FieldsManager = ({
                 placeholder={t('Separate with commas (e.g. {examples})', { examples: "ʼ, ', -" })}
                 value={exceptionsText}
                 onChange={(event) => {
+                  typedListRef.current = 'exceptions';
                   writeExceptionsText(event.currentTarget.value);
                   setRejectedExceptions(rejectedEntries(event.currentTarget.value));
                 }}
@@ -1131,7 +1148,10 @@ export const FieldsManager = ({
               <Input
                 placeholder={t('Add tokens to ignore (e.g. {examples})', { examples: '. , ; !' })}
                 value={explicitText}
-                onChange={(event) => writeExplicitText(event.currentTarget.value)}
+                onChange={(event) => {
+                  typedListRef.current = 'explicit';
+                  writeExplicitText(event.currentTarget.value);
+                }}
                 onBlur={commitExplicitTokens}
                 onKeyDown={(event) => {
                   if (isEnter(event)) commitExplicitTokens();

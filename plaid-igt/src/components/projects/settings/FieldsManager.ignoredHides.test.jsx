@@ -111,6 +111,37 @@ describe('a rule change that hides annotated words', () => {
     await unmount();
   });
 
+  // RV-APP L1: what was typed and not yet saved went with a reload, unasked.
+  it('a reload asks first while a list is typed in or a change waits for Save', async () => {
+    const { container, step, unmount } = await mount(EXPLICIT);
+    const box = () => input(container, 'Add tokens');
+    const asks = () => {
+      const e = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(asks()).toBe(false);
+    await step(async () => typeInto(box(), '., ;'));
+    expect(asks()).toBe(true);
+    await step(async () => leave(box()));
+    expect(asks()).toBe(false);
+    await step(async () => enter(box(), '., ;, uh'));
+    expect(container.textContent).toContain('hides the annotations on 4 words');
+    expect(asks()).toBe(true);
+    await step(async () => button(container, 'Cancel').click());
+    expect(asks()).toBe(false);
+    await unmount();
+  });
+
+  it('a list typed in is saved when the screen goes with no blur, as on Back', async () => {
+    const { container, step, onSaveChanges, unmount } = await mount(EXPLICIT);
+    await step(async () => typeInto(input(container, 'Add tokens'), '., ;'));
+    await unmount();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onSaveChanges).toHaveBeenCalledTimes(1);
+    expect(onSaveChanges.mock.calls[0][0].ignoredTokens.explicitIgnoredTokens).toEqual(['.', ';']);
+  });
+
   it('a change that hides no annotated word saves at once', async () => {
     const { container, step, onSaveChanges, unmount } = await mount(EXPLICIT);
     await step(async () => enter(input(container, 'Add tokens'), '., ;'));
