@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { makeClient } from './fixtureProject.js';
+import { initLayers, makeClient, resolveLayers } from './fixtureProject.js';
 import { createSearchCorpus, seeded } from './searchCorpus.js';
 import { readByHand } from './searchOracle.js';
 import { randomPatterns } from './searchPatterns.js';
@@ -18,27 +18,26 @@ import { parse } from '../src/search/parser.js';
 
 let client;
 let corpus;
-let target;
 let limits;
 
 test.beforeAll(async () => {
   client = makeClient();
   corpus = await createSearchCorpus(client, { name: `search meaning ${Date.now()}` });
-  target = searchTarget(corpus.project);
+  corpus.target = searchTarget(corpus.project);
   limits = await client.server.limits();
 });
 test.afterAll(async () => {
   if (corpus) await client.projects.delete(corpus.projectId);
 });
 
-const answer = async (pattern) => {
+const answer = async (pattern, { target, documents } = corpus) => {
   const plan = compileSearch(pattern, target, { limits });
   const [counts, found] = await Promise.all([
     countResults(client, plan),
     findResults(
       client,
       plan,
-      corpus.documents.map((d) => d.id),
+      documents.map((d) => d.id),
     ),
   ]);
   const rows = plan.kind === 'values' ? (await countByKeys(client, plan)).rows : null;
@@ -105,3 +104,96 @@ for (const pattern of [
     expect(got).toEqual(byHand(pattern));
   });
 }
+
+// Three sentences, one a line, whose commas, brackets and full stops are
+// tokens the project ignores. Each is tagged, and so is every word but one.
+test.describe('an ignored token is no word', () => {
+  const SENTENCES = [
+    [
+      ['a', 'n'],
+      [',', 'punct'],
+      ['b', 'v'],
+      ['.', 'punct'],
+    ],
+    [['(', 'punct'], ['b', 'v'], [',', 'punct'], ['.', 'punct'], ['b'], [')', 'punct']],
+    [
+      ['.', 'punct'],
+      [',', 'punct'],
+    ],
+  ];
+  let small;
+
+  test.beforeAll(async () => {
+    const { id } = await client.projects.create(`search ignored ${Date.now()}`);
+    small = { projectId: id };
+    await initLayers(client, id);
+    const project = await client.projects.get(id);
+    const layers = resolveLayers(project);
+    small.target = searchTarget(project);
+    const doc = await client.documents.create(id, 'Doc');
+    small.documents = [doc];
+    let body = '';
+    const words = [];
+    const sentences = SENTENCES.map((tokens) => {
+      const begin = body.length;
+      for (const [surface, pos] of tokens) {
+        words.push({ begin: body.length, end: body.length + surface.length, pos });
+        body += `${surface} `;
+      }
+      return { begin, end: body.length };
+    });
+    const text = await client.texts.create(layers.textLayerId, doc.id, body);
+    const add = (tokenLayerId, list) =>
+      client.tokens.bulkCreate(
+        list.map(({ begin, end }) => ({ tokenLayerId, text: text.id, begin, end })),
+      );
+    await add(layers.sentenceLayerId, sentences);
+    const { ids } = await add(layers.wordLayerId, words);
+    const spanLayerId = small.target.fields.w.find((f) => f.name === 'Part of Speech').id;
+    await client.spans.bulkCreate(
+      words.flatMap(({ pos }, i) => (pos ? [{ spanLayerId, tokens: [ids[i]], value: pos }] : [])),
+    );
+  });
+  test.afterAll(async () => {
+    if (small) await client.projects.delete(small.projectId);
+  });
+
+  for (const [pattern, total, sentences] of [
+    ['w', 4, 2],
+    ['w[]', 4, 2],
+    ['w[!pos]', 1, 1],
+    ['w[pos]', 3, 2],
+    ['w[pos="punct"]', 0, 0],
+    ['w[pos!="v"]', 1, 1],
+    ['w[form]', 4, 2],
+    ['w[!form]', 0, 0],
+    ['w[form!="a"]', 3, 2],
+    ['w[form="a"] w[form="b"]', 1, 1],
+    ['w[form="b"] w[form="b"]', 1, 1],
+    ['w[form="b"]{2}', 1, 1],
+    ['w[form="a"] .. w[pos="v"]', 1, 1],
+    ['w[] w[]', 2, 2],
+    ['w[] w[] w[]', 0, 0],
+    ['s{ w[pos="v"] $ }', 1],
+    ['s{ w[!pos] $ }', 1],
+    ['s{ ^ w[form="b"] }', 1],
+    ['s{ ^ w[] w[] $ }', 2],
+    ['s{ ^ w[form="b"]+ $ }', 1],
+    ['s{ ^ w[form="a"] w[pos="v"]* $ }', 1],
+    ['s{ !w[] }', 1],
+    ['s{ !( w[pos="n"] w[pos="v"] ) }', 2],
+  ])
+    test(pattern, async () => {
+      const got = await answer(pattern.replaceAll('pos', '`Part of Speech`'), small);
+      expect(got).toMatchObject({ total, sentences: sentences ?? null });
+      expect(got.results).toHaveLength(total);
+    });
+
+  test('w[]@a count by a.pos', async () => {
+    const { rows } = await answer('w[]@a count by a.`Part of Speech`', small);
+    expect(rows).toEqual([
+      [['n'], 1],
+      [['v'], 2],
+    ]);
+  });
+});

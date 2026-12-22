@@ -19,12 +19,16 @@
 //     are joined are written out, one group of an `or` for each.
 //   - Two or more joined tokens are held to their sentence, which both means
 //     what the language says and gives core a near container to go by.
+//   - A token the project ignores is no word, so words are the word tokens
+//     with a surface that is not ignored, and those next to each other, first
+//     or last are the ones with no other word between, before or after. Core's
+//     `precedes`, `first-in` and `last-in` go by every token of the layer.
 
 import { listOf, t } from '../../../plaid-ui/src/lib/i18n.js';
 import { PROV } from '../../../plaid-convert/src/client/provenance.js';
 import { isChoice, unitsOf } from './check.js';
 import { code, errorAt } from './errors.js';
-import { FILLED, formlessAlone, metadataSpec, wordsOnly } from './formQueries.js';
+import { FILLED, formlessAlone, metadataSpec } from './formQueries.js';
 import { BUILT_IN_FIELDS, fieldName } from './literals.js';
 import { REPEAT_MAX, parse } from './parser.js';
 import { valueSpec } from './values.js';
@@ -97,6 +101,11 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
       }[it.unit](),
     );
   };
+
+  // Whether the project ignores tokens of the item's layer, and the clause
+  // that `v` is none of them.
+  const ignores = (it) => it.unit === 'w' && Boolean(target.wordValue);
+  const isWord = (v) => ['token', v, { value: target.wordValue }];
 
   // The unit's fields as a pattern writes them.
   const fieldList = (unit) => [
@@ -224,11 +233,9 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
     }
     const onToken = (metadata) => ['token', v, { metadata }];
     if (unit === 'w') {
-      const isWord = wordsOnly(target.wordValue ?? FILLED, v);
-      if (c.kind === 'origin') return [provClauses(c.state, isWord, onToken)];
-      if (c.kind === 'filled') return [isWord];
+      if (c.kind === 'origin') return [provClauses(c.state, [], onToken)];
       const matches = ['token', v, { value: spec }];
-      return [differs ? [...isWord, not(matches)] : [matches, ...wordsOnly(target.wordValue, v)]];
+      return [[differs ? not(matches) : matches]];
     }
     if (c.kind === 'origin')
       return [
@@ -411,32 +418,43 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
 
   // ---- clauses of a sequence ----
 
-  // No token that is not one of `each`, held between by the clauses `where(y)`.
-  const noneBut = (each, where) => {
+  // No unit like `it` that is not one of `each`, held between by the clauses
+  // `where(y)`.
+  const noneBut = (it, each, where) => {
     const y = fresh('y');
     return not(
-      ['token', y, { layer: layerOf(each[0]) }],
+      ['token', y, { layer: layerOf(it) }],
       ...where(y),
-      ...each.map((it) => not(...holds(it.cond, y, it.unit, false), ...bodyConditions(it, y))),
+      ...each.map((x) => not(...holds(x.cond, y, x.unit, false), ...bodyConditions(x, y))),
+      ...(ignores(it) ? [some([isWord(y)])] : []),
     );
   };
 
-  // How a way's nodes sit in their container and in order.
+  // How a way's nodes sit in their container and in order, and that its words
+  // are words. That is read last, and as "there is one", since it takes the
+  // surface of each token that is still in question.
   const placed = (way, vars, container) => {
     const out = [];
-    way.nodes.forEach(({ link }, i) => {
+    const around = container ?? (target.layers.s && '?S');
+    way.nodes.forEach(({ it, link }, i) => {
       if (container) {
         const isFirst = way.first && i === 0 && !link;
         const isLast = way.last && i === way.nodes.length - 1 && !way.trail;
-        if (isFirst) out.push(['first-in', vars[i], container]);
-        if (isLast) out.push(['last-in', vars[i], container]);
-        if (!isFirst && !isLast) out.push(['within', vars[i], container]);
+        if ((!isFirst && !isLast) || ignores(it)) out.push(['within', vars[i], container]);
+        const end = (at, order) =>
+          ignores(it)
+            ? noneBut(it, [], (y) => [['within', y, container], order(y)])
+            : [at, vars[i], container];
+        if (isFirst) out.push(end('first-in', (y) => ['precedes*', y, vars[i]]));
+        if (isLast) out.push(end('last-in', (y) => ['precedes*', vars[i], y]));
       }
       if (!i) return;
-      out.push([link ? 'precedes*' : 'precedes', vars[i - 1], vars[i]]);
-      if (link && link !== LOOSE)
+      const direct = !link && !ignores(it);
+      out.push([direct ? 'precedes' : 'precedes*', vars[i - 1], vars[i]]);
+      if (!direct && link !== LOOSE)
         out.push(
-          noneBut(link, (y) => [
+          noneBut(it, link ?? [], (y) => [
+            ...(ignores(it) && around ? [['within', y, around]] : []),
             ['precedes*', vars[i - 1], y],
             ['precedes*', y, vars[i]],
           ]),
@@ -444,13 +462,21 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
     });
     if (container && way.last && way.trail && way.trail !== LOOSE)
       out.push(
-        noneBut(way.trail, (y) => [
+        noneBut(way.trail[0], way.trail, (y) => [
           ['precedes*', vars.at(-1), y],
           ['within', y, container],
         ]),
       );
+    way.nodes.forEach(({ it }, i) => {
+      if (ignores(it)) out.push(some([isWord(vars[i])]));
+    });
     return out;
   };
+
+  // Whether the exact values of a way are joined. Those of words in a project
+  // that ignores tokens are only for a word alone: core tests what is next to a
+  // word before it reads a joined value, and a condition before either.
+  const joins = (way) => way.nodes.length <= JOIN_MAX;
 
   // A part as conditions: one list of clauses for each way it can be there.
   const conditionWays = (seq, container) =>
@@ -459,7 +485,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
       return [
         ...way.nodes.flatMap(({ it }, i) => [
           ['token', vars[i], { layer: layerOf(it) }],
-          ...holds(it.cond, vars[i], it.unit, way.nodes.length <= JOIN_MAX),
+          ...holds(it.cond, vars[i], it.unit, !ignores(it) && joins(way)),
           ...bodyConditions(it, vars[i]),
         ]),
         ...placed(way, vars, container),
@@ -494,7 +520,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
         const parts = it.parts || [];
         const own = [
           ['token', v, { layer: layerOf(it) }],
-          ...holds(it.cond, v, it.unit, way.nodes.length <= JOIN_MAX),
+          ...holds(it.cond, v, it.unit, ignores(it) ? way.nodes.length === 1 : joins(way)),
           ...bodyConditions(
             it,
             v,
@@ -591,8 +617,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
         },
       ];
     }
-    if (unit === 'w')
-      return [{ clauses: wordsOnly(target.wordValue ?? FILLED, v), path: `${v}.value` }];
+    if (unit === 'w') return [{ clauses: [], path: `${v}.value` }];
     return [
       { clauses: [hasForm(v, FILLED)], path: `${v}.metadata.form` },
       { clauses: formless(v, FILLED), path: `${v}.value` },

@@ -3254,7 +3254,7 @@ Conditions, inside square brackets:
 Fields:
 
 * A field is written by its name, in any case. A name that is not one plain word goes in backticks: `+w[`Part of Speech`="v"]+`.
-* `form` is the form of a word or a morpheme. An ignored token has none, so `w[!form]` finds ignored tokens.
+* `form` is the form of a word or a morpheme.
 * `entry` is the form of the lexicon entry linked to a word or morpheme, and `!entry` means no link.
 
 Units together:
@@ -3301,7 +3301,7 @@ What is counted:
 * A search never crosses a sentence boundary.
 * What is inside braces is a condition and never adds hits. `w{ m[gloss="NEG"] }` finds a word with two negatives once.
 * Optional units add no hits of their own.
-* A value on an ignored token is counted, and has no line in the list, since Analyze shows no fields for it.
+* An ignored token is not a word. It is never found or counted, the words on either side of it are one directly after the other, and the last word of a sentence is the one before its full stop.
 
 [[_ref_tagsets]]
 == Tagsets

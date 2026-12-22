@@ -8,9 +8,9 @@ import { createSearchCorpus } from './searchCorpus.js';
 // by that search over this same project (searchCorpus.js makes the same one
 // each time). Each case is a place to look, a way to match and a text, with
 // the hits, the documents they are in, the lines shown and the first of them,
-// and the frequency table. A field on an ignored token is a hit with no line,
-// since a document's sentences leave those tokens out, so the sentences
-// counted can be more than the lines.
+// and the frequency table. That search also counted the fields and links of
+// ignored tokens, with no line for them. The counts here leave them out, so
+// the sentences counted are the lines.
 
 const CASES = JSON.parse(
   readFileSync(new URL('./search-simple.expected.json', import.meta.url), 'utf8'),
@@ -78,8 +78,10 @@ for (const place of new Set(CASES.map((c) => c.in))) {
       await answered();
       const docs = plural(c.documents, 'document', 'documents');
       const hits = plural(c.hits, 'hit', 'hits');
-      const inSentences = place.includes('(sentence)') ? '' : ' in [\\d,]+ sentences?';
-      await expect(results, about).toContainText(new RegExp(`${hits}${inSentences} in ${docs}`));
+      const inSentences = place.includes('(sentence)')
+        ? ''
+        : ` in ${plural(c.rows, 'sentence', 'sentences')}`;
+      await expect(results, about).toContainText(`${hits}${inSentences} in ${docs}`);
       await expect(page.getByTitle('Open in Analyze'), about).toHaveCount(c.rows);
       if (c.hits) expect(await firstHit(page), about).toBe(c.first);
       else await expect(page.getByText('No hits for'), about).toBeVisible();
