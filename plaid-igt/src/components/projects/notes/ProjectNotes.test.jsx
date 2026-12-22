@@ -9,6 +9,7 @@ import { markdownToSafeHtml } from '@ui/lib/markdown.js';
 import { fakeUserData } from '@/test/fakeUserData.js';
 import { SearchPatternError } from '@/search/index.js';
 import { ProjectNotes } from './ProjectNotes.jsx';
+import { checkOf } from './noteReview.js';
 import { countPattern } from './noteSearches.js';
 
 vi.mock('../../../../../plaid-convert/src/igt/domain/layerInfo.js', () => ({
@@ -107,6 +108,23 @@ describe('the Grammar notes tab', () => {
     await view.settle();
     expect(view.text()).toContain('Changed elsewhere');
     expect(view.text()).not.toContain('Negation');
+    await view.unmount();
+  });
+
+  it('lists a checked claim as checked without counting its searches', async () => {
+    const [claim] = note().claims;
+    const checked = checkOf(claim, () => ({ state: 'ok', total: 9 }), 'ann');
+    const view = await mount(note({ claims: [{ ...claim, checked }] }));
+    // Both counts are 3 now.
+    expect(view.container.querySelector('[data-checked]')).not.toBeNull();
+    expect(view.container.querySelector('[data-changed]')).toBeNull();
+    countPattern.mockClear();
+    await view.step(() => view.container.querySelector('a[href$="tab=notes"]').click());
+    await view.settle();
+    await view.settle();
+    const cells = [...view.container.querySelectorAll('tbody td')].map((td) => td.textContent);
+    expect(cells).toEqual(['Negation', '1', '1', '0']);
+    expect(countPattern).not.toHaveBeenCalled();
     await view.unmount();
   });
 

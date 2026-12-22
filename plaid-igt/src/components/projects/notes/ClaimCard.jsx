@@ -27,9 +27,11 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
   const writing = editing?.at === id && editing.argument;
   const adding = editing?.at === id && editing.id === null;
 
-  const { countFor } = page.counts;
-  const review = reviewOf(claim, countFor);
-  const check = () => checkOf(claim, countFor, page.userId);
+  const review = reviewOf(claim);
+  const check = () => {
+    const checked = checkOf(claim, page.counts.countFor, page.userId);
+    change((n) => changeClaim(n, id, { checked }));
+  };
 
   const remove = async () => {
     const ok = await confirm({
@@ -55,11 +57,7 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
           className="min-h-0 flex-1 resize-none border-transparent px-2 py-1 text-base font-medium shadow-none [field-sizing:content] hover:border-input"
         />
         <div className="flex shrink-0 items-center">
-          <ReviewState
-            claim={claim}
-            review={review}
-            onCheck={check() && (() => change((n) => changeClaim(n, id, { checked: check() })))}
-          />
+          <ReviewState claim={claim} review={review} onCheck={check} />
           <CopyMenu
             iconOnly
             disabled={page.counting([claim])}

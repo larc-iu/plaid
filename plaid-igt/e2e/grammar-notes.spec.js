@@ -347,7 +347,9 @@ test('an argument shows the counts it names, and copies them', async ({ page, co
   expect(await copyAs(page, copy, 'Plain text')).toContain('3 of 7 verbs, see 7.');
 });
 
-test('a checked claim shows what has changed since', async ({ page }) => {
+test('a checked claim shows what was edited since, and not a count that moved', async ({
+  page,
+}) => {
   const own = await createNotesCorpus(client, `Grammar notes check ${Date.now()}`);
   const row = () => page.getByRole('row', { name: /Reviewed/ }).getByRole('cell');
   const list = () => page.getByRole('link', { name: 'Grammar notes' }).last();
@@ -373,11 +375,11 @@ test('a checked claim shows what has changed since', async ({ page }) => {
       .find((l) => l.name === 'Gloss').spans;
     await client.spans.update(glosses.find((s) => s.value === 'NEG').id, 'not');
     await page.reload();
-    await expect(row()).toHaveText(['Reviewed', '1', '0', '1']);
+    await expect(row()).toHaveText(['Reviewed', '1', '1', '0']);
     await page.getByRole('link', { name: 'Reviewed' }).click();
-    await expect(changes).toHaveText(['q1: was 3, now 2']);
-    await check.click();
+    await expect(count(page, 'q1')).toHaveText('2 words');
     await expect(claim.locator('[data-checked]')).toBeVisible();
+    await expect(claim.locator('[data-changed]')).toHaveCount(0);
 
     // The claim's text, and a pattern.
     await page.getByLabel('Claim', { exact: true }).fill('Negation is always a prefix.');
@@ -389,6 +391,21 @@ test('a checked claim shows what has changed since', async ({ page }) => {
     await saved(page);
     await page.reload();
     await expect(changes).toHaveText(['Claim edited', 'q2: pattern edited']);
+    await list().click();
+    await expect(row()).toHaveText(['Reviewed', '1', '0', '1']);
+    await page.getByRole('link', { name: 'Reviewed' }).click();
+    await check.click();
+    await expect(claim.locator('[data-checked]')).toBeVisible();
+
+    // A role, a search added and one deleted.
+    await search(page, 'q1').getByRole('button', { name: 'Edit' }).click();
+    await editor.getByRole('button', { name: 'Counterexample', exact: true }).click();
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(changes).toHaveText(['q1: role changed']);
+    await addSearch(page, claim, 'm[gloss="LOC"]');
+    await search(page, 'q2').getByRole('button', { name: 'Delete' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await expect(changes).toHaveText(['q1: role changed', 'q3: added', 'q2: deleted']);
     await check.click();
     await claim.getByRole('button', { name: 'Claim actions' }).click();
     await page.getByRole('menuitem', { name: 'Remove check' }).click();
