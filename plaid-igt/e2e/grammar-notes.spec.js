@@ -74,6 +74,29 @@ const copyAs = async (page, button, format) => {
   return page.evaluate(() => navigator.clipboard.readText());
 };
 
+// Side by side goes over the end of a word: heron before NEG, fish before NEG and
+// fish before catch. A word around them keeps them in it.
+test('morphemes side by side in a note’s search, in one word and in two', async ({ page }) => {
+  await seedAuth(page);
+  await newNote(page, 'Neighbours', 'Nouns stand before their verb.');
+  const claim = claimAt(page);
+  const pair = 'm[gloss=/heron|fish/] m[gloss=/NEG|catch|VBZ/]';
+  await addSearch(page, claim, pair);
+  await addSearch(page, claim, `w{ ${pair} }`);
+  await expect(count(page, 'q1')).toHaveText('4 hits');
+  await expect(count(page, 'q2')).toHaveText('1 word');
+  await count(page, 'q1').click();
+  await expect(search(page, 'q1').locator('.bg-highlight').first()).toBeVisible();
+  // Each half in its own colour, on two words or on one.
+  const colours = await search(page, 'q1')
+    .locator('.bg-highlight')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('style')?.match(/mark-\d/)?.[0]));
+  expect(colours.filter((c) => c === 'mark-1').length).toBeGreaterThanOrEqual(4);
+  expect(colours.filter((c) => c === 'mark-2').length).toBeGreaterThanOrEqual(4);
+  expect(new Set(colours).size).toBe(2);
+  await saved(page);
+});
+
 test('a note is written, its searches are counted, and a reload shows all of it', async ({
   page,
 }) => {

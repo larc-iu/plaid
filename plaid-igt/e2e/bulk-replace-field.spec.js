@@ -99,10 +99,11 @@ test('the simple form writes the pattern and the change, and Search hands its pa
   expect(await small.read('wpos')).toEqual(['v', 'n', 'v', 'n', 'n', '', 'n', 'v']);
 });
 
-// The next morpheme of the word, or the first of the next word.
+// The next morpheme of the word, or the first of the next word, or either.
 for (const [what, pattern] of [
-  ['the same word', 'm[Gloss="dog"] m[]@a'],
+  ['the same word', 'w{ m[Gloss="dog"] m[]@a }'],
   ['the next word', 'w{ m[Gloss="dog"] $ } w{ ^ m[]@a }'],
+  ['the same word or the next', 'm[Gloss="dog"] m[]@a'],
 ]) {
   test(`a morpheme after another in ${what} is the one changed`, async ({ page }) => {
     const { words, morphemes } = small;
@@ -114,7 +115,7 @@ for (const [what, pattern] of [
     const changed = morphemes.map((m, i) => {
       const last = morphemes[i - 1];
       if (last?.gloss !== 'dog' || !inSentence(last, m)) return false;
-      return (wordOf(last) === wordOf(m)) === (what === 'the same word');
+      return what.includes(wordOf(last) === wordOf(m) ? 'same' : 'next');
     });
     expect(changed).toContain(true);
     const before = await small.read('gloss');

@@ -1,12 +1,13 @@
 import { test, expect, seedAuth } from './fixtures.js';
 import { makeClient, resolveLayers } from './fixtureProject.js';
-import { createSearchCorpus } from './searchCorpus.js';
+import { GLOSSES, createSearchCorpus } from './searchCorpus.js';
 
 // The Search tab's form of several rows, against the same patterns typed by
 // hand. What each join writes is src/search/simple.test.js.
 
 const SHOTS = process.env.SHOTS_DIR;
-const shot = (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png` });
+const shot = (page, name) =>
+  SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png`, animations: 'disabled' });
 const HEBREW = 'שלום עולם';
 
 let client;
@@ -117,7 +118,7 @@ test('two rows, their values from the list', async ({ page }) => {
   await pick(page, texts(page).first(), 'ne', '-NEG');
   await button(page, 'Add row').click();
   await expect(texts(page).nth(1)).toBeFocused();
-  await expect(join(row(page, 2))).toHaveText('directly followed by');
+  await expect(join(row(page, 2))).toHaveText('directly followed by, in the same word');
   // The new row looks in the same place.
   await expect(place(row(page, 2))).toHaveText('Gloss (morpheme)');
   await pick(page, texts(page).nth(1), 'o', 'dog');
@@ -158,7 +159,7 @@ test('each join of a row', async ({ page }) => {
   await texts(page).nth(2).fill('b');
   await join(row(page, 2)).click();
   await expect(page.getByRole('option')).toHaveText([
-    'directly followed by',
+    'directly followed by, in the same word',
     'directly followed by, in the next word',
     'later in the same word',
     'later in the same sentence',
@@ -169,10 +170,10 @@ test('each join of a row', async ({ page }) => {
   await page.keyboard.press('Escape');
   const [k, a, b] = ['k', 'a', 'b'].map((x) => `m[form=/${x}/i]`);
   for (const [name, pattern] of [
-    ['later in the same sentence', `${k} .. ${a} ${b}`],
-    ['in the same sentence', `s{ ${k}, ${a} ${b} }`],
-    ['in a sentence with no', `s{ ${k}, !( ${a} ${b} ) }`],
-    ['directly followed by', `${k} ${a} ${b}`],
+    ['later in the same sentence', `( w{ ${k} } .. w{ ${a} ${b} } | w{ ${k} .. ${a} ${b} } )`],
+    ['in the same sentence', `s{ ${k}, w{ ${a} ${b} } }`],
+    ['in a sentence with no', `s{ ${k}, !w{ ${a} ${b} } }`],
+    ['directly followed by, in the same word', `w{ ${k} ${a} ${b} }`],
     ['directly followed by, in the next word', `w{ ${k} $ } w{ ^ ${a} ${b} }`],
     ['later in the same word', `w{ ${k} .. ${a} ${b} }`],
   ]) {
@@ -185,11 +186,7 @@ test('each join of a row', async ({ page }) => {
     await expect(page.locator('[role="alert"]')).toHaveCount(0);
     await shot(page, `06-three-${name.replaceAll(' ', '-')}`);
   }
-  // What a word around the rows cannot hold is not offered.
-  await expect(join(row(page, 3))).toHaveText('directly followed by');
-  await join(row(page, 3)).click();
-  await expect(page.getByRole('option', { name: 'later in the same sentence' })).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  await expect(join(row(page, 3))).toHaveText('directly followed by, in the same word');
   await button(page, 'Frequencies').click();
   await expect(page.getByRole('columnheader', { name: 'Morphemes' })).toHaveCount(3);
   await shot(page, '07-three-frequencies');
@@ -198,6 +195,136 @@ test('each join of a row', async ({ page }) => {
     `w{ ${k}@a .. ${a}@b ${b}@c } count by a.form, b.form, c.form`,
   );
   await shot(page, '08-three-advanced');
+});
+
+/** The pattern in the address. */
+const inAddress = (page) => new URLSearchParams(page.url().split('?').at(-1)).get('q');
+const typed = async (page, pattern) => {
+  await page.goto('about:blank');
+  await page.goto(
+    `/#/projects/${corpus.projectId}?tab=search&${new URLSearchParams({ q: pattern })}`,
+  );
+  await answered(page);
+};
+const glossed = (m, value) => m.fields.Gloss?.value === value;
+
+// Two morphemes one after the other: in one word, or the last of a word and the
+// first of the next. Typed with no word around them they are both at once.
+test('two morphemes side by side, in the same word and in the next', async ({ page }) => {
+  // The corpus as it is written, read by hand.
+  const pairsOf = (first, second) => {
+    const pairs = { same: 0, next: 0, flat: 0 };
+    for (const s of corpus.documents.flatMap((d) => d.sentences)) {
+      const words = s.words.filter((w) => !w.ignored);
+      const morphemes = words.flatMap((w, at) =>
+        w.morphemes.map((m, k) => ({ m, at, isFirst: !k, isLast: k === w.morphemes.length - 1 })),
+      );
+      morphemes.slice(1).forEach((b, i) => {
+        const a = morphemes[i];
+        if (!glossed(a.m, first) || !glossed(b.m, second)) return;
+        pairs.flat += 1;
+        if (a.at === b.at) pairs.same += 1;
+        if (b.at === a.at + 1 && a.isLast && b.isFirst) pairs.next += 1;
+      });
+    }
+    return pairs;
+  };
+  const [first, second] = GLOSSES.flatMap((a) => GLOSSES.map((b) => [a, b])).find((pair) => {
+    if (pair[0] === pair[1]) return false;
+    const { same, next } = pairsOf(...pair);
+    return same && next;
+  });
+  const pairs = pairsOf(first, second);
+  const [a, b] = [first, second].map((value) => `m[Gloss="${value}"]`);
+
+  await choose(page, place(card(page)), 'Gloss (morpheme)');
+  await choose(page, match(card(page)), 'is exactly (same case)');
+  await texts(page).first().fill(first);
+  await button(page, 'Add row').click();
+  await choose(page, match(row(page, 2)), 'is exactly (same case)');
+  await texts(page).nth(1).fill(second);
+  await join(row(page, 2)).click();
+  await shot(page, '20-menu-two-morphemes');
+  await page.keyboard.press('Escape');
+
+  // The marked words, as [text, colour], and the colours beside the rows.
+  const colours = () =>
+    page.evaluate(() => {
+      const colourOf = (el) => el.getAttribute('style')?.match(/--search-mark-\d/)?.[0];
+      return {
+        hits: [...document.querySelectorAll('[data-hits-of] .bg-highlight')].map(colourOf),
+        rows: [...document.querySelectorAll('[data-swatch]')].map(colourOf),
+      };
+    });
+  const counts = {};
+  for (const [name, own, pattern] of [
+    ['same', 'directly followed by, in the same word', `w{ ${a} ${b} }`],
+    ['next', 'directly followed by, in the next word', `w{ ${a} $ } w{ ^ ${b} }`],
+  ]) {
+    await choose(page, join(row(page, 2)), own);
+    await button(page, 'Search').click();
+    await expect.poll(() => inAddress(page)).toBe(pattern);
+    await answered(page);
+    const { hits, rows } = await colours();
+    expect(rows).toEqual(['--search-mark-1', '--search-mark-2']);
+    expect(new Set(hits)).toEqual(new Set(rows));
+    await shot(page, `21-form-${name}`);
+    // Its address opens the form with the join chosen.
+    const url = page.url();
+    await page.goto('about:blank');
+    await page.goto(url);
+    await answered(page);
+    await expect(join(row(page, 2))).toHaveText(own);
+    counts[name] = (await found(page))[0];
+    // The same pattern, and nothing else in the address, is a typed one.
+    await typed(page, pattern);
+    await expect(box(page)).toHaveValue(pattern);
+    expect((await found(page))[0]).toBe(counts[name]);
+    await expect(page.locator('[data-search-card] pre .pattern-mark')).toHaveText([a, b]);
+    await page.goto('about:blank');
+    await page.goto(url);
+    await answered(page);
+  }
+
+  const flat = `${a} ${b}`;
+  await typed(page, flat);
+  await expect(box(page)).toHaveValue(flat);
+  await shot(page, '22-typed-flat');
+  expect((await found(page))[0]).toMatch(new RegExp(`^${pairs.flat} hits? in`));
+  expect(pairs.flat).toBeGreaterThan(pairs.same);
+  // In the form's own two searches a hit is a word, or two.
+  expect(counts.next).toMatch(new RegExp(`^${pairs.next} hits? in`));
+  expect(Number(counts.same.match(/^\d+/)[0])).toBeLessThan(pairs.flat);
+});
+
+// A row that looks in the lexicon is of the unit of the row beside it. Two of
+// them say in the same word or in the next, as morphemes do.
+test('two entries side by side', async ({ page }) => {
+  await choose(page, place(card(page)), 'Lexicon (linked entries)');
+  await texts(page).first().fill('k');
+  await button(page, 'Add row').click();
+  await texts(page).nth(1).fill('b');
+  await expect(join(row(page, 2))).toHaveText('directly followed by, in the same word');
+  await join(row(page, 2)).click();
+  await shot(page, '23-menu-two-entries');
+  await page.keyboard.press('Escape');
+  await button(page, 'Search').click();
+  await expect.poll(() => inAddress(page)).toBe('w{ m[entry=/k/i] m[entry=/b/i] }');
+  await choose(page, join(row(page, 2)), 'directly followed by, in the next word');
+  await button(page, 'Search').click();
+  await expect
+    .poll(() => inAddress(page))
+    .toBe('( w[entry=/k/i] w[entry=/b/i] | w{ m[entry=/k/i] $ } w{ ^ m[entry=/b/i] } )');
+  await choose(page, place(row(page, 1)), 'Words');
+  await expect(join(row(page, 2))).toHaveText('in the same sentence');
+  await join(row(page, 2)).click();
+  await expect(page.getByRole('option')).toHaveText([
+    'directly followed by',
+    'later in the same sentence',
+    'in the same sentence',
+    'in a sentence with no',
+  ]);
+  await shot(page, '24-menu-word-and-entry');
 });
 
 // Entries are linked to words and to morphemes, and a sentence with one or
