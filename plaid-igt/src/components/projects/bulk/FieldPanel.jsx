@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Input } from '@ui/components/ui/input';
 import { Label } from '@ui/components/ui/label';
@@ -146,7 +146,6 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
   const [repl, setRepl] = useState(() => params.get('repl') || '');
   const [value, setValue] = useState('');
   const [patternError, setPatternError] = useState(null);
-  const r = useRun();
 
   // The items of the pattern that can be changed. An unfinished pattern has
   // none, and is not called wrong until a Preview is asked for.
@@ -203,28 +202,25 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
     setMatchType(form.matchType);
   };
 
-  // All that a preview is made from. A plan is shown and applied only while the
-  // form still says what it was made from. Any edit drops it, and one made while
-  // the preview was running keeps its plan off the screen.
-  const inputs = [pattern, item?.name, target?.id, act, find, matchType, repl, value].join(
-    '\u0000',
-  );
-  const plan = r.plan?.inputs === inputs ? r.plan : null;
-  const [dropped, setDropped] = useState(false);
-  const { setPlan } = r;
-  const outdated = !!r.plan && !plan;
-  useEffect(() => {
-    if (!outdated) return;
-    setPlan(null);
-    setDropped(true);
-  }, [outdated, setPlan]);
-
+  // All that a preview is made from.
+  const inputs = JSON.stringify([
+    pattern,
+    item?.name,
+    target?.id,
+    act,
+    find,
+    matchType,
+    repl,
+    value,
+  ]);
+  const r = useRun(inputs);
+  const { plan } = r;
   const results = usePreviewFocus(inputs);
   const ready = !r.busy && (complete || !!choices.error);
   const preview = async () => {
     if (!ready) return;
-    setDropped(false);
     if (choices.error) {
+      r.setPlan(null);
       setPatternError(choices.error);
       return;
     }
@@ -272,7 +268,7 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
             : x;
         })
       : made.rows;
-    setPlan({ ...made, inputs, rows, change: { action: act, find, repl, value }, target, tagset });
+    r.setPlan({ ...made, rows, change: { action: act, find, repl, value }, target, tagset });
     results.shown();
     r.setSelected(new Set(rows.filter((x) => !x.invalid).map((x) => x.id)));
   };
@@ -330,8 +326,7 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
             ? t('Cleared')
             : t('Replaced'),
       );
-    setPlan(null);
-    setDropped(false);
+    r.setPlan(null);
   };
 
   const refused = plan ? plan.rows.filter((x) => x.invalid === 'tagset').length : 0;
@@ -433,16 +428,11 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
         )}
         <div className="flex items-center">
           <Button className="ml-auto" onClick={preview} disabled={!ready}>
-            {r.busy && !plan ? t('Searching…') : t('Preview')}
+            {r.previewing ? t('Searching…') : t('Preview')}
           </Button>
         </div>
       </div>
-      <Progress text={r.progress} startedAt={r.startedAt} />
-      {dropped && !r.busy && (
-        <p className="text-sm text-muted-foreground">
-          {t('The form changed after the preview. Preview again.')}
-        </p>
-      )}
+      <Progress text={r.progress} startedAt={r.startedAt} dropped={r.dropped} />
       {plan && (
         <>
           <ApplyBar

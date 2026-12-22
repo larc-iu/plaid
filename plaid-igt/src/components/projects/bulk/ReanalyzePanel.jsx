@@ -136,7 +136,7 @@ export const ReanalyzePanel = ({ project, projectId, client, layerInfo }) => {
           )}
         </p>
       </div>
-      <Progress text={r.progress} startedAt={r.startedAt} />
+      <Progress text={r.progress} startedAt={r.startedAt} dropped={r.dropped} />
       {plan && (
         <>
           {plan.candidates.length === 0 ? (

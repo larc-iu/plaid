@@ -311,7 +311,7 @@ export const SubstitutionFields = ({
 // The run's line: what it is doing, a clock that ticks whether or not
 // anything is said, and the retrying text while the browser has no network
 // (the client sends a write again until it is answered).
-export const Progress = ({ text, startedAt }) => {
+export const Progress = ({ text, startedAt, dropped = false }) => {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!startedAt) return undefined;
@@ -320,7 +320,12 @@ export const Progress = ({ text, startedAt }) => {
     return () => clearInterval(id);
   }, [startedAt]);
   const online = useSyncExternalStore(onOnlineChange, isOnline);
-  if (!text) return null;
+  if (!text)
+    return dropped ? (
+      <p className="text-sm text-muted-foreground">
+        {t('The form changed after the preview. Preview again.')}
+      </p>
+    ) : null;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <Loading label={text} className="p-0" />

@@ -91,6 +91,7 @@ const button = (page, name) => page.getByRole('button', { name, exact: true });
 // Hidden ones too: an open dropdown hides the rest of the page from roles for a
 // moment, and a preview still there must not pass for one that is gone.
 const applyButton = (page) => page.getByRole('button', { name: /^Apply/, includeHidden: true });
+const said = (page) => page.getByText('The form changed after the preview. Preview again.');
 const open = (page, op) => page.goto(`/#/projects/${projectId}?tab=bulk&op=${op}`);
 const choose = async (page, select, option) => {
   await select.click();
@@ -103,18 +104,20 @@ const apply = async (page) => {
   await expect(applyButton(page)).toHaveCount(0, { timeout: 20_000 });
 };
 
-// With a preview on the screen: `edit` takes it away and writes nothing, and
-// the preview after it is what Apply writes (`written`, laid over what was
+// With a preview on the screen: `edit` takes it away, says so and writes
+// nothing, and the preview after it is what Apply writes (`written`, laid over what was
 // stored before). No `written`: the edit leaves nothing to preview.
 const editDrops = async (page, { previewed, edit, start = 'Preview', written }) => {
   await expect(button(page, previewed)).toBeVisible({ timeout: 20_000 });
   const before = await stored();
   await edit();
   await expect(applyButton(page)).toHaveCount(0);
+  await expect(said(page)).toBeVisible();
   expect(await stored()).toEqual(before);
   if (!written) return;
   await button(page, start).click();
   await expect(applyButton(page)).toBeVisible({ timeout: 20_000 });
+  await expect(said(page)).toHaveCount(0);
   await apply(page);
   expect(await stored()).toEqual({ ...before, ...written });
 };
@@ -133,6 +136,7 @@ const editDuringDrops = async (page, { start = 'Preview', running, edit }) => {
   release();
   await expect(button(page, start)).toBeEnabled({ timeout: 20_000 });
   await expect(applyButton(page)).toHaveCount(0);
+  await expect(said(page)).toBeVisible();
 };
 
 test.describe('Respell words', () => {

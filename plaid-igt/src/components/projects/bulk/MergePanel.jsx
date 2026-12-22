@@ -117,7 +117,6 @@ export const MergePanel = ({ project, client }) => {
     setItems(null);
     setChosen(new Set());
     setSurvivor(null);
-    r.setPlan(null);
     setLayer(null);
     if (!vocabId) return undefined;
     readVocabulary(client, vocabId)
@@ -134,7 +133,6 @@ export const MergePanel = ({ project, client }) => {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vocabId, client]);
 
   const numbers = useMemo(() => buildItemNumbers(items || []), [items]);
@@ -448,7 +446,7 @@ export const MergePanel = ({ project, client }) => {
           </Button>
         </div>
       )}
-      <Progress text={r.progress} startedAt={r.startedAt} />
+      <Progress text={r.progress} startedAt={r.startedAt} dropped={r.dropped} />
       {plan && survivor && (
         <ApplyBar
           focusRef={results.ref}

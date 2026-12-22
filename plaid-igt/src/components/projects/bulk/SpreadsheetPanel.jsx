@@ -317,7 +317,7 @@ export const SpreadsheetPanel = ({ project, projectId, client, layerInfo }) => {
           </Button>
         </div>
       </div>
-      <Progress text={r.progress} startedAt={r.startedAt} />
+      <Progress text={r.progress} startedAt={r.startedAt} dropped={r.dropped} />
       {plan && (
         <>
           <ApplyBar

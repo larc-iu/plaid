@@ -104,14 +104,20 @@ export const tagsetForTarget = (target, layerInfo, project) => {
 // `inputs` is all that the panel's preview is made from, as one string. What
 // Apply writes is the preview on the screen, so any edit of the inputs drops
 // the plan, taking the edit back does not return it, and a preview whose
-// inputs changed while it ran answers null.
+// inputs changed while it ran answers null. `dropped` says that happened to the
+// last preview.
 export const useRun = (inputs) => {
   // The label of the run that is on, or null.
   const [running, setRunning] = useState(null);
   const busy = running !== null;
   const [progress, setProgress] = useState('');
   const [startedAt, setStartedAt] = useState(null);
-  const [plan, setPlan] = useState(null);
+  const [plan, setShown] = useState(null);
+  const [dropped, setDropped] = useState(false);
+  const setPlan = (next) => {
+    setShown(next);
+    setDropped(false);
+  };
   const [selected, setSelected] = useState(() => new Set());
   const latest = useRef(inputs);
   latest.current = inputs;
@@ -119,7 +125,8 @@ export const useRun = (inputs) => {
   const [seen, setSeen] = useState(inputs);
   if (seen !== inputs) {
     setSeen(inputs);
-    setPlan(null);
+    setShown(null);
+    if (plan) setDropped(true);
     setSelected(new Set());
   }
 
@@ -150,7 +157,9 @@ export const useRun = (inputs) => {
       );
     try {
       const out = await fn(onProgress);
-      return applying || latest.current === inputs ? out : null;
+      if (applying || latest.current === inputs) return out;
+      setDropped(true);
+      return null;
     } catch (err) {
       console.error(`${label}:`, err);
       notifyError(humanizeError(err), applying ? t('Failed to apply') : t('Failed to preview'));
@@ -183,6 +192,7 @@ export const useRun = (inputs) => {
     startedAt,
     plan,
     setPlan,
+    dropped,
     selected,
     setSelected,
     run,
