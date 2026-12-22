@@ -353,18 +353,25 @@
    analysed before once, since a refresh takes a table again only when it
    has grown tenfold.
 
-   Do not add `tokens` or `relations` here without measuring a Grew pattern
-   with two relations in one sentence (`V -[nsubj]-> N; V -[obj]-> O`)
-   first. With their statistics read whole (`idx_tokens_layer_doc_end`
-   '399485 44388 439 2' on the scale fixture), the document equality
-   `within-pred` adds lets SQLite reach the sentence's words by (layer,
-   document) alone, every word of the document once per outer row: 0.6 s
-   sampled against 15.7 s whole through sqlite-jdbc, the same 492 rows (and
-   2.2 s at 56368ca02, before that equality, per the review REV-CQ-1). The
-   sampled statistics happen to give the good plan, so a database whose
-   first token layer is small, and so samples close to whole, can meet the
-   slow one."
-  #{"spans"})
+   `tokens` is here for two words side by side in a sentence (`w[] w[]` in
+   igt's Search). A server that had held a few short documents before a large
+   project had samples of 7 tokens per (layer, document) where the average was
+   141, so SQLite looked for the sentence of every word by reading the
+   document's later sentences: 4 to 16 s on 22,500 words, 0.2 s with the
+   averages. It is an average still: a server where most documents are short
+   (under about 50 tokens in a layer) keeps the slow plan. The whole table
+   took 2.8 s to analyse at 2.3 million tokens, 0.3 s sampled, and the write
+   lock is held that long. The migration 20261222120000-tokens-statistics-whole
+   took the statistics once on a database analysed before.
+
+   Do not add `relations` here without measuring a Grew pattern with two
+   relations in one sentence (`V -[nsubj]-> N; V -[obj]-> O`) first. In
+   November 2026 it took 15.7 s with both `tokens` and `relations` read whole
+   and 0.6 s sampled (REV-CQ-1). With `tokens` alone, on 375,000 tokens in
+   December, it took the same 0.1 s both ways, and one other pattern of 228,
+   two DETs held to one upos, went from 0.5 s to the time limit while another
+   came back from it."
+  #{"spans" "tokens"})
 
 (defn- analysis-limit
   "`PRAGMA analysis_limit` for the `ANALYZE \"main\".\"t\"` statement
