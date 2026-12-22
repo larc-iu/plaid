@@ -599,15 +599,16 @@
   later than it ends) and changes no row either. SQLite cannot derive it, and
   without it the way from a container to the tokens inside it reads every
   token of the document from the container on: 6 s for the sentences without a
-  given gloss on 22,500 words, 0.2 s with it."
-  [child parent]
-  [:and
-   [:<> (col child :id) (col parent :id)]
-   [:= (col child :text_id) (col parent :text_id)]
-   [:= (col child :document_id) (col parent :document_id)]
-   [:<= (col parent :begin) (col child :begin)]
-   [:<= (col child :begin) (col parent :end_)]
-   [:<= (col child :end_) (col parent :end_)]])
+  given gloss on 22,500 words, 0.2 s with it. Left out where `unhinted?`
+  (`plaid.sql.query.lead/unhinted-not?`)."
+  [child parent unhinted?]
+  (cond-> [:and
+           [:<> (col child :id) (col parent :id)]
+           [:= (col child :text_id) (col parent :text_id)]
+           [:= (col child :document_id) (col parent :document_id)]
+           [:<= (col parent :begin) (col child :begin)]]
+    (not unhinted?) (conj [:<= (col child :begin) (col parent :end_)])
+    true (conj [:<= (col child :end_) (col parent :end_)])))
 
 (defn- successor-subquery
   "Correlated subquery returning the id of the token immediately after `t1` in
@@ -636,7 +637,7 @@
      :from [[:tokens o]]
      :where [:and
              [:= (col o :token_layer_id) (col t :token_layer_id)]
-             (within-pred o container)
+             (within-pred o container (:unhinted? @st))
              (case end
                :first-in (precedes*-pred o t)
                :last-in (precedes*-pred t o))]}))
@@ -890,10 +891,10 @@
       :precedes* (let [t1 (av a) t2 (av b)]
                    (add-where! st (precedes*-pred t1 t2)))
       :within    (let [c (av a) p (av b)]
-                   (add-where! st (within-pred c p)))
+                   (add-where! st (within-pred c p (:unhinted? @st))))
       (:first-in :last-in)
       (let [t (av a) cont (av b)]
-        (add-where! st (within-pred t cont))
+        (add-where! st (within-pred t cont (:unhinted? @st)))
         (add-where! st [:not [:exists (end-in-subquery st head t cont)]]))
       :overlaps    (let [sa (av a) sb (av b)]
                      (add-where! st [:<> (col sa :id) (col sb :id)])
@@ -1082,10 +1083,11 @@
         inner-cons (collect-entity-constraints inner)
         ;; the entity vars bound OUTSIDE this :not (correlated when re-stated in it)
         outer-vars (set (keys (:var->alias @outer-st)))
+        bound (into outer-vars (keys (:scalar-col @outer-st)))
+        unhinted? (lead/unhinted-not? inner bound (:value-rows @outer-st))
         sub-st (atom (assoc @outer-st :from [] :where [] :scoped #{}
-                            :drive nil :outside outer-vars :clauses inner
-                            :held (lead/held-spans inner (into outer-vars (keys (:scalar-col @outer-st)))
-                                                   (constantly nil))))]
+                            :drive nil :outside outer-vars :clauses inner :unhinted? unhinted?
+                            :held (if unhinted? #{} (lead/held-spans inner bound (constantly nil)))))]
     ;; existential (inner-only) vars get a table + scope here; correlated (outer)
     ;; vars are already in var->alias, so ensure-var! no-ops for them. (A nested
     ;; :not's own vars are handled by its recursive compile-not! call, not here.)
@@ -1609,6 +1611,7 @@
         ;; to re-inferring if a caller hands us an AST that skipped validate).
         kinds (or (::ast/var-kinds resolved) (clauses/infer-kinds resolved))
         st (doto (new-state scope kinds) (swap! assoc :clauses (:where resolved)
+                                                :value-rows (or (::qr/value-rows resolved) {})
                                                 :held (lead/held-spans (:where resolved) nil (::qr/value-rows resolved))))
         constraints (collect-entity-constraints (:where resolved))]
     ;; Pass B: every POSITIVELY-bound var (entity + relationship-introduced) gets

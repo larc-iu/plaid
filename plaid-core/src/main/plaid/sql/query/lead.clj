@@ -111,27 +111,59 @@
                           (keep #(when (held? (part (second %))) (second %)) spans))))
               by-pattern)))))
 
+(def ^:private few
+  "Fewer spans of a value than this and a `not` reads them faster than it reads
+  the tokens of its container: for a value nothing has, 30 ms against 140 on
+  3,700 sentences and 60 against 170 on 22,500 words. From about four spans on
+  the words lose by it, from about ten the sentences."
+  5)
+
+(defn unhinted-not?
+  "Whether the body of a `not` is compiled without either hint, its spans not
+  held and `within` as its definition says it. `outside` holds the vars bound
+  outside it and `rows` gives how many spans match a clause's exact value.
+
+  - Part of the body shares no var with the rest and none with the outside. The
+    hints make walking that part look cheap, and SQLite then walks all of it
+    before the part that decides the `not`.
+  - The body is one containment and every exact value in it has fewer than
+    `few` spans."
+  [clauses outside rows]
+  (let [vars-of (fn [c] (filter clauses/var? (tree-seq coll? seq c)))
+        vars (into (set outside) (mapcat vars-of) clauses)
+        part (union-find vars (mapcat #(let [vs (vars-of %)] (map vector vs (rest vs))) clauses))
+        tied (set (map part outside))
+        parts (group-by #(contains? tied (part (first (vars-of %)))) clauses)
+        exact (filter exact-value clauses)]
+    (or (and (contains? parts true) (contains? parts false))
+        (and (= 1 (count (filter #(containment (first %)) clauses)))
+             (boolean (seq exact))
+             (every? #(some-> (rows %) (< few)) exact)))))
+
 (def ^:private count-limit
   "The most spans of one value `value-rows` counts. It only has to tell a rare
   value from a common one."
   10000)
 
 (defn value-rows
-  "How many spans match each exact value of `clauses` (the top level of one
-  resolved query), as `{clause n}`, for `held-spans` to choose the leading part
-  by. Read from `idx_spans_layer_value` alone, and only where there is a
-  choice: a containment and two exact values. `layer-ids` gives a clause's
-  resolved layer ids."
-  [db clauses layer-ids]
-  (let [exact (filter #(and (exact-value %) (seq (layer-ids %))) clauses)]
-    (when (and (next exact) (some #(containment (first %)) clauses))
-      (into {}
+  "How many spans match each exact value of `clauses` (one resolved query, or
+  the body of a `not` in it when `nested?`), as `{clause n}`, for `held-spans`
+  to choose the leading part by and `unhinted-not?` to tell a rare value by.
+  Read from `idx_spans_layer_value` alone, and only where there is a choice: a
+  containment and, at the top level, two exact values. A `not` counts to `few`.
+  `layer-ids` gives a clause's resolved layer ids."
+  [db clauses layer-ids & [nested?]]
+  (let [exact (filter #(and (exact-value %) (seq (layer-ids %))) clauses)
+        in-nots (into {} (comp (filter #(= :not (first %))) (map #(value-rows db (rest %) layer-ids true))) clauses)]
+    (if-not (and (if nested? (seq exact) (next exact)) (some #(containment (first %)) clauses))
+      in-nots
+      (into in-nots
             (map (fn [c]
                    [c (:n (psc/q1 db {:select [[:%count.* :n]]
                                       :from [[{:select [[[:inline 1] :one]] :from [:spans]
                                                :where [:and
                                                        [:in :span_layer_id (layer-ids c)]
                                                        [:in :value (mapv psc/write-json (exact-value c))]]
-                                               :limit count-limit}
+                                               :limit (if nested? few count-limit)}
                                               :v]]}))]))
             exact))))

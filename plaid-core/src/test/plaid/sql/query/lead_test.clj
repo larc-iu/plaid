@@ -56,6 +56,23 @@
     (testing "nor a pattern not tied to the outer row, which has a part of its own to start from"
       (is (= #{} (lead/held-spans body '#{?other} (constantly nil)))))))
 
+(deftest a-not-the-hints-would-slow-down-goes-without-them
+  (let [body (concat (glossed '?p '?x "A") [[:within '?x '?s]])
+        n (fn [k] (rows {'?p k}))]
+    (testing "one containment, and a value few spans have"
+      (is (lead/unhinted-not? body '#{?s} (n 0)))
+      (is (lead/unhinted-not? body '#{?s} (n 4)))
+      (is (not (lead/unhinted-not? body '#{?s} (n 5))))
+      (is (not (lead/unhinted-not? body '#{?s} (constantly nil))) "an unknown count is not a small one")
+      (is (not (lead/unhinted-not? (concat (glossed '?p '?x {:regex "A"}) [[:within '?x '?s]]) '#{?s} (n 0))))
+      (is (not (lead/unhinted-not? (conj body [:within '?s '?w]) '#{?s} (n 0))) "two containments"))
+    (testing "a part joined to nothing else"
+      (is (lead/unhinted-not? [[:overlaps '?a '?b] [:within '?m '?n]] '#{?a} (constantly nil)))
+      (is (not (lead/unhinted-not? [[:overlaps '?a '?b] [:covers '?b '?m] [:within '?m '?n]] '#{?a} (constantly nil))))
+      (is (not (lead/unhinted-not? [[:overlaps '?a '?b] [:within '?m '?n] [:not [:covers '?b '?m]]] '#{?a} (constantly nil)))
+          "a nested not joins what it names")
+      (is (not (lead/unhinted-not? [[:within '?m '?n]] '#{?a} (constantly nil))) "nor when the whole body is one"))))
+
 (deftest only-a-literal-has-an-index-to-be-held-from
   (doseq [[v exact?] {"A" true ["A" "B"] true 3 true nil true
                       {:regex "A"} false {:var '?v} false "a\u0301" false ["A" "a\u0301"] false}]
@@ -67,7 +84,8 @@
 
 (defn- build!
   "Three documents of sentences, words and morphemes. A morpheme has its word's
-  extent and an order, or a part of it. Beside them a layer of tokens of any
+  extent and an order, or a part of it. One of each document is glossed
+  \"RARE\". Beside them a layer of tokens of any
   extent, zero-width ones included, which end where others begin."
   [^java.util.Random rnd seed]
   (let [pid (h/create-test-project admin-request (str "Lead " seed))
@@ -85,6 +103,7 @@
         (dotimes [j n]
           (let [b (* 5 j) w (token! W b (+ b 4))]
             (when (.nextBoolean rnd) (span! WP w (pick rnd ["v" "n"])))
+            (when (zero? j) (let [m (token! M b (+ b 1))] (span! MG m "RARE") (span! MG m "A")))
             (let [spans (vec (for [k (range (inc (.nextInt rnd 3)))]
                                (let [m (if (.nextBoolean rnd)
                                          (token! M b (+ b 4) (when (.nextBoolean rnd) k))
@@ -129,6 +148,9 @@
      "or" (q ["?s"] [s] [["or" (conj (m "?a" "?ta" "A") (in "?ta" "?s")) (into (conj (m "?b" "?tb" "B") (in "?tb" "?s")) (conj (m "?c" "?tc" "C") (in "?tc" "?s")))]])
      "any extents" (q ["?a" "?b"] (x "?a" "?ta" "A") (x "?b" "?tb" "B") [(in "?ta" "?tb")])
      "any extents in one token" (q ["?a" "?b" "?w"] (x "?a" "?ta" "A") (x "?b" "?tb" "B") [["token" "?w" {}] (in "?ta" "?w") (in "?tb" "?w")])
+     "no value that is rare" (q ["?s"] [s] (not* (m "?a" "?ta" "RARE") [(in "?ta" "?s")]))
+     "nor one there is not" (q ["?s"] [s] (not* (m "?a" "?ta" ["NONE" 8]) [(in "?ta" "?s")]))
+     "a part joined to nothing else" (q ["?a"] (m "?a" "?ta" "A") (not* [["span" "?b" {"layer" MG "value" "RARE"}] ["overlaps" "?a" "?b"] ["within" "?t5" "?t6"]]))
      "none within, any extents" (q ["?w"] [["token" "?w" {"layer" X}]] (not* (x "?a" "?ta" "A") [(in "?ta" "?w")]))
      "first in, any extents" (q ["?ta" "?tb"] (x "?a" "?ta" "A") (x "?b" "?tb" "B") [["first-in" "?ta" "?tb"]])
      "last in, any extents" (q ["?ta" "?tb"] (x "?a" "?ta" "A") (x "?b" "?tb" "B") [["last-in" "?ta" "?tb"]])
@@ -146,10 +168,10 @@
   "What `body` answers with nothing held and `within` bounded as its definition says it."
   [body]
   (with-redefs [lead/held-spans (constantly #{})
-                qc/within-pred (fn [c p] (let [pred (bounded-within-pred c p)
-                                               hint [:<= (keyword (str (name c) ".begin")) (keyword (str (name p) ".end_"))]]
-                                           (is (some #{hint} pred) "the bound is there to be left out")
-                                           (vec (remove #{hint} pred))))]
+                qc/within-pred (fn [c p _] (let [pred (bounded-within-pred c p false)
+                                                 hint [:<= (keyword (str (name c) ".begin")) (keyword (str (name p) ".end_"))]]
+                                             (is (some #{hint} pred) "the bound is there to be left out")
+                                             (vec (remove #{hint} pred))))]
     (answer body)))
 
 (deftest holding-a-value-never-changes-an-answer
@@ -175,5 +197,11 @@
   (let [ids (build! (java.util.Random. 1) 1)
         by-value (fn [k] (count (filter #{"idx_spans_layer_value"} (plan (get (shapes ids) k)))))]
     (is (= 0 (by-value "no value")))
+    (testing "but a not for a value few spans have is written as before the hints"
+      (let [hinted? (fn [k] (boolean (re-find #"t_\d+\.begin <= t_\d+\.end_|\(\+ ?s_|\+ ?s_\d+\.value"
+                                              (first (psc/format-sql (qc/compile-query (qr/resolve-query db "admin@example.com" (first (ast/expand (get (shapes ids) k))))))))))]
+        (is (hinted? "no value"))
+        (is (not (hinted? "no value that is rare")))
+        (is (not (hinted? "nor one there is not")))))
     (doseq [k ["two values in a sentence" "in order" "three values" "a list and a number"]]
       (is (>= 1 (by-value k)) k))))

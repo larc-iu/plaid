@@ -175,4 +175,4 @@
     (assoc ast*
            :where where
            ::scope scope
-           ::value-rows (or (lead/value-rows db where #(::layer-ids (nth % 2))) {}))))
+           ::value-rows (lead/value-rows db where #(::layer-ids (nth % 2))))))
