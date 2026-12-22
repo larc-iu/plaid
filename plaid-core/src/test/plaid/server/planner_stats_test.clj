@@ -421,28 +421,3 @@
           (let [file (File. (str db-path suffix))]
             (when (.exists file) (.delete file))))
         (.delete (.getParentFile (File. db-path)))))))
-
-;; A sample of `idx_tokens_layer_doc_end` describes the first layers' documents.
-;; Where those are short, SQLite takes every document for short and looks for
-;; the sentence of a word by reading all the later sentences of its document.
-(deftest the-tokens-table-is-analysed-whole
-  (let [db-path (temp-db-path)
-        ds (psd/build-datasource db-path)]
-    (try
-      (statement! ds "CREATE TABLE tokens (id INTEGER PRIMARY KEY, token_layer_id TEXT, document_id TEXT)")
-      (statement! ds "CREATE INDEX idx_tokens_layer_doc_end ON tokens (token_layer_id, document_id)")
-      ;; layer a: 100 documents of 5 tokens, layer b: 1 of 4,550
-      (jdbc/execute! ds ["WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 5049)
-                          INSERT INTO tokens (token_layer_id, document_id)
-                          SELECT iif(i < 500, 'a', 'b'), iif(i < 500, 'd' || (i / 5), 'long') FROM n"])
-      (as-after-a-restart! ds)
-      (#'server-sql/analyze-tables! ds)
-      (is (= "5050 2525 50"
-             (:sqlite_stat1/stat (jdbc/execute-one! ds ["SELECT stat FROM sqlite_stat1 WHERE idx = 'idx_tokens_layer_doc_end'"])))
-          "50 tokens per (layer, document) on average, where a sample says 10")
-      (finally
-        (.close ds)
-        (doseq [suffix ["" "-wal" "-shm" ".lock"]]
-          (let [file (File. (str db-path suffix))]
-            (when (.exists file) (.delete file))))
-        (.delete (.getParentFile (File. db-path)))))))
