@@ -264,6 +264,25 @@ describe('buildTextGrid', () => {
     });
   }
 
+  it('writes a speaker\'s "@" as brackets, so the import reads back one tier set with one speaker (H-OTHERFORMATS-1)', async () => {
+    const doc = makeFixtureDoc({
+      alignmentTokens: [makeAlignmentToken('a1', 0, 14, 1, 2, 'ana@radio')],
+    });
+    const text = buildTextGrid(doc, { wordLine: 'surface', perSpeaker: true });
+    expect(readTextGrid(text).tiers.map((t) => t.name)).toEqual([
+      'Sentence@ana [radio]',
+      'Segment@ana [radio]',
+      'Words@ana [radio]',
+    ]);
+    const files = [{ name: 'x.TextGrid', bytes: new TextEncoder().encode(text) }];
+    const mint = sequentialIds(Date.parse('2026-01-01T00:00:00Z'));
+    const choices = await readBackChoices('textgrid', files, { name: { value: 'Back' } }, mint);
+    const { review } = await importWithoutServer(files, { from: 'textgrid', choices, mint });
+    const items = review.choices.roles.items;
+    expect(items.map((i) => i.label)).toEqual(['Sentence@', 'Segment@', 'Words@']);
+    for (const i of items) expect(i.about.speakers).toEqual(['ana [radio]']);
+  });
+
   it('writes a grid with empty tiers for a document with no sentences', () => {
     const grid = readTextGrid(
       buildTextGrid({ document: {}, body: '', sortedSentences: [], alignmentTokens: [] }, {}),

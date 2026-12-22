@@ -318,7 +318,8 @@ out (`tiersOff`). The one refusal: a file none of whose tiers is set to
 
 A TextGrid has no place to say a tier is a field, so our TextGrid export
 writes a field's "@" as brackets: the field `Gloss@en` is the tier
-`Gloss [en]`, and comes back as the field `Gloss [en]`.
+`Gloss [en]`, and comes back as the field `Gloss [en]`. An "@" in a
+speaker's name is written the same way.
 
 `convert(files, {from, to, choices})` takes the choices back, any `value`
 changed, as `{id: {value}}` or as the whole `choices` that `describe` gave.

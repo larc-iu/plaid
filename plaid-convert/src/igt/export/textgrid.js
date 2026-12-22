@@ -90,6 +90,15 @@ const lineText = (cells, isWord) => {
 const seconds = (s) => String(Math.round(s * 1e6) / 1e6);
 const micro = (s) => Math.round(s * 1e6);
 
+// An "@" in the name of a field or a speaker is written as brackets,
+// "Gloss@en" as "Gloss [en]": a TextGrid has no header to say what a tier is,
+// and the importer reads what follows the last "@" of a tier's name as its
+// speaker.
+const withoutAt = (name) =>
+  String(name ?? '')
+    .replace(/@([^@]*)/g, ' [$1]')
+    .trim();
+
 /**
  * An interval tier from timed annotations [{begin, end, text}], sorted and
  * not overlapping, filled with empty intervals to cover [0, xmax].
@@ -225,18 +234,8 @@ export function buildTextGrid(igtDoc, options = {}, context = {}) {
 
   // Field names first, so a field called "Sentence" keeps its name and the
   // structural tier is the one renamed (the .eaf export's rule).
-  // A field's "@" is written as brackets, "Gloss@en" as "Gloss [en]": a
-  // TextGrid has no header to say a tier is a field, and the importer reads
-  // "name@x" as the tier name of speaker x.
   const alloc0 = nameAllocator();
-  const alloc = (n, fallback, scope) =>
-    alloc0(
-      String(n ?? '')
-        .replace(/@([^@]*)/g, ' [$1]')
-        .trim(),
-      fallback,
-      scope,
-    );
+  const alloc = (n, fallback, scope) => alloc0(withoutAt(n), fallback, scope);
   const orthNames = selection.orthographies.map((n) => alloc(n, 'Orthography', 'Orthography'));
   const morphNames = selection.morphFields.map((n) => alloc(n, 'MorphField', 'Morpheme'));
   const wordNames = selection.wordFields.map((n) => alloc(n, 'WordField', 'Word'));
@@ -257,7 +256,7 @@ export function buildTextGrid(igtDoc, options = {}, context = {}) {
   const out = [];
   let overlappedSegments = 0;
   for (const speaker of speakers) {
-    const suffix = speaker ? `@${speaker}` : '';
+    const suffix = speaker ? `@${withoutAt(speaker)}` : '';
     const mine = placed.filter((p) => groupOf(p) === speaker).sort(byBegin);
     // The segments, under the same two rules as the sentences: in the order
     // of their times, and one that overlaps the one before it left out (two
