@@ -1,4 +1,6 @@
+import { useParams } from 'react-router-dom';
 import { DocumentEditorShell as Shell } from '@ui/components/shared/DocumentEditorShell.jsx';
+import { useDocumentClient } from '@ui/hooks/useDocumentClient.js';
 import { UMR_ASSISTANT } from '../assistant/adapter.js';
 import { UmrDocument } from '../../domain/UmrDocument.js';
 import { useUmrServices } from './hooks/useUmrServices.js';
@@ -46,4 +48,8 @@ const UMR_SHELL = {
   sentenceRef: (sentence) => `s${sentence.number ?? sentence.index}`,
 };
 
-export const DocumentEditorShell = () => <Shell app={UMR_SHELL} />;
+// The document's own client, in strict mode, whichever tab is open.
+export const DocumentEditorShell = () => {
+  const { documentId } = useParams();
+  return <Shell app={UMR_SHELL} client={useDocumentClient(documentId)} />;
+};

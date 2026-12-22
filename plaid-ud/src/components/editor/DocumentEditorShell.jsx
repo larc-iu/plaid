@@ -1,4 +1,6 @@
+import { useParams } from 'react-router-dom';
 import { DocumentEditorShell as Shell } from '@ui/components/shared/DocumentEditorShell.jsx';
+import { useDocumentClient } from '@ui/hooks/useDocumentClient.js';
 import { ConlluDocument } from '../../domain/ConlluDocument.js';
 import { useEditorServices } from './hooks/useEditorServices.js';
 import { UD_ASSISTANT } from '../assistant/adapter.js';
@@ -46,4 +48,8 @@ const UD_SHELL = {
   wordCount: (doc) => doc?.layerInfo?.wordTokenLayer?.tokens?.length,
 };
 
-export const DocumentEditorShell = () => <Shell app={UD_SHELL} />;
+// The document's own client, in strict mode, whichever tab is open.
+export const DocumentEditorShell = () => {
+  const { documentId } = useParams();
+  return <Shell app={UD_SHELL} client={useDocumentClient(documentId)} />;
+};

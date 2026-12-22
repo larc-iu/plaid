@@ -52,7 +52,7 @@ export const TextEditor = () => {
   const [flashSentId, setFlashSentId] = useState(null);
   const scrolledForRef = useRef(null);
   const [lastSaved, setLastSaved] = useState(null);
-  const { getClient, user } = useAuth();
+  const { user } = useAuth();
   const confirm = useConfirm();
   // The box grows with the text rather than scrolling, the way it did before:
   // a treebank's source text is read as a whole, and an inner scrollbar inside
@@ -165,16 +165,6 @@ export const TextEditor = () => {
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
   }, [textContent]);
-
-  // Every write from here carries the version this tab read, so a save,
-  // a Tokenize or a sentence split made on a copy another user has since
-  // changed is refused (409) rather than laid over their change.
-  useEffect(() => {
-    const client = getClient();
-    if (!client) return undefined;
-    client.enterStrictMode(documentId);
-    return () => client.exitStrictMode();
-  }, [documentId, getClient]);
 
   // --- thin wrappers around doc methods, kept for the bits that need to
   // poke TextEditor-local state (originalTokenizedText, lastSaved, etc.). ---

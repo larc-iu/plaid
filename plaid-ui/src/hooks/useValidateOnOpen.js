@@ -9,18 +9,11 @@ import { reportIntegrityFindings } from '../lib/integrityToast.js';
 // is not the document anyone would fix. The document's own `asOf` is read as
 // well as the page's: on the way back from history the page's is already null
 // while `doc` is still the snapshot.
-//
-// `enterStrictMode` runs once the document has loaded, on every path, so the
-// edits made on the page carry the version they were planned from. An app
-// whose editor client is strict from the start passes none.
-export function useValidateOnOpen({ doc, asOf, canWrite, enterStrictMode }) {
+export function useValidateOnOpen({ doc, asOf, canWrite }) {
   const checkedRef = useRef(null);
-  const latest = useRef({});
-  latest.current = { enterStrictMode };
 
   useEffect(() => {
     if (!doc) return;
-    latest.current.enterStrictMode?.();
     if (asOf || doc.asOf || !canWrite || checkedRef.current === doc) return;
     checkedRef.current = doc;
     const { findings = [], error } = doc.validateOnOpen();

@@ -266,32 +266,6 @@ describe('the reconcile gate', () => {
     await view.unmount();
   });
 
-  it('enters strict mode before the repair writes, so its writes carry the version it was planned from', async () => {
-    const seen = [];
-    const { doc, finish } = pendingDoc('doc-1');
-    const enterStrictMode = vi.fn(() => seen.push(doc.reconcileOnOpen.mock.calls.length));
-    view = await renderComponent(<Probe {...base} doc={doc} enterStrictMode={enterStrictMode} />);
-    // Entered before the pass started, not after it landed.
-    expect(seen[0]).toBe(0);
-    expect(doc.reconcileOnOpen).toHaveBeenCalledTimes(1);
-
-    await view.step(() => finish({}));
-    await settle();
-    expect(api.reconciling).toBe(false);
-    await view.unmount();
-  });
-
-  it('enters strict mode on a path with nothing to repair', async () => {
-    const enterStrictMode = vi.fn();
-    view = await renderComponent(
-      <Probe {...base} doc={makeDoc()} canWrite={false} enterStrictMode={enterStrictMode} />,
-    );
-    await settle();
-    expect(enterStrictMode).toHaveBeenCalled();
-    expect(api.reconciling).toBe(false);
-    await view.unmount();
-  });
-
   it('re-reads and plans the repair again once after a conflict, and says nothing when that lands', async () => {
     const conflict = Object.assign(new Error('HTTP 409 Document version mismatch'), {
       status: 409,

@@ -97,18 +97,6 @@ export const AnnotationEditor = () => {
   const sentParam = searchParams.get('sent');
   const { getClient, user } = useAuth();
 
-  // Strict mode OCC-guards annotation edits. It is entered once the document
-  // has loaded, so an edit carries the version it was made on. Opening the
-  // document writes nothing (R3): a word with no UD word is made by the first
-  // write on it (ConlluDocument `_makeWords`).
-  useEffect(() => {
-    if (doc) getClient()?.enterStrictMode(documentId);
-  }, [doc, documentId, getClient]);
-  // Strict mode is client-GLOBAL, so it is exited on the way out of this tab,
-  // or it leaks onto unrelated writes (tokenizing in the Text Editor),
-  // attaching a stale document-version and triggering spurious 409s.
-  useEffect(() => () => getClient()?.exitStrictMode(), [documentId, getClient]);
-
   // Which annotation rows are expanded (document-wide). Persisted to localStorage.
   const [visibleFields, setVisibleFields] = useState(loadVisibleFields);
   useEffect(() => {

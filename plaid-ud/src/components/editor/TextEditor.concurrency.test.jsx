@@ -73,15 +73,6 @@ const button = (root, text) =>
   [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === text);
 
 describe('the Text Editor with another user saving the same text', () => {
-  it('writes in strict mode for its document, and leaves it on the way out', async () => {
-    setDoc(makeDoc('The dog ran.'));
-    const view = await renderComponent(tree());
-    expect(client.enterStrictMode).toHaveBeenCalledWith('d1');
-    expect(client.exitStrictMode).not.toHaveBeenCalled();
-    await view.unmount();
-    expect(client.exitStrictMode).toHaveBeenCalled();
-  });
-
   it('sends the edits typed and the digest of the body they were typed on', async () => {
     const doc = makeDoc('The big dog ran.');
     doc.saveText = vi.fn(async (_sent, { onStored }) => {
