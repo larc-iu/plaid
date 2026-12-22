@@ -61,8 +61,15 @@ const fold = (s) => s.normalize('NFC').toLowerCase();
  *   values()    for `count by`: { queries: [{query, columns}], keys }. A query
  *               answers rows [...key columns, results], or, when `distinct`
  *               is set, [...key columns, ...result ids], to count here.
+ *
+ * With `change` ({ name }, one of targetChoices(), targets.js), the plan is
+ * for changing what that item matches:
+ *
+ *   targets()   one query: rows [document id, matched id], each once
+ *   reads       { layers, document }: the fields' layer ids the pattern reads,
+ *               and whether it reads the document's name or fields
  */
-export function compileSearch(src, target, { limits } = {}) {
+export function compileSearch(src, target, { limits, change = null } = {}) {
   const tree = parse(src);
   const branchCap = limits?.queryBranches ?? BRANCH_CAP;
   const depthCap = limits?.queryClauseDepth ?? Infinity;
@@ -111,6 +118,9 @@ export function compileSearch(src, target, { limits } = {}) {
     m: (v) => t('A morpheme has no field {name}. The fields of a morpheme are {fields}', v),
   };
 
+  // The layers of the fields the pattern reads.
+  const fieldsRead = new Set();
+
   // { kind: 'form' } | { kind: 'entry' } | { kind: 'span', id, name }
   const resolveField = (f, unit) => {
     const bare = !f.quoted && f.name.toLowerCase();
@@ -119,7 +129,10 @@ export function compileSearch(src, target, { limits } = {}) {
       return { kind: bare };
     }
     const { field, many } = byName(target.fields[unit], f.name);
-    if (field) return { kind: 'span', ...field };
+    if (field) {
+      fieldsRead.add(field.id);
+      return { kind: 'span', ...field };
+    }
     const names = fieldList(unit);
     const v = { name: code(f.name), fields: listOf(names.map(code)) };
     if (many) fail(f.at, t('More than one field is named {name}. The fields here are {fields}', v));
@@ -385,6 +398,7 @@ export function compileSearch(src, target, { limits } = {}) {
       [
         ...tree.where.flatMap((w) => (w.kind === 'compare' ? [w.left, w.right] : [])),
         ...(tree.output?.keys || []).filter((k) => !k.doc),
+        ...(change?.name ? [change] : []),
       ].map((r) => r.name),
     ),
   ];
@@ -738,6 +752,28 @@ export function compileSearch(src, target, { limits } = {}) {
   const fieldText = (f) => (f.quoted ? `\`${f.name}\`` : f.name);
   const resolveKind = (k) => resolveField(k.field, alternatives[0].names[k.name].unit).kind;
 
+  // What the item to change matches: one variable where every alternative has
+  // it under the same one, else one of its own set equal to each.
+  const targets = () => {
+    const at = (a) => (change.name ? a.names[change.name].v : results[0]);
+    const one = new Set(alternatives.map(at)).size === 1;
+    const v = one ? at(alternatives[0]) : '?T';
+    const layer = (a) => target.layers[change.name ? a.names[change.name].unit : units[0]];
+    const clauses = one
+      ? where
+      : [
+          ...either(
+            alternatives.map((a) => [
+              ...a.clauses,
+              ['token', v, { layer: layer(a) }],
+              ['=', v, at(a)],
+            ]),
+          ),
+          ...everywhere,
+        ];
+    return { scope, find: ['?D', v], where: withDocument(clauses), limit: ROW_CAP };
+  };
+
   const plan = {
     kind: !tree.output ? 'hits' : tree.output.keys.length ? 'values' : 'count',
     results,
@@ -781,6 +817,10 @@ export function compileSearch(src, target, { limits } = {}) {
       limit: ROW_CAP,
     }),
     values: tree.output?.keys.length ? values : null,
+    ...(change && {
+      targets,
+      reads: { layers: fieldsRead, document: tree.where.some((w) => w.kind === 'doc') },
+    }),
   };
   // The errors of `count by` belong to reading the pattern, not to asking.
   if (plan.values) {
