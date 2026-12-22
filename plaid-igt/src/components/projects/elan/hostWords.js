@@ -10,6 +10,11 @@ import { msg } from '@ui/lib/i18n.js';
 /** The app's words: the files are imported into the project. */
 export const IMPORT_WORDS = Object.freeze({
   marker: msg('{n, plural, one {# not imported} other {# not imported}}'),
+  lost: {
+    at: msg('Value {i} of {n} not imported'),
+    previous: msg('Show previous value not imported'),
+    next: msg('Show next value not imported'),
+  },
   totals: msg(
     '{n, plural, one {# imported} other {# imported}}, {m, plural, one {# not imported} other {# not imported}}',
   ),
@@ -49,6 +54,11 @@ export const IMPORT_WORDS = Object.freeze({
 /** The converter page's words: the files are converted to another format. */
 export const CONVERT_WORDS = Object.freeze({
   marker: msg('{n, plural, one {# not converted} other {# not converted}}'),
+  lost: {
+    at: msg('Value {i} of {n} not converted'),
+    previous: msg('Show previous value not converted'),
+    next: msg('Show next value not converted'),
+  },
   totals: msg(
     '{n, plural, one {# converted} other {# converted}}, {m, plural, one {# not converted} other {# not converted}}',
   ),

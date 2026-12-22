@@ -508,5 +508,17 @@
   "{tier} is under {over}, and all {n} are assigned to Sentences. Each sentence will be imported {n} times.": "{tier} est sous {over}, et les {n} sont attribués à Phrases. Chaque phrase sera importée {n} fois.",
   "{tier} is under {over}, and both are assigned to Sentences. Each sentence will be imported twice.": "{tier} est sous {over}, et les deux sont attribués à Phrases. Chaque phrase sera importée deux fois.",
   "{tier} is under {over}, and all {n} are assigned to Sentences. Each sentence will be converted {n} times.": "{tier} est sous {over}, et les {n} sont attribués à Phrases. Chaque phrase sera convertie {n} fois.",
-  "{tier} is under {over}, and both are assigned to Sentences. Each sentence will be converted twice.": "{tier} est sous {over}, et les deux sont attribués à Phrases. Chaque phrase sera convertie deux fois."
+  "{tier} is under {over}, and both are assigned to Sentences. Each sentence will be converted twice.": "{tier} est sous {over}, et les deux sont attribués à Phrases. Chaque phrase sera convertie deux fois.",
+  "Value {i} of {n} not imported": "Valeur non importée {i} sur {n}",
+  "Show previous value not imported": "Afficher la valeur non importée précédente",
+  "Show next value not imported": "Afficher la valeur non importée suivante",
+  "Value {i} of {n} not converted": "Valeur non convertie {i} sur {n}",
+  "Show previous value not converted": "Afficher la valeur non convertie précédente",
+  "Show next value not converted": "Afficher la valeur non convertie suivante",
+  "Download list of values": "Télécharger la liste des valeurs",
+  "{choice}: {field}": "{choice} : {field}",
+  "Destination": "Destination",
+  "Start [time]": "Début",
+  "End [time]": "Fin",
+  "Tier": "Tier"
 }

@@ -507,6 +507,33 @@ async function main() {
       );
     }
 
+    // The screen's list of values, a file it makes itself, under the page's
+    // policy and with the network cut: a row for each annotation.
+    {
+      const label = 'eaf, the list of values';
+      await choose('eaf');
+      await answer('eaf', 'eaf');
+      await tab.waitForSelector('#screen [data-building]', { state: 'detached' });
+      const [download] = await Promise.all([
+        tab.waitForEvent('download'),
+        tab.click('#screen [data-value-list]'),
+      ]);
+      const bytes = await readFile(await download.path());
+      if (bytes.subarray(0, 3).toString('hex') !== 'efbbbf') fail(label, 'no byte order mark');
+      const rows = bytes.subarray(3).toString('utf8').trim().split('\r\n');
+      const annotations = strFromU8(fixtures.eaf[0].bytes).match(/ANNOTATION_ID=/g).length;
+      if (download.suggestedFilename() !== 'values.csv')
+        fail(label, `file name ${download.suggestedFilename()}`);
+      if (rows[0] !== 'File,Tier,Value,Start,End,Destination,Note')
+        fail(label, `the first row reads ${rows[0]}`);
+      if (rows.length !== annotations + 1)
+        fail(label, `${rows.length - 1} rows, ${annotations} annotations`);
+      console.log(
+        `${label}: ${failures.some((f) => f.startsWith(label)) ? 'DIFFERS' : `${annotations} rows`}`,
+      );
+      await idle();
+    }
+
     // The project's name typed while the page describes the files again,
     // after a tier changed on the screen, which draws the name's box anew:
     // what was typed stays whole (H-PAGE-2).

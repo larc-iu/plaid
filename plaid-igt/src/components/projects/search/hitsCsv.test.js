@@ -4,16 +4,13 @@ import { buildRawDoc, makeIgtDoc } from '@/domain/test-helpers.js';
 import {
   fieldHeader,
   freqCsv,
-  guardCell,
   hitEntities,
   hitsHeader,
   hitsRows,
   rowCheck,
   toSpreadsheetCsv,
-  unguardCell,
 } from './hitsCsv.js';
-
-const BOM = String.fromCharCode(0xfeff);
+import { BOM, guardCell, unguardCell } from '@/utils/csv.js';
 
 // "the cat sat": three words, a POS on the first two, a Gloss on the cat's
 // morpheme, a translation on the sentence.

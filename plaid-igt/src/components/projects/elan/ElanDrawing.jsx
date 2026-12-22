@@ -37,10 +37,31 @@ import {
 import { LOST } from '@/import/elan/outcomes';
 import { byCodePoint } from '@/view/order';
 import { fieldsFor } from './becomesLabels.js';
+import { clock } from './drawnFile.js';
 import { SettingControl, SettingLine, SpeakerBox } from './ElanSetting.jsx';
 import { shortValue, valueTip } from './importSentences.js';
 import { useHostWords } from './hostWords.js';
+import { LIT } from './links.js';
 import { startsRightToLeft, timeLayout } from './timeLayout.js';
+
+// Where a box of the drawing is on screen, and the part of its track in view
+// in the scroller `el`: between the names and the settings, as far as those
+// stay in view (a phone's width lets the settings scroll away).
+const inTrack = (el, box) => {
+  const track = box.parentElement;
+  return {
+    at: box.getBoundingClientRect(),
+    from: track.previousElementSibling.getBoundingClientRect().right,
+    to: Math.min(
+      el.getBoundingClientRect().right,
+      track.nextElementSibling.getBoundingClientRect().left,
+    ),
+  };
+};
+const centre = (el, box) => {
+  const { at, from, to } = inTrack(el, box);
+  el.scrollLeft += (at.left + at.right - from - to) / 2;
+};
 
 // Whether a tier, by its key, has a value with text in `files`.
 const hasText = (files, key) =>
@@ -69,14 +90,6 @@ const linesOf = (list, place) => {
   return { line, count: Math.max(1, ends.length) };
 };
 
-const pad = (n, w = 2) => String(Math.floor(n)).padStart(w, '0');
-
-/** A time as ELAN writes it: 00:00:02.140. */
-const clock = (ms) => {
-  const s = ms / 1000;
-  return `${pad(s / 3600)}:${pad((s % 3600) / 60)}:${pad(s % 60)}.${pad(ms % 1000, 3)}`;
-};
-
 // The boxes' em in px, and their text's width in the type `font`, an
 // estimate where the page cannot measure (a test's page).
 const BOX_EM_PX = 12.5;
@@ -88,6 +101,27 @@ const measurer = (font) => {
   if (!ctx) return (text) => [...text].length * 0.6 * BOX_EM_PX;
   ctx.font = font;
   return (text) => ctx.measureText(text).width;
+};
+
+/**
+ * A gray value's box with why it is not imported in a tooltip, shown at once
+ * on hover, and while `open`.
+ */
+const GrayTip = ({ open, value, why, children }) => {
+  const [hovered, setHovered] = useState(false);
+  return (
+    <Tooltip open={open || hovered} onOpenChange={setHovered}>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent align="start" className="max-w-xs" data-value-tip>
+        {String(value ?? '').trim() && (
+          <span className="block font-text" dir="auto">
+            {shortValue(value)}
+          </span>
+        )}
+        <span className="block">{why}</span>
+      </TooltipContent>
+    </Tooltip>
+  );
 };
 
 const GRID = 'grid grid-cols-[var(--names)_minmax(var(--track),1fr)_17rem]';
@@ -150,6 +184,11 @@ const treeOf = (file, hidden = () => false) => {
  *   of the file shown (useElanImport setSpeaker)
  * @param missing  a line under the header saying the value Show one points
  *   at is in no sentence drawn, or null
+ * @param seek  a ref to the id of a value asked for and not yet scrolled to,
+ *   or null
+ * @param saysWhy  whether the marked value shows its reason unhovered
+ * @param lit  the ids of the annotations marked as made into what is pointed
+ *   at in In Plaid (links.js), or null
  */
 export const ElanDrawing = ({
   count = 1,
@@ -175,6 +214,9 @@ export const ElanDrawing = ({
   onFile,
   onIndex,
   missing = null,
+  seek = null,
+  saysWhy = false,
+  lit = null,
 }) => {
   const [unfolded, setUnfolded] = useState(false);
   const words = useHostWords();
@@ -233,10 +275,30 @@ export const ElanDrawing = ({
     );
   };
   const scroller = useRef(null);
+  // Back at the sentence's start, or where its marked value is in view. The
+  // page moves to that value only once, when it is asked for.
   useEffect(() => {
     const el = scroller.current;
-    if (el) el.scrollLeft = rtl ? el.scrollWidth : 0;
-  }, [stretch, rtl]);
+    if (!el) return;
+    el.scrollLeft = rtl ? el.scrollWidth : 0;
+    const box = el.querySelector('[data-marked]');
+    if (!box) return;
+    const { at, from, to } = inTrack(el, box);
+    if (at.left < from || at.right > to) centre(el, box);
+    if (seek?.current !== box.dataset.annotation) return;
+    seek.current = null;
+    box.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [layout, rtl, seek]);
+  // What is pointed at in In Plaid may be out of view along the track.
+  useEffect(() => {
+    const el = scroller.current;
+    const boxes = lit && el ? [...el.querySelectorAll('[data-lit]')] : [];
+    const seen = (box) => {
+      const { at, from, to } = inTrack(el, box);
+      return at.right > from && at.left < to;
+    };
+    if (boxes.length && !boxes.some(seen)) centre(el, boxes[0]);
+  }, [lit]);
   const namesCh = Math.min(
     24,
     Math.max(8, ...rows.map((r) => [...r.tier.id].length * 1.2 + r.depth * 1.6 + 2.5)),
@@ -369,14 +431,16 @@ export const ElanDrawing = ({
                         <span
                           key={a.id}
                           title={gray ? undefined : shortValue(a.value)}
-                          data-annotation
+                          data-annotation={a.id}
                           data-why={gray ? o.why : undefined}
                           data-marked={a.marked || undefined}
+                          data-lit={lit?.has(a.id) || undefined}
                           className={cn(
-                            'absolute top-1 h-4 truncate border-x border-b px-0.5 font-text text-[12.5px] leading-[14px]',
+                            'absolute top-1 h-4 scroll-my-24 truncate border-x border-b px-0.5 font-text text-[12.5px] leading-[14px]',
                             a.value ? 'border-[#333]' : 'border-[#bbb]',
                             gray && 'opacity-45',
                             gray && LOST.has(o.why) && 'border-dashed',
+                            lit?.has(a.id) && LIT,
                             a.marked &&
                               'bg-muted opacity-100 outline-dashed outline-2 outline-offset-1 outline-foreground',
                           )}
@@ -400,19 +464,14 @@ export const ElanDrawing = ({
                       );
                       if (!gray) return box;
                       return (
-                        <Tooltip key={a.id}>
-                          <TooltipTrigger asChild>{box}</TooltipTrigger>
-                          <TooltipContent align="start" className="max-w-xs" data-value-tip>
-                            {String(a.value ?? '').trim() && (
-                              <span className="block font-text" dir="auto">
-                                {shortValue(a.value)}
-                              </span>
-                            )}
-                            <span className="block">
-                              {valueTip(o.why, level, o.blank, words, o.parentOff)}
-                            </span>
-                          </TooltipContent>
-                        </Tooltip>
+                        <GrayTip
+                          key={a.id}
+                          open={saysWhy && !!a.marked}
+                          value={a.value}
+                          why={valueTip(o.why, level, o.blank, words, o.parentOff)}
+                        >
+                          {box}
+                        </GrayTip>
                       );
                     })}
                   </div>

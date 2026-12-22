@@ -8,14 +8,27 @@ import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import { t } from '@ui/lib/i18n.js';
-import { BECOMES, fieldOf, tierKey, tierKeys } from '@/import/elan/settings';
+import { BECOMES, KIND, fieldOf, tierKey, tierKeys } from '@/import/elan/settings';
 import { sentencesOf, stretchOf } from '@/import/elan/stretch';
 import { ElanDrawing } from './ElanDrawing.jsx';
 import { ElanPlaidPreview, PlaidHeading } from './ElanPlaidPreview.jsx';
 import { annotationOf, sentenceTiersOf } from './drawnFile.js';
-import { shortValue } from './importSentences.js';
+import { shortValue, valueTip } from './importSentences.js';
+import { useHostWords } from './hostWords.js';
+import { linksOf, litBy } from './links.js';
 
 const CARD = 'rounded-lg border bg-card p-4';
+
+// The times of the annotation `id`, or of the nearest one it refers to that
+// has times, `[begin, end]` in ms, or null.
+const timesOf = (byId, id) => {
+  let a = byId.get(id);
+  for (let depth = 0; a && depth < 50; depth += 1) {
+    if (a.beginMs != null && a.endMs != null) return [a.beginMs, a.endMs];
+    a = a.ref ? byId.get(a.ref) : null;
+  }
+  return null;
+};
 
 /**
  * The sentence of `sentences` Show one opens for the annotation `id` of the
@@ -87,6 +100,7 @@ const importedOf = (file, drawn, doc) => {
  *   sentence and a value Show one points at, each null for the default
  * @param preview  the shown file written alone, or null
  * @param labelsOf  the labels of a list of tier keys (tierLabels.js)
+ * @param saysWhy  whether the value pointed at shows its reason unhovered
  * @param rest  ElanDrawing's settings, counts and handlers
  */
 export const ElanStructure = ({
@@ -98,8 +112,10 @@ export const ElanStructure = ({
   preview,
   settings,
   labelsOf,
+  saysWhy = false,
   ...rest
 }) => {
+  const words = useHostWords();
   const file = structure.files.find((f) => f.fileName === view.file) ?? structure.files[0];
   const fileName = file.fileName;
   const shownTiers = sentenceTiersOf(file, settings);
@@ -136,13 +152,13 @@ export const ElanStructure = ({
   const mark = missing ? null : view.mark;
   const stretch = useMemo(() => {
     if (!sentence) return null;
-    const a = mark ? annotationOf(file, mark) : null;
+    const at = mark ? timesOf(byId, mark) : null;
     const wide =
-      a?.beginMs != null && sentence.begin != null && sentence.end != null
+      at && sentence.begin != null && sentence.end != null
         ? {
             ...sentence,
-            begin: Math.min(sentence.begin, a.beginMs),
-            end: Math.max(sentence.end, a.endMs),
+            begin: Math.min(sentence.begin, at[0]),
+            end: Math.max(sentence.end, at[1]),
           }
         : sentence;
     const s = stretchOf(file, wide);
@@ -151,11 +167,40 @@ export const ElanStructure = ({
     for (const [id, list] of Object.entries(s.tiers))
       tiers[id] = list.map((x) => (x.id === mark ? { ...x, marked: true } : x));
     return { ...s, tiers };
-  }, [file, sentence, mark]);
+  }, [file, byId, sentence, mark]);
   const outcomes = useMemo(
     () => new Map((preview?.outcomes ?? []).map((o) => [o.ann, o])),
     [preview],
   );
+
+  // What is pointed at, or has the focus in In Plaid, `{ann}` or `{part}`:
+  // it is marked with what it became, or was made from, on the other side.
+  const [at, setAt] = useState(null);
+  const point = (ann, part) =>
+    setAt((was) => {
+      if (!ann && !part) return null;
+      return was?.ann === ann && was?.part === part ? was : { ann, part };
+    });
+  const pointAt = (e) => {
+    // A tooltip or a popover of the card's is outside it on the page.
+    const el = e.currentTarget.contains(e.target)
+      ? e.target.closest('[data-annotation], [data-part]')
+      : null;
+    point(el?.dataset.annotation, el?.dataset.part);
+  };
+  // Worked out once something is pointed at, then kept.
+  const links = useMemo(() => {
+    let made = null;
+    return () => (made ??= linksOf(preview?.outcomes ?? [], settings));
+  }, [preview, settings]);
+  const lit = at ? litBy(links(), at) : null;
+
+  // Why a value in no sentence is not imported, which no box can say.
+  const o = saysWhy && missing ? outcomes.get(missing.id) : null;
+  const lost =
+    o && !o.to
+      ? valueTip(o.why, KIND[settings.get(o.key)?.becomes]?.needs, o.blank, words, o.parentOff)
+      : null;
 
   const doc = preview?.documents[0] ?? null;
   const docIndex =
@@ -188,6 +233,14 @@ export const ElanStructure = ({
           : t('{n, plural, one {# file} other {# files}}', { n: structure.files.length })
       }
       className={cn(CARD, 'flex min-w-0 scroll-mt-20 flex-col gap-3')}
+      onPointerOver={pointAt}
+      onPointerLeave={() => setAt(null)}
+      onFocus={(e) => {
+        if (e.target.dataset.part) pointAt(e);
+      }}
+      onBlur={(e) => {
+        if (e.target.dataset.part) setAt(null);
+      }}
     >
       <ElanDrawing
         count={count}
@@ -201,14 +254,20 @@ export const ElanStructure = ({
         labels={labelsOf()}
         onFile={(name) => onView({ file: name, index: null, mark: null })}
         missing={
-          missing
-            ? t('“{value}” ({tier}, {file}) is in no sentence shown here.', {
+          missing && (
+            <>
+              {t('“{value}” ({tier}, {file}) is in no sentence shown here.', {
                 value: shortValue(missing.value),
                 tier: view.tier,
                 file: fileName,
-              })
-            : null
+              })}
+              {lost && ` ${lost}`}
+            </>
+          )
         }
+        // One reason at a time: the one pointed at.
+        saysWhy={saysWhy && !at?.ann}
+        lit={lit?.anns}
         onIndex={(i) => onView({ file: fileName, index: i, mark: null })}
         {...rest}
       />
@@ -239,6 +298,7 @@ export const ElanStructure = ({
             notChosen={notChosen}
             onSentences={onSentences}
             docFields={docFields}
+            lit={lit?.parts}
           />
         )}
       </div>

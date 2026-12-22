@@ -4,15 +4,14 @@
 // (sheetPlan.js): the token's id, its document's id, and a check of the row as
 // it was downloaded. Pure: no client, no React.
 //
-// The file is CSV as Excel reads it: UTF-8 behind a byte order mark, comma,
-// CRLF, RFC 4180 quoting as export/cldf.js writes it. A cell Excel would read
-// as a formula (= + - @ first, after any run of apostrophes) gets one more
-// apostrophe in front, and the upload takes exactly one off again
-// (unguardCell), so every value survives the trip, one that really starts
-// with an apostrophe included.
+// The file is CSV as Excel reads it (utils/csv.js). A cell Excel would read as
+// a formula gets one more apostrophe in front, and the upload takes exactly
+// one off again (unguardCell), so every value survives the trip, one that
+// really starts with an apostrophe included.
 
 import { cpSlicer } from '@larc-iu/plaid-client';
 import { morphFormOf } from '@/domain/igtExport.js';
+import { BOM, csvLine } from '@/utils/csv.js';
 import { translationFieldOf, translationFieldsOf } from '@/domain/sentenceRole.js';
 
 /** The most rows a download writes or an upload reads. */
@@ -222,31 +221,9 @@ export function hitsRows(doc, domain, hitIds, { layerInfo, translation, linkOf }
 
 // ---- the file ----------------------------------------------------------------------
 
-const BOM = String.fromCharCode(0xfeff);
-// A tab or a carriage return first is guarded too, as CSV injection advice has it.
-const FORMULA = /^'*[=+\-@\t\r]/;
-const GUARDED = /^'+[=+\-@\t\r]/;
-
-/** A cell Excel would read as a formula, with one more apostrophe in front. */
-export const guardCell = (v) => {
-  const s = v == null ? '' : String(v);
-  return FORMULA.test(s) ? `'${s}` : s;
-};
-
-/** A cell as the file wrote it before guardCell: one apostrophe fewer. */
-export const unguardCell = (s) => (GUARDED.test(s) ? s.slice(1) : s);
-
-// RFC 4180, as export/cldf.js quotes: a cell with a quote, a comma or a line
-// break is quoted, its quotes doubled. So is one with a semicolon or a tab,
-// the other separators a spreadsheet may save the file back with.
-const csvCell = (v) => {
-  const s = guardCell(v);
-  return /[",;\t\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
-
 /** A header and rows as the text of a CSV file, byte order mark first. */
 export const toSpreadsheetCsv = (header, rows) =>
-  `${BOM}${[header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  `${BOM}${[header, ...rows].map(csvLine).join('')}`;
 
 /** The frequency table as a file: Value, Count. */
 export const freqCsv = (rows) => toSpreadsheetCsv(['Value', 'Count'], rows);

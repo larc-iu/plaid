@@ -16,14 +16,8 @@ import {
   readingTagset,
   tagsetEnforces,
 } from '@/domain/tagsets.js';
-import {
-  COLUMNS,
-  CSV_ROW_CAP,
-  FIXED_HEADERS,
-  levelLayers,
-  rowCheck,
-  unguardCell,
-} from '../search/hitsCsv.js';
+import { COLUMNS, CSV_ROW_CAP, FIXED_HEADERS, levelLayers, rowCheck } from '../search/hitsCsv.js';
+import { unguardCell } from '@/utils/csv.js';
 
 // ---- reading the file -----------------------------------------------------------
 
