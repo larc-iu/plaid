@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   fromWordsSentence,
+  joinedNote,
   joinedSentence,
   notImportedReason,
   notImportedSentence,
@@ -62,6 +63,12 @@ describe('importSentences', () => {
     expect(fromWordsSentence(1)).toBe(
       '1 sentence is rebuilt from its words, with its typed line kept in a sentence field',
     );
+  });
+
+  it('says of one value how many others it is joined with', () => {
+    expect(joinedNote(2, 'sentence')).toBe('Joined with 1 other value of its sentence.');
+    expect(joinedNote(3, 'word')).toBe('Joined with 2 other values of its word.');
+    expect(joinedNote(3, 'morpheme')).toBe('Joined with 2 other values of its morpheme.');
   });
 
   it('shows at most the first 80 characters of a value, then an ellipsis', () => {

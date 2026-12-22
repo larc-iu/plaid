@@ -393,6 +393,7 @@
   "inside another speaker’s sentence only": "seulement dans la phrase d’un autre locuteur",
   "does not fit in its field": "ne tient pas dans son champ",
   "not a morpheme type": "pas un type de morphème",
+  "same as its word": "identique à son mot",
   "{n, plural, one {# tier unassigned} other {# tiers unassigned}}": "{n, plural, one {# tier non attribué} other {# tiers non attribués}}",
   "{n, plural, one {No tier is assigned to Sentences in {files}.} other {No tier is assigned to Sentences in # files: {files}.}}": "{n, plural, one {Aucun tier n’est attribué à Phrases dans {files}.} other {Aucun tier n’est attribué à Phrases dans # fichiers : {files}.}}",
   "Plaid could not prepare these files.": "Plaid n’a pas pu préparer ces fichiers.",
@@ -520,5 +521,8 @@
   "Destination": "Destination",
   "Start [time]": "Début",
   "End [time]": "Fin",
-  "Tier": "Tier"
+  "Tier": "Tier",
+  "{n, plural, one {Joined with # other value of its sentence.} other {Joined with # other values of its sentence.}}": "{n, plural, one {Réunie avec # autre valeur de sa phrase.} other {Réunie avec # autres valeurs de sa phrase.}}",
+  "{n, plural, one {Joined with # other value of its word.} other {Joined with # other values of its word.}}": "{n, plural, one {Réunie avec # autre valeur de son mot.} other {Réunie avec # autres valeurs de son mot.}}",
+  "{n, plural, one {Joined with # other value of its morpheme.} other {Joined with # other values of its morpheme.}}": "{n, plural, one {Réunie avec # autre valeur de son morphème.} other {Réunie avec # autres valeurs de son morphème.}}"
 }

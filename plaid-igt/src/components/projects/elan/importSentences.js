@@ -92,9 +92,10 @@ const ONE = {
 const ONE_PLAIN = {
   tooLong: msg('does not fit in its field'),
   notAType: msg('not a morpheme type'),
+  sameAsWord: msg('same as its word'),
 };
 
-/** Why one value is not imported, a reason of outcomes.js LOST. */
+/** Why one value is not imported, a reason of outcomes.js LOST or `sameAsWord`. */
 export const notImportedReason = (why, level) =>
   t(ONE_PLAIN[why] ?? ONE[why]?.[level ?? 'sentence'] ?? why);
 
@@ -150,3 +151,19 @@ const JOINED = {
 
 /** `n` values joined into `m` fields, two or more in one `level` unit. */
 export const joinedSentence = (n, m, level) => t(JOINED[level ?? 'sentence'], { n, m });
+
+// The same for one of them, by the level of the unit they share.
+const JOINED_ONE = {
+  sentence: msg(
+    '{n, plural, one {Joined with # other value of its sentence.} other {Joined with # other values of its sentence.}}',
+  ),
+  word: msg(
+    '{n, plural, one {Joined with # other value of its word.} other {Joined with # other values of its word.}}',
+  ),
+  morpheme: msg(
+    '{n, plural, one {Joined with # other value of its morpheme.} other {Joined with # other values of its morpheme.}}',
+  ),
+};
+
+/** Of one value of the `joined` that fill one field of one `level` unit. */
+export const joinedNote = (joined, level) => t(JOINED_ONE[level ?? 'sentence'], { n: joined - 1 });

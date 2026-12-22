@@ -9,12 +9,7 @@ import { BOM, csvLine } from '@/utils/csv.js';
 import { t, tc } from '@ui/lib/i18n.js';
 import { becomesLabel } from './becomesLabels.js';
 import { clock } from './drawnFile.js';
-import {
-  fromWordsSentence,
-  joinedSentence,
-  notImportedSentence,
-  valueTip,
-} from './importSentences.js';
+import { fromWordsSentence, joinedNote, notImportedSentence, valueTip } from './importSentences.js';
 
 const sentence = (part) => t('{part}.', { part });
 
@@ -29,17 +24,14 @@ const destination = (o, setting) => {
 
 /**
  * Why the value of `o` is not imported, as its tooltip says it, or how it is
- * changed, as its tier's line says it.
+ * changed.
  */
 const note = (o, setting, words) => {
   const level = KIND[setting?.becomes]?.needs;
-  if (!o.to)
-    return o.why === 'sameAsWord'
-      ? sentence(notImportedSentence(o.why, 1))
-      : valueTip(o.why, level, o.blank, words, o.parentOff);
+  if (!o.to) return valueTip(o.why, level, o.blank, words, o.parentOff);
   if (o.lineTooLong) return sentence(notImportedSentence('tooLong', 1));
   if (o.kept) return sentence(fromWordsSentence(1));
-  if (o.unit && o.joined > 1) return sentence(joinedSentence(o.joined, 1, level));
+  if (o.unit && o.joined > 1) return joinedNote(o.joined, level);
   return '';
 };
 

@@ -106,7 +106,7 @@ describe('the list of values', () => {
       ['a.eaf', 'mb', 'perro', '', '', 'Morphemes', ''],
       // Guarded, so a spreadsheet does not read it as a formula.
       ['a.eaf', 'mb', "'-s", '', '', 'Morphemes', ''],
-      ['a.eaf', 'mb', 'dos', '', '', '', '1 value is the same as its word.'],
+      ['a.eaf', 'mb', 'dos', '', '', '', 'Not imported: same as its word.'],
       ['a.eaf', 'mb', 'x', '', '', '', 'Not imported: the word here is blank (wd).'],
       ['a.eaf', 'ge', 'dog', '', '', 'Glosses', ''],
       ['a.eaf', 'ge', "'-PL", '', '', 'Glosses', ''],
@@ -118,7 +118,7 @@ describe('the list of values', () => {
         `00:00:00.${i ? 3 : 1}00`,
         `00:00:00.${i ? 4 : 2}00`,
         'Sentence Field: Note',
-        '2 values are joined into 1 field, two or more to a sentence.',
+        'Joined with 1 other value of its sentence.',
       ]),
       [
         'a.eaf',
@@ -137,6 +137,7 @@ describe('the list of values', () => {
   it('says converted on the converter page', async () => {
     const page = await rowsOf([FILE], CONVERT_WORDS);
     expect(page.rows[4][6]).toBe('Blank. Not converted.');
+    expect(page.rows[7][6]).toBe('Not converted: same as its word.');
   });
 
   it('gives the page its turn while it writes a large upload', async () => {
