@@ -102,10 +102,10 @@ export const SpreadsheetPanel = ({ project, projectId, client, layerInfo }) => {
   const inputRef = useRef(null);
   const [file, setFile] = useState(null);
   const [mapping, setMapping] = useState({});
-  const r = useRun();
+  const inputs = useMemo(() => JSON.stringify([file, mapping]), [file, mapping]);
+  const r = useRun(inputs);
   const sheet = useMemo(() => (file ? readSheet(file.text) : null), [file]);
-  // What the preview is of, as one string: the file and the mapping.
-  const results = usePreviewFocus(`${file?.name ?? ''}|${JSON.stringify(mapping)}`);
+  const results = usePreviewFocus(inputs);
 
   const pick = async (picked) => {
     if (!picked) return;
@@ -122,7 +122,6 @@ export const SpreadsheetPanel = ({ project, projectId, client, layerInfo }) => {
       const text = await readTextFile(picked, picked.name);
       setFile({ name: picked.name, text });
       setMapping({});
-      r.setPlan(null);
     } catch (err) {
       console.error('Could not read the file:', err);
       notifyError(
@@ -246,7 +245,6 @@ export const SpreadsheetPanel = ({ project, projectId, client, layerInfo }) => {
                 onClick={() => {
                   setFile(null);
                   setMapping({});
-                  r.setPlan(null);
                 }}
               >
                 <X className="h-3.5 w-3.5" />
@@ -315,7 +313,7 @@ export const SpreadsheetPanel = ({ project, projectId, client, layerInfo }) => {
             onClick={preview}
             disabled={r.busy || !usable || !targets.length || !!doubled}
           >
-            {r.busy && !plan ? t('Reading…') : t('Preview')}
+            {r.previewing ? t('Reading…') : t('Preview')}
           </Button>
         </div>
       </div>

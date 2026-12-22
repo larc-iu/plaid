@@ -109,7 +109,8 @@ export const MergePanel = ({ project, client }) => {
   const [filter, setFilter] = useState('');
   const [chosen, setChosen] = useState(() => new Set());
   const [survivor, setSurvivor] = useState(null);
-  const r = useRun();
+  const inputs = JSON.stringify([vocabId, filter, [...chosen], survivor]);
+  const r = useRun(inputs);
 
   useEffect(() => {
     let cancelled = false;
@@ -155,7 +156,6 @@ export const MergePanel = ({ project, client }) => {
     });
     if (on && survivor == null) setSurvivor(id);
     if (!on && survivor === id) setSurvivor(null);
-    r.setPlan(null);
   };
 
   const losers = [...chosen].filter((id) => id !== survivor);
@@ -165,7 +165,7 @@ export const MergePanel = ({ project, client }) => {
   const typing =
     items && survivor && losers.length ? mergeMorphType(items, survivor, losers) : null;
 
-  const results = usePreviewFocus([...chosen, survivor].join(' '));
+  const results = usePreviewFocus(inputs);
   const preview = async () => {
     if (!canMerge || !survivor || losers.length === 0) return;
     results.begin();
@@ -387,10 +387,7 @@ export const MergePanel = ({ project, client }) => {
                     name="bulk-survivor"
                     checked={survivor === it.id}
                     disabled={!on}
-                    onChange={() => {
-                      setSurvivor(it.id);
-                      r.setPlan(null);
-                    }}
+                    onChange={() => setSurvivor(it.id)}
                     className="justify-self-center accent-primary disabled:opacity-30"
                     title={t('Keep this entry')}
                   />
@@ -447,7 +444,7 @@ export const MergePanel = ({ project, client }) => {
             onClick={preview}
             disabled={!canMerge || r.busy || !survivor || losers.length === 0}
           >
-            {r.busy && !plan ? t('Counting links…') : t('Preview')}
+            {r.previewing ? t('Counting links…') : t('Preview')}
           </Button>
         </div>
       )}
