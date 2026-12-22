@@ -31,6 +31,12 @@ describe('a count named in an argument', () => {
     expect(handlesIn(texts, read, ['loading'])).toEqual(['q12']);
   });
 
+  it('reads a handle in capitals or with spaces', () => {
+    expect(fillHandles('{Q1} of { q3 }', read)).toBe('2,440 of 0');
+    expect(handlesIn(['{ Q9 }'], read, ['gone'])).toEqual(['q9']);
+    expect(handleParts('{ Q1 }')).toEqual([{ text: '{ Q1 }', handle: 'q1' }]);
+  });
+
   it('tells a handle from the text around it', () => {
     expect(handleParts('no {x}')).toBeNull();
     expect(handleParts('a {q1}.')).toEqual([

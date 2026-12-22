@@ -1,6 +1,6 @@
-// A search named in an argument, "{q3}", which stands for that search's count.
+// A search named in an argument, "{q3}" ("{ Q3 }" too), which stands for that search's count.
 
-const HANDLE = /\{(q\d+)\}/g;
+const HANDLE = /\{\s*(q\d+)\s*\}/gi;
 
 /**
  * What each handle of a note's `searches` stands for: a function from "q3" to
@@ -23,7 +23,7 @@ export const handleParts = (text) => {
   let at = 0;
   for (const m of text.matchAll(HANDLE)) {
     if (m.index > at) parts.push({ text: text.slice(at, m.index) });
-    parts.push({ text: m[0], handle: m[1] });
+    parts.push({ text: m[0], handle: m[1].toLowerCase() });
     at = m.index + m[0].length;
   }
   if (!parts.length) return null;
@@ -34,7 +34,7 @@ export const handleParts = (text) => {
 /** Text with each handle that has a count replaced by it. */
 export const fillHandles = (text, read) =>
   text.replace(HANDLE, (typed, handle) => {
-    const { state, text: number } = read(handle);
+    const { state, text: number } = read(handle.toLowerCase());
     return state === 'ok' ? number : typed;
   });
 
@@ -42,7 +42,7 @@ export const fillHandles = (text, read) =>
 export const handlesIn = (texts, read, states) => [
   ...new Set(
     texts
-      .flatMap((text) => [...text.matchAll(HANDLE)].map((m) => m[1]))
+      .flatMap((text) => [...text.matchAll(HANDLE)].map((m) => m[1].toLowerCase()))
       .filter((handle) => states.includes(read(handle).state)),
   ),
 ];
