@@ -7,6 +7,19 @@
 // Word 0 is the root anchor, Grew's node before the first word, which carries
 // the root's edge. A rule may match it (`anchor: true`), while a search
 // answers with words alone (`anchor: false`).
+//
+// How the blocks go together is taken from https://grew.fr/doc/request/, not from
+// the app. The matchings are those of "the union of" the `pattern` items, which
+// place nodes and edges alone: "for each positive filtering item, remove from M
+// the matchings that do not satisfy it", and "for each negative filtering item,
+// remove from M the matchings that satisfy it", all of them "interpreted
+// independently". So a filter only ever takes matchings away, and what it names
+// beyond the pattern is known in that block and nowhere else. `X$` "can be mapped
+// to any node", taken or not. The page does not say how far a `$` written in one
+// block reaches: here a node of the pattern has it wherever it is written, and a
+// name of a block's own in that block.
+
+import { markedIn } from './generate.js';
 
 const nfc = (v) => String(v).normalize('NFC');
 
@@ -176,7 +189,7 @@ const entriesFor = (tree, entries, items, at) =>
 
 // Every match in `tree`: `{ nodes: { X: 2 }, edges: { e: '1>2:obj' } }`, the
 // edges those the pattern names.
-export function plainMatches({ blocks, loose, lexicon = [null] }, tree, text, { anchor }) {
+export function plainMatches({ blocks, lexicon = [null] }, tree, text, { anchor }) {
   const edges = edgesOf(tree);
   const itemsOf = (...types) =>
     blocks.filter((b) => types.includes(b.type)).flatMap((b) => b.items);
@@ -187,7 +200,7 @@ export function plainMatches({ blocks, loose, lexicon = [null] }, tree, text, { 
 
   // Calls `found` with every way to place the clauses' nodes on words and
   // their named edges on edges, on top of what is placed already.
-  function place(items, at0, named0, found) {
+  function place(items, loose, at0, named0, found) {
     const free = nodesOf(items).filter((id) => !(id in at0));
     const edgeItems = items.filter((i) => i.kind === 'edge');
     const ends = (i, at) =>
@@ -227,17 +240,22 @@ export function plainMatches({ blocks, loose, lexicon = [null] }, tree, text, { 
   }
 
   const out = [];
-  place(itemsOf('pattern', 'with'), {}, {}, (at, named) => {
-    const entries = entriesFor(tree, lexicon, itemsOf('pattern', 'with'), at);
+  const pattern = itemsOf('pattern');
+  const ofPattern = nodesOf(pattern);
+  const loose = blocks.flatMap(markedIn).filter((id) => ofPattern.includes(id));
+  place(pattern, loose, {}, {}, (at, named) => {
+    const entries = entriesFor(tree, lexicon, pattern, at);
     if (!entries.length) return;
-    for (const block of blocks) {
-      if (block.type !== 'without') continue;
+    // Whether the match satisfies a filter: its clauses hold as well in some way.
+    const satisfies = (block) => {
       let holds = false;
-      place(block.items, at, named, (inner) => {
+      place(block.items, [...loose, ...markedIn(block)], at, named, (inner) => {
         holds ||= entriesFor(tree, entries, block.items, inner).length > 0;
       });
-      if (holds) return;
-    }
+      return holds;
+    };
+    const filters = (type) => blocks.filter((b) => b.type === type);
+    if (!filters('with').every(satisfies) || filters('without').some(satisfies)) return;
     const keys = Object.entries(named).map(([id, e]) => [
       id,
       edgeKey(e.from, e.to, e.label, e.extra),

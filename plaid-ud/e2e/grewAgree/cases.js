@@ -11,6 +11,12 @@ const rows = (...lines) => lines.map((line) => line.replaceAll(' ', '\t')).join(
 
 const NOUN_THEN_VERB = rows('1 dogs dog NOUN _ _ 2 obj _ _', '2 bark bark VERB _ _ 0 root _ _');
 
+const SUBJECT_VERB_OBJECT = rows(
+  '1 dogs dog NOUN _ _ 2 nsubj _ _',
+  '2 see see VERB _ _ 0 root _ _',
+  '3 cats cat NOUN _ _ 2 obj _ _',
+);
+
 export const CASES = [
   {
     why: 'one edge may answer two edge clauses',
@@ -114,7 +120,7 @@ export const CASES = [
     why: 'to a rule the root anchor comes before the first word',
     pattern: 'pattern { X [] } without { P []; P < X }',
     conllu: NOUN_THEN_VERB,
-    known: 'anchorInWithout',
+    known: 'anchorInFilter',
     search: ['X=1'],
     rule: [],
   },
@@ -155,5 +161,115 @@ export const CASES = [
     pattern: 'pattern { X [upos=VERB] } global { !checked }',
     conllu: ['# checked', NOUN_THEN_VERB, '', rows('1 Go go VERB _ _ 0 root _ _')].join('\n'),
     matches: ['sentence 2: X=1'],
+  },
+  {
+    why: '`<>` finds a comment with no value whatever it is compared with',
+    pattern: 'global { checked <> "1" }',
+    conllu: [
+      '# checked',
+      NOUN_THEN_VERB,
+      '',
+      '# checked = 1',
+      NOUN_THEN_VERB,
+      '',
+      '# checked = 11',
+      NOUN_THEN_VERB,
+      '',
+      NOUN_THEN_VERB,
+    ].join('\n'),
+    matches: ['', 'sentence 3: '],
+  },
+  {
+    why: 'a `with` that holds in several ways keeps a match once',
+    pattern: 'pattern { V [upos=VERB] } with { V -> X }',
+    conllu: SUBJECT_VERB_OBJECT,
+    matches: ['V=2'],
+  },
+  {
+    why: 'two `with` blocks may use one name for two words',
+    pattern: 'pattern { V [upos=VERB] } with { V -[nsubj]-> X } with { V -[obj]-> X }',
+    conllu: SUBJECT_VERB_OBJECT,
+    matches: ['V=2'],
+  },
+  {
+    why: 'which one `with` block may not',
+    pattern: 'pattern { V [upos=VERB] } with { V -[nsubj]-> X; V -[obj]-> X }',
+    conllu: SUBJECT_VERB_OBJECT,
+    matches: [],
+  },
+  {
+    why: 'a name of the pattern is the same word in every `with`',
+    pattern: 'pattern { V [upos=VERB]; X [] } with { V -[nsubj]-> X } with { V -[obj]-> X }',
+    conllu: SUBJECT_VERB_OBJECT,
+    matches: [],
+  },
+  {
+    why: 'a name of a `with` is not known to a `without`',
+    pattern: 'pattern { V [upos=VERB] } with { V -[obj]-> X } without { V -[iobj]-> X }',
+    conllu: SUBJECT_VERB_OBJECT,
+    matches: ['V=2'],
+  },
+  {
+    why: "a word of a `with` is another word than the pattern's",
+    pattern: 'pattern { V [upos=VERB] } with { X [upos=VERB] }',
+    conllu: SUBJECT_VERB_OBJECT,
+    matches: [],
+  },
+  {
+    why: 'unless it is written with a `$`, which another block does not share',
+    pattern: 'pattern { V [upos=VERB] } with { X$ [upos=VERB] } without { X [upos=VERB] }',
+    conllu: SUBJECT_VERB_OBJECT,
+    matches: ['V=2'],
+  },
+  {
+    why: "a `with` that gives the pattern's edge name speaks of that edge",
+    pattern: 'pattern { e: V -> N } with { e: * -[obj]-> * }',
+    conllu: SUBJECT_VERB_OBJECT,
+    matches: ['N=3 V=2 | e=2>3:obj'],
+  },
+  {
+    why: 'an edge name of a `with` is its own, and no part of the match',
+    pattern: 'pattern { V [upos=VERB] } with { e: V -[nsubj]-> X } with { e: V -[obj]-> X }',
+    conllu: SUBJECT_VERB_OBJECT,
+    matches: ['V=2'],
+  },
+  {
+    why: 'a feature may be asked for twice, once in a `with`',
+    pattern: 'pattern { X [form=re"a"] } with { X [form=re"b"] }',
+    conllu: rows(
+      '1 ab ab NOUN _ _ 2 obj _ _',
+      '2 ba ba VERB _ _ 0 root _ _',
+      '3 a a X _ _ _ _ _ _',
+    ),
+    matches: ['X=1', 'X=2'],
+  },
+  {
+    why: 'a request that is a `with` alone finds each sentence once',
+    pattern: 'with { X []; Y []; X << Y }',
+    conllu: SUBJECT_VERB_OBJECT,
+    matches: [''],
+  },
+  {
+    why: 'an empty `with` always holds',
+    pattern: 'pattern { V [upos=VERB] } with { }',
+    conllu: SUBJECT_VERB_OBJECT,
+    matches: ['V=2'],
+  },
+  {
+    why: 'to a rule the root anchor is a node of a `with` too',
+    pattern: 'pattern { V [upos=VERB] } with { H -> V }',
+    conllu: SUBJECT_VERB_OBJECT,
+    known: 'anchorInFilter',
+    search: [],
+    rule: ['V=2'],
+  },
+  {
+    // The comparison asks that a rewrite reads the document.
+    why: 'a rewrite reads the document where a node of a `with` heads an odd root',
+    pattern: 'pattern { V [upos=VERB] } with { H -[obj]-> V } with { H -[obj]-> V }',
+    conllu: rows('1 Go go VERB _ _ 0 obj _ _'),
+    known: 'anchorInFilter',
+    search: [],
+    rule: ['V=1'],
   },
 ];
