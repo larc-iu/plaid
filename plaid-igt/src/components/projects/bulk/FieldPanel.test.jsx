@@ -41,6 +41,7 @@ const setUp = ({ results = [], truncated = false, tagset = null } = {}) => {
       queries.push(q);
       return { results, truncated };
     },
+    projects: { listDocuments: async () => [{ id: 'doc-1', version: raw.version }] },
     documents: {
       get: async (id) => {
         reads.push(id);

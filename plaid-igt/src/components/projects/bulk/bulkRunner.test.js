@@ -317,6 +317,10 @@ describe('the previews read what they need', () => {
     return Object.assign(client, {
       queries,
       server: { limits: async () => ({}) },
+      projects: {
+        listDocuments: async () =>
+          ['d1', 'd2'].map((id) => ({ id, version: buildRawDoc().version })),
+      },
       query: async (q) => {
         queries.push(q);
         return { results, truncated: false };
@@ -356,6 +360,23 @@ describe('the previews read what they need', () => {
       change,
     });
     expect(client.reads[0].layers).toEqual(substrate);
+  });
+
+  // The pattern is answered first and the documents are read after it, so one
+  // saved in between holds matches the pattern may no longer make.
+  it('a document saved while the preview was reading refuses the preview', async () => {
+    const client = patternClient([['d1', 'm-1']]);
+    const p = project();
+    const read = client.documents.get;
+    client.documents.get = async (...a) => ({ ...(await read(...a)), version: 99 });
+    await expect(
+      planField(client, p, getIgtLayerInfo(p), {
+        pattern: 'm[]',
+        name: null,
+        target: GLOSS,
+        change,
+      }),
+    ).rejects.toThrow('A document changed during the preview. Preview again.');
   });
 
   it('a pattern with more matches than core answers with reads no document', async () => {

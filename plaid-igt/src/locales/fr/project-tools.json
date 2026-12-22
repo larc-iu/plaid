@@ -650,5 +650,6 @@
   "{n, plural, one {# value} other {# values}} set in {field}": "{n, plural, one {# valeur définie} other {# valeurs définies}} dans {field}",
   "{n, plural, one {# value} other {# values}} will be set in {field}": "{n, plural, one {# valeur sera définie} other {# valeurs seront définies}} dans {field}",
   "{n, plural, one {# match keeps its value and is not listed.} other {# matches keep their values and are not listed.}}": "{n, plural, one {# correspondance garde sa valeur et n’est pas affichée.} other {# correspondances gardent leur valeur et ne sont pas affichées.}}",
-  "{n, plural, one {# match is on an ignored token and is not listed.} other {# matches are on ignored tokens and are not listed.}}": "{n, plural, one {# correspondance porte sur un token ignoré et n’est pas affichée.} other {# correspondances portent sur des tokens ignorés et ne sont pas affichées.}}"
+  "{n, plural, one {# match is on an ignored token and is not listed.} other {# matches are on ignored tokens and are not listed.}}": "{n, plural, one {# correspondance porte sur un token ignoré et n’est pas affichée.} other {# correspondances portent sur des tokens ignorés et ne sont pas affichées.}}",
+  "A document changed during the preview. Preview again.": "Un document a été modifié pendant l’aperçu. Relancez l’aperçu."
 }

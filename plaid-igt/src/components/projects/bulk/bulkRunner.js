@@ -386,7 +386,8 @@ export class TooManyMatchesError extends Error {
  * that reads a gloss by its morpheme's type.
  *
  * The pattern is run once, here. Throws its SearchPatternError, or
- * TooManyMatchesError before any document is read. Returns { rows, versions,
+ * TooManyMatchesError before any document is read, or an error where a matched
+ * document was saved between the pattern's answer and its read. Returns { rows, versions,
  * replan, unchanged, hidden }: how many matches keep their value, and how
  * many are ignored tokens, which no document shows.
  */
@@ -401,6 +402,9 @@ export async function planField(
     limits: await client.server.limits(),
     change: { name },
   });
+  const versions = new Map(
+    (await client.projects.listDocuments(project.id)).map((d) => [d.id, d.version]),
+  );
   const { byDoc, truncated } = await findTargets(client, search);
   if (truncated) throw new TooManyMatchesError();
   const vocabularies =
@@ -418,6 +422,8 @@ export async function planField(
     onProgress,
     layers,
   );
+  if (docs.some((d) => d.raw?.version !== versions.get(d.id)))
+    throw new Error(t('A document changed during the preview. Preview again.'));
   const found = docs.reduce((n, d) => n + byDoc.get(d.id).size, 0);
   const rows = docs.flatMap((d) => collectFieldRows(d, target, change, byDoc.get(d.id)));
   const hidden = docs.reduce((n, d) => n + countHidden(d, byDoc.get(d.id)), 0);
