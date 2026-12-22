@@ -96,6 +96,8 @@ for (const pattern of [
   's{ ( w[] | w[] w[] ), w[form] }',
   'w{ m[]@a } count by a.gloss',
   '( w[]@a | m[]@a ) count by a.form',
+  'w{ m[]{2}@a } count by a.form',
+  's{ w[]{2}@a } where a.form = a.form',
 ]) {
   test(`counts each outermost thing once: ${pattern}`, async () => {
     const got = await answer(pattern);

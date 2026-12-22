@@ -3241,7 +3241,7 @@ Units together:
 | Optional, any number, one or more, exactly four, two to four. The largest number is 16.
 
 | `m[]@a`
-| A name, for `where` and `count by`.
+| A name, for `where` and `count by`. On a repeated unit it is the first of them.
 |===
 
 After the units:

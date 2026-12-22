@@ -521,7 +521,9 @@ export function compileSearch(src, target, { limits } = {}) {
         }));
         for (const p of parts.filter(usesName)) {
           const inner = joinedWays(waysOfPart(p), v, (_i, _w, node) =>
-            used.includes(node.it.name) ? `?n${used.indexOf(node.it.name) + 1}` : fresh('x'),
+            node.copy === 0 && used.includes(node.it.name)
+              ? `?n${used.indexOf(node.it.name) + 1}`
+              : fresh('x'),
           );
           if (alts.length * inner.length > branchCap) tooMany(p.at);
           alts = alts.flatMap((a) =>
