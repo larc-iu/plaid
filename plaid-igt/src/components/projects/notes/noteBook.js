@@ -239,6 +239,11 @@ export class NoteBook {
     else await this._store.removeFile(id, file.id);
   }
 
+  /** The text of a file of a note. */
+  readFile(id, file) {
+    return this._store.readFile(id, file);
+  }
+
   /** Take a file from a note. Its text goes once the note is written without
    * it, so that no note is left naming a file with no text. */
   detach(id, fileId) {

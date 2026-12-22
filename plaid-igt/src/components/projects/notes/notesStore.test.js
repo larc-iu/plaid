@@ -82,4 +82,14 @@ describe('the store of grammar notes', () => {
     await expect(store.saveFile('n', { id: 'f', parts: ['a', 'b'] })).rejects.toThrow('full');
     expect(held.size).toBe(0);
   });
+
+  it('reads a file back whole, and says when a part of it is gone', async () => {
+    const { client, held } = fakeUserData();
+    const store = notesStore(client, 'ann', 'p1');
+    await store.saveFile('n', { id: 'f', parts: ['a\r\n', 'ẹ'] });
+    const file = { id: 'f', name: 'a.csv', chunks: 2 };
+    expect(await store.readFile('n', file)).toBe('a\r\nẹ');
+    held.delete('ann igt:grammar-note:p1:file:n:f:part:1');
+    await expect(store.readFile('n', file)).rejects.toThrow('a.csv is no longer stored.');
+  });
 });

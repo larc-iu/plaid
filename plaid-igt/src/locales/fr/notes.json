@@ -62,5 +62,5 @@
   "Remove file?": "Retirer le fichier ?",
   "Failed to add {name}.": "Échec de l’ajout de {name}.",
   "Failed to delete the file.": "Échec de la suppression du fichier.",
-  "A note holds at most {max, plural, one {# file} other {# files}}. {name} was left out.": "Une note contient au plus {max, plural, one {# fichier} other {# fichiers}}. {name} a été laissé de côté."
+  "At most {max, plural, one {# file} other {# files}} a note. Not added: {names}.": "Au plus {max, plural, one {# fichier} other {# fichiers}} par note. Non ajoutés : {names}."
 }

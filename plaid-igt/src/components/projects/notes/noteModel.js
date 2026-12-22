@@ -4,7 +4,7 @@
 //   { id, title, nextHandle,
 //     claims: [{ id, claim, searches, examples, argument, checked }],
 //     loose: { searches, examples },
-//     files: [{ id, name, bytes, chunks }] }
+//     files: [{ id, name, bytes, chunks, bom }] }
 //
 // A search is { id, handle, role, label, pattern } and an example
 // { doc, sentence, search, role }: a document id and a sentence's token id,

@@ -9,6 +9,7 @@
 // `igt:grammar-note:<project id>:file:<note id>:<file id>:part:<n>`.
 
 import { statusOf } from '@ui/lib/errors.js';
+import { t } from '@ui/lib/i18n.js';
 
 // A note id as the store's key search writes it, so that a listing never
 // brings back the text of the files kept beside the notes.
@@ -25,11 +26,13 @@ const written = (value) =>
       : v,
   );
 
-const deleted = async (promise) => {
+// What a call answers, or null when there is no such entry.
+const there = async (promise) => {
   try {
-    await promise;
+    return await promise;
   } catch (err) {
-    if (statusOf(err) !== 404) throw err;
+    if (statusOf(err) === 404) return null;
+    throw err;
   }
 };
 
@@ -38,19 +41,15 @@ export const notesStore = (client, userId, projectId) => {
   const filesOf = (noteId) => `${prefix}file:${noteId}:`;
   const removeUnder = async (under) => {
     const entries = await client.userData.list(userId, { prefix: under });
-    for (const { key } of entries) await deleted(client.userData.delete(userId, key));
+    for (const { key } of entries) await there(client.userData.delete(userId, key));
   };
   const noteOf = (entry) => ({
     note: { ...entry.value, id: entry.key.slice(prefix.length) },
     version: entry.version,
   });
   const read = async (id) => {
-    try {
-      return noteOf(await client.userData.get(userId, `${prefix}${id}`));
-    } catch (err) {
-      if (statusOf(err) === 404) return null;
-      throw err;
-    }
+    const entry = await there(client.userData.get(userId, `${prefix}${id}`));
+    return entry && noteOf(entry);
   };
   return {
     /** Every note of this person in this project, as { note, version }. */
@@ -75,9 +74,9 @@ export const notesStore = (client, userId, projectId) => {
       } catch (err) {
         if (statusOf(err) !== 409) throw err;
         // This same write may have landed before, with its answer lost.
-        const there = await read(id);
-        if (!there || written({ ...there.note, id }) !== written({ ...value, id })) throw err;
-        return there.version;
+        const now = await read(id);
+        if (!now || written(now.note) !== written({ ...value, id })) throw err;
+        return now.version;
       }
     },
 
@@ -85,7 +84,7 @@ export const notesStore = (client, userId, projectId) => {
      * no note to reach it by. */
     async remove(id) {
       await removeUnder(filesOf(id));
-      await deleted(client.userData.delete(userId, `${prefix}${id}`));
+      await there(client.userData.delete(userId, `${prefix}${id}`));
     },
 
     /** Keep a file's parts. One that fails leaves none of them. */
@@ -99,6 +98,17 @@ export const notesStore = (client, userId, projectId) => {
         await removeUnder(under).catch(() => {});
         throw err;
       }
+    },
+
+    /** A file's text, its parts put together. */
+    async readFile(noteId, { id, name, chunks }) {
+      const parts = [];
+      for (let n = 0; n < chunks; n += 1) {
+        const part = await there(client.userData.get(userId, `${filesOf(noteId)}${id}:part:${n}`));
+        if (!part) throw new Error(t('{name} is no longer stored.', { name }));
+        parts.push(part.value);
+      }
+      return parts.join('');
     },
 
     async removeFile(noteId, fileId) {

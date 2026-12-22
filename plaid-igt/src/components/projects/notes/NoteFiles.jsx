@@ -1,17 +1,14 @@
 import { useRef, useState } from 'react';
-import { Loader2, Paperclip } from 'lucide-react';
+import { Loader2, Paperclip, X } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { AttachmentChip } from '@ui/components/assistant/AttachmentChip.jsx';
-import {
-  ACCEPT,
-  MAX_FILES,
-  readAttachment,
-  refuse,
-  valueBudget,
-} from '@ui/components/assistant/attachments.js';
+import { ACCEPT, MAX_FILES, refuse, valueBudget } from '@ui/components/assistant/attachments.js';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { humanizeError, notifyError, notifyWarning } from '@/utils/feedback';
-import { t } from '@ui/lib/i18n.js';
+import { saveBlob } from '@ui/lib/download.js';
+import { listOf, t } from '@ui/lib/i18n.js';
+import { IconButton } from './NoteSearch.jsx';
+import { downloadOf, readFile } from './noteFiles.js';
 
 /** The files of a note, of the kinds and within the limits of a message to the
  * assistant. The text of each is kept, read here in the browser. */
@@ -25,34 +22,43 @@ export const NoteFiles = ({ note, book, client }) => {
     try {
       const budget = await valueBudget(client);
       let held = note.files.length;
+      const leftOut = [];
       for (const file of picked) {
-        if (held >= MAX_FILES) {
-          notifyWarning(
-            t(
-              'A note holds at most {max, plural, one {# file} other {# files}}. {name} was left out.',
-              {
-                max: MAX_FILES,
-                name: file.name,
-              },
-            ),
-          );
-          break;
-        }
-        const no = refuse(file);
+        const no = refuse(file, { inNote: true });
         if (no) {
           notifyError(no);
           continue;
         }
+        if (held >= MAX_FILES) {
+          leftOut.push(file.name);
+          continue;
+        }
         try {
-          const { id, name, bytes, parts } = await readAttachment(file, budget);
-          await book.attach(note.id, { id, name, bytes, parts });
+          await book.attach(note.id, await readFile(file, budget));
           held += 1;
         } catch (err) {
           notifyError(humanizeError(err, t('Failed to add {name}.', { name: file.name })));
         }
       }
+      if (leftOut.length) {
+        notifyWarning(
+          t('At most {max, plural, one {# file} other {# files}} a note. Not added: {names}.', {
+            max: MAX_FILES,
+            names: listOf(leftOut),
+          }),
+        );
+      }
     } finally {
       setAdding(false);
+    }
+  };
+
+  const download = async (file) => {
+    try {
+      const { blob, name } = downloadOf(file, await book.readFile(note.id, file));
+      saveBlob(blob, name);
+    } catch (err) {
+      notifyError(humanizeError(err, t('Failed to download {name}.', { name: file.name })));
     }
   };
 
@@ -75,8 +81,22 @@ export const NoteFiles = ({ note, book, client }) => {
       {note.files.length > 0 && (
         <ul className="flex flex-wrap gap-2">
           {note.files.map((file) => (
-            <li key={file.id} className="max-w-full">
-              <AttachmentChip file={file} onRemove={() => remove(file)} />
+            <li key={file.id} className="flex max-w-full items-center">
+              <button
+                type="button"
+                title={t('Download {name}', { name: file.name })}
+                aria-label={t('Download {name}', { name: file.name })}
+                className="min-w-0 rounded-full"
+                onClick={() => download(file)}
+              >
+                <AttachmentChip file={file} title={null} className="hover:bg-muted" />
+              </button>
+              <IconButton
+                icon={X}
+                label={t('Remove {name}', { name: file.name })}
+                className="shrink-0"
+                onClick={() => remove(file)}
+              />
             </li>
           ))}
         </ul>
