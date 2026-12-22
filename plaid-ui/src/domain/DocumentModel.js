@@ -240,6 +240,9 @@ export class DocumentModel {
         this._emit();
       },
     });
+    // The version of the document on screen: the last read's, moved on by this
+    // page's own writes. Every queued write claims it (`_claimShown`).
+    this._shownVersion = raw?.version ?? null;
     // The patches an edit showed, until its send starts (`_queueWrite`), so a
     // refetch can show them again on top of what it read (`_showUnsent`).
     // `_patches` holds the ones applied since the last write was queued. A
@@ -1109,6 +1112,7 @@ export class DocumentModel {
         if (unsent.stale) throw unsent.refusal ?? conflictError();
         // It names a row an edit before it made, and that edit was refused.
         if (this._namesRefused(unsent)) throw dependencyError();
+        this._claimShown();
         const before = this._checkedVersion();
         try {
           await run();
@@ -1125,8 +1129,10 @@ export class DocumentModel {
           if (next === null && isGone(err) && unsent.beside) await this._besideRefusal(unsent);
           if (next !== 'resend') throw unsent.refusal ?? err;
           unsent.keys = this._client?.keySeed?.() ?? null;
+          this._claimShown();
           await run();
         }
+        this._shownVersion = this._client.documentVersions?.[this.id] ?? this._shownVersion;
         if (reload) this._writes.reloadWhenDrained = true;
       },
       {
@@ -1338,6 +1344,38 @@ export class DocumentModel {
     const client = this._client;
     if (!client || client.strictModeDocumentId !== this.id) return null;
     return client.documentVersions?.[this.id] ?? null;
+  }
+
+  // The client learns the document's version from every answer that names it,
+  // a read the screen never showed (an export's) among them. What it learned
+  // so says nothing of what the person has seen, so each queued write claims
+  // the version on screen, and one made on a page that is behind is refused
+  // rather than laid over what someone else wrote (H-TWO).
+  _claimShown() {
+    if (this._checkedVersion() != null && this._shownVersion != null) {
+      this._claimVersion(this._shownVersion);
+    }
+  }
+
+  _claimVersion(version) {
+    const client = this._client;
+    client.documentVersions = { ...client.documentVersions, [this.id]: version };
+  }
+
+  // From inside a send: a write the server takes whatever the document's
+  // version (a text edit, checked against the text's digest, and a
+  // recording's upload and delete). Its answer carries a version that may
+  // take in what someone else wrote since the page was read. Answers
+  // `{ answer, behind }`. `behind` says that happened: the caller reads the
+  // document (`_reloadInSend`) before it writes anything more, and until then
+  // the page claims no more than its own write.
+  async _sendUnchecked(write) {
+    const before = this._checkedVersion();
+    const answer = await write();
+    const after = this._checkedVersion();
+    const behind = before != null && after > before + 1;
+    if (behind) this._claimVersion(before + 1);
+    return { answer, behind };
   }
 
   // What a patch producer is handed beside the clone of `_raw` (a fresh layer
@@ -1559,11 +1597,16 @@ export class DocumentModel {
   // so they are shown again on top of what the refetch read, and a refetch
   // once the queue has drained puts the screen in step with the server.
   // Answers the document as read: the screen may show more on top of it.
+  //
+  // When it reads what someone else wrote, the edits queued behind were made
+  // before that was on screen, so they are judged as after a conflict.
   async _reloadInSend() {
     if (!this._client || !this.id) return null;
+    const held = this._checkedVersion();
     const updated = await this._fetch();
     await this._adoptReload(updated);
-    this._showUnsent(updated);
+    const elsewhere = held != null && updated?.version != null && updated.version !== held;
+    this._showUnsent(updated, { recheck: elsewhere, keep: elsewhere });
     if (this._queuedBehind()) this._reloadOnceDrained();
     return updated;
   }
@@ -1673,6 +1716,7 @@ export class DocumentModel {
   // reach. About 3 ms for a document of 12,000 tokens.
   _swapRaw(updated) {
     this._raw = this._raw ? keepUnchanged(updated, this._raw) : updated;
+    this._shownVersion = updated?.version ?? null;
     this._dataVersion++;
     this._emit();
   }
