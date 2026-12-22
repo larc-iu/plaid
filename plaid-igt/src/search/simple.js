@@ -5,9 +5,10 @@
 //
 // A row is { text, matchType, domain, join }: matchType one of MATCH_TYPES,
 // domain one of searchDomains and join one of JOINS (below), which the first row has
-// no use for.
+// no use for. A row that looks in the lexicon for exactly one entry of several
+// spelled alike has `entry`, its id.
 
-import { fieldName, quote, regexLiteral } from './literals.js';
+import { entryTests, fieldName, quote, regexLiteral } from './literals.js';
 import { escapeJsRegex } from '../../../plaid-ui/src/lib/jsRegex.js';
 
 /** How a row is joined to the one above: directly followed by it, followed by
@@ -119,7 +120,10 @@ export function formPattern(rows, { values = false } = {}) {
     const own = counted.find((c) => c.row === row);
     return own ? `@${own.name}` : '';
   };
-  const test = (row) => `${fieldOf(row)}=${VALUES[row.matchType](row.text)}`;
+  const test = (row) =>
+    row.entry && row.matchType === 'exact' && row.domain.kind === 'lexicon'
+      ? entryTests({ form: row.text, id: row.entry }).join(' & ')
+      : `${fieldOf(row)}=${VALUES[row.matchType](row.text)}`;
 
   const writeRun = (run, unit) => {
     const inWord = joinsOf(run).includes('word');

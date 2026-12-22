@@ -33,6 +33,7 @@ import { eachOf, isChoice, unitsOf } from './check.js';
 import { code, errorAt } from './errors.js';
 import { FILLED, formlessAlone, metadataSpec } from './formQueries.js';
 import { BUILT_IN_FIELDS, fieldName } from './literals.js';
+import { asksEntries, checkEntries } from './entries.js';
 import { parse } from './parser.js';
 import { fieldNamed } from './target.js';
 import { valueSpec } from './values.js';
@@ -58,7 +59,9 @@ const CHAIN_CAP = 400;
  *   kind        'hits', 'count' or 'values'
  *   results     the result variables, in order
  *   shows       for each, {[unit]: {fields: [{id, name}], form, entry}}: what
- *               its brackets name
+ *               its brackets name, `entry` false or the tests an entry it
+ *               is linked to may have met, [{id} or a parsed value]
+ *   entries     whether the pattern asks about entries anywhere
  *   units       the units the results are of
  *   byDoc()     rows [document id, results]
  *   sentences() one row [sentences], or null when a result is a sentence
@@ -66,6 +69,8 @@ const CHAIN_CAP = 400;
  *   values()    for `count by`: { queries: [{query, columns}], keys }. A query
  *               answers rows [...key columns, results], or, when `distinct`
  *               is set, [...key columns, ...result ids], to count here.
+ *               An entry's column is its id, or with { spelled: true } its
+ *               form, under which a result linked to two of them counts once.
  *
  * With `change` ({ name }, one of targetChoices(), targets.js), the plan is
  * for changing what that item matches:
@@ -152,6 +157,8 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
     return fail(f.at, t('Documents have no field {name}. The document fields are {fields}', v));
   };
 
+  const forReading = checkEntries(tree, { entries: target.entries, resolveField, fail });
+
   // ---- conditions ----
 
   const not = (...clauses) => ['not', ...clauses];
@@ -214,6 +221,13 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
         ];
         return [provClauses(c.state, base, (metadata) => ['link', l, { metadata }])];
       }
+      const linkedTo = (id) => {
+        const l = fresh('l');
+        return [
+          ['link', l, { item: id }],
+          ['link-token', l, v],
+        ];
+      };
       const linked = (constraint) => {
         const e = fresh('e');
         return [
@@ -221,6 +235,8 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
           ['vocab-link', v, e],
         ];
       };
+      if (c.kind === 'id')
+        return [c.op === '=' ? linkedTo(c.id) : [...linked({}), not(...linkedTo(c.id))]];
       if (differs) return [[...linked({}), not(...linked({ form: spec }))]];
       return [linked(c.kind === 'filled' ? {} : { form: spec })];
     }
@@ -244,16 +260,17 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
   };
 
   const isExact = (c, unit) =>
-    c.kind === 'test' &&
     c.op === '=' &&
-    c.value.text != null &&
-    resolveField(c.field, unit).kind !== 'form';
+    (c.kind === 'id' ||
+      (c.kind === 'test' && c.value.text != null && resolveField(c.field, unit).kind !== 'form'));
   const onWord = (c, unit) => unit === 'w' && resolveField(c.field, unit).kind === 'form';
 
+  // The tests among several conditions that must all hold.
+  const tests = (c) => c.args.filter((a) => !forReading.has(a));
   // Clauses that hold when a condition does.
   const holds = (c, v, unit, join = true) => {
     if (!c) return [];
-    if (c.kind === 'and') return c.args.flatMap((a) => holds(a, v, unit, join));
+    if (c.kind === 'and') return tests(c).flatMap((a) => holds(a, v, unit, join));
     if (c.kind === 'or') return [not(...c.args.flatMap((a) => fails(a, v, unit)))];
     if (c.kind === 'not') return fails(c.arg, v, unit);
     const alts = testAlternatives(c, v, unit);
@@ -265,7 +282,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
   const fails = (c, v, unit) => {
     if (c.kind === 'not') return holds(c.arg, v, unit);
     if (c.kind === 'or') return c.args.flatMap((a) => fails(a, v, unit));
-    if (c.kind === 'and') return [not(...c.args.flatMap((a) => holds(a, v, unit)))];
+    if (c.kind === 'and') return [not(...tests(c).flatMap((a) => holds(a, v, unit)))];
     return testAlternatives(c, v, unit).map((alt) => not(...alt));
   };
 
@@ -671,7 +688,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
         .filter((c) => BINDS.has(c[0]))
         .flatMap(([kind, v, test]) => (kind === 'token' && test.value ? [v, `${v} text`] : [v])),
     );
-    const across = { covers: 1, 'vocab-link': 2 };
+    const across = { covers: 1, 'vocab-link': 2, 'link-token': 1 };
     const tables = clauses.reduce((n, c) => n + (across[c[0]] ?? 0), bound.size);
     return {
       depth: held.length ? 1 + most('depth') : 0,
@@ -717,12 +734,16 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
     const byUnit = {};
     for (const it of new Set(ways.map((way) => way.nodes[way.slots[k]].it))) {
       const shown = (byUnit[it.unit] ??= { fields: [], form: false, entry: false });
-      const visit = (c) => {
-        if (c.args) c.args.forEach(visit);
-        else if (c.kind === 'not') visit(c.arg);
+      const visit = (c, absent = false) => {
+        if (c.args) c.args.forEach((a) => visit(a, absent));
+        else if (c.kind === 'not') visit(c.arg, !absent);
         else {
           const f = resolveField(c.field, it.unit);
-          if (f.kind !== 'span') shown[f.kind] = true;
+          if (f.kind === 'entry') {
+            shown.entry ||= [];
+            const met = c.op === '=' && !absent && !forReading.has(c);
+            if (met) shown.entry.push(c.kind === 'id' ? { id: c.id } : c.value);
+          } else if (f.kind !== 'span') shown[f.kind] = true;
           else if (!shown.fields.some((x) => x.id === f.id))
             shown.fields.push({ id: f.id, name: f.name });
         }
@@ -732,7 +753,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
     return byUnit;
   });
 
-  const values = () => {
+  const values = ({ spelled = false } = {}) => {
     const { keys } = tree.output;
     let alts = alternatives;
     keys.forEach((k, i) => {
@@ -743,7 +764,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
             ? [{ clauses: [], paths: [['?D', '?D.name']] }]
             : readings(k, names, `?k${i + 1}`).map((r) => ({
                 clauses: r.clauses,
-                paths: [r.entity ? [r.entity] : [r.path]],
+                paths: [r.entity && !spelled ? [r.entity] : [r.path]],
               })),
         k.at,
       );
@@ -817,6 +838,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
     kind: !tree.output ? 'hits' : tree.output.keys.length ? 'values' : 'count',
     results,
     shows,
+    entries: asksEntries(tree),
     units,
     where,
     byDoc: () => ({
@@ -851,7 +873,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
   // The errors of `count by` belong to reading the pattern, not to asking.
   if (plan.values) {
     const built = values();
-    plan.values = () => built;
+    plan.values = (opts) => (opts?.spelled ? values(opts) : built);
   }
   return plan;
 }

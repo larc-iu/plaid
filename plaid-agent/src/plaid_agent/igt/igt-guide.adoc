@@ -1122,7 +1122,7 @@ A regular expression is read the same way in Search, in Bulk Edit, in a vocabula
 
 Results come in two views:
 
-* **Hits** lists every match grouped by document, each in its sentence with the translation. Click one to open that sentence in the Analyze tab.
+* **Hits** lists the sentences with a match, grouped by document. Each shows its words, morphemes, and annotations in columns with the matches highlighted, and its translation. A search that asks about lexicon entries also shows the entry of each word and morpheme, with its number. Click one to open that sentence in the Analyze tab.
 * **Frequencies** counts the distinct matching values instead. This is how you see every gloss a suffix has been given, or every spelling a word has had.
 
 As you type, the values the project has there are listed under the box, the most frequent first, each with its count.
@@ -1205,6 +1205,7 @@ A list under the caret completes the pattern as you type:
 
 * After `[`, `&` or `|`, the fields of the word, morpheme, or sentence.
 * After `=` or `!=`, the values the field has in the project, the most frequent first, each with its count. Typing narrows them to those with that text anywhere in them, with or without the opening quote, and puts a value that is exactly that text first. The list shows 50 at a time and says how many more there are.
+* After `entry=`, each spelling, and under one that several entries share, each of those entries with its number, such as ka₁ and ka₂. The spelling finds them all. An entry finds that one alone, and typing its number, as in `ka 1`, narrows the list to it.
 * Where a word, morpheme, or sentence can start, `s`, `w` and `m`.
 * After `.prov =`, the five states. After `count by` and in `where`, the names given with `@` and their fields, and the fields of documents.
 
@@ -1213,6 +1214,13 @@ A list under the caret completes the pattern as you type:
 The box in **Bulk Edit** and the one in **Grammar notes** complete a pattern the same way.
 
 In the table of a `count by`, and in **Frequencies**, a click on a value narrows the search to it and shows the hits, with the narrower pattern in the box.
+A click on an entry in a count of entries finds that entry alone, as many hits as its row says.
+
+An entry chosen in the list or by a click is written with its id, as in `entry="ka" & entry.id="01a0..."`.
+The id stays the same when the entry is respelled, when entries spelled alike are put in another order, and when another entry of that spelling is added, so a saved search or a link goes on finding the same entry.
+A line under the pattern names the entry as it is now, with its number.
+A name in parentheses after it is its lexicon, where another lexicon has an entry spelled the same, or the headword it is a sense of, where two senses would else read alike.
+The form lists the entries too when a row looks in the lexicon, and choosing one there sets the row to **is exactly**.
 
 **Pattern examples** above the box has more, with this project's own fields, and a click puts one in the box.
 **Pattern syntax** beside it lists the parts of the language in short.
@@ -3407,6 +3415,8 @@ Fields:
 * A field is written by its name, in any case. A name that is not one plain word goes in backticks: `+w[`Part of Speech`="v"]+`.
 * `form` is the form of a word or a morpheme.
 * `entry` is the form of the lexicon entry linked to a word or morpheme, and `!entry` means no link.
+* `entry="ka"` finds every entry spelled ka. `entry="ka" & entry.id="01a0..."` finds one of them. The id says which, and the text directly before it is there to be read, so the pattern finds the entry after it is respelled too. `entry.id!="01a0..."` finds what is linked, but not to that one. Choose the entry in the list after `entry=`, or click it in a `count by a.entry`, rather than typing the id.
+* A pattern stops with an error when its id is of no entry in the project's lexicons, as after the entry is deleted.
 
 Units together:
 

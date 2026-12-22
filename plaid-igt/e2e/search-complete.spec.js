@@ -160,17 +160,25 @@ test('documents complete by name and by field', async ({ page }) => {
   await expect(page.getByText('60 hits in 1 sentence in 1 document')).toBeVisible();
 });
 
-test('an entry is offered by its form, homonyms as one', async ({ page }) => {
+test('an entry is offered by its form, and by its number where several share one', async ({
+  page,
+}) => {
   await open(page);
   await box(page).pressSequentially('m[entry=');
   const linked = corpus.documents
     .flatMap((d) => d.sentences.flatMap((s) => s.words.flatMap((w) => w.morphemes)))
-    .flatMap((m) => m.links.map((l) => l.entry.form));
-  const forms = [...new Set(linked)];
-  const n = (form) => linked.filter((f) => f === form).length;
-  await expect(options(page)).toHaveCount(forms.length);
+    .flatMap((m) => m.links.map((l) => l.entry));
+  const forms = [...new Set(linked.map((e) => e.form))];
+  const n = (key, value) => linked.filter((e) => e[key] === value).length;
+  const kas = corpus.entries.filter((e) => e.form === 'ka');
+  await expect(options(page)).toHaveCount(forms.length + kas.length);
   const texts = await options(page).allTextContents();
-  expect(texts.toSorted()).toEqual(forms.map((f) => `${f}${n(f)}`).sort());
+  expect(texts.toSorted()).toEqual(
+    [
+      ...forms.map((f) => `${f}${n('form', f)}`),
+      ...kas.map(({ id }, i) => `ka${i + 1}${n('id', id)}`),
+    ].sort(),
+  );
 });
 
 test('Escape closes the list alone, in Search, Bulk Edit and a note', async ({ page }) => {

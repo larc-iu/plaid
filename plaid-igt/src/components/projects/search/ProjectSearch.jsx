@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigationType, useSearchParams } from 'react-router-dom';
-import { Download, FileText } from 'lucide-react';
+import { useNavigationType, useSearchParams } from 'react-router-dom';
+import { Download } from 'lucide-react';
 import { cpSlice } from '@larc-iu/plaid-client';
 import { Button } from '@ui/components/ui/button';
 import { ListHint } from '@ui/components/shared/list-search';
 import { DataTable } from '@ui/components/shared/data-table';
 import { notifyError, humanizeError } from '@/utils/feedback';
+import { interlinearFields } from '@/domain/interlinearFields.js';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
 import { SearchPatternError, countedPlaces, formOf, refinePattern } from '@/search/index.js';
 import { searchDomains } from './searchQueries.js';
+import { EntryName } from './EntryName.jsx';
 import { TooManyHitsError, downloadPattern, runPattern } from './patternRunner.js';
 import { CSV_ROW_CAP, countCsv, toSpreadsheetCsv } from './hitsCsv.js';
 import { saveBlob, sanitizeFilename } from '@ui/lib/download.js';
@@ -16,10 +18,9 @@ import { SaveStatus } from '@ui/components/shared/SaveStatus.jsx';
 import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
 import { useStickyState } from '@ui/hooks/useStickyState.js';
 import { appPrefix } from '@ui/lib/uiConfig.js';
-import { MarkedText } from '@ui/components/shared/MarkedText.jsx';
-import { hitTo, rememberCaret } from './hitLinks.js';
+import { hitTo } from './hitLinks.js';
+import { HitList } from './HitList.jsx';
 import { t, tx, tc } from '@ui/lib/i18n.js';
-import { NoteLine } from './NoteLine.jsx';
 import { hitsLine, valuesLine } from './searchTotals.js';
 import { PatternBox, PatternError } from './PatternBox.jsx';
 import { PatternHelp } from './PatternHelp.jsx';
@@ -72,22 +73,25 @@ const DownloadButton = ({ busyText, refusal, onClick }) => (
 
 // A value of a count table, a button that narrows the search to its row. No
 // pattern asks for an empty value, so a row with one has none.
-const CountedValue = ({ value, onNarrow }) =>
-  onNarrow ? (
+const CountedValue = ({ value, entry, onNarrow }) => {
+  const shown = entry ? <EntryName entry={entry} /> : <bdi>{value}</bdi>;
+  return onNarrow ? (
     <button
       type="button"
       className="text-start hover:underline"
       title={t('Narrow the search to this value')}
       onClick={onNarrow}
     >
-      <bdi>{value}</bdi>
+      {shown}
     </button>
   ) : (
-    <bdi>{value}</bdi>
+    shown
   );
+};
 
 export const ProjectSearch = ({ project, projectId, client, userId, canManage = false }) => {
   const layerInfo = useMemo(() => getIgtLayerInfo(project), [project]);
+  const fields = useMemo(() => interlinearFields(layerInfo), [layerInfo]);
   const domains = useMemo(
     () => searchDomains(layerInfo, project.vocabs),
     [layerInfo, project.vocabs],
@@ -143,6 +147,8 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
+        // Another search opens on its first page.
+        if (prev.get('q') !== source) next.delete('page');
         next.set('q', source);
         next.delete('mode');
         putRows(next, keptRows(rows));
@@ -189,6 +195,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
   const { saved, retryLoad } = useSavedSearches(client, userId, projectId);
   const savedTo = ({ pattern: q, rows }) => {
     const next = new URLSearchParams(params);
+    next.delete('page');
     next.set('q', q);
     putRows(next, rows);
     return { search: `?${next}` };
@@ -245,6 +252,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
         (prev) => {
           const next = new URLSearchParams(prev);
           next.delete('q');
+          next.delete('page');
           return next;
         },
         { replace: true },
@@ -294,6 +302,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
             render: (r) => (
               <CountedValue
                 value={r.values[i]}
+                entry={r.entries?.[i]}
                 onNarrow={r.wanted.every(Boolean) ? () => narrow(r) : null}
               />
             ),
@@ -323,6 +332,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
       <div className="flex flex-col gap-3 p-4">
         <PatternHelp
           layerInfo={layerInfo}
+          lexicon={(project.vocabs || []).length > 0}
           onPick={edit}
           shown={advanced}
           status={<SaveStatus doc={saved} />}
@@ -337,6 +347,8 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
                   show(search.pattern, rowsOf(search.rows, domains));
                 }}
                 onRetryLoad={retryLoad}
+                project={project}
+                client={client}
               />
             ))
           }
@@ -357,6 +369,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
             onChange={edit}
             onRun={() => run(pattern, pattern === written() ? form.rows : null)}
             busy={busy}
+            since={result}
             client={client}
             project={project}
             layerInfo={layerInfo}
@@ -366,6 +379,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
             form={form}
             onSubmit={() => run(written(), form.rows)}
             busy={busy}
+            since={result}
             client={client}
             project={project}
             layerInfo={layerInfo}
@@ -407,63 +421,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
               />
             )}
           </div>
-          {result.groups.map((g) => (
-            <div key={g.docId} className="border-t" data-hits-of={g.docId}>
-              <div className="flex items-center gap-2 border-b bg-muted/50 px-4 py-2">
-                <FileText className="h-4 w-4 text-muted-foreground" />
-                <span dir="auto" className="font-text text-sm font-medium">
-                  {g.docName}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {t('{n, plural, one {# hit} other {# hits}}', { n: g.docHits })}
-                </span>
-              </div>
-              <div className="divide-y">
-                {g.rows.map((row) => (
-                  <Link
-                    key={row.sentenceId}
-                    to={hitTo(projectId, g.docId, row.sentenceId)}
-                    onClick={(e) => rememberCaret(e, g.docId, row.sentenceId, row.hitBegin ?? null)}
-                    className="block w-full px-4 py-2 text-left -outline-offset-2 hover:bg-muted/50"
-                    title={t('Open in Analyze')}
-                  >
-                    <p className="text-sm">
-                      <span className="mr-2 text-xs text-muted-foreground">
-                        #{row.sentenceIndex + 1}
-                      </span>
-                      <MarkedText text={row.text} marks={row.marks} />
-                    </p>
-                    {row.notes.length > 0 && (
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        <NoteLine notes={row.notes} />
-                      </p>
-                    )}
-                    {row.translation && (
-                      <p
-                        dir="auto"
-                        className="mt-0.5 font-text text-xs italic text-muted-foreground"
-                      >
-                        ‘{row.translation}’
-                      </p>
-                    )}
-                  </Link>
-                ))}
-                {g.capped ? (
-                  <p className="px-4 py-2 text-xs text-muted-foreground">
-                    {t(
-                      'Too many hits in this document to show them all. Narrow the search to see the rest.',
-                    )}
-                  </p>
-                ) : (
-                  g.rows.length === 0 && (
-                    <p className="px-4 py-2 text-xs text-muted-foreground">
-                      {t('Hits in this document could not be located. Open it to look.')}
-                    </p>
-                  )
-                )}
-              </div>
-            </div>
-          ))}
+          <HitList groups={result.groups} projectId={projectId} fields={fields} />
           {result.remainingDocs > 0 && (
             <ListHint className="border-t px-4 py-3">
               {t(

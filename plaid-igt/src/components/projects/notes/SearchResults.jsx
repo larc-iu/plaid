@@ -57,7 +57,13 @@ export const SearchResults = ({ client, projectId, documents, fields, count, hel
       <div ref={top} className="max-h-[30rem] divide-y overflow-y-auto">
         {slice.pageItems.map((row) => (
           <div key={row.sentence.id} className="flex items-start gap-3 px-3 py-2">
-            <SentenceLine projectId={projectId} row={row} fields={fields} matched={row.matched} />
+            <SentenceLine
+              projectId={projectId}
+              row={row}
+              fields={fields}
+              matched={row.matched}
+              entries={count.plan.entries}
+            />
             <Button
               variant="ghost"
               size="sm"

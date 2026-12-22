@@ -44,10 +44,11 @@ export async function findTargets(client, plan) {
 
 /**
  * The rows of `count by`: { keys, rows: [{ values: [...], count }], truncated }.
- * A key's value is its text, an entry's its id, and a document's { id, name }.
+ * A key's value is its text, an entry's its id (its form when `spelled`), and a
+ * document's { id, name }.
  */
-export async function countByKeys(client, plan) {
-  const { keys, distinct, queries } = plan.values();
+export async function countByKeys(client, plan, { spelled = false } = {}) {
+  const { keys, distinct, queries } = plan.values({ spelled });
   const answers = await Promise.all(queries.map((q) => client.query(q)));
   const width = keys.reduce((n, k) => n + (k.kind === 'doc' ? 2 : 1), 0);
   const rows = new Map();

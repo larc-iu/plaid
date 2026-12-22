@@ -3,6 +3,7 @@ import { CopyButton } from '@ui/components/assistant/WorkTrace.jsx';
 import { Button } from '@ui/components/ui/button';
 import { t } from '@ui/lib/i18n.js';
 import { AppLink } from '../jobs/jobLines.jsx';
+import { PatternEntries } from '../search/PatternEntries.jsx';
 import { PatternText } from '../search/PatternText.jsx';
 import { hitsLine, searchPath, valuesLine } from '../search/searchTotals.js';
 
@@ -15,6 +16,7 @@ export const SearchCard = ({ card }) => (
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
         <PatternText pattern={card.pattern} />
+        <PatternEntries pattern={card.pattern} projectId={card.project} />
       </div>
       <div className="shrink-0 text-xs text-muted-foreground">
         <CopyButton text={card.pattern} />

@@ -8,7 +8,7 @@ import os
 
 import pytest
 
-from fixtures import FakeClient, fake_ws
+from fixtures import FakeClient, document_raw, fake_ws
 from plaid_client import PlaidAPIError
 
 from plaid_agent.core.trace import META, READ
@@ -86,6 +86,48 @@ def test_a_count_by_says_its_rows():
     (card,) = ws.search_cards
     assert card['kind'] == 'values' and card['hits'] >= len(words) and card['values'] >= len(set(words))
     assert f'gam {words.count("gam")}' in out, out
+
+
+def _homonyms_linked():
+    """The fixture with three morphemes linked to the two entries spelled gam,
+    one to the first and two to the second."""
+    doc = document_raw()
+    morphemes = doc['text_layers'][0]['token_layers'][2]
+    morphemes['vocabs'][0]['vocab_links'] += [
+        {'id': f'l-g{i}', 'vocab_item': {'id': entry, 'form': 'gam'}, 'tokens': [token]}
+        for i, (entry, token) in enumerate([('vi-gam', 'm-2'), ('vi-gam2', 'm-4a'), ('vi-gam2', 'm-4b')])]
+    return _ws(FakeClient(documents={'d1': doc}))
+
+
+def test_a_count_of_entries_says_how_each_homonym_is_searched_for():
+    ws = _homonyms_linked()
+    out = _call(ws, 'check', 'm[entry]@a count by a.entry')
+    assert '"gam#2" (entry="gam" & entry.id="vi-gam2") 2' in out, out
+    assert '"gam#1" (entry="gam" & entry.id="vi-gam") 1' in out, out
+    assert '"-di" 1' in out, out
+
+
+def test_a_card_counts_the_one_entry_its_id_names():
+    ws = _homonyms_linked()
+    for pattern in ('m[entry="gam"]', 'm[entry="gam" & entry.id="vi-gam"]', 'm[entry="gam" & entry.id="vi-gam2"]',
+                    'm[entry.id!="vi-gam2"]'):
+        assert _call(ws, 'show', pattern).startswith('On your reply'), pattern
+    assert [c['hits'] for c in ws.search_cards] == [3, 1, 2, 2]
+
+
+def test_an_entry_that_is_gone_is_refused():
+    ws = _homonyms_linked()
+    out = _call(ws, 'show', 'm[entry="gam" & entry.id="gone"]')
+    assert out.startswith('Error: Line 1, column 26: No entry in the lexicons of this project has this id'), out
+    assert ws.search_cards == []
+
+
+def test_an_entry_respelled_is_found_by_its_id_and_named_as_it_is():
+    ws = _homonyms_linked()
+    out = _call(ws, 'check', 'm[entry="net" & entry.id="vi-gam2"]')
+    assert '2 hits in ' in out and 'The entry with id "vi-gam2" is "gam#2".' in out, out
+    # A spelling anywhere else is a test like the rest.
+    assert '0 hits in ' in _call(ws, 'check', 'm[entry.id="vi-gam2" & entry="net"]')
 
 
 @pytest.mark.parametrize('pattern, said', [

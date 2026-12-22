@@ -132,11 +132,7 @@ test('the count and the results in place are those of the Search tab', async ({ 
   const rows = search(page, 'q1').locator('[data-results] a');
   await expect(rows).toHaveCount(3);
   const inPlace = await rows.evaluateAll((links) => links.map((a) => a.getAttribute('href')));
-  await expect(search(page, 'q1').locator('.bg-highlight')).toHaveText([
-    'me-tol-a',
-    'tol-a',
-    'tapi-a',
-  ]);
+  await expect(search(page, 'q1').locator('.bg-highlight')).toHaveText(['metola', 'tola', 'tapia']);
   await saved(page);
 
   await search(page, 'q1').getByRole('link', { name: 'Open in Search' }).click();
@@ -667,7 +663,7 @@ test('a right-to-left project shows its sentences from the right', async ({ page
     const line = examples(page).locator('[dir="rtl"]');
     await expect(line).toBeVisible();
     const [verb, noun] = await line
-      .locator(':scope > span')
+      .locator('[data-word]')
       .evaluateAll((words) => words.map((w) => w.getBoundingClientRect().x));
     expect(verb).toBeGreaterThan(noun);
   } finally {

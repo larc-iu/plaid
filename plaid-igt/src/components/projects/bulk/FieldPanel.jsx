@@ -346,6 +346,7 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
           value={pattern}
           onChange={editPattern}
           onRun={preview}
+          since={plan}
           busy={r.busy}
           error={patternError}
           hint={t('Ctrl/Cmd+Enter to preview')}

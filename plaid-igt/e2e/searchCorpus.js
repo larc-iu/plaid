@@ -156,5 +156,5 @@ export async function createSearchCorpus(client, { name, seed = 7, documents = 3
     );
     out.push(doc);
   }
-  return { projectId, project: await client.projects.get(projectId), documents: out };
+  return { projectId, project: await client.projects.get(projectId), documents: out, entries };
 }

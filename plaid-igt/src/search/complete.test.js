@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { completionAt, narrowed, valueOption } from './index.js';
+import { accepted, completionAt, narrowed, valueOption } from './index.js';
 import { lexPartial } from './lexer.js';
 
 const target = {
@@ -160,6 +160,73 @@ describe('the values offered', () => {
   });
   it('stops at the cap and counts the rest', () => {
     expect(typing('', 3)).toMatchObject({ shown: { length: 3 }, more: 1 });
+  });
+});
+
+describe('one entry of several spelled alike', () => {
+  const options = [
+    { value: 'ka', count: 9 },
+    { value: 'ka', count: 5, entry: { id: 'E1', number: '1', vocab: null } },
+    { value: 'ka', count: 4, entry: { id: 'E2', number: '2.1', vocab: null } },
+    { value: 'kaba', count: 2 },
+  ].map(valueOption);
+  // The pattern once row `i` of those left by what is typed is taken.
+  const taking = (marked, i = 0) => {
+    const c = at(marked);
+    const src = marked.replace('|', '').replaceAll('¦', '|');
+    const { start, end, text } = accepted(c, narrowed(c, options, 50).shown[i]);
+    return src.slice(0, start) + text + src.slice(end);
+  };
+  const left = (typed) =>
+    narrowed({ typed, values: {} }, options, 50).shown.map((o) => o.entry?.id ?? o.text);
+
+  it('is found by its spelling and by its number, the spelling itself first', () => {
+    expect(left('ka')).toEqual(['ka', 'E1', 'E2', 'kaba']);
+    expect(left('ka 1')).toEqual(['E1']);
+    expect(left('ka1')).toEqual(['E1']);
+    expect(left('KA 2')).toEqual(['E2']);
+    expect(left('ka 2.1')).toEqual(['E2']);
+    expect(left('2.1')).toEqual([]);
+    expect(left('ka 3')).toEqual([]);
+  });
+  it('is written with its spelling and its id', () => {
+    const one = 'entry="ka" & entry.id="E1"';
+    expect(taking('m[entry=|', 1)).toBe(`m[${one}`);
+    expect(taking('m[entry="ka 1|')).toBe(`m[${one}`);
+    expect(taking('m[gloss="x" & entry=ka1| & form]')).toBe(`m[gloss="x" & ${one} & form]`);
+    expect(taking('w[Entry = ka1|]')).toBe('w[Entry="ka" & Entry.id="E1"]');
+  });
+  it('is held together after a !, and named by its id alone after !=', () => {
+    expect(taking('m[!entry=ka1|]')).toBe('m[!(entry="ka" & entry.id="E1")]');
+    expect(taking('m[!(entry=ka1|)]')).toBe('m[!(entry="ka" & entry.id="E1")]');
+    expect(taking('m[entry!=ka1|]')).toBe('m[entry.id!="E1"]');
+  });
+  it('never hides a value spelled as another and its number', () => {
+    const list = [
+      { value: 'ka', count: 9 },
+      { value: 'ka', count: 9, entry: { id: 'E1', number: '1' } },
+      { value: '1SG', count: 3 },
+      { value: 'ka1', count: 1 },
+      { value: 'ka1x', count: 1 },
+    ].map(valueOption);
+    const typing = (typed) =>
+      narrowed({ typed, values: {} }, list, 50).shown.map((o) => o.entry?.id ?? o.text);
+    expect(typing('ka1')).toEqual(['ka1', 'E1', 'ka1x']);
+    expect(typing('ka 1')).toEqual(['E1']);
+    // A number alone is no part of a spelling.
+    expect(typing('1')).toEqual(['1SG', 'ka1', 'ka1x']);
+    expect(typing(' ')).toEqual([]);
+  });
+  it('takes the place of the entry the test named before', () => {
+    expect(taking('m[entry="ka 2|" & entry.id="E1"]')).toBe('m[entry="ka" & entry.id="E2"]');
+    expect(taking('m[entry=kab| & entry.id="E1" & form]')).toBe('m[entry="kaba" & form]');
+    expect(taking('m[entry=kab| & entry.id!="E1"]')).toBe('m[entry="kaba" & entry.id!="E1"]');
+    expect(taking('m[entry!=kab| & entry.id="E1"]')).toBe('m[entry!="kaba" & entry.id="E1"]');
+  });
+  it('is no matter of a field the project named entry', () => {
+    const own = { ...target, fields: { ...target.fields, m: [{ id: 'x', name: 'entry' }] } };
+    expect(at('m[`entry`=|', own).entry).toBeUndefined();
+    expect(at('m[gloss=|').entry).toBeUndefined();
   });
 });
 

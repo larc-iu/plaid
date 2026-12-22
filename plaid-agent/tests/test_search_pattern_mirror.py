@@ -47,9 +47,13 @@ NAMES = ['Gloss', 'Gloss (en)', 'form', 'Entry', 'a`b\\c', 'глосса', 'x1',
 UNCAPPED = [*(f'm[] {"m[]? " * n}m[]' for n in range(1, 9)),
             *(f'm[{" & ".join([test] * n)}]' for test, most in (('gloss="a"', 30), ('entry="a"', 20), ('gloss', 210))
               for n in range(1, most)),
+            *(f'm[{" & ".join([test] * n)}]' for test in ('entry.id="01a0-ka-1"', 'entry.id!="01a0-ka-1"')
+              for n in range(1, 40)),
             *(f's{{ {", ".join(["m[form]"] * n)} }}' for n in range(200, 420, 4))]
 #: One character everywhere a space, a name, a text or an escape may be.
 ODD = [chr(c) for r in (range(0x20), range(0x7f, 0xc0), range(0x2000, 0x2070)) for c in r] + list('«»„‘’rtn"/`')
+#: The entries of the first project of the table, one text that is no id.
+IDS = ['01a0-ka-1', '01a0-ka-2', 'gone']
 TEXTS = ['a', 'say "no"', 'back\\slash', 'two\nlines', 'a\tb', '?x']
 
 
@@ -67,6 +71,11 @@ def made_up(rng: random.Random) -> str:
         if kind < .4:
             return f'!({cond(unit, depth + 1)})' if depth < 2 else f'!{rng.choice(fields)}'
         f = rng.choice(fields)
+        if f == 'entry' and rng.random() < .4:
+            by_id = f'entry.id{rng.choice(["=", "=", "!="])}"{rng.choice(IDS[:2] * 9 + IDS)}"'
+            spelled = f'entry="{rng.choice(["ka", "a"])}"'
+            return rng.choice([by_id, f'{spelled} & {by_id}', f'({spelled} & {by_id})', f'{by_id} & {spelled}',
+                               f'{spelled} & {rng.choice(fields)} & {by_id}'])
         return rng.choice([f, f'!{f}', f'{f}={value()}', f'{f}!={value()}',
                            f + '.prov = ' + rng.choice(['human', 'machine', 'contributed', 'verified', 'checked'])])
 

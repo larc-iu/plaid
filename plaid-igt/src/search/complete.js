@@ -13,7 +13,7 @@ import { cpToUtf16, utf16ToCp } from '../../../plaid-convert/src/client/codepoin
 import { PROV } from '../../../plaid-convert/src/client/provenance.js';
 import { HOLDS } from './check.js';
 import { TT, lexPartial } from './lexer.js';
-import { BUILT_IN_FIELDS, fieldName, quote } from './literals.js';
+import { BUILT_IN_FIELDS, entryTests, fieldName, isEntryField, quote } from './literals.js';
 import { PROV_WORDS } from './parser.js';
 import { fieldNamed } from './target.js';
 
@@ -148,6 +148,36 @@ const valuesOf = (slot, target) => {
   return field && { unit, field: fieldName(field.name) };
 };
 
+/** For a value of the pattern's own `entry`: what naming one entry there
+ * (accepted) needs, or null for another field. */
+const entryTest = (tokens, slot, full, held) => {
+  const { field } = slot;
+  if (
+    slot.unit === 's' ||
+    !field ||
+    !isEntryField({ name: field.value, quoted: field.type === TT.NAME })
+  )
+    return null;
+  const op = tokens[slot.from - 1].type;
+  // The id written beside the spelling goes with it.
+  const last = held
+    ? full.indexOf(held)
+    : full.findLastIndex((tok) => tok.end <= tokens.at(-1).end);
+  const beside = full.slice(last + 1, last + 7);
+  const ownId =
+    op === '=' &&
+    beside.map((tok) => tok.type).join(' ') === `& ${TT.IDENT} . ${TT.IDENT} = ${TT.STRING}` &&
+    isEntryField({ name: beside[1].value }) &&
+    beside[3].value === 'id';
+  return {
+    field: field.text,
+    start: field.start,
+    differs: op === '!=',
+    negated: tokens[slot.from - 3]?.type === '!',
+    end: ownId ? beside[5].end : null,
+  };
+};
+
 const refOptions = (slot, names, target) => [
   ...[...names].flatMap(([name, unit]) =>
     fieldOptions(target, unit).map((f) => ({
@@ -173,6 +203,7 @@ const plain = (words) => words.map((w) => ({ text: w, insert: w }));
  *   start, end  the part of `src` an option replaces, `typed` what it says
  *   options     [{ text, insert }], what it reads as and what is written, or
  *   values      which values to ask for
+ *   entry       for a value of `entry`, what accepted() needs
  *   resting     nothing is typed where the pattern may as well go on another
  *               way, so no option is chosen before the arrows choose one
  */
@@ -220,12 +251,22 @@ export function completionAt(src, caret, target) {
   if (slot.kind === 'value') {
     const values = valuesOf(slot, target);
     if (!values) return null;
+    const entry = entryTest(tokens, slot, full, reaches ? held : null);
+    const more = {
+      values,
+      ...(entry && {
+        entry: {
+          ...entry,
+          start: cpToUtf16(src, entry.start),
+          end: entry.end === null ? null : cpToUtf16(src, entry.end),
+        },
+      }),
+    };
     const [first] = run;
-    if (first?.type === TT.STRING)
-      return first.open ? answer(start, first.value, { values }) : null;
+    if (first?.type === TT.STRING) return first.open ? answer(start, first.value, more) : null;
     // A value typed without its quotes, such as -NEG or 1.SG.
     if (run.some((tok) => [TT.STRING, TT.REGEX, TT.NAME].includes(tok.type))) return null;
-    return answer(start, run.map((tok) => tok.text).join(''), { values });
+    return answer(start, run.map((tok) => tok.text).join(''), more);
   }
   if (slot.kind === 'ref') {
     const [name, dot, field, more] = run;
@@ -244,25 +285,63 @@ export function completionAt(src, caret, target) {
 
 const fold = (s) => s.normalize('NFC').toLowerCase();
 
-/** A value as an option. */
-export const valueOption = ({ value, count }) => ({ text: value, insert: quote(value), count });
+/** A value as an option. One entry of several spelled alike has `entry`,
+ * { id, number, vocab }, and is found by its number too (byNumber). */
+export const valueOption = ({ value, count, entry }) =>
+  entry
+    ? {
+        text: value,
+        insert: entryTests({ form: value, id: entry.id }).join(' & '),
+        count,
+        entry: { ...entry, form: value },
+      }
+    : { text: value, insert: quote(value), count };
+
+/** What taking an option writes: { start, end, text }, `text` over that part
+ * of the pattern. One entry among those spelled alike is its spelling and its
+ * id, in parentheses after a `!`, and after `!=` its id alone. */
+export function accepted(completion, option) {
+  const { start, entry } = completion;
+  const end = entry?.end ?? completion.end;
+  if (!entry || !option.entry) return { start, end, text: option.insert };
+  const { field } = entry;
+  if (entry.differs)
+    return { start: entry.start, end, text: `${field}.id!=${quote(option.entry.id)}` };
+  const text = entryTests(option.entry, field).join(' & ');
+  return { start: entry.start, end, text: entry.negated ? `(${text})` : text };
+}
+
+/** Whether `typed` is part of an entry's spelling with its number after it, as
+ * `ka 1` or `ka1`, and `whole` when it is all of both. A number alone is not:
+ * every spelling with several entries has a 1. */
+const byNumber = ({ text, entry }, typed) => {
+  const number = entry?.number;
+  if (!number || number.includes(typed.trim())) return null;
+  const names = [`${text} ${number}`, `${text}${number}`].map(fold);
+  return names.some((name) => name.includes(typed)) && { whole: names.includes(typed) };
+};
 
 /**
  * The options that go on from what is typed: a word of the pattern by its
  * start, a value by any part of it, both whatever the case and in the order
- * given, but for a value that is just what is typed, which comes first. At
+ * given, but for a value that is just what is typed, which comes first, and
+ * after it an entry that is just the spelling and number typed. At
  * most `cap`, `more` the number left out. None when the only one is there
  * already.
  */
 export function narrowed(completion, options, cap) {
   const typed = fold(completion.typed);
-  const fits = options.filter(({ text }) =>
-    completion.values ? fold(text).includes(typed) : fold(text).startsWith(typed),
+  const fits = options.filter((option) =>
+    completion.values
+      ? fold(option.text).includes(typed) || byNumber(option, typed)
+      : fold(option.text).startsWith(typed),
   );
   if (completion.values) {
     // Stable, so the others keep their order.
-    const other = ({ text }) => text.normalize('NFC') !== completion.typed.normalize('NFC');
-    fits.sort((a, b) => other(a) - other(b));
+    const just = completion.typed.normalize('NFC');
+    const place = (option) =>
+      option.text.normalize('NFC') === just ? 0 : byNumber(option, typed)?.whole ? 1 : 2;
+    fits.sort((a, b) => place(a) - place(b));
   }
   const done = !completion.values && fits.length === 1 && fits[0].insert === completion.typed;
   return done

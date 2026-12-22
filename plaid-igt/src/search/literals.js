@@ -37,6 +37,17 @@ const PLAIN_NAME = /^[\p{L}_][\p{L}\p{M}\p{N}_]*$/u;
 /** The names a pattern keeps for itself inside brackets. */
 export const BUILT_IN_FIELDS = Object.freeze(['form', 'entry']);
 
+/** Whether a field in a pattern ({ name, quoted }) is the pattern's own
+ * `entry`. */
+export const isEntryField = ({ name, quoted }) => !quoted && name.toLowerCase() === 'entry';
+
+/** The tests that name one entry: its spelling, to read, and its id. `field` is
+ * `entry` as the pattern has it. */
+export const entryTests = ({ form, id }, field = 'entry') => [
+  `${field}=${quote(form)}`,
+  `${field}.id=${quote(id)}`,
+];
+
 /**
  * A project's field name as it stands in a pattern: bare when it is a plain
  * word, else in backticks. A field the project itself named "form" or

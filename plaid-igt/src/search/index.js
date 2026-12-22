@@ -17,5 +17,7 @@ export {
 } from './simple.js';
 export { targetChoices } from './targets.js';
 export { countByKeys, countResults, findResults, findTargets } from './run.js';
-export { completionAt, narrowed, valueOption } from './complete.js';
+export { accepted, completionAt, narrowed, valueOption } from './complete.js';
+export { entryIdsIn } from './entries.js';
+export { valueMatches } from './values.js';
 export { refinePattern } from './refine.js';

@@ -3,22 +3,25 @@ import { formPattern, joinsFor, settledJoins } from '@/search/index.js';
 import { MATCH_TYPES } from './searchQueries.js';
 
 /** A form's rows as an address or a saved search keeps them, each place by its
- * id, or null for none. */
+ * id, or null for none. The entries are there when a row has one, '' for a row
+ * with none. */
 export const keptRows = (rows) =>
-  rows?.map(({ text, matchType, domain, join }, i) => ({
+  rows?.map(({ text, matchType, domain, join, entry }, i) => ({
     text,
     match: matchType,
     in: domain.id,
     ...(i ? { join } : {}),
+    ...(rows.some((row) => row.entry) ? { entry: entry ?? '' } : {}),
   })) ?? null;
 
 /** The rows kept so, or [] when they are none that can be read. */
 export const rowsOf = (kept, domains) => {
-  const rows = (kept ?? []).map(({ text, match, in: place, join }, i) => ({
+  const rows = (kept ?? []).map(({ text, match, in: place, join, entry }, i) => ({
     text,
     matchType: MATCH_TYPES.find((m) => m.id === match)?.id,
     domain: domains.find((d) => d.id === place),
     join: i ? join : null,
+    ...(entry ? { entry } : {}),
   }));
   const whole = rows.every(
     (row, i) => row.matchType && row.domain && (!i || joinsFor(rows, i).includes(row.join)),
@@ -28,13 +31,19 @@ export const rowsOf = (kept, domains) => {
 
 // An address keeps the rows as repeated keys, one value a row and the joins
 // from the second row on.
-const KEYS = ['text', 'match', 'in', 'join'];
+const KEYS = ['text', 'match', 'in', 'join', 'entry'];
 
 /** The rows an address holds, or [] when it holds none that can be read. */
 export const rowsIn = (params, domains) => {
-  const [texts, matches, places, joins] = KEYS.map((key) => params.getAll(key));
+  const [texts, matches, places, joins, entries] = KEYS.map((key) => params.getAll(key));
   return rowsOf(
-    texts.map((text, i) => ({ text, match: matches[i], in: places[i], join: joins[i - 1] })),
+    texts.map((text, i) => ({
+      text,
+      match: matches[i],
+      in: places[i],
+      join: joins[i - 1],
+      entry: entries[i],
+    })),
     domains,
   );
 };

@@ -207,3 +207,25 @@ it('writes nothing the language refuses', () => {
   for (const domain of places) grow([row('a"/\\', 'exact', domain, null)], 2);
   expect(written).toBeGreaterThan(500);
 });
+
+describe('a row for one entry of several spelled alike', () => {
+  const domain = { id: 'lexicon', kind: 'lexicon', units: ['w', 'm'] };
+  const one = { text: 'ka', matchType: 'exact', domain, entry: 'E1' };
+  const test = 'entry="ka" & entry.id="E1"';
+  it('is written with the id of the entry', () => {
+    expect(formPattern([one])).toBe(`( w[${test}] | m[${test}] )`);
+    expect(formPattern([one], { values: true })).toBe(
+      `( w[${test}]@a | m[${test}]@a ) count by a.entry`,
+    );
+    const inWords = { ...one, domain: { ...domain, units: ['w'] } };
+    expect(formPattern([inWords, { ...one, join: 'without' }])).toBe(
+      `s{ w[${test}], !w[${test}], !m[${test}] }`,
+    );
+    expect(formOf(formPattern([one]), [one])).toEqual({ rows: [one], values: false });
+  });
+  it('is one for the text alone in any other way to match', () => {
+    expect(formPattern([{ ...one, matchType: 'contains' }])).toBe(
+      '( w[entry=/ka/i] | m[entry=/ka/i] )',
+    );
+  });
+});

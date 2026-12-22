@@ -2,8 +2,8 @@
 // the pattern box offers after `=`. One query a field, or one for the names of
 // the documents.
 
-import { readVocabulary } from '@/domain/vocabCache';
 import { compileSearch, countByKeys } from '@/search/index.js';
+import { readEntryNames } from './entryNames.js';
 
 /** The most documents or groups core answers with. */
 const ROW_CAP = 100000;
@@ -21,29 +21,56 @@ const documentsHolding = async (client, target, field) => {
   return results;
 };
 
-const unitsHolding = async (client, project, target, { unit, field }) => {
+// The rows of an `entry` field are counted by id, or by form when `spelled`.
+const unitsHolding = async (client, target, { unit, field }, spelled = false) => {
   const plan = compileSearch(`${unit}[${field}]@a count by a.${field}`, target, {
     limits: await client.server.limits(),
   });
-  const { rows } = await countByKeys(client, plan);
-  if (field !== 'entry') return rows.map((r) => [r.values[0], r.count]);
-  // An entry is counted by its id and asked for by its form.
-  const vocabs = await Promise.all((project.vocabs || []).map((v) => readVocabulary(client, v.id)));
-  const forms = new Map(vocabs.flatMap((v) => (v.items || []).map((i) => [String(i.id), i.form])));
-  return rows.map((r) => [forms.get(r.values[0]), r.count]);
+  const { rows } = await countByKeys(client, plan, { spelled });
+  return rows.map((r) => [r.values[0], r.count]);
 };
 
-/** [{ value, count }] for the `values` of a completion (src/search/complete.js),
- * or for a list of them, added together. */
-export async function readValues(client, project, target, values) {
-  const read = (one) =>
-    'document' in one
-      ? documentsHolding(client, target, one.document)
-      : unitsHolding(client, project, target, one);
-  const rows = (await Promise.all([values].flat().map(read))).flat();
+// [[value, n]] with the counts of a value added together, most first.
+const added = (rows) => {
   const counts = new Map();
   for (const [value, n] of rows) if (value) counts.set(value, (counts.get(value) ?? 0) + n);
   return [...counts]
     .map(([value, count]) => ({ value: String(value), count }))
     .sort((a, b) => b.count - a.count || (a.value < b.value ? -1 : 1));
+};
+
+/** The options of an `entry` field: each spelling and, after one that several
+ * entries share, those of them that are linked, each with `entry`
+ * (readEntryNames). `spelled` and `byId` are added()'s. A spelling is counted
+ * by itself, since a word linked to two entries spelled alike is one word. */
+const bySpelling = (spelled, byId, names) => {
+  const key = (form) => form.normalize('NFC');
+  const sharing = new Map();
+  for (const { value: id, count } of byId) {
+    const entry = names.get(id);
+    if (!entry?.shared) continue;
+    const alike = sharing.get(key(entry.form)) ?? [];
+    sharing.set(key(entry.form), [...alike, { value: entry.form, count, entry }]);
+  }
+  return spelled.flatMap((option) => [option, ...(sharing.get(key(option.value)) ?? [])]);
+};
+
+/** [{ value, count, entry? }], most first, for the `values` of a completion
+ * (src/search/complete.js), or for a list of them, added together. */
+export async function readValues(client, project, target, values) {
+  const fields = [values].flat();
+  const rowsOf = async (read) => added((await Promise.all(fields.map(read))).flat());
+  if (fields.every((one) => one.field === 'entry')) {
+    const [spelled, byId, names] = await Promise.all([
+      rowsOf((one) => unitsHolding(client, target, one, true)),
+      rowsOf((one) => unitsHolding(client, target, one)),
+      readEntryNames(client, project),
+    ]);
+    return bySpelling(spelled, byId, names);
+  }
+  return rowsOf((one) =>
+    'document' in one
+      ? documentsHolding(client, target, one.document)
+      : unitsHolding(client, target, one),
+  );
 }

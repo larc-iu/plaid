@@ -18,11 +18,73 @@ describe('narrowing a search to a row of its counts', () => {
     ['w[pos # "]\n]@a count by a.pos', ['v'], 'w[pos # "]\n & pos="v"]@a'],
     [
       '( w[entry=/k/]@a | m[entry=/k/]@a ) count by a.entry',
-      ['kai'],
-      '( w[entry=/k/ & entry="kai"]@a | m[entry=/k/ & entry="kai"]@a )',
+      [{ form: 'kai', id: 'E1' }],
+      '( w[entry=/k/ & entry="kai" & entry.id="E1"]@a | m[entry=/k/ & entry="kai" & entry.id="E1"]@a )',
+    ],
+    [
+      'm[]@a m[]@b count by a.Entry, b.form',
+      [{ form: 'say "ka"', id: 'E1' }, 'x'],
+      'm[Entry="say \\"ka\\"" & Entry.id="E1"]@a m[form="x"]@b',
+    ],
+    [
+      '( w[entry="ka"]@a | m[entry="a" | entry="ka"]@a ) count by a.entry',
+      [{ form: 'ka', id: 'E1' }],
+      '( w[entry="ka" & entry.id="E1"]@a | m[(entry="a" | entry="ka") & entry="ka" & entry.id="E1"]@a )',
     ],
     ['w[form="𐤀"]@a w[]@b count by b.form', ['ש'], 'w[form="𐤀"]@a w[form="ש"]@b'],
   ];
+  // What the pattern asks for already is not written again.
+  cases.push(
+    ['m[form="x" & gloss="g"]@a count by a.form', ['x'], 'm[form="x" & gloss="g"]@a'],
+    [
+      'm[entry="ka" & entry.id="E1"]@a count by a.entry',
+      [{ form: 'ka', id: 'E1' }],
+      'm[entry="ka" & entry.id="E1"]@a',
+    ],
+    [
+      'm[!entry="ka" & form!="x"]@a count by a.entry, a.form',
+      [{ form: 'ka', id: 'E1' }, 'x'],
+      'm[!entry="ka" & form!="x" & entry="ka" & entry.id="E1" & form="x"]@a',
+    ],
+  );
+  // An id is written directly after its spelling, which it makes a label. Any
+  // other test the pattern has stays one.
+  cases.push(
+    [
+      'm[(Entry = # which\n "ka" & gloss="g")]@a count by a.entry, a.form',
+      [{ form: 'ka', id: 'E1' }, 'x'],
+      'm[(Entry = # which\n "ka" & entry.id="E1" & gloss="g") & form="x"]@a',
+    ],
+    [
+      'w[entry="ka" & entry.id="E1"]@a count by a.entry',
+      [{ form: 'ka', id: 'E2' }],
+      'w[entry="ka" & entry.id="E1" & entry="ka" & entry.id="E2"]@a',
+    ],
+    [
+      'w[entry="ka" & entry.id!="E1"]@a count by a.entry',
+      [{ form: 'ka', id: 'E2' }],
+      'w[entry="ka" & entry.id="E2" & entry.id!="E1"]@a',
+    ],
+    [
+      'w[entry="ba"]@a count by a.entry',
+      [{ form: 'ka', id: 'E1' }],
+      'w[entry="ba" & entry="ka" & entry.id="E1"]@a',
+    ],
+    [
+      'let K = "ka" m[entry=K]@a count by a.entry',
+      [{ form: 'ka', id: 'E1' }],
+      'let K = "ka" m[entry=K & entry.id="E1"]@a',
+    ],
+    ['m[entry.id="E1"]@a count by a.entry', [{ form: 'ka', id: 'E1' }], 'm[entry.id="E1"]@a'],
+    ['m[`entry`="ka"]@a count by a.`entry`', ['ka'], 'm[`entry`="ka"]@a'],
+    [
+      'm[`entry`="ka"]@a count by a.entry',
+      [{ form: 'ka', id: 'E1' }],
+      'm[`entry`="ka" & entry="ka" & entry.id="E1"]@a',
+    ],
+    ['m[form="x" | gloss="g"]@a count by a.form', ['x'], 'm[(form="x" | gloss="g") & form="x"]@a'],
+    ['m[form=/x/]@a count by a.form', ['x'], 'm[form=/x/ & form="x"]@a'],
+  );
   it.each(cases)('%s', (src, values, out) => expect(refinePattern(src, values)).toBe(out));
 
   it('leaves a pattern it cannot narrow', () => {

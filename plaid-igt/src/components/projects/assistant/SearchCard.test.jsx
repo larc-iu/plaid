@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
+import { AuthContext } from '@ui/contexts/useAuth.js';
 import { renderComponent, byText } from '@ui/test/renderComponent.jsx';
 import { SearchCard } from './SearchCard.jsx';
 
@@ -42,6 +43,27 @@ describe('a search the assistant wrote', () => {
     expect(byText(v.container, 'a', 'Open in Search').getAttribute('href')).toContain(
       '/projects/p2?',
     );
+  });
+
+  it('names the entry an id in the pattern stands for, as it is now', async () => {
+    const items = ['e2', 'e1'].map((id, i) => ({
+      id,
+      form: 'ka',
+      metadata: { homograph: i + 1 },
+    }));
+    const client = {
+      projects: { get: async (id) => ({ id, vocabs: [{ id: 'V' }] }) },
+      vocabLayers: { get: async (id) => ({ id, name: 'Lexicon', items }) },
+    };
+    const v = await renderComponent(
+      <AuthContext.Provider value={{ client }}>
+        <MemoryRouter>
+          <SearchCard card={card({ project: 'p9', pattern: 'm[entry="ka" & entry.id="e1"]' })} />
+        </MemoryRouter>
+      </AuthContext.Provider>,
+    );
+    await v.step(() => new Promise((r) => setTimeout(r, 0)));
+    expect(v.container.querySelector('[data-pattern-entries]').textContent).toBe('Entry: ka2');
   });
 
   it('is drawn outside the app, as an exported conversation draws it', async () => {

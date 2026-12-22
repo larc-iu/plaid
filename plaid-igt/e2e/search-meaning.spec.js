@@ -23,7 +23,7 @@ let limits;
 test.beforeAll(async () => {
   client = makeClient();
   corpus = await createSearchCorpus(client, { name: `search meaning ${Date.now()}` });
-  corpus.target = searchTarget(corpus.project);
+  corpus.target = { ...searchTarget(corpus.project), entries: corpus.entries };
   limits = await client.server.limits();
 });
 test.afterAll(async () => {
@@ -80,6 +80,30 @@ test('patterns written at random find what a reading by hand finds', async () =>
     if (got.total) found += 1;
   }
   expect(found).toBeGreaterThan(75);
+});
+
+// More of the same, where many tests name an entry by its id. Two of the four
+// are spelled ka.
+test('patterns that name entries by id find what a reading by hand finds', async () => {
+  test.setTimeout(240_000);
+  let found = 0;
+  const patterns = randomPatterns(seeded(23), 400, corpus.entries).filter((p) =>
+    p.includes('entry.id'),
+  );
+  expect(patterns.length).toBeGreaterThan(80);
+  for (const pattern of patterns) {
+    let got;
+    try {
+      got = await answer(pattern);
+    } catch (err) {
+      if (err.name !== 'SearchPatternError') throw new Error(pattern, { cause: err });
+      expect(err.message, pattern).toMatch(/combine in too many ways|too large to run/);
+      continue;
+    }
+    expect(got, pattern).toEqual(byHand(pattern));
+    if (got.total) found += 1;
+  }
+  expect(found).toBeGreaterThan(30);
 });
 
 // Core's plain count counts a match once for each way its alternatives and
