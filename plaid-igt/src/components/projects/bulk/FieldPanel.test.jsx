@@ -147,6 +147,19 @@ describe('Replace in a field', () => {
     await unmount();
   });
 
+  it('takes a preview off the screen when the pattern after it cannot be read', async () => {
+    const at = setUp({ results: [['doc-1', 'w-1']] });
+    const { container, unmount } = await mount(at, { q: 'w[]' });
+    await choose(container, 'Clear the value');
+    await click(previewButton(container));
+    await vi.waitFor(() => expect(container.textContent).toContain('Apply 1 change'));
+    await type(box(container), 'w[');
+    await click(previewButton(container));
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(container.textContent).not.toContain('Apply 1 change');
+    await unmount();
+  });
+
   it('shows a field the project lacks as an error in the pattern', async () => {
     const at = setUp();
     const { container, unmount } = await mount(at, { q: 'm[Case="the"]', in: 'span:msl-0' });

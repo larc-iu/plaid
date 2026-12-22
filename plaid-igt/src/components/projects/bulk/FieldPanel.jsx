@@ -210,6 +210,7 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
     if (!ready) return;
     if (choices.error) {
       setPatternError(choices.error);
+      r.setPlan(null);
       return;
     }
     setPatternError(null);
