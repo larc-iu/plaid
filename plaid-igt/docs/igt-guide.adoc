@@ -1359,6 +1359,9 @@ It says so when its search no longer finds it, and when the sentence no longer e
 == Argument
 
 **Add argument** opens the editor guidelines are written in.
+A handle in braces, `+{q1}+`, stands for the count of that search, and is replaced by the number while reading and in a copy.
+Any search of the note can be named.
+A handle whose search was deleted or has no count stays as typed, in red, and is listed before a copy.
 
 == Loose evidence
 
