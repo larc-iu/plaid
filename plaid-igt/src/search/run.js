@@ -26,6 +26,21 @@ export async function findResults(client, plan, documentIds) {
   return { byDoc, truncated: Boolean(truncated) };
 }
 
+/** What else the pattern matched in `documentIds` (a plan's marks()), as
+ * { shows, tokens }: a map from token id to its place in `shows`. A token of
+ * several places has the first. */
+export async function findMarks(client, plan, documentIds) {
+  const { shows, queries } = plan.marks();
+  const answers = await Promise.all(
+    documentIds.length ? queries(documentIds).map((q) => client.query(q)) : [],
+  );
+  const tokens = new Map();
+  answers.forEach(({ results }, place) => {
+    for (const [, id] of results) if (!tokens.has(String(id))) tokens.set(String(id), place);
+  });
+  return { shows, tokens };
+}
+
 /**
  * What a plan for a change is to change: { byDoc, truncated }, `byDoc` a map
  * from document id to the ids of its matched tokens, each once. `truncated`

@@ -7,6 +7,7 @@ import {
   compileSearch,
   countByKeys,
   countResults,
+  findMarks,
   findResults,
   searchTarget,
 } from '../src/search/index.js';
@@ -32,13 +33,11 @@ test.afterAll(async () => {
 
 const answer = async (pattern, { target, documents } = corpus) => {
   const plan = compileSearch(pattern, target, { limits });
-  const [counts, found] = await Promise.all([
+  const documentIds = documents.map((d) => d.id);
+  const [counts, found, marks] = await Promise.all([
     countResults(client, plan),
-    findResults(
-      client,
-      plan,
-      documents.map((d) => d.id),
-    ),
+    findResults(client, plan, documentIds),
+    findMarks(client, plan, documentIds),
   ]);
   const rows = plan.kind === 'values' ? (await countByKeys(client, plan)).rows : null;
   const ids = [...found.byDoc.values()].flat().map((r) => r.join(' '));
@@ -47,6 +46,8 @@ const answer = async (pattern, { target, documents } = corpus) => {
     sentences: counts.sentences,
     byDoc: Object.fromEntries(counts.byDoc),
     results: [...new Set(ids)].sort(),
+    // Every token marked in the hits.
+    matched: [...new Set([...ids.flatMap((r) => r.split(' ')), ...marks.tokens.keys()])].sort(),
     rows: rows && rows.map((r) => [r.values.map((v) => v.id ?? v), r.count]).sort(),
   };
 };
@@ -59,6 +60,7 @@ const byHand = (pattern) => {
     sentences: ofSentences ? null : read.sentences,
     byDoc: Object.fromEntries(read.byDoc),
     results: [...read.results].sort(),
+    matched: [...read.matched].sort(),
     rows: tree.output?.keys.length ? read.rows.sort() : null,
   };
 };
@@ -98,6 +100,14 @@ for (const pattern of [
   '( w[]@a | m[]@a ) count by a.form',
   'w{ m[]{2}@a } count by a.form',
   's{ w[]{2}@a } where a.form = a.form',
+  // What is marked: later copies, a run, one that may be absent, and items in
+  // items, but nothing between two items with `..`.
+  's{ m[gloss="-NEG"], w[form=/k/], !m[gloss="dog"] }',
+  's{ w[form]{ m[gloss] m[] } }',
+  'w[form=/a/] w[form=/k/]+',
+  's{ w[form=/a/] w[form=/k/]* .. w[form]? w[`Part of Speech`] }',
+  '( s{ w[`Part of Speech`="v"] } | s{ m[gloss="-PST"] } )',
+  's{ m[]@a, m[]@b } where a.gloss != b.gloss',
 ]) {
   test(`counts each outermost thing once: ${pattern}`, async () => {
     const got = await answer(pattern);

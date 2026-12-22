@@ -17,6 +17,7 @@ import {
   compileSearch,
   countByKeys,
   countResults,
+  findMarks,
   findResults,
   searchTarget,
 } from '@/search/index.js';
@@ -28,6 +29,8 @@ const MAX_DOCS = 12;
 const MAX_ROWS = 200;
 /** The most hits of one document that are shown. */
 const MAX_DOC_HITS = 500;
+/** How long found hits wait for the marks on them, in ms. */
+const MARKS_WAIT = 1500;
 
 const LEVEL = { s: 'sentence', w: 'word', m: 'morpheme' };
 
@@ -53,20 +56,32 @@ const matched = (results) => {
 
 const FORM = { form: true, fields: [] };
 
+/** The places of a plan in reading order, results and then marks (findMarks),
+ * and what each found: { shows, results, others }, two maps from token id to
+ * its place in `shows`. */
+const foundIn = (plan, results, marks) => ({
+  shows: [...plan.shows, ...(marks?.shows ?? [])],
+  results: matched(results),
+  others: new Map([...(marks?.tokens ?? [])].map(([id, k]) => [id, k + plan.shows.length])),
+});
+
 /**
  * A row for each sentence of a document that holds a hit: its text with the
  * matched words marked, a note for each matched token of what the pattern
- * asked of it, and the translation. `places` is matched()'s, and the first
- * MAX_DOC_HITS tokens in reading order are taken.
+ * asked of it, and the translation. `matched` is every matched token of the
+ * sentence, itself included, in reading order: [{ id, unit }].
+ *
+ * `found` is foundIn()'s. The first MAX_DOC_HITS results in reading order are
+ * taken, and what else the pattern matched in their sentences.
  */
-function hitRows(doc, plan, places) {
+function hitRows(doc, found) {
   const translations = translationFieldsOf(doc.layerInfo.spanLayers?.sentence);
   let left = MAX_DOC_HITS;
   const shownFor = (entity, unit) => {
-    const place = places.get(entity.id);
-    if (place === undefined || left === 0) return null;
-    left -= 1;
-    return plan.shows[place][unit] ?? FORM;
+    const isResult = left > 0 && found.results.has(entity.id);
+    if (isResult) left -= 1;
+    const place = isResult ? found.results.get(entity.id) : found.others.get(entity.id);
+    return place === undefined ? null : { isResult, ...(found.shows[place][unit] ?? FORM) };
   };
   // A field's name and its value, the value reading in its own direction.
   const valuesOf = (entity, fields) =>
@@ -79,25 +94,29 @@ function hitRows(doc, plan, places) {
   return (doc.sentences || []).flatMap((s, sentenceIndex) => {
     const marks = [];
     const notes = [];
+    const tokens = [];
     let hit = false;
+    const take = (entity, unit) => {
+      const shown = shownFor(entity, unit);
+      if (!shown) return null;
+      hit ||= shown.isResult;
+      tokens.push({ id: entity.id, unit });
+      return shown;
+    };
     const mark = (word) => {
-      hit = true;
       if (marks.at(-1)?.begin !== word.begin) marks.push({ begin: word.begin, end: word.end });
     };
     const note = (parts) => parts.length && notes.push(joined(parts));
-    const ofSentence = shownFor(s, 's');
-    if (ofSentence) {
-      hit = true;
-      note(valuesOf(s, ofSentence.fields));
-    }
+    const ofSentence = take(s, 's');
+    if (ofSentence) note(valuesOf(s, ofSentence.fields));
     for (const word of s.tokens || []) {
-      const ofWord = shownFor(word, 'w');
+      const ofWord = take(word, 'w');
       if (ofWord) {
         mark(word);
         note(valuesOf(word, ofWord.fields));
       }
       for (const m of word.morphemes || []) {
-        const ofMorpheme = shownFor(m, 'm');
+        const ofMorpheme = take(m, 'm');
         if (!ofMorpheme) continue;
         mark(word);
         const form = { isolate: [morphFormOf(m)] };
@@ -115,7 +134,8 @@ function hitRows(doc, plan, places) {
         sentenceIndex,
         text: cpSlice(doc.body || '', s.begin, s.end),
         marks: marks.map((m) => ({ begin: m.begin - s.begin, end: m.end - s.begin })),
-        // Where the first hit is, for the editor to put the caret.
+        matched: tokens,
+        // Where the first marked word is, for the editor to put the caret.
         hitBegin: marks.length ? marks[0].begin : null,
         notes,
         translation: (field && s.annotations[field].value) || '',
@@ -125,11 +145,11 @@ function hitRows(doc, plan, places) {
 }
 
 // The layers a row reads: the text, its sentences and words, the morphemes
-// when a hit is one, and the span layers given.
-const layersFor = (project, layerInfo, plan, spans) => {
+// when one of the `units` is, and the span layers given.
+const layersFor = (project, layerInfo, units, spans) => {
   const ids = readLayerIds(project, { spans });
   const morphemes = layerInfo?.morphemeTokenLayer?.id;
-  return ids && !plan.units.includes('m') && morphemes ? ids.filter((id) => id !== morphemes) : ids;
+  return ids && !units.includes('m') && morphemes ? ids.filter((id) => id !== morphemes) : ids;
 };
 const openDocument = async (client, project, docId, layers) =>
   new IgtDocument({
@@ -146,36 +166,53 @@ const openDocument = async (client, project, docId, layers) =>
  *     groups: [{ docId, docName, docHits, capped, rows }],
  *     remainingHits, remainingDocs }
  *
- * `capped` is a document with more hits than its rows show. */
+ * `capped` is a document with more hits than its rows show. The rows are
+ * hitRows(). Where the marks on the hits take longer than the hits, the answer
+ * has `marked` too, a promise of `groups` with them. */
 async function runHits(client, project, layerInfo, plan, counts) {
   const toLoad = counts.byDoc.slice(0, MAX_DOCS);
   const ids = toLoad.map(([id]) => id);
+  const { shows } = plan.marks();
   const spans = [
     ...levelLayers(layerInfo, 'sentence').map((l) => l.id),
-    ...plan.shows.flatMap((byUnit) =>
+    ...[...plan.shows, ...shows].flatMap((byUnit) =>
       Object.values(byUnit).flatMap((shown) => shown.fields.map((f) => f.id)),
     ),
   ];
-  const layers = layersFor(project, layerInfo, plan, [...new Set(spans)]);
+  const units = [...plan.units, ...shows.flatMap((byUnit) => Object.keys(byUnit))];
+  const layers = layersFor(project, layerInfo, units, [...new Set(spans)]);
+  // Hits with no marks on them are still hits.
+  const marking = findMarks(client, plan, ids).catch((err) => {
+    console.error('Reading the matched words failed:', err);
+    return null;
+  });
   const [found, docs] = await Promise.all([
     ids.length ? findResults(client, plan, ids) : { byDoc: new Map() },
     Promise.all(ids.map((id) => openDocument(client, project, id, layers))),
   ]);
-  const groups = docs.map((doc, i) => {
-    const [docId, docHits] = toLoad[i];
-    const places = matched(found.byDoc.get(docId));
-    return {
-      docId,
-      docName: doc.document?.name || '(untitled)',
-      docHits,
-      capped: places.size > MAX_DOC_HITS || found.byDoc.get(docId).length < docHits,
-      rows: hitRows(doc, plan, places),
-    };
+  const groupsWith = (marks) =>
+    docs.map((doc, i) => {
+      const [docId, docHits] = toLoad[i];
+      const inDoc = foundIn(plan, found.byDoc.get(docId), marks);
+      return {
+        docId,
+        docName: doc.document?.name || '(untitled)',
+        docHits,
+        capped: inDoc.results.size > MAX_DOC_HITS || found.byDoc.get(docId).length < docHits,
+        rows: hitRows(doc, inDoc),
+      };
+    });
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(resolve, MARKS_WAIT, 'late');
   });
+  const marks = await Promise.race([marking, late]);
+  clearTimeout(timer);
   return {
     ...counted(counts),
     mode: 'hits',
-    groups,
+    groups: groupsWith(marks === 'late' ? null : marks),
+    ...(marks === 'late' && { marked: marking.then(groupsWith) }),
     remainingHits: counts.total - toLoad.reduce((n, [, k]) => n + k, 0),
     remainingDocs: counts.byDoc.length - toLoad.length,
   };
@@ -282,7 +319,7 @@ export async function downloadPattern(client, project, layerInfo, pattern, { onP
   const docIds = byDoc.map(([id]) => id);
   const found = docIds.length ? await findResults(client, plan, docIds) : null;
   const spans = [...levelLayers(layerInfo, level), ...levelLayers(layerInfo, 'sentence')];
-  const layers = layersFor(project, layerInfo, plan, [...new Set(spans.map((l) => l.id))]);
+  const layers = layersFor(project, layerInfo, plan.units, [...new Set(spans.map((l) => l.id))]);
   const translation = level !== 'sentence' && hasTranslation(layerInfo);
   const perDoc = await readAll(
     docIds,

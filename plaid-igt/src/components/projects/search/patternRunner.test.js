@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { labelText } from '@ui/lib/bidi.js';
 import { buildRawDoc } from '@/domain/test-helpers.js';
 import { getIgtLayerInfo } from '@/domain/layerInfo.js';
@@ -35,16 +35,22 @@ const project = { id: 'proj-1', vocabs: [], textLayers: rawDoc('x').textLayers }
 const layerInfo = getIgtLayerInfo(project);
 
 // `counts` is { docId: n } as the count by document answers it, `sentences`
-// how many they are in, and `ids(docId)` the results found in a document.
-const client = ({ counts, sentences = 1, ids = () => [['w-2']], groups = [] }) => {
-  const asked = { reads: [], layers: [], finds: 0 };
+// how many they are in, `ids(docId)` the results found in a document, and
+// `marks` what each further item of the pattern matched there, or a promise.
+const client = ({ counts, sentences = 1, ids = () => [['w-2']], groups = [], marks = [] }) => {
+  const asked = { reads: [], layers: [], finds: 0, marks: 0 };
   return {
     asked,
     server: { limits: async () => ({}) },
     query: async (q) => {
       if (q.find) {
-        asked.finds += 1;
         const docs = q.where.at(-1)[2].doc;
+        if (!q.find[1].startsWith('?r')) {
+          asked.marks += 1;
+          const tokens = await marks[asked.marks - 1];
+          return { results: docs.flatMap((d) => tokens.map((id) => [d, id])) };
+        }
+        asked.finds += 1;
         return { results: docs.flatMap((d) => ids(d).map((r) => [d, ...r])) };
       }
       if (!q.return.group.length) return { results: [[sentences]] };
@@ -103,6 +109,62 @@ describe('the hits of a pattern', () => {
       ['w-1', 'w-3'],
     ]);
     expect(row.marks).toEqual(['the', 'cat', 'sat']);
+  });
+
+  // A sentence is found whole. The words are what was looked for in it.
+  it('mark what the items inside a sentence matched', async () => {
+    const found = { counts: { d1: 1 }, ids: () => [['s-1']] };
+    const rowFor = async (pattern, marks) => {
+      const { groups } = await run(client({ ...found, marks }), pattern);
+      const [row] = groups[0].rows;
+      return [row.marks.map((m) => row.text.slice(m.begin, m.end)), row.notes.map(labelText), row];
+    };
+    const [marked, notes, row] = await rowFor('s{ m[Gloss="chat"], w[POS="D"] }', [
+      ['m-2'],
+      ['w-1'],
+    ]);
+    expect(marked).toEqual(['the', 'cat']);
+    expect(notes).toEqual(['POS: D', 'cat · Gloss: chat']);
+    expect(row.hitBegin).toBe(0);
+    expect(row.matched).toEqual([
+      { id: 's-1', unit: 's' },
+      { id: 'w-1', unit: 'w' },
+      { id: 'm-2', unit: 'm' },
+    ]);
+    // An absent item is asked for nowhere, so this client has no answer to give.
+    expect((await rowFor('s{ w[POS="D"], !w[POS="V"] }', [['w-1']]))[0]).toEqual(['the']);
+    expect((await rowFor('s[Translation=/chat/]', []))[0]).toEqual([]);
+  });
+
+  it('mark nothing in a sentence that is no hit', async () => {
+    const c = client({ counts: { d1: 1 }, ids: () => [], marks: [['w-1']] });
+    expect((await run(c, 's{ w[] }')).groups[0].rows).toEqual([]);
+  });
+
+  it('read the morphemes when only an item inside is one', async () => {
+    const c = client({ counts: { d1: 1 }, ids: () => [['s-1']], marks: [['m-2']] });
+    await run(c, 's{ m[Gloss="chat"] }');
+    expect(c.asked.layers[0]).toEqual(expect.arrayContaining(['morphL', 'msl-0']));
+  });
+
+  it('are shown before marks that take long, and without marks that fail', async () => {
+    let answer;
+    const slow = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const found = { counts: { d1: 1 }, ids: () => [['s-1']] };
+    const result = await run(client({ ...found, marks: [slow] }), 's{ w[POS="D"] }');
+    expect(result.groups[0].rows[0].marks).toEqual([]);
+    answer(['w-1']);
+    expect((await result.marked)[0].rows[0].marks).toEqual([{ begin: 0, end: 3 }]);
+
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failed = Promise.reject(new Error('timeout'));
+    const without = await run(client({ ...found, marks: [failed] }), 's{ w[POS="D"] }');
+    expect(without.groups[0].rows[0].marks).toEqual([]);
+    expect(without.marked).toBeUndefined();
+    expect(logged).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
   });
 
   it('are read in twelve documents at most, the ones with most hits, with one query', async () => {

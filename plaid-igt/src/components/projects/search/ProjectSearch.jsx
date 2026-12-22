@@ -152,7 +152,11 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
     );
     try {
       const found = await runPattern(client, project, layerInfo, source);
-      if (latest.current === mine) setResult({ ...found, places: rows && countedPlaces(rows) });
+      if (latest.current !== mine) return;
+      setResult({ ...found, places: rows && countedPlaces(rows) });
+      found.marked?.then((groups) => {
+        if (latest.current === mine) setResult((shown) => shown && { ...shown, groups });
+      });
     } catch (err) {
       if (latest.current !== mine) return;
       // The box and the URL now say this pattern, so the last one's hits go.

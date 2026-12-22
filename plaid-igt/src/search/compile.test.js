@@ -62,3 +62,32 @@ describe('a pattern too large for the server', () => {
       expect(compile(pattern).where.length).toBeGreaterThan(0);
   });
 });
+
+// What a hit's words are marked by. The results themselves are never asked for
+// again, so a pattern that is nothing else asks nothing.
+describe('the marks', () => {
+  const withMorphemes = conformance.projects[0].project;
+  const marks = (pattern) => compileSearch(pattern, withMorphemes).marks();
+  it.each([
+    ['m[gloss="a"]', []],
+    ['w[] .. w[pos]', []],
+    ['s[translation]', []],
+    ['s{ !m[gloss="a"] }', []],
+    ['s{ !( w[pos] w[pos] ) }', []],
+    ['s{ m[gloss="a"], w[pos], !w[form] }', ['m', 'w']],
+    ['s{ w[pos]{ m[gloss] } }', ['w', 'm']],
+    ['w[pos] w[form]? w[pos]', ['w']],
+    // One copy of `w[pos]` is a result, and the rest are its run.
+    ['w[form] w[pos]+', ['w']],
+    ['w[pos]+', []],
+    ['s{ m[]@a, m[]@b } where a.form = b.form', ['m', 'm']],
+    ['( s{ w[pos] } | s{ m[gloss] } )', ['w', 'm']],
+  ])('%s', (pattern, units) => {
+    const { shows, queries } = marks(pattern);
+    expect(shows.map((byUnit) => Object.keys(byUnit)[0])).toEqual(units);
+    for (const q of queries(['d1'])) {
+      expect(q.find).toHaveLength(2);
+      expect(q.where.at(-1)).toEqual(['token', '?r1', { doc: ['d1'] }]);
+    }
+  });
+});
