@@ -163,7 +163,8 @@ export const PatternHelp = ({
   };
   const closeSaved = () => {
     setOpen(null);
-    savedToggle.current.focus();
+    // Gone with the last saved search.
+    savedToggle.current?.focus();
   };
   const examples = useMemo(() => {
     const first = (scope) => {

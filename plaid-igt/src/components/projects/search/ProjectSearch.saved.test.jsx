@@ -289,6 +289,34 @@ describe('the list of saved searches', () => {
     await settle(view);
     expect(held.size).toBe(0);
     expect(one('button', /^Saved searches$/)).toBeUndefined();
+    // The keyboard goes to the search itself.
+    expect(document.activeElement).toBe(view.container.querySelector('input'));
+    await view.unmount();
+  });
+
+  it('is filtered by name or pattern once it is long', async () => {
+    const many = (n) =>
+      Array.from({ length: n }, (_, i) => ({
+        ...KA,
+        id: `k${i}`,
+        name: `Search ${i}`,
+        pattern: `w[form="x${i}"]`,
+      }));
+    const short = await mount(fakeUserData(holding(...many(7))).client);
+    await press(short, /^Saved searches$/);
+    const box = (view) =>
+      view.container.querySelector('input[placeholder="Search saved searches…"]');
+    expect(box(short)).toBeNull();
+    await short.unmount();
+    const view = await mount(fakeUserData(holding(...many(10))).client);
+    await press(view, /^Saved searches$/);
+    expect(rows()).toHaveLength(10);
+    await type(view, box(view), 'search 3');
+    expect(rows().map((r) => r.textContent)).toEqual(['Search 3']);
+    await type(view, box(view), 'X4');
+    expect(rows()).toHaveLength(1);
+    await type(view, box(view), 'zz');
+    expect(view.container.textContent).toContain('No saved searches match.');
     await view.unmount();
   });
 
