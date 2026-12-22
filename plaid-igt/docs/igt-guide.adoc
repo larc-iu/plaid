@@ -1206,6 +1206,7 @@ Some changes are skipped:
 * A place that changed after the preview. The message after **Apply** says how many. In **Replace in a field**, this is any match whose sentence reads differently where the pattern looks.
 
 A long preview is paged, and a document's heading ticks every match in that document.
+Editing the form drops the preview, and **Apply** needs a new one.
 When **Apply** stops partway, the message says what was written, and **Apply** again writes the rest.
 
 Respelling a lexicon entry and merging entries need a maintainer of the project the entry's vocabulary belongs to.
@@ -1250,7 +1251,6 @@ There are three changes:
 **Preview** runs the pattern and lists each value now and after.
 **Apply** writes the ticked ones and does not search again, so nothing outside the preview changes.
 A match that keeps its value is counted and not listed, and so is a morpheme on an ignored token.
-Editing the pattern or the change drops the preview, and **Apply** needs a new one.
 A value outside a closed tagset is marked with the reason and cannot be ticked.
 A pattern with over 100,000 matches is refused, and has to be narrowed.
 
