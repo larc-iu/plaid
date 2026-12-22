@@ -148,9 +148,26 @@
     (testing "one that some alternative does not bind is null there, and a null is not counted"
       (is (= [[4]] (rows (shape ["count" "?m"]))))
       (is (= [[4]] (rows (shape ["count" "?w" "?m"]))) "nor is a tuple with a null in it"))
-    (testing "it is padded as a group key is, so the plain count beside it counts its matches too"
-      (is (= [[6]] (rows (shape ["count"]))))
-      (is (= [[10 4]] (rows (shape ["count"] ["count" "?m"])))))
+    (testing "beside other aggregates it changes none of them"
+      (is (= [[6 6 21]] (rows (shape ["count"] ["count" "?w"] ["sum" "?w.begin"]))))
+      (is (= [[6 4 21 3.5 9]] (rows (shape ["count"] ["count" "?m"] ["sum" "?w.begin"] ["avg" "?w.begin"] ["max" "?w.begin"]))))
+      (is (= [[4 6 21 4]] (rows (shape ["count" "?m.begin" "?m"] ["count"] ["sum" "?w.begin"] ["count" "?w" "?s"])))
+          "whatever the order")
+      (is (= {0 [2 0 3] 3 [2 6 1] 6 [1 6 0] 9 [1 9 0]}
+             (into {} (map (fn [[b & more]] [b (vec more)]))
+                   (rows (assoc-in (shape ["count"] ["sum" "?w.begin"] ["count" "?m"]) ["return" "group"] ["?w.begin"]))))
+          "in each group")
+      (testing "nor does one that names a value each alternative binds on its own"
+        (let [q (fn [& aggs] {"where" [["or"
+                                        [["span" "?s" {"layer" gl "value" {"var" "?v"}}] ["covers" "?s" "?m"] ["within" "?m" "?w"]]
+                                        [["token" "?w" {"value" {"var" "?v"}}]]]
+                                       ["token" "?w" {"layer" word}]]
+                              "return" {"group" [] "aggregates" (vec aggs)}})]
+          (is (= [[6]] (rows (q ["count"]))))
+          (is (= [[6 5]] (rows (q ["count"] ["count" "?v"])))))))
+    (testing "a group key on such a variable does split the matches, named in a count too or not"
+      (let [by (fn [& aggs] (reduce + (map second (rows (assoc-in (apply shape aggs) ["return" "group"] ["?m"])))))]
+        (is (= 10 (by ["count"]) (by ["count"] ["count" "?m"]) (by ["count"] ["count" "?s"])))))
     (testing "another aggregate's source must still be bound in every alternative"
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"is not bound in every branch" (rows (shape ["max" "?m.begin"])))))))
 

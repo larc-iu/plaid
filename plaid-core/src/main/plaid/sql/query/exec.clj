@@ -463,9 +463,18 @@
   safe `__c_N` keys, and `:labels` of the plan are the human column names.
 
   The group keys end every sort, in the order of :group, so groups that tie
-  keep one order and a limit cuts the same rows on each run."
+  keep one order and a limit cuts the same rows on each run.
+
+  Where a named count splits one match into several rows (the plan's
+  :match-cols), every other aggregate reads the first row of each match alone."
   [hqs plan {ret :return :keys [order-by having]} limit]
-  (let [inner (if (= 1 (count hqs)) (first hqs) {:union hqs})
+  (let [rows (if (= 1 (count hqs)) (first hqs) {:union hqs})
+        match-cols (:match-cols plan)
+        inner (if-not match-cols
+                rows
+                {:select [:_m.* [[:over [[:row_number] (if (seq match-cols) {:partition-by match-cols} {})]] :__nth]]
+                 :from [[rows :_m]]})
+        per-match (fn [agg] (if match-cols [:filter agg {:where [:= :__nth [:inline 1]]}] agg))
         group-cols (:group-cols plan)
         ;; a key that depends only on another group key is read once per group
         ;; here, and does not take part in the grouping
@@ -475,9 +484,9 @@
         agg-selects (map-indexed
                      (fn [j {:keys [op cols]}]
                        [(cond
-                          (not= op :count) [op (first cols)]
+                          (not= op :count) (per-match [op (first cols)])
                           (seq cols) (distinct-tuples cols)
-                          :else :%count.*)
+                          :else (per-match :%count.*))
                         (keyword (str "__c_" j))])
                      (:aggs plan))
         read-kws (into (vec group-cols) (map second agg-selects))

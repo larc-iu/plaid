@@ -1334,7 +1334,8 @@
 
 (defn aggregate-plan
   "The aggregate plan compile-query attached as metadata (or nil): :group-cols,
-  :labels (every result column's) and per-aggregate {:op :cols}. exec builds the outer query."
+  :labels (every result column's), per-aggregate {:op :cols}, and :match-cols
+  (see `match-cols`). exec builds the outer query."
   [hq]
   (::aggregate (meta hq)))
 
@@ -1390,6 +1391,33 @@
                    [i (metadata-lookup st kind (col aggregate-alias (str "__g_" k)) res)])))))
           group-vars)))
 
+(defn- match-cols
+  "The projected columns that tell one match from another, or nil when every
+  projected row is a match of its own.
+
+  A named count must not change the aggregates beside it, but over `or`
+  alternatives the column it reads can split a match: a var only some of them
+  bind, or a value each of them binds on an entity of its own. So the matches
+  are told apart by the columns there would be without the named counts. nil
+  too when no aggregate beside them reads each match (`min` and `max` read the
+  same values from the split rows). `a-cols` and `e-cols` give each aggregate
+  source and each entity var its column, `g-cols` holds the group keys'."
+  [ret align padded g-cols a-cols e-cols]
+  (when (and (some? align)
+             (some (fn [[op & srcs]] (or (#{:sum :avg} op) (and (= :count op) (empty? srcs)))) (:aggregates ret)))
+    (let [{named true others false} (group-by (fn [[op & srcs]] (boolean (and (= :count op) (seq srcs)))) (:aggregates ret))
+          kept (set (mapcat rest others))
+          group-vars (set (clauses/aggregate-vars (assoc ret :aggregates [])))
+          own-var? (fn [v] (or (not (contains? padded v)) (contains? group-vars v)))
+          e-match (filterv (comp own-var? key) e-cols)
+          ;; a field of an entity that is in the match anyway splits nothing
+          of-match? (fn [src] (contains? (set (keys e-match)) (if (clauses/field-ref? src) (clauses/field-var src) src)))
+          extra (set (remove #(or (kept %) (of-match? %)) (mapcat rest named)))]
+      (when (or (seq extra) (not= (count e-match) (count e-cols)))
+        (-> (vec g-cols)
+            (into (keep (fn [[src c]] (when-not (extra src) c))) a-cols)
+            (into (map val) e-match))))))
+
 (defn- aggregate-projection
   "Returns {:select <distinct-match projection> :plan <plan for exec>
   :entity-vars <the vars whose ids are projected>}. ALL the internal aliases
@@ -1440,7 +1468,9 @@
         plan {:group-cols g-cols
               :deferred-group (into {} (map (fn [[i expr]] [(g-cols i) expr])) deferred)
               :labels (into (:group labels) (:aggregates labels))
-              :aggs (mapv (fn [[op & srcs]] {:op op :cols (mapv src->kw srcs)}) (:aggregates ret))}
+              :aggs (mapv (fn [[op & srcs]] {:op op :cols (mapv src->kw srcs)}) (:aggregates ret))
+              :match-cols (match-cols ret align padded (map second g-proj) src->kw
+                                      (into {} (map vector e-vars (map second e-proj))))}
         select (vec (concat g-proj a-proj e-proj))]
     {:select (if (seq select) select [[[:inline 1] :__e_0]])
      :plan plan

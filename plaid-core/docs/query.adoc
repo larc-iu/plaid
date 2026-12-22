@@ -688,7 +688,7 @@ An `optional` inside a `not` is refused.
 
 Under an <<Aggregates,aggregate>>, a null group key is a group of its own, and a null is not counted.
 So `"group": ["?l.value"]` with `["count", "?t"]` counts the nouns of each lemma, and in one more group those without a lemma.
-A plain `["count"]` counts the matches of what is outside the `optional`, until `group` or a named count names a variable from inside it.
+A plain `["count"]`, `sum` and `avg` read the matches of what is outside the `optional`, until `group` names a variable from inside it.
 The source of `sum`, `avg`, `min` and `max` must be bound outside it.
 
 Each `optional` doubles the reading of the rest of the pattern, so three of them read it eight times.
@@ -890,7 +890,8 @@ A null is not counted, and neither is a combination with a null in it.
 `sum` and `avg` read every match, so there the pattern must bind nothing beyond the entity you are measuring and the filters on it.
 Adding `["covers", "?s", "?t"]` reads a span once per token it covers.
 
-Naming a variable that only some groups of an <<Disjunction (`or`),or>> bind makes a plain `["count"]` in the same query count the matches of that variable too, as a group key on it does.
+Each aggregate stands on its own: a named count never changes a plain `["count"]`, a `sum` or an `avg` beside it.
+A group key does change them where it names a variable that only some groups of an <<Disjunction (`or`),or>> bind, since the matches of that variable are then counted too.
 
 ==== Sorting and filtering groups
 

@@ -86,9 +86,9 @@
       (is (= #{["A" 2] ["B" 1] ["C" 1] [nil 1]}
              (set (rows {"where" [(word c) ["optional" ["span" "?g" {"layer" gl "value" {"var" "?v"}}] ["covers" "?g" "?w"]]]
                          "return" {"group" ["?v"] "aggregates" [["count" "?w"]]}})))))
-    (testing "a plain count is of the matches of what is outside, until something inside is named"
-      (is (= [[4]] (rows (q [] ["count"]))))
-      (is (= [[5 4]] (rows (q [] ["count"] ["count" "?g"])))))
+    (testing "a plain count and a sum are of the matches of what is outside, whatever a count beside them names"
+      (is (= [[4 18]] (rows (q [] ["count"] ["sum" "?w.begin"]))))
+      (is (= [[4 4 18]] (rows (q [] ["count"] ["count" "?g"] ["sum" "?w.begin"])))))
     (testing "the words with a tag and those without, by gloss, the most frequent first"
       (is (= [["A" "n" 1] ["A" nil 1] ["B" "n" 1] ["C" nil 1] [nil "v" 1]]
              (rows {"where" [(word c) (maybe (on-word gl "?g")) (maybe (on-word tag "?t"))]
