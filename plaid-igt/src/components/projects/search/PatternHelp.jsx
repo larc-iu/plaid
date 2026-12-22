@@ -127,15 +127,24 @@ const SYNTAX = [
 /** A row of two links that open the pattern examples and the syntax in short
  * under it, one at a time. An example is written into the box by `onPick`, and
  * the list closes, since it can stand between the reader and the box.
- * `children` stand at the start of the row, and are all of it unless `shown`. */
-export const PatternHelp = ({ layerInfo, onPick, shown = true, children }) => {
+ * `children` stand at the start of the row. The two links are there only when
+ * `shown`. `saved(close)` draws the person's saved searches, which a link before
+ * the two opens in the same place, and is null when there are none. */
+export const PatternHelp = ({ layerInfo, onPick, shown = true, saved = null, children }) => {
   const [open, setOpen] = useState(null);
+  // The last saved search was deleted.
+  if (open === 'saved' && !saved) setOpen(null);
   const id = useId();
   const examplesToggle = useRef(null);
+  const savedToggle = useRef(null);
   const pick = (pattern) => {
     onPick(pattern);
     setOpen(null);
     examplesToggle.current.focus();
+  };
+  const closeSaved = () => {
+    setOpen(null);
+    savedToggle.current.focus();
   };
   const examples = useMemo(() => {
     const first = (scope) => {
@@ -163,6 +172,7 @@ export const PatternHelp = ({ layerInfo, onPick, shown = true, children }) => {
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {children}
+        {saved && toggle('saved', t('Saved searches'), savedToggle)}
         {shown && (
           // One piece, so a narrow row wraps before both links.
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -171,7 +181,12 @@ export const PatternHelp = ({ layerInfo, onPick, shown = true, children }) => {
           </div>
         )}
       </div>
-      {shown && open && (
+      {saved && open === 'saved' && (
+        <div id={id} className="rounded-md bg-muted/50 px-4 py-3">
+          {saved(closeSaved)}
+        </div>
+      )}
+      {shown && (open === 'examples' || open === 'syntax') && (
         <div id={id} className="rounded-md bg-muted/50 px-4 py-3">
           {open === 'examples' ? (
             <div className="flex flex-col gap-1.5">

@@ -121,5 +121,14 @@
   "{totals}: the totals only. {definition}: a name for a value, before the pattern": "{totals} : les totaux seulement. {definition} : un nom pour une valeur, avant le motif",
   "“{name}” is defined twice": "« {name} » est défini deux fois",
   "“{text}”": "« {text} »",
-  "{where} comes before {counted}": "{where} se place avant {counted}"
+  "{where} comes before {counted}": "{where} se place avant {counted}",
+  "Saved searches": "Recherches enregistrées",
+  "Save search": "Enregistrer la recherche",
+  "Search name": "Nom de la recherche",
+  "Saved as “{name}”": "Enregistrée sous « {name} »",
+  "Delete saved search?": "Supprimer la recherche enregistrée ?",
+  "Failed to load the saved searches.": "Échec du chargement des recherches enregistrées.",
+  "Failed to delete the search.": "Échec de la suppression de la recherche.",
+  "“{name}” is not saved": "« {name} » n’est pas enregistrée",
+  "This search was changed or deleted in another tab or browser.": "Cette recherche a été modifiée ou supprimée dans un autre onglet ou navigateur."
 }
