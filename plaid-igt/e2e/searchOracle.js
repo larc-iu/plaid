@@ -161,14 +161,21 @@ const keyValues = (key, way, doc) =>
   key.doc ? [{ id: doc.id, value: doc.name }] : held(key.field, way.names[key.name]);
 
 /**
- * { total, sentences, byDoc: Map(document id, n), results: Set, rows }
- * for a parsed pattern. `rows` is `count by`: [[key values], count].
+ * { total, sentences, byDoc: Map(document id, n), results: Set, rows, named }
+ * for a parsed pattern. `rows` is `count by`: [[key values], count]. `named`
+ * is what each name matched, and under '' the pattern's first item: a map from
+ * name to a set of token ids.
  */
 export const readByHand = (tree, documents) => {
   const results = new Set();
   const byDoc = new Map();
   const sentences = new Set();
   const perKey = new Map();
+  const named = new Map();
+  const note = (name, id) => {
+    if (!named.has(name)) named.set(name, new Set());
+    named.get(name).add(id);
+  };
   const longest = width({ alts: [tree.seq] });
   for (const doc of documents) {
     for (const s of doc.sentences) {
@@ -208,6 +215,8 @@ export const readByHand = (tree, documents) => {
         if (!results.has(id)) byDoc.set(doc.id, (byDoc.get(doc.id) ?? 0) + 1);
         results.add(id);
         sentences.add(s.id);
+        note('', way.found[0].id);
+        for (const [name, x] of Object.entries(way.names)) note(name, x.id);
         const combos = (tree.output?.keys || []).reduce(
           (acc, k) => acc.flatMap((a) => keyValues(k, way, doc).map((v) => [...a, v])),
           [[]],
@@ -226,5 +235,6 @@ export const readByHand = (tree, documents) => {
     byDoc,
     results,
     rows: [...perKey].map(([k, v]) => [JSON.parse(k), v.size]),
+    named,
   };
 };

@@ -1,0 +1,166 @@
+import { test, expect, seedAuth, readToken, signInAdmin, CORE } from './fixtures.js';
+import PlaidClient from '@larc-iu/plaid-client';
+import { makeClient } from './fixtureProject.js';
+import { createSmallProject, EXAMPLE } from './smallProject.js';
+
+// Bulk Edit's "Replace in a field" on the screen: a pattern finds the values,
+// one item of it is changed, and the preview, the toast and History say what
+// was written. What a pattern matches is bulk-pattern.spec.js. Each test has a
+// project of its own, since each writes.
+
+let client;
+let small;
+
+test.beforeEach(async ({ page }) => {
+  client = makeClient();
+  small = await createSmallProject(client, 'bulk screen', EXAMPLE);
+  await seedAuth(page);
+});
+test.afterEach(async () => {
+  if (small) await client.projects.delete(small.projectId);
+});
+
+const open = (page, pattern = '', more = {}) =>
+  page.goto(
+    `/#/projects/${small.projectId}?${new URLSearchParams({ tab: 'bulk', op: 'field', q: pattern, ...more })}`,
+  );
+const box = (page) => page.getByLabel('Pattern', { exact: true });
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const pick = async (page, select, option) => {
+  await page.getByRole('combobox', { name: select, exact: true }).click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+};
+const apply = async (page, changes) => {
+  await button(page, `Apply ${changes}`).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Apply', exact: true }).click();
+};
+const ticks = (page) => page.getByRole('checkbox', { name: /^Word / });
+
+test('one of two named items is set, over a value and where there was none', async ({ page }) => {
+  await open(page, 'w[pos="v"]{ m[pos]@verb m[]@suffix }');
+  // Neither is presumed, and nothing runs before one is chosen.
+  await button(page, 'Set the whole value').click();
+  await page.getByLabel('New value').fill('SFX');
+  await expect(button(page, 'Preview')).toBeDisabled();
+  await pick(page, 'Item to change', '@suffix (morpheme)');
+  await pick(page, 'Field', 'Gloss (morpheme)');
+  await box(page).press('Control+Enter');
+  await expect(page.getByText('3 matches in 1 document, 3 selected')).toBeVisible();
+  // One is left out.
+  await ticks(page).nth(1).uncheck();
+  await apply(page, '2 changes');
+  await expect(page.getByText('2 values set in Gloss.')).toBeVisible();
+  const before = 'walk.PERF PERF dog -ADV go -ADV dog _ PERF dog and go _'.split(' ');
+  before[1] = 'SFX';
+  before[12] = 'SFX';
+  expect(await small.read('gloss')).toEqual(before.map((v) => (v === '_' ? '' : v)));
+
+  await page.goto(`/#/projects/${small.projectId}/documents/${small.documentId}?tab=analyze`);
+  await button(page, 'History').click();
+  await expect(
+    page
+      .getByRole('region', { name: 'History' })
+      .locator('[data-history-item^="u:"]', { hasText: 'Set Gloss to “SFX”' }),
+  ).toHaveCount(1, { timeout: 15_000 });
+});
+
+test('the simple form writes the pattern and the change, and Search hands its pattern over', async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByPlaceholder('Search this project…').fill('perf');
+  await page.getByRole('combobox').nth(1).click();
+  await page.getByRole('option', { name: 'Gloss (morpheme)', exact: true }).click();
+  await button(page, 'Write pattern').click();
+  await expect(box(page)).toHaveValue('m[Gloss=/perf/i]');
+  await expect(page.getByLabel('Find', { exact: true })).toHaveValue('perf');
+  await page.getByLabel('Replace with').fill('PFV');
+  await button(page, 'Preview').click();
+  await expect(page.getByText('3 matches in 1 document, 3 selected')).toBeVisible();
+  await apply(page, '3 changes');
+  await expect(page.getByText('3 values replaced in Gloss.')).toBeVisible();
+  expect((await small.read('gloss')).filter((v) => v.includes('PFV'))).toHaveLength(3);
+
+  // A pattern run in Search is there in Bulk Edit.
+  await page.goto(
+    `/#/projects/${small.projectId}?${new URLSearchParams({ tab: 'search', q: 'w[form=/^(ne|ko)$/ & pos="v"]' })}`,
+  );
+  await expect(page.getByText('1 hit in 1 sentence in 1 document')).toBeVisible();
+  await button(page, 'More').click();
+  await page.getByRole('menuitem', { name: 'Bulk Edit' }).click();
+  await page.getByRole('tab', { name: 'Replace in a field' }).click();
+  await expect(box(page)).toHaveValue('w[form=/^(ne|ko)$/ & pos="v"]');
+  await pick(page, 'Field', 'pos (word)');
+  await button(page, 'Clear the value').click();
+  await button(page, 'Preview').click();
+  await expect(page.getByText('Clears the value.')).toHaveCount(1);
+  await apply(page, '1 change');
+  await expect(page.getByText('1 value cleared in pos.')).toBeVisible();
+  expect(await small.read('wpos')).toEqual(['v', 'n', 'v', 'n', 'n', '', 'n', 'v']);
+});
+
+test('a pattern with no name offers its items, and an error shows its place', async ({ page }) => {
+  await open(page, 'm[pos="v"] m[form="bə"]');
+  await expect(page.getByText('Name the item to change:')).toBeVisible();
+  await button(page, 'm[form="bə"]@a').click();
+  await expect(box(page)).toHaveValue('m[pos="v"] m[form="bə"]@a');
+  await box(page).fill('m[pos="v" m[]@a');
+  await button(page, 'Preview').click();
+  await expect(page.getByRole('alert')).toContainText('Error in the pattern (line 1');
+});
+
+test('a closed tagset refuses the value in the preview, and nothing can be applied', async ({
+  page,
+}) => {
+  await client.projects.setConfig(small.projectId, 'igt', 'tagsets', {
+    Glosses: { mode: 'closed', delimiters: '', values: [{ value: 'dog' }, { value: 'go' }] },
+  });
+  await client.spanLayers.setConfig(small.fields.gloss, 'igt', 'tagset', 'Glosses');
+  await open(page, 'm[form="ka"]');
+  await pick(page, 'Field', 'Gloss (morpheme)');
+  await button(page, 'Set the whole value').click();
+  await page.getByLabel('New value').fill('went');
+  await button(page, 'Preview').click();
+  await expect(page.getByText('"went" is not in the Glosses tagset')).toHaveCount(2);
+  await expect(ticks(page).first()).toBeDisabled();
+  await expect(button(page, 'Apply 0 changes')).toBeDisabled();
+  await page.getByLabel('New value').fill('dog');
+  await button(page, 'Preview').click();
+  await apply(page, '2 changes');
+  await expect(page.getByText('2 values set in Gloss.')).toBeVisible();
+});
+
+test('a match changed after the preview is left alone, and counted', async ({ page }) => {
+  await open(page, 'w[pos="n"]{ m[form="ne"]@a }');
+  await pick(page, 'Field', 'Gloss (morpheme)');
+  await button(page, 'Set the whole value').click();
+  await page.getByLabel('New value').fill('hound');
+  await button(page, 'Preview').click();
+  await expect(page.getByText('2 matches in 1 document, 2 selected')).toBeVisible();
+  // Another person calls the second sentence's noun a verb.
+  await client.spans.update(await small.spanOn('wpos', small.words[3]), 'v');
+  await apply(page, '2 changes');
+  await expect(
+    page.getByText('1 value set in Gloss. Skipped 1 value changed since the preview.'),
+  ).toBeVisible();
+  const got = await small.read('gloss');
+  expect([got[2], got[6]]).toEqual(['hound', 'dog']);
+});
+
+test('a reader has no Bulk Edit, by the tabs or by address', async ({ page }) => {
+  const email = `bulk-screen-reader-${Date.now()}@x.com`;
+  await (await signInAdmin(CORE)).users.create(email, 'reader-pass-1', false);
+  await client.projects.addReader(small.projectId, email);
+  const { token } = await PlaidClient.login(CORE, email, 'reader-pass-1');
+  await seedAuth(page, { token, userId: email, displayName: email, isAdmin: false });
+  await open(page, 'm[]');
+  await expect(
+    page
+      .getByRole('link', { name: 'Search' })
+      .or(page.getByRole('tab', { name: 'Search' }))
+      .first(),
+  ).toBeVisible();
+  await expect(page.getByText('Bulk Edit')).toHaveCount(0);
+  await expect(page.getByText('Replace in a field')).toHaveCount(0);
+  expect(readToken().token).not.toBe(token);
+});
