@@ -27,7 +27,7 @@
       (fix/assert-status 200 (ask {:find ["?t"] :where (begins 900)}))
       (refused #"Query is too large.* too many clauses" {:find ["?t"] :where (begins 1100)}))
     (testing "alternatives that together make too long a statement"
-      (refused #"Query is too large" {:find ["?t"] :where (into (begins 900) (map (fn [i] ["or" [["token" "?t" {:begin i}]] [["token" "?t" {:begin (+ 50 i)}]]]))
+      (refused #"Query is too large.* too long together" {:find ["?t"] :where (into (begins 900) (map (fn [i] ["or" [["token" "?t" {:begin i}]] [["token" "?t" {:begin (+ 50 i)}]]]))
                                                                 (range 7))}))
     (testing "more values than a statement holds, in one clause or where their spans are counted first"
       (let [many (vec (range 260000))]
