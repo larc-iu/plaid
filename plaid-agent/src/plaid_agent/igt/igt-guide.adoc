@@ -1334,6 +1334,8 @@ Anyone who can open the project can keep notes.
 
 A note has a title and any number of claims.
 Changes are saved as they are made.
+A note the server could not save says **Not saved** and why, until **Try again** or the next change saves it.
+A note that was changed or deleted in another tab or browser is not saved over: the text typed here stays on screen to copy, and **Reload** replaces it with the newer note.
 
 == Claims and searches
 
@@ -1365,9 +1367,9 @@ A handle whose search was deleted or has no count stays as typed, in red, and is
 
 == Checked claims
 
-**Check** records that you have checked a claim, with the date, its text, and the pattern and count of each search.
+**Mark as checked** records that you have checked a claim, with the date, its text, and the pattern and count of each search.
 When the text, a pattern, a count or the list of searches is no longer the same, the claim says **Changed since checked** and lists what differs, such as "q2: was 27, now 31".
-It counts as checked again only after another **Check**.
+It counts as checked again only after another **Mark as checked**.
 Editing the argument, a role or a label is not a change.
 **Remove check** is in the claim's menu.
 
@@ -1383,7 +1385,8 @@ A search takes its pinned examples with it.
 
 **Add file** keeps the text of a paper, a style guide or a questionnaire with the note.
 The kinds and limits are those of a file attached to an assistant message (see <<_files_and_pdfs>>), with at most 5 files a note.
-The text is kept and not the file itself, so a PDF cannot be downloaded again.
+Clicking a file downloads it.
+The text is kept and not the file itself, so a PDF downloads as its text.
 Deleting a note deletes its files.
 
 == Copying a note
@@ -1391,6 +1394,7 @@ Deleting a note deletes its files.
 **Copy** at the top of a note copies all its claims, and the copy button of a claim copies that claim alone.
 The formats are plain text and LaTeX (gb4e or ExPex).
 Examples are numbered and written as <<_copying_a_sentence>> writes them.
+In plain text the argument is written as it reads on screen, without its formatting.
 Searches and loose evidence are not copied.
 
 = History
