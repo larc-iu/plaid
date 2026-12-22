@@ -417,6 +417,13 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
               spellCheck={false}
             />
             <p className="text-xs text-muted-foreground">{t('Empty values are filled in too.')}</p>
+            {/* The grid shows a morpheme under such a word, but none is stored,
+                so no pattern finds one. */}
+            {item?.unit === 'm' && (
+              <p className="text-xs text-muted-foreground">
+                {t('Words with no analysis are not included.')}
+              </p>
+            )}
           </div>
         )}
         {change.error && (

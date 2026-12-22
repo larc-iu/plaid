@@ -1241,7 +1241,7 @@ An item that is repeated or absent cannot be changed.
 There are three changes:
 
 * **Replace text** changes the part of the value that **Find** matches. A value it does not match stays as it is.
-* **Set the whole value** writes the same value everywhere, also where there was none.
+* **Set the whole value** writes the same value everywhere, also where there was none. A word nobody has analyzed has no morphemes for a pattern to find, so a change of a morpheme field leaves it as it is.
 * **Clear the value** removes the value. A morpheme form cannot be cleared.
 
 **Preview** runs the pattern and lists each value now and after.

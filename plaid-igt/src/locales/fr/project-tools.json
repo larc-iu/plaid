@@ -652,5 +652,6 @@
   "{n, plural, one {# match keeps its value and is not listed.} other {# matches keep their values and are not listed.}}": "{n, plural, one {# correspondance garde sa valeur et n’est pas affichée.} other {# correspondances gardent leur valeur et ne sont pas affichées.}}",
   "{n, plural, one {# match is on an ignored token and is not listed.} other {# matches are on ignored tokens and are not listed.}}": "{n, plural, one {# correspondance porte sur un token ignoré et n’est pas affichée.} other {# correspondances portent sur des tokens ignorés et ne sont pas affichées.}}",
   "A document changed during the preview. Preview again.": "Un document a été modifié pendant l’aperçu. Relancez l’aperçu.",
-  "The form changed after the preview. Preview again.": "Le formulaire a changé depuis l’aperçu. Relancez l’aperçu."
+  "The form changed after the preview. Preview again.": "Le formulaire a changé depuis l’aperçu. Relancez l’aperçu.",
+  "Words with no analysis are not included.": "Les mots sans analyse ne sont pas inclus."
 }

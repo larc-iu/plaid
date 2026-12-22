@@ -113,6 +113,20 @@ describe('Replace in a field', () => {
     await unmount();
   });
 
+  it('says that setting a morpheme field leaves out words with no analysis', async () => {
+    const at = setUp();
+    const said = 'Words with no analysis are not included.';
+    const { container, unmount } = await mount(at, { q: 'm[!Gloss]', in: 'span:msl-0' });
+    expect(container.textContent).not.toContain(said);
+    await choose(container, 'Set the whole value');
+    expect(container.textContent).toContain(said);
+    // A word is found with or without an analysis.
+    await type(box(container), 'w[!POS]');
+    expect(container.textContent).toContain('Empty values are filled in too.');
+    expect(container.textContent).not.toContain(said);
+    await unmount();
+  });
+
   it('asks which of two named items to change, and presumes neither', async () => {
     const at = setUp();
     const { container, unmount } = await mount(at, { q: 'w{ m[Gloss="the"]@y }@x' });
