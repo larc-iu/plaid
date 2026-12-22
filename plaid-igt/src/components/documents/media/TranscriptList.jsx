@@ -206,6 +206,9 @@ const autoGrow = (el) => {
 // again (Enter keeps yours, or taken up again by the row).
 const WAITS_TO_RESEND = new Set(['conflict', 'takenUp', 'putBack']);
 
+// What a row's save answers when its question was answered Cancel.
+const CANCELLED = 'cancelled';
+
 // Whether a Save anyway given for `answer` covers saving `text` now with
 // `loss`: the same text, and no count above the one asked about.
 const coveredBy = (answer, text, loss) =>
@@ -491,6 +494,9 @@ const SegmentRow = memo(function SegmentRow({
   const dirtyRef = useRef(false);
   const textRef = useRef(null);
   const inFlight = useRef(null);
+  // The text stored now, for a save answered after its question was open.
+  const textNow = useRef(text);
+  textNow.current = text;
   // Whether the text box has focus, and whether anything was typed into it
   // since it took focus, for the cell engine.
   const editingRef = useRef(false);
@@ -588,6 +594,13 @@ const SegmentRow = memo(function SegmentRow({
         saved: taken?.saved,
         what: `Segment ${index + 1} text`,
       });
+      // Cancelled: the row shows what is stored again, and the list keeps the
+      // typing under Not saved.
+      if (ok === CANCELLED) {
+        setDraft(textNow.current);
+        setDirty(false);
+        return false;
+      }
       // On failure the typing stays in the row; the document has already toasted why.
       if (ok) setDirty(false);
       return ok;
@@ -2087,7 +2100,7 @@ export const TranscriptList = memo(function TranscriptList({
         if (loses) {
           const times = { timeBegin: timeBeginOf(token), timeEnd: timeEndOf(token) };
           const yes = await confirm({
-            title: t('Save segment text?'),
+            title: t('Save text of segment at {time}?', { time: formatTime(times.timeBegin) }),
             description: loses,
             confirmLabel: t('Save anyway'),
             destructive: true,
@@ -2096,15 +2109,27 @@ export const TranscriptList = memo(function TranscriptList({
           // question was open is not written back.
           token = doc.alignmentTokens.find((tok) => tok.id === id);
           if (!yes || !token) {
-            // A row no longer on screen (the person left the tab, or another
-            // question answered this one) keeps its typing under Not saved.
+            // The row goes back to the text stored, and what was typed is
+            // listed under Not saved, so no row shows text that is not stored
+            // and leaving the row asks nothing again. A row no longer on
+            // screen (the person left the tab, or another question answered
+            // this one) has no list beside it, so it is said too.
+            const at = token ? { timeBegin: timeBeginOf(token), timeEnd: timeEndOf(token) } : times;
+            doc.keepUnsavedRow({ typed: text, ...at });
             if (!textRefs.current.get(id)?.isConnected) {
-              doc.keepUnsavedRow({
-                typed: text,
-                ...(token ? { timeBegin: timeBeginOf(token), timeEnd: timeEndOf(token) } : times),
-              });
+              notifyWarning(
+                t('Not saved, {from} to {to}: {typed}', {
+                  from: formatTime(at.timeBegin),
+                  to: formatTime(at.timeEnd),
+                  typed: text,
+                }),
+              );
             }
-            return false;
+            // A speaker typed with the text is no part of the question.
+            if (token && speaker !== (token.metadata?.speaker || '')) {
+              doc.updateAlignmentSpeaker(id, speaker);
+            }
+            return CANCELLED;
           }
           answered.current.set(id, { text, loss });
           storedText = cpSlice(doc.body || '', token.begin, token.end);

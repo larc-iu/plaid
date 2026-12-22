@@ -332,6 +332,7 @@ Merging a segment with a proposal next to it stretches the segment over the prop
 A change to a row's text is saved as it is on the Baseline tab (see <<_later_edits>>).
 The words in it keep their analysis unless all of a word's letters are replaced, and a segment whose exact text you replace keeps its times.
 A change that deletes annotations this way asks first, with counts.
+On **Cancel** the row shows the saved text again, and what you typed is listed above the rows, under **Not saved**, until you dismiss it.
 
 When someone else changed the same segment's text while you were editing it, the row shows their text with yours under it.
 **Enter** keeps yours, and **Esc** lets it go.
