@@ -193,6 +193,45 @@ describe('Replace in a field checks the version the preview read', () => {
     ]);
   });
 
+  const refused400 = () => Object.assign(new Error('HTTP 400'), { status: 400 });
+
+  // A write to a deleted value is a conflict, and one of a new value a 400.
+  for (const [what, version, fail] of [
+    ['a value', 4, null],
+    ['a new value', 3, refused400()],
+  ])
+    it(`${what} of a field deleted since the preview is skipped`, async () => {
+      const { server, client } = serverAndClient({ a: version });
+      server.fail = fail;
+      const out = await applyField(
+        client,
+        {
+          rows: [spanRow('a', 's1', 'CAT', 'FELINE')],
+          versions: { a: 3 },
+          // The read names the field, which is no layer of the project now.
+          replan: async () => {
+            throw refused400();
+          },
+        },
+        { writer: VERIFIER, label: 'Replace' },
+      );
+      expect(out).toEqual({ changed: 0, skipped: 1 });
+      expect(server.batches).toHaveLength(1);
+    });
+
+  it('a bad request with nothing deleted still stops the run', async () => {
+    const { server, client } = serverAndClient({ a: 3 });
+    server.fail = refused400();
+    const rows = [spanRow('a', 's1', 'CAT', 'FELINE')];
+    await expect(
+      applyField(
+        client,
+        { rows, versions: { a: 3 }, replan: async () => ({ version: 3, rows }) },
+        { writer: VERIFIER, label: 'Replace' },
+      ),
+    ).rejects.toThrow('HTTP 400');
+  });
+
   it('a refusal that is not a conflict stops the run', async () => {
     const { server, client } = serverAndClient({ a: 1 });
     server.fail = Object.assign(new Error('HTTP 500'), { status: 500 });

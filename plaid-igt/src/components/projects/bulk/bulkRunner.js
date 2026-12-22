@@ -116,13 +116,16 @@ async function sendDocument(client, { docId, version, rows, replan, same, landed
     await atVersion(client, docId, version, () => send(rows));
     return { sent: rows, skipped: [] };
   } catch (e) {
-    if (!isChangedElsewhere(e)) throw e;
+    // A value for a field deleted since is a 400. Any other fault of the
+    // request is refused again below, and stops the run there.
+    if (!isChangedElsewhere(e) && statusOf(e) !== 400) throw e;
   }
   let fresh;
   try {
     fresh = await replan(docId);
   } catch (e) {
-    if (unreadable(e)) return { sent: [], skipped: rows };
+    // A read that names a deleted field is a 400 too.
+    if (unreadable(e) || statusOf(e) === 400) return { sent: [], skipped: rows };
     throw e;
   }
   const freshById = new Map(fresh.rows.map((r) => [r.id, r]));
