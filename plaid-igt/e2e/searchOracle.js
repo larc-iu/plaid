@@ -233,7 +233,6 @@ export const readByHand = (tree, documents) => {
         w.m = w.morphemes.map((m) => ({
           ...m,
           unit: 'm',
-          word: w.id,
           surface: w.surface,
           alone: w.morphemes.length === 1,
         }));

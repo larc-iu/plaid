@@ -276,6 +276,10 @@ test('two morphemes side by side, in the same word and in the next', async ({ pa
     await answered(page);
     await expect(join(row(page, 2))).toHaveText(own);
     counts[name] = (await found(page))[0];
+    await button(page, 'Save search').click();
+    await page.getByLabel('Search name').fill(`Pair ${name}`);
+    await page.getByLabel('Search name').press('Enter');
+    await expect(page.getByText(`Saved as “Pair ${name}”`)).toBeVisible();
     // The same pattern, and nothing else in the address, is a typed one.
     await typed(page, pattern);
     await expect(box(page)).toHaveValue(pattern);
@@ -284,6 +288,22 @@ test('two morphemes side by side, in the same word and in the next', async ({ pa
     await page.goto('about:blank');
     await page.goto(url);
     await answered(page);
+  }
+
+  // A saved search opens in the form too, with its join.
+  for (const [name, own] of [
+    ['same', 'directly followed by, in the same word'],
+    ['next', 'directly followed by, in the next word'],
+  ]) {
+    await page.goto(`/#/projects/${corpus.projectId}?tab=search`);
+    await button(page, 'Saved searches').click();
+    await page
+      .locator('[data-saved-search]')
+      .getByRole('link', { name: `Pair ${name}` })
+      .click();
+    await answered(page);
+    await expect(join(row(page, 2))).toHaveText(own);
+    expect((await found(page))[0]).toBe(counts[name]);
   }
 
   const flat = `${a} ${b}`;
