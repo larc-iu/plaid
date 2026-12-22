@@ -15,7 +15,7 @@
 const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 // Reads that go out as a POST. Holding these too keeps the page from reaching
 // networkidle, which then waits past the write as well and hides the race.
-const POST_READS = /\/api\/v1\/(query|invites\/lookup|login)(\?|$)/;
+const POST_READS = /\/api\/v1\/(query|invites\/lookup|login|token-layers\/[^/]+\/profiles)(\?|$)/;
 
 // Whether a request to /api is a write. Specs that count what the page wrote
 // use it too: the editor's precedent counts are reads sent as POST /query, and

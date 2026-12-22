@@ -8,9 +8,11 @@
 // row per distinct spelling and analysis with how many words have it, so
 // every document counts whatever the project's size. Each spelling is asked
 // about once per document model: those there on open, then any a later edit
-// brings. None is read again on a timer or after someone else's save: their
-// work shows the next time the document is opened. If the answer is cut at the server's cap, or the read fails, no
-// analysis is suggested at all, never a partial answer.
+// brings, by a new word, a respelling or a word whose analysis was cleared.
+// None is read again on a timer or after someone else's save: their work
+// shows the next time the document is opened. If the answer is cut at the
+// server's cap, or the read fails, no analysis is suggested at all, never a
+// partial answer.
 //
 // The open document: each derived sentence's analyses are tallied once per
 // sentence object (derive makes a new one only for a sentence that changed),
