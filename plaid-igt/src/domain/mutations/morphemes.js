@@ -21,6 +21,7 @@ import {
   FORM_PROBS_KEY,
 } from '@larc-iu/plaid-client';
 import { isClitic, isValidMorphType } from '../affixMarkers.js';
+import { blankAsEmpty } from '../blankValue.js';
 import { EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY, rereadEquals, equalsOfClitic } from './equalsRule.js';
 import { isZeroMorph } from '../zeroMorph.js';
 import { removeTokensLocally } from '../textEdits.js';
@@ -274,8 +275,7 @@ export const morphemeMutations = {
           metadata: {},
         }
       : resolved.token;
-    const firstForm = segments[0];
-    const restForms = segments.slice(1);
+    const [firstForm, ...restForms] = segments.map(blankAsEmpty);
     const siblings = resolved.virtual
       ? [target]
       : sortByPrecedence(morphemesInWord(morphemeLayer.tokens, target));
@@ -572,7 +572,8 @@ export const morphemeMutations = {
   // Typing into an unanalyzed word's cell arrives here, and the morpheme it
   // names is created carrying the typed form: one write, not a create and a
   // patch.
-  async updateMorphemeForm(morphemeId, form) {
+  async updateMorphemeForm(morphemeId, typed) {
+    const form = blankAsEmpty(typed);
     const resolved = resolveMorpheme(this, morphemeId);
     if (!resolved) {
       this.refuse(t('Morpheme not found'));

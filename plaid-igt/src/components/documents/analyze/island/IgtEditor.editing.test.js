@@ -1266,3 +1266,43 @@ it('a hyphen typed over selected letters of a form replaces them', async () => {
   await settle(6);
   expect(formsOf(doc)).toEqual(['dog', '']);
 });
+
+// H-ANALYZE-7: a lone space was stored as a gloss that looked empty.
+describe('a value of only spaces', () => {
+  it('stores nothing in an empty cell, which shows empty', async () => {
+    const { doc, client } = mount();
+    const c = cell('ma:m-1:Gloss');
+    focus(c);
+    type(c, ' ');
+    key(c, 'Enter');
+    await settle(6);
+    expect(glossOf(doc)).toBeFalsy();
+    expect(client.calls.map((x) => x.kind)).not.toContain('spans.create');
+    expect(c.value).toBe('');
+    expect(c.classList.contains('igt-field--empty')).toBe(true);
+  });
+
+  it('clears a stored value, as an emptied cell does', async () => {
+    const { doc } = mount();
+    await doc.updateMorphemeSpan('m-1', 'Gloss', 'PL', null);
+    await settle(6);
+    const c = cell('ma:m-1:Gloss');
+    focus(c);
+    type(c, '  ');
+    c.blur();
+    await settle(6);
+    expect(glossOf(doc)).toBeFalsy();
+    expect(c.value).toBe('');
+  });
+
+  it('is an empty morpheme form', async () => {
+    const { doc } = mount();
+    const c = cell('mf:m-1');
+    focus(c);
+    type(c, ' ');
+    c.blur();
+    await settle(6);
+    expect(formsOf(doc)).toEqual(['']);
+    expect(c.value).toBe('');
+  });
+});
