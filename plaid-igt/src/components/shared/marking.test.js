@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { DYES } from '@ui/domain/dyes.js';
 import { MARK_COLOURS, markColour, markFill, markingOf } from './marking.js';
 
 const elements = [
@@ -17,6 +18,26 @@ describe('the colours of a search for several things', () => {
     expect(markColour(0)).toBe('var(--search-mark-1)');
     expect(markColour(MARK_COLOURS)).toBe(markColour(0));
     expect(markColour(MARK_COLOURS + 1)).toBe('var(--search-mark-2)');
+  });
+
+  it('are light enough for the dimmest ink a pattern has on them', () => {
+    const css = readFileSync(resolve(import.meta.dirname, '../../index.css'), 'utf8');
+    const luminance = (rgb) =>
+      rgb
+        .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+        .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const parts = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const grounds = [...css.matchAll(/--search-mark-\d+: (#\w{6});/g)].map((m) => parts(m[1]));
+    // Every colour but the yellow, which is the theme's own.
+    expect(grounds).toHaveLength(MARK_COLOURS - 1);
+    // The dyes and the muted ink, as .pattern-mark deepens them.
+    const inks = { indigo: DYES.indigo, madder: DYES.madder, muted: '#6c6460' };
+    for (const ground of grounds)
+      for (const [name, ink] of Object.entries(inks)) {
+        const deep = parts(ink).map((c) => c * 0.62);
+        const contrast = (luminance(ground) + 0.05) / (luminance(deep) + 0.05);
+        expect(contrast, name).toBeGreaterThan(4.5);
+      }
   });
 
   it('stand in bands on what matched more than one', () => {

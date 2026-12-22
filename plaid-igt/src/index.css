@@ -43,15 +43,16 @@
 
 /* The hits of a search that looks for several things, a wash for each in the
    order the pattern names them (components/shared/marking.js). The first is the
-   highlight every search has. Told apart under each kind of colour blindness,
-   the first three best. None is violet, red or amber, which mean something. */
+   highlight every search has. Every two are 13 or more apart (CIEDE2000), and 9
+   under each kind of colour blindness. None is violet, red or amber, which mean
+   something. */
 :root {
   --search-mark-1: hsl(var(--plaid-highlight));
   --search-mark-2: #a6d3fb;
   --search-mark-3: #ebbb9e;
   --search-mark-4: #dbf4cf;
-  --search-mark-5: #9ac3c4;
-  --search-mark-6: #d3cdc8;
+  --search-mark-5: #69b8bd;
+  --search-mark-6: #b0aaa3;
 }
 
 /* An element of a pattern on the ground of its hits. No padding: the box draws
@@ -60,6 +61,8 @@
 .pattern-mark {
   --pattern-unit: color-mix(in srgb, var(--plaid-dye-indigo) 62%, black);
   --pattern-value: color-mix(in srgb, var(--plaid-dye-madder) 62%, black);
+  --pattern-word: color-mix(in srgb, var(--plaid-dye-green) 50%, black);
+  --pattern-number: color-mix(in srgb, var(--plaid-dye-olive) 50%, black);
   --pattern-quiet: color-mix(in srgb, hsl(var(--muted-foreground)) 62%, black);
   border-radius: 3px;
   -webkit-box-decoration-break: clone;
