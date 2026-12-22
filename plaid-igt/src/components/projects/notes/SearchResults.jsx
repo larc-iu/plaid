@@ -71,7 +71,7 @@ export const SearchResults = ({ client, projectId, documents, fields, count, hel
           </div>
         ))}
         {loading && !rows.length && <Loading className="px-3" />}
-        {failed && !rows.length && (
+        {failed && (
           <LoadError onRetry={load}>{t('Failed to load the results.')}</LoadError>
         )}
         {done && !rows.length && (

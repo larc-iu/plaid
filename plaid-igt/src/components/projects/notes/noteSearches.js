@@ -134,22 +134,23 @@ export const matchedIn = (sentence, ids) => {
 
 /**
  * The hits of a counted pattern, sentence by sentence: `more()` answers the next
- * page or so, [{ doc, sentence, index, matched }], and `done` is whether that
- * was the last.
+ * page, [{ doc, sentence, index, matched }], full unless it is the last, and
+ * `done` is whether that was the last.
  */
 export const hitSentences = (client, documents, { plan, byDoc }) => {
+  // The next document to read, and the rows read and not yet answered.
   let at = 0;
+  const ready = [];
   return {
     get done() {
-      return at >= byDoc.length;
+      return at >= byDoc.length && !ready.length;
     },
     async more() {
-      const rows = [];
-      while (at < byDoc.length && rows.length < TALL_LIST_PAGE_SIZE) {
+      while (at < byDoc.length && ready.length < TALL_LIST_PAGE_SIZE) {
         // As many documents as hold a page of hits. Several hits can share a
         // sentence, so it may take more than one round.
         const ids = [];
-        let hits = 0;
+        let hits = ready.length;
         for (let i = at; i < byDoc.length && hits < TALL_LIST_PAGE_SIZE; i += 1) {
           ids.push(byDoc[i][0]);
           hits += byDoc[i][1];
@@ -161,12 +162,12 @@ export const hitSentences = (client, documents, { plan, byDoc }) => {
         docs.forEach((doc, i) => {
           (doc?.sentences || []).forEach((sentence, index) => {
             const matched = matchedIn(sentence, found.get(ids[i]));
-            if (matched.size) rows.push({ doc, sentence, index, matched });
+            if (matched.size) ready.push({ doc, sentence, index, matched });
           });
         });
         at += ids.length;
       }
-      return rows;
+      return ready.splice(0, TALL_LIST_PAGE_SIZE);
     },
   };
 };
