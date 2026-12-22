@@ -931,8 +931,8 @@ class _Compiler:
             self.where.append(['token', '?S', cm])
             return
         if op == 'undefined':
-            raise GrewUnsupportedError(
-                'global-meta-undefined', f'Matching the absence of metadata ({key}) is not supported.')
+            self.where.append(['not', ['token', '?S', {'metadata': {key: {'regex': '^'}}}]])
+            return
         if op == '<>':
             inner = {'regex': not_exactly_regex(self.lit_value(value))}
         else:

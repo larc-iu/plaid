@@ -399,5 +399,22 @@
   "global { checked = * }",
   "global { checked = \"true\" }",
   "global { checked = re\"t\" }",
-  "global { checked <> \"x\" }"
+  "global { checked <> \"x\" }",
+  "global { !genre }",
+  "pattern { X [upos=VERB] } global { !newpar }",
+  "pattern { X -[obj]-> Y; Z [upos=DET] }",
+  "pattern { X []; Y []; Z [upos=DET] }",
+  "pattern { X []; Y$ []; Z [upos=DET] }",
+  "pattern { X -[obj]-> Y; Y [upos=VERB] }",
+  "pattern { X -[obj]-> * }",
+  "pattern { X -[obj]->> Y }",
+  "pattern { X -[obj]-> Y } without { X -[nsubj]-> Z }",
+  "pattern { X [Case=Acc] }",
+  "pattern { X [Case=Nom] }",
+  "pattern { X [Case=re\"^A\"] }",
+  "pattern { X [Case<>Acc] }",
+  "pattern { X [FEATS=\"Case=Acc\"] }",
+  "pattern { X [upos, !Case] }",
+  "pattern { X [upos=DET]; Y [upos=NOUN]; X.Case = Y.Case }",
+  "pattern { X [upos=DET]; Y [upos=NOUN]; X.Case <> Y.Case }"
 ]

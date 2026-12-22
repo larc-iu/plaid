@@ -485,3 +485,10 @@ test('`key = *` asks for the metadata key, and not for any sentence', () => {
     ['token', '?S', { metadata: { genre: { regex: '^' } } }],
   ]);
 });
+
+test('`!key` asks for the sentences without the metadata key', () => {
+  assert.deepEqual(compile('global { !genre }').query.where.at(-1), [
+    'not',
+    ['token', '?S', { metadata: { genre: { regex: '^' } } }],
+  ]);
+});

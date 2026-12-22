@@ -90,7 +90,6 @@
   "Maintainers only.": "Mainteneurs seulement.",
   "Matches": "Correspondances",
   "Matching sentences without text is not supported.": "La recherche de phrases sans texte n’est pas prise en charge.",
-  "Matching the absence of metadata ({key}) is not supported.": "La recherche de l’absence d’une métadonnée ({key}) n’est pas prise en charge.",
   "Matching tokens with no surface form is not supported.": "La recherche de tokens sans forme de surface n’est pas prise en charge.",
   "Narrow the search to {node}.{field} = {value}": "Restreindre la recherche à {node}.{field} = {value}",
   "No edge {src} -> {tgt} to delete.": "Aucun arc {src} -> {tgt} à supprimer.",

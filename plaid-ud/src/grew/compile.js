@@ -1182,10 +1182,8 @@ class Compiler {
       return;
     }
     if (op === 'undefined') {
-      throw new GrewUnsupportedError(
-        'global-meta-undefined',
-        t('Matching the absence of metadata ({key}) is not supported.', { key }),
-      );
+      this.where.push(['not', ['token', '?S', { metadata: { [key]: ANY_METADATA } }]]);
+      return;
     }
     const inner =
       op === '<>'
