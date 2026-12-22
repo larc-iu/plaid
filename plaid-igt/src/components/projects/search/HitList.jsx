@@ -5,6 +5,7 @@ import { ListPager } from '@ui/components/shared/list-search';
 import { TALL_LIST_PAGE_SIZE, usePagedList } from '@ui/hooks/usePagedList.js';
 import { t } from '@ui/lib/i18n.js';
 import { InterlinearSentence } from '@/components/shared/InterlinearSentence.jsx';
+import { copyInterlinear } from '@/components/shared/interlinearCopy.js';
 import { hitTo, rememberCaret } from './hitLinks.js';
 
 const Hit = ({ row, docId, projectId, fields }) => (
@@ -55,7 +56,7 @@ export const HitList = ({ groups, projectId, fields }) => {
     if (row) shown.get(g).push(row);
   }
   return (
-    <div ref={top}>
+    <div ref={top} onCopy={copyInterlinear}>
       <ListPager {...paged} onPage={setPage} position="top" className="border-b-0 border-t" />
       {[...shown].map(([g, rows]) => (
         <div key={g.docId} className="border-t" data-hits-of={g.docId}>

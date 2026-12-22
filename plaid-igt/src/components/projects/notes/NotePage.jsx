@@ -10,6 +10,7 @@ import { copyText } from '@ui/lib/download.js';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { cn } from '@ui/lib/utils';
 import { humanizeError, notifyError, notifySuccess } from '@/utils/feedback';
+import { copyInterlinear } from '@/components/shared/interlinearCopy.js';
 import { interlinearFields } from '@/domain/interlinearFields.js';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
 import { t } from '@ui/lib/i18n.js';
@@ -181,7 +182,7 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
   const { loose } = note;
   const problem = book.problemOf(note.id);
   return (
-    <div className="flex max-w-5xl flex-col gap-4">
+    <div className="flex max-w-5xl flex-col gap-4" onCopy={copyInterlinear}>
       {problem && <NoteProblem problem={problem} onRetry={() => book.retry()} onReload={reload} />}
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
