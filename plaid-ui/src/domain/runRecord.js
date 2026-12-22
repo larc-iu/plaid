@@ -82,6 +82,31 @@ export function writeRunRecord(
   }
 }
 
+// The page that orders a run's steps (Auto-analyze) holds a Web Lock for as
+// long as it does, so another tab that finds its record knows the steps after
+// the one in flight are still to come. The browser lets the lock go when the
+// page closes. Where there are no Web Locks no page is ever seen to be open,
+// and a record reads as one left behind.
+export function holdRunPage(documentId) {
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  globalThis.navigator?.locks
+    ?.request(key(documentId), { mode: 'shared' }, () => held)
+    .catch(() => {});
+  return release;
+}
+
+export async function runPageOpen(documentId) {
+  try {
+    const { held } = await globalThis.navigator.locks.query();
+    return held.some((lock) => lock.name === key(documentId));
+  } catch {
+    return false;
+  }
+}
+
 export function readRunRecord(documentId) {
   if (!documentId) return null;
   try {

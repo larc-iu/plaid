@@ -1,4 +1,4 @@
-import { useDeferredValue, useState } from 'react';
+import { useDeferredValue, useRef, useState } from 'react';
 import { Plus, Trash2, ChevronDown, ChevronRight, Sparkles } from 'lucide-react';
 import { Input } from '@ui/components/ui/input';
 import { Button } from '@ui/components/ui/button';
@@ -10,6 +10,7 @@ import { notifySuccess, notifyError, notifyInfo } from '@/utils/feedback';
 import { ConfirmDeleteDialog } from '@ui/components/shared/ConfirmDeleteDialog';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { RefusedValuesNotice } from './RefusedValuesNotice.jsx';
+import { useSavesInTurn } from './useSavesInTurn.js';
 import { REFUSED_TITLE, refusedValuesText } from '../../../domain/refusedValues.js';
 import {
   MODES,
@@ -120,11 +121,15 @@ export const TagsetsManager = ({
   reservedMessage = () => t('This value is reserved and cannot be renamed or removed'),
 }) => {
   const [draft, setDraft] = useState(tagsets);
+  const { send, saving, idle } = useSavesInTurn(onSaveChanges);
+  const tagsetsRef = useRef(tagsets);
+  tagsetsRef.current = tagsets;
   // The tagsets as the page last read them. A read that brings something new
   // (another maintainer's save) replaces the draft, so the next change is
-  // made to what is stored now and not written over it.
+  // made to what is stored now and not written over it. Not while a save is
+  // out: what is read then is older than the draft.
   const [seen, setSeen] = useState(tagsets);
-  if (seen !== tagsets && !sameConfig(seen, tagsets)) {
+  if (!saving && seen !== tagsets && !sameConfig(seen, tagsets)) {
     setSeen(tagsets);
     setDraft(tagsets);
   }
@@ -152,7 +157,7 @@ export const TagsetsManager = ({
   const save = async (next, meta, name) => {
     setDraft(next);
     try {
-      const saved = await onSaveChanges(next, meta);
+      const saved = await send(next, meta);
       setRefused(null);
       return saved ?? true;
     } catch (error) {
@@ -160,7 +165,7 @@ export const TagsetsManager = ({
       // screen is what the server has. Values in the way of a closed list
       // are shown in the panel of the tagset changed, and as a toast when
       // the change was made outside one (an add, a rename, a delete).
-      setDraft(tagsets);
+      if (idle()) setDraft(tagsetsRef.current);
       if (error?.refusedValues) {
         if (name) setRefused({ name, fields: error.refusedValues });
         else {
@@ -184,9 +189,11 @@ export const TagsetsManager = ({
       notifyError(t('A tagset named "{name}" already exists', { name }), t('Duplicate tagset'));
       return;
     }
-    if (!(await save({ ...draft, [name]: { delimiters: '', mode: MODES.SUGGEST, values: [] } })))
-      return;
     setNewTagsetName('');
+    if (!(await save({ ...draft, [name]: { delimiters: '', mode: MODES.SUGGEST, values: [] } }))) {
+      setNewTagsetName((now) => now || name);
+      return;
+    }
     setOpenName(name);
     notifySuccess(t('Tagset “{name}” added', { name }));
   };
@@ -242,8 +249,6 @@ export const TagsetsManager = ({
       return 0;
     }
     const values = [...tagset.values, ...fresh];
-    // Refused: null, and what was pasted stays to be added again.
-    if (!(await patch(name, { values }))) return null;
     // The table reads in alphabetical order, so one added value lands
     // somewhere in the middle: show the page it landed on rather than leaving
     // it out of sight.
@@ -252,7 +257,18 @@ export const TagsetsManager = ({
       setValueQuery('');
       setValuePage(Math.floor(at / VALUE_PAGE_SIZE));
     }
+    // Refused: null, and what was typed or pasted stays to be added again.
+    if (!(await patch(name, { values }))) return null;
     return fresh.length;
+  };
+
+  // The box empties at once, so what is typed while the save is out is the
+  // next value. A refused one comes back if nothing has been typed since.
+  const handleAddTyped = async (name) => {
+    const value = newValue.trim();
+    if (!value) return;
+    setNewValue('');
+    if ((await handleAddValues(name, [{ value }])) === null) setNewValue((now) => now || value);
   };
 
   const seedWith = async (name, records) => {
@@ -645,21 +661,14 @@ export const TagsetsManager = ({
                       placeholder={t('Add a value')}
                       value={newValue}
                       onChange={(e) => setNewValue(e.currentTarget.value)}
-                      onKeyDown={async (e) => {
-                        if (!isEnter(e)) return;
-                        const v = newValue.trim();
-                        if (!v) return;
-                        await handleAddValues(name, [{ value: v }]);
-                        setNewValue('');
+                      onKeyDown={(e) => {
+                        if (isEnter(e)) handleAddTyped(name);
                       }}
                     />
                     <Button
                       variant="outline"
                       disabled={!newValue.trim()}
-                      onClick={async () => {
-                        await handleAddValues(name, [{ value: newValue.trim() }]);
-                        setNewValue('');
-                      }}
+                      onClick={() => handleAddTyped(name)}
                     >
                       <Plus className="h-4 w-4" /> {t('Add')}
                     </Button>

@@ -4,12 +4,14 @@ import { renderComponent, all } from '@ui/test/renderComponent.jsx';
 import { FieldsManager } from './FieldsManager';
 import { storedIgnoredTokens } from '@/domain/igtConfig';
 
-// Typing in the ignored-tokens lists saves as it goes. A key typed while the
-// last key's save is still out used to lose characters twice over: the later
+// The ignored-tokens lists are saved when their box is left, and one may be
+// typed in again while that save is still out. That used to lose characters
+// twice over: the later
 // save checked the store against what the page showed when the key was
 // typed, older than what the earlier save wrote, and was refused as "Changed
 // elsewhere", and the project read back after a save put its older list into
-// the box over what had been typed since (H9-NUM-3). Every key now lands.
+// the box over what had been typed since (H9-NUM-3). Every key now lands,
+// though the box is left after each.
 
 const typeInto = (input, text) => {
   const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -80,6 +82,7 @@ const mountPage = async (ignoredTokens, { saveMs = 80, countMs = 5 } = {}) => {
 const typeKeys = async ({ step }, box, text, ms) => {
   for (let i = 1; i <= text.length; i++) {
     await step(async () => typeInto(box(), text.slice(0, i)));
+    await step(async () => box().dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
     await step(() => sleep(ms));
   }
   await step(() => sleep(400));

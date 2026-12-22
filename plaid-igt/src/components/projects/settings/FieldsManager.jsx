@@ -308,7 +308,9 @@ export const FieldsManager = ({
           setFields(fieldsData.fields);
           if (idle) saved.fields = fieldsData.fields;
         }
-        if (!sentRef.current.ignored.has(ruleKey(loadedIgnored))) {
+        const known = savedRef.current?.ignoredTokens;
+        const unchanged = !!known && ruleKey(known) === ruleKey(loadedIgnored);
+        if (!unchanged && !sentRef.current.ignored.has(ruleKey(loadedIgnored))) {
           setIgnoredTokens(loadedIgnored);
           if (idle) saved.ignoredTokens = loadedIgnored;
           // Adopting the stored list unconditionally would wipe the field
@@ -617,7 +619,8 @@ export const FieldsManager = ({
   // Every change of the ignored-tokens rule comes here. One that hides words
   // carrying annotations is held until Save, with the count, and one that
   // hides none saves at once. Only the latest change acts, since a count can
-  // take a moment and the lists are typed.
+  // take a moment. The lists are typed, and change the rule when the box is
+  // left or Enter is pressed: a word half typed is no entry.
   const changeIgnored = async (next) => {
     if (sameRule(next, ignoredTokens)) {
       dropHeldIgnored();
@@ -700,17 +703,14 @@ export const FieldsManager = ({
   // which is what "-ab" was doing in a real project. The field keeps what was
   // typed so an entry can be corrected in place, saves the characters, and
   // names what it would not take.
-  const handleExceptionsChange = async (text) => {
-    writeExceptionsText(text);
-    const chars = exceptionChars(text);
-    setRejectedExceptions(rejectedEntries(text));
+  const commitExceptions = async () => {
+    const chars = exceptionChars(exceptionsText);
     if (sameChars(chars, shownIgnored.unicodePunctuationExceptions || [])) return;
     await changeIgnored({ ...shownIgnored, unicodePunctuationExceptions: chars });
   };
 
-  const handleExplicitTokensChange = async (text) => {
-    writeExplicitText(text);
-    const tokens = explicitEntries(text);
+  const commitExplicitTokens = async () => {
+    const tokens = explicitEntries(explicitText);
     if (sameChars(tokens, shownIgnored.explicitIgnoredTokens || [])) return;
     await changeIgnored({ ...shownIgnored, explicitIgnoredTokens: tokens });
   };
@@ -1083,7 +1083,14 @@ export const FieldsManager = ({
               <Input
                 placeholder={t('Separate with commas (e.g. {examples})', { examples: "ʼ, ', -" })}
                 value={exceptionsText}
-                onChange={(event) => handleExceptionsChange(event.currentTarget.value)}
+                onChange={(event) => {
+                  writeExceptionsText(event.currentTarget.value);
+                  setRejectedExceptions(rejectedEntries(event.currentTarget.value));
+                }}
+                onBlur={commitExceptions}
+                onKeyDown={(event) => {
+                  if (isEnter(event)) commitExceptions();
+                }}
               />
               {rejectedExceptions.length > 0 && (
                 <p className="mt-2 text-xs text-destructive">
@@ -1124,7 +1131,11 @@ export const FieldsManager = ({
               <Input
                 placeholder={t('Add tokens to ignore (e.g. {examples})', { examples: '. , ; !' })}
                 value={explicitText}
-                onChange={(event) => handleExplicitTokensChange(event.currentTarget.value)}
+                onChange={(event) => writeExplicitText(event.currentTarget.value)}
+                onBlur={commitExplicitTokens}
+                onKeyDown={(event) => {
+                  if (isEnter(event)) commitExplicitTokens();
+                }}
               />
             </div>
           )}
@@ -1145,7 +1156,14 @@ export const FieldsManager = ({
                         { n: heldIgnored.hidden },
                       )}
               </span>
-              <Button size="sm" variant="outline" onClick={cancelHeldIgnored}>
+              <Button
+                size="sm"
+                variant="outline"
+                // The box is not left by this press, which would save what is
+                // typed in it.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={cancelHeldIgnored}
+              >
                 {t('Cancel')}
               </Button>
               <Button

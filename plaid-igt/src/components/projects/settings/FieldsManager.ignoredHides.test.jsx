@@ -14,6 +14,12 @@ const typeInto = (input, text) => {
   setter.call(input, text);
   input.dispatchEvent(new Event('input', { bubbles: true }));
 };
+// The lists change the rule when their box is left.
+const leave = (input) => input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+const enter = (input, text) => {
+  typeInto(input, text);
+  leave(input);
+};
 
 // The project's annotated word forms: "uh" four times, "dog" twice, a lone
 // apostrophe once (a word while ' is letter-like).
@@ -63,7 +69,7 @@ const button = (c, label) => all(c, 'button').find((b) => b.textContent.trim() =
 describe('a rule change that hides annotated words', () => {
   it('adding an annotated word to the explicit list waits for Save, with the count', async () => {
     const { container, step, onSaveChanges, unmount } = await mount(EXPLICIT);
-    await step(async () => typeInto(input(container, 'Add tokens'), '., uh'));
+    await step(async () => enter(input(container, 'Add tokens'), '., uh'));
     expect(onSaveChanges).not.toHaveBeenCalled();
     expect(container.textContent).toContain('hides the annotations on 4 words');
     // What was typed stays, comma and all.
@@ -77,16 +83,37 @@ describe('a rule change that hides annotated words', () => {
 
   it('Cancel puts the list back and saves nothing', async () => {
     const { container, step, onSaveChanges, unmount } = await mount(EXPLICIT);
-    await step(async () => typeInto(input(container, 'Add tokens'), '., uh'));
+    await step(async () => enter(input(container, 'Add tokens'), '., uh'));
     await step(async () => button(container, 'Cancel').click());
     expect(onSaveChanges).not.toHaveBeenCalled();
     expect(input(container, 'Add tokens').value).toBe('.');
     await unmount();
   });
 
+  // H-PROJECT-2: "do" was saved on the way to "dos", and Cancel kept it.
+  it('a word half typed is not saved, and Cancel leaves the list as it was', async () => {
+    const { container, step, onSaveChanges, unmount } = await mount(EXPLICIT);
+    const box = () => input(container, 'Add tokens');
+    for (const text of ['., ', '., u', '., uh']) await step(async () => typeInto(box(), text));
+    expect(onSaveChanges).not.toHaveBeenCalled();
+    await step(async () =>
+      box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+    );
+    expect(container.textContent).toContain('hides the annotations on 4 words');
+    // Pressing Cancel does not leave the box.
+    const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    await step(async () => button(container, 'Cancel').dispatchEvent(press));
+    expect(press.defaultPrevented).toBe(true);
+    await step(async () => button(container, 'Cancel').click());
+    await step(async () => leave(box()));
+    expect(onSaveChanges).not.toHaveBeenCalled();
+    expect(box().value).toBe('.');
+    await unmount();
+  });
+
   it('a change that hides no annotated word saves at once', async () => {
     const { container, step, onSaveChanges, unmount } = await mount(EXPLICIT);
-    await step(async () => typeInto(input(container, 'Add tokens'), '., ;'));
+    await step(async () => enter(input(container, 'Add tokens'), '., ;'));
     expect(onSaveChanges).toHaveBeenCalledTimes(1);
     expect(container.textContent).not.toContain('Not saved');
     await unmount();
@@ -94,7 +121,7 @@ describe('a rule change that hides annotated words', () => {
 
   it('taking a character off the letter-like list counts the words it leaves ignored', async () => {
     const { container, step, onSaveChanges, unmount } = await mount(PUNCT);
-    await step(async () => typeInto(input(container, 'Separate with commas'), ''));
+    await step(async () => enter(input(container, 'Separate with commas'), ''));
     expect(onSaveChanges).not.toHaveBeenCalled();
     expect(container.textContent).toContain('hides the annotations on 1 word.');
     await unmount();
@@ -134,7 +161,7 @@ describe('a rule change that hides annotated words', () => {
         projectId="p1"
       />,
     );
-    await step(async () => typeInto(input(container, 'Add tokens'), '., uh'));
+    await step(async () => enter(input(container, 'Add tokens'), '., uh'));
     expect(container.textContent).toContain('could not be counted');
     await step(async () => button(container, 'Save').click());
     expect(onSaveChanges).toHaveBeenCalledTimes(1);

@@ -116,8 +116,9 @@ describe('Settings > Fields on a page opened before another maintainer saved', (
     const box = all(container, 'input').find((i) =>
       (i.placeholder || '').includes('Separate with commas'),
     );
+    await step(() => typeInto(box, "'"));
     await step(async () => {
-      typeInto(box, "'");
+      box.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
       await settle();
     });
     expect(client.writes).toEqual([

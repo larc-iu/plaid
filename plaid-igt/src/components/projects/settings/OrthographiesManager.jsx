@@ -74,9 +74,12 @@ export const OrthographiesManager = ({
       return;
     }
 
-    if (!(await saveChanges([...orthographies, { name: trimmedName, isBaseline: false }]))) return;
-
+    // Emptied at once: what is typed while the save is out is the next name.
     setNewOrthographyName('');
+    if (!(await saveChanges([...orthographies, { name: trimmedName, isBaseline: false }]))) {
+      setNewOrthographyName((now) => now || trimmedName);
+      return;
+    }
     notifySuccess(t('Orthography “{name}” added', { name: trimmedName }));
   };
 

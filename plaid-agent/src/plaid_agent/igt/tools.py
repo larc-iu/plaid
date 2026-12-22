@@ -1761,13 +1761,19 @@ def t_discard_analysis(ws: Workspace, document: str, refs) -> str:
                     reset_first = holder.id
         else:
             for i, m in enumerate(w.morphemes):
-                if is_machine(m.metadata) and i > 0:
+                # One that holds a person's link or value stays: deleting it
+                # would take that work with it.
+                if i > 0 and is_machine(m.metadata) and not (
+                        (m.link and not is_machine(m.link.metadata))
+                        or any(not is_machine(sp.metadata) for sp in m.fields.values())):
                     morpheme_ids.append(m.id)  # spans and links cascade with the token
                     continue
                 survivors.append(m)
                 attached(m)
-                if is_machine(m.metadata):
-                    reset_first = m.id
+            # Beside a machine morpheme that stays, a first one keeps its form.
+            if (survivors and is_machine(survivors[0].metadata)
+                    and not any(is_machine(m.metadata) for m in survivors[1:])):
+                reset_first = survivors[0].id
         renumber = [{'id': m.id, 'precedence': i + 1} for i, m in enumerate(survivors) if m.index != i + 1]
         if not (link_ids or span_ids or morpheme_ids or reset_first):
             continue

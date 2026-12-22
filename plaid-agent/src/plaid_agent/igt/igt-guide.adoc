@@ -2757,7 +2757,7 @@ Reviewing:
 
 | **Ctrl/Cmd+Enter** | Accept the current word's whole analysis, every faint guess and suggested link included, and jump to the next word. On a sentence field, accept its proposed value and jump to the next sentence.
 
-| **Ctrl/Cmd+Backspace** | Discard the current word's unverified proposal (its machine-made morphemes, glosses, and links) and jump to the next. Anything a person made or confirmed stays. On a sentence field, discard its proposed value. **Delete** does the same as Backspace.
+| **Ctrl/Cmd+Backspace** | Discard the current word's unverified proposal (its machine-made morphemes, glosses, and links) and jump to the next. Anything a person made or confirmed stays, with the morpheme it is on. On a sentence field, discard its proposed value. **Delete** does the same as Backspace.
 
 | **Ctrl/Cmd+Shift+↑** / **↓** | Jump to the previous or next word or sentence field that still has unverified proposals.
 
@@ -3063,6 +3063,7 @@ An entry in a vocabulary linked to a UMR project also has a **UMR** band, below 
 === Suggested analyses
 
 When a document opens, Plaid IGT asks the server, once, how the words of every other document of the project are analyzed where they are spelled as one of its unanalyzed words or that word in lowercase.
+Words added to the document or respelled later are asked about in the same way.
 Work saved in other documents after that shows the next time the document is opened, and the open document's own work counts at once.
 While the answer is read, no analysis or link is suggested.
 If it cannot be read, or the project has more of these analyses than the server counts at once, no analysis is suggested at all.

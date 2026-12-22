@@ -64,7 +64,9 @@ export const translateParts = (result) => {
   };
 };
 
-export const analyzeParts = (result) => {
+// `replace` is the label of the dialog's switch that replaces them, null where
+// the step has none and for a step rejoined after a reload.
+export const analyzeParts = (result, replace = null) => {
   const written = count(result?.wordsWritten);
   const kept = count(result?.skipped?.protected);
   const unaligned = count(result?.skipped?.unaligned);
@@ -76,10 +78,15 @@ export const analyzeParts = (result) => {
         : []),
       ...(kept
         ? [
-            t(
-              'left {n, plural, one {# word} other {# words}} with a person’s morphemes or morpheme glosses alone (“Overwrite human-edited annotations” replaces them)',
-              { n: kept },
-            ),
+            replace
+              ? t(
+                  'left {n, plural, one {# word} other {# words}} with a person’s morphemes or morpheme glosses alone (“{option}” replaces them)',
+                  { n: kept, option: replace },
+                )
+              : t(
+                  'left {n, plural, one {# word} other {# words}} with a person’s morphemes or morpheme glosses alone',
+                  { n: kept },
+                ),
           ]
         : []),
       ...(unaligned

@@ -100,3 +100,45 @@ describe('a new conversation a screen asked for', () => {
     await m.unmount();
   });
 });
+
+// H-SERVICES-5: the text went and the file stayed, and went out with the next
+// conversation's first message.
+describe('a file attached to a message not sent', () => {
+  const attach = async (m) => {
+    const input = m.container.querySelector('input[type="file"]');
+    const file = new File(['a note'], 'notes.txt', { type: 'text/plain' });
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    await m.step(() => input.dispatchEvent(new Event('change', { bubbles: true })));
+    await chat.flush(m, 10);
+    expect(m.container.textContent).toContain('notes.txt');
+  };
+  const button = (m, text) =>
+    [...m.container.querySelectorAll('button')].find((b) => b.textContent.trim() === text);
+
+  it('goes with its text when New conversation is pressed', async () => {
+    const m = await chat.mountChat(chatClient({ conv: CONV }), {
+      renderActions: ({ startNew }) => <button onClick={startNew}>New</button>,
+    });
+    await chat.flush(m, 10);
+    await attach(m);
+    await m.step(() => button(m, 'New').click());
+    await chat.flush(m, 10);
+    expect(m.container.textContent).not.toContain('notes.txt');
+    await m.unmount();
+  });
+
+  it('is carried with the text out of a conversation deleted elsewhere', async () => {
+    const client = chatClient({ conv: CONV });
+    const m = await chat.mountChat(client);
+    await chat.flush(m, 10);
+    await attach(m);
+    client.records.clear();
+    await chat.typeAndSend(m, 'Read this');
+    await chat.flush(m, 10);
+    await m.step(() => button(m, 'New conversation').click());
+    await chat.flush(m, 10);
+    expect(m.container.querySelector('textarea').value).toBe('Read this');
+    expect(m.container.textContent).toContain('notes.txt');
+    await m.unmount();
+  });
+});

@@ -135,7 +135,11 @@ export function useServiceSpot({
   );
   const params = useServiceParams({
     schema,
-    storageKey: selection ? `${appPrefix()}_${storageId}_params_${selection}` : null,
+    // Remembered per project: a language typed in one is no answer in another.
+    storageKey:
+      selection && project?.id
+        ? `${appPrefix()}_${storageId}_params_${project.id}_${selection}`
+        : null,
     seedParams: seeded,
     fields,
     fieldRoles,

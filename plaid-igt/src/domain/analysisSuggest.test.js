@@ -371,6 +371,31 @@ describe('the analysis suggestion sources', () => {
     expect(resolveAnalysisForForm('tolu', analysisTable(doc))).toBe(null);
   });
 
+  // H-SERVICES-3: words added on Baseline had no suggestion until a reload.
+  it('asks about the spellings an edit brings, and only those', async () => {
+    const kai = answerFor([glossedKai()]);
+    const { doc, asked } = open(kai);
+    await openAnalysisSources(doc);
+    await doc.updateMorphemeSpan('virtual:w-1', 'Gloss', 'walk');
+    await openAnalysisSources(doc);
+    expect(asked).toHaveLength(1);
+    doc._applyRawPatch((raw) => {
+      raw.textLayers[0].text.body = 'kai kai Maka';
+    });
+    const p = openAnalysisSources(doc);
+    // What was read stands meanwhile.
+    expect(analysisSourcesStatus(doc)).toBe('ready');
+    expect(openAnalysisSources(doc)).toBe(p);
+    kai.profiles = [];
+    await p;
+    expect(asked.map((a) => a[1])).toEqual([
+      ['kai', 'tolu'],
+      ['Maka', 'maka'],
+    ]);
+    await openAnalysisSources(doc);
+    expect(asked).toHaveLength(2);
+  });
+
   it('counts every row: the plurality is over the whole project', async () => {
     const { doc } = open(answerFor([glossedKai(2, 'walk'), glossedKai(3, 'go')]));
     await openAnalysisSources(doc);

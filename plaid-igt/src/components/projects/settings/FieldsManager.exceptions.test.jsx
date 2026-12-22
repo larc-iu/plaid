@@ -12,6 +12,12 @@ const typeInto = (input, text) => {
   setter.call(input, text);
   input.dispatchEvent(new Event('input', { bubbles: true }));
 };
+// The lists change the rule when their box is left.
+const leave = (input) => input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+const enter = (input, text) => {
+  typeInto(input, text);
+  leave(input);
+};
 
 // A FRESH initialData object each time, the way the settings screen hands one
 // down: it memoizes on `project`, and the project is re-read after every save.
@@ -56,7 +62,7 @@ describe('FieldsManager letter-like characters', () => {
 
   it('saves single characters', async () => {
     const { container, step, onSaveChanges, unmount } = await mount([]);
-    await step(async () => typeInto(exceptionsInput(container), "', `, -"));
+    await step(async () => enter(exceptionsInput(container), "', `, -"));
     expect(savedExceptions(onSaveChanges)).toEqual(["'", '`', '-']);
     expect(container.textContent).not.toContain('Not saved');
     await unmount();
@@ -64,7 +70,7 @@ describe('FieldsManager letter-like characters', () => {
 
   it('refuses an entry longer than one character, and names it', async () => {
     const { container, step, onSaveChanges, unmount } = await mount([]);
-    await step(async () => typeInto(exceptionsInput(container), "', -ab"));
+    await step(async () => enter(exceptionsInput(container), "', -ab"));
     expect(savedExceptions(onSaveChanges)).toEqual(["'"]);
     expect(container.textContent).toContain('One character each');
     expect(container.textContent).toContain('-ab');
@@ -75,9 +81,9 @@ describe('FieldsManager letter-like characters', () => {
     // Dropping it from the field as it was typed would make the second
     // character of any entry impossible to reach.
     const { container, step, unmount } = await mount([]);
-    await step(async () => typeInto(exceptionsInput(container), '-ab'));
+    await step(async () => enter(exceptionsInput(container), '-ab'));
     expect(exceptionsInput(container).value).toBe('-ab');
-    await step(async () => typeInto(exceptionsInput(container), '-'));
+    await step(async () => enter(exceptionsInput(container), '-'));
     expect(container.textContent).not.toContain('Not saved');
     await unmount();
   });
@@ -88,7 +94,7 @@ describe('FieldsManager letter-like characters', () => {
     // unconditionally wiped the field mid-edit: the browser showed an empty
     // box while "-ab, xy" was still being typed.
     const { container, step, reloadWith, unmount } = await mount([]);
-    await step(async () => typeInto(exceptionsInput(container), '-ab, xy'));
+    await step(async () => enter(exceptionsInput(container), '-ab, xy'));
     await step(async () => reloadWith([])); // nothing valid was saved
     expect(exceptionsInput(container).value).toBe('-ab, xy');
     expect(container.textContent).toContain('Not saved');
@@ -99,9 +105,20 @@ describe('FieldsManager letter-like characters', () => {
     await unmount();
   });
 
+  it('keeps what is being typed when the project is read again', async () => {
+    const { container, step, reloadWith, onSaveChanges, unmount } = await mount(['-']);
+    await step(async () => typeInto(exceptionsInput(container), "-, '"));
+    await step(async () => reloadWith(['-'])); // another section's save
+    expect(exceptionsInput(container).value).toBe("-, '");
+    expect(onSaveChanges).not.toHaveBeenCalled();
+    await step(async () => leave(exceptionsInput(container)));
+    expect(savedExceptions(onSaveChanges)).toEqual(['-', "'"]);
+    await unmount();
+  });
+
   it('leaves the field alone when the reload agrees with what was typed', async () => {
     const { container, step, reloadWith, unmount } = await mount([]);
-    await step(async () => typeInto(exceptionsInput(container), "', -"));
+    await step(async () => enter(exceptionsInput(container), "', -"));
     await step(async () => reloadWith(["'", '-']));
     // Not renormalized to "', -" from the array: the caret stays put.
     expect(exceptionsInput(container).value).toBe("', -");
@@ -110,7 +127,7 @@ describe('FieldsManager letter-like characters', () => {
 
   it('counts an astral character as one character', async () => {
     const { container, step, onSaveChanges, unmount } = await mount([]);
-    await step(async () => typeInto(exceptionsInput(container), '\u{1D7CE}'));
+    await step(async () => enter(exceptionsInput(container), '\u{1D7CE}'));
     expect(savedExceptions(onSaveChanges)).toEqual(['\u{1D7CE}']);
     expect(container.textContent).not.toContain('Not saved');
     await unmount();
