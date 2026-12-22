@@ -8,6 +8,18 @@ import {
   wordValueSpec,
 } from '../../../plaid-convert/src/igt/domain/igtConfig.js';
 
+const sameText = (a, b) => a.normalize('NFC') === b.normalize('NFC');
+const fold = (s) => s.normalize('NFC').toLowerCase();
+
+/** One of `list` ([{name}]) by the name typed, as { field, many }: the one
+ * spelled so, else the one spelled so but for case. Two that fit equally is
+ * `many`. */
+export const fieldNamed = (list, name) => {
+  const exact = list.filter((f) => sameText(f.name, name));
+  const found = exact.length ? exact : list.filter((f) => fold(f.name) === fold(name));
+  return { field: found.length === 1 ? found[0] : null, many: found.length > 1 };
+};
+
 /**
  * { projectId, layers: {s, w, m}, fields: {s, w, m}, wordValue, lexicon,
  *   documentFields }. A layer the project lacks is null, a field is {id, name},

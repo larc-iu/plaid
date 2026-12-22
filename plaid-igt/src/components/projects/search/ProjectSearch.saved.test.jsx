@@ -81,7 +81,11 @@ const holding = (...searches) =>
       { savedBy: 'ann', savedAt: '2026-12-22T00:00:00Z', ...s },
     ]),
   );
-const KA = { name: 'Forms with ka', pattern: 'w[form=/ka/i]', text: 'ka' };
+const KA = {
+  name: 'Forms with ka',
+  pattern: 'w[form=/ka/i]',
+  rows: [{ text: 'ka', match: 'contains', in: 'words' }],
+};
 const FIRST = { name: 'First words', pattern: 's{ ^ w[] }' };
 
 beforeEach(() => {
@@ -124,7 +128,7 @@ describe('saving a search', () => {
     await type(view, box(), 'm[');
     await saveAs(view, 'Words');
     expect(stored(held)[0]).toMatchObject({ name: 'Words', pattern: 'w[]' });
-    expect(stored(held)[0]).not.toHaveProperty('text');
+    expect(stored(held)[0]).not.toHaveProperty('rows');
     expect(box().value).toBe('m[');
     await view.unmount();
   });
@@ -192,7 +196,13 @@ describe('the list of saved searches', () => {
     ).toEqual([FIRST.pattern, KA.pattern]);
     await press(view, /^Forms with ka$/);
     expect(field().value).toBe('ka');
-    expect(seen.url).toEqual({ tab: 'search', q: KA.pattern, text: 'ka' });
+    expect(seen.url).toEqual({
+      tab: 'search',
+      q: KA.pattern,
+      text: 'ka',
+      match: 'contains',
+      in: 'words',
+    });
     // The list closes, and the keyboard is on its link.
     expect(rows()).toEqual([]);
     expect(document.activeElement).toBe(one('button', /^Saved searches$/));
@@ -203,6 +213,35 @@ describe('the list of saved searches', () => {
     // The choice of simple search is as it was.
     expect(Object.keys(localStorage).filter((k) => /search_advanced/.test(k))).toEqual([]);
     await view.unmount();
+  });
+
+  it('opens one of several rows with its rows, by a click and by its address', async () => {
+    const { client, held } = fakeUserData();
+    const texts = () =>
+      [...document.querySelectorAll('input[placeholder^="Search"]')].map((i) => i.value);
+    const view = await mount(client);
+    await type(view, field(), 'ka');
+    await press(view, /^Add row$/);
+    await type(view, document.querySelectorAll('input')[1], 'ba');
+    await press(view, /^Search$/);
+    await saveAs(view, 'ka ba');
+    expect(stored(held)[0]).toMatchObject({
+      pattern: 'w[form=/ka/i] w[form=/ba/i]',
+      rows: [
+        { text: 'ka', match: 'contains', in: 'words' },
+        { text: 'ba', match: 'contains', in: 'words', join: 'next' },
+      ],
+    });
+    await press(view, /^Remove row$/);
+    expect(texts()).toEqual(['ba']);
+    await press(view, /^Saved searches$/);
+    const href = rows()[0].getAttribute('href');
+    await press(view, /^ka ba$/);
+    expect(texts()).toEqual(['ka', 'ba']);
+    await view.unmount();
+    const again = await mount(client, href);
+    expect(texts()).toEqual(['ka', 'ba']);
+    await again.unmount();
   });
 
   it('opens the one in the address again, after the box was changed', async () => {

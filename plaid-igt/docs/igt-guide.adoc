@@ -1125,6 +1125,22 @@ Results come in two views:
 * **Hits** lists every match grouped by document, each in its sentence with the translation. Click one to open that sentence in the Analyze tab.
 * **Frequencies** counts the distinct matching values instead. This is how you see every gloss a suffix has been given, or every spelling a word has had.
 
+As you type, the values the project has there are listed under the box, the most frequent first, each with its count.
+**↓** moves into the list and **Enter** takes the highlighted value.
+With none highlighted, **Enter** searches for the text as typed.
+
+**Add row** adds a second text, with its own match and place, and a menu that says how it stands to the row above:
+
+* **directly followed by** and **later in the same sentence** find the two in that order. Both are words or both are morphemes.
+* **later in the same word** finds two morphemes in that order in one word. Among rows joined so, **directly followed by** reads **next in the same word**.
+* **in the same sentence** finds sentences with both, in any order.
+* **in a sentence with no** finds sentences with the row above and without this one.
+
+The menu lists only what is possible for the two places.
+When a place changes and the choice is no longer possible, it becomes **in the same sentence**.
+**Search** is off until every row has a text.
+**Frequencies** of several rows has a column for each row, except those a sentence is to be without.
+
 A search is **Simple** or **Advanced**, chosen at the top left.
 **Advanced** shows the same search as a search pattern in the **Pattern** box, where it can be changed and run again.
 **Simple** goes back to the form.
@@ -1185,10 +1201,24 @@ These assume fields named Gloss, POS and Translation:
 | words with the same morpheme form twice in a row
 |===
 
+A list under the caret completes the pattern as you type:
+
+* After `[`, `&` or `|`, the fields of the word, morpheme, or sentence.
+* After `=` or `!=`, the values the field has in the project, the most frequent first, each with its count. Typing narrows them to those with that text anywhere in them, with or without the opening quote, and puts a value that is exactly that text first. The list shows 50 at a time and says how many more there are.
+* Where a word, morpheme, or sentence can start, `s`, `w` and `m`.
+* After `.prov =`, the five states. After `count by` and in `where`, the names given with `@` and their fields, and the fields of documents.
+
+**↑** and **↓** move through the list, **Enter** or **Tab** takes the highlighted row, and **Esc** closes the list.
+**Alt+↓** opens it at the caret.
+The box in **Bulk Edit** and the one in **Grammar notes** complete a pattern the same way.
+
+In the table of a `count by`, and in **Frequencies**, a click on a value narrows the search to it and shows the hits, with the narrower pattern in the box.
+
 **Pattern examples** above the box has more, with this project's own fields, and a click puts one in the box.
 **Pattern syntax** beside it lists the parts of the language in short.
 When a pattern has an error, a message under the box gives the line and column and what was expected there.
 The address of the page holds the pattern, so it can be bookmarked or sent to another member of the project.
+An address with a search from the form opens the form with its rows.
 An address with a pattern typed by hand opens in **Advanced**.
 The whole language is under <<_ref_search_patterns>>.
 
@@ -2884,6 +2914,22 @@ Enter and Tab, each with or without Shift, the arrow keys, Escape, Backspace, De
 | Shortcut | Action
 
 | **/** | Focus the search box on the screen, when it has one and you are not typing in a box.
+|===
+
+[[_pattern_keys]]
+== The pattern box
+
+In the box a search pattern is typed in:
+
+[cols="1,3"]
+|===
+| Shortcut | Action
+
+| **Alt+↓** | List the completions at the caret.
+
+| **↑** / **↓** (list open) | Move through the list. **Enter** or **Tab** takes the highlighted row, and **Esc** closes the list.
+
+| **Ctrl/Cmd+Enter** | Run the pattern. In **Bulk Edit**, preview the change, and in a grammar note, save the search.
 |===
 
 == Analyze grid

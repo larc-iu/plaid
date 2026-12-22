@@ -48,6 +48,10 @@ test('a search is saved, opened again after a reload, renamed and deleted', asyn
   await text.fill('ka');
   await text.press('Enter');
   await saveAs(page, 'Forms with ka');
+  await button(page, 'Add row').click();
+  await page.getByPlaceholder('Search…').fill('ba');
+  await page.getByPlaceholder('Search…').press('Enter');
+  await saveAs(page, 'ka before ba');
   await button(page, 'Advanced').click();
   await box.fill('w{ ^ m[gloss="go"] }');
   await box.press('Control+Enter');
@@ -59,7 +63,11 @@ test('a search is saved, opened again after a reload, renamed and deleted', asyn
   await page.goto(at);
   await page.reload();
   await button(page, 'Saved searches').click();
-  await expect(rows(page).getByRole('link')).toHaveText(['Forms with ka', 'Initial go']);
+  await expect(rows(page).getByRole('link')).toHaveText([
+    'Forms with ka',
+    'Initial go',
+    'ka before ba',
+  ]);
 
   // A real link, which a new tab opens as well.
   const [other] = await Promise.all([
@@ -74,7 +82,14 @@ test('a search is saved, opened again after a reload, renamed and deleted', asyn
   await expect(text).toHaveValue('ka');
   await expect(page.getByTitle('Open in Analyze').first()).toBeVisible();
   await expect(rows(page)).toHaveCount(0);
+  await expect(page.getByPlaceholder('Search…')).toHaveCount(0);
   await button(page, 'Saved searches').click();
+  await page.getByRole('link', { name: 'ka before ba' }).click();
+  await expect(text).toHaveValue('ka');
+  await expect(page.getByPlaceholder('Search…')).toHaveValue('ba');
+  await button(page, 'Saved searches').click();
+  await row(page, 'ka before ba').getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
   await page.getByRole('link', { name: 'Initial go' }).click();
   await expect(box).toHaveValue('w{ ^ m[gloss="go"] }');
   await expect(page.getByTitle('Open in Analyze').first()).toBeVisible();

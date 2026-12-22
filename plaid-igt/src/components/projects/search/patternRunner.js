@@ -191,7 +191,7 @@ const counted = ({ total, sentences, byDoc }) => ({
 
 // An entry goes by its form and dotted number, since a headword and each
 // sense under it share a form. Two vocabularies with an entry of one name are
-// told apart by theirs.
+// told apart by theirs. A map from an entry's id to { name, form }.
 async function entryNames(client, project) {
   const named = [];
   const vocabsOf = new Map();
@@ -201,29 +201,33 @@ async function entryNames(client, project) {
       const numbers = buildItemNumbers(layer.items || []);
       for (const item of layer.items || []) {
         const name = itemLabel(item, numbers);
-        named.push([String(item.id), name, layer.name ?? '']);
+        named.push([String(item.id), name, layer.name ?? '', item.form]);
         vocabsOf.set(name, (vocabsOf.get(name) ?? new Set()).add(id));
       }
     }),
   );
   return new Map(
-    named.map(([id, name, vocab]) => [
+    named.map(([id, name, vocab, form]) => [
       id,
-      vocabsOf.get(name).size > 1 ? `${name} (${vocab})` : name,
+      { name: vocabsOf.get(name).size > 1 ? `${name} (${vocab})` : name, form },
     ]),
   );
 }
 
 /** The `count by` table of a plan, most first: { mode: 'values', keys,
- * rows: [{ id, values, count }], allRows, totalValues, totalHits }. `rows`
- * is what is shown and `allRows` every row, for the download. */
+ * rows: [{ id, values, wanted, count }], allRows, totalValues, totalHits }.
+ * `wanted` is each value as a pattern asks for it, an entry by its form.
+ * `rows` is what is shown and `allRows` every row, for the download. */
 async function runValues(client, project, plan) {
   const { keys, rows } = await countByKeys(client, plan);
   const names = keys.some((k) => k.kind === 'entry') ? await entryNames(client, project) : null;
   const shown = rows.map(({ values, count }) => ({
     id: JSON.stringify(values),
     values: values.map((v, i) =>
-      keys[i].kind === 'doc' ? v.name : keys[i].kind === 'entry' ? (names.get(v) ?? v) : v,
+      keys[i].kind === 'doc' ? v.name : keys[i].kind === 'entry' ? (names.get(v)?.name ?? v) : v,
+    ),
+    wanted: values.map((v, i) =>
+      keys[i].kind === 'doc' ? v.name : keys[i].kind === 'entry' ? (names.get(v)?.form ?? '') : v,
     ),
     count,
   }));

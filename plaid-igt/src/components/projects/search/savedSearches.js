@@ -2,10 +2,11 @@
 // changed on screen at once and written behind it, one at a time. Each is their
 // own entry (ownEntries.js) under `igt:search:<project id>:<id>`:
 //
-//   { id, name, pattern, text, savedBy, savedAt }
+//   { id, name, pattern, rows, savedBy, savedAt }
 //
-// `text` is the simple form's, for a pattern that form wrote. The id is minted
-// here and never changes, so that something else can name a saved search by it.
+// `rows` is the simple form's (keptRows), for a pattern that form wrote. The id
+// is minted here and never changes, so that something else can name a saved
+// search by it.
 //
 // A refused write leaves the search on the list, marked as not saved
 // (`problemOf`), until `retry` or a new name lands. One changed or deleted
@@ -86,13 +87,13 @@ class SavedSearches {
     this._changed();
   }
 
-  /** Save a pattern under a name. `text` is the simple form's, if it wrote it. */
-  save({ name, pattern, text }) {
+  /** Save a pattern under a name. `rows` is the simple form's, if it wrote it. */
+  save({ name, pattern, rows }) {
     this._put({
       id: uuidv7(),
       name,
       pattern,
-      ...(text ? { text } : {}),
+      ...(rows ? { rows } : {}),
       savedBy: this._userId,
       savedAt: new Date().toISOString(),
     });

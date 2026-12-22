@@ -140,6 +140,7 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
     () => ({
       hasClaims,
       client,
+      project,
       projectId,
       userId,
       layerInfo,
@@ -159,6 +160,7 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
     [
       hasClaims,
       client,
+      project,
       projectId,
       userId,
       layerInfo,
