@@ -4,6 +4,7 @@
 
 export { compileSearch } from './compile.js';
 export { SearchPatternError } from './errors.js';
+export { hasSeveralMarks, patternMarks } from './marks.js';
 export { searchTarget } from './target.js';
 export {
   ROWS_MAX,

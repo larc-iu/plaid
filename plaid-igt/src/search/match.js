@@ -109,7 +109,7 @@ const graphOf = (seq) => {
 /** The items that ask for nothing and are repeated or may be absent: `w[]*`
  * between two words says how far apart they are. They match nothing worth
  * showing, unless the pattern looks for nothing else. */
-const fillersOf = (seq) => {
+export const fillersOf = (seq) => {
   const fillers = new Set();
   let others = 0;
   const visit = (s, repeated) => {

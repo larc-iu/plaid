@@ -8,7 +8,8 @@
 //   Seq     { items: Item[], at }
 //   Item    { kind: 'unit', unit: 's'|'w'|'m', cond: Cond|null, parts: Seq[]|null,
 //             quant: Quant|null, name: string|null, nameAt, absent, loose, at,
-//             start, end }    where it stands in the pattern, its name left out
+//             start, headEnd, end }    where it stands in the pattern, its name
+//                            left out, and where its brackets end
 //           { kind: 'group', alts: Seq[], quant, absent, loose, at }
 //           { kind: 'first' } | { kind: 'last' }              ^ and $
 //           `absent` is a ! in front, `loose` a .. before it
@@ -330,6 +331,7 @@ export function parse(src) {
         );
       next();
     }
+    const { end: headEnd } = tokens[pos - 1];
     let parts = null;
     let partsAt = null;
     if (at('{') && !at(TT.NUMBER, 1)) {
@@ -375,6 +377,7 @@ export function parse(src) {
       absent,
       at: from,
       start,
+      headEnd,
       end,
     };
   }

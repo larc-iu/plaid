@@ -37,6 +37,7 @@ import { documentTokens } from './documentTokens.js';
 import { FILLED, formlessAlone, metadataSpec } from './formQueries.js';
 import { BUILT_IN_FIELDS, fieldName } from './literals.js';
 import { asksEntries, checkEntries } from './entries.js';
+import { markedElements, unitItemsOf } from './marks.js';
 import { matcherOf } from './match.js';
 import { parse } from './parser.js';
 import { fieldNamed } from './target.js';
@@ -56,23 +57,6 @@ const CLAUSE_CAP = 3500;
 const TABLE_CAP = 40;
 const CHAIN_CAP = 400;
 
-/** The unit items of a sequence that can match, in the order written: those in
- * bodies and in parentheses too, and none under !. */
-const unitItemsOf = (seq) =>
-  seq.items.flatMap((it) => {
-    if (it.absent) return [];
-    if (it.kind === 'unit') return [it, ...(it.parts || []).flatMap(unitItemsOf)];
-    return it.kind === 'group' ? it.alts.flatMap(unitItemsOf) : [];
-  });
-
-/** The string offset of each character of `text`, and its length: the parser
- * goes by characters. */
-const offsetsIn = (text) => {
-  const out = [0];
-  for (const c of text) out.push(out.at(-1) + c.length);
-  return out;
-};
-
 /**
  * Compile `src` for a project. `limits` is the server's (client.server.limits()).
  * Throws a SearchPatternError. Returns a plan:
@@ -85,10 +69,9 @@ const offsetsIn = (text) => {
  *   sentences() one row [sentences], or null when a result is a sentence
  *   hits(ids)   rows [document id, ...result ids], of the documents given or all
  *   elements    the items that can match, bodies' items too and none under !,
- *               in the order they are written: [{ unit, start, end, container,
- *               fields: [{id, name}], form, entry }]. `start` and `end` are
- *               where the item stands in the pattern (string offsets, its name
- *               left out), `container` says that it has a body and no brackets,
+ *               in the order they are written: [{ unit, start, end, headEnd,
+ *               text, mark, container, fields: [{id, name}], form, entry }].
+ *               The first of these are markedElements()'s, `container` says that it has a body and no brackets,
  *               and the rest is what its brackets name, `entry` false or the
  *               tests an entry may have met, [{id} or a parsed value]
  *   matcher(raw) (sentence id) => a map from the id of each token the pattern
@@ -797,8 +780,8 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
 
   // The items that can match, and what the brackets of each name.
   const items = unitItemsOf(tree.seq);
-  const offsets = offsetsIn(src);
-  const elements = items.map((it) => {
+  const marked = markedElements(tree.seq, src);
+  const elements = items.map((it, i) => {
     const named = { fields: [], form: false, entry: false };
     const visit = (c, absent = false) => {
       if (c.args) c.args.forEach((a) => visit(a, absent));
@@ -816,8 +799,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
     if (it.cond) visit(it.cond);
     return {
       unit: it.unit,
-      start: offsets[it.start],
-      end: offsets[it.end],
+      ...marked[i],
       container: Boolean(it.parts) && !it.cond,
       ...named,
     };
