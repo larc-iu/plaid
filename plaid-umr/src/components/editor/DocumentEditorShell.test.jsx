@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
+import { authService } from '@ui/services/auth.js';
 
 // A comment refused because the annotation it is on was deleted meanwhile
 // (H7-5): the shell reads the document again, so the canvas shows the
@@ -15,8 +16,9 @@ vi.mock('@ui/contexts/useAuth.js', () => ({ useAuth: () => auth }));
 const docs = vi.hoisted(() => []);
 vi.mock('../../domain/UmrDocument.js', () => ({
   UmrDocument: class {
-    static async load({ documentId }) {
+    static async load(client, { documentId }) {
       const doc = new this();
+      doc.client = client;
       doc.id = documentId;
       doc.isSaving = false;
       doc.reloads = 0;
@@ -125,5 +127,32 @@ describe('the umr document editor shell', () => {
     expect(doc.reloads).toBe(1);
     expect(feedback.notifyError).toHaveBeenCalledTimes(2);
     await view.unmount();
+  });
+
+  // Edits go on being sent after the tab they were made on has gone, so no
+  // tab turns the version check on or off: the document's client is its own
+  // and strict for as long as anything is written through it.
+  it('gives each document a client of its own, strict whichever tab is open', async () => {
+    const newClient = vi.spyOn(authService, 'newClient').mockImplementation(() => {
+      const c = {
+        ...auth.getClient(),
+        strictFor: null,
+        enterStrictMode: (id) => (c.strictFor = id),
+        exitStrictMode: () => (c.strictFor = null),
+      };
+      return c;
+    });
+    localStorage.setItem('token', 'tok');
+    try {
+      await mountAt('/projects/p1/documents/d1/annotate');
+      const first = docs[docs.length - 1].client;
+      expect(first.strictFor).toBe('d1');
+      await view.unmount();
+      expect(first.strictFor).toBe('d1');
+      expect(authService.getClient().strictFor).toBe(null);
+    } finally {
+      newClient.mockRestore();
+      localStorage.removeItem('token');
+    }
   });
 });

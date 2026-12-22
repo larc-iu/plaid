@@ -98,27 +98,25 @@ export async function serverAnswers(client) {
 // an invariant it could not heal at all (`findings`), both still interrupt:
 // those are the cases where the document is still wrong.
 //
-// `enterStrictMode` runs once the document has loaded, before the pass and on a
-// path with nothing to repair. The repair's own writes are then stamped with the
+// The document's client is in strict mode from its first read
+// (`useDocumentClient`), so the repair's own writes are stamped with the
 // version the document was read at, which is the version the repair was planned
 // from: an edit someone saved in between refuses the repair (409) instead of the
 // repair writing offsets that edit moved. On a 409 the document is re-read and
-// the repair planned again, once. An app whose editor client is strict from the
-// start passes none.
+// the repair planned again, once.
 //
 // `onFailed` hears the error of a repair that failed, for a screen whose empty
 // state would otherwise misread what is missing.
-export function useReconcileOnOpen({ doc, asOf, canWrite, enterStrictMode, onFailed }) {
+export function useReconcileOnOpen({ doc, asOf, canWrite, onFailed }) {
   const reconciledDocRef = useRef(null);
   const [reconciling, setReconciling] = useState(true);
   const latest = useRef({});
-  latest.current = { enterStrictMode, onFailed };
+  latest.current = { onFailed };
 
   useEffect(() => {
     // Paths with nothing to repair still have to lower the gate, or the editor
     // waits forever on a pass that will never run.
     if (!doc) return undefined;
-    latest.current.enterStrictMode?.();
     if (asOf || doc.asOf || !canWrite) {
       setReconciling(false);
       return undefined;

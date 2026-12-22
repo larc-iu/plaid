@@ -76,15 +76,6 @@ describe('useValidateOnOpen', () => {
     expect(reportIntegrityFindings).not.toHaveBeenCalled();
   });
 
-  it('enters strict mode on every path, before the page edits', async () => {
-    const enterStrictMode = vi.fn();
-    view = await renderComponent(
-      <Probe {...base} doc={makeDoc()} canWrite={false} enterStrictMode={enterStrictMode} />,
-    );
-    expect(enterStrictMode).toHaveBeenCalledTimes(1);
-    await view.unmount();
-  });
-
   it('logs a check that failed and reports what it found', async () => {
     const error = new Error('boom');
     view = await renderComponent(<Probe {...base} doc={makeDoc({ findings: [], error })} />);

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
+import { authService } from '@ui/services/auth.js';
 
 // The document integrity notice is sticky and has a Copy details button, and it
 // belongs to the DOCUMENT rather than to the tab that raised it. The Annotate
@@ -30,8 +31,9 @@ vi.mock('../../domain/ConlluDocument.js', () => ({
       const [read, raw] = await Promise.all([project, client.documents.get(documentId, true)]);
       return new this({ raw, client, projectId, project: read, user });
     }
-    constructor({ raw }) {
+    constructor({ raw, client }) {
       this.raw = raw;
+      this.client = client;
       this.isSaving = false;
       this.sentences = [];
       docs.push(this);
@@ -272,5 +274,36 @@ describe('the document editor shell', () => {
     expect(at('edit')).toBe(false);
     expect(view.container.textContent).toContain('Not shown at a past state.');
     await view.unmount();
+  });
+
+  // Edits go on being sent after the tab they were made on has gone, so no
+  // tab turns the version check on or off: the document's client is its own
+  // and strict for as long as anything is written through it.
+  it('gives each document a client of its own, strict whichever tab is open', async () => {
+    const newClient = vi.spyOn(authService, 'newClient').mockImplementation(() => {
+      const c = {
+        ...auth.getClient(),
+        strictFor: null,
+        enterStrictMode: (id) => (c.strictFor = id),
+        exitStrictMode: () => (c.strictFor = null),
+      };
+      return c;
+    });
+    localStorage.setItem('token', 'tok');
+    try {
+      await mountAt('/projects/p1/documents/d1/annotate');
+      const first = docs[docs.length - 1].client;
+      expect(first.strictFor).toBe('d1');
+      await view.step(() => go('/projects/p1/documents/d1/edit'));
+      expect(first.strictFor).toBe('d1');
+      await view.step(() => go('/projects/p1/documents/d2/annotate'));
+      expect(docs[docs.length - 1].client.strictFor).toBe('d2');
+      await view.unmount();
+      expect(first.strictFor).toBe('d1');
+      expect(authService.getClient().strictFor).toBe(null);
+    } finally {
+      newClient.mockRestore();
+      localStorage.removeItem('token');
+    }
   });
 });
