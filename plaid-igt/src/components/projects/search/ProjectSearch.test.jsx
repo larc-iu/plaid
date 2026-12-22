@@ -460,6 +460,15 @@ describe('simple and advanced search', () => {
     await next.unmount();
   });
 
+  it('gives a value that cannot be seen a button that can', async () => {
+    runPattern.mockResolvedValue(values([counted(2, '\u200D')]));
+    const view = await mount('/?q=w%5B%5D%40a%20count%20by%20a.form');
+    await settle(view);
+    const shown = view.container.querySelector('[title="Narrow the search to this value"]');
+    expect(shown.textContent).toBe('U+200D');
+    await view.unmount();
+  });
+
   it('has the results in the card of the query', async () => {
     const view = await mount('/?q=w%5B%5D');
     await settle(view);
