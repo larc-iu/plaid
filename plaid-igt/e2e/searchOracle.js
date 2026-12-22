@@ -89,14 +89,15 @@ const width = (it) =>
       );
 
 /**
- * Every way `seq` matches in a container's tokens: [{ found, names }], `found`
- * the tokens always there.
+ * Every way `seq` matches in a container's tokens: [{ found, names, all }],
+ * `found` the tokens always there and `all` every token an item matched, those
+ * in bodies too, as "<token id> <where the item starts>".
  */
 const sequences = (seq, container) => {
   const list = container[unitOf(seq)];
   // `at` is the place of the last token matched, `any` when nothing holds the
   // next one to the place after it.
-  let states = [{ at: -1, any: true, found: [], names: {} }];
+  let states = [{ at: -1, any: true, found: [], names: {}, all: [] }];
   const once = (it, s) => {
     if (it.kind === 'group')
       return it.alts.flatMap((a) =>
@@ -108,12 +109,15 @@ const sequences = (seq, container) => {
       );
     return list.flatMap((x, i) => {
       if (s.any ? i <= s.at : i !== s.at + 1) return [];
+      // A morpheme next to another is in its word.
+      if (!s.any && s.at >= 0 && x.word !== list[s.at].word) return [];
       if (!holds(it.cond, x)) return [];
-      return bodies(it.parts || [], x).map((names) => ({
+      return bodies(it.parts || [], x).map(({ names, all }) => ({
         at: i,
         any: false,
         found: [...s.found, x],
         names: { ...s.names, ...names, ...(it.name ? { [it.name]: x } : {}) },
+        all: [...s.all, `${x.id} ${it.start}`, ...all],
       }));
     });
   };
@@ -147,17 +151,28 @@ const sequences = (seq, container) => {
   return states;
 };
 
-// The names each way of finding every part of a body gives.
+// The names each way of finding every part of a body gives, with `all` that
+// is matched by the ways that give them.
 const bodies = (parts, x) =>
   parts.reduce(
     (acc, p) => {
       const lone = p.items[0];
       const there = everyWay(lone.absent ? { ...p, items: [{ ...lone, absent: false }] } : p, x);
       if (lone.absent) return there.length ? [] : acc;
-      const ways = new Map(there.map((w) => [JSON.stringify(idsOf(w.names)), w.names]));
-      return acc.flatMap((a) => [...ways.values()].map((names) => ({ ...a, ...names })));
+      const ways = new Map();
+      for (const w of there) {
+        const key = JSON.stringify(idsOf(w.names));
+        if (!ways.has(key)) ways.set(key, { names: w.names, all: new Set() });
+        for (const id of w.all) ways.get(key).all.add(id);
+      }
+      return acc.flatMap((a) =>
+        [...ways.values()].map(({ names, all }) => ({
+          names: { ...a.names, ...names },
+          all: [...a.all, ...all],
+        })),
+      );
     },
-    [{}],
+    [{ names: {}, all: [] }],
   );
 const idsOf = (names) => Object.entries(names).map(([k, v]) => [k, v.id]);
 
@@ -169,14 +184,34 @@ const everyWay = (seq, container) => {
   return sequences(seq, container);
 };
 
+// Where the items start that only fill a gap: `w[]*` between two words. They
+// are not marked, unless the pattern looks for no other word or morpheme.
+const gapsIn = (seq) => {
+  const items = [];
+  const walk = (s, repeated) => {
+    for (const it of s.items) {
+      if (it.absent || !(it.unit || it.alts)) continue;
+      const again = repeated || it.quant != null;
+      for (const inner of [...(it.alts ?? []), ...(it.parts ?? [])]) walk(inner, again);
+      if (it.unit && it.unit !== 's')
+        items.push({ start: it.start, gap: again && !it.cond && !it.parts && !it.name });
+    }
+  };
+  walk(seq, false);
+  const gaps = items.filter((it) => it.gap);
+  return new Set(gaps.length < items.length ? gaps.map((it) => String(it.start)) : []);
+};
+
 const keyValues = (key, way, doc) =>
   key.doc ? [{ id: doc.id, value: doc.name }] : held(key.field, way.names[key.name]);
 
 /**
- * { total, sentences, byDoc: Map(document id, n), results: Set, rows, named }
+ * { total, sentences, byDoc: Map(document id, n), results: Set, rows, named,
+ *   matched }
  * for a parsed pattern. `rows` is `count by`: [[key values], count]. `named`
  * is what each name matched, and under '' the pattern's first item: a map from
- * name to a set of token ids.
+ * name to a set of token ids. `matched` is
+ * every token marked, with the item, as "<token id> <where the item starts>".
  */
 export const readByHand = (tree, documents) => {
   const results = new Set();
@@ -184,10 +219,12 @@ export const readByHand = (tree, documents) => {
   const sentences = new Set();
   const perKey = new Map();
   const named = new Map();
+  const matched = new Set();
   const note = (name, id) => {
     if (!named.has(name)) named.set(name, new Set());
     named.get(name).add(id);
   };
+  const gaps = gapsIn(tree.seq);
   const longest = width({ alts: [tree.seq] });
   for (const doc of documents) {
     for (const s of doc.sentences) {
@@ -198,6 +235,7 @@ export const readByHand = (tree, documents) => {
         w.m = w.morphemes.map((m) => ({
           ...m,
           unit: 'm',
+          word: w.id,
           surface: w.surface,
           alone: w.morphemes.length === 1,
         }));
@@ -228,6 +266,7 @@ export const readByHand = (tree, documents) => {
         if (!results.has(id)) byDoc.set(doc.id, (byDoc.get(doc.id) ?? 0) + 1);
         results.add(id);
         sentences.add(s.id);
+        for (const x of way.all) if (!gaps.has(x.split(' ')[1])) matched.add(x);
         note('', way.found[0].id);
         for (const [name, x] of Object.entries(way.names)) note(name, x.id);
         const combos = (tree.output?.keys || []).reduce(
@@ -249,5 +288,6 @@ export const readByHand = (tree, documents) => {
     results,
     rows: [...perKey].map(([k, v]) => [JSON.parse(k), v.size]),
     named,
+    matched,
   };
 };

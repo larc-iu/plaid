@@ -14,7 +14,7 @@ import { t } from '@ui/lib/i18n.js';
 import { compilePattern } from './compilePattern.js';
 import { readEntryNames } from './entryNames.js';
 import { CSV_ROW_CAP, hasTranslation, hitsHeader, hitsRows, levelLayers } from './hitsCsv.js';
-import { askedOf, matchedIn } from './matchedTokens.js';
+import { matchesOf } from './matchedTokens.js';
 
 const MAX_DOCS = 12;
 const MAX_ROWS = 200;
@@ -30,17 +30,19 @@ const planLevel = (plan) => (plan.units.length === 1 ? LEVEL[plan.units[0]] : nu
 // ---- the hits in their sentences -------------------------------------------
 
 /**
- * A row for each sentence of a document that holds a hit: the sentence as it
- * is derived, and matchedIn()'s of it. `asked` is askedOf()'s, and the first
- * MAX_DOC_HITS tokens in reading order are taken. `entries` is whether the
- * search asked about entries, which are then shown (`lexicons`).
+ * A row for each sentence of a document that holds one of the `results` found
+ * in it: the sentence as it is derived, and what the pattern matched there
+ * (matchesOf). Sentences are taken until they hold MAX_DOC_HITS tokens the
+ * results name. A search that asked about entries shows them (`lexicons`).
  */
-function hitRows(doc, asked, entries) {
-  let left = MAX_DOC_HITS;
+function hitRows(doc, plan, results) {
+  const matchesIn = matchesOf(plan, doc, results);
+  let taken = 0;
   return (doc.sentences || []).flatMap((sentence, sentenceIndex) => {
-    const matched = new Map([...matchedIn(sentence, asked)].slice(0, left));
-    if (!matched.size) return [];
-    left -= matched.size;
+    const found = taken < MAX_DOC_HITS && matchesIn(sentence);
+    if (!found) return [];
+    taken += found.hits;
+    const { matched } = found;
     const first = sentence.tokens.find(
       (w) => matched.has(w.id) || w.morphemes.some((m) => matched.has(m.id)),
     );
@@ -51,8 +53,8 @@ function hitRows(doc, asked, entries) {
         sentence,
         matched,
         dir: doc.textDirection,
-        lexicons: entries ? doc.vocabularies : null,
-        // Where the first hit is, for the editor to put the caret.
+        lexicons: plan.entries ? doc.vocabularies : null,
+        // Where the first marked word is, for the editor to put the caret.
         hitBegin: first?.begin ?? null,
       },
     ];
@@ -79,9 +81,10 @@ const openDocument = async (client, project, docId, layers, vocabularies = {}) =
  *
  *   { mode: 'hits', totalHits, totalSentences, totalDocs,
  *     groups: [{ docId, docName, docHits, capped, rows }],
- *     remainingHits, remainingDocs }
+ *     remainingHits, remainingDocs, elements }
  *
- * `capped` is a document with more hits than its rows show. */
+ * `capped` is a document with more hits than its rows show, and `elements` the
+ * plan's. */
 async function runHits(client, project, plan, counts) {
   const toLoad = counts.byDoc.slice(0, MAX_DOCS);
   const ids = toLoad.map(([id]) => id);
@@ -98,18 +101,19 @@ async function runHits(client, project, plan, counts) {
   ]);
   const groups = docs.map((doc, i) => {
     const [docId, docHits] = toLoad[i];
-    const asked = askedOf(plan, found.byDoc.get(docId));
+    const results = found.byDoc.get(docId);
     return {
       docId,
       docName: doc.document?.name || '(untitled)',
       docHits,
-      capped: asked.size > MAX_DOC_HITS || found.byDoc.get(docId).length < docHits,
-      rows: hitRows(doc, asked, plan.entries),
+      capped: new Set(results.flat()).size > MAX_DOC_HITS || results.length < docHits,
+      rows: hitRows(doc, plan, results),
     };
   });
   return {
     ...counted(counts),
     mode: 'hits',
+    elements: plan.elements,
     groups,
     remainingHits: counts.total - toLoad.reduce((n, [, k]) => n + k, 0),
     remainingDocs: counts.byDoc.length - toLoad.length,

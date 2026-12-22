@@ -19,7 +19,14 @@ test.beforeAll(async () => {
   // Sixty more parts of speech, and two glosses to quote or read right to left.
   const { projectId, project } = corpus;
   const layers = resolveLayers(project);
-  const doc = await client.documents.create(projectId, 'Doc "D"', { Genre: 'song' });
+  await client.projects.setConfig(projectId, 'igt', 'documentMetadata', [
+    { name: 'Genre' },
+    { name: 'Rec. no.' },
+  ]);
+  const doc = await client.documents.create(projectId, 'Doc "D"', {
+    Genre: 'song',
+    'Rec. no.': 'K 7',
+  });
   const body = Array.from({ length: 60 }, () => 'ka').join(' ');
   const text = await client.texts.create(layers.textLayerId, doc.id, body);
   const tokens = async (tokenLayerId, places) =>
@@ -143,7 +150,7 @@ test('the list stands under what it completes, on any line', async ({ page }) =>
 test('documents complete by name and by field', async ({ page }) => {
   await open(page);
   await box(page).pressSequentially('w[] where ');
-  await expect(options(page)).toHaveText(['doc', 'doc.Genre']);
+  await expect(options(page)).toHaveText(['doc', 'doc.Genre', 'doc.`Rec. no.`']);
   await page.keyboard.type('doc.G');
   await page.keyboard.press('Enter');
   await page.keyboard.type(' = ');
@@ -158,6 +165,12 @@ test('documents complete by name and by field', async ({ page }) => {
   await expect(box(page)).toHaveValue('w[] where doc.Genre = "song" and doc = "Doc \\"D\\""');
   await page.keyboard.press('Control+Enter');
   await expect(page.getByText('60 hits in 1 sentence in 1 document')).toBeVisible();
+});
+
+test('a document field with dots in its name has its values', async ({ page }) => {
+  await open(page);
+  await box(page).pressSequentially('w[] where doc.`Rec. no.` = ');
+  await expect(options(page)).toHaveText(['K 71']);
 });
 
 test('an entry is offered by its form, and by its number where several share one', async ({
@@ -232,4 +245,22 @@ test('a click on a value of a count table narrows the search to it', async ({ pa
   await page.getByRole('row').getByRole('button', { name: 'kaba', exact: true }).click();
   await expect(box(page)).toHaveValue('w[form=/k/i & form="kaba"]@a');
   await expect(page.getByText(/^\d+ hits? in/)).toBeVisible();
+});
+
+test('the list goes with the text when the box is scrolled', async ({ page }) => {
+  await page.goto(`/#/projects/${corpus.projectId}?tab=search&q=m%5B%5D`);
+  const area = page.locator('#search-pattern');
+  await area.fill('# a line\n'.repeat(12) + '\n# a line'.repeat(20));
+  await area.press('Control+Home');
+  for (let i = 0; i < 12; i += 1) await area.press('ArrowDown');
+  await area.pressSequentially('m[');
+  const list = page.locator('[data-completion]');
+  await expect(list).toBeVisible();
+  const before = await list.boundingBox();
+  await area.hover();
+  await page.mouse.wheel(0, 40);
+  await expect.poll(async () => (await list.boundingBox())?.y).toBeCloseTo(before.y - 40, -1);
+  // Out of view with its text, it closes.
+  await page.mouse.wheel(0, 400);
+  await expect(list).toHaveCount(0);
 });

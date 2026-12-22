@@ -97,6 +97,21 @@
         (is (= ["s_value" "count"] (:columns r)))
         (is (= {"NOUN" 2 "VERB" 1} m))))))   ; A,C are NOUN; B is VERB
 
+(deftest a-dot-in-a-key-is-escaped
+  (let [{:keys [pos t3]} (build!)
+        s (id (h/create-span admin-request pos [t3] "ADV"
+                             {"Rec." "x" "a.b" {"c" "y"} "a" {"b" "z"} "e\\" "w"}))
+        value (fn [path]
+                (->> (run {"where" [["span" "?s" {"layer" pos "value" "ADV"}]]
+                           "return" {"group" [(str "?s.metadata." path)] "aggregates" [["count"]]}})
+                     :results (map first)))]
+    (is (= ["x"] (value "Rec\\.")))
+    (is (= ["y"] (value "a\\.b.c")))
+    (is (= ["z"] (value "a.b")))
+    (is (= ["w"] (value "e\\")) "any other backslash is itself")
+    (is (= #{(str s)}
+           (ids (run {"find" ["?s"] "where" [["span" "?s" {"layer" pos}] ["=" "?s.metadata.Rec\\." "x"]]}))))))
+
 (deftest metadata-path-keys-are-literal
   ;; Every segment after the metadata key is a key, byte for byte, whatever
   ;; characters it holds. A bracketed index is refused rather than read as a

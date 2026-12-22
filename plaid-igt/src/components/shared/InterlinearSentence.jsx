@@ -64,12 +64,12 @@ const Label = ({ children }) => (
 // The entries a word or morpheme is linked to, on one line, each with the
 // number it has now and highlighted by itself.
 const EntryLine = ({ entries, asked, look = VALUE }) => (
-  <Line field={t('Entry')} look={look} hit={!entries.length && asked?.has(ENTRY)}>
+  <Line field={t('Entry')} look={look} hit={!entries.length && asked?.entries.has(ENTRY)}>
     {entries.length > 0 &&
       entries.map((e, i) => (
         <Fragment key={i}>
           {i > 0 && ' · '}
-          <span data-entry={e.id} className={asked?.has(e.id) ? HIT : undefined}>
+          <span data-entry={e.id} className={asked?.entries.has(e.id) ? HIT : undefined}>
             <FormLabel form={e.form} index={e.number} />
           </span>
         </Fragment>
@@ -126,7 +126,13 @@ const Morphemes = ({ word, rows, matched }) => {
               />
             )}
             {fieldLines.map(({ name, cells }) => (
-              <Line key={name} field={name} look={VALUE} hit={asked?.has(name)} {...cells[i]}>
+              <Line
+                key={name}
+                field={name}
+                look={VALUE}
+                hit={asked?.fields.has(name)}
+                {...cells[i]}
+              >
                 {cells[i].value &&
                   glossed(
                     cells[i].value,
@@ -176,7 +182,7 @@ const Word = ({ unit: { token: word, before, after }, rows, matched }) => {
         </Line>
       ))}
       {rows.wordFields.map((name) => (
-        <Line key={name} field={name} look={VALUE} hit={asked?.has(name)}>
+        <Line key={name} field={name} look={VALUE} hit={asked?.fields.has(name)}>
           {word.annotations?.[name]?.value && glossed(word.annotations[name].value)}
         </Line>
       ))}
@@ -194,7 +200,7 @@ const Word = ({ unit: { token: word, before, after }, rows, matched }) => {
  * `fields` is interlinearFields()'s. A row no word of the sentence fills is
  * left out, unless the search asked for it, and so are the morphemes of a
  * sentence nobody has divided. `dir` is the document's direction. `matched` is
- * matchedIn()'s: the words and morphemes in it are highlighted, with the
+ * matchesOf()'s: the words and morphemes in it are highlighted, with the
  * fields the search named. `lexicons`, the document's vocabularies, is given by
  * a search that asked about entries: the entry of each word and morpheme then
  * has its row, as in Analyze.
@@ -203,11 +209,13 @@ export const InterlinearSentence = memo(({ sentence, fields, dir, matched, lexic
   const words = sentence.tokens || [];
   const morphemes = words.flatMap((w) => w.morphemes || []);
   const filled = (names, on) =>
-    names.filter((n) => on.some((x) => x.annotations?.[n]?.value || matched?.get(x.id)?.has(n)));
+    names.filter((n) =>
+      on.some((x) => x.annotations?.[n]?.value || matched?.get(x.id)?.fields.has(n)),
+    );
   const entriesOf = (token) =>
     linkedEntries(sentence, token).map((e) => ({ ...e, number: entryNumber(lexicons, e) }));
   const linked = (on) =>
-    lexicons && on.some((x) => entriesOf(x).length || matched?.get(x.id)?.has(ENTRY));
+    lexicons && on.some((x) => entriesOf(x).length || matched?.get(x.id)?.entries.has(ENTRY));
   const rows = {
     entriesOf,
     wordEntries: linked(words),
@@ -253,7 +261,7 @@ export const InterlinearSentence = memo(({ sentence, fields, dir, matched, lexic
       </div>
       {filled(fields.sentFields, [sentence]).map((name) => {
         const value = sentence.annotations?.[name]?.value;
-        const hit = matched?.get(sentence.id)?.has(name);
+        const hit = matched?.get(sentence.id)?.fields.has(name);
         return (
           <Fragment key={name}>
             <Label>{name}</Label>

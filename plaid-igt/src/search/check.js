@@ -56,9 +56,10 @@ export const unitsOf = (seq) => [
 ];
 
 /**
- * Whether the whole search is one choice between alternatives, which may then
- * be of words and of morphemes: "every word or morpheme linked to ...". What
- * is found is one unit either way. Anywhere else a sequence is of one unit.
+ * Whether the whole search, or a whole part of a body, is one choice between
+ * alternatives, which may then be of words and of morphemes: "every word or
+ * morpheme linked to ...". What is found is one unit either way. Anywhere else
+ * a sequence is of one unit.
  */
 export const isChoice = (seq) =>
   seq.items.length === 1 && seq.items[0].kind === 'group' && !seq.items[0].quant;
@@ -135,7 +136,7 @@ export function checkSearch(src, { seq, where, output }) {
           ),
         );
     };
-    const mixed = !within && isChoice(s);
+    const mixed = isChoice(s);
     const eachUnit = (seqIn) => {
       for (const it of seqIn.items) {
         if (isUnit(it)) oneUnit(it.unit, it.at);
@@ -147,7 +148,8 @@ export function checkSearch(src, { seq, where, output }) {
       }
     };
     eachUnit(s);
-    if (within && !HOLDS[within].includes(unit)) {
+    const units = unitsOf(s);
+    if (within && !units.every((u) => HOLDS[within].includes(u))) {
       fail(
         first.at,
         t('{outer} holds only smaller units: {units}', {
@@ -156,7 +158,6 @@ export function checkSearch(src, { seq, where, output }) {
         }),
       );
     }
-    const units = unitsOf(s);
     if (!within && units.includes('s')) {
       if (units.length > 1)
         fail(

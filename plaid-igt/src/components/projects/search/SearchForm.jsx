@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
@@ -9,41 +9,41 @@ import {
   SelectContent,
   SelectItem,
 } from '@ui/components/ui/select';
+import { cn } from '@ui/lib/utils.js';
 import { msg, t } from '@ui/lib/i18n.js';
-import { inOneWord, joinsFor } from '@/search/index.js';
+import { joinsFor } from '@/search/index.js';
 import { MatchSelects } from './MatchSelects.jsx';
 import { PatternEntries } from './PatternEntries.jsx';
 import { ValueBox } from './ValueBox.jsx';
 import { useFieldValues } from './useCompletionList.js';
+import { atMostRows } from './useSearchForm.js';
 
 // Each label is a message: the place that shows it calls t().
 const JOIN_LABELS = {
   next: msg('directly followed by'),
+  across: msg('directly followed by, in the next word'),
   word: msg('later in the same word'),
   later: msg('later in the same sentence'),
   with: msg('in the same sentence'),
   without: msg('in a sentence with no'),
 };
 
-const JoinSelect = ({ rows, i, onChange }) => {
-  // Rows held in one word are so from the first to the last.
-  const label = (join) =>
-    join === 'next' &&
-    inOneWord(
-      rows.map((row, k) => (k === i ? { ...row, join } : row)),
-      i,
-    )
-      ? t('next in the same word')
-      : t(JOIN_LABELS[join]);
+// One that a change elsewhere in the form set is outlined, until the next
+// change.
+const JoinSelect = ({ rows, i, reset, onChange }) => {
   return (
     <Select value={rows[i].join} onValueChange={onChange}>
-      <SelectTrigger className="w-[240px]" aria-label={t('Relation to the row above')}>
+      <SelectTrigger
+        className={cn('w-auto min-w-[240px]', reset && 'ring-2 ring-ring')}
+        data-reset={reset || undefined}
+        aria-label={t('Relation to the row above')}
+      >
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
         {joinsFor(rows, i).map((join) => (
           <SelectItem key={join} value={join}>
-            {label(join)}
+            {t(JOIN_LABELS[join])}
           </SelectItem>
         ))}
       </SelectContent>
@@ -52,12 +52,14 @@ const JoinSelect = ({ rows, i, onChange }) => {
 };
 
 /** The form that writes the Search tab's pattern, row by row. `form` is
- * useSearchForm's, `onSubmit` runs on Enter and on the button, and `children`
- * stand before the button. `since` is the last result (PatternEntries). */
+ * useSearchForm's, `onSubmit` runs on Enter and on the button, `max` is the
+ * most rows it takes, and `children` stand before the button. `since` is the
+ * last result (PatternEntries). */
 export const SearchForm = ({
   form,
   onSubmit,
   busy,
+  max,
   client,
   project,
   layerInfo,
@@ -65,19 +67,32 @@ export const SearchForm = ({
   children,
 }) => {
   const values = useFieldValues({ client, project, layerInfo });
+  const boxes = useRef([]);
+  // Whether a search was asked for while a row had no text.
+  const [asked, setAsked] = useState(false);
+  const submit = () => {
+    const empty = form.rows.findIndex((row) => !row.text.trim());
+    setAsked(empty >= 0);
+    if (empty >= 0) boxes.current[empty]?.focus();
+    else onSubmit();
+  };
   const addButton = useRef(null);
   // Whether the rows came from the button, whose new row then takes the focus.
   const [adding, setAdding] = useState(false);
   const { rows } = form;
+  // Rows that come later, of another search, take none.
+  useEffect(() => setAdding(false), [rows.length]);
   const several = rows.length > 1;
   const run = (
-    <>
+    <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
       <Button
         ref={addButton}
         variant="outline"
-        disabled={!form.domains.length}
+        disabled={!form.domains.length || rows.length >= max}
+        title={rows.length >= max ? atMostRows(max) : undefined}
         onClick={() => {
           setAdding(true);
+          setAsked(false);
           form.add();
         }}
       >
@@ -85,10 +100,10 @@ export const SearchForm = ({
         {t('Add row')}
       </Button>
       {children}
-      <Button onClick={onSubmit} disabled={busy || !form.filled}>
+      <Button onClick={submit} disabled={busy || !form.domains.length}>
         {busy ? t('Searching…') : t('Search')}
       </Button>
-    </>
+    </div>
   );
   return (
     <div className="flex flex-col gap-3">
@@ -99,7 +114,14 @@ export const SearchForm = ({
           aria-label={several ? t('Row {n}', { n: i + 1 }) : undefined}
           className="flex flex-wrap items-center gap-2"
         >
-          {i > 0 && <JoinSelect rows={rows} i={i} onChange={(join) => form.set(i, { join })} />}
+          {i > 0 && (
+            <JoinSelect
+              rows={rows}
+              i={i}
+              reset={form.reset.includes(i)}
+              onChange={(join) => form.set(i, { join })}
+            />
+          )}
           <ValueBox
             className="min-w-64 flex-1"
             placeholder={i ? t('Search…') : t('Search this project…')}
@@ -107,8 +129,13 @@ export const SearchForm = ({
             row={row}
             onChange={(text) => form.set(i, { text, entry: undefined })}
             onPick={({ id, form: text }) => form.set(i, { text, entry: id, matchType: 'exact' })}
-            onSubmit={onSubmit}
+            onSubmit={submit}
             values={values}
+            listAbove={several}
+            boxRef={(el) => {
+              boxes.current[i] = el;
+            }}
+            missing={asked && !row.text.trim()}
           />
           <MatchSelects
             domains={form.domains}
@@ -141,9 +168,7 @@ export const SearchForm = ({
         </div>
       ))}
       <PatternEntries pattern={form.written()} project={project} client={client} since={since} />
-      {/* At the end of the line, where the list of values under a text does not
-          cover it. */}
-      {several && <div className="flex flex-wrap items-center justify-end gap-2">{run}</div>}
+      {several && run}
     </div>
   );
 };

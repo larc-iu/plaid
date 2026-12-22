@@ -801,7 +801,7 @@ def check_search(src: str, tree: Dict[str, Any]) -> None:
         # One unit, small enough for the body.
         first = matches[0]
         unit: Optional[str] = None
-        mixed = not within and is_choice(s)
+        mixed = is_choice(s)
 
         def one_unit(inner, at):
             nonlocal unit
@@ -823,9 +823,9 @@ def check_search(src: str, tree: Dict[str, Any]) -> None:
                             unit = None
                         each_unit(a)
         each_unit(s)
-        if within and unit not in HOLDS[within]:
-            fail(first['at'], f'{code(within)} holds only smaller units: {list_of([code(u) for u in HOLDS[within]])}')
         units = units_of(s)
+        if within and any(u not in HOLDS[within] for u in units):
+            fail(first['at'], f'{code(within)} holds only smaller units: {list_of([code(u) for u in HOLDS[within]])}')
         if not within and 's' in units:
             if len(units) > 1:
                 fail(first['at'], 'Alternatives are of words and morphemes, not of sentences and another unit')

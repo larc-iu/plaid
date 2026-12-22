@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import conformance from './conformance.json';
 import {
+  ROWS_MAX,
   compileSearch,
   countedPlaces,
+  formElements,
   formOf,
   formPattern,
-  inOneWord,
   joinsFor,
   settledJoins,
   simplePattern,
@@ -57,6 +58,7 @@ describe('rows', () => {
   it.each([
     ['next', 'm[`Gloss (en)`="say \\"no\\""] m[form=/1\\/2\\.SG/i]'],
     ['word', 'w{ m[`Gloss (en)`="say \\"no\\""] .. m[form=/1\\/2\\.SG/i] }'],
+    ['across', 'w{ m[`Gloss (en)`="say \\"no\\""] $ } w{ ^ m[form=/1\\/2\\.SG/i] }'],
     ['later', 'm[`Gloss (en)`="say \\"no\\""] .. m[form=/1\\/2\\.SG/i]'],
     ['with', 's{ m[`Gloss (en)`="say \\"no\\""], m[form=/1\\/2\\.SG/i] }'],
     ['without', 's{ m[`Gloss (en)`="say \\"no\\""], !m[form=/1\\/2\\.SG/i] }'],
@@ -90,6 +92,42 @@ describe('rows', () => {
     );
   });
 
+  it('go on over the end of a word', () => {
+    expect(formPattern([x(), x('word'), x('across'), x('next')])).toBe(
+      'w{ m[form="x"] .. m[form="x"] $ } w{ ^ m[form="x"] m[form="x"] }',
+    );
+    expect(formPattern([x(), x('without'), x('across')])).toBe(
+      's{ m[form="x"], !( w{ m[form="x"] $ } w{ ^ m[form="x"] } ) }',
+    );
+  });
+
+  // A word or a sentence around others was written by no row, and one row over
+  // the lexicon writes two elements.
+  it.each([
+    [
+      [x(), x('next')],
+      [[0], [1]],
+    ],
+    [
+      [x(), x('word'), x('across')],
+      [[], [0], [1], [], [2]],
+    ],
+    [
+      [x(), x('without'), x('with')],
+      [[], [0], [2]],
+    ],
+    [
+      [x(null, translation), x('with'), x('with', translation)],
+      [[0, 2], [1]],
+    ],
+    [
+      [x(null, lexicon), x('with')],
+      [[], [0], [0], [1]],
+    ],
+  ])('say which of them wrote each element: %#', (rows, wrote) => {
+    expect(formElements(rows)).toEqual(wrote);
+  });
+
   it('put a sentence field on the sentence itself', () => {
     expect(formPattern([x(null, translation), x('without')])).toBe(
       's[translation="x"]{ !m[form="x"] }',
@@ -108,7 +146,7 @@ describe('rows', () => {
       '( w[entry="x"] w[entry="x"] | m[entry="x"] m[entry="x"] )',
     );
     expect(formPattern([x(null, lexicon), x('without')])).toBe(
-      '( s{ w[entry="x"], !m[form="x"] } | s{ m[entry="x"], !m[form="x"] } )',
+      's{ ( w[entry="x"] | m[entry="x"] ), !m[form="x"] }',
     );
   });
 
@@ -118,8 +156,8 @@ describe('rows', () => {
       's{ w[form="x"], !w[entry="x"], !m[entry="x"] }',
     );
     expect(formPattern([x(null, lexicon), x('without', lexicon), x('next', lexicon)])).toBe(
-      '( s{ w[entry="x"], !( w[entry="x"] w[entry="x"] ), !( m[entry="x"] m[entry="x"] ) }' +
-        ' | s{ m[entry="x"], !( w[entry="x"] w[entry="x"] ), !( m[entry="x"] m[entry="x"] ) } )',
+      's{ ( w[entry="x"] | m[entry="x"] ),' +
+        ' !( w[entry="x"] w[entry="x"] ), !( m[entry="x"] m[entry="x"] ) }',
     );
   });
 
@@ -151,6 +189,7 @@ describe('the joins a row can have', () => {
   it('are those between units that can follow each other', () => {
     expect(joinsFor(at([gloss], [morphemes]), 1)).toEqual([
       'next',
+      'across',
       'word',
       'later',
       'with',
@@ -159,7 +198,14 @@ describe('the joins a row can have', () => {
     expect(joinsFor(at([words], [pos]), 1)).toEqual(['next', 'later', 'with', 'without']);
     expect(joinsFor(at([words], [gloss]), 1)).toEqual(['with', 'without']);
     expect(joinsFor(at([translation], [translation]), 1)).toEqual(['with', 'without']);
-    // One word cannot hold what comes later in the sentence.
+    expect(joinsFor(at([gloss], [gloss, 'across'], [gloss, 'next']), 2)).toEqual([
+      'next',
+      'across',
+      'word',
+      'with',
+      'without',
+    ]);
+    // A word around a row cannot hold what comes later in the sentence.
     expect(joinsFor(at([gloss], [gloss, 'word'], [gloss, 'next']), 2)).not.toContain('later');
     expect(joinsFor(at([gloss], [gloss, 'later'], [gloss, 'next']), 2)).not.toContain('word');
   });
@@ -167,11 +213,6 @@ describe('the joins a row can have', () => {
   it('become "in the same sentence" where the place changed under them', () => {
     const rows = at([gloss], [pos, 'next'], [gloss, 'next'], [gloss, 'word']);
     expect(settledJoins(rows).map((r) => r.join)).toEqual([null, 'with', 'with', 'word']);
-  });
-
-  it('say which rows are in one word', () => {
-    const rows = at([gloss], [gloss, 'next'], [gloss, 'word'], [gloss, 'with']);
-    expect(rows.map((_, i) => inOneWord(rows, i))).toEqual([true, true, true, false]);
   });
 });
 
@@ -191,6 +232,7 @@ it('writes nothing the language refuses', () => {
     for (const values of [false, true]) {
       const pattern = formPattern(rows, { values });
       const plan = compileSearch(pattern, project);
+      expect(formElements(rows), pattern).toHaveLength(plan.elements.length);
       if (values) expect(plan.values().keys.length, pattern).toBe(countedPlaces(rows).length);
       written += 1;
     }
@@ -228,4 +270,36 @@ describe('a row for one entry of several spelled alike', () => {
       '( w[entry=/ka/i] | m[entry=/ka/i] )',
     );
   });
+});
+
+describe('a form with all the rows it takes', () => {
+  const limits = { queryBranches: 128 };
+  const target = {
+    ...conformance.projects[0].project,
+    entries: Array.from({ length: ROWS_MAX.hits }, (_, i) => ({ id: `E${i}` })),
+    fields: {
+      s: [{ id: 'translation', name: 'translation' }],
+      w: [{ id: 'pos', name: 'pos' }],
+      m: [{ id: 'gloss', name: 'Gloss (en)' }],
+    },
+  };
+  const places = { words, morphemes, pos, gloss, translation, lexicon, entry: lexicon };
+  const joins = ['next', 'across', 'word', 'later', 'with', 'without'];
+  it.each(Object.keys(places).flatMap((place) => joins.map((join) => [place, join])))(
+    'is never too large to run: %s, %s',
+    (place, join) => {
+      for (const values of [false, true]) {
+        const max = values ? ROWS_MAX.values : ROWS_MAX.hits;
+        for (const match of ['exact', 'contains', 'regex']) {
+          const all = Array.from({ length: max }, (_, i) =>
+            place === 'entry'
+              ? { ...row(`x${i}`, match, lexicon, join), entry: `E${i}` }
+              : row(`x${i}`, match, places[place], join),
+          );
+          const pattern = formPattern(settledJoins(all), { values });
+          expect(() => compileSearch(pattern, target, { limits }), pattern).not.toThrow();
+        }
+      }
+    },
+  );
 });

@@ -26,14 +26,18 @@
 //     with a surface that is not ignored, and those next to each other, first
 //     or last are the ones with no other word between, before or after. Core's
 //     `precedes`, `first-in` and `last-in` go by every token of the layer.
+//   - Morphemes next to each other, or in one run, are of one word, whatever
+//     holds them. `..` alone goes on to the next word.
 
 import { listOf, t } from '../../../plaid-ui/src/lib/i18n.js';
 import { PROV } from '../../../plaid-convert/src/client/provenance.js';
 import { eachOf, isChoice, unitsOf } from './check.js';
 import { code, errorAt } from './errors.js';
+import { documentTokens } from './documentTokens.js';
 import { FILLED, formlessAlone, metadataSpec } from './formQueries.js';
 import { BUILT_IN_FIELDS, fieldName } from './literals.js';
 import { asksEntries, checkEntries } from './entries.js';
+import { matcherOf } from './match.js';
 import { parse } from './parser.js';
 import { fieldNamed } from './target.js';
 import { valueSpec } from './values.js';
@@ -52,20 +56,44 @@ const CLAUSE_CAP = 3500;
 const TABLE_CAP = 40;
 const CHAIN_CAP = 400;
 
+/** The unit items of a sequence that can match, in the order written: those in
+ * bodies and in parentheses too, and none under !. */
+const unitItemsOf = (seq) =>
+  seq.items.flatMap((it) => {
+    if (it.absent) return [];
+    if (it.kind === 'unit') return [it, ...(it.parts || []).flatMap(unitItemsOf)];
+    return it.kind === 'group' ? it.alts.flatMap(unitItemsOf) : [];
+  });
+
+/** The string offset of each character of `text`, and its length: the parser
+ * goes by characters. */
+const offsetsIn = (text) => {
+  const out = [0];
+  for (const c of text) out.push(out.at(-1) + c.length);
+  return out;
+};
+
 /**
  * Compile `src` for a project. `limits` is the server's (client.server.limits()).
  * Throws a SearchPatternError. Returns a plan:
  *
  *   kind        'hits', 'count' or 'values'
  *   results     the result variables, in order
- *   shows       for each, {[unit]: {fields: [{id, name}], form, entry}}: what
- *               its brackets name, `entry` false or the tests an entry it
- *               is linked to may have met, [{id} or a parsed value]
  *   entries     whether the pattern asks about entries anywhere
  *   units       the units the results are of
  *   byDoc()     rows [document id, results]
  *   sentences() one row [sentences], or null when a result is a sentence
  *   hits(ids)   rows [document id, ...result ids], of the documents given or all
+ *   elements    the items that can match, bodies' items too and none under !,
+ *               in the order they are written: [{ unit, start, end, container,
+ *               fields: [{id, name}], form, entry }]. `start` and `end` are
+ *               where the item stands in the pattern (string offsets, its name
+ *               left out), `container` says that it has a body and no brackets,
+ *               and the rest is what its brackets name, `entry` false or the
+ *               tests an entry may have met, [{id} or a parsed value]
+ *   matcher(raw) (sentence id) => a map from the id of each token the pattern
+ *               matched there to the indexes in `elements` it matched, off a
+ *               document read whole (match.js)
  *   values()    for `count by`: { queries: [{query, columns}], keys }. A query
  *               answers rows [...key columns, results], or, when `distinct`
  *               is set, [...key columns, ...result ids], to count here.
@@ -307,8 +335,10 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
     );
   // How one item stands to the one before it: directly after it (null),
   // somewhere after it (LOOSE), or after a run of items like `run` (a list of
-  // the units each may be). A link is loose when either part of it is.
+  // the units each may be, or ANY). A link is loose when either part of it is.
   const LOOSE = 'loose';
+  const ANY = 'any';
+  const isRun = (link) => Boolean(link) && link !== LOOSE && link !== ANY;
   const NOTHING = { nodes: [], slots: [], trail: null };
   const join = (a, b) => (a === LOOSE || b === LOOSE ? LOOSE : (a ?? b));
   const after = (link, f) => {
@@ -328,8 +358,8 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
 
   // An item repeated without end (one that may each time be one of eachOf's
   // units, as check.js holds it to) is a run: no token between the two ends
-  // that is not one of these. Any unit at all is a loose link.
-  const runOf = (each) => (each.some((x) => !x.cond && !x.parts) ? LOOSE : each);
+  // that is not one of these.
+  const runOf = (each) => (each.some((x) => !x.cond && !x.parts) ? ANY : each);
 
   // The ways an item can be matched. A fragment has `nodes` ({it, copy,
   // link}), `slots` (the indexes of the nodes always there, one list as long
@@ -435,10 +465,41 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
     );
   };
 
+  // That tokens are of one word, which all of a word's morphemes extend over.
+  const inOneWord = (list) => {
+    const [begin, end] = [fresh('b'), fresh('e')].map((name) => ({ var: name }));
+    return list.map((v) => ['token', v, { begin, end }]);
+  };
+  // That the morphemes of a way are, but for those with `..` between, and with
+  // them a run that goes on to the end of the container.
+  const heldInWords = (way, vars, container) => {
+    const held = [];
+    way.nodes.forEach(({ it, link }, i) => {
+      if (it.unit !== 'm') return;
+      if (!i || link === LOOSE) held.push([]);
+      held.at(-1).push(vars[i]);
+    });
+    const out = held.filter((run) => run.length > 1).flatMap(inOneWord);
+    const { trail } = way;
+    if (container && way.last && held.length && trail && trail !== LOOSE) {
+      const y = fresh('y');
+      out.push(
+        not(
+          ['token', y, { layer: target.layers.m }],
+          ['within', y, container],
+          ['precedes*', vars.at(-1), y],
+          not(...inOneWord([vars.at(-1), y])),
+        ),
+      );
+    }
+    return out;
+  };
+
   // How a way's nodes sit in their container and in order, and that its words
   // are words. That is read last, and as "there is one", since it takes the
-  // surface of each token that is still in question.
-  const placed = (way, vars, container) => {
+  // surface of each token that is still in question. `of` is the container's
+  // unit.
+  const placed = (way, vars, container, of) => {
     const out = [];
     const around = container ?? (target.layers.s && '?S');
     way.nodes.forEach(({ it, link }, i) => {
@@ -456,7 +517,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
       if (!i) return;
       const direct = !link && !ignores(it);
       out.push([direct ? 'precedes' : 'precedes*', vars[i - 1], vars[i]]);
-      if (!direct && link !== LOOSE)
+      if (!direct && link !== LOOSE && link !== ANY)
         out.push(
           noneBut(it, link ?? [], (y) => [
             ...(ignores(it) && around ? [['within', y, around]] : []),
@@ -465,7 +526,8 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
           ]),
         );
     });
-    if (container && way.last && way.trail && way.trail !== LOOSE)
+    if (of !== 'w') out.push(...heldInWords(way, vars, container));
+    if (container && way.last && isRun(way.trail))
       out.push(
         noneBut(way.trail[0], way.trail, (y) => [
           ['precedes*', vars.at(-1), y],
@@ -479,7 +541,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
   };
 
   // A part as conditions: one list of clauses for each way it can be there.
-  const conditionWays = (seq, container) =>
+  const conditionWays = (seq, container, of) =>
     waysOfPart(seq, true).map((way) => {
       const vars = way.nodes.map(() => fresh('x'));
       return [
@@ -488,22 +550,22 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
           ...holds(it.cond, vars[i], it.unit, way.nodes.length === 1),
           ...bodyConditions(it, vars[i]),
         ]),
-        ...placed(way, vars, container),
+        ...placed(way, vars, container, of),
       ];
     });
-  const partCondition = (part, container) => {
+  const partCondition = (part, container, of) => {
     if (part.items[0].absent) {
       const present = { ...part, items: [{ ...part.items[0], absent: false }] };
-      return conditionWays(present, container).map((c) => not(...c));
+      return conditionWays(present, container, of).map((c) => not(...c));
     }
-    return [some(...conditionWays(part, container))];
+    return [some(...conditionWays(part, container, of))];
   };
   const bodyConditions = (it, v, parts = it.parts) =>
-    (parts || []).flatMap((p) => partCondition(p, v));
+    (parts || []).flatMap((p) => partCondition(p, v, it.unit));
 
   // A sequence joined: one alternative for each way, { clauses, names,
   // tokens, slots }. `varOf(i, way)` names a node's variable.
-  const joinedWays = (ways, container, varOf) =>
+  const joinedWays = (ways, container, varOf, of = null) =>
     ways.flatMap((way) => {
       const vars = way.nodes.map((node, i) => varOf(i, way, node));
       let alts = [
@@ -534,10 +596,14 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
           names: { ...a.names, ...name },
         }));
         for (const p of parts.filter(usesName)) {
-          const inner = joinedWays(waysOfPart(p), v, (_i, _w, node) =>
-            node.copy === 0 && used.includes(node.it.name)
-              ? `?n${used.indexOf(node.it.name) + 1}`
-              : fresh('x'),
+          const inner = joinedWays(
+            waysOfPart(p),
+            v,
+            (_i, _w, node) =>
+              node.copy === 0 && used.includes(node.it.name)
+                ? `?n${used.indexOf(node.it.name) + 1}`
+                : fresh('x'),
+            it.unit,
           );
           if (alts.length * inner.length > branchCap) tooMany(p.at);
           alts = alts.flatMap((a) =>
@@ -550,7 +616,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
           );
         }
       });
-      const place = placed(way, vars, container);
+      const place = placed(way, vars, container, of);
       return alts.map((a) => ({ ...a, clauses: [...a.clauses, ...place] }));
     });
 
@@ -729,29 +795,39 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
   checkSize(where, tree.seq.at);
   if (!ofSentences) checkSize(sentencesWhere, tree.seq.at);
 
-  // The fields a result's brackets name, for each unit a result may be.
-  const shows = results.map((_, k) => {
-    const byUnit = {};
-    for (const it of new Set(ways.map((way) => way.nodes[way.slots[k]].it))) {
-      const shown = (byUnit[it.unit] ??= { fields: [], form: false, entry: false });
-      const visit = (c, absent = false) => {
-        if (c.args) c.args.forEach((a) => visit(a, absent));
-        else if (c.kind === 'not') visit(c.arg, !absent);
-        else {
-          const f = resolveField(c.field, it.unit);
-          if (f.kind === 'entry') {
-            shown.entry ||= [];
-            const met = c.op === '=' && !absent && !forReading.has(c);
-            if (met) shown.entry.push(c.kind === 'id' ? { id: c.id } : c.value);
-          } else if (f.kind !== 'span') shown[f.kind] = true;
-          else if (!shown.fields.some((x) => x.id === f.id))
-            shown.fields.push({ id: f.id, name: f.name });
-        }
-      };
-      if (it.cond) visit(it.cond);
-    }
-    return byUnit;
+  // The items that can match, and what the brackets of each name.
+  const items = unitItemsOf(tree.seq);
+  const offsets = offsetsIn(src);
+  const elements = items.map((it) => {
+    const named = { fields: [], form: false, entry: false };
+    const visit = (c, absent = false) => {
+      if (c.args) c.args.forEach((a) => visit(a, absent));
+      else if (c.kind === 'not') visit(c.arg, !absent);
+      else {
+        const { kind, id, name } = resolveField(c.field, it.unit);
+        if (kind === 'entry') {
+          named.entry ||= [];
+          if (c.op === '=' && !absent && !forReading.has(c))
+            named.entry.push(c.kind === 'id' ? { id: c.id } : c.value);
+        } else if (kind !== 'span') named[kind] = true;
+        else if (!named.fields.some((x) => x.id === id)) named.fields.push({ id, name });
+      }
+    };
+    if (it.cond) visit(it.cond);
+    return {
+      unit: it.unit,
+      start: offsets[it.start],
+      end: offsets[it.end],
+      container: Boolean(it.parts) && !it.cond,
+      ...named,
+    };
   });
+  const matcher = (raw) => {
+    const tokens = documentTokens(raw, target);
+    const read = matcherOf(tree, tokens, { items, fieldOf: resolveField, forReading });
+    const sentences = new Map(tokens.s.map((s) => [s.id, s]));
+    return (id) => read(sentences.get(id));
+  };
 
   const values = ({ spelled = false } = {}) => {
     const { keys } = tree.output;
@@ -837,7 +913,6 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
   const plan = {
     kind: !tree.output ? 'hits' : tree.output.keys.length ? 'values' : 'count',
     results,
-    shows,
     entries: asksEntries(tree),
     units,
     where,
@@ -864,6 +939,8 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
       ],
       limit: ROW_CAP,
     }),
+    elements,
+    matcher,
     values: tree.output?.keys.length ? values : null,
     ...(change && {
       targets,

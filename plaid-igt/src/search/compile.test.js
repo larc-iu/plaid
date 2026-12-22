@@ -9,6 +9,25 @@ const compile = (pattern) => compileSearch(pattern, project);
 /** The clauses of a kind that a query joins, those under `not` left out. */
 const joined = (query, kind) => query.where.filter((c) => c[0] === kind);
 
+// Morphemes side by side are in one word, whatever holds them, and `..` alone
+// goes on to the next.
+describe('morphemes next to each other', () => {
+  const withMorphemes = conformance.projects[0].project;
+  const held = (pattern) =>
+    JSON.stringify(compileSearch(pattern, withMorphemes).byDoc().where).split('"begin"').length - 1;
+  it.each([
+    ['m[] m[]', 2],
+    ['m[]{4}', 4],
+    ['s{ m[gloss="a"] m[] }', 2],
+    ['m[] m[] .. m[]', 2],
+    ['m[] .. m[]', 0],
+    // A word around them says it already.
+    ['w{ m[] m[] }', 0],
+    ['w{ m[] $ } w{ ^ m[] }', 0],
+    ['w[] w[]', 0],
+  ])('%s', (pattern, n) => expect(held(pattern)).toBe(n));
+});
+
 describe('a name on a repeated unit', () => {
   it('is of the first copy, and each copy is a unit of its own', () => {
     const withMorphemes = conformance.projects[0].project;
@@ -60,5 +79,47 @@ describe('a pattern too large for the server', () => {
   it('and no smaller one is', () => {
     for (const pattern of [run(32), 'w[]{16} w[]{16}', `w[${many(100, ' & ')}]`])
       expect(compile(pattern).where.length).toBeGreaterThan(0);
+  });
+});
+
+// The items of a pattern that can match, by which a hit's words are told apart.
+describe('the elements', () => {
+  const withMorphemes = conformance.projects[0].project;
+  it.each([
+    ['m[gloss="a"] m[gloss="b"]@x', ['m[gloss="a"]', 'm[gloss="b"]']],
+    ['w[form="𐐨"] w[pos]{3}', ['w[form="𐐨"]', 'w[pos]{3}']],
+    ['s{ !w[pos], !( m[] m[] ), m[gloss] }', [null, 'm[gloss]']],
+    ['( w[entry] | m[entry] )', ['w[entry]', 'm[entry]']],
+  ])('%s', (pattern, texts) => {
+    const { elements } = compileSearch(pattern, withMorphemes);
+    expect(elements.map((e) => pattern.slice(e.start, e.end))).toEqual(
+      texts.map((text) => text ?? pattern),
+    );
+  });
+  it('say what their brackets name, and whether they only hold others', () => {
+    const { elements } = compileSearch('s{ w[pos & form]{ m[entry] } }', withMorphemes);
+    expect(
+      elements.map(({ unit, container, fields, form, entry }) => [
+        unit,
+        container,
+        fields.map((f) => f.id),
+        form,
+        entry,
+      ]),
+    ).toEqual([
+      ['s', true, [], false, false],
+      ['w', false, ['pos'], true, false],
+      ['m', false, [], false, []],
+    ]);
+  });
+
+  it('say which entries a test of them can have met', () => {
+    const target = { ...withMorphemes, lexicon: true, entries: [{ id: 'E1' }, { id: 'E2' }] };
+    const asked = (cond) => compileSearch(`m[${cond}]`, target).elements[0].entry;
+    // The spelling before an id is for the reader, and one under ! was not met.
+    expect(asked('entry="ka" & entry.id="E1"')).toEqual([{ id: 'E1' }]);
+    expect(asked('entry="ka" | entry.id="E1"')).toMatchObject([{ text: 'ka' }, { id: 'E1' }]);
+    expect(asked('entry.id!="E1" & !entry="ka"')).toEqual([]);
+    expect(asked('gloss')).toBe(false);
   });
 });

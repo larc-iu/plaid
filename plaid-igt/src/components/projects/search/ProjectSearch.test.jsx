@@ -49,7 +49,7 @@ const rowOf = (n) => {
     sentenceIndex: n - 1,
     sentence: { id: `s${n}`, tokens, pieces: tokens, annotations: {} },
     dir: 'ltr',
-    matched: new Map([[`w${n}b`, new Set()]]),
+    matched: new Map([[`w${n}b`, { hit: true, elements: [0], fields: new Map() }]]),
     hitBegin: 3,
   };
 };
@@ -201,12 +201,117 @@ describe('the form of several rows', () => {
     expect(document.activeElement).toBe(texts(view)[1]);
     await enter(view, field(view));
     expect(runPattern).not.toHaveBeenCalled();
-    expect(button(view, /^Search$/).disabled).toBe(true);
+    // The box still without a text is marked and has the keyboard, until it has.
+    const missing = () => texts(view).map((i) => i.getAttribute('aria-invalid'));
+    expect(missing()).toEqual([null, 'true']);
+    expect(document.activeElement).toBe(texts(view)[1]);
+    field(view).focus();
+    await view.step(() => button(view, /^Search$/).click());
+    expect(document.activeElement).toBe(texts(view)[1]);
+    expect(runPattern).not.toHaveBeenCalled();
     await type(view, texts(view)[1], 'ba');
+    expect(missing()).toEqual([null, null]);
     await enter(view, texts(view)[1]);
     expect(lastRun()).toBe('w[form=/ka/i] w[form=/ba/i]');
     await advanced(view);
     expect(box(view).value).toBe('w[form=/ka/i] w[form=/ba/i]');
+    await view.unmount();
+  });
+
+  // A search of more rows would be refused, for its size.
+  it('takes fifteen rows, and five for the frequencies', async () => {
+    const view = await mount();
+    const off = (name) => {
+      const { disabled, title } = button(view, name);
+      return disabled ? title : null;
+    };
+    for (let i = 1; i < 5; i += 1) await add(view);
+    expect([off(/^Add row$/), off(/^Frequencies$/)]).toEqual([null, null]);
+    await view.step(() => button(view, /^Frequencies$/).click());
+    expect(off(/^Add row$/)).toBe('At most 5 rows');
+    await view.step(() => button(view, /^Hits$/).click());
+    for (let i = 5; i < 15; i += 1) await add(view);
+    expect(texts(view)).toHaveLength(15);
+    expect(off(/^Add row$/)).toBe('At most 15 rows');
+    expect(off(/^Frequencies$/)).toBe('At most 5 rows');
+    await view.unmount();
+  });
+
+  it('says what is wrong without the pattern, which it does not show', async () => {
+    const view = await mount();
+    runPattern.mockRejectedValueOnce(
+      new SearchPatternError('Too large', { line: 1, col: 1, sourceLine: 'w[...]' }),
+    );
+    await type(view, field(view), 'ka');
+    await enter(view, field(view));
+    const said = view.container.querySelector('[role="alert"]').textContent;
+    expect(said).toContain('Too large');
+    expect(said).not.toContain('w[...]');
+    await advanced(view);
+    expect(view.container.querySelector('[role="alert"]').textContent).toContain('w[...]');
+    await view.unmount();
+  });
+
+  it('leaves the keyboard where it is when a longer search is opened after Add row', async () => {
+    const view = await mount();
+    await add(view);
+    await view.step(() =>
+      seen.go(
+        `/?${new URLSearchParams([
+          ['q', 'w[form="a"] w[form="b"] w[form="c"]'],
+          ...['a', 'b', 'c'].flatMap((x) => [
+            ['text', x],
+            ['match', 'exact'],
+            ['in', 'words'],
+          ]),
+          ['join', 'next'],
+          ['join', 'next'],
+        ])}`,
+      ),
+    );
+    await settle(view);
+    expect(texts(view)).toHaveLength(3);
+    expect(document.activeElement).not.toBe(texts(view)[2]);
+    await view.unmount();
+  });
+
+  it('opens one row from its text alone', async () => {
+    const view = await mount(
+      `/?${new URLSearchParams([
+        ['q', 'm[`Gloss (en)`="NEG"]'],
+        ['text', 'NEG'],
+      ])}`,
+    );
+    await settle(view);
+    expect(texts(view).map((i) => i.value)).toEqual(['NEG']);
+    expect(view.container.textContent).toContain('Gloss (en) (morpheme)');
+    await view.unmount();
+  });
+
+  // The second row held the third to words. The first is of morphemes.
+  it('outlines a menu that a deletion changed, until the next change', async () => {
+    const at = (rows) =>
+      `/?${new URLSearchParams([['q', 's{ m[`Gloss (en)`="a"], w[form="b"] w[form="c"] }'], ...rows])}`;
+    const view = await mount(
+      at([
+        ...['a', 'b', 'c'].flatMap((x) => [
+          ['text', x],
+          ['match', 'exact'],
+          ['in', x === 'a' ? 'span:gloss' : 'words'],
+        ]),
+        ['join', 'with'],
+        ['join', 'next'],
+      ]),
+    );
+    await settle(view);
+    const outlined = () => view.container.querySelectorAll('[data-reset]').length;
+    expect(texts(view)).toHaveLength(3);
+    expect(outlined()).toBe(0);
+    await view.step(() => removes(view)[1].click());
+    expect(view.container.textContent).toContain('in the same sentence');
+    expect(outlined()).toBe(1);
+    await type(view, field(view), 'x');
+    expect(outlined()).toBe(0);
     await view.unmount();
   });
 
@@ -418,6 +523,15 @@ describe('simple and advanced search', () => {
     const next = await mount();
     expect(field(next)).not.toBeNull();
     await next.unmount();
+  });
+
+  it('gives a value that cannot be seen a button that can', async () => {
+    runPattern.mockResolvedValue(values([counted(2, '\u200D')]));
+    const view = await mount('/?q=w%5B%5D%40a%20count%20by%20a.form');
+    await settle(view);
+    const shown = view.container.querySelector('[title="Narrow the search to this value"]');
+    expect(shown.textContent).toBe('U+200D');
+    await view.unmount();
   });
 
   it('has the results in the card of the query', async () => {

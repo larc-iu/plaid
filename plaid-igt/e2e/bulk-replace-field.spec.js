@@ -99,6 +99,57 @@ test('the simple form writes the pattern and the change, and Search hands its pa
   expect(await small.read('wpos')).toEqual(['v', 'n', 'v', 'n', 'n', '', 'n', 'v']);
 });
 
+// The next morpheme of the word, or the first of the next word.
+for (const [what, pattern] of [
+  ['the same word', 'm[Gloss="dog"] m[]@a'],
+  ['the next word', 'w{ m[Gloss="dog"] $ } w{ ^ m[]@a }'],
+]) {
+  test(`a morpheme after another in ${what} is the one changed`, async ({ page }) => {
+    const { words, morphemes } = small;
+    const wordOf = (m) => words.find((x) => x.begin === m.begin);
+    // Read off EXAMPLE by hand: the morpheme after a dog, by where it is.
+    const inSentence = (a, b) =>
+      EXAMPLE.flatMap((sentence, i) => sentence.map(() => i))[words.indexOf(wordOf(a))] ===
+      EXAMPLE.flatMap((sentence, i) => sentence.map(() => i))[words.indexOf(wordOf(b))];
+    const changed = morphemes.map((m, i) => {
+      const last = morphemes[i - 1];
+      if (last?.gloss !== 'dog' || !inSentence(last, m)) return false;
+      return (wordOf(last) === wordOf(m)) === (what === 'the same word');
+    });
+    expect(changed).toContain(true);
+    const before = await small.read('gloss');
+    await open(page, pattern);
+    await pick(page, 'Field', 'Gloss (morpheme)');
+    await button(page, 'Set the whole value').click();
+    await page.getByLabel('New value').fill('X');
+    await button(page, 'Preview').click();
+    const count = changed.filter(Boolean).length;
+    await apply(page, count === 1 ? '1 change' : `${count} changes`);
+    await expect(page.getByText(/values? set in Gloss\./)).toBeVisible();
+    expect(await small.read('gloss')).toEqual(before.map((v, i) => (changed[i] ? 'X' : v)));
+  });
+}
+
+test('a value written by a change is listed for the next pattern', async ({ page }) => {
+  await open(page);
+  const listed = async () => {
+    await box(page).fill('');
+    await box(page).pressSequentially('m[Gloss="P');
+    await expect(page.getByRole('option').first()).toBeVisible();
+    return (await page.getByRole('option').allTextContents()).join(' ');
+  };
+  expect(await listed()).not.toContain('PFV');
+  await page.keyboard.press('Escape');
+  await box(page).fill('m[Gloss="PERF"]');
+  await pick(page, 'Field', 'Gloss (morpheme)');
+  await page.getByLabel('Find', { exact: true }).fill('PERF');
+  await page.getByLabel('Replace with').fill('PFV');
+  await button(page, 'Preview').click();
+  await apply(page, '2 changes');
+  await expect(page.getByText('2 values replaced in Gloss.')).toBeVisible();
+  expect(await listed()).toContain('PFV');
+});
+
 test('a space in a value is found by the simple form and replaced', async ({ page }) => {
   await client.spans.update(await small.spanOn('gloss', small.morphemes[4]), 'go away');
   await open(page);

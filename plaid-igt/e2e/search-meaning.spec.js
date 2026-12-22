@@ -10,6 +10,7 @@ import {
   findResults,
   searchTarget,
 } from '../src/search/index.js';
+import { unitsOf } from '../src/search/check.js';
 import { parse } from '../src/search/parser.js';
 
 // What search patterns mean, against core itself: each compiled pattern finds
@@ -24,15 +25,52 @@ test.beforeAll(async () => {
   client = makeClient();
   corpus = await createSearchCorpus(client, { name: `search meaning ${Date.now()}` });
   corpus.target = { ...searchTarget(corpus.project), entries: corpus.entries };
+  // One link over the first and the last word of each document.
+  const linked = corpus.documents.flatMap((d) => {
+    const words = d.sentences.flatMap((x) => x.words).filter((w) => !w.ignored);
+    const link = d.sentences.flatMap((x) => x.words.flatMap((w) => w.links))[0];
+    return link && words.length > 1 ? [{ entry: link.entry, on: [words[0], words.at(-1)] }] : [];
+  });
+  expect(linked.length).toBeGreaterThan(0);
+  for (const { entry, on } of linked)
+    await client.vocabLinks.create(
+      entry.id,
+      on.map((w) => w.id),
+    );
+  for (const { entry, on } of linked) for (const w of on) w.links.push({ entry, metadata: {} });
   limits = await client.server.limits();
 });
 test.afterAll(async () => {
   if (corpus) await client.projects.delete(corpus.projectId);
 });
 
+// The documents as a page reads them, each read once.
+const raws = new Map();
+const rawOf = (id) => {
+  if (!raws.has(id)) raws.set(id, client.documents.get(id, true));
+  return raws.get(id);
+};
+
+/** Every token marked in the sentences with a result, with each element of the
+ * pattern it matched, as readByHand has them. */
+const markedTokens = async (plan, byDoc, documents) => {
+  const pairs = [];
+  for (const { id, sentences = [] } of documents) {
+    const found = new Set(byDoc.get(id).flat());
+    const elementsIn = plan.matcher(await rawOf(id));
+    for (const s of sentences) {
+      const tokens = [s, ...s.words, ...s.words.flatMap((w) => w.morphemes)];
+      if (!tokens.some((x) => found.has(x.id))) continue;
+      for (const [token, at] of elementsIn(s.id))
+        for (const i of at) pairs.push(`${token} ${plan.elements[i].start}`);
+    }
+  }
+  return pairs.sort();
+};
+
 const answer = async (pattern, { target, documents } = corpus) => {
   const plan = compileSearch(pattern, target, { limits });
-  const [counts, found] = await Promise.all([
+  const [counts, { byDoc }] = await Promise.all([
     countResults(client, plan),
     findResults(
       client,
@@ -41,24 +79,26 @@ const answer = async (pattern, { target, documents } = corpus) => {
     ),
   ]);
   const rows = plan.kind === 'values' ? (await countByKeys(client, plan)).rows : null;
-  const ids = [...found.byDoc.values()].flat().map((r) => r.join(' '));
+  const ids = [...byDoc.values()].flat().map((r) => r.join(' '));
   return {
     total: counts.total,
     sentences: counts.sentences,
     byDoc: Object.fromEntries(counts.byDoc),
     results: [...new Set(ids)].sort(),
+    matched: await markedTokens(plan, byDoc, documents),
     rows: rows && rows.map((r) => [r.values.map((v) => v.id ?? v), r.count]).sort(),
   };
 };
 const byHand = (pattern) => {
   const tree = parse(pattern);
   const read = readByHand(tree, corpus.documents);
-  const ofSentences = tree.seq.items[0].unit === 's';
+  const ofSentences = unitsOf(tree.seq)[0] === 's';
   return {
     total: read.total,
     sentences: ofSentences ? null : read.sentences,
     byDoc: Object.fromEntries(read.byDoc),
     results: [...read.results].sort(),
+    matched: [...read.matched].sort(),
     rows: tree.output?.keys.length ? read.rows.sort() : null,
   };
 };
@@ -122,6 +162,17 @@ for (const pattern of [
   '( w[]@a | m[]@a ) count by a.form',
   'w{ m[]{2}@a } count by a.form',
   's{ w[]{2}@a } where a.form = a.form',
+  // What is marked: later copies, a run, one that may be absent, and items in
+  // items, but nothing between two items with `..` or `w[]*`.
+  'w[`Part of Speech`="v"] w[]* w[`Part of Speech`="n"]',
+  's{ m[gloss="-NEG"], w[form=/k/], !m[gloss="dog"] }',
+  's{ w[form]{ m[gloss] m[] } }',
+  'w[form=/a/] w[form=/k/]+',
+  's{ w[form=/a/] w[form=/k/]* .. w[form]? w[`Part of Speech`] }',
+  '( s{ w[`Part of Speech`="v"] } | s{ m[gloss="-PST"] } )',
+  's{ m[]@a, m[]@b } where a.gloss != b.gloss',
+  's{ ( w[entry="ka"] | m[entry="ka"] ), ( w[entry="ba"] | m[entry="ba"] ) }',
+  's{ ( w[entry]@a | m[entry]@a ), !( w[form="ba"] | m[gloss="go"] ) } count by a.entry',
 ]) {
   test(`counts each outermost thing once: ${pattern}`, async () => {
     const got = await answer(pattern);

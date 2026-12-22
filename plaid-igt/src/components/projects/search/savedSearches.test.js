@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { anyDocumentHoldsUnsaved } from '@ui/hooks/useSavingGuard.js';
 import { fakeUserData } from '@/test/fakeUserData.js';
 import { notifyError } from '@ui/lib/notify.js';
 import { savedSearchesFor } from './savedSearches.js';
@@ -156,5 +157,33 @@ describe('saved searches', () => {
     await landed(there);
     expect(names(there)).toEqual(['Theirs']);
     expect(held.size).toBe(1);
+  });
+
+  it('asks before the page closes while one is refused, whatever the page shows', async () => {
+    const { fail, tab } = setUp();
+    const saved = tab();
+    fail.always = refusal(400);
+    saved.save(NEG);
+    await landed(saved);
+    expect(anyDocumentHoldsUnsaved()).toBe(true);
+    fail.always = null;
+    saved.retry();
+    await landed(saved);
+    expect(anyDocumentHoldsUnsaved()).toBe(false);
+  });
+
+  it('keeps one whose deletion was refused, also when the list cannot be read', async () => {
+    const { client } = fakeUserData();
+    const saved = savedSearchesFor(client, 'ann', 'p1');
+    saved.save(NEG);
+    await landed(saved);
+    for (const name of ['delete', 'list', 'get'])
+      client.userData[name] = async () => {
+        throw refusal(400);
+      };
+    saved.remove(saved.list[0].id);
+    expect(names(saved)).toEqual([]);
+    await vi.waitFor(() => expect(names(saved)).toEqual([NEG.name]));
+    expect(notifyError).toHaveBeenLastCalledWith(expect.anything(), '“Negatives” is not deleted');
   });
 });

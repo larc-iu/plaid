@@ -31,7 +31,7 @@ vi.mock('./noteSearches.js', async (orig) => ({
             document: { id, name: `Text ${id}` },
             sentences: [{ id: `${id}-s1`, pieces: [], annotations: {}, tokens: [] }],
           },
-    matches: async () => new Map(),
+    matches: async () => () => null,
   }),
 }));
 

@@ -200,7 +200,9 @@ def test_the_port_keeps_the_same_caps_where_the_server_names_none(app):
 
 def test_a_project_is_read_alike(app):
     ours = [search_target(load_project(FakeClient(project=p), 'p1')) for p in projects()]
-    assert json.loads(json.dumps(ours)) == app['targets']
+    # The app also holds the rule itself, to read a document with.
+    theirs = [{k: v for k, v in t.items() if k != 'ignored'} for t in app['targets']]
+    assert json.loads(json.dumps(ours)) == theirs
 
 
 def test_the_cases_reach_both_answers_and_every_kind(app):

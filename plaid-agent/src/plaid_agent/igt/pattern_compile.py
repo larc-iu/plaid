@@ -151,6 +151,7 @@ def _flat(lists) -> list:
 
 
 LOOSE = 'loose'
+ANY = 'any'
 NOTHING: Dict[str, Any] = {'nodes': [], 'slots': [], 'trail': None}
 UNIT_WORDS = {'s': ('sentence', 'sentences'), 'w': ('word', 'words'), 'm': ('morpheme', 'morphemes')}
 BINDS = ('token', 'span', 'vocab', 'link', 'document')
@@ -373,9 +374,9 @@ def compile_search(src: str, target: Dict[str, Any], limits: Optional[Dict[str, 
         return acc
 
     # An item repeated without end is a run: no token between the two ends
-    # that is not one of these. Any unit at all is a loose link.
+    # that is not one of these.
     def run_of(each):
-        return LOOSE if any(not x['cond'] and not x['parts'] for x in each) else each
+        return ANY if any(not x['cond'] and not x['parts'] for x in each) else each
 
     def ways_of(it, least, most) -> List[Dict[str, Any]]:
         """The ways an item can be matched. A fragment has ``nodes`` ({it,
@@ -458,9 +459,32 @@ def compile_search(src: str, target: Dict[str, Any], limits: Optional[Dict[str, 
                     *[_not(*holds(x['cond'], y, x['unit'], False), *body_conditions(x, y)) for x in each],
                     *([_some([is_word(y)])] if ignores(it) else []))
 
-    def placed(way, vars_, container):
+    def in_one_word(tokens):
+        """That tokens are of one word, which all of a word's morphemes extend
+        over."""
+        begin, end = {'var': fresh('b')}, {'var': fresh('e')}
+        return [['token', v, {'begin': begin, 'end': end}] for v in tokens]
+
+    def held_in_words(way, vars_, container):
+        """That the morphemes of a way are, but for those with ``..`` between,
+        and with them a run that goes on to the end of the container."""
+        held = []
+        for i, node in enumerate(way['nodes']):
+            if node['it']['unit'] != 'm':
+                continue
+            if not i or node['link'] == LOOSE:
+                held.append([])
+            held[-1].append(vars_[i])
+        out = _flat(in_one_word(run) for run in held if len(run) > 1)
+        if container and way['last'] and held and way['trail'] and way['trail'] != LOOSE:
+            y = fresh('y')
+            out.append(_not(['token', y, {'layer': layers['m']}], ['within', y, container],
+                            ['precedes*', vars_[-1], y], _not(*in_one_word([vars_[-1], y]))))
+        return out
+
+    def placed(way, vars_, container, of):
         """How a way's nodes sit in their container and in order, and that its
-        words are words."""
+        words are words. ``of`` is the container's unit."""
         out = []
         nodes = way['nodes']
         around = container or (layers['s'] and '?S')
@@ -484,11 +508,13 @@ def compile_search(src: str, target: Dict[str, Any], limits: Optional[Dict[str, 
                 continue
             direct = not link and not ignores(it)
             out.append(['precedes' if direct else 'precedes*', vars_[i - 1], vars_[i]])
-            if not direct and link != LOOSE:
+            if not direct and link not in (LOOSE, ANY):
                 out.append(none_but(it, link or [], lambda y: [
                     *([['within', y, around]] if ignores(it) and around else []),
                     ['precedes*', vars_[i - 1], y], ['precedes*', y, vars_[i]]]))
-        if container and way['last'] and way['trail'] and way['trail'] != LOOSE:
+        if of != 'w':
+            out += held_in_words(way, vars_, container)
+        if container and way['last'] and way['trail'] and way['trail'] not in (LOOSE, ANY):
             out.append(none_but(way['trail'][0], way['trail'], lambda y: [
                 ['precedes*', vars_[-1], y], ['within', y, container]]))
         for i, node in enumerate(nodes):
@@ -496,7 +522,7 @@ def compile_search(src: str, target: Dict[str, Any], limits: Optional[Dict[str, 
                 out.append(_some([is_word(vars_[i])]))
         return out
 
-    def condition_ways(seq, container):
+    def condition_ways(seq, container, of):
         """A part as conditions: one list of clauses for each way it can be
         there."""
         out = []
@@ -509,19 +535,19 @@ def compile_search(src: str, target: Dict[str, Any], limits: Optional[Dict[str, 
                 clauses += [['token', vars_[i], {'layer': layer_of(it)}],
                             *holds(it['cond'], vars_[i], it['unit'], len(nodes) == 1),
                             *body_conditions(it, vars_[i])]
-            out.append(clauses + placed(way, vars_, container))
+            out.append(clauses + placed(way, vars_, container, of))
         return out
 
-    def part_condition(part, container):
+    def part_condition(part, container, of):
         if part['items'][0].get('absent'):
             present = {**part, 'items': [{**part['items'][0], 'absent': False}]}
-            return [_not(*c) for c in condition_ways(present, container)]
-        return [_some(*condition_ways(part, container))]
+            return [_not(*c) for c in condition_ways(present, container, of)]
+        return [_some(*condition_ways(part, container, of))]
 
     def body_conditions(it, v, parts=None):
-        return _flat(part_condition(p, v) for p in (it['parts'] if parts is None else parts) or [])
+        return _flat(part_condition(p, v, it['unit']) for p in (it['parts'] if parts is None else parts) or [])
 
-    def joined_ways(ways, container, var_of):
+    def joined_ways(ways, container, var_of, of=None):
         """A sequence joined: one alternative for each way, {clauses, names,
         tokens, vars, way}. ``var_of(i, way, node)`` names a node's variable."""
         out = []
@@ -543,12 +569,12 @@ def compile_search(src: str, target: Dict[str, Any], limits: Optional[Dict[str, 
                         continue
                     inner = joined_ways(ways_of_part(p), v, lambda _i, _w, n: (
                         f'?n{used.index(n["it"]["name"]) + 1}' if n['copy'] == 0 and n['it']['name'] in used
-                        else fresh('x')))
+                        else fresh('x')), it['unit'])
                     if len(alts) * len(inner) > branch_cap:
                         too_many(p['at'])
                     alts = [{**a, 'clauses': a['clauses'] + b['clauses'], 'names': {**a['names'], **b['names']},
                              'tokens': a['tokens'] + b['tokens']} for a in alts for b in inner]
-            place = placed(way, vars_, container)
+            place = placed(way, vars_, container, of)
             out += [{**a, 'clauses': a['clauses'] + place} for a in alts]
         return out
 

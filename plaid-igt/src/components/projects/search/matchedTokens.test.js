@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { ENTRY } from '@/domain/linkedEntries.js';
 import { compileSearch } from '@/search/index.js';
-import { askedOf, matchedIn } from './matchedTokens.js';
+import { matchesOf } from './matchedTokens.js';
 
-const named = (unit, name) => ({ [unit]: { fields: [{ id: name, name }] } });
+const element = (...names) => ({ fields: names.map((name) => ({ id: name, name })) });
 const sentence = {
   id: 's',
   tokens: [
@@ -12,29 +12,34 @@ const sentence = {
     { id: 'w3', morphemes: [] },
   ],
 };
-const found = (plan, results) =>
-  [...matchedIn(sentence, askedOf(plan, results))].map(([id, fields]) => [id, [...fields]]);
+const elements = [element('POS'), element('Gloss'), element('POS', 'Tone')];
+// `matched` is what the pattern matched, by token id.
+const matchesWith = (matched, results) => {
+  const plan = { elements, matcher: () => () => new Map(Object.entries(matched)) };
+  return matchesOf(plan, { raw: {} }, results)(sentence);
+};
 
-describe('the tokens a search found in a sentence', () => {
-  it('are those of its results, in reading order, with the fields asked of each', () => {
-    const plan = { shows: [named('w', 'POS'), named('m', 'Gloss')] };
-    expect(found(plan, [['w3', 'm1']])).toEqual([
-      ['m1', ['Gloss']],
-      ['w3', ['POS']],
+describe('what a search matched in a sentence', () => {
+  it('is in reading order, with the elements and the fields they name', () => {
+    const { hits, matched } = matchesWith({ w3: new Set([2, 0]), m1: new Set([1]) }, [['w3']]);
+    expect(hits).toBe(1);
+    expect([...matched].map(([id, m]) => [id, m.elements, Object.fromEntries(m.fields)])).toEqual([
+      ['m1', [1], { Gloss: [1] }],
+      ['w3', [0, 2], { POS: [0, 2], Tone: [2] }],
     ]);
   });
 
-  it('have the fields of every place they matched in', () => {
-    const plan = { shows: [named('w', 'POS'), named('w', 'Tone')] };
-    const results = [
+  it('counts the tokens the results name, each once, whether marked or not', () => {
+    const { hits, matched } = matchesWith({}, [
       ['w1', 'w2'],
       ['w2', 'w3'],
-    ];
-    expect(found(plan, results)).toEqual([
-      ['w1', ['POS']],
-      ['w2', ['Tone', 'POS']],
-      ['w3', ['Tone']],
     ]);
+    expect(hits).toBe(3);
+    expect(matched.size).toBe(0);
+  });
+
+  it('is nothing in a sentence with no result in it', () => {
+    expect(matchesWith({ w1: new Set([0]) }, [['elsewhere']])).toBe(null);
   });
 });
 
@@ -59,11 +64,12 @@ describe('the entries a search asked for', () => {
     fields: { s: [], w: [{ id: 'pos', name: 'POS' }], m: [] },
     entries: [{ id: 'E1' }, { id: 'E9' }],
   };
+  // The first element of the pattern matched the tokens.
   const marks = (pattern, ids) => {
-    const plan = compileSearch(pattern, target);
-    return Object.fromEntries(
-      [...matchedIn(linked, askedOf(plan, [ids]))].map(([id, set]) => [id, [...set]]),
-    );
+    const { elements } = compileSearch(pattern, target);
+    const plan = { elements, matcher: () => () => new Map(ids.map((id) => [id, new Set([0])])) };
+    const { matched } = matchesOf(plan, { raw: {} }, [ids])(linked);
+    return Object.fromEntries([...matched].map(([id, m]) => [id, [...m.entries.keys()]]));
   };
 
   it('are the ones its test holds of, by id, spelling or regex', () => {
@@ -83,7 +89,7 @@ describe('the entries a search asked for', () => {
   });
 
   it('are none when it asked for something else', () => {
-    expect(marks('w[POS]', ['w1'])).toEqual({ w1: ['POS'] });
+    expect(marks('w[POS]', ['w1'])).toEqual({ w1: [] });
     expect(marks('w[]', ['w1'])).toEqual({ w1: [] });
   });
 });

@@ -87,7 +87,7 @@ const stopDraining = (doc) => {
  * Watch a document for as long as the caller holds it, and after that for as
  * long as its writes are still going out. Returns the release.
  */
-const holdDocument = (doc) => {
+export const holdDocument = (doc) => {
   stopDraining(doc);
   held.set(doc, (held.get(doc) || 0) + 1);
   listen();

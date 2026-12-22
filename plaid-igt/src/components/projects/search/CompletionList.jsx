@@ -5,13 +5,26 @@ import { scrollThroughLock } from '@ui/lib/scrollThroughLock.js';
 import { t } from '@ui/lib/i18n.js';
 import { EntryName } from './EntryName.jsx';
 
+/** The height of a full list, in px. */
+const TALLEST = 250;
+
 /**
  * The options for what is typed in a box (useCompletionList), under the place
  * `placeOf(box)`, a DOMRect, gives. `box` is a ref to it, and focus stays in
  * it. The list is a layer of its own over any dialog, so Escape closes it
- * alone.
+ * alone. With `fitBox` it is no wider than the box, so that it covers nothing
+ * beside or beyond it. With `above` it stands over the place, so that what comes
+ * next on the page stays in reach, unless the top of the window is too near.
  */
-export const CompletionList = ({ list, box, placeOf, onAccept, onClose }) => {
+export const CompletionList = ({
+  list,
+  box,
+  placeOf,
+  onAccept,
+  onClose,
+  fitBox = false,
+  above = false,
+}) => {
   const { open, listId, shown, more, active, loading, failed } = list;
   const rows = useRef(null);
   const anchor = useMemo(
@@ -23,24 +36,30 @@ export const CompletionList = ({ list, box, placeOf, onAccept, onClose }) => {
   }, [open, active, shown]);
 
   if (!open) return null;
+  const over = above && placeOf(box.current).top >= TALLEST;
   return (
     <PopoverPrimitive.Root open onOpenChange={(next) => !next && onClose()}>
       <PopoverPrimitive.Anchor virtualRef={anchor} />
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
           align="start"
-          side="bottom"
+          side={over ? 'top' : 'bottom'}
           sideOffset={4}
           // A pattern reads left to right in any project. A value has its own
           // direction.
           dir="ltr"
           onOpenAutoFocus={(e) => e.preventDefault()}
           onCloseAutoFocus={(e) => e.preventDefault()}
+          // The Escape that ends an input method's composition is not the list's.
+          onEscapeKeyDown={(e) => {
+            if (e.isComposing) e.preventDefault();
+          }}
           onInteractOutside={(e) => {
             if (box.current?.contains(e.target)) e.preventDefault();
           }}
           // The box keeps the focus through a click here.
           onMouseDown={(e) => e.preventDefault()}
+          style={fitBox ? { maxWidth: `min(28rem, ${box.current?.offsetWidth}px)` } : undefined}
           className="z-50 min-w-40 max-w-md rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-md"
           data-completion
           {...scrollThroughLock()}

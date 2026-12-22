@@ -49,7 +49,20 @@ const show = async (doc, matched, { sentence = doc.sentences[0], lexicons } = {}
       lexicons={lexicons}
       fields={interlinearFields(doc.layerInfo)}
       dir={doc.textDirection}
-      matched={matched && new Map(Object.entries(matched).map(([id, f]) => [id, new Set(f)]))}
+      matched={
+        matched &&
+        new Map(
+          Object.entries(matched).map(([id, names]) => [
+            id,
+            // Fields by name and entries by id, which are never the same.
+            {
+              elements: [0],
+              fields: new Map(names.map((name) => [name, [0]])),
+              entries: new Map(names.map((name) => [name, [0]])),
+            },
+          ]),
+        )
+      }
     />,
   );
   return view.container.firstElementChild;

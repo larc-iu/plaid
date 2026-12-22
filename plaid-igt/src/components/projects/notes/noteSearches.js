@@ -4,7 +4,7 @@
 
 import { statusOf } from '@ui/lib/errors.js';
 import { readAll } from '@ui/lib/documentReads.js';
-import { askedOf, matchedIn } from '@/components/projects/search/matchedTokens.js';
+import { matchesOf } from '@/components/projects/search/matchedTokens.js';
 import { IgtDocument, loadProjectVocabularies, rebaseVocabLinks } from '@/domain/IgtDocument';
 import { readLayerIds } from '@/domain/documentReads';
 import { SearchPatternError, findResults } from '@/search/index.js';
@@ -60,12 +60,6 @@ export const countPattern = (client, project, layerInfo, pattern, stillWanted = 
     return { total: byDoc.reduce((n, [, k]) => n + k, 0), unit: unitOf(plan), plan, byDoc };
   }, stillWanted);
 
-/** What a pattern finds in some documents: a map from document id to askedOf()'s. */
-const matchesIn = async (client, plan, documentIds) => {
-  const { byDoc } = await findResults(client, plan, documentIds);
-  return new Map([...byDoc].map(([id, results]) => [id, askedOf(plan, results)]));
-};
-
 /** Whether a pattern can be read in this project: its error, or null. */
 export const patternError = async (client, project, layerInfo, pattern) => {
   try {
@@ -81,8 +75,8 @@ export const patternError = async (client, project, layerInfo, pattern) => {
  * What a note shows of the project's documents, each thing read once.
  *
  * `read(id)` answers a document as an IgtDocument, or null for one no longer
- * there. `matches(plan, id)` answers what a pattern finds in a document, as
- * askedOf()'s.
+ * there. `matches(plan, id)` answers what a pattern matches there, as matchesOf()
+ * does, or null for a document no longer there.
  */
 export const noteDocuments = (client, project) => {
   const layers = readLayerIds(project) ?? undefined;
@@ -121,12 +115,16 @@ export const noteDocuments = (client, project) => {
       throw err;
     }
   };
+  const read = (id) => once(documents, id, () => open(id));
   return {
-    read: (id) => once(documents, id, () => open(id)),
+    read,
     matches(plan, id) {
       if (!matches.has(plan)) matches.set(plan, new Map());
       return once(matches.get(plan), id, () =>
-        inTurn(async () => (await matchesIn(client, plan, [id])).get(id)),
+        inTurn(async () => {
+          const [{ byDoc }, doc] = await Promise.all([findResults(client, plan, [id]), read(id)]);
+          return doc && matchesOf(plan, doc, byDoc.get(id));
+        }),
       );
     },
   };
@@ -156,13 +154,14 @@ export const hitSentences = (client, documents, { plan, byDoc }) => {
           hits += byDoc[i][1];
         }
         const [found, docs] = await Promise.all([
-          matchesIn(client, plan, ids),
+          findResults(client, plan, ids),
           readAll(ids, documents.read),
         ]);
         docs.forEach((doc, i) => {
+          const matchesIn = doc && matchesOf(plan, doc, found.byDoc.get(ids[i]));
           (doc?.sentences || []).forEach((sentence, index) => {
-            const matched = matchedIn(sentence, found.get(ids[i]));
-            if (matched.size) ready.push({ doc, sentence, index, matched });
+            const own = matchesIn(sentence);
+            if (own) ready.push({ doc, sentence, index, matched: own.matched });
           });
         });
         at += ids.length;

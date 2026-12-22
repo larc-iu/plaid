@@ -280,7 +280,8 @@ export function completionAt(src, caret, target) {
     origin: () => plain([PROV.key]),
     state: () => plain(PROV_WORDS),
   }[slot.kind]();
-  return answer(start, typed, { options });
+  // The states are five words told apart by how they start.
+  return answer(start, typed, { options, fromStart: slot.kind === 'state' });
 }
 
 const fold = (s) => s.normalize('NFC').toLowerCase();
@@ -322,21 +323,26 @@ const byNumber = ({ text, entry }, typed) => {
 };
 
 /**
- * The options that go on from what is typed: a word of the pattern by its
- * start, a value by any part of it, both whatever the case and in the order
- * given, but for a value that is just what is typed, which comes first, and
- * after it an entry that is just the spelling and number typed. At
+ * The options that have what is typed anywhere in them, whatever the case and
+ * in the order given, but that a field or another word of the pattern that
+ * starts with it comes first, and so does a value that is just that, and after
+ * it an entry that is just the spelling and number typed. With `fromStart` only
+ * those that start with it. At
  * most `cap`, `more` the number left out. None when the only one is there
  * already.
  */
 export function narrowed(completion, options, cap) {
   const typed = fold(completion.typed);
   const fits = options.filter((option) =>
-    completion.values
-      ? fold(option.text).includes(typed) || byNumber(option, typed)
-      : fold(option.text).startsWith(typed),
+    completion.fromStart
+      ? fold(option.text).startsWith(typed)
+      : fold(option.text).includes(typed) || byNumber(option, typed),
   );
-  if (completion.values) {
+  if (!completion.values) {
+    // Those that start with it first. Stable, so each kind keeps its order.
+    const inside = ({ text }) => !fold(text).startsWith(typed);
+    fits.sort((a, b) => inside(a) - inside(b));
+  } else {
     // Stable, so the others keep their order.
     const just = completion.typed.normalize('NFC');
     const place = (option) =>

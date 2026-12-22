@@ -67,7 +67,8 @@ export function useCompletionList({ completion, values, onAccept, onClose }) {
 
   /** Whether the key was the list's. */
   const onKeyDown = (e) => {
-    if (!open || !bare(e)) return false;
+    // The keys of an input method while it composes are its own.
+    if (!open || !bare(e) || (e.nativeEvent ?? e).isComposing) return false;
     const last = shown.length - 1;
     if (e.key === 'Escape') onClose();
     else if (last < 0) return false;

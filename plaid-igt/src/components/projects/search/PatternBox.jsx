@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Button } from '@ui/components/ui/button';
 import { CodeEditor } from '@ui/components/shared/CodeEditor.jsx';
 import { Notice } from '@ui/components/shared/Notice.jsx';
@@ -66,7 +66,21 @@ export const PatternField = ({
   const textarea = useRef(null);
   const completion = usePatternCompletion({ client, project, layerInfo, value, textarea });
   const { start } = completion.list;
-  const placeOfStart = useCallback((box) => placeOf(box, start), [start]);
+  // How far the box is scrolled, by which the list is placed again.
+  const [scrolled, setScrolled] = useState(0);
+  const placeOfStart = useCallback(
+    (box) => placeOf(box, start),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [start, scrolled],
+  );
+  // The list goes with its text, and closes when that is scrolled out of view.
+  const onScroll = (e) => {
+    if (!completion.list.open) return;
+    const view = e.currentTarget.getBoundingClientRect();
+    const at = placeOf(textarea.current, start);
+    if (at.bottom <= view.top || at.top >= view.bottom) completion.close();
+    else setScrolled(e.currentTarget.scrollTop + e.currentTarget.scrollLeft);
+  };
   return (
     <>
       <label htmlFor="search-pattern" className="text-sm font-medium">
@@ -75,6 +89,7 @@ export const PatternField = ({
       {/* A pattern is a format and reads one way in any project. */}
       <div
         dir="ltr"
+        onScroll={onScroll}
         className="max-h-60 overflow-auto rounded-md border bg-background focus-within:ring-1 focus-within:ring-ring"
       >
         <CodeEditor
