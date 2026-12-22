@@ -96,8 +96,9 @@ const importedOf = (file, drawn, doc) => {
 
 /**
  * @param structure  `{key, files}` (structuresOf)
- * @param view  `{file, index, mark}` of this structure: the file drawn, its
- *   sentence and a value Show one points at, each null for the default
+ * @param view  `{file, index, mark, lost}` of this structure: the file drawn,
+ *   its sentence and a value Show one points at, each null for the default,
+ *   and whether that value was not imported when it was asked for
  * @param preview  the shown file written alone, or null
  * @param labelsOf  the labels of a list of tier keys (tierLabels.js)
  * @param saysWhy  whether the value pointed at shows its reason unhovered
@@ -137,6 +138,10 @@ export const ElanStructure = ({
     for (const x of file.tiers) for (const a of x.annotations) m.set(a.id, a);
     return m;
   }, [file]);
+  const outcomes = useMemo(
+    () => new Map((preview?.outcomes ?? []).map((o) => [o.ann, o])),
+    [preview],
+  );
   // Show one's value, `view.mark`, opens the sentence that shows it, or says
   // it is in none.
   const sought = useMemo(
@@ -148,11 +153,13 @@ export const ElanStructure = ({
   );
   const index = Math.min(view.index ?? Math.max(0, sought), Math.max(0, sentences.length - 1));
   const sentence = sentences[index] ?? null;
-  const missing = view.index == null && view.mark && sought < 0 ? byId.get(view.mark) : null;
-  const mark = missing ? null : view.mark;
+  // One shown as not imported (`view.lost`) is pointed at no longer once a
+  // changed setting imports it.
+  const mark = view.lost && outcomes.get(view.mark)?.to ? null : view.mark;
+  const missing = view.index == null && mark && sought < 0 ? byId.get(mark) : null;
   const stretch = useMemo(() => {
     if (!sentence) return null;
-    const at = mark ? timesOf(byId, mark) : null;
+    const at = view.mark ? timesOf(byId, view.mark) : null;
     const wide =
       at && sentence.begin != null && sentence.end != null
         ? {
@@ -167,11 +174,7 @@ export const ElanStructure = ({
     for (const [id, list] of Object.entries(s.tiers))
       tiers[id] = list.map((x) => (x.id === mark ? { ...x, marked: true } : x));
     return { ...s, tiers };
-  }, [file, byId, sentence, mark]);
-  const outcomes = useMemo(
-    () => new Map((preview?.outcomes ?? []).map((o) => [o.ann, o])),
-    [preview],
-  );
+  }, [file, byId, sentence, view.mark, mark]);
 
   // What is pointed at, or has the focus in In Plaid, `{ann}` or `{part}`:
   // it is marked with what it became, or was made from, on the other side.

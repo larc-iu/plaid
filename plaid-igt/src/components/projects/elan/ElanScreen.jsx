@@ -171,7 +171,13 @@ export const ElanScreen = ({
     const i = structures.findIndex((st) => st.files.some((x) => x.fileName === o.file));
     if (i < 0) return;
     seek.current = o.ann;
-    setView(structures[i].key, { file: o.file, index: null, mark: o.ann, tier: o.tier });
+    setView(structures[i].key, {
+      file: o.file,
+      index: null,
+      mark: o.ann,
+      tier: o.tier,
+      lost: !o.to,
+    });
     if (i !== shown) setTab(String(i + 1));
     else
       tableRef.current

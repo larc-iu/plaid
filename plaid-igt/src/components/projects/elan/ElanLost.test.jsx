@@ -126,6 +126,46 @@ describe('the stepper through the values not imported', () => {
     expect(screen.host.querySelector('[data-missing]').textContent).toBe(
       '“zz” (note, a.eaf) is in no sentence shown here. Not converted: not inside any sentence.',
     );
+    await screen.assign({ note: 'onDocument' });
+    expect(screen.host.querySelector('[data-missing]')).toBeNull();
+  });
+
+  it('takes the outline off a value whose tier is reassigned so that it is imported', async () => {
+    screen = await screenOf(FILES);
+    await screen.assign({ tx: 'sentences', note: 'onSentence' });
+    await press('Show next value not converted');
+    expect(marked()).toBe('zz');
+    // Another setting that does not import it leaves the outline.
+    await screen.assign({ note: 'onWord' });
+    expect(marked()).toBe('zz');
+    await screen.assign({ note: 'onDocument' });
+    expect(marked()).toBe('');
+    expect(tip()).toBeNull();
+  });
+
+  it('outlines a value Show one points at that is imported, such as one joined', async () => {
+    const file = eafOf([
+      tx,
+      {
+        id: 'note',
+        anns: [
+          ['n1', 0, 400, 'one'],
+          ['n2', 500, 900, 'two'],
+        ],
+      },
+    ]);
+    screen = await screenOf([['a.eaf', file]]);
+    await screen.assign({ tx: 'sentences', note: 'onSentence' });
+    await screen.step(() =>
+      screen.host
+        .querySelector('[data-row-name="note"]')
+        .querySelector('[data-row-marker]')
+        .click(),
+    );
+    await screen.step(() =>
+      screen.host.querySelector('[data-row-name="note"] [data-row-detail] button').click(),
+    );
+    expect(marked()).toBe('one');
   });
 
   it('steps nowhere while the build is behind the settings', async () => {
