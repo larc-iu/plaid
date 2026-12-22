@@ -1263,7 +1263,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
   const canAlign = available.text.trim().length > 0;
   const aligning = mode === 'align' && canAlign;
   const pickedText = aligning && picked ? available.text.slice(picked.start, picked.end) : '';
-  const canCreate = ready && !saving && (aligning ? !!picked : draft.trim().length > 0);
+  const holdsText = aligning ? !!picked : draft.trim().length > 0;
   // Only Enter saves this row, so what it holds is asked about on every way
   // out, as Baseline's edit box is.
   useUnsavedDraft(draft.trim() ? 'The new segment you have typed' : null, null, {
@@ -1376,14 +1376,23 @@ const NewSegmentRow = memo(function NewSegmentRow({
   // before the first was refused both come back, in order: the second is not
   // sent once the first fails.
   const submit = async () => {
-    if (!canCreate) return;
-    if (aligning) return submitAlign();
-    if (stretch) return submitStretch();
-    const text = draft.trim();
+    if (saving || !holdsText) return;
     // `currentTime` is the displayed clock, which redraws a few times a
     // second; the recording's own clock is the one that gets saved. While
     // playing it can only be ahead of the display, never behind `prevEnd`.
     const exact = readCurrentTime?.();
+    // Playback has not passed the row's start, so there is no segment to
+    // make: the text stays, and Enter says why.
+    if (!ready && !(exact > prevEnd + MIN_SEGMENT)) {
+      notifyError(
+        t('Playback must be past {time}.', { time: formatTime(prevEnd) }),
+        t('Segment not saved'),
+      );
+      return;
+    }
+    if (aligning) return submitAlign();
+    if (stretch) return submitStretch();
+    const text = draft.trim();
     setDraft('');
     setTyped(false);
     setStickySpeaker(documentId, speaker);
@@ -1405,7 +1414,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
     // A key pressed while an input method composes is the input method's.
     if (isImeKey(e)) return;
     if (isPlayChord(e)) {
-      if (playKeyPressed(e)) onToggle();
+      if (playKeyPressed(e)) onToggle(prevEnd);
     } else if (isEnter(e)) {
       e.preventDefault();
       submit();
@@ -2488,14 +2497,20 @@ export const TranscriptList = memo(function TranscriptList({
 
   // Shift+Space in the New segment row pauses whatever plays. Paused, it
   // plays the stretch marked on the timeline on from where playback is, as a
-  // segment's row does (REV M1), and with none the whole recording, from
-  // where it is.
-  const handleToggleFree = useCallback(() => {
+  // segment's row does (REV M1), and with none the recording, from where it
+  // is, or from the row's start (`from`) when playback is before that. A row
+  // that starts at the recording's end has nothing to play from there.
+  const handleToggleFree = useCallback((from) => {
     const ops = opsRef.current;
     const sel = ops.selection;
     if (ops.playingNow()) ops.pausePlayback();
     else if (sel?.free) ops.playRangeFromHere({ start: sel.start, end: sel.end });
-    else ops.togglePlayback();
+    else {
+      const at = ops.getCurrentTime?.();
+      const before = Number.isFinite(at) && at < from;
+      if (before && from + MIN_SEGMENT < ops.duration) ops.seekBy(from - at);
+      ops.togglePlayback();
+    }
   }, []);
 
   // The row of the segment or proposal selected, by its id: one picked on

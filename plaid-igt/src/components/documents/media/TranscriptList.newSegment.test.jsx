@@ -332,6 +332,49 @@ describe('when the new-segment row is drawn', () => {
     },
   );
 
+  // T2 M1: Enter did nothing and said nothing, and Shift+Space played from
+  // 0:00, so a person typed one sentence after another into the one box.
+  it('with playback before its start, Enter keeps the text and says why, and Shift+Space plays from its start', async () => {
+    const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
+    doc.editAlignment = vi.fn(async () => true);
+    const ops = makeOps({ currentTime: 0.4, getCurrentTime: () => 0.4, seekBy: vi.fn() });
+    const r = await renderComponent(element(doc, ops));
+    const last = lastText(r.container);
+    await r.step(() => last.focus());
+    await r.step(() => press(last, 'Enter'));
+    notifyError.mockClear();
+    // Nothing typed: nothing to say.
+    await r.step(() => press(newText(r.container), 'Enter'));
+    expect(notifyError).not.toHaveBeenCalled();
+    await r.step(() => setValue(newText(r.container), 'dog'));
+    await r.step(() => press(newText(r.container), 'Enter'));
+    expect(notifyError).toHaveBeenCalledWith(
+      'Playback must be past 0:01.500.',
+      'Segment not saved',
+    );
+    expect(doc.createAlignment).not.toHaveBeenCalled();
+    expect(newText(r.container).value).toBe('dog');
+    await r.step(() => press(newText(r.container), ' ', { code: 'Space', shiftKey: true }));
+    expect(ops.seekBy).toHaveBeenCalledTimes(1);
+    expect(ops.seekBy.mock.calls[0][0]).toBeCloseTo(1.1);
+    expect(ops.togglePlayback).toHaveBeenCalledTimes(1);
+    await r.unmount();
+  });
+
+  it('with playback past its start, Shift+Space plays on from playback', async () => {
+    const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
+    doc.editAlignment = vi.fn(async () => true);
+    const ops = makeOps({ currentTime: 5, getCurrentTime: () => 5, seekBy: vi.fn() });
+    const r = await renderComponent(element(doc, ops));
+    const last = lastText(r.container);
+    await r.step(() => last.focus());
+    await r.step(() => press(last, 'Enter'));
+    await r.step(() => press(newText(r.container), ' ', { code: 'Space', shiftKey: true }));
+    expect(ops.seekBy).not.toHaveBeenCalled();
+    expect(ops.togglePlayback).toHaveBeenCalledTimes(1);
+    await r.unmount();
+  });
+
   it('stays while it holds typed text or a typed speaker, and goes once emptied and left', async () => {
     const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
     const r = await renderComponent(

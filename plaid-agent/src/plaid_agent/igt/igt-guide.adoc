@@ -297,6 +297,7 @@ The options of a mix, and what happens to each kind of file, are in the referenc
 The transcript is a list of segments in time order, and it is built for typing what you hear.
 Play the recording, then type the utterance you just heard into the **New segment** row and press Enter.
 The new segment runs from the end of the previous one to wherever playback is when you save.
+With playback before the end of the previous one, **Shift+Space** in the row plays from there, and **Enter** saves nothing and says so.
 The row is under the transcript only while you are making a new segment: in a document with no segments or proposals yet, after a drag on the timeline, or after **Enter** in the last row.
 It goes when you leave it with nothing typed and no stretch marked on the timeline.
 It takes the speaker of the last segment made in this document since the page was loaded, so a run of turns by one speaker needs nothing more than Enter.

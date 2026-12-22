@@ -303,6 +303,8 @@
   "This is the first segment.": "C’est le premier segment.",
   "A segment needs text. Delete it with the bin.": "Un segment a besoin d’un texte. Supprimez-le avec la corbeille.",
   "Text not saved": "Texte non enregistré",
+  "Segment not saved": "Segment non enregistré",
+  "Playback must be past {time}.": "La lecture doit être après {time}.",
   "Fit": "Ajuster",
   "Playback position": "Position de lecture",
   "A new segment starts at {time}. Drag on the timeline for an earlier one.": "Un nouveau segment commence à {time}. Faites glisser sur la frise pour un segment antérieur.",
