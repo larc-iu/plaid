@@ -73,7 +73,7 @@ test('patterns written at random find what a reading by hand finds', async () =>
     } catch (err) {
       // The one refusal that waits for the project: a pattern too large.
       if (err.name !== 'SearchPatternError') throw new Error(pattern, { cause: err });
-      expect(err.message, pattern).toContain('combine in too many ways');
+      expect(err.message, pattern).toMatch(/combine in too many ways|too large to run/);
       continue;
     }
     expect(got, pattern).toEqual(byHand(pattern));

@@ -154,12 +154,15 @@
         {"about":"errors in a sequence","pattern":"m[]?","error":{"line":1,"col":1,"message":"This may match nothing at all. At least one unit must be there, without “?” or “*”"}},
         {"about":"errors in a sequence","pattern":"w{ m[]*, m[] }","error":{"line":1,"col":4,"message":"This may match nothing at all. At least one unit must be there, without “?” or “*”"}},
         {"about":"errors in a sequence","pattern":"( m[] | m[]? )","error":{"line":1,"col":9,"message":"This may match nothing at all. At least one unit must be there, without “?” or “*”"}},
+        {"about":"errors in a sequence","pattern":"( m[] m[] )+","error":{"line":1,"col":12,"message":"A sequence in parentheses is repeated at most 4 times. Write “{1,4}”"}},
+        {"about":"errors in a sequence","pattern":"m[] ( m[] m[] )* m[]","error":{"line":1,"col":16,"message":"A sequence in parentheses is repeated at most 4 times. Write “{0,4}”"}},
+        {"about":"errors in a sequence","pattern":"( m[] m[] ){5}","error":{"line":1,"col":12,"message":"A sequence in parentheses is repeated at most 4 times. Write “{1,4}”"}},
         {"about":"errors of names","pattern":"m[]?@a","error":{"line":1,"col":1,"message":"This may match nothing at all. At least one unit must be there, without “?” or “*”"}},
         {"about":"errors of names","pattern":"s{ !m[]@a }","error":{"line":1,"col":9,"message":"An absent unit has no name"}},
         {"about":"errors of names","pattern":"m[]@a m[]@a","error":{"line":1,"col":11,"message":"“a” is given twice"}},
         {"about":"errors of names","pattern":"m[]@doc","error":{"line":1,"col":5,"message":"“doc” means the document. Choose another name"}},
         {"about":"errors of names","pattern":"( m[]@a | m[] )","error":{"line":1,"col":7,"message":"“a” is not in every alternative, so it may match nothing. Give each alternative the name"}},
-        {"about":"errors of names","pattern":"( m[]@a m[] )+","error":{"line":1,"col":7,"message":"Something inside a repeated unit has no name"}},
+        {"about":"errors of names","pattern":"( m[]@a m[] ){2}","error":{"line":1,"col":7,"message":"Something inside a repeated unit has no name"}},
         {"about":"errors of names","pattern":"m[] count by a.form","error":{"line":1,"col":14,"message":"No unit is named “a”. A name is given after the unit, such as “m[...]@a”"}},
         {"about":"errors of names","pattern":"m[]@a count by b.form","error":{"line":1,"col":16,"message":"No unit is named “b”. The names here are “a”"}},
         {"about":"errors of names","pattern":"m[]@a count by form","error":{"line":1,"col":20,"message":"Expected “.” and a field of “form” but found the end of the pattern"}},
@@ -181,7 +184,7 @@
         {"about":"errors of the project","pattern":"m[note=\"y\"]","error":{"line":1,"col":3,"message":"More than one field is named “note”. The fields here are “form”, “entry”, “Gloss”, “`form`”, “Note” and “NOTE”"}},
         {"about":"errors of the project","pattern":"m[] where doc.date = \"x\"","error":{"line":1,"col":15,"message":"Documents have no field “date”. The document fields are “Genre” and “`Told by`”"}},
         {"about":"errors of the project","pattern":"m[]@a count by a.x","error":{"line":1,"col":18,"message":"A morpheme has no field “x”. The fields of a morpheme are “form”, “entry”, “Gloss”, “`form`”, “Note” and “NOTE”"}},
-        {"about":"errors of the project","pattern":"( m[gloss=\"a\"] m[gloss=\"b\"] ){1,16} m[gloss=\"c\"]{1,16} m[]","error":{"line":1,"col":1,"message":"The alternatives and repetitions here combine in too many ways. Use fewer, or a smaller repetition such as “{1,3}”"}}
+        {"about":"errors of the project","pattern":"m[gloss=\"a\"]{1,16} m[gloss=\"c\"]{1,16} m[]","error":{"line":1,"col":1,"message":"The alternatives and repetitions here combine in too many ways. Use fewer, or a smaller repetition such as “{1,3}”"}}
       ]
     },
     {

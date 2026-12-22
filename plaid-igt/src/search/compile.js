@@ -29,11 +29,11 @@
 
 import { listOf, t } from '../../../plaid-ui/src/lib/i18n.js';
 import { PROV } from '../../../plaid-convert/src/client/provenance.js';
-import { isChoice, unitsOf } from './check.js';
+import { eachOf, isChoice, unitsOf } from './check.js';
 import { code, errorAt } from './errors.js';
 import { FILLED, formlessAlone, metadataSpec } from './formQueries.js';
 import { BUILT_IN_FIELDS, fieldName } from './literals.js';
-import { REPEAT_MAX, parse } from './parser.js';
+import { parse } from './parser.js';
 import { valueSpec } from './values.js';
 
 /** The most rows and groups core answers with. */
@@ -42,9 +42,13 @@ const ROW_CAP = 100000;
  * server does not say (GET /info query-branches). */
 const BRANCH_CAP = 128;
 
-/** The most clauses one query is sent with. Past about 9,000 the statement
- * core writes is longer than SQLite takes. */
-const CLAUSE_CAP = 6000;
+/** What one query may hold, each short of where the statement core writes is
+ * more than SQLite takes: clauses in all (from about 4,000), tables in one
+ * join (64), and conditions one after another, those they are nested in
+ * counted too (from about 700). */
+const CLAUSE_CAP = 3500;
+const TABLE_CAP = 40;
+const CHAIN_CAP = 400;
 
 const sameText = (a, b) => a.normalize('NFC') === b.normalize('NFC');
 const fold = (s) => s.normalize('NFC').toLowerCase();
@@ -302,14 +306,9 @@ export function compileSearch(src, target, { limits } = {}) {
     };
   };
 
-  // The units a repeated item may each be, or null when it repeats a longer
-  // sequence. Repeated without end it is then a run: no token between the
-  // two ends that is not one of these. Any unit at all is a loose link.
-  const eachOf = (it) => {
-    if (it.kind === 'unit') return [it];
-    const each = it.alts.map((a) => (a.items.length === 1 ? a.items[0] : null));
-    return each.every((x) => x?.kind === 'unit' && !x.quant) ? each : null;
-  };
+  // An item repeated without end (one that may each time be one of eachOf's
+  // units, as check.js holds it to) is a run: no token between the two ends
+  // that is not one of these. Any unit at all is a loose link.
   const runOf = (each) => (each.some((x) => !x.cond && !x.parts) ? LOOSE : each);
 
   // The ways an item can be matched. A fragment has `nodes` ({it, copy,
@@ -346,7 +345,7 @@ export function compileSearch(src, target, { limits } = {}) {
       if (!min) out.push(NOTHING);
       out.push(...copies(min || 1).map((f) => ({ ...f, trail: runOf(each) })));
     } else {
-      for (let n = min; n <= (max ?? REPEAT_MAX); n += 1) {
+      for (let n = min; n <= max; n += 1) {
         out.push(...copies(n));
         if (out.length > branchCap) tooMany(it.at);
       }
@@ -654,36 +653,41 @@ export function compileSearch(src, target, { limits } = {}) {
 
   const scope = { projectIds: [target.projectId] };
   const either = (lists) => (lists.length === 1 ? lists[0] : [['or', ...lists]]);
-  const depthOf = (clauses) =>
-    clauses.reduce(
-      (n, c) =>
-        Math.max(
-          n,
-          c[0] === 'not'
-            ? 1 + depthOf(c.slice(1))
-            : c[0] === 'or'
-              ? 1 + Math.max(...c.slice(1).map(depthOf))
-              : 0,
-        ),
-      0,
+  // What a list of clauses comes to: `depth`, how deep it nests, and the
+  // three CAPs. A `not` or an `or` holds lists of its own.
+  const BINDS = new Set(['token', 'span', 'vocab', 'link', 'document']);
+  const measure = (clauses) => {
+    const held = clauses.flatMap((c) =>
+      c[0] === 'not' ? [measure(c.slice(1))] : c[0] === 'or' ? c.slice(1).map(measure) : [],
     );
-  const sizeOf = (clauses) =>
-    clauses.reduce(
-      (n, c) =>
-        n +
-        1 +
-        (c[0] === 'not'
-          ? sizeOf(c.slice(1))
-          : c[0] === 'or'
-            ? c.slice(1).reduce((k, g) => k + sizeOf(g), 0)
-            : 0),
-      0,
+    const most = (key) => Math.max(0, ...held.map((m) => m[key]));
+    // A test of a token's surface takes its text as well.
+    const bound = new Set(
+      clauses
+        .filter((c) => BINDS.has(c[0]))
+        .flatMap(([kind, v, test]) => (kind === 'token' && test.value ? [v, `${v} text`] : [v])),
     );
+    const across = { covers: 1, 'vocab-link': 2 };
+    const tables = clauses.reduce((n, c) => n + (across[c[0]] ?? 0), bound.size);
+    return {
+      depth: held.length ? 1 + most('depth') : 0,
+      clauses: held.reduce((n, m) => n + m.clauses, clauses.length),
+      tables: Math.max(tables, most('tables')),
+      chain: clauses.reduce(
+        (n, c) => n + (BINDS.has(c[0]) ? 3 : 2),
+        held.length && 10 + most('chain'),
+      ),
+    };
+  };
+  const checkSize = (clauses, at) => {
+    const m = measure(clauses);
+    if (m.chain > CHAIN_CAP || m.clauses > CLAUSE_CAP || m.tables > TABLE_CAP)
+      fail(at, t('This pattern is too large to run. Use fewer units, conditions and repetitions'));
+    if (m.depth > depthCap) fail(at, t('The conditions here are nested too deep'));
+  };
   // The documents a result, or its sentence, is kept to.
   const kept = (v) => (everywhere.length ? [...documentOf(v), ...everywhere] : []);
   const where = [...either(alternatives.map((a) => a.clauses)), ...kept(results[0])];
-  if (sizeOf(where) > CLAUSE_CAP) tooMany(tree.seq.at);
-  if (depthOf(where) > depthCap) fail(tree.seq.at, t('The conditions here are nested too deep'));
   const withDocument = (clauses) => (everywhere.length ? clauses : [...clauses, ...byDocument]);
   const count = ['count', ...results];
   // What makes `?S` a sentence with a result in it. Written as "there is one",
@@ -696,6 +700,13 @@ export function compileSearch(src, target, { limits } = {}) {
       : [...own, ['within', results[0], '?S']];
   });
   const compares = tree.where.some((w) => w.kind === 'compare');
+  const sentencesWhere = [
+    ['token', '?S', { layer: target.layers.s }],
+    ...(compares ? either(inSentence) : [some(...inSentence)]),
+    ...kept('?S'),
+  ];
+  checkSize(where, tree.seq.at);
+  if (!ofSentences) checkSize(sentencesWhere, tree.seq.at);
 
   // The fields a result's brackets name, for each unit a result may be.
   const shows = results.map((_, k) => {
@@ -749,6 +760,10 @@ export function compileSearch(src, target, { limits } = {}) {
     );
     const distinct = bySignature.size > 1 && !fixed;
     const needsDocument = keys.some((k) => k.doc);
+    const sized = (clauses) => {
+      checkSize(clauses, keys[0].at);
+      return clauses;
+    };
     return {
       keys: keys.map((k) => ({
         kind: k.doc ? 'doc' : resolveKind(k),
@@ -757,10 +772,10 @@ export function compileSearch(src, target, { limits } = {}) {
       distinct,
       queries: [...bySignature.values()].map((group) => ({
         scope,
-        where: [
+        where: sized([
           ...either(group.map((a) => a.clauses)),
           ...(needsDocument ? withDocument(kept(results[0])) : kept(results[0])),
-        ],
+        ]),
         return: {
           group: [...group[0].paths.flat(), ...(distinct ? results : [])],
           aggregates: [count],
@@ -789,11 +804,7 @@ export function compileSearch(src, target, { limits } = {}) {
         ? null
         : {
             scope,
-            where: [
-              ['token', '?S', { layer: target.layers.s }],
-              ...(compares ? either(inSentence) : [some(...inSentence)]),
-              ...kept('?S'),
-            ],
+            where: sentencesWhere,
             return: { group: [], aggregates: [['count', '?S']] },
           },
     hits: (documentIds = null) => ({

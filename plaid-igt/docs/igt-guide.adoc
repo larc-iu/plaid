@@ -3239,6 +3239,7 @@ Units together:
 
 | `?`, `*`, `+`, `{4}`, `{2,4}`
 | Optional, any number, one or more, exactly four, two to four. The largest number is 16.
+  A sequence in parentheses is repeated at most 4 times: `( m[] m[] ){1,4}`.
 
 | `m[]@a`
 | A name, for `where` and `count by`. On a repeated unit it is the first of them.

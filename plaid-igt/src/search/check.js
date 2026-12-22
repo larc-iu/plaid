@@ -9,6 +9,10 @@ import { code, errorAt, oneOf } from './errors.js';
 const HOLDS = { s: ['w', 'm'], w: ['m'], m: [] };
 const NAMELESS = new Set(['doc']);
 
+/** The most a sequence in parentheses is repeated. It is written out once for
+ * each number of times, and core takes ten seconds to plan sixteen. */
+const SEQUENCE_REPEAT_MAX = 4;
+
 const isUnit = (it) => it.kind === 'unit';
 const isMatch = (it) => it.kind === 'unit' || it.kind === 'group';
 const optional = (it) => it.quant?.min === 0;
@@ -58,6 +62,14 @@ export const unitsOf = (seq) => [
  */
 export const isChoice = (seq) =>
   seq.items.length === 1 && seq.items[0].kind === 'group' && !seq.items[0].quant;
+
+/** The units an item may be, one at a time, or null when it is a sequence in
+ * parentheses, of more than that. */
+export const eachOf = (it) => {
+  if (isUnit(it)) return [it];
+  const each = it.alts.map((a) => (a.items.length === 1 ? a.items[0] : null));
+  return each.every((x) => x && isUnit(x) && !x.quant) ? each : null;
+};
 
 export function checkSearch(src, { seq, where, output }) {
   const fail = (at, message) => {
@@ -226,6 +238,14 @@ export function checkSearch(src, { seq, where, output }) {
         );
         return;
       }
+      if (it.quant && (it.quant.max ?? Infinity) > SEQUENCE_REPEAT_MAX && !eachOf(it))
+        fail(
+          it.quant.at,
+          t('A sequence in parentheses is repeated at most {max} times. Write {example}', {
+            max: SEQUENCE_REPEAT_MAX,
+            example: code(`{${Math.min(it.quant.min, 1)},${SEQUENCE_REPEAT_MAX}}`),
+          }),
+        );
       it.alts.forEach((a) =>
         checkSequence(a, {
           within,

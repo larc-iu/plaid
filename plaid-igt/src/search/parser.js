@@ -35,7 +35,7 @@ import { TT, lex } from './lexer.js';
 import { checkSearch } from './check.js';
 
 /** The largest number a repetition takes, core's own bound. + and * have no
- * bound for an item, and this one for a sequence in parentheses. */
+ * bound for a unit. A sequence in parentheses takes less (check.js). */
 export const REPEAT_MAX = 16;
 
 const UNITS = new Set(['s', 'w', 'm']);

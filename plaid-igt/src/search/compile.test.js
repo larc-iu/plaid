@@ -37,3 +37,27 @@ describe('an exact value', () => {
     }
   });
 });
+
+// Core answers 500 to a statement of more than 64 tables, or of a condition
+// a thousand deep, so a pattern that would write one is refused.
+describe('a pattern too large for the server', () => {
+  const run = (n) => Array.from({ length: n }, () => 'w[]').join(' ');
+  const many = (n, op) => Array.from({ length: n }, (_, i) => `pos!="x${i}"`).join(op);
+  const names = 'w[]@a w[]@b w[]@c w[]@d';
+  const compared = (n) => Array(n).fill('a.pos = b.pos').join(' and ');
+  it.each([
+    ['a long sequence', run(41)],
+    ['one repeated', 'w[]{16} w[]{16} w[]{16} w[]{16}'],
+    ['one inside braces', `s{ ${run(41)} }`],
+    ['one named inside braces', `s{ ${run(20)} w[]@a, ${run(20)} w[]@b } count by a.pos, b.pos`],
+    ['many comparisons', `${names} where ${compared(20)}`],
+    ['many conditions', `w[${many(300, ' & ')}]`],
+    ['many alternatives in brackets', `w[${many(300, ' | ')}]`],
+  ])('%s', (_about, pattern) => {
+    expect(() => compile(pattern)).toThrow(/too large to run/);
+  });
+  it('and no smaller one is', () => {
+    for (const pattern of [run(32), 'w[]{16} w[]{16}', `w[${many(100, ' & ')}]`])
+      expect(compile(pattern).where.length).toBeGreaterThan(0);
+  });
+});
