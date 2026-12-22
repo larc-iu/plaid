@@ -13,7 +13,8 @@ const documentsHolding = async (client, target, field) => {
     scope: { projectIds: [target.projectId] },
     where: [['document', '?D', field ? { metadata: { [field]: { regex: '.' } } } : {}]],
     return: {
-      group: [field ? `?D.metadata.${field}` : '?D.name'],
+      // A dot in a field's name is no step into it.
+      group: [field ? `?D.metadata.${field.replaceAll('.', '\\.')}` : '?D.name'],
       aggregates: [['count', '?D']],
     },
     limit: ROW_CAP,
