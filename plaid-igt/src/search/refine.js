@@ -20,6 +20,20 @@ const unitsNamed = (seq, name) =>
         : [],
   );
 
+// Whether an item asks for `value` in `field` as it is, so that the row's own
+// test would only say it again.
+const asks = (it, field, value) => {
+  const said = (c) =>
+    c?.kind === 'and'
+      ? c.args.some(said)
+      : c?.kind === (value.id ? 'id' : 'test') &&
+        c.op === '=' &&
+        c.field.name === field.name &&
+        c.field.quoted === field.quoted &&
+        (value.id ? c.id === value.id : c.value.text === value);
+  return said(it.cond);
+};
+
 /**
  * `src`, a pattern with a `count by`, narrowed to the row with `values`, one
  * text for each key in order, or { form, id } for one entry of several spelled
@@ -53,13 +67,21 @@ export function refinePattern(src, values) {
     }
     const { name, quoted } = key.field;
     const field = quoted ? fieldName(name) : name;
-    const tests = values[i].id ? entryTests(values[i], field) : [`${field}=${quote(values[i])}`];
-    for (const it of unitsNamed(tree.seq, key.name))
-      added.set(it, [...(added.get(it) ?? []), ...tests]);
+    const value = values[i];
+    const [spelled, byId] = value.id
+      ? entryTests(value, field)
+      : [`${field}=${quote(value)}`, null];
+    for (const it of unitsNamed(tree.seq, key.name)) {
+      const tests = added.get(it) ?? [];
+      if (!asks(it, key.field, value.id ? value.form : value)) tests.push(spelled);
+      if (byId && !asks(it, key.field, value)) tests.push(byId);
+      added.set(it, tests);
+    }
   });
 
   const inserts = [];
   for (const [it, tests] of added) {
+    if (!tests.length) continue;
     const written = tests.join(' & ');
     const code = tokens.filter((tok) => tok.type !== TT.COMMENT);
     const at = code.findIndex((tok) => tok.start === it.start);

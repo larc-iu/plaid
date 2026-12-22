@@ -38,9 +38,13 @@ const sameText = (a, b) => a.normalize('NFC') === b.normalize('NFC');
  * An entry that is not is an error, and so is one that is spelled otherwise
  * than each spelling given beside its id, as after a renaming. Either would
  * else find nothing and say so as if it were a result.
+ *
+ * Returns the spellings that say no more than the id beside them, which the
+ * search has no need to look for.
  */
 export function checkEntries(tree, { entries, resolveField, fail }) {
   const forms = new Map((entries ?? []).map((e) => [e.id, e.form]));
+  const implied = new Set();
 
   // `cond` is one condition, or several that must all hold.
   const visit = (cond, unit) => {
@@ -63,11 +67,10 @@ export function checkEntries(tree, { entries, resolveField, fail }) {
         const form = forms.get(c.id);
         if (form === undefined)
           fail(c.idAt, t('No entry in the lexicons of this project has this id'));
-        if (
-          c.op === '=' &&
-          spellings.length &&
-          !spellings.some((s) => sameText(s.value.text, form))
-        )
+        if (c.op !== '=' || !spellings.length) continue;
+        const own = spellings.filter((s) => sameText(s.value.text, form));
+        own.forEach((s) => implied.add(s));
+        if (!own.length)
           fail(
             c.idAt,
             t('The entry with this id is spelled {form}. Write {example} beside it', {
@@ -87,4 +90,5 @@ export function checkEntries(tree, { entries, resolveField, fail }) {
     }
   };
   visitSequence(tree.seq);
+  return implied;
 }

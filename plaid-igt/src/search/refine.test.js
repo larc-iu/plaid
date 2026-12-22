@@ -29,10 +29,24 @@ describe('narrowing a search to a row of its counts', () => {
     [
       '( w[entry="ka"]@a | m[entry="a" | entry="ka"]@a ) count by a.entry',
       [{ form: 'ka', id: 'E1' }],
-      '( w[entry="ka" & entry="ka" & entry.id="E1"]@a | m[(entry="a" | entry="ka") & entry="ka" & entry.id="E1"]@a )',
+      '( w[entry="ka" & entry.id="E1"]@a | m[(entry="a" | entry="ka") & entry="ka" & entry.id="E1"]@a )',
     ],
     ['w[form="𐤀"]@a w[]@b count by b.form', ['ש'], 'w[form="𐤀"]@a w[form="ש"]@b'],
   ];
+  // What the pattern asks for already is not written again.
+  cases.push(
+    ['m[form="x" & gloss="g"]@a count by a.form', ['x'], 'm[form="x" & gloss="g"]@a'],
+    [
+      'm[entry="ka" & entry.id="E1"]@a count by a.entry',
+      [{ form: 'ka', id: 'E1' }],
+      'm[entry="ka" & entry.id="E1"]@a',
+    ],
+    [
+      'm[!entry="ka" & form!="x"]@a count by a.entry, a.form',
+      ['ka', 'x'],
+      'm[!entry="ka" & form!="x" & entry="ka" & form="x"]@a',
+    ],
+  );
   it.each(cases)('%s', (src, values, out) => expect(refinePattern(src, values)).toBe(out));
 
   it('leaves a pattern it cannot narrow', () => {

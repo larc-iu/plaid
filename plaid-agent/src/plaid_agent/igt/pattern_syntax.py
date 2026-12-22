@@ -686,12 +686,15 @@ def entry_ids_in(src: str) -> List[str]:
     return list(out)
 
 
-def check_entries(tree, entries, resolve_field, fail) -> None:
+def check_entries(tree, entries, resolve_field, fail) -> List[dict]:
     """Holds the entries a pattern names to the ones the project has:
     ``entries``, [{id, form}], at least each of :func:`entry_ids_in` that is
     still in its lexicons. An entry that is not is an error, and so is one that
-    is spelled otherwise than each spelling given beside its id."""
+    is spelled otherwise than each spelling given beside its id. Returns the
+    spellings that say no more than the id beside them, which the search has no
+    need to look for."""
     forms = {e['id']: e['form'] for e in entries or []}
+    implied: List[dict] = []
 
     def nfc(s):
         return unicodedata.normalize('NFC', s)
@@ -726,7 +729,11 @@ def check_entries(tree, entries, resolve_field, fail) -> None:
             form = forms.get(c['id'])
             if form is None:
                 fail(c['idAt'], 'No entry in the lexicons of this project has this id')
-            if c['op'] == '=' and spellings and not any(nfc(s['value']['text']) == nfc(form) for s in spellings):
+            if c['op'] != '=' or not spellings:
+                continue
+            own = [s for s in spellings if nfc(s['value']['text']) == nfc(form)]
+            implied.extend(own)
+            if not own:
                 fail(c['idAt'], f'The entry with this id is spelled {code(quote(form))}. Write '
                      + code(f'entry={quote(form)}') + ' beside it')
 
@@ -742,6 +749,7 @@ def check_entries(tree, entries, resolve_field, fail) -> None:
             for p in it['parts'] or []:
                 visit_sequence(p)
     visit_sequence(tree['seq'])
+    return implied
 
 
 def units_of(seq) -> List[str]:

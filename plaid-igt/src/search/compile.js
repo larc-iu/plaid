@@ -153,7 +153,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
     return fail(f.at, t('Documents have no field {name}. The document fields are {fields}', v));
   };
 
-  checkEntries(tree, { entries: target.entries, resolveField, fail });
+  const implied = checkEntries(tree, { entries: target.entries, resolveField, fail });
 
   // ---- conditions ----
 
@@ -261,10 +261,12 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
       (c.kind === 'test' && c.value.text != null && resolveField(c.field, unit).kind !== 'form'));
   const onWord = (c, unit) => unit === 'w' && resolveField(c.field, unit).kind === 'form';
 
+  // What must be looked for of several conditions that must all hold.
+  const needed = (c) => c.args.filter((a) => !implied.has(a));
   // Clauses that hold when a condition does.
   const holds = (c, v, unit, join = true) => {
     if (!c) return [];
-    if (c.kind === 'and') return c.args.flatMap((a) => holds(a, v, unit, join));
+    if (c.kind === 'and') return needed(c).flatMap((a) => holds(a, v, unit, join));
     if (c.kind === 'or') return [not(...c.args.flatMap((a) => fails(a, v, unit)))];
     if (c.kind === 'not') return fails(c.arg, v, unit);
     const alts = testAlternatives(c, v, unit);
@@ -276,7 +278,7 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
   const fails = (c, v, unit) => {
     if (c.kind === 'not') return holds(c.arg, v, unit);
     if (c.kind === 'or') return c.args.flatMap((a) => fails(a, v, unit));
-    if (c.kind === 'and') return [not(...c.args.flatMap((a) => holds(a, v, unit)))];
+    if (c.kind === 'and') return [not(...needed(c).flatMap((a) => holds(a, v, unit)))];
     return testAlternatives(c, v, unit).map((alt) => not(...alt));
   };
 

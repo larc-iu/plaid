@@ -230,7 +230,7 @@ def compile_search(src: str, target: Dict[str, Any], limits: Optional[Dict[str, 
         fail(f['at'], f'Documents have no field {code(f["name"])}. The document fields are '
              + list_of([code(n) for n in names]))
 
-    check_entries(tree, target.get('entries'), resolve_field, fail)
+    implied = check_entries(tree, target.get('entries'), resolve_field, fail)
 
     # ---- conditions ----
 
@@ -310,12 +310,16 @@ def compile_search(src: str, target: Dict[str, Any], limits: Optional[Dict[str, 
     def on_word(c, unit) -> bool:
         return unit == 'w' and resolve_field(c['field'], unit)['kind'] == 'form'
 
+    def needed(c) -> list:
+        """What must be looked for of several conditions that must all hold."""
+        return [a for a in c['args'] if not any(a is i for i in implied)]
+
     def holds(c, v, unit, join=True) -> list:
         """Clauses that hold when a condition does."""
         if not c:
             return []
         if c['kind'] == 'and':
-            return _flat(holds(a, v, unit, join) for a in c['args'])
+            return _flat(holds(a, v, unit, join) for a in needed(c))
         if c['kind'] == 'or':
             return [_not(*_flat(fails(a, v, unit) for a in c['args']))]
         if c['kind'] == 'not':
@@ -333,7 +337,7 @@ def compile_search(src: str, target: Dict[str, Any], limits: Optional[Dict[str, 
         if c['kind'] == 'or':
             return _flat(fails(a, v, unit) for a in c['args'])
         if c['kind'] == 'and':
-            return [_not(*_flat(holds(a, v, unit) for a in c['args']))]
+            return [_not(*_flat(holds(a, v, unit) for a in needed(c)))]
         return [_not(*alt) for alt in test_alternatives(c, v, unit)]
 
     # ---- sequences written out ----
