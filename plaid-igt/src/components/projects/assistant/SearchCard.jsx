@@ -32,7 +32,7 @@ export const SearchCard = ({ card }) => (
       </p>
       <Button asChild variant="outline" size="sm" className="h-7 text-xs">
         <AppLink to={searchPath(card.project, card.pattern)}>
-          <Search className="me-1 h-3.5 w-3.5" />
+          <Search className="h-3.5 w-3.5" />
           {t('Open in Search')}
         </AppLink>
       </Button>
