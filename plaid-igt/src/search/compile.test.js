@@ -113,6 +113,20 @@ describe('the elements', () => {
     ]);
   });
 
+  it('name no field of a sentence that is only what it must not have', () => {
+    const target = {
+      ...withMorphemes,
+      fields: { ...withMorphemes.fields, s: [{ id: 't', name: 'translation' }] },
+    };
+    const named = (cond) =>
+      compileSearch(`s[${cond}]`, target).elements[0].fields.map((f) => f.name);
+    expect(named('!translation="ka"')).toEqual([]);
+    expect(named('!(translation="ka" | translation=/b/)')).toEqual([]);
+    expect(named('translation="ka" & !translation=/b/')).toEqual(['translation']);
+    // One that must be empty has its empty place highlighted.
+    expect(named('!translation')).toEqual(['translation']);
+  });
+
   it('say which entries a test of them can have met', () => {
     const target = { ...withMorphemes, lexicon: true, entries: [{ id: 'E1' }, { id: 'E2' }] };
     const asked = (cond) => compileSearch(`m[${cond}]`, target).elements[0].entry;

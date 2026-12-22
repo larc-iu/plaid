@@ -37,7 +37,7 @@ import { documentTokens } from './documentTokens.js';
 import { FILLED, formlessAlone, metadataSpec } from './formQueries.js';
 import { BUILT_IN_FIELDS, fieldName } from './literals.js';
 import { asksEntries, checkEntries } from './entries.js';
-import { markedElements, unitItemsOf } from './marks.js';
+import { markedElements, showsTest, unitItemsOf } from './marks.js';
 import { matcherOf } from './match.js';
 import { parse } from './parser.js';
 import { fieldNamed } from './target.js';
@@ -72,7 +72,7 @@ const CHAIN_CAP = 400;
  *               in the order they are written: [{ unit, start, end, headEnd,
  *               text, mark, container, fields: [{id, name}], form, entry }].
  *               The first of these are markedElements()'s, `container` says that it has a body and no brackets,
- *               and the rest is what its brackets name, `entry` false or the
+ *               and the rest is what its brackets name (showsTest), `entry` false or the
  *               tests an entry may have met, [{id} or a parsed value]
  *   matcher(raw) (sentence id) => a map from the id of each token the pattern
  *               matched there to the indexes in `elements` it matched, off a
@@ -793,7 +793,8 @@ export function compileSearch(src, target, { limits, change = null } = {}) {
           if (c.op === '=' && !absent && !forReading.has(c))
             named.entry.push(c.kind === 'id' ? { id: c.id } : c.value);
         } else if (kind !== 'span') named[kind] = true;
-        else if (!named.fields.some((x) => x.id === id)) named.fields.push({ id, name });
+        else if (showsTest(it, c, absent) && !named.fields.some((x) => x.id === id))
+          named.fields.push({ id, name });
       }
     };
     if (it.cond) visit(it.cond);

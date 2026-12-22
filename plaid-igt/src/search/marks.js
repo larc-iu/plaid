@@ -13,6 +13,12 @@ export const unitItemsOf = (seq) =>
     return it.kind === 'group' ? it.alts.flatMap(unitItemsOf) : [];
   });
 
+/** Whether a test of the item `it` is of something that is there, `absent` being
+ * whether it stands under an odd number of !. A sentence is seen by its fields
+ * alone, so one it must not have shows nothing, but for an empty one that was
+ * asked for. */
+export const showsTest = (it, test, absent) => it.unit !== 's' || !absent || test.kind === 'filled';
+
 /**
  * The elements of a parsed pattern, one for each of unitItemsOf()'s, as places
  * in its text `src`: [{ start, end, headEnd, text, mark }]. `end` leaves out the
@@ -20,8 +26,8 @@ export const unitItemsOf = (seq) =>
  * what is written up to there. `mark` numbers the things looked for from 0, and
  * is null for an element that is none of them:
  *   - one that only fills a gap, such as `w[]*` between two words
- *   - a sentence with no brackets, and a word with none around something that is
- *     looked for
+ *   - a sentence with no brackets, or whose brackets only say what it must not
+ *     have, and a word with none around something that is looked for
  * Alternatives that ask the same of a word and of a morpheme look for one thing,
  * as `( w[entry="ka"] | m[entry="ka"] )` does, and have one number.
  */
@@ -34,7 +40,11 @@ export function markedElements(seq, src) {
   const fillers = fillersOf(seq);
   const isLookedFor = (it) => {
     if (fillers.has(it)) return false;
-    if (it.cond) return true;
+    const shows = (c, absent) => {
+      if (c.args) return c.args.some((a) => shows(a, absent));
+      return c.kind === 'not' ? shows(c.arg, !absent) : showsTest(it, c, absent);
+    };
+    if (it.cond) return shows(it.cond, false);
     return it.unit !== 's' && !(it.parts || []).flatMap(unitItemsOf).some(isLookedFor);
   };
   const lookedForIn = (s) => unitItemsOf(s).filter(isLookedFor);

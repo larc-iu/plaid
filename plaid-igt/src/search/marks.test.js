@@ -35,6 +35,21 @@ describe('the things a pattern looks for', () => {
       ],
     ],
     [
+      's[!translation=/a/ & !(translation="b" | translation="c")]{ w[pos="v"], w[pos="n"] }',
+      [
+        ['s[!translation=/a/ & !(translation="b" | translation="c")]', null],
+        ['w[pos="v"]', 0],
+        ['w[pos="n"]', 1],
+      ],
+    ],
+    [
+      's[!translation & !translation.prov=machine]{ w[pos="v"] }',
+      [
+        ['s[!translation & !translation.prov=machine]', 0],
+        ['w[pos="v"]', 1],
+      ],
+    ],
+    [
       's[translation=/a/]{ w[pos="v"]+ }',
       [
         ['s[translation=/a/]', 0],
