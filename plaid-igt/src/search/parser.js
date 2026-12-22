@@ -98,7 +98,16 @@ export function parse(src) {
         where.push(whereTest());
       } while (word('and'));
     }
+    if (word('or'))
+      fail(
+        t(
+          'Conditions after {where} are joined with {and}. For either of two values write {example}',
+          { where: code('where'), and: code('and'), example: code('doc = /^(A|B)$/') },
+        ),
+      );
     const output = word('count') ? count() : null;
+    if (output && word('where'))
+      fail(t('{where} comes before {counted}', { where: code('where'), counted: code('count') }));
     if (!at(TT.EOF))
       fail(
         where.length || output
@@ -187,6 +196,11 @@ export function parse(src) {
 
   function unexpectedItem() {
     const f = { found: found() };
+    if (at(TT.IDENT) && UNITS.has(peek().value.toLowerCase()))
+      return t('Expected {unit}, a small letter, but found {found}', {
+        ...f,
+        unit: code(peek().value.toLowerCase()),
+      });
     if (at(TT.IDENT) || at(TT.NAME) || at(TT.STRING) || at(TT.REGEX))
       return t(
         'Expected {s} for a sentence, {w} for a word or {m} for a morpheme but found {found}',
@@ -396,7 +410,7 @@ export function parse(src) {
       next();
       args.push(condition());
     }
-    if (at(','))
+    if (at(',') || word('and') || word('or'))
       fail(
         t('Expected {and}, {or} or {close} but found {found}', {
           and: code('&'),
@@ -456,7 +470,8 @@ export function parse(src) {
     }
     if (at('=') || at('!='))
       return { kind: 'test', field: f, op: next().type, value: value(), at: f.at };
-    if (!['&', '|', ')', ']', ',', TT.EOF].includes(peek().type))
+    const ends = ['&', '|', ')', ']', ',', TT.EOF].includes(peek().type);
+    if (!ends && !word('and') && !word('or'))
       fail(
         t(
           'Expected {tokens} after the field name but found {found}. A field name that is not one plain word goes in backticks, such as {example}',

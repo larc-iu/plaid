@@ -24,7 +24,7 @@ const code = (text) => <C>{text}</C>;
 // field of morphemes, of words and of sentences, so that it runs here. One
 // that needs a field the project lacks is left out.
 const EXAMPLES = [
-  [msg('Words with a form'), () => 'w[form=/^ka/]'],
+  [msg('Words beginning with ka'), () => 'w[form=/^ka/]'],
   [
     msg('Two morphemes in order, anywhere in one sentence'),
     ({ m }) => m && `m[${m}="NEG"] .. m[${m}="DECL"]`,
@@ -32,7 +32,7 @@ const EXAMPLES = [
   [msg('Two morphemes in order in one word'), ({ m }) => m && `w{ m[${m}="PL"] .. m[${m}="ACC"] }`],
   [msg('First morpheme of a word'), ({ m }) => m && `w{ ^ m[${m}="NEG"] }`],
   [msg('Last word of a sentence'), ({ w }) => w && `s{ w[${w}="v"] $ }`],
-  [msg('Last word filled in with another value'), ({ w }) => w && `s{ w[${w} & ${w}!="v"] $ }`],
+  [msg('Last word filled in with another value'), ({ w }) => w && `s{ w[${w}!="v"] $ }`],
   [msg('Empty field'), ({ w }) => w && `w[!${w}]`],
   [
     msg('Words of one kind without a morpheme'),
@@ -55,7 +55,7 @@ const EXAMPLES = [
     msg('Morpheme repeated in a word'),
     ({ morphemes }) => morphemes && 'w{ m[]@a m[]@b } where a.form = b.form',
   ],
-  [msg('Unconfirmed values'), ({ m }) => m && `m[${m}.prov = machine]`],
+  [msg('Unconfirmed values'), ({ m }) => m && `m[${m}.prov = machine | ${m}.prov = contributed]`],
 ];
 
 const SYNTAX = [

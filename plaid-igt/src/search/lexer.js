@@ -11,7 +11,7 @@
 //   # ...       a comment, to the end of the line
 
 import { t } from '../../../plaid-ui/src/lib/i18n.js';
-import { errorAt } from './errors.js';
+import { code, errorAt } from './errors.js';
 
 export const TT = Object.freeze({
   IDENT: 'IDENT',
@@ -88,11 +88,21 @@ export function lex(src) {
     const from = here();
     advance();
     let value = '';
+    let escaped = false;
     while (chars[i] !== close) {
       if (i >= chars.length || chars[i] === '\n')
-        fail(t('Expected a closing {quote} on this line but found none', { quote: close }), from);
+        fail(
+          escaped
+            ? t(
+                'Expected a closing {quote} on this line but found none. {notClosing} does not close it, and {backslash} is a backslash',
+                { quote: close, notClosing: code(`\\${close}`), backslash: code('\\\\') },
+              )
+            : t('Expected a closing {quote} on this line but found none', { quote: close }),
+          from,
+        );
       if (chars[i] === '\\' && i + 1 < chars.length && chars[i + 1] !== '\n') {
         value += escape(chars[i + 1]);
+        escaped ||= chars[i + 1] === close;
         advance(2);
       } else {
         value += chars[i];
@@ -118,7 +128,13 @@ export function lex(src) {
     const start = i;
     if (c === '"') {
       const value = delimited('"', textEscape);
-      if (!value) fail(t('Expected text between the quotes but found none'), from);
+      if (!value)
+        fail(
+          t('Expected text between the quotes but found none. For an empty field write {example}', {
+            example: code('m[!gloss]'),
+          }),
+          from,
+        );
       push(TT.STRING, value, from, start);
     } else if (c === '`') {
       const value = delimited('`', textEscape);
@@ -156,9 +172,11 @@ export function lex(src) {
       const mark = PUNCTUATION.find((p) => p === chars.slice(i, i + p.length).join(''));
       if (!mark)
         fail(
-          CURLY_QUOTES.has(c)
-            ? t('Expected a straight quote, {quote}, but found {found}', { quote: '"', found: c })
-            : t('Expected a part of a pattern but found the character “{c}”', { c }),
+          c === "'"
+            ? t('Expected a double quote, {quote}, but found {found}', { quote: '"', found: c })
+            : CURLY_QUOTES.has(c)
+              ? t('Expected a straight quote, {quote}, but found {found}', { quote: '"', found: c })
+              : t('Expected a part of a pattern but found the character “{c}”', { c }),
         );
       advance(mark.length);
       push(mark, mark, from, start);
