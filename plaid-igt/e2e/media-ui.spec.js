@@ -326,8 +326,12 @@ test('deleting a segment takes its text, and existing text is aligned by selecti
   await expect(start).toHaveText(/^0:0[01]\./);
   await expect.poll(bodyNow).toBe(bodyAfter);
 
-  // Deleting it takes those words out of the baseline too.
-  await page.getByRole('button', { name: 'Delete segment', exact: true }).click();
+  // Deleting it takes those words out of the baseline too. The segment just
+  // made is selected, so the timeline has a delete button for it as well.
+  await page
+    .locator('[data-segment-id]')
+    .getByRole('button', { name: 'Delete segment', exact: true })
+    .click();
   await expect(page.getByLabel('Segment 1 text')).toHaveCount(0);
   // Two writes, one after the other (the segment, then its words).
   await expect.poll(bodyNow, { timeout: 15000 }).toBe(bodyAfter.replace('the quick brown ', ''));
