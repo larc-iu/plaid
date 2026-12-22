@@ -656,7 +656,11 @@ Opened in a second tab it is read-only there, and **Continue here** moves it.
 Where the assistant's model runs, and where what you send it goes, depends on your Plaid site.
 When the site has said, the panel shows it under **About this assistant**.
 
-The assistant picker names who runs each assistant.
+Where a project has more than one assistant online, a new conversation has an assistant picker.
+The one you pick answers your new conversations in that project, on any device, until you pick another.
+While it is offline, another one online answers.
+A conversation keeps the assistant it started with.
+The picker names who runs each assistant.
 An assistant run by a maintainer of the project or by an administrator answers every member.
 One run by anyone else answers only that person.
 

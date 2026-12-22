@@ -192,7 +192,14 @@ function startFakeModel(script = [], asked = []) {
 // `stop()`, which ends the process and the model, `log()`, the service's
 // output so far, for a failure message, and `asked()`, the body of every
 // model call of a turn so far (the system prompt is `messages[0]`).
-export async function startIgtAssistant({ token, projectId, serviceId, script = [] }) {
+// `serviceName`: the name the app shows, the service's own by default.
+export async function startIgtAssistant({
+  token,
+  projectId,
+  serviceId,
+  serviceName = null,
+  script = [],
+}) {
   const core = coreUrl();
   const asked = [];
   const { server, port } = await startFakeModel(script, asked);
@@ -215,6 +222,7 @@ export async function startIgtAssistant({ token, projectId, serviceId, script = 
       'e2e',
       '--service-id',
       serviceId,
+      ...(serviceName ? ['--service-name', serviceName] : []),
       // The script answers a turn's calls in order, and the reply check is a
       // call of its own that would take the next reply.
       '--no-reply-check',

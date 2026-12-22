@@ -1662,7 +1662,11 @@ Where the assistant's model runs, and where what you send it goes, depends on th
 When the people running the site's assistant have said, the panel shows their statement at the start of a new conversation and behind the **About this assistant** button in its header.
 Otherwise, ask the site's administrators.
 
-The assistant picker names who runs each assistant.
+Where a project has more than one assistant online, a new conversation has an assistant picker.
+The one you pick answers your new conversations in that project, on any device, until you pick another.
+While it is offline, another one online answers.
+A conversation keeps the assistant it started with.
+The picker names who runs each assistant.
 An assistant run by a maintainer of the project or by an administrator answers every member.
 One run by anyone else answers only the person who runs it.
 
