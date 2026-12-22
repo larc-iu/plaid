@@ -49,6 +49,18 @@ describe('the History labels Bulk Edit and Replace save', () => {
     ]);
   });
 
+  it('cut each text of a field change at 40 characters, as a cell edit is cut', () => {
+    const kept = '\u{10400}'.repeat(40);
+    const long = `${kept}x`;
+    const label = (change) => fieldApplyLabel(change, 'Gloss');
+    expect(label({ action: 'set', value: kept })).toBe(`Set Gloss to “${kept}”`);
+    expect(label({ action: 'set', value: long })).toBe(`Set Gloss to “${kept}…”`);
+    expect(label({ action: 'replace', find: long, repl: long })).toBe(
+      `Replace “${kept}…” → “${kept}…” in Gloss`,
+    );
+    expect(label({ action: 'replace', find: long, repl: '' })).toBe(`Clear “${kept}…” in Gloss`);
+  });
+
   it('are drawn in History with each value in a <bdi>, the text the stored label', async () => {
     for (const [label, values] of labels) {
       const view = await renderComponent(<IsolatedLabel label={label} />);
