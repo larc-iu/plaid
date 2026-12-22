@@ -37,5 +37,9 @@
   "This sentence no longer exists.": "Cette phrase n’existe plus.",
   "Failed to load this sentence.": "Échec du chargement de cette phrase.",
   "Argument": "Argument",
-  "Add argument": "Ajouter un argument"
+  "Add argument": "Ajouter un argument",
+  "{handle} shows the count of q1": "{handle} affiche le nombre de q1",
+  "No search {handle}": "Aucune recherche {handle}",
+  "No count": "Aucun nombre",
+  "{n, plural, one {Handle without a count} other {Handles without a count}}": "{n, plural, one {Repère sans nombre} other {Repères sans nombre}}"
 }

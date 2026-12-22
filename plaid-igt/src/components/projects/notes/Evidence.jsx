@@ -69,7 +69,7 @@ export const Evidence = ({ at, place, page }) => {
               <NoteSearch
                 key={search.id}
                 search={search}
-                count={counts.countOf(search.pattern)}
+                count={counts.countFor(search.pattern)}
                 client={page.client}
                 projectId={page.projectId}
                 documents={page.documents}
@@ -98,7 +98,7 @@ export const Evidence = ({ at, place, page }) => {
                   example={example}
                   role={exampleRole(place, example)}
                   search={search}
-                  count={search && counts.countOf(search.pattern)}
+                  count={search && counts.countFor(search.pattern)}
                   documents={page.documents}
                   projectId={page.projectId}
                   fields={page.fields}

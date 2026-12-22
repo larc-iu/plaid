@@ -1,10 +1,12 @@
+import { useCallback } from 'react';
 import { Pencil } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { SafeMarkdown } from '@ui/components/shared/markdown.jsx';
 import { Suspended } from '@ui/components/shared/Suspended';
 import { lazyNamed } from '@ui/lib/lazyNamed';
-import { t } from '@ui/lib/i18n.js';
+import { t, tx } from '@ui/lib/i18n.js';
 import { IconButton } from './NoteSearch.jsx';
+import { handleParts } from './noteHandles.js';
 
 // The guideline editor, and so its Markdown. It is the only thing here that
 // loads Tiptap, so it waits until someone writes.
@@ -13,25 +15,55 @@ const GuidelineEditor = lazyNamed(
   'GuidelineEditor',
 );
 
-/** A claim's argument, read or written. Typing is kept as it is made. */
-export const NoteArgument = ({ value, writing, onWrite, onChange }) => {
+// A handle by what it stands for: its count, underlined as a number that moves
+// with the texts, or the handle as typed.
+const HANDLE_CLASS = {
+  ok: 'underline decoration-muted-foreground decoration-dotted underline-offset-4',
+  loading: 'text-muted-foreground',
+  gone: 'text-destructive',
+  error: 'text-destructive',
+};
+const handleTitle = (state, handle) =>
+  ({ ok: handle, gone: t('No search {handle}', { handle }), error: t('No count') })[state];
+
+/** A claim's argument, read or written. Typing is kept as it is made. `read`
+ * answers what a handle in it stands for (handleReader). */
+export const NoteArgument = ({ value, writing, read, onWrite, onChange }) => {
+  const markText = useCallback(
+    (text) =>
+      handleParts(text)?.map((part) => {
+        if (!part.handle) return part;
+        const { state, text: number } = read(part.handle);
+        return {
+          text: number ?? part.text,
+          className: HANDLE_CLASS[state],
+          title: handleTitle(state, part.handle),
+        };
+      }) ?? null,
+    [read],
+  );
   if (writing) {
     return (
       <div className="flex flex-col gap-2">
         <Suspended>
           <GuidelineEditor value={value} onChange={onChange} compact />
         </Suspended>
-        <div>
+        <div className="flex items-center gap-3">
           <Button size="sm" onClick={() => onWrite(false)}>
             {t('Done')}
           </Button>
+          <span className="text-xs text-muted-foreground">
+            {tx('{handle} shows the count of q1', { handle: <code>{'{q1}'}</code> })}
+          </span>
         </div>
       </div>
     );
   }
   return (
     <div className="flex items-start gap-3">
-      <SafeMarkdown className="min-w-0 max-w-3xl flex-1">{value}</SafeMarkdown>
+      <SafeMarkdown className="min-w-0 max-w-3xl flex-1" markText={markText}>
+        {value}
+      </SafeMarkdown>
       <IconButton icon={Pencil} label={t('Edit')} onClick={() => onWrite(true)} />
     </div>
   );

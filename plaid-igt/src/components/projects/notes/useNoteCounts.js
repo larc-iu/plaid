@@ -36,6 +36,6 @@ export const useNoteCounts = (client, project, layerInfo, patterns) => {
     for (const pattern of patterns) if (!asked.current.has(pattern)) ask(pattern);
   }, [patterns, ask]);
 
-  const countOf = useCallback((pattern) => counts.get(pattern) ?? LOADING, [counts]);
-  return { countOf, ask };
+  const countFor = useCallback((pattern) => counts.get(pattern) ?? LOADING, [counts]);
+  return { countFor, ask };
 };

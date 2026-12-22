@@ -262,6 +262,43 @@ test('a claim copies with its examples as Copy as IGT writes them', async ({ pag
   expect(tex).toContain(own.gb4e.trim());
 });
 
+test('an argument shows the counts it names, and copies them', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await seedAuth(page);
+  await newNote(page, 'Counts', 'Negation is a prefix.');
+  const claim = claimAt(page);
+  await addSearch(page, claim, NEGATED);
+  await addSearch(page, loose(page), 'w[`Part of Speech`="v"]');
+  await expect(count(page, 'q2')).toHaveText('7 words');
+  await claim.getByRole('button', { name: 'Add argument' }).click();
+  const writing = page.locator('.guideline-editor__doc');
+  await writing.click();
+  await page.keyboard.type('{q1} of {q2} verbs, see {q9}.');
+  await page.getByRole('button', { name: 'Done' }).click();
+  const argument = claim.locator('.md-body');
+  await expect(argument).toHaveText('3 of 7 verbs, see {q9}.');
+
+  // The dead handle is listed first, and Cancel copies nothing.
+  await page.evaluate(() => navigator.clipboard.writeText('before'));
+  const copy = page.getByRole('button', { name: 'Copy claim' });
+  await copy.click();
+  await page.getByRole('menuitem', { name: 'Plain text' }).click();
+  const ask = page.getByRole('alertdialog');
+  await expect(ask).toContainText('Handle without a count');
+  await expect(ask).toContainText('{q9}');
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('before');
+
+  await claim.getByRole('button', { name: 'Edit' }).last().click();
+  await writing.click();
+  await page.keyboard.press('Control+End');
+  for (let i = 0; i < '{q9}.'.length; i += 1) await page.keyboard.press('Backspace');
+  await page.keyboard.type('{q2}.');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(argument).toHaveText('3 of 7 verbs, see 7.');
+  expect(await copyAs(page, copy, 'Plain text')).toContain('3 of 7 verbs, see 7.');
+});
+
 test('a reader keeps notes too, and nobody sees another person’s', async ({ page }) => {
   const { token } = await PlaidClient.login(CORE, READER.email, READER.password);
   await seedAuth(page);

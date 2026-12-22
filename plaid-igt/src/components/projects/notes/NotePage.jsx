@@ -18,6 +18,7 @@ import { Evidence } from './Evidence.jsx';
 import { MoveDialog } from './MoveDialog.jsx';
 import { LOOSE, addClaim, moveExample, moveSearch, searchesOf } from './noteModel.js';
 import { copyClaims, noteFields } from './noteCopy.js';
+import { fillHandles, handleReader, handlesIn } from './noteHandles.js';
 import { noteDocuments, patternError, sentenceOf } from './noteSearches.js';
 import { useNoteCounts } from './useNoteCounts.js';
 
@@ -48,12 +49,29 @@ export const NotePage = ({ note, book, client, project, projectId, backTo, onDel
     setEditing(next);
   };
 
+  const { countFor } = counts;
+  const readHandle = useMemo(() => handleReader(note, countFor), [note, countFor]);
+  const argumentsOf = (claims) => claims.map((c) => c.argument);
+  // Copying waits for the counts its arguments name.
+  const counting = (claims) => handlesIn(argumentsOf(claims), readHandle, ['loading']).length > 0;
+
   const copy = async (claims, format, title) => {
+    const dead = handlesIn(argumentsOf(claims), readHandle, ['gone', 'error']);
+    if (dead.length) {
+      const ok = await confirm({
+        title: t('{n, plural, one {Handle without a count} other {Handles without a count}}', {
+          n: dead.length,
+        }),
+        description: dead.map((handle) => `{${handle}}`).join(', '),
+        confirmLabel: t('Copy'),
+      });
+      if (!ok) return;
+    }
     try {
       const texts = await Promise.all(
         claims.map(async (c) => ({
           claim: c.claim,
-          argument: c.argument,
+          argument: fillHandles(c.argument, readHandle),
           sentences: (await Promise.all(c.examples.map((e) => sentenceOf(documents, e)))).flatMap(
             (row) => (row ? [row.sentence] : []),
           ),
@@ -89,6 +107,8 @@ export const NotePage = ({ note, book, client, project, projectId, backTo, onDel
     change,
     check,
     copy,
+    counting,
+    readHandle,
     editing,
     setEditing: edit,
     setMoving,
@@ -123,7 +143,11 @@ export const NotePage = ({ note, book, client, project, projectId, backTo, onDel
               TYPE.section,
             )}
           />
-          <CopyMenu label={t('Copy note')} onCopy={(f) => copy(note.claims, f, note.title)} />
+          <CopyMenu
+            disabled={counting(note.claims)}
+            label={t('Copy note')}
+            onCopy={(f) => copy(note.claims, f, note.title)}
+          />
           <Button variant="outline" size="sm" onClick={remove}>
             {t('Delete')}
           </Button>

@@ -140,4 +140,15 @@ describe('the Grammar notes tab', () => {
     await view.step(() => remove.click());
     expect(view.container.querySelectorAll('[data-example]')).toHaveLength(2);
   });
+
+  it('puts the count in place of a handle in an argument, and marks one with no search', async () => {
+    const value = note();
+    value.claims[0].argument = 'Of {q2} verbs, {q1}, not {q9}.';
+    const view = await mount(value);
+    const text = view.container.querySelector('.md-body');
+    expect(text.textContent.trim()).toBe('Of 3 verbs, 3, not {q9}.');
+    const dead = [...text.querySelectorAll('span')].find((s) => s.textContent === '{q9}');
+    expect(dead.className).toContain('text-destructive');
+    expect(dead.title).toBe('No search q9');
+  });
 });

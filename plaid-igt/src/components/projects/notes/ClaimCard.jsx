@@ -49,6 +49,7 @@ export const ClaimCard = ({ claim, number, first, last, page }) => {
         <div className="flex shrink-0 items-center">
           <CopyMenu
             iconOnly
+            disabled={page.counting([claim])}
             label={t('Copy claim')}
             onCopy={(format) => page.copy([claim], format)}
           />
@@ -87,6 +88,7 @@ export const ClaimCard = ({ claim, number, first, last, page }) => {
           <NoteArgument
             value={claim.argument}
             writing={writing}
+            read={page.readHandle}
             onWrite={(on) => setEditing(on ? { at: id, argument: true } : null)}
             onChange={(argument) => change((n) => changeClaim(n, id, { argument }))}
           />
