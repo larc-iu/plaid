@@ -17,6 +17,8 @@ const LI = {
 
 const compile = (src, opts) => parseAndCompile(src, LI, opts);
 
+const notEquals = (where) => where.filter((c) => c[0] === '!=');
+
 // Recursively collect every clause, descending into or/not groups.
 function flat(where) {
   const out = [];
@@ -113,14 +115,118 @@ test('regex and pcre values', () => {
   );
 });
 
-test('without { X -[obj]-> Y } wraps in not, no injective != inside', () => {
+test('without { X -[obj]-> Y } wraps in not, and Y is another word than X', () => {
   const { query } = compile('pattern { X [upos=VERB] } without { X -[obj]-> Y }');
   const not = query.where.find((c) => c[0] === 'not');
   assert.ok(not);
   const rel = not.slice(1).find((c) => c[0] === 'relation');
   assert.equal(rel[2].value, 'obj');
-  // no `!=` anywhere inside the not
-  assert.ok(!flat([not]).some((c) => c[0] === '!='));
+  assert.deepEqual(notEquals(not.slice(1)), [['!=', '?n_Y', '?n_X']]);
+});
+
+test('a node of a `without` is a word no other node is, unless written with $', () => {
+  const inside = (src) =>
+    notEquals(
+      compile(src)
+        .query.where.find((c) => c[0] === 'not')
+        .slice(1),
+    );
+  assert.deepEqual(inside('pattern { X [upos=NOUN] } without { Y [upos=NOUN] }'), [
+    ['!=', '?n_Y', '?n_X'],
+  ]);
+  assert.deepEqual(inside('pattern { X []; Y$ [] } without { Z []; W$ []; Z.lemma = W.lemma }'), [
+    ['!=', '?n_Z', '?n_X'],
+  ]);
+  assert.deepEqual(inside('pattern { X []; Y [] } without { Z []; W []; Z < W; X < Z }'), [
+    ['!=', '?n_Z', '?n_X'],
+    ['!=', '?n_Z', '?n_Y'],
+    ['!=', '?n_W', '?n_X'],
+    ['!=', '?n_W', '?n_Y'],
+    ['!=', '?n_W', '?n_Z'],
+  ]);
+});
+
+test('a `without` that asks nothing more finds nothing', () => {
+  assert.equal(compile('pattern { X [upos=NOUN] } without { X [] }').impossible, true);
+  assert.equal(compile('pattern { X [upos=NOUN] } without { X [form] }').impossible, true);
+});
+
+test('a root is no dependent of its own word', () => {
+  const loops = (src) => notEquals(flat(compile(src).query.where)).filter((c) => /^\?r/.test(c[1]));
+  assert.equal(loops('pattern { X [upos=VERB] } without { X -> * }').length, 1);
+  assert.equal(loops('pattern { X -[^punct]-> * }').length, 1);
+  assert.equal(loops('pattern { X -> Y$ }').length, 1);
+  // Two nodes are two words already, and `*` may be the root's own head.
+  assert.equal(loops('pattern { X -> Y }').length, 0);
+  assert.equal(loops('pattern { * -[nsubj]-> Y }').length, 0);
+  const path = notEquals(compile('pattern { X ->> Y$ }').query.where);
+  assert.deepEqual(path, [['!=', '?lem_X', '?lem_Y']]);
+});
+
+test('a distance of 0 is one word, not a request with no answer', () => {
+  const none = compile('pattern { X []; Y [] } without { delta(X,Y) = 0 }');
+  assert.equal(none.impossible, false);
+  assert.deepEqual(none.query.where.find((c) => c[0] === 'not')[1], ['=', '?n_X', '?n_Y']);
+  assert.equal(compile('pattern { X []; Y$ []; length(X,Y) = 0 }').impossible, false);
+});
+
+test('a distance compared with 0 is right for one word named twice', () => {
+  const last = (src) => compile(src).query.where.filter((c) => /^(not|precedes)/.test(c[0]));
+  // One word is at no distance from itself: 0 >= 0, and not 0 < 0.
+  assert.deepEqual(last('pattern { X []; Y$ []; delta(X,Y) >= 0 }'), [
+    ['not', ['precedes*', '?n_Y', '?n_X']],
+  ]);
+  assert.deepEqual(last('pattern { X []; Y$ []; delta(X,Y) < 0 }'), [
+    ['precedes*', '?n_Y', '?n_X'],
+  ]);
+});
+
+test('a sentence text is compared without the space that ends it', () => {
+  const find = (src, text) => {
+    const { value } = clauses(compile(src).query.where, 'token').find((c) => c[2].value)[2];
+    return new RegExp(value.regex).test(text);
+  };
+  const is = 'global { text = "the dog saw a cat" }';
+  const isNot = 'global { text <> "the dog saw a cat" }';
+  for (const text of ['the dog saw a cat', 'the dog saw a cat\n', 'the dog saw a cat ']) {
+    assert.equal(find(is, text), true);
+    assert.equal(find(isNot, text), false);
+  }
+  for (const text of ['the dog saw a cat too', 'so the dog saw a cat']) {
+    assert.equal(find(is, text), false);
+    assert.equal(find(isNot, text), true);
+  }
+  assert.equal(find('global { text = "a (b)"|"c " }', 'c\n'), true);
+});
+
+test('<> takes a list, and means none of it', () => {
+  const upos = clauses(compile('pattern { X [upos<>NOUN|VERB] }').query.where, 'span')[0];
+  assert.equal(upos[2].value.regex, '^(?!(?:NOUN|VERB)$)');
+  const feat = clauses(compile('pattern { X [Number<>Sing|Plur] }').query.where, 'span')[0];
+  assert.equal(feat[2].value.regex, '^Number=(?!(?:Sing|Plur)$)');
+  assert.throws(() => compile('pattern { X [upos<>NOUN|re"V"] }'), /not a regex/);
+});
+
+test('two different features are not compared', () => {
+  for (const src of [
+    'pattern { X.Number = Y.Case }',
+    'pattern { X.Number <> Y.Case }',
+    'pattern { X.lemma = Y.Gloss }',
+  ])
+    assert.throws(() => compile(src), /two different features/);
+  assert.doesNotThrow(() => compile('pattern { X.lemma = Y.upos }'));
+});
+
+test('a rule reads every document where one of its nodes may be the root anchor', () => {
+  const partial = (src) => compile(src).partialDocs;
+  assert.equal(partial('pattern { A [form="__0__"]; X []; A < X }'), true);
+  assert.equal(partial('pattern { X []; V [upos=VERB]; X < V }'), true);
+  assert.equal(partial('pattern { X []; Y [upos=VERB]; X -[^punct]-> Y }'), true);
+  // A word has a feature, a head, or a word before it.
+  assert.equal(partial('pattern { X [upos=NOUN]; V [upos=VERB]; X < V }'), false);
+  assert.equal(partial('pattern { X []; Y []; * -> X; X.lemma = Y.lemma }'), false);
+  assert.equal(partial('pattern { X [upos=DET]; Y []; X < Y }'), false);
+  assert.equal(partial('pattern { X []; Y [upos=VERB]; X -[nsubj]-> Y }'), false);
 });
 
 test('node feature-structure disjunction -> or with branch tracking', () => {
@@ -240,7 +346,10 @@ test('countBy groups by a node column and counts', () => {
     projectId: 'p',
     countBy: { node: 'S', field: 'lemma' },
   });
-  assert.deepEqual(query.return, { group: ['?groupValue'], aggregates: [['count']] });
+  assert.deepEqual(query.return, {
+    group: ['?groupValue'],
+    aggregates: [['count', '?S', '?n_V', '?n_S', '?e_e']],
+  });
   // No `find`, no `orderBy`, no `limit`: nothing is fetched.
   assert.equal(query.find, undefined);
   assert.equal(query.orderBy, undefined);

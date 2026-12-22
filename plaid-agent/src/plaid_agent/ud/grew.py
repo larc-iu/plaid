@@ -58,14 +58,21 @@ def escape_regex(s: Any) -> str:
     return ''.join('\\' + c if c in _META else c for c in str(s))
 
 
+def _any_of(vals: Any) -> str:
+    """One literal, or any of a list of them."""
+    lits = [escape_regex(v) for v in (vals if isinstance(vals, list) else [vals])]
+    return lits[0] if len(lits) == 1 else '(?:' + '|'.join(lits) + ')'
+
+
 def feat_defined_regex(name: str) -> str:
     """Feature ``name`` is defined, with any value."""
     return f'^{escape_regex(name)}='
 
 
-def feat_neq_regex(name: str, val: str) -> str:
-    """Feature ``name`` is defined and its value is not ``val``."""
-    return f'^{escape_regex(name)}=(?!{escape_regex(val)}$)'
+def feat_neq_regex(name: str, val: Any) -> str:
+    """Feature ``name`` is defined and its value is not ``val``, nor any of a
+    list."""
+    return f'^{escape_regex(name)}=(?!{_any_of(val)}$)'
 
 
 def feat_eq_value(name: str, val: str) -> str:
@@ -129,9 +136,9 @@ _FEATURE_PAIR = '[^=]*[^=\\s][^=]*=[\\s\\S]*\\S'
 FEATURE_PAIR_REGEX = f'^{_FEATURE_PAIR}'
 
 
-def other_feature_pair_regex(pair: str) -> str:
-    """A FEATS span holding a feature other than exactly ``pair``."""
-    return f'^(?!{escape_regex(pair)}$){_FEATURE_PAIR}'
+def other_feature_pair_regex(pair: Any) -> str:
+    """A FEATS span holding a feature other than exactly ``pair``, or a list's."""
+    return f'^(?!{_any_of(pair)}$){_FEATURE_PAIR}'
 
 
 def negated_label_regex(labels: List[str]) -> str:
@@ -139,9 +146,20 @@ def negated_label_regex(labels: List[str]) -> str:
     return '^(?!(?:' + '|'.join(escape_regex(x) for x in labels) + ')$)'
 
 
-def not_exactly_regex(val: str) -> str:
-    """A single value that is not exactly ``val`` (``upos<>VERB``)."""
-    return f'^(?!{escape_regex(val)}$)'
+def not_exactly_regex(val: Any) -> str:
+    """A single value that is not exactly ``val`` (``upos<>VERB``), nor any of
+    a list."""
+    return f'^(?!{_any_of(val)}$)'
+
+
+def sentence_text_regex(val: Any) -> str:
+    """A sentence whose text is ``val``. The sentence token runs on over the
+    space or line break before the next one."""
+    return f'^{_any_of(val)}\\s*$'
+
+
+def not_sentence_text_regex(val: Any) -> str:
+    return f'^(?!{_any_of(val)}\\s*$)'
 
 
 def features_label_regex(feats: List[Dict[str, Any]]) -> str:
@@ -210,13 +228,36 @@ class _Ctx:
     list: List[Any]
     in_not: bool
     depth: int
-    local_bound: set
+    local_bound: Dict[str, None]
     local_lemma: Dict[str, str]
 
 
 def _mentions_lexicon(v) -> bool:
     return bool(v) and (v['type'] == 'lexref'
                         or (v['type'] == 'disj' and any(_mentions_lexicon(x) for x in v['items'])))
+
+
+def _trimmed(v: Any) -> Any:
+    """A sentence's text, or a list of them, without the space at its end."""
+    return [x.rstrip() for x in v] if isinstance(v, list) else v.rstrip()
+
+
+def _widest_expansion(clauses: List[Any]) -> int:
+    """How many alternatives ``clauses`` expand to, as core counts them: an
+    `or` has its groups' together, and a `not` is one whatever is in it, but
+    its own body is held to the same limit. The widest of them."""
+    widest = 1
+
+    def count(lst) -> int:
+        nonlocal widest
+        n = 1
+        for head, *args in lst:
+            if head == 'not':
+                widest = max(widest, count(args))
+            elif head == 'or':
+                n *= sum(count(group) for group in args)
+        return n
+    return max(count(clauses), widest)
 
 
 def _with_value(value: Any, **rest) -> Dict[str, Any]:
@@ -239,7 +280,7 @@ class _Compiler:
         self.warnings: List[str] = []
         self.impossible = False
         self.n_fresh = 0
-        self.branches = 1
+        self.non_injective: set = set()     # node ids written `X$`
         self.bound_top: Dict[str, None] = {}
         self.top_lemma: Dict[str, str] = {}
         self.edges_by_id: Dict[str, Dict[str, Optional[str]]] = {}
@@ -260,6 +301,7 @@ class _Compiler:
         return lid
 
     def compile(self, ast: Dict[str, Any]) -> Compiled:
+        self.non_injective = set(ast.get('nonInjective') or [])
         sent = self.layer_id('sentence', 'Sentences')
         self.where.append(['token', '?S', {'layer': sent}])
 
@@ -281,23 +323,28 @@ class _Compiler:
                 ctx = self.not_ctx(sub, 1)
                 for item in block['items']:
                     self.emit_clause(item, ctx)
+                local = list(ctx.local_bound)
+                for i, ident in enumerate(local):
+                    self.emit_distinct(ident, [*self.top_node_ids, *local[:i]], sub)
+                # A block that asks nothing always holds, so nothing is without it.
                 if sub:
                     self.where.append(['not', *sub])
+                else:
+                    self.impossible = True
             elif block['type'] == 'global':
                 for item in block['items']:
                     self.emit_global(item)
 
         # Injective matching: distinct named nodes without `$` are distinct words.
-        non_inj = set(ast.get('nonInjective') or [])
-        inj = sorted(i for i in self.top_node_ids if i not in non_inj)
-        for a in range(len(inj)):
-            for b in range(a + 1, len(inj)):
-                self.where.append(['!=', f'?n_{inj[a]}', f'?n_{inj[b]}'])
+        ids = sorted(self.top_node_ids)
+        for i, ident in enumerate(ids):
+            self.emit_distinct(ident, ids[i + 1:], self.where)
 
-        if self.max_branches is not None and self.branches > self.max_branches:
+        branches = _widest_expansion(self.where)
+        if self.max_branches is not None and branches > self.max_branches:
             raise GrewUnsupportedError(
                 'branch-explosion',
-                f'This query expands to too many alternatives ({self.branches} > {self.max_branches}). '
+                f'This query expands to too many alternatives ({branches} > {self.max_branches}). '
                 'Prefer value lists (a|b) over disjoint feature structures, or split the query.')
 
         query = {'find': self.find, 'where': self.where, 'return': 'entities',
@@ -306,11 +353,21 @@ class _Compiler:
         return Compiled(query=query, warnings=self.warnings, impossible=self.impossible,
                         nodes=sorted(self.top_node_ids), edges=sorted(self.edges_by_id))
 
+    def told_apart(self, a: str, b: str) -> bool:
+        """Whether two nodes are always two words."""
+        return a != b and a not in self.non_injective and b not in self.non_injective
+
+    def emit_distinct(self, ident: str, others: List[str], lst: List[Any]) -> None:
+        """Node ``ident`` is another word than each of ``others``."""
+        for other in others:
+            if self.told_apart(ident, other):
+                lst.append(['!=', f'?n_{ident}', f'?n_{other}'])
+
     def top_ctx(self) -> _Ctx:
-        return _Ctx('top', self.where, False, 0, set(), {})
+        return _Ctx('top', self.where, False, 0, {}, {})
 
     def not_ctx(self, lst: List[Any], depth: int) -> _Ctx:
-        return _Ctx('local', lst, True, depth, set(), {})
+        return _Ctx('local', lst, True, depth, {}, {})
 
     # --- discovery ---
 
@@ -365,7 +422,7 @@ class _Compiler:
             word = self.layer_id('word', 'word')
             ctx.list.append(['token', f'?n_{ident}', {'layer': word}])
             ctx.list.append(['within', f'?n_{ident}', '?S'])
-            ctx.local_bound.add(ident)
+            ctx.local_bound[ident] = None
         return f'?n_{ident}'
 
     def lemma_span(self, ident: str, ctx: _Ctx) -> str:
@@ -418,12 +475,11 @@ class _Compiler:
                 self.emit_node_feat(node['id'], fi, ctx, tv)
             return
         # A disjunction of feature structures: an `or`, the token re-bound in each.
-        self.branches *= len(node['alts'])
         word = self.layer_id('word', 'word')
         groups = []
         for alt in node['alts']:
             sub: List[Any] = []
-            gctx = replace(ctx, list=sub, depth=ctx.depth + 1, local_bound={node['id']},
+            gctx = replace(ctx, list=sub, depth=ctx.depth + 1, local_bound={node['id']: None},
                            local_lemma={})
             self.check_depth(gctx.depth)
             sub.append(['token', tv, {'layer': word}])
@@ -531,6 +587,12 @@ class _Compiler:
         left, op, right = item['left'], item['op'], item['right']
         l_layer = self.feat_layer_for_cmp(left['feat'])
         r_layer = self.feat_layer_for_cmp(right['feat'])
+        # A FEATS span is the whole "Key=Value", so only one key's compare.
+        if 'feats' in (l_layer['kind'], r_layer['kind']) and left['feat'] != right['feat']:
+            raise GrewUnsupportedError(
+                'feats-cmp-names',
+                'Comparing two different features is not supported. Compare one feature '
+                '(X.Number = Y.Number).')
         if op == '=':
             vv = self.fresh('v')
             self.bind_feat_value_var(left, l_layer, vv, ctx)
@@ -568,7 +630,7 @@ class _Compiler:
             ctx.list.append(['span', av, {'layer': spec['layer'], 'value': {'var': vv}}])
         else:
             # The variable binds the whole "Key=Value", held to this feature's
-            # key by a `~`, which is a predicate and illegal inside a `not`.
+            # key by a `~`. Inside a `without` it is refused.
             if ctx.in_not:
                 raise GrewUnsupportedError(
                     'feats-cmp-in-without',
@@ -617,6 +679,13 @@ class _Compiler:
         if not item['tgt']['wild']:
             ends['target'] = self.lemma_span(item['tgt']['id'], ctx)
         sides = [{**cm, **ends} for cm in self.edge_sides(item['label'])]
+        self.emit_relation(rv, sides, ctx)
+        # Nor is a root its own word's dependent, though it is stored as that loop.
+        if 'source' in ends and not ('target' in ends and self.told_apart(item['src']['id'],
+                                                                         item['tgt']['id'])):
+            ctx.list.append(['!=', f'{rv}.source', f'{rv}.target'])
+
+    def emit_relation(self, rv: str, sides: List[Dict[str, Any]], ctx: _Ctx) -> None:
         if len(sides) == 1:
             ctx.list.append(['relation', rv, sides[0]])
             return
@@ -630,7 +699,6 @@ class _Compiler:
             ctx.list.append(['relation', rv, {**enhanced, 'layer': lv}])
             ctx.list.append(['relation-layer', lv, {'span-layer': self.layer_id('lemma', 'Lemma')}])
             return
-        self.branches *= len(sides)
         self.check_depth(ctx.depth + 1)
         ctx.list.append(['or', *[[['relation', rv, cm]] for cm in sides]])
 
@@ -666,6 +734,9 @@ class _Compiler:
         if labels:
             m['value'] = labels[0] if len(labels) == 1 else labels
         ctx.list.append(['related*', a, b, m])
+        # The root's stored loop is no path from a word to itself.
+        if not self.told_apart(item['left']['id'], item['right']['id']):
+            ctx.list.append(['!=', a, b])
 
     def emit_order(self, item: Dict[str, Any], ctx: _Ctx) -> None:
         a = self.node_tok(item['left'], ctx)
@@ -697,9 +768,8 @@ class _Compiler:
         self.check_dist_bound(k)
         if op == '=':
             if k == 0:
-                self.impossible = True
-                return
-            if k > 0:
+                ctx.list.append(['=', a, b])
+            elif k > 0:
                 chain(ctx.list, a, b, k, 'precedes')
             else:
                 chain(ctx.list, b, a, -k, 'precedes')
@@ -715,12 +785,16 @@ class _Compiler:
             else:
                 chain(ctx.list, a, b, k + 1, 'precedes*')
         elif op == '>=':
+            # Not before, rather than after: with `$` the two may be one word.
             if k == 0:
-                ctx.list.append(['precedes*', a, b])
+                not_block(lambda sub: sub.append(['precedes*', b, a]))
             else:
                 chain(ctx.list, a, b, k, 'precedes*')
         elif op == '<':
-            not_block(lambda sub: chain(sub, a, b, k, 'precedes*'))
+            if k == 0:
+                ctx.list.append(['precedes*', b, a])
+            else:
+                not_block(lambda sub: chain(sub, a, b, k, 'precedes*'))
         elif op == '<=':
             not_block(lambda sub: chain(sub, a, b, k + 1, 'precedes*'))
 
@@ -730,7 +804,6 @@ class _Compiler:
             raise GrewUnsupportedError('length-negative', 'length(X,Y) requires a non-negative number.')
         # length = |delta|, as delta either way round.
         if op == '=':
-            self.branches *= 2
             g1: List[Any] = []
             self.emit_delta(a, b, '=', k, replace(ctx, list=g1))
             g2: List[Any] = []
@@ -738,7 +811,6 @@ class _Compiler:
             ctx.list.append(['or', g1, g2])
             return
         if op in ('>', '>='):
-            self.branches *= 2
             g1 = []
             self.emit_delta(a, b, op, k, replace(ctx, list=g1))
             g2 = []
@@ -777,7 +849,6 @@ class _Compiler:
                 'cross-wildcard', 'Edge crossing (><) requires both edges to have named endpoints.')
         ts = [self.node_tok(x, ctx) for x in (e1['src'], e1['tgt'], e2['src'], e2['tgt'])]
         groups = _interleavings(*ts)
-        self.branches *= len(groups)
         ctx.list.append(['or', *groups])
 
     # --- global block ---
@@ -801,7 +872,6 @@ class _Compiler:
         if name in ('is_projective', 'is_not_projective'):
             # Non-projective: two arcs cross, or an arc covers the root word.
             non_proj = ['or', self.crossing_group(), self.root_cover_group()]
-            self.branches *= 10
             self.check_depth(3)
             self.where.append(['not', non_proj] if name == 'is_projective' else non_proj)
             return
@@ -828,7 +898,9 @@ class _Compiler:
                 ['covers', h1, h1t], ['covers', d1, d1t], ['covers', h2, h2t], ['covers', d2, d2t],
                 ['within', h1t, '?S'], ['within', d1t, '?S'], ['within', h2t, '?S'],
                 ['within', d2t, '?S'],
-                ['or', *_interleavings(h1t, d1t, h2t, d2t)]]
+                # The arcs are interchangeable, so the four orders that begin on
+                # the first find every crossing.
+                ['or', *_interleavings(h1t, d1t, h2t, d2t)[:4]]]
 
     def root_cover_group(self) -> List[Any]:
         """A dependency arc covers the root word of ?S."""
@@ -849,9 +921,12 @@ class _Compiler:
             if op == 'undefined':
                 raise GrewUnsupportedError('!text', 'Matching sentences without text is not supported.')
             if op == '<>':
-                cm = {'value': {'regex': not_exactly_regex(self.lit_value(value))}}
+                cm = {'value': {'regex': not_sentence_text_regex(_trimmed(self.lit_value(value)))}}
             else:
-                cm = _with_value(self.value_constraint(value))
+                test = self.value_constraint(value)
+                if isinstance(test, (str, list)):
+                    test = {'regex': sentence_text_regex(_trimmed(test))}
+                cm = _with_value(test)
             self.where.append(['token', '?S', cm])
             return
         if op == 'undefined':
@@ -904,12 +979,16 @@ class _Compiler:
         # A request has no lexicons: only a rewriting rule declares one.
         raise GrewUnsupportedError('lexicon', 'A lexicon (lex.field) only works in a rewriting rule.')
 
-    def lit_value(self, v: Optional[Dict[str, Any]]) -> str:
+    def lit_value(self, v: Optional[Dict[str, Any]]) -> Any:
+        """What a `<>` compares with: a literal, or a list of them, none of
+        which the value is."""
         if v and v['type'] == 'lit':
             return v['value']
+        if v and v['type'] == 'disj' and all(x['type'] == 'lit' for x in v['items']):
+            return [x['value'] for x in v['items']]
         if v and v['type'] == 'lexref':
             self.refuse_lexicon()
-        if v and v['type'] == 'regex':
+        if v and v['type'] in ('regex', 'disj'):
             raise GrewUnsupportedError(
                 'regex-inequality',
                 'A "<>" (not-equal) constraint must compare against a literal, not a regex.')

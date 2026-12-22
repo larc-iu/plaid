@@ -525,6 +525,23 @@ export function diffGraphs(before, rewritten, layerInfo) {
     }
     return { count, headOf };
   };
+  // A feature or a label left without a value would be stored as one that says
+  // nothing.
+  const empty = (name) => errors.push(t('{name} cannot be empty.', { name }));
+  for (const [id, a] of after.nodes) {
+    if (a.deleted || a.anchor) continue;
+    const b = before.nodes.get(id);
+    for (const col of Object.keys(COLUMN_LAYER))
+      if (a[col] === '' && b[col] !== '') empty(`${b.form}.${col}`);
+    for (const [key, v] of a.feats)
+      if (v === '' && b.feats.get(key) !== '') empty(`${b.form}.${key}`);
+  }
+  for (const [id, e] of after.edges)
+    if (bareLabel(e.label) === '' && before.edges.get(id)?.label !== e.label)
+      empty(`${formOf(after, e.src)} → ${formOf(after, e.tgt)}`);
+  // The root anchor is no word, so no edge can end there.
+  if ([...after.edges.values()].some((e) => e.tgt === ANCHOR))
+    errors.push(t('{word} would have a head.', { word: formOf(after, ANCHOR) }));
   const was = tree(before);
   const now = tree(after);
   for (const [id, n] of now.count) {

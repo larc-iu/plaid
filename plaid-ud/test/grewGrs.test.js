@@ -34,6 +34,13 @@ test('lexes the command operators greedily', () => {
   ]);
 });
 
+test('a word of a grammar file inside a pattern does not make it a rule', () => {
+  assert.equal(looksLikeGrs('pattern { X [lemma=import] }'), false);
+  assert.equal(looksLikeGrs('pattern { X [package] }'), false);
+  assert.equal(looksLikeGrs('include "a.grs"'), true);
+  assert.equal(looksLikeGrs('package p { }'), true);
+});
+
 test('looksLikeGrs spots rules, strats, and a bare commands block', () => {
   assert.equal(looksLikeGrs('pattern { X [upos=VERB] }'), false);
   assert.equal(looksLikeGrs('pattern { X [] } commands { X.upos = VERB }'), true);

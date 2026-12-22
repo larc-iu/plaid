@@ -5,7 +5,7 @@
 // than by column name (variable names survive the wire untouched, but matching
 // on layer is robust regardless). Multiple rows can match the same sentence
 // (e.g. several matches, or query fan-out), so we group by sentence id and merge
-// the highlighted ranges.
+// the highlighted ranges. The rows come in document order, and so do the groups.
 //
 // Offsets are Unicode code points (Plaid's canonical unit), so we slice on a
 // code-point array, not on UTF-16 indices.
@@ -48,15 +48,10 @@ export function groupResults(results, sentenceLayerId, nodeLayerId) {
       if (end > start) g.ranges.set(`${start}:${end}`, { start, end });
     }
   }
-  return [...byId.values()]
-    .map((g) => ({
-      docId: g.docId,
-      sentenceId: g.sentenceId,
-      text: g.text,
-      highlights: mergeRanges([...g.ranges.values()]),
-    }))
-    .sort(
-      (a, b) =>
-        String(a.docId).localeCompare(String(b.docId)) || a.sentenceId.localeCompare(b.sentenceId),
-    );
+  return [...byId.values()].map((g) => ({
+    docId: g.docId,
+    sentenceId: g.sentenceId,
+    text: g.text,
+    highlights: mergeRanges([...g.ranges.values()]),
+  }));
 }

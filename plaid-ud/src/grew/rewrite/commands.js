@@ -18,6 +18,7 @@ import {
   setFeat,
   delFeat,
   freshEdgeId,
+  isFresh,
   labelParts,
   joinLabel,
   columnOf,
@@ -97,8 +98,10 @@ function literalLabel(ctx, cmd, label) {
   );
 }
 
-const sameEdge = (g, src, tgt, label) =>
-  [...g.edges.values()].find((e) => e.src === src && e.tgt === tgt && e.label === label);
+const sameEdge = (g, { id, src, tgt, label }) =>
+  [...g.edges.values()].find(
+    (e) => e.id !== id && e.src === src && e.tgt === tgt && e.label === label,
+  );
 
 function applyCommand(ctx, cmd) {
   const g = ctx.graph;
@@ -129,7 +132,7 @@ function applyCommand(ctx, cmd) {
         if (!e) fail(ctx, cmd, t("Edge ''{name}'' was already deleted.", { name: cmd.id }));
         label = e.label;
       }
-      if (sameEdge(g, src.id, tgt.id, label)) return; // ineffective
+      if (sameEdge(g, { src: src.id, tgt: tgt.id, label })) return; // ineffective
       const id = freshEdgeId(g);
       g.edges.set(id, { id, src: src.id, tgt: tgt.id, label, metadata: null });
       if (cmd.id && cmd.label) ctx.edges.set(cmd.id, id);
@@ -165,8 +168,13 @@ function applyCommand(ctx, cmd) {
         } else if (e.src === src.id && e.tgt !== tgt.id && cmd.mode !== 'in') {
           e.src = tgt.id;
         } else continue;
-        const dup = sameEdge(g, e.src, e.tgt, e.label);
-        if (dup && dup.id !== e.id) g.edges.delete(e.id);
+        // Of two edges now the same, the stored one stays: it is moved, not
+        // deleted and made again. A name given to the other is now its name.
+        const twin = sameEdge(g, e);
+        if (!twin) continue;
+        const [kept, gone] = isFresh(twin) ? [e, twin] : [twin, e];
+        g.edges.delete(gone.id);
+        for (const [name, id] of ctx.edges) if (id === gone.id) ctx.edges.set(name, kept.id);
       }
       return;
     }

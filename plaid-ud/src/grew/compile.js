@@ -13,8 +13,8 @@
 //   sentence           -> a token ?S on the Sentences layer; every node is
 //                         `within ?S`, scoping the whole pattern to one sentence
 //
-// See docs/query.adoc for the QL clause set and its limits (no predicate clauses
-// inside `not`; or/seq expansion <=128 branches; nesting <=64).
+// See docs/query.adoc for the QL clause set and its limits (or/seq expansion
+// <=128 branches; nesting <=64).
 
 import { GrewUnsupportedError } from './errors.js';
 import { t } from '../../../plaid-ui/src/lib/i18n.js';
@@ -28,6 +28,8 @@ import {
   negatedLabelRegex,
   notExactlyRegex,
   featuresLabelRegex,
+  sentenceTextRegex,
+  notSentenceTextRegex,
 } from './regex.js';
 import { splitLabel, compactLabel, bareLabel } from './edgeLabel.js';
 import { localMatches, serverRegex } from './userRegex.js';
@@ -44,6 +46,9 @@ const MAX_LINEAR_DISTANCE = 50;
 
 const mentionsLexicon = (v) =>
   !!v && (v.type === 'lexref' || (v.type === 'disj' && v.items.some(mentionsLexicon)));
+
+// A sentence's text, or a list of them, without the space at its end.
+const trimmed = (v) => (Array.isArray(v) ? v.map((x) => x.trimEnd()) : v.trimEnd());
 
 // A grouped count's rows as `{ value, count }`. Counting by an edge's label
 // brings the layer back beside the value, and a relation of the enhanced layer
@@ -87,6 +92,55 @@ const labelCanBeRoot = (label) => {
   return true;
 };
 
+// The root anchor (graph.js) as a pattern meets it: a node before every word,
+// with a form and no other feature, and no head.
+const ANCHOR_FORM = '__0__';
+const formIsAnchors = (v) => {
+  if (v.type === 'any') return true;
+  if (v.type === 'lit') return v.value === ANCHOR_FORM;
+  if (v.type === 'disj') return v.items.some(formIsAnchors);
+  if (v.type === 'regex') return localMatches(v, ANCHOR_FORM);
+  return false;
+};
+const anchorHas = ({ name, op, value }) => {
+  if (name.toLowerCase() !== 'form') return op === 'undefined';
+  if (op === '=') return formIsAnchors(value);
+  if (op === '<>') return !formIsAnchors(value);
+  return op === 'defined';
+};
+// Whether clause `item` leaves node `id` free to be the anchor.
+const allowsAnchor = (item, id) => {
+  switch (item.kind) {
+    case 'node':
+      return item.id !== id || item.alts.some((alt) => alt.every(anchorHas));
+    case 'nodefeat':
+      return item.node !== id || anchorHas({ name: item.feat, op: item.op, value: item.value });
+    case 'featcmp':
+      return item.left.node !== id && item.right.node !== id;
+    case 'order':
+      return item.right !== id;
+    case 'edge':
+      return item.tgt.id !== id && (item.src.id !== id || labelCanBeRoot(item.label));
+    case 'dominates':
+      return item.right.id !== id && (item.left.id !== id || labelCanBeRoot(item.label));
+    default:
+      return true;
+  }
+};
+
+// How many alternatives `clauses` expand to, as core counts them: an `or` has
+// its groups' together, and a `not` is one whatever is in it, but its own body
+// is held to the same limit. Answers the widest of them.
+const widestExpansion = (clauses) => {
+  let widest = 1;
+  const count = (list) =>
+    list.reduce((n, [head, ...args]) => {
+      if (head === 'not') widest = Math.max(widest, count(args));
+      return head === 'or' ? n * args.reduce((sum, group) => sum + count(group), 0) : n;
+    }, 1);
+  return Math.max(count(clauses), widest);
+};
+
 class Compiler {
   constructor(layerInfo, opts) {
     this.li = layerInfo || {};
@@ -97,7 +151,7 @@ class Compiler {
     this.warnings = [];
     this.impossible = false;
     this.nFresh = 0;
-    this.branches = 1;
+    this.nonInjective = new Set(); // node ids written `X$`
     this.boundTop = new Set(); // node ids bound at top level
     this.topLemma = new Map(); // node id -> top-level lemma span var
     this.edgesById = new Map(); // named edge id -> {srcId, tgtId}
@@ -124,6 +178,7 @@ class Compiler {
 
   compile(ast) {
     this.lexicons = ast.lexicons || null;
+    this.nonInjective = new Set(ast.nonInjective || []);
     const SENT = this.layerId('sentenceTokenLayer', 'Sentences');
     this.where.push(['token', '?S', { layer: SENT }]);
 
@@ -147,30 +202,32 @@ class Compiler {
         const sub = [];
         const ctx = this.notCtx(sub, 1);
         for (const item of block.items) this.emitClause(item, ctx);
+        const locals = [...ctx.localBound];
+        locals.forEach((id, i) =>
+          this.emitDistinct(id, [...this.topNodeIds, ...locals.slice(0, i)], sub),
+        );
+        // A block that asks nothing always holds, so nothing is without it.
         if (sub.length) this.where.push(['not', ...sub]);
+        else this.impossible = true;
       } else if (block.type === 'global') {
         for (const item of block.items) this.emitGlobal(item);
       }
     }
 
     // Injective matching: distinct named non-`$` nodes map to distinct tokens.
-    const nonInj = new Set(ast.nonInjective || []);
-    const injIds = [...this.topNodeIds].filter((id) => !nonInj.has(id)).sort();
-    for (let i = 0; i < injIds.length; i++) {
-      for (let j = i + 1; j < injIds.length; j++) {
-        this.where.push(['!=', `?n_${injIds[i]}`, `?n_${injIds[j]}`]);
-      }
-    }
+    const ids = [...this.topNodeIds].sort();
+    ids.forEach((id, i) => this.emitDistinct(id, ids.slice(i + 1), this.where));
 
     // Core's limits come in `opts.limits` (GET /info, `client.server.limits()`).
     // Without them the query is sent and core refuses it.
     const maxBranches = this.opts.limits?.queryBranches;
-    if (maxBranches != null && this.branches > maxBranches) {
+    const branches = widestExpansion(this.where);
+    if (maxBranches != null && branches > maxBranches) {
       throw new GrewUnsupportedError(
         'branch-explosion',
         t(
           'This query expands to too many alternatives ({n} > {max}). Prefer value lists (a|b) over disjoint feature structures, or split the query.',
-          { n: this.branches, max: maxBranches },
+          { n: branches, max: maxBranches },
         ),
       );
     }
@@ -183,7 +240,11 @@ class Compiler {
     const query = grouped
       ? {
           where: [...this.where, ...grouped.where],
-          return: { group: [grouped.variable, ...(grouped.also || [])], aggregates: [['count']] },
+          // What the search lists is counted, so an edge to `*` counts once.
+          return: {
+            group: [grouped.variable, ...(grouped.also || [])],
+            aggregates: [['count', ...this.find]],
+          },
         }
       : {
           find: this.find,
@@ -200,16 +261,37 @@ class Compiler {
       query,
       warnings: this.warnings,
       impossible: this.impossible,
-      // What this query cannot find, although the local matcher can: an edge
-      // whose named head could be the root's, since the root hangs off the
-      // anchor and no word. A rewrite reads every document rather than the
-      // ones this query names.
-      partialDocs: Boolean(this.rootsMayBeMissed),
+      // What this query cannot find, although the local matcher can: a match
+      // where a node is the root anchor, which is no word. A rewrite reads
+      // every document rather than the ones this query names.
+      partialDocs: this.anchorMayMatch(ast),
       // What the pattern named, so a caller can offer "count by" over it
       // without parsing the query text again.
       nodes: [...this.topNodeIds].sort(),
       edges: [...this.edgesById.keys()].sort(),
     };
+  }
+
+  // Whether two nodes are always two words.
+  toldApart(a, b) {
+    return a !== b && !this.nonInjective.has(a) && !this.nonInjective.has(b);
+  }
+
+  // Node `id` is another word than each of `others`.
+  emitDistinct(id, others, list) {
+    for (const other of others) {
+      if (this.toldApart(id, other)) list.push(['!=', `?n_${id}`, `?n_${other}`]);
+    }
+  }
+
+  // Whether the pattern could match with a node on the root anchor. A pattern
+  // of one node and no edge then says nothing about a word.
+  anchorMayMatch(ast) {
+    const items = ast.blocks
+      .filter((b) => b.type === 'pattern' || b.type === 'with')
+      .flatMap((b) => b.items);
+    if (this.topNodeIds.size < 2 && !items.some((item) => item.kind === 'edge')) return false;
+    return [...this.topNodeIds].some((id) => items.every((item) => allowsAnchor(item, id)));
   }
 
   topCtx() {
@@ -442,7 +524,6 @@ class Compiler {
       return;
     }
     // Disjunction of feature structures -> `or` with the token re-bound per group.
-    this.branches *= node.alts.length;
     const MORPH = this.layerId('morphemeTokenLayer', 'word');
     const groups = node.alts.map((alt) => {
       const sub = [];
@@ -594,6 +675,15 @@ class Compiler {
     const { left, op, right } = item;
     const lLayer = this.featLayerForCmp(left.feat);
     const rLayer = this.featLayerForCmp(right.feat);
+    // A FEATS span is the whole "Key=Value", so only one key's compare.
+    if ((lLayer.kind === 'feats' || rLayer.kind === 'feats') && left.feat !== right.feat) {
+      throw new GrewUnsupportedError(
+        'feats-cmp-names',
+        t(
+          'Comparing two different features is not supported. Compare one feature (X.Number = Y.Number).',
+        ),
+      );
+    }
     if (op === '=') {
       const vv = this.fresh('v');
       this.bindFeatValueVar(left, lLayer, vv, ctx);
@@ -641,7 +731,7 @@ class Compiler {
       ctx.list.push(['span', av, { layer: layerSpec.layer, value: { var: vv } }]);
     } else {
       // value var binds the whole "Key=Value"; require it be this feature's key.
-      // The `~` is a predicate, which is illegal inside a `without`/`not`.
+      // Inside a `without` it is refused.
       if (ctx.inNot) {
         throw new GrewUnsupportedError(
           'feats-cmp-in-without',
@@ -681,16 +771,10 @@ class Compiler {
     // named source is bound to a word here. The server keeps a root as a loop
     // on its own word, so this clause would find nothing while the local
     // matcher finds every sentence. Refused, which sends a rewrite to read
-    // every document, and tells a search the spelling that works.
+    // every document, and tells a search the spelling that works. Every other
+    // label that could stand for a root is compiled as it is, and
+    // `anchorMayMatch` has a rewrite read every document.
     const l = item.label;
-    // A named head bound to a word cannot be the anchor the root hangs off,
-    // so a clause that asks for one finds nothing here while the local
-    // matcher, which does bind the anchor, finds every sentence. A positive
-    // list naming `root` is refused outright, with the spelling that works.
-    // Every other label that could stand for a root is compiled as it is and
-    // noted, so that a rewrite reads every document rather than trusting a
-    // list of them (`rootsMayBeMissed`).
-    if (!item.src.wild && labelCanBeRoot(l)) this.rootsMayBeMissed = true;
     if (
       !item.src.wild &&
       l?.type === 'list' &&
@@ -716,6 +800,14 @@ class Compiler {
     if (!item.src.wild) ends.source = this.lemmaSpan(item.src.id, ctx);
     if (!item.tgt.wild) ends.target = this.lemmaSpan(item.tgt.id, ctx);
     const sides = this.edgeSides(item.label, ctx).map((cm) => ({ ...cm, ...ends }));
+    this.emitRelation(item, rv, sides, ctx);
+    // Nor is a root its own word's dependent, though it is stored as that loop.
+    if (!item.src.wild && !(ends.target && this.toldApart(item.src.id, item.tgt.id))) {
+      ctx.list.push(['!=', `${rv}.source`, `${rv}.target`]);
+    }
+  }
+
+  emitRelation(item, rv, sides, ctx) {
     if (sides.length === 1) {
       ctx.list.push(['relation', rv, sides[0]]);
       return;
@@ -724,8 +816,7 @@ class Compiler {
     // a regex), that is ONE clause on "a relation layer of the Lemma layer",
     // which costs no alternative. (It asks for a value, as the enhanced side
     // must, so a basic relation with no label at all is not found. Nothing
-    // writes one.) An `or` doubles the query per edge, and four
-    // unlabelled edges beside `is_projective` would pass the branch limit.
+    // writes one.) An `or` doubles the query per edge.
     const [basic, enhanced] = sides;
     const sameTest = JSON.stringify(basic.value ?? ANY_VALUE) === JSON.stringify(enhanced.value);
     if (sameTest && this.lemmaHoldsOnlyDependencies()) {
@@ -735,7 +826,6 @@ class Compiler {
       ctx.list.push(['relation-layer', lv, { 'span-layer': this.layerId('lemmaLayer', 'Lemma') }]);
       return;
     }
-    this.branches *= sides.length;
     this.checkDepth(ctx.depth + 1);
     ctx.list.push(['or', ...sides.map((cm) => [['relation', rv, cm]])]);
   }
@@ -781,6 +871,8 @@ class Compiler {
     const labels = (split.enhanced || split.basic)?.labels;
     if (labels) m.value = labels.length === 1 ? labels[0] : labels;
     ctx.list.push(['related*', a, b, m]);
+    // The root's stored loop is no path from a word to itself.
+    if (!this.toldApart(item.left.id, item.right.id)) ctx.list.push(['!=', a, b]);
   }
 
   emitOrder(item, ctx) {
@@ -824,11 +916,8 @@ class Compiler {
 
     this.checkDistBound(k);
     if (op === '=') {
-      if (k === 0) {
-        this.impossible = true;
-        return;
-      }
-      if (k > 0) chainExactPos(ctx.list, a, b, k);
+      if (k === 0) ctx.list.push(['=', a, b]);
+      else if (k > 0) chainExactPos(ctx.list, a, b, k);
       else chainExactPos(ctx.list, b, a, -k);
       return;
     }
@@ -847,12 +936,14 @@ class Compiler {
       return;
     }
     if (op === '>=') {
-      if (k === 0) ctx.list.push(['precedes*', a, b]);
+      // Not before, rather than after: with `$` the two may be one word.
+      if (k === 0) notBlock((sub) => sub.push(['precedes*', b, a]));
       else chainAtLeast(ctx.list, a, b, k);
       return;
     }
     if (op === '<') {
-      notBlock((sub) => chainAtLeast(sub, a, b, k));
+      if (k === 0) ctx.list.push(['precedes*', b, a]);
+      else notBlock((sub) => chainAtLeast(sub, a, b, k));
       return;
     }
     if (op === '<=') {
@@ -870,7 +961,6 @@ class Compiler {
       );
     // length = |delta|. Express via delta in both directions.
     if (op === '=') {
-      this.branches *= 2;
       const g1 = [];
       this.emitDelta(a, b, '=', k, { ...ctx, list: g1 });
       const g2 = [];
@@ -879,7 +969,6 @@ class Compiler {
       return;
     }
     if (op === '>' || op === '>=') {
-      this.branches *= 2;
       const g1 = [];
       this.emitDelta(a, b, op, k, { ...ctx, list: g1 });
       const g2 = [];
@@ -928,7 +1017,6 @@ class Compiler {
     }
     const ts = (id) => this.nodeTok(id, ctx);
     const groups = this.interleavings(ts(e1.srcId), ts(e1.tgtId), ts(e2.srcId), ts(e2.tgtId));
-    this.branches *= groups.length;
     ctx.list.push(['or', ...groups]);
   }
 
@@ -981,7 +1069,6 @@ class Compiler {
       // arcs are scoped to ?S via `within`, so the engine localizes them to the
       // sentence's document automatically (no client-side doc correlation needed).
       const nonProj = ['or', this.crossingGroup(), this.rootCoverGroup()];
-      this.branches *= 10;
       this.checkDepth(3);
       if (name === 'is_projective') this.where.push(['not', nonProj]);
       else this.where.push(nonProj);
@@ -1029,7 +1116,9 @@ class Compiler {
       ['within', d1t, '?S'],
       ['within', h2t, '?S'],
       ['within', d2t, '?S'],
-      ['or', ...this.interleavings(h1t, d1t, h2t, d2t)],
+      // The arcs are interchangeable, so the four orders that begin on the first
+      // find every crossing.
+      ['or', ...this.interleavings(h1t, d1t, h2t, d2t).slice(0, 4)],
     ];
   }
 
@@ -1077,11 +1166,14 @@ class Compiler {
           '!text',
           t('Matching sentences without text is not supported.'),
         );
-      const cm =
-        op === '<>'
-          ? { value: { regex: notExactlyRegex(this.litValue(value)) } }
-          : { value: this.valueConstraint(value, this.topCtx()) };
-      this.where.push(['token', '?S', cm]);
+      let test;
+      if (op === '<>') test = { regex: notSentenceTextRegex(trimmed(this.litValue(value))) };
+      else {
+        test = this.valueConstraint(value, this.topCtx());
+        if (typeof test === 'string' || Array.isArray(test))
+          test = { regex: sentenceTextRegex(trimmed(test)) };
+      }
+      this.where.push(['token', '?S', { value: test }]);
       return;
     }
     if (op === 'undefined') {
@@ -1169,10 +1261,14 @@ class Compiler {
     return values;
   }
 
+  // What a `<>` compares with: a literal, or a list of them, none of which the
+  // value is.
   litValue(v) {
     if (v && v.type === 'lit') return v.value;
+    if (v && v.type === 'disj' && v.items.every((it) => it.type === 'lit'))
+      return v.items.map((it) => it.value);
     if (v && v.type === 'lexref') this.refuseLexicon();
-    if (v && v.type === 'regex') {
+    if (v && (v.type === 'regex' || v.type === 'disj')) {
       throw new GrewUnsupportedError(
         'regex-inequality',
         t('A "<>" (not-equal) constraint must compare against a literal, not a regex.'),

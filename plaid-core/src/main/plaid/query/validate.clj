@@ -408,11 +408,9 @@
       (do
         (when (empty? args)
           (err! :validate ":not needs at least one clause to negate"))
-        (when (some #(let [h (first %)] (or (clauses/pred-ops h) (clauses/attr-pred-ops h))) args)
-          (err! :validate "Predicate clauses are not supported inside :not (v0)"))
-        ;; recurse: the negated body is entity/relationship clauses and nested
-        ;; :not (a nested NOT EXISTS); any :or/:seq inside a :not were already
-        ;; De-Morganed away by `expand`.
+        ;; recurse: the negated body is entity/relationship/predicate clauses and
+        ;; nested :not (a nested NOT EXISTS); any :or/:seq inside a :not were
+        ;; already De-Morganed away by `expand`.
         (run! validate-clause! args))
 
       :else
@@ -434,42 +432,16 @@
       (when (and ordering? (= :ref (:type res)))
         (err! :validate (str "Field " (clauses/field->str fr) " is a reference id with no order; use = / != (not < > <= >=)"))))))
 
-(defn validate
-  "Validate a canonical AST. Runs shape checks, per-clause checks, var-kind
-  inference (conflict detection), and the safety check (every :find var is
-  bound somewhere in :where). Returns the AST with `:return` defaulted to
-  `:ids` and `:plaid.query.ast/var-kinds` attached. Throws `:code 400` on any
-  problem."
-  [ast]
-  (validate-shape! ast)
-  (run! validate-clause! (:where ast))
-  (let [kinds (clauses/infer-kinds ast)
-        positive (clauses/positive-binding-vars (:where ast))
-        ;; null in this branch: `desugar/absent-vars` under a :find,
-        ;; `desugar/aggregate-padded-vars` under an aggregate
-        padded? (fn [v] (and (contains? (:plaid.query.ast/padded-vars ast) v) (not (positive v))))
-        find-unbound (remove #(or (positive %) (padded? %)) (:find ast))]
-    (when (seq find-unbound)
-      (err! :validate (str "Var(s) " (vec find-unbound) " in :find are never positively bound "
-                           "(a var that appears only inside :not is not bound)")
-            {:vars (vec find-unbound)}))
-    ;; A :where made only of :not (or only of predicates) binds nothing
-    ;; positively, so there is no table to select from and the compiler emits
-    ;; SELECT DISTINCT <nothing> FROM <nothing>. The :find check above catches
-    ;; that whenever :find is used; an aggregate :return has no :find, so check
-    ;; the shape itself and keep the 500 off this path.
-    (when (empty? positive)
-      (err! :validate (str ":where binds nothing: it needs at least one positive entity or layer clause "
-                           "(a :where of only :not or predicate clauses has nothing to match)")))
-    ;; scalar vars are join/predicate helpers; they bind a value, not an entity,
-    ;; so they cannot be returned (v0).
-    (doseq [v (:find ast)]
-      (when (= :scalar (get kinds v))
-        (err! :validate (str "Var " v " binds a value (not an entity) and cannot be a :find var"))))
+(defn- validate-predicates!
+  "Check the predicate clauses of one conjunction, and of each :not in it. A
+  term may use a var the conjunction binds, and inside a :not one bound outside
+  it too (`outside`). Throws :code 400 on any problem."
+  [kinds outside clauses]
+  (let [positive (into outside (clauses/positive-binding-vars clauses))]
     ;; predicate clauses: terms are field paths, vars, or literals. Every var/path
     ;; head must be positively bound; ordering ops (< > <= >=) are rejected on
     ;; entity/layer ids (no order) but allowed on scalar fields/value-vars.
-    (doseq [clause (:where ast) :when (clauses/pred-ops (first clause))]
+    (doseq [clause clauses :when (clauses/pred-ops (first clause))]
       (let [[op a b] clause
             ordering? (clauses/order-pred-ops op)]
         (doseq [t [a b]]
@@ -519,7 +491,7 @@
                                          ", expected a " (name want) " variable"))))))))))
     ;; `~` clauses: the LHS field must resolve to a TEXT field (value/form/name/body/
     ;; metadata/config). Reject numeric/opaque/reference fields with a clean 400.
-    (doseq [clause (:where ast) :when (= clauses/op-match (first clause))]
+    (doseq [clause clauses :when (= clauses/op-match (first clause))]
       (let [lhs (second clause)]
         (validate-field-ref! kinds positive lhs false)
         (let [res (clauses/field-resolve (get kinds (clauses/field-var lhs)) (clauses/field-path lhs))
@@ -531,7 +503,7 @@
                                  " is not a text field (regex matches text, not numbers/ids)"))))))
     ;; `:in` clauses: the LHS term must be bound; a reference LHS needs id members
     ;; (UUIDs), not names — same footgun as the G4 `=` check.
-    (doseq [clause (:where ast) :when (= :in (first clause))]
+    (doseq [clause clauses :when (= :in (first clause))]
       (let [[_ lhs members] clause]
         (cond
           (clauses/field-ref? lhs) (validate-field-ref! kinds positive lhs false)
@@ -551,6 +523,42 @@
               (err! :validate (str "in on " lhs " (a " (name kind) ") compares its id, so the list "
                                    "must be ids (UUIDs), not names. To match by value, constrain the "
                                    "clause or use a field path such as " lhs ".value.")))))))
+    (doseq [[head & inner] clauses :when (= :not head)]
+      (validate-predicates! kinds positive inner))))
+
+(defn validate
+  "Validate a canonical AST. Runs shape checks, per-clause checks, var-kind
+  inference (conflict detection), and the safety check (every :find var is
+  bound somewhere in :where). Returns the AST with `:return` defaulted to
+  `:ids` and `:plaid.query.ast/var-kinds` attached. Throws `:code 400` on any
+  problem."
+  [ast]
+  (validate-shape! ast)
+  (run! validate-clause! (:where ast))
+  (let [kinds (clauses/infer-kinds ast)
+        positive (clauses/positive-binding-vars (:where ast))
+        ;; null in this branch: `desugar/absent-vars` under a :find,
+        ;; `desugar/aggregate-padded-vars` under an aggregate
+        padded? (fn [v] (and (contains? (:plaid.query.ast/padded-vars ast) v) (not (positive v))))
+        find-unbound (remove #(or (positive %) (padded? %)) (:find ast))]
+    (when (seq find-unbound)
+      (err! :validate (str "Var(s) " (vec find-unbound) " in :find are never positively bound "
+                           "(a var that appears only inside :not is not bound)")
+            {:vars (vec find-unbound)}))
+    ;; A :where made only of :not (or only of predicates) binds nothing
+    ;; positively, so there is no table to select from and the compiler emits
+    ;; SELECT DISTINCT <nothing> FROM <nothing>. The :find check above catches
+    ;; that whenever :find is used; an aggregate :return has no :find, so check
+    ;; the shape itself and keep the 500 off this path.
+    (when (empty? positive)
+      (err! :validate (str ":where binds nothing: it needs at least one positive entity or layer clause "
+                           "(a :where of only :not or predicate clauses has nothing to match)")))
+    ;; scalar vars are join/predicate helpers; they bind a value, not an entity,
+    ;; so they cannot be returned (v0).
+    (doseq [v (:find ast)]
+      (when (= :scalar (get kinds v))
+        (err! :validate (str "Var " v " binds a value (not an entity) and cannot be a :find var"))))
+    (validate-predicates! kinds #{} (:where ast))
     ;; order-by: each entry is [field-ref dir]; the head must be a :find var (so
     ;; the sort column is present in every UNION branch). Any field is sortable
     ;; (ids give a stable order), so ordering? is false here.

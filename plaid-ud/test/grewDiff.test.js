@@ -275,6 +275,23 @@ test('a second head is an error', () => {
   assert.deepEqual(r.errors, ['el would have 2 heads.']);
 });
 
+test('a feature or a label left empty is an error, and one filled again is not', () => {
+  const after = (commands) =>
+    run(`pattern { V [upos=VERB]; N [upos=NOUN]; e: V -> N } commands { ${commands} }
+         strat main { rule }`).errors;
+  assert.deepEqual(after('N.Note = ""'), ['perro.Note cannot be empty.']);
+  assert.deepEqual(after('N.lemma = ""'), ['perro.lemma cannot be empty.']);
+  assert.deepEqual(after('e.label = ""'), ['vio → perro cannot be empty.']);
+  assert.deepEqual(after('N.lemma = ""; N.lemma = "x"'), []);
+});
+
+test('an edge to the root anchor is an error', () => {
+  const d = run(
+    'pattern { A [form="__0__"]; V [upos=VERB] } commands { add_edge V -[dep]-> A } strat main { rule }',
+  );
+  assert.ok(d.errors.includes('(root) would have a head.'), JSON.stringify(d.errors));
+});
+
 test('a root that gains a head is an error: being the root counts', () => {
   const r = run(
     'pattern { V [upos=VERB]; N [upos=NOUN] } commands { add_edge N -[dep]-> V } strat main { rule }',
