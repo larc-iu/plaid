@@ -8,7 +8,7 @@ import { ServiceRunDialog } from '@ui/components/services/ServiceRunDialog.jsx';
 import { ServiceSteps } from '@ui/components/services/ServiceSteps.jsx';
 import { morphemesEnabled } from '@/domain/igtConfig';
 import { existingFields, fieldIdsOf, fieldNamesOf, fieldRolesOf } from '@/domain/fieldInventory';
-import { writeRunRecord, clearRunRecord } from '@ui/domain/runRecord.js';
+import { writeRunRecord, clearRunRecord, holdRunPage } from '@ui/domain/runRecord.js';
 import { reloadAfterRun } from '@ui/lib/runReload.js';
 import { t, tc } from '@ui/lib/i18n.js';
 import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
@@ -307,6 +307,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     // Held for the whole run: each step's writes with a reload after each.
     // The banner over the document shows the run: its steps, the one it is
     // on and what the worker says.
+    let releasePage = null;
     const lock = acquireWriteLock(runLabel, {
       onCancel: stopRun,
       onLeave: () => {
@@ -314,10 +315,13 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         // A service step's own record is for the page that comes back to
         // rejoin. Anywhere else, the step in flight is the last that ran.
         if (!serviceOut) notRunFrom(current + 1);
+        releasePage?.();
       },
       steps: plan.map((p) => p.label),
     });
     if (!lock) return;
+    // This page orders the steps: another tab on the document follows them.
+    releasePage = holdRunPage(doc.id);
     // Started: the banner shows it from here, and has its Stop.
     onOpenChange(false);
     const at = (key) => {
@@ -389,9 +393,9 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     const reload = async () => {
       onProgress({ percent: null, message: t('Loading results…') });
       await reloadAfterRun(() => doc.reload());
-      // The step is done and collected; nothing left for a reload to rejoin.
-      // Left meanwhile, the record says what did not run (onLeave).
-      if (!left) clearRunRecord(doc.id);
+      // The step is done and collected: nothing left for a reload to rejoin,
+      // only the steps after it to name. Left meanwhile, onLeave wrote that.
+      if (!left) notRunFrom(current + 1);
     };
     // Each service step: its service, what it is sent (user-controlled args
     // first, the fixed identifiers win), its toasts' titles, the task its
@@ -510,6 +514,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     } finally {
       // A record a left run keeps is for the page that comes back.
       if (!stillOut && !left) clearRunRecord(doc.id);
+      releasePage();
       lock.release();
     }
   };

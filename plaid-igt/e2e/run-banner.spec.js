@@ -33,6 +33,8 @@ const LINKER = {
 };
 // The requests the service has been sent and not answered, and their helpers.
 const held = [];
+// Whether the linking service holds its answer too.
+let linkHeld = false;
 
 const waitFor = async (check, what, ms = 15000) => {
   const until = Date.now() + ms;
@@ -77,7 +79,11 @@ test.beforeAll(async () => {
   linking = client.messages.serve(
     projectId,
     LINKER,
-    (_data, helper) => helper.complete({ linked: 0 }),
+    (_data, helper) => {
+      if (!linkHeld) return helper.complete({ linked: 0 });
+      helper.progress(10, 'Linking');
+      return new Promise((resolve) => held.push({ helper, resolve }));
+    },
     { tasks: [TASKS.LINK_VOCAB] },
   );
   await expect
@@ -282,4 +288,28 @@ test('reloading mid-run asks first, and the reloaded page rejoins the run', asyn
 
   answer();
   await expect(banner(page)).toHaveCount(0, { timeout: 15000 });
+});
+
+// H-SERVICES-4: the second tab said the later steps did not run while the
+// first was running them, and let the document be edited.
+test('a second tab on the document follows the run to its end', async ({ page, context }) => {
+  await open(page);
+  await start(page);
+  const second = await context.newPage();
+  await open(second);
+  await expect(banner(second)).toContainText('Translating sentence 1 of 1', { timeout: 15000 });
+
+  linkHeld = true;
+  answer();
+  await waitFor(() => held.length === 1, 'the linking request');
+  await expect(banner(second)).toContainText('Linking', { timeout: 15000 });
+  await expect(opener(second)).toBeDisabled();
+  expect(await toastsOver(second, 1500)).toEqual([]);
+
+  linkHeld = false;
+  answer({ linked: 0 });
+  await expect(banner(page)).toHaveCount(0, { timeout: 15000 });
+  await expect(banner(second)).toHaveCount(0, { timeout: 15000 });
+  expect(await toastsOver(second, 1500)).toEqual([]);
+  await second.close();
 });

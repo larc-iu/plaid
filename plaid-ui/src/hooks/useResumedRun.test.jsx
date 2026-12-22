@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderComponent } from '../test/renderComponent.jsx';
 
 // A run rejoined after a reload takes the write lock again. Its banner clock
@@ -246,5 +246,75 @@ describe('useResumedRun', () => {
     await rejoin({ stopped: true, drafted: 0 });
     expect(notify.notifyInfo).toHaveBeenCalled();
     expect(notify.notifyWarning).not.toHaveBeenCalled();
+  });
+
+  // H-SERVICES-4: the page that orders the steps is open in another tab.
+  describe('while the page that orders the run is open', () => {
+    const openPages = new Set();
+    beforeEach(() => {
+      openPages.clear();
+      vi.stubGlobal('navigator', {
+        locks: { query: async () => ({ held: [...openPages].map((name) => ({ name })) }) },
+      });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    const setUp = async () => {
+      openPages.add('plaid_igt_run_d1');
+      writeRunRecord('d1', {
+        requestId: 'r1',
+        projectId: 'p1',
+        label: 'Auto-analyze',
+        stepsAfter: ['Gloss'],
+      });
+      const answers = {};
+      const asked = [];
+      attach = (_project, id) => {
+        asked.push(id);
+        return new Promise((resolve) => {
+          answers[id] = resolve;
+        });
+      };
+      const lock = { step: vi.fn(), report: vi.fn(), onProgress: vi.fn(), release: vi.fn() };
+      const reload = vi.fn(async () => {});
+      const Probe = () => {
+        useResumedRun({}, { id: 'd1', _reload: reload }, () => lock);
+        return null;
+      };
+      const view = await renderComponent(<Probe />);
+      await vi.waitFor(() => expect(asked).toEqual(['r1']));
+      return { answers, asked, lock, reload, view };
+    };
+
+    it('goes on to its next step and says nothing of the steps to come', async () => {
+      const { answers, asked, lock, reload, view } = await setUp();
+      writeRunRecord('d1', { requestId: 'r2', projectId: 'p1', label: 'Auto-analyze' });
+      answers.r1({});
+      await vi.waitFor(() => expect(asked).toEqual(['r1', 'r2']));
+      expect(lock.release).not.toHaveBeenCalled();
+      localStorage.clear();
+      openPages.clear();
+      answers.r2({});
+      await vi.waitFor(() => expect(lock.release).toHaveBeenCalled());
+      expect(reload).toHaveBeenCalledTimes(1);
+      Object.values(notify).forEach((f) => expect(f).not.toHaveBeenCalled());
+      await view.unmount();
+    });
+
+    it('takes the run from there when that page closes', async () => {
+      const { answers, asked, view } = await setUp();
+      openPages.clear();
+      answers.r1({});
+      await vi.waitFor(() => expect(asked).toEqual(['r1', 'r1']));
+      answers.r1({});
+      await vi.waitFor(() =>
+        expect(notify.notifyWarning).toHaveBeenCalledWith(
+          expect.stringContaining('Gloss did not run.'),
+          'Auto-analyze',
+        ),
+      );
+      expect(readRunRecord('d1')).toBe(null);
+      await view.unmount();
+    });
   });
 });
