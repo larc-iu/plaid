@@ -6,9 +6,8 @@
 // Pure functions — no DOM, no client.
 
 import { tiers } from '../domain/igtExport.js';
-// Shared strict alignment→sentence speaker projection (unique exact-or-contains
-// match, else none) — the same one the .flextext export uses, so a sentence
-// gets a speaker prefix in exactly the cases it gets a FLEx phrase speaker.
+// The strict alignment to sentence speaker rule: a unique exact or containing
+// match, else none.
 import { phraseSpeakerFor } from '../domain/sentenceSegments.js';
 import { userMetadata } from '../../ui/domain/textDirection.js';
 import { displayWidth, padToWidth } from '../../ui/lib/displayWidth.js';

@@ -1,8 +1,9 @@
 // Which alignment segment a sentence falls in, and so its timing and speaker,
 // for the exporters. Two rules, as the formats use them: the covering rule
-// (phraseTimingFor, phraseSpeakerFor: the .flextext, CLDF, LaTeX book and plain
-// text exports) and the contained-first rule (containedAlignments,
-// sentenceSpeaker, sentenceTiming: the .eaf export).
+// (phraseSpeakerFor: the CLDF, LaTeX book and plain text exports) and the
+// contained-first rule (containedAlignments, sentenceSpeaker, sentenceTiming:
+// the .eaf, TextGrid and .flextext exports, the last falling back to
+// phraseTimingFor for a segment wider than the sentence).
 
 // The single alignment token an analysis phrase inherits from: an exact extent
 // match, else a unique token whose extent contains the sentence. Null when
@@ -54,10 +55,8 @@ export function phraseTimingFor(sentence, validTokens) {
 
 // Speaker (diarization) for a sentence, or null. Same strict unique-match rule
 // as timing, but resolved over ALL alignment tokens (a speaker is independent
-// of whether the segment carries valid times). FLEx has no per-phrase speaker
-// in its glossing model proper — `speaker` is an ELAN-interop phrase attribute
-// alongside the time offsets — so a phrase that straddles a speaker change just
-// gets no speaker rather than a wrong one.
+// of whether the segment carries valid times), so a phrase that straddles a
+// speaker change just gets no speaker rather than a wrong one.
 export function phraseSpeakerFor(sentence, tokens) {
   const s = coveringAlignment(sentence, tokens)?.metadata?.speaker;
   return typeof s === 'string' && s.trim() !== '' ? s.trim() : null;
@@ -101,7 +100,7 @@ export function containedIn(tokens) {
  * The speaker a sentence's tiers are filed under, or null. Resolved the same way
  * as its timing, so the two never disagree: the unique speaker among the
  * alignment tokens INSIDE the sentence, falling back to the strict covering-token
- * rule the .flextext export uses when the sentence contains none (an alignment
+ * rule (phraseSpeakerFor) when the sentence contains none (an alignment
  * wider than the sentence). Contained segments that disagree yield no speaker
  * rather than an arbitrary one. `inside`, when given, is containedAlignments's
  * answer for the sentence.
