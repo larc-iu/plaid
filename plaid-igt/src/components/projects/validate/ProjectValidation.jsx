@@ -642,7 +642,7 @@ export const ProjectValidation = ({ project, projectId, client, onProjectUpdate 
       {totalBad === 0 && governed.length > 0 && (
         <Notice tone="success" icon={Check} className="items-center px-4 py-3">
           {t(
-            'Every value in {n, plural, one {# governed field} other {# governed fields}} is in its tagset.',
+            'Every value is in its field’s tagset. {n, plural, one {# field has} other {# fields have}} one.',
             { n: fields.length },
           )}
         </Notice>
