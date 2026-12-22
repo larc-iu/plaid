@@ -971,6 +971,10 @@ Every query has 30 seconds, after which it is stopped with HTTP 422 and `"code":
 A query that takes that long is too broad, so add a more selective clause or narrow `scope`.
 A count or aggregate may also be refused with 503 when the server is busy with others.
 
+A query can also be too large to run, which is answered with a 400 that says what there is too much of.
+One pattern may join at most 64 tables, where each variable is one and each `covers`, `vocab-link` and `link-token` clause one or two more.
+A query with about a thousand clauses is past the limit too, so write the many values of one field as a list.
+
 == Errors
 
 A mistake in a query is answered with HTTP 400 and a message:

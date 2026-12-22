@@ -533,6 +533,33 @@
                        ids-by-kind)]
     (mapv (fn [row] (mapv (fn [kind id] (get-in entities [kind (str id)])) find-kinds row)) id-results)))
 
+(def ^:private size-limits
+  "What SQLite says of a statement past one of its limits, and what the query's
+  author is told. It checks them when it prepares the statement, before it
+  reads a row, so the refusal comes at once and exactly at the limit."
+  [[#"at most \d+ tables in a join"
+    (str "one pattern may join at most 64 tables. Each variable is one, and each covers, vocab-link and "
+         "link-token clause one or two more. Use fewer of them, or ask in several queries.")]
+   [#"Expression tree is too large|parser stack overflow"
+    (str "it has too many clauses, or clauses nested too deeply. Use fewer of them, a list for the values of one "
+         "field, or several queries.")]
+   [#"too many SQL variables"
+    "it has too many values. Use fewer of them, or ask in several queries."]
+   [#"statement too long"
+    "its clauses and alternatives are too long together. Use fewer of them, or ask in several queries."]
+   [#"too many (?:columns|terms|arguments)"
+    "it returns, groups by, sorts by or counts too many things. Name fewer of them."]])
+
+(defn- refusing-too-large
+  "`(f)`, with SQLite's refusal of a statement that is too large for it thrown
+  as a 400 that says what is too large."
+  [f]
+  (try (f)
+       (catch org.sqlite.SQLiteException e
+         (throw (if-let [said (some (fn [[re said]] (when (re-find re (str (ex-message e))) said)) size-limits)]
+                  (ex-info (str "Query is too large: " said) {:code 400 :query-error/stage :exec} e)
+                  e)))))
+
 (declare run-query)
 
 (defn- tokens-per-layer?
@@ -568,8 +595,8 @@
   (if (instance? java.sql.Connection db)
     (binding [*in-transaction?* true
               *query-timeout-ms* (min *query-timeout-ms* *in-transaction-query-timeout-ms*)]
-      (run-query db user-id raw))
-    (run-query db user-id raw)))
+      (refusing-too-large #(run-query db user-id raw)))
+    (refusing-too-large #(run-query db user-id raw))))
 
 (defn- run-query
   "Execute a query. `raw` is the (JSON- or EDN-dialect) request body. Returns a
