@@ -141,5 +141,14 @@
     (testing "in a negation inside a negation"
       ;; no token but itself: none is left, since each has two others
       (is (= #{} (kept ["token" "?o" {"layer" tokl}] ["not" ["=" "?o" "?t"]]))))
+    (testing "a negation inside one reads a value the outer one binds, whichever clause comes first"
+      (let [bind [["span" "?s" {"layer" sl "value" {"var" "?v"}}] ["covers" "?s" "?t"]]
+            shared ["not" ["span" "?o" {"layer" sl "value" {"var" "?v"}}] ["covers" "?o" "?w"] ["precedes*" "?t" "?w"]]
+            compared ["not" ["span" "?o" {"layer" sl "value" {"var" "?u"}}] ["covers" "?o" "?w"] ["precedes*" "?t" "?w"]
+                      ["=" "?u" "?v"]]]
+        ;; no tag, or a later word with the same one: only t2 has no tag
+        (doseq [inner [shared compared]]
+          (is (= (ids t2) (apply kept (conj bind inner))))
+          (is (= (ids t2) (apply kept inner bind))))))
     (testing "in an or inside a negation, which is two negations"
       (is (= (ids t1) (kept ["or" [["=" "?t.begin" 0]] [["=" "?t.begin" 6]]]))))))
