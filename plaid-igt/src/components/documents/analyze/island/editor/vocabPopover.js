@@ -272,7 +272,7 @@ export const vocabPopover = {
     // spread over the words spelled the same, which needs no lexicon at all
     // and used to be unreachable because this popover never opened.
     if (!vocabs.length) return this._spreadPopover(tokenId, formText, kind);
-    const search = this._popoverSearch || '';
+    const search = (this._popoverSearch || '').trim();
     // A morpheme's chip lists the pair picker's rows (pairPicker.js), each a
     // sense and a value, from every vocabulary. A word's and an expression's
     // list entries.

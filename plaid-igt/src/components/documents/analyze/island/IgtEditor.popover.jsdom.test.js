@@ -221,3 +221,45 @@ describe('switching lexicons in the popover', () => {
     expect(document.activeElement).toBe(search());
   });
 });
+
+// H-VOCAB-2: "kat " in the search left the entry "kat" out, listed a longer
+// one, and Enter linked it.
+describe('spaces around what is searched for in the popover', () => {
+  it('are ignored, on a word as on a morpheme', () => {
+    const client = makeFakeClient();
+    client.query = async () => ({ results: [] });
+    const doc = makeIgtDoc({
+      raw: buildRawDoc({ body: 'the kat' }),
+      project: { id: 'proj-1', vocabs: [{ id: 'v1' }], config: { plaid: {}, igt: {} } },
+      vocabularies: {
+        v1: {
+          id: 'v1',
+          name: 'Lexicon',
+          config: {},
+          items: [
+            { id: 'long', form: 'kat montés', metadata: {} },
+            { id: 'short', form: 'kat', metadata: {} },
+          ],
+          vocabLinks: [],
+        },
+      },
+      client,
+    });
+    ({ host } = mountIsland(doc));
+    host
+      .querySelector('.igt-vocab__opener')
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    const listed = (typed) => {
+      const search = host.querySelector('.igt-vocab-pop__search');
+      search.value = typed;
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(host.querySelector('.igt-vocab-pop__search').value).toBe(typed);
+      return [...host.querySelectorAll('.igt-vocab-pop__item')].map((r) => r.textContent.trim());
+    };
+    const plain = listed('kat');
+    expect(plain.length).toBeGreaterThan(1);
+    expect(plain[0]).not.toContain('montés');
+    expect(listed('kat ')).toEqual(plain);
+    expect(listed(' kat')).toEqual(plain);
+  });
+});
