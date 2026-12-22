@@ -286,7 +286,7 @@ export function completionAt(src, caret, target) {
 const fold = (s) => s.normalize('NFC').toLowerCase();
 
 /** A value as an option. One entry of several spelled alike has `entry`,
- * { id, number, vocab }, and is found by its number too, as `ka 1` or `ka1`. */
+ * { id, number, vocab }, and is found by its number too (byNumber). */
 export const valueOption = ({ value, count, entry }) =>
   entry
     ? {
@@ -294,7 +294,6 @@ export const valueOption = ({ value, count, entry }) =>
         insert: entryTests({ form: value, id: entry.id }).join(' & '),
         count,
         entry: { ...entry, form: value },
-        also: entry.number ? [`${value} ${entry.number}`, `${value}${entry.number}`] : [],
       }
     : { text: value, insert: quote(value), count };
 
@@ -312,26 +311,37 @@ export function accepted(completion, option) {
   return { start: entry.start, end, text: entry.negated ? `(${text})` : text };
 }
 
+/** Whether `typed` is part of an entry's spelling with its number after it, as
+ * `ka 1` or `ka1`, and `whole` when it is all of both. A number alone is not:
+ * every spelling with several entries has a 1. */
+const byNumber = ({ text, entry }, typed) => {
+  const number = entry?.number;
+  if (!number || number.includes(typed.trim())) return null;
+  const names = [`${text} ${number}`, `${text}${number}`].map(fold);
+  return names.some((name) => name.includes(typed)) && { whole: names.includes(typed) };
+};
+
 /**
  * The options that go on from what is typed: a word of the pattern by its
  * start, a value by any part of it, both whatever the case and in the order
- * given, but for a value that is just what is typed, which comes first. At
+ * given, but for a value that is just what is typed, which comes first, and
+ * after it an entry that is just the spelling and number typed. At
  * most `cap`, `more` the number left out. None when the only one is there
  * already.
  */
 export function narrowed(completion, options, cap) {
   const typed = fold(completion.typed);
-  const fits = options.filter(({ text, also = [] }) =>
+  const fits = options.filter((option) =>
     completion.values
-      ? [text, ...also].some((name) => fold(name).includes(typed))
-      : fold(text).startsWith(typed),
+      ? fold(option.text).includes(typed) || byNumber(option, typed)
+      : fold(option.text).startsWith(typed),
   );
   if (completion.values) {
     // Stable, so the others keep their order.
     const just = completion.typed.normalize('NFC');
-    const other = ({ text, also = [] }) =>
-      ![text, ...also].some((n) => n.normalize('NFC') === just);
-    fits.sort((a, b) => other(a) - other(b));
+    const place = (option) =>
+      option.text.normalize('NFC') === just ? 0 : byNumber(option, typed)?.whole ? 1 : 2;
+    fits.sort((a, b) => place(a) - place(b));
   }
   const done = !completion.values && fits.length === 1 && fits[0].insert === completion.typed;
   return done

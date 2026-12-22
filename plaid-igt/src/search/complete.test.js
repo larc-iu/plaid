@@ -185,7 +185,8 @@ describe('one entry of several spelled alike', () => {
     expect(left('ka 1')).toEqual(['E1']);
     expect(left('ka1')).toEqual(['E1']);
     expect(left('KA 2')).toEqual(['E2']);
-    expect(left('2.1')).toEqual(['E2']);
+    expect(left('ka 2.1')).toEqual(['E2']);
+    expect(left('2.1')).toEqual([]);
     expect(left('ka 3')).toEqual([]);
   });
   it('is written with its spelling and its id', () => {
@@ -199,6 +200,22 @@ describe('one entry of several spelled alike', () => {
     expect(taking('m[!entry=ka1|]')).toBe('m[!(entry="ka" & entry.id="E1")]');
     expect(taking('m[!(entry=ka1|)]')).toBe('m[!(entry="ka" & entry.id="E1")]');
     expect(taking('m[entry!=ka1|]')).toBe('m[entry.id!="E1"]');
+  });
+  it('never hides a value spelled as another and its number', () => {
+    const list = [
+      { value: 'ka', count: 9 },
+      { value: 'ka', count: 9, entry: { id: 'E1', number: '1' } },
+      { value: '1SG', count: 3 },
+      { value: 'ka1', count: 1 },
+      { value: 'ka1x', count: 1 },
+    ].map(valueOption);
+    const typing = (typed) =>
+      narrowed({ typed, values: {} }, list, 50).shown.map((o) => o.entry?.id ?? o.text);
+    expect(typing('ka1')).toEqual(['ka1', 'E1', 'ka1x']);
+    expect(typing('ka 1')).toEqual(['E1']);
+    // A number alone is no part of a spelling.
+    expect(typing('1')).toEqual(['1SG', 'ka1', 'ka1x']);
+    expect(typing(' ')).toEqual([]);
   });
   it('takes the place of the entry the test named before', () => {
     expect(taking('m[entry="ka 2|" & entry.id="E1"]')).toBe('m[entry="ka" & entry.id="E2"]');
