@@ -25,9 +25,17 @@ const namesOf = (client, project, projectId) => {
 /**
  * The entries a pattern names by id, as they go by now, on a line under it.
  * Nothing for a pattern that names none. The project is `project`, or the one
- * with `projectId`, and `client` the signed-in person's unless given.
+ * with `projectId`, and `client` the signed-in person's unless given. They are
+ * read again with every new `since` (the result a search answered with) and
+ * when the person comes back to the window, since the lexicon is another screen.
  */
-export const PatternEntries = ({ pattern, project = null, projectId = null, client = null }) => {
+export const PatternEntries = ({
+  pattern,
+  project = null,
+  projectId = null,
+  client = null,
+  since = null,
+}) => {
   const auth = useContext(AuthContext);
   const reader = client ?? auth?.client ?? null;
   const ids = useMemo(() => entryIdsIn(pattern), [pattern]);
@@ -36,14 +44,19 @@ export const PatternEntries = ({ pattern, project = null, projectId = null, clie
   useEffect(() => {
     if (!wanted || !reader) return undefined;
     let live = true;
-    namesOf(reader, project, projectId).then(
-      (read) => live && setNames(read),
-      (err) => console.error('Failed to read the entries of a pattern:', err),
-    );
+    const read = () =>
+      namesOf(reader, project, projectId).then(
+        (found) => live && setNames(found),
+        (err) => console.error('Failed to read the entries of a pattern:', err),
+      );
+    const back = () => document.visibilityState === 'visible' && read();
+    read();
+    document.addEventListener('visibilitychange', back);
     return () => {
       live = false;
+      document.removeEventListener('visibilitychange', back);
     };
-  }, [wanted, reader, project, projectId]);
+  }, [wanted, reader, project, projectId, since]);
 
   if (!ids.length || !names) return null;
   const entries = ids.map((id, i) => {

@@ -53,8 +53,17 @@ const JoinSelect = ({ rows, i, onChange }) => {
 
 /** The form that writes the Search tab's pattern, row by row. `form` is
  * useSearchForm's, `onSubmit` runs on Enter and on the button, and `children`
- * stand before the button. */
-export const SearchForm = ({ form, onSubmit, busy, client, project, layerInfo, children }) => {
+ * stand before the button. `since` is the last result (PatternEntries). */
+export const SearchForm = ({
+  form,
+  onSubmit,
+  busy,
+  client,
+  project,
+  layerInfo,
+  since = null,
+  children,
+}) => {
   const values = useFieldValues({ client, project, layerInfo });
   const addButton = useRef(null);
   // Whether the rows came from the button, whose new row then takes the focus.
@@ -131,7 +140,7 @@ export const SearchForm = ({ form, onSubmit, busy, client, project, layerInfo, c
           )}
         </div>
       ))}
-      <PatternEntries pattern={form.written()} project={project} client={client} />
+      <PatternEntries pattern={form.written()} project={project} client={client} since={since} />
       {/* At the end of the line, where the list of values under a text does not
           cover it. */}
       {several && <div className="flex flex-wrap items-center justify-end gap-2">{run}</div>}

@@ -52,8 +52,17 @@ const placeOf = (textarea, offset) => {
 };
 
 /** The box a pattern is typed in, with its label and its completion from the
- * project. `onRun` is Ctrl/Cmd+Enter. */
-export const PatternField = ({ value, onChange, onRun, client, project, layerInfo }) => {
+ * project. `onRun` is Ctrl/Cmd+Enter and `since` the last result
+ * (PatternEntries). */
+export const PatternField = ({
+  value,
+  onChange,
+  onRun,
+  client,
+  project,
+  layerInfo,
+  since = null,
+}) => {
   const textarea = useRef(null);
   const completion = usePatternCompletion({ client, project, layerInfo, value, textarea });
   const { start } = completion.list;
@@ -90,7 +99,7 @@ export const PatternField = ({ value, onChange, onRun, client, project, layerInf
           style={EDITOR_STYLE}
         />
       </div>
-      <PatternEntries pattern={value} project={project} client={client} />
+      <PatternEntries pattern={value} project={project} client={client} since={since} />
       <CompletionList
         list={completion.list}
         box={textarea}

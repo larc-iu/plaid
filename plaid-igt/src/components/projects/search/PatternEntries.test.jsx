@@ -43,6 +43,30 @@ it('names each entry with the number it has now, as a subscript', async () => {
   await view.unmount();
 });
 
+it('reads them again with a new result, and when the person comes back', async () => {
+  const items = [
+    { id: 'k1', form: 'ka' },
+    { id: 'k2', form: 'ka' },
+  ];
+  const own = client();
+  own.vocabLayers.get = vi.fn(async () => ({ id: 'A', name: 'Main', items: [...items] }));
+  const project = { id: 'p', vocabs: [{ id: 'A' }] };
+  const line = (since) => (
+    <PatternEntries pattern={ONE} project={project} client={own} since={since} />
+  );
+  const view = await show(line(null));
+  expect(lines()[0].textContent).toBe('Entry: ka1');
+  items.reverse();
+  await view.rerender(line({}));
+  await view.step(settled);
+  expect(lines()[0].textContent).toBe('Entry: ka2');
+  items[1] = { id: 'k1', form: 'kai' };
+  await view.step(async () => document.dispatchEvent(new Event('visibilitychange')));
+  await view.step(settled);
+  expect(lines()[0].textContent).toBe('Entry: kai');
+  await view.unmount();
+});
+
 it('reads the project of an id once for several patterns, as the signed-in person', async () => {
   const own = client();
   const view = await show(

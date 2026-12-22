@@ -70,7 +70,12 @@ export const NoteSearch = ({ search, count, onRetry, onEdit, onDelete, onMove, .
             </p>
           )}
           <PatternText pattern={search.pattern} />
-          <PatternEntries pattern={search.pattern} projectId={projectId} client={results.client} />
+          <PatternEntries
+            pattern={search.pattern}
+            projectId={projectId}
+            client={results.client}
+            since={count.plan}
+          />
           {count.state === 'error' && (
             <p className="mt-1 break-words text-xs text-destructive" role="alert">
               {unreadable ? count.error.message : humanizeError(count.error, t('Failed to search'))}

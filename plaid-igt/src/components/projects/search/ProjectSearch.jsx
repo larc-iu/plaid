@@ -369,6 +369,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
             onChange={edit}
             onRun={() => run(pattern, pattern === written() ? form.rows : null)}
             busy={busy}
+            since={result}
             client={client}
             project={project}
             layerInfo={layerInfo}
@@ -378,6 +379,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
             form={form}
             onSubmit={() => run(written(), form.rows)}
             busy={busy}
+            since={result}
             client={client}
             project={project}
             layerInfo={layerInfo}
