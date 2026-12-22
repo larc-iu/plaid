@@ -2,7 +2,10 @@ import { act } from 'react';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { eafOf, screenOf } from '@/test/elanScreen.js';
+import { __test as i18nTest } from '@ui/lib/i18n.js';
+import importFr from '../../../locales/fr/import.json';
 import { ElanLost } from './ElanLost.jsx';
+import { CONVERT_WORDS, HostWords, IMPORT_WORDS } from './hostWords.js';
 
 // The Import card's stepper through the values not imported, on the
 // converter's page, which says "converted".
@@ -182,6 +185,35 @@ describe('the stepper through the values not imported', () => {
       // The focus stays for the next press.
       expect(document.activeElement).toBe(next);
       await view.unmount();
+    }
+  });
+
+  it('writes the count and the place in one number format, in French too', async () => {
+    const lost = Array.from({ length: 16000 }, (_, i) => ({ file: 'a.eaf', ann: `n${i}` }));
+    const saidOf = async (words, shown) => {
+      const view = await renderComponent(
+        <HostWords.Provider value={words}>
+          <ElanLost lost={lost} shown={shown} busy={false} onStep={() => {}} onLeave={() => {}} />
+        </HostWords.Provider>,
+      );
+      const text = view.container.querySelector('span').textContent;
+      await view.unmount();
+      return text;
+    };
+    const at = { file: 'a.eaf', ann: 'n1233' };
+    expect(await saidOf(IMPORT_WORDS, null)).toBe('16,000 not imported');
+    expect(await saidOf(IMPORT_WORDS, at)).toBe('Value 1,234 of 16,000 not imported');
+    expect(await saidOf(CONVERT_WORDS, at)).toBe('Value 1,234 of 16,000 not converted');
+    await i18nTest.switchLanguage('fr', importFr);
+    try {
+      const n = (x) => new Intl.NumberFormat('fr').format(x);
+      expect(await saidOf(IMPORT_WORDS, null)).toBe(`${n(16000)} non importées`);
+      expect(await saidOf(IMPORT_WORDS, at)).toBe(`Valeur non importée ${n(1234)} sur ${n(16000)}`);
+      expect(await saidOf(CONVERT_WORDS, at)).toBe(
+        `Valeur non convertie ${n(1234)} sur ${n(16000)}`,
+      );
+    } finally {
+      await i18nTest.switchLanguage('en');
     }
   });
 });

@@ -11,7 +11,7 @@ import { msg } from '@ui/lib/i18n.js';
 export const IMPORT_WORDS = Object.freeze({
   marker: msg('{n, plural, one {# not imported} other {# not imported}}'),
   lost: {
-    at: msg('Value {i} of {n} not imported'),
+    at: msg('Value {i, number} of {n, number} not imported'),
     previous: msg('Show previous value not imported'),
     next: msg('Show next value not imported'),
   },
@@ -55,7 +55,7 @@ export const IMPORT_WORDS = Object.freeze({
 export const CONVERT_WORDS = Object.freeze({
   marker: msg('{n, plural, one {# not converted} other {# not converted}}'),
   lost: {
-    at: msg('Value {i} of {n} not converted'),
+    at: msg('Value {i, number} of {n, number} not converted'),
     previous: msg('Show previous value not converted'),
     next: msg('Show next value not converted'),
   },
