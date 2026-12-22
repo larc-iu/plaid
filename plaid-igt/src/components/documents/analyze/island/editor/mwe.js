@@ -223,6 +223,14 @@ export const mwe = {
         );
       return true;
     }
+    // Esc drops the words gathered and nothing else: the cell's own Esc would
+    // take back what is typed in it. An open popover closes first (review.js).
+    if (e.key === 'Escape' && sel && !this._popover) {
+      e.preventDefault();
+      e.stopPropagation();
+      this._clearMweSelection();
+      return true;
+    }
     const gather = keys.which(GATHER_ACTIONS, e);
     if (!gather) return false;
     const el = e.target;
