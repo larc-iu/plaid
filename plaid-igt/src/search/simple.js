@@ -1,9 +1,19 @@
-// The simple form: one text, one way to match it and one place to look,
-// written as a pattern. It never reads a pattern back: a search it wrote is
-// known again by its text, and by writing it again.
+// The simple form: rows of one text, one way to match it and one place to
+// look, each joined to the row above, written as a pattern. It never reads a
+// pattern back: a search it wrote is known again by its rows, and by writing
+// them again.
+//
+// A row is { text, matchType, domain, join }: matchType one of MATCH_TYPES,
+// domain one of searchDomains and join one of JOINS (below), which the first row has
+// no use for.
 
 import { fieldName, quote, regexLiteral } from './literals.js';
 import { escapeJsRegex } from '../../../plaid-ui/src/lib/jsRegex.js';
+
+/** How a row is joined to the one above: directly followed by it, followed by
+ * it later in the same word or later in the same sentence, in one sentence
+ * with it, or in a sentence without it. */
+const JOINS = Object.freeze(['next', 'word', 'later', 'with', 'without']);
 
 const UNIT_OF_SCOPE = { word: 'w', morpheme: 'm', sentence: 's' };
 
@@ -13,37 +23,155 @@ const VALUES = {
   contains: (text) => regexLiteral(escapeJsRegex(text), true),
 };
 
+/** The units a place to look is on. Entries are linked to words and to
+ * morphemes, and both are found. */
+const UNITS = {
+  token: () => ['w'],
+  morpheme: () => ['m'],
+  span: ({ scope }) => [UNIT_OF_SCOPE[scope]],
+  lexicon: ({ units }) => units,
+};
+const unitsOf = ({ domain }) => UNITS[domain.kind](domain);
+
+const FIELDS = {
+  token: () => 'form',
+  morpheme: () => 'form',
+  span: ({ field }) => fieldName(field),
+  lexicon: () => 'entry',
+};
+const fieldOf = ({ domain }) => FIELDS[domain.kind](domain);
+
+/** The fields a place to look stands for, as completionValues.js asks for
+ * their values. */
+export const placeFields = (domain) =>
+  unitsOf({ domain }).map((unit) => ({ unit, field: fieldOf({ domain }) }));
+
+/** The rows in runs, one after another in the sentence. */
+const runsOf = (rows) => {
+  const runs = [];
+  rows.forEach((row, i) => {
+    if (i === 0 || row.join === 'with' || row.join === 'without')
+      runs.push({ rows: [row], absent: i > 0 && row.join === 'without' });
+    else runs.at(-1).rows.push(row);
+  });
+  return runs;
+};
+const joinsOf = (run) => run.rows.slice(1).map((row) => row.join);
+
+/** The units a run can be of, all its rows of the same one. None when it
+ * cannot be written: no sentence follows another, and a run in one word is of
+ * morphemes and goes no further than the word. */
+const unitsOfRun = (run) => {
+  const joins = joinsOf(run);
+  const units = run.rows.map(unitsOf).reduce((a, b) => a.filter((u) => b.includes(u)));
+  if (!joins.length) return units;
+  if (!joins.includes('word')) return units.filter((u) => u !== 's');
+  return joins.includes('later') ? [] : units.filter((u) => u === 'm');
+};
+const fits = (rows) => runsOf(rows).every((run) => unitsOfRun(run).length);
+
+/** The joins row `i` can have, the other rows as they are. */
+export const joinsFor = (rows, i) =>
+  JOINS.filter((join) => fits(rows.map((row, k) => (k === i ? { ...row, join } : row))));
+
+/** The rows with each join that cannot stand made "in the same sentence",
+ * which always can. */
+export const settledJoins = (rows) =>
+  rows.reduce((done, row) => {
+    const next = [...done, row];
+    return fits(next) ? next : [...done, { ...row, join: 'with' }];
+  }, []);
+
+/** Whether row `i` is in a run that stays inside one word. */
+export const inOneWord = (rows, i) =>
+  runsOf(rows).some((run) => run.rows.includes(rows[i]) && joinsOf(run).includes('word'));
+
+/** The rows whose values the frequencies count, with the name each has in the
+ * pattern: every row but those absent from the sentence. */
+const countedRows = (rows) => {
+  const counted = [];
+  let ofSentence = null;
+  const add = (row) => {
+    let name = String.fromCharCode(97 + new Set(counted.map((c) => c.name)).size);
+    // Conditions on the sentence are all on the one sentence.
+    if (unitsOf(row)[0] === 's') name = ofSentence ??= name;
+    const key = `${name}.${fieldOf(row)}`;
+    counted.push({ row, name, key });
+  };
+  for (const run of runsOf(rows)) if (!run.absent) run.rows.forEach(add);
+  return counted;
+};
+
+/** The places counted by the frequencies of the rows, one for each column. */
+export const countedPlaces = (rows) => {
+  const byKey = new Map(countedRows(rows).map(({ key, row }) => [key, row.domain]));
+  return [...byKey.values()];
+};
+
 /**
- * The pattern for `text` matched as `matchType` (MATCH_TYPES) in `domain`
- * (searchDomains). `values` asks for the values it takes and how often each
- * occurs, rather than for the hits.
+ * The pattern for the rows. `values` asks for the values the rows take
+ * together and how often each occurs, rather than for the hits.
  */
-export function simplePattern({ text, matchType, domain, values = false }) {
-  const name = values ? '@a' : '';
-  const value = VALUES[matchType](text);
-  const by = (field) => (values ? ` count by a.${field}` : '');
-  if (domain.kind === 'lexicon') {
-    // Entries are linked to words and to morphemes, and both are found.
-    const linked = domain.units.map((u) => `${u}[entry=${value}]${name}`);
-    const items = linked.length > 1 ? `( ${linked.join(' | ')} )` : linked[0];
-    return `${items}${by('entry')}`;
-  }
-  const [unit, field] = {
-    token: () => ['w', 'form'],
-    morpheme: () => ['m', 'form'],
-    span: () => [UNIT_OF_SCOPE[domain.scope], fieldName(domain.field)],
-  }[domain.kind]();
-  return `${unit}[${field}=${value}]${name}${by(field)}`;
+export function formPattern(rows, { values = false } = {}) {
+  const runs = runsOf(rows);
+  const counted = values ? countedRows(rows) : [];
+  const nameOf = (row) => {
+    const own = counted.find((c) => c.row === row);
+    return own ? `@${own.name}` : '';
+  };
+  const test = (row) => `${fieldOf(row)}=${VALUES[row.matchType](row.text)}`;
+
+  const writeRun = (run, unit) => {
+    const inWord = joinsOf(run).includes('word');
+    const sequence = run.rows
+      .map((row, i) => {
+        const gap = i === 0 ? '' : row.join === 'next' ? ' ' : ' .. ';
+        return `${gap}${unit}[${test(row)}]${nameOf(row)}`;
+      })
+      .join('');
+    const written = inWord ? `w{ ${sequence} }` : sequence;
+    if (!run.absent) return written;
+    return run.rows.length > 1 && !inWord ? `!( ${written} )` : `!${written}`;
+  };
+
+  // The whole search, `units` the ones each run is written of.
+  const write = (units) => {
+    const conditions = runs.filter((_, i) => units[i][0] === 's');
+    const parts = runs.flatMap((run, i) =>
+      units[i][0] === 's' ? [] : units[i].map((unit) => writeRun(run, unit)),
+    );
+    if (!conditions.length && parts.length === 1) return parts[0];
+    const tests = conditions.map((run) =>
+      run.absent ? `!(${test(run.rows[0])})` : test(run.rows[0]),
+    );
+    const positive = conditions.find((run) => !run.absent);
+    return [
+      's',
+      tests.length ? `[${tests.join(' & ')}]` : '',
+      parts.length ? `{ ${parts.join(', ')} }` : '',
+      positive ? nameOf(positive.rows[0]) : '',
+    ].join('');
+  };
+
+  // A run of entries alone is of words or of morphemes: found as either, and
+  // absent as both.
+  const ways = runs
+    .map((run) => (run.absent ? [unitsOfRun(run)] : unitsOfRun(run).map((unit) => [unit])))
+    .reduce((before, choices) => before.flatMap((way) => choices.map((c) => [...way, c])), [[]])
+    .map(write);
+  const pattern = ways.length > 1 ? `( ${ways.join(' | ')} )` : ways[0];
+  const keys = [...new Set(counted.map((c) => c.key))];
+  return keys.length ? `${pattern} count by ${keys.join(', ')}` : pattern;
 }
 
-/** The form's choices that write `pattern` for `text`, { text, matchType,
- * domain, values }, or null when none does. */
-export const formOf = (pattern, text, domains) => {
-  for (const domain of domains)
-    for (const matchType of Object.keys(VALUES))
-      for (const values of [false, true]) {
-        const form = { text, matchType, domain, values };
-        if (simplePattern(form) === pattern) return form;
-      }
+/** The pattern for a single row. */
+export const simplePattern = (row) => formPattern([row]);
+
+/** The form that wrote `pattern` from `rows`, { rows, values }, or null when
+ * they write another. */
+export const formOf = (pattern, rows) => {
+  for (const values of [false, true])
+    if (rows.length && fits(rows) && formPattern(rows, { values }) === pattern)
+      return { rows, values };
   return null;
 };

@@ -40,7 +40,8 @@ import { checkSearch } from './check.js';
 const REPEAT_MAX = 16;
 
 const UNITS = new Set(['s', 'w', 'm']);
-const PROV_WORDS = Object.freeze(['human', 'machine', 'contributed', 'verified', 'checked']);
+/** The states `.prov =` takes. */
+export const PROV_WORDS = Object.freeze(['human', 'machine', 'contributed', 'verified', 'checked']);
 
 export function parse(src) {
   const tokens = lex(src);

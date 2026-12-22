@@ -7,7 +7,7 @@ import { ListHint } from '@ui/components/shared/list-search';
 import { DataTable } from '@ui/components/shared/data-table';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
-import { SearchPatternError, formOf } from '@/search/index.js';
+import { SearchPatternError, countedPlaces, formOf, refinePattern } from '@/search/index.js';
 import { searchDomains } from './searchQueries.js';
 import { TooManyHitsError, downloadPattern, runPattern } from './patternRunner.js';
 import { CSV_ROW_CAP, countCsv, toSpreadsheetCsv } from './hitsCsv.js';
@@ -23,8 +23,8 @@ import { NoteLine } from './NoteLine.jsx';
 import { hitsLine, valuesLine } from './searchTotals.js';
 import { PatternBox, PatternError } from './PatternBox.jsx';
 import { PatternHelp } from './PatternHelp.jsx';
-import { SimpleForm } from './SimpleForm.jsx';
-import { useSimpleForm } from './useSimpleForm.js';
+import { SearchForm } from './SearchForm.jsx';
+import { keptRows, putRows, rowsIn, rowsOf, useSearchForm } from './useSearchForm.js';
 import { SaveSearch } from './SaveSearch.jsx';
 import { SavedSearchList } from './SavedSearchList.jsx';
 import { useSavedSearches } from './useSavedSearches.js';
@@ -70,6 +70,22 @@ const DownloadButton = ({ busyText, refusal, onClick }) => (
   </span>
 );
 
+// A value of a count table, a button that narrows the search to its row. No
+// pattern asks for an empty value, so a row with one has none.
+const CountedValue = ({ value, onNarrow }) =>
+  onNarrow ? (
+    <button
+      type="button"
+      className="text-start hover:underline"
+      title={t('Narrow the search to this value')}
+      onClick={onNarrow}
+    >
+      <bdi>{value}</bdi>
+    </button>
+  ) : (
+    <bdi>{value}</bdi>
+  );
+
 export const ProjectSearch = ({ project, projectId, client, userId, canManage = false }) => {
   const layerInfo = useMemo(() => getIgtLayerInfo(project), [project]);
   const domains = useMemo(
@@ -82,10 +98,10 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
   const [params, setParams] = useSearchParams();
   const inUrl = params.get('q') || '';
   // The form writes a pattern into the box and runs it, so there is one
-  // search. The text of one it wrote is in the URL too, and opens in the form.
+  // search. The rows that wrote one are in the URL too, and open in the form.
   // Any other pattern opens with the form empty.
-  const [opened] = useState(() => formOf(inUrl, params.get('text') || '', domains));
-  const form = useSimpleForm(domains, { opened });
+  const [opened] = useState(() => formOf(inUrl, rowsIn(params, domains)));
+  const form = useSearchForm(domains, opened?.rows);
   const [view, setView] = useState(opened?.values ? 'values' : 'hits');
   const written = (v = view) => form.written(v === 'values');
 
@@ -104,22 +120,22 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
   // What a download running says it is doing, else null.
   const [downloading, setDownloading] = useState(null);
   const ran = useRef('');
-  // The form's text when the form wrote the pattern that ran.
-  const ranText = useRef(null);
+  // The form's rows when the form wrote the pattern that ran.
+  const ranRows = useRef(null);
   // A run counts its turn, so one that answers late says nothing.
   const latest = useRef(0);
 
-  // `formText` is the form's text when the form wrote `source`.
-  const run = async (source, formText = null) => {
+  // `rows` is the form's rows when the form wrote `source`.
+  const run = async (source, rows = null) => {
     if (!source.trim()) return;
     // Another pattern's hits never stand under this one while it runs.
     if (ran.current !== source) setResult(null);
     ran.current = source;
-    ranText.current = formText;
+    ranRows.current = rows;
     latest.current += 1;
     const mine = latest.current;
     setPattern(source);
-    if (formText) setFormThen(null);
+    if (rows) setFormThen(null);
     setError(null);
     setBusy(true);
     // Replacing rather than pushing: a search is where you already are, not
@@ -128,15 +144,15 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
       (prev) => {
         const next = new URLSearchParams(prev);
         next.set('q', source);
-        for (const old of ['text', 'match', 'in', 'mode']) next.delete(old);
-        if (formText) next.set('text', formText);
+        next.delete('mode');
+        putRows(next, keptRows(rows));
         return next;
       },
       { replace: true },
     );
     try {
       const found = await runPattern(client, project, layerInfo, source);
-      if (latest.current === mine) setResult(found);
+      if (latest.current === mine) setResult({ ...found, places: rows && countedPlaces(rows) });
     } catch (err) {
       if (latest.current !== mine) return;
       // The box and the URL now say this pattern, so the last one's hits go.
@@ -151,13 +167,13 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
     }
   };
 
-  // Open a pattern from elsewhere, in the form when it wrote it for `text`.
-  const show = (source, text) => {
-    const arrived = formOf(source, text || '', domains);
-    form.show(arrived);
+  // Open a pattern from elsewhere, in the form when it wrote it from `rows`.
+  const show = (source, rows) => {
+    const arrived = formOf(source, rows);
+    form.show(arrived?.rows);
     setOwnArrived(!arrived);
     if (arrived) setView(arrived.values ? 'values' : 'hits');
-    run(source, arrived?.text);
+    run(source, arrived?.rows);
   };
 
   // Arriving with a pattern in the URL runs it, and so does a link to another
@@ -166,16 +182,15 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
   const arrival = useNavigationType();
   useEffect(() => {
     if (!inUrl || inUrl === ran.current || (ran.current && arrival === 'REPLACE')) return;
-    show(inUrl, params.get('text'));
+    show(inUrl, rowsIn(params, domains));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inUrl]);
 
   const { saved, retryLoad } = useSavedSearches(client, userId, projectId);
-  const savedTo = ({ pattern: q, text }) => {
+  const savedTo = ({ pattern: q, rows }) => {
     const next = new URLSearchParams(params);
     next.set('q', q);
-    if (text) next.set('text', text);
-    else next.delete('text');
+    putRows(next, rows);
     return { search: `?${next}` };
   };
   // On the line that counts the results, whichever kind they are.
@@ -184,7 +199,9 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
       key={result.pattern}
       saved={saved}
       pattern={result.pattern}
-      onSave={(name) => saved.save({ name, pattern: result.pattern, text: ranText.current })}
+      onSave={(name) =>
+        saved.save({ name, pattern: result.pattern, rows: keptRows(ranRows.current) })
+      }
     />
   );
 
@@ -198,7 +215,14 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
   const switchView = (v) => {
     const current = written();
     setView(v);
-    if ((result || busy) && current && current === ran.current) run(written(v), form.text);
+    if ((result || busy) && current && current === ran.current) run(written(v), form.rows);
+  };
+
+  // The hits of one row of a count table: the pattern narrowed to its values,
+  // which the form cannot show.
+  const narrow = (row) => {
+    setOwnArrived(true);
+    run(refinePattern(result.pattern, row.wanted));
   };
 
   const switchMode = (mode) => {
@@ -209,7 +233,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
     if (toAdvanced) {
       // The box shows the form's search, unless it was edited since the form.
       if (form.filled && form.written() !== formThen) setPattern(written());
-    } else if (ran.current && !ranText.current) {
+    } else if (ran.current && !ranRows.current) {
       // The results of a pattern the form cannot show go, and so does its
       // address, which would open advanced search again.
       ran.current = CLEARED;
@@ -256,7 +280,8 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
   const downloadValues = () =>
     saveCsv(countCsv(result.keys, result.allRows), 'frequencies', result.pattern);
 
-  // One column a key, named only when there are several, then the count.
+  // One column a key, named only when there are several, then the count. The
+  // form names its places, and a pattern the keys as it has them.
   // Values order by the locale rather than case-folded, since these are forms
   // in the language being documented.
   const valueColumns =
@@ -264,9 +289,14 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
       ? [
           ...result.keys.map((k, i) => ({
             key: i ? `value${i + 1}` : 'value',
-            label: result.keys.length > 1 ? k.label : t('Value'),
+            label: result.keys.length > 1 ? (result.places?.[i].label ?? k.label) : t('Value'),
             sort: (r) => r.values[i],
-            render: (r) => <bdi>{r.values[i]}</bdi>,
+            render: (r) => (
+              <CountedValue
+                value={r.values[i]}
+                onNarrow={r.wanted.every(Boolean) ? () => narrow(r) : null}
+              />
+            ),
           })),
           {
             key: 'count',
@@ -304,7 +334,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
                 hrefOf={savedTo}
                 onOpen={(search) => {
                   close();
-                  show(search.pattern, search.text);
+                  show(search.pattern, rowsOf(search.rows, domains));
                 }}
                 onRetryLoad={retryLoad}
               />
@@ -325,16 +355,20 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
           <PatternBox
             value={pattern}
             onChange={edit}
-            onRun={() => run(pattern, pattern === written() ? form.text : null)}
+            onRun={() => run(pattern, pattern === written() ? form.rows : null)}
             busy={busy}
+            client={client}
+            project={project}
+            layerInfo={layerInfo}
           />
         ) : (
-          <SimpleForm
+          <SearchForm
             form={form}
-            onSubmit={() => run(written(), form.text)}
-            submitLabel={busy ? t('Searching…') : t('Search')}
-            placeholder={t('Search this project…')}
-            disabled={busy}
+            onSubmit={() => run(written(), form.rows)}
+            busy={busy}
+            client={client}
+            project={project}
+            layerInfo={layerInfo}
           >
             <SegmentedControl
               label={tc('noun', 'View')}
@@ -345,7 +379,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
                 { value: 'values', label: t('Frequencies') },
               ]}
             />
-          </SimpleForm>
+          </SearchForm>
         )}
         {error && <PatternError error={error} />}
       </div>

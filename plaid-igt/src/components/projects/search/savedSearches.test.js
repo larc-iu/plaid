@@ -6,6 +6,7 @@ import { savedSearchesFor } from './savedSearches.js';
 vi.mock('@ui/lib/notify.js', async (orig) => ({ ...(await orig()), notifyError: vi.fn() }));
 
 const NEG = { name: 'Negatives', pattern: 'm[gloss="NEG"]' };
+const ROWS = [{ text: 'ka', match: 'contains', in: 'words' }];
 const refusal = (status) => Object.assign(new Error('no'), { status });
 const landed = (saved) => vi.waitFor(() => expect(saved.isSaving).toBe(false));
 const names = (saved) => saved.list.map((s) => s.name);
@@ -23,7 +24,7 @@ describe('saved searches', () => {
     const { held, tab } = setUp();
     const saved = tab();
     saved.save(NEG);
-    saved.save({ name: 'ka', pattern: 'w[form=/ka/i]', text: 'ka' });
+    saved.save({ name: 'ka', pattern: 'w[form=/ka/i]', rows: ROWS });
     // On the list before the server has them.
     expect(names(saved)).toEqual(['ka', 'Negatives']);
     expect(held.size).toBe(0);
@@ -34,7 +35,7 @@ describe('saved searches', () => {
       savedBy: 'ann',
       savedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/),
     });
-    expect(held.get(`ann igt:search:p1:${ka.id}`).text).toBe('ka');
+    expect(held.get(`ann igt:search:p1:${ka.id}`).rows).toEqual(ROWS);
     const again = tab();
     await again.load();
     expect(again.list).toEqual(saved.list);

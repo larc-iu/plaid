@@ -54,7 +54,12 @@ const values = (rows, keys = [{ label: 'a.form' }]) => ({
   totalValues: rows.length,
   totalHits: rows.reduce((n, r) => n + r.count, 0),
 });
-const counted = (count, ...cells) => ({ id: JSON.stringify(cells), values: cells, count });
+const counted = (count, ...cells) => ({
+  id: JSON.stringify(cells),
+  values: cells,
+  wanted: cells,
+  count,
+});
 
 configureUi({ appPrefix: 'plaid_igt' });
 const STORED = 'plaid_igt_search_advanced';
@@ -118,7 +123,13 @@ describe('the simple form', () => {
     expect(lastRun()).toBe('w[form=/a "b"/i]');
     await advanced(view);
     expect(box(view).value).toBe('w[form=/a "b"/i]');
-    expect(seen.url).toEqual({ tab: 'search', q: 'w[form=/a "b"/i]', text: 'a "b"' });
+    expect(seen.url).toEqual({
+      tab: 'search',
+      q: 'w[form=/a "b"/i]',
+      text: 'a "b"',
+      match: 'contains',
+      in: 'words',
+    });
     await view.unmount();
   });
 
@@ -152,6 +163,85 @@ describe('the simple form', () => {
     const runs = runPattern.mock.calls.length;
     await view.step(() => button(view, /^Hits$/).click());
     expect(runPattern.mock.calls.length).toBe(runs);
+    await view.unmount();
+  });
+});
+
+describe('the form of several rows', () => {
+  const texts = (view) => [...view.container.querySelectorAll('input')];
+  const removes = (view) => [...view.container.querySelectorAll('[aria-label="Remove row"]')];
+  const add = (view) => view.step(() => button(view, /^Add row$/).click());
+
+  it('writes its rows as one pattern, once each has a text', async () => {
+    const view = await mount();
+    await type(view, field(view), 'ka');
+    await add(view);
+    expect(texts(view)).toHaveLength(2);
+    expect(document.activeElement).toBe(texts(view)[1]);
+    await enter(view, field(view));
+    expect(runPattern).not.toHaveBeenCalled();
+    expect(button(view, /^Search$/).disabled).toBe(true);
+    await type(view, texts(view)[1], 'ba');
+    await enter(view, texts(view)[1]);
+    expect(lastRun()).toBe('w[form=/ka/i] w[form=/ba/i]');
+    await advanced(view);
+    expect(box(view).value).toBe('w[form=/ka/i] w[form=/ba/i]');
+    await view.unmount();
+  });
+
+  it('opens again from its address, and goes back to one row', async () => {
+    const first = await mount(
+      `/?${new URLSearchParams([
+        ['q', 's{ m[`Gloss (en)`="NEG"], !w[form=/a\\.b/i] }'],
+        ['text', 'NEG'],
+        ['match', 'exact'],
+        ['in', 'span:gloss'],
+        ['text', 'a.b'],
+        ['match', 'contains'],
+        ['in', 'words'],
+        ['join', 'without'],
+      ])}`,
+    );
+    await settle(first);
+    expect(texts(first).map((i) => i.value)).toEqual(['NEG', 'a.b']);
+    expect(first.container.textContent).toContain('in a sentence with no');
+    await first.step(() => removes(first)[0].click());
+    expect(texts(first).map((i) => i.value)).toEqual(['a.b']);
+    expect(removes(first)).toHaveLength(0);
+    expect(document.activeElement).toBe(button(first, /^Add row$/));
+    await enter(first, field(first));
+    expect(lastRun()).toBe('w[form=/a\\.b/i]');
+    expect(seen.url).toMatchObject({ text: 'a.b', match: 'contains', in: 'words' });
+    expect(seen.url.join).toBeUndefined();
+    await first.unmount();
+  });
+
+  it('opens in advanced search from an address whose rows are not whole', async () => {
+    const view = await mount(
+      `/?${new URLSearchParams({ q: 'w[form="ka"]', text: 'ka', match: 'exact', in: 'gone' })}`,
+    );
+    await settle(view);
+    expect(box(view).value).toBe('w[form="ka"]');
+    await view.unmount();
+  });
+
+  it('counts the values of each row under its place', async () => {
+    runPattern.mockResolvedValue(
+      values([counted(2, 'ka', 'ba')], [{ label: 'a.form' }, { label: 'b.form' }]),
+    );
+    const view = await mount();
+    await type(view, field(view), 'k');
+    await add(view);
+    await type(view, texts(view)[1], 'b');
+    await view.step(() => button(view, /^Frequencies$/).click());
+    await enter(view, field(view));
+    expect(lastRun()).toBe('w[form=/k/i]@a w[form=/b/i]@b count by a.form, b.form');
+    const heads = [...view.container.querySelectorAll('th')].map((th) => th.textContent);
+    expect(heads).toEqual([
+      expect.stringContaining('Words'),
+      expect.stringContaining('Words'),
+      expect.stringContaining('Count'),
+    ]);
     await view.unmount();
   });
 });
@@ -195,7 +285,11 @@ describe('simple and advanced search', () => {
     await next.step(() => seen.go('/?q=s%5B%5D'));
     await settle(next);
     expect(box(next).value).toBe('s[]');
-    await next.step(() => seen.go(`/?${new URLSearchParams({ q: 'w[form="ka"]', text: 'ka' })}`));
+    await next.step(() =>
+      seen.go(
+        `/?${new URLSearchParams({ q: 'w[form="ka"]', text: 'ka', match: 'exact', in: 'words' })}`,
+      ),
+    );
     await settle(next);
     expect(field(next).value).toBe('ka');
     expect(localStorage.getItem(STORED)).toBeNull();
@@ -323,7 +417,9 @@ describe('a search left and come back to', () => {
   });
 
   it('has the place and the match of the form too', async () => {
-    const view = await mount(address({ q: 'm[`Gloss (en)`="NEG"]', text: 'NEG' }));
+    const view = await mount(
+      address({ q: 'm[`Gloss (en)`="NEG"]', text: 'NEG', match: 'exact', in: 'span:gloss' }),
+    );
     await settle(view);
     expect(field(view).value).toBe('NEG');
     await enter(view, field(view));
@@ -340,7 +436,7 @@ describe('a search left and come back to', () => {
     await enter(view, box(view), { ctrlKey: true });
     expect(seen.url).toEqual({ q: 'm[]' });
     await view.unmount();
-    const back = await mount(address({ q: 'm[]', text: 'neg' }));
+    const back = await mount(address({ q: 'm[]', text: 'neg', match: 'contains', in: 'words' }));
     await settle(back);
     await simple(back);
     expect(field(back).value).toBe('');
