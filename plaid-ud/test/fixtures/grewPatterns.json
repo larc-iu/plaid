@@ -395,5 +395,9 @@
   "pattern { X [lemma<>\"été\"] }",
   "pattern { X -[\"obl:été\"]-> Y }",
   "pattern { X [upos]; X -[^\"obl:été\"]-> Y }",
-  "global { genre = * }"
+  "global { genre = * }",
+  "global { checked = * }",
+  "global { checked = \"true\" }",
+  "global { checked = re\"t\" }",
+  "global { checked <> \"x\" }"
 ]

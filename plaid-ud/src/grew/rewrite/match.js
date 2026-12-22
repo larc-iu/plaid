@@ -647,6 +647,8 @@ function checkMeta(item, g) {
   const actual = key.toLowerCase() === 'text' ? g.sentence.text : g.sentence.metadata?.[key];
   if (op === 'undefined') return actual === undefined;
   if (actual === undefined) return false;
+  // A comment with no value (`# checked`) is stored as true, which is no text.
+  if (typeof actual !== 'string') return op === '<>' || value.type === 'any';
   const hit = key.toLowerCase() === 'text' ? matchText(actual, value) : matchValue(actual, value);
   return op === '=' ? hit : !hit;
 }

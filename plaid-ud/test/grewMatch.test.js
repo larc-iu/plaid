@@ -284,3 +284,15 @@ test('the root word is the one with no head word, whatever the labels say', () =
   // An arc over a word that is labelled `root` and hangs from another.
   assert.equal(projective([3, 'dep'], [3, 'root'], [0, 'root']), true);
 });
+
+test('a comment with no value is there, and holds no text', () => {
+  const g = graphFromSentence(
+    new ConlluDocument({
+      raw: rawDocFromConllu('# checked\n1\ta\ta\tDET\t_\t_\t0\troot\t_\t_'),
+    }).sentences[0],
+  );
+  assert.equal(all(g, 'global { checked = * }').length, 1);
+  assert.equal(all(g, 'global { checked = "true" }').length, 0);
+  assert.equal(all(g, 'global { checked = re"t" }').length, 0);
+  assert.equal(all(g, 'global { checked <> "x" }').length, 1);
+});
