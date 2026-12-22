@@ -1123,8 +1123,9 @@ class Compiler {
     ];
   }
 
-  // "A dependency arc covers the root word of ?S" — the root word (dependent of
-  // the `root`-labelled relation) sits strictly between some arc's endpoints.
+  // "A dependency arc covers the root word of ?S": the root word (the one whose
+  // relation is stored as a loop, whatever its label) sits strictly between
+  // some arc's endpoints.
   rootCoverGroup() {
     const REL = this.layerId('relationLayer', 'Dependency');
     const rr = this.fresh('prr'),
@@ -1136,7 +1137,7 @@ class Compiler {
       ht = this.fresh('pt'),
       dt = this.fresh('pt');
     return [
-      ['relation', rr, { layer: REL, value: 'root', target: rl }],
+      ['relation', rr, { layer: REL, source: rl, target: rl }],
       ['covers', rl, rt],
       ['within', rt, '?S'],
       ['relation', e, { layer: REL, source: h, target: d }],

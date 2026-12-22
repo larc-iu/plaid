@@ -630,17 +630,16 @@ function hasCycle(g) {
 }
 
 // Projective as the search reads it (compile.js emitGlobalFlag): no two arcs of
-// the tree cross and none passes over the root word. A word with no head is
-// unfinished annotation, not a crossing.
+// the tree cross and none passes over the root word, the one the anchor heads
+// whatever its label. The anchor stands before every word, so such an arc
+// crosses the anchor's own. A word with no head is unfinished annotation, not a
+// crossing.
 export function isProjective(g) {
   const pos = (id) => g.nodes.get(id).pos;
-  const arcs = structureEdges(g).map((e) => [pos(e.src), pos(e.tgt)].sort((a, b) => a - b));
-  const roots = [...g.edges.values()].filter((e) => e.label === 'root').map((e) => pos(e.tgt));
-  return !arcs.some(
-    ([lo, hi]) =>
-      roots.some((r) => lo < r && r < hi) ||
-      arcs.some(([lo2, hi2]) => lo < lo2 && lo2 < hi && hi < hi2),
-  );
+  const arcs = [...g.edges.values()]
+    .filter((e) => !isEnhancedLabel(e.label))
+    .map((e) => [pos(e.src), pos(e.tgt)].sort((a, b) => a - b));
+  return !arcs.some(([lo, hi]) => arcs.some(([lo2, hi2]) => lo < lo2 && lo2 < hi && hi < hi2));
 }
 
 function checkMeta(item, g) {

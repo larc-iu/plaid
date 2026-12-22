@@ -264,3 +264,23 @@ test('what no rule may ask is refused, whether or not a sentence gets to it', ()
   refused('X -[^a]->> Y', 'dominates-label');
   refused('X -[obj|E:obj]->> Y', 'dominates-mixed');
 });
+
+test('the root word is the one with no head word, whatever the labels say', () => {
+  const projective = (...rows) =>
+    all(
+      graphFromSentence(
+        new ConlluDocument({
+          raw: rawDocFromConllu(
+            rows
+              .map(([h, rel], i) => `${i + 1}\tw${i}\tw${i}\tNOUN\t_\t_\t${h}\t${rel}\t_\t_`)
+              .join('\n'),
+          ),
+        }).sentences[0],
+      ),
+      'global { is_projective }',
+    ).length === 1;
+  // An arc over the root word, which is labelled `obj`.
+  assert.equal(projective([3, 'dep'], [0, 'obj'], [2, 'dep']), false);
+  // An arc over a word that is labelled `root` and hangs from another.
+  assert.equal(projective([3, 'dep'], [3, 'root'], [0, 'root']), true);
+});

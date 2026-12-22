@@ -265,6 +265,10 @@ test('is_not_projective: positive top-level crossing/root-cover or, no negation'
   const or = query.where.find((c) => c[0] === 'or');
   assert.ok(or && or.length - 1 === 2, 'an or of crossing + root-cover groups');
   assert.ok(!flat(query.where).some((c) => c[0] === 'related*'));
+  // The root is the relation stored as a loop, not the one labelled `root`.
+  const loops = clauses(query.where, 'relation').filter((c) => c[2].source === c[2].target);
+  assert.equal(loops.length, 1);
+  assert.equal(loops[0][2].value, undefined);
 });
 
 test('is_cyclic constant-folds to impossible; is_forest is fine', () => {

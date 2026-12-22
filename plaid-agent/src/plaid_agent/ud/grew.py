@@ -903,12 +903,13 @@ class _Compiler:
                 ['or', *_interleavings(h1t, d1t, h2t, d2t)[:4]]]
 
     def root_cover_group(self) -> List[Any]:
-        """A dependency arc covers the root word of ?S."""
+        """A dependency arc covers the root word of ?S, the one whose relation is
+        stored as a loop, whatever its label."""
         rel = self.layer_id('relation', 'Dependency')
         rr, rl, rt = self.fresh('prr'), self.fresh('prl'), self.fresh('prt')
         e, h, d = self.fresh('pe'), self.fresh('ph'), self.fresh('pd')
         ht, dt = self.fresh('pt'), self.fresh('pt')
-        return [['relation', rr, {'layer': rel, 'value': 'root', 'target': rl}],
+        return [['relation', rr, {'layer': rel, 'source': rl, 'target': rl}],
                 ['covers', rl, rt], ['within', rt, '?S'],
                 ['relation', e, {'layer': rel, 'source': h, 'target': d}],
                 ['covers', h, ht], ['covers', d, dt], ['within', ht, '?S'], ['within', dt, '?S'],
