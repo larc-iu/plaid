@@ -320,7 +320,7 @@ export const suggestions = {
           )
         : t('Linked {n, plural, one {# word} other {# words}}, unconfirmed.', { n: m });
     }
-    notifySuccess(said, t('Suggestions accepted'));
+    notifySuccess(said, t('Suggestions written'));
   },
 };
 

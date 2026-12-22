@@ -139,7 +139,7 @@ test('B15-01/02/03: the Auto-analyze dialog cancels cleanly, and Accept suggesti
   clearInterval(poll);
   const toasts = [...seenToasts];
   expect(
-    toasts.some((t) => /Suggestions accepted/.test(t) && /Linked 3 /.test(t)),
+    toasts.some((t) => /Suggestions written/.test(t) && /Linked 3 /.test(t)),
     JSON.stringify(toasts),
   ).toBe(true);
 });

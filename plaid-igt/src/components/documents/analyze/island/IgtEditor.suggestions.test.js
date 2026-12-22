@@ -337,7 +337,7 @@ describe('Accept suggestions', () => {
     ]);
     expect(notifySuccess).toHaveBeenCalledWith(
       'Linked 1 word or morpheme, unconfirmed.',
-      'Suggestions accepted',
+      'Suggestions written',
     );
     // Nothing left to accept.
     expect(acceptButton().disabled).toBe(true);
