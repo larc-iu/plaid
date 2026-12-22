@@ -14,10 +14,9 @@ const EDITOR_STYLE = {
   minHeight: 60,
 };
 
-/** The search pattern, its Run button, and what is wrong with it. `error` is
- * { message } and, for one in the pattern, { line, col, sourceLine }. */
-export const PatternBox = ({ value, onChange, onRun, busy, error }) => (
-  <div className="flex flex-col gap-2">
+/** The box a pattern is typed in, with its label. `onRun` is Ctrl/Cmd+Enter. */
+export const PatternField = ({ value, onChange, onRun }) => (
+  <>
     <label htmlFor="search-pattern" className="text-sm font-medium">
       {t('Pattern')}
     </label>
@@ -42,6 +41,14 @@ export const PatternBox = ({ value, onChange, onRun, busy, error }) => (
         style={EDITOR_STYLE}
       />
     </div>
+  </>
+);
+
+/** The search pattern, its Run button, and what is wrong with it. `error` is
+ * { message } and, for one in the pattern, { line, col, sourceLine }. */
+export const PatternBox = ({ value, onChange, onRun, busy, error }) => (
+  <div className="flex flex-col gap-2">
+    <PatternField value={value} onChange={onChange} onRun={onRun} />
     <div className="flex items-center gap-3">
       <Button onClick={onRun} disabled={busy || !value.trim()}>
         {busy ? t('Searching…') : t('Run pattern')}
@@ -52,7 +59,7 @@ export const PatternBox = ({ value, onChange, onRun, busy, error }) => (
   </div>
 );
 
-const PatternError = ({ error }) => (
+export const PatternError = ({ error }) => (
   <Notice tone="error" role="alert">
     <div className="flex min-w-0 flex-col gap-1">
       <p className="font-medium">
