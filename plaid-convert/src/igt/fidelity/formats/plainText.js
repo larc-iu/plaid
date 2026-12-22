@@ -344,7 +344,7 @@ export default {
     ),
     'alignment.mixedSpeakersInSentence': ruled(
       'A sentence whose segments differ in speaker gets no speaker prefix.',
-      'sentenceSegments.js phraseSpeakerFor: "a phrase that straddles a speaker change just gets no speaker rather than a wrong one". plainTextDoc.js uses it so a sentence gets a speaker prefix in exactly the cases it gets a FLEx phrase speaker.',
+      'sentenceSegments.js phraseSpeakerFor: "a phrase that straddles a speaker change just gets no speaker rather than a wrong one". plainTextDoc.js uses it.',
     ),
     'alignment.textAcrossLineBreak': inherent(
       "The file is laid out by sentence and word. The segment's line breaks and runs of spaces are not written.",

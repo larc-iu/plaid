@@ -56,7 +56,12 @@ import { userMetadata } from '../../ui/domain/textDirection.js';
 import { provState } from '../../client/provenance.js';
 import { xmlEscape } from './xml.js';
 import { isPictograph, isPunctOrSymbol } from '../../ui/domain/punctuationClasses.js';
-import { phraseTimingFor, phraseSpeakerFor } from '../domain/sentenceSegments.js';
+import {
+  containedIn,
+  phraseTimingFor,
+  sentenceSpeaker,
+  sentenceTiming,
+} from '../domain/sentenceSegments.js';
 
 // ---- lang resolution -------------------------------------------------------
 
@@ -381,10 +386,9 @@ function gapXml(indent, content, options, { atStart, atEnd, hasWords }) {
 // ---- time alignment --------------------------------------------------------
 // flextext can express alignment only at phrase granularity (begin/end-time-
 // offset attributes, FLEx's ELAN interop). We emit timings only where they are
-// truthful: a sentence gets offsets when exactly one alignment token matches
-// its extent (preferring an exact match, falling back to a unique containing
-// token). Anything else — partial overlaps, ambiguity — is skipped; we never
-// invent alignment. Times are stored in seconds (metadata.timeBegin/timeEnd);
+// truthful: a sentence gets the span of the alignment tokens inside it, else the
+// times of the one token that contains it. A partial overlap is skipped, since
+// alignment is never invented. Times are stored in seconds (metadata.timeBegin/timeEnd);
 // FLEx/ELAN expect integer milliseconds.
 
 function phraseXml(
@@ -553,7 +557,10 @@ export function interlinearTextXml(igtDoc, options, indent = '  ') {
   const lines = [`${indent}<interlinear-text>`];
   lines.push(...item(`${indent}  `, 'title', baselineLang(options), docData.name));
   lines.push(...metadataItems(`${indent}  `, docData.metadata, options));
-  const validAlignment = (igtDoc.alignmentTokens || []).filter(hasValidTimes);
+  const alignment = igtDoc.alignmentTokens || [];
+  const validAlignment = alignment.filter(hasValidTimes);
+  const insideOf = containedIn(alignment);
+  const validInside = containedIn(validAlignment);
   const mediaGuid = docData.mediaUrl ? docData.id : null;
   let anyTimed = false;
   lines.push(`${indent}  <paragraphs>`);
@@ -562,9 +569,13 @@ export function interlinearTextXml(igtDoc, options, indent = '  ') {
     lines.push(`${indent}    <paragraph>`, `${indent}      <phrases>`);
     for (const sentence of run) {
       segnum += 1;
-      const timing = validAlignment.length ? phraseTimingFor(sentence, validAlignment) : null;
+      // The span of the segments inside the sentence, else the times of the
+      // one segment that covers it.
+      const timing =
+        sentenceTiming(sentence, validAlignment, validInside(sentence)) ??
+        phraseTimingFor(sentence, validAlignment);
       if (timing) anyTimed = true;
-      const speaker = phraseSpeakerFor(sentence, igtDoc.alignmentTokens || []);
+      const speaker = sentenceSpeaker(sentence, alignment, insideOf(sentence));
       lines.push(
         ...phraseXml(
           `${indent}        `,

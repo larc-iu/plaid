@@ -260,6 +260,14 @@ describe('column guessing', () => {
   it('pads the positional mapping with Ignore past the last field', () => {
     expect(positionalMapping(4, ['gloss'])).toEqual([FORM, 'gloss', IGNORE, IGNORE]);
   });
+
+  it('reads a list of forms and glosses with no header as that, not as morph types (H-VOCAB-3)', () => {
+    const { rows } = parseTable('ana\tmother\nbo\thouse\nda\troot\n');
+    expect(guessColumns(rows, ['morphType', 'gloss', 'pos'], humanize).mapping).toEqual([
+      FORM,
+      'gloss',
+    ]);
+  });
 });
 
 describe('rowsToEntries', () => {
@@ -1124,7 +1132,7 @@ describe('header lines (polish 2026-10-02, H8-BULK)', () => {
     expect(columnsAt(rows, 1, FIELDS, humanize, { header: false })).toMatchObject({
       hasHeader: false,
       subHeader: false,
-      mapping: [FORM, 'morphType', 'gloss'],
+      mapping: [FORM, 'gloss', 'pos'],
     });
   });
 

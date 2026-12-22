@@ -77,6 +77,36 @@ describe('ExportRunner', () => {
     await view.unmount();
   });
 
+  it('exports ticked documents in number order by name, not in the order of the ticks (H-EXPORT-4)', async () => {
+    run.result = { filename: 'P.zip', blob: new Blob([]), warnings: [] };
+    let scope = null;
+    run.during = async (opts) => {
+      scope = opts.scope;
+    };
+    const documents = [
+      { id: 'd1', name: 'Text 1' },
+      { id: 'd10', name: 'Text 10' },
+      { id: 'd2', name: 'Text 2' },
+    ];
+    const view = await renderComponent(
+      <MemoryRouter>
+        <ExportRunner client={{}} project={PROJECT} documents={documents} />
+      </MemoryRouter>,
+    );
+    await view.step(async () =>
+      view.container.querySelectorAll('input[name="export-scope"]')[1].click(),
+    );
+    for (const name of ['Text 10', 'Text 1', 'Text 2']) {
+      const label = [...view.container.querySelectorAll('label')].find(
+        (l) => l.textContent.trim() === name,
+      );
+      await view.step(async () => label.querySelector('input').click());
+    }
+    await view.step(async () => exportButton(view.container).click());
+    expect(scope).toEqual({ type: 'documents', ids: ['d1', 'd2', 'd10'] });
+    await view.unmount();
+  });
+
   it('lists the warnings of a finished export on the page', async () => {
     run.result = { filename: 'D.zip', blob: new Blob([]), warnings: ['one', 'two'] };
     const view = await mount();

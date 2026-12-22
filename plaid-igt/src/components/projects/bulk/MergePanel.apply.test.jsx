@@ -321,3 +321,30 @@ describe('Merge entry detail', () => {
     await view.unmount();
   });
 });
+
+// H-VOCAB-6: the line of an unticked entry printed the id an Entry field holds.
+describe('the line of an unticked entry', () => {
+  it('names the entries an inline Entry field refers to', async () => {
+    const client = makeClient();
+    client.items = [
+      { id: 'c1', form: 'cat', metadata: { gloss: 'gato', seeAlso: ['d1'] } },
+      { id: 'd1', form: 'dog', metadata: {} },
+    ];
+    const read = client.vocabLayers.get;
+    client.vocabLayers.get = async (...args) => ({
+      ...(await read(...args)),
+      config: {
+        igt: {
+          fields: {
+            gloss: { inline: true },
+            seeAlso: { inline: true, type: 'item', many: true },
+          },
+        },
+      },
+    });
+    const view = await mount(client);
+    expect(document.body.textContent).toContain('gato · dog');
+    expect(document.body.textContent).not.toContain('d1');
+    await view.unmount();
+  });
+});

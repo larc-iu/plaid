@@ -75,6 +75,9 @@ export const ROW_KINDS = Object.freeze({
   MORPHEME_FIELD: 'morphemeField',
 });
 
+// The scope of the field each field line shows, as `fieldRoles` keys it.
+const ROW_SCOPES = { [ROW_KINDS.WORD_FIELD]: 'Word', [ROW_KINDS.MORPHEME_FIELD]: 'Morpheme' };
+
 /** Every line the project can show, in the Analyze tab's order. */
 const defaultRows = (layers) => [
   { kind: ROW_KINDS.WORDS },
@@ -143,7 +146,8 @@ export function latexLayout(options, layers) {
 }
 
 /**
- * What an export prints: the lines that are on, in order, the sentence
+ * What an export prints: the lines that are on, in order (a field's line
+ * marked `pos` when its stored role is part of speech), the sentence
  * fields that are on, in order, those of them whose stored role is
  * translation (`translationFields`, from the layers' `fieldRoles`), and
  * whether each chapter lists its metadata.
@@ -154,7 +158,13 @@ export function latexSelection(options, layers) {
   return {
     rows: rows
       .filter((r) => r.on)
-      .map(({ kind, name }) => (name == null ? { kind } : { kind, name })),
+      .map(({ kind, name }) => ({
+        kind,
+        ...(name == null ? {} : { name }),
+        ...(layers.fieldRoles?.[`${ROW_SCOPES[kind]}:${name}`] === ENTRY_ROLES.POS
+          ? { pos: true }
+          : {}),
+      })),
     sentFields,
     translationFields: sentFields.filter(
       (name) => layers.fieldRoles?.[`Sentence:${name}`] === SENTENCE_ROLES.TRANSLATION,
@@ -503,13 +513,18 @@ const hasValue = (cells) => cells.some((c) => texLine(c) !== '');
  * can come first and a field's line can sit anywhere. A line with nothing in
  * it in this sentence is left out, and so is the morpheme line when every
  * word in the sentence is its own single morpheme, which would only print the
- * words a second time.
+ * words a second time. `glossTags` (a Set) is given the small-caps
+ * abbreviations of every line but the parts of speech.
  */
-function glossLines(columns, selection, docDir, entries) {
+function glossLines(columns, selection, docDir, entries, glossTags) {
   const lines = [];
-  const add = (texts, render, pieces = null) => {
+  const add = (texts, render, pieces = null, pos = false) => {
     if (!hasValue(texts)) return;
-    lines.push(texts.map((t, i) => render(t, pieces?.[i], i)));
+    const line = texts.map((t, i) => render(t, pieces?.[i], i));
+    if (glossTags && !pos) {
+      for (const cell of line) for (const tag of smallCapsIn(cell)) glossTags.add(tag);
+    }
+    lines.push(line);
   };
   const morphemeLine =
     selection.rows.some((r) => r.kind === ROW_KINDS.MORPHEMES) &&
@@ -542,6 +557,8 @@ function glossLines(columns, selection, docDir, entries) {
       add(
         columns.map((c) => c.wordLines[i]),
         glossCell('PlaidWordField', docDir),
+        null,
+        row.pos,
       );
     } else if (row.kind === ROW_KINDS.MORPHEMES) {
       if (morphemeLine) {
@@ -566,6 +583,7 @@ function glossLines(columns, selection, docDir, entries) {
         columns.map((c) => c.morphLines[i]),
         glossCell('PlaidMorphemeField', docDir),
         columns.map((c) => c.morphPieces[i]),
+        row.pos,
       );
     }
   }
@@ -581,10 +599,10 @@ function glossLines(columns, selection, docDir, entries) {
 export function formatExample(
   sentence,
   selection,
-  { docDir = 'ltr', speaker = null, entries = null, links = [] } = {},
+  { docDir = 'ltr', speaker = null, entries = null, links = [], glossTags = null } = {},
 ) {
   const columns = sentenceColumns(sentence, selection);
-  const lines = glossLines(columns, selection, docDir, entries);
+  const lines = glossLines(columns, selection, docDir, entries, glossTags);
   const translated = translationFieldOf(selection.translationFields, sentence.annotations);
   const others = selection.sentFields
     .filter((name) => name !== translated)
@@ -632,9 +650,10 @@ const RUNNING_HEAD_CHARS = 45;
  * (when the preset includes them), and its sentences as examples numbered
  * from 1. `entries` (chapterEntryIds, the ids of the entries the vocabulary
  * chapter lists) makes each word and morpheme linked to one of them a link to
- * it in the PDF. Returns the file's text.
+ * it in the PDF. `glossTags` (a Set) is given the small-caps abbreviations
+ * of its lines, the parts of speech left out. Returns the file's text.
  */
-export function formatChapter(igtDoc, selection, { entries = null } = {}) {
+export function formatChapter(igtDoc, selection, { entries = null, glossTags = null } = {}) {
   const docData = igtDoc.document || {};
   const docDir = igtDoc.textDirection === RTL ? RTL : 'ltr';
   const name = texLine(docData.name ?? '');
@@ -674,7 +693,10 @@ export function formatChapter(igtDoc, selection, { entries = null } = {}) {
         return { out, label: l.label, n: numberOf.get(out ? l.target : l.source) };
       })
       .filter((l) => l.n);
-    out.push(formatExample(sentence, selection, { docDir, speaker, entries, links: mine }), '');
+    out.push(
+      formatExample(sentence, selection, { docDir, speaker, entries, links: mine, glossTags }),
+      '',
+    );
   }
   if (docDir === RTL) out.push('\\end{PlaidRightToLeft}', '');
   return `${out.join('\n')}\n`;
@@ -981,12 +1003,15 @@ const tagsetDescriptions = (projectConfig) => {
 /**
  * The abbreviations chapter: each small-caps abbreviation the texts use, with
  * what the project's tagsets say it means, else what the Leipzig Glossing
- * Rules say, else nothing for the author to fill in.
+ * Rules say, else nothing for the author to fill in. A tag that is not in
+ * `glossTags` is used as a part of speech alone, which the Leipzig rules say
+ * nothing about (N is a noun there, not a neuter).
  */
-export function formatAbbreviations(tags, projectConfig) {
+export function formatAbbreviations(tags, projectConfig, glossTags = new Set(tags)) {
   const described = tagsetDescriptions(projectConfig);
   const rows = [...new Set(tags)].sort(byFolded).map((tag) => {
-    const meaning = described.get(tag) ?? LEIPZIG[tag.toUpperCase()] ?? '';
+    const meaning =
+      described.get(tag) ?? (glossTags.has(tag) ? LEIPZIG[tag.toUpperCase()] : null) ?? '';
     return `\\PlaidAbbreviation{\\textsc{${tag}}}{${texEscape(texLine(meaning))}}`;
   });
   return [
@@ -1660,10 +1685,16 @@ const formatReadme = ({ title, chapterCount, vocabulary = false }) =>
  * The whole bundle from each text's chapter source.
  *
  * texts: [{ name, tex }] in book order. vocabulary: the vocabulary
- * chapters' source (formatVocabulary), or null. Returns [{ path, data }] for
- * assembleZip.
+ * chapters' source (formatVocabulary), or null. glossTags: what formatChapter
+ * gathered over the texts. Returns [{ path, data }] for assembleZip.
  */
-export function buildLatexBook({ title, texts, projectConfig, vocabulary = null }) {
+export function buildLatexBook({
+  title,
+  texts,
+  projectConfig,
+  vocabulary = null,
+  glossTags = null,
+}) {
   const chapters = texts.map((t, i) => chapterFileName(i, texts.length, t.name));
   const scripts = scriptCollector();
   const tags = [];
@@ -1671,7 +1702,9 @@ export function buildLatexBook({ title, texts, projectConfig, vocabulary = null 
     scripts.add(t.tex);
     tags.push(...smallCapsIn(t.tex));
   }
-  if (vocabulary) tags.push(...smallCapsIn(vocabulary));
+  // The vocabulary's small caps are all glosses.
+  const vocabularyTags = vocabulary ? smallCapsIn(vocabulary) : [];
+  tags.push(...vocabularyTags);
   scripts.add(title);
   if (vocabulary) scripts.add(vocabulary);
   return [
@@ -1679,7 +1712,14 @@ export function buildLatexBook({ title, texts, projectConfig, vocabulary = null 
       path: 'main.tex',
       data: formatMain({ title, chapters, scripts: scripts.scripts(), vocabulary: !!vocabulary }),
     },
-    { path: 'abbreviations.tex', data: formatAbbreviations(tags, projectConfig) },
+    {
+      path: 'abbreviations.tex',
+      data: formatAbbreviations(
+        tags,
+        projectConfig,
+        glossTags ? new Set([...glossTags, ...vocabularyTags]) : undefined,
+      ),
+    },
     ...texts.map((t, i) => ({ path: `texts/${chapters[i]}.tex`, data: t.tex })),
     { path: 'latexmkrc', data: LATEXMKRC },
     ...(vocabulary ? [{ path: 'vocabulary.tex', data: vocabulary }] : []),

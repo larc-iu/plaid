@@ -9,6 +9,7 @@
 import { compareText, textIncludes } from '@ui/domain/collation';
 
 import { morphTypeLabel } from './affixMarkers.js';
+import { fieldsForItem } from './vocabDictionary.js';
 
 /** The `field` meaning "every column". Not the empty string: a Select item
  * may not carry one, and this is what the field picker shows as "All fields". */
@@ -23,9 +24,16 @@ export const fieldText = (item, field) => {
   return String((field === 'morphType' ? morphTypeLabel(v) : v) ?? '');
 };
 
-/** Whether an entry has nothing in `field`. Never true of the form. */
-export const fieldEmpty = (item, field) =>
-  field !== 'form' && String(item.metadata?.[field] ?? '').trim() === '';
+/**
+ * Whether an entry has nothing in `field`. Never true of the form, nor of a
+ * field the entry's own form does not offer (a Headword only field on a sense,
+ * fieldsForItem), read from `fields`, the vocabulary's field list.
+ */
+export const fieldEmpty = (item, field, fields = []) => {
+  if (field === 'form' || String(item.metadata?.[field] ?? '').trim() !== '') return false;
+  const declared = fields.filter((f) => f.name === field);
+  return fieldsForItem(declared, item).length === declared.length;
+};
 
 /**
  * The entries that match. `query` is matched case-insensitively as a

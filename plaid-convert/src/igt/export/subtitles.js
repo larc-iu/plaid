@@ -16,6 +16,7 @@
 //
 // WHAT IS LEFT OUT, and counted: a segment with no time, one whose time is
 // no length once written to the millisecond, and one with no text to show.
+// A document with no segments at all is written empty, with a warning.
 // Overlapping cues are written as they are: both formats allow them, and
 // that is how two people talking at once are shown.
 //
@@ -133,6 +134,9 @@ function subtitleCues(igtDoc, options = {}, context = {}) {
   cues.sort((a, b) => a.beginMs - b.beginMs || a.endMs - b.endMs || a.at - b.at);
 
   if (onWarning) {
+    if (!(igtDoc.alignmentTokens || []).length) {
+      onWarning(message('The document has no segments. Its subtitle file is empty.'));
+    }
     if (untimed) {
       onWarning(
         message(

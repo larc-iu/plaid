@@ -973,3 +973,36 @@ describe('analysisStatus', () => {
     expect(statusOf(doc)[0].morphemes).toBe('guessByStatisticalAnalysis');
   });
 });
+
+describe('the segments of a phrase (H-EXPORT-1)', () => {
+  const phraseOf = (alignmentTokens) => {
+    const doc = makeFixtureDoc({ mediaUrl: '/media/x.wav', alignmentTokens });
+    return buildFlextextDocument([doc], FLEXTEXT_OPTIONS);
+  };
+
+  it('gives a sentence of two segments the span from the first to the last, and their speaker', () => {
+    const xml = phraseOf([
+      makeAlignmentToken('a', 0, 6, 1, 2.5, 'Ana'),
+      makeAlignmentToken('b', 7, 14, 3, 4, 'Ana'),
+    ]);
+    expect(xml).toContain('begin-time-offset="1000"');
+    expect(xml).toContain('end-time-offset="4000"');
+    expect(xml).toContain('speaker="Ana"');
+    expect(xml).toContain('<media-files>');
+  });
+
+  it('gives no speaker where the segments disagree', () => {
+    const xml = phraseOf([
+      makeAlignmentToken('a', 0, 6, 1, 2.5, 'Ana'),
+      makeAlignmentToken('b', 7, 14, 3, 4, 'Bo'),
+    ]);
+    expect(xml).toContain('end-time-offset="4000"');
+    expect(xml).not.toContain('speaker=');
+  });
+
+  it('still takes a segment wider than the sentence', () => {
+    const xml = phraseOf([makeAlignmentToken('a', 0, 30, 1, 2, 'Ana')]);
+    expect(xml).toContain('begin-time-offset="1000"');
+    expect(xml).toContain('speaker="Ana"');
+  });
+});

@@ -7,6 +7,7 @@ import { Notice } from '@ui/components/shared/Notice.jsx';
 import { notifySuccess, notifyWarning, humanizeError } from '@/utils/feedback';
 import { readExportPresets, EXPORT_FORMATS, exportFormat } from '@/export/presets';
 import { runExport, ExportCancelled } from '@/export/runExport';
+import { byFolded } from '@/view/order';
 import { saveBlob } from '@ui/lib/download.js';
 import { ScopeStep } from './ScopeStep.jsx';
 import { FlexImportSteps } from './FlexImportSteps.jsx';
@@ -95,7 +96,14 @@ export const ExportRunner = ({
       scope === 'document'
         ? { type: 'document', id: defaultScope.id }
         : scope === 'documents'
-          ? { type: 'documents', ids: [...selectedDocIds] }
+          ? {
+              type: 'documents',
+              // In the order a whole project is exported in (writeExport.js).
+              ids: (docList || [])
+                .filter((d) => selectedDocIds.has(d.id))
+                .sort((a, b) => byFolded(a.name, b.name))
+                .map((d) => d.id),
+            }
           : { type: 'project' };
     setRunning(true);
     setOutcome(null);

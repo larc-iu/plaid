@@ -87,4 +87,15 @@ describe('serializeVocabTsv — a dictionary', () => {
       '',
     ]);
   });
+
+  it('names a referenced entry that is not among the rows (H-VOCAB-4)', () => {
+    const out = serializeVocabTsv({
+      items: items.slice(2),
+      allItems: items,
+      fieldNames: ['variantOf'],
+      numbers,
+      refFields: ['variantOf'],
+    });
+    expect(out).toBe('Form\tvariantOf\nrun\ta 1\n');
+  });
 });

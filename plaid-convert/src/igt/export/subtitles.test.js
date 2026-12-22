@@ -220,3 +220,15 @@ describe('buildSubtitles', () => {
     );
   });
 });
+
+describe('a document with no segments (H-EXPORT-7)', () => {
+  it('is an empty file, and a warning says so', () => {
+    for (const format of ['srt', 'vtt']) {
+      const { warnings, context } = warned();
+      buildSubtitles(doc([]), format, {}, context);
+      expect(english(warnings)).toEqual([
+        'The document has no segments. Its subtitle file is empty.',
+      ]);
+    }
+  });
+});

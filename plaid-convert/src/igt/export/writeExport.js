@@ -61,6 +61,7 @@ import { buildItemNumbers, exampleKey } from '../domain/vocabDictionary.js';
 import { buildEafDocument, placeholderTimesWarning } from './elan.js';
 import { buildTextGrid } from './textgrid.js';
 import { buildSubtitles } from './subtitles.js';
+import { byFolded } from '../view/order.js';
 import { serializeVocabTsv } from './vocabTsv.js';
 import { buildCldfDataset } from './cldf.js';
 import {
@@ -118,9 +119,10 @@ const DOCUMENT_WRITERS = {
   // A CLDF dataset is assembled from every document at once, so the
   // per-document loop only collects them.
   cldf: () => null,
-  latex: (view, { preset, layers, latexEntries }) =>
+  latex: (view, { preset, layers, latexEntries, latexGlossTags }) =>
     formatChapter(view, latexSelection(preset.options || {}, layers), {
       entries: latexEntries,
+      glossTags: latexGlossTags,
     }),
   'plaid-igt-json': (view, { mediaFile, comments, onWarning }) =>
     toJson(serializeDocumentNative(view, { mediaFile, comments, onWarning })),
@@ -343,7 +345,11 @@ export async function writeExport(
   else {
     const listed = await source.listDocuments();
     docNameById = new Map(listed.map((d) => [d.id, d.name]));
-    docIds = listed.map((d) => d.id);
+    // Core lists them in plain string order, "Text 10" before "Text 2". Every
+    // export a person reads goes in number order, and the archive, which only
+    // a program reads, stays as listed.
+    const inOrder = format.archive ? listed : [...listed].sort((a, b) => byFolded(a.name, b.name));
+    docIds = inOrder.map((d) => d.id);
   }
   const docLabel = async (id) => {
     if (!docNameById) {
@@ -489,6 +495,8 @@ export async function writeExport(
   const docFiles = [];
   // FLEx: the morphemes it will read as stems for want of a type (H5-7).
   let untypedMorphs = 0;
+  // LaTeX: the abbreviations the texts use other than as a part of speech.
+  const latexGlossTags = new Set();
   // ELAN: the documents with no time, given placeholder times, warned of once.
   let placeholderDocs = 0;
   // A run left early (a cancel, a throw) starts no further reads: the
@@ -602,6 +610,7 @@ export async function writeExport(
           preset,
           layers,
           latexEntries,
+          latexGlossTags,
           mediaFile,
           comments: docComments,
           onWarning,
@@ -758,6 +767,7 @@ export async function writeExport(
               : project.name || 'Texts', // i18n-ignore: the title inside the exported book
           texts: docFiles.map((f) => ({ name: f.docName, tex: f.data })),
           projectConfig: project.config,
+          glossTags: latexGlossTags,
           vocabulary: wantVocabChapter
             ? formatVocabulary({
                 vocabularies: vocabs,

@@ -192,6 +192,27 @@ describe('runExport', () => {
     expect(progress.at(-1)).toEqual({ done: 2, total: 2, name: null, writing: true });
   });
 
+  it('puts a whole project in number order by name, whatever order it is listed in (H-EXPORT-4)', async () => {
+    const names = ['Text 1', 'Text 10', 'Text 2', 'Zebra', 'apple'];
+    const docs = names.map((name, i) => rawDoc(`d${i}`, name, 'hi'));
+    const read = async (preset) => {
+      const client = stubClient({ docs });
+      await runExport({ client, project: PROJECT, preset, scope: { type: 'project' } });
+      return client.calls
+        .filter(([call]) => call === 'documents.get')
+        .map(([, id]) => names[Number(id.slice(1))]);
+    };
+    expect(await read(newPreset('latex', discoverExportLayers(PROJECT)))).toEqual([
+      'apple',
+      'Text 1',
+      'Text 2',
+      'Text 10',
+      'Zebra',
+    ]);
+    // The archive is a data file, and keeps core's own order.
+    expect(await read(newPreset('plaid-igt-json', discoverExportLayers(PROJECT)))).toEqual(names);
+  });
+
   it('exports a single document as a bare file without listing', async () => {
     const docs = [rawDoc('d1', 'Solo Doc', 'hi')];
     const client = stubClient({ docs });
@@ -1618,6 +1639,33 @@ describe('runExport — elan .eaf', () => {
 
 describe('runExport: LaTeX book', () => {
   const latexPreset = () => newPreset('latex', discoverExportLayers(PROJECT), 'l');
+
+  // H-EXPORT-3: what the word field holding the part of speech is told by is
+  // the lexicon field it is paired with, not its name.
+  it('explains no part of speech from the Leipzig rules in the abbreviations', async () => {
+    const scoped = (scope, name, lexiconField) => ({
+      id: `sl-${name}`,
+      name,
+      config: { plaid: {}, igt: { scope, lexiconField } },
+    });
+    const doc = rawDoc('d1', 'Alpha', 'kai');
+    const layers = [scoped('Word', 'Wortart', 'pos'), scoped('Word', 'Gloss', 'gloss')];
+    const project = structuredClone(PROJECT);
+    project.textLayers[0].tokenLayers[0].spanLayers = layers;
+    doc.textLayers[0].tokenLayers[0].spanLayers = layers.map((l, i) => ({
+      ...l,
+      spans: [{ id: `s${i}`, tokens: ['d1-w0'], value: ['N', 'PL'][i], metadata: {} }],
+    }));
+    const { blob } = await runExport({
+      client: stubClient({ docs: [doc] }),
+      project,
+      preset: newPreset('latex', discoverExportLayers(project), 'l'),
+      scope: { type: 'project' },
+    });
+    const tex = new TextDecoder().decode((await unzipBlob(blob))['abbreviations.tex']);
+    expect(tex).toContain('\\textsc{n}}{}');
+    expect(tex).toContain('\\textsc{pl}}{plural}');
+  });
   const text = (entries, path) => new TextDecoder().decode(entries[path]);
 
   it('zips a book with a chapter per document, read in the order of the run', async () => {
