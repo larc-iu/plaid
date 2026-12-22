@@ -93,7 +93,9 @@
                           "a neighbour" [[:precedes '?ta '?tb]]
                           "a second container" [[:within '?s '?p]]
                           "a span over both" [[:covers '?a '?tb]]
-                          "a part with no regex" [[:token '?tc {:layer "m"}] [:within '?tc '?s]]}]
+                          "a part with no regex" [[:token '?tc {:layer "m"}] [:within '?tc '?s]]
+                          "a later sentence" [[:token '?s2 {:layer "s"}] [:precedes* '?s '?s2]]
+                          "a gloss elsewhere in the document" [[:token '?s {:doc {:var '?d}}] [:span '?z {:doc {:var '?d}}]]}]
         (is (nil? (lead/regex-parts (concat where more))) why)))
     (is (nil? (lead/regex-parts (concat (rx '?a '?ta) [sentence [:within '?ta '?s]]))) "one part")))
 

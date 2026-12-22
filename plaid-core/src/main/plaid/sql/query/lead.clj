@@ -124,7 +124,10 @@
 
   Any other condition on a part (an exact value, a document, a relation, a
   neighbour) may be the better place to start from, so then there is no order.
-  A condition on the container, or a `not`, is no matter."
+  Nor is there one where the pattern binds anything but the parts, their
+  container and the spans over it: every later sentence, say, would be read
+  before the second part, once for each (6 s against 0.2 s). A condition on the
+  container, or a `not`, is no matter."
   [clauses]
   (let [positive (remove #(= :not (first %)) clauses)
         contained (filter #(containment (first %)) positive)
@@ -148,12 +151,19 @@
                      (:within :first-in :last-in) true
                      :precedes* (and (token? a) (token? b))
                      false))
+        known? (into (conj of-parts container)
+                     (keep (fn [[head a b]] (when (and (= :covers head) (= container b)) a)))
+                     positive)
+        binds-more? (fn [[head & args]]
+                      (and (not (contains? clauses/layer-clauses head))
+                           (not-every? known? (filter clauses/var? args))))
         mentions? (fn [clause] (some of-parts (tree-seq coll? seq clause)))
         with-regex (into #{} (keep (fn [[head a b]] (when (and (= :span head) (regex? (:value b))) a))) positive)]
     (when (and (next tokens) (empty? others) (not (token? container))
                (= (count covers) (count span?))
                (every? (fn [t] (some (comp with-regex second) (spans t))) tokens)
-               (every? #(or (not (mentions? %)) (allowed? %)) positive))
+               (every? #(or (not (mentions? %)) (allowed? %)) positive)
+               (not-any? binds-more? positive))
       (mapv (fn [t] (into [t] (map second) (spans t))) tokens))))
 
 (def ^:private few
