@@ -11,7 +11,7 @@
 // where Grew's is arbitrary.
 
 import { GrewUnsupportedError } from '../errors.js';
-import { getFeat, liveNodes, liveWords, structureEdges, sortedEdges } from './graph.js';
+import { getFeat, liveNodes, structureEdges, sortedEdges } from './graph.js';
 import { splitLabel, isEnhancedLabel, bareLabel } from '../edgeLabel.js';
 import { localMatches } from '../userRegex.js';
 import { t } from '../../../../plaid-ui/src/lib/i18n.js';
@@ -626,21 +626,18 @@ function hasCycle(g) {
   return false;
 }
 
-// Every node strictly between an edge's endpoints is dominated by its head.
+// Projective as the search reads it (compile.js emitGlobalFlag): no two arcs of
+// the tree cross and none passes over the root word. A word with no head is
+// unfinished annotation, not a crossing.
 export function isProjective(g) {
-  const live = liveWords(g);
-  for (const e of structureEdges(g)) {
-    const h = g.nodes.get(e.src);
-    const d = g.nodes.get(e.tgt);
-    if (!h || !d || h.deleted || d.deleted) continue;
-    const lo = Math.min(h.pos, d.pos);
-    const hi = Math.max(h.pos, d.pos);
-    const below = descendants(g, h.id);
-    for (const n of live) {
-      if (n.pos > lo && n.pos < hi && n.id !== h.id && !below.has(n.id)) return false;
-    }
-  }
-  return true;
+  const pos = (id) => g.nodes.get(id).pos;
+  const arcs = structureEdges(g).map((e) => [pos(e.src), pos(e.tgt)].sort((a, b) => a - b));
+  const roots = [...g.edges.values()].filter((e) => e.label === 'root').map((e) => pos(e.tgt));
+  return !arcs.some(
+    ([lo, hi]) =>
+      roots.some((r) => lo < r && r < hi) ||
+      arcs.some(([lo2, hi2]) => lo < lo2 && lo2 < hi && hi < hi2),
+  );
 }
 
 function checkMeta(item, g) {

@@ -31,6 +31,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { askFill, NoAnswer, useFillAssistants } from '@ui/components/assistant/fill.js';
+import { useRememberedChoice } from '@ui/components/assistant/rememberedChoice.js';
 import { language } from '@ui/lib/i18n.js';
 import { IGT_ASSISTANT } from '../assistant/adapter.js';
 import {
@@ -61,6 +62,7 @@ export const NO_ASSISTANT = '';
 export const TOO_MANY = 'too-many-tiers';
 
 /**
+ * @param userId  the person, whose pick in the assistant's panel the menu starts on
  * @param state  `() => ({files, summary, settings, chosen, by, counts})`,
  *   the import as it stands
  * @param apply  puts `{chosen, by}` in place of the settings
@@ -74,6 +76,7 @@ export const TOO_MANY = 'too-many-tiers';
  */
 export function useElanAssistant({
   client,
+  userId,
   projectId,
   state,
   apply,
@@ -82,14 +85,26 @@ export function useElanAssistant({
   afresh,
   idle = true,
 }) {
-  const { assistants, looking } = useFillAssistants(client, projectId, IGT_ASSISTANT.app);
-  // The assistant chosen, null for the first one online, NO_ASSISTANT for none.
-  // One chosen that has gone offline is none, never another in its place.
+  const app = IGT_ASSISTANT.app;
+  const { assistants: found, looking } = useFillAssistants(client, projectId, app);
+  // The one the person picked in the assistant's panel, null for none, taken
+  // once, so a pick made there during an import never changes who answers here.
+  // No assistant is offered until it is known, so none reads the files in its
+  // place.
+  const [picked, setPicked] = useState(undefined);
+  const several = found.length > 1;
+  const { settling, kept } = useRememberedChoice(
+    { client, userId, app, projectId },
+    several && picked === undefined,
+  );
+  if (several && picked === undefined && !settling) setPicked(kept);
+  const assistants = settling ? [] : found;
+  const online = (id) => assistants.find((s) => s.serviceId === id) ?? null;
+  // The assistant chosen here, null for the one picked in the panel or else the
+  // first one online, NO_ASSISTANT for none. One chosen that has gone offline is
+  // none, never another in its place.
   const [chosen, setChosen] = useState(null);
-  const service =
-    chosen == null
-      ? (assistants[0] ?? null)
-      : (assistants.find((s) => s.serviceId === chosen) ?? null);
+  const service = chosen == null ? (online(picked) ?? assistants[0] ?? null) : online(chosen);
   // The chat, oldest first, each entry plain data made once: {by: 'person',
   // text}, {by: 'assistant', say, sayAgain, asks, set, kept, noChoice,
   // unknown, left, lost, why, noSentences}, `sayAgain` the words of its

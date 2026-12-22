@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { assistantsAmong } from './useAssistantAvailable.js';
 import { onAssistantGone, serviceCache } from './jobs.js';
-import { readChoice, remembered, rememberedAt, saveChoice } from './rememberedChoice.js';
+import { saveChoice, useRememberedChoice } from './rememberedChoice.js';
 import { discoverServices } from '../../lib/discoverServices.js';
 import { humanizeError } from '../../lib/errors.js';
 import { notifyError } from '../../lib/notify.js';
@@ -31,7 +31,6 @@ export const useAssistantChoice = ({ client, userId, projectId, app, meta }) => 
   const [services, setServices] = useState([]);
   const [discovering, setDiscovering] = useState(true);
   const [standIn, setStandIn] = useState(null); // {convId, serviceId}
-  const [, redraw] = useReducer((n) => n + 1, 0);
 
   const discover = useCallback(async () => {
     try {
@@ -84,31 +83,17 @@ export const useAssistantChoice = ({ client, userId, projectId, app, meta }) => 
   // one to choose between. No assistant is offered until it is known, so a
   // message never goes to another one in that moment.
   const several = assistants.length > 1;
-  const at = rememberedAt({ userId, app, projectId });
-  const settling = several && !pinned && !remembered.has(at);
-  useEffect(() => {
-    if (!settling) return undefined;
-    let alive = true;
-    readChoice({ client, userId, app, projectId })
-      .catch((e) => {
-        console.error('[Assistant] could not read the remembered assistant', e);
-        return null;
-      })
-      .then((serviceId) => {
-        if (!remembered.has(at)) remembered.set(at, serviceId);
-        if (alive) redraw();
-      });
-    return () => {
-      alive = false;
-    };
-  }, [settling, at, client, userId, app, projectId]);
+  const { settling, kept, keep } = useRememberedChoice(
+    { client, userId, app, projectId },
+    several && !pinned,
+  );
 
   const online = (id) => assistants.find((s) => s.serviceId === id);
   const service = settling
     ? null
     : (pinned ??
       (standIn && standIn.convId === meta?.id ? online(standIn.serviceId) : null) ??
-      online(remembered.get(at)) ??
+      online(kept) ??
       assistants[0] ??
       null);
 
@@ -117,8 +102,7 @@ export const useAssistantChoice = ({ client, userId, projectId, app, meta }) => 
       setStandIn({ convId: meta.id, serviceId });
       return;
     }
-    remembered.set(at, serviceId);
-    redraw();
+    keep(serviceId);
     if (!userId) return;
     saveChoice({ client, userId, app, projectId }, serviceId).catch((e) =>
       notifyError(humanizeError(e), t('Failed to save the choice of assistant')),

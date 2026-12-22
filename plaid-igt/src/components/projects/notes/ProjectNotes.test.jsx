@@ -113,9 +113,8 @@ describe('the Grammar notes tab', () => {
 
   it('lists a checked claim as checked without counting its searches', async () => {
     const [claim] = note().claims;
-    const checked = checkOf(claim, () => ({ state: 'ok', total: 9 }), 'ann');
+    const checked = checkOf(claim, 'ann');
     const view = await mount(note({ claims: [{ ...claim, checked }] }));
-    // Both counts are 3 now.
     expect(view.container.querySelector('[data-checked]')).not.toBeNull();
     expect(view.container.querySelector('[data-changed]')).toBeNull();
     countPattern.mockClear();

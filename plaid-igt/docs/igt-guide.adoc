@@ -2429,6 +2429,8 @@ Where a tier assigned to **Sentences** lies under another tier assigned to **Sen
 A file whose sentence tier holds only empty annotations becomes a document with no sentences, and the card names it.
 
 When an assistant is online for the project, **Files** has a choice of assistant, with **None**.
+It starts on the assistant you picked for this project in the assistant panel, when that one is in the list, and otherwise on the first.
+A choice made here is for this import alone.
 A project made a moment ago has no assistant at first. While none is found, **Files** says "No assistant on this project yet." beside **Next**, which is never held back. One found after **Next** reads the files in the **Assistant** box beside the screen, as a reply does, with no waiting view.
 With an assistant chosen, **Next** shows a waiting view while the assistant reads the files: the number of files, the line "The assistant is inspecting your files and assigning each tier to a destination in Plaid. You will review its assignments next.", how far its turn is, and **Stop**, which ends the read and sets nothing.
 Each **Next** with an assistant chosen and there starts afresh, after **Back** too, with the same files or others: the box is emptied, each setting the assistant made is dropped, and the assistant reads the files again. A setting you made stays while its tier is in the files.

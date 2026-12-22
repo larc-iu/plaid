@@ -8,20 +8,19 @@ const claim = {
   searches: [search(1, 'a'), search(2, 'b')],
   examples: [],
 };
-const countFor = (pattern) => (pattern === 'a' ? { state: 'ok', total: 27 } : { state: 'loading' });
-const checked = { ...claim, checked: checkOf(claim, countFor, 'ann') };
+const checked = { ...claim, checked: checkOf(claim, 'ann') };
 const [a, b] = checked.searches;
 const changesAfter = (edit) => reviewOf({ ...checked, ...edit }).changes;
 
 describe('the check of a claim', () => {
-  it('keeps who, when, the text, and each search with its count where it is known', () => {
+  it('keeps who, when, the text, and each search with no count', () => {
     expect(checked.checked).toEqual({
       by: 'ann',
       at: expect.any(String),
       snapshot: {
         claim: 'A.',
         searches: [
-          { id: 's1', handle: 'q1', role: 'evidence', pattern: 'a', count: 27 },
+          { id: 's1', handle: 'q1', role: 'evidence', pattern: 'a' },
           { id: 's2', handle: 'q2', role: 'evidence', pattern: 'b' },
         ],
       },
