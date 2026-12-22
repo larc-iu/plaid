@@ -955,19 +955,22 @@ class _Compiler:
         if op == 'undefined':
             self.where.append(['not', ['token', '?S', {'metadata': {key: {'regex': '^'}}}]])
             return
+        # A comment with no value is stored as true, which is no text, and a
+        # regex is matched against it as the text `1`. So `<>`, which holds of it
+        # whatever is named, asks for the key and then for none of the values.
         if op == '<>':
-            inner = {'regex': not_exactly_regex(self.lit_value(value))}
-        else:
-            inner = self.value_constraint(value)
-            if inner is None:
-                # `key = *` asks that the sentence has the key, whatever it holds.
-                inner = {'regex': '^'}
+            named = {'literal': self.lit_value(value)}
+            self.where.append(['token', '?S', {'metadata': {key: {'regex': '^'}}}])
+            self.where.append(['not', ['token', '?S', {'metadata': {key: named}}]])
+            return
+        inner = self.value_constraint(value)
+        if inner is None:
+            # `key = *` asks that the sentence has the key, whatever it holds.
+            inner = {'regex': '^'}
         # A bare value beginning with `?` reads as a variable, which the engine
         # refuses, so a value or a list of them goes as a literal.
         spec = {'literal': inner} if isinstance(inner, (str, list)) else inner
         self.where.append(['token', '?S', {'metadata': {key: spec}}])
-        # A comment with no value is stored as true, which is no text, and a
-        # regex is matched against it as the text `1`.
         if value['type'] == 'regex':
             self.where.append(['not', ['token', '?S', {'metadata': {key: True}}]])
 

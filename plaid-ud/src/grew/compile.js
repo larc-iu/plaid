@@ -1100,16 +1100,20 @@ class Compiler {
       this.where.push(['not', ['token', '?S', { metadata: { [key]: ANY_METADATA } }]]);
       return;
     }
-    const inner =
-      op === '<>'
-        ? { regex: notExactlyRegex(this.litValue(value)) }
-        : (this.valueConstraint(value, this.topCtx()) ?? ANY_METADATA);
+    // A comment with no value (`# checked`) is stored as true, which is no text,
+    // and a regex is matched against it as the text `1`. So `<>`, which holds of
+    // it whatever is named, asks for the key and then for none of the values.
+    if (op === '<>') {
+      const named = { literal: this.litValue(value) };
+      this.where.push(['token', '?S', { metadata: { [key]: ANY_METADATA } }]);
+      this.where.push(['not', ['token', '?S', { metadata: { [key]: named } }]]);
+      return;
+    }
+    const inner = this.valueConstraint(value) ?? ANY_METADATA;
     // A bare metadata value beginning with `?` reads as a variable, which the
     // engine refuses (400), so a value or a list of them goes as a literal.
     const spec = typeof inner === 'string' || Array.isArray(inner) ? { literal: inner } : inner;
     this.where.push(['token', '?S', { metadata: { [key]: spec } }]);
-    // A comment with no value (`# checked`) is stored as true, which is no text,
-    // and a regex is matched against it as the text `1`.
     if (value.type === 'regex')
       this.where.push(['not', ['token', '?S', { metadata: { [key]: true } }]]);
   }

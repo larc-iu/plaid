@@ -553,3 +553,11 @@ test('only the nodes of the pattern can be counted by', () => {
     (e) => e.feature === 'count-by',
   );
 });
+
+test('`key <> value` asks for the key and for none of the values', () => {
+  const asked = (src) => compile(src).query.where.slice(1);
+  const some = ['token', '?S', { metadata: { checked: { regex: '^' } } }];
+  const not = (literal) => ['not', ['token', '?S', { metadata: { checked: { literal } } }]];
+  assert.deepEqual(asked('global { checked <> "1" }'), [some, not('1')]);
+  assert.deepEqual(asked('global { checked <> "1"|"?x" }'), [some, not(['1', '?x'])]);
+});

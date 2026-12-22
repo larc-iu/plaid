@@ -436,6 +436,8 @@
   "pattern { X [upos] } with { Y$ [upos] } with { Y [upos] }",
   "pattern { X [upos] } with { X$ [upos]; Y [upos] }",
   "pattern { V [upos=VERB] } with { V -> X }",
+  "global { checked <> \"1\" }",
+  "global { checked <> \"1\"|\"?x\" }",
   "pattern { V [upos=VERB] } with { V -[iobj]-> X }",
   "pattern { N [upos=NOUN] } with { N -[det]-> D }",
   "pattern { N [upos=NOUN] } with { N -[det]-> D; D [Definite=Ind] }",

@@ -360,6 +360,7 @@ test('a comment with no value is there, and holds no text', () => {
   assert.equal(all(g, 'global { checked = "true" }').length, 0);
   assert.equal(all(g, 'global { checked = re"t" }').length, 0);
   assert.equal(all(g, 'global { checked <> "x" }').length, 1);
+  assert.equal(all(g, 'global { checked <> "1" }').length, 1);
 });
 
 test('a feature a word has twice holds both its values', () => {
