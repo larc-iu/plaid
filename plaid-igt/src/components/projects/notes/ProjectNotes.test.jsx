@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { ConfirmProvider } from '@ui/components/shared/ConfirmProvider';
+import { markdownToSafeHtml } from '@ui/lib/markdown.js';
 import { fakeUserData } from '@/test/fakeUserData.js';
 import { SearchPatternError } from '@/search/index.js';
 import { ProjectNotes } from './ProjectNotes.jsx';
@@ -32,6 +33,16 @@ vi.mock('./noteSearches.js', async (orig) => ({
     matches: async () => new Set(),
   }),
 }));
+
+vi.mock('@ui/lib/markdown.js', async (orig) => {
+  const real = await orig();
+  return { ...real, markdownToSafeHtml: vi.fn(real.markdownToSafeHtml) };
+});
+
+const typeInto = (box, text) => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), 'value').set.call(box, text);
+  box.dispatchEvent(new Event('input', { bubbles: true }));
+};
 
 const NOTE = '01900000-0000-7000-8000-000000000001';
 const search = (n, role, pattern) => ({ id: `s${n}`, handle: `q${n}`, role, pattern });
@@ -150,5 +161,16 @@ describe('the Grammar notes tab', () => {
     const dead = [...text.querySelectorAll('span')].find((s) => s.textContent === '{q9}');
     expect(dead.className).toContain('text-destructive');
     expect(dead.title).toBe('No search q9');
+  });
+
+  it('draws no argument again for a key typed in a claim', async () => {
+    const value = note();
+    value.claims[0].argument = 'Of {q2} verbs, {q1}.';
+    const view = await mount(value);
+    markdownToSafeHtml.mockClear();
+    const box = view.container.querySelector('[data-claim] textarea');
+    await view.step(() => typeInto(box, 'Negation is always a prefix.'));
+    expect(box.value).toBe('Negation is always a prefix.');
+    expect(markdownToSafeHtml).not.toHaveBeenCalled();
   });
 });

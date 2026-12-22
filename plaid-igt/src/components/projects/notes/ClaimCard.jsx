@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { MoreHorizontal, Plus } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { Textarea } from '@ui/components/ui/textarea';
@@ -18,7 +19,7 @@ import { changeClaim, moveClaim, removeClaim } from './noteModel.js';
 import { checkOf, reviewOf } from './noteReview.js';
 
 /** One claim of a note: its text, its searches and examples, its argument. */
-export const ClaimCard = ({ claim, number, first, last, page }) => {
+export const ClaimCard = memo(({ claim, number, first, last, page }) => {
   const { change, editing, setEditing } = page;
   const confirm = useConfirm();
   const { id } = claim;
@@ -133,4 +134,5 @@ export const ClaimCard = ({ claim, number, first, last, page }) => {
       </div>
     </article>
   );
-};
+});
+ClaimCard.displayName = 'ClaimCard';

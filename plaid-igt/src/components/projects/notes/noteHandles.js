@@ -1,16 +1,14 @@
 // A search named in an argument, "{q3}", which stands for that search's count.
 
-import { searchesOf } from './noteModel.js';
-
 const HANDLE = /\{(q\d+)\}/g;
 
 /**
- * What each handle of a note stands for: a function from "q3" to
+ * What each handle of a note's `searches` stands for: a function from "q3" to
  * { state: 'ok', text } with the number as shown, { state: 'loading' }, or
  * { state: 'gone' } or { state: 'error' }, for which no number is to be had.
  */
-export const handleReader = (note, countFor) => {
-  const patterns = new Map(searchesOf(note).map((s) => [s.handle, s.pattern]));
+export const handleReader = (searches, countFor) => {
+  const patterns = new Map(searches.map((s) => [s.handle, s.pattern]));
   return (handle) => {
     if (!patterns.has(handle)) return { state: 'gone' };
     const { state, total } = countFor(patterns.get(handle));

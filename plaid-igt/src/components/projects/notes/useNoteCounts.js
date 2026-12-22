@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { countPattern } from './noteSearches.js';
 
 const LOADING = { state: 'loading' };
@@ -37,5 +37,5 @@ export const useNoteCounts = (client, project, layerInfo, patterns) => {
   }, [patterns, ask]);
 
   const countFor = useCallback((pattern) => counts.get(pattern) ?? LOADING, [counts]);
-  return { countFor, ask };
+  return useMemo(() => ({ countFor, ask }), [countFor, ask]);
 };

@@ -71,9 +71,7 @@ export const SearchResults = ({ client, projectId, documents, fields, count, hel
           </div>
         ))}
         {loading && !rows.length && <Loading className="px-3" />}
-        {failed && (
-          <LoadError onRetry={load}>{t('Failed to load the results.')}</LoadError>
-        )}
+        {failed && <LoadError onRetry={load}>{t('Failed to load the results.')}</LoadError>}
         {done && !rows.length && (
           <p className="px-3 py-3 text-sm text-muted-foreground">{t('No sentences.')}</p>
         )}

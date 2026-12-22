@@ -2,20 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { fillHandles, handleParts, handleReader, handlesIn } from './noteHandles.js';
 
 const search = (handle, pattern) => ({ id: handle, handle, pattern });
-const note = {
-  claims: [{ searches: [search('q1', 'a'), search('q2', 'broken')], examples: [] }],
-  loose: { searches: [search('q3', 'c'), search('q12', 'slow')], examples: [] },
-};
+const searches = [
+  search('q1', 'a'),
+  search('q2', 'broken'),
+  search('q3', 'c'),
+  search('q12', 'slow'),
+];
 const counts = {
   a: { state: 'ok', total: 2440 },
   broken: { state: 'error', error: new Error('no') },
   c: { state: 'ok', total: 0 },
   slow: { state: 'loading' },
 };
-const read = handleReader(note, (pattern) => counts[pattern]);
+const read = handleReader(searches, (pattern) => counts[pattern]);
 
 describe('a count named in an argument', () => {
-  it('fills in any search of the note, loose ones and a count of 0 too', () => {
+  it('fills in any search of the note, a count of 0 too', () => {
     expect(fillHandles('{q1} of {q3}', read)).toBe('2,440 of 0');
   });
 

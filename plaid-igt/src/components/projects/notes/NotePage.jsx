@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Plus } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
@@ -23,12 +23,25 @@ import { fillHandles, handleReader, handlesIn } from './noteHandles.js';
 import { noteDocuments, patternError, sentenceOf } from './noteSearches.js';
 import { useNoteCounts } from './useNoteCounts.js';
 
+/** The searches of a note, the same array until one of them changes, so that a
+ * key typed in a claim draws no argument again. */
+const useSameSearches = (note) => {
+  const held = useRef([]);
+  const now = searchesOf(note);
+  const same = now.length === held.current.length && now.every((s, i) => s === held.current[i]);
+  if (!same) held.current = now;
+  return held.current;
+};
+
+const argumentsOf = (claims) => claims.map((c) => c.argument);
+
 /** One grammar note, written in place: every change is kept as it is made. */
 export const NotePage = ({ note, book, client, project, projectId, userId, backTo, onDelete }) => {
   const layerInfo = useMemo(() => getIgtLayerInfo(project), [project]);
   const fields = useMemo(() => noteFields(layerInfo), [layerInfo]);
   const documents = useMemo(() => noteDocuments(client, project), [client, project]);
-  const patterns = useMemo(() => searchesOf(note).map((s) => s.pattern), [note]);
+  const searches = useSameSearches(note);
+  const patterns = useMemo(() => searches.map((s) => s.pattern), [searches]);
   const counts = useNoteCounts(client, project, layerInfo, patterns);
   // The one part being written: { at, id } a search (null a new one), or
   // { at, argument: true }.
@@ -45,45 +58,53 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
     [client, project, layerInfo],
   );
   // Opening another part to write leaves the one open now.
-  const edit = async (next) => {
-    if (next && editing && !(await guard())) return;
-    setEditing(next);
-  };
+  const edit = useCallback(
+    async (next) => {
+      if (next && editing && !(await guard())) return;
+      setEditing(next);
+    },
+    [editing, guard],
+  );
 
   const { countFor } = counts;
-  const readHandle = useMemo(() => handleReader(note, countFor), [note, countFor]);
-  const argumentsOf = (claims) => claims.map((c) => c.argument);
+  const readHandle = useMemo(() => handleReader(searches, countFor), [searches, countFor]);
   // Copying waits for the counts its arguments name.
-  const counting = (claims) => handlesIn(argumentsOf(claims), readHandle, ['loading']).length > 0;
+  const counting = useCallback(
+    (claims) => handlesIn(argumentsOf(claims), readHandle, ['loading']).length > 0,
+    [readHandle],
+  );
 
-  const copy = async (claims, format, title) => {
-    const dead = handlesIn(argumentsOf(claims), readHandle, ['gone', 'error']);
-    if (dead.length) {
-      const ok = await confirm({
-        title: t('Copy without these counts?'),
-        description: dead.map((handle) => `{${handle}}`).join(', '),
-        confirmLabel: t('Copy'),
-      });
-      if (!ok) return;
-    }
-    try {
-      const texts = await Promise.all(
-        claims.map(async (c) => ({
-          claim: c.claim,
-          argument: fillHandles(c.argument, readHandle),
-          sentences: (await Promise.all(c.examples.map((e) => sentenceOf(documents, e)))).flatMap(
-            (row) => (row ? [row.sentence] : []),
-          ),
-        })),
-      );
-      const text = copyClaims(texts, { format, fields, title });
-      if (await copyText(text, t('Failed to copy to the clipboard.'), t('Not copied'))) {
-        notifySuccess(t('Copied'));
+  const copy = useCallback(
+    async (claims, format, title) => {
+      const dead = handlesIn(argumentsOf(claims), readHandle, ['gone', 'error']);
+      if (dead.length) {
+        const ok = await confirm({
+          title: t('Copy without these counts?'),
+          description: dead.map((handle) => `{${handle}}`).join(', '),
+          confirmLabel: t('Copy'),
+        });
+        if (!ok) return;
       }
-    } catch (err) {
-      notifyError(humanizeError(err, t('Failed to copy')));
-    }
-  };
+      try {
+        const texts = await Promise.all(
+          claims.map(async (c) => ({
+            claim: c.claim,
+            argument: fillHandles(c.argument, readHandle),
+            sentences: (await Promise.all(c.examples.map((e) => sentenceOf(documents, e)))).flatMap(
+              (row) => (row ? [row.sentence] : []),
+            ),
+          })),
+        );
+        const text = copyClaims(texts, { format, fields, title });
+        if (await copyText(text, t('Failed to copy to the clipboard.'), t('Not copied'))) {
+          notifySuccess(t('Copied'));
+        }
+      } catch (err) {
+        notifyError(humanizeError(err, t('Failed to copy')));
+      }
+    },
+    [readHandle, confirm, documents, fields],
+  );
 
   const remove = async () => {
     const ok = await confirm({
@@ -95,25 +116,48 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
     if (ok) onDelete();
   };
 
-  const page = {
-    note,
-    client,
-    projectId,
-    userId,
-    layerInfo,
-    fields,
-    documents,
-    counts,
-    change,
-    check,
-    copy,
-    counting,
-    readHandle,
-    editing,
-    setEditing: edit,
-    setMoving,
-    newClaim,
-  };
+  // What the parts of the note share, the same object while someone types in one
+  // of them, so that the others are not drawn again.
+  const hasClaims = note.claims.length > 0;
+  const page = useMemo(
+    () => ({
+      hasClaims,
+      client,
+      projectId,
+      userId,
+      layerInfo,
+      fields,
+      documents,
+      counts,
+      change,
+      check,
+      copy,
+      counting,
+      readHandle,
+      editing,
+      setEditing: edit,
+      setMoving,
+      newClaim,
+    }),
+    [
+      hasClaims,
+      client,
+      projectId,
+      userId,
+      layerInfo,
+      fields,
+      documents,
+      counts,
+      change,
+      check,
+      copy,
+      counting,
+      readHandle,
+      editing,
+      edit,
+      newClaim,
+    ],
+  );
   const { loose } = note;
   return (
     <div className="flex max-w-5xl flex-col gap-4">
