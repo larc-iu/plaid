@@ -1,0 +1,127 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import { eafOf, screenOf } from './extrasHarness.js';
+
+// The Import card's stepper through the values not imported, on the
+// converter's page, which says "converted".
+
+let screen;
+afterEach(async () => {
+  await screen?.close();
+  screen = null;
+});
+
+const tx = {
+  id: 'tx',
+  anns: [
+    ['a1', 0, 1000, 'uno'],
+    ['a2', 3000, 4000, 'dos'],
+  ],
+};
+// Two patterns, each with notes in no sentence, the second's with a value
+// that has its times from the note over it.
+const FILES = [
+  [
+    'a.eaf',
+    eafOf([
+      tx,
+      {
+        id: 'note',
+        anns: [
+          ['n1', 1500, 2000, 'zz'],
+          ['n2', 0, 500, 'ok'],
+        ],
+      },
+    ]),
+  ],
+  [
+    'b.eaf',
+    eafOf([
+      tx,
+      { id: 'more', anns: [['m1', 5000, 6000, 'late']] },
+      {
+        id: 'under',
+        parent: 'more',
+        anns: [
+          ['u1', 'm1', 'one'],
+          ['u2', 'm1', 'two'],
+        ],
+      },
+    ]),
+  ],
+];
+
+const line = () => screen.host.querySelector('[data-lost]');
+const said = () => line()?.querySelector('span').textContent ?? null;
+const marked = () =>
+  [...screen.host.querySelectorAll('[data-marked]')].map((x) => x.textContent).join();
+const tip = () => document.querySelector('[data-value-tip]:not([data-state="closed"])');
+const press = (label) =>
+  screen.step(() => {
+    const b = screen.button(label);
+    b.focus();
+    b.click();
+  });
+const tab = () => screen.host.querySelector('[role="tab"][data-state="active"]').textContent;
+
+describe('the stepper through the values not imported', () => {
+  it('goes to each in turn, its tab and file shown, marked, with its reason, and round', async () => {
+    screen = await screenOf(FILES);
+    expect(line()).toBeNull();
+    await screen.assign({ tx: 'sentences', note: 'onSentence' });
+    await screen.step(() => screen.host.querySelectorAll('[role="tab"]')[1].focus());
+    await screen.assign({ more: 'onSentence', under: 'onSentence' });
+    expect(said()).toBe('4 not converted');
+    expect(tip()).toBeNull();
+
+    await press('Show next value not converted');
+    expect(said()).toBe('Value 1 of 4 not converted');
+    expect(tab()).toContain('Pattern 1');
+    expect(marked()).toBe('zz');
+    expect(tip().textContent).toContain('zzNot converted: not inside any sentence.');
+
+    await press('Show next value not converted');
+    expect(tab()).toContain('Pattern 2');
+    expect(marked()).toBe('late');
+    // A value with no times of its own is drawn at those over it.
+    await press('Show next value not converted');
+    expect(marked()).toBe('one');
+    await press('Show next value not converted');
+    expect(marked()).toBe('two');
+    await press('Show next value not converted');
+    expect(said()).toBe('Value 1 of 4 not converted');
+    expect(marked()).toBe('zz');
+    await press('Show previous value not converted');
+    expect(said()).toBe('Value 4 of 4 not converted');
+
+    // The reason goes with the focus, the mark stays.
+    await screen.step(() => screen.host.querySelector('select[data-becomes]').focus());
+    expect(tip()).toBeNull();
+    expect(marked()).toBe('two');
+    // The drawing stepped elsewhere, the line says how many again.
+    await press('Show previous sentence');
+    expect(said()).toBe('4 not converted');
+    await press('Show previous value not converted');
+    expect(said()).toBe('Value 3 of 4 not converted');
+  });
+
+  it('is not there once every value is imported or its tier left out', async () => {
+    screen = await screenOf([FILES[0]]);
+    await screen.assign({ tx: 'sentences', note: 'onSentence' });
+    expect(said()).toBe('1 not converted');
+    await screen.assign({ note: 'out' });
+    expect(line()).toBeNull();
+  });
+
+  it('says why a value in no sentence drawn is not imported', async () => {
+    const file = eafOf([tx, { id: 'note', anns: [['n1', 9000, 9500, 'zz']] }]).replaceAll(
+      / TIME_VALUE="9[05]00"/g,
+      '',
+    );
+    screen = await screenOf([['a.eaf', file]]);
+    await screen.assign({ tx: 'sentences', note: 'onSentence' });
+    await press('Show next value not converted');
+    expect(screen.host.querySelector('[data-missing]').textContent).toBe(
+      '“zz” (note, a.eaf) is in no sentence shown here. Not converted: not inside any sentence.',
+    );
+  });
+});

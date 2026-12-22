@@ -30,6 +30,8 @@ import { screenReady } from './screenState.js';
 import { BECOMES_GROUPS, becomesHelp, becomesLabel } from './becomesLabels.js';
 import { tierLabels } from './tierLabels.js';
 import { ChangesOnImport } from './ElanChanges.jsx';
+import { ElanLost } from './ElanLost.jsx';
+import { lostValues } from './lostValues.js';
 import { CARD } from './screenState.js';
 import { HostWords, IMPORT_WORDS, useHostWords } from './hostWords.js';
 
@@ -161,10 +163,13 @@ export const ElanScreen = ({
   useEffect(() => setPreviewFiles(shownFile ? [shownFile] : []), [shownFile, setPreviewFiles]);
 
   // Show one: the file of an outcome in its structure's drawing, which opens
-  // the sentence that shows the value, marked (ElanStructure).
+  // the sentence that shows the value, marked (ElanStructure). `seek` is the
+  // value until its drawing has scrolled to it (ElanDrawing).
+  const seek = useRef(null);
   const showOutcome = (o) => {
     const i = structures.findIndex((st) => st.files.some((x) => x.fileName === o.file));
     if (i < 0) return;
+    seek.current = o.ann;
     setView(structures[i].key, { file: o.file, index: null, mark: o.ann, tier: o.tier });
     if (i !== shown) setTab(String(i + 1));
     else
@@ -172,6 +177,15 @@ export const ElanScreen = ({
         ?.querySelector(`[data-structure="${i + 1}"]`)
         ?.scrollIntoView?.({ block: 'nearest' });
   };
+
+  // The values not imported, which the card steps through as Show one shows
+  // one, its reason beside it while the focus is on the card's buttons.
+  const lost = useMemo(
+    () => (tbl.build ? lostValues(structures, tbl.build.outcomes) : []),
+    [structures, tbl.build],
+  );
+  const [stepping, setStepping] = useState(false);
+  const { mark } = structures.length ? viewOf(structures[shown].key) : NO_VIEW;
 
   // A row not chosen once chosen with the pointer hands the focus to the
   // next row not chosen below it, so the few picks of a batch go one after
@@ -277,6 +291,8 @@ export const ElanScreen = ({
         onSet={onSet}
         onSpeaker={tbl.setSpeaker}
         onShow={showOutcome}
+        seek={seek}
+        saysWhy={stepping}
         labelsOf={labelsOf}
         closed={closed}
       />
@@ -525,6 +541,16 @@ export const ElanScreen = ({
                   {t('Plaid could not prepare these files.')}
                 </p>
               )}
+              <ElanLost
+                lost={lost}
+                shown={mark ? { file: shownFile, ann: mark } : null}
+                busy={tbl.building}
+                onStep={(o) => {
+                  showOutcome(o);
+                  setStepping(true);
+                }}
+                onLeave={() => setStepping(false)}
+              />
               <ChangesOnImport changes={changes} className="mt-3" />
               {action}
             </section>

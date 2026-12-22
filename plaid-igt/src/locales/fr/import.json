@@ -504,5 +504,11 @@
   "{n, plural, =2 {Pattern {i}: 2 tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign one elsewhere.} other {Pattern {i}: # tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign all but one elsewhere.}}": "{n, plural, =2 {Modèle {i} : 2 tiers attribués à {choice} ({tiers}), {loose} sous aucun tier sur Morphèmes. Attribuez-en un ailleurs.} other {Modèle {i} : # tiers attribués à {choice} ({tiers}), {loose} sous aucun tier sur Morphèmes. Attribuez-les tous sauf un ailleurs.}}",
   "{n, plural, =2 {2 tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign one elsewhere.} other {# tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign all but one elsewhere.}}": "{n, plural, =2 {2 tiers attribués à {choice} ({tiers}), {loose} sous aucun tier sur Morphèmes. Attribuez-en un ailleurs.} other {# tiers attribués à {choice} ({tiers}), {loose} sous aucun tier sur Morphèmes. Attribuez-les tous sauf un ailleurs.}}",
   "{tier} is under {over}, and both are assigned to Sentences. Each sentence will be imported twice.": "{tier} est sous {over}, et les deux sont attribués à Phrases. Chaque phrase sera importée deux fois.",
-  "{tier} is under {over}, and both are assigned to Sentences. Each sentence will be converted twice.": "{tier} est sous {over}, et les deux sont attribués à Phrases. Chaque phrase sera convertie deux fois."
+  "{tier} is under {over}, and both are assigned to Sentences. Each sentence will be converted twice.": "{tier} est sous {over}, et les deux sont attribués à Phrases. Chaque phrase sera convertie deux fois.",
+  "Value {i} of {n} not imported": "Valeur non importée {i} sur {n}",
+  "Show previous value not imported": "Afficher la valeur non importée précédente",
+  "Show next value not imported": "Afficher la valeur non importée suivante",
+  "Value {i} of {n} not converted": "Valeur non convertie {i} sur {n}",
+  "Show previous value not converted": "Afficher la valeur non convertie précédente",
+  "Show next value not converted": "Afficher la valeur non convertie suivante"
 }
