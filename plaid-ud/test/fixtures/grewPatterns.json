@@ -469,5 +469,22 @@
   "pattern { X [upos=VERB] } with { X [form=\"a\"] } without { X [lemma=be] }",
   "pattern { X [upos] } with { e1 >< e2 }",
   "pattern { V [upos=VERB] } with { V -> X } without { V -[obj]-> X } with { X [upos=ADP] }",
-  "pattern { X [upos] } without { Y$ [upos] } without { Y [upos] }"
+  "pattern { X [upos] } without { Y$ [upos] } without { Y [upos] }",
+  "pattern { V [upos=VERB] } with { X [upos=NOUN] } with { X [upos=DET] } with { X << V }",
+  "pattern { V [upos=VERB] } with { X -> Y; Y -[det]-> Z } with { * -[obj]-> * }",
+  "pattern { e: V -> N } with { X [upos=DET]; e: * -[obj]-> * }",
+  "pattern { V [upos=VERB] } with { f: A -> B; g: C -> D; f >< g }",
+  "pattern { V [upos=VERB] } with { X.lemma <> V.lemma } with { X.Number = V.Number }",
+  "pattern { V [upos=VERB] } with { X$ ->> V; X [lemma] } without { X ->> V }",
+  "with { X [upos=NOUN] } with { X [upos=DET] }",
+  "pattern { V [upos=VERB] } with { Y -> X; X -> V; Y [upos=NOUN] }",
+  "pattern { X ->> X }",
+  "pattern { * -[obj]-> * }",
+  "pattern { V [upos=VERB] } without { e: * -[obj]-> * }",
+  "pattern { V [upos=VERB] } with { * -[obj]-> * }",
+  "pattern { e: X -> Y } with { e: * -[obj]-> * }",
+  "pattern { X -[\"E:nsubj\"|\"E:conj:and\"]->> X }",
+  "pattern { X []; Y$ []; X -[\"E:nsubj\"]->> Y$ }",
+  "with { P [!upos] }",
+  "pattern { V [upos=VERB]; * -[obj|E:obj]-> * }"
 ]

@@ -272,4 +272,48 @@ export const CASES = [
     search: [],
     rule: ['V=1'],
   },
+  {
+    why: 'a request with a `with` alone that the root anchor answers reads the document',
+    pattern: 'with { P [!upos] }',
+    conllu: rows('1 dog dog NOUN _ _ 0 root _ _'),
+    known: 'anchorInFilter',
+    search: [],
+    rule: [''],
+  },
+  {
+    why: 'a word is below itself where the enhanced graph goes round',
+    pattern: 'pattern { X -["E:obj"|"E:det"]->> X }',
+    conllu: rows('1 See see VERB _ _ _ _ 2:obj _', '2 it it PRON _ _ 0 root 0:root|1:det _'),
+    matches: ['X=1', 'X=2'],
+  },
+  {
+    why: 'and `X$` below another name for the same word there, a root alone never',
+    pattern: 'pattern { X []; Y$ []; X -["E:obj"|"E:det"|"E:root"]->> Y$ }',
+    conllu: rows(
+      '1 See see VERB _ _ _ _ 2:obj _',
+      '2 it it PRON _ _ 0 root 0:root|1:det _',
+      '3 now now ADV _ _ 0 root 0:root _',
+    ),
+    matches: ['X=1 Y=1', 'X=1 Y=2', 'X=2 Y=1', 'X=2 Y=2'],
+  },
+  {
+    why: 'an edge with no named end is one of the same sentence',
+    pattern: 'pattern { V [upos=VERB]; * -[obj]-> * }',
+    conllu: [
+      rows('1 see see VERB _ _ 0 root _ _', '2 it it PRON _ _ 1 obj _ _'),
+      '',
+      rows('1 it it PRON _ _ 2 nsubj _ _', '2 rains rain VERB _ _ 0 root _ _'),
+    ].join('\n'),
+    matches: ['V=1'],
+  },
+  {
+    why: 'and in a `without` too',
+    pattern: 'pattern { V [upos=VERB] } without { * -[obj]-> * }',
+    conllu: [
+      rows('1 see see VERB _ _ 0 root _ _', '2 it it PRON _ _ 1 obj _ _'),
+      '',
+      rows('1 it it PRON _ _ 2 nsubj _ _', '2 rains rain VERB _ _ 0 root _ _'),
+    ].join('\n'),
+    matches: ['sentence 2: V=2'],
+  },
 ];

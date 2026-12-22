@@ -38,7 +38,7 @@ import {
 } from './regex.js';
 import { splitLabel, compactLabel, bareLabel } from './edgeLabel.js';
 import { serverRegex } from './userRegex.js';
-import { scopesOf } from './scopes.js';
+import { nodesOf, scopesOf } from './scopes.js';
 
 const COLUMN_FEATS = { upos: 'uposLayer', xpos: 'xposLayer', lemma: 'lemmaLayer' };
 
@@ -150,7 +150,7 @@ class Compiler {
     this.edgesById = namedEdges(pattern.items);
 
     for (const item of pattern.items) this.emitClause(item, this.topCtx());
-    withs.forEach((block, i) => this.emitFilter(block, this.withCtx(block, i + 1)));
+    withs.forEach((block, i) => this.emitWith(block, i + 1));
     for (const block of withouts) {
       const sub = [];
       this.emitFilter(block, this.notCtx(block, sub));
@@ -212,6 +212,42 @@ class Compiler {
       nodes: ids,
       edges: [...this.edgesById.keys()].sort(),
     };
+  }
+
+  // A `with` joins its clauses to the query, whose rows are distinct. That is the
+  // fastest where edges tie its words to the pattern, and there are few ways to
+  // place them. Where a word is loose in the sentence, the ways of several blocks
+  // would multiply, so such a block is asked on its own: that it is not so that
+  // it does not hold.
+  emitWith(block, n) {
+    const ctx = this.withCtx(block, n);
+    if (this.tied(block.items) || block.items.some((item) => this.refusedInNot(item))) {
+      this.emitFilter(block, ctx);
+      return;
+    }
+    const sub = [];
+    this.checkDepth(2);
+    this.emitFilter(block, { ...ctx, list: sub, inNot: true, depth: 2 });
+    this.where.push(['not', ['not', ...sub]]);
+  }
+
+  // Whether every word and edge of a block hangs on a word or edge of the
+  // pattern by edges.
+  tied(items) {
+    const reached = new Set(this.boundTop);
+    const edges = items.filter((item) => item.kind === 'edge' && !this.edgesById.has(item.id));
+    const hangs = ({ src, tgt }) => reached.has(src.id) || reached.has(tgt.id);
+    for (let before = -1; before !== reached.size; ) {
+      before = reached.size;
+      for (const { src, tgt } of edges.filter(hangs))
+        for (const { id } of [src, tgt]) if (id) reached.add(id);
+    }
+    return edges.every(hangs) && nodesOf(items).every((id) => reached.has(id));
+  }
+
+  // Whether a clause is a comparison that cannot stand in a `not`.
+  refusedInNot({ kind, op, left }) {
+    return kind === 'featcmp' && (op !== '=' || !COLUMN_FEATS[left.feat.toLowerCase()]);
   }
 
   // The clauses of a `with` or `without` block, with each node of its own another
@@ -713,10 +749,12 @@ class Compiler {
     const ends = {};
     if (item.src.id) ends.source = this.lemmaSpan(item.src.id, ctx);
     if (!item.tgt.wild) ends.target = this.lemmaSpan(item.tgt.id, ctx);
-    if (item.src.anchor) {
+    // `* -> *` names no word, so it is tied to the sentence here, unless it asks
+    // again of an edge the pattern has.
+    const again = ctx.scope !== 'top' && this.edgesById.has(item.id);
+    if (item.src.anchor || (!item.src.id && item.tgt.wild && !again))
       ends.target ??= this.anyLemmaSpan(ctx);
-      ends.source = ends.target;
-    }
+    if (item.src.anchor) ends.source = ends.target;
     const sides = this.edgeSides(item.label, ctx).map((cm) => ({ ...cm, ...ends }));
     this.emitRelation(item, rv, sides, ctx);
     // Nor is a root its own word's dependent, though it is stored as that loop.
@@ -788,9 +826,29 @@ class Compiler {
       : { layer: this.layerId('relationLayer', 'Dependency') };
     const labels = (split.enhanced || split.basic)?.labels;
     if (labels) m.value = labels.length === 1 ? labels[0] : labels;
-    ctx.list.push(['related*', a, b, m]);
-    // The root's stored loop is no path from a word to itself.
-    if (!this.toldApart(item.left.id, item.right.id, ctx)) ctx.list.push(['!=', a, b]);
+    if (this.toldApart(item.left.id, item.right.id, ctx)) {
+      ctx.list.push(['related*', a, b, m]);
+      return;
+    }
+    // A root is stored as a loop, which is no path from a word to itself. One
+    // that is goes by another word, as it can in the enhanced graph.
+    const around = [];
+    const by = this.anyLemmaSpan({ ...ctx, list: around });
+    around.push(['relation', this.fresh('r'), { ...m, source: a, target: by }]);
+    around.push(['!=', a, by], ['related*', by, b, m]);
+    if (a === b) {
+      ctx.list.push(...around);
+      return;
+    }
+    this.checkDepth(ctx.depth + 1);
+    ctx.list.push([
+      'or',
+      [
+        ['related*', a, b, m],
+        ['!=', a, b],
+      ],
+      around,
+    ]);
   }
 
   emitOrder(item, ctx) {

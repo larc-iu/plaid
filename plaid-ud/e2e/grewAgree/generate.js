@@ -311,6 +311,7 @@ function randomRelation(r, a, b, negated) {
     [0.6, () => ({ kind: 'edge', from: a, to: '*', label: randomLabel(r) })],
     [0.6, () => ({ kind: 'edge', from: '*', to: b, label: randomLabel(r) })],
     [1, () => ({ kind: 'edge', from: '*', to: b, label: { labels: ['root'] } })],
+    [0.4, () => ({ kind: 'edge', from: '*', to: '*', label: randomLabel(r) })],
     [1.5, () => ({ kind: 'next', left: a, right: b, turned: r.chance(0.3) })],
     [1.5, () => ({ kind: 'before', left: a, right: b, turned: r.chance(0.3) })],
     [

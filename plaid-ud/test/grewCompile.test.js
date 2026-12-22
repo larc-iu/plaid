@@ -159,8 +159,26 @@ test('a root is no dependent of its own word', () => {
   // Two nodes are two words already, and `*` may be the root's own head.
   assert.equal(loops('pattern { X -> Y }').length, 0);
   assert.equal(loops('pattern { * -[nsubj]-> Y }').length, 0);
-  const path = notEquals(compile('pattern { X ->> Y$ }').query.where);
-  assert.deepEqual(path, [['!=', '?lem_X', '?lem_Y']]);
+  // A path from a word to itself goes by another word.
+  const [first, around] = clauses(compile('pattern { X ->> Y$ }').query.where, 'or')[0].slice(1);
+  assert.deepEqual(notEquals(first), [['!=', '?lem_X', '?lem_Y']]);
+  const [, , , [, , step], [, , by], path] = around;
+  assert.deepEqual([step.source, step.target, path[1], path[2]], ['?lem_X', by, by, '?lem_Y']);
+  assert.equal(clauses(compile('pattern { X ->> X }').query.where, 'or').length, 0);
+});
+
+test('an edge with no named end is one of the sentence', () => {
+  const tied = (src) => {
+    const all = flat(compile(src).query.where);
+    const { target } = clauses(all, 'relation').at(-1)[2];
+    const word = clauses(all, 'covers').find((c) => c[1] === target)?.[2];
+    return clauses(all, 'within').some((c) => c[1] === word && c[2] === '?S');
+  };
+  assert.ok(tied('pattern { * -[obj]-> * }'));
+  assert.ok(tied('pattern { V [upos=VERB] } without { e: * -[obj]-> * }'));
+  assert.ok(tied('pattern { V [upos=VERB] } with { * -[obj]-> * }'));
+  // The edge of the pattern is tied where the pattern names it.
+  assert.ok(!tied('pattern { e: X -> Y } with { e: * -[obj]-> * }'));
 });
 
 test('a distance of 0 is one word, not a request with no answer', () => {
@@ -530,6 +548,42 @@ test('a `with` crosses the edges it names itself, or one of them and one of the 
     'pattern { e: X -> Y } with { f: C -> D; e >< f }',
   ])
     assert.equal(clauses(compile(src).query.where, 'or').at(-1).length, 9, src);
+});
+
+// Loose in the sentence, the words of several blocks would be tried together.
+test('a `with` whose words no edge ties to the pattern is asked on its own', () => {
+  const asked = (withs) =>
+    compile(`pattern { e: V -> N } ${withs}`).query.where.filter((c) => c[0] === 'not');
+  const loose = asked('with { X [upos=NOUN] } with { X [upos=DET] }');
+  assert.deepEqual(
+    loose.map(([, inner]) => inner[0]),
+    ['not', 'not'],
+  );
+  assert.deepEqual(notEquals(loose[1][1]), [
+    ['!=', '?w2_n_X', '?n_V'],
+    ['!=', '?w2_n_X', '?n_N'],
+  ]);
+  for (const block of [
+    'X << V',
+    'X ->> V',
+    'V -> X; Y []',
+    '* -[obj]-> *',
+    'X -> Y',
+    'A -> B; f: C -> D',
+  ])
+    assert.equal(asked(`with { ${block} }`).length, 1, block);
+  for (const block of [
+    'V [lemma="be"]',
+    'V << N',
+    'Y -> X; X -> V',
+    '* -> V',
+    'e: * -[obj]-> *',
+    '',
+  ])
+    assert.equal(asked(`with { ${block} }`).length, 0, block);
+  // These two comparisons cannot stand in a `not`.
+  for (const block of ['X.lemma <> V.lemma', 'X.Number = V.Number'])
+    assert.equal(asked(`with { ${block} }`).length, 0, block);
 });
 
 test('a request that is a `with` alone finds sentences', () => {

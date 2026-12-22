@@ -157,8 +157,9 @@ function anchorReadings(rule) {
   const able = ids.filter((id) => read(new Set([id])));
   const hasEdge = blocks.some(({ items }) => items.some((item) => item.kind === 'edge'));
   for (const on of anchorSets(able, mayBeOne)) {
-    // With every node on the anchor and no edge there is no word to change.
-    if (on.size === ids.length && !hasEdge) continue;
+    // With every node on the anchor and no edge there is no word to change. (A
+    // request with no node in its pattern matches the sentence as a whole.)
+    if (pattern.nodes.length && on.size === ids.length && !hasEdge) continue;
     const left = read(on);
     if (!left) continue;
     if (left.flat().every((c) => !c.src?.anchor || canBeRoot(c.label))) return null;

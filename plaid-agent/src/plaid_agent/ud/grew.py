@@ -358,8 +358,8 @@ class _Compiler:
         for item in pattern:
             self.emit_clause(item, self.top_ctx())
         for n, block in enumerate((b for b in blocks if b['type'] == 'with'), 1):
-            self.emit_filter(block, _Ctx('with', self.where, self.loose_in(block), prefix=f'w{n}_',
-                                         edges=_named_edges(block['items'])))
+            self.emit_with(block, _Ctx('with', self.where, self.loose_in(block), prefix=f'w{n}_',
+                                       edges=_named_edges(block['items'])))
         for block in blocks:
             if block['type'] != 'without':
                 continue
@@ -397,6 +397,41 @@ class _Compiler:
         """The names written `X$` as a filter block reads them: the pattern's,
         and of its own those it marks itself."""
         return self.loose | {x for x in block['nonInjective'] if x not in self.bound_top}
+
+    def emit_with(self, block: Dict[str, Any], ctx: _Ctx) -> None:
+        """A ``with`` joins its clauses to the query, whose rows are distinct.
+        That is the fastest where edges tie its words to the pattern, and there
+        are few ways to place them. Where a word is loose in the sentence, the
+        ways of several blocks would multiply, so such a block is asked on its
+        own: that it is not so that it does not hold."""
+        items = block['items']
+        if self.tied(items) or any(self.refused_in_not(item) for item in items):
+            self.emit_filter(block, ctx)
+            return
+        sub: List[Any] = []
+        self.check_depth(2)
+        self.emit_filter(block, replace(ctx, list=sub, in_not=True, depth=2))
+        self.where.append(['not', ['not', *sub]])
+
+    def tied(self, items: List[Dict[str, Any]]) -> bool:
+        """Whether every word and edge of a block hangs on a word or edge of
+        the pattern by edges."""
+        reached = set(self.bound_top)
+        edges = [{item['src'].get('id'), item['tgt'].get('id')} - {None} for item in items
+                 if item['kind'] == 'edge' and item['id'] not in self.edges_by_id]
+        before = -1
+        while before != len(reached):
+            before = len(reached)
+            for ends in edges:
+                if ends & reached:
+                    reached |= ends
+        return all(ends & reached for ends in edges) and reached.issuperset(_nodes_of(items))
+
+    @staticmethod
+    def refused_in_not(item: Dict[str, Any]) -> bool:
+        """Whether a clause is a comparison that cannot stand in a ``not``."""
+        return item['kind'] == 'featcmp' and (
+            item['op'] != '=' or item['left']['feat'].lower() not in COLUMN_FEATS)
 
     def emit_filter(self, block: Dict[str, Any], ctx: _Ctx) -> None:
         """The clauses of a `with` or `without` block, with each node of its own
@@ -464,6 +499,14 @@ class _Compiler:
         ctx.list.append(['span', v, {'layer': lemma}])
         ctx.list.append(['covers', v, self.node_tok(ident, ctx)])
         ctx.local_lemma[ident] = v
+        return v
+
+    def any_lemma_span(self, ctx: _Ctx) -> str:
+        """The lemma span of some word of the sentence."""
+        v, tok = self.fresh('lem'), self.fresh('t')
+        ctx.list.append(['span', v, {'layer': self.layer_id('lemma', 'Lemma')}])
+        ctx.list.append(['covers', v, tok])
+        ctx.list.append(['within', tok, '?S'])
         return v
 
     # --- clauses ---
@@ -701,6 +744,11 @@ class _Compiler:
             ends['source'] = self.lemma_span(item['src']['id'], ctx)
         if not item['tgt']['wild']:
             ends['target'] = self.lemma_span(item['tgt']['id'], ctx)
+        # `* -> *` names no word, so it is tied to the sentence here, unless it
+        # asks again of an edge the pattern has.
+        again = ctx.scope != 'top' and item['id'] in self.edges_by_id
+        if not ends and not again:
+            ends['target'] = self.any_lemma_span(ctx)
         sides = [{**cm, **ends} for cm in self.edge_sides(item['label'])]
         self.emit_relation(rv, sides, ctx)
         # Nor is a root its own word's dependent, though it is stored as that loop.
@@ -756,10 +804,20 @@ class _Compiler:
         labels = side.get('labels') if side else None
         if labels:
             m['value'] = labels[0] if len(labels) == 1 else labels
-        ctx.list.append(['related*', a, b, m])
-        # The root's stored loop is no path from a word to itself.
-        if not self.told_apart(item['left']['id'], item['right']['id'], ctx):
-            ctx.list.append(['!=', a, b])
+        if self.told_apart(item['left']['id'], item['right']['id'], ctx):
+            ctx.list.append(['related*', a, b, m])
+            return
+        # A root is stored as a loop, which is no path from a word to itself. One
+        # that is goes by another word, as it can in the enhanced graph.
+        around: List[Any] = []
+        by = self.any_lemma_span(replace(ctx, list=around))
+        around.append(['relation', self.fresh('r'), {**m, 'source': a, 'target': by}])
+        around += [['!=', a, by], ['related*', by, b, m]]
+        if a == b:
+            ctx.list.extend(around)
+            return
+        self.check_depth(ctx.depth + 1)
+        ctx.list.append(['or', [['related*', a, b, m], ['!=', a, b]], around])
 
     def emit_order(self, item: Dict[str, Any], ctx: _Ctx) -> None:
         a = self.node_tok(item['left'], ctx)
