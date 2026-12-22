@@ -99,6 +99,22 @@ test('the simple form writes the pattern and the change, and Search hands its pa
   expect(await small.read('wpos')).toEqual(['v', 'n', 'v', 'n', 'n', '', 'n', 'v']);
 });
 
+test('a space in a value is found by the simple form and replaced', async ({ page }) => {
+  await client.spans.update(await small.spanOn('gloss', small.morphemes[4]), 'go away');
+  await open(page);
+  await page.getByPlaceholder('Search this project…').fill(' ');
+  await page.getByRole('combobox').nth(1).click();
+  await page.getByRole('option', { name: 'Gloss (morpheme)', exact: true }).click();
+  await button(page, 'Write pattern').click();
+  await page.getByLabel('Replace with').fill('.');
+  await button(page, 'Preview').click();
+  await apply(page, '1 change');
+  await expect(page.getByText('1 value replaced in Gloss.')).toBeVisible();
+  const got = await small.read('gloss');
+  expect(got[4]).toBe('go.away');
+  expect(got.filter((v) => v === 'go')).toHaveLength(1);
+});
+
 test('a pattern with no name offers its items, and an error shows its place', async ({ page }) => {
   await open(page, 'm[pos="v"] m[form="bə"]');
   await expect(page.getByText('Name the item to change:')).toBeVisible();

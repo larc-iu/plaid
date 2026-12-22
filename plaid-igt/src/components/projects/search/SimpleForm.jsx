@@ -18,7 +18,7 @@ import { MATCH_TYPES } from './searchQueries.js';
  * useSimpleForm's, `onSubmit` runs on Enter and on the button, which reads
  * `submitLabel`. `children` stand before the button. */
 export const SimpleForm = ({ form, onSubmit, submitLabel, disabled = false, children }) => {
-  const { domains, text, matchType, domain } = form;
+  const { domains, text, filled, matchType, domain } = form;
   const grouped = useMemo(() => {
     const word = domains.filter((d) => d.kind === 'token' || d.kind === 'morpheme');
     const fields = domains.filter((d) => d.kind === 'span');
@@ -73,7 +73,7 @@ export const SimpleForm = ({ form, onSubmit, submitLabel, disabled = false, chil
         </SelectContent>
       </Select>
       {children}
-      <Button onClick={onSubmit} disabled={disabled || !text.trim()}>
+      <Button onClick={onSubmit} disabled={disabled || !filled}>
         {submitLabel}
       </Button>
     </div>

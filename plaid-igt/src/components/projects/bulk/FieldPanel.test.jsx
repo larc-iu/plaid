@@ -100,6 +100,19 @@ describe('Replace in a field', () => {
     await unmount();
   });
 
+  it('writes a pattern for a space, which is text to find here', async () => {
+    const at = setUp();
+    const { container, unmount } = await mount(at, {});
+    const button = () => all(container, 'button').find((b) => b.textContent === 'Write pattern');
+    expect(button().disabled).toBe(true);
+    await type(all(container, 'input')[0], ' ');
+    expect(button().disabled).toBe(false);
+    await click(button());
+    expect(box(container).value).toBe('w[form=/ /i]');
+    expect(container.querySelector('#bulk-find').value).toBe(' ');
+    await unmount();
+  });
+
   it('asks which of two named items to change, and presumes neither', async () => {
     const at = setUp();
     const { container, unmount } = await mount(at, { q: 'w{ m[Gloss="the"]@y }@x' });

@@ -128,7 +128,8 @@ const FieldChange = ({ row, target }) => {
 export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
   const writer = useWriter(project);
   const domains = useMemo(() => searchDomains(layerInfo, []), [layerInfo]);
-  const form = useSimpleForm(domains);
+  // A space is text to replace, as in `go away` to `go.away`.
+  const form = useSimpleForm(domains, { spaces: true });
   // A link fills the form in: `q` the pattern, which the Search tab writes too,
   // and from Validation `in` the field, `find` the text in its value, `match`
   // how, `repl` the replacement.
