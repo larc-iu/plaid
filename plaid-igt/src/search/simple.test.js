@@ -112,6 +112,17 @@ describe('rows', () => {
     );
   });
 
+  // A word with the entry and a morpheme with it are both what is not there.
+  it('are in a sentence with no entry on any word or morpheme', () => {
+    expect(formPattern([x(null, words), x('without', lexicon)])).toBe(
+      's{ w[form="x"], !w[entry="x"], !m[entry="x"] }',
+    );
+    expect(formPattern([x(null, lexicon), x('without', lexicon), x('next', lexicon)])).toBe(
+      '( s{ w[entry="x"], !( w[entry="x"] w[entry="x"] ), !( m[entry="x"] m[entry="x"] ) }' +
+        ' | s{ m[entry="x"], !( w[entry="x"] w[entry="x"] ), !( m[entry="x"] m[entry="x"] ) } )',
+    );
+  });
+
   it('are counted by the values of each row that is there', () => {
     expect(counts(x(), x('next'), x('without'))).toBe(
       's{ m[form="x"]@a m[form="x"]@b, !m[form="x"] } count by a.form, b.form',

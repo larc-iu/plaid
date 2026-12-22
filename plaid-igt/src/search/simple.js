@@ -134,10 +134,12 @@ export function formPattern(rows, { values = false } = {}) {
     return run.rows.length > 1 && !inWord ? `!( ${written} )` : `!${written}`;
   };
 
-  // The whole search with each run of one unit.
+  // The whole search, `units` the ones each run is written of.
   const write = (units) => {
-    const conditions = runs.filter((_, i) => units[i] === 's');
-    const parts = runs.flatMap((run, i) => (units[i] === 's' ? [] : [writeRun(run, units[i])]));
+    const conditions = runs.filter((_, i) => units[i][0] === 's');
+    const parts = runs.flatMap((run, i) =>
+      units[i][0] === 's' ? [] : units[i].map((unit) => writeRun(run, unit)),
+    );
     if (!conditions.length && parts.length === 1) return parts[0];
     const tests = conditions.map((run) =>
       run.absent ? `!(${test(run.rows[0])})` : test(run.rows[0]),
@@ -151,10 +153,11 @@ export function formPattern(rows, { values = false } = {}) {
     ].join('');
   };
 
-  // A run of entries alone is of words or of morphemes, and each is written.
+  // A run of entries alone is of words or of morphemes: found as either, and
+  // absent as both.
   const ways = runs
-    .map(unitsOfRun)
-    .reduce((before, units) => before.flatMap((way) => units.map((u) => [...way, u])), [[]])
+    .map((run) => (run.absent ? [unitsOfRun(run)] : unitsOfRun(run).map((unit) => [unit])))
+    .reduce((before, choices) => before.flatMap((way) => choices.map((c) => [...way, c])), [[]])
     .map(write);
   const pattern = ways.length > 1 ? `( ${ways.join(' | ')} )` : ways[0];
   const keys = [...new Set(counted.map((c) => c.key))];
