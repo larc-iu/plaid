@@ -315,7 +315,7 @@ export const review = {
     if (this.doc.canDiscardWord(wordId, { morphemes: this._morphemesShown() })) return false;
     notifyInfo(
       t(
-        'Only unverified proposals can be discarded this way. A morpheme with a person’s gloss or link stays.',
+        'Only unverified proposals can be discarded this way. Morphemes with a person’s gloss or link are not discarded.',
       ),
       t('Nothing to discard on this word'),
     );

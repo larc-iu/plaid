@@ -119,7 +119,7 @@ export function DocumentTokenize() {
     ? null
     : doc.alignmentTokens?.length
       ? t('No segment starts between two words of a sentence.')
-      : t('No segments. They are made on the Media tab.');
+      : t('No segments. Make them on the Media tab.');
   const splitAtSegments = async () => {
     const { positions, insideWord } = segmentSplits;
     const n = positions.length;

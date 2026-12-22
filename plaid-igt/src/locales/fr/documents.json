@@ -1,5 +1,5 @@
 {
-  "No segments. They are made on the Media tab.": "Aucun segment. Ils se créent dans l’onglet Média.",
+  "No segments. Make them on the Media tab.": "Aucun segment. Créez-les dans l’onglet Média.",
   "No segment starts between two words of a sentence.": "Aucun segment ne commence entre deux mots d’une phrase.",
   "A project maintainer can restore the document from History.": "Un mainteneur du projet peut restaurer le document depuis l’Historique.",
   "+ {n} more. Type to narrow": "+ {n} de plus. Tapez pour affiner",
@@ -64,7 +64,7 @@
   "Enter to link these words to one entry · Shift+click to add or remove a word · Esc to drop them": "Entrée pour lier ces mots à une seule entrée · Maj+clic pour ajouter ou retirer un mot · Échap pour les abandonner",
   "Enter to save, Esc to cancel": "Entrée pour enregistrer, Échap pour annuler",
   "Everything here was made by a person already. Enter to accept a guess in one cell.": "Tout ici a déjà été fait par une personne. Entrée pour accepter une suggestion dans une cellule.",
-  "Only unverified proposals can be discarded this way. A morpheme with a person’s gloss or link stays.": "Seules les propositions non vérifiées peuvent être écartées ainsi. Un morphème qui porte la glose ou le lien d’une personne reste.",
+  "Only unverified proposals can be discarded this way. Morphemes with a person’s gloss or link are not discarded.": "Seules les propositions non vérifiées peuvent être écartées ainsi. Les morphèmes qui portent la glose ou le lien d’une personne ne sont pas écartés.",
   "Existing words are kept.": "Les mots existants sont conservés.",
   "Expand all": "Tout développer",
   "Expression ({words})": "Expression ({words})",

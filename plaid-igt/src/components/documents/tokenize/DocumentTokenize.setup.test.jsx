@@ -47,7 +47,7 @@ const mount = (doc) =>
 // T1 LOW 10: the button was gray and nothing said why.
 it('says why Split at segments cannot run', async () => {
   for (const [alignmentTokens, said] of [
-    [[], 'No segments. They are made on the Media tab.'],
+    [[], 'No segments. Make them on the Media tab.'],
     [[token('a1', 0, 4)], 'No segment starts between two words of a sentence.'],
   ]) {
     const m = await mount(twoSentences({ alignmentTokens }));
