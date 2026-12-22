@@ -115,6 +115,11 @@
     (is (= '[[?a] [?b] [?c]]
            (lead/bare-parts (concat [[:precedes* '?c '?a] [:token '?c {:layer "w"}] [:within '?c '?s]] side-by-side) nil))
         "two that are neighbours before a third that is not")
+    (is (= '[[?a] [?b] [?e] [?c] [?d]]
+           (lead/bare-parts (concat [[:precedes '?a '?b] [:precedes '?c '?d] [:precedes '?b '?e]] side-by-side
+                                    (mapcat (fn [t] [[:token t {:layer "w"}] [:within t '?s]]) '[?c ?d ?e]))
+                            nil))
+        "a neighbour of one already read before another pair")
     (is (nil? (lead/bare-parts (concat side-by-side before-a [[:precedes '?b '?c]]) nil)) "nor in a circle"))
   (testing "the document, another token and that they differ change nothing"
     (is (= '[[?a] [?b] [?c]]
@@ -133,6 +138,7 @@
                         "a tag on the sentence" [[:span '?q {:value "v"}] [:covers '?q '?s]]
                         "a later sentence" [[:token '?s2 {:layer "s"}] [:precedes* '?s '?s2]]
                         "a second container" [[:within '?s '?t]]
+                        "a word in another sentence" [[:token '?c {:layer "w"}] [:token '?s2 {:layer "s"}] [:within '?c '?s2] [:precedes* '?b '?c]]
                         "a word in no order" [[:token '?c {:layer "w"}] [:within '?c '?s]]
                         "a word in no container" [[:token '?c {:layer "w"}] [:precedes '?b '?c]]
                         "the first of the sentence" [[:first-in '?a '?s]]}]
@@ -207,6 +213,9 @@
      "two regexes in order, with a not" (q ["?s" "?tb"] (m "?a" "?ta" {"regex" "A|B"}) (m "?b" "?tb" {"regex" "B|C"}) [s (in "?ta" "?s") (in "?tb" "?s") ["precedes*" "?ta" "?tb"]] (not* (m "?c" "?tc" "RARE") [(in "?tc" "?s")]))
      "three regexes in a tagged word" (q ["?w" "?tc"] (v-word "?w" "v") (m "?a" "?ta" {"regex" "A|C"}) (m "?b" "?tb" {"regex" "A|B"}) (m "?c" "?tc" {"regex" "A|B"}) [["first-in" "?ta" "?w"] (in "?tb" "?w") ["last-in" "?tc" "?w"]])
      "side by side" (q ["?w" "?x" "?s"] (pair "precedes") [s])
+     ;; some end where their sentence ends, which no word does
+     "one before the other, any extents" (q ["?a" "?b"] [["token" "?a" {"layer" X}] ["token" "?b" {"layer" X}] ["precedes*" "?a" "?b"]] [s (in "?a" "?s") (in "?b" "?s")])
+     "a sentence with two of any extents" (q ["?s"] [s] (not* (not* [["token" "?a" {"layer" X}] ["token" "?b" {"layer" X}] ["precedes*" "?a" "?b"]] [s (in "?a" "?s") (in "?b" "?s")])))
      "one before the other, the first tagged" (q ["?w" "?x"] (pair "precedes*") [s] (tagged "?w" "v"))
      "side by side, by document" {"where" (into (pair "precedes") (concat [s ["document" "?d" {}] ["=" "?w.doc" "?d"]] (tagged "?x" "n")))
                                   "return" {"group" ["?d"] "aggregates" [["count" "?w" "?x"]]}}
