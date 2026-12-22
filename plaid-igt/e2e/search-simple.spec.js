@@ -36,11 +36,10 @@ const plural = (n, one, many) => `${n.toLocaleString('en')} ${n === 1 ? one : ma
 
 // The hits of the page shown, each its document and "1: marked words | the
 // rest". The rest is what else is marked, each once: a morpheme's form, with
-// the value of the field searched after it, or a word's value. A sentence
-// found whole has nothing marked, and the rest is its field.
+// the value of the field searched after it, or a word's or a sentence's value.
 const hitsOnPage = (page) =>
   page.evaluate(() => {
-    const fieldOf = (el) => el?.closest('span[title]')?.title;
+    const fieldOf = (el) => el?.closest('span[title], p[title]')?.title;
     const read = (hit) => {
       const number = hit.querySelector('bdi').textContent.trim().slice(1);
       const marks = [...hit.querySelectorAll('mark')].map((m) => m.textContent).join(' ');
@@ -49,12 +48,9 @@ const hitsOnPage = (page) =>
         const field = fieldOf(el);
         if (!field) return fieldOf(inner[i + 1]) ? [] : [`morpheme: ${el.textContent}`];
         const form = i > 0 && !fieldOf(inner[i - 1]) ? `${inner[i - 1].textContent} · ` : '';
-        return [`${form}${field}: ${el.textContent}`];
+        return [`${form}${field}: ${el.textContent.replace(/^‘|’$/g, '')}`];
       });
-      const shown = marks
-        ? [...new Set(rest)].join(' · ')
-        : (hit.querySelector('p')?.textContent ?? '');
-      return `${number}: ${marks} | ${shown}`;
+      return `${number}: ${marks} | ${[...new Set(rest)].join(' · ')}`;
     };
     return [...document.querySelectorAll('[data-hits-of]')].flatMap((group) => {
       const name = group.querySelector('span[dir="auto"]').textContent;
@@ -79,14 +75,23 @@ const firstOf = (hits) => {
   return `${name} ${hits.find((h) => h.name === name).line}`;
 };
 
-// What of a case's `first` is on screen now. An empty value has no cell to
-// mark, and a morpheme found by its entry is marked, which that search left
-// unsaid, so of those only the words are compared.
+// A case's `first`. The single-field search did not say which morphemes a
+// lexicon search found, so they are read from the project it was made with.
+const LINKED = {
+  contains: (form, text) => form.toLowerCase().includes(text.toLowerCase()),
+  exact: (form, text) => form === text,
+  regex: (form, text) => new RegExp(text).test(form),
+};
 const expectedFirst = (c) => {
-  const [words, rest] = c.first.split(' | ');
-  if (c.in.startsWith('Lexicon')) return `${words} |`;
-  const shown = rest.split(' · ').filter((part) => !part.endsWith(': '));
-  return `${words} | ${shown.join(' · ')}`;
+  if (!c.in.startsWith('Lexicon')) return c.first;
+  const [, name, n] = c.first.match(/^(.+) (\d+): /);
+  const { words } = corpus.documents.find((d) => d.name === name).sentences[n - 1];
+  const found = words.flatMap((word) =>
+    word.morphemes
+      .filter((m) => m.links.some(({ entry }) => LINKED[c.match](entry.form, c.text)))
+      .map((m) => `morpheme: ${m.form ?? word.surface}`),
+  );
+  return `${c.first}${[...new Set(found)].join(' · ')}`;
 };
 
 for (const place of new Set(CASES.map((c) => c.in))) {
@@ -124,12 +129,8 @@ for (const place of new Set(CASES.map((c) => c.in))) {
       await expect(results, about).toContainText(`${hits}${inSentences} in ${docs}`);
       const found = await allHits(page);
       expect(found.length, about).toBe(c.rows);
-      if (c.hits) {
-        const first = firstOf(found);
-        if (place.startsWith('Lexicon'))
-          expect(first.startsWith(expectedFirst(c)), about).toBe(true);
-        else expect(first, about).toBe(expectedFirst(c));
-      } else await expect(page.getByText('No hits for'), about).toBeVisible();
+      if (c.hits) expect(firstOf(found), about).toBe(expectedFirst(c));
+      else await expect(page.getByText('No hits for'), about).toBeVisible();
 
       await page.getByRole('button', { name: 'Frequencies', exact: true }).click();
       await answered();
