@@ -2,7 +2,7 @@ import { Search } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { highlightGrew } from './grewSyntax.js';
-import { CodeEditor } from './CodeEditor.jsx';
+import { CodeEditor } from '@ui/components/shared/CodeEditor.jsx';
 import { t } from '@ui/lib/i18n.js';
 
 // The query editor: a syntax-highlighted code box (CodeEditor + our tolerant
