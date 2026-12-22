@@ -29,7 +29,7 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
 
   const review = reviewOf(claim);
   const check = () => {
-    const checked = checkOf(claim, page.counts.countFor, page.userId);
+    const checked = checkOf(claim, page.userId);
     change((n) => changeClaim(n, id, { checked }));
   };
 
