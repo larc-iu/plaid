@@ -2307,7 +2307,7 @@ Wherever it would open, it reads **This import did not finish. Delete it and imp
 == Exporting
 
 Exports are driven by **presets**.
-A preset fixes a format and which orthographies, fields, and options it includes, so the same export can be run again later, or by someone else.
+A preset holds a format and which orthographies, fields, and options it includes, so the same export can be run again later, or by someone else.
 
 Maintainers create presets on the project's **Export** tab.
 Anyone can run one from there or from a document's Export tab, on this document, selected documents, or the whole project.
