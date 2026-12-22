@@ -2,7 +2,7 @@
 // highlighting: the screen as the converter's page mounts it, with no server.
 
 import { act } from 'react';
-import { mountScreen } from '../../../convertPage/screen.jsx';
+import { mountScreen } from '../convertPage/screen.jsx';
 
 /**
  * An .eaf of `tiers`, each `{id, parent, type, anns}`: `anns` are

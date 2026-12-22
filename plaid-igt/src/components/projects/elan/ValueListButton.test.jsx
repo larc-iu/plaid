@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { eafOf, screenOf } from './extrasHarness.js';
+import { eafOf, screenOf } from '@/test/elanScreen.js';
 
 const saved = vi.hoisted(() => []);
 vi.mock('@ui/lib/download.js', async (real) => ({

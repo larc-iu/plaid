@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { eafOf } from './extrasHarness.js';
+import { eafOf } from '@/test/elanScreen.js';
 import { valueList } from './valueList.js';
 import { IMPORT_WORDS, CONVERT_WORDS } from './hostWords.js';
 import { readEaf } from '@/import/elan/readEaf';

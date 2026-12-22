@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { eafOf, screenOf } from './extrasHarness.js';
+import { eafOf, screenOf } from '@/test/elanScreen.js';
 
 // The Import card's stepper through the values not imported, on the
 // converter's page, which says "converted".

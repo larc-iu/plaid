@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { eafOf, screenOf } from './extrasHarness.js';
+import { eafOf, screenOf } from '@/test/elanScreen.js';
 
 // Pointing at In Plaid marks the drawing, and the other way round.
 
