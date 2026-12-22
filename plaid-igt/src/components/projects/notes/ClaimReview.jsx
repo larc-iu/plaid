@@ -1,0 +1,50 @@
+import { Check } from 'lucide-react';
+import { Button } from '@ui/components/ui/button';
+import { fullDate } from '@ui/lib/formatTime.js';
+import { t, tc } from '@ui/lib/i18n.js';
+
+const shown = (count) => (count === null ? t('no count') : count.toLocaleString());
+
+const CHANGE = {
+  claim: () => t('Claim edited'),
+  added: ({ handle }) => t('{handle}: added', { handle }),
+  deleted: ({ handle }) => t('{handle}: deleted', { handle }),
+  pattern: ({ handle }) => t('{handle}: pattern edited', { handle }),
+  count: ({ handle, was, now }) =>
+    t('{handle}: was {was}, now {now}', { handle, was: shown(was), now: shown(now) }),
+};
+
+/** The Check button of a claim, or the date it was checked. `onCheck` is null
+ * while a count is not known. */
+export const ReviewState = ({ claim, review, onCheck }) =>
+  review.state === 'unchecked' || review.state === 'changed' ? (
+    <Button
+      variant="outline"
+      size="sm"
+      className="h-7"
+      disabled={!onCheck || !claim.claim.trim()}
+      onClick={onCheck}
+    >
+      {tc('claim', 'Check')}
+    </Button>
+  ) : (
+    <span className="flex items-center gap-1 px-1 text-xs text-muted-foreground" data-checked>
+      <Check className="h-3.5 w-3.5" />
+      {t('Checked {date}', { date: fullDate(claim.checked.at) })}
+    </span>
+  );
+
+/** What has changed since a claim was checked, one line each. */
+export const ReviewChanges = ({ claim, review }) =>
+  review.state === 'changed' && (
+    <div className="rounded-md bg-muted px-3 py-2 text-sm" data-changed>
+      <p className="font-medium">
+        {t('Changed since checked {date}', { date: fullDate(claim.checked.at) })}
+      </p>
+      <ul className="text-muted-foreground">
+        {review.changes.map((change) => (
+          <li key={`${change.kind} ${change.handle ?? ''}`}>{CHANGE[change.kind](change)}</li>
+        ))}
+      </ul>
+    </div>
+  );

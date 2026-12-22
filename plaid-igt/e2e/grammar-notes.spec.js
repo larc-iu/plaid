@@ -113,7 +113,12 @@ test('a note is written, its searches are counted, and a reload shows all of it'
   await expect(page.getByText('It opens every negated verb.')).toBeVisible();
 
   await page.getByRole('link', { name: 'Grammar notes' }).last().click();
-  await expect(page.getByRole('row', { name: /Negation/ })).toContainText('1');
+  await expect(page.getByRole('row', { name: /Negation/ }).getByRole('cell')).toHaveText([
+    'Negation',
+    '1',
+    '0',
+    '0',
+  ]);
 });
 
 test('the count and the results in place are those of the Search tab', async ({ page }) => {
@@ -291,12 +296,63 @@ test('an argument shows the counts it names, and copies them', async ({ page, co
 
   await claim.getByRole('button', { name: 'Edit' }).last().click();
   await writing.click();
-  await page.keyboard.press('Control+End');
-  for (let i = 0; i < '{q9}.'.length; i += 1) await page.keyboard.press('Backspace');
-  await page.keyboard.type('{q2}.');
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('{q1} of {q2} verbs, see {q2}.');
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(argument).toHaveText('3 of 7 verbs, see 7.');
   expect(await copyAs(page, copy, 'Plain text')).toContain('3 of 7 verbs, see 7.');
+});
+
+test('a checked claim shows what has changed since', async ({ page }) => {
+  const own = await createNotesCorpus(client, `Grammar notes check ${Date.now()}`);
+  const row = () => page.getByRole('row', { name: /Reviewed/ }).getByRole('cell');
+  const list = () => page.getByRole('link', { name: 'Grammar notes' }).last();
+  try {
+    await seedAuth(page);
+    await newNote(page, 'Reviewed', 'Negation is a prefix.', own);
+    const claim = claimAt(page);
+    await addSearch(page, claim, NEGATED);
+    await addSearch(page, claim, PAST);
+    await expect(count(page, 'q2')).toHaveText('3 words');
+    const check = claim.getByRole('button', { name: 'Check', exact: true });
+    const changes = claim.locator('[data-changed] li');
+    await check.click();
+    await expect(claim.locator('[data-checked]')).toContainText(/^Checked /);
+    await saved(page);
+    await list().click();
+    await expect(row()).toHaveText(['Reviewed', '1', '1', '0']);
+
+    // The data behind a count.
+    const raw = await client.documents.get(own.documents[0].id, true);
+    const glosses = raw.textLayers[0].tokenLayers
+      .flatMap((l) => l.spanLayers)
+      .find((l) => l.name === 'Gloss').spans;
+    await client.spans.update(glosses.find((s) => s.value === 'NEG').id, 'not');
+    await page.reload();
+    await expect(row()).toHaveText(['Reviewed', '1', '0', '1']);
+    await page.getByRole('link', { name: 'Reviewed' }).click();
+    await expect(changes).toHaveText(['q1: was 3, now 2']);
+    await check.click();
+    await expect(claim.locator('[data-checked]')).toBeVisible();
+
+    // The claim's text, and a pattern.
+    await page.getByLabel('Claim', { exact: true }).fill('Negation is always a prefix.');
+    await search(page, 'q2').getByRole('button', { name: 'Edit' }).click();
+    const editor = page.locator('[data-search-editor]');
+    await editor.getByLabel('Pattern', { exact: true }).fill('m[gloss="PST"]');
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(changes).toHaveText(['Claim edited', 'q2: pattern edited']);
+    await saved(page);
+    await page.reload();
+    await expect(changes).toHaveText(['Claim edited', 'q2: pattern edited']);
+    await check.click();
+    await claim.getByRole('button', { name: 'Claim actions' }).click();
+    await page.getByRole('menuitem', { name: 'Remove check' }).click();
+    await expect(check).toBeVisible();
+    await expect(claim.locator('[data-changed]')).toHaveCount(0);
+  } finally {
+    await client.projects.delete(own.projectId);
+  }
 });
 
 test('a reader keeps notes too, and nobody sees another person’s', async ({ page }) => {

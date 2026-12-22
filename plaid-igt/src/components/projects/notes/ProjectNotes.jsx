@@ -2,16 +2,15 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
-import { DataTable } from '@ui/components/shared/data-table';
 import { EmptyState } from '@ui/components/shared/EmptyState.jsx';
 import { LoadError } from '@ui/components/shared/LoadError.jsx';
 import { Loading } from '@ui/components/shared/Loading.jsx';
 import { SectionHeader } from '@ui/components/shared/SectionHeader.jsx';
 import { useDetailParam } from '@ui/hooks/useDetailParam.js';
 import { useSavingGuard } from '@ui/hooks/useSavingGuard.js';
-import { compareNames } from '@ui/domain/collation.js';
 import { t } from '@ui/lib/i18n.js';
 import { noteBookFor } from './noteBook.js';
+import { NoteList } from './NoteList.jsx';
 import { NotePage } from './NotePage.jsx';
 
 /**
@@ -75,6 +74,7 @@ export const ProjectNotes = ({ project, projectId, client, userId }) => {
             client={client}
             project={project}
             projectId={projectId}
+            userId={userId}
             backTo={noteTo(null)}
             onDelete={() => {
               setNoteId(null, { replace: true });
@@ -93,38 +93,6 @@ export const ProjectNotes = ({ project, projectId, client, userId }) => {
     );
   }
 
-  // Each cell is the link, since an anchor cannot wrap a table row.
-  const cell = (note, children) => (
-    <Link to={noteTo(note.id)} className="block">
-      {children}
-    </Link>
-  );
-  const columns = [
-    {
-      key: 'title',
-      label: t('Title'),
-      render: (n) =>
-        cell(
-          n,
-          n.title.trim() ? (
-            <span className="font-medium">{n.title}</span>
-          ) : (
-            <span className="text-muted-foreground">{t('Untitled')}</span>
-          ),
-        ),
-      sort: (n) => n.title,
-      compare: compareNames,
-    },
-    {
-      key: 'claims',
-      label: t('Claims'),
-      align: 'right',
-      headerClassName: 'w-28',
-      className: 'tabular-nums',
-      render: (n) => cell(n, n.claims.length.toLocaleString()),
-      sort: (n) => n.claims.length,
-    },
-  ];
   return (
     <>
       <SectionHeader
@@ -133,15 +101,7 @@ export const ProjectNotes = ({ project, projectId, client, userId }) => {
         actions={notes.length > 0 && newButton}
       />
       {notes.length ? (
-        <DataTable
-          id="grammar-notes"
-          scope={projectId}
-          rows={notes}
-          rowKey={(n) => n.id}
-          columns={columns}
-          defaultSort={{ key: 'title', dir: 'asc' }}
-          countLabel={(v) => t('{total} {n, plural, one {note} other {notes}}', v)}
-        />
+        <NoteList notes={notes} client={client} project={project} hrefOf={noteTo} />
       ) : (
         <div className="rounded-md border">
           <EmptyState

@@ -23,7 +23,7 @@ import { noteDocuments, patternError, sentenceOf } from './noteSearches.js';
 import { useNoteCounts } from './useNoteCounts.js';
 
 /** One grammar note, written in place: every change is kept as it is made. */
-export const NotePage = ({ note, book, client, project, projectId, backTo, onDelete }) => {
+export const NotePage = ({ note, book, client, project, projectId, userId, backTo, onDelete }) => {
   const layerInfo = useMemo(() => getIgtLayerInfo(project), [project]);
   const fields = useMemo(() => noteFields(layerInfo), [layerInfo]);
   const documents = useMemo(() => noteDocuments(client, project), [client, project]);
@@ -100,6 +100,7 @@ export const NotePage = ({ note, book, client, project, projectId, backTo, onDel
     note,
     client,
     projectId,
+    userId,
     layerInfo,
     fields,
     documents,

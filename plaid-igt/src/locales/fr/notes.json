@@ -41,5 +41,18 @@
   "{handle} shows the count of q1": "{handle} affiche le nombre de q1",
   "No search {handle}": "Aucune recherche {handle}",
   "No count": "Aucun nombre",
-  "{n, plural, one {Handle without a count} other {Handles without a count}}": "{n, plural, one {Repère sans nombre} other {Repères sans nombre}}"
+  "{n, plural, one {Handle without a count} other {Handles without a count}}": "{n, plural, one {Repère sans nombre} other {Repères sans nombre}}",
+  "Checked": "Contrôlées",
+  "Checked {date}": "Contrôlée le {date}",
+  "Changed since checked {date}": "Modifiée depuis le contrôle du {date}",
+  "Remove check": "Retirer le contrôle",
+  "no count": "aucun nombre",
+  "Claim edited": "Affirmation modifiée",
+  "{handle}: added": "{handle} : ajoutée",
+  "{handle}: deleted": "{handle} : supprimée",
+  "{handle}: pattern edited": "{handle} : motif modifié",
+  "{handle}: was {was}, now {now}": "{handle} : {was} avant, {now} maintenant",
+  "Failed to count": "Échec du comptage",
+  "Check [claim]": "Contrôler",
+  "Changed [claims]": "Modifiées"
 }
