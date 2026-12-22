@@ -1,3 +1,4 @@
+import { cpLength } from '@larc-iu/plaid-client';
 import { useEffect, useState, useRef } from 'react';
 import { Info, ChevronUp, Scissors } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
@@ -594,6 +595,22 @@ export function SentenceComponent({
   );
 }
 
+// Where Ctrl+click on a word starts a sentence: before the word and the plain
+// text that touches it, so an opening quote or ¿ goes with it. Text that also
+// touches the word before (a full stop with no space after it) stays with that
+// word. Null when nothing but space comes before it in its sentence.
+const sentenceStartAt = (pieces, index) => {
+  const before = pieces
+    .slice(0, index)
+    .map((p) => p.content)
+    .join('');
+  const gap = index > 0 && !pieces[index - 1].isToken ? pieces[index - 1].content : '';
+  let marks = gap.match(/\S*$/u)[0];
+  if (marks === gap && index > 1) marks = '';
+  if (before.slice(0, before.length - marks.length).trim() === '') return null;
+  return pieces[index].begin - cpLength(marks);
+};
+
 export function TokenComponent({
   ops,
   sentence,
@@ -626,9 +643,8 @@ export function TokenComponent({
 
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
-      if (pieceIndex > 0) {
-        await ops.splitSentence(piece.begin);
-      }
+      const at = sentenceStartAt(sentence.pieces, pieceIndex);
+      if (at !== null) await ops.splitSentence(at);
       return;
     }
 

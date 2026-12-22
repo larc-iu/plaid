@@ -56,10 +56,21 @@ describe('a word on the Tokenize tab', () => {
   it('leaves Ctrl/Cmd+click as the sentence split', async () => {
     const goToTab = vi.fn();
     const splitSentence = vi.fn();
-    const view = await mount({ goToTab }, { ops: { splitSentence } });
+    const first = { id: 'w0', begin: 0, end: 2, content: 'ab', isToken: true };
+    const space = { begin: 2, end: 3, content: ' ', isToken: false };
+    const second = { ...piece, begin: 3, end: 6 };
+    const view = await mount(
+      { goToTab },
+      {
+        ops: { splitSentence },
+        piece: second,
+        pieceIndex: 2,
+        sentence: { id: 's1', begin: 0, end: 6, pieces: [first, space, second] },
+      },
+    );
     const token = view.container.querySelector('.token');
     await view.step(() => click(token, { ctrlKey: true }));
-    expect(splitSentence).toHaveBeenCalledWith(0);
+    expect(splitSentence).toHaveBeenCalledWith(3);
     await view.step(() => click(token, { metaKey: true }));
     expect(splitSentence).toHaveBeenCalledTimes(2);
     expect(goToTab).not.toHaveBeenCalled();
@@ -268,5 +279,54 @@ describe('the sentence split confirmation', () => {
     expect(segmentSplitDescription(3, 0, none)).toBe(
       '3 sentence breaks will be added where segments start.',
     );
+  });
+});
+
+// H-TEXT-3: Ctrl+click split at the word's first letter, so the ¿ or quote
+// that opens it was left in the sentence before, or alone in one of its own.
+describe('Ctrl+click on a word with marks against it', () => {
+  // `[kai]` is a word, the rest plain text. The last word is clicked.
+  const splitAt = async (marked) => {
+    let at = 0;
+    const pieces = marked
+      .split(/(\[[^\]]*\])/)
+      .filter(Boolean)
+      .map((s, i) => {
+        const isToken = s.startsWith('[');
+        const content = isToken ? s.slice(1, -1) : s;
+        const begin = at;
+        at += [...content].length;
+        return { ...(isToken ? { id: `w${i}` } : {}), begin, end: at, content, isToken };
+      });
+    const word = pieces.findLast((p) => p.isToken);
+    const splitSentence = vi.fn();
+    const view = await mount(
+      {},
+      {
+        ops: { splitSentence },
+        piece: word,
+        pieceIndex: pieces.indexOf(word),
+        sentence: { id: 's1', begin: 0, end: at, pieces },
+      },
+    );
+    await view.step(() => click(view.container.querySelector('.token'), { ctrlKey: true }));
+    await view.unmount();
+    return splitSentence.mock.calls.map(([p]) => p);
+  };
+
+  it('takes the opening marks along', async () => {
+    expect(await splitAt('[Hola]. ¿[Qué]')).toEqual([6]);
+    expect(await splitAt('[𐌰]. “¿[Qué]')).toEqual([3]);
+  });
+
+  it("does nothing on a sentence's first word", async () => {
+    expect(await splitAt('“[La]')).toEqual([]);
+    expect(await splitAt(' “[La]')).toEqual([]);
+    expect(await splitAt('[La]')).toEqual([]);
+  });
+
+  it('leaves marks that touch the word before with it', async () => {
+    expect(await splitAt('[你好]。[世界]')).toEqual([3]);
+    expect(await splitAt('“[Hola]” [dijo]')).toEqual([7]);
   });
 });
