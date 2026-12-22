@@ -509,7 +509,8 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
 };
 
 // A pattern of several items and no name to change one by: each item that can
-// take a name, written into the pattern by a click.
+// take a name, written into the pattern by a click. Items that read the same are
+// told apart by the whole pattern.
 const NameAnItem = ({ offers, onPick }) =>
   offers.length ? (
     <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -517,7 +518,7 @@ const NameAnItem = ({ offers, onPick }) =>
       {offers.map((o) => (
         <Button key={o.pattern} variant="outline" size="sm" onClick={() => onPick(o.pattern)}>
           <span dir="ltr" className="font-mono text-xs">
-            {o.item}
+            {offers.some((x) => x !== o && x.item === o.item) ? o.pattern : o.item}
           </span>
         </Button>
       ))}

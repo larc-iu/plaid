@@ -127,6 +127,14 @@ describe('Replace in a field', () => {
     await unmount();
   });
 
+  it('shows the whole pattern on the buttons of items that read the same', async () => {
+    const at = setUp();
+    const { container, unmount } = await mount(at, { q: 'm[] m[] m[Gloss]' });
+    const offers = all(container, 'button span.font-mono').map((x) => x.textContent);
+    expect(offers).toEqual(['m[]@a m[] m[Gloss]', 'm[] m[]@a m[Gloss]', 'm[Gloss]@a']);
+    await unmount();
+  });
+
   it('asks which of two named items to change, and presumes neither', async () => {
     const at = setUp();
     const { container, unmount } = await mount(at, { q: 'w{ m[Gloss="the"]@y }@x' });
