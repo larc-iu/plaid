@@ -1088,6 +1088,26 @@ export function buildCldfDocuments(dataset, options = {}) {
     );
   }
 
+  // A text's recording goes with the text, so another grouping leaves it out,
+  // except where a line names it (counted above).
+  if (o.groupBy !== BY_CONTRIBUTION) {
+    const texts = new Set(
+      (examples?.rows || []).map((r) => cell(examples, r, 'contributionReference')),
+    );
+    const named = new Set(naming.map((ids) => mediaRowOf(mediaIndex, ids)));
+    const lost = [...mediaIndex.byContribution].filter(
+      ([id, row]) => texts.has(id) && !named.has(row),
+    ).length;
+    if (lost) {
+      warnings.push(
+        message(
+          '{n, plural, one {The media file of # text is} other {The media files of # texts are}} not imported. Only the grouping “By the dataset’s own text ids” keeps a text’s media file.',
+          { n: lost },
+        ),
+      );
+    }
+  }
+
   if (synthesizedBodies) {
     warnings.push(
       message(

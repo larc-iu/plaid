@@ -1450,6 +1450,37 @@ describe('buildCldfDocuments — per-example media', () => {
     });
   });
 
+  it("says so when another grouping leaves out the texts' recordings", () => {
+    const ds = dataset(
+      'ID,Primary_Text,Analyzed_Word,Gloss,Contribution_ID\r\n1,uno,,,c1\r\n2,dos,,,c2\r\n',
+      [...BASIC_COLUMNS, col('Contribution_ID', 'contributionReference')],
+      [
+        {
+          ...mediaTable,
+          tableSchema: {
+            columns: [
+              ...mediaTable.tableSchema.columns,
+              col('Contribution_ID', 'contributionReference'),
+            ],
+          },
+        },
+      ],
+      {
+        'media.csv':
+          'ID,Media_Type,Download_URL,Contribution_ID\r\nm1,audio/mpeg,a.mp3,c1\r\nm2,audio/mpeg,b.mp3,c2\r\n',
+        'a.mp3': 'ID3a',
+        'b.mp3': 'ID3b',
+      },
+    );
+    const own = buildCldfDocuments(ds);
+    expect([own.documents.map((d) => d.mediaName), own.warnings]).toEqual([['a.mp3', 'b.mp3'], []]);
+    for (const groupBy of [SINGLE_TEXT, PER_EXAMPLE]) {
+      expect(buildCldfDocuments(ds, { groupBy }).warnings).toEqual([
+        'The media files of 2 texts are not imported. Only the grouping “By the dataset’s own text ids” keeps a text’s media file.',
+      ]);
+    }
+  });
+
   it('says nothing when no example carries media', () => {
     const plain = dataset(
       'ID,Primary_Text,Analyzed_Word,Gloss\r\n1,hola,hola,hi\r\n',
