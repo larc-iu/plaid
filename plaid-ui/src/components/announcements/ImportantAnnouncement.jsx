@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Button } from '../ui/button.jsx';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog.jsx';
 import { SafeMarkdown } from '../shared/markdown.jsx';
@@ -8,13 +9,15 @@ import { t } from '../../lib/i18n.js';
 // the server, so it is shown once per reader and not again in another
 // browser. Esc and a click outside do nothing, and it opens with focus on
 // itself rather than on OK, so a key typed elsewhere as it appears cannot
-// dismiss it unseen. Tab reaches OK.
+// dismiss it unseen. Tab reaches OK. One OK was pressed on does not come back
+// on this page, even where the server refused the mark (one deleted meanwhile).
 const keepOpen = (e) => e.preventDefault();
 
 export function ImportantAnnouncement({ announcements }) {
   const { items, markRead } = announcements;
+  const [dismissed, setDismissed] = useState(() => new Set());
   const next = items
-    .filter((a) => a.important && !a.read)
+    .filter((a) => a.important && !a.read && !dismissed.has(a.id))
     .sort((a, b) =>
       a.createdAt === b.createdAt ? (a.id < b.id ? -1 : 1) : a.createdAt < b.createdAt ? -1 : 1,
     )[0];
@@ -38,7 +41,14 @@ export function ImportantAnnouncement({ announcements }) {
           </DialogHeader>
           <SafeMarkdown className="text-sm">{next.body}</SafeMarkdown>
           <DialogFooter>
-            <Button onClick={() => markRead([next.id])}>{t('OK')}</Button>
+            <Button
+              onClick={() => {
+                setDismissed((prev) => new Set(prev).add(next.id));
+                markRead([next.id]);
+              }}
+            >
+              {t('OK')}
+            </Button>
           </DialogFooter>
         </DialogContent>
       )}

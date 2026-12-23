@@ -502,6 +502,21 @@ describe('an important announcement', () => {
     await view.unmount();
   });
 
+  // ui-shared-r4#2: deleted while it was on screen, its mark was refused, so it
+  // was unread again and OK opened it again, with no other way out.
+  it('goes at OK even where the server refuses the mark', async () => {
+    const s = server({ notes: [note('a1', '01', { important: true })], refuse: ['a1'] });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const view = await mount(s.client());
+    await view.step(() => byText(dialog(), 'button', 'OK').click());
+    await settle(view);
+    expect(dialog()).toBeNull();
+    // The bell still has it unread.
+    expect(dot()).not.toBeNull();
+    await view.unmount();
+    vi.restoreAllMocks();
+  });
+
   it('does not come back after OK, on this page or in another browser', async () => {
     const s = server({ notes: [note('a1', '01', { important: true })] });
     const view = await mount(s.client());
