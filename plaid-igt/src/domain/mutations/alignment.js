@@ -239,8 +239,9 @@ const findTemporalInversion = (tokens, posBegin, timeBegin, excludeId = null) =>
 // Whether a write gives `token` another start. Only then is it asked the
 // time-order rule: segments already out of order (a FLEx import's times) keep
 // their text and their ends editable.
+// A start a millisecond off is another start.
 const startMoved = (token, timeBegin) =>
-  !sameRowValue('timeBegin', timeBegin, rowValue(token.metadata, 'timeBegin'));
+  Math.abs(timeBegin - rowValue(token.metadata, 'timeBegin')) >= 0.0005;
 
 const bodyOf = (info) => info.primaryTextLayer?.text?.body ?? '';
 

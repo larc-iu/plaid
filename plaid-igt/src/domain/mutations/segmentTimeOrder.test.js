@@ -5,12 +5,12 @@ import { buildRawDoc, resetIds, makeIgtDoc, settle } from '../test-helpers.js';
 import { mergePlan } from '@/components/documents/media/proposalReshape.js';
 import { segmentServer } from '../../test/segmentServer.js';
 
-const seg = (id, begin, end, timeBegin, timeEnd) => ({
+const seg = (id, begin, end, timeBegin, timeEnd, extra = {}) => ({
   id,
   text: 'text-1',
   begin,
   end,
-  metadata: { timeBegin, timeEnd },
+  metadata: { timeBegin, timeEnd, ...extra },
 });
 const outOfOrder = () =>
   buildRawDoc({
@@ -43,6 +43,20 @@ describe('segments already out of time order', () => {
     expect(server.segments().find((t) => t.id === 'a').metadata.timeEnd).toBe(11);
     expect(await doc.updateAlignmentBounds('a', { timeBegin: 9, timeEnd: 11 })).toBe(false);
     expect(doc.error).toMatch(/out of order with the previous segment/);
+  });
+
+  it('a start a millisecond on is held to the time order too', async () => {
+    const raw = buildRawDoc({
+      body: 'alpha bravo',
+      alignmentTokens: [
+        seg('a', 0, 5, 10, 12, { speaker: 'Ana' }),
+        seg('b', 6, 11, 10, 12, { speaker: 'Ben' }),
+      ],
+    });
+    const server = segmentServer(raw);
+    const doc = open(server);
+    expect(await doc.updateAlignmentBounds('a', { timeBegin: 10.001, timeEnd: 12 })).toBe(false);
+    expect(server.sent).toEqual([]);
   });
 
   it('merges only with the segment the transcript shows below it', async () => {
