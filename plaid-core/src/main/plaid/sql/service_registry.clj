@@ -11,7 +11,9 @@
   Beside them, `service_claims` holds who each service id on a project
   belongs to: the account that first opened a channel for it (ruling R10).
   Forgetting a seen row leaves the claim. An admin's release drops it, and so
-  does deactivating the account that holds it."
+  does the holder's account losing the standing behind it: deactivated, no
+  longer a maintainer of the project, or no longer an administrator and
+  without a role on it."
   (:require [clojure.data.json :as json]
             [plaid.sql.common :as psc]))
 
@@ -114,6 +116,18 @@
   [db user-id]
   (psc/execute! db {:delete-from :service_claims
                     :where [:= :user_id user-id]}))
+
+(defn release-where-no-role!
+  "Drop every claim `user-id` holds on a project where they have no role: an
+  account that is no longer an administrator cannot run a service there.
+  Unaudited, as the claims are."
+  [db user-id]
+  (psc/execute! db {:delete-from :service_claims
+                    :where [:and
+                            [:= :user_id user-id]
+                            [:not-in :project_id {:select [:project_id]
+                                                  :from [:project_users]
+                                                  :where [:= :user_id user-id]}]]}))
 
 (defn release-on-project!
   "Drop every claim `user-id` holds on the project: an account that no

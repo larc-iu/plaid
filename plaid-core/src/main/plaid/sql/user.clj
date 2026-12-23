@@ -411,6 +411,11 @@
                            (crud/update-by-id! tx :users eid attrs))
                          (when (some? (:password m))
                            (revoke-reset-links! tx eid))
+                         ;; An admin runs services on any project. Without the
+                         ;; status, the ids claimed where they have no role
+                         ;; are free for the next account, as on deactivation.
+                         (when (and (:user/is-admin intern) (false? (:user/is-admin m)))
+                           (service-registry/release-where-no-role! tx eid))
                          eid))))
 
 (defn set-password-in-tx!
