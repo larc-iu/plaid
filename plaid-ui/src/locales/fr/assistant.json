@@ -78,7 +78,7 @@
   "Failed to record the job card.": "Échec de l’enregistrement de la fiche de tâche.",
   "Failed to rename the conversation.": "Échec du renommage de la conversation.",
   "Failed to save the choice of assistant": "Échec de l’enregistrement du choix de l’assistant",
-  "Failed to stop the turn.": "Échec de l’arrêt de la réponse.",
+  "Failed to stop the turn.": "Échec de l’arrêt du tour.",
   "Fetched: {names}": "Récupéré : {names}",
   "Files: {names}": "Fichiers : {names}",
   "Fills: {fills}, only on the words the job adds.": "Remplit : {fills}, seulement sur les mots que la tâche ajoute.",
