@@ -29,11 +29,12 @@
                  "CREATE INDEX idx_operations_project ON operations(project_id)"
                  (str "CREATE TABLE audit_writes (id INTEGER PRIMARY KEY, "
                       "op_id TEXT NOT NULL REFERENCES operations(id) ON DELETE CASCADE, seq INTEGER, "
-                      "vocab_layer_id TEXT, document_id TEXT, target_table TEXT, target_id TEXT, ts TEXT)")
+                      "vocab_layer_id TEXT, document_id TEXT, target_table TEXT, target_id TEXT, change_type TEXT, ts TEXT)")
                  "CREATE TABLE vocab_layers (id TEXT PRIMARY KEY, project_id TEXT NOT NULL)"
                  "CREATE TABLE documents (id TEXT PRIMARY KEY, project_id TEXT NOT NULL)"
                  "CREATE TABLE projects (id TEXT PRIMARY KEY)"
                  "CREATE INDEX idx_audit_writes_target ON audit_writes (target_table, target_id, ts DESC, seq DESC)"
+                 "CREATE INDEX idx_audit_writes_deleted ON audit_writes (target_table, target_id) WHERE change_type = 'delete'"
                  "CREATE UNIQUE INDEX idx_audit_writes_op_seq ON audit_writes(op_id, seq)"
                  "CREATE TABLE operation_groups (id TEXT PRIMARY KEY)"
                  "CREATE TABLE saves (id INTEGER PRIMARY KEY, v TEXT)"
@@ -62,6 +63,24 @@
     (testing "a slow chunk shrinks to what fits the budget"
       (is (= 25 (purge/next-purge-chunk 50 200)))
       (is (= 1 (purge/next-purge-chunk 5 100000)) "never below one row"))))
+
+(deftest a-chunk-reads-no-history-under-the-lock
+  ;; which operations go is asked once, before the deletes. Asked in each of
+  ;; them it held the write lock for a read of the whole history, past the
+  ;; budget from some 200,000 rows on, and every chunk shrank to one row
+  (let [db-path (temp-db-path)
+        deletes (atom [])]
+    (try
+      (build-history! db-path 300 10)
+      (let [ds (psd/build-datasource db-path)]
+        (try
+          (with-redefs-fn {#'purge/purge-chunk! (fn [ds sql] (swap! deletes conj sql) (psc/execute! ds sql))}
+            #(is (= 300 (:operations (purge/purge-deleted-project-history! ds "gone")))))
+          (is (zero? (count-ops ds "gone")))
+          (is (< 2 (count @deletes)))
+          (is (not-any? #(re-find #"vocab_layers|project_id" (pr-str %)) @deletes))
+          (finally (.close ds))))
+      (finally (cleanup! db-path)))))
 
 (deftest saves-keep-landing-while-a-purge-runs
   (let [db-path (temp-db-path)

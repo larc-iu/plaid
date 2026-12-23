@@ -172,15 +172,19 @@
   the project's documents are gone and before its row is: a purge cut short
   leaves the project marked deleted, and startup takes it up again. History
   stranded some other way (a project removed with the purge off) is found by
-  `stranded-history-project-ids`. Deletes in chunks, each its own autocommit
-  statement on `datasource`, so the single SQLite writer lock is released
-  between them. A chunk is sized by how long the last one held the lock
-  (`purge-chunking`), and with `:pause-ms` the purge stands off the database
-  after each chunk for that long or for as long as the chunk took, whichever
-  is more, so a writer parked in its busy_timeout retry loop (which polls at
-  most 100 ms apart) is certain to find the lock free. Phase 1 clears the
-  project's audit_writes (the bulk), phase 2 the now-childless operations
-  rows, phase 3 the operation_groups no operation names.
+  `stranded-history-project-ids`. What goes is read first, once, outside any
+  write: `history-to-purge` reads every audit row of the project, which in
+  each chunk's DELETE held the write lock for that long whatever the chunk's
+  size, and past some 200,000 rows left the chunks one row long. Then it is
+  deleted by id in chunks, each its own autocommit statement on `datasource`,
+  so the single SQLite writer lock is released between them. A chunk is sized
+  by how long the last one held the lock (`purge-chunking`), and with
+  `:pause-ms` the purge stands off the database after each chunk for that
+  long or for as long as the chunk took, whichever is more, so a writer
+  parked in its busy_timeout retry loop (which polls at most 100 ms apart) is
+  certain to find the lock free. A chunk of operations loses its audit rows,
+  then its own rows, so a purge cut short leaves operations to find again.
+  Last go the operation_groups no operation names.
 
   Raw + unaudited: operations/audit_writes ARE the audit infrastructure, not
   audited entities, so this does not go through `submit-operation!`.
@@ -192,46 +196,50 @@
    (purge-deleted-project-history! datasource project-id nil))
   ([datasource project-id {:keys [pause-ms] :or {pause-ms 0}}]
    (let [longest (atom 0)
-         drain! (fn [query-fn]
-                  (loop [total 0
-                         rows (:initial-rows purge-chunking)]
-                    (let [t0 (System/nanoTime)
-                          n (purge-chunk! datasource (query-fn rows))
-                          ms (quot (- (System/nanoTime) t0) 1000000)]
-                      (swap! longest max ms)
-                      (if (pos? n)
-                        (do (when (pos? pause-ms)
-                              (Thread/sleep (long (max pause-ms ms))))
-                            (recur (+ total n) (next-purge-chunk rows ms)))
-                        total))))
-         audit-rows (drain!
-                     (fn [limit]
-                       {:delete-from :audit_writes
-                        :where [:in :id
-                                {:select [:id] :from [:audit_writes]
-                                 :where [:in :op_id
-                                         {:select [:id] :from [:operations]
-                                          :where (history-to-purge project-id)}]
-                                 :limit limit}]}))
-         operations (drain!
-                     (fn [limit]
-                       {:delete-from :operations
-                        :where [:in :id
-                                {:select [:id] :from [:operations]
-                                 :where (history-to-purge project-id)
-                                 :limit limit}]}))
-         ;; Phase 3: operation_groups rows that no surviving op references
-         ;; any more. The grouped audit read folds FROM operations, so an
-         ;; orphan would never surface anyway; this just keeps the table tidy.
-         groups (drain!
-                 (fn [limit]
-                   {:delete-from :operation_groups
-                    :where [:in :id
-                            {:select [:id] :from [:operation_groups]
-                             :where [:not [:exists {:select [1] :from [:operations]
-                                                    :where [:= :operations.group_id :operation_groups.id]}]]
-                             :limit limit}]}))]
-     {:audit-rows audit-rows :operations operations :operation-groups groups
+         rows (atom (:initial-rows purge-chunking))
+         delete! (fn [sql]
+                   (let [limit @rows
+                         t0 (System/nanoTime)
+                         n (purge-chunk! datasource sql)
+                         ms (quot (- (System/nanoTime) t0) 1000000)]
+                     (swap! longest max ms)
+                     (when (pos? n)
+                       (reset! rows (next-purge-chunk limit ms))
+                       (when (pos? pause-ms)
+                         (Thread/sleep (long (max pause-ms ms)))))
+                     n))
+         ;; `(f chunk)` over `ids`, each chunk as long as the last one's time
+         ;; allows, its counts added up
+         over (fn [ids f]
+                (loop [ids (seq ids) total 0]
+                  (if ids
+                    (let [[chunk more] (split-at @rows ids)]
+                      (recur (seq more) (+ total (f (vec chunk)))))
+                    total)))
+         audit-rows (atom 0)
+         operations (over (map :id (psc/q datasource {:select [:id] :from [:operations]
+                                                      :where (history-to-purge project-id)}))
+                          (fn [ops]
+                            ;; an operation can hold more rows than a chunk
+                            (loop []
+                              (let [n (delete! {:delete-from :audit_writes
+                                                :where [:in :id
+                                                        {:select [:id]
+                                                         :from [[[:raw "audit_writes INDEXED BY idx_audit_writes_op_seq"]]]
+                                                         :where [:in :op_id ops]
+                                                         :limit @rows}]})]
+                                (swap! audit-rows + n)
+                                (when (pos? n) (recur))))
+                            (delete! {:delete-from :operations :where [:in :id ops]})))
+         ;; The operation_groups rows no operation names any more. The
+         ;; grouped audit read folds FROM operations, so an orphan would never
+         ;; surface anyway; this just keeps the table tidy.
+         unnamed [:not [:exists {:select [1] :from [:operations]
+                                 :where [:= :operations.group_id :operation_groups.id]}]]
+         groups (over (map :id (psc/q datasource {:select [:id] :from [:operation_groups] :where unnamed}))
+                      (fn [ids]
+                        (delete! {:delete-from :operation_groups :where [:and [:in :id ids] unnamed]})))]
+     {:audit-rows @audit-rows :operations operations :operation-groups groups
       :longest-ms @longest})))
 
 (defn stranded-history-project-ids
