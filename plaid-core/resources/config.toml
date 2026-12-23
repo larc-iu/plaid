@@ -228,7 +228,8 @@ expiration_ms = 60000
 # Real-time events (SSE)
 # -----------------------------------------------------------------------------
 [events]
-# Heartbeat interval (milliseconds) for server-sent-event streams.
+# Heartbeat interval (milliseconds) for server-sent-event streams, at most
+# 50000: the clients take a stream that is silent for 60 seconds to be lost.
 heartbeat_interval_ms = 30000
 # Number of consecutive missed heartbeats before a client is dropped.
 heartbeat_max_misses = 2

@@ -284,6 +284,27 @@
                       {:max-file-size-mb v}))))
   cfg)
 
+(def ^:private max-heartbeat-interval-ms
+  "The longest [events] heartbeat_interval_ms: both clients take a /listen
+  stream that is silent for 60 seconds to be lost, and the ping has to arrive
+  before that."
+  50000)
+
+(defn- check-heartbeat!
+  "Refuse a heartbeat under which every quiet event stream would end."
+  [cfg]
+  (let [{:keys [interval-ms max-consecutive-misses]} (:plaid.server.events/heartbeat cfg)]
+    (when-not (and (integer? interval-ms) (<= 1 interval-ms max-heartbeat-interval-ms))
+      (throw (ex-info (str "[events] heartbeat_interval_ms must be a whole number of milliseconds from 1 to "
+                           max-heartbeat-interval-ms ", not " (pr-str interval-ms)
+                           ". The clients take a stream that is silent for 60 seconds to be lost.")
+                      {:heartbeat-interval-ms interval-ms})))
+    (when-not (and (integer? max-consecutive-misses) (pos? max-consecutive-misses))
+      (throw (ex-info (str "[events] heartbeat_max_misses must be a positive whole number, not "
+                           (pr-str max-consecutive-misses))
+                      {:heartbeat-max-misses max-consecutive-misses}))))
+  cfg)
+
 (defn max-body-bytes
   "The largest request body any route takes, which is the web server's one cap
   on all of them (it counts bytes in an int): a recording, a JSON body or an
@@ -357,6 +378,7 @@
                      check-limits!
                      check-lifetimes!
                      check-media-size!
+                     check-heartbeat!
                      check-csp-mode!)
                  assoc ::source (or ov-src (str "the bundled defaults (" tpl-src ")"))))))
 

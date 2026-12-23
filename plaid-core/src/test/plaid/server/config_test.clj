@@ -354,6 +354,23 @@
     (is (some? (config/media-heap-warning 513 (* 1024 mb))))
     (is (some? (config/media-heap-warning 200.5 (* 400 mb))) "a limit may be a fraction")))
 
+(deftest a-heartbeat-the-clients-would-not-wait-for-refuses-to-load
+  (let [load (fn [k v]
+               (let [f (temp-toml (str "[events]\n" k " = " v "\n"))]
+                 (try (config/load-config! {:config-path (.getAbsolutePath f) :explicit? true})
+                      (catch clojure.lang.ExceptionInfo e (ex-message e))
+                      (finally (.delete f)))))]
+    (doseq [v ["60000" "90000" "50001" "0" "\"30000\"" "1.5"]]
+      (is (= (str "[events] heartbeat_interval_ms must be a whole number of milliseconds from 1 to 50000, not " v
+                  ". The clients take a stream that is silent for 60 seconds to be lost.")
+             (load "heartbeat_interval_ms" v))))
+    (doseq [v ["0" "-1" "\"2\""]]
+      (is (= (str "[events] heartbeat_max_misses must be a positive whole number, not " v)
+             (load "heartbeat_max_misses" v))))
+    (is (= {:interval-ms 50000 :max-consecutive-misses 2}
+           (:plaid.server.events/heartbeat (load "heartbeat_interval_ms" "50000"))))
+    (is (= 1 (get-in (load "heartbeat_max_misses" "1") [:plaid.server.events/heartbeat :max-consecutive-misses])))))
+
 (deftest the-web-server-takes-the-largest-body-any-route-does
   (let [mb (fn [n] (* n 1024 1024))
         bytes (fn [media json] (config/max-body-bytes {:plaid.media/config {:max-file-size-mb media}
