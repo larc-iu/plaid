@@ -99,3 +99,30 @@ def test_an_assistant_that_answers_is_the_conversations(monkeypatch):
         'Yes.', [{'role': 'assistant', 'content': 'Yes.'}], []))
     _stand_in().process_request(_request(client), Helper())
     assert store.load('c1')[1]['service_id'] == OTHER
+
+
+def test_a_server_away_for_the_review_settings_and_the_record_leaves_the_plan(monkeypatch):
+    client = FakeClient()
+    store = _seed_plan(client)
+    svc = _service()
+    _fails_once(monkeypatch, svc, '_reviewed')
+    _fails_once(monkeypatch, svc, '_write')
+    helper = _approve(svc, client, 'r9')
+    assert helper.errors and helper.errors[0].startswith('Nothing was written.')
+    again = _approve(svc, client, 'r10')
+    assert not again.errors and again.done[0]['applied'] == 1
+    assert store.load('c1')[0]['display'][1]['status'] == 'applied'
+
+
+def test_a_plan_written_whose_record_was_not_is_recorded_before_the_next_message(monkeypatch):
+    client = FakeClient()
+    store = _seed_plan(client)
+    svc = _service()
+    _fails_once(monkeypatch, svc, '_write')
+    first = _approve(svc, client, 'r9')
+    assert not first.errors and first.done[0]['applied'] == 1
+    written = len(client.payloads('spans.create'))
+    again = _approve(svc, client, 'r10')
+    assert not again.errors and again.done[0]['duplicate'] is True
+    assert len(client.payloads('spans.create')) == written
+    assert store.load('c1')[0]['display'][1]['status'] == 'applied'

@@ -38,7 +38,6 @@ class Approval:
         self.plan_id = plan_id
         self.request_id = request_id
         self.helper = helper
-        self.model = service.cfg.model
         self.ops: List[Dict[str, Any]] = []
         self.documents: List[Dict[str, Any]] = []
         self.summary = ''
@@ -73,16 +72,16 @@ class Approval:
         that landed, and the model is told. The other request's marker
         is kept. False only when the conversation is gone."""
         change = plan_settling(self.plan_id, status, note, **fields)
-        if self.service._write(self.store, self.conv_id, change, self.request_id, self.model):
+        if self.service._write_or_keep(self.store, self.conv_id, change, self.request_id):
             return True
-        return status in WROTE and self.service._write(self.store, self.conv_id, change, None, self.model)
+        return status in WROTE and self.service._write_or_keep(self.store, self.conv_id, change, None)
 
     def refused(self, message: str) -> bool:
         """Clear the pending marker and keep on the plan, still undecided,
         why this approval wrote nothing (`plan_refused`): the card says it at
         the plan, where Approve was pressed."""
-        return self.service._write(self.store, self.conv_id, plan_refused(self.plan_id, message),
-                                   self.request_id, self.model)
+        return self.service._write_or_keep(self.store, self.conv_id, plan_refused(self.plan_id, message),
+                                           self.request_id)
 
     def still_undecided(self) -> bool:
         """Whether the record still has the plan undecided under this
@@ -140,14 +139,7 @@ class Approving:
                 line = str(e) if isinstance(e, ValueError) else (
                     'Nothing was written. The project could not be read: '
                     f'{requester_message(e, secrets=self.REQUEST_SECRETS)}')
-                kept = plan_refused(plan_id, line)
-                try:
-                    self._write(ctx.store, ctx.conv_id, kept, ctx.request_id)
-                except Exception:  # noqa: BLE001 - the server is away for this too
-                    # Written before the next op reads the record: a marker
-                    # left standing would be taken for a run that died writing.
-                    traceback.print_exc()
-                    self._keep_unsaved(ctx.store, ctx.conv_id, kept, ctx.request_id, self.cfg.model)
+                self._write_or_keep(ctx.store, ctx.conv_id, plan_refused(plan_id, line), ctx.request_id)
                 ctx.helper.error(line)
                 return
             self._apply(ctx.client, project, ctx.store, ctx.conv_id, conv, meta,
@@ -157,6 +149,18 @@ class Approving:
                         cancel=lambda: bool((self._busy.get(ctx.key) or {}).get('cancel')))
         finally:
             self._leave(ctx)
+
+    def _write_or_keep(self, store: ConversationStore, conv_id: str, change, request_id) -> bool:
+        """`_write` for an approval's outcome, whatever it came to. One the
+        server would not take is kept and written before the next op reads
+        the record (`_keep_unsaved`): a marker left standing would be taken
+        for a run that died writing, and its plan settled partly applied."""
+        try:
+            return self._write(store, conv_id, change, request_id)
+        except Exception:  # noqa: BLE001 - the outcome still goes out, and the record gets it later
+            traceback.print_exc()
+            self._keep_unsaved(store, conv_id, change, request_id, self.cfg.model)
+            return True
 
     @staticmethod
     def _reviewed(client, project_id: str, user_id: str) -> bool:
