@@ -66,6 +66,10 @@ def test_every_sentence_reads_as_the_app_reads_it(variants):
             elif [n.var for n in sentence.nodes] != app['order']:
                 wrong.append(f"{variant['name']} s{sentence.index}: node order "
                              f"{[n.var for n in sentence.nodes]} against {app['order']}")
+            elif (sentence.text, sentence.number) != (app['text'], app['number']):
+                wrong.append(f"{variant['name']} s{sentence.index}: "
+                             f"{(sentence.text, sentence.number)} "
+                             f"against {(app['text'], app['number'])}")
             elif sentence.held != app['held']:
                 wrong.append(f"{variant['name']} s{sentence.index}: held {sentence.held} "
                              f"against {app['held']}")

@@ -15,6 +15,7 @@ import {
   holdFor,
   KEPT_VARIABLE,
   wordForFile,
+  wordsLine,
 } from './sentenceGraph.js';
 import { createOnce } from '../../../plaid-ui/src/lib/createOnce.js';
 import { pendingId } from '../../../plaid-ui/src/domain/pendingIds.js';
@@ -570,9 +571,13 @@ export function planImport(parsedSentences, warnings = [], { existing = null } =
     };
     // The file's text where the body is only its words joined. Onto an
     // existing document the body is the text, and a copy stored beside it
-    // would go stale at the next edit in IGT.
+    // would go stale at the next edit in IGT. In a new document it is read
+    // only while the words are still these (sentenceGraph.js `recordFields`).
     const sentenceText = (ps.sentenceText || '').trim();
-    if (!existing && sentenceText && sentenceText !== line) meta.text = sentenceText;
+    if (!existing && sentenceText && sentenceText !== line) {
+      meta.text = sentenceText;
+      meta.textWords = wordsLine(ps.words);
+    }
     // `triples`: the triples between two constants this sentence's block
     // writes, as indexes into the plan's triples or, attaching, the ids of
     // ones the document has. The import lists them in the sentence's record.

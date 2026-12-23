@@ -9,10 +9,11 @@
 // sentence falls into parts) and the file's root marks (so the roots are
 // derived), which is how a graph looks while someone is building it.
 //
-// And three small documents of names the readers must agree on (`NAMES`): two
+// And four small documents of what the readers must agree on (`NAMES`): two
 // nodes of one sentence storing one name, names that differ only in case, and
 // the held relations of a graph kept as text after the open's repair dropped
-// one naming a deleted node and renumbered another node to its name.
+// one naming a deleted node and renumbered another node to its name. A
+// fourth has the file's own text of its sentences, one of them edited since.
 //
 // argv[2] is a JSON array of .umr paths. Writes one object per variant to
 // stdout: `{name, raw, sentences: [{roots, penman, order}]}`.
@@ -124,6 +125,17 @@ const NAMES = [
       await openInUmr(raw);
     },
   ],
+  // The file's own text of a sentence stands until one of its words is edited.
+  [
+    "the file's own text",
+    [person(1, 'Ali', 's1p'), person(2, 'Can', 's2p')].map((b) =>
+      b.replace(/^Words: (.*) \.$/m, 'Words: $1 .\nSentence: $1.'),
+    ),
+    (raw) => {
+      const { text } = raw.textLayers[0];
+      text.body = text.body.replace('Can', 'Cem');
+    },
+  ],
 ];
 
 const sentencesOf = (doc) =>
@@ -132,6 +144,8 @@ const sentencesOf = (doc) =>
     penman: doc.penmanOf(i + 1),
     order: s.nodes.map((n) => n.var),
     held: s.held,
+    text: s.text,
+    number: s.number,
   }));
 
 const out = [];

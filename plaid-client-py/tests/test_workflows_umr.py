@@ -855,3 +855,15 @@ def test_an_in_order_file_whose_first_sentence_was_deleted_is_numbered_by_positi
     marked = [Sentence(id=f's{i}', index=i, begin=0, end=0, text='', snt=str(i + 4), file_numbered=True)
               for i in (1, 2)]
     assert file_numbers(marked) == ['5', '6']
+
+
+def test_a_files_own_text_gives_way_to_the_words_once_one_is_edited():
+    """umr-app-r1#2, as sentenceGraph.js reads it: the text an import kept
+    beside the words stands only while the words are the ones it came with."""
+    raw = _document()
+    node_layer = next(l for l in raw['text_layers'][0]['token_layers'] if l['id'] == 'node')
+    record = next(t for t in node_layer['tokens'] if t['id'] == 'r1')
+    record['metadata']['umr'].update(text='The dog barked.', textWords='The dog barked .')
+    assert _read(raw).sentences[0].text == 'The dog barked.'
+    raw['text_layers'][0]['text']['body'] = BODY.replace('dog', 'cat')
+    assert _read(raw).sentences[0].text == 'The cat barked .'

@@ -36,9 +36,11 @@
 //            places a span at its first token for the same-sentence rule
 //            (a relation across two sentences of a split is deleted)
 //   record = a token in the UMR node layer that carries metadata.umr (an
-//            anchor carries none, a hold only `hold`) = { snt?, text?, ilg?,
-//            meta?, rawGraph?, rawAlignment?, held?, triples? }: what a
-//            sentence's file block said beyond its graph. The raw pair holds
+//            anchor carries none, a hold only `hold`) = { snt?, text?,
+//            textWords?, ilg?, meta?, rawGraph?, rawAlignment?, held?, triples? }: what a
+//            sentence's file block said beyond its graph. `text` is read
+//            while the sentence's words are still `textWords`, the ones it
+//            was imported with, and the body after that. The raw pair holds
 //            a graph the parser could not read, kept as text so nothing is
 //            lost, `held` the document-level relations this sentence's block
 //            wrote that name
@@ -55,7 +57,7 @@
 // By its real path rather than through `@ui`: the node suite has no alias.
 import { cpSlicer } from '@larc-iu/plaid-client';
 import { UMR_NAMESPACE } from '../utils/umrLayerUtils.js';
-import { treeEdges, serializePenman } from './format/penman.js';
+import { nfc, treeEdges, serializePenman } from './format/penman.js';
 import { perWordStored } from './ilg.js';
 import { CYCLE_ROLES, DOC_CONSTANTS } from './format/inventory.js';
 import { t } from '../../../plaid-ui/src/lib/i18n.js';
@@ -112,17 +114,25 @@ export const isRecordToken = (token) => {
   return !!meta && typeof meta === 'object' && meta.hold !== true;
 };
 
+/**
+ * A sentence's words as the import records them beside the file's own text
+ * of it (`textWords`). In NFC, as core stores a text.
+ */
+export const wordsLine = (words) => nfc(words.join(' '));
+
 // What a record says of the sentence it describes (the file's number, its
 // text where that is not the words, its gloss lines, its other metadata
 // lines, a graph kept as text and the relations held on it), as the sentence
 // object's fields. `recordToken` is the record's token, null for a sentence
-// that records nothing (one made in Plaid). A `text` of null is the words',
-// read from the body when the sentence is made (buildDocumentGraph).
+// that records nothing (one made in Plaid). `text` stands only while the
+// sentence's words are the ones it was imported with (`textWords`), and is
+// read from the body otherwise, once they are known (buildDocumentGraph).
 function recordFields(holder) {
   const meta = umrMeta(holder);
   return {
     recordToken: holder ? holder.id : null,
     text: meta.text || null,
+    textWords: meta.textWords ?? null,
     // What an import stored, and (once the words are known) the lines the
     // mapping resolves them and the layers into (`ilg`).
     storedIlg: meta.ilg || [],
@@ -658,7 +668,6 @@ export function buildDocumentGraph(
       kept[i] = true;
       return sentence;
     }
-    if (s.text === null) s.text = slice(s.begin, s.end).replace(/\n+$/, '');
     // Words and morphemes, numbered within the sentence.
     s.words = wordsIn[i].map((token, k) => ({
       id: token.id,
@@ -668,6 +677,9 @@ export function buildDocumentGraph(
       text: slice(token.begin, token.end),
       metadata: token.metadata || null,
     }));
+    if (s.text === null || s.textWords !== wordsLine(s.words.map((w) => w.text))) {
+      s.text = slice(s.begin, s.end).replace(/\n+$/, '');
+    }
     // A morpheme token covers the WHOLE of its word, by the shared token
     // hierarchy: the segmentation lives in `metadata.form` and the extent
     // says only which word the morpheme belongs to. Reading the baseline

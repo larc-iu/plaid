@@ -542,3 +542,27 @@ test('a large import goes in chunks, each request of nodes with its anchors', as
   for (const b of spanBatches) assert.equal(b[0][0], 'tokens.bulkCreate');
   assert.equal(nodes, 600);
 });
+
+// umr-app-r1#2: the file's own text of a sentence, kept beside its words, was
+// shown and exported after the words were edited.
+describe("the file's text of a sentence", () => {
+  const load = (words, line) =>
+    rawFromPlan(planImport(parseUmrFile(file({ words, header: line, ...CAT })).sentences, []));
+  const edit = (raw, from, to) => {
+    const { text } = raw.textLayers[0];
+    text.body = text.body.replace(from, to);
+    return new UmrDocument({ raw });
+  };
+
+  test('is shown and exported while the words are the ones it was written over', () => {
+    const doc = new UmrDocument({ raw: load('the cat sleeps', 'Sentence: The cat sleeps') });
+    assert.equal(doc.sentence(1).text, 'The cat sleeps');
+    assert.match(doc.toUmr(), /\nSentence: The cat sleeps\n/);
+  });
+
+  test('gives way to the words once one is edited', () => {
+    const doc = edit(load('the cat sleeps', 'Sentence: The cat sleeps'), 'cat', 'dog');
+    assert.equal(doc.sentence(1).text, 'the dog sleeps');
+    assert.doesNotMatch(doc.toUmr(), /Sentence:/);
+  });
+});

@@ -41,6 +41,7 @@ bundled UMR services and the assistant in ``plaid-agent``.
 """
 
 import re
+import unicodedata
 from dataclasses import dataclass, field as dc_field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -255,6 +256,9 @@ class Sentence:
     edges: List[Edge] = dc_field(default_factory=list)
     triples: List[Triple] = dc_field(default_factory=list)
     roots: List[Node] = dc_field(default_factory=list)
+    #: The words the file's own text was imported with (``textWords`` on the
+    #: record). ``text`` is the body's once the words are others.
+    text_words: Optional[str] = None
 
     @property
     def kept_text(self) -> bool:
@@ -538,6 +542,7 @@ def _record_fields(holder: Optional[dict], begin: int, end: int, body: str) -> d
     return dict(
         record_token=holder['id'] if holder else None,
         text=meta.get('text') or body[begin:end].rstrip('\n'),
+        text_words=meta.get('textWords'),
         snt=meta.get('snt') or None, file_numbered=meta.get('numbering') == 'file',
         stored_ilg=list(meta.get('ilg') or []),
         meta=list(meta.get('meta') or []), raw_graph=meta.get('rawGraph'),
@@ -789,6 +794,11 @@ def read_document(raw: dict, layers: UmrLayers,
 
     _read_apart(nodes_by_id)
     _records_follow_their_graphs(sentences, records, body)
+    # The file's own text of a sentence stands only while its words are the
+    # ones it was imported with (sentenceGraph.js `wordsLine`).
+    for s in sentences:
+        if s.text_words != unicodedata.normalize('NFC', ' '.join(w.text for w in s.words)):
+            s.text = body[s.begin:s.end].rstrip('\n')
     for s, n in zip(sentences, file_numbers(sentences)):
         s.number = int(n) if re.fullmatch(r'[0-9]+', str(n)) else s.index
     # The triples between two constants each sentence's records list.
