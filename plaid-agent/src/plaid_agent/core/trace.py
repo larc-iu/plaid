@@ -84,24 +84,38 @@ def tracer_for(web_tools, write_tools, describe: Callable[[str, Dict[str, Any]],
             return META
         return READ
 
+    # A line is built from the arguments as the model wrote them, before the
+    # tool has refused a number where it takes text: whatever a line makes of
+    # such a call, the call is named and the turn goes on.
     def line(name: str, args: Dict[str, Any]) -> str:
-        own = describe(name, args)
-        if own is not None:
-            return own
-        shared = SHARED_DESCRIBE.get(name)
-        return shared(args) if shared else name.replace('_', ' ')
+        try:
+            own = describe(name, args)
+            if own is not None:
+                return own
+            shared = SHARED_DESCRIBE.get(name)
+            if shared:
+                return shared(args)
+        except Exception:  # noqa: BLE001 - an argument of another type than the line expects
+            pass
+        return name.replace('_', ' ')
 
     def label(name: str, args: Dict[str, Any]) -> str:
         fn = progress.get(name) or SHARED_PROGRESS.get(name)
         if fn:
-            return fn(args)
+            try:
+                return fn(args)
+            except Exception:  # noqa: BLE001 - as in ``line``
+                pass
         if name in write_tools:
             return 'Planning changes…'
         return f'{name}…'
 
     def kind_of(name: str, args: Dict[str, Any]) -> str:
         fn = (reading or {}).get(name) or SHARED_READING.get(name)
-        return (fn(args) if fn else None) or kind(name)
+        try:
+            return (fn(args) if fn else None) or kind(name)
+        except Exception:  # noqa: BLE001 - as in ``line``
+            return kind(name)
 
     searching = SEARCH_TOOLS | frozenset(searches)
     return Tracer(kind=kind, describe=line, progress=label, search=lambda name: name in searching,

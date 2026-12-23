@@ -33,8 +33,10 @@ UD_ARGS = {'document': 'Viaje', 'pattern': 'mar', 'field': 'lemma', 'ref': 's1.w
 # number.
 # `query` is a Plaid query object to the query tool and a phrase to the web.
 OVERRIDES = {'igt': {'list_documents': {'pattern': 'Text'}, 'web_search': {'query': 'ergative alignment'},
-                     'senses': {'action': 'remove_example'}, 'grammar_note': {'action': 'read'}},
-             'ud': {'list_documents': {'pattern': 'Viaje'}, 'web_search': {'query': 'ergative alignment'}}}
+                     'senses': {'action': 'remove_example'}, 'grammar_note': {'action': 'read'},
+                     'guidelines': {'action': 'read', 'title': 'Glossing'}},
+             'ud': {'list_documents': {'pattern': 'Viaje'}, 'web_search': {'query': 'ergative alignment'},
+                    'guidelines': {'action': 'read', 'title': 'Glossing'}}}
 
 # What a Python exception looks like when it reaches the model instead of a
 # refusal. None of these may appear in any answer below.
@@ -229,3 +231,15 @@ def test_true_is_not_the_number_one(app, tool, args, kind):
     answer = call(ws, tool, args)
     _check(answer, tool, list(args)[-1])
     assert answer.startswith('Error:'), f'{tool} read True as a number: {answer!r}'
+
+
+@pytest.mark.parametrize('app,args', [
+    ('igt', {'document': 'Text 1', 'refs': ['s1.w1'], 'field': 'Gloss'}),
+    ('ud', {'document': 'Viaje', 'refs': ['s1.w1'], 'field': 'lemma'}),
+])
+@pytest.mark.parametrize('value', [['dog'], {'text': 'dog'}])
+def test_a_list_or_an_object_is_never_written_as_its_characters(app, args, value):
+    ws, call = (_igt_ws(), igt_call) if app == 'igt' else (_ud_ws(), ud_call)
+    answer = call(ws, 'set_field', {**args, 'value': value})
+    assert answer.startswith('Error: set_field: value takes a string, not a'), answer
+    assert not ws.ops

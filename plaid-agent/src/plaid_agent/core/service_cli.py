@@ -34,7 +34,8 @@ class ServiceCli:
         parser.add_argument('--max-output-tokens', dest='max_tokens', type=_positive_int,
                             default=None, metavar='N',
                             help=f'The most one model call may write, its reasoning included (default '
-                                 f'{DEFAULT_MAX_OUTPUT_TOKENS}, or less for a model known to write less). '
+                                 f'{DEFAULT_MAX_OUTPUT_TOKENS}, or less for a model known to write less, and at most half of '
+                                 '--context-window). '
                                  'A call that reaches it ends the turn with a message to the user.')
         add_timeout_argument(parser)
         add_model_pool_argument(parser)
@@ -98,7 +99,7 @@ class ServiceCli:
     def setup(self, args) -> None:
         self.cfg = ModelConfig(model=args.model, api_base=args.api_base, api_key=args.api_key,
                                max_steps=args.max_steps, temperature=args.temperature,
-                               max_tokens=output_cap(args.model, args.max_tokens),
+                               max_tokens=output_cap(args.model, args.max_tokens, getattr(args, 'context_window', None)),
                                stream=not getattr(args, 'no_stream', False), timeout=args.timeout,
                                context_window=getattr(args, 'context_window', None),
                                reasoning_effort=getattr(args, 'reasoning_effort', None),

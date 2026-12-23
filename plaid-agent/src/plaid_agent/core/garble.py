@@ -23,6 +23,7 @@ a real value. Emoji are typed whole, from tokens of their own, and are not check
 Half a character (a lone surrogate) is refused always: nothing can store it.
 """
 
+import json
 import re
 from functools import lru_cache
 from typing import Any, Callable, Iterable, Optional, Set
@@ -224,6 +225,54 @@ def _shown(s: str) -> str:
     """``s`` with each half character written as its code point, which a
     message can carry where the character itself cannot be encoded."""
     return re.sub('[\ud800-\udfff]', lambda m: f'<U+{ord(m.group()):04X}>', s)
+
+
+def whole_characters(value: Any) -> Any:
+    """``value`` with every half character in its text written out
+    (:func:`_shown`), and ``value`` itself where there is none."""
+    if isinstance(value, str):
+        out = _shown(value)
+        return value if out == value else out
+    if isinstance(value, dict):
+        new = {whole_characters(k): whole_characters(v) for k, v in value.items()}
+        return new if any(new.get(k) is not v for k, v in value.items()) or list(new) != list(value) else value
+    if isinstance(value, list):
+        new = [whole_characters(v) for v in value]
+        return new if any(a is not b for a, b in zip(new, value)) else value
+    return value
+
+
+# The JSON escape of a half character, which the arguments of a call hold it as.
+_HALF_ESCAPE = re.compile(r'\\u[dD][89a-fA-F][0-9a-fA-F]{2}')
+
+
+def sendable(messages: list) -> list:
+    """The messages of a model request with every half character written out,
+    the ones a call's arguments hold as JSON escapes included: a request is
+    UTF-8, which has none, and one of them fails every call of the
+    conversation."""
+    out = []
+    for m in whole_characters(messages):
+        calls = m.get('tool_calls')
+        if calls:
+            m = {**m, 'tool_calls': [_whole_call(c) for c in calls]}
+        out.append(m)
+    return out
+
+
+def _whole_call(call: dict) -> dict:
+    fn = call.get('function') or {}
+    raw = fn.get('arguments')
+    if not isinstance(raw, str) or not _HALF_ESCAPE.search(raw):
+        return call
+    try:
+        args = json.loads(raw)
+    except ValueError:
+        return call
+    whole = whole_characters(args)
+    if whole is args:
+        return call
+    return {**call, 'function': {**fn, 'arguments': json.dumps(whole, ensure_ascii=False)}}
 
 
 def _excerpt(s: str, at: int) -> str:
