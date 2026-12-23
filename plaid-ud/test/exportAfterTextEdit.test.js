@@ -179,3 +179,12 @@ test('SpaceAfter=No on a last token is counted as dropped, once', () => {
   assert.equal(dropped(row9('1-2', 'SpaceAfter=No'), row9('1', '_'), row9('2', '_')), 1);
   assert.equal(dropped(row9('1-2', '_'), row9('1', '_'), row9('2', 'SpaceAfter=No')), 0);
 });
+
+test('a last token with only a direction mark after it is not written SpaceAfter=No', () => {
+  const file = ['# text = \u200Fسلام.\u200E', '1\tسلام', '2\t.']
+    .map((l) => (l.startsWith('#') ? l : l + '\t_'.repeat(8)))
+    .join('\n');
+  const out = exported(rawDocFromConllu(`${file}\n\n${file}`, 'd'));
+  const last = out.split('\n').filter((l) => l.startsWith('2\t'));
+  assert.deepEqual(last, Array(2).fill('2\t.' + '\t_'.repeat(8)));
+});

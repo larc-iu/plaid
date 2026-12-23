@@ -209,8 +209,9 @@ export function buildConllu({ name, layerInfo: info, sentences: sentenceData }) 
   // which a token of no width (a mark that composed with the letter before it)
   // does. Nothing follows the text's last token.
   let chars = null;
-  const miscOf = (extent, nextExtent) => {
+  const miscOf = (extent, nextExtent, sentenceEnd) => {
     if (!extent) return UNDERSCORE;
+    if (!nextExtent && extent.end !== sentenceEnd) return UNDERSCORE;
     if (nextExtent && nextExtent.begin <= extent.end) return 'SpaceAfter=No';
     chars ??= [...(info.textLayer?.text?.body ?? '')];
     const next = chars[extent.end];
@@ -317,6 +318,7 @@ export function buildConllu({ name, layerInfo: info, sentences: sentenceData }) 
       const misc = miscOf(
         morphemes[i].word || morphemes[i].token,
         next && (next.word || next.token),
+        sentence.sentenceToken?.end,
       );
       if (groupLen > 1) {
         const surfaceForm = esc(tokenRowForm(morphemes[i]));
