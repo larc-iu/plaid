@@ -470,6 +470,14 @@ export const AssistantChat = ({
   // The project a screen asked for a new conversation in: the newest thread is
   // not resumed over it (see the effect below `startNew`).
   const freshFor = useRef(null);
+  // For as long as the panel is on that project: coming back to it later is
+  // an ordinary return.
+  useEffect(
+    () => () => {
+      freshFor.current = null;
+    },
+    [projectId],
+  );
   useResumeConversation({
     keepNew: () => freshFor.current === projectIdRef.current,
     projectId,
