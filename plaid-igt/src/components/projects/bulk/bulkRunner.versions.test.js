@@ -454,14 +454,14 @@ describe('Re-analyze checks the version the preview read', () => {
         server.versions[id] += 1;
         const ids = proposals.map((p) => p.wordTokenId);
         if (refuseAfter != null) {
-          onLanded(ids.slice(0, refuseAfter));
+          onLanded?.(ids.slice(0, refuseAfter));
           refuseAfter = null;
           server.versions[id] += 1;
           this.onError?.(`HTTP ${status}`, Object.assign(new Error('x'), { status }), 'x');
           await this.reload();
           return false;
         }
-        onLanded(ids);
+        onLanded?.(ids);
         return ids.length;
       },
     };
