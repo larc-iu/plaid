@@ -578,9 +578,9 @@ def test_an_answer_whose_save_got_no_answer_is_written_by_the_next_op(monkeypatc
     _answering(monkeypatch)
     svc = _service()
     _send(svc, client)
-    monkeypatch.setattr(svc, '_keep_unsaved', lambda store, conv_id, change, rid, model: svc._unsaved.__setitem__(
+    monkeypatch.setattr(svc, '_keep_unsaved', lambda store, conv_id, change, rid, model, answered: svc._unsaved.__setitem__(
         (store.user_id, store.project_id, conv_id),
-        {'store': store, 'conv_id': conv_id, 'change': change, 'request_id': rid, 'model': model,
+        {'store': store, 'conv_id': conv_id, 'change': change, 'request_id': rid, 'model': model, 'answered': answered,
          'until': float('inf')}))
     real = client.user_data.put
     away = {'on': True}

@@ -5,9 +5,15 @@ import { blankAsEmpty } from '@/domain/blankValue';
 import { ZERO_MORPH } from '@/domain/zeroMorph';
 import { activeComposeTable, composePendingOn } from '@/lib/composeInput';
 import { morphFormOf } from './shared.js';
-import { cellKeyParts } from './cellReader.js';
+import { cellKeyParts } from './cellKeys.js';
 import { keys } from '@/lib/keymap.js';
 import { isEnter } from '@ui/lib/chords.js';
+
+// "-" and "=" out of splitChainText's sight, as two private-use characters,
+// and back.
+const HELD = { '-': String.fromCharCode(0xe000), '=': String.fromCharCode(0xe001) };
+const held = (text) => text.replace(/[-=]/g, (c) => HELD[c]);
+const unheld = (text) => text.replaceAll(HELD['-'], '-').replaceAll(HELD['='], '=');
 
 // The morpheme form field: split, merge, and delete from the keyboard, paste
 // that splits, and the commit of a form.
@@ -349,14 +355,20 @@ export const morphForm = {
   _onMorphPaste(morph, word) {
     return async (e) => {
       if (this.readOnly) return;
-      const text = e.clipboardData?.getData('text/plain') ?? '';
+      // Line breaks go, as the browser drops them from any other paste into a
+      // one-line box.
+      const text = (e.clipboardData?.getData('text/plain') ?? '').replace(/[\r\n]+/g, '');
       if (!/[-=]/.test(text)) return;
       e.preventDefault();
       const el = e.target;
       const s = el.selectionStart ?? el.value.length;
       const en = el.selectionEnd ?? s;
-      const combined = el.value.slice(0, s) + text + el.value.slice(en);
-      const { segments, joiners } = splitChainText(combined);
+      // Only the pasted text's own boundaries split. A hyphen the cell held
+      // already is part of a form ("wiki-wiki", typed with Alt+-).
+      const combined = held(el.value.slice(0, s)) + text + held(el.value.slice(en));
+      const chain = splitChainText(combined);
+      const { joiners } = chain;
+      const segments = chain.segments.map(unheld);
       if (segments.length <= 1) {
         // All boundaries were leading/trailing/doubled — just insert the cleaned text.
         el.value = segments[0] ?? '';
@@ -395,7 +407,7 @@ export const morphForm = {
     if (this._blurWhileDrawing(e)) return;
     const el = e.target;
     // Leaving the cell: what focus took up is the input's own now (cell engine).
-    this._cells.leave(el.igtFocusKey ?? el.dataset.cellKey);
+    const taken = this._cells.leave(el.igtFocusKey ?? el.dataset.cellKey);
     if (this.readOnly) return;
     if (el.dataset.suppressCommit) {
       delete el.dataset.suppressCommit;
@@ -404,7 +416,13 @@ export const morphForm = {
     if (!this._stillFocusedCell(el)) return;
     const next = this._leftValue(el);
     this._syncCellClasses(el, next);
-    if (sameStoredValue(next, el.dataset.orig ?? '')) return;
+    if (sameStoredValue(next, el.dataset.orig ?? '')) {
+      this._leaveUnchanged(el);
+      // A value put back and let go: a suggestion it hid is drawn again.
+      if (taken) this._render(true);
+      return;
+    }
+    if (this._lostOnLeave(el, next)) return;
     this._runKeepingFocus(el, next, () =>
       this.doc.labelled(label?.(next), () => this.doc.updateMorphemeForm(morphId, next)),
     );

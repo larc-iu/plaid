@@ -47,6 +47,20 @@ const type = (el, value) => {
   el.dispatchEvent(new Event('input', { bubbles: true }));
 };
 
+const note = (key) =>
+  cell(key)?.closest('.igt-cell__face, .igt-vocab')?.querySelector('.igt-field-conflict') ?? null;
+
+// `raw` with a gloss of `value` on the morpheme `morph`.
+const withGloss = (raw, morph, value, id = `span-${morph}`) => {
+  raw.textLayers[0].tokenLayers
+    .flatMap((tl) => tl.spanLayers || [])
+    .find((sl) => sl.id === 'msl-0')
+    .spans.push({ id, tokens: [morph], value });
+  return raw;
+};
+
+const httpError = (status) => Object.assign(new Error(`HTTP ${status} refused`), { status });
+
 // Gloss a (refused once released), then the edits `more` makes while a is on
 // its way, then type into another cell and leave focus there. The server
 // refuses those too, each in its turn behind a's refusal.
@@ -222,7 +236,11 @@ describe('a cell typed in again while its earlier edit waits behind a refusal', 
     let hold;
     let first = true;
     client.spans.create = async (...args) => {
-      if (!first) return create(...args);
+      if (!first) {
+        // The server reads back what it stored.
+        withGloss(before, 'm-2', args[2]);
+        return create(...args);
+      }
       first = false;
       await new Promise((r) => (hold = r));
       throw new Error('refused');
@@ -481,5 +499,240 @@ describe('a value put back unsaved, on a page the reader leaves', () => {
     await settle(6);
     expect(cell('ma:m-1:Gloss').value).toBe('OTHER');
     expect(hasUnsavedDraft()).toBe(null);
+  });
+});
+
+// The engine is the document's, so what became of a save is decided with the
+// grid gone too: a tab switch while the save is on its way.
+describe('a save answered after the grid has gone', () => {
+  const holdCreate = (client, answer) => {
+    const create = client.spans.create;
+    let release;
+    const held = new Promise((r) => (release = r));
+    client.spans.create = async (...args) => {
+      await held;
+      if (answer) throw answer;
+      return create(...args);
+    };
+    return () => {
+      release();
+      return settle(30);
+    };
+  };
+  const glossAndLeave = async (value) => {
+    const c = cell('ma:m-1:Gloss');
+    focus(c);
+    type(c, value);
+    c.blur();
+    await settle(4);
+    editor.destroy();
+    host.remove();
+  };
+
+  it('shows the refused value as a conflict when the grid is back', async () => {
+    const { doc, client } = mount();
+    const release = holdCreate(client, httpError(409));
+    client.documents.get = async () => withGloss(buildRawDoc({}), 'm-1', 'CAT');
+    await glossAndLeave('DOG');
+    await release();
+    ({ host, editor } = mountIsland(doc));
+    expect(cell('ma:m-1:Gloss').value).toBe('CAT');
+    expect(note('ma:m-1:Gloss')?.textContent).toBe('Yours: DOG · Enter to keep yours');
+  });
+
+  it("that landed is this page's own value to a later refused edit", async () => {
+    const { doc, client } = mount();
+    const release = holdCreate(client, null);
+    await glossAndLeave('DOG');
+    await release();
+    ({ host, editor } = mountIsland(doc));
+    client.documents.get = async () => withGloss(buildRawDoc({}), 'm-1', 'DOG');
+    client.spans.update = async () => {
+      throw httpError(500);
+    };
+    const c = cell('ma:m-1:Gloss');
+    focus(c);
+    type(c, 'CAT');
+    c.blur();
+    await settle(30);
+    expect(note('ma:m-1:Gloss')).toBeNull();
+    expect(cell('ma:m-1:Gloss').value).toBe('CAT');
+  });
+
+  it('asks nothing before leaving once the document has closed', async () => {
+    const { doc, client } = mount();
+    const release = holdCreate(client, httpError(500));
+    client.documents.get = async () => buildRawDoc({});
+    await glossAndLeave('DOG');
+    releaseCellEngines(doc);
+    await release();
+    expect(hasUnsavedDraft()).toBeNull();
+    ({ host, editor } = mountIsland(doc));
+  });
+});
+
+describe('a value read in under a cell being typed in', () => {
+  const typeUnder = async (theirs = 'CAT') => {
+    const { doc, client } = mount();
+    const c = cell('ma:m-1:Gloss');
+    focus(c);
+    type(c, 'DOG');
+    client.documents.get = async () => withGloss(buildRawDoc({}), 'm-1', theirs);
+    await doc.reload();
+    await settle(20);
+    expect(c.value).toBe('DOG');
+    client.calls.length = 0;
+    return { c, client };
+  };
+
+  it('is kept when the cell is left, with the typed value under it', async () => {
+    const { c, client } = await typeUnder();
+    const next = cell('ma:m-2:Gloss');
+    focus(next);
+    await settle(20);
+    expect(client.calls.filter((k) => k.kind.startsWith('spans.'))).toEqual([]);
+    expect(c.value).toBe('CAT');
+    expect(note('ma:m-1:Gloss')?.textContent).toBe('Yours: DOG · Enter to keep yours');
+    expect(document.activeElement).toBe(next);
+  });
+
+  it('is what Escape shows', async () => {
+    const { c, client } = await typeUnder();
+    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle(10);
+    expect(c.value).toBe('CAT');
+    expect(client.calls.filter((k) => k.kind.startsWith('spans.'))).toEqual([]);
+  });
+
+  it('is what the cell shows when it is left as it was entered', async () => {
+    const { c } = await typeUnder();
+    type(c, '');
+    c.blur();
+    await settle(10);
+    expect(c.value).toBe('CAT');
+    expect(note('ma:m-1:Gloss')).toBeNull();
+  });
+
+  it('is left alone when the same was typed', async () => {
+    const { c, client } = await typeUnder('DOG');
+    c.blur();
+    await settle(10);
+    expect(client.calls.filter((k) => k.kind.startsWith('spans.'))).toEqual([]);
+    expect(note('ma:m-1:Gloss')).toBeNull();
+  });
+});
+
+describe('Escape after a save of the cell was refused under newer typing', () => {
+  it('shows what is stored, not the refused value', async () => {
+    const { client } = mount();
+    client.documents.get = async () => buildRawDoc({});
+    let release;
+    client.spans.create = () =>
+      new Promise((_, no) => {
+        release = () => no(httpError(500));
+      });
+    const c = cell('ma:m-1:Gloss');
+    focus(c);
+    type(c, 'A');
+    focus(cell('ma:m-2:Gloss'));
+    focus(c);
+    type(c, 'AB');
+    await settle(6);
+    release();
+    await settle(30);
+    expect(c.value).toBe('AB');
+    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle(6);
+    expect(c.value).toBe('');
+  });
+});
+
+// An unanalyzed word's cells are named by the word until its first write makes
+// its morpheme, and by the morpheme after.
+describe('a value put back on an unanalyzed word', () => {
+  const unanalyzed = () => {
+    const raw = buildRawDoc({ morphemes: [] });
+    const client = makeFakeClient();
+    client.query = async () => ({ results: [] });
+    const doc = makeIgtDoc({
+      raw,
+      project: { id: 'proj-1', vocabs: [], config: {}, maintainers: ['lead@x.com'], writers: [] },
+      client,
+      user: null,
+    });
+    ({ host, editor } = mountIsland(doc));
+    return { doc, client };
+  };
+  const glossCell = () =>
+    [...host.querySelectorAll('[data-cell-key^="ma:"]')].find((el) =>
+      el.dataset.cellKey.endsWith(':Gloss'),
+    );
+
+  // Focus rests in another cell, so the value waits in its own.
+  const elsewhere = () => host.querySelector('[data-cell-key^="sa:"]');
+
+  it("is kept when another edit makes the word's morpheme", async () => {
+    const { doc, client } = unanalyzed();
+    client.documents.get = async () => buildRawDoc({ morphemes: [] });
+    const real = client.batched;
+    client.batched = async () => {
+      throw httpError(500);
+    };
+    const c = glossCell();
+    expect(c.dataset.cellKey).toContain('virtual:');
+    const word = c.dataset.cellKey.split(':')[2];
+    focus(c);
+    type(c, 'DOG');
+    focus(elsewhere());
+    await settle(30);
+    expect(glossCell().value).toBe('DOG');
+    client.batched = real;
+    await doc.updateMorphemeForm(`virtual:${word}`, 'dox');
+    await settle(20);
+    // The form was respelled, so the gloss is shown as typed for the old one.
+    expect(glossCell().dataset.cellKey).not.toContain('virtual:');
+    expect(note(glossCell().dataset.cellKey)?.textContent).toContain('DOG');
+  });
+
+  it('is kept unsent when the morpheme made reads the same', async () => {
+    const { doc, client } = unanalyzed();
+    client.documents.get = async () => buildRawDoc({ morphemes: [] });
+    const real = client.batched;
+    client.batched = async () => {
+      throw httpError(500);
+    };
+    const word = glossCell().dataset.cellKey.split(':')[2];
+    focus(glossCell());
+    type(glossCell(), 'DOG');
+    focus(elsewhere());
+    await settle(30);
+    client.batched = real;
+    await doc.setMorphemeType(`virtual:${word}`, 'root');
+    await settle(20);
+    expect(glossCell().dataset.cellKey).not.toContain('virtual:');
+    expect(glossCell().value).toBe('DOG');
+    expect(hasUnsavedDraft()).not.toBeNull();
+  });
+
+  it('is the last one typed when two quick edits are refused', async () => {
+    const { client } = unanalyzed();
+    client.documents.get = async () => buildRawDoc({ morphemes: [] });
+    let release;
+    client.batched = () =>
+      new Promise((_, no) => {
+        release = () => no(httpError(500));
+      });
+    focus(glossCell());
+    type(glossCell(), 'A');
+    document.activeElement.blur();
+    await settle(4);
+    focus(glossCell());
+    type(glossCell(), 'B');
+    document.activeElement.blur();
+    document.activeElement?.blur();
+    await settle(4);
+    release();
+    await settle(30);
+    expect(glossCell().value).toBe('B');
   });
 });

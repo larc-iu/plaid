@@ -71,7 +71,8 @@ class Page:
     """What a fetch brought back. ``pdf`` holds a PDF's bytes, and then
     ``text`` is empty and ``filename`` is the name the server gave the file.
     ``via`` is the landing page a PDF was reached from, as ``(url, title)``.
-    ``links`` are the PDFs an HTML page links to."""
+    ``links`` are the PDFs an HTML page links to, and ``note`` what the fetch
+    has to say beside the text (cut short, a PDF it names that failed)."""
     url: str
     title: str = ''
     text: str = ''
@@ -79,6 +80,7 @@ class Page:
     filename: str = ''
     via: Optional[tuple] = None
     links: List[str] = field(default_factory=list)
+    note: str = ''
 
 
 @dataclass
@@ -171,10 +173,11 @@ def urls_in(text: str) -> List[str]:
 
 class _Text(HTMLParser):
     """HTML to something a model can read: the title, then the text, with the
-    furniture (scripts, navigation, forms) left out and blocks kept apart."""
+    furniture (scripts, navigation, buttons) left out and blocks kept apart.
+    A form is read: some sites hold the whole page in one."""
 
     SKIP = {'script', 'style', 'noscript', 'nav', 'header', 'footer', 'aside',
-            'form', 'svg', 'template', 'iframe', 'button', 'select'}
+            'svg', 'template', 'iframe', 'button', 'select'}
     BREAK = {'p', 'br', 'div', 'section', 'article', 'li', 'tr', 'td', 'th', 'blockquote',
              'pre', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'figcaption', 'dt', 'dd'}
 
@@ -265,6 +268,24 @@ def pdf_links(html: str, base: str) -> tuple:
         if u and u not in links:
             links.append(u)
     return (absolute(p.citation_pdf) if p.citation_pdf else ''), links[:MAX_PDF_LINKS]
+
+
+_META_CHARSET_RE = re.compile(rb'<meta\b[^>]*?\bcharset\s*=\s*["\']?\s*([\w.:-]+)', re.I)
+
+
+def _decoded(body: bytes, response) -> str:
+    """A page's bytes as text: by the character set its header names, else by
+    the one its own first 1,024 bytes name in a meta tag, else UTF-8."""
+    if response.charset_encoding is None and _content_type(response) != 'text/plain':
+        named = _META_CHARSET_RE.search(body[:1024])
+        name = named.group(1).decode('ascii', 'replace') if named else ''
+        # A tag that could be read as ASCII is not in UTF-16, whatever it says.
+        if name and not name.lower().startswith('utf-16'):
+            try:
+                return body.decode(name, errors='replace')
+            except (LookupError, ValueError):  # not a text encoding Python knows
+                pass
+    return body.decode(response.encoding or 'utf-8', errors='replace')
 
 
 def _content_type(response) -> str:
@@ -362,14 +383,14 @@ def fetch(url: str, cfg: WebConfig, client=None, follow_pdf: bool = True) -> Pag
                         if len(body) >= MAX_BODY_BYTES:
                             capped = True
                             break
-                    text = body.decode(r.encoding or 'utf-8', errors='replace')
-            except httpx.HTTPError as e:
+                    text = _decoded(body, r)
+            except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:  # or it redirects to what is no address
                 raise WebError(f'{seen} could not be read: ' + (' '.join(str(e).split())[:200] or 'the request failed.'))
             # A page longer than the cap is cut mid-document, so say so rather
             # than let the model read a half page as a whole one.
             note = '\n\n[This page is longer than the tool reads; only the beginning was fetched.]' if capped else ''
             if kind == 'text/plain':
-                return Page(seen, '', text.strip() + note)
+                return Page(seen, '', text.strip(), note=note.strip())
             title, out = extract(text)
             citation_pdf, links = pdf_links(text, seen)
             if citation_pdf and follow_pdf and canonical(citation_pdf) != canonical(seen):
@@ -386,9 +407,7 @@ def fetch(url: str, cfg: WebConfig, client=None, follow_pdf: bool = True) -> Pag
                         return found
             if not out.strip():
                 raise WebError(f'{seen} has no readable text (it may be built entirely by scripts).')
-            if links:
-                out += '\n\nPDF links on this page:\n' + '\n'.join(links)
-            return Page(seen, title, out + note, links=links)
+            return Page(seen, title, out, links=links, note=note.strip())
         raise WebError(f'{url} redirected more than {MAX_REDIRECTS} times.')
     finally:
         if owned:
@@ -494,10 +513,20 @@ class WebSession:
     read: bool = False
 
     def offer(self, urls) -> None:
-        self.offered.update(canonical(u) for u in urls)
+        """Add these addresses to what may be opened. One that is no address
+        (a host with full-width punctuation, a bracket that is no IPv6 one)
+        is passed over: a message that holds one is still a message."""
+        for u in urls:
+            try:
+                self.offered.add(canonical(u))
+            except ValueError:
+                continue
 
     def allowed(self, url: str) -> bool:
-        return canonical(url) in self.offered
+        try:
+            return canonical(url) in self.offered
+        except ValueError:  # no address at all
+            return False
 
     def search(self, query: str, limit: int, client=None) -> List[Result]:
         results = search(query, limit, self.cfg, client)
@@ -507,9 +536,9 @@ class WebSession:
 
     def fetch(self, url: str, client=None) -> Page:
         if not self.allowed(url):
-            raise WebError('That URL has not come up in this conversation. Only a page from a '
-                           'web_search result, or one the user pasted, can be opened. Search for it '
-                           'first, or ask the user for the link.')
+            raise WebError('That URL has not come up in this turn. Only a page from a web_search '
+                           'result of this turn, or one the user pasted, can be opened. Search for it '
+                           '(again, if an earlier turn found it), or ask the user for the link.')
         out = fetch(url, self.cfg, client)
         self.read = True
         # A page's links to its PDFs are as good as the page: the model may

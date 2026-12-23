@@ -92,7 +92,7 @@ class Turn:
                         turn_ending(conv, conv['messages'],
                                     error_item(SPEND_CAP_LINE, 'other', model=model, version=self.version,
                                                service=self.service_id)),
-                        request_id, model)
+                        request_id, model, answered=True)
             response_helper.error(SPEND_CAP_LINE)
             return
         if ledger is not None and not ledger.writable():
@@ -104,7 +104,7 @@ class Turn:
                         turn_ending(conv, conv['messages'],
                                     error_item(SPEND_UNRECORDED_LINE, 'other', model=model, version=self.version,
                                                service=self.service_id)),
-                        request_id, model)
+                        request_id, model, answered=True)
             response_helper.error(SPEND_UNRECORDED_LINE)
             return
         # Every progress event carries the turn so far, whole each time, so a
@@ -220,7 +220,7 @@ class Turn:
                         turn_ending(conv, conv['messages'],
                                     error_item(line, failure_reason(e), model=model, version=self.version,
                                                service=self.service_id)),
-                        request_id, model)
+                        request_id, model, answered=True)
             response_helper.error(line)
             return
 
@@ -235,6 +235,10 @@ class Turn:
             if budget is None:
                 return None
             limit, measure = budget
+            # The refusal may count what the call may write as well, which a
+            # server that holds both to one window does (vLLM).
+            window = context_window(model, self.cfg.context_window)
+            limit = min(limit, window - (self.cfg.max_tokens or 0) - measure(overhead))
             held = held_transcript(history, (limit - sum(measure(m) for m in new), measure), conv['display'])
             return held if held != history else None
         # Held to the window before it is sent, not only when the turn is
@@ -273,7 +277,7 @@ class Turn:
                                                service=self.service_id, steps=steps, partial=partial,
                                                reply_round=turn_reply_round(e)),
                                     fit=fit),
-                        request_id, model)
+                        request_id, model, answered=True)
             if not gone:
                 response_helper.complete({'kind': 'stopped'})
             return
@@ -298,7 +302,7 @@ class Turn:
             # to it (REV-SVB-13, `earlier_reads`).
             keep_numbers(ws, item)
             self._write(store, conv_id, turn_ending(conv, transcript, item, kept, fit=fit),
-                        request_id, model)
+                        request_id, model, answered=True)
             response_helper.error(line)
             return
         self._release(ws)
@@ -324,7 +328,11 @@ class Turn:
             # The turn's last model call failed and its plan was kept: the
             # reply is the line the turn would have failed with.
             text = f'({self.turn_failure_line(failure, ended=False)})'
-        item = assistant_item(text, plan, self.citations(ws, text),
+        with _held(response_helper):
+            # The answer is finished: a stop while its cards are read does
+            # not take it away.
+            cited = self.citations(ws, text)
+        item = assistant_item(text, plan, cited,
                               turn.steps, turn.summary, model, usage,
                               guidelines_in_context(getattr(project, 'guidelines', None) or []),
                               version=self.version, service=self.service_id, reply_round=turn.reply_round,
@@ -352,7 +360,7 @@ class Turn:
         ending = turn_ending(conv, transcript, item, turn.messages, replaces=bool(item.get('plan')), fit=fit,
                              replaces_card=card is not None)
         try:
-            written = self._write(store, conv_id, ending, request_id, model)
+            written = self._write(store, conv_id, ending, request_id, model, answered=True)
         except Exception as e:  # noqa: BLE001 - the answer is in hand; say so rather than lose it
             # This write is the LAST thing a turn does, and a refused save (too
             # large, a server error, a network blip) must not lose the answer
@@ -373,13 +381,13 @@ class Turn:
                                 turn_ending(conv, transcript,
                                             error_item(said, 'too-large', model=model, version=self.version,
                                                        service=self.service_id)),
-                                request_id, model)
+                                request_id, model, answered=True)
                 except Exception:  # noqa: BLE001 - the answer still goes out
                     traceback.print_exc()
             elif outcome_unknown(e) or getattr(e, 'status', None) in (None, 0, 502, 503, 504):
                 # The server is away: kept, and written as soon as it answers.
                 said = 'Saving the conversation got no answer, so this answer may not be in the record yet.'
-                self._keep_unsaved(store, conv_id, ending, request_id, model)
+                self._keep_unsaved(store, conv_id, ending, request_id, model, answered=True)
             else:
                 said = (f'The conversation could not be saved: '
                         f'{requester_message(e, secrets=self.REQUEST_SECRETS).rstrip(".")}. '

@@ -687,13 +687,16 @@ export class IgtDocument extends DocumentModel {
     if (!this._project) return;
     const at = this._asOf || undefined;
     try {
-      const [project, { vocabularies: reloaded, failedCount }] = await Promise.all([
+      const [project, { vocabularies: reloaded, failedCount, failed }] = await Promise.all([
         this._readProject(),
         loadProjectVocabularies(this._client, this._project, at),
       ]);
       // Told to the screen now: a refetch after a refusal can end without a
       // raw swap, and the minute's read would then find nothing new.
       this._takeProject(project);
+      // One that could not be read keeps the entries on screen, as `atAsOf`.
+      const now = rebaseVocabLinks(this._vocabularies);
+      for (const id of failed) if (now[id]) reloaded[id] = now[id];
       this._vocabularies = keepRead(foldDocumentLinks(updated, reloaded), this._vocabularies);
       this._vocabsUnread = failedCount > 0;
       if (failedCount > 0 && this.onError) {

@@ -5,6 +5,7 @@ import { FIRST_LINK_MAINTAINER, linkLabelsOf, linkedAlready } from '@/domain/sen
 import { makesLinkLayers } from '@/domain/mutations/sentenceLinks';
 import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
+import { textIncludes } from '@ui/domain/collation.js';
 
 // How many sentences the picker lists at once. A longer document is narrowed
 // by typing.
@@ -28,9 +29,7 @@ const firstWords = (points, sentence) => {
 const ranked = (choices, q) => {
   const exact = choices.filter((c) => String(c.n) === q);
   const prefix = choices.filter((c) => String(c.n) !== q && String(c.n).startsWith(q));
-  const text = choices.filter(
-    (c) => !String(c.n).startsWith(q) && c.text.toLocaleLowerCase().includes(q),
-  );
+  const text = choices.filter((c) => !String(c.n).startsWith(q) && textIncludes(c.text, q));
   return [...exact, ...prefix, ...text];
 };
 
@@ -106,7 +105,7 @@ function MakeLink({ doc, request, onDone }) {
           !linkedAlready(doc.sentenceLinks, request.sentenceId, c.id),
       );
   }, [doc, sentences, request.sentenceId]);
-  const q = query.trim().toLocaleLowerCase();
+  const q = query.trim();
   const matching = q ? ranked(choices, q) : choices;
   const shown = matching.slice(0, SHOWN);
   const at = Math.min(active, Math.max(0, shown.length - 1));

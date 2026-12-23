@@ -671,3 +671,22 @@ def test_a_page_or_section_the_pdf_lacks_is_not_found_and_an_empty_section_is_in
     with pytest.raises(pdftext.ValueRefusal) as e:
         pdftext.page_span(['plain', 'text'], '1')
     assert e.value.kind == 'unavailable'
+
+
+def _chapters(*titles):
+    lines = []
+    for i, title in enumerate(titles, 1):
+        depth = 2 if title[0].isdigit() and '.' in title.split()[0] else 1
+        lines += [f'=== {"#" * depth} {title} ===', f'=== page {i} ===', title, f'Text of {title}.']
+    return lines
+
+
+def test_a_chapter_is_found_by_its_number_and_never_by_part_of_another():
+    lines = _chapters('Chapter 1 Introduction', '1.3 Speakers', 'Chapter 3 Phonology', '3.1 Vowels', 'Part 4: Nouns')
+    for asked in ('3', '§3', 'Chapter 3', 'phonology'):
+        assert pdftext.section_span(lines, asked)[2] == 'section "Chapter 3 Phonology"', asked
+    assert pdftext.section_span(lines, '4')[2] == 'section "Part 4: Nouns"'
+    assert pdftext.section_span(lines, '1.3')[2] == 'section "1.3 Speakers"'
+    # A number inside a title is no section's number.
+    with pytest.raises(ValueError, match='no section matches "9"'):
+        pdftext.section_span(_chapters('1 History since 1947', '2 Nouns'), '9')

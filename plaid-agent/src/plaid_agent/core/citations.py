@@ -25,6 +25,7 @@ reference may look like and what a card holds are the app's own, passed in.
 """
 
 import re
+import traceback
 from typing import Any, Callable, Dict, List
 
 from .limits import CITE_DOC_BUDGET, MAX_CITATIONS
@@ -130,9 +131,12 @@ def resolve_citations(ws, text: str, *, parse_refs: Callable[[str], List[str]],
             if did not in w._docs and fetched() >= CITE_DOC_BUDGET:
                 continue
             doc = w.doc(did)
+            built = card(w, doc, refs, view)
         except (ToolError, ValueError):
             continue
-        built = card(w, doc, refs, view)
+        except Exception:  # noqa: BLE001 - the reply is finished: a card that cannot be built is left out of it
+            traceback.print_exc()
+            continue
         if built is not None:
             foreign = {'project_id': w.project.id} if w is not ws else {}
             out.append({'key': key, 'document_id': doc.id, 'document_name': doc.name, **foreign, **built})
