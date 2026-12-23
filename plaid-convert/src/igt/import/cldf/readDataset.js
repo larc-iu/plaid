@@ -87,6 +87,23 @@ export function list(component, row, term) {
   return raw.split(col.separator).map((v) => normalize(v, col.nulls));
 }
 
+/** The value of the column called `name` in `row`, for a column with no term. */
+export function columnCell(component, row, name) {
+  const col = component?.columns?.find((c) => c.name === name);
+  return normalize(row[name] ?? '', col?.nulls ?? ['']);
+}
+
+/**
+ * The value of the column called `name` split into its items, on the
+ * separator the column declares, a tab when it declares none.
+ */
+export function columnList(component, row, name) {
+  const col = component?.columns?.find((c) => c.name === name);
+  return (row[name] ?? '')
+    .split(col?.separator || '\t')
+    .map((v) => normalize(v, col?.nulls ?? ['']));
+}
+
 /** Column names on this table that carry no CLDF term. */
 export const customColumnsOf = (component) =>
   (component?.columns || []).filter((c) => !c.term).map((c) => c.name);

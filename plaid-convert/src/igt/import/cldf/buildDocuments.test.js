@@ -72,6 +72,64 @@ describe('buildCldfDocuments', () => {
     ]);
   });
 
+  it("reads a column's declared null as no value, with a CLDF term or without", () => {
+    const na = { null: ['NA', ''] };
+    const table = (url, component, columns) => ({
+      url,
+      'dc:conformsTo': `${TERMS}${component}`,
+      tableSchema: { columns },
+    });
+    const built = buildCldfDocuments(
+      dataset(
+        'ID,Primary_Text,Analyzed_Word,Gloss,POS,Mood,Contribution_ID\r\n' +
+          '1,a dog,a\tdog,NA\tdog,NA\tN,NA,t1\r\n',
+        [
+          ...BASIC_COLUMNS.filter((c) => c.name !== 'Gloss'),
+          col('Gloss', 'gloss', { separator: '\t', ...na }),
+          col('POS', null, { separator: '\t', ...na }),
+          col('Mood', null, na),
+          col('Contribution_ID', 'contributionReference'),
+        ],
+        [
+          table('contributions.csv', 'ContributionTable', [
+            col('ID', 'id'),
+            col('Genre', null, na),
+          ]),
+          table('entries.csv', 'EntryTable', [
+            col('ID', 'id'),
+            col('Headword', 'headword'),
+            col('Etym', null, na),
+          ]),
+          table('senses.csv', 'SenseTable', [
+            col('ID', 'id'),
+            col('Entry_ID', 'entryReference'),
+            col('Description', 'description'),
+            col('Definition', null, na),
+            col('Sense_Status', null, na),
+          ]),
+        ],
+        {
+          'contributions.csv': 'ID,Genre\r\nt1,NA\r\n',
+          'entries.csv': 'ID,Headword,Etym\r\ne1,dog,NA\r\n',
+          'senses.csv': 'ID,Entry_ID,Description,Definition,Sense_Status\r\ns1,e1,hound,NA,NA\r\n',
+        },
+      ),
+      {
+        glossScope: 'Word',
+        customColumns: {
+          POS: { scope: 'Word', name: 'POS' },
+          Mood: { scope: 'Sentence', name: 'Mood' },
+        },
+      },
+    );
+    const [doc] = built.documents;
+    expect(doc.words.map((w) => w.fields)).toEqual([{}, { POS: 'N', Gloss: 'dog' }]);
+    expect(doc.sentences[0].fields).toEqual({});
+    expect(doc.metadata).toEqual({});
+    expect(built.lexicon[0].metadata).toEqual({ gloss: 'hound' });
+    expect(built.lexicon[0].senses[0].metadata).toEqual({});
+  });
+
   it('builds words with morphemes split on the joints', () => {
     const { documents } = buildCldfDocuments(dataset(csv, BASIC_COLUMNS));
     const [perros, corren] = documents[0].words;

@@ -36,7 +36,7 @@ import {
 } from '../align.js';
 import { sameName } from '../../../ui/lib/nameKey.js';
 import { entryForm } from '../../../client/entryForms.js';
-import { cell, list, customColumnsOf } from './readDataset.js';
+import { cell, columnCell, columnList, list, customColumnsOf } from './readDataset.js';
 import { isReservedFieldName } from '../../domain/vocabFields.js';
 import {
   DEFAULT_IGNORED_TOKENS,
@@ -152,22 +152,12 @@ function isPerWordColumn(examples, name) {
   let total = 0;
   for (const row of examples.rows || []) {
     const words = list(examples, row, 'analyzedWord').length;
-    const value = String(row[name] ?? '');
-    if (words < 2 || value === '') continue;
+    if (words < 2 || columnCell(examples, row, name) === '') continue;
     total += 1;
-    if (value.split(col.separator).length === words) agree += 1;
+    if (columnList(examples, row, name).length === words) agree += 1;
   }
   return total > 0 && agree > total / 2;
 }
-
-/**
- * A custom column's value in `row` split into its per-word values, on the
- * separator the column declares, a tab when it declares none.
- */
-const perWordValues = (examples, row, name) => {
-  const separator = (examples?.columns || []).find((c) => c.name === name)?.separator || '\t';
-  return String(row[name] ?? '').split(separator);
-};
 
 /**
  * The custom column a dataset without a ContributionTable names its texts by,
@@ -294,7 +284,7 @@ export function groupingChoices(dataset) {
     // A column that counts out per word is a word tier, and a list of tags is
     // not a document id however many times it repeats.
     if (isPerWordColumn(examples, name)) continue;
-    const distinct = new Set(rows.map((r) => r[name] ?? '')).size;
+    const distinct = new Set(rows.map((r) => columnCell(examples, r, name))).size;
     if (name !== textId && distinct <= 1) continue;
     if (name !== textId && rows.length >= 10 && distinct > rows.length / 2) continue;
     choices.push({ value: name, label: message('By {name}', { name }) });
@@ -480,9 +470,8 @@ export function buildCldfDocuments(dataset, options = {}) {
     let off = 0;
     for (const row of examples?.rows || []) {
       const words = list(examples, row, 'analyzedWord').length;
-      const value = String(row[c.column] ?? '');
-      if (!words || value === '') continue;
-      if (perWordValues(examples, row, c.column).length !== words) off += 1;
+      if (!words || columnCell(examples, row, c.column) === '') continue;
+      if (columnList(examples, row, c.column).length !== words) off += 1;
     }
     if (off) {
       warnings.push(
@@ -534,7 +523,7 @@ export function buildCldfDocuments(dataset, options = {}) {
     // metadata, which is exactly what our own exporter puts there.
     for (const name of customColumnsOf(contributions)) {
       if (name === 'Plaid_ID') continue;
-      const v = row[name] ?? '';
+      const v = columnCell(contributions, row, name);
       if (v) meta[decodeColumnName(name, ownContributions)] = v;
     }
     contributionById.set(cell(contributions, row, 'id'), {
@@ -610,7 +599,7 @@ export function buildCldfDocuments(dataset, options = {}) {
     if (o.groupBy === PER_EXAMPLE) return cell(examples, row, 'id');
     if (o.groupBy === BY_CONTRIBUTION) return cell(examples, row, 'contributionReference') || '';
     if (o.groupBy === SINGLE_TEXT || !o.groupBy) return '';
-    return row[o.groupBy] ?? '';
+    return columnCell(examples, row, o.groupBy);
   };
   for (const row of examples?.rows || []) {
     if (isAlternative(row)) continue;
@@ -748,7 +737,7 @@ export function buildCldfDocuments(dataset, options = {}) {
       if (comment && o.commentField) fields[o.commentField] = comment;
       for (const c of custom) {
         if (c.scope !== 'Sentence') continue;
-        const v = (row[c.column] ?? '').trim();
+        const v = columnCell(examples, row, c.column).trim();
         if (!v) continue;
         fields[sentenceFieldName.get(c.column) ?? c.name] = v;
       }
@@ -774,7 +763,7 @@ export function buildCldfDocuments(dataset, options = {}) {
       // 240-word line split its tags 240 times.
       const wordColumns = custom
         .filter((c) => c.scope !== 'Sentence')
-        .map((c) => [c, perWordValues(examples, row, c.column)]);
+        .map((c) => [c, columnList(examples, row, c.column)]);
 
       analyzed.forEach((word, wi) => {
         const span = spans[wi];
@@ -971,7 +960,7 @@ export function buildCldfDocuments(dataset, options = {}) {
       if (plaidId !== '' && plaidId === entryPlaidIds.get(key)) continue;
       const metadata = {};
       for (const name of senseCustom) {
-        const v = row[name] ?? '';
+        const v = columnCell(senses, row, name);
         const field = decodeColumnName(name.slice('Sense_'.length), true);
         if (v && !isReservedFieldName(field)) metadata[field] = v;
       }
@@ -984,12 +973,12 @@ export function buildCldfDocuments(dataset, options = {}) {
     const metadata = {};
     const pos = cell(senses, row, 'partOfSpeech');
     if (pos) metadata.pos = pos;
-    const definition = row.Definition ?? '';
+    const definition = columnCell(senses, row, 'Definition');
     if (definition) metadata.definition = definition;
     // A description that is the definition again is a sense with no gloss.
     const gloss = definition && definition === description ? '' : description;
     for (const name of senseCustom) {
-      const v = row[name] ?? '';
+      const v = columnCell(senses, row, name);
       const key = name.slice('Sense_'.length);
       // A reserved name is structure, not a field. A column called
       // Sense_parent would otherwise write a string into the key the sense
@@ -1025,7 +1014,7 @@ export function buildCldfDocuments(dataset, options = {}) {
     for (const name of customColumnsOf(entries)) {
       if (name === 'Plaid_ID' || name === 'Vocabulary') continue;
       if (name === 'Homograph' && ordinal) continue;
-      const v = row[name] ?? '';
+      const v = columnCell(entries, row, name);
       if (!v) continue;
       const key = decodeColumnName(
         name.startsWith('Entry_') ? name.slice('Entry_'.length) : name,
