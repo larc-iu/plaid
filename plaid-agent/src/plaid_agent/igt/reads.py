@@ -716,8 +716,10 @@ def _example_line(ws: Workspace, e: dict) -> str:
 
 
 def _norm_value(v: str) -> str:
+    # A vowel sign or a tone mark is part of the spelling, never punctuation,
+    # and a value of symbols alone is what it is.
     v = unicodedata.normalize('NFKC', v or '').casefold()
-    return ''.join(ch for ch in v if ch.isalnum())
+    return ''.join(ch for ch in v if ch.isalnum() or unicodedata.category(ch).startswith('M')) or v
 
 
 def linked_form(u, name=lambda link: link.form) -> str:

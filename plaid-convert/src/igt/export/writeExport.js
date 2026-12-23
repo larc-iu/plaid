@@ -8,7 +8,9 @@
 // read). Each may answer at once or with a promise.
 //
 //   listDocuments()           [{id, name}], the project's documents in order
-//   vocabularies()            {vocabularies: {id: vocabulary with items}, failed: [id]}
+//   vocabularies()            {vocabularies: {id: vocabulary with items}, failed: [id],
+//                             leftOut: [{id, name}]}, `leftOut` (when any) the
+//                             ones a past state goes without, each warned of
 //   guidelines()              the project's guidelines with their bodies
 //   readDocument(id, {layers, comments})
 //                             {raw, comments}: `raw` the document as
@@ -396,6 +398,14 @@ export async function writeExport(
         return name ? message('"{name}"', { name }) : message('A vocabulary');
       });
       throw new FormatError(message('{names} could not be read.', { names: joined(names, ', ') }));
+    }
+    for (const { name } of loaded.leftOut || []) {
+      warnings.push(
+        message(
+          'The vocabulary "{name}" is no longer linked to the project and could not be read. Its entries were left out.',
+          { name },
+        ),
+      );
     }
   }
   const vocabsById = Object.fromEntries(vocabs.map((v) => [v.id, v]));

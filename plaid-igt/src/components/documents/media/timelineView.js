@@ -60,11 +60,19 @@ export const writeTimelineView = (documentId, view) =>
 
 const positions = perDocument(
   'plaid_igt_playback_position',
-  (seconds) => Number.isFinite(seconds) && seconds >= 0,
+  (kept) => Number.isFinite(kept?.seconds) && kept.seconds >= 0,
 );
 
-/** Where `documentId`'s playback was last left, in seconds, or null. */
-export const readPlaybackPosition = (documentId) => positions.read(documentId);
+/**
+ * Where playback of `documentId`'s recording was last left, in seconds, or
+ * null. `version` is the recording's (mediaVersionOf): a place in another
+ * recording the document had is none in this one.
+ */
+export const readPlaybackPosition = (documentId, version) => {
+  const kept = positions.read(documentId);
+  return kept && kept.version === (version ?? null) ? kept.seconds : null;
+};
 
-/** Keep `seconds` as where `documentId`'s playback was left. */
-export const writePlaybackPosition = (documentId, seconds) => positions.write(documentId, seconds);
+/** Keep `seconds` as where playback of `documentId`'s recording `version` was left. */
+export const writePlaybackPosition = (documentId, version, seconds) =>
+  positions.write(documentId, { seconds, version: version ?? null });
