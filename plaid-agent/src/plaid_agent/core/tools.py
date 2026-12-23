@@ -494,9 +494,12 @@ def document_page(ws, document, from_sentence=None, to_sentence=None, sentences=
         return n if n is not None else sentence_number(item, name)
 
     if sentences:
-        picked = named_sentences(ws, doc, sentences)
-        return _noted(ws, doc, lambda shown: ws.render(doc, indexes=picked, budget=RENDER_BUDGET, shown_out=shown,
-                                                       **render))
+        named = named_sentences(ws, doc, sentences)
+        out = _noted(ws, doc, lambda shown: ws.render(doc, indexes=named[:MAX_SENTENCES_PER_READ],
+                                                      budget=RENDER_BUDGET, shown_out=shown, **render))
+        over = sentences_named(ws, doc, named[MAX_SENTENCES_PER_READ:])
+        return f'{out}\n{over} not shown: one call shows at most {MAX_SENTENCES_PER_READ} sentences. ' \
+               'Ask for them in another call.' if over else out
     lo = max(1, position(from_sentence, 'from_sentence') or 1)
     hi = (position(to_sentence, 'to_sentence')
           or min(len(doc.sentences), lo + MAX_SENTENCES_PER_READ - 1))
@@ -508,16 +511,24 @@ def document_page(ws, document, from_sentence=None, to_sentence=None, sentences=
 
 def named_sentences(ws, doc, sentences) -> List[int]:
     """The positions of the sentences a read names, each once, in the order
-    named, at most :data:`MAX_SENTENCES_PER_READ` of them. An item is what the
-    app reads as a sentence (`BaseWorkspace.sentence_position`), else a number
-    or a reference."""
+    named. The caller shows at most :data:`MAX_SENTENCES_PER_READ` of them and
+    names the rest (:func:`sentences_named`). An item is what the app reads as
+    a sentence (`BaseWorkspace.sentence_position`), else a number or a
+    reference."""
     picked = []
     for item in sentences if isinstance(sentences, list) else [sentences]:
         if item is None or item == '':
             continue
         n = ws.sentence_position(doc, item)
         picked.append(n if n is not None else sentence_number(item, 'sentences'))
-    return list(dict.fromkeys(picked))[:MAX_SENTENCES_PER_READ]
+    return list(dict.fromkeys(picked))
+
+
+def sentences_named(ws, doc, positions: List[int]) -> str:
+    """``s41, s42``: the sentences at these positions that ``doc`` has, by the
+    numbers the app shows for them."""
+    return ', '.join(f's{ws.sentence_shown(doc, doc.sentences[i - 1])}' for i in positions
+                     if 1 <= i <= len(doc.sentences))
 
 
 def _noted(ws, doc, render: Callable[[List[int]], str]) -> str:
