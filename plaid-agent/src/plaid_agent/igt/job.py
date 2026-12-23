@@ -6919,7 +6919,10 @@ class IgtRunner:
                 continue
             # A stop is asked before each document: nothing is written after it.
             job.check()
-            done = self.rewrite(project, d, rewrites[d], recorded)
+            # Passing trouble takes this document's rewrite again, never the
+            # whole pass: decided anew from documents half rewritten, the
+            # words just rewritten would read as changed by a person.
+            done = core_job.through_core(job, lambda d=d: self.rewrite(project, d, rewrites[d], recorded))
             if done is None:
                 unwritten.update({(d, wid): 'in-use' for wid, _ in rewrites[d]})
             else:
