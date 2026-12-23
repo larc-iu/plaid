@@ -99,6 +99,7 @@
   "Text": "Texte",
   "Text Editor": "Éditeur de texte",
   "The CoNLL-U comment lines on sentence {n}.": "Les lignes de commentaire CoNLL-U de la phrase {n}.",
+  "The document could not be read again. Recent changes may not be in this file.": "Le document n’a pas pu être relu. Des modifications récentes peuvent manquer dans ce fichier.",
   "The parse did not run.": "L’analyse n’a pas été exécutée.",
   "The parser finished.": "L’analyseur a terminé.",
   "The selection overlaps an existing token.": "La sélection chevauche un token existant.",

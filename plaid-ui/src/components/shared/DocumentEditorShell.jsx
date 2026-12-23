@@ -337,19 +337,21 @@ const DocumentEditor = ({ app, documentClient }) => {
 
   // Resync after something outside this page changed the document (a service
   // run, the assistant). The document is refreshed in place so the editor
-  // isn't remounted.
+  // isn't remounted. Answers whether it was read.
   const reload = useCallback(async () => {
-    if (!client) return;
+    if (!client) return false;
     try {
       // The document keeps the project the page reads (see `project` above).
       if (doc) await Promise.all([doc.refreshProject(), doc.reload()]);
       else setProject(await client.projects.get(projectId));
+      return true;
     } catch (err) {
       if (err.status === 401) {
         logout('expired');
-        return;
+        return false;
       }
       console.error('Error refreshing document:', err);
+      return false;
     }
   }, [projectId, doc, client, logout]);
 
