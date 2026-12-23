@@ -6,6 +6,19 @@ import { foldAlif } from '../../../domain/lexicon.js';
 import { keys } from '../../../lib/keymap.js';
 import { t } from '@ui/lib/i18n.js';
 
+// `option` as typed text takes it. Text names a value and not one of several
+// entries that share it, so it takes the entry only when there is one, or one
+// linked to the words the node stands on. The arrows and a click pick any.
+const withoutGuess = (option, all) => {
+  if (!option.entryId) return option;
+  const alike = all.filter((o) => o.entryId && o.value === option.value);
+  const linked = alike.filter((o) => o.linked);
+  const ids = new Set((linked.length ? linked : alike).map((o) => o.entryId));
+  if (ids.size === 1) return option;
+  const { entryId: _several, ...rest } = option;
+  return rest;
+};
+
 // A small editor floating over the canvas at a point of the graph: a
 // Combobox seeded with options, a free value allowed unless `strict`.
 //
@@ -90,8 +103,11 @@ export function InlineEditor({
     // Alif read as the frame file keys it, so أعلن-01 typed is اعلن-01.
     const bare = (v) => foldAlif(String(v).replace(/^:/, ''));
     const all = flatOptions(options);
-    const exact = all.find((o) => o.value === text || bare(o.value) === bare(text));
-    if (exact || !complete) return exact || null;
+    // The one spelled as typed comes before one that only reads the same.
+    const exact =
+      all.find((o) => o.value === text) || all.find((o) => bare(o.value) === bare(text));
+    if (exact) return withoutGuess(exact, all);
+    if (!complete) return null;
     // A relation is one name however it is typed, so `arg0` is `:ARG0`, as
     // the list it is picked from has it. A lone colon is the beginning of
     // every relation and so of none: it takes the first option otherwise.

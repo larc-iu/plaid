@@ -316,4 +316,26 @@ export const CASES = [
     ].join('\n'),
     matches: ['sentence 2: V=2'],
   },
+  {
+    why: 'a $ over the sentence text is the end of its words, before a sentence that follows',
+    pattern: 'pattern { X [upos=VERB] } global { text = re"(barks|purrs)$" }',
+    conllu: [
+      rows('1 it it PRON _ _ 2 nsubj _ _', '2 barks bark VERB _ _ 0 root _ _'),
+      '',
+      rows('1 it it PRON _ _ 2 nsubj _ _', '2 purrs purr VERB _ _ 0 root _ _'),
+    ].join('\n'),
+    matches: ['X=2', 'sentence 2: X=2'],
+  },
+  {
+    why: 'a $ after a class that leaves out a full stop is not the space after one',
+    pattern: 'pattern { X [upos=VERB] } global { text = re"[^.]$" }',
+    conllu: [
+      rows('1 rains rain VERB _ _ 0 root _ _', '2 . . PUNCT _ _ 1 punct _ _'),
+      '',
+      rows('1 snows snow VERB _ _ 0 root _ _'),
+      '',
+      rows('1 hails hail VERB _ _ 0 root _ _', '2 . . PUNCT _ _ 1 punct _ _'),
+    ].join('\n'),
+    matches: ['sentence 2: X=1'],
+  },
 ];

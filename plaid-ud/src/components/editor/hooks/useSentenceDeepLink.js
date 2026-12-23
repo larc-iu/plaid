@@ -47,6 +47,9 @@ export function useSentenceDeepLink({
 }) {
   const [flashSentId, setFlashSentId] = useState(null);
   const answeredRef = useRef(null);
+  // The outline's own timer, which outlives the effect that set it.
+  const fadeRef = useRef(null);
+  useEffect(() => () => clearTimeout(fadeRef.current), []);
 
   useEffect(() => {
     if (!ready || !sentParam || !indexById.size) return;
@@ -62,28 +65,22 @@ export function useSentenceDeepLink({
       return;
     }
     answeredRef.current = asked;
-    let flashTimer = null;
-    let faded = false;
+    let scrolled = false;
     const raf = requestAnimationFrame(() => {
+      scrolled = true;
       const selector = `[data-sentence-row="${CSS.escape(sentId)}"]`;
       document.querySelector(selector)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       setFlashSentId(sentId);
-      flashTimer = setTimeout(() => {
-        faded = true;
-        setFlashSentId(null);
-      }, FLASH_MS);
+      clearTimeout(fadeRef.current);
+      fadeRef.current = setTimeout(() => setFlashSentId(null), FLASH_MS);
     });
     return () => {
       cancelAnimationFrame(raf);
-      if (flashTimer) clearTimeout(flashTimer);
-      // A cleanup before the flash faded (StrictMode's second run on mount, or
-      // the rows read again) leaves the link unanswered, so the next run
-      // scrolls and flashes with a timer of its own. Kept answered, the flash
-      // was lost before it showed, or stayed for good once it had.
-      if (!faded) {
-        answeredRef.current = null;
-        setFlashSentId(null);
-      }
+      // A cleanup before the frame (StrictMode's second run on mount, or the
+      // rows read again) leaves the link unanswered, so the next run scrolls.
+      // Once it has scrolled the link is answered for good, or a page turned or
+      // an edit made while the outline shows would bring the reader back.
+      if (!scrolled) answeredRef.current = null;
     };
   }, [ready, sentParam, focusNonce, indexById, pageSize, page, setPage]);
 

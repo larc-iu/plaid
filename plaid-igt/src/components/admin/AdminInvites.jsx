@@ -286,6 +286,7 @@ export const AdminInvites = ({ client }) => {
           placeholder: t('Search invites…'),
           match: (i, q) =>
             textIncludes(i.note || '', q) ||
+            textIncludes(i.targetUserId || '', q) ||
             textIncludes(i.createdBy || '', q) ||
             textIncludes(projectName(i.projectId), q),
         }}

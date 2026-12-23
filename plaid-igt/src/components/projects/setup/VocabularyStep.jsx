@@ -14,24 +14,28 @@ export const VocabularyStep = ({ data, onDataChange, client, projectId, isNewPro
     try {
       if (!client) throw new Error(t('Not authenticated'));
 
-      const [listed, readable] = await Promise.all([
+      const [listed, readable, project] = await Promise.all([
         client.vocabLayers.list(),
         client.projects.list(),
+        settingUp.id ? client.projects.get(settingUp.id) : null,
       ]);
+      const linked = new Set((project?.vocabs || []).map((v) => v.id));
       const vocabList = await withLiveMarks(client, listed || []);
       const homes = new Map((readable || []).map((p) => [p.id, p]));
 
       // Transform API vocabs into our format. A project set up again already
-      // holds its own vocabularies, linked for good.
+      // holds its own vocabularies, linked for good, and may link others,
+      // which setup leaves linked (Settings unlinks one).
       const initialVocabs = (vocabList || []).map((vocab) => {
         const own = !!settingUp.id && vocab.project === settingUp.id;
         const home = homes.get(vocab.project) ?? null;
         return {
           name: vocab.name || vocab.id,
           id: vocab.id,
-          enabled: own,
+          enabled: own || linked.has(vocab.id),
           isCustom: false, // Existing vocabs from API
           own,
+          linked: linked.has(vocab.id),
           ...(own ? {} : { from: home?.name ?? null }),
           // Setup links the ticked ones at the end, and linking one takes a
           // role in the project it belongs to, so the others cannot be ticked

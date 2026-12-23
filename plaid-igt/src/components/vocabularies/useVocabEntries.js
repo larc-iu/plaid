@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { notifyError, notifyWarning, isPermissionError } from '@/utils/feedback';
+import { statusOf } from '@ui/lib/errors.js';
 import { metadataUpdates } from '@/domain/metadataPatch';
 import { useSavingGuard } from '@ui/hooks/useSavingGuard.js';
 import { followIds, recordSettled, settledId } from '@ui/domain/pendingIds.js';
@@ -76,8 +77,9 @@ export function useVocabEntries({
   // is made while it is on the wire, so the list never drops an edit the
   // server is still to get. `inTurn` is the refused write's own refetch, which
   // the queue is waiting on. It throws when it fails, so the queue tries it
-  // again.
-  const fetchItems = async ({ quiet = false, inTurn = false } = {}) => {
+  // again. `reseed` fills the open draft again from what is read, unless
+  // something is typed in it.
+  const fetchItems = async ({ quiet = false, inTurn = false, reseed = false } = {}) => {
     try {
       if (!quiet) setLoading(true);
       if (!client) throw new Error('Not authenticated');
@@ -89,14 +91,19 @@ export function useVocabEntries({
       const read = () => readVocabulary(client, vocabularyId);
       const vocabularyData = await (inTurn ? read() : writes.readWhenIdle(read));
       const fetched = vocabularyData.items || [];
+      // Asked against the entries still on screen: the refused change is in
+      // them, so once they are replaced the draft would read as typed.
+      if (reseed) unseedUnlessTyped();
       setItems(fetched);
       setError('');
       fetchUsageCounts(); // not awaited
       return fetched;
     } catch (err) {
       if (inTurn) throw err;
-      setError(t('Failed to load entries'));
       console.error('Error fetching vocabulary items:', err);
+      // A refresh that failed leaves the entries and the open form as they are.
+      if (quiet) notifyError(err, t('Failed to load entries'));
+      else setError(t('Failed to load entries'));
       return null;
     } finally {
       if (!quiet) setLoading(false);
@@ -206,7 +213,8 @@ export function useVocabEntries({
     recordSettled(known);
     setItems((prev) => followIds(prev));
     const open = selectedIdRef.current;
-    if (open && known.has(open)) goItem(known.get(open), { replace: true });
+    if (open && known.has(open) && known.get(open) !== open)
+      goItem(known.get(open), { replace: true });
   };
   // Closing the tab asks first while a write is still on its way, and keeps
   // asking after this screen is left, since the writes go on without it.
@@ -214,11 +222,12 @@ export function useVocabEntries({
   // A refusal's refetch re-seeds the open draft from what the server holds, unless
   // something is typed into it: the entry open now need not be the one the
   // refused write was about, and what is typed there is not the server's to
-  // take back. `refused` replaces that step for a write with its own way back.
+  // take back. A write with a `refused` of its own has its own way back.
   const unseedUnlessTyped = () => {
     if (!typedRef.current) dispatch({ type: 'draft/unseed' });
   };
   const resync = () => fetchItems({ quiet: true, inTurn: true });
+  const resyncDraft = () => fetchItems({ quiet: true, inTurn: true, reseed: true });
   // A save says nothing when it lands, the way every screen that shows an
   // edit at once does. A refusal is toasted, unless `answered(err)` says the
   // write's own `refused` shows it. `resync` stands in for the entries'
@@ -230,17 +239,32 @@ export function useVocabEntries({
     label,
     write,
     failure,
-    { refused, answered, resync: reread = resync, minted } = {},
+    { refused, answered, resync: reread = refused ? resync : resyncDraft, minted } = {},
   ) =>
     keyedSend(writes, client, label, write, {
       minted,
       refused: async (err) => {
         console.error(`${label}:`, err);
-        if (!answered?.(err)) notifyError(err, failure);
-        await (refused || unseedUnlessTyped)(err);
+        if (!answered?.(err)) notifyError(err?.entryMoved ? err.message : err, failure);
+        await refused?.(err);
       },
       resync: reread,
     });
+
+  // In a write's turn: reads the entry `id` again and refuses the write when
+  // `moved(now)` says someone else changed what it was made from. An entry
+  // that is gone is left to the write to refuse.
+  const refuseMoved = async (id, moved) => {
+    const now = await client.vocabItems.get(settledId(id)).catch((err) => {
+      if ([403, 404].includes(statusOf(err))) return null;
+      throw err;
+    });
+    if (!now || !moved(now)) return;
+    throw Object.assign(
+      new Error(t('Changed elsewhere. Now showing the latest version. Redo your edit.')),
+      { status: 409, entryMoved: true },
+    );
+  };
 
   // Bulk Add and Replace: a run of writes planned against the entries as
   // the server holds them in the run's turn, which comes behind any save
@@ -260,23 +284,30 @@ export function useVocabEntries({
       ref,
       refused: (err) => {
         error = err;
-        unseedUnlessTyped();
       },
-      resync,
+      resync: resyncDraft,
     });
     return { landed, error };
   };
 
   // Each of these writes the entry's stored metadata, not the draft: the
   // draft is re-seeded from the result unless the user has unsaved edits,
-  // which stay theirs.
-  const commitPatches = (patches, label, failure) => {
+  // which stay theirs. `check()` runs in the write's turn, ahead of it, and
+  // throws to refuse it (refuseMoved).
+  const commitPatches = (patches, label, failure, check = null) => {
     const before = metadataNow(items);
     foldPatches(patches);
-    return sendInTurn(label, () => bulkRepoint(patches, before), failure);
+    return sendInTurn(
+      label,
+      async () => {
+        await check?.();
+        await bulkRepoint(patches, before);
+      },
+      failure,
+    );
   };
-  const commitMetadata = (id, metadata, label, failure) =>
-    commitPatches([{ id, metadata }], label, failure);
+  const commitMetadata = (id, metadata, label, failure, check) =>
+    commitPatches([{ id, metadata }], label, failure, check);
 
   useEffect(() => {
     if (vocabularyId && vocabularyId !== 'new') {
@@ -310,6 +341,7 @@ export function useVocabEntries({
     settleEntries,
     unseedUnlessTyped,
     sendInTurn,
+    refuseMoved,
     sendPlanned,
     commitPatches,
     commitMetadata,

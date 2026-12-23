@@ -103,7 +103,7 @@ describe('typing faster than a save in the ignored-tokens lists', () => {
   for (const ms of [0, 10, 30]) {
     it(`keeps every entry of the explicit list at ${ms} ms a key`, async () => {
       const page = await mountPage(EXPLICIT);
-      const box = () => input(page.container, 'Add tokens');
+      const box = () => input(page.container, 'Separate with commas');
       await typeKeys(page, box, 'uh, eh, mm', ms);
       expect(box().value).toBe('uh, eh, mm');
       expect(page.server.ignoredTokens.blacklist).toEqual(['uh', 'eh', 'mm']);
@@ -128,7 +128,7 @@ describe('typing faster than a save in the ignored-tokens lists', () => {
 describe('a comma in the explicit list', () => {
   it('is an entry where one begins, and the list reads back as typed', async () => {
     const page = await mountPage(EXPLICIT);
-    const box = () => input(page.container, 'Add tokens');
+    const box = () => input(page.container, 'Separate with commas');
     await typeKeys(page, box, '., ,, ;', 0);
     expect(page.server.ignoredTokens.blacklist).toEqual(['.', ',', ';']);
     expect(box().value).toBe('., ,, ;');
@@ -137,7 +137,7 @@ describe('a comma in the explicit list', () => {
 
   it('is listed from a list stored elsewhere, and a separator is not', async () => {
     const page = await mountPage({ ...EXPLICIT, explicitIgnoredTokens: [',', 'uh'] });
-    const box = () => input(page.container, 'Add tokens');
+    const box = () => input(page.container, 'Separate with commas');
     expect(box().value).toBe(',, uh');
     await typeKeys(page, box, ',, uh, eh', 0);
     expect(page.server.ignoredTokens.blacklist).toEqual([',', 'uh', 'eh']);

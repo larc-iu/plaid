@@ -90,6 +90,30 @@ describe('plainText', () => {
   });
 });
 
+describe('a mark that marks nothing', () => {
+  it('stays in the line', () => {
+    expect(plainText('DEM_SG and DAT_PL, not *foo')).toBe('DEM_SG and DAT_PL, not *foo');
+    expect(plainText('see #4 and `a_b_c`')).toBe('see #4 and a_b_c');
+    expect(plainText('## Head\n\n***all*** __of__ ~~it~~')).toBe('Head all of it');
+  });
+});
+
+describe('searching comments', () => {
+  const found = (body, query) => {
+    const store = storeWith([row({ entityId: 't1', body })]);
+    return threadList(store, anchors, { query }).current.length;
+  };
+  it('finds what was typed, and what is read', () => {
+    expect(found('gloss it DEM_SG here', 'dem_sg')).toBe(1);
+    expect(found('not *foo', '*foo')).toBe(1);
+    expect(found('see `ktab` there', '`ktab`')).toBe(1);
+    expect(found('a **very** old form', 'very old')).toBe(1);
+  });
+  it('finds a letter with its accent however it was typed', () => {
+    expect(found('caf\u00e9', 'cafe\u0301')).toBe(1);
+  });
+});
+
 describe('threadList', () => {
   it('pins the document thread, splits outdated from current, and counts before searching', () => {
     seq = 0;

@@ -212,8 +212,12 @@ def plan_sentence(graph, alignment, sentence, taken):
     for var in order_of_var:
         node = graph.nodes[var]
         first_piece = len(pieces)
-        unaligned_extent = (sentence.begin, sentence.end)
-        extents = anchor_pieces(alignment.get(var), sentence.words, unaligned_extent)
+        extents = anchor_pieces(alignment.get(var), sentence.words, ())
+        # Asked for no extent of its own, so a node aligned to no word is told
+        # from one aligned to every word of a sentence with no newline after.
+        aligned = extents != [()]
+        if not aligned:
+            extents = [(sentence.begin, sentence.end)]
         pieces.extend(extents)
         attrs = [{'rel': child.rel, 'value': child.value, 'order': order}
                  for order, child in enumerate(node.children) if child.kind != 'node']
@@ -224,7 +228,7 @@ def plan_sentence(graph, alignment, sentence, taken):
         # record is what says so, and the anchor covers the whole sentence, so
         # an edit to the text around it resizes the anchor rather than taking
         # the node with it (plaid-umr src/domain/umrReconcile.js).
-        if list(extents) == [unaligned_extent]:
+        if not aligned:
             meta['sentence'] = sentence.id
         index_of_var[var] = len(nodes)
         nodes.append({'concept': node.concept, 'meta': meta,

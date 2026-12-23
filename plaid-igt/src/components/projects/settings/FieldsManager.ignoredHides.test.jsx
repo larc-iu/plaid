@@ -69,11 +69,11 @@ const button = (c, label) => all(c, 'button').find((b) => b.textContent.trim() =
 describe('a rule change that hides annotated words', () => {
   it('adding an annotated word to the explicit list waits for Save, with the count', async () => {
     const { container, step, onSaveChanges, unmount } = await mount(EXPLICIT);
-    await step(async () => enter(input(container, 'Add tokens'), '., uh'));
+    await step(async () => enter(input(container, 'Separate with commas'), '., uh'));
     expect(onSaveChanges).not.toHaveBeenCalled();
     expect(container.textContent).toContain('hides the annotations on 4 words');
     // What was typed stays, comma and all.
-    expect(input(container, 'Add tokens').value).toBe('., uh');
+    expect(input(container, 'Separate with commas').value).toBe('., uh');
     await step(async () => button(container, 'Save').click());
     expect(onSaveChanges).toHaveBeenCalledTimes(1);
     expect(onSaveChanges.mock.calls[0][0].ignoredTokens.explicitIgnoredTokens).toEqual(['.', 'uh']);
@@ -83,17 +83,17 @@ describe('a rule change that hides annotated words', () => {
 
   it('Cancel puts the list back and saves nothing', async () => {
     const { container, step, onSaveChanges, unmount } = await mount(EXPLICIT);
-    await step(async () => enter(input(container, 'Add tokens'), '., uh'));
+    await step(async () => enter(input(container, 'Separate with commas'), '., uh'));
     await step(async () => button(container, 'Cancel').click());
     expect(onSaveChanges).not.toHaveBeenCalled();
-    expect(input(container, 'Add tokens').value).toBe('.');
+    expect(input(container, 'Separate with commas').value).toBe('.');
     await unmount();
   });
 
   // H-PROJECT-2: "do" was saved on the way to "dos", and Cancel kept it.
   it('a word half typed is not saved, and Cancel leaves the list as it was', async () => {
     const { container, step, onSaveChanges, unmount } = await mount(EXPLICIT);
-    const box = () => input(container, 'Add tokens');
+    const box = () => input(container, 'Separate with commas');
     for (const text of ['., ', '., u', '., uh']) await step(async () => typeInto(box(), text));
     expect(onSaveChanges).not.toHaveBeenCalled();
     await step(async () =>
@@ -114,7 +114,7 @@ describe('a rule change that hides annotated words', () => {
   // RV-APP L1: what was typed and not yet saved went with a reload, unasked.
   it('a reload asks first while a list is typed in or a change waits for Save', async () => {
     const { container, step, unmount } = await mount(EXPLICIT);
-    const box = () => input(container, 'Add tokens');
+    const box = () => input(container, 'Separate with commas');
     const asks = () => {
       const e = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(e);
@@ -135,7 +135,7 @@ describe('a rule change that hides annotated words', () => {
 
   it('a list typed in is saved when the screen goes with no blur, as on Back', async () => {
     const { container, step, onSaveChanges, unmount } = await mount(EXPLICIT);
-    await step(async () => typeInto(input(container, 'Add tokens'), '., ;'));
+    await step(async () => typeInto(input(container, 'Separate with commas'), '., ;'));
     await unmount();
     await new Promise((r) => setTimeout(r, 0));
     expect(onSaveChanges).toHaveBeenCalledTimes(1);
@@ -144,7 +144,7 @@ describe('a rule change that hides annotated words', () => {
 
   it('a change that hides no annotated word saves at once', async () => {
     const { container, step, onSaveChanges, unmount } = await mount(EXPLICIT);
-    await step(async () => enter(input(container, 'Add tokens'), '., ;'));
+    await step(async () => enter(input(container, 'Separate with commas'), '., ;'));
     expect(onSaveChanges).toHaveBeenCalledTimes(1);
     expect(container.textContent).not.toContain('Not saved');
     await unmount();
@@ -169,7 +169,7 @@ describe('a rule change that hides annotated words', () => {
     await step(async () => explicitRadio.click());
     expect(onSaveChanges).not.toHaveBeenCalled();
     expect(container.textContent).toContain('hides the annotations on 4 words');
-    expect(input(container, 'Add tokens').value).toBe('uh');
+    expect(input(container, 'Separate with commas').value).toBe('uh');
     // Typed back to what is saved: nothing held, nothing saved.
     const punctRadio = all(container, 'input[type="radio"]').find(
       (r) => r.value === 'unicode-punctuation',
@@ -192,7 +192,7 @@ describe('a rule change that hides annotated words', () => {
         projectId="p1"
       />,
     );
-    await step(async () => enter(input(container, 'Add tokens'), '., uh'));
+    await step(async () => enter(input(container, 'Separate with commas'), '., uh'));
     expect(container.textContent).toContain('could not be counted');
     await step(async () => button(container, 'Save').click());
     expect(onSaveChanges).toHaveBeenCalledTimes(1);
@@ -218,7 +218,7 @@ describe('while the count runs', () => {
     await step(async () => explicitRadio.click());
     // The radio stays where it was clicked, and the list it would apply shows.
     expect(explicitRadio.checked).toBe(true);
-    expect(input(container, 'Add tokens').value).toBe('uh');
+    expect(input(container, 'Separate with commas').value).toBe('uh');
     expect(container.textContent).toContain('Counting the annotated words this change hides');
     expect(button(container, 'Save').disabled).toBe(true);
     await step(async () => answer(4));

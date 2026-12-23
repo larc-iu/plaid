@@ -82,9 +82,9 @@ const makeOps = (over = {}) => {
   };
 };
 
-const element = (doc, ops) => (
-  <DocumentProvider value={{ doc, readOnly: false }}>
-    <TranscriptList mediaOps={ops} />
+const element = (doc, ops, readOnly = false) => (
+  <DocumentProvider value={{ doc, readOnly }}>
+    <TranscriptList mediaOps={ops} readOnly={readOnly} />
   </DocumentProvider>
 );
 
@@ -119,6 +119,22 @@ const scrollable = (box) => {
 const drawn = (root) => [...rows(root)].map((r) => Number(r.dataset.segmentId.slice(1)) + 1);
 
 describe('a transcript of 5,000 segments', () => {
+  it('draws a bounded number of a reader’s proposals too', async () => {
+    const proposals = Array.from({ length: N }, (_, i) => ({
+      id: `p${i}`,
+      timeBegin: i,
+      timeEnd: i + 0.5,
+    }));
+    const doc = { ...makeDoc(), alignmentTokens: [] };
+    const r = await renderComponent(
+      element(doc, makeOps({ vad: { proposals, dismiss: vi.fn() } }), true),
+    );
+    expect(rows(r.container).length).toBeGreaterThan(5);
+    expect(rows(r.container).length).toBeLessThan(60);
+    expect(rows(r.container)[0].hasAttribute('data-vad-proposal-row')).toBe(true);
+    await r.unmount();
+  });
+
   it('draws a bounded number of rows, standing in for the rest', async () => {
     const r = await renderComponent(element(makeDoc(), makeOps()));
     const n = rows(r.container).length;

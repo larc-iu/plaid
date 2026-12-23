@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import { renderComponent } from '../../test/renderComponent.jsx';
 import { GuidelineEditor } from './GuidelineEditor.jsx';
@@ -11,6 +12,7 @@ it.each([
   '## Last',
   '| a | b |\n| - | - |\n| 1 | 22 |',
   '> quoted\n\n1. one',
+  '1. one\n2. ',
   '```\ncode\n```',
 ])('opening %j is no edit', async (value) => {
   const onChange = vi.fn();
@@ -41,4 +43,95 @@ it('tells an edit', async () => {
   await v.step(() => doc.editor.commands.insertContentAt(2, 'x'));
   expect(onChange).toHaveBeenCalledTimes(1);
   expect(onChange.mock.lastCall[0]).toMatch(/^- .*x/);
+});
+
+// A character at a time, as the keyboard sends them.
+const typeIn = (editor, text) => {
+  for (const ch of text) {
+    const { from, to } = editor.state.selection;
+    if (!editor.view.someProp('handleTextInput', (f) => f(editor.view, from, to, ch))) {
+      editor.view.dispatch(editor.state.tr.insertText(ch, from, to));
+    }
+  }
+};
+
+it('links a typed address, and no gloss that ends like one', async () => {
+  const onChange = vi.fn();
+  const v = await renderComponent(<GuidelineEditor value="" onChange={onChange} />);
+  await settled(v);
+  const { editor } = v.container.querySelector('.guideline-editor__doc');
+  await v.step(() => typeIn(editor, 'Gloss it DEM.SG or DAT.PL, see https://a.org/x now'));
+  expect(onChange.mock.lastCall[0]).toBe(
+    'Gloss it DEM.SG or DAT.PL, see [https://a.org/x](https://a.org/x) now',
+  );
+});
+
+it('offers no table inside a table', async () => {
+  const v = await renderComponent(<GuidelineEditor value="Plain" onChange={() => {}} />);
+  await settled(v);
+  const button = () => v.container.querySelector('button[aria-label="Table"]');
+  expect(button().disabled).toBe(false);
+  await v.step(() => button().click());
+  expect(v.container.querySelectorAll('.guideline-editor__doc table')).toHaveLength(1);
+  expect(button().disabled).toBe(true);
+  // Out of the table again.
+  const { editor } = v.container.querySelector('.guideline-editor__doc');
+  await v.step(() => editor.commands.focus('start'));
+  expect(button().disabled).toBe(editor.isActive('table'));
+  await v.step(() => editor.commands.focus('end'));
+  expect(editor.isActive('table')).toBe(false);
+  expect(button().disabled).toBe(false);
+});
+
+it.each([
+  ['www.eva.mpg.de/lingua', 'https://www.eva.mpg.de/lingua'],
+  ['x.org:8080/a', 'https://x.org:8080/a'],
+  ['a@x.org', 'mailto:a@x.org'],
+  ['http://x.org', 'http://x.org'],
+  ['#/projects', '#/projects'],
+])('links %s to %s', async (typed, href) => {
+  const onChange = vi.fn();
+  const v = await renderComponent(<GuidelineEditor value="rules" onChange={onChange} />);
+  await settled(v);
+  await v.step(() =>
+    v.container.querySelector('.guideline-editor__doc').editor.commands.selectAll(),
+  );
+  await v.step(() => v.container.querySelector('button[aria-label="Link"]').click());
+  const box = document.querySelector('input[aria-label="Address"]');
+  await v.step(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, typed);
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await v.step(() =>
+    [...document.querySelectorAll('button')].find((b) => b.textContent === 'Apply').click(),
+  );
+  expect(onChange.mock.lastCall[0].trim()).toBe(`[rules](${href})`);
+  await v.unmount();
+});
+
+it('tells a list without the empty line that stands after it', async () => {
+  const onChange = vi.fn();
+  const v = await renderComponent(<GuidelineEditor value="- a" onChange={onChange} />);
+  await settled(v);
+  const doc = v.container.querySelector('.guideline-editor__doc');
+  await v.step(() => doc.editor.commands.insertContentAt(3, 'x'));
+  expect(onChange).toHaveBeenLastCalledWith('- xa');
+});
+
+it('gives the keyboard to the view switched to, at its end', async () => {
+  const Body = () => {
+    const [value, setValue] = useState('Plain');
+    return <GuidelineEditor value={value} onChange={setValue} />;
+  };
+  const v = await renderComponent(<Body />);
+  await settled(v);
+  const button = (name) =>
+    [...v.container.querySelectorAll('button')].find((b) => b.textContent.trim() === name);
+  await v.step(() => button('Markdown').click());
+  const box = v.container.querySelector('textarea');
+  expect(document.activeElement).toBe(box);
+  expect(box.selectionStart).toBe('Plain'.length);
+  await v.step(() => button('Rich text').click());
+  await settled(v);
+  expect(document.activeElement.className).toContain('guideline-editor__doc');
 });

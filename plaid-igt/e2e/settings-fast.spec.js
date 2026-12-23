@@ -78,7 +78,7 @@ test('Cancel on the ignored-tokens warning leaves the list as it was', async ({ 
   await client.spans.create(words.spanLayers[0].id, [dos.id], 'x');
   await page.reload();
 
-  const box = page.getByPlaceholder(/tokens to ignore/);
+  const box = page.getByPlaceholder(/Separate with commas/);
   await expect(box).toHaveValue(',');
   await box.click();
   await page.keyboard.press('End');
@@ -93,4 +93,68 @@ test('Cancel on the ignored-tokens warning leaves the list as it was', async ({ 
   await box.blur();
   await page.waitForTimeout(1500);
   expect((await word()).config.plaid.ignoredTokens.blacklist).toEqual([',']);
+});
+
+test('Tab after correcting a tag types in its description, and a click after renaming a tagset lands', async ({
+  page,
+}) => {
+  await client.projects.setConfig(projectId, 'igt', 'tagsets', {
+    Pos: { mode: 'suggest', delimiters: '', values: [{ value: 'AAA' }, { value: 'MMM' }] },
+  });
+  await page.reload();
+  await page.getByTitle('Expand').first().click();
+  // Renamed past the other one, so its row also moves.
+  await page.getByLabel('Value AAA').fill('ZZZ');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('last');
+  await page.keyboard.press('Tab');
+  await expect
+    .poll(async () => (await config()).tagsets.Pos.values, { timeout: 15000 })
+    .toEqual([{ value: 'ZZZ', description: 'last' }, { value: 'MMM' }]);
+
+  await page.locator('input[value="Pos"]').fill('Cases');
+  await page.getByRole('radio').nth(1).click();
+  await expect
+    .poll(async () => (await config()).tagsets.Cases?.mode, { timeout: 15000 })
+    .toBe('closed');
+  await expect(page.getByRole('radio').nth(1)).toBeChecked();
+});
+
+test('fields added one after another are all stored, and one moves past the hidden link layer', async ({
+  page,
+}) => {
+  const layers = async (role) =>
+    (await client.projects.get(projectId)).textLayers
+      .flatMap((l) => l.tokenLayers)
+      .find((l) => roleOf(l) === role).spanLayers;
+  const box = page.getByPlaceholder('Enter field name');
+  const names = ['Uno', 'Dos', 'Tres'];
+  for (const name of names) {
+    await box.fill(name);
+    await box.press('Enter');
+  }
+  await expect
+    .poll(async () => (await layers('word')).map((l) => l.name).filter((n) => names.includes(n)), {
+      timeout: 20000,
+    })
+    .toEqual(names);
+  await page.waitForTimeout(1000);
+  for (const name of names) await expect(page.getByLabel(`Move Word ${name} up`)).toHaveCount(1);
+
+  const sentenceLayer = (await client.projects.get(projectId)).textLayers
+    .flatMap((l) => l.tokenLayers)
+    .find((l) => roleOf(l) === 'sentence').id;
+  for (const [name, scope] of [
+    ['Alpha', 'Sentence'],
+    ['Hidden', null],
+    ['Zeta', 'Sentence'],
+  ]) {
+    const { id } = await client.spanLayers.create(sentenceLayer, name);
+    if (scope) await client.spanLayers.setConfig(id, 'igt', 'scope', scope);
+  }
+  await page.reload();
+  await page.getByLabel('Move Sentence Zeta up').click();
+  await expect
+    .poll(async () => (await layers('sentence')).map((l) => l.name).slice(-3), { timeout: 15000 })
+    .toEqual(['Zeta', 'Alpha', 'Hidden']);
 });

@@ -54,7 +54,7 @@ const PURIFY_CONFIG = {
   // `dir` is allowed because the hook below writes it. A source that writes one
   // by hand keeps it, which is the escape hatch for the paragraph the
   // first-strong rule gets wrong.
-  ALLOWED_ATTR: ['href', 'type', 'checked', 'disabled', 'align', 'dir'],
+  ALLOWED_ATTR: ['href', 'type', 'checked', 'disabled', 'align', 'dir', 'start'],
 };
 
 // Blocks that get `dir="auto"`, so each one picks its own direction from its
@@ -210,4 +210,11 @@ export function markdownToSafeHtml(text, { quotedForms = false, breaks = true } 
     // Escape, so a failure cannot turn into the injection this exists to stop.
     return htmlText(source);
   }
+}
+
+/** The words of a Markdown text as they read, for a search: without its marks,
+ * its tags and its backslashes. */
+export function markdownWords(text) {
+  const html = markdownToSafeHtml(text).replaceAll('<br>', '\n');
+  return new DOMParser().parseFromString(html, 'text/html').body.textContent;
 }

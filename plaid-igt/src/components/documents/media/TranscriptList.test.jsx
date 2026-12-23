@@ -1540,10 +1540,60 @@ describe('TranscriptList proposals', () => {
     expect(doc.createAlignment).not.toHaveBeenCalled();
   });
 
-  it('offers no proposals to a reader', async () => {
+  it('shows a reader the proposals, with nothing to write by', async () => {
     const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
-    const r = await renderComponent(element(doc, withVad(), true));
+    const ops = withVad({ proposals: [{ ...PROPOSALS[0], speaker: 'Bo' }, PROPOSALS[1]] });
+    const r = await renderComponent(element(doc, ops, true));
+    expect(all(r.container, '[data-segment-id]').map((row) => row.dataset.segmentId)).toEqual([
+      'a',
+      'vad-1',
+      'b',
+      'vad-2',
+    ]);
+    const [first] = proposalRows(r.container);
+    expect(first.textContent).toBe('0:00.7500:01.400BoProposed segment');
+    expect(first.className).toContain('border-dashed');
+    expect(all(first, 'input, textarea')).toHaveLength(0);
+    expect(all(first, 'button').map((b) => b.getAttribute('aria-label'))).toEqual(['Play segment']);
+
+    // Its button plays it, and no key there or click on it writes.
+    const play = first.querySelector('button');
+    await r.step(() => play.click());
+    expect(ops.playRangeFromHere).toHaveBeenCalledWith({ start: 0.75, end: 1.4, id: 'vad-1' });
+    await r.step(async () => {
+      first.click();
+      play.focus();
+      press(play, 'Delete', { code: 'Delete', altKey: true });
+      press(play, 'Enter', { code: 'Enter', altKey: true });
+      press(play, 'm', { code: 'KeyM', altKey: true });
+      press(play, 'F2', { code: 'F2' });
+      await settle();
+    });
+    expect(ops.vad.dismiss).not.toHaveBeenCalled();
+    expect(doc.createAlignment).not.toHaveBeenCalled();
+    expect(all(r.container, '[data-time-editor], textarea')).toHaveLength(0);
+    await r.unmount();
+  });
+
+  it('selects and plays for a reader the proposal the timeline asks for', async () => {
+    const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+    const ops = withVad();
+    const r = await renderComponent(element(doc, ops, true));
+    await r.rerender(element(doc, { ...ops, segmentFocusRequest: { id: 'vad-1' } }, true));
+    expect(ops.setSelection).toHaveBeenCalledWith(expect.objectContaining({ id: 'vad-1' }));
+    expect(ops.playRange).toHaveBeenCalledWith(expect.objectContaining({ id: 'vad-1' }));
+    await r.unmount();
+  });
+
+  it('lists no proposals in a document with no recording', async () => {
+    const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+    const r = await renderComponent(
+      <DocumentProvider value={{ doc, readOnly: false }}>
+        <TranscriptList mediaOps={withVad()} readOnly playback={false} />
+      </DocumentProvider>,
+    );
     expect(proposalRows(r.container)).toHaveLength(0);
+    await r.unmount();
   });
 
   // Alt+Enter and Alt+M in a proposal split it at playback or merge it with

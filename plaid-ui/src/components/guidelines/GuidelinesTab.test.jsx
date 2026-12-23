@@ -94,6 +94,54 @@ describe('the guidelines list', () => {
     await unmount();
   });
 
+  it('finds words in the text of a guideline, read once a search is typed', async () => {
+    const list = vi.fn(async (_p, { includeBodies } = {}) =>
+      includeBodies ? INDEX.map((g) => ({ ...g, body: BODIES[g.id] })) : INDEX,
+    );
+    const { container, step, unmount } = await mount({ client: fakeClient({ list }) });
+    const box = container.querySelector('input[placeholder^="Search guidelines"]');
+    await step(() => typeInto(box, 'idiomatic'));
+    expect(rowTitles(container)).toEqual(['Translations']);
+    // A space after the word is no part of it.
+    await step(() => typeInto(box, 'zeta '));
+    expect(rowTitles(container)).toEqual(['Zeta']);
+    expect(list.mock.calls).toEqual([['p1'], ['p1', { includeBodies: true }]]);
+    await unmount();
+  });
+
+  it('finds a word however its text is stored', async () => {
+    const stored = {
+      g1: 'Write DEM\\_SG, or a &lt;b&gt;.',
+      g2: 'The form kitab<strong>-ta</strong>.',
+    };
+    const list = vi.fn(async () => INDEX.map((g) => ({ ...g, body: stored[g.id] ?? '' })));
+    const { container, step, unmount } = await mount({ client: fakeClient({ list }) });
+    const box = container.querySelector('input[placeholder^="Search guidelines"]');
+    for (const [typed, found] of [
+      ['DEM_SG', 'Zeta'],
+      ['<b>', 'Zeta'],
+      ['kitab-ta', 'Alpha'],
+    ]) {
+      await step(() => typeInto(box, typed));
+      expect(rowTitles(container)).toEqual([found]);
+    }
+    await unmount();
+  });
+
+  it('shows the list again once a search whose read failed is cleared', async () => {
+    const list = vi.fn(async (_p, { includeBodies } = {}) => {
+      if (includeBodies) throw new Error('HTTP 500');
+      return INDEX;
+    });
+    const { container, step, unmount } = await mount({ client: fakeClient({ list }) });
+    const box = container.querySelector('input[placeholder^="Search guidelines"]');
+    await step(() => typeInto(box, 'idiomatic'));
+    expect(rowTitles(container)).toEqual([]);
+    await step(() => typeInto(box, ''));
+    expect(rowTitles(container)).toEqual(['Translations', 'Alpha', 'Zeta']);
+    await unmount();
+  });
+
   it('renders a body as Markdown rather than as its source', async () => {
     const { container, step, unmount } = await mount();
     await step(() => byText(container, 'a', 'Translations').click());
@@ -240,6 +288,22 @@ describe('a writer', () => {
     await unmount();
   });
 
+  it('opens New with an empty body while another guideline is being edited', async () => {
+    const { container, step, unmount } = await mount({ canWrite: true });
+    const body = () => container.querySelector('.guideline-editor__doc').textContent;
+    const settled = () => step(() => new Promise((r) => setTimeout(r, 50)));
+    await step(() => byText(container, 'a', 'Alpha').click());
+    await step(() => byText(container, 'button', 'Edit').click());
+    await vi.waitFor(async () => {
+      await settled();
+      expect(body()).toBe('The alpha body.');
+    });
+    await step(() => byText(container, 'button', 'New').click());
+    await settled();
+    expect(body()).toBe('');
+    await unmount();
+  });
+
   // A create whose answer was lost may have made the guideline. The list is
   // read again, and the one it made is opened, so Save cannot make a second.
   it('names the same id on a second Save after a lost answer, and opens what the first made', async () => {
@@ -266,10 +330,15 @@ describe('a writer', () => {
     const id = create.mock.calls[0][2].id;
     const made = { id, title: 'Glossing', pinned: false, bodyChars: 0 };
     client.guidelines.list.mockResolvedValue([...INDEX, made]);
+    // The title typed since the first press is stored too.
+    await step(() => typeInto(container.querySelector('#guideline-title'), 'Glossing rules'));
     await step(() => byText(container, 'button', 'Save').click());
 
     expect(create).toHaveBeenCalledTimes(2);
     expect(create.mock.calls[1][2].id).toBe(id);
+    expect(client.guidelines.update.mock.calls).toEqual([
+      [id, { title: 'Glossing rules', body: '', pinned: false }],
+    ]);
     expect(container.querySelector('#guideline-title')).toBe(null);
     expect(rowTitles(container)).toContain('Glossing');
     expect(client.guidelines.get).toHaveBeenCalledWith(id);
@@ -307,6 +376,24 @@ describe('a writer', () => {
     await step(() => byText(container, 'button', 'Save').click());
     const second = client.guidelines.update.mock.calls[1][1];
     expect(second.expectedUpdatedAt).toBeUndefined();
+    await unmount();
+  });
+
+  it("shows the other person's text when a refused save is cancelled", async () => {
+    const conflict = Object.assign(new Error('HTTP 409 changed'), { status: 409 });
+    const client = fakeClient({ update: vi.fn().mockRejectedValueOnce(conflict) });
+    const { container, step, unmount } = await mount({ canWrite: true, client });
+    await step(() => byText(container, 'a', 'Alpha').click());
+    await step(() => byText(container, 'button', 'Edit').click());
+    const theirs = { ...INDEX[1], body: 'Theirs.', updatedAt: '2026-09-02T00:00:00Z' };
+    client.guidelines.get.mockResolvedValue(theirs);
+    await step(() => byText(container, 'button', 'Save').click());
+    await step(() => byText(container, 'button', 'Cancel').click());
+    expect(container.textContent).toContain('Theirs.');
+
+    await step(() => byText(container, 'button', 'Edit').click());
+    await step(() => byText(container, 'button', 'Save').click());
+    expect(client.guidelines.update.mock.lastCall[1].expectedUpdatedAt).toBe(theirs.updatedAt);
     await unmount();
   });
 
@@ -410,6 +497,57 @@ describe('a writer', () => {
     expect(client.guidelines.delete).toHaveBeenCalledWith('g2');
     await step(() => answer());
     expect(rowTitles(container)).toEqual(['Translations', 'Zeta']);
+    await unmount();
+  });
+});
+
+// The server answers a writer 403 `unresolved` for a guideline that is gone.
+describe('a guideline someone else has deleted', () => {
+  const gone = (method) =>
+    Object.assign(new Error('HTTP 403'), {
+      status: 403,
+      method,
+      responseData: { error: 'lacks access', unresolved: true },
+    });
+  const others = INDEX.filter((g) => g.id !== 'g2');
+  const openAlpha = async (client) => {
+    const view = await renderComponent(
+      <ConfirmProvider>
+        <MemoryRouter>
+          <GuidelinesTab client={client} projectId="p1" canWrite />
+        </MemoryRouter>
+      </ConfirmProvider>,
+    );
+    await view.step(() => byText(view.container, 'a', 'Alpha').click());
+    client.guidelines.list.mockResolvedValue(others);
+    client.guidelines.get.mockRejectedValue(gone('GET'));
+    return view;
+  };
+
+  it('is deleted without an error', async () => {
+    const client = fakeClient({ delete: vi.fn().mockRejectedValue(gone('DELETE')) });
+    const { container, step, unmount } = await openAlpha(client);
+    await step(() => container.querySelector('[aria-label="Delete"]').click());
+    await step(async () => {});
+    await step(() =>
+      all(document.body, '[role="alertdialog"] button')
+        .find((b) => b.textContent.trim() === 'Delete')
+        .click(),
+    );
+    await step(async () => {});
+    expect(rowTitles(container)).toEqual(['Translations', 'Zeta']);
+    expect(client.guidelines.list).toHaveBeenCalledTimes(1);
+    await unmount();
+  });
+
+  it('closes when a pin of it is refused', async () => {
+    const client = fakeClient({ update: vi.fn().mockRejectedValue(gone('PATCH')) });
+    const { container, step, unmount } = await openAlpha(client);
+    await step(() => container.querySelector('[aria-label="Pin"]').click());
+    await step(async () => {});
+    await step(async () => {});
+    expect(rowTitles(container)).toEqual(['Translations', 'Zeta']);
+    expect(container.textContent).toContain('Open a guideline to read it.');
     await unmount();
   });
 });
@@ -533,6 +671,49 @@ describe('a guideline being written', () => {
 
     await step(() => byText(container, 'button', 'Cancel').click());
     expect(hasUnsavedDraft()).toBe(null);
+    await unmount();
+  });
+
+  // The page with a Back of its own, as the browser's.
+  const withBack = async (client) => {
+    const Back = () => {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate(-1)}>Back</button>;
+    };
+    const view = await renderComponent(
+      <MemoryRouter>
+        <Back />
+        <GuidelinesTab client={client} projectId="p1" canWrite />
+      </MemoryRouter>,
+    );
+    const press = (tag, name) => view.step(() => byText(view.container, tag, name).click());
+    return { ...view, press };
+  };
+
+  it('closes when Back leaves for another guideline', async () => {
+    const { container, press, unmount } = await withBack(fakeClient());
+    await press('a', 'Zeta');
+    await press('a', 'Alpha');
+    await press('button', 'Edit');
+    await press('button', 'Back');
+    expect(container.querySelector('#guideline-title')).toBe(null);
+    expect(container.textContent).toContain('The zeta body.');
+    await unmount();
+  });
+
+  it('is not shown over another one opened while it was saved', async () => {
+    const client = fakeClient();
+    const { container, press, step, unmount } = await withBack(client);
+    await press('a', 'Zeta');
+    await press('a', 'Alpha');
+    await press('button', 'Edit');
+    let answer;
+    client.guidelines.list.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    await press('button', 'Save');
+    await press('button', 'Back');
+    await step(() => answer(INDEX));
+    expect(container.querySelector('h2').textContent).toBe('Zeta');
+    expect(container.textContent).toContain('The zeta body.');
     await unmount();
   });
 });

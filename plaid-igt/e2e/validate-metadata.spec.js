@@ -8,7 +8,8 @@ import { getFixture } from './fixtureProject.js';
 test('a document metadata value off its list is located', async ({ page }) => {
   const { projectId } = await getFixture();
   const client = new PlaidClient(CORE, readToken().token);
-  const field = `Region ${Date.now()}`;
+  // An imported field's name may hold a period.
+  const field = `dc.region ${Date.now()}`;
   const tagset = `Regions ${Date.now()}`;
   const docName = `Metadata doc ${Date.now()}`;
   const before = await client.projects.get(projectId);

@@ -228,3 +228,82 @@ describe('Admin announcements', () => {
     await view.unmount();
   });
 });
+
+describe('an announcement being written', () => {
+  const escape = (view) =>
+    view.step(() =>
+      document.activeElement.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      ),
+    );
+  const openNew = async (view) => {
+    await click(view, byText(document.body, 'button', 'New announcement'));
+    await settle(view);
+  };
+  const fill = async (view, title, body) => {
+    await view.step(() => typeInto(titleInput(), title));
+    await view.step(() => typeInto(bodyInput(), body));
+  };
+
+  it('is asked about before Esc closes it, and an empty one is not', async () => {
+    const { client } = server();
+    const view = await mount(client);
+    await openNew(view);
+    await escape(view);
+    await settle(view);
+    expect(dialog()).toBeNull();
+
+    await openNew(view);
+    await fill(view, 'Welcome', 'Text');
+    await escape(view);
+    await settle(view);
+    expect(document.body.textContent).toContain('The announcement you have typed is not saved.');
+    expect(titleInput()?.value ?? document.querySelector('#announcement-title').value).toBe(
+      'Welcome',
+    );
+    await click(view, byText(document.body, 'button', 'Leave'));
+    await settle(view);
+    expect(document.querySelector('#announcement-title')).toBeNull();
+    await view.unmount();
+  });
+
+  it('is posted once when the answer to the first press was lost, with what was typed since', async () => {
+    const { client, held } = server();
+    const view = await mount(client);
+    await openNew(view);
+    await fill(view, 'Welcome', 'Text');
+    client.announcements.create = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error('no answer'), { status: 0 }))
+      .mockRejectedValueOnce(
+        Object.assign(new Error('taken'), { status: 409, responseData: { error: 'id-taken' } }),
+      );
+    await click(view, byText(dialog(), 'button', 'Post'));
+    await settle(view);
+    await view.step(() => typeInto(bodyInput(), 'Better text'));
+    await click(view, byText(dialog(), 'button', 'Post'));
+    await settle(view);
+    const [first, second] = client.announcements.create.mock.calls.map((c) => c[2].id);
+    expect(second).toBe(first);
+    expect(held.map((h) => [h.method, h.path, h.body.body])).toEqual([
+      ['PATCH', `/api/v1/announcements/${first}`, 'Better text'],
+    ]);
+    await view.unmount();
+  });
+
+  it('says that an expiry is no date', async () => {
+    const { notifyError } = await import('@/utils/feedback');
+    const { client, held } = server();
+    const view = await mount(client);
+    await openNew(view);
+    await fill(view, 'Welcome', 'Text');
+    // jsdom clears such a value from the box, where a browser keeps it.
+    expiresInput().type = 'text';
+    await view.step(() => typeInto(expiresInput(), '20261-01-05T10:00'));
+    await click(view, byText(dialog(), 'button', 'Post'));
+    expect(held).toEqual([]);
+    expect(dialog()).not.toBeNull();
+    expect(notifyError).toHaveBeenCalledWith('Enter a valid date and time.', 'Expires');
+    await view.unmount();
+  });
+});

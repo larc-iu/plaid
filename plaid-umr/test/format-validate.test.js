@@ -146,6 +146,18 @@ describe('sentence graph', () => {
     assert.equal(found[0].level, 'warning');
   });
 
+  // As the writer writes it out: at the first edge, whatever another node's
+  // edge is marked.
+  test('a graph with only some edges marked has no forward reference the writer would not make', () => {
+    const s = sentence({
+      graph:
+        '(s1g / go-01\n    :aspect state\n    :ARG0 (s1b / boy)\n    :mod (s1x / big)\n    :ARG1 s1x)',
+    });
+    const child = s.graph.nodes.get('s1g').children.find((c) => c.value === 's1x');
+    delete child.inline;
+    assert.ok(!codes(validateSentence(s, quiet)).includes('forward-reference'));
+  });
+
   test('a name concept wants an incoming :name and an outgoing :op1', () => {
     const found = validateSentence(
       sentence({ graph: '(s1n / name\n    :mod (s1b / boy))' }),

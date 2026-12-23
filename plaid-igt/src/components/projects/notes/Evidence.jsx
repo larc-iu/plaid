@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { t } from '@ui/lib/i18n.js';
+import { copyInterlinear } from '@/components/shared/interlinearCopy.js';
 import {
   LOOSE,
   acceptExample,
@@ -101,7 +102,7 @@ export const Evidence = memo(({ at, place, page }) => {
       {place.examples.length > 0 && (
         <section className="flex flex-col gap-1">
           <PartHeading>{t('Examples')}</PartHeading>
-          <ol className="divide-y">
+          <ol className="divide-y" onCopy={copyInterlinear}>
             {place.examples.map((example, i) => {
               const search = place.searches.find((s) => s.id === example.search);
               return (

@@ -5,6 +5,7 @@ import { ListPager } from '@ui/components/shared/list-search';
 import { LoadError } from '@ui/components/shared/LoadError.jsx';
 import { Loading } from '@ui/components/shared/Loading.jsx';
 import { TALL_LIST_PAGE_SIZE, pageSlice } from '@ui/hooks/usePagedList.js';
+import { copyInterlinear } from '@/components/shared/interlinearCopy.js';
 import { markingOf } from '@/components/shared/marking.js';
 import { t } from '@ui/lib/i18n.js';
 import { hitSentences } from './noteSearches.js';
@@ -69,7 +70,7 @@ export const SearchResults = ({
   };
   return (
     <div className="overflow-hidden rounded-md border bg-background" data-results>
-      <div ref={top} className="max-h-[30rem] divide-y overflow-y-auto">
+      <div ref={top} className="max-h-[30rem] divide-y overflow-y-auto" onCopy={copyInterlinear}>
         {slice.pageItems.map((row) => (
           <div key={row.sentence.id} className="flex items-start gap-3 px-3 py-2">
             <SentenceLine

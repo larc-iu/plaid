@@ -34,6 +34,7 @@ vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }));
 
 const { VocabularyItems } = await import('./VocabularyItems.jsx');
 const { WriteQueue } = await import('@ui/domain/WriteQueue.js');
+const { hasUnsavedDraft } = await import('@ui/hooks/useUnsavedDraft.js');
 
 const FIELDS = [
   { name: 'gloss', type: 'text' },
@@ -283,7 +284,8 @@ describe('the machine drafts on the Entries screen', () => {
     expect(confirm).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Delete 120 entries?',
-        description: '40 links to them are removed.',
+        description:
+          '40 links to them are removed. 2 entries refer to them. Their senses become entries of their own, and those references are removed.',
         confirmLabel: 'Delete',
         destructive: true,
       }),
@@ -339,7 +341,9 @@ describe('the machine drafts on the Entries screen', () => {
     await view.unmount();
   });
 
-  it('asks without a link count when the drafts have no links', async () => {
+  it('asks without a link count when the drafts have no links, and says when they were not counted', async () => {
+    const refs =
+      '2 entries refer to them. Their senses become entries of their own, and those references are removed.';
     const { client } = stub({ links: 0 });
     confirm.mockImplementation(async () => false);
     const view = await mount(client, '/vocabularies/v1?status=machine');
@@ -348,7 +352,19 @@ describe('the machine drafts on the Entries screen', () => {
       await settle(10);
     });
     expect(confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Delete 120 entries?', description: undefined }),
+      expect.objectContaining({ title: 'Delete 120 entries?', description: refs }),
+    );
+    client.query = async () => {
+      throw new Error('down');
+    };
+    await view.step(async () => {
+      button('Delete').click();
+      await settle(10);
+    });
+    expect(confirm).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        description: `The links to them could not be counted. They are removed. ${refs}`,
+      }),
     );
     await view.unmount();
   });
@@ -381,6 +397,34 @@ describe('the machine drafts on the Entries screen', () => {
     expect(sent).toEqual([
       ['bulkUpdate', [{ id: 'd5', metadata: [{ op: 'set', path: ['gloss'], value: 'eat' }] }]],
     ]);
+    await view.unmount();
+  });
+
+  // r4#4: the form was filled again before the entries were read again, so it
+  // kept the status the server had refused, as if a person had typed it.
+  it('puts the status back in the open entry when Mark reviewed is refused', async () => {
+    const { client } = stub();
+    // The read after the refusal takes a moment, so the form is drawn before.
+    const { get } = client.vocabLayers;
+    let slow = false;
+    client.vocabLayers.get = async (...args) => {
+      if (slow) await new Promise((r) => setTimeout(r, 20));
+      return get(...args);
+    };
+    client.vocabItems.bulkUpdate = async () => {
+      slow = true;
+      throw Object.assign(new Error('refused'), { status: 403 });
+    };
+    const view = await mount(client, `/vocabularies/v1?status=machine&item=${DRAFTS[0].id}`);
+    expect(hasUnsavedDraft()).toBeFalsy();
+    await view.step(async () => {
+      button('Mark reviewed').click();
+      await settle(10);
+    });
+    await view.step(() => new Promise((r) => setTimeout(r, 200)));
+    expect(anchor('120 machine drafts')).not.toBeNull();
+    expect(hasUnsavedDraft()).toBeFalsy();
+    expect(button('Save').disabled).toBe(true);
     await view.unmount();
   });
 });

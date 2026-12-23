@@ -256,10 +256,31 @@ describe('the scan', () => {
     // Positive assertions, so this cannot pass by rendering nothing: the scan
     // settled (no spinner), it told the user, and the page still stands.
     expect(container.textContent).not.toContain('Checking values');
-    expect(notifyError).toHaveBeenCalled();
+    expect(notifyError).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain('Check again');
+    // Nothing was checked, so nothing is said to be in its tagset.
+    expect(container.textContent).toContain('The values could not be checked.');
+    expect(container.textContent).not.toContain('Every value is in its field');
     // The header every app's Validation tab wears.
     expect(container.querySelector('h2')?.textContent).toBe('Validation');
+    await unmount();
+  });
+});
+
+describe('a value whose occurrences could not be read', () => {
+  it('is looked up again when its row is opened again', async () => {
+    const scan = clientWith([[['XYZ', 3]], [['Song', 4]]]);
+    const { container, step, unmount } = await render(scan);
+    const toggle = () =>
+      container.querySelector('button[title="Show occurrences"], button[title="Hide occurrences"]');
+    const press = () => step(async () => toggle().click());
+    scan.query = vi.fn(async () => Promise.reject(new Error('boom')));
+    await press();
+    expect(container.textContent).toContain('Failed to search for this value');
+    const before = scan.query.mock.calls.length;
+    await press();
+    await press();
+    expect(scan.query.mock.calls.length).toBeGreaterThan(before);
     await unmount();
   });
 });

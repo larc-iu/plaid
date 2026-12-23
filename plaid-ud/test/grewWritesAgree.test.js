@@ -19,6 +19,7 @@ import { parseGrs } from '../src/grew/parser.js';
 import { graphFromSentence, ANCHOR } from '../src/grew/rewrite/graph.js';
 import { rewriteSentence } from '../src/grew/rewrite/engine.js';
 import { diffGraphs } from '../src/grew/rewrite/diff.js';
+import { inWriteOrder } from '../src/grew/rewrite/runner.js';
 import { enhancedEdges, isSuppressor } from '../src/domain/enhancedGraph.js';
 import { isEnhancedLabel, bareLabel } from '../src/grew/edgeLabel.js';
 
@@ -84,6 +85,17 @@ const RULES = [
     'pattern { e: V -[conj]-> W } commands { del_edge e }',
   ],
   [
+    // ud-grew-rewrite-r1#1: the word went first and took the relations with it.
+    'the edges of a word shifted off it, and the word deleted',
+    `pattern { X [lemma="dance"]; Y [lemma="sing"]; e: Y -[conj]-> X }
+     commands { del_edge e; shift X ==> Y; del_node X }`,
+  ],
+  [
+    'the edges of a word shifted off it, and its lemma removed',
+    `pattern { X [lemma="dance"]; Y [lemma="sing"]; e: Y -[conj]-> X }
+     commands { del_edge e; del_edge Y -[E:conj:and]-> X; shift X ==> Y; del_feat X.lemma }`,
+  ],
+  [
     'edges shifted both ways at once',
     'pattern { X [lemma="dance"]; Y [form="loudly"] } without { Z -> Y } commands { shift X ==> Y }',
   ],
@@ -105,39 +117,39 @@ function applyWrites(li, writes) {
       .flatMap((l) => l.relations || [])
       .find((r) => r.id === id);
 
-  // Deleted words first, as the runner does, and with the cascade the server
-  // performs for it: a word token takes its syntactic words, a token takes the
-  // spans over it, and a span takes the relations hanging off it. The diff
-  // writes no relation delete for an edge that touches a deleted word
-  // (`touchesDeleted`), so an applier that did not cascade would leave those
-  // rows behind and the comparison below would pass on a document the server
-  // would never produce.
-  const doomedTokens = new Set();
-  for (const w of writes.tokens) {
-    if (w.op !== 'deleteToken') throw new Error(`the applier has no ${w.op}`);
-    doomedTokens.add(w.id);
-    const word = (li.wordTokenLayer?.tokens || []).find((t) => t.id === w.id);
-    if (!word) continue;
-    for (const m of li.morphemeTokenLayer?.tokens || [])
-      if (m.begin >= word.begin && m.end <= word.end) doomedTokens.add(m.id);
-  }
-  if (doomedTokens.size) {
-    for (const layer of [li.sentenceTokenLayer, li.wordTokenLayer, li.morphemeTokenLayer]) {
-      if (layer) layer.tokens = (layer.tokens || []).filter((t) => !doomedTokens.has(t.id));
-    }
-    const doomedSpans = new Set();
+  // The cascade the server performs: a word token takes its syntactic words, a
+  // token takes the spans over it, and a span takes the relations hanging off
+  // it. The diff writes no relation delete for an edge that touches a deleted
+  // word (`touchesDeleted`), so an applier that did not cascade would leave
+  // those rows behind and the comparison below would pass on a document the
+  // server would never produce.
+  const dropSpans = (doomed) => {
     for (const layer of SPAN_LAYERS.map((k) => li[k])) {
-      if (!layer) continue;
-      for (const s of layer.spans || [])
-        if ((s.tokens || []).some((t) => doomedTokens.has(t))) doomedSpans.add(s.id);
-      layer.spans = (layer.spans || []).filter((s) => !doomedSpans.has(s.id));
+      if (layer) layer.spans = (layer.spans || []).filter((s) => !doomed.has(s.id));
     }
     for (const layer of relations()) {
       layer.relations = (layer.relations || []).filter(
-        (r) => !doomedSpans.has(r.source) && !doomedSpans.has(r.target),
+        (r) => !doomed.has(r.source) && !doomed.has(r.target),
       );
     }
-  }
+  };
+  const dropToken = (id) => {
+    const doomed = new Set([id]);
+    const word = (li.wordTokenLayer?.tokens || []).find((t) => t.id === id);
+    if (word)
+      for (const m of li.morphemeTokenLayer?.tokens || [])
+        if (m.begin >= word.begin && m.end <= word.end) doomed.add(m.id);
+    for (const layer of [li.sentenceTokenLayer, li.wordTokenLayer, li.morphemeTokenLayer]) {
+      if (layer) layer.tokens = (layer.tokens || []).filter((t) => !doomed.has(t.id));
+    }
+    dropSpans(
+      new Set(
+        SPAN_LAYERS.flatMap((k) => li[k]?.spans || [])
+          .filter((s) => (s.tokens || []).some((t) => doomed.has(t)))
+          .map((s) => s.id),
+      ),
+    );
+  };
 
   const lemmaOf = new Map();
   for (const s of li.lemmaLayer.spans || []) for (const t of s.tokens || []) lemmaOf.set(t, s.id);
@@ -148,7 +160,7 @@ function applyWrites(li, writes) {
     li.lemmaLayer.spans.push({ id, tokens: [...w.tokens], value: w.value });
     lemmaOf.set(w.node, id);
   }
-  for (const w of writes.main) {
+  for (const w of inWriteOrder([...writes.main, ...writes.tokens])) {
     switch (w.op) {
       case 'createRelation': {
         const layer = relLayerById(w.layer);
@@ -187,10 +199,10 @@ function applyWrites(li, writes) {
         }
         break;
       case 'deleteSpan':
-        for (const l of SPAN_LAYERS.map((k) => li[k])) {
-          const i = (l?.spans || []).findIndex((x) => x.id === w.id);
-          if (i >= 0) l.spans.splice(i, 1);
-        }
+        dropSpans(new Set([w.id]));
+        break;
+      case 'deleteToken':
+        dropToken(w.id);
         break;
       default:
         throw new Error(`the applier has no ${w.op}`);

@@ -112,4 +112,17 @@ describe('MetadataFields', () => {
     expect(input.value).toBe('fiction');
     await unmount();
   });
+
+  it('shows what is stored now when a refusal comes after another user changed it', async () => {
+    let answer;
+    const onCommit = vi.fn(() => new Promise((resolve) => (answer = resolve)));
+    const fields = (genre) => <MetadataFields rows={ROWS} values={{ genre }} onCommit={onCommit} />;
+    const view = await renderComponent(fields('fiction'));
+    const input = all(view.container, 'input')[0];
+    await view.step(async () => type(input, 'poetry'));
+    await view.step(async () => input.dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+    await view.rerender(fields('drama'));
+    await view.step(async () => answer(false));
+    expect(input.value).toBe('drama');
+  });
 });

@@ -7,6 +7,7 @@ import {
   wordHasDiscardable,
   wordHasMaterial,
 } from '../../../domain/reviewTargets.js';
+import { isEnter } from '@ui/lib/chords.js';
 
 // The review gestures, owned at document level because every one of them can
 // cross a sentence boundary and a SentenceRow only knows its own sentence:
@@ -108,8 +109,16 @@ export function useReviewGestures({ sentences, doc, readOnly, visibleFields, rev
     [sentences, landingField, focusCell],
   );
 
-  const afterABeat = useCallback(
-    (run) => {
+  // Hop on from the cell a gesture was pressed in, a beat after its write has
+  // landed. Only while the caret is still in that cell, asked now and again
+  // when the beat is over: a slow answer must not take it from a cell the
+  // person has gone on to.
+  const hopFrom = useCallback(
+    (cell, tokenId, field) => {
+      if (document.activeElement !== cell) return;
+      const run = () => {
+        if (document.activeElement === cell) hopToNextWord(tokenId, field);
+      };
       cancelPending();
       beatRef.current = {
         run,
@@ -119,7 +128,7 @@ export function useReviewGestures({ sentences, doc, readOnly, visibleFields, rev
         }, ADVANCE_BEAT_MS),
       };
     },
-    [cancelPending],
+    [cancelPending, hopToNextWord],
   );
 
   const onKeyDown = useCallback(
@@ -152,8 +161,9 @@ export function useReviewGestures({ sentences, doc, readOnly, visibleFields, rev
       const m = /^(.*)-(lemma|xpos|upos|feats)$/.exec(e.target?.id || '');
       if (!m) return;
       const [, tokenId, field] = m;
+      const cell = e.target;
 
-      if (e.key === 'Enter') {
+      if (isEnter(e)) {
         e.preventDefault();
         cancelPending();
         // Nothing to accept: hold position. A hop with no visible change reads
@@ -164,7 +174,7 @@ export function useReviewGestures({ sentences, doc, readOnly, visibleFields, rev
         // that was never confirmed. During a held-down sweep that is every
         // second word.
         doc.confirmTokens([tokenId]).then((ok) => {
-          if (ok) afterABeat(() => hopToNextWord(tokenId, field));
+          if (ok) hopFrom(cell, tokenId, field);
         });
         return;
       }
@@ -174,19 +184,18 @@ export function useReviewGestures({ sentences, doc, readOnly, visibleFields, rev
         // saved this chord is the browser's own delete-a-word, and taking it
         // would drop what was typed. `data-orig` is what the cell shows at
         // rest, which for a lemma with no lemma yet is the token's own form.
-        const el = e.target;
-        if (el.value !== (el.dataset.orig ?? '')) return;
+        if (cell.value !== (cell.dataset.orig ?? '')) return;
         e.preventDefault();
         cancelPending();
         // Discard takes MACHINE material only, whoever is looking, so the
         // "anything to do" test is that and not the writer's review scope.
         if (!wordHasDiscardable(sentences, tokenId)) return;
         doc.discardTokens([tokenId]).then((ok) => {
-          if (ok) afterABeat(() => hopToNextWord(tokenId, field));
+          if (ok) hopFrom(cell, tokenId, field);
         });
       }
     },
-    [readOnly, doc, sentences, landingField, focusCell, hopToNextWord, afterABeat, cancelPending],
+    [readOnly, doc, sentences, landingField, focusCell, hopFrom, cancelPending],
   );
 
   return onKeyDown;

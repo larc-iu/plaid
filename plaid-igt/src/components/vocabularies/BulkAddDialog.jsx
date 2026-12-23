@@ -171,7 +171,7 @@ const delimiterShown = (d) => {
  * no single "the entry", so the targeting policy splits into one numbered
  * option per entry, matching the numbers on the comparison below it.
  */
-const rowChoices = (d) => {
+const rowChoices = (d, answer) => {
   const base = OVERRIDE_VALUES[d.kind] ?? [];
   const targeted = TARGETED_POLICY[d.kind];
   // Counted over what can actually take the row, not over every match shown:
@@ -181,8 +181,11 @@ const rowChoices = (d) => {
   if (!targeted || targetable < 2) {
     return base.map((v) => ({ value: v, label: ROW_CHOICES[v]() }));
   }
+  // The unnumbered answer stays where it is what the row gets: always for a
+  // row that expands an entry, whose default names none, and where "Set all"
+  // gave it. The box has to be able to show the answer in force.
   const out = base
-    .filter((v) => v !== targeted)
+    .filter((v) => v !== targeted || d.kind === 'enrich' || v === answer)
     .map((v) => ({ value: v, label: ROW_CHOICES[v]() }));
   // Only the entries the comparison shows can be picked: a number past the
   // table would name an entry the reviewer has not seen.
@@ -311,7 +314,7 @@ const DecisionRow = ({ d, columns, override, fallback, onChoose }) => {
               value={override ?? fallback}
               onChange={(e) => onChoose(e.target.value)}
             >
-              {rowChoices(d).map((c) => (
+              {rowChoices(d, override ?? fallback).map((c) => (
                 <option key={c.value} value={c.value}>
                   {c.label}
                 </option>
@@ -478,6 +481,11 @@ export const BulkAddDialog = ({
     setSubHeader(guess.subHeader);
     setMapping(guess.mapping);
   }, [raw, rows, fieldNames]);
+
+  // An answer is kept by its row's line, so it goes with the rows it was given
+  // for: another text, or another column of forms, has other rows there.
+  const formColumn = mapping.indexOf(FORM);
+  useEffect(() => setOverrides({}), [raw, formColumn]);
 
   // The start row is numbered as the spreadsheet and the review number it,
   // blank lines included (parseDelimited's `line`).
@@ -768,7 +776,11 @@ export const BulkAddDialog = ({
             type="file"
             accept=".tsv,.csv,.txt,text/plain,text/csv,text/tab-separated-values"
             className="hidden"
-            onChange={(e) => handleFile(e.target.files?.[0])}
+            onChange={(e) => {
+              handleFile(e.target.files?.[0]);
+              // The same file can be picked again, once it is mended.
+              e.target.value = '';
+            }}
           />
         </div>
       )}
@@ -1284,7 +1296,7 @@ export const BulkAddDialog = ({
     <Dialog
       open={open}
       onOpenChange={(o) => {
-        if (!o && step !== 'running') close();
+        if (!o && !inFlight) close();
       }}
     >
       {/* The review step carries a column per field and earns the extra width. */}

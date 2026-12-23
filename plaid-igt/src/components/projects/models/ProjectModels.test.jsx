@@ -2325,10 +2325,17 @@ describe('the Documents tab', () => {
     expect(pressed('Frog')).toBe('Always test');
     await settle(v);
     expect(client.projects.setConfig).toHaveBeenCalledTimes(1);
-    expect(client.projects.setConfig).toHaveBeenLastCalledWith('p1', 'igt', 'trainedModelsSplit', {
-      d1: 'held-out',
-      d2: 'train',
-    });
+    expect(client.projects.setConfig).toHaveBeenLastCalledWith(
+      'p1',
+      'igt',
+      'trainedModelsSplit',
+      {
+        d1: 'held-out',
+        d2: 'train',
+      },
+      undefined,
+      { expected: { d2: 'train' } },
+    );
 
     // A second change waits for the first write, then builds on it.
     await v.step(async () => byText(control('Pear'), 'button', 'Automatic').click());
@@ -2339,9 +2346,16 @@ describe('the Documents tab', () => {
     expect(client.projects.setConfig).toHaveBeenCalledTimes(2);
     await v.step(async () => landed[1]());
     await settle(v);
-    expect(client.projects.setConfig).toHaveBeenLastCalledWith('p1', 'igt', 'trainedModelsSplit', {
-      d1: 'held-out',
-    });
+    expect(client.projects.setConfig).toHaveBeenLastCalledWith(
+      'p1',
+      'igt',
+      'trainedModelsSplit',
+      {
+        d1: 'held-out',
+      },
+      undefined,
+      { expected: { d1: 'held-out', d2: 'train' } },
+    );
     expect(update).toHaveBeenCalledTimes(2);
   });
 
@@ -2356,10 +2370,17 @@ describe('the Documents tab', () => {
     await settle(v);
     await v.step(async () => byText(control('New'), 'button', 'Always train').click());
     await settle(v);
-    expect(client.projects.setConfig).toHaveBeenLastCalledWith('p1', 'igt', 'trainedModelsSplit', {
-      d1: 'held-out',
-      d3: 'train',
-    });
+    expect(client.projects.setConfig).toHaveBeenLastCalledWith(
+      'p1',
+      'igt',
+      'trainedModelsSplit',
+      {
+        d1: 'held-out',
+        d3: 'train',
+      },
+      undefined,
+      { expected: { d1: 'held-out' } },
+    );
   });
 
   it('puts the control back and says so when a write fails', async () => {

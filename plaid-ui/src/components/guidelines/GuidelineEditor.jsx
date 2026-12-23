@@ -60,6 +60,13 @@ const ToolButton = ({ icon: Icon, label, active, disabled, onClick }) => (
   </Button>
 );
 
+// An address typed without its beginning is one on the web, or an email's, and
+// not a page of Plaid's own server. "/" and "#" are how those are written.
+const fullAddress = (typed) => {
+  if (!typed || /^([a-z][a-z\d+.-]*:\/\/|mailto:|tel:|[/#])/i.test(typed)) return typed;
+  return `${/^[^\s/@]+@[^\s/@]+$/.test(typed) ? 'mailto:' : 'https://'}${typed}`;
+};
+
 /** The link control: a popover holding the URL, since a browser prompt blocks the page. */
 const LinkButton = ({ editor }) => {
   const [open, setOpen] = useState(false);
@@ -67,7 +74,7 @@ const LinkButton = ({ editor }) => {
   const linked = editor?.isActive('link');
 
   const apply = () => {
-    const url = href.trim();
+    const url = fullAddress(href.trim());
     if (!url) return;
     editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
     setOpen(false);
@@ -129,7 +136,10 @@ const LinkButton = ({ editor }) => {
   );
 };
 
-const docWithAtoms = (markdown, { pattern }) => withAtoms(parseMarkdown(markdown), pattern);
+const docOf = (markdown, atoms) => {
+  const doc = parseMarkdown(markdown);
+  return atoms ? withAtoms(doc, atoms.pattern) : doc;
+};
 
 // The list "{" opens over the text, `null` while it is shut: { from, to, query,
 // active, closed }, `closed` once Escape shut it for the "{" it is at.
@@ -194,14 +204,14 @@ export function GuidelineEditor({
   const editor = useEditor(
     {
       extensions,
-      ...(atoms
-        ? { content: docWithAtoms(value, atoms) }
-        : { content: value ?? '', contentType: 'markdown' }),
+      content: docOf(value, atoms),
       editable: !disabled,
       autofocus: autoFocus === true ? 'end' : false,
       // The editor mounts in an effect rather than during render, which is what
       // React 19's stricter double-render wants.
       immediatelyRender: false,
+      // The toolbar says what the cursor is in, wherever it moves.
+      shouldRerenderOnTransaction: true,
       editorProps: {
         attributes: {
           class: cn(
@@ -221,7 +231,8 @@ export function GuidelineEditor({
       },
       onBlur: () => setMenu(null),
       onUpdate: ({ editor: ed }) => {
-        const markdown = serializeMarkdown(withoutAtoms(ed.getJSON()));
+        // Without the empty line the editor keeps after a list or a table.
+        const markdown = serializeMarkdown(withoutAtoms(ed.getJSON())).replace(/\n+$/, '');
         if (markdown.trimEnd() === told.current) return;
         told.current = markdown.trimEnd();
         onChange(markdown);
@@ -305,10 +316,23 @@ export function GuidelineEditor({
   // Coming back from the source view, the text typed there is the document.
   const leaveSource = useCallback(() => {
     setSource(false);
-    if (!editor) return;
-    if (atomsNow.current) editor.commands.setContent(docWithAtoms(value, atomsNow.current));
-    else editor.commands.setContent(value ?? '', { contentType: 'markdown' });
+    editor?.commands.setContent(docOf(value, atomsNow.current));
   }, [editor, value]);
+
+  // The other view takes the keyboard, at its end, or what is typed next would
+  // go nowhere.
+  const viewed = useRef(source);
+  useEffect(() => {
+    if (viewed.current === source) return;
+    viewed.current = source;
+    const box = sourceBox.current;
+    if (!box) {
+      editor?.commands.focus('end');
+      return;
+    }
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }, [source, editor]);
 
   if (source) {
     const bar = (
@@ -408,6 +432,8 @@ export function GuidelineEditor({
         icon={TableIcon}
         label={t('Table')}
         active={editor?.isActive('table')}
+        // A table inside a cell cannot be written in Markdown.
+        disabled={editor?.isActive('table')}
         onClick={() => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
       />
       <span className="mx-1 h-5 w-px bg-border" />

@@ -9,6 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@ui/components/ui/select';
+import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 import { QUICK_FIELDS, MATCH_TYPES, quickPattern } from '../../grew/quickSearch.js';
 
@@ -64,7 +65,7 @@ export const QuickSearch = ({ onSearch, disabled }) => {
         disabled={disabled}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') {
+          if (isEnter(e)) {
             e.preventDefault();
             submit();
           }

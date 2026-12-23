@@ -5,6 +5,8 @@ what was done. Each point a stop can arrive at: before the first stretch,
 during a stretch, between documents, during harmonize, during the entries
 pass."""
 
+import pytest
+
 from job_fixtures import JobClient, Model, call, document, recorded, reply, runner, start, use
 
 from plaid_agent.core.job import run_job
@@ -186,3 +188,55 @@ def test_a_job_that_lost_its_starters_access_says_so_by_its_reason(monkeypatch):
     finished = run_job(job, runner(job))
     assert finished['reason'] == 'starter-access'
     assert client.jobs.rows[job.id]['message'] is None, 'the app words it by the reason, not a progress line'
+
+
+@pytest.mark.parametrize('status', [500, 503])
+def test_a_stop_during_the_wait_to_ask_a_busy_server_again_ends_the_job(monkeypatch, status):
+    """The first call of the consistency pass meets a passing server error,
+    and the stop comes while the worker waits to make it again."""
+    from plaid_client import PlaidAPIError
+    client = _client(1)
+    job = start(client, id=J)
+    use(monkeypatch, Model(_analyse))
+    r = runner(job)
+    real, met = r.harmonize, []
+
+    def harmonize(j):
+        if met:
+            return real(j)
+        met.append(1)
+        _stop(client, j)
+        raise PlaidAPIError(f'HTTP {status}', status=status, method='GET')
+    r.harmonize = harmonize
+    report = _ended_cancelled(client, job, run_job(job, r))
+    assert met == [1] and report['documents'][0]['state'] == 'done'
+
+
+def test_a_stopped_jobs_report_counts_what_was_written_though_the_server_is_busy_as_it_is_written(monkeypatch):
+    """The stop comes as the write landed, and core is busy the first time
+    the report asks which of the job's writes landed: asked again, never
+    reported as nothing written."""
+    from plaid_client import PlaidAPIError
+    client = _client(1)
+    job = start(client, id=J)
+    use(monkeypatch, Model(_analyse))
+    r = runner(job)
+    real_record, real_ask, busy = r.record, job.landed, []
+
+    def record(*a, **kw):
+        # The write landed, and nothing of it is recorded.
+        r.landed.clear()
+        r.looked.clear()
+        _stop(client, job)
+        busy.append(1)
+        job.check()
+        return real_record(*a, **kw)
+
+    def landed(refs):
+        if len(busy) == 1:
+            busy.append(1)
+            raise PlaidAPIError('HTTP 503', status=503, method='POST')
+        return real_ask(refs)
+    r.record, job.landed = record, landed
+    report = _ended_cancelled(client, job, run_job(job, r))
+    assert len(busy) == 2 and report['totals']['changes'] > 0, report['totals']

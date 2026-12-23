@@ -11,6 +11,7 @@ import { useSearchParams } from 'react-router-dom';
 import { SentenceBlock } from './SentenceBlock.jsx';
 import { CrossLinks } from './CrossLinks.jsx';
 import { RunBarPager } from '@ui/components/shared/RunBar.jsx';
+import { useUnsavedGuard } from '@ui/hooks/useUnsavedDraft.js';
 import { usePagedList, pageKey, TALL_LIST_PAGE_SIZE } from '@ui/hooks/usePagedList';
 import { readProjectLanguage } from '../../../utils/umrLayerUtils.js';
 import { loadFrames } from '../../../domain/lexicon.js';
@@ -144,6 +145,17 @@ export const UmrCanvas = ({
     urlParam: 'page',
   });
   const { page, setPage } = paged;
+  // A page turn takes the page's text editors with it, so it asks first when
+  // a graph is typed in one and not applied. Whether the page was turned.
+  const guard = useUnsavedGuard();
+  const turnPage = useCallback(
+    async (next) => {
+      if (!(await guard())) return false;
+      setPage(next);
+      return true;
+    },
+    [guard, setPage],
+  );
 
   // A sentence's page, from its number.
   const pageOfSentence = useMemo(() => {
@@ -162,10 +174,15 @@ export const UmrCanvas = ({
     (sentenceIndex, selector, { replace = false, deepLink = false } = {}) => {
       const target = pageOfSentence.get(String(sentenceIndex));
       if (target == null) return;
-      setPage(target, { replace });
-      setPending({ selector, nonce: Date.now(), deepLink });
+      const go = () => {
+        setPage(target, { replace });
+        setPending({ selector, nonce: Date.now(), deepLink });
+      };
+      // The deep link was asked about when it was followed.
+      if (deepLink || target === page) go();
+      else guard().then((ok) => ok && go());
     },
-    [pageOfSentence, setPage],
+    [pageOfSentence, page, setPage, guard],
   );
 
   // A selector, or a list of them tried in turn.
@@ -325,11 +342,11 @@ export const UmrCanvas = ({
   // up. The top one does not, because they are already there.
   const listTopRef = useRef(null);
   const handlePageFromBottom = useCallback(
-    (next) => {
-      setPage(next);
+    async (next) => {
+      if (!(await turnPage(next))) return;
       listTopRef.current?.scrollIntoView({ block: 'start' });
     },
-    [setPage],
+    [turnPage],
   );
 
   if (sentences.length === 0) {
@@ -350,7 +367,7 @@ export const UmrCanvas = ({
         graph={graph}
         version={doc.dataVersion}
       />
-      {top(<RunBarPager {...paged} onPage={setPage} />)}
+      {top(<RunBarPager {...paged} onPage={turnPage} />)}
       {paged.pageItems.map((sentence) => (
         <SentenceBlock
           key={sentence.tokenId}

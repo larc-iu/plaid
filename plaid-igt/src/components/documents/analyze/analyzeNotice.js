@@ -35,8 +35,12 @@ const failureParts = (result, couldNot, tooLong = null) => {
   ];
 };
 
-export const translateParts = (result) => {
+// `replace` is the label of the dialog's switch that replaces what the step
+// left alone, null where the step has none and for a step rejoined after a
+// reload.
+export const translateParts = (result, replace = null) => {
   const written = count(result?.sentencesWritten);
+  const kept = count(result?.skipped?.protected);
   return {
     wrote: written > 0,
     parts: [
@@ -45,6 +49,19 @@ export const translateParts = (result) => {
             t('proposed translations for {n, plural, one {# sentence} other {# sentences}}', {
               n: written,
             }),
+          ]
+        : []),
+      ...(kept
+        ? [
+            replace
+              ? t(
+                  'left {n, plural, one {# sentence} other {# sentences}} with a person’s translation alone (“{option}” replaces them)',
+                  { n: kept, option: replace },
+                )
+              : t(
+                  'left {n, plural, one {# sentence} other {# sentences}} with a person’s translation alone',
+                  { n: kept },
+                ),
           ]
         : []),
       ...failureParts(
@@ -64,11 +81,13 @@ export const translateParts = (result) => {
   };
 };
 
-// `replace` is the label of the dialog's switch that replaces them, null where
-// the step has none and for a step rejoined after a reload.
+// `replace` as in translateParts. The words left alone are those a person
+// analyzed (`protected`) and those Accept suggestions copied a person's
+// analysis to (`precedent`).
 export const analyzeParts = (result, replace = null) => {
   const written = count(result?.wordsWritten);
   const kept = count(result?.skipped?.protected);
+  const copied = count(result?.skipped?.precedent);
   const unaligned = count(result?.skipped?.unaligned);
   return {
     wrote: written > 0,
@@ -87,6 +106,18 @@ export const analyzeParts = (result, replace = null) => {
                   'left {n, plural, one {# word} other {# words}} with a person’s morphemes or morpheme glosses alone',
                   { n: kept },
                 ),
+          ]
+        : []),
+      ...(copied
+        ? [
+            replace
+              ? t(
+                  'left {n, plural, one {# word} other {# words}} with a copied analysis alone (“{option}” replaces them)',
+                  { n: copied, option: replace },
+                )
+              : t('left {n, plural, one {# word} other {# words}} with a copied analysis alone', {
+                  n: copied,
+                }),
           ]
         : []),
       ...(unaligned

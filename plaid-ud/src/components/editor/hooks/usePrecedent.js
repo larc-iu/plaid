@@ -7,8 +7,10 @@ import { precedentQueries, mergeCounts } from '../../../domain/precedent.js';
 // Keyed by field and key, so Alt+Down on the same cell twice does not ask
 // twice. It is dropped when another document opens and whenever this one is
 // written to (`dataVersion`): a value typed a moment ago in this document is
-// precedent too (H2-9-3).
-export function usePrecedent({ client, projectId, layerInfo, documentId, dataVersion }) {
+// precedent too (H2-9-3). That version goes up when the edit is shown, not when
+// it is stored, so an answer asked for while a save is on its way (`isSaving()`)
+// is not kept.
+export function usePrecedent({ client, projectId, layerInfo, documentId, dataVersion, isSaving }) {
   const cache = useRef(new Map());
 
   useEffect(() => {
@@ -38,9 +40,9 @@ export function usePrecedent({ client, projectId, layerInfo, documentId, dataVer
           cache.current.delete(id);
           return [];
         });
-      cache.current.set(id, pending);
+      if (!isSaving?.()) cache.current.set(id, pending);
       return pending;
     },
-    [client, projectId, morpheme, form, lemma, xpos, features],
+    [client, projectId, morpheme, form, lemma, xpos, features, isSaving],
   );
 }
