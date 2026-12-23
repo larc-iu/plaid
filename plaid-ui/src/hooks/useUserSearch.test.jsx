@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { renderComponent } from '../test/renderComponent.jsx';
 import { useUserSearch } from './useUserSearch.js';
 
@@ -49,18 +49,16 @@ describe('useUserSearch', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const listPage = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
     const client = { users: { listPage } };
-    let setIds;
-    const Host = () => {
-      const [ids, set] = useState([]);
-      setIds = set;
-      return <Probe client={client} excludeIds={ids} />;
-    };
-    const { container, step, unmount } = await renderComponent(<Host />);
+    const none = [];
+    const { container, step, rerender, unmount } = await renderComponent(
+      <Probe client={client} excludeIds={none} />,
+    );
     const settle = () => step(() => new Promise((r) => setTimeout(r, 0)));
     await settle();
     expect(container.textContent).toBe('failed');
     listPage.mockResolvedValue({ entries: [{ id: 'ada@x.org' }] });
-    await step(() => setIds(['bo@x.org']));
+    const bo = ['bo@x.org'];
+    await rerender(<Probe client={client} excludeIds={bo} />);
     await settle();
     expect(container.textContent).toBe('ada@x.org');
     await unmount();
