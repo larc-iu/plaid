@@ -558,6 +558,19 @@ test('plan: a rule that applies and leaves nothing to write yields no row', asyn
 const LEMMA_AND_DELETE = `pattern { V [upos=VERB]; A [upos=ADV]; D [form="the"] }
   commands { add_edge V -[advmod]-> A; del_node D } strat main { rule }`;
 
+// ud-grew-rewrite-r1#1: the word went first, its relations with it, and the
+// move after it was a 404 that refused the document.
+test('apply: a word is deleted after the relations moved off it', async () => {
+  const { client, project, layerInfo } = setup();
+  const grs = parseGrs(`pattern { X [form="cat"]; C [form="dog"]; e: C -> X }
+    commands { del_edge e; shift X ==> C; del_node X } strat main { rule }`);
+  const plan = await planRewrite(client, { project, user: null, layerInfo, grs });
+  const out = await applyRewrite(client, { rows: plan.rows, docs: plan.docs, label: 'Rewrite' });
+  assert.equal(out.failed, null);
+  const ops = client.batches[0].filter((op) => /setSource|tokens/.test(op));
+  assert.deepEqual(ops, ['relations.setSource', 'tokens.delete']);
+});
+
 test('apply: a document with no lemma to create is one batch, with no lock', async () => {
   const { client, project, layerInfo } = setup();
   const grs = parseGrs(`pattern { D [form="the"]; X [upos=DET, form="a"] }

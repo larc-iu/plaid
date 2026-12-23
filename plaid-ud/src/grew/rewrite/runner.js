@@ -326,9 +326,8 @@ export function applySummary(out, reason) {
 }
 
 // A document's writes go as ONE batch: the lemma spans a new relation needs,
-// each made under an id minted here so the relation can name it, then the
-// words deleted, then every span and relation write, in one transaction, so a
-// refusal leaves the document as it was. A batch past MAX_BATCH_OPS cannot be
+// each made under an id minted here so the relation can name it, then every
+// other write in WRITE_ORDER, in one transaction, so a refusal leaves the document as it was. A batch past MAX_BATCH_OPS cannot be
 // one transaction and is sent as consecutive requests, with the document lock
 // held across them so no one else writes in between. A refusal that may leave
 // writes behind is thrown with `partial` set, and a request whose outcome is
@@ -352,9 +351,7 @@ async function applyToDocument(client, docId, doc, rows) {
         id: lemmaOf.get(w.node),
       }),
     );
-    // Deleted words first (their spans and relations cascade server-side).
-    tokens.forEach((w) => b.tokens.delete(w.id));
-    queueMain(b, main, writer, createStamp, lemmaOf);
+    queueMain(b, [...main, ...tokens], writer, createStamp, lemmaOf);
   };
 
   // An update may carry a stamp beside it, so a main write is at most two ops.
@@ -392,14 +389,21 @@ async function applyToDocument(client, docId, doc, rows) {
 
 // The order the writes go in: every relation delete before any relation is
 // made or moved, so no request of a batch split past MAX_BATCH_OPS ends on a
-// word with two heads, which the server's one-head rule refuses. Relation
-// deletes also come before span deletes, which take their relations with
-// them.
-const WRITE_ORDER = { deleteRelation: 0, deleteSpan: 1, setSource: 2, setTarget: 2 };
-const inWriteOrder = (main) =>
+// word with two heads, which the server's one-head rule refuses. A deleted
+// span takes the relations on it, and a deleted word its spans, so both wait
+// until the relations a rule moved off them are moved and relabelled.
+const WRITE_ORDER = {
+  deleteRelation: 0,
+  setSource: 1,
+  setTarget: 1,
+  updateRelation: 2,
+  deleteSpan: 3,
+  deleteToken: 4,
+};
+export const inWriteOrder = (main) =>
   main
     .map((w, i) => [w, i])
-    .sort(([a, i], [b, j]) => (WRITE_ORDER[a.op] ?? 3) - (WRITE_ORDER[b.op] ?? 3) || i - j)
+    .sort(([a, i], [b, j]) => (WRITE_ORDER[a.op] ?? 5) - (WRITE_ORDER[b.op] ?? 5) || i - j)
     .map(([w]) => w);
 
 // Every span and relation write, each create under an id minted here. A person's edit of a machine or contributed
@@ -450,6 +454,9 @@ function queueMain(b, main, writer, createStamp, lemmaOf) {
         break;
       case 'deleteRelation':
         b.relations.delete(w.id);
+        break;
+      case 'deleteToken':
+        b.tokens.delete(w.id);
         break;
       case 'createRelation':
         b.relations.create(
