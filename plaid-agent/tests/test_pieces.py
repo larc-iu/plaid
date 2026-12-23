@@ -15,7 +15,7 @@ from plaid_agent.igt.citations import resolve_citations
 from plaid_agent.igt.plan import execute_plan
 from plaid_agent.igt.project import load_project, pieces_note, render_word, segmentation
 from plaid_agent.igt.sandbox import view
-from plaid_agent.igt.toolkit import call_tool
+from plaid_agent.igt.toolkit import TOOLS, call_tool
 
 W1, KATAB, W4 = (0, 6), (11, 16), (18, 24)
 GESAGT = [('ge_t', [1], 'ERG'), ('sag', None, 'say')]
@@ -302,6 +302,14 @@ def test_one_whole_piece_in_other_capitals_takes_the_words_own_spelling():
     # On a word that has a form the person's or the machine's stays compared.
     items(w, ['_', 'HAT has', '_'])
     assert [o['morphemes'][0]['form'] for o in w.ops if o['kind'] == 'set_analysis'] == ['gesagt', 'hat']
+
+
+def test_the_searches_say_which_form_of_a_circumfix_they_find():
+    assert 's1.w1 gesagt' in call_tool(ws(), 'search', {'pattern': 'ge_t', 'where': 'morpheme'})
+    for name in ('search', 'concordance'):
+        schema = next(t['function'] for t in TOOLS if t['function']['name'] == name)
+        assert 'a circumfix as "ge_t"' in schema['parameters']['properties']['where']['description']
+    assert 'metadata.form (a circumfix as "ge_t")' in ' '.join(call_tool(ws(), 'query_help', {}).split())
 
 
 def test_a_change_of_spelling_reaches_a_circumfix_piece_by_piece():

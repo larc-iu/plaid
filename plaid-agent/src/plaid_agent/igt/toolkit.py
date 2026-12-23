@@ -157,7 +157,7 @@ TOOLS = [
         'document unless one is named. (For items LACKING a value use worklist; for aligned context use concordance.) '
         'Every value a field holds, with counts, is frequency_list\'s job, not one search per value.',
         {'pattern': {'type': 'string'},
-         'where': {'type': 'string', 'description': '"baseline" (word forms, default), "morpheme" (morpheme forms), '
+         'where': {'type': 'string', 'description': '"baseline" (word forms, default), "morpheme" (morpheme forms, a circumfix as "ge_t"), '
                                                     '"lexicon" (entries), or a field name (e.g. "Gloss", "Translation").'},
          'document': _DOC,
          'regex': {'type': 'boolean', 'description': 'Treat pattern as a regular expression.'}, 'case_sensitive': {'type': 'boolean', 'description': 'Match case too (off by default: "ar" finds "Ar").'},
@@ -283,7 +283,7 @@ TOOLS = [
         'tally of the distinct word patterns the hit appears in. Use this for morphotactic and distributional '
         'questions (what precedes/follows X, does X vary by context) instead of reading whole documents.',
         {'pattern': {'type': 'string'},
-         'where': {'type': 'string', 'description': '"morpheme" (default), "baseline" (word forms), or a Word/Morpheme field name.'},
+         'where': {'type': 'string', 'description': '"morpheme" (default, a circumfix as "ge_t"), "baseline" (word forms), or a Word/Morpheme field name.'},
          'document': _DOC, 'regex': {'type': 'boolean'}, 'case_sensitive': {'type': 'boolean', 'description': 'Match case too (off by default: "ar" finds "Ar").'},
          'limit': {'type': 'integer', 'description': f'Max occurrences to list (default {CONCORDANCE_LIMIT}). The value, word and neighbour tallies cover every occurrence.'},
          'documents': _DOCS},
@@ -772,9 +772,9 @@ assert all(said in next(t for t in TOOLS if t['function']['name'] == name)['func
 #: argument that takes nothing else and is not offered. Each text is checked
 #: present below, as :data:`MORPHEMES_OFF_WORDING`'s are.
 MORPHEMES_OFF_ARGS = {
-    'search': {'where': (('"baseline" (word forms, default), "morpheme" (morpheme forms), "lexicon" (entries)',
+    'search': {'where': (('"baseline" (word forms, default), "morpheme" (morpheme forms, a circumfix as "ge_t"), "lexicon" (entries)',
                           '"baseline" (word forms, default), "lexicon" (entries)'),)},
-    'concordance': {'where': (('"morpheme" (default), "baseline" (word forms), or a Word/Morpheme field name.',
+    'concordance': {'where': (('"morpheme" (default, a circumfix as "ge_t"), "baseline" (word forms), or a Word/Morpheme field name.',
                                '"baseline" (word forms, default), or a word field\'s name.'),)},
     'frequency_list': {'what': (('"wordform" (default), "morpheme", or a field name.',
                                  '"wordform" (default), or a field name.'),)},

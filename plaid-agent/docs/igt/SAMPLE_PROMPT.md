@@ -145,7 +145,7 @@ Read chosen sentences of SEVERAL documents in one call, e.g. the hits of a searc
 Find words, morphemes, field values, or lexicon entries matching a pattern (case-insensitive substring, or a regex). Returns positional references with each hit's word line and sentence. Scans every document unless one is named. (For items LACKING a value use worklist; for aligned context use concordance.) Every value a field holds, with counts, is frequency_list's job, not one search per value.
 
 - `pattern` (string, required)
-- `where` (string): "baseline" (word forms, default), "morpheme" (morpheme forms), "lexicon" (entries), or a field name (e.g. "Gloss", "Translation").
+- `where` (string): "baseline" (word forms, default), "morpheme" (morpheme forms, a circumfix as "ge_t"), "lexicon" (entries), or a field name (e.g. "Gloss", "Translation").
 - `document` (string): Document id or exact name (see project_overview).
 - `regex` (boolean): Treat pattern as a regular expression.
 - `case_sensitive` (boolean): Match case too (off by default: "ar" finds "Ar").
@@ -334,7 +334,7 @@ PLAN: set a field (e.g. gloss) on a lexicon entry. A field that holds a referenc
 Every occurrence of a morpheme form (default), word form, or field value (whole-form match, case-insensitive; regex=true for partial matches), with aligned context: the word's segmentation and morpheme glosses with the hit in [brackets], the neighbouring words, and a tally of the distinct word patterns the hit appears in. Use this for morphotactic and distributional questions (what precedes/follows X, does X vary by context) instead of reading whole documents.
 
 - `pattern` (string, required)
-- `where` (string): "morpheme" (default), "baseline" (word forms), or a Word/Morpheme field name.
+- `where` (string): "morpheme" (default, a circumfix as "ge_t"), "baseline" (word forms), or a Word/Morpheme field name.
 - `document` (string): Document id or exact name (see project_overview).
 - `regex` (boolean)
 - `case_sensitive` (boolean): Match case too (off by default: "ar" finds "Ar").
