@@ -173,8 +173,9 @@
                                                                              :user/is-admin is-admin}
                                                                             current-user-id)]
                                (if success
-                                 {:status 200
-                                  :body (user/get db id)}
+                                 (do (when (some? password) (rl/clear-user! id))
+                                     {:status 200
+                                      :body (user/get db id)})
                                  (prm/op-error result {:message nil})))
 
                              (and is-self? (not is-admin))

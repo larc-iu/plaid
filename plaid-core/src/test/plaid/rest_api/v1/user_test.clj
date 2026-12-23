@@ -2,6 +2,7 @@
   (:require [clojure.test :refer :all]
             [clojure.string]
             [ring.mock.request :as mock]
+            [plaid.rest-api.v1.rate-limit :as rl]
             [plaid.sql.common]
             [plaid.sql.operation]
             [plaid.sql.user :as user]
@@ -545,3 +546,27 @@
     (testing "the deactivated one can still be demoted"
       (is (= 200 (:status (call :patch other-path {:is-admin false}))))
       (is (false? (:user/is-admin (user/get db other)))))))
+
+(deftest a-password-an-admin-sets-signs-in-at-once
+  (let [id "locked-out@b.com"
+        sign-in (fn [password]
+                  (:status (rest-handler (-> (mock/request :post "/api/v1/login")
+                                             (mock/header "accept" "application/edn")
+                                             (mock/json-body {:user-id id :password password})))))]
+    (rl/reset-all!)
+    (is (= 201 (:status (rest-handler (-> (admin-request :post "/api/v1/users")
+                                          (mock/json-body {:email id :password "first-pass" :is-admin false}))))))
+    (dotimes [_ 10] (sign-in "not-the-password"))
+    (rl/record-failure! {:remote-addr "10.0.0.9"} "someone-else@b.com")
+    (is (= 429 (sign-in "first-pass")))
+    (testing "a new name does not lift the limit"
+      (is (= 200 (:status (rest-handler (-> (admin-request :patch (str "/api/v1/users/" id))
+                                            (mock/json-body {:display-name "Locked"}))))))
+      (is (= 429 (sign-in "first-pass"))))
+    (testing "a new password does, for that account alone"
+      (is (= 200 (:status (rest-handler (-> (admin-request :patch (str "/api/v1/users/" id))
+                                            (mock/json-body {:password "second-pass"}))))))
+      (is (= 200 (sign-in "second-pass")))
+      (is (= ["someone-else@b.com"] (map :user-id (:logins (rl/snapshot)))))
+      (is (= #{10 1} (set (map :failures (:ips (rl/snapshot))))) "the addresses keep their counts"))
+    (rl/reset-all!)))

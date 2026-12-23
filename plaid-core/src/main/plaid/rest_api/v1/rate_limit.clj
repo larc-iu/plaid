@@ -228,6 +228,14 @@
   (let [k (bucket-key request username)]
     (swap! (buckets-atom) dissoc k)))
 
+(defn clear-user!
+  "Clear `username`'s bucket at every address, once an admin has given the
+  account a new password: the failures were guesses at the old one. The per-ip
+  buckets stay, as in `clear!`."
+  [username]
+  (swap! (buckets-atom)
+         (fn [m] (into {} (remove (fn [[[_ user] _]] (= user username))) m))))
+
 (defn reset-all!
   "Test hook — clear every bucket (both per-(ip,user) and per-ip) so
   one test's failed-login spam can't leak into the next via the shared
