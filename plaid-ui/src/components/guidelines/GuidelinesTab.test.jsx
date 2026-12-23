@@ -288,6 +288,18 @@ describe('a writer', () => {
     await unmount();
   });
 
+  it('gives the keyboard to the title of a new guideline, over another draft too', async () => {
+    const { container, step, unmount } = await mount({ canWrite: true });
+    const title = () => container.querySelector('#guideline-title');
+    await step(() => byText(container, 'a', 'Alpha').click());
+    await step(() => byText(container, 'button', 'Edit').click());
+    expect(document.activeElement).not.toBe(title());
+    await step(() => byText(container, 'button', 'New').click());
+    expect(title().value).toBe('');
+    expect(document.activeElement).toBe(title());
+    await unmount();
+  });
+
   it('opens New with an empty body while another guideline is being edited', async () => {
     const { container, step, unmount } = await mount({ canWrite: true });
     const body = () => container.querySelector('.guideline-editor__doc').textContent;
