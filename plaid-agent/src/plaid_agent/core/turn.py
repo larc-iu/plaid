@@ -324,7 +324,11 @@ class Turn:
             # The turn's last model call failed and its plan was kept: the
             # reply is the line the turn would have failed with.
             text = f'({self.turn_failure_line(failure, ended=False)})'
-        item = assistant_item(text, plan, self.citations(ws, text),
+        with _held(response_helper):
+            # The answer is finished: a stop while its cards are read does
+            # not take it away.
+            cited = self.citations(ws, text)
+        item = assistant_item(text, plan, cited,
                               turn.steps, turn.summary, model, usage,
                               guidelines_in_context(getattr(project, 'guidelines', None) or []),
                               version=self.version, service=self.service_id, reply_round=turn.reply_round,
