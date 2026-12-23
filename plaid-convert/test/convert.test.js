@@ -558,6 +558,7 @@ describe('the command line', () => {
     const converted = await run(['srt', 'cldf', input, '--out', join(scratch, 'report')]);
     expect(converted.stderr).toMatch(/CLDF dataset \(\.zip\): .*Of the \d+ kinds/);
     expect(converted.stderr).toContain('time-aligned segments.');
+    expect(converted.stderr).toMatch(/^ +in document lake$/m);
     const asJson = JSON.parse(
       (await run(['srt', 'cldf', input, '--out', join(scratch, 'json'), '--json'])).stdout,
     );
