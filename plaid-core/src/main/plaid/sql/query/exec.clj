@@ -99,10 +99,10 @@
 (defn- cached-finder [^String p]
   (or (.get finder-cache p)
       (let [finder (clauses/canonical-finder (clauses/compile-regex p) interruptible-find?)]
-        ;; bounded: stop caching past the cap (patterns past it still compile,
-        ;; just uncached) so adversarial distinct patterns can't grow it forever
-        (when (< (.size finder-cache) finder-cache-max)
-          (.putIfAbsent finder-cache p finder))
+        ;; bounded: emptied when full. A pattern that is not kept is compiled
+        ;; again for every row it tests.
+        (when (>= (.size finder-cache) finder-cache-max) (.clear finder-cache))
+        (.putIfAbsent finder-cache p finder)
         finder)))
 
 (defn- regexp-function
