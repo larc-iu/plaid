@@ -1477,6 +1477,7 @@ A search whose pattern cannot be read shows its error and is not marked.
 Each search has a handle (`q1`, `q2`) that is unique in the note and is not used again after the search is deleted.
 Its count is the number of results in the project now, read when the note is opened and again when a plan of the assistant is applied.
 Clicking the count shows the sentences found, with the matches highlighted, and the magnifying glass opens the same pattern in the Search tab.
+The magnifying glass, **Edit** and **Delete** of a search show while the pointer or the keyboard is on its row, and always on a touch screen.
 In a search for several things, the highlights have the colours of the Search tab, and so do the parts of the pattern above them, also while it is edited.
 
 A pattern the project can no longer read, for instance because a field was renamed, shows its error in place of the count.

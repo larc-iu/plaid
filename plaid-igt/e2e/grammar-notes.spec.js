@@ -1063,6 +1063,75 @@ test('writing a search or an argument starts and ends on the keyboard', async ({
   );
 });
 
+test('the buttons of a search show on the row pointed at or reached by the keyboard', async ({
+  page,
+  browser,
+}) => {
+  await seedAuth(page);
+  await newNote(page, 'Rows', 'The negative prefix is word-initial.');
+  const claim = claimAt(page);
+  await addSearch(page, claim, NEGATED);
+  await addSearch(page, claim, PAST, { label: 'Past verbs' });
+  await addSearch(page, claim, 'w[!`Part of Speech`]', { none: true });
+  await expect(count(page, 'q3')).toHaveText('1 word, expected none');
+  await addSearch(page, null, 'm[gloss="LOC"]');
+  await expect(count(page, 'q4')).toHaveText('2 morphemes');
+  const opacities = (of) =>
+    of
+      .locator('[data-row-actions]')
+      .evaluateAll((all) => all.map((el) => getComputedStyle(el).opacity));
+  const places = () =>
+    page
+      .locator('[data-search-row]')
+      .evaluateAll((all) =>
+        all.flatMap((row) =>
+          [row, row.querySelector('[data-count]')].map((el) =>
+            JSON.stringify(el.getBoundingClientRect()),
+          ),
+        ),
+      );
+  await page.getByLabel('Title').focus();
+  await page.mouse.move(0, 0);
+  await expect.poll(() => opacities(page)).toEqual(['0', '0', '0', '0']);
+  await view(page, 'B1-rows-at-rest');
+  const before = await places();
+
+  await search(page, 'q2').getByText('Past verbs').hover();
+  await expect.poll(() => opacities(page)).toEqual(['0', '1', '0', '0']);
+  expect(await places()).toEqual(before);
+  await view(page, 'B2-row-pointed-at');
+  await search(page, 'q4').locator('[data-search-row]').hover();
+  await expect.poll(() => opacities(page)).toEqual(['0', '0', '0', '1']);
+
+  // From the count of the first row on, by Tab alone.
+  await page.mouse.move(0, 0);
+  await count(page, 'q1').focus();
+  await expect.poll(() => opacities(page)).toEqual(['1', '0', '0', '0']);
+  await page.keyboard.press('Tab');
+  await expect(search(page, 'q1').getByRole('link', { name: 'Open in Search' })).toBeFocused();
+  for (const name of ['Edit', 'Delete']) {
+    await page.keyboard.press('Tab');
+    await expect(search(page, 'q1').getByRole('button', { name })).toBeFocused();
+  }
+  expect(await places()).toEqual(before);
+  await page.keyboard.press('Tab');
+  await expect(count(page, 'q2')).toBeFocused();
+  await expect.poll(() => opacities(page)).toEqual(['0', '1', '0', '0']);
+  await saved(page);
+
+  // Nothing hovers on a phone, so they always show there.
+  const touch = await browser.newContext({ hasTouch: true, isMobile: true });
+  try {
+    const phone = await touch.newPage();
+    await seedAuth(phone);
+    await phone.goto(page.url());
+    await expect(count(phone, 'q4')).toHaveText('2 morphemes');
+    expect(await opacities(phone)).toEqual(['1', '1', '1', '1']);
+  } finally {
+    await touch.close();
+  }
+});
+
 test('a new note has only its title and what adds a claim or a text', async ({ page }) => {
   await seedAuth(page);
   await newNote(page, 'Bare');

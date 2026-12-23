@@ -71,6 +71,11 @@ export const MoveButton = ({ onClick }) => (
   </Button>
 );
 
+// The row's buttons show while the pointer or the keyboard is on the row, or
+// always where nothing can hover. They keep their place while out of sight.
+const ROW_ACTIONS =
+  'flex items-center opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100';
+
 /** One search of a note: its handle, label and pattern, its live count,
  * which opens the results in place, and a link to them in the Search tab. With
  * `hasExamples`, sentences it found are pinned below. */
@@ -91,7 +96,7 @@ export const NoteSearch = ({
   const unreadable = count.error instanceof SearchPatternError;
   return (
     <li className="flex flex-col gap-1.5 py-2" data-search={search.handle}>
-      <div className="flex items-start gap-3">
+      <div className="group/row flex items-start gap-3" data-search-row>
         <span className="w-7 shrink-0 pt-1 font-mono text-xs text-muted-foreground">
           {search.handle}
         </span>
@@ -147,23 +152,25 @@ export const NoteSearch = ({
               )}
             </Button>
           )}
-          <Button asChild variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground">
-            <Link
-              to={searchPath(projectId, search.pattern)}
-              title={t('Open in Search')}
-              aria-label={t('Open in Search')}
-            >
-              <Search className="h-3.5 w-3.5" />
-            </Link>
-          </Button>
-          {onMove && <MoveButton onClick={onMove} />}
-          <IconButton id={editId(search.id)} icon={Pencil} label={t('Edit')} onClick={onEdit} />
-          <IconButton
-            icon={Trash2}
-            label={t('Delete')}
-            className="hover:text-destructive"
-            onClick={onDelete}
-          />
+          <div className={ROW_ACTIONS} data-row-actions>
+            <Button asChild variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground">
+              <Link
+                to={searchPath(projectId, search.pattern)}
+                title={t('Open in Search')}
+                aria-label={t('Open in Search')}
+              >
+                <Search className="h-3.5 w-3.5" />
+              </Link>
+            </Button>
+            {onMove && <MoveButton onClick={onMove} />}
+            <IconButton id={editId(search.id)} icon={Pencil} label={t('Edit')} onClick={onEdit} />
+            <IconButton
+              icon={Trash2}
+              label={t('Delete')}
+              className="hover:text-destructive"
+              onClick={onDelete}
+            />
+          </div>
         </div>
       </div>
       {open && known && <SearchResults {...results} count={count} />}
