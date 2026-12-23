@@ -36,7 +36,7 @@ export const isWordSpace = (c) => c === '\u0085' || /\s/u.test(c);
 // Whether `s` holds no character a reader sees: whitespace, control and format
 // characters (the marks that set a text's direction) and the other
 // default-ignorable ones. The same class as core's `invisible-only`
-// (sql/common.clj), which leaves out the format characters that are drawn, the
+// (algos/text/chars.clj), which leaves out the format characters that are drawn, the
 // Arabic number signs among them. The empty string is invisible. No app's
 // tokenizer makes a token of these alone.
 const DRAWN_FORMAT = /[\u0600-\u0605\u06DD\u070F\u0890\u0891\u08E2\u{110BD}\u{110CD}]/u;

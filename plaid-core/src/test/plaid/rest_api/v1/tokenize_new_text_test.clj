@@ -76,6 +76,25 @@
     ;; `★` is a pictograph, a word to igt; `don't` holds a letter-like `'`
     (is (= [[0 2] [7 8] [13 18]] (words-of words)))))
 
+(deftest a-letter-on-an-explicit-list-cuts-no-word
+  ;; igt-baseline-text-r5#1
+  (let [{:keys [text words]} (setup "hh box" :ignored {"type" "blacklist" "blacklist" ["." "x"]})]
+    (assert-ok (patch text {:edits [(ins 6 " text x next.")] :tokenize-layer words}))
+    ;; "hh box text x next."
+    (is (= [[0 2] [3 6] [7 11] [14 18]] (words-of words))))
+  (testing "and is not kept out of a word it is typed against"
+    (let [{:keys [text words]} (setup "hh bo" :ignored {"type" "blacklist" "blacklist" ["." "x"]})]
+      (assert-ok (patch text {:edits [(ins 5 "x.")] :tokenize-layer words}))
+      (is (= [[0 2] [3 6]] (words-of words))))))
+
+(deftest a-run-that-shows-nothing-gets-no-word
+  ;; x-i18n-rtl-r6#1: a direction mark between a full stop and a space, and
+  ;; one beside a letter, which stays in its word
+  (doseq [ignored [nil {"type" "unicodePunctuation" "whitelist" []}]]
+    (let [{:keys [text words]} (setup "hh" :ignored ignored)]
+      (assert-ok (patch text {:edits [(ins 2 " \u0642\u0644.\u200F \u202B \u200F\u0645 \u0600")] :tokenize-layer words}))
+      (is (= [[0 2] [3 5] [10 12] [13 14]] (words-of words))))))
+
 (deftest a-tone-letter-or-a-skin-tone-standing-alone-is-a-word
   ;; H16-7 (owner ruling 2026-11-17): the modifier tone letters and the emoji
   ;; skin-tone modifiers are letters, so typed between spaces each is a word,
