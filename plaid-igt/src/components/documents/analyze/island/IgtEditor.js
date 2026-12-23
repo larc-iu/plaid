@@ -338,7 +338,8 @@ export class IgtEditor {
     // key is handled and the character lands where the reader is looking. This
     // is also what stops a held-down Ctrl+Enter from stacking beats.
     this._flushBeatOnInput = () => this._flushBeat();
-    this.container.addEventListener('keydown', this._flushBeatOnInput, true);
+    this._flushBeatOnKey = this._flushBeatOnKey.bind(this);
+    this.container.addEventListener('keydown', this._flushBeatOnKey, true);
     this.container.addEventListener('pointerdown', this._flushBeatOnInput, true);
     // Whether the focus change under way is a click's or a tap's (cells.js
     // _commitField: a refused value never takes back focus one moved). A
@@ -592,7 +593,7 @@ export class IgtEditor {
     window.removeEventListener('resize', this._onDockWidth);
     document.removeEventListener('visibilitychange', this._onVisibility);
     this.container.removeEventListener('keydown', this._predictionKeydown);
-    this.container.removeEventListener('keydown', this._flushBeatOnInput, true);
+    this.container.removeEventListener('keydown', this._flushBeatOnKey, true);
     this.container.removeEventListener('pointerdown', this._flushBeatOnInput, true);
     document.removeEventListener('pointerdown', this._onPointerLeave, true);
     document.removeEventListener('mousedown', this._onPointerLeave, true);

@@ -221,7 +221,7 @@ export const suggestions = {
   _suggestionKeydown(e) {
     const el = e.target;
     if (!el?.classList?.contains('igt-vocab__hint--guess') || !el.igtSuggest) return false;
-    if (!isEnter(e) || e.shiftKey || e.altKey) return false;
+    if (!isEnter(e) || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return false;
     e.preventDefault();
     const { targetId } = el.igtSuggest;
     const next = this._grayChipAfter(el);
@@ -232,6 +232,19 @@ export const suggestions = {
       next.focus();
     } else this._runThenFocus({ vocabOpener: targetId }, accept);
     return true;
+  },
+
+  // The accept key on a gray chip takes its whole word, as its tooltip says
+  // and as in the word's cells. Focus stays on the chip, which is on no row.
+  _grayChipAccept(e) {
+    const el = e.target;
+    if (!el?.classList?.contains('igt-vocab__hint--guess')) return false;
+    const wordId = el.closest('[data-word-col]')?.dataset.wordCol;
+    if (!wordId) return false;
+    this._runThenFocus({ vocabOpener: el.dataset.vocabOpener }, () =>
+      this._maybeConfirmWord(e, wordId),
+    );
+    return e.defaultPrevented;
   },
 
   _grayChipAfter(el) {

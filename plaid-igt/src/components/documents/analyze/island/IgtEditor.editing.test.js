@@ -457,6 +457,21 @@ describe('as a verifier over contributed work', () => {
       await settle(6);
     });
 
+    it('a second Ctrl+Enter during the beat accepts the next word', async () => {
+      const { doc } = mount();
+      await doc.updateMorphemeSpan('m-1', 'Gloss', 'PL', CONTRIBUTED);
+      await doc.updateMorphemeSpan('m-2', 'Gloss', 'SG', CONTRIBUTED);
+      await settle(6);
+      const c = wordCell('ma:m-1:Gloss');
+      focus(c);
+      key(c, 'Enter', { ctrlKey: true });
+      key(c, 'Enter', { ctrlKey: true });
+      await settle(6);
+      const provOf = (w) =>
+        doc.sentences[0].tokens[w].morphemes[0].annotations.Gloss.metadata.provConfirmed;
+      expect([provOf(0), provOf(1)]).toEqual([true, true]);
+    });
+
     it('flushes the beat the moment anything else is typed', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
@@ -689,6 +704,23 @@ describe('pasting a morpheme chain', () => {
     expect(formsOf(doc)).toEqual(['a', 'b']);
     expect(document.activeElement.dataset.prec).toBe('2');
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['drops line breaks', 'ngo-ko\nmi-ta', 'the', 0, ['ngo', 'komi', 'ta']],
+    ['keeps a hyphen the form already held', '-na', 'wiki-wiki', 9, ['wiki-wiki', 'na']],
+  ])('%s', async (_, pasted, held, at, forms) => {
+    const { doc } = mount();
+    await doc.updateMorphemeForm('m-1', held);
+    await settle(6);
+    const f = cell('mf:m-1');
+    focus(f);
+    f.setSelectionRange(at, held.length);
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    paste.clipboardData = { getData: () => pasted };
+    f.dispatchEvent(paste);
+    await settle(6);
+    expect(formsOf(doc)).toEqual(forms);
   });
 
   it('leaves the source cell disabled when the document turned read-only', async () => {

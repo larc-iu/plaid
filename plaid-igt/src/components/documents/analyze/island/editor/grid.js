@@ -435,7 +435,7 @@ export const grid = {
                 this._commentBadge(
                   'token',
                   morph.id,
-                  value ? t('morpheme {form}', { form: value }) : t('morpheme'),
+                  stored ? t('morpheme {form}', { form: stored }) : t('morpheme'),
                 ),
                 this._conflictNote(formKey),
               ],
@@ -450,7 +450,7 @@ export const grid = {
             this._alternatives({
               precedent: this._precedentTally(),
               kind: KINDS.MORPHEME,
-              form: value,
+              form: stored,
               field: name,
               vocabItem: morph.vocabItem,
               lexiconField: this._lexiconFieldOf('morpheme', name),
@@ -468,8 +468,8 @@ export const grid = {
                   ? this._commentBadge(
                       'span',
                       morph.annotations[name].id,
-                      value
-                        ? t('{field} of morpheme {form}', { field: name, form: value })
+                      stored
+                        ? t('{field} of morpheme {form}', { field: name, form: stored })
                         : t('{field} of morpheme', { field: name }),
                     )
                   : null,
@@ -496,8 +496,8 @@ export const grid = {
                         ),
                       ),
                 extraClass: 'igt-morph-field',
-                ariaLabel: value
-                  ? t('{field} for morpheme {form}', { field: name, form: value })
+                ariaLabel: stored
+                  ? t('{field} for morpheme {form}', { field: name, form: stored })
                   : t('{field} for morpheme', { field: name }),
                 fieldName: name,
                 tagset,

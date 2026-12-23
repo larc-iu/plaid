@@ -262,6 +262,23 @@ describe('an analysis suggestion', () => {
     expect(glosses(w3(doc))).toEqual(['DOG', 'PL']);
   });
 
+  it('Ctrl+Enter on its chip writes it too', async () => {
+    const { doc } = mount();
+    await settle(6);
+    chip('m-3').focus();
+    key(chip('m-3'), 'Enter', { ctrlKey: true });
+    await settle(10);
+    expect(glosses(w3(doc))).toEqual(['DOG', 'PL']);
+  });
+
+  it('names its gloss cell by the word’s whole form', async () => {
+    mount();
+    await settle(6);
+    const gloss = cell('ma:m-3:Gloss');
+    expect(gloss.placeholder).toBe('DOG-PL');
+    expect(gloss.getAttribute('aria-label')).toBe('Gloss for morpheme dogs');
+  });
+
   it('typing in a gray cell writes only what is typed, and the suggestion is gone', async () => {
     const { doc } = mount();
     await settle(6);
