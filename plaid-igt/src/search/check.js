@@ -92,7 +92,7 @@ const withCommas = (src, { items }) => {
   const apart = matches.filter(
     (it, i) => i > 0 && (it.absent || matches[i - 1].absent || kinds(matches[i - 1], it) > 1),
   );
-  if (!matches.every(holds) || apart.some((it) => it.loose)) return null;
+  if (!apart.length || !matches.every(holds) || apart.some((it) => it.loose)) return null;
   const chars = [...src];
   let out = '';
   let from = 0;

@@ -196,6 +196,7 @@
         {"about":"errors in a sequence","pattern":"s{ w[form=\"𐌰\"] # one\n  m[] }","error":{"line":2,"col":3,"message":"Parts of a sentence are separated by commas, and “w” and “m” are two kinds of unit. Write “s{ w[form=\"𐌰\"] # one\n  , m[] }”"}},
         {"about":"errors in a sequence","pattern":"s{ w[] .. m[] }","error":{"line":1,"col":11,"message":"Parts of a sentence are separated by commas, and “w” and “m” are two kinds of unit. Write “s{ w[...], m[...] }”"}},
         {"about":"errors in a sequence","pattern":"s{ ( w[] m[] ) }","error":{"line":1,"col":10,"message":"Parts of a sentence are separated by commas, and “w” and “m” are two kinds of unit. Write “s{ w[...], m[...] }”"}},
+        {"about":"errors in a sequence","pattern":"s{ ( w[] | m[] ) $ }","error":{"line":1,"col":12,"message":"Parts of a sentence are separated by commas, and “w” and “m” are two kinds of unit. Write “s{ w[...], m[...] }”"}},
         {"about":"errors in a sequence","pattern":"s[] s[]","error":{"line":1,"col":1,"message":"A search stays inside one sentence, so one sentence cannot follow another"}},
         {"about":"errors in a sequence","pattern":"s[]{2}","error":{"line":1,"col":1,"message":"A search stays inside one sentence, so one sentence cannot follow another"}},
         {"about":"errors in a sequence","pattern":"( s[] | w[] )","error":{"line":1,"col":1,"message":"Alternatives are of words and morphemes, not of sentences and another unit"}},

@@ -793,7 +793,7 @@ def _with_commas(src: str, seq) -> Optional[str]:
     def holds(it):
         return kinds(it) == 1 or (not it['quant'] and all(len(units_of(a)) == 1 for a in it['alts']))
     apart = [it for prev, it in zip(matches, matches[1:]) if it['absent'] or prev['absent'] or kinds(prev, it) > 1]
-    if not all(holds(it) for it in matches) or any(it['loose'] for it in apart):
+    if not apart or not all(holds(it) for it in matches) or any(it['loose'] for it in apart):
         return None
     out, start = '', 0
     for it in apart:
