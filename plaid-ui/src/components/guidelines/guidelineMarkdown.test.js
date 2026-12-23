@@ -98,6 +98,8 @@ describe('a guideline survives being opened and saved', () => {
   }
 
   it('round-trips an empty body, which is a guideline titled now and written later', () => {
+    // The editor opens on this, and what is typed needs a paragraph to go into.
+    expect(parseMarkdown('').content).toEqual([{ type: 'paragraph' }]);
     expect(roundTrip('').trim()).toBe('');
   });
 
