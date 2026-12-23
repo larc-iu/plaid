@@ -2668,7 +2668,7 @@ describe('useMediaOperations: the playback position kept', () => {
   const keptPosition = () =>
     JSON.parse(localStorage.getItem('plaid_igt_playback_position') || '[]').find(
       ([id]) => id === 'doc-1',
-    )?.[1] ?? null;
+    )?.[1].seconds ?? null;
 
   it('a tab left while playing goes on from where it was (MH-3)', async () => {
     const h = await mountKept();
@@ -2711,8 +2711,33 @@ describe('useMediaOperations: the playback position kept', () => {
     await h.unmount();
   });
 
+  it('a recording put in the place of another starts at its start', async () => {
+    const h = await mountKept();
+    const el = playingElement({ currentTime: 0 });
+    await loadRecording(h, el);
+    el.currentTime = 7.5;
+    el.dispatchEvent(new Event('seeked'));
+    expect(keptPosition()).toBe(7.5);
+    // The old one is still in the element when the document names the new one.
+    await h.setInputs({
+      doc: withMedia('/api/v1/documents/doc-1/media?v=b', { id: 'doc-1' }),
+    });
+    el.dispatchEvent(new Event('seeked'));
+    await h.step(async () => {
+      links.at(-1).resolve(link('b'));
+      await settle();
+    });
+    el.currentTime = 0;
+    await h.step(() => h.api.handleMediaLoaded('link:b'));
+    expect(el.currentTime).toBe(0);
+    await h.unmount();
+  });
+
   it('a position past the end of the recording is not taken', async () => {
-    localStorage.setItem('plaid_igt_playback_position', JSON.stringify([['doc-1', 99]]));
+    localStorage.setItem(
+      'plaid_igt_playback_position',
+      JSON.stringify([['doc-1', { seconds: 99, version: 'a' }]]),
+    );
     const h = await mountKept();
     const el = fakeMediaElement([], { currentTime: 0, duration: 10 });
     await loadRecording(h, el);

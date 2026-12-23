@@ -923,7 +923,7 @@ describe('useTimelineOperations: the view kept per document', () => {
 
   it('a document never opened opens at 100 px/s, playback a quarter of the way in', async () => {
     localStorage.clear();
-    writePlaybackPosition('doc-9', 30);
+    writePlaybackPosition('doc-9', null, 30);
     const ops = makeOps({ document: { id: 'doc-9' } });
     const h = await mount(ops);
     Object.defineProperty(box(h), 'clientWidth', { value: 800, configurable: true });
@@ -940,7 +940,7 @@ describe('useTimelineOperations: the view kept per document', () => {
   // end while playback was at 0.
   it('a position kept past the end of the recording is ignored', async () => {
     localStorage.clear();
-    writePlaybackPosition('doc-12', 500);
+    writePlaybackPosition('doc-12', null, 500);
     const ops = makeOps({ document: { id: 'doc-12' } });
     const h = await mount(ops);
     Object.defineProperty(box(h), 'clientWidth', { value: 800, configurable: true });

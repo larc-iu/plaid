@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { clampResize, MIN_SEGMENT, toMs } from '../../../domain/alignmentTimes.js';
+import { mediaVersionOf } from './serverEnvelope.js';
 import { readPlaybackPosition, readTimelineView, writeTimelineView } from './timelineView.js';
 import { clampProposalEdge, proposalId, retimeRegion } from './proposalReshape.js';
 import { proposalSelection } from './selectionRow.js';
@@ -171,7 +172,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     const chosen = clampZoom(view ? view.pixelsPerSecond : OPEN_ZOOM);
     // A position kept past the end (a shorter recording since) is ignored, as
     // the player ignores it (REV N4).
-    const kept = readPlaybackPosition(id);
+    const kept = readPlaybackPosition(id, mediaVersionOf(mediaOps.document?.mediaUrl));
     const playback = kept != null && kept < duration ? kept : (mediaOps.clock.get() ?? 0);
     const left = Math.max(
       0,
@@ -190,6 +191,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
   }, [
     mediaOps.duration,
     mediaOps.document?.id,
+    mediaOps.document?.mediaUrl,
     mediaOps.pixelsPerSecond,
     mediaOps.clock,
     handlePixelsPerSecondChange,

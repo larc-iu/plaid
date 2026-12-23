@@ -670,6 +670,10 @@ export const useMediaOperations = () => {
   // The URL the element has loaded, null from the moment another is on its way
   // to it (see `mediaReady`).
   const loadedUrlRef = useRef(null);
+  // The version of the recording that URL is of, which a place in it is kept
+  // with (timelineView.js). The document may name another by then, one put in
+  // its place while this one is still in the element.
+  const loadedVersionRef = useRef(null);
   useEffect(() => {
     const blob = media.blob;
     if (!blob || blob.size > PLAY_FROM_FILE_LIMIT) return undefined;
@@ -878,6 +882,7 @@ export const useMediaOperations = () => {
   const handleMediaLoaded = useCallback(
     (url) => {
       loadedUrlRef.current = url;
+      loadedVersionRef.current = mediaVersionOf(relinkRef.current.key);
       setLoadedUrl(url);
       setMediaLoadError(null);
       elementDone();
@@ -893,7 +898,7 @@ export const useMediaOperations = () => {
         return;
       }
       // A recording opened again goes on from where this browser left it.
-      const kept = readPlaybackPosition(doc.id);
+      const kept = readPlaybackPosition(doc.id, loadedVersionRef.current);
       if (el && kept > 0 && !(el.currentTime > 0) && kept < el.duration) {
         el.currentTime = kept;
         setCurrentTime(kept);
@@ -1074,7 +1079,9 @@ export const useMediaOperations = () => {
     // time the document opens (timelineView.js).
     const sync = () => {
       setCurrentTime(el.currentTime);
-      if (el.paused && el.currentTime > 0) writePlaybackPosition(docIdRef.current, el.currentTime);
+      if (el.paused && el.currentTime > 0) {
+        writePlaybackPosition(docIdRef.current, loadedVersionRef.current, el.currentTime);
+      }
     };
     el.addEventListener('seeked', sync);
     if (!isPlaying) {
@@ -1122,7 +1129,7 @@ export const useMediaOperations = () => {
     const keep = () => {
       if (loadedUrlRef.current && el.currentTime > 0) {
         keptAt = el.currentTime;
-        writePlaybackPosition(mediaDocumentId, el.currentTime);
+        writePlaybackPosition(mediaDocumentId, loadedVersionRef.current, el.currentTime);
       }
     };
     const onTimeUpdate = () => {
