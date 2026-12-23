@@ -1,6 +1,7 @@
 import { formatTime } from '@/domain/media/formatTime.js';
 import { t } from '@ui/lib/i18n.js';
 import { MIN_SEGMENT, mayOverlap, overlapProblem, toMs } from '../../../domain/alignmentTimes.js';
+import { proposalId } from '../../../domain/media/keptProposals.js';
 
 // Splitting and merging speech detection's proposals, and a proposal with a
 // segment. A proposal is a stretch of time and nothing else (useVadProposals),
@@ -9,10 +10,6 @@ import { MIN_SEGMENT, mayOverlap, overlapProblem, toMs } from '../../../domain/a
 
 const timeBeginOf = (tok) => tok.metadata?.timeBegin ?? 0;
 const timeEndOf = (tok) => tok.metadata?.timeEnd ?? timeBeginOf(tok);
-
-/** A proposal's id, from its channel and its times to the millisecond. */
-export const proposalId = (r) =>
-  `vad-${Number.isInteger(r.channel) ? `${r.channel}-` : ''}${r.timeBegin.toFixed(3)}-${r.timeEnd.toFixed(3)}`;
 
 /**
  * Why `proposal` may not be split at `time`, or null: the refusals a

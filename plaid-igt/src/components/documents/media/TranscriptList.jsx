@@ -53,7 +53,7 @@ import { keys } from '@/lib/keymap.js';
 import { settledId, stableKey } from '@ui/domain/pendingIds.js';
 import { useEditLog } from '@ui/hooks/useEditLog.js';
 import { shownOrRefused } from './shownOrRefused.js';
-import { segmentTimeIndex } from './segmentTimeIndex.js';
+import { segmentTimeIndex } from '../../../domain/media/segmentTimeIndex.js';
 import { caretInRow, caretInText } from './segmentCaret.js';
 import { playsRange, proposalSelection, segmentSelection } from './selectionRow.js';
 import { snapToWords } from './selectWords.js';

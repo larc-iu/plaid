@@ -39,7 +39,7 @@ from plaid_client.workflows.llm import (BUSY_WAITING, ChatModel, UnansweredRun,
                                         add_model_arguments, setup_service)
 from plaid_client.metadata_ops import metadata_ops
 from plaid_client.provenance import PROVENANCE_KEYS, stamp_inferred, prov_state, MACHINE
-from plaid_client.workflows.igt import NoGlossField, derive, field_layer_id, gloss_of
+from plaid_client.workflows.igt import NoGlossField, derive, field_layer_id, gloss_of, pieces_said
 
 DEFAULT_SERVICE_ID = 'llm-translator'
 DEFAULT_CONTEXT = 2
@@ -109,19 +109,20 @@ def first_line(text: str) -> str:
 
 def gloss_line(sentence, gloss_layer_id) -> Optional[str]:
     """The sentence's morpheme glosses as an interleaved line, unglossed
-    morphemes shown as ?(segment); None when no word has any gloss."""
+    morphemes shown as ?(segment); None when no word has any gloss. A morpheme
+    in several pieces is shown where each is said, its gloss under each:
+    PTCP(ge)-say(sag)-PTCP(t)."""
     if not gloss_layer_id:
         return None
     items = []
     any_gloss = False
     for w in sentence['words']:
         pieces = []
-        for m in w['morphs']:
-            gloss = (gloss_of(w, m, gloss_layer_id) or {}).get('value')
-            seg = (m.get('metadata') or {}).get('form') or w['surface']
+        for p in pieces_said(w):
+            gloss = (gloss_of(w, p['m'], gloss_layer_id) or {}).get('value')
             if gloss:
                 any_gloss = True
-            pieces.append(f'{gloss or "?"}({seg})')
+            pieces.append(f'{gloss or "?"}({p["text"]})')
         items.append('-'.join(pieces) if pieces else f'?({w["text"]})')
     return ' '.join(items) if any_gloss else None
 

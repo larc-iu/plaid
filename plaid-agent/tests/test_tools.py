@@ -957,12 +957,15 @@ def test_a_form_that_carries_its_affix_marker_gets_no_second_one():
     joinerBetween does."""
     from fixtures import document_raw
     from plaid_agent.igt.citations import _word_payload
-    from plaid_agent.igt.project import join_morphemes, segmentation
-    assert join_morphemes([('m-', 'prefix'), ('ohpmooit', None)]) == 'm-ohpmooit'
-    assert join_morphemes([('i', None), ('=m', 'enclitic'), ('-haa', 'suffix')]) == 'i=m-haa'
-    assert join_morphemes([('ka', None), ('ni', 'enclitic')]) == 'ka=ni'
+    from plaid_agent.igt.project import join_said, segmentation
+
+    def joined(*items):
+        return join_said([{'form': f, 'type': t, 'equals_before': bool(e)} for f, t, *e in items])
+    assert joined(('m-', 'prefix'), ('ohpmooit', None)) == 'm-ohpmooit'
+    assert joined(('i', None), ('=m', 'enclitic'), ('-haa', 'suffix')) == 'i=m-haa'
+    assert joined(('ka', None), ('ni', 'enclitic')) == 'ka=ni'
     # a "=" recorded on the morpheme after it (equalsBefore) joins as "=" (R47 round 3)
-    assert join_morphemes([('a', None), ('b', None), ('c', None, True), ('d', None)]) == 'a-b=c-d'
+    assert joined(('a', None), ('b', None), ('c', None, True), ('d', None)) == 'a-b=c-d'
     raw = document_raw()
     morphs = raw['text_layers'][0]['token_layers'][2]['tokens']
     morphs[1]['metadata'] = {'form': '-di', 'morphType': 'suffix'}

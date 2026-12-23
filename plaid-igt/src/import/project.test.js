@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { createDocumentShell, writeDocumentLayers } from './project.js';
+import { describe, it, expect, vi } from 'vitest';
+import { createDocumentShell, uploadRecording, writeDocumentLayers } from './project.js';
 import { resolveIgtTargets, setupDataFor } from './projectSetup.js';
 import { defaultIgnoredTokensSetup } from '../domain/igtConfig.js';
 
@@ -312,5 +312,18 @@ describe('the shared import writers mint every id they create', () => {
     const rows = client.calls.filter(([m]) => m.endsWith('.bulkCreate')).flatMap(([, s]) => s);
     expect(rows).toHaveLength(6);
     for (const row of rows) expect(row.id).toMatch(UUIDV7);
+  });
+});
+
+describe('uploadRecording', () => {
+  it('names both its writes for the audit log, the recording and its speakers', async () => {
+    const documents = { uploadMedia: vi.fn(async () => {}), patchMetadata: vi.fn(async () => {}) };
+    await uploadRecording({ documents }, 'd1', 'Story', { file: {}, speakers: ['Ana', 'Ben'] });
+    expect(documents.uploadMedia.mock.calls[0][2]).toBe('Import media for Story');
+    expect(documents.patchMetadata.mock.calls[0]).toEqual([
+      'd1',
+      [{ op: 'set', path: ['channelSpeakers'], value: ['Ana', 'Ben'] }],
+      'Import speakers per channel for Story',
+    ]);
   });
 });

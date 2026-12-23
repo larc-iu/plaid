@@ -81,7 +81,9 @@ def sentence_units(sentence, field_id: str, level: str, gloss_layer_id: Optional
                    entry_types: Optional[Dict[str, str]] = None) -> List[dict]:
     """A derived sentence's units for the field: ``{token_id, form, gloss,
     type, span (its value's span or None), empty (an empty span on the field
-    or None)}``, ``gloss`` and ``type`` None for a word."""
+    or None)}``, ``gloss`` and ``type`` None for a word. A morpheme in several
+    pieces is one unit, with its whole form (``ge_t``), since it holds one
+    value."""
     out = []
     for w in sentence['words']:
         if level != MORPHEME_LEVEL:

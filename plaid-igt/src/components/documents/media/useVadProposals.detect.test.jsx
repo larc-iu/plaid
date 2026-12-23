@@ -388,3 +388,48 @@ describe('starting a detection run', () => {
     await view.unmount();
   });
 });
+
+describe('the detector’s options', () => {
+  const Tuned = ({ params, onPersist }) => {
+    api = useVadProposals({
+      mediaBlob: BLOB,
+      mediaPrint: 'print:1',
+      mediaKey: 'blob:4096',
+      alignmentTokens: [],
+      params,
+      methodKey: 'builtin',
+      onPersist,
+    });
+    return null;
+  };
+
+  it('name the write they change, beside a discard too', async () => {
+    const onPersist = vi.fn();
+    const names = () => onPersist.mock.calls.map((c) => c[1]);
+    const view = await renderComponent(<Tuned params={{}} onPersist={onPersist} />);
+    vi.useFakeTimers();
+    const found = [...FIRST];
+    const tune = async (probs) => {
+      // The derivation is mocked to give the run's `probs` back.
+      found.splice(0, found.length, ...probs);
+      await view.rerender(<Tuned params={{}} onPersist={onPersist} />);
+      await settle(view);
+    };
+    await view.step(() => void api.detect());
+    await view.step(() => runs[0].finish({ probs: found, lengthSamples: 10 }));
+    await settle(view);
+    await view.step(() => vi.advanceTimersByTime(2000));
+    await tune(SECOND);
+    await view.step(() => vi.advanceTimersByTime(2000));
+    await tune([...FIRST, ...SECOND]);
+    await view.step(() => api.dismiss('vad-0.100-1.000'));
+    await view.step(() => vi.advanceTimersByTime(2000));
+    expect(names()).toEqual([
+      'Detect speech (1 proposed segment)',
+      'Change speech detection options (1 proposed segment)',
+      'Edit proposed segments',
+    ]);
+    await view.unmount();
+    vi.useRealTimers();
+  });
+});

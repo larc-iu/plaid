@@ -644,7 +644,7 @@ def test_the_help_states_the_count_rule():
     from plaid_agent.igt import lines
     assert not hasattr(lines, 'similarity') and not hasattr(lines, '_line_up')
     assert 'punctuation alone is left out' in lines.HELP and 'item n is word n' in lines.HELP
-    assert 'edits' not in lines.HELP and len(lines.HELP) < 2250
+    assert 'edits' not in lines.HELP and len(lines.HELP) < 2750
 
 
 def test_rev_las_4_an_item_that_is_not_a_string_is_refused_for_its_word():

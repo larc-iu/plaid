@@ -157,6 +157,11 @@ def test_an_example_has_its_gloss_line_when_it_has_glosses_and_none_without():
     a, b = examples_of(doc)
     assert a['words'] == ['ev', 'geliyor'] and a['glosses'] == 'house come-PROG'
     assert b['words'] == ['ev', 'geliyor'] and b['glosses'] is None
+    # A circumfix's gloss stands where each of its pieces is said.
+    doc = F.document('y', [[('gesagt', [('ge_t', 'PTCP'), ('sag', 'say')], 'human')]], translations=[('said', 'human')])
+    morphs = next(tk for tk in doc['text_layers'][0]['token_layers'] if tk['id'] == F.MORPH)['tokens']
+    morphs[0]['metadata']['pieceGaps'] = [1]
+    assert examples_of(doc)[0]['glosses'] == 'PTCP-say-PTCP'
 
 
 def test_training_pairs_hold_each_sentence_bare_and_with_its_glosses():

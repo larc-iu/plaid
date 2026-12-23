@@ -92,7 +92,7 @@ export const DocumentHistoryChanges = ({ context, user = null }) => {
       [...entryRows, ...docRows.filter((r) => r.kind === 'vocab-link')],
       after.vocabularies,
     );
-    const documentFields = documentRowChanges(docRows);
+    const documentFields = documentRowChanges(docRows, after.alignmentTokens);
     const changes =
       sentences.reduce((n, s) => n + s.changes, 0) +
       entries.length +
@@ -242,8 +242,8 @@ export const DocumentHistoryChanges = ({ context, user = null }) => {
         <section>
           <h3 className={`${TYPE.card} mb-2`}>{t('Document')}</h3>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-            {view.documentFields.map((f) => (
-              <div key={f.label} className="contents">
+            {view.documentFields.map((f, i) => (
+              <div key={i} className="contents">
                 <dt className="text-xs text-muted-foreground">{f.label}</dt>
                 <dd className="font-text" dir="auto">
                   <ChangeValue c={{ ...f, changed: true, replaced: false }} />

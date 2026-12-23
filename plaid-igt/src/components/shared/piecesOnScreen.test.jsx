@@ -146,9 +146,11 @@ describe('Bulk Edit over a morpheme in several pieces', () => {
   });
 
   it('keeps the forms of a word whose pieces it would add to', () => {
-    const row = respell('t', '_t');
-    expect(row.morphemes).toEqual([]);
-    expect(row.keepsForms).toBe(true);
+    // Or take one from: "gesag" would leave "ge_" with nothing after the gap.
+    for (const row of [respell('t', '_t'), respell('t', '')]) {
+      expect(row.morphemes).toEqual([]);
+      expect(row.keepsForms).toBe(true);
+    }
   });
 
   it('bars a form that would have another number of pieces', () => {
@@ -161,6 +163,7 @@ describe('Bulk Edit over a morpheme in several pieces', () => {
       ]);
     expect(rows(buildReplacer('t', 'contains', 'en'))).toEqual([['ge_t', 'ge_en', null]]);
     expect(rows(buildReplacer('_', 'contains', ''))).toEqual([['ge_t', 'get', 'pieces']]);
+    expect(rows(buildReplacer('t', 'contains', ''))).toEqual([['ge_t', 'ge_', 'pieces']]);
     expect(rows(buildChange({ action: 'set', value: 'ge' }))).toEqual([['ge_t', 'ge', 'pieces']]);
   });
 });

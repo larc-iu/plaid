@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { applyMetadataOps, metadataOps } from '@larc-iu/plaid-client';
 import { IgtDocument } from './IgtDocument.js';
 import { buildRawDoc, makeFakeClient, resetIds } from './test-helpers.js';
@@ -1998,7 +1998,9 @@ describe('document-level + alignment mutations (tabs now depend on these)', () =
 
   it('setMetadataKeys patches the keys it names and deletes a null one', async () => {
     const doc = makeDoc({ raw: buildRawDoc({ metadata: { keep: 1, vad: { a: 1 } } }) });
-    expect(await doc.setMetadataKeys({ vad: null, seen: true })).toBe(true);
+    const operation = vi.spyOn(doc.client, 'withOperation');
+    expect(await doc.setMetadataKeys({ vad: null, seen: true }, 'Detect speech')).toBe(true);
+    expect(operation.mock.calls.map((c) => c[0])).toEqual(['Detect speech']);
     const patch = doc.client.calls.find((c) => c.kind === 'documents.patchMetadata');
     expect(patch.args[1]).toEqual([
       { op: 'delete', path: ['vad'] },

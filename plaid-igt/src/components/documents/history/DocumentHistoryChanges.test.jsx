@@ -85,6 +85,11 @@ const text = () => view.container.textContent;
 const count = () => view.container.querySelector('[data-testid="change-count"]')?.textContent;
 const kinds = () => view.container.querySelector('[data-testid="change-kinds"]')?.textContent;
 const sentences = () => all(view.container, '[data-sentence]');
+const details = () =>
+  all(view.container, 'dt').map((dt) => [
+    dt.textContent,
+    ...all(dt.nextElementSibling, '[data-change] > *').map((v) => v.textContent),
+  ]);
 const cellsOf = (row) =>
   all(view.container, `tr[data-row="${row}"] td`).map((td) => ({
     change: td.querySelector('[data-change]')?.dataset.change ?? null,
@@ -427,6 +432,52 @@ describe('DocumentHistoryChanges', () => {
     expect(text()).toContain('Name');
     expect(view.container.querySelector('dd del').textContent).toBe('Text');
     expect(text()).toContain('1 change to transcript segments');
+  });
+
+  // The owner's report: a detection read as "speechDetection" over its JSON.
+  it('says the details the app writes in words, new over old, and any other as stored', async () => {
+    const cuts = (dismissed) => ({
+      media: '4096:abc',
+      method: 'builtin:silero',
+      methodName: 'Default',
+      regions: [1.356, 2.868, 3.02, 4],
+      dismissed,
+    });
+    const row = (before, after) => ({
+      kind: 'document',
+      id: 'doc-1',
+      before: { name: 'Doc', metadata: before },
+      after: { name: 'Doc', metadata: after },
+    });
+    await mount(
+      after(),
+      clientOf({
+        document: [
+          [
+            row(
+              { speechDetection: cuts([]), mystery: { a: 1 } },
+              {
+                speechDetection: cuts(['vad-3.020-4.000']),
+                mystery: { a: 2 },
+                channelSpeakers: ['Ana', ''],
+                plaid: { textDirection: 'rtl' },
+              },
+            ),
+          ],
+        ],
+      }),
+    );
+    expect(count()).toBe('4 document details changed, 0 replaced a person’s value');
+    expect(details()).toEqual([
+      ['Speakers per channel', 'Channel 1: Ana, Channel 2: no speaker'],
+      ['mystery', '{"a":2}', '{"a":1}'],
+      ['Text direction', 'Right to left', 'Automatic'],
+      [
+        'Speech detection',
+        '1 proposed segment from “Default”, 1 discarded, 0:01.512 of speech',
+        '2 proposed segments from “Default”, 0 discarded, 0:02.492 of speech',
+      ],
+    ]);
   });
 
   it('counts another app’s change on a shared word, never "No changes to show."', async () => {

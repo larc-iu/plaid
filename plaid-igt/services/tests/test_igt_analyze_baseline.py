@@ -151,3 +151,28 @@ def test_a_word_a_person_typed_whole_is_not_split(make, overwrite):
     assert made['args'][:3] == ('glossL', ['m1'], 'house')
     if make is _llm:
         assert 'Keep in one piece, as GLOSS(word): ev (word 1), geliyor (word 2)\nGlosses:' in prompt
+
+
+@pytest.mark.parametrize('make', [_polygloss, _llm], ids=['polygloss', 'llm'])
+@pytest.mark.parametrize('person, overwrite', [(True, False), (True, True), (False, False)])
+def test_a_morpheme_in_pieces_a_person_made_is_kept_and_a_machines_goes_with_its_gaps(make, person, overwrite):
+    machine = {'prov': 'inferred', 'provSource': 'service:old'}
+    stored = {'form': 'ge_yor', 'pieceGaps': [1], **({} if person else machine)}
+    second = {'form': 'li', **({} if person else machine)}
+    doc = _document()
+    morph = doc['text_layers'][0]['token_layers'][2]
+    morph['tokens'][1]['metadata'] = stored
+    morph['tokens'].append({'id': 'm3', 'text': 't', 'begin': 3, 'end': 10, 'precedence': 2, 'metadata': second})
+    service = make()
+    service.client = servicetest.FakeClient([doc], project={'id': 'p1', 'config': {}, 'vocabs': []})
+    helper = servicetest.run(service, {**REQUEST, 'overwrite': overwrite})
+    assert helper.errors == []
+    calls = service.client.calls
+    if person and not overwrite:
+        assert helper.results[0]['skipped']['protected'] == 1
+        assert not any(i in repr(c) for _, c in calls for i in ('m2', 'm3'))
+        return
+    # The old tokens go with their gap list, and the new ones hold none.
+    assert [c for kind, c in calls if kind == 'tokens.delete'] == ['m2', 'm3']
+    made = [c['kwargs']['metadata'] for kind, c in calls if kind == 'tokens.create']
+    assert [(m['form'], 'pieceGaps' in m) for m in made] == [('gel', False), ('iyor', False)]

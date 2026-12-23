@@ -551,19 +551,25 @@ export const documentMutations = {
   // Edit the document's metadata with path ops that name only the keys being
   // changed, so a key another tab or a service wrote since this copy was
   // loaded survives. The local copy takes the same ops the server applies.
-  async patchMetadata(ops, label = msg('Failed to save metadata')) {
+  // `operation` is the audit log's name for it, in English.
+  async patchMetadata(ops, operation = undefined) {
+    const label = msg('Failed to save metadata');
     if (!this._canWrite(label)) return false;
     if (!ops.length) return true;
     this._applyRawPatch((next) => {
       next.metadata = applyMetadataOps(next.metadata, ops);
     });
-    return this._queueWrite(label, () => this._client.documents.patchMetadata(this.id, ops));
+    return this._queueWrite(
+      label,
+      () => this._client.documents.patchMetadata(this.id, ops),
+      operation,
+    );
   },
 
   // Set top-level keys of the document's metadata, leaving the rest alone. A
   // key set to null is removed, as the client's metadataOps has it.
-  async setMetadataKeys(partial) {
-    return this.patchMetadata(metadataOps(partial));
+  async setMetadataKeys(partial, operation) {
+    return this.patchMetadata(metadataOps(partial), operation);
   },
 
   // Combined save for the Details tab: the name, and the fields whose value

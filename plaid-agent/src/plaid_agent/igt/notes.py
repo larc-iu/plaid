@@ -48,7 +48,7 @@ from ..core.refs import read_ref_list
 from ..core.tools import ToolError, truncate
 from .pattern_syntax import code
 from .patterns import count_card, read_pattern
-from .project import Morpheme, Sentence, Word, join_morphemes, resolve
+from .project import Morpheme, Sentence, Word, chain_of, join_said, resolve
 
 TOOL = 'grammar_note'
 #: The shape of the kinds that write a note, and the kinds themselves: the new
@@ -590,7 +590,7 @@ def _gloss(project, item) -> str:
     values = [value(m, morph[0]) for m in parts] if morph else []
     if not any(v.strip() for v in values):
         return ''
-    return join_morphemes([(v, m.goes_by, m.equals_before) for v, m in zip(values, parts)])
+    return join_said(chain_of(parts), values)
 
 
 def _stored_form(doc, morpheme: Morpheme) -> str:

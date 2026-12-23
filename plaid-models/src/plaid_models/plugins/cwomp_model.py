@@ -72,7 +72,7 @@ from plaid_client.provenance import (
 from plaid_client.roles import ROLES, find_by_role
 from plaid_client.service import Refusal, machine_detail, service_version
 from plaid_client.workflows.igt import (
-    derive, project_entry_types, entry_types_of, morph_type, gloss_of, clitic_types,
+    derive, project_entry_types, entry_types_of, joined_pieces, morph_type, gloss_of, clitic_types, pieces_said,
 )
 from plaid_client.workflows.igt.analyze import (AnalysisProgress, begin_analysis, finish_analysis,
                                                 read_analysis_request)
@@ -101,6 +101,10 @@ OUTPUT_TAIL_BYTES = 64 * 1024
 # form or gloss so that they stay one piece. A clitic's form carries CLITIC on
 # the side of its host.
 CLITIC = chr(0x207C)  # superscript equals
+# A morpheme in several pieces is learned piece by piece as it is said, each
+# piece with the morpheme's gloss and OPEN on each side that faces a gap. No
+# form holds this character, so a form's own "_" is never read as a gap.
+OPEN = chr(0x2E1A)  # hyphen with diaeresis
 INNER = {'-': chr(0x2010), '=': chr(0x2E40), ' ': chr(0x2423)}
 OUTER = {v: k for k, v in INNER.items()}
 
@@ -136,11 +140,39 @@ def encode_form(form: str, morph_type: Optional[str]) -> str:
 
 def decode_form(entry_form: str) -> Tuple[str, Optional[str]]:
     """-> (form, morph type or None)."""
+    if is_piece(entry_form):
+        return decode_piece(entry_form.strip(OPEN)), None
     if entry_form.endswith(CLITIC) and len(entry_form) > 1:
         return decode_piece(entry_form[:-1]), 'proclitic'
     if entry_form.startswith(CLITIC) and len(entry_form) > 1:
         return decode_piece(entry_form[1:]), 'enclitic'
     return decode_piece(entry_form), None
+
+
+def is_piece(entry_form: str) -> bool:
+    """Whether a lexicon entry is one piece of a morpheme in several."""
+    return entry_form.startswith(OPEN) or entry_form.endswith(OPEN)
+
+
+def decode_pieces(picked: List[Tuple[str, str]]) -> Optional[dict]:
+    """The morphemes a word's entries ``(form, gloss)`` make where some are
+    pieces of one (``plaid_client.workflows.igt.joined_pieces``: one form, one
+    gloss and a gap list), or None for a word with no such entry. A piece the
+    model gave no partner is an ordinary morpheme."""
+    if not any(is_piece(f) for f, _ in picked):
+        return None
+    decoded = [decode_form(f) for f, _ in picked]
+    # A "_" of a form's own is no gap: it is hidden while the pieces are joined.
+    own = chr(0xE000)
+    marked = [('_' if f.startswith(OPEN) else '') + d.replace('_', own) + ('_' if f.endswith(OPEN) else '')
+              for (f, _), (d, _t) in zip(picked, decoded)]
+    glosses = [decode_piece(g) for _, g in picked]
+    joiners = joiners_for([t for _, t in decoded])
+    a = joined_pieces(marked, glosses, joiners) or {
+        'segments': marked, 'glosses': glosses, 'joiners': joiners, 'gaps': [None] * len(marked),
+        'at': [[i] for i in range(len(marked))]}
+    a['segments'] = [(f if g else f.replace('_', '')).replace(own, '_') for f, g in zip(a['segments'], a['gaps'])]
+    return a
 
 
 def joiners_for(types: List[Optional[str]]) -> List[str]:
@@ -167,13 +199,15 @@ def morph_form(w, m) -> str:
     return (meta.get('form') or '') if 'form' in meta else w['surface']
 
 
-def trusted_analysis(w, gloss_layer_id, entry_types=None) -> Optional[List[Tuple[str, str]]]:
-    """A word's morphemes as lexicon entries [(form, gloss)] when a person made
+def trusted_pieces(w, gloss_layer_id, entry_types=None) -> Optional[List[Tuple[dict, Tuple[str, str]]]]:
+    """A word's morphemes as lexicon entries [(morpheme, (form, gloss))] in
+    the order they are said, one entry for each piece of a morpheme in several
+    (its form marked with OPEN, the morpheme's gloss on each), when a person made
     or verified every piece of its analysis and every morpheme has a form and
     a gloss, else None. A word nobody segmented counts when its one morpheme
     has a person's gloss: the word is then its own form. `entry_types` is
     `project_entry_types`, for the type a linked morpheme goes by."""
-    out = []
+    glosses = {}
     for m in w['morphs']:
         meta = m.get('metadata') or {}
         if not m.get('virtual') and prov_state(meta) not in (HUMAN, VERIFIED):
@@ -181,16 +215,30 @@ def trusted_analysis(w, gloss_layer_id, entry_types=None) -> Optional[List[Tuple
         sp = gloss_of(w, m, gloss_layer_id)
         if sp is None or prov_state(sp.get('metadata')) not in (HUMAN, VERIFIED):
             return None
-        form = morph_form(w, m)
         gloss = sp['value'].strip()
-        if not gloss or not form:
+        if not gloss or not morph_form(w, m):
             # An empty gloss would leave the word no piece on the gloss line,
             # and every later word of the sentence would align with the
             # wrong one. An empty form, one a person cleared, is no morpheme
             # to learn, and never the whole word.
             return None
-        out.append((encode_form(form, morph_type(w, m, entry_types)), encode_piece(gloss)))
+        glosses[m['id']] = encode_piece(gloss)
+    out = []
+    for p in pieces_said(w):
+        if not p['text']:
+            return None
+        if p['gap_before'] or p['gap_after']:
+            form = (OPEN if p['gap_before'] else '') + encode_piece(p['text']) + (OPEN if p['gap_after'] else '')
+        else:
+            form = encode_form(p['text'], morph_type(w, p['m'], entry_types))
+        out.append((p['m'], (form, glosses[p['m']['id']])))
     return out or None
+
+
+def trusted_analysis(w, gloss_layer_id, entry_types=None) -> Optional[List[Tuple[str, str]]]:
+    """The entries of :func:`trusted_pieces`."""
+    pieces = trusted_pieces(w, gloss_layer_id, entry_types)
+    return pieces and [entry for _, entry in pieces]
 
 
 def person_link(w, m, own_source=None) -> Optional[str]:
@@ -225,11 +273,11 @@ class Confirmed:
         self.links: Dict[Tuple[str, str], Counter] = {}
 
     def add_word(self, w, gloss_layer_id) -> None:
-        a = trusted_analysis(w, gloss_layer_id, self.entry_types)
+        a = trusted_pieces(w, gloss_layer_id, self.entry_types)
         if not a:
             return
-        self.entries.update(a)
-        for m, entry in zip(w['morphs'], a):
+        self.entries.update(entry for _, entry in a)
+        for m, entry in a:
             item = person_link(w, m, self.own_source)
             if item:
                 self.links.setdefault(entry, Counter())[item] += 1
@@ -251,11 +299,13 @@ class Confirmed:
             else:
                 del self.links[entry]
 
-    def link_for(self, entry) -> Optional[str]:
-        """The one item people linked this entry to, or None when they never
-        linked it or linked it to different items."""
-        c = self.links.get(entry)
-        return next(iter(c)) if c and len(c) == 1 else None
+    def link_for(self, *entries) -> Optional[str]:
+        """The one item people linked a morpheme to, or None when they never
+        linked it or linked it to different items. ``entries`` is its one
+        entry, or one for each piece of it: the piece ge of ge_en is also one
+        of ge_t, so the item is one they linked every piece to."""
+        items = set.intersection(*(set(self.links.get(e) or ()) for e in entries))
+        return items.pop() if len(items) == 1 else None
 
 
 def sentence_record(s, gloss_layer_id, entry_types=None) -> Optional[dict]:
@@ -633,19 +683,43 @@ class CwompModel:
         return out
 
 
-def alternatives_detail(picked: dict, confirmed: 'Confirmed') -> Optional[dict]:
+def analysis_of(picked: List[dict], confirmed: 'Confirmed', link_for) -> dict:
+    """The analysis to write for one word's picks (``analyze_full``), as
+    ``write_analyses`` takes it. Pieces of one morpheme are one morpheme with
+    its first piece's gloss and alternatives, and it is as probable as its
+    least probable piece. ``link_for(entries, prob)`` is the item for the
+    entries of one morpheme, or None."""
+    a = decode_pieces([(d['form'], d['gloss']) for d in picked])
+    if a is None:
+        forms, sides = zip(*(decode_form(d['form']) for d in picked))
+        a = {'segments': list(forms), 'glosses': [decode_piece(d['gloss']) for d in picked],
+             'joiners': joiners_for(list(sides)), 'gaps': None, 'at': [[i] for i in range(len(picked))]}
+
+    def least(key):
+        probs = [[picked[i][key] for i in at] for at in a['at']]
+        return [None if None in ps else min(ps) for ps in probs]
+    probs, form_probs = least('prob'), least('form_prob')
+    said = [[picked[i] for i in at] for at in a.pop('at')]
+    return {**a, 'types': clitic_types(a['joiners'], a['segments'], a['gaps']), 'types_from_equals': True,
+            'probs': probs, 'form_probs': form_probs,
+            'links': [link_for([(d['form'], d['gloss']) for d in ds], prob) for ds, prob in zip(said, probs)],
+            'gloss_details': [alternatives_detail(ds[0], confirmed, [d['form'] for d in ds]) for ds in said],
+            'surface_mismatch': False, 'degraded': False}
+
+
+def alternatives_detail(picked: dict, confirmed: 'Confirmed', forms: List[str]) -> Optional[dict]:
     """What a gloss span records of the alternatives the model weighed: the
     convention's `valueProbs` (shown in igt's Alt+Down list), and
     `valueLinks`, one {value, item, prob} per alternative a person linked
     to an item, so that picking one moves the morpheme's link along with
-    it."""
+    it. ``forms`` are the forms of the morpheme's entries, one for each piece."""
     # An alternative under 1% is noise in a list a person reads ("model 0%").
     alts = {g: p for g, p in picked['alternatives'].items()
             if p >= MIN_ALTERNATIVE_PROB or g == picked['gloss']}
     if len(alts) < 2:
         return None
     detail = {'valueProbs': {decode_piece(g): round(p, 4) for g, p in alts.items()}}
-    links = [{'value': decode_piece(g), 'item': confirmed.link_for((picked['form'], g)), 'prob': round(p, 4)}
+    links = [{'value': decode_piece(g), 'item': confirmed.link_for(*((f, g) for f in forms)), 'prob': round(p, 4)}
              for g, p in alts.items()]
     links = [x for x in links if x['item']]
     if links:
@@ -1139,10 +1213,10 @@ class CwompAnalyzer:
             # A link the model doubts is one more thing to undo: propose none.
             threshold = read_confidence_threshold(project.get('config'))
 
-            def link_for(d):
-                if d['prob'] is not None and d['prob'] < threshold:
+            def link_for(entries, prob):
+                if prob is not None and prob < threshold:
                     return None
-                return confirmed.link_for((d['form'], d['gloss']))
+                return confirmed.link_for(*entries)
 
             if not run.choose_targets():
                 return
@@ -1170,16 +1244,8 @@ class CwompAnalyzer:
                 # record, as a person typing it gets: a later link to an
                 # untyped entry keeps the type, and a later edit reads the
                 # same one.
-                forms, sides = zip(*(decode_form(d['form']) for d in picked))
-                joiners = joiners_for(list(sides))
-                plans.append({'word': w, 'sentence_id': s['id'], 'analysis': {
-                    'segments': list(forms), 'glosses': [decode_piece(d['gloss']) for d in picked],
-                    'types': clitic_types(joiners, forms), 'types_from_equals': True, 'joiners': joiners,
-                    'probs': [d['prob'] for d in picked],
-                    'form_probs': [d['form_prob'] for d in picked],
-                    'links': [link_for(d) for d in picked],
-                    'gloss_details': [alternatives_detail(d, confirmed) for d in picked],
-                    'surface_mismatch': False, 'degraded': False}})
+                plans.append({'word': w, 'sentence_id': s['id'],
+                              'analysis': analysis_of(picked, confirmed, link_for)})
 
             stamp_detail = machine_detail(self.version, **model.describe())
             if request.requester is not None:

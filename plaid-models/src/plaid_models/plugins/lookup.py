@@ -1,22 +1,30 @@
 """The lookup plug-in: for each word form, the analysis (segmentation and
 glosses) people gave it most often on the train side. A form it never saw
-gets nothing. It runs on a CPU in a moment, so it exercises the whole
+in any letter case gets nothing: the exact spelling is looked up first, then
+every spelling that differs in letter case alone, counted together, as the
+app's suggested analyses are (:func:`answer_for`). It runs on a CPU in a moment, so it exercises the whole
 pipeline in tests, and its score is the baseline a learned model should
 beat.
 
 It reads training data by CWoMP's rule: a sentence counts only when every
 word's morphemes and their glosses were made or verified by a person.
+
+A morpheme in several pieces (ge_t) is learned and written whole, one form and
+one gloss with its gap list under ``gaps``, a key only a word that holds one
+has. The scores and the report read such a word piece by piece as it is said
+(ge-sag-t, PTCP-say-PTCP).
 """
 
 import json
 from collections import Counter
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 from plaid_client import TASKS, Param
 from plaid_client.provenance import HUMAN, VERIFIED, prov_state
 from plaid_client.service import machine_detail
-from plaid_client.workflows.igt import clitic_types, derive, gloss_of, morph_type
+from plaid_client.workflows.igt import (clitic_types, derive, gloss_of, layout_pieces, lower_form, morph_type,
+                                        piece_gaps_of, pieces_said)
 from plaid_client.workflows.igt.analyze import begin_analysis, finish_analysis, read_analysis_request
 from plaid_client.workflows.igt.glossing import is_clitic
 
@@ -41,7 +49,7 @@ def joiners_for(types: List[Optional[str]]) -> List[str]:
 
 def trusted_word(w, gloss_layer_id, entry_types) -> Optional[dict]:
     """A word's analysis when a person made or verified every piece, else None."""
-    segments, glosses, types = [], [], []
+    segments, glosses, gaps, types = [], [], [], []
     for m in w['morphs']:
         meta = m.get('metadata') or {}
         if not m.get('virtual') and prov_state(meta) not in (HUMAN, VERIFIED):
@@ -55,21 +63,86 @@ def trusted_word(w, gloss_layer_id, entry_types) -> Optional[dict]:
             return None
         segments.append(form)
         glosses.append(gloss)
-        types.append(morph_type(w, m, entry_types))
+        gaps.append(piece_gaps_of(meta))
+        types.append(None if gaps[-1] else morph_type(w, m, entry_types))
     if not segments:
         return None
-    return {'form': w['surface'], 'segments': segments, 'glosses': glosses, 'joiners': joiners_for(types)}
+    # A joiner stands before a morpheme's first piece, after whatever is said
+    # before it.
+    said = pieces_said(w)
+    between = joiners_for([types[p['morpheme']] for p in said])
+    joiners = [between[i - 1] for i, p in enumerate(said) if i and p['piece'] == 0]
+    return {'form': w['surface'], 'segments': segments, 'glosses': glosses, 'joiners': joiners,
+            **({'gaps': gaps} if any(gaps) else {})}
+
+
+def as_said(a: dict) -> Tuple[List[str], List[str], List[str]]:
+    """An analysis piece by piece as it is said: the forms, each one's
+    morpheme's gloss, and the joiners between them."""
+    said = layout_pieces([{'form': f, 'gaps': g} for f, g in
+                          zip(a['segments'], a.get('gaps') or [None] * len(a['segments']))])
+    return ([p['text'] for p in said], [a['glosses'][p['morpheme']] for p in said],
+            [a['joiners'][p['morpheme'] - 1] if p['piece'] == 0 else '-' for p in said[1:]])
 
 
 def as_text(a: dict) -> dict:
     """An analysis as a report shows it: morphemes and glosses, each joined
     by the analysis's own joiners."""
-    return {'morphemes': join_morphemes(a['segments'], a['joiners']),
-            'glosses': join_morphemes(a['glosses'], a['joiners'])}
+    forms, glosses, joiners = as_said(a)
+    return {'morphemes': join_morphemes(forms, joiners), 'glosses': join_morphemes(glosses, joiners)}
 
 
 def key_of(word: dict) -> str:
-    return json.dumps([word['segments'], word['glosses'], word['joiners']], ensure_ascii=False)
+    return json.dumps([word['segments'], word['glosses'], word['joiners'],
+                       *([word['gaps']] if word.get('gaps') else [])], ensure_ascii=False)
+
+
+def of_key(key: str) -> dict:
+    segments, glosses, joiners, *gaps = json.loads(key)
+    return {'segments': segments, 'glosses': glosses, 'joiners': joiners, **({'gaps': gaps[0]} if gaps else {})}
+
+
+def in_small_letters(key: str) -> str:
+    """The analysis of ``key`` with its forms in small letters, as the app
+    counts the spellings of a word that differ in letter case alone."""
+    a = of_key(key)
+    return key_of({**a, 'segments': [lower_form(s) for s in a['segments']]})
+
+
+def in_own_case(key: str, form: str) -> str:
+    """An analysis found from another letter case for the word ``form``: one
+    that is the whole word in one piece takes the word's own spelling."""
+    a = of_key(key)
+    return key_of({**a, 'segments': [form]}) if a['segments'] == [lower_form(form)] else key
+
+
+class Learned(NamedTuple):
+    """``{form: (analysis key, its share of the form's analyses)}``, by the
+    exact spelling and by the spelling in small letters."""
+    exact: Dict[str, Tuple[str, float]]
+    folded: Dict[str, Tuple[str, float]]
+
+
+def answer_for(model: Learned, form: str) -> Optional[Tuple[dict, float]]:
+    """The analysis learned for ``form`` and its share, or None: its exact
+    spelling first, as people typed it (``as_typed``), then any letter case
+    (plaid-igt's ``resolveAnalysisForForm``)."""
+    if form in model.exact:
+        key, share = model.exact[form]
+        return {**of_key(key), 'as_typed': True}, share
+    if lower_form(form) in model.folded:
+        key, share = model.folded[lower_form(form)]
+        return of_key(in_own_case(key, form)), share
+    return None
+
+
+def _most_frequent(counts: Dict[str, Counter]) -> Dict[str, Tuple[str, float]]:
+    """Ties go to the first in sorted order, so a model reads the same every time."""
+    out = {}
+    for form, c in counts.items():
+        best = max(sorted(c), key=lambda k: c[k])
+        out[form] = (best, c[best] / sum(c.values()))
+    return out
 
 
 class LookupPlugin:
@@ -122,17 +195,13 @@ class LookupPlugin:
         log(f'{len(counts)} word forms.')
         return artifact
 
-    def load(self, artifact: Path) -> Dict[str, Tuple[dict, float]]:
-        """{form: (analysis, its share of the form's analyses)}."""
+    def load(self, artifact: Path) -> Learned:
         counts = json.loads((Path(artifact) / ARTIFACT_FILE).read_text(encoding='utf-8'))
-        out = {}
+        folded: Dict[str, Counter] = {}
         for form, c in counts.items():
-            # The most frequent, ties to the first in sorted order, so a model reads the same every time.
-            best = max(sorted(c), key=lambda k: c[k])
-            segments, glosses, joiners = json.loads(best)
-            out[form] = ({'segments': segments, 'glosses': glosses, 'joiners': joiners},
-                         c[best] / sum(c.values()))
-        return out
+            for key, n in c.items():
+                folded.setdefault(lower_form(form), Counter())[in_small_letters(key)] += n
+        return Learned(_most_frequent(counts), _most_frequent(folded))
 
     def score(self, artifact: Path, examples, log) -> dict:
         model = self.load(artifact)
@@ -142,14 +211,15 @@ class LookupPlugin:
             row, pairs = [], []
             for w in ex['words']:
                 words += 1
-                got = model.get(w['form'])
+                got = answer_for(model, w['form'])
                 ok = bool(got) and key_of(got[0]) == key_of(w)
                 right += ok
                 row.append({'form': w['form'], 'expected': as_text(w),
                             'predicted': as_text(got[0]) if got else None, 'correct': ok})
-                pairs.append({'expected_segments': w['segments'], 'expected_glosses': w['glosses'],
-                              'predicted_segments': got[0]['segments'] if got else [],
-                              'predicted_glosses': got[0]['glosses'] if got else []})
+                forms, glosses, _ = as_said(w)
+                p_forms, p_glosses, _ = as_said(got[0]) if got else ([], [], [])
+                pairs.append({'expected_segments': forms, 'expected_glosses': glosses,
+                              'predicted_segments': p_forms, 'predicted_glosses': p_glosses})
             sentences.append({'id': ex['id'], 'words': row})
             analyses.append(pairs)
         return {'word_accuracy': right / words if words else None, 'words': words, 'correct': right,
@@ -169,14 +239,15 @@ class LookupPlugin:
             for s, idxs in run.targets:
                 for i in idxs:
                     w = s['words'][i]
-                    got = model.get(w['surface'])
+                    got = answer_for(model, w['surface'])
                     if not got:
                         run.skipped['unaligned'] += 1
                         continue
                     a, prob = got
                     plans.append({'word': w, 'sentence_id': s['id'], 'analysis': {
                         'segments': list(a['segments']), 'glosses': list(a['glosses']),
-                        'joiners': list(a['joiners']), 'types': clitic_types(a['joiners'], a['glosses']),
+                        'joiners': list(a['joiners']), 'gaps': a.get('gaps'), 'as_typed': a.get('as_typed'),
+                        'types': clitic_types(a['joiners'], a['segments'], a.get('gaps')),
                         'types_from_equals': True, 'probs': [prob] * len(a['segments']),
                         'surface_mismatch': False, 'degraded': False}})
             detail = request.requester.detail(machine_detail(self.version, model=f'{self.name}@{self.version}'))

@@ -22,7 +22,8 @@ from ..core.trace import ranges
 from ..core.bidi import plain_quote
 from ..core.workspace import name_matcher
 
-from .project import (Word, Morpheme, document_lines, joiner_between, read_view, render_overview, word_ref)
+from .project import (Word, Morpheme, chain_of, document_lines, piece_joiners, read_view, render_overview, said,
+                      word_ref)
 from .lexview import LexView, _num_key, entry_line
 from .vocab import RESERVED_ITEM_KEYS, all_examples, arrange_as_tree, descendants_of, homograph_group, references_to
 from .workspace import Workspace, _hits_in, _matcher, _meta_of
@@ -360,21 +361,15 @@ def t_read_lexicon(ws: Workspace, lexicon: Optional[str] = None, pattern: Option
 
 def _bracket_line(w: Word, hit: Morpheme, field: Optional[str]) -> str:
     """The word's segmentation (field=None) or one morpheme field's values,
-    joined as in the interlinear view, with the hit morpheme in [brackets]."""
-    out = ''
-    pieces = []
-    for m in w.morphemes:
-        if field is None:
-            pieces.append(m.form)
-        else:
-            sp = m.fields.get(field)
-            pieces.append(sp.value if sp and sp.value != '' else '_')
-    for i, (m, piece) in enumerate(zip(w.morphemes, pieces)):
-        if i:
-            out += joiner_between(pieces[i - 1], w.morphemes[i - 1].goes_by, piece, m.goes_by,
-                                  m.equals_before)
-        out += f'[{piece}]' if m is hit else piece
-    return out
+    joined as in the interlinear view, with the hit morpheme in [brackets],
+    each piece of it when it is in several."""
+    pieces = said(chain_of(w.morphemes))
+    texts = []
+    for p in pieces:
+        sp = w.morphemes[p['morpheme']].fields.get(field) if field is not None else None
+        texts.append(p['text'] if field is None else sp.value if sp and sp.value != '' else '_')
+    return ''.join(j + (f'[{t}]' if w.morphemes[p['morpheme']] is hit else t)
+                   for j, p, t in zip([''] + piece_joiners(pieces, texts), pieces, texts))
 
 
 #: The occurrences concordance lists when the model names no number. It was

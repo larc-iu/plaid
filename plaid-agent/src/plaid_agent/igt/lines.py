@@ -36,10 +36,10 @@ from ..core.tools import ToolError, advised
 
 from .fit import collation_key, fits, nfc, spelled
 from .lexicon import _create_entry
-from .project import IgtDoc, IgtProject
+from .project import IgtDoc, IgtProject, join_said
 from .retyped import numbered_otherwise, renumbering, run_listed_otherwise
-from .targets import typed_whole
-from .tools import ANALYSIS_OF, FITTED_TO, NEW_ENTRY, confirm_hint, entries_note, held_chain, parse_analysis, refuse_split_of_typed, surface_misfit, t_link_entry, word_analysis_op
+from .targets import kept_segmentation
+from .tools import ANALYSIS_OF, FITTED_TO, NEW_ENTRY, confirm_hint, entries_note, held_chain, parse_analysis, refuse_undoing, said_forms, surface_misfit, t_link_entry, with_pieces, word_analysis_op
 from .vocab import ROLE_GLOSS
 from .workspace import Workspace
 
@@ -62,8 +62,13 @@ has one item per word of the ref, in order, each "FORMS GLOSS": the word's morph
 "=" at a clitic boundary, one space, and their glosses apart the same way.
   {"ref": "s4", "words": ["na-ku-ja PRS-INF-come", "le=o today=DEF"]}
 "_" as an item leaves that word as it is. "_" as one gloss of a word gives that morpheme none. A form or \
-gloss holding a space, "-", "=" or "_" cannot be written here: give "_" and use set_analysis. \
+gloss holding a space, "-" or "=" cannot be written here: give "_" and use set_analysis. \
 Punctuation on a word is not part of its forms.
+
+A morpheme in several pieces (a circumfix) is written where each piece is said, with "_" where it breaks \
+off: "ge_-sag-_t PTCP-say-PTCP" is "ge_t" around "sag", with one gloss. "_t" joins the nearest open piece \
+before it, of the same gloss first. A "_" with no partner is a character. To join a stored "ge_" and "_t": \
+set_analysis with {"form": "ge_t", "gaps": [1]}, the pieces in each gap.
 
 Other morpheme fields: columns names an item's columns, e.g. "columns": ["forms", "gloss", "POS"] and \
 items like "na-ku-ja PRS-INF-come v-asp-v".
@@ -75,14 +80,14 @@ Links. Each glossed morpheme is linked to the one lexicon entry, or sense, whose
 whose gloss is its gloss. Where several fit, or none does, nothing is linked and the answer lists the \
 morpheme with the entries to choose from: link one with link_entry (sN.wN.mN, entry_id). new_entries: \
 true, only when the instructions or the user ask for new entries, creates an entry, once, for each form \
-and gloss no entry has (the form as given, never for a gloss of ?), and links every morpheme of it. \
+and gloss no entry has (the form as given, a morpheme in pieces typed circumfix, never for a gloss of ?), and links every morpheme of it. \
 An ambiguous one is never created for.
 
 Checks. An item of punctuation alone is left out. Then the items must be as many as the ref's words, \
 and item n is word n's: another number stages nothing of the sentence, and the answer shows the words \
 beside the items. A word whose forms and gloss differ in morphemes, hold an empty one, or are over \
 twice the word's length plus 3, is listed and not staged: the other words are. So is a split of a word \
-whose whole form a person gave. Forms that differ from the word otherwise are staged with a note. A word given the morphemes it holds, as many, of the same \
+whose whole form a person gave, or a change of one where a person made a morpheme in pieces. Forms that differ from the word otherwise are staged with a note. A word given the morphemes it holds, as many, of the same \
 forms and joints, keeps them: only values that differ and links of unlinked morphemes are staged. Up \
 to 20 sentences a call, each on its own.'''
 
@@ -151,8 +156,9 @@ def job_columns(ws) -> Optional[List[str]]:
 
 
 #: What a job's piece's analyze_sentence says of a value an item cannot hold.
-_UNWRITABLE = ('A form or value holding a space, "-", "=" or "_" cannot be written here: give "_" for that word '
-               'and use set_analysis.')
+_UNWRITABLE = ('A form or value holding a space, "-" or "=" cannot be written here: give "_" for that word '
+               'and use set_analysis. A morpheme in several pieces is given where each is said, its values under '
+               'each: "ge_-sag-_t" is "ge_t" around "sag".')
 #: HELP's paragraph of other columns, which a job's piece does not take.
 _OTHER_FIELDS = ('''Other morpheme fields: columns names an item's columns, e.g. "columns": ["forms", "gloss", "POS"] and \
 items like "na-ku-ja PRS-INF-come v-asp-v".
@@ -385,7 +391,8 @@ def _piece_columns(spec: List[Tuple[str, Any]], item: Dict[str, Any], label: str
 
 def _parse_item(text: str, names: List[str], word, cfg):
     """``(morphemes, wrong)`` of one word's item: its morphemes as
-    ``(form, delimiter before, {column name: value})``, or None with what is
+    ``(form, delimiter before, {column name: value}, gap list)``, one spelled
+    in several pieces put together (``tools.with_pieces``), or None with what is
     wrong (and None, [] for the placeholder)."""
     if not isinstance(text, str):
         return None, [f'an item is one string, "{" ".join(n.upper() for n in names)}"']
@@ -409,20 +416,30 @@ def _parse_item(text: str, names: List[str], word, cfg):
         elif any(p == '' for p in pieces):
             wrong.append(f'an empty morpheme in {name} "{given[name]}"')
         cut[name] = pieces
-    if not wrong:
-        misfit = surface_misfit(word.surface, forms, cfg)
-        if misfit:
-            wrong.append(misfit)
     if wrong:
         return None, wrong
-    return [(f, delims[k - 1] if k else '', {name: cut[name][k] for name in cut}) for k, f in enumerate(forms)], []
+    given = [{'form': f, 'morph_type': None, 'equals': k > 0 and delims[k - 1] == '=',
+              'fields': [{'layer_id': name, 'value': '' if cut[name][k] == NO_VALUE else cut[name][k]} for name in cut]}
+             for k, f in enumerate(forms)]
+    made, bad = with_pieces([(m.form, m.gaps) for m in word.morphemes if not m.virtual], given)
+    bad = bad or surface_misfit(word.surface, said_forms(made), cfg)
+    if bad:
+        return None, [bad]
+    return [(m['form'], '' if k == 0 else '=' if m['equals'] else '-',
+             {fv['layer_id']: fv['value'] or NO_VALUE for fv in m['fields']}, m.get('gaps'))
+            for k, m in enumerate(made)], []
+
+
+def _said(morphs) -> str:
+    """The morphemes of an item in the order they are said, "ge-sag-t"."""
+    return join_said([{'form': f, 'gaps': g, 'equals_before': d == '='} for f, d, _c, g in morphs])
 
 
 def _check(ws: Workspace, label: str, words, items: List[str], columns):
     """``(problems, parsed, bad)``: what keeps the items from lining up with
     ``words`` as a whole (another number of items than words, which refuses
     the sentence), per word its morphemes (None for one left as it is or not
-    staged), each ``(form, delimiter before, {column name: value})``, and
+    staged), each as :func:`_parse_item` reads it, and
     per word not staged ``(its item, what is wrong)`` by its place.
 
     By place only (the landing round, REV-LAS-1): item n is word n's."""
@@ -436,9 +453,10 @@ def _check(ws: Workspace, label: str, words, items: List[str], columns):
     bad: Dict[int, tuple] = {}
     for j, w in enumerate(words):
         morphs, wrong = _parse_item(items[j], names, w, cfg)
-        typed = refuse_split_of_typed(ws, typed_whole(w), [f for f, _d, _c in morphs]) if morphs else None
-        if typed:
-            morphs, wrong = None, [typed]
+        undoing = (refuse_undoing(ws, kept_segmentation(w), [{'form': f, 'gaps': g} for f, _d, _c, g in morphs])
+                   if morphs else None)
+        if undoing:
+            morphs, wrong = None, [undoing]
         if wrong:
             bad[j] = (items[j], wrong)
         parsed.append(morphs)
@@ -537,8 +555,9 @@ def _stage_sentence(ws: Workspace, doc: IgtDoc, item: Dict[str, Any], new_entrie
             ref = f's{s.index}.w{w.index}'
             given = [{'form': form, 'equals': delim == '=',
                       'fields': {fields[name].name: v for name, v in cut.items()
-                                 if name in fields and v != NO_VALUE}}
-                     for form, delim, cut in morphs]
+                                 if name in fields and v != NO_VALUE},
+                      **({'gaps': gaps} if gaps else {})}
+                     for form, delim, cut, gaps in morphs]
             staged = word_analysis_op(ws, doc, ref, parse_analysis(ws, given))
             if staged.stage(ws):
                 took.append(f'w{w.index}')
@@ -547,7 +566,7 @@ def _stage_sentence(ws: Workspace, doc: IgtDoc, item: Dict[str, Any], new_entrie
                 kept[w.id] = [h['link'] for h in held_chain(w)]
                 if not staged.ops and all(
                         was is not None or link is None for link, was in
-                        zip([_would_link(ws, g, form, cut, new_entries) for form, _d, cut in morphs], kept[w.id])):
+                        zip([_would_link(ws, g, form, cut, new_entries) for form, _d, cut, _g in morphs], kept[w.id])):
                     # The analysis it holds, links and all: nothing staged, nothing linked.
                     held.append(f'w{w.index}')
                     parsed[j] = None
@@ -555,7 +574,7 @@ def _stage_sentence(ws: Workspace, doc: IgtDoc, item: Dict[str, Any], new_entrie
             if staged.ops:
                 n_analysed += 1
             if staged.note:
-                notes.append(f'{ref} {w.surface} | {"".join(d + f for f, d, _c in morphs)}: forms differ from '
+                notes.append(f'{ref} {w.surface} | {_said(morphs)}: forms differ from '
                              'the word (allowed for allomorphy).')
         links: Dict[str, List[str]] = {}
         creates = 0
@@ -565,7 +584,7 @@ def _stage_sentence(ws: Workspace, doc: IgtDoc, item: Dict[str, Any], new_entrie
         before = {id(o) for o in ws.ops}
         for w, morphs in zip(words, parsed):
             stored = [m for m in w.morphemes if not m.virtual]
-            for k, (form, _d, cut) in enumerate(morphs or [], start=1):
+            for k, (form, _d, cut, gaps) in enumerate(morphs or [], start=1):
                 value = cut.get('gloss', NO_VALUE)
                 if g is None or value == NO_VALUE:
                     continue
@@ -585,7 +604,8 @@ def _stage_sentence(ws: Workspace, doc: IgtDoc, item: Dict[str, Any], new_entrie
                     if not key:
                         raise ToolError(f'new_entries: lexicon "{v["name"]}" has no gloss field.',
                                         kind='invalid-argument')
-                    _create_entry(ws, v, form, {key: value}, None, None)
+                    # As the app's own new entry of a morpheme in pieces.
+                    _create_entry(ws, v, form, {key: value}, 'circumfix' if gaps else None, None)
                     creates += 1
                     created.append(f'{form} ‘{value}’')
                     hits = _fits(ws, form, value)

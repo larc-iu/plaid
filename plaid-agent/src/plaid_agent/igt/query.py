@@ -22,7 +22,7 @@ IGT_HELP = '''
 THIS PROJECT'S LAYERS, and how interlinear text sits on them:
   token layers: words, sentences{morphemes}  (text layer: baseline)
   A field is a span layer covering a token of its scope. A morpheme token carries its form in
-  metadata.form and its type in metadata.morphType.
+  metadata.form (a circumfix as "ge_t") and its type in metadata.morphType.
   A vocab layer is a lexicon; ["link", "?l", {{...}}] is a link itself, and its metadata is its
   provenance ({{"prov": "inferred"|"contributed", "provConfirmed": true}}). One link over several
   words is a multi-word expression.

@@ -1059,7 +1059,8 @@ describe("useTimelineOperations: a proposal's edge", () => {
     expect(h.api.tempTokenBounds).toEqual({ start: 1, end: 3 });
     await h.step(() => release());
     expect(doc.updateAlignmentBounds).not.toHaveBeenCalled();
-    const edit = reshape.mock.calls[0][0];
+    const [edit, action] = reshape.mock.calls[0];
+    expect(action).toBe('retime');
     expect(
       edit([
         { timeBegin: 1, timeEnd: 2 },

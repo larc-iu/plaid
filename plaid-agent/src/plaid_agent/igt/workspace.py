@@ -402,7 +402,8 @@ class Workspace(BaseWorkspace):
         either way. 22 characters, one kept per sentence read."""
         return (fingerprint(sentence.id)[:4] + ':'
                 + fingerprint([sentence.id, [[w.id, w.surface] for w in sentence.words]])[:8] + ':'
-                + fingerprint([[m.form for m in w.morphemes] for w in sentence.words])[:8])
+                + fingerprint([[[m.form, m.gaps] if m.gaps else m.form for m in w.morphemes]
+                               for w in sentence.words])[:8])
 
     def numberings_kept(self) -> List[Any]:
         """The listings of sentences' words the conversation's retypes showed

@@ -18,7 +18,9 @@ from plaid_client.provenance import prov_state, is_machine, needs_review, CONTRI
 from plaid_client.workflows.igt.config import orthography_key
 from plaid_client.workflows.igt.glossing import is_zero_morph
 from plaid_client.workflows.igt.ignored import is_ignorable_char
+from plaid_client.workflows.igt.derive import persons_form
 from plaid_client.workflows.igt.interlinear import EQUALS_TYPE_KEY, choose_type, clitic_types
+from plaid_client.workflows.igt.pieces import gaps_of_display, join_typed_pieces, layout_pieces, pieces_of_form, separators_in
 
 from ..core import history, keep, opkind
 from ..core.args import read_bool
@@ -33,10 +35,10 @@ from ..core.tools import ADVICE, ToolError, kind_of, next_step
 
 from .plan import (ANALYSIS, KIND, MORPHEME_KEY, MORPHEME_WRITERS, TEXT_SHAPE, WORD_SHAPE, analysed_morphemes,
                    reshaped_subjects)
-from .targets import holds_nothing  # noqa: F401 - the keep rule's, one rule with targets.unsegmented
-from .targets import typed_whole
+from .targets import holds_nothing, unsegmented  # noqa: F401 - the keep rule's, one rule with targets.unsegmented
+from .targets import Kept, kept_segmentation, typed_whole
 from .project import (IgtDoc, Sentence, Word, Morpheme, Link, MARKERS, MORPHEMES_OFF, parse_ref, resolve, mwe_ref,
-                      join_morphemes, joiner, plain_ref, planned_word_count, segmentation, shown_link_holder,
+                      chain_of, held_joints, join_said, plain_ref, planned_word_count, shown_link_holder,
                       split_sentences)
 from .fit import form_key
 from .lexview import morph_type
@@ -377,11 +379,18 @@ def in_place_form(place: str, held: Dict[str, Any], form: str) -> Dict[str, Any]
             **labelled(place, f'morpheme form = {qv(form)}')}
 
 
-def fits_whole(own: Optional[str], forms: List[str]) -> bool:
-    """Whether an analysis in ``forms`` keeps the whole form a person gave the
-    word as ``own`` (:func:`typed_whole`, None for any other word): one
-    morpheme of the same spelling, letter case aside."""
-    return not own or (len(forms) == 1 and form_key(forms[0]) == form_key(own))
+def fits_kept(own: Kept, out: List[Dict[str, Any]]) -> bool:
+    """Whether the morphemes ``out`` (:func:`with_pieces`) keep what a person
+    made of the word's segmentation (``own``, ``targets.Kept``): one morpheme
+    of the spelling of the whole form they gave it, letter case aside, and
+    with a morpheme in several pieces they made, the word's morphemes as they
+    are, of the same spelling and the same pieces."""
+    if own.whole and not (len(out) == 1 and form_key(out[0]['form']) == form_key(own.whole)):
+        return False
+    return own.chain is None or (
+        len(out) == len(own.chain) and all((not form or form_key(m['form']) == form_key(form))
+                                           and (m.get('gaps') or None) == (gaps or None)
+                                           for m, (form, gaps) in zip(out, own.chain)))
 
 
 def asked_to_replace(ws: Workspace, replace_typed) -> bool:
@@ -390,42 +399,73 @@ def asked_to_replace(ws: Workspace, replace_typed) -> bool:
     return not ws.UNATTENDED and read_bool(replace_typed, 'replace_typed')
 
 
-def refuse_split_of_typed(ws: Workspace, own: Optional[str], forms: List[str]) -> Optional[str]:
-    """What is wrong with an analysis in ``forms`` of a word whose whole form
-    a person gave as ``own``, or None (:func:`fits_whole`): no machine splits
-    or respells it (Luke's ruling, 2026-12-23)."""
-    if fits_whole(own, forms):
-        return None
+def refuse_undoing(ws: Workspace, own: Kept, out: List[Dict[str, Any]]) -> Optional[str]:
+    """What is wrong with the analysis ``out`` of a word whose segmentation a
+    person made as ``own``, or None (:func:`fits_kept`): no machine splits or
+    respells a whole form of theirs, nor takes a morpheme in several pieces of
+    theirs apart (Luke's rulings, 2026-12-23)."""
+    return None if fits_kept(own, out) else undoes(ws, own)
+
+
+def undoes(ws: Workspace, own: Kept) -> str:
+    """:func:`refuse_undoing`'s words."""
+    if own.chain:
+        shown = qv(_spelled(own.chain))
+        what = 'a person made a morpheme in several pieces here'
+        if ws.UNATTENDED:
+            return f'{what}, and a job never changes the word\'s morphemes then: give them as they are, {shown}'
+        return (f'{what}: give the word\'s morphemes as they are, {shown}, or, only when the user asks to change '
+                'them, use set_analysis with replace_typed: true')
     if ws.UNATTENDED:
-        return (f'a person gave this word the whole form {qv(own)}, and a job never splits or respells it: give it '
-                'as that one morpheme')
-    return (f'a person gave this word the whole form {qv(own)}: give it as that one morpheme, or, only when the '
+        return (f'a person gave this word the whole form {qv(own.whole)}, and a job never splits or respells it: give '
+                'it as that one morpheme')
+    return (f'a person gave this word the whole form {qv(own.whole)}: give it as that one morpheme, or, only when the '
             'user asks to split or respell it, use set_analysis with replace_typed: true')
+
+
+def _spelled(chain) -> str:
+    """The morphemes ``(form, gap list)`` as they are typed, "ge_-sag-_t"."""
+    return join_said([{'form': f, 'gaps': g} for f, g in chain], spelled=True)
 
 
 #: What a change's line on the card says when it takes a whole form a person
 #: gave (:func:`said_of_typed`), so that approving it is an informed yes.
 SPLITS_TYPED = ' (splits a word a person typed or accepted whole)'
 RESPELLS_TYPED = ' (respells a word a person typed or accepted whole)'
+#: The same for a word with a morpheme in several pieces a person made, and
+#: for one of those morphemes.
+CHANGES_PIECES = ' (changes the morphemes of a word where a person made one in several pieces)'
+RESPELLS_PIECES = ' (respells a morpheme in several pieces that a person made)'
 
 
-def said_of_typed(own: Optional[str], forms: List[str]) -> str:
-    """What the line of an analysis in ``forms`` says of the whole form a
-    person gave the word as ``own``, '' when it keeps it."""
-    if fits_whole(own, forms):
+def said_of_kept(own: Kept, out: List[Dict[str, Any]]) -> str:
+    """What the line of the analysis ``out`` says of the segmentation a
+    person made as ``own``, '' when it keeps it."""
+    if fits_kept(own, out):
         return ''
-    return SPLITS_TYPED if len(forms) > 1 else RESPELLS_TYPED
+    if own.chain:
+        return CHANGES_PIECES
+    return SPLITS_TYPED if len(out) > 1 else RESPELLS_TYPED
 
 
-def keep_typed(own: Optional[str], held: List[Dict[str, Any]],
+def keep_typed(own: Kept, held: List[Dict[str, Any]],
                out: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], str]:
-    """``out`` for a word whose whole form a person gave, its morpheme
-    ``held`` kept: a type given is left out, since writing one here would
-    replace the morpheme and its mark. With what the answer says of it."""
-    if not own or not out[0].get('morph_type') or out[0]['morph_type'] == held[0]['type']:
+    """``out`` for a word whose segmentation a person made (``own``), its
+    morphemes ``held`` kept: a type given is left out, since writing one here
+    would replace the morphemes and their marks. With what the answer says of
+    it."""
+    if not own:
         return out, ''
-    return ([{k: v for k, v in out[0].items() if k not in ('morph_type', 'type_from_equals')}],
-            f' The type {qv(out[0]["morph_type"])} is not set: a person gave this word its form. set_morpheme sets it.')
+    kept, types = [], []
+    for h, m in zip(held, out):
+        if m.get('morph_type') and not m.get('type_from_equals') and m['morph_type'] != h['type']:
+            types.append(m['morph_type'])
+            m = {k: v for k, v in m.items() if k != 'morph_type'}
+        kept.append(m)
+    if not types:
+        return out, ''
+    return kept, (f' The type {", ".join(qv(t) for t in types)} is not set: a person gave this word its '
+                  f'{"morphemes" if len(out) > 1 else "form"}. set_morpheme sets it.')
 
 
 def t_set_analysis(ws: Workspace, document: str, ref: str, morphemes: list, replace_typed: bool = False) -> str:
@@ -541,20 +581,30 @@ def word_analysis_op(ws: Workspace, doc: IgtDoc, ref: str, parsed: List[Dict[str
     r = str(ref or '').strip()
     w = _need(resolve_in(ws, doc, r), Word, r)
     refuse_shape_and_analysis(ws, w.id, r, analysing=True)
-    misfit = surface_misfit(w.surface, [m['form'] for m in parsed], ws.project.ignored_cfg)
+    parsed, wrong = with_pieces([(x.form, x.gaps) for x in w.morphemes if not x.virtual], parsed)
+    if wrong:
+        raise ToolError(f'{r} {qv(w.surface)}: {wrong}.', kind='invalid-argument')
+    misfit = surface_misfit(w.surface, said_forms(parsed), ws.project.ignored_cfg)
     if misfit:
         raise ToolError(f'{r} {qv(w.surface)}: {misfit}, too long for one word. Give the word\'s own morphemes: a '
                         'sentence or a run of words takes analyze_sentence.', kind='invalid-argument')
-    typed, forms = typed_whole(w), [m['form'] for m in parsed]
-    wrong = refuse_split_of_typed(ws, typed, forms)
+    if unsegmented(w):
+        parsed = in_own_spelling(w.surface, parsed)
+    made = kept_segmentation(w)
+    wrong = refuse_undoing(ws, made, parsed)
     if wrong and not replace_typed:
         raise ToolError(f'{r} {qv(w.surface)}: {wrong}.', kind='not-allowed')
-    own = None if wrong else typed
+    own = Kept() if wrong else made
     held = held_chain(w)
     out, note = keep_typed(own, held, stage_equals(
         [(x.form, x.equals_before) for x in w.morphemes if not x.virtual], parsed))
     changes = None if not own and plan_retypes(ws, {h['id'] for h in held}) else in_place(
         held, out, [m.get('equals') for m in parsed])
+    if changes is None and own:
+        # The morphemes are the same and a joint is not: "=" for "-".
+        if not replace_typed:
+            raise ToolError(f'{r} {qv(w.surface)}: {undoes(ws, own)}.', kind='not-allowed')
+        note = ''
     if changes is not None:
         s = doc.find(w.id)[0]
         refs = [f's{s.index}.w{w.index}.m{c["index"] + 1} {qv(held[c["index"]]["form"][:40])}' for c in changes]
@@ -570,7 +620,7 @@ def word_analysis_op(ws: Workspace, doc: IgtDoc, ref: str, parsed: List[Dict[str
                 if not m.virtual]
     had_values = sum(1 for m in w.morphemes for sp in m.fields.values() if sp.value != '')
     op, note = analysis_op(ws, f'{ws.doc_label(doc.id)} {r} {qv(w.surface)}', w.surface, w.id, w.text_id,
-                           w.begin, w.end, existing, segmentation(w) if existing else '', had_values, out, typed)
+                           w.begin, w.end, existing, chain_of(w.morphemes) if existing else [], had_values, out, made)
     return Staged([op], [], True, note)
 
 
@@ -722,8 +772,87 @@ def parse_analysis(ws: Workspace, morphemes: list) -> List[Dict[str, Any]]:
                 raise ToolError(f'"{f.name}" is a {f.scope} field, not a morpheme field; use set_field for it',
                                 kind='invalid-argument')
             fvals.append({'layer_id': f.layer_id, 'value': '' if val is None else unmark(str(val), f.name)})
-        out.append({'form': m['form'].strip(), 'morph_type': m.get('type') or None, 'fields': fvals,
+        form = m['form'].strip()
+        gaps = m.get('gaps')
+        if gaps and (not isinstance(gaps, list) or any(isinstance(g, bool) or not isinstance(g, int) or g < 0
+                                                       for g in gaps) or len(gaps) != separators_in(form)
+                     or '' in pieces_of_form(form, gaps)):
+            raise ToolError(f'{qv(form)}: gaps is one number for each "_" between two pieces of the form, how many pieces of other '
+                            'morphemes stand there ("ge_t" around "sag": [1]).', kind='invalid-argument')
+        out.append({'form': form, 'morph_type': m.get('type') or None, 'fields': fvals,
+                    **({'gaps': list(gaps)} if gaps else {}),
                     **({'equals': m['equals']} if isinstance(m.get('equals'), bool) else {})})
+    return out
+
+
+def said_forms(out: List[Dict[str, Any]]) -> List[str]:
+    """The pieces of the morphemes ``out`` in the order they are said."""
+    return [p['text'] for p in layout_pieces(out)]
+
+
+def with_pieces(stored, given: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """The morphemes ``given`` (:func:`parse_analysis`) with those spelled in
+    several pieces put together, and what is wrong with them, or None. The
+    typed spelling is the grid's: "ge_", "sag", "_t" are "ge_t" around "sag"
+    (``join_typed_pieces``), a "_" with no partner is a character of its form.
+    ``stored`` is the word's morphemes as ``(form, gap list)``.
+
+    The word's own forms given back are those morphemes as they are, a
+    "ge_t" in its pieces and an "x_" beside a "_y" two morphemes. Among other
+    forms, only a closing piece the word does not already hold as a form of
+    its own closes one, as a cell the grid's typing leaves alone joins
+    nothing. The pieces of a morpheme are given its one gloss: a piece left
+    without is fine, two different ones are refused. Every gap list is
+    measured anew from the order the pieces stand in, and the word's own
+    morphemes in the order it holds them keep the lists it stores."""
+    forms = [m['form'] for m in given]
+    if any(m.get('gaps') for m in given):
+        out = given
+    elif len(forms) == len(stored) and all(form_key(f) == form_key(s or '') for f, (s, _g) in zip(forms, stored)):
+        out = [{**m, 'gaps': g} if g else m for m, (_s, g) in zip(given, stored)]
+    elif not any('_' in f for f in forms):
+        return given, None
+    else:
+        whole = {form_key(s) for s, g in stored if g}
+        literal = {form_key(s or '') for s, g in stored if not g}
+        same = [tuple(sorted((fv['layer_id'], fv['value']) for fv in m['fields'] if fv['value'] != '')) for m in given]
+        made = join_typed_pieces(forms, typed=[i for i, f in enumerate(forms) if form_key(f) not in literal], same=same)
+        out = []
+        for m in made or [{'form': f, 'gaps': None, 'at': [i]} for i, f in enumerate(forms)]:
+            parts = [given[i] for i in m['at']]
+            if not m['gaps'] and form_key(m['form']) in whole:
+                return given, (f'{qv(m["form"])} is one morpheme in several pieces: give each piece where it is said, '
+                               f'as the word is typed now, {qv(_spelled(stored))}')
+            if any(p.get('equals') for p in parts[1:]):
+                return given, f'no "=" before a later piece of {qv(m["form"])}'
+            fields: Dict[str, str] = {}
+            for fv in (fv for p in parts for fv in p['fields']):
+                if fv['value'] and fields.get(fv['layer_id']) not in (None, '', fv['value']):
+                    return given, (f'the pieces of {qv(m["form"])} are one morpheme with one value, not '
+                                   f'{qv(fields[fv["layer_id"]])} and {qv(fv["value"])}')
+                fields[fv['layer_id']] = fields.get(fv['layer_id']) or fv['value']
+            out.append({**parts[0], 'form': m['form'], 'fields': [{'layer_id': k, 'value': v} for k, v in fields.items()],
+                        'morph_type': next((p['morph_type'] for p in parts if p.get('morph_type')), None),
+                        **({'gaps': m['gaps']} if m['gaps'] else {})})
+    order = _order_of([(m['form'], m.get('gaps')) for m in out])
+    if [g['key'] for g in order] != list(range(len(out))):
+        return given, 'the morphemes are not in the order of their first pieces'
+    if order == _order_of(stored) and all(form_key(m['form']) == form_key(s or '') for m, (s, _g) in zip(out, stored)):
+        return [{**m, 'gaps': g} if g else m for m, (_s, g) in zip(out, stored)], None
+    return [{**m, 'gaps': g['gaps']} if m.get('gaps') else m for m, g in zip(out, order)], None
+
+
+def _order_of(chain) -> List[Dict[str, Any]]:
+    """``gaps_of_display`` of the morphemes ``(form, gap list)`` as they are said."""
+    return gaps_of_display([p['morpheme'] for p in layout_pieces([{'form': f, 'gaps': g} for f, g in chain])])
+
+
+def in_own_spelling(surface: str, out: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """``out`` for a word nobody segmented: given back as one whole morpheme
+    in other letter case, it takes the word's own spelling, as accepting the
+    app's own suggestion does."""
+    if len(out) == 1 and not out[0].get('gaps') and form_key(out[0]['form']) == form_key(surface):
+        return [{**out[0], 'form': surface}]
     return out
 
 
@@ -748,7 +877,8 @@ def stage_equals(chain, out: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         befores.append(j > 0 and (stated if stated is not None else prefix in kept))
         prefix += m['form']
         staged.append(m)
-    types = clitic_types(['=' if b else '-' for b in befores[1:]], [m['form'] for m in staged])
+    types = clitic_types(['=' if b else '-' for b in befores[1:]], [m['form'] for m in staged],
+                         [m.get('gaps') for m in staged])
     for m, before, rule in zip(staged, befores, types):
         if before:
             m['equals_before'] = True
@@ -774,11 +904,11 @@ FITTED_TO = 'fitted_to'
 
 def held_chain(w: Word) -> List[Dict[str, Any]]:
     """Word ``w``'s stored morphemes as :func:`in_place` compares them: id,
-    form, a "=" before it, the type it goes by, its values and their spans
+    form, its gap list, a "=" before it, the type it goes by, its values and their spans
     by layer, the entry it is linked to, and whether it holds nothing of its
     own (:func:`holds_nothing`). A derived morpheme is stored nowhere, so it
     is not one."""
-    return [{'id': m.id, 'form': m.form, 'equals_before': m.equals_before, 'type': m.goes_by,
+    return [{'id': m.id, 'form': m.form, 'gaps': m.gaps, 'equals_before': m.equals_before, 'type': m.goes_by,
              'values': {sp.layer_id: sp.value for sp in m.fields.values()},
              'spans': {sp.layer_id: sp.id for sp in m.fields.values()},
              'link': m.link.item_id if m.link else None,
@@ -795,13 +925,14 @@ def in_place(held: List[Dict[str, Any]], staged: List[Dict[str, Any]],
     """THE rule of an analysis that keeps the word's morphemes (KM, after
     REV-L2-1), compared BY PLACE: the word's stored morphemes (``held``,
     :func:`held_chain`) are as many as the ones given (``staged``, as
-    :func:`stage_equals` leaves them), and each holds the same form by the
+    :func:`stage_equals` leaves them), and each holds the same form in the
+    same pieces by the
     app's own key (``fit.form_key``: a case-only difference is the same
     form, and the stored one is kept, REV-DAY-S-1),
     the same "=" before it, and the type given if one is. A joint the call
     states (``stated``, the ``equals`` each morpheme was given, None where
     none) is compared with the joint the word shows there, "=" before or
-    after a clitic too (``project.joiner``). Then the values
+    after a clitic too (``project.held_joints``). Then the values
     given that differ from what the morpheme holds, each ``{index (from 0),
     layer_id, span_id, old, value}`` (an empty value clears), and nothing
     else is written: no morpheme is deleted or made, a value or a link the
@@ -815,7 +946,10 @@ def in_place(held: List[Dict[str, Any]], staged: List[Dict[str, Any]],
     if not held or len(held) != len(staged) or (len(held) == 1 and held[0].get('bare')):
         return None
     out = []
+    marks = held_joints(held)
     for k, (h, m) in enumerate(zip(held, staged)):
+        if (h.get('gaps') or None) != (m.get('gaps') or None):
+            return None
         if h.get('bare'):
             if m['form']:
                 out.append({'index': k, 'form': m['form']})
@@ -823,7 +957,7 @@ def in_place(held: List[Dict[str, Any]], staged: List[Dict[str, Any]],
             return None
         said = stated[k] if stated else None
         if k and isinstance(said, bool):
-            if (joiner(held[k - 1]['type'], h['type'], h['equals_before']) == '=') != said:
+            if (marks[k] == '=') != said:
                 return None
         elif k and bool(h['equals_before']) != (m.get('equals_before') is True):
             return None
@@ -872,32 +1006,36 @@ def plan_retypes(ws: Workspace, morpheme_ids: set) -> bool:
 
 
 def analysis_op(ws: Workspace, head: str, surface: str, word_id: str, text_id: str, begin: int, end: int,
-                existing: List[Dict[str, Any]], current_seg: str, had_values: int, out: List[Dict[str, Any]],
-                typed: Optional[str] = None):
+                existing: List[Dict[str, Any]], current: List[Dict[str, Any]], had_values: int, out: List[Dict[str, Any]],
+                own: Kept = Kept()):
     """A set_analysis op with its label, and the allomorphy note if the forms
-    do not add up to the surface. ``typed`` is the whole form a person gave
-    the word (:func:`typed_whole`), which the label says is taken."""
-    joined = ''.join(m['form'] for m in out)
+    do not add up to the surface. ``current`` is the word's stored morphemes
+    (``project.chain_of``), empty when it has none. ``own`` is the segmentation a person made
+    (``targets.kept_segmentation``), which the label says is taken."""
+    joined = ''.join(said_forms(out))
     # Case and a hyphen the word itself has are no allomorphy (REV-LAS-7).
     word = trim_ignored_edges(surface, ws.project.ignored_cfg)
     if joined.replace(' ', '').lower() != word.replace(' ', '').replace('-', '').lower():
         note = f' (note: forms "{joined}" differ from the surface "{surface}"; that is allowed for allomorphy)'
     else:
         note = ''
-    types = [m.get('morph_type') for m in out]
-    befores = [m.get('equals_before') is True for m in out]
-    desc = join_morphemes(list(zip([m['form'] for m in out], types, befores)))
+    chain = [{**m, 'type': m.get('morph_type')} for m in out]
+    desc, was = join_said(chain), join_said(current, missing='?')
+    if was == desc and [c.get('gaps') for c in current] != [c.get('gaps') for c in chain]:
+        # Said alike, and a morpheme in several pieces on one side alone: the
+        # typed spelling tells the two apart.
+        desc, was = join_said(chain, spelled=True), join_said(current, spelled=True, missing='?')
     gloss_bits = []
     for f in ws.project.fields_by_scope('Morpheme'):
         vals = [next((fv['value'] for fv in m['fields'] if fv['layer_id'] == f.layer_id), '_') for m in out]
         if any(v not in ('', '_') for v in vals):
-            gloss_bits.append(f'{f.name} {join_morphemes(list(zip([v or "_" for v in vals], types, befores)))}')
+            gloss_bits.append(f'{f.name} {join_said(chain, [v or "_" for v in vals])}')
     op = {'kind': 'set_analysis', 'word_id': word_id, 'text_id': text_id, 'begin': begin, 'end': end,
           'morpheme_layer_id': ws.project.morpheme_layer_id, 'existing': existing, 'morphemes': out,
-          **labelled(head, (f'{current_seg} → ' if current_seg else '')
+          **labelled(head, (f'{was} → ' if was else '')
                      + desc + (', ' + ', '.join(gloss_bits) if gloss_bits else '')
                      + (f' (replaces {had_values} existing morpheme value{"s" if had_values != 1 else ""})'
-                        if had_values else '') + said_of_typed(typed, [m['form'] for m in out]))}
+                        if had_values else '') + said_of_kept(own, out))}
     return op, note
 
 
@@ -1364,6 +1502,8 @@ def edit_planned_morpheme(ws: Workspace, doc: IgtDoc, ref: str, place: _Place, *
         what, new = TYPE, morph_type or None
     else:
         return 0
+    if form is not None:
+        same_pieces(ref, place.morpheme['form'], place.morpheme.get('gaps'), form)
     if form is not None and form != place.morpheme['form']:
         # Before the analysis is staged again, which drops a link whose form
         # it no longer finds.
@@ -1377,6 +1517,28 @@ def edit_planned_morpheme(ws: Workspace, doc: IgtDoc, ref: str, place: _Place, *
                                   **(labelled(f'{ws.doc_label(doc.id)} s{si}.w{wi}.m{place.index} {qv(form)}',
                                               change) if change is not None else {})})
     return name_on_analysis(ws, place.analysis, k, what, new)
+
+
+def same_pieces(ref: str, form: str, gaps, new: str) -> None:
+    """Refuse a new form of a morpheme in several pieces that would have
+    more or fewer of them, or an empty one, as the grid and Bulk Edit do."""
+    if gaps and (separators_in(new) != separators_in(form) or '' in pieces_of_form(new, gaps)):
+        raise ToolError(f'{ref} is one morpheme in {len(gaps) + 1} pieces, {qv(form)}: give its whole form with as many '
+                        '"_". set_analysis changes its pieces.', kind='invalid-argument')
+
+
+def gaps_after_discard(w: Word, gone: List[str], reset_first: Optional[str]) -> List[Dict[str, Any]]:
+    """The gap list of each morpheme in several pieces that a discard on word
+    ``w`` leaves with another one: ``{id, gaps}``. The morphemes ``gone`` are
+    out of the word, and one reset to the bare word is in one piece."""
+    keys = []
+    for p in layout_pieces(chain_of(w.morphemes)):
+        mid = w.morphemes[p['morpheme']].id
+        if mid not in gone and not (mid == reset_first and mid in keys):
+            keys.append(mid)
+    now = {g['key']: g['gaps'] for g in gaps_of_display(keys)}
+    return [{'id': m.id, 'gaps': now[m.id]} for m in w.morphemes
+            if m.gaps and m.id in now and m.id != reset_first and now[m.id] != m.gaps]
 
 
 def left_for_analysis(n: int) -> str:
@@ -1871,6 +2033,7 @@ def t_discard_analysis(ws: Workspace, document: str, refs) -> str:
                 reset_first = survivors[0].id
             elif any(is_machine(m.metadata) for m in survivors):
                 kept = True
+        gaps = gaps_after_discard(w, morpheme_ids, reset_first)
         renumber = [{'id': m.id, 'precedence': i + 1} for i, m in enumerate(survivors) if m.index != i + 1]
         if not (link_ids or span_ids or morpheme_ids or reset_first):
             continue
@@ -1889,6 +2052,7 @@ def t_discard_analysis(ws: Workspace, document: str, refs) -> str:
         staged.append({'kind': 'discard_analysis', 'word_id': w.id, 'link_ids': link_ids, 'span_ids': span_ids,
                        'morpheme_ids': morpheme_ids, 'reset_first_id': reset_first, 'renumber': renumber,
                        **({'keep_types': keep_types} if keep_types else {}),
+                       **({'gaps': gaps} if gaps else {}),
                        **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)} {qv(w.surface)}', f'discard unverified {bits}')})
     # A value planned earlier on a span the discard deletes is taken out: the
     # discard, staged after it, is the last word, and the value's write would
@@ -1974,9 +2138,14 @@ def t_set_morpheme(ws: Workspace, document: str, ref: str, form: Optional[str] =
     word_ref_ = ref.rsplit('.', 1)[0]
     w = resolve(doc, word_ref_)
     refuse_shape_and_analysis(ws, w.id, word_ref_, analysing=True)
-    respells = new is not None and new != m.form and typed_whole(w) is not None
+    if new is not None:
+        same_pieces(ref, m.form, m.gaps, new)
+    in_pieces = bool(m.gaps and persons_form(m.metadata))
+    respells = new is not None and new != m.form and (in_pieces or typed_whole(w) is not None)
     if respells and not asked_to_replace(ws, replace_typed):
-        raise ToolError(f'{ref} (in {qv(w.surface)}): a person gave this word the whole form {qv(m.form)}'
+        raise ToolError(f'{ref} (in {qv(w.surface)}): a person '
+                        + (f'made this the morpheme {qv(m.form)} in several pieces' if in_pieces else
+                           f'gave this word the whole form {qv(m.form)}')
                         + (', and a job never respells it. Leave the form as it is.' if ws.UNATTENDED else
                            '. Only when the user asks to respell it, replace_typed: true.'), kind='not-allowed')
     staged: List[Dict[str, Any]] = []
@@ -1986,7 +2155,7 @@ def t_set_morpheme(ws: Workspace, document: str, ref: str, form: Optional[str] =
         # respelling carried into the forms.
         op = {**morpheme_form_op(ws, doc, word_ref_, w, m, new), 'restamp': True}
         if respells:
-            op['label'] += RESPELLS_TYPED
+            op['label'] += RESPELLS_PIECES if in_pieces else RESPELLS_TYPED
         if new != m.form:
             staged.append(op)
         else:
@@ -2002,7 +2171,7 @@ def t_set_morpheme(ws: Workspace, document: str, ref: str, form: Optional[str] =
             # it, and clearing any other type keeps the "=", which then types
             # this morpheme unless its entry has a type.
             k = next(i for i, x in enumerate(w.morphemes) if x.id == m.id)
-            changes = choose_type([{'morph_type': x.morph_type,
+            changes = choose_type([{'morph_type': x.morph_type, 'form': x.form, 'gaps': x.gaps,
                                     'entry_type': None if unlinking and x.id == m.id else x.entry_type,
                                     'type_from_equals': (x.metadata or {}).get('morphTypeFromEquals'),
                                     'equals_before': x.equals_before} for x in w.morphemes], k, None)
