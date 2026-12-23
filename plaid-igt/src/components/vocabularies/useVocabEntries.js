@@ -100,8 +100,10 @@ export function useVocabEntries({
       return fetched;
     } catch (err) {
       if (inTurn) throw err;
-      setError(t('Failed to load entries'));
       console.error('Error fetching vocabulary items:', err);
+      // A refresh that failed leaves the entries and the open form as they are.
+      if (quiet) notifyError(err, t('Failed to load entries'));
+      else setError(t('Failed to load entries'));
       return null;
     } finally {
       if (!quiet) setLoading(false);

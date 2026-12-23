@@ -781,6 +781,25 @@ describe('Bulk Add and Replace', () => {
     ]);
   });
 
+  // r2#3: the whole screen gave way to the error, with what was typed.
+  it('keeps the entries on screen when the read after an import fails, and says so', async () => {
+    const { client } = stub([{ id: 'a', form: 'uno', metadata: {} }]);
+    const view = await mount(client, '/vocabularies/v1?item=a');
+    await view.step(() => setValue(glossInput(), 'typed'));
+    client.vocabLayers.get = async () => {
+      throw new Error('down');
+    };
+    feedback.notifyError.mockClear();
+    await view.step(() => subject.current.onApplied());
+    expect(glossInput().value).toBe('typed');
+    expect(listed()).toEqual(['uno']);
+    expect(feedback.notifyError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'down' }),
+      'Failed to load entries',
+    );
+    await view.unmount();
+  });
+
   it('sends a Replace behind a save still on its way', async () => {
     const { calls, held, view } = await saving();
     await replaceEdit(view);
