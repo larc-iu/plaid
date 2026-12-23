@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { t } from '@ui/lib/i18n.js';
+import { Explained } from './Explained.jsx';
 
 /** Says a part of a note is machine-made and unchecked, with the button that
  * accepts it as it is. */
@@ -9,7 +10,11 @@ export const MachineMark = ({ onAccept }) => (
     className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs"
     data-machine-made
   >
-    <span className="plaid-prov--machine">{t('Machine-made')}</span>
+    <Explained by={t('Written by the assistant, not accepted yet')}>
+      <span tabIndex={0} className="plaid-prov--machine rounded-sm">
+        {t('Machine-made')}
+      </span>
+    </Explained>
     <Button
       variant="ghost"
       size="icon"

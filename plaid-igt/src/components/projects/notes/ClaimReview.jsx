@@ -2,6 +2,7 @@ import { Check } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { fullDate } from '@ui/lib/formatTime.js';
 import { t } from '@ui/lib/i18n.js';
+import { Explained } from './Explained.jsx';
 
 const CHANGE = {
   claim: () => t('Claim edited'),
@@ -19,20 +20,28 @@ const CHANGE = {
 /** The Mark as checked button of a claim, or the date it was checked. */
 export const ReviewState = ({ claim, review, onCheck }) =>
   review.state !== 'checked' ? (
-    <Button
-      variant="outline"
-      size="sm"
-      className="h-7"
-      disabled={!claim.claim.trim()}
-      onClick={onCheck}
-    >
-      {t('Mark as checked')}
-    </Button>
+    <Explained by={t('Records today’s date. Later edits to the claim or its searches are listed.')}>
+      <Button
+        variant="outline"
+        size="sm"
+        className="h-7"
+        disabled={!claim.claim.trim()}
+        onClick={onCheck}
+      >
+        {t('Mark as checked')}
+      </Button>
+    </Explained>
   ) : (
-    <span className="flex items-center gap-1 px-1 text-xs text-muted-foreground" data-checked>
-      <Check className="h-3.5 w-3.5" />
-      {t('Checked {date}', { date: fullDate(claim.checked.at) })}
-    </span>
+    <Explained by={t('Claim and searches not edited since')}>
+      <span
+        tabIndex={0}
+        className="flex items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground"
+        data-checked
+      >
+        <Check className="h-3.5 w-3.5" />
+        {t('Checked {date}', { date: fullDate(claim.checked.at) })}
+      </span>
+    </Explained>
   );
 
 /** What has changed since a claim was checked, one line each. */
@@ -40,7 +49,7 @@ export const ReviewChanges = ({ claim, review }) =>
   review.state === 'changed' && (
     <div className="rounded-md bg-muted px-3 py-2 text-sm" data-changed>
       <p className="font-medium">
-        {t('Changed since checked {date}', { date: fullDate(claim.checked.at) })}
+        {t('Edited since checked {date}', { date: fullDate(claim.checked.at) })}
       </p>
       <ul className="text-muted-foreground">
         {review.changes.map((change) => (
