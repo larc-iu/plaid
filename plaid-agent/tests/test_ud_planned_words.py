@@ -50,3 +50,22 @@ def test_a_split_and_a_value_on_a_stored_word_are_planned_together():
     run(ws, SPLIT[0], **SPLIT[1])
     assert 'Planned' in run(ws, 'set_field', refs=['s1.w4'], field='upos', value='PROPN')
     assert len(ws.ops) == 2
+
+
+@pytest.mark.parametrize('first', [('set_words', {'ref': 's1.w4', 'forms': ['ma', 'r']}), SPLIT,
+                                   ('set_words', {'ref': 's1.w4', 'forms': ['mare']})])
+def test_asking_for_the_stored_words_takes_the_planned_reshape_back(first):
+    ws = _ws()
+    assert 'Planned' in run(ws, first[0], **first[1])
+    out = run(ws, 'set_words', ref='s1.w4', forms=['mar'])
+    assert out == 'Took back what this plan does to "mar" in s1: it stays "mar".', out
+    assert ws.ops == []
+    assert run(ws, 'set_words', ref='s1.w4', forms=['mar']).startswith('Error: Nothing to change')
+
+
+def test_a_second_respelling_leaves_no_form_of_the_first():
+    ws = _ws()
+    run(ws, 'set_words', ref='s1.w2-3', forms=['à', 'él'])
+    out = run(ws, 'set_words', ref='s1.w2-3', forms=['à', 'el'])
+    assert '"à" + "el"' in out, out
+    assert [(op['token_id'], op['value']) for op in ws.ops] == [('uw-2a', 'à')]
