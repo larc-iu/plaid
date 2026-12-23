@@ -42,6 +42,19 @@ export function mainStrategy(grs) {
   };
 }
 
+/** Throws where a strategy names a rule or strategy that is not there. */
+export function checkStrats(grs) {
+  const known = new Set([...grs.rules, ...grs.strats].map((x) => x.name));
+  const check = (expr) => {
+    if (expr.op === 'rule' && !known.has(expr.name)) throw unknownRule(expr.name);
+    (expr.args || []).forEach(check);
+  };
+  grs.strats.forEach((s) => check(s.expr));
+}
+
+const unknownRule = (name) =>
+  new GrewRuntimeError(t("Unknown rule or strategy ''{name}''.", { name }));
+
 // Returns { graph, applications } — the rewritten copy and one entry per rule
 // application ({ rule, nodes }) — or throws a GrewRuntimeError / GrewUnsupportedError.
 export function rewriteSentence(grs, graph, { maxApplications = MAX_APPLICATIONS } = {}) {
@@ -74,7 +87,7 @@ export function rewriteSentence(grs, graph, { maxApplications = MAX_APPLICATIONS
         const rule = rules.get(expr.name);
         if (rule) return applyRule(rule, g);
         if (strats.has(expr.name)) return run(strats.get(expr.name), g, depth + 1);
-        throw new GrewRuntimeError(t("Unknown rule or strategy ''{name}''.", { name: expr.name }));
+        throw unknownRule(expr.name);
       }
       case 'Empty':
         return g;

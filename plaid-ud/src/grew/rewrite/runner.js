@@ -14,7 +14,7 @@ import { metadataOps, uuidv7, MAX_BATCH_OPS } from '@larc-iu/plaid-client';
 import { ConlluDocument } from '../../domain/ConlluDocument.js';
 import { GrewRuntimeError, GrewUnsupportedError } from '../errors.js';
 import { graphFromSentence } from './graph.js';
-import { rewriteSentence } from './engine.js';
+import { checkStrats, rewriteSentence } from './engine.js';
 import { discoveryQueries } from './discovery.js';
 import { diffGraphs } from './diff.js';
 import { checkRule } from './match.js';
@@ -78,6 +78,7 @@ export async function planRewrite(client, { project, user, layerInfo, grs }, onP
   const validators = makeValidators(layerInfo);
   grs.rules.forEach(checkRule);
   grs.rules.forEach(checkCommands);
+  checkStrats(grs);
   let docIds = await findDocs(client, grs, layerInfo, projectId);
   if (docIds === null) {
     const all = await client.projects.listDocuments(projectId);

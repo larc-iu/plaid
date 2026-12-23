@@ -4,7 +4,8 @@ import { ConlluDocument } from '../src/domain/ConlluDocument.js';
 import { rawDocFromConllu } from './helpers/rawDoc.js';
 import { parseGrs } from '../src/grew/parser.js';
 import { graphFromSentence, liveNodes } from '../src/grew/rewrite/graph.js';
-import { rewriteSentence, mainStrategy } from '../src/grew/rewrite/engine.js';
+import { rewriteSentence, mainStrategy, checkStrats } from '../src/grew/rewrite/engine.js';
+import { checkRule } from '../src/grew/rewrite/match.js';
 import { checkCommands } from '../src/grew/rewrite/commands.js';
 import { GrewRuntimeError, GrewUnsupportedError } from '../src/grew/errors.js';
 
@@ -314,6 +315,16 @@ test('strategies: default Onf(Alt), main strat, Seq, Alt, Try, Empty, Iter', () 
         ),
       /'s' matched but changed nothing/,
     );
+  });
+
+  // ud-grew-rewrite-r5#3
+  test('a strategy that names no rule is refused before any sentence is read', () => {
+    const grs = (strat) =>
+      parseGrs(
+        `rule a { pattern { X [upos=XX] } commands { X.upos = D } } strat s { a } strat main { ${strat} }`,
+      );
+    assert.throws(() => checkStrats(grs('Seq(a, Onf(b))')), /Unknown rule or strategy 'b'/);
+    checkStrats(grs('Seq(a, Onf(s))'));
   });
 });
 
