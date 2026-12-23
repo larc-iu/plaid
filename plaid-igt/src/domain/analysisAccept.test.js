@@ -185,6 +185,54 @@ describe('what the word already holds', () => {
   });
 });
 
+describe('a whole form a person typed', () => {
+  const analysis = {
+    word: { vocabItemId: null, fields: {} },
+    morphemes: [{ form: 'dogs', morphType: 'stem', vocabItemId: null, fields: { Gloss: 'DOG' } }],
+  };
+  const typed = async () => {
+    const client = makeFakeClient();
+    const doc = makeIgtDoc({
+      raw: buildRawDoc({
+        body: 'dogs cat',
+        words: [{ id: 'w-1', begin: 0, end: 4 }],
+        morphemes: [],
+      }),
+      project: { id: 'proj-1', vocabs: [{ id: 'v1' }], config: { plaid: {} } },
+      vocabularies: VOCABS(),
+      client,
+    });
+    await doc.updateMorphemeForm('virtual:w-1', 'dogs');
+    return { doc, client };
+  };
+  const morphemes = (doc) => doc.sentences[0].tokens[0].morphemes;
+
+  it('stays as typed and a person’s when a suggestion is accepted over it', async () => {
+    const { doc } = await typed();
+    await doc.adoptWordAnalysis('w-1', analysis, doc.adoptStamp(ANALYSIS_COPY_SOURCE, {}));
+    const [m] = morphemes(doc);
+    expect(m.metadata).toEqual({ form: 'dogs', morphType: 'stem' });
+    expect(m.annotations.Gloss.value).toBe('DOG');
+  });
+
+  it('gets only its empty gloss from Accept suggestions, and no split', async () => {
+    const { doc } = await typed();
+    const rule = { source: ANALYSIS_COPY_SOURCE, detail: {}, ref: 'builtin:analysis-copy' };
+    const accept = (a) =>
+      doc.acceptSuggestions({
+        analyses: [{ wordTokenId: 'w-1', analysis: a }],
+        analysisRule: rule,
+        linkRule: rule,
+      });
+    await accept(DOGS);
+    expect(morphemes(doc).map((m) => m.metadata)).toEqual([{ form: 'dogs' }]);
+    await accept(analysis);
+    const [m] = morphemes(doc);
+    expect(m.metadata).toEqual({ form: 'dogs' });
+    expect(m.annotations.Gloss).toMatchObject({ value: 'DOG', metadata: { prov: 'inferred' } });
+  });
+});
+
 describe('a pick from a cell the person emptied', () => {
   it('takes the stored value out in the batch that links the entry', async () => {
     const raw = buildRawDoc({

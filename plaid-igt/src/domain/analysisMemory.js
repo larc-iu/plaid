@@ -78,17 +78,25 @@ export function isUnanalyzedWord(token, ignoredCfg = null) {
   return true;
 }
 
-// Whether an unanalyzed word can take `analysis`. A word whose morpheme stores
-// a form of its own (typed by a person, or brought by an import that split the
-// word) was left whole on purpose, so it takes only an analysis that is one
-// morpheme of that very form.
-export function takesAnalysis(token, analysis, ignoredCfg = null) {
-  if (!isUnanalyzedWord(token, ignoredCfg)) return false;
-  const own = token.morphemes[0].metadata?.form;
+// The form a person gave a morpheme, or null: one it stores whose provenance
+// is no unverified machine's (Luke's ruling, 2026-12-23). No suggestion splits
+// or respells it. An untouched word's morpheme stores none.
+export const personsForm = (metadata) =>
+  metadata?.form && provState(metadata) !== PROV_STATES.MACHINE ? metadata.form : null;
+
+// `analysis` as an unanalyzed word can take it, or null. A word whose whole
+// form a person typed takes only an analysis in one piece spelled the same.
+export function analysisFor(token, analysis, ignoredCfg = null) {
+  if (!isUnanalyzedWord(token, ignoredCfg)) return null;
+  const own = personsForm(token.morphemes[0].metadata);
   const slots = analysis?.morphemes || [];
-  if (!own || !slots.length) return true;
-  return slots.length === 1 && (slots[0].form == null || slots[0].form === own);
+  if (!own || !slots.length) return analysis;
+  if (slots.length > 1) return null;
+  return slots[0].form == null || slots[0].form === own ? analysis : null;
 }
+
+export const takesAnalysis = (token, analysis, ignoredCfg = null) =>
+  analysisFor(token, analysis, ignoredCfg) != null;
 
 // Extract a copyable analysis from a derived word token, or null when the
 // word has nothing to copy or only pure-machine-unverified content.

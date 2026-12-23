@@ -366,6 +366,21 @@ describe('a form the word stores of its own', () => {
     expect(suggestedAnalysis(typed, table(glossed('dogs')))).not.toBe(null);
   });
 
+  const typedAs = (form, metadata = {}) =>
+    word({
+      content: form,
+      morphemes: [{ ...morph({ content: form }), metadata: { form, ...metadata } }],
+    });
+
+  it('is a person’s unless its provenance is an unverified machine’s', () => {
+    const split = table(
+      word({ content: 'dogs', morphemes: [morph({ form: 'dog' }), morph({ form: 's' })] }),
+    );
+    expect(suggestedAnalysis(typedAs('dogs', MACHINE), split)).not.toBe(null);
+    for (const prov of [{}, VERIFIED, { prov: 'contributed', provSource: 'user:b' }])
+      expect(suggestedAnalysis(typedAs('dogs', prov), split)).toBe(null);
+  });
+
   it('a sentence-initial İ word follows its lowercase word', () => {
     expect(suggestedAnalysis(word({ content: 'İki' }), table(glossed('iki')))).not.toBe(null);
     expect(matchSpellings(['İki'])).toEqual(['İki', 'iki']);

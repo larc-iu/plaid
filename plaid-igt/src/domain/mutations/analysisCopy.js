@@ -14,6 +14,7 @@
 
 import {
   applyMetadataOps,
+  isMachine,
   stampInferred,
   mergeMetadata,
   metadataOps,
@@ -23,7 +24,7 @@ import {
   createdIds,
 } from '@larc-iu/plaid-client';
 import { pendingId, settledId } from '@ui/domain/pendingIds.js';
-import { takesAnalysis, extractAnalysis, analysisSignature } from '../analysisMemory.js';
+import { analysisFor, personsForm, extractAnalysis, analysisSignature } from '../analysisMemory.js';
 import { isVirtualMorphemeId } from '../virtualMorpheme.js';
 import { shownWordLink } from '../wordLink.js';
 import { EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY } from './equalsRule.js';
@@ -443,9 +444,9 @@ export const analysisCopyMutations = {
     const todo = [];
     for (const p of proposals || []) {
       const token = this.tokenLookup.get(p.wordTokenId);
-      if (!token || !takesAnalysis(token, p.analysis)) continue;
-      if (!(token.morphemes?.length === 1)) continue;
-      todo.push({ ...p, token, m0: token.morphemes[0] });
+      const analysis = token && p.analysis ? analysisFor(token, p.analysis) : null;
+      if (!analysis || !(token.morphemes?.length === 1)) continue;
+      todo.push({ ...p, analysis, token, m0: token.morphemes[0] });
     }
     return todo;
   },
@@ -566,9 +567,15 @@ export const analysisCopyMutations = {
         // An emptied form stands for the word's own, and is written back as it.
         const own = p.m0.metadata?.form ?? token.content;
         if (s0.form != null && s0.form !== own) patch.form = s0.form;
-        if (s0.morphType != null) patch.morphType = s0.morphType;
-        Object.assign(patch, equalsWritten(s0));
-        const merged = { ...patch, ...stampForm(s0.form) };
+        // A form a person typed keeps its own provenance, which covers the
+        // type too: a machine's copy leaves the type out, since its mark would
+        // let the next machine respell the form.
+        const typed = !!personsForm(p.m0.metadata);
+        if (!typed || !isMachine(stamp)) {
+          if (s0.morphType != null) patch.morphType = s0.morphType;
+          Object.assign(patch, equalsWritten(s0));
+        }
+        const merged = typed ? patch : { ...patch, ...stampForm(s0.form) };
         if (Object.keys(merged).length && (Object.keys(patch).length || slots.length > 1)) {
           if (word.create) word.create.metadata = { ...word.create.metadata, ...merged };
           else word.patch = merged;
