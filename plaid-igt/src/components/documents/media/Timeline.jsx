@@ -365,8 +365,9 @@ const SegmentBlock = React.memo(function SegmentBlock({
   const colors = segmentColors(speaker, speakers, isBeingResized);
   const labelled = displayWidth >= LABEL_MIN_PX;
   // Its words wear the transcript row's mark, the Analyze grid's
-  // (segmentMark.js). The box keeps its speaker's colour.
-  const mark = segmentMark(metadata, text, { threshold, contributor });
+  // (segmentMark.js), with no key in its tooltip: the accept key is the row's.
+  // The box keeps its speaker's colour.
+  const mark = segmentMark(metadata, text, { threshold, contributor, readOnly: true });
 
   return (
     <div

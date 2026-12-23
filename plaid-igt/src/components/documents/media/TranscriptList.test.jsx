@@ -3,7 +3,7 @@ import { renderComponent, all, texts } from '@ui/test/renderComponent.jsx';
 import { DocumentProvider } from '../contexts/DocumentContext.jsx';
 import { TranscriptList } from './TranscriptList.jsx';
 import { pendingId, recordSettled } from '@ui/domain/pendingIds.js';
-import { applyTextOps, gapsToOps } from '@larc-iu/plaid-client';
+import { applyTextOps, gapsToOps, writerPolicy } from '@larc-iu/plaid-client';
 import { settle } from '@/domain/test-helpers.js';
 import { createPlaybackClock } from './playbackClock.js';
 
@@ -23,6 +23,7 @@ function makeDoc({ body, tokens }) {
     body,
     isSaving: false,
     alignmentTokens: tokens,
+    reviewable: (metadata) => writerPolicy(null).reviewable(metadata),
     knownSpeakers: ['Ana'],
     subscribe: (fn) => {
       listeners.add(fn);
@@ -1109,7 +1110,7 @@ describe('TranscriptList', () => {
 
   // The Analyze grid's marks on the words (segmentMark.js): violet dashed for
   // a machine's unchecked segment, heavier under the confidence threshold,
-  // and plain once checked. The tooltip is the grid's, naming no key.
+  // and plain once checked. The tooltip is the grid's, naming the accept key.
   it("a machine-made segment's words wear the Analyze grid's marks", async () => {
     const tokens = [
       { id: 'm', begin: 0, end: 3, metadata: { timeBegin: 0, timeEnd: 1, prov: 'inferred' } },
@@ -1132,11 +1133,15 @@ describe('TranscriptList', () => {
     const [m, d, c, h] = rowTextareas(r.container);
     expect([...m.classList]).toContain('plaid-prov--machine');
     expect([...m.classList]).not.toContain('plaid-prov--doubtful');
-    expect(m.title).toBe('the: machine-made, unverified');
+    expect(m.title).toBe(
+      'the: machine-made, unverified. Edit to fix, Ctrl+Enter to accept it as is',
+    );
     expect([...d.classList]).toEqual(
       expect.arrayContaining(['plaid-prov--machine', 'plaid-prov--doubtful']),
     );
-    expect(d.title).toBe('cat: machine-made, unverified, 30% confident');
+    expect(d.title).toBe(
+      'cat: machine-made, unverified, 30% confident. Edit to fix, Ctrl+Enter to accept it as is',
+    );
     for (const plain of [c, h]) {
       expect(plain.className).not.toMatch(/plaid-prov/);
       expect(plain.title).toBe('');

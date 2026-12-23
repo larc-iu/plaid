@@ -385,6 +385,8 @@ A machine-made segment's text is in violet italic, with the heavier underline wh
 A contributor's segment is in amber italic.
 A segment you made, changed or confirmed is plain, and unlike a value in the grid, a confirmed segment keeps no underline.
 Rewriting a segment's text makes it yours, and trimming it or changing its speaker confirms it.
+When the text is right as it stands, **Ctrl/Cmd+Enter** in the row accepts it and moves to the next row, and the check mark at the end of the row accepts it too.
+On a row with nothing to accept, the key does nothing.
 
 With a service that can transcribe proposals, **Detect speech** can be ticked beside **Transcribe**.
 It starts ticked when the document has no segments and no proposals yet, since such a service may write text into silence when it hears the whole recording.
@@ -3210,6 +3212,8 @@ The arrow button beside a sentence's number merges it with the previous one.
 | **Alt+↑** / **Alt+↓** | Move to the row above or below, from anywhere in the row. Outside a row, go into the row before or after the selected one, or before or after playback.
 
 | **Enter** / **Esc** (transcript row) | Save the row and move to the next, or put the row back the way it was.
+
+| **Ctrl/Cmd+Enter** (transcript row) | Accept a marked text as it is and move to the next row. The check mark on the row does the same without moving. In a row you have typed in, save it as **Enter** does.
 
 | **↑** / **↓** (transcript row) | Move to the row above or below, from the start or end of the text.
 

@@ -2231,6 +2231,31 @@ describe('document-level + alignment mutations (tabs now depend on these)', () =
     });
   });
 
+  it('confirmAlignment accepts a marked segment as it is, and leaves any other alone', async () => {
+    const machine = { prov: 'inferred', provSource: 'service:asr' };
+    const seg = (id, begin, end, metadata) => ({ id, text: 'text-1', begin, end, metadata });
+    const raw = buildRawDoc({
+      alignmentTokens: [
+        seg('a-1', 0, 3, { timeBegin: 0, timeEnd: 1, ...machine }),
+        seg('a-2', 4, 7, { timeBegin: 1, timeEnd: 2 }),
+      ],
+    });
+    const doc = makeDoc({ raw });
+    const saving = doc.confirmAlignment('a-1');
+    // Shown before the server answers.
+    const confirmed = { timeBegin: 0, timeEnd: 1, ...machine, provConfirmed: true };
+    expect(doc.alignmentTokens[0].metadata).toEqual(confirmed);
+    expect(await saving).toBe(true);
+    // A person's, one accepted already and one that is gone write nothing.
+    for (const id of ['a-2', 'a-1', 'a-9']) expect(await doc.confirmAlignment(id)).toBe(true);
+    const sent = doc.client.calls.filter((c) => c.kind === 'tokens.patchMetadata');
+    expect(sent.map((c) => c.args)).toEqual([
+      ['a-1', [{ op: 'set', path: ['provConfirmed'], value: true }]],
+    ]);
+    const begun = doc.client.calls.filter((c) => c.kind === 'beginOperation').map((c) => c.args);
+    expect(begun).toEqual([['Accept segment', { kind: 'review' }]]);
+  });
+
   it('uploadMedia hands the progress callback to the client', async () => {
     const doc = makeDoc();
     const onProgress = () => {};

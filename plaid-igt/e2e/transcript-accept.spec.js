@@ -1,0 +1,97 @@
+import { ROLES, stampInferred } from '@larc-iu/plaid-client';
+import { test, expect, seedAuth } from './fixtures.js';
+import { roleOf } from './fixtureProject.js';
+import { mediaProject, openMedia } from './mediaFixture.js';
+
+// A transcriber service's segments that are right as they stand: one accepted
+// with the grid's accept key, one with the check on its row. The marks go,
+// stay gone after a reload, and History titles each accept.
+//
+// PLAID_E2E_SCREENS, when set, is a directory the rows are saved to.
+
+const SHOTS = process.env.PLAID_E2E_SCREENS;
+const MACHINE = /plaid-prov--machine/;
+
+let made;
+const segments = async () => {
+  const raw = await made.client.documents.get(made.documentId, true);
+  const tl = raw.textLayers.find((l) => roleOf(l) === ROLES.BASELINE);
+  const layer = tl.tokenLayers.find((l) => roleOf(l) === ROLES.TIME_ALIGNMENT);
+  return layer.tokens.slice().sort((a, b) => a.begin - b.begin);
+};
+
+test.beforeAll(async () => {
+  made = await mediaProject({
+    name: 'transcript accept',
+    body: 'uno dos\ntres cuatro\ncinco seis\nsiete ocho',
+    segments: [
+      { text: 'uno dos', b: 0, e: 2 },
+      { text: 'tres cuatro', b: 2, e: 4 },
+      { text: 'cinco seis', b: 4, e: 6 },
+      { text: 'siete ocho', b: 6, e: 8 },
+    ],
+    seconds: 10,
+  });
+  // The first three are a service's, the last a person's.
+  for (const token of (await segments()).slice(0, 3)) {
+    await made.client.tokens.setMetadata(token.id, {
+      ...token.metadata,
+      ...stampInferred('service:test-asr'),
+    });
+  }
+});
+test.afterAll(async () => {
+  if (made) await made.client.projects.delete(made.projectId).catch(() => {});
+});
+
+test('a machine segment is accepted as it is, by the key and by the check', async ({ page }) => {
+  await seedAuth(page);
+  await openMedia(page, made.projectId, made.documentId);
+  const text = (n) => page.getByLabel(`Segment ${n} text`);
+  const row = (n) => page.locator('[data-segment-id]').nth(n - 1);
+  const accept = (n) => row(n).getByRole('button', { name: 'Accept', exact: true });
+  const shot = async (name) => {
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` });
+  };
+  await expect(text(1)).toHaveClass(MACHINE);
+  await expect(accept(3)).toBeVisible();
+  await expect(accept(4)).toHaveCount(0);
+  await text(1).click();
+  await shot('accept-before');
+
+  // By the key: the mark goes and the caret is in the next row.
+  await page.keyboard.press('Control+Enter');
+  await expect(text(1)).not.toHaveClass(MACHINE);
+  await expect(accept(1)).toHaveCount(0);
+  await expect(text(2)).toBeFocused();
+
+  // By the check: the caret stays where it was.
+  await accept(3).click();
+  await expect(text(3)).not.toHaveClass(MACHINE);
+  await expect(text(2)).toBeFocused();
+  await expect(text(2)).toHaveClass(MACHINE);
+  await shot('accept-after');
+
+  await expect
+    .poll(async () => (await segments()).map((s) => s.metadata.provConfirmed ?? null))
+    .toEqual([true, null, true, null]);
+  expect((await segments())[0].metadata).toMatchObject({
+    prov: 'inferred',
+    provSource: 'service:test-asr',
+    timeBegin: 0,
+    timeEnd: 2,
+  });
+
+  await page.goto('about:blank');
+  await openMedia(page, made.projectId, made.documentId);
+  await expect(text(2)).toHaveClass(MACHINE);
+  await expect(text(1)).not.toHaveClass(MACHINE);
+  await expect(text(3)).not.toHaveClass(MACHINE);
+
+  await page.getByRole('button', { name: 'History', exact: true }).click();
+  await expect(page.getByText('Accept segment')).toHaveCount(2);
+  await page.getByText('Accept segment').first().click();
+  await expect(page.getByText(/This is the document as of/)).toBeVisible({ timeout: 15000 });
+  await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Changes' }).click();
+  await shot('accept-history');
+});

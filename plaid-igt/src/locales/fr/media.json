@@ -238,6 +238,7 @@
   "{keys} or a click on a time to edit it": "{keys} ou un clic sur un temps pour le modifier",
   "{keys} play / pause the segment or the selected stretch": "{keys} lecture / pause du segment ou de la portion sélectionnée",
   "{keys} play / pause, outside a text box": "{keys} lecture / pause, hors d’une zone de texte",
+  "{keys} to accept a marked text as it is and move to the next row": "{keys} pour accepter tel quel un texte marqué et passer à la ligne suivante",
   "{keys} to delete it": "{keys} pour le supprimer",
   "{keys} to merge it with the next": "{keys} pour le fusionner avec le suivant",
   "{keys} to split the segment at playback and its text at the caret": "{keys} pour couper le segment à la lecture et son texte au curseur",

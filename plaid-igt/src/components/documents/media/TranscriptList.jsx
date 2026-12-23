@@ -11,7 +11,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { Pause, Play, Trash2, X } from 'lucide-react';
+import { Check, Pause, Play, Trash2, X } from 'lucide-react';
 import { cpLength, cpSlice, cpSlicer } from '@larc-iu/plaid-client';
 import { Button } from '@ui/components/ui/button';
 import { Popover, PopoverAnchor, PopoverContent } from '@ui/components/ui/popover';
@@ -460,6 +460,7 @@ const SegmentRow = memo(function SegmentRow({
   onFocusRow,
   onCommit,
   onCommitTime,
+  onAccept,
   onAdvance,
   onStep,
   onDelete,
@@ -475,6 +476,7 @@ const SegmentRow = memo(function SegmentRow({
   cellKey,
   threshold,
   contributor,
+  reviewable,
 }) {
   // The row has its segment's id and metadata, never the segment itself, whose
   // offsets a text edit before it would make stale.
@@ -669,6 +671,21 @@ const SegmentRow = memo(function SegmentRow({
     onStep(segmentId, 1, rowBegin, null, 'back');
   };
 
+  // Accept the marked text as it stands. A row typed into is saved instead,
+  // as Enter saves it, which settles its mark: the text is the person's then.
+  // Answers whether the row is done with.
+  const accept = async () => {
+    const changed = draftRef.current.trim() !== text || speakerRef.current.trim() !== storedSpeaker;
+    if (changed) return commit();
+    return reviewable ? onAccept(segmentId) : false;
+  };
+  // By the key, focus then goes on to the next row, as the grid's accept goes
+  // on to the next word. With nothing to accept it stays, so a move never
+  // reads as an accept that did not happen.
+  const acceptByKey = async () => {
+    if (await accept()) onStep(segmentId, 1, rowBegin);
+  };
+
   // Split at playback, the text cut between the words at the caret (taken
   // before the save, which may trim the text), or merge with the next row.
   // The row is saved first, so what is split is what it shows.
@@ -704,6 +721,9 @@ const SegmentRow = memo(function SegmentRow({
     } else if (keys.is('media.deleteRow', e)) {
       e.preventDefault();
       removeByKey();
+    } else if (keys.is('media.accept', e)) {
+      e.preventDefault();
+      acceptByKey();
     } else if (isEnter(e)) {
       e.preventDefault();
       // Enter on a row whose edit lost, with nothing typed since, sends that
@@ -739,6 +759,9 @@ const SegmentRow = memo(function SegmentRow({
     } else if (keys.is('media.deleteRow', e)) {
       e.preventDefault();
       removeByKey();
+    } else if (keys.is('media.accept', e)) {
+      e.preventDefault();
+      acceptByKey();
     } else if (isEnter(e)) {
       e.preventDefault();
       if (await commit()) textRef.current?.focus({ preventScroll: true });
@@ -756,8 +779,9 @@ const SegmentRow = memo(function SegmentRow({
   // A segment somebody else made and nobody has checked: a transcriber
   // service's (machine) or a contributor's. Its words wear the Analyze grid's
   // mark (segmentMark.js). A verifier's rewrite of its text makes it theirs,
-  // and a trim or a speaker change confirms it. Either way the mark goes.
-  const mark = segmentMark(metadata, text, { threshold, contributor });
+  // and an accept, a trim or a speaker change confirms it. Either way the mark
+  // goes.
+  const mark = segmentMark(metadata, text, { threshold, contributor, readOnly });
 
   return (
     <div
@@ -903,6 +927,22 @@ const SegmentRow = memo(function SegmentRow({
       )}
 
       <div className={cn(ROW_BUTTONS, 'flex items-center gap-0.5')}>
+        {reviewable && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8"
+            title={t('Accept')}
+            aria-label={t('Accept')}
+            aria-keyshortcuts={ariaKeys('media.accept')}
+            tabIndex={-1}
+            // The button goes as it is pressed: the focus stays where it was.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={accept}
+          >
+            <Check className="h-4 w-4" />
+          </Button>
+        )}
         {playback && <RowPlayButton playing={playing} onClick={playToggle} tabbable={readOnly} />}
         {!readOnly && (
           <Popover
@@ -2390,6 +2430,12 @@ export const TranscriptList = memo(function TranscriptList({
     (id, opts) => opsRef.current.handleDeleteAlignment(id, opts),
     [],
   );
+  const handleConfirm = useCallback(
+    (id) => shownOrRefused(doc, () => doc.confirmAlignment(id)),
+    [doc],
+  );
+  // Whether this writer has the segment's mark to accept.
+  const reviewable = useCallback((metadata) => doc.reviewable(metadata), [doc]);
   const lossFor = useCallback((id) => doc.segmentDeleteLoss(id), [doc]);
   const handleSplit = useCallback(
     (id, offset) => opsRef.current.handleSplitSegment(id, { offset }),
@@ -2758,6 +2804,7 @@ export const TranscriptList = memo(function TranscriptList({
           onFocusRow={handleFocusRow}
           onCommit={handleCommit}
           onCommitTime={handleCommitTime}
+          onAccept={handleConfirm}
           onAdvance={handleAdvance}
           onStep={handleStep}
           onDelete={handleDelete}
@@ -2773,6 +2820,7 @@ export const TranscriptList = memo(function TranscriptList({
           cellKey={segmentKey(row.token)}
           threshold={doc.confidenceThreshold}
           contributor={doc.isContributor}
+          reviewable={!readOnly && reviewable(row.token.metadata)}
         />
       ) : readOnly ? (
         <ReadOnlyProposalRow
@@ -2835,6 +2883,7 @@ export const TranscriptList = memo(function TranscriptList({
     handleFocusRow,
     handleCommit,
     handleCommitTime,
+    handleConfirm,
     handleAdvance,
     handleStep,
     rowsNow,
@@ -2856,6 +2905,7 @@ export const TranscriptList = memo(function TranscriptList({
     doc.id,
     doc.confidenceThreshold,
     doc.isContributor,
+    reviewable,
   ]);
 
   return (

@@ -36,6 +36,7 @@ const makeDoc = ({ body, tokens }) => {
     body,
     isSaving: false,
     alignmentTokens: tokens,
+    reviewable: () => false,
     knownSpeakers: ['Ana'],
     subscribe: (fn) => {
       listeners.add(fn);

@@ -35,6 +35,7 @@ function makeDoc({ body, tokens }) {
     dataVersion: 0,
     isSaving: false,
     alignmentTokens: tokens,
+    reviewable: () => false,
     knownSpeakers: ['Ana'],
     subscribe: () => () => {},
     getSnapshot: () => 0,

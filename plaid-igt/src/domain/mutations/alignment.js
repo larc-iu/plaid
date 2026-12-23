@@ -1265,6 +1265,29 @@ export const alignmentMutations = {
     });
   },
 
+  // Accept a marked segment's text as it is (the accept key or the check in
+  // its Media row): the segment keeps its text, times and speaker and merges
+  // the writer's confirm stamp, as confirmSentenceSpan does a sentence's
+  // value. No-op (true) when there is nothing for this writer to confirm.
+  async confirmAlignment(alignmentId) {
+    const segmentIn = (info) =>
+      (info.alignmentTokenLayer?.tokens || []).find((tok) => tok.id === alignmentId);
+    const confirm = this.confirmStamp(segmentIn(this.layerInfo)?.metadata);
+    if (!confirm) return true;
+    const label = msg('Failed to accept segment');
+    if (!this._canWrite(label)) return false;
+    this._applyRawPatch((next, infoNext) => {
+      const tok = segmentIn(infoNext);
+      if (tok) tok.metadata = mergeMetadata(tok.metadata, confirm);
+    });
+    return this._queueWrite(
+      label,
+      () => this._client.tokens.patchMetadata(settledId(alignmentId), metadataOps(confirm)),
+      undefined,
+      { kind: 'review' },
+    );
+  },
+
   // SPLIT AND MERGE. A segment is a token on the alignment layer, beside the
   // sentences and the words, so cutting or joining segments changes no
   // character of the baseline and no word, morpheme or value on them: each

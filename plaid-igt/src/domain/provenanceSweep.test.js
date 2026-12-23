@@ -477,8 +477,8 @@ const TABLE = {
   deleteAlignment: { run: (d) => d.deleteAlignment('a-2'), contributor: NONE, verifier: NONE },
   deleteAlignments: { run: (d) => d.deleteAlignments(['a-2']), contributor: NONE, verifier: NONE },
   segmentTimesProblem: { exempt: 'a read: why times are refused' },
-  // Touching a machine segment counts as checking it, and no accept key is
-  // added (PROVAUDIT C1, C2, C3): ruled 2026-12-11.
+  // Touching a machine segment counts as checking it (PROVAUDIT C1, C2, C3):
+  // ruled 2026-12-11.
   updateAlignmentBounds: {
     run: (d) => d.updateAlignmentBounds('a-1', { timeBegin: 0, timeEnd: 0.5 }),
     contributor: C,
@@ -488,6 +488,12 @@ const TABLE = {
     run: (d) => d.updateAlignmentSpeaker('a-1', 'A'),
     contributor: C,
     verifier: CONFIRMED,
+  },
+  confirmAlignment: {
+    run: (d) => d.confirmAlignment('a-1'),
+    contributor: C,
+    verifier: CONFIRMED,
+    person: { contributor: NONE, verifier: NONE },
   },
   segmentSplitPlan: { exempt: 'a read: where a split would cut' },
   splitSegment: {

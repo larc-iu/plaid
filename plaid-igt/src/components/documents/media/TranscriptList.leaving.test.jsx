@@ -26,6 +26,7 @@ function makeDoc() {
       { id: 'a', begin: 0, end: 3, metadata: { timeBegin: 0, timeEnd: 1.5 } },
       { id: 'b', begin: 4, end: 7, metadata: { timeBegin: 1.5, timeEnd: 3 } },
     ],
+    reviewable: () => false,
     knownSpeakers: [],
     subscribe: () => () => {},
     getSnapshot: () => 0,

@@ -8,6 +8,8 @@ import { renderComponent, all } from '@ui/test/renderComponent.jsx';
 import { DocumentProvider } from '../contexts/DocumentContext.jsx';
 import { TranscriptList } from './TranscriptList.jsx';
 import { settle } from '@/domain/test-helpers.js';
+import { writerPolicy } from '@larc-iu/plaid-client';
+import { keys } from '@/lib/keymap.js';
 import { createPlaybackClock } from './playbackClock.js';
 
 function makeDoc(over = {}) {
@@ -19,6 +21,7 @@ function makeDoc(over = {}) {
       { id: 'a', begin: 0, end: 3, metadata: { timeBegin: 0, timeEnd: 1.5, speaker: 'Ana' } },
       { id: 'b', begin: 4, end: 7, metadata: { timeBegin: 1.5, timeEnd: 3 } },
     ],
+    reviewable: () => false,
     knownSpeakers: ['Ana'],
     subscribe: () => () => {},
     getSnapshot: () => 0,
@@ -801,6 +804,165 @@ describe('Shift+Space in the transcript', () => {
       expect.objectContaining({ start: 0, end: 1.5 }),
     );
     expect(ops.pausePlayback).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+});
+
+// A machine's or a contributor's text, right as it stands, is accepted as the
+// Analyze grid accepts a marked value: by its accept key, or by the check on
+// the row.
+describe('accepting a marked text as it is', () => {
+  const machine = { prov: 'inferred', provSource: 'service:asr' };
+  const contributed = { prov: 'contributed', provSource: 'user:ann' };
+  // Rows a and b marked `marks`, row c a person's.
+  const markedDoc = ({ marks = [machine, machine], contributor = null, ...over } = {}) => {
+    const doc = makeDoc({
+      body: 'the cat sat',
+      alignmentTokens: [
+        { id: 'a', begin: 0, end: 3, metadata: { timeBegin: 0, timeEnd: 1, ...marks[0] } },
+        { id: 'b', begin: 4, end: 7, metadata: { timeBegin: 1, timeEnd: 2, ...marks[1] } },
+        { id: 'c', begin: 8, end: 11, metadata: { timeBegin: 2, timeEnd: 3 } },
+      ],
+      isContributor: contributor != null,
+      reviewable: (metadata) => writerPolicy(contributor).reviewable(metadata),
+      confirmAlignment: vi.fn(async () => true),
+      ...over,
+    });
+    return doc;
+  };
+  const check = (root, id) => rowOf(root, id).querySelector('button[aria-label="Accept"]');
+  const ACCEPT = { ctrlKey: true };
+
+  it('takes the accept key in the text, and goes on to the next row', async () => {
+    const doc = markedDoc();
+    const r = await renderComponent(element(doc, makeOps()));
+    await r.step(() => text(r.container, 1).focus());
+    let ev;
+    await r.step(async () => {
+      ev = press(text(r.container, 1), 'Enter', ACCEPT);
+      await settle();
+    });
+    expect(ev.defaultPrevented).toBe(true);
+    expect(doc.confirmAlignment.mock.calls).toEqual([['a']]);
+    expect(doc.editAlignment).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(text(r.container, 2));
+    await r.unmount();
+  });
+
+  it('takes it in the speaker box too, and with Cmd', async () => {
+    const doc = markedDoc();
+    const r = await renderComponent(element(doc, makeOps()));
+    await r.step(() => speaker(r.container, 2).focus());
+    await r.step(async () => {
+      press(speaker(r.container, 2), 'Enter', { metaKey: true });
+      await settle();
+    });
+    expect(doc.confirmAlignment.mock.calls).toEqual([['b']]);
+    await r.unmount();
+  });
+
+  it('follows a key the person bound to it', async () => {
+    const doc = markedDoc();
+    const r = await renderComponent(element(doc, makeOps()));
+    keys.setOverrides({ 'media.accept': ['Alt+y'] });
+    try {
+      await r.step(async () => {
+        press(text(r.container, 1), 'y', { altKey: true, code: 'KeyY' });
+        await settle();
+      });
+      expect(doc.confirmAlignment.mock.calls).toEqual([['a']]);
+    } finally {
+      keys.setOverrides({});
+    }
+    await r.unmount();
+  });
+
+  it('takes a click on the check, the focus staying where it was', async () => {
+    const doc = markedDoc({ marks: [machine, contributed] });
+    const r = await renderComponent(element(doc, makeOps()));
+    await r.step(() => text(r.container, 1).focus());
+    for (const id of ['a', 'b']) {
+      const button = check(r.container, id);
+      expect(button.title).toBe('Accept');
+      expect(button.tabIndex).toBe(-1);
+      const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+      button.dispatchEvent(down);
+      expect(down.defaultPrevented).toBe(true);
+      await r.step(async () => {
+        button.click();
+        await settle();
+      });
+    }
+    expect(doc.confirmAlignment.mock.calls).toEqual([['a'], ['b']]);
+    expect(document.activeElement).toBe(text(r.container, 1));
+    await r.unmount();
+  });
+
+  it("does nothing on a person's or a checked row, which has no check", async () => {
+    const doc = markedDoc({ marks: [machine, { ...machine, provConfirmed: true }] });
+    const r = await renderComponent(element(doc, makeOps()));
+    for (const [id, n] of [
+      ['b', 2],
+      ['c', 3],
+    ]) {
+      expect(check(r.container, id)).toBeNull();
+      await r.step(() => text(r.container, n).focus());
+      await r.step(async () => {
+        press(text(r.container, n), 'Enter', ACCEPT);
+        await settle();
+      });
+      expect(document.activeElement).toBe(text(r.container, n));
+    }
+    expect(doc.confirmAlignment).not.toHaveBeenCalled();
+    expect(doc.editAlignment).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  it('saves a row typed into instead, and an emptied one accepts nothing', async () => {
+    const doc = markedDoc();
+    const r = await renderComponent(element(doc, makeOps()));
+    await r.step(() => text(r.container, 1).focus());
+    await r.step(() => setValue(text(r.container, 1), 'a'));
+    await r.step(async () => {
+      press(text(r.container, 1), 'Enter', ACCEPT);
+      await settle();
+    });
+    expect(doc.editAlignment.mock.calls[0]).toMatchObject(['a', { text: 'a' }]);
+    await r.step(() => text(r.container, 2).focus());
+    await r.step(() => setValue(text(r.container, 2), ''));
+    await r.step(async () => {
+      press(text(r.container, 2), 'Enter', ACCEPT);
+      await settle();
+    });
+    expect(text(r.container, 2).value).toBe('cat');
+    expect(doc.confirmAlignment).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  it('stays in the row when the accept is refused', async () => {
+    const doc = markedDoc({ confirmAlignment: vi.fn(async () => false) });
+    const r = await renderComponent(element(doc, makeOps()));
+    await r.step(() => text(r.container, 1).focus());
+    await r.step(async () => {
+      press(text(r.container, 1), 'Enter', ACCEPT);
+      await settle();
+    });
+    expect(document.activeElement).toBe(text(r.container, 1));
+    await r.unmount();
+  });
+
+  it('is not offered to a reader, nor to a contributor on contributed text', async () => {
+    const reader = await renderComponent(element(markedDoc(), makeOps(), { readOnly: true }));
+    expect(check(reader.container, 'a')).toBeNull();
+    expect(rowOf(reader.container, 'a').querySelector('p').title).toBe(
+      'the: machine-made, unverified',
+    );
+    await reader.unmount();
+    const doc = markedDoc({ marks: [machine, contributed], contributor: 'ann' });
+    const r = await renderComponent(element(doc, makeOps()));
+    expect(check(r.container, 'a')).not.toBeNull();
+    expect(check(r.container, 'b')).toBeNull();
+    expect(text(r.container, 2).title).toBe('cat: contributed, awaiting review');
     await r.unmount();
   });
 });

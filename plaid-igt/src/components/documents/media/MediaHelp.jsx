@@ -84,6 +84,9 @@ function MediaHelp() {
         title={t('Transcript')}
         clauses={[
           tx('{enter} to save the row and move to the next', { enter: ENTER }),
+          tx('{keys} to accept a marked text as it is and move to the next row', {
+            keys: chord('media.accept'),
+          }),
           tx('{esc} to put the row back', { esc: ESC }),
           tx('{tab} between the speaker and the text', { tab: TAB }),
           tx('{up} {down} the row above or below, from the start or end of the text', {
