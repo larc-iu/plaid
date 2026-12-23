@@ -197,7 +197,7 @@ export const PULSE_CLASS = 'igt-confirmed';
 // `accepts`: what the keys accept. Enter accepts the one cell and the accept
 // key the whole word, while on a sentence field both accept the field alone.
 // A word form (`ACCEPTS_FORM`) is no cell, so only the accept key takes it.
-// A Media row's text (`ACCEPTS_SEGMENT`) has that tab's accept key alone.
+// A Media row's text (`ACCEPTS_SEGMENT`) has Enter alone.
 // It is a kind the message selects on, never words put into it.
 const ACCEPTS_WORD = 'word';
 export const ACCEPTS_FIELD = 'field';
@@ -212,7 +212,7 @@ export const provTitle = (
   readOnly = false,
   accepts = ACCEPTS_WORD,
 ) => {
-  const key = keys.words(accepts === ACCEPTS_SEGMENT ? 'media.accept' : 'analyze.accept');
+  const key = keys.words('analyze.accept');
   if (state === PROV_STATES.MACHINE) {
     if (readOnly) {
       return note
@@ -221,11 +221,11 @@ export const provTitle = (
     }
     return note
       ? t(
-          '{value}: machine-made, unverified, {note}. Edit to fix, {accepts, select, field {Enter or {key} to accept it as is} segment {{key} to accept it as is} other {Enter to accept it, {key} to accept the whole word}}',
+          '{value}: machine-made, unverified, {note}. Edit to fix, {accepts, select, field {Enter or {key} to accept it as is} segment {Enter to accept it as is} other {Enter to accept it, {key} to accept the whole word}}',
           { value, note, key, accepts },
         )
       : t(
-          '{value}: machine-made, unverified. Edit to fix, {accepts, select, field {Enter or {key} to accept it as is} segment {{key} to accept it as is} other {Enter to accept it, {key} to accept the whole word}}',
+          '{value}: machine-made, unverified. Edit to fix, {accepts, select, field {Enter or {key} to accept it as is} segment {Enter to accept it as is} other {Enter to accept it, {key} to accept the whole word}}',
           { value, key, accepts },
         );
   }
@@ -234,7 +234,7 @@ export const provTitle = (
     return readOnly
       ? t('{value}: contributed, unverified', { value })
       : t(
-          '{value}: contributed, unverified. Edit to fix, {accepts, select, field {Enter or {key} to accept it as is} segment {{key} to accept it as is} form {{key} to accept the whole word} other {Enter to accept it, {key} to accept the whole word}}',
+          '{value}: contributed, unverified. Edit to fix, {accepts, select, field {Enter or {key} to accept it as is} segment {Enter to accept it as is} form {{key} to accept the whole word} other {Enter to accept it, {key} to accept the whole word}}',
           { value, key, accepts },
         );
   }

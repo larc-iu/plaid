@@ -9,7 +9,6 @@ import { DocumentProvider } from '../contexts/DocumentContext.jsx';
 import { TranscriptList } from './TranscriptList.jsx';
 import { settle } from '@/domain/test-helpers.js';
 import { writerPolicy } from '@larc-iu/plaid-client';
-import { keys } from '@/lib/keymap.js';
 import { createPlaybackClock } from './playbackClock.js';
 
 function makeDoc(over = {}) {
@@ -809,8 +808,8 @@ describe('Shift+Space in the transcript', () => {
 });
 
 // A machine's or a contributor's text, right as it stands, is accepted as the
-// Analyze grid accepts a marked value: by its accept key, or by the check on
-// the row.
+// Analyze grid accepts a marked value: by Enter, or by the check on the row
+// (the owner, 2026-12-23). No other way out of the row accepts it.
 describe('accepting a marked text as it is', () => {
   const machine = { prov: 'inferred', provSource: 'service:asr' };
   const contributed = { prov: 'contributed', provSource: 'user:ann' };
@@ -831,15 +830,14 @@ describe('accepting a marked text as it is', () => {
     return doc;
   };
   const check = (root, id) => rowOf(root, id).querySelector('button[aria-label="Accept"]');
-  const ACCEPT = { ctrlKey: true };
 
-  it('takes the accept key in the text, and goes on to the next row', async () => {
+  it('takes Enter in the text, and goes on to the next row', async () => {
     const doc = markedDoc();
     const r = await renderComponent(element(doc, makeOps()));
     await r.step(() => text(r.container, 1).focus());
     let ev;
     await r.step(async () => {
-      ev = press(text(r.container, 1), 'Enter', ACCEPT);
+      ev = press(text(r.container, 1), 'Enter');
       await settle();
     });
     expect(ev.defaultPrevented).toBe(true);
@@ -849,31 +847,30 @@ describe('accepting a marked text as it is', () => {
     await r.unmount();
   });
 
-  it('takes it in the speaker box too, and with Cmd', async () => {
+  it('is not what any other way out of the row does', async () => {
     const doc = markedDoc();
     const r = await renderComponent(element(doc, makeOps()));
-    await r.step(() => speaker(r.container, 2).focus());
-    await r.step(async () => {
-      press(speaker(r.container, 2), 'Enter', { metaKey: true });
-      await settle();
-    });
-    expect(doc.confirmAlignment.mock.calls).toEqual([['b']]);
-    await r.unmount();
-  });
-
-  it('follows a key the person bound to it', async () => {
-    const doc = markedDoc();
-    const r = await renderComponent(element(doc, makeOps()));
-    keys.setOverrides({ 'media.accept': ['Alt+y'] });
-    try {
+    const from = async (n, act) => {
+      await r.step(() => text(r.container, n).focus());
       await r.step(async () => {
-        press(text(r.container, 1), 'y', { altKey: true, code: 'KeyY' });
+        act(text(r.container, n));
         await settle();
       });
-      expect(doc.confirmAlignment.mock.calls).toEqual([['a']]);
-    } finally {
-      keys.setOverrides({});
-    }
+    };
+    await from(1, (el) => press(el, 'Escape'));
+    await from(1, (el) => press(el, 'ArrowDown', { altKey: true }));
+    expect(document.activeElement).toBe(text(r.container, 2));
+    await from(2, (el) => press(el, 'ArrowUp', { altKey: true }));
+    await from(1, (el) => {
+      el.setSelectionRange(el.value.length, el.value.length);
+      press(el, 'ArrowDown');
+    });
+    expect(document.activeElement).toBe(text(r.container, 2));
+    await from(1, () => speaker(r.container, 1).focus());
+    await from(1, (el) => el.blur());
+    await from(1, (el) => press(el, 'Enter', { ctrlKey: true }));
+    expect(doc.confirmAlignment).not.toHaveBeenCalled();
+    expect(doc.editAlignment).not.toHaveBeenCalled();
     await r.unmount();
   });
 
@@ -898,20 +895,20 @@ describe('accepting a marked text as it is', () => {
     await r.unmount();
   });
 
-  it("does nothing on a person's or a checked row, which has no check", async () => {
-    const doc = markedDoc({ marks: [machine, { ...machine, provConfirmed: true }] });
+  it("writes nothing on a person's or a checked row, which has no check, and moves on", async () => {
+    const doc = markedDoc({ marks: [{ ...machine, provConfirmed: true }, {}] });
     const r = await renderComponent(element(doc, makeOps()));
     for (const [id, n] of [
+      ['a', 1],
       ['b', 2],
-      ['c', 3],
     ]) {
       expect(check(r.container, id)).toBeNull();
       await r.step(() => text(r.container, n).focus());
       await r.step(async () => {
-        press(text(r.container, n), 'Enter', ACCEPT);
+        press(text(r.container, n), 'Enter');
         await settle();
       });
-      expect(document.activeElement).toBe(text(r.container, n));
+      expect(document.activeElement).toBe(text(r.container, n + 1));
     }
     expect(doc.confirmAlignment).not.toHaveBeenCalled();
     expect(doc.editAlignment).not.toHaveBeenCalled();
@@ -924,14 +921,14 @@ describe('accepting a marked text as it is', () => {
     await r.step(() => text(r.container, 1).focus());
     await r.step(() => setValue(text(r.container, 1), 'a'));
     await r.step(async () => {
-      press(text(r.container, 1), 'Enter', ACCEPT);
+      press(text(r.container, 1), 'Enter');
       await settle();
     });
     expect(doc.editAlignment.mock.calls[0]).toMatchObject(['a', { text: 'a' }]);
     await r.step(() => text(r.container, 2).focus());
     await r.step(() => setValue(text(r.container, 2), ''));
     await r.step(async () => {
-      press(text(r.container, 2), 'Enter', ACCEPT);
+      press(text(r.container, 2), 'Enter');
       await settle();
     });
     expect(text(r.container, 2).value).toBe('cat');
@@ -944,7 +941,7 @@ describe('accepting a marked text as it is', () => {
     const r = await renderComponent(element(doc, makeOps()));
     await r.step(() => text(r.container, 1).focus());
     await r.step(async () => {
-      press(text(r.container, 1), 'Enter', ACCEPT);
+      press(text(r.container, 1), 'Enter');
       await settle();
     });
     expect(document.activeElement).toBe(text(r.container, 1));

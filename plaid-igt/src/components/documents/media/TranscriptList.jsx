@@ -674,20 +674,11 @@ const SegmentRow = memo(function SegmentRow({
     onStep(segmentId, 1, rowBegin, null, 'back');
   };
 
-  // Accept the marked text as it stands. A row typed into is saved instead,
-  // as Enter saves it, which settles its mark: the text is the person's then.
-  // Answers whether the row is done with.
-  const accept = async () => {
-    const changed = draftRef.current.trim() !== text || speakerRef.current.trim() !== storedSpeaker;
-    if (changed) return commit();
-    return reviewable ? onAccept(segmentId) : false;
-  };
-  // By the key, focus then goes on to the next row, as the grid's accept goes
-  // on to the next word. With nothing to accept it stays, so a move never
-  // reads as an accept that did not happen.
-  const acceptByKey = async () => {
-    if (await accept()) onStep(segmentId, 1, rowBegin);
-  };
+  const changed = () =>
+    draftRef.current.trim() !== text || speakerRef.current.trim() !== storedSpeaker;
+  // The check on a marked row: accept its text as it stands. A row typed into
+  // is saved instead, which settles its mark.
+  const pressAccept = () => (changed() ? commit() : onAccept(segmentId));
 
   // Split at playback, the text cut between the words at the caret (taken
   // before the save, which may trim the text), or merge with the next row.
@@ -724,9 +715,6 @@ const SegmentRow = memo(function SegmentRow({
     } else if (keys.is('media.deleteRow', e)) {
       e.preventDefault();
       removeByKey();
-    } else if (keys.is('media.accept', e)) {
-      e.preventDefault();
-      acceptByKey();
     } else if (isEnter(e)) {
       e.preventDefault();
       // Enter on a row whose edit lost, with nothing typed since, sends that
@@ -736,7 +724,13 @@ const SegmentRow = memo(function SegmentRow({
         setDraft(mine);
         setDirty(true);
       }
-      if (await commit()) onAdvance(segmentId, rowBegin);
+      // On a marked text left as it is, plain Enter accepts it, as in a cell of
+      // the Analyze grid. No other way out of the row does.
+      const plain = !(e.shiftKey || e.ctrlKey || e.metaKey || e.altKey);
+      const accepts = plain && reviewable && !changed();
+      if (!(await commit())) return;
+      if (accepts && !(await onAccept(segmentId))) return;
+      onAdvance(segmentId, rowBegin);
     } else if (step) {
       // Committed first, like Enter, so the move does not race the blur that
       // follows it.
@@ -762,9 +756,6 @@ const SegmentRow = memo(function SegmentRow({
     } else if (keys.is('media.deleteRow', e)) {
       e.preventDefault();
       removeByKey();
-    } else if (keys.is('media.accept', e)) {
-      e.preventDefault();
-      acceptByKey();
     } else if (isEnter(e)) {
       e.preventDefault();
       if (await commit()) textRef.current?.focus({ preventScroll: true });
@@ -937,11 +928,10 @@ const SegmentRow = memo(function SegmentRow({
             className="h-8 w-8"
             title={t('Accept')}
             aria-label={t('Accept')}
-            aria-keyshortcuts={ariaKeys('media.accept')}
             tabIndex={-1}
             // The button goes as it is pressed: the focus stays where it was.
             onMouseDown={(e) => e.preventDefault()}
-            onClick={accept}
+            onClick={pressAccept}
           >
             <Check className="h-4 w-4" />
           </Button>

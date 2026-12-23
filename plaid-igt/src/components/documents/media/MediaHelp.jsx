@@ -83,9 +83,8 @@ function MediaHelp() {
       <Row
         title={t('Transcript')}
         clauses={[
-          tx('{enter} to save the row and move to the next', { enter: ENTER }),
-          tx('{keys} to accept a marked text as it is and move to the next row', {
-            keys: chord('media.accept'),
+          tx('{enter} to save the row, or accept a marked text as it is, and move to the next', {
+            enter: ENTER,
           }),
           tx('{esc} to put the row back', { esc: ESC }),
           tx('{tab} between the speaker and the text', { tab: TAB }),

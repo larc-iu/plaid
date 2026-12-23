@@ -4,7 +4,7 @@ import { roleOf } from './fixtureProject.js';
 import { mediaProject, openMedia } from './mediaFixture.js';
 
 // A transcriber service's segments that are right as they stand: one accepted
-// with the grid's accept key, one with the check on its row. The marks go,
+// with Enter, one with the check on its row. The marks go,
 // stay gone after a reload, and History titles each accept.
 //
 // PLAID_E2E_SCREENS, when set, is a directory the rows are saved to.
@@ -44,7 +44,7 @@ test.afterAll(async () => {
   if (made) await made.client.projects.delete(made.projectId).catch(() => {});
 });
 
-test('a machine segment is accepted as it is, by the key and by the check', async ({ page }) => {
+test('a machine segment is accepted as it is, by Enter and by the check', async ({ page }) => {
   await seedAuth(page);
   await openMedia(page, made.projectId, made.documentId);
   const text = (n) => page.getByLabel(`Segment ${n} text`);
@@ -59,8 +59,16 @@ test('a machine segment is accepted as it is, by the key and by the check', asyn
   await text(1).click();
   await shot('accept-before');
 
-  // By the key: the mark goes and the caret is in the next row.
-  await page.keyboard.press('Control+Enter');
+  // Esc and the arrows accept nothing.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect(text(2)).toBeFocused();
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(text(1)).toBeFocused();
+  await expect(text(1)).toHaveClass(MACHINE);
+
+  // Enter: the mark goes and the caret is in the next row.
+  await page.keyboard.press('Enter');
   await expect(text(1)).not.toHaveClass(MACHINE);
   await expect(accept(1)).toHaveCount(0);
   await expect(text(2)).toBeFocused();

@@ -1265,8 +1265,8 @@ export const alignmentMutations = {
     });
   },
 
-  // Accept a marked segment's text as it is (the accept key or the check in
-  // its Media row): the segment keeps its text, times and speaker and merges
+  // Accept a marked segment's text as it is (Enter or the check in its
+  // Media row): the segment keeps its text, times and speaker and merges
   // the writer's confirm stamp, as confirmSentenceSpan does a sentence's
   // value. No-op (true) when there is nothing for this writer to confirm.
   async confirmAlignment(alignmentId) {

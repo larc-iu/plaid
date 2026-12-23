@@ -277,14 +277,6 @@ export const KEY_ACTIONS = [
     keys: ['Alt+ArrowDown'],
   },
   {
-    // The accept key of the grid, for the one thing a row has to accept.
-    id: 'media.accept',
-    scope: 'media',
-    group: 'media',
-    label: msg('Accept the marked text of the segment as it is'),
-    keys: ['Mod+Enter'],
-  },
-  {
     // Alt, as the row's other changes, and as the merge beside it.
     id: 'media.split',
     scope: 'media',

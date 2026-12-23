@@ -10,7 +10,7 @@ import {
 // unchecked segment is violet italic with a dashed underline, heavier when the
 // producer's confidence is under the project's threshold, and a contributor's
 // is the same shape in amber (plaid-ui's plaid-prov--* classes). The tooltip
-// is the grid's for a marked value, naming the key that accepts the segment.
+// is the grid's for a marked value, naming Enter, which accepts the segment.
 //
 // A checked segment is drawn plain. The grid keeps a quiet mark on a
 // confirmed cell, but nearly every machine segment ends up checked once its

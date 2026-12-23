@@ -1110,7 +1110,7 @@ describe('TranscriptList', () => {
 
   // The Analyze grid's marks on the words (segmentMark.js): violet dashed for
   // a machine's unchecked segment, heavier under the confidence threshold,
-  // and plain once checked. The tooltip is the grid's, naming the accept key.
+  // and plain once checked. The tooltip is the grid's, naming Enter.
   it("a machine-made segment's words wear the Analyze grid's marks", async () => {
     const tokens = [
       { id: 'm', begin: 0, end: 3, metadata: { timeBegin: 0, timeEnd: 1, prov: 'inferred' } },
@@ -1133,14 +1133,12 @@ describe('TranscriptList', () => {
     const [m, d, c, h] = rowTextareas(r.container);
     expect([...m.classList]).toContain('plaid-prov--machine');
     expect([...m.classList]).not.toContain('plaid-prov--doubtful');
-    expect(m.title).toBe(
-      'the: machine-made, unverified. Edit to fix, Ctrl+Enter to accept it as is',
-    );
+    expect(m.title).toBe('the: machine-made, unverified. Edit to fix, Enter to accept it as is');
     expect([...d.classList]).toEqual(
       expect.arrayContaining(['plaid-prov--machine', 'plaid-prov--doubtful']),
     );
     expect(d.title).toBe(
-      'cat: machine-made, unverified, 30% confident. Edit to fix, Ctrl+Enter to accept it as is',
+      'cat: machine-made, unverified, 30% confident. Edit to fix, Enter to accept it as is',
     );
     for (const plain of [c, h]) {
       expect(plain.className).not.toMatch(/plaid-prov/);
