@@ -334,6 +334,20 @@ const TABLE = {
   },
   mergeMorphemes: { run: (d) => d.mergeMorphemes('m-6'), contributor: C, verifier: PLAIN },
   deleteMorpheme: { run: (d) => d.deleteMorpheme('m-6'), contributor: NONE, verifier: NONE },
+  // m-4 and m-6 are one word's two morphemes.
+  continueMorphemeAt: {
+    run: (d) => d.continueMorphemeAt('m-4', 'm-6'),
+    contributor: C,
+    verifier: PLAIN,
+  },
+  separateMorpheme: {
+    run: async (d) => {
+      await d.continueMorphemeAt('m-4', 'm-6');
+      return d.separateMorpheme('m-4');
+    },
+    contributor: C,
+    verifier: PLAIN,
+  },
   updateMorphemeForm: {
     run: (d) => d.updateMorphemeForm('m-1', 'tha'),
     contributor: C,

@@ -2,10 +2,13 @@ import { html, nothing } from 'lit-html';
 import { repeat } from 'lit-html/directives/repeat.js';
 import { cpLength, provOrigin, PROV_STATES } from '@larc-iu/plaid-client';
 import { allowedGuess } from '@/domain/glossGuess';
-import { cliticSideOfJoint, equalsBefore, shownMorphemeJoiner } from '@/domain/affixMarkers';
+import { jointBetween, piecesInOrder, tieLines } from '@/domain/wordPieces.js';
 import { KINDS } from '@/domain/precedent';
 import { extractAnalysis } from '@/domain/analysisMemory.js';
+import { capsAreSmallCaps } from '@ui/domain/glossCase.js';
+import { pieceGapsOf } from '@ui/domain/pieces.js';
 import {
+  cellByKey,
   cellTier,
   morphFormOf,
   numHtml,
@@ -301,38 +304,57 @@ export const grid = {
     return rules;
   },
 
+  // How many lines that tie the pieces of a morpheme lie above one another in
+  // a sentence, which the morpheme row grows by (igt-editor.css).
+  _pieceLanes(sentence) {
+    return (sentence.tokens || []).reduce((most, { morphemes = [] }) => {
+      if (!morphemes.some((m) => pieceGapsOf(m.metadata))) return most;
+      return Math.max(most, tieLines(piecesInOrder(morphemes)).lanes);
+    }, 0);
+  },
+
   _morphemes(token, ctx, index) {
     const morphemes = token.morphemes || [];
+    // One column for every piece, in the order they are said: one a morpheme,
+    // but for a morpheme in several pieces (@ui/domain/pieces.js).
+    const said = piecesInOrder(morphemes);
+    const ties = tieLines(said);
     // The affix joint ("-", or "=" for clitics) belongs to the BOUNDARY, not to
     // either morpheme — it renders between the columns, straddling the gap.
     return html`
       <div class="igt-morphemes">
         ${repeat(
-          morphemes,
+          said,
           // Keyed by POSITION in the word, not by token id. A word nobody has
           // analyzed shows a morpheme that is not stored (virtualMorpheme.js),
           // and committing into it gives it a real id. Keyed by id, lit would
           // tear the column down and rebuild it, dropping the caret out of the
-          // cell the user had just moved to. Precedence is 1-based and unique
-          // within a word, so it identifies the column either way.
-          (m) => m.precedence,
-          (m, i) => {
-            const prev = morphemes[i - 1]?.morphType;
-            const joiner =
-              i > 0 ? shownMorphemeJoiner(prev, m.morphType, equalsBefore(m.metadata)) : null;
+          // cell the user had just moved to.
+          (_, at) => at,
+          (p, at) => {
             // "=" sits on its clitic's side of the gap (R49).
-            const side = i > 0 ? cliticSideOfJoint(prev, m.morphType) : null;
+            const joint = jointBetween(said[at - 1], p);
+            const spot = {
+              at,
+              piece: p.piece,
+              text: p.text,
+              before: said[at - 1]?.text ?? null,
+              several: p.gapBefore || p.gapAfter,
+              ties: ties.at[at].map((x) => this._tieRule(x, morphemes[x.morpheme])),
+            };
             return html`
-              ${joiner
+              ${joint
                 ? html`<span
-                    class=${side
-                      ? `igt-morph-joiner igt-morph-joiner--${side}`
+                    class=${joint.side
+                      ? `igt-morph-joiner igt-morph-joiner--${joint.side}`
                       : 'igt-morph-joiner'}
                     aria-hidden="true"
-                    >${joiner}</span
+                    >${joint.glyph}</span
                   >`
                 : nothing}
-              ${this._morphCol(m, token, morphemes, ctx, index)}
+              ${p.piece
+                ? this._pieceCol(p.m, token, morphemes, ctx, index, spot)
+                : this._morphCol(p.m, token, morphemes, ctx, index, spot)}
             `;
           },
         )}
@@ -340,7 +362,149 @@ export const grid = {
     `;
   },
 
-  _morphCol(morph, word, siblings, ctx, index) {
+  // The line over one piece's column that ties the pieces of `morph`: solid
+  // over a piece of it, dotted over what stands between them. Its colour is
+  // the morpheme's provenance, as a multi-word expression's line has its
+  // link's.
+  _tieRule({ lane, part }, morph) {
+    return html`<span
+      class="igt-tie igt-tie--${part} ${provClass('igt-tie', provDisplay(morph.metadata))}"
+      style=${`--igt-lane:${lane}`}
+      aria-hidden="true"
+    ></span>`;
+  },
+
+  // The form cell of one piece. `an` is the word's analysis suggestion and
+  // `anForm` its chain, which an empty cell shows as its placeholder
+  // (_morphCol).
+  _morphFormInput(morph, word, siblings, index, spot, { an = null, anForm = null } = {}) {
+    const formKey = spot.piece ? `mf:${morph.id}:${spot.piece}` : `mf:${morph.id}`;
+    const value = anForm ? '' : spot.text;
+    // What the form cell shows at rest (the cell engine, as in _field).
+    const shown = this._cells.display(formKey, value);
+    const filled = shown !== '';
+    const conflict = !this.readOnly && !!this._cells.conflictOf(formKey);
+    const unsent = !this.readOnly && !!this._cells.unsentOf(formKey);
+    const k = morph.precedence ?? siblings.indexOf(morph) + 1;
+    const formWhat = spot.several
+      ? this._cellWhat(
+          'Form',
+          `piece ${spot.piece + 1} of morpheme ${k} of "${word.content}"`,
+          index,
+        ) // i18n-ignore: History's label, stored with the edit
+      : siblings.length <= 1
+        ? this._cellWhat('Morpheme form', `"${word.content}"`, index) // i18n-ignore: History's label, stored with the edit
+        : this._cellWhat('Form', `morpheme ${k} of "${word.content}"`, index); // i18n-ignore: History's label, stored with the edit
+    // The same cell as the leave question names it, in the reader's language.
+    const named = { k, word: word.content, n: index + 1 };
+    const formShown = spot.several
+      ? t('Piece {p} of morpheme {k} of "{word}" in sentence {n}', { ...named, p: spot.piece + 1 })
+      : siblings.length <= 1
+        ? t('Morpheme form of "{word}" in sentence {n}', named)
+        : t('Form of morpheme {k} of "{word}" in sentence {n}', named);
+    // Machine-made segmentation (copied analyses) marks the morpheme TOKEN's
+    // metadata; the form cell carries the unverified/verified styling.
+    const prov = provDisplay(morph.metadata);
+    const confidence = prov ? this._confidence(morph.metadata) : null;
+    const label = spot.several
+      ? t('Piece {p} of morpheme {form}', { p: spot.piece + 1, form: morphFormOf(morph) })
+      : value
+        ? t('Morpheme form {form}', { form: value })
+        : t('Morpheme form');
+    return html`<input
+      class="igt-field igt-morph-field ${filled ? 'igt-field--filled' : 'igt-field--empty'} ${anForm
+        ? 'igt-field--guess'
+        : ''} ${provClass('igt-field', prov)} ${confidence?.doubtful
+        ? 'igt-field--doubtful'
+        : ''} ${conflict ? 'igt-field--conflict' : ''} ${unsent ? 'igt-field--unsent' : ''}"
+      data-cell-key=${formKey}
+      data-tier=${cellTier('mf', null)}
+      data-word=${word.id}
+      data-prec=${morph.precedence ?? 1}
+      data-at=${spot.at}
+      data-confirm-word=${word.id}
+      aria-label=${label}
+      aria-describedby=${this._conflictDescribedBy(formKey)}
+      title=${an
+        ? an.title
+        : prov
+          ? this._cellTitle(value, prov, provOrigin(morph.metadata), confidence?.note)
+          : filled
+            ? value
+            : nothing}
+      placeholder=${anForm ?? nothing}
+      size=${this._fieldSize(anForm ?? shown)}
+      spellcheck="false"
+      dir="auto"
+      ?disabled=${this.readOnly}
+      .igtWhat=${formShown}
+      .igtEntityIds=${[morph.id]}
+      .igtAnalysis=${an ? an.ref : null}
+      .igtBlankOver=${anForm ? spot.text : null}
+      ${uncontrolledValue(shown, value)}
+      @focus=${this._onMorphFormFocus}
+      @mousedown=${this._onCellMouseDown}
+      @mouseup=${this._onCellMouseUp}
+      @input=${this._onFieldInput}
+      @keydown=${this._morphFormKeydown(morph, word, spot)}
+      @paste=${this._onMorphPaste(morph, word, spot)}
+      @blur=${(e) => this._commitMorphForm(e, morph.id, spot, (v) => this._labelFor(formWhat, v))}
+    />`;
+  },
+
+  // The column of a morpheme's second piece or a later one: its piece of the
+  // form, and each field's value as the morpheme's own column holds it. The
+  // copy is no cell: the cursor does not stop there, and a click goes to the
+  // cell it copies.
+  _pieceCol(morph, word, siblings, ctx, index, spot) {
+    return html`
+      <div class="igt-morph-col igt-morph-col--piece">
+        <div class="igt-morph-form ${this._rowCls('morphform')}" data-row="morphform">
+          ${spot.ties}
+          <span class="igt-vocab"
+            ><span class="igt-vocab__face"
+              >${this._morphFormInput(morph, word, siblings, index, spot)}${this._conflictNote(
+                `mf:${morph.id}:${spot.piece}`,
+              )}</span
+            >${
+              // Where the morpheme's own column has its link chip, so that the
+              // forms stand on one line.
+              morph.vocabItem || !this.readOnly
+                ? html`<span class="igt-piece-slot"></span>`
+                : nothing
+            }</span
+          >
+        </div>
+        ${ctx.morphFields.map((name) => {
+          const key = `ma:${morph.id}:${name}`;
+          const span = morph.annotations?.[name];
+          const value = this._cells.display(key, span?.value ?? '');
+          const { reading } = this._morphFieldReading(morph, word, name);
+          return html`
+            <div
+              class="igt-morph-cell${this._rowCls(`morph:${name}`)}"
+              data-row=${`morph:${name}`}
+              data-copy-of=${key}
+              @mousedown=${(e) => e.preventDefault()}
+              @click=${() => cellByKey(this.container, key)?.focus()}
+            >
+              <span
+                class="igt-piece-copy ${provClass(
+                  'igt-piece-copy',
+                  provDisplay(span?.metadata),
+                )} ${value && capsAreSmallCaps(value, reading) ? 'igt-piece-copy--smallcaps' : ''}"
+                dir="auto"
+                aria-hidden="true"
+                >${value}</span
+              >
+            </div>
+          `;
+        })}
+      </div>
+    `;
+  },
+
+  _morphCol(morph, word, siblings, ctx, index, spot) {
     const formKey = `mf:${morph.id}`;
     // An unanalyzed word's analysis suggestion (analysisSuggestions.js). Split
     // or spelled otherwise, the form cell starts empty with the chain as its
@@ -348,82 +512,16 @@ export const grid = {
     // value put back after a failed write.
     const an = this._analysisShown(word);
     const anCell = (v) => (an && v != null ? { value: v, ref: an.ref, title: an.title } : null);
+    // The whole form, as the lexicon and every count know it.
     const stored = morphFormOf(morph);
     const anForm = an?.joined && this._cells.display(formKey, stored) === stored ? an.form : null;
     const value = anForm ? '' : stored;
-    // What the form cell shows at rest (the cell engine, as in _field).
-    const shown = this._cells.display(formKey, value);
-    const filled = shown !== '';
-    const conflict = !this.readOnly && !!this._cells.conflictOf(formKey);
-    const unsent = !this.readOnly && !!this._cells.unsentOf(formKey);
-    const formWhat =
-      siblings.length <= 1
-        ? this._cellWhat('Morpheme form', `"${word.content}"`, index) // i18n-ignore: History's label, stored with the edit
-        : this._cellWhat(
-            'Form',
-            `morpheme ${morph.precedence ?? siblings.indexOf(morph) + 1} of "${word.content}"`, // i18n-ignore: History's label, stored with the edit
-            index,
-          );
-    // The same cell as the leave question names it, in the reader's language.
-    const formShown =
-      siblings.length <= 1
-        ? t('Morpheme form of "{word}" in sentence {n}', { word: word.content, n: index + 1 })
-        : t('Form of morpheme {k} of "{word}" in sentence {n}', {
-            k: morph.precedence ?? siblings.indexOf(morph) + 1,
-            word: word.content,
-            n: index + 1,
-          });
-    // Chips linked to a stem/root lexicon entry keep the lavender accent —
-    // a coverage cue for lexical identification; everything else stays quiet.
-    // Machine-made segmentation (copied analyses) marks the morpheme TOKEN's
-    // metadata; the form cell carries the unverified/verified styling.
-    const prov = provDisplay(morph.metadata);
-    const confidence = prov ? this._confidence(morph.metadata) : null;
     return html`
       <div class="igt-morph-col">
         <div class="igt-morph-form ${this._rowCls('morphform')}" data-row="morphform">
+          ${spot.ties}
           ${this._vocabFace(
-            html`<input
-              class="igt-field igt-morph-field ${filled
-                ? 'igt-field--filled'
-                : 'igt-field--empty'} ${anForm ? 'igt-field--guess' : ''} ${provClass(
-                'igt-field',
-                prov,
-              )} ${confidence?.doubtful ? 'igt-field--doubtful' : ''} ${conflict
-                ? 'igt-field--conflict'
-                : ''} ${unsent ? 'igt-field--unsent' : ''}"
-              data-cell-key=${formKey}
-              data-tier=${cellTier('mf', null)}
-              data-word=${word.id}
-              data-prec=${morph.precedence ?? 1}
-              data-confirm-word=${word.id}
-              aria-label=${value ? t('Morpheme form {form}', { form: value }) : t('Morpheme form')}
-              aria-describedby=${this._conflictDescribedBy(formKey)}
-              title=${an
-                ? an.title
-                : prov
-                  ? this._cellTitle(value, prov, provOrigin(morph.metadata), confidence?.note)
-                  : filled
-                    ? value
-                    : nothing}
-              placeholder=${anForm ?? nothing}
-              size=${this._fieldSize(anForm ?? shown)}
-              spellcheck="false"
-              dir="auto"
-              ?disabled=${this.readOnly}
-              .igtWhat=${formShown}
-              .igtEntityIds=${[morph.id]}
-              .igtAnalysis=${an ? an.ref : null}
-              .igtBlankOver=${anForm ? stored : null}
-              ${uncontrolledValue(shown, value)}
-              @focus=${this._onMorphFormFocus}
-              @mousedown=${this._onCellMouseDown}
-              @mouseup=${this._onCellMouseUp}
-              @input=${this._onFieldInput}
-              @keydown=${this._morphFormKeydown(morph, word, siblings)}
-              @paste=${this._onMorphPaste(morph, word)}
-              @blur=${(e) => this._commitMorphForm(e, morph.id, (v) => this._labelFor(formWhat, v))}
-            />`,
+            this._morphFormInput(morph, word, siblings, index, spot, { an, anForm }),
             {
               id: morph.id,
               vocabItem: morph.vocabItem,

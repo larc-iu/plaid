@@ -30,8 +30,9 @@ import { deriveSentences } from './derive.js';
 import { getIgtLayerInfo } from './layerInfo.js';
 import { t } from '@ui/lib/i18n.js';
 import { fieldDisplayLabel, fieldDisplayName } from './vocabFieldLabels.js';
-import { morphFormOf, wordCells } from './igtExport.js';
-import { equalsBefore, joinerBetween } from './affixMarkers.js';
+import { wordCells } from './igtExport.js';
+import { joinerBetween } from './affixMarkers.js';
+import { piecesInOrder } from './wordPieces.js';
 import { readOrthographies, readVocabFields } from './igtConfig.js';
 import { entryName, itemsById } from './vocabLookup.js';
 import { FIELD_TYPES, RESERVED_ITEM_KEYS, normalizeVocabFields } from './vocabFields.js';
@@ -209,10 +210,10 @@ const linkLabel = (vocabularies, item) =>
 // morpheme. A word nobody segmented has a virtual morpheme
 // (virtualMorpheme.js), whose analysis is blank whatever the word reads: it
 // has no values here.
-const morphemeValues = (m, fields, vocabularies) => {
+const morphemeValues = (m, form, fields, vocabularies) => {
   const own = Object.prototype.hasOwnProperty.call(m.metadata || {}, 'form');
   const out = {
-    morphemes: cellValue(morphFormOf(m), provState(m.metadata), own ? m.id : null),
+    morphemes: cellValue(form, provState(m.metadata), own ? m.id : null),
     entry: cellValue(
       linkLabel(vocabularies, m.vocabItem),
       m.vocabItem?.prov ?? null,
@@ -246,14 +247,18 @@ const wordModel = (tok, fields, vocabularies) => {
       tok.annotations?.[n]?.id,
     );
   });
-  const morphemes = (tok.morphemes || [])
-    .filter((m) => !m.virtual)
-    .map((m) => ({
-      id: m.id,
-      morphType: m.morphType,
-      equalsBefore: equalsBefore(m.metadata),
-      values: morphemeValues(m, fields, vocabularies),
-    }));
+  // One item for every piece, as the grid draws them, `of` its morpheme.
+  const morphemes = piecesInOrder((tok.morphemes || []).filter((m) => !m.virtual)).map(
+    ({ m, piece, text, morphType, equalsBefore, gapBefore, gapAfter }) => ({
+      id: piece ? `${m.id}:${piece}` : m.id,
+      of: m.id,
+      morphType,
+      equalsBefore,
+      gapBefore,
+      gapAfter,
+      values: morphemeValues(m, text, fields, vocabularies),
+    }),
+  );
   return { id: tok.id, begin: tok.begin, values, morphemes };
 };
 
@@ -363,7 +368,7 @@ const piecesDiff = (key, bMorphs, aMorphs, own) => {
     const m = p.after ?? p.before;
     const was = p.before?.values[key];
     const d = valueDiff(
-      p.after || !was ? was : { ...was, stored: true, src: was.src ?? p.id },
+      p.after || !was ? was : { ...was, stored: true, src: was.src ?? m.of },
       p.after?.values[key],
       own,
     );
@@ -371,11 +376,13 @@ const piecesDiff = (key, bMorphs, aMorphs, own) => {
       text: d.after !== '' ? d.after : d.before,
       morphType: m.morphType,
       equalsBefore: m.equalsBefore,
+      gapBefore: m.gapBefore,
+      gapAfter: m.gapAfter,
     };
     const joiner = prev ? joinerBetween(prev, piece) : '';
     prev = piece;
     // `gone`: the morpheme itself is gone (a word segmented anew).
-    return { id: p.id, joiner, gone: !!p.before && !p.after, ...d };
+    return { id: p.id, of: m.of, joiner, gone: !!p.before && !p.after, ...d };
   });
   // A word whose morphemes are all blank shows nothing, as the grid's joined
   // line does, not a run of joiners.
@@ -396,8 +403,21 @@ const cellDiff = (row, b, a, own) => {
 
 const hasValue = (c) =>
   c.pieces ? c.pieces.some((x) => x.before || x.after) : !!(c.before || c.after);
-// Every value a cell holds that the entry could have changed.
-const valuesOf = (c) => c.pieces ?? [c];
+// Every value a cell holds that the entry could have changed. A morpheme in
+// several pieces is one, changed where any of its pieces is.
+const valuesOf = (c) => {
+  if (!c.pieces) return [c];
+  const byMorpheme = Map.groupBy(c.pieces, (x) => x.of);
+  return [...byMorpheme.values()].map((own) =>
+    own.length === 1
+      ? own[0]
+      : {
+          ...own[0],
+          changed: own.some((x) => x.changed),
+          replaced: own.some((x) => x.replaced),
+        },
+  );
+};
 
 // What a changed mark of each row is counted as, in the nouns a job's
 // report uses (RP-3): a word itself, a morpheme's form, a link, or a value.

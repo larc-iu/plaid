@@ -1,8 +1,9 @@
 import { Fragment, memo } from 'react';
 import { MARK_CLASS } from '@ui/components/shared/markParts.jsx';
-import { cliticSideOfJoint, equalsBefore, joinerBetween } from '@/domain/affixMarkers.js';
+import { joinerBetween } from '@/domain/affixMarkers.js';
 import { columnUnits } from '@/domain/columnUnits.js';
 import { morphFormOf } from '@/domain/igtExport.js';
+import { jointSide, piecesInOrder } from '@/domain/wordPieces.js';
 import { ENTRY, entryNumber, linkedEntries } from '@/domain/linkedEntries.js';
 import { shownWordLink } from '@/domain/wordLink.js';
 import { translationFieldOf } from '@/domain/sentenceRole.js';
@@ -92,50 +93,49 @@ const EntryLine = ({ entries, asked, marking, look = VALUE }) => (
 const Morphemes = ({ word, rows, matched, marking }) => {
   const morphemes = word.morphemes || [];
   const forms = morphemes.map(morphFormOf);
-  // A row's value for each morpheme, with the joint on its side of the
+  // One column for every piece, as said: one a morpheme, but for a morpheme in
+  // several pieces, whose values stand under each of them.
+  const pieces = piecesInOrder(morphemes);
+  // A row's value for each piece, with the joint on its side of the
   // boundary: before the second of the two, or after a proclitic.
   const line = (values) => {
     const joint = (i) =>
-      i > 0 && i < morphemes.length
+      i > 0 && i < pieces.length
         ? joinerBetween(
-            { text: values[i - 1], morphType: morphemes[i - 1].morphType },
-            {
-              text: values[i],
-              morphType: morphemes[i].morphType,
-              equalsBefore: equalsBefore(morphemes[i].metadata),
-            },
+            { ...pieces[i - 1], text: values[i - 1] },
+            { ...pieces[i], text: values[i] },
           )
         : '';
-    const onLeft = (i) =>
-      cliticSideOfJoint(morphemes[i - 1]?.morphType, morphemes[i]?.morphType) === 'left';
+    const onLeft = (i) => jointSide(pieces[i - 1], pieces[i]) === 'left';
     return values.map((value, i) => ({
       value,
       before: onLeft(i) ? '' : joint(i),
       after: onLeft(i + 1) ? joint(i + 1) : '',
     }));
   };
-  const formLine = line(forms);
+  const formLine = line(pieces.map((p) => p.text));
   const entries = rows.morphEntries && morphemes.map(rows.entriesOf);
   const fieldLines = rows.morphFields.map((name) => ({
     name,
-    cells: line(morphemes.map((m) => m.annotations?.[name]?.value ?? '')),
+    cells: line(pieces.map(({ m }) => m.annotations?.[name]?.value ?? '')),
   }));
   return (
     <span className="flex">
-      {morphemes.map((m, i) => {
+      {pieces.map(({ m, morpheme, piece, text }, i) => {
         const asked = matched?.get(m.id);
         return (
-          <span key={m.id} data-morpheme={m.id}>
+          <span key={`${m.id}:${piece}`} data-morpheme={m.id}>
             <Line look={FORM} hit={asked?.elements} marking={marking} {...formLine[i]}>
-              {forms[i]}
+              {text}
             </Line>
-            {/* Set apart by space: a joint is no part of an entry. */}
+            {/* Set apart by space: a joint is no part of an entry. It stands under
+                the first piece alone, as its link does in Analyze. */}
             {entries && (
               <EntryLine
-                entries={entries[i]}
-                asked={asked?.entries}
+                entries={piece ? [] : entries[morpheme]}
+                asked={piece ? undefined : asked?.entries}
                 marking={marking}
-                look={i < morphemes.length - 1 ? `${VALUE} pe-1.5` : VALUE}
+                look={i < pieces.length - 1 ? `${VALUE} pe-1.5` : VALUE}
               />
             )}
             {fieldLines.map(({ name, cells }) => (
@@ -154,9 +154,9 @@ const Morphemes = ({ word, rows, matched, marking }) => {
                       morphemes.map((x, k) => ({
                         morphType: x.morphType,
                         form: forms[k],
-                        gloss: cells[k].value,
+                        gloss: x.annotations?.[name]?.value ?? '',
                       })),
-                      i,
+                      morpheme,
                     ),
                   )}
               </Line>

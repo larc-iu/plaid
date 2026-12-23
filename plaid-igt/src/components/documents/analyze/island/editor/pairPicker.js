@@ -180,6 +180,23 @@ export const pairPicker = {
     return rows.some((r, i) => i !== at && sense(r) && looks(r) === mine) ? -1 : at;
   },
 
+  // The later morphemes a picked row makes pieces of this one: its entry's
+  // form is in pieces that are all in the word (morphemePieces.js).
+  _rowJoins(morphId, row) {
+    return row.named && row.item ? this.doc.piecesPickedWith(morphId, row.item.form) : [];
+  },
+
+  // What a row says of that, and of what the join deletes.
+  _joinsShown(morphId, row) {
+    const ids = this._rowJoins(morphId, row);
+    if (!ids.length) return '';
+    const after = this.doc.morphemesAfter(morphId);
+    const forms = ids.map((id) => `“${after.find((m) => m.id === id)?.text ?? ''}”`).join(', '); // i18n-ignore: quoted forms
+    return ids.some((id) => this.doc.morphemeHoldsWork(id))
+      ? t('joins {forms} and deletes its link and values', { forms })
+      : t('joins {forms}', { forms });
+  },
+
   // The text a row shows, but for its entry number: what tells two rows apart
   // for a reader (see _pairRowCells, which draws exactly these).
   _pairShown(row, multiVocab = false) {
@@ -222,9 +239,15 @@ export const pairPicker = {
     );
   },
 
-  // Whether picking a row with the cell holding `value` writes anything.
-  _pairActs(row, value) {
-    return (row.value !== '' && row.value !== value) || row.linkChange || this._pairConfirms(row);
+  // Whether picking a row with the cell of `morphId` holding `value` writes
+  // anything.
+  _pairActs(morphId, row, value) {
+    return (
+      (row.value !== '' && row.value !== value) ||
+      row.linkChange ||
+      this._pairConfirms(row) ||
+      this._rowJoins(morphId, row).length > 0
+    );
   },
 
   /**
@@ -260,6 +283,7 @@ export const pairPicker = {
       named && row.linkChange && row.linkSource && !searched && !replacesLink
         ? this.doc.adoptStamp(row.linkSource, { vocabItem: row.itemId })
         : null;
+    const joins = this._rowJoins(morph.id, row);
     const fills = fill ? this._senseFillsFor(morph, word, field, row) : [];
     // The value's edit, and the entry the row links (M2-4). A pick that
     // writes no value goes by the link's own label (setMorphemePair).
@@ -291,6 +315,7 @@ export const pairPicker = {
         adopted: metadata != null || (!searched && (row.model || row.count > 0)),
         // The picked alternative's probability, the value's provProb.
         prob: typeof row.prob === 'number' ? row.prob : null,
+        joins,
       }),
     );
   },
@@ -323,7 +348,10 @@ export const pairPicker = {
   // `extra`: the chip's actions on the row. They and the tags are one group
   // that goes to a line of its own when the row is too narrow for it, so no
   // mark is ever pushed out of the popover (CW-BROWSER-1).
-  _pairRowCells(row, { multiVocab = false, entryLink = null, extra = nothing } = {}) {
+  _pairRowCells(
+    row,
+    { multiVocab = false, entryLink = null, extra = nothing, morphId = null } = {},
+  ) {
     const form = row.item ? html`${row.item.form}${numHtml(row.sub, 'igt-vocab-pop')}` : null;
     const entry =
       row.named && row.item
@@ -358,7 +386,11 @@ export const pairPicker = {
           : nothing}
         ${beside ? html`<span class="igt-pair__desc">${shown.detail}</span>` : nothing}
         <span class="igt-pair__end">
-          <span class="igt-pair__tags">${shown.tags}</span>
+          <span class="igt-pair__tags"
+            >${[shown.tags, morphId && this._joinsShown(morphId, row)]
+              .filter(Boolean)
+              .join(' · ')}</span
+          >
           ${this._pairConfirms(row)
             ? html`<span class="igt-vocab-pop__ok">${t('accept')}</span>`
             : nothing}

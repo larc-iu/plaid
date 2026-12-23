@@ -386,7 +386,8 @@ export const vocabMutations = {
    * value of its own, so the value is not confirmed. A link the row does not
    * name is left alone. `adopted` records the write as a guess adoption.
    * `prob` is the picked alternative's probability, which becomes the
-   * value's provProb.
+   * value's provProb. `joins` are later morphemes of the word that become
+   * pieces of this one with the pick (morphemePieces.js piecesPickedWith).
    */
   async setMorphemePair(
     morphId,
@@ -401,6 +402,7 @@ export const vocabMutations = {
       adopted = false,
       prob = null,
       clear = false,
+      joins = [],
     },
   ) {
     const fields = [...(field ? [{ field, value, metadata, prob, main: true }] : []), ...fill];
@@ -477,7 +479,13 @@ export const vocabMutations = {
         ? this._planRelink(id, creates, target.vocab, target.item, linkStamp)
         : null;
     const linkConfirm = target && !relink && prior ? this.confirmStamp(prior.metadata) : null;
-    if (!spanPlans.length && !relink && !linkConfirm) return true;
+    let pieces = null;
+    if (joins.length) {
+      const joined = this._joinedPieces(id, joins);
+      if (!joined) return false;
+      pieces = this._planPieces(joined.word, joined.pieces, [joined.word.row]);
+    }
+    if (!spanPlans.length && !relink && !linkConfirm && !pieces) return true;
 
     this._applyRawPatch((next, info, vocabs) => {
       this._showMorphemes(info, creates);
@@ -495,10 +503,13 @@ export const vocabMutations = {
         const l = (vocabs[priorVocabId]?.vocabLinks || []).find((x) => x.id === prior.id);
         if (l) l.metadata = mergeMetadata(l.metadata, linkConfirm);
       }
+      if (pieces) this._showPieces(next, info, vocabs, pieces);
     });
 
-    // As linkVocab's: values and a link on a token that leave it as it is.
-    return this.resendsByEntity(() =>
+    // As linkVocab's: values and a link on a token that leave it as it is. A
+    // join takes morphemes away, so it goes by layer as every such edit does.
+    const scope = pieces ? (fn) => fn() : (fn) => this.resendsByEntity(fn);
+    return scope(() =>
       this._queueWrite(
         label,
         async () => {
@@ -529,6 +540,7 @@ export const vocabMutations = {
             else if (linkConfirm) {
               b.vocabLinks.patchMetadata(settledId(prior.id), metadataOps(linkConfirm));
             }
+            if (pieces) this._queuePieces(b, pieces);
           });
           morphemes.read(results, ids);
           for (const [pending, at] of made) ids.set(pending, createdId(results[at]));

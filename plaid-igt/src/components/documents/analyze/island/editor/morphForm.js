@@ -4,10 +4,11 @@ import { composeAppend, composePending } from '@/domain/compose';
 import { blankAsEmpty } from '@/domain/blankValue';
 import { ZERO_MORPH } from '@/domain/zeroMorph';
 import { activeComposeTable, composePendingOn } from '@/lib/composeInput';
-import { morphFormOf } from './shared.js';
+import { cellByKey, morphFormOf } from './shared.js';
 import { cellKeyParts } from './cellKeys.js';
 import { keys } from '@/lib/keymap.js';
 import { isEnter } from '@ui/lib/chords.js';
+import { t } from '@ui/lib/i18n.js';
 
 // "-" and "=" out of splitChainText's sight, as two private-use characters,
 // and back.
@@ -18,7 +19,11 @@ const unheld = (text) => text.replaceAll(HELD['-'], '-').replaceAll(HELD['='], '
 // The morpheme form field: split, merge, and delete from the keyboard, paste
 // that splits, and the commit of a form.
 export const morphForm = {
-  _morphFormKeydown(morph, word, siblings) {
+  // `spot` is the piece the cell shows (grid.js _morphemes): `at` its place
+  // among the word's pieces as said, `piece` which one of its morpheme it is,
+  // `several` whether the morpheme has more, and `before` the text of the
+  // piece before it (null for none).
+  _morphFormKeydown(morph, word, spot) {
     return async (e) => {
       // While a split is in flight the destination cell doesn't exist yet, but
       // the (still-focused, not-disabled) source input keeps receiving keys.
@@ -92,7 +97,13 @@ export const morphForm = {
       // because the cursor took the key first.
       const boundHere = keys.which(['morph.literalHyphen', 'morph.literalEquals', 'morph.zero'], e);
       if (e.key === 'ArrowDown' && !boundHere) {
-        if (this._navMove(e.target, 'down')) e.preventDefault();
+        // Under a later piece are copies of the values, whose cells are in the
+        // morpheme's own column.
+        const own = spot.piece ? this._firstValueCell(morph.id) : null;
+        if (own) {
+          own.focus();
+          e.preventDefault();
+        } else if (this._navMove(e.target, 'down')) e.preventDefault();
         return;
       }
       if (e.key === 'ArrowUp' && !boundHere) {
@@ -172,6 +183,7 @@ export const morphForm = {
         const right = el.value.slice(el.selectionEnd ?? pos);
         // Nothing before the caret: a split would leave an empty morpheme.
         if (blankAsEmpty(left) === '') return;
+        if (spot.several && this._cutsPiece(morph, right)) return;
         const orig = el.value;
         el.value = left;
         el.dataset.suppressCommit = '1';
@@ -184,11 +196,14 @@ export const morphForm = {
           commitKey: null,
           right,
           wordId: word.id,
-          precedence: (morph.precedence ?? 1) + 1,
+          at: spot.at + 1,
         };
         settleBaseline();
         const shown = await this._showStructural(() =>
-          this.doc.splitMorpheme(morph.id, left, right, joiner),
+          this.doc.splitMorphemeMulti(morph.id, [left, right], {
+            joiners: [joiner],
+            piece: spot.piece,
+          }),
         );
         const split = this._morphSplit;
         this._morphSplit = null;
@@ -205,34 +220,37 @@ export const morphForm = {
       // structural merge must never ride on one of those.
       if (e.key === 'Backspace' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const atStart = (el.selectionStart ?? 0) === 0 && (el.selectionEnd ?? 0) === 0;
-        const idx = siblings.findIndex((m) => m.id === morph.id);
-        // Delete an emptied non-first morpheme.
-        if (el.value.trim() === '' && idx > 0) {
+        // A later piece is part of its morpheme, and goes into no other.
+        if (spot.piece > 0 && (atStart || el.value.trim() === '')) {
+          e.preventDefault();
+          this.doc.refuse(
+            t('A piece of “{form}” cannot be merged with the piece before it', {
+              form: morphFormOf(morph),
+            }),
+          );
+          return;
+        }
+        // Delete an emptied non-first morpheme, with every piece it has. The
+        // cursor goes to the piece before it.
+        if (el.value.trim() === '' && spot.at > 0) {
           e.preventDefault();
           el.dataset.suppressCommit = '1';
-          this._pendingFocus = {
-            from: el,
-            wordId: word.id,
-            precedence: (morph.precedence ?? 1) - 1,
-            cursor: 'end',
-          };
+          this._pendingFocus = { from: el, wordId: word.id, at: spot.at - 1, cursor: 'end' };
           settleBaseline();
           if (!(await this._showStructural(() => this.doc.deleteMorpheme(morph.id)))) {
             restore(null);
           }
           return;
         }
-        // Merge into the previous morpheme when cursor is at the very start.
-        if (atStart && idx > 0) {
+        // Merge into what is said before it when the cursor is at the very start.
+        if (atStart && spot.at > 0) {
           e.preventDefault();
-          const prev = siblings[idx - 1];
-          const prevLen = morphFormOf(prev).length;
           el.dataset.suppressCommit = '1';
           this._pendingFocus = {
             from: el,
             wordId: word.id,
-            precedence: prev.precedence ?? idx,
-            cursor: prevLen,
+            at: spot.at - 1,
+            cursor: spot.before.length,
           };
           settleBaseline();
           if (!(await this._showStructural(() => this.doc.mergeMorphemes(morph.id, el.value)))) {
@@ -242,6 +260,25 @@ export const morphForm = {
         }
       }
     };
+  },
+
+  // The topmost value cell drawn for a morpheme, or null.
+  _firstValueCell(morphId) {
+    return (
+      this._navFields().find((el) => {
+        const { kind, row } = cellKeyParts(el.dataset.cellKey);
+        return kind === 'ma' && row === morphId;
+      }) ?? null
+    );
+  },
+
+  // Whether a boundary typed or pasted before `rest` would cut a piece of a
+  // morpheme in several in two, which is refused: after its end the boundary
+  // starts another morpheme.
+  _cutsPiece(morph, rest) {
+    if (blankAsEmpty(rest) === '') return false;
+    this.doc.refuse(t('A piece of “{form}” cannot be split', { form: morphFormOf(morph) }));
+    return true;
   },
 
   // Flush keystrokes buffered while a split was in flight into the freshly
@@ -260,7 +297,7 @@ export const morphForm = {
   async _applyMorphSplitReplay(split) {
     if (!split) return;
     const el = this.container.querySelector(
-      `.igt-morph-field[data-word="${split.wordId}"][data-prec="${split.precedence}"]`,
+      `.igt-morph-field[data-word="${split.wordId}"][data-at="${split.at}"]`,
     );
     if (!el) return; // new cell didn't render as expected — nothing to replay into
     el.focus(); // stamps dataset.orig with the stored form, for the commit
@@ -321,7 +358,7 @@ export const morphForm = {
         left: lastSeg.slice(0, caretInLast),
         right: lastSeg.slice(caretInLast),
         wordId: split.wordId,
-        precedence: split.precedence + segments.length - 1,
+        at: split.at + segments.length - 1,
       };
       const shown = await this._showStructural(() =>
         this.doc.splitMorphemeMulti(morphId, segments, { joiners }),
@@ -352,7 +389,7 @@ export const morphForm = {
   // from the early single-input prototype — unambiguous here because the paste
   // target is a single known morpheme); "=" boundaries type their clitic side.
   // Boundary-free pastes fall through to the browser default.
-  _onMorphPaste(morph, word) {
+  _onMorphPaste(morph, word, spot) {
     return async (e) => {
       if (this.readOnly) return;
       // Line breaks go, as the browser drops them from any other paste into a
@@ -375,6 +412,7 @@ export const morphForm = {
         el.dispatchEvent(new Event('input', { bubbles: true }));
         return;
       }
+      if (spot.several && this._cutsPiece(morph, el.value.slice(en))) return;
       const orig = el.value;
       const stamped = el.dataset.orig;
       el.value = segments[0];
@@ -385,11 +423,11 @@ export const morphForm = {
       this._pendingFocus = {
         from: el,
         wordId: word.id,
-        precedence: (morph.precedence ?? 1) + segments.length - 1,
+        at: spot.at + segments.length - 1,
         cursor: 'end',
       };
       const shown = await this._showStructural(() =>
-        this.doc.splitMorphemeMulti(morph.id, segments, { joiners }),
+        this.doc.splitMorphemeMulti(morph.id, segments, { joiners, piece: spot.piece }),
       );
       if (!shown) {
         el.value = orig;
@@ -403,7 +441,7 @@ export const morphForm = {
   },
 
   // `label(value)` is the History label of the write (see _editLabel).
-  _commitMorphForm(e, morphId, label = null) {
+  _commitMorphForm(e, morphId, spot, label = null) {
     if (this._blurWhileDrawing(e)) return;
     const el = e.target;
     // Leaving the cell: what focus took up is the input's own now (cell engine).
@@ -424,8 +462,29 @@ export const morphForm = {
     }
     if (this._lostOnLeave(el, next)) return;
     this._runKeepingFocus(el, next, () =>
-      this.doc.labelled(label?.(next), () => this.doc.updateMorphemeForm(morphId, next)),
+      this.doc.labelled(label?.(next), () =>
+        this.doc.updateMorphemeForm(morphId, next, { piece: spot.piece }),
+      ),
     );
+    const to = cellKeyParts(e.relatedTarget?.dataset?.cellKey);
+    if (to.kind === 'ma' && to.row === morphId && !spot.several) {
+      this._followJoined(el.dataset.word, spot.at, to.field);
+    }
+  },
+
+  // Focus was on its way from a form cell to the value cell `field` under it.
+  // A closing piece typed there ("_t") is part of an earlier morpheme by now,
+  // and that cell is a copy: focus goes to the one it copies. After the event,
+  // so that the browser has given up on the cell that went.
+  _followJoined(wordId, at, field) {
+    queueMicrotask(() => {
+      if (this._destroyed || document.activeElement !== document.body) return;
+      const el = this.container.querySelector(
+        `.igt-morph-field[data-word="${wordId}"][data-at="${at}"]`,
+      );
+      const { row, field: piece } = cellKeyParts(el?.dataset?.cellKey);
+      if (piece) cellByKey(this.container, `ma:${row}:${field}`)?.focus();
+    });
   },
 };
 

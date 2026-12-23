@@ -765,7 +765,7 @@ export const chrome = {
         }
         data-sentence-id=${sentence.id}
         dir=${this.doc.textDirection}
-        style=${`--igt-mwe-lanes:${lanes + (sel ? 1 : 0)}`}
+        style=${`--igt-mwe-lanes:${lanes + (sel ? 1 : 0)};--igt-piece-lanes:${ctx.hasMorphemes ? this._pieceLanes(sentence) : 0}`}
         role="group"
         aria-label=${t('Sentence {n}', { n: index + 1 })}
       >

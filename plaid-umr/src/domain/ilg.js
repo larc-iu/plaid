@@ -14,10 +14,10 @@
 // this file, has no alias (see sentenceGraph.js). How a sentence's morphemes
 // and field values are laid out word by word is plaid-ui's interlinear.js,
 // which plaid-ud's gloss line reads too. What is UMR's here is the mapping.
-import { morphemeJoiner } from '../../../plaid-ui/src/domain/morphemes.js';
 import {
   formsPerWord,
   hasMorphemeForm,
+  jointOf,
   morphemeJoiners,
   morphemeValuesPerWord,
   morphemesPerWord as layOutMorphemes,
@@ -327,12 +327,9 @@ const joinedItems = (perWord, morphemesByWord) =>
     if (ms.length !== values.length) return out;
     for (let i = 1; i < out.length; i += 1) {
       if (/[-=]$/.test(out[i - 1]) || /^[-=]/.test(out[i])) continue;
-      const joint = morphemeJoiner(
-        ms[i - 1]?.morphType,
-        ms[i]?.morphType,
-        ms[i]?.equalsBefore === true,
-      );
-      if (leansForward(ms[i - 1]?.morphType)) out[i - 1] = `${out[i - 1]}${joint}`;
+      const joint = jointOf(ms[i - 1], ms[i]);
+      if (!ms[i - 1]?.gapAfter && leansForward(ms[i - 1]?.morphType))
+        out[i - 1] = `${out[i - 1]}${joint}`;
       else out[i] = `${joint}${out[i]}`;
     }
     return out;

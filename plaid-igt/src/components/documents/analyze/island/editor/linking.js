@@ -151,7 +151,10 @@ export const linking = {
     const searched = !!(this._popoverSearch || '').trim();
     this._closePopover(returnFocus, { only: true });
     const takeAll = all && row.named && row.itemId && others.length;
-    if (!row.linkChange && !row.valueChange && !this._pairConfirms(row) && !takeAll) return;
+    const joins = this._rowJoins(tokenId, row).length > 0;
+    if (!row.linkChange && !row.valueChange && !this._pairConfirms(row) && !takeAll && !joins) {
+      return;
+    }
     this._runThenFocus({ vocabOpener: tokenId }, () =>
       this._pickPairRow(tokenId, field, row, { searched, fill: true }),
     ).then((ok) => {
@@ -248,14 +251,22 @@ export const linking = {
   _newEntryType(tokenId, form, currentItem) {
     if (this._popoverCreateType !== undefined) return this._popoverCreateType;
     if (entryForm(null, form).morphType) return null;
-    return this._morphTypeShown(tokenId, currentItem);
+    return this._typeToStartOn(tokenId, currentItem);
+  },
+
+  // A morpheme in several pieces that has no type yet is a circumfix.
+  _typeToStartOn(tokenId, currentItem) {
+    return (
+      this._morphTypeShown(tokenId, currentItem) ||
+      (this.doc.isInPieces(tokenId) ? 'circumfix' : null)
+    );
   },
 
   // What the Type row shows while "+ Create" is open: the type the create
   // would give, so a marker typed in the form shows the type it names.
   _newEntryTypeShown(tokenId, form, currentItem) {
     if (this._popoverCreateType !== undefined) return this._popoverCreateType;
-    return entryForm(null, form).morphType || this._morphTypeShown(tokenId, currentItem);
+    return entryForm(null, form).morphType || this._typeToStartOn(tokenId, currentItem);
   },
 
   async _createVocab(tokenId, vocabId, form, returnFocus = false, all = null, metadata = {}) {

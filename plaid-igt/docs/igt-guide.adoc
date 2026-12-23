@@ -590,6 +590,23 @@ Two rows of the popover save repetition:
 
 To draw on the rest of the project, or to have a model make the first pass over the whole document, use **Auto-analyze** (see <<_auto_analyze>>).
 
+=== Morphemes in several pieces
+
+A circumfix, such as _ge-_ and _-t_ in German _ge-sag-t_, is one morpheme with a column for each piece.
+A line above the pieces joins them, dotted over what stands between.
+The link and the values belong to the whole morpheme: they are edited in the first piece's column, and the later ones repeat the values.
+
+There are three ways to make one:
+
+* Type an underscore where the morpheme breaks off and where it goes on: `ge_-sag-_t`. A piece that begins with `_` joins the nearest one before it that ends with `_`.
+* In the link popover of the first piece, press a later morpheme under **Continues at**. This also makes a morpheme of three pieces, or two that interleave, as the root and the pattern of Arabic _katab_ do. The morpheme pressed gives up its own link and values, and the popover says so first when it has any.
+* Pick a lexicon entry whose form is in pieces, such as `ge_t`, for the first piece. The later pieces join when they are all in the word.
+
+Each piece is edited in its own cell.
+`-` at the end of the last piece adds a morpheme after the whole, and at the end of an earlier piece, one between the pieces.
+A piece cannot be split, merged into the morpheme before it, or given an underscore of its own.
+**Separate** in the popover makes one morpheme of each piece, and the first keeps the link and the values.
+
 == Respelling a word
 
 **Respell** in a word's popover, or **F2** on any of its cells, opens a box over the word with its text selected.
@@ -815,6 +832,7 @@ Writers and maintainers of the vocabulary's project can add an entry this way, i
 
 An entry can carry a morpheme **type**: stem, prefix, suffix, enclitic, and so on, following the FieldWorks inventory.
 A linked morpheme takes its type from the entry, or goes by its own when the entry has none (see <<_morpheme_types>>).
+The form of an entry in several pieces has an underscore between them, `ge_t`, and an entry added from such a morpheme starts with the type circumfix (see <<_morphemes_in_several_pieces>>).
 
 [[_a_vocabularys_project]]
 == A vocabulary's project
@@ -1319,7 +1337,7 @@ There are three changes:
 
 * **Replace text** changes the part of the value that **Find** matches. A value it does not match stays as it is.
 * **Set the whole value** writes the same value everywhere, also where there was none. A word nobody has analyzed has no morphemes for a pattern to find, so a change of a morpheme field leaves it as it is.
-* **Clear the value** removes the value. A morpheme form cannot be cleared.
+* **Clear the value** removes the value. A morpheme form cannot be cleared. The form of a morpheme in several pieces keeps its number of pieces, and a change that would alter it is skipped.
 
 **Preview** runs the pattern and lists each value now and after.
 With a pattern for several things, each has its own highlight colour in the sentences, as in the Search tab, and the word to change is in heavier type.
@@ -3536,6 +3554,7 @@ Fields:
 
 * A field is written by its name, in any case. A name that is not one plain word goes in backticks: `+w[`Part of Speech`="v"]+`.
 * `form` is the form of a word or a morpheme.
+* A morpheme in several pieces is one morpheme with the form `ge_t`, and its place in the word is that of its first piece. In _ge-sag-t_ the last morpheme is _sag_, and nothing finds what stands directly after _-t_.
 * `entry` is the form of the lexicon entry linked to a word or morpheme, and `!entry` means no link.
 * `entry="ka"` finds every entry spelled ka. `entry="ka" & entry.id="01a0..."` finds one of them. The id says which, and the text directly before it is there to be read, so the pattern finds the entry after it is respelled too. `entry.id!="01a0..."` finds what is linked, but not to that one. Choose the entry in the list after `entry=`, or click it in a `count by a.entry`, rather than typing the id.
 * A pattern stops with an error when its id is of no entry in the project's lexicons, as after the entry is deleted.

@@ -167,3 +167,24 @@ test("a linked morpheme is drawn with its entry's type, an unlinked one with its
   assert.deepEqual(typesOf(graph), [null, null, 'enclitic', 'suffix']);
   assert.deepEqual(morphemeJoinersFor(graph.sentences[0])[0], ['', '-', '=', '=']);
 });
+
+test('a morpheme in several pieces is written as it is said, its gloss under each', () => {
+  const info = layerInfo();
+  info.morphemeTokenLayer.tokens = [
+    { id: 'm-0', ...WORD_1, precedence: 1, metadata: { form: 'ge_t', pieceGaps: [1] } },
+    { id: 'm-1', ...WORD_1, precedence: 2, metadata: { form: 'sag' } },
+  ];
+  info.glossLayers[0].layer.spans = [
+    { id: 's-0', tokens: ['m-0'], value: 'PTCP' },
+    { id: 's-1', tokens: ['m-1'], value: 'say' },
+  ];
+  const line = morphemeLine(info);
+  assert.deepEqual(line.perWord[0], ['ge', 'sag', 't']);
+  assert.deepEqual(line.items.slice(0, 3), ['ge', '-sag', '-t']);
+  const graph = buildDocumentGraph(info);
+  const gloss = ilgLinesFor(graph.sentences[0], info, proposeIlg(info)).find(
+    (l) => l.key !== 'morphemes' && l.perWord,
+  );
+  assert.deepEqual(gloss.perWord[0], ['PTCP', 'say', 'PTCP']);
+  assert.deepEqual(morphemeJoinersFor(graph.sentences[0])[0], ['', '-', '-']);
+});

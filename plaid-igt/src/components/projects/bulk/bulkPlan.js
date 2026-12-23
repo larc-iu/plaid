@@ -26,7 +26,14 @@
 
 import { cpSlice, entryForm, sameStoredValue } from '@larc-iu/plaid-client';
 import { extractAnalysis, analysisSignature } from '../../../domain/analysisMemory.js';
-import { equalsBefore, morphemeJoiner } from '../../../domain/affixMarkers.js';
+import { morphemeJoiner } from '../../../domain/affixMarkers.js';
+import { jointTypes, piecesInOrder, slotPieces } from '../../../domain/wordPieces.js';
+import {
+  PIECE_SEPARATOR,
+  pieceGapsOf,
+  piecesOfForm,
+  separatorsIn,
+} from '../../../../../plaid-ui/src/domain/pieces.js';
 import { morphemeGlossReading } from '../../../domain/tagsets.js';
 import { isZeroMorph } from '../../../domain/zeroMorph.js';
 import { RESPELL_UNCHANGED, respellIgnoredRule, respellRefusal } from '../../../domain/respell.js';
@@ -96,6 +103,21 @@ const misspells = (forms, word, respelled, next) => {
   return !!read && read(joined(respelled)) !== read(next);
 };
 
+// A morpheme's form under `apply`, piece by piece, or null when that changes
+// none of them.
+const formUnder = (metadata, apply) => {
+  const pieces = piecesOfForm(metadata?.form, pieceGapsOf(metadata));
+  const next = pieces.map(apply);
+  return next.every((x) => x == null)
+    ? null
+    : pieces.map((x, i) => next[i] ?? x).join(PIECE_SEPARATOR);
+};
+
+// Whether a morpheme in several pieces has another number of them as `next`
+// (null for no change). Its gap list counts the "_" of its form.
+const changesPieces = (metadata, next) =>
+  next != null && !!pieceGapsOf(metadata) && separatorsIn(next) !== separatorsIn(metadata.form);
+
 const sentenceContext = (doc, s, idx, marks) => ({
   docId: doc.id,
   docName: doc.document?.name || '(untitled)',
@@ -144,24 +166,30 @@ export function collectRespellRows(doc, apply) {
       const morphemes = [];
       const chain = [];
       const ms = tok.morphemes || [];
-      const own = ms.length > 0 && ms.every(hasOwnForm) ? ms.map((m) => m.metadata.form) : null;
+      // The forms as they spell the word: a morpheme in several pieces is
+      // respelled piece by piece, each where it is said.
+      const said = piecesInOrder(ms);
+      const own = ms.length > 0 && ms.every(hasOwnForm) ? said.map((p) => p.text) : null;
       const keepsForms =
         !!own &&
         own.some((f) => apply(f) != null) &&
-        misspells(
+        (misspells(
           own,
           tok.content,
           own.map((f) => apply(f) ?? f),
           next,
-        );
-      ms.forEach((m, i) => {
-        const joiner =
-          i > 0 ? morphemeJoiner(ms[i - 1]?.morphType, m.morphType, equalsBefore(m.metadata)) : '';
-        if (hasOwnForm(m)) {
-          const nf = keepsForms ? null : apply(m.metadata.form);
-          if (nf != null)
-            morphemes.push({ id: m.id, old: m.metadata.form, new: nf, metadata: m.metadata });
-          chain.push({ joiner, own: true, old: m.metadata.form, new: nf ?? m.metadata.form });
+        ) ||
+          ms.some((m) => changesPieces(m.metadata, formUnder(m.metadata, apply))));
+      ms.forEach((m) => {
+        const nf = hasOwnForm(m) && !keepsForms ? formUnder(m.metadata, apply) : null;
+        if (nf != null)
+          morphemes.push({ id: m.id, old: m.metadata.form, new: nf, metadata: m.metadata });
+      });
+      said.forEach((p, i) => {
+        const joiner = i > 0 ? morphemeJoiner(...jointTypes(said[i - 1], p)) : '';
+        if (hasOwnForm(p.m)) {
+          const nf = keepsForms ? null : apply(p.text);
+          chain.push({ joiner, own: true, old: p.text, new: nf ?? p.text });
         } else {
           chain.push({ joiner, own: false, old: tok.content, new: next });
         }
@@ -305,7 +333,8 @@ const glossReadingAfter = (morphemes, m, field, change, ids) =>
 // A morpheme's gloss carries the `reading` its new value is checked by
 // (readingTagset). An annotation left with nothing is cleared (the runner
 // deletes it, since an annotation is never stored as ''), and a morpheme form
-// left with nothing is `invalid: 'empty'`.
+// left with nothing is `invalid: 'empty'`. A form in several pieces that
+// would have more or fewer of them is `invalid: 'pieces'`.
 export function collectFieldRows(doc, target, change, ids) {
   const rows = [];
   const field = fieldNameIn(doc, target);
@@ -340,7 +369,9 @@ export function collectFieldRows(doc, target, change, ids) {
         ? { invalid: 'formless' }
         : blank(next)
           ? { invalid: 'empty' }
-          : {}),
+          : changesPieces(m.metadata, next)
+            ? { invalid: 'pieces' }
+            : {}),
     }));
   };
   (doc.sentences || []).forEach((s, idx) => {
@@ -435,11 +466,12 @@ export function analysisLabel(analysis, itemFormById = new Map(), shown = false)
   if (!analysis) return shown ? t('(unanalyzed)') : '(unanalyzed)'; // i18n-ignore: the audit label's form, stored
   const ms = analysis.morphemes || [];
   const parts = [];
-  parts.push(ms.map((m) => m.form ?? '').join('-') || '∅');
+  const said = slotPieces(ms);
+  parts.push(said.map((p) => p.text).join('-') || '∅');
   const fieldNames = new Set();
   ms.forEach((m) => Object.keys(m.fields || {}).forEach((k) => fieldNames.add(k)));
   for (const name of fieldNames) {
-    parts.push(`${name}: ${ms.map((m) => m.fields?.[name] ?? '').join('-')}`);
+    parts.push(`${name}: ${said.map(({ m }) => m.fields?.[name] ?? '').join('-')}`);
   }
   for (const [name, value] of Object.entries(analysis.word?.fields || {})) {
     parts.push(`${name}: ${value}`);

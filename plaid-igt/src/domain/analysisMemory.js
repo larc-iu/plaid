@@ -28,6 +28,7 @@ import { pickMajority } from './precedent.js';
 import { equalsRecords, EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY } from './mutations/equalsRule.js';
 import { entryMorphTypesOf, itemsById } from './vocabLookup.js';
 import { morphemeMorphType } from '@ui/domain/morphemes.js';
+import { PIECE_GAPS_KEY, pieceGapsOf } from '@ui/domain/pieces.js';
 import { liftShownLink } from './wordLink.js';
 import { caseSpellings, lowerForm } from './lowerForm.js';
 
@@ -144,6 +145,9 @@ export function extractAnalysis(token, { machine = false } = {}) {
       // it changes under a later split as its source does. Absent when there
       // are none.
       equals: recordsOf(m.metadata),
+      // The gap list of a morpheme in several pieces, which its form is
+      // nothing without. Absent for one in one piece.
+      gaps: pieceGapsOf(m.metadata) ?? undefined,
       vocabItemId: null,
       fields: {},
     };
@@ -197,6 +201,7 @@ export function analysisSignature(analysis) {
       m.vocabItemId,
       fieldPairs(m.fields),
       ...(m.equals?.[EQUALS_BEFORE_KEY] ? [true] : []),
+      ...(m.gaps ? [{ gaps: m.gaps }] : []),
     ]),
   ]);
 }
@@ -351,12 +356,14 @@ export function matchSpellings(targetForms) {
 }
 
 // What the rule reads of a token's, a span's and a link's metadata:
-// provenance (provState), a morpheme's form and type, and the "=" records.
+// provenance (provState), a morpheme's form, gap list and type, and the "="
+// records.
 const PROFILE_METADATA_KEYS = Object.freeze([
   PROV.key,
   PROV.confirmedKey,
   'form',
   'morphType',
+  PIECE_GAPS_KEY,
   EQUALS_BEFORE_KEY,
   EQUALS_TYPE_KEY,
 ]);

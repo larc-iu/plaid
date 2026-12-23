@@ -291,5 +291,12 @@
   "Failed to edit segment": "Échec de la modification du segment",
   "Failed to update segment times": "Échec de la mise à jour des temps du segment",
   "{act, select, inserted {{n, plural, one {# segment brought back} other {# segments brought back}}} deleted {{n, plural, one {# segment removed} other {# segments removed}}} other {{n, plural, one {# segment put back as it was} other {# segments put back as they were}}}}": "{act, select, inserted {{n, plural, one {# segment rétabli} other {# segments rétablis}}} deleted {{n, plural, one {# segment supprimé} other {# segments supprimés}}} other {{n, plural, one {# segment remis en l’état} other {# segments remis en l’état}}}}",
-  "{n, plural, one {# segment} other {# segments}}": "{n, plural, one {# segment} other {# segments}}"
+  "{n, plural, one {# segment} other {# segments}}": "{n, plural, one {# segment} other {# segments}}",
+  "No “=” before a later piece of a morpheme": "Pas de « = » avant un morceau suivant d’un morphème",
+  "A piece of “{form}” cannot hold “_”": "Un morceau de « {form} » ne peut pas contenir « _ »",
+  "“{form}” has a link or values. Use “Continues at” to join it.": "« {form} » a un lien ou des valeurs. Utilisez « Continue à » pour le joindre.",
+  "“{form}” starts between the pieces of another morpheme and cannot be merged": "« {form} » commence entre les morceaux d’un autre morphème et ne peut pas être fusionné",
+  "“{form}” holds a “_” and cannot be joined": "« {form} » contient un « _ » et ne peut pas être joint",
+  "Failed to join the pieces": "Impossible de joindre les morceaux",
+  "Failed to separate the pieces": "Impossible de séparer les morceaux"
 }

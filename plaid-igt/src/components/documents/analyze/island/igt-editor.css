@@ -568,7 +568,7 @@
 /* The "Morphemes" label fronts the morpheme FORM row, which is taller than
    the annotation rows when vocab hints are in play. */
 .igt-row-label--morphform {
-  height: var(--igt-morph-form-h);
+  height: calc(var(--igt-morph-form-h) + 8px * var(--igt-piece-lanes, 0));
 }
 /* Header spacer cell — extend the word-header band across the label column so
    the gray header no longer "notches" around the labels. Tracks the word-form
@@ -864,12 +864,70 @@
 }
 
 .igt-morph-form {
-  height: var(--igt-morph-form-h);
+  height: calc(var(--igt-morph-form-h) + 8px * var(--igt-piece-lanes, 0));
   display: flex;
   align-items: center;
   justify-content: center;
   background: hsl(var(--muted) / 0.6);
   border-radius: 3px;
+}
+/* ---- a morpheme in several pieces ----
+   Its pieces stand in columns of their own, and a line above the forms ties
+   them, by the rules of a multi-word expression's line: solid over a piece,
+   dotted over what stands between, in the colour of the morpheme's state.
+   The sentence sets --igt-piece-lanes, how many lines lie above one another,
+   and the row grows 8px for each. Every column draws its own stretch, 2px
+   past each side for the column's padding, so the line has no breaks. */
+.igt-morph-form > .igt-vocab {
+  margin-top: calc(8px * var(--igt-piece-lanes, 0));
+}
+.igt-tie {
+  position: absolute;
+  top: calc(4px + 8px * var(--igt-lane, 0));
+  inset-inline: -2px;
+  height: 0;
+  border-top: 1.5px solid var(--igt-gray-400);
+  pointer-events: none;
+}
+.igt-tie--start {
+  inset-inline-start: 8px;
+}
+.igt-tie--end {
+  inset-inline-end: 8px;
+}
+.igt-tie--pass {
+  border-top-style: dotted;
+}
+.igt-tie--machine {
+  border-color: var(--igt-violet-soft);
+}
+.igt-tie--contributed {
+  border-color: var(--igt-amber-soft);
+}
+/* The room of the link chip (.igt-vocab__opener), under a later piece. */
+.igt-piece-slot {
+  height: 16px;
+}
+/* A field's value under a later piece: the same value again, not a cell. */
+.igt-morph-cell[data-copy-of] {
+  cursor: text;
+}
+.igt-piece-copy {
+  padding: 3px;
+  color: var(--igt-gray-500);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.igt-piece-copy--machine {
+  color: var(--igt-violet);
+  font-style: italic;
+}
+.igt-piece-copy--contributed {
+  color: var(--igt-amber);
+  font-style: italic;
+}
+.igt-island--readonly .igt-piece-copy {
+  opacity: 0.6;
 }
 /* Display-only affix joint between adjacent morphemes ("-", or "=" for
    clitics, from metadata.morphType) — not part of the editable form, and not
@@ -883,6 +941,7 @@
   flex: none;
   width: 0;
   height: 28px;
+  margin-top: calc(8px * var(--igt-piece-lanes, 0));
   position: relative;
   z-index: 1;
   display: flex;
@@ -926,6 +985,31 @@
   border-radius: calc(var(--radius) - 4px);
   background: var(--igt-surface);
   color: var(--igt-gray-900);
+}
+.igt-vocab-pop__pieces {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 5px 8px;
+  border-top: 1px solid var(--igt-line);
+  font-size: 11px;
+  color: var(--igt-gray-500);
+}
+.igt-vocab-pop__pieces--asked {
+  border-top: none;
+  padding-top: 0;
+}
+.igt-vocab-pop__piece {
+  padding: 1px 6px;
+  border: 1px solid var(--igt-gray-300);
+  border-radius: calc(var(--radius) - 4px);
+  background: var(--igt-surface);
+  color: var(--igt-gray-900);
+}
+.igt-vocab-pop__piece:hover,
+.igt-vocab-pop__piece[aria-pressed='true'] {
+  background: var(--igt-band);
 }
 .igt-vocab-pop__type-note {
   padding: 0 8px 5px;
@@ -2521,6 +2605,7 @@
 .igt-vocab__face,
 .igt-vocab__hint,
 .igt-field,
+.igt-piece-copy,
 .igt-gap-form,
 .igt-vocab-pop__form,
 .igt-alts__value,
@@ -2531,7 +2616,8 @@
 /* A gloss whose capitals are all tags draws them as small capitals, as print
    sets glosses (capsAreSmallCaps in domain/tagsets.js). Charis's own small
    capitals, not synthesized ones. Focused, the cell shows what was typed. */
-.igt-field--smallcaps:not(:focus) {
+.igt-field--smallcaps:not(:focus),
+.igt-piece-copy--smallcaps {
   font-feature-settings: 'c2sc';
 }
 

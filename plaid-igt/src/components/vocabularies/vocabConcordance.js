@@ -13,7 +13,7 @@ import { IgtDocument } from '@/domain/IgtDocument';
 import { APP_ROUTES } from '@/appRoutes';
 import { documentVocabularies } from '@/domain/documentVocabularies';
 import { buildContextRows } from '@/components/projects/search/searchRunner.js';
-import { morphemeRangeInWord, segmentationParts } from '@/domain/morphemeInWord';
+import { morphemeRangesInWord, segmentationParts } from '@/domain/morphemeInWord';
 
 const HIT_LIMIT = 1000;
 
@@ -101,8 +101,8 @@ export async function loadConcordanceGroups(client, hits, docEntries, { morpheme
 /**
  * The concordance's rows with each morpheme hit picked out in its word (GH
  * #68), on top of what buildContextRows gives Search. Where the word's forms
- * spell it (morphemeRangeInWord), the word's mark gains `inner`, the
- * morpheme's letters in sentence offsets. Where they do not, the row gains
+ * spell it (morphemeRangesInWord), the word's mark gains `inner`, the
+ * morpheme's letters in sentence offsets, a range for each of its pieces. Where they do not, the row gains
  * `stacks`, one `{ begin, end, parts }` per such word (its extent in the
  * sentence and its segmentationParts), to be set under the word, which keeps
  * its plain mark. `segmentations` holds the same for EVERY word with a
@@ -124,14 +124,15 @@ export function withMorphemeHits(doc, rows, hitIds) {
       const at = word.begin - sentence.begin;
       let unplaced = false;
       for (const hit of hits) {
-        const range = morphemeRangeInWord(word, hit);
-        if (!range) {
+        const ranges = morphemeRangesInWord(word, hit);
+        if (!ranges) {
           unplaced = true;
           continue;
         }
         if (!inner.has(at)) inner.set(at, []);
-        inner.get(at).push({ begin: at + range.begin, end: at + range.end });
+        inner.get(at).push(...ranges.map((r) => ({ begin: at + r.begin, end: at + r.end })));
       }
+      inner.get(at)?.sort((a, b) => a.begin - b.begin);
       const stack = {
         begin: at,
         end: word.end - sentence.begin,

@@ -21,7 +21,7 @@ import { sameFormUnlinked } from '@/domain/linkEverywhere.js';
 import { numHtml, tlit } from './shared.js';
 import { keys } from '@/lib/keymap.js';
 import { isEnter, isImeKey } from '@ui/lib/chords.js';
-import { t, listOf } from '@ui/lib/i18n.js';
+import { t, tc, listOf } from '@ui/lib/i18n.js';
 
 // Lines short enough to keep their element on one line, so it holds the
 // sentence and no whitespace around it.
@@ -262,7 +262,9 @@ export const vocabPopover = {
             ${t('Respell')}
           </button>`
         : nothing}
-      ${kind === 'morpheme' ? this._morphTypeRow(tokenId, null) : nothing}
+      ${kind === 'morpheme'
+        ? html`${this._piecesRow(tokenId)}${this._morphTypeRow(tokenId, null)}`
+        : nothing}
     </div>`;
   },
 
@@ -647,6 +649,7 @@ export const vocabPopover = {
                     onClick: (e) => act.pick(it, false, e.shiftKey),
                     main: this._pairRowCells(it, {
                       multiVocab: vocabs.length > 1,
+                      morphId: tokenId,
                       entryLink: linked ? `#/vocabularies/${it.vocabId}?item=${it.itemId}` : null,
                       extra: html`${canTakeAll && i === activeIdx && it.named && it.itemId
                         ? this._takeAllMark(allTitle, others.length + (it.linkChange ? 1 : 0), () =>
@@ -849,7 +852,7 @@ export const vocabPopover = {
         ${kind === 'morpheme'
           ? editingCreate
             ? this._newEntryTypeRow(tokenId, effectiveForm, currentItem)
-            : this._morphTypeRow(tokenId, currentItem)
+            : html`${this._piecesRow(tokenId)}${this._morphTypeRow(tokenId, currentItem)}`
           : isMwe
             ? this._mweTypeRow(editingCreate ? null : currentItem)
             : nothing}
@@ -1120,6 +1123,78 @@ export const vocabPopover = {
         </select>
       </label>
     `;
+  },
+
+  // A morpheme in several pieces (@ui/domain/pieces.js): "Continues at" lists
+  // the later morphemes of the word, and picking one makes it a piece of this
+  // one. One with a link or a person's values is joined on a second press,
+  // under a line that says they go. "Separate" makes one morpheme a piece.
+  _piecesRow(morphemeId) {
+    if (this.readOnly) return nothing;
+    const later = this.doc.morphemesAfter(morphemeId);
+    const inPieces = this.doc.isInPieces(morphemeId);
+    if (!later.length && !inPieces) return nothing;
+    const write = (fn) => {
+      this._closePopover(true, { only: true });
+      this._runThenFocus({ vocabOpener: morphemeId }, fn);
+    };
+    const join = (id) => write(() => this.doc.continueMorphemeAt(morphemeId, id));
+    const asked = later.find((m) => m.id === this._popoverJoin);
+    return html`${later.length
+      ? html`<div
+          class="igt-vocab-pop__pieces"
+          role="group"
+          aria-label=${t('Continues at')}
+          @click=${(e) => e.stopPropagation()}
+        >
+          <span>${t('Continues at')}</span>
+          ${later.map(
+            (m) =>
+              html`<button
+                type="button"
+                class="igt-vocab-pop__piece"
+                dir="auto"
+                aria-pressed=${asked === m ? 'true' : 'false'}
+                title=${t('Join “{form}”, number {n} in the word, to this morpheme', {
+                  form: m.text,
+                  n: m.n,
+                })}
+                @click=${() => {
+                  if (!this.doc.morphemeHoldsWork(m.id)) return join(m.id);
+                  this._popoverJoin = m.id;
+                  this._renderPopover();
+                }}
+              >
+                ${m.text || '—'}
+              </button>`,
+          )}
+        </div>`
+      : nothing}
+    ${asked
+      ? html`<div class="igt-vocab-pop__pieces igt-vocab-pop__pieces--asked" role="alert">
+          <span
+            >${t('Joining deletes the link or values of “{form}”.', {
+              form: asked.text,
+            })}</span
+          >
+          <button type="button" class="igt-vocab-pop__piece" @click=${() => join(asked.id)}>
+            ${tc('morpheme', 'Join')}
+          </button>
+        </div>`
+      : nothing}
+    ${inPieces
+      ? html`<button
+          type="button"
+          class="igt-vocab-pop__all"
+          title=${t('Make one morpheme of each piece')}
+          @click=${(e) => {
+            e.stopPropagation();
+            write(() => this.doc.separateMorpheme(morphemeId));
+          }}
+        >
+          ${t('Separate')}
+        </button>`
+      : nothing}`;
   },
 
   // A choice that changes nothing ("—" on a sense, which then goes by its

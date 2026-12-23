@@ -5,7 +5,8 @@
 // The WRITTEN form is the word token's stretch of the baseline text (a derived
 // token's `content`). A morpheme's FORM is what the Analyze grid shows in its
 // form cell (`morphFormOf`: `metadata.form`, else the word's text). Both are
-// read composed (NFC), and each form is composed on its own. The forms are
+// read composed (NFC), and each form is composed on its own. The forms, those of
+// a morpheme in several pieces taken piece by piece in the order said, are
 // walked against the written word in order, code point by code point, and
 // each morpheme owns the stretch its form spells, when the walk ends exactly
 // at the word's end. Two allowances, and no others:
@@ -20,8 +21,7 @@
 // for, since a short affix can occur twice or match part of the stem, and a
 // wrong mark is worse than none.
 
-import { morphFormOf } from './igtExport.js';
-import { equalsBefore, shownMorphemeJoiner } from './affixMarkers.js';
+import { jointBetween, piecesInOrder } from './wordPieces.js';
 
 const cps = (s) => [...(s ?? '').normalize('NFC')];
 
@@ -56,33 +56,34 @@ const startsIn = (written, forms) => {
 };
 
 /**
- * The code-point range `{ begin, end }` of `morpheme` within `word`'s written
- * form, or null when the word's forms do not spell it (see above), when the
+ * The code-point ranges `[{ begin, end }]` of `morpheme` within `word`'s
+ * written form, one for each of its pieces with letters (pieces.js), in
+ * order. Null when the word's forms do not spell it (see above), when the
  * morpheme is not one of the word's, or when its form is empty.
  */
-export function morphemeRangeInWord(word, morpheme) {
-  const morphemes = word?.morphemes || [];
-  const index = morphemes.findIndex((m) => m === morpheme || (m.id && m.id === morpheme?.id));
-  if (index < 0) return null;
-  const forms = morphemes.map((m) => cps(morphFormOf(m)));
+export function morphemeRangesInWord(word, morpheme) {
+  const pieces = piecesInOrder(word?.morphemes || []);
+  const own = ({ m }) => m === morpheme || (m.id && m.id === morpheme?.id);
+  if (!pieces.some(own)) return null;
+  const forms = pieces.map((p) => cps(p.text));
   const starts = startsIn(cps(word.content), forms);
-  if (!starts || !forms[index].length) return null;
-  return { begin: starts[index], end: starts[index] + forms[index].length };
+  if (!starts) return null;
+  const ranges = pieces.flatMap((p, i) =>
+    own(p) && forms[i].length ? [{ begin: starts[i], end: starts[i] + forms[i].length }] : [],
+  );
+  return ranges.length ? ranges : null;
 }
 
 /**
- * The word's segmentation as the Analyze grid draws it: each morpheme's form
- * with the joint before it (null before the first, "-" or "=" placed as the
- * grid places it), and whether it is one of `hitIds`.
+ * The word's segmentation as the Analyze grid draws it: each piece of its
+ * morphemes with the joint before it (null before the first, "-" or "="
+ * placed as the grid places it), and whether its morpheme is one of `hitIds`.
  */
 export const segmentationParts = (word, hitIds) => {
-  const morphemes = word?.morphemes || [];
-  return morphemes.map((m, i) => ({
-    joiner:
-      i > 0
-        ? shownMorphemeJoiner(morphemes[i - 1].morphType, m.morphType, equalsBefore(m.metadata))
-        : null,
-    form: morphFormOf(m),
-    hit: hitIds.has(m.id),
+  const pieces = piecesInOrder(word?.morphemes || []);
+  return pieces.map((p, i) => ({
+    joiner: jointBetween(pieces[i - 1], p)?.glyph ?? null,
+    form: p.text,
+    hit: hitIds.has(p.m.id),
   }));
 };

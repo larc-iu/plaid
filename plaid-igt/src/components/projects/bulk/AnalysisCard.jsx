@@ -12,8 +12,7 @@
 
 import '@/components/documents/analyze/island/igt-editor.css';
 import { cn } from '@ui/lib/utils';
-import { cliticSideOfJoint, shownMorphemeJoiner } from '@/domain/affixMarkers';
-import { EQUALS_BEFORE_KEY } from '@/domain/mutations/equalsRule';
+import { jointBetween, slotPieces, tieLines } from '@/domain/wordPieces.js';
 import { t } from '@ui/lib/i18n.js';
 
 // Mirror of IgtEditor._fieldSize: the cross-browser fallback for field-sizing.
@@ -58,6 +57,9 @@ export const AnalysisCard = ({ word, analysis, rows, itemFormById, labels = true
     ? analysis.morphemes
     : [{ form: word, morphType: null, vocabItemId: null, fields: {} }];
 
+  const pieces = slotPieces(morphemes);
+  const ties = tieLines(pieces);
+
   const label = (cls, name, scope) => (
     <div
       key={`${scope}:${name}`}
@@ -74,7 +76,7 @@ export const AnalysisCard = ({ word, analysis, rows, itemFormById, labels = true
   return (
     <div
       className={cn('igt-island igt-island--readonly', hasVocabs && 'igt-island--vocab')}
-      style={{ width: 'auto' }}
+      style={{ width: 'auto', '--igt-piece-lanes': ties.lanes }}
     >
       <div className="igt-grid">
         <div className="igt-tokens">
@@ -104,33 +106,44 @@ export const AnalysisCard = ({ word, analysis, rows, itemFormById, labels = true
             ))}
             {hasMorphemes && (
               <div className="igt-morphemes">
-                {morphemes.map((m, i) => {
-                  const prev = morphemes[i - 1]?.goesBy ?? morphemes[i - 1]?.morphType;
-                  const type = m.goesBy ?? m.morphType;
-                  const joiner =
-                    i > 0 ? shownMorphemeJoiner(prev, type, !!m.equals?.[EQUALS_BEFORE_KEY]) : null;
-                  const side = i > 0 ? cliticSideOfJoint(prev, type) : null;
+                {pieces.map((p, i) => {
+                  const { m } = p;
+                  const joint = jointBetween(pieces[i - 1], p);
                   return [
-                    joiner ? (
+                    joint ? (
                       <span
                         key={`j${i}`}
                         className={
-                          side ? `igt-morph-joiner igt-morph-joiner--${side}` : 'igt-morph-joiner'
+                          joint.side
+                            ? `igt-morph-joiner igt-morph-joiner--${joint.side}`
+                            : 'igt-morph-joiner'
                         }
                         aria-hidden="true"
                       >
-                        {joiner}
+                        {joint.glyph}
                       </span>
                     ) : null,
                     <div key={`m${i}`} className="igt-morph-col">
                       <div className="igt-morph-form">
+                        {ties.at[i].map(({ lane, part }) => (
+                          <span
+                            key={lane}
+                            className={`igt-tie igt-tie--${part}`}
+                            style={{ '--igt-lane': lane }}
+                            aria-hidden="true"
+                          />
+                        ))}
                         <span className="igt-vocab">
                           <Field
-                            value={m.form}
+                            value={p.text}
                             className="igt-morph-field"
-                            label={t('Morpheme form {form}', { form: m.form ?? '' })}
+                            label={t('Morpheme form {form}', { form: p.text })}
                           />
-                          <Hint itemId={m.vocabItemId} itemFormById={itemFormById} />
+                          {p.piece > 0 ? (
+                            m.vocabItemId && <span className="igt-piece-slot" />
+                          ) : (
+                            <Hint itemId={m.vocabItemId} itemFormById={itemFormById} />
+                          )}
                         </span>
                       </div>
                       {morphFields.map((name) => (

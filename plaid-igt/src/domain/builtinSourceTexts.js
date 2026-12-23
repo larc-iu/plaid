@@ -54,6 +54,8 @@ import s47 from '../../../plaid-convert/src/igt/domain/iso639.js?raw';
 import s48 from './blankValue.js?raw';
 import s49 from './lowerForm.js?raw';
 import s50 from '../../../plaid-convert/src/ui/domain/pieces.js?raw';
+import s51 from './mutations/morphemeRows.js?raw';
+import s52 from '../../../plaid-ui/src/domain/pieces.js?raw';
 
 export const SOURCE_TEXTS = {
   'plaid-client-js/src/ids.js': s0,
@@ -91,6 +93,7 @@ export const SOURCE_TEXTS = {
   'plaid-igt/src/domain/lowerForm.js': s49,
   'plaid-igt/src/domain/mutations/analysisCopy.js': s29,
   'plaid-igt/src/domain/mutations/equalsRule.js': s30,
+  'plaid-igt/src/domain/mutations/morphemeRows.js': s51,
   'plaid-igt/src/domain/mutations/spans.js': s31,
   'plaid-igt/src/domain/mutations/vocab.js': s32,
   'plaid-igt/src/domain/mwe.js': s33,
@@ -104,6 +107,7 @@ export const SOURCE_TEXTS = {
   'plaid-ui/src/domain/collation.js': s41,
   'plaid-ui/src/domain/morphemes.js': s42,
   'plaid-ui/src/domain/pendingIds.js': s43,
+  'plaid-ui/src/domain/pieces.js': s52,
   'plaid-ui/src/domain/setupGuard.js': s44,
   'plaid-ui/src/lib/i18n.js': s45,
   'plaid-ui/src/lib/i18nMarkup.js': s46,

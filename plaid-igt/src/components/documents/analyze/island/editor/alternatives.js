@@ -3,6 +3,7 @@ import { collationKey } from '@ui/domain/collation.js';
 import { TAGSET_SOURCE } from '@/domain/glossGuess';
 import { isValueAllowed, partAtCaret, replacePartAtCaret } from '@/domain/tagsets';
 import { anchoredPos, cellByKey } from './shared.js';
+import { cellKeyParts } from './cellKeys.js';
 import { keys } from '@/lib/keymap.js';
 import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
@@ -155,7 +156,11 @@ export const alternatives = {
           : delims
             ? replacePartAtCaret(el.value, el.selectionStart, delims, it.value).value
             : it.value;
-      const acts = !!it && (it.pair ? this._pairActs(it, el.value) : would !== el.value);
+      const acts =
+        !!it &&
+        (it.pair
+          ? this._pairActs(cellKeyParts(el.dataset.cellKey).row, it, el.value)
+          : would !== el.value);
       const completing = typed !== '' && enforcing && !isValueAllowed(typed, el.igtTagset ?? null);
       if (!acts || !(this._alts.asked || completing)) {
         this._closeAlts();
@@ -342,7 +347,7 @@ export const alternatives = {
                 @click=${() => this._pickAltByKey(cellKey, it)}
               >
                 ${it.pair
-                  ? this._pairRowCells(it, { multiVocab })
+                  ? this._pairRowCells(it, { multiVocab, morphId: cellKeyParts(cellKey).row })
                   : html`<span class="igt-alts__value" dir="auto">${it.value}</span>
                       <span class="igt-alts__desc">${it.description ?? nothing}</span>
                       <span class="igt-alts__tag">${tag(it)}</span>`}
