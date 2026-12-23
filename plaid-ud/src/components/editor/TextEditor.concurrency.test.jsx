@@ -263,6 +263,20 @@ describe('the Text Editor on a body holding \\r', () => {
     await view.unmount();
   });
 
+  it('asks for a save before it makes a word out of unsaved text', async () => {
+    const doc = makeDoc('The cat sleeps', {
+      createWord: vi.fn(async () => true),
+      refuse: vi.fn(() => false),
+    });
+    setDoc(doc);
+    const view = await renderComponent(tree());
+    await view.step(() => typeAt(view.container.querySelector('textarea'), 4, 'dog', 3));
+    expect(visualized.props.text).toBe('The dog sleeps');
+    await view.step(() => visualized.props.onWordCreate(4, 7));
+    expect(doc.createWord).not.toHaveBeenCalled();
+    expect(doc.refuse).toHaveBeenCalledWith('Save the text first.');
+  });
+
   it('keeps every \\r in what a save sends', async () => {
     const doc = makeDoc(BODY);
     setDoc(doc);

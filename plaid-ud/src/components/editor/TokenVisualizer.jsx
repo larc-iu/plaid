@@ -11,8 +11,13 @@ import { byPosition, tokensWithin } from '../../domain/sentenceRows.js';
 import { notifyError, notifyInfo } from '../../utils/feedback.jsx';
 import { stableKey } from '@ui/domain/pendingIds.js';
 import { useFollowedState } from '@ui/hooks/useFollowedState.js';
+import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 import classes from './TokenVisualizer.module.css';
+
+// How far, in pixels, the mouse may move between press and release and still
+// have clicked.
+const CLICK_SLOP = 4;
 
 // Raw-text overlay editor for the three-layer token hierarchy. The editable
 // surface is the TOKEN layer (rendered as badges over the document text); a
@@ -428,7 +433,15 @@ export const TokenVisualizer = ({
   // The badges carry no handlers of their own: the container hears every
   // badge's click and pointer, so a hover or an open panel never draws the
   // badges again (REV8-APPS note: 10,000 of them took 600 ms a hover).
+  // Where the mouse went down: letting go somewhere else is a selection of
+  // text, not a click on the token.
+  const pressedAt = useRef(null);
+  const onPress = (e) => {
+    pressedAt.current = { x: e.clientX, y: e.clientY };
+  };
   const onBadgeClick = (e) => {
+    const from = pressedAt.current;
+    if (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > CLICK_SLOP) return;
     const badge = badgeAt(e.target);
     const id = idOfBadge(badge);
     if (id === undefined) return;
@@ -495,6 +508,9 @@ export const TokenVisualizer = ({
     const display = displayOf(word);
     const isSentStart = sentenceInitialWordIds.has(word.id);
     const isMwt = isMwtWord(word);
+    // On a document that cannot be edited the panel has one thing to say: the
+    // words of a multi-word token.
+    if (!onSentenceToggle && !onSetWordMorphemes && !onWordDelete && !isMwt) return null;
     return (
       <Popover
         key={`p-${stableKey(word.id)}`}
@@ -557,7 +573,7 @@ export const TokenVisualizer = ({
                           )
                         }
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
+                          if (isEnter(e)) {
                             e.preventDefault();
                             saveWords(word);
                           }
@@ -596,8 +612,24 @@ export const TokenVisualizer = ({
               </>
             )}
 
-            <div className="border-t" />
-            <div className="flex items-center justify-between gap-2">
+            {!onSetWordMorphemes && isMwt && (
+              <>
+                <div className="border-t" />
+                <span className="text-xs text-muted-foreground">
+                  {t('Words (multi-word token)')}
+                </span>
+                <ul className="flex flex-col gap-1 font-text text-sm">
+                  {currentFormsOf(word).map((form, i) => (
+                    <li key={i} dir="auto">
+                      {form}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+
+            {(onWordDelete || onSetWordMorphemes) && <div className="border-t" />}
+            <div className="flex items-center justify-between gap-2 empty:hidden">
               {onWordDelete ? (
                 <Button
                   variant="outline"
@@ -609,7 +641,7 @@ export const TokenVisualizer = ({
                   {t('Delete')}
                 </Button>
               ) : (
-                <span />
+                onSetWordMorphemes && <span />
               )}
               {onSetWordMorphemes && (
                 <Button size="sm" className="h-7 px-3 text-xs" onClick={() => saveWords(word)}>
@@ -662,7 +694,10 @@ export const TokenVisualizer = ({
       // The text after its last word that is still its sentence's (a final
       // period no word holds) ends this block, not the next one's line. In
       // the same order as the text, which selecting reads the offsets from.
-      const ends = blockSentence && blockSentence.end <= textLength ? blockSentence.end : null;
+      // Not over unsaved text, where the tokens have moved and the sentence's
+      // stored end has not.
+      const ends =
+        !isTextDirty && blockSentence && blockSentence.end <= textLength ? blockSentence.end : null;
       if (ends != null && ends > lastEnd) {
         els.push(
           <span key={`bt-${si}-end`} className={classes.plainText}>
@@ -710,6 +745,7 @@ export const TokenVisualizer = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       adjustedWords,
+      isTextDirty,
       textCps,
       sentenceTokenAt,
       sentenceInitialWordIds,
@@ -736,7 +772,9 @@ export const TokenVisualizer = ({
           {text}
         </div>
         <p className="mt-4 text-center text-sm text-muted-foreground">
-          {t('No tokens. Tokenize the text, or select text to create a token.')}
+          {onWordCreate
+            ? t('No tokens. Tokenize the text, or select text to create a token.')
+            : t('No tokens.')}
         </p>
       </div>
     );
@@ -763,6 +801,7 @@ export const TokenVisualizer = ({
         ref={textContainerRef}
         dir={textDirection}
         className={classes.container}
+        onMouseDown={onPress}
         onMouseUp={handleTextSelection}
         onClick={onBadgeClick}
         onMouseOver={onBadgeOver}

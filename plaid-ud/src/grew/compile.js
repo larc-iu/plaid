@@ -35,6 +35,7 @@ import {
   featuresLabelRegex,
   sentenceTextRegex,
   notSentenceTextRegex,
+  textRegex,
 } from './regex.js';
 import { splitLabel, compactLabel, bareLabel } from './edgeLabel.js';
 import { serverRegex } from './userRegex.js';
@@ -1153,7 +1154,9 @@ class Compiler {
       let test;
       if (op === '<>') test = { regex: notSentenceTextRegex(trimmed(this.litValue(value))) };
       else {
-        test = this.valueConstraint(value, this.topCtx());
+        const asked =
+          value?.type === 'regex' ? { ...value, pattern: textRegex(value.pattern) } : value;
+        test = this.valueConstraint(asked, this.topCtx());
         if (typeof test === 'string' || Array.isArray(test))
           test = { regex: sentenceTextRegex(trimmed(test)) };
       }

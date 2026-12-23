@@ -35,7 +35,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional
 
 from .grew_syntax import (ANY, GrewError, GrewParseError, GrewUnsupportedError, bare_label,
-                          parse, server_regex, split_label)
+                          nodes_of, parse, server_regex, split_label)
 
 __all__ = ['GrewError', 'GrewParseError', 'GrewUnsupportedError', 'GrewLayers', 'Compiled',
            'compile_grew', 'parse_and_compile', 'layers_of']
@@ -93,9 +93,18 @@ def feat_value_regex(name: str, pattern: str) -> str:
     return f'{key}.*?(?:{_value_anchors(pattern, f"(?<={key})")})'
 
 
-def _value_anchors(pattern: str, start: str) -> str:
-    """``pattern`` with every ``^`` that is an anchor replaced by ``start``.
-    Escapes, ``\\Q…\\E`` quoting and character classes (nested, as Java reads
+def text_regex(pattern: str) -> str:
+    """A person's regex over a sentence's text, whose ``$`` means the end of
+    what a person reads: the text runs on over the space or line break before
+    the next sentence, as :func:`sentence_text_regex` has it. Right after a
+    character and not after that space, or ``[^.]$`` would find the space after
+    a full stop."""
+    return _value_anchors(pattern, '^', '(?<=\\S)(?=\\s*$)')
+
+
+def _value_anchors(pattern: str, start: str, stop: str = '$') -> str:
+    """``pattern`` with every ``^`` that is an anchor replaced by ``start``,
+    and every ``$`` by ``stop``. Escapes, ``\\Q…\\E`` quoting and character classes (nested, as Java reads
     them) are copied as they are."""
     out = ''
     depth = 0
@@ -130,7 +139,7 @@ def _value_anchors(pattern: str, start: str) -> str:
                 i += 1
                 out += pattern[i]
         else:
-            out += start if c == '^' else c
+            out += start if c == '^' else stop if c == '$' else c
         i += 1
     return out
 
@@ -245,31 +254,6 @@ class _Ctx:
     local_lemma: Dict[str, str] = field(default_factory=dict)
 
 
-def _nodes_of(items: List[Dict[str, Any]]) -> List[str]:
-    """The nodes a list of clauses names, in order of first mention."""
-    out: Dict[str, None] = {}
-    for item in items:
-        kind = item['kind']
-        if kind == 'node':
-            ids = [item['id']]
-        elif kind == 'nodefeat':
-            ids = [item['node']]
-        elif kind == 'featcmp':
-            ids = [item['left']['node'], item['right']['node']]
-        elif kind == 'order':
-            ids = [item['left'], item['right']]
-        elif kind == 'dist':
-            ids = [item['a'], item['b']]
-        elif kind == 'edge':
-            ids = [item['src'].get('id'), item['tgt'].get('id')]
-        elif kind == 'dominates':
-            ids = [item['left'].get('id'), item['right'].get('id')]
-        else:
-            ids = []  # a crossing names edges, whose own clauses name their ends
-        out.update((ident, None) for ident in ids if ident)
-    return list(out)
-
-
 def _named_edges(items: List[Dict[str, Any]]) -> Dict[str, Dict[str, Optional[str]]]:
     """The edges a list of clauses names, each with the nodes at its ends."""
     return {item['id']: {'src': item['src'].get('id'), 'tgt': item['tgt'].get('id')}
@@ -346,7 +330,7 @@ class _Compiler:
     def compile(self, ast: Dict[str, Any]) -> Compiled:
         blocks = ast['blocks']
         pattern = [item for b in blocks if b['type'] == 'pattern' for item in b['items']]
-        nodes = _nodes_of(pattern)
+        nodes = nodes_of(pattern)
         # A pattern node is loose wherever the request writes its `$`.
         self.loose = {ident for ident in ast.get('nonInjective') or [] if ident in nodes}
         sent = self.layer_id('sentence', 'Sentences')
@@ -428,7 +412,7 @@ class _Compiler:
             for ends in edges:
                 if ends & reached:
                     reached |= ends
-        return all(ends & reached for ends in edges) and reached.issuperset(_nodes_of(items))
+        return all(ends & reached for ends in edges) and reached.issuperset(nodes_of(items))
 
     @staticmethod
     def refused_in_not(item: Dict[str, Any]) -> bool:
@@ -1011,6 +995,8 @@ class _Compiler:
             if op == '<>':
                 cm = {'value': {'regex': not_sentence_text_regex(_trimmed(self.lit_value(value)))}}
             else:
+                if value and value['type'] == 'regex':
+                    value = {**value, 'pattern': text_regex(value['pattern'])}
                 test = self.value_constraint(value)
                 if isinstance(test, (str, list)):
                     test = {'regex': sentence_text_regex(_trimmed(test))}

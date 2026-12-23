@@ -23,6 +23,7 @@ import { getUdLayerInfo, containsToken, dependencyRelationLayers } from '../util
 import { readTokenizerLocale } from './udConfig.js';
 import {
   SUPPRESS_KEY,
+  extraEdges,
   isSuppressor,
   relabelRowsOver,
   suppressorFor,
@@ -132,6 +133,14 @@ export class ConlluDocument extends DocumentModel {
     options,
   ) {
     return importConlluDocument(client, projectId, name, conlluText, precomputedLayerInfo, options);
+  }
+
+  /**
+   * The version the server holds of the document on screen, moved on by this
+   * page's own writes. `version` counts the page's redraws.
+   */
+  get storedVersion() {
+    return this._shownVersion;
   }
 
   // ----- layer info (cached per data version) -----
@@ -736,11 +745,6 @@ export class ConlluDocument extends DocumentModel {
     return { annotations: loss.annotations, links: loss.links };
   }
 
-  // What Tokenize takes on the text's other layers: the relations a layer
-  // keeps inside one sentence whose ends the new sentences put in two. The
-  // built-in breaks `body` at newlines, so its count is exact. A service
-  // decides its own breaks, so for one (`body` null) it is the most they can
-  // take. `{ annotations, links }`.
   // How many tokens Tokenize would add to `body` (its saved text): every
   // token for an untokenized text, else one for each stretch no token covers.
   tokenizeGaps(body) {
@@ -771,6 +775,11 @@ export class ConlluDocument extends DocumentModel {
     ).length;
   }
 
+  // What Tokenize takes on the text's other layers: the relations a layer
+  // keeps inside one sentence whose ends the new sentences put in two. The
+  // built-in breaks `body` at newlines, so its count is exact. A service
+  // decides its own breaks, so for one (`body` null) it is the most they can
+  // take. `{ annotations, links }`.
   tokenizeLoss(body) {
     const { textLayer, sentenceTokenLayer } = this.layerInfo;
     // A text with sentences keeps them: Tokenize only adds tokens.
@@ -980,11 +989,6 @@ export class ConlluDocument extends DocumentModel {
   // (`_respellWords`). A different count replaces them: the old morphemes go
   // with everything on them, as the server's cascade takes them, and the new
   // ones show under pending ids. `annotationLossForWord` says what goes.
-  //
-  // Two-batch atomicity: (1) delete-old + create-new morphemes in one
-  // atomic batch. (2) Form + Lemma spans for the new morphemes in a second
-  // atomic batch (batch ops cannot reference ids created earlier in the
-  // same batch).
   async setWordMorphemes(word, forms) {
     const cleanForms = forms.map((f) => (f || '').trim()).filter((f) => f.length > 0);
     if (cleanForms.length === 0) return false;
@@ -2179,11 +2183,8 @@ export class ConlluDocument extends DocumentModel {
     // A person's new label makes a machine relation theirs, and the same
     // label again confirms it (provenance write contract, as
     // updateAnnotation): one optimistic patch, one atomic batch.
-    const existing = dependencyRelationLayers(this.layerInfo)
-      .flatMap((layer) => layer.relations || [])
-      .find((r) => r.id === relationId);
-    const verify = this.writer.valueEditStamp(existing?.metadata, {
-      changes: !sameStoredValue(existing?.value, deprel),
+    const verify = this.writer.valueEditStamp(stored?.metadata, {
+      changes: !sameStoredValue(stored?.value, deprel),
       value: deprel,
     });
     // Optimistic: reflect the new value immediately, BEFORE the round trip,
@@ -2433,7 +2434,17 @@ export class ConlluDocument extends DocumentModel {
     const discardedBasic = (info.relationLayer?.relations || []).filter((rel) =>
       relIds.has(rel.id),
     );
-    for (const id of this._suppressorIdsOver(info, discardedBasic)) relIds.add(id);
+    // And the one over a pair whose every extra goes, as `deleteRelation`
+    // does: the tree's relation comes back into the enhanced graph.
+    const extras = extraEdges(info.enhancedRelationLayer?.relations);
+    const freed = extras.filter(
+      (rel) =>
+        relIds.has(rel.id) &&
+        !extras.some(
+          (r) => !relIds.has(r.id) && r.source === rel.source && r.target === rel.target,
+        ),
+    );
+    for (const id of this._suppressorIdsOver(info, [...discardedBasic, ...freed])) relIds.add(id);
 
     // Optimistic: a delete, so the grid empties now and the queue
     // reloads on failure.
@@ -2470,12 +2481,6 @@ export class ConlluDocument extends DocumentModel {
     );
   }
 
-  // ============================================================
-  // CoNLL-U export
-  // ============================================================
-
-  // Serialize the current document state to CoNLL-U text. Result is cached
-  // per version so repeated calls between mutations are free.
   // Every declared write (WRITES) runs here: refused while the project is
   // not set up for UD, and over a stand-in word it makes the word first
   // (`_makeWords`) or refuses. A grid value goes again by itself past another
@@ -2517,6 +2522,12 @@ export class ConlluDocument extends DocumentModel {
     return sent;
   }
 
+  // ============================================================
+  // CoNLL-U export
+  // ============================================================
+
+  // Serialize the current document state to CoNLL-U text. Result is cached
+  // per version so repeated calls between mutations are free.
   toConllu() {
     return this._derived('conllu', () => this._buildConllu());
   }

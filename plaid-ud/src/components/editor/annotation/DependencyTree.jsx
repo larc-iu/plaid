@@ -82,7 +82,9 @@ export const DependencyTree = forwardRef(
       onRelationSuppress,
       colors,
       confidenceThreshold,
+      textDirection,
     } = useEditorSession();
+    const rtl = textDirection === 'rtl';
     const deprelColors = colors?.deprel;
 
     // Which of the tree's relations the enhanced graph leaves out. The extras
@@ -97,7 +99,10 @@ export const DependencyTree = forwardRef(
     const [hoveredToken, setHoveredToken] = useFollowedState(null);
     const [editingRelation, setEditingRelation] = useFollowedState(null);
     const [hoveredRelation, setHoveredRelation] = useFollowedState(null);
-    const [focusedRelation, setFocusedRelation] = useFollowedState(null);
+    const [selectedId, setFocusedRelation] = useFollowedState(null);
+    // The selected label, while its relation is there: a new head for its word
+    // or an edit made elsewhere can take the relation away.
+    const focusedRelation = relations.some((rel) => rel.id === selectedId) ? selectedId : null;
     const [dragOrigin, setDragOrigin] = useState(null);
     const [dragCurrent, setDragCurrent] = useState(null);
     const [dragSourceId, setDragSourceId] = useFollowedState(null);
@@ -119,6 +124,14 @@ export const DependencyTree = forwardRef(
     const closeEditor = () => {
       setRelabeling(null);
       setEditingRelation(null);
+    };
+    // Leave the label editor by a press in the tree. The press keeps the focus
+    // where it was, so the editor is left by hand first, and what was typed in
+    // it is saved as on a click anywhere else.
+    const leaveEditor = () => {
+      const focused = document.activeElement;
+      if (svgRef.current?.contains(focused)) focused.blur();
+      closeEditor();
     };
     const [positionsInitialized, setPositionsInitialized] = useState(false);
     const svgRef = useRef(null);
@@ -192,19 +205,31 @@ export const DependencyTree = forwardRef(
       );
     };
 
+    // Where the pointer is, in the overlay's coordinates.
+    const pointIn = (e) => {
+      const rect = svgRef.current.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    };
+
     // Handle mouse down on token (start drag)
     const handleTokenMouseDown = (e, position) => {
+      // The main button alone: the release of a right press goes to the
+      // browser's menu, and its arc would stay in the hand.
+      if (e.button !== 0) return;
       e.preventDefault();
       if (isReadOnly) return;
       if (editingRelation) {
-        closeEditor();
+        leaveEditor();
         return;
       }
 
+      // The nearest word, as at the release, and not always the one whose grab
+      // box is on top: were the two to differ, a plain click would draw an arc.
+      const from = wordUnder(pointIn(e), false) || position;
       dragLiveRef.current = true;
-      setDragOrigin({ x: position.x, y: position.y });
-      setDragCurrent({ x: position.x, y: position.y });
-      setDragSourceId(getEffectiveSpanId(position));
+      setDragOrigin({ x: from.x, y: from.y });
+      setDragCurrent({ x: from.x, y: from.y });
+      setDragSourceId(getEffectiveSpanId(from));
       setDragEnhanced(canEnhance && isEnhancedGesture(e));
     };
 
@@ -273,31 +298,27 @@ export const DependencyTree = forwardRef(
       // short words' reach overlaps is the nearer and not always the one whose
       // grab box is on top.
       let shown = null;
-      if (dragOrigin && svgRef.current) {
-        const rect = svgRef.current.getBoundingClientRect();
-        shown = wordUnder({ x: e.clientX - rect.left, y: e.clientY - rect.top }, dragEnhanced);
-      }
+      if (dragOrigin && svgRef.current) shown = wordUnder(pointIn(e), dragEnhanced);
       completeDrop(shown || position);
       endDrag();
     };
 
     // Handle mouse down on ROOT (start drag from ROOT)
     const handleRootMouseDown = (e) => {
+      if (e.button !== 0) return;
       e.preventDefault();
       if (isReadOnly) return;
       if (editingRelation) {
-        closeEditor();
+        leaveEditor();
         return;
       }
 
       // Get the exact click position on the ROOT bar
-      const rect = svgRef.current.getBoundingClientRect();
-      const clickX = e.clientX - rect.left;
-      const clickY = e.clientY - rect.top;
+      const point = pointIn(e);
 
       dragLiveRef.current = true;
-      setDragOrigin({ x: clickX, y: clickY });
-      setDragCurrent({ x: clickX, y: clickY });
+      setDragOrigin(point);
+      setDragCurrent(point);
       setDragSourceId('ROOT');
       setDragEnhanced(canEnhance && isEnhancedGesture(e));
     };
@@ -346,10 +367,10 @@ export const DependencyTree = forwardRef(
     // always run this render's.
     const dragHandlersRef = useRef(null);
     dragHandlersRef.current = {
+      end: endDrag,
       move: (e) => {
         if (!svgRef.current) return;
-        const rect = svgRef.current.getBoundingClientRect();
-        setDragCurrent({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+        setDragCurrent(pointIn(e));
       },
       // A release that no word or ROOT bar took (those stop it reaching here).
       up: (e) => {
@@ -363,14 +384,13 @@ export const DependencyTree = forwardRef(
           return;
         }
         if (svgRef.current) {
-          const rect = svgRef.current.getBoundingClientRect();
-          const point = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+          const point = pointIn(e);
           const word = wordUnder(point, dragEnhanced);
           if (word) completeDrop(word);
           // Above the ROOT bar is the bar: the arc in the hand is already
           // drawn as a root there (see the preview's own rule), and letting
           // go used to write nothing at all.
-          else if (!dragEnhanced && point.y < ROOT_GRAB) handleRootMouseUp(e);
+          else if (point.y < ROOT_GRAB) handleRootMouseUp(e);
         }
         endDrag();
       },
@@ -395,6 +415,12 @@ export const DependencyTree = forwardRef(
         if (scroller.scrollLeft !== before) dragHandlersRef.current.move(pointer);
       };
       const move = (e) => {
+        // The button came up where the page could not hear it, as Ctrl+click
+        // on a Mac does in the browser's menu.
+        if (!(e.buttons & 1)) {
+          dragHandlersRef.current.end();
+          return;
+        }
         pointer = { clientX: e.clientX, clientY: e.clientY };
         dragHandlersRef.current.move(e);
       };
@@ -428,12 +454,12 @@ export const DependencyTree = forwardRef(
       if (editingRelation) closeEditor();
     };
 
-    // The labels in the order the keyboard walks them: left to right across
-    // the sentence, a root over its own word. The band below walks its own by
-    // the same rule.
+    // The labels in the order the keyboard walks them: from the start of the
+    // sentence to its end, a root over its own word. The band below walks its
+    // own by the same rule.
     const xOfSpan = (spanId) =>
       adjustedTokenPositions.find((p) => positionMatchesSpanId(p, spanId))?.x;
-    const sortedRelations = sortByLabelX(relations, xOfSpan);
+    const sortedRelations = sortByLabelX(relations, xOfSpan, rtl);
 
     // Global keydown: only the Ctrl+D entry point (jump into the dependency
     // labels) and Escape (bail out of any in-progress interaction) live here.
@@ -511,7 +537,7 @@ export const DependencyTree = forwardRef(
       setFocusedRelation(relationId);
       labelRefs.current.get(relationId)?.focus();
     };
-    // Move selection to the adjacent label in visual (left-to-right) order.
+    // Move selection to the adjacent label in reading order.
     const selectAdjacentRelation = (relationId, delta) => {
       const next = stepThrough(sortedRelations, relationId, delta);
       if (next) selectRelation(next.id);
@@ -569,7 +595,7 @@ export const DependencyTree = forwardRef(
       // A relabel writes to the enhanced graph and leaves the tree's label as
       // it was. The same label again is no relabel, so nothing is written.
       if (relabeling === relation.id) {
-        if (labelChanged(relation, label))
+        if (typed && labelChanged(relation, label))
           onEnhancedRelationCreate(relation.source, relation.target, label);
         return;
       }
@@ -685,6 +711,7 @@ export const DependencyTree = forwardRef(
           ends={{ dependent: targetPos.form, head: isToRoot ? null : sourcePos.form }}
           editing={editingRelation?.id === relation.id}
           focused={isFocused}
+          rtl={rtl}
           // A basic relation the enhanced graph leaves out is faded, arc and
           // label both. `--suppressed` is the state and styles nothing (it is
           // what a test asks about), `--dimmed` is the look. A root's label
