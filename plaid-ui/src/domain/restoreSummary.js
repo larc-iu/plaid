@@ -19,7 +19,7 @@
 // `[singular, plural]` pair still works, and reads right in English only.
 
 import { humanizeError } from '../lib/errors.js';
-import { fullTimestamp } from '../lib/formatTime.js';
+import { auditTime } from '../lib/formatTime.js';
 import { msg, t } from '../lib/i18n.js';
 
 const changed = (c) => (c?.inserted ?? 0) + (c?.updated ?? 0) + (c?.deleted ?? 0);
@@ -191,18 +191,26 @@ export const changeGroups = (summary, layers = {}, roleWords = {}) =>
 // deleted after `asOf`, read from the document's audit `entries` (each with
 // `ops`, each op with `type` and `time`). `hasRecording` is whether the
 // document has one now. Returns `{ note }` for a recording that is not
-// changed, `{ gap }` for a deleted one that cannot come back, or null.
+// changed, `{ gap }` for one the document had at `asOf` that cannot come back,
+// or null. It had one when the first change after `asOf` is a delete: one
+// added since and deleted again was never part of the state restored.
 const MEDIA_OPS = new Set(['media/upload', 'media/delete']);
 
 export const recordingNote = (entries, asOf, hasRecording) => {
   if (!asOf) return null;
-  const since = (entries || []).some((e) =>
-    (e.ops || []).some((op) => MEDIA_OPS.has(op.type) && (op.time || e.time) > asOf),
-  );
-  if (!since) return null;
-  return hasRecording
-    ? { note: t('The recording is not changed.') }
-    : { gap: t('The deleted recording cannot come back.') };
+  let first = null;
+  for (const e of entries || []) {
+    for (const op of e.ops || []) {
+      const time = op.time || e.time;
+      if (MEDIA_OPS.has(op.type) && time > asOf && (!first || time < first.time))
+        first = { type: op.type, time };
+    }
+  }
+  if (!first) return null;
+  if (hasRecording) return { note: t('The recording is not changed.') };
+  return first.type === 'media/delete'
+    ? { gap: t('The deleted recording cannot come back.') }
+    : null;
 };
 
 // What the restore cannot bring back: its layer is gone, or a vocabulary entry
@@ -239,7 +247,7 @@ export const nameKeptLine = (summary) => {
 // The audit message a restore is written under.
 // In English, as every audit label is.
 export const historyMessage = (asOf, label) =>
-  `Restore to ${fullTimestamp(asOf)}` + (label ? ` (after “${label}”)` : ''); // i18n-ignore: an audit label
+  `Restore to ${auditTime(asOf)}` + (label ? ` (after “${label}”)` : ''); // i18n-ignore: an audit label
 
 // A 409 from the restore is the server saying the old state no longer fits a
 // layer as it is now, and it says which one, so it passes through verbatim.

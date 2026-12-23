@@ -202,15 +202,19 @@ export async function initI18n(catalogs = {}) {
   return lng;
 }
 
-/** Pick a language. It is remembered in this browser, and the page reloads. */
+/**
+ * Pick a language. It is remembered in this browser, and the page reloads if
+ * it is in another one now. The language the page is in is remembered too when
+ * picked: another tab may have stored a different one since this one opened.
+ */
 export function setLanguage(code) {
-  if (!supported(code) || code === i18next.language) return;
+  if (!supported(code)) return;
   try {
     globalThis.localStorage?.setItem(STORE_KEY, code);
   } catch {
     // Storage is off: the choice lasts until the reload, which is no choice.
   }
-  globalThis.location?.reload();
+  if (code !== i18next.language) globalThis.location?.reload();
 }
 
 // For a test: switch language in place with a catalog, no reload.

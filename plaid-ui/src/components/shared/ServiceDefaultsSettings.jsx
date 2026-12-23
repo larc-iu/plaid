@@ -20,6 +20,7 @@ import { ServiceSummary } from '../services/ServiceSummary.jsx';
 import { Loading } from './Loading.jsx';
 import { notifySuccess, notifyError } from '../../lib/notify.js';
 import { humanizeError } from '../../lib/errors.js';
+import { dateTime } from '../../lib/formatTime.js';
 import { t } from '../../lib/i18n.js';
 import {
   expectStored,
@@ -29,6 +30,7 @@ import {
   withStoredConfig,
 } from '../../domain/configCells.js';
 import { useLatestCall } from '../../hooks/useLatestCall.js';
+import { useUnsavedDraft } from '../../hooks/useUnsavedDraft.js';
 import { configNamespace } from '../../lib/uiConfig.js';
 import {
   encodeServiceSelection,
@@ -41,7 +43,8 @@ import {
 } from '../../domain/serviceDefaults.js';
 
 // The threshold as the field shows it, a whole percentage.
-const thresholdText = (config) => String(Math.round(readConfidenceThreshold(config) * 100));
+const asPercent = (value) => Math.round(value * 100);
+const thresholdText = (config) => String(asPercent(readConfidenceThreshold(config)));
 // The field's text as a stored threshold, or null when it is not a whole
 // number from 0 to 100.
 const parseThreshold = (text) => {
@@ -53,11 +56,7 @@ const parseThreshold = (text) => {
 
 const lastSeenText = (svc) => {
   if (!svc.lastSeenAt) return t('never seen online');
-  try {
-    return t('last seen {when}', { when: new Date(svc.lastSeenAt).toLocaleString() });
-  } catch {
-    return t('last seen {when}', { when: svc.lastSeenAt });
-  }
+  return t('last seen {when}', { when: dateTime(svc.lastSeenAt) || svc.lastSeenAt });
 };
 
 /** Whether a service is reachable, and when it last was if it is not. */
@@ -91,6 +90,27 @@ const ForgetButton = ({ service, onDiscard }) => (
   >
     <Trash2 className="h-4 w-4" />
   </Button>
+);
+
+// Services a person cannot choose a default from: each one's name, whether it
+// is reachable, and the way to forget it.
+const ServiceListCard = ({ title, description, services, canManage, onDiscard }) => (
+  <Card>
+    <CardHeader className="pb-3">
+      <CardTitle>{title}</CardTitle>
+      <CardDescription>{description}</CardDescription>
+    </CardHeader>
+    <CardContent className="space-y-2">
+      {services.map((svc) => (
+        <div key={svc.serviceId} className="flex flex-wrap items-center gap-2">
+          <span className="text-sm">{svc.serviceName || svc.serviceId}</span>
+          <ServiceStatus service={svc} />
+          <ServiceSummary service={svc} />
+          {!svc.online && canManage && <ForgetButton service={svc} onDiscard={onDiscard} />}
+        </div>
+      ))}
+    </CardContent>
+  </Card>
 );
 
 // One selectable row (a built-in or a service) within a spot card.
@@ -289,13 +309,17 @@ function SpotCard({
   );
 }
 
+const NO_SPOTS = [];
+
 /**
  * A project's service registry: every service ever seen on it, online or not,
  * one card per integration spot, with a default service and default parameters
  * per spot. Defaults are stored under the app's own `configNamespace`, and an
  * editor seeds from them (a per-user localStorage choice still wins).
  *
- * `spots` is the app's, being a list of places in its own UI.
+ * `spots` is the app's, being a list of places in its own UI, and
+ * `spotsWithoutDefault` the places that run every service of their task, so
+ * there is none to choose (`{ key, label, description }`): those are listed.
  * `fieldsOf(project)` gives the project's
  * annotation fields as {scope: [field name]}, for a `field` parameter to be
  * chosen from, and `fieldRolesOf(project)` the role each one's Lexicon field
@@ -307,6 +331,7 @@ export const ServiceDefaultsSettings = ({
   projectId,
   client,
   spots,
+  spotsWithoutDefault = NO_SPOTS,
   canManage = true,
   onProjectLoaded,
   fieldsOf,
@@ -325,26 +350,32 @@ export const ServiceDefaultsSettings = ({
   // app, saved with the defaults.
   const [threshold, setThreshold] = useState('50');
   const thresholdValue = parseThreshold(threshold);
-  // Changed when it differs from what the project stores: typing the stored
-  // number back is no change.
+  // Changed when it differs from the stored one as the field shows it: typing
+  // that number back is no change, and nor is a stored 0.375 shown as 38.
   const thresholdDirty =
-    showConfidence && thresholdValue !== readConfidenceThreshold(project?.config);
+    showConfidence &&
+    (thresholdValue === null ||
+      asPercent(thresholdValue) !== asPercent(readConfidenceThreshold(project?.config)));
 
   // Whether anything on the page is unsaved, for a reload that must not
   // throw it away.
   const unsavedRef = useRef(false);
   unsavedRef.current = dirty || thresholdDirty;
+  useUnsavedDraft(unsavedRef.current ? 'The change to the service settings' : null, null, {
+    one: t('The change to the service settings is not saved. Leaving loses it.'),
+  });
   // The draft as it is now, for a Save that lands after a change made while
   // it was out: that change stays unsaved.
   const draftNow = useRef(draft);
   draftNow.current = draft;
 
   const begin = useLatestCall();
-  // `servicesOnly` refreshes which services are online and leaves the saved
-  // settings, and an unsaved change to them, as they are.
+  // `keepUnsaved` is a refresh: which services are online, and the settings too
+  // unless a change to them is unsaved, when the read starts or when it lands.
   const load = useCallback(
-    async (servicesOnly = false) => {
+    async ({ keepUnsaved = false } = {}) => {
       if (!client) return;
+      const servicesOnly = keepUnsaved && unsavedRef.current;
       // The project can change under this screen, and a discovery is slow enough
       // that the project just left can answer last.
       const isCurrent = begin();
@@ -358,7 +389,7 @@ export const ServiceDefaultsSettings = ({
         // A forgotten registration's claim (seen false, an admin's listing)
         // is not a service this screen offers or forgets.
         setServices((svcs || []).filter((s) => s.seen !== false));
-        if (servicesOnly) return;
+        if (servicesOnly || (keepUnsaved && unsavedRef.current)) return;
         setProject(p);
         setDraft(storedConfig(p, namespace, 'serviceDefaults') || {});
         setThreshold(thresholdText(p?.config));
@@ -385,7 +416,7 @@ export const ServiceDefaultsSettings = ({
   // return. The settings are read again too, unless one is unsaved.
   useEffect(() => {
     const onVisibility = () => {
-      if (!document.hidden) load(unsavedRef.current);
+      if (!document.hidden) load({ keepUnsaved: true });
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
@@ -404,6 +435,10 @@ export const ServiceDefaultsSettings = ({
   const save = async () => {
     if (!client || (showConfidence && thresholdValue == null)) return;
     setSaving(true);
+    // A read still out is from before this save, and would show the old
+    // settings as the stored ones.
+    begin();
+    setLoading(false);
     try {
       // Written only when changed, expecting what the page read, so a save by
       // someone else since is refused rather than written over. The
@@ -460,17 +495,20 @@ export const ServiceDefaultsSettings = ({
     if (!client) return;
     try {
       await client.messages.discardService(projectId, serviceId);
-      await load(unsavedRef.current);
+      await load({ keepUnsaved: true });
     } catch (error) {
       notifyError(humanizeError(error), t('Failed to forget the service'));
     }
   };
 
-  // Seen services that match none of this app's spots would otherwise be
+  // Seen services that match none of this app's tasks would otherwise be
   // invisible (and undeletable); surface them so the registry stays tidy.
   const unmatched = useMemo(
-    () => services.filter((s) => !spots.some((spot) => servesTask(s, spot.key))),
-    [services, spots],
+    () =>
+      services.filter(
+        (s) => ![...spots, ...spotsWithoutDefault].some((spot) => servesTask(s, spot.key)),
+      ),
+    [services, spots, spotsWithoutDefault],
   );
 
   if (loading && !project) {
@@ -486,7 +524,7 @@ export const ServiceDefaultsSettings = ({
         <Button
           variant="outline"
           size="sm"
-          onClick={() => load(unsavedRef.current)}
+          onClick={() => load({ keepUnsaved: true })}
           disabled={loading}
         >
           <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -515,25 +553,30 @@ export const ServiceDefaultsSettings = ({
         />
       ))}
 
+      {spotsWithoutDefault.map((spot) => {
+        const own = filterServicesByTask(services, spot.key);
+        return (
+          own.length > 0 && (
+            <ServiceListCard
+              key={spot.key}
+              title={t(spot.label)}
+              description={t(spot.description)}
+              services={own}
+              canManage={canManage}
+              onDiscard={discard}
+            />
+          )
+        );
+      })}
+
       {unmatched.length > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle>{t('Other services')}</CardTitle>
-            <CardDescription>
-              {t('Seen on this project, not used by any task here.')}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {unmatched.map((svc) => (
-              <div key={svc.serviceId} className="flex flex-wrap items-center gap-2">
-                <span className="text-sm">{svc.serviceName || svc.serviceId}</span>
-                <ServiceStatus service={svc} />
-                <ServiceSummary service={svc} />
-                {!svc.online && canManage && <ForgetButton service={svc} onDiscard={discard} />}
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+        <ServiceListCard
+          title={t('Other services')}
+          description={t('Seen on this project, not used by any task here.')}
+          services={unmatched}
+          canManage={canManage}
+          onDiscard={discard}
+        />
       )}
 
       {showConfidence && (

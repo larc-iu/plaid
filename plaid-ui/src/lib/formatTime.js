@@ -13,7 +13,7 @@ const DIVISIONS = [
 
 // The locale the formatters follow: the interface's language, or in English
 // the browser's own conventions, as before there was a choice of language.
-const locale = () => {
+export const locale = () => {
   const lng = language();
   return lng === 'en' ? undefined : lng;
 };
@@ -65,6 +65,15 @@ export const fullTimestamp = (iso) => {
   if (!iso) return '';
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(locale());
+};
+
+// A time inside a stored audit label, e.g. "2026-12-03 14:05:00 UTC". Fixed,
+// as the labels are English: everyone who opens the history reads the same
+// text, whatever language or time zone it was written in. '' for
+// falsy/invalid.
+export const auditTime = (iso) => {
+  const d = new Date(iso || NaN);
+  return Number.isNaN(d.getTime()) ? '' : `${d.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
 };
 
 // A localized date and time of day, e.g. "Dec 12, 2026, 3:12 AM". '' for

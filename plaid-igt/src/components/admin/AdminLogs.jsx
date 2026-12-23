@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@ui/components/ui/select';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 import { fullTimestamp } from '@ui/lib/formatTime.js';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import { readFilters, withFilters, withoutMalformed } from './logFilters';
@@ -89,7 +90,7 @@ const Stat = ({ label, value, tone }) =>
     </div>
   );
 
-const number = (n) => (typeof n === 'number' ? n.toLocaleString() : n);
+const number = (n) => (typeof n === 'number' ? formatNumber(n) : n);
 const millis = (n) => (typeof n === 'number' ? t('{n, number}ms', { n }) : null);
 
 // A stable key per row. Two requests can share a millisecond, a path and a

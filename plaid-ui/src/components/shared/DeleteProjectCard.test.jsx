@@ -34,13 +34,13 @@ let preview;
 let view;
 // The real delete. What it takes is `ask`, the read the confirm sends on open.
 const deletes = () => remove.mock.calls;
-const mount = async () => {
+const mount = async (name = 'Lezgian Texts') => {
   view = await renderComponent(
     <MemoryRouter initialEntries={['/projects/p1/general']}>
       <Routes>
         <Route
           path="/projects/:p/general"
-          element={<DeleteProjectCard project={{ id: 'p1', name: 'Lezgian Texts' }} />}
+          element={<DeleteProjectCard project={{ id: 'p1', name }} />}
         />
         <Route path="/projects" element={<p>the project list</p>} />
       </Routes>
@@ -108,6 +108,14 @@ describe('DeleteProjectCard', () => {
     await view.step(() => typeInto(field, '  lezgian texts '));
     expect(confirm.disabled).toBe(false);
     expect(deletes()).toEqual([]);
+  });
+
+  // ui-shared-r2#5: the page draws two spaces, or a no-break one, as one.
+  it('takes a name with a run of spaces typed as it is shown', async () => {
+    await mount('Kukama  texts\u00a01');
+    const box = await openConfirm();
+    await view.step(() => typeInto(box.querySelector('#delete-project-confirm'), 'Kukama texts 1'));
+    expect(button(box, 'Delete project').disabled).toBe(false);
   });
 
   it('submits on Enter in the name field, then lands on the project list', async () => {

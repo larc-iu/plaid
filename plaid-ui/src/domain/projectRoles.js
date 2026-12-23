@@ -13,6 +13,13 @@ export const ROLE_RANK = { maintainer: 0, writer: 1, reader: 2, none: 3 };
 // offers them: no way to take access away, because there is nothing to take.
 export const GRANT_ROLES = ['reader', 'writer', 'maintainer'];
 
+/** The three as messages: the screen that shows one calls t() on it. */
+export const ROLE_LABELS = {
+  reader: msg('Reader'),
+  writer: msg('Writer'),
+  maintainer: msg('Maintainer'),
+};
+
 /**
  * What each role grants, in the words of the app asking, for every screen that
  * offers the choice: the members table, the invitation links, the search
@@ -31,9 +38,9 @@ export const GRANT_ROLES = ['reader', 'writer', 'maintainer'];
  */
 export const projectRoleOptions = ({ readerHint, writerHint }) => [
   { value: 'none', label: msg('No access'), hint: NO_ACCESS_HINT },
-  { value: 'reader', label: msg('Reader'), hint: readerHint },
-  { value: 'writer', label: msg('Writer'), hint: writerHint },
-  { value: 'maintainer', label: msg('Maintainer'), hint: MAINTAINER_HINT },
+  { value: 'reader', label: ROLE_LABELS.reader, hint: readerHint },
+  { value: 'writer', label: ROLE_LABELS.writer, hint: writerHint },
+  { value: 'maintainer', label: ROLE_LABELS.maintainer, hint: MAINTAINER_HINT },
 ];
 
 /** The same hints by role, for the pickers that cannot offer 'none'. */
@@ -61,10 +68,9 @@ export const aclMemberIds = (project) => [
 /**
  * Move a user to `newRole` on a project, or off it with 'none'.
  *
- * The server has no single "set the role" call, so this is remove-then-add, and
- * both halves have to run in that order or a user briefly holds two roles. The
- * two are one operation with a label, so History shows one change of role.
- * Refuses to change the caller's own role: the Select is disabled on that row,
+ * A grant takes the place of the role held, so a move is the add alone. A
+ * remove is someone leaving the project, and the server then deletes their
+ * notifications about it, so it is sent for 'none' only. Refuses to change the caller's own role: the Select is disabled on that row,
  * but the search-to-add menu is another way in and a guard belongs where every
  * path reaches it.
  *
@@ -97,13 +103,13 @@ export const setProjectRole = async ({
   const label =
     newRole === 'none' ? `Remove ${userId} from the project` : `Make ${userId} a ${newRole}`; // i18n-ignore: an audit label
   await client.withOperation(label, async () => {
-    if (current === 'maintainer') await client.projects.removeMaintainer(projectId, userId);
-    else if (current === 'writer') await client.projects.removeWriter(projectId, userId);
-    else if (current === 'reader') await client.projects.removeReader(projectId, userId);
-
-    if (newRole === 'maintainer') await client.projects.addMaintainer(projectId, userId);
+    if (newRole === 'none') {
+      if (current === 'maintainer') await client.projects.removeMaintainer(projectId, userId);
+      else if (current === 'writer') await client.projects.removeWriter(projectId, userId);
+      else await client.projects.removeReader(projectId, userId);
+    } else if (newRole === 'maintainer') await client.projects.addMaintainer(projectId, userId);
     else if (newRole === 'writer') await client.projects.addWriter(projectId, userId);
-    else if (newRole === 'reader') await client.projects.addReader(projectId, userId);
+    else await client.projects.addReader(projectId, userId);
   });
 
   await onDataUpdate(); // re-resolves the members

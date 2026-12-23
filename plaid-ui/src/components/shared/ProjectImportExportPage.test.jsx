@@ -16,6 +16,7 @@ const notify = vi.hoisted(() => ({
 vi.mock('../../lib/notify.js', () => notify);
 
 const { ProjectImportExportPage } = await import('./ProjectImportExportPage.jsx');
+const { hasUnsavedDraft } = await import('../../hooks/useUnsavedDraft.js');
 const { anyWriteInFlight } = await import('../../hooks/useSavingGuard.js');
 
 const PROJECT = { id: 'p1', name: 'Ay/Bee', maintainers: ['u'], writers: [], readers: [] };
@@ -159,6 +160,32 @@ describe('import', () => {
     expect(view.container.textContent).toContain('Imported 2 of 2');
     expect(anyWriteInFlight()).toBe(false);
     await view.unmount();
+  });
+
+  // ud-conllu-r4#1: Back took the page away, and with it the closing-tab
+  // question, while the loop went on writing documents.
+  it('holds the run until it ends, also once the page is gone, and asks before Back', async () => {
+    let release;
+    const held = new Promise((r) => (release = r));
+    const format = baseFormat();
+    format.prepareImport = vi.fn(async () => async ({ index, name, push }) => {
+      await held;
+      push({ key: `${index}`, name, status: 'imported', warnings: [] });
+    });
+    const view = await mount(format);
+    await drop(view, [file('one.xy', 'a')]);
+    await view.step(async () => {
+      button(view.container, 'Import').click();
+      await settle();
+    });
+    expect(hasUnsavedDraft()).not.toBe(null);
+    await view.unmount();
+    expect(hasUnsavedDraft()).toBe(null);
+    expect(anyWriteInFlight()).toBe(true);
+    release();
+    await settle();
+    await settle();
+    expect(anyWriteInFlight()).toBe(false);
   });
 
   it('says on a row that it went onto an existing document', async () => {

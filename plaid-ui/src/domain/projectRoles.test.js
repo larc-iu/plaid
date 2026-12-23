@@ -46,12 +46,12 @@ const args = (c, extra) => ({
 });
 
 describe('setProjectRole', () => {
-  it('makes the remove and the add one labelled operation', async () => {
+  it('changes a role with the add alone, since a remove is someone leaving the project', async () => {
     const c = client();
     const result = await setProjectRole(args(c));
     expect(result).toEqual({ changed: true });
     expect(c.withOperation).toHaveBeenCalledTimes(1);
-    expect(c.calls.map((w) => w.name)).toEqual(['removeReader', 'addWriter']);
+    expect(c.calls.map((w) => w.name)).toEqual(['addWriter']);
     const [label] = c.withOperation.mock.calls[0];
     expect(label).toBe('Make r@x.com a writer');
     expect(c.calls.every((w) => w.operation === label)).toBe(true);

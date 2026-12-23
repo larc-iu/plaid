@@ -6,6 +6,7 @@ import { Badge } from '@ui/components/ui/badge';
 import { UserAvatar } from '@ui/components/shared/UserAvatar';
 import { DataTable } from '@ui/components/shared/data-table';
 import { Loading } from '@ui/components/shared/Loading.jsx';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 import { timeAgo, fullTimestamp } from '@ui/lib/formatTime.js';
 import { notifySuccess, notifyError, humanizeError } from '@/utils/feedback';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
@@ -138,9 +139,9 @@ export const UserDetail = ({ client, userId, changes = 0, backTo, onEdit, dialog
           {tally && (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               {[
-                [t('Changes'), tally.changes.toLocaleString()],
-                [t('By services and jobs'), tally.delegatedChanges.toLocaleString()],
-                [t('Documents'), tally.documents.toLocaleString()],
+                [t('Changes'), formatNumber(tally.changes)],
+                [t('By services and jobs'), formatNumber(tally.delegatedChanges)],
+                [t('Documents'), formatNumber(tally.documents)],
                 [t('First'), timeAgo(tally.firstTs)],
                 [t('Last'), timeAgo(tally.lastTs)],
               ].map(([label, value]) => (

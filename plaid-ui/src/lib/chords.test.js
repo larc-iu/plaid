@@ -82,6 +82,20 @@ describe('chordsOf', () => {
 
   // Windows reports AltGr as Ctrl AND Alt. The right Alt of a Dutch or German
   // keyboard is one, so without this Right-Alt+↓ never opened a list.
+  // x-unicode-offsets-r6#1, x-i18n-rtl-r6#3
+  it('answers to the letter key too while a layout without Latin letters is on', () => {
+    expect(chordsOf(ev('ф', { code: 'KeyA' }))).toEqual(['ф', 'a']);
+    expect(chordsOf(ev('ش', { code: 'KeyA' }))).toEqual(['ش', 'a']);
+    expect(chordsOf(ev('Ь', { code: 'KeyM', shiftKey: true }))).toEqual(['Shift+ь', 'Shift+m']);
+    expect(chordsOf(ev('К', { code: 'KeyR', ctrlKey: true, shiftKey: true }))).toEqual([
+      'Mod+Shift+к',
+      'Mod+Shift+r',
+    ]);
+    // A French é is on the 2 key, and an A typed on the Q key is an A.
+    expect(chordsOf(ev('é', { code: 'Digit2' }))).toEqual(['é']);
+    expect(chordsOf(ev('a', { code: 'KeyQ' }))).toEqual(['a']);
+  });
+
   it('reads AltGr as Alt, and as typing once it has made a character', () => {
     const altGr = { ctrlKey: true, altKey: true, getModifierState: (m) => m === 'AltGraph' };
     expect(chordsOf(ev('ArrowDown', { ...altGr, code: 'ArrowDown' }))).toEqual(['Alt+ArrowDown']);

@@ -15,8 +15,8 @@ export const setProjectRoleNotifying = async (args) => {
 
 /**
  * `setProjectRoleNotifying`, with its failure described rather than thrown. A
- * refused change says why, and the project is read again, since a role change
- * is a remove then an add and the remove may be the half that landed. A
+ * refused change says why, and the project is read again, since someone else may
+ * have changed the role meanwhile. A
  * refetch that fails after the change landed is not the change failing: it is
  * logged.
  */
