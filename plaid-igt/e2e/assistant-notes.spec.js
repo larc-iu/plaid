@@ -47,12 +47,12 @@ test.afterAll(async () => {
   await deleteAssistantProject(client, readToken().userId, corpus?.projectId);
 });
 
-const start = () =>
+const start = (script = SCRIPT) =>
   startIgtAssistant({
     token: readToken().token,
     projectId: corpus.projectId,
     serviceId: 'igt:assist:e2e-notes',
-    script: SCRIPT,
+    script,
   });
 const newNote = async (page, claim) => {
   await page.goto(`/#/projects/${corpus.projectId}?tab=notes`);
@@ -135,6 +135,111 @@ test('a claim the assistant adds is machine-made in the note until it is checked
     await page.reload();
     await expect(added.locator('[data-checked]')).toBeVisible();
     await expect(added.locator('[data-machine-made]')).toHaveCount(0);
+  } finally {
+    await service.stop();
+  }
+});
+
+test('a refused write adds nothing, and what is added to a checked claim is not checked', async ({
+  page,
+}) => {
+  skipUnlessAgent(test);
+  await page.setViewportSize({ width: 1500, height: 1000 });
+  await seedAuth(page);
+  const to = { note: TITLE, claim: 1 };
+  const row = { action: 'write_argument', ...to, text: 'It stands first.' };
+  const example = {
+    action: 'pin_example',
+    ...to,
+    document: corpus.documents[0].name,
+    sentence: 's1',
+    role: 'evidence',
+  };
+  const service = await start([
+    { content: '', calls: [row, example].map((a) => ({ name: 'grammar_note', arguments: a })) },
+    { content: 'Three words support the claim.' },
+  ]);
+  try {
+    // The one note of that title, whatever a test before left.
+    const kept = `igt:grammar-note:${corpus.projectId}:`;
+    for (const { key } of await client.userData.list(readToken().userId, { prefix: kept })) {
+      await client.userData.delete(readToken().userId, key);
+    }
+    await newNote(page, 'Mine.');
+    const claim = page.locator('[data-claim]');
+    await claim.getByRole('button', { name: 'Mark as checked' }).click();
+    await expect(claim.locator('[data-checked]')).toBeVisible();
+    // The editor of the argument is open while the plan writes it.
+    await claim.getByRole('button', { name: 'Add argument' }).click();
+    const editor = claim.locator('.guideline-editor__doc');
+    await expect(editor).toBeVisible();
+    await page.getByRole('button', { name: 'Open the assistant' }).click();
+    // The panel opens on the conversation of the test before.
+    await page.getByRole('button', { name: 'New conversation' }).click();
+    await askFor(page);
+
+    // Refused, nothing of it stays in the note, and the plan is still there.
+    let answer = (route) => route.fulfill({ status: 413, json: { error: 'too large' } });
+    await page.route(/\/data\/igt(:|%3A)grammar-note/i, (route) =>
+      route.request().method() === 'PUT' ? answer(route) : route.continue(),
+    );
+    const approve = page.getByRole('button', { name: 'Approve', exact: true });
+    await approve.click();
+    await expect(page.getByText('This note is too large to save.').first()).toBeVisible();
+    await expect(approve).toBeEnabled();
+    await expect(editor).toHaveText('');
+    await expect(claim.locator('[data-machine-made]')).toHaveCount(0);
+    await expect(claim.locator('[data-checked]')).toBeVisible();
+
+    // Approved again on a slow line, with the title typed meanwhile.
+    let went = () => {};
+    const sent = new Promise((resolve) => (went = resolve));
+    let go = () => {};
+    const held = new Promise((resolve) => (go = resolve));
+    answer = async (route) => {
+      went();
+      await held;
+      await route.continue();
+    };
+    await approve.click();
+    await sent;
+    await page.getByLabel('Title').fill('Prefixes, typed');
+    go();
+    await expect(page.getByText('Applied', { exact: true })).toBeVisible();
+    await expect(editor).toHaveText('It stands first.');
+    await expect(claim.locator('[data-machine-made]')).toHaveCount(2);
+
+    // The claim is no longer checked, and says why.
+    const changed = claim.locator('[data-changed]');
+    await expect(changed).toContainText('Machine-made argument added');
+    await expect(changed).toContainText('Machine-made example added');
+    await expect(claim.getByRole('button', { name: 'Mark as checked' })).toBeVisible();
+
+    // Typing in the argument loses no key and makes it the person's.
+    await editor.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' Always, in every text.');
+    await expect(editor).toHaveText('It stands first. Always, in every text.');
+    await expect(changed).not.toContainText('argument');
+    await claim.getByRole('button', { name: 'Accept' }).click();
+    await expect(claim.locator('[data-checked]')).toBeVisible();
+
+    const stored = async () => {
+      const [entry] = await client.userData.list(readToken().userId, {
+        prefix: kept,
+        includeValues: true,
+      });
+      const [c] = entry.value.claims;
+      return [
+        entry.value.title,
+        c.argument,
+        c.argumentProv,
+        c.examples.map((e) => e.provConfirmed),
+      ];
+    };
+    await expect
+      .poll(stored)
+      .toEqual(['Prefixes, typed', 'It stands first. Always, in every text.', undefined, [true]]);
   } finally {
     await service.stop();
   }

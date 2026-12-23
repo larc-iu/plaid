@@ -192,31 +192,57 @@ export class NoteBook {
   }
 
   /** Change a note as the server has it now and store it: `fn(note)` answers the
-   * new one, or throws to change nothing. Resolves once it is stored. One that
-   * could not be stored is put back as it was, unless it was changed since. */
+   * new one, or throws to change nothing. Resolves once it is stored, and shows
+   * it only then, so that nothing of one refused is left in the note to be
+   * written later. What is typed meanwhile keeps its place, `fn` made on it. */
   async writeNow(id, fn) {
     await this.load();
-    const note = this.note(id);
-    if (!note)
-      throw new Error(
-        t('{reason} Nothing was written.', { reason: t('The note no longer exists.') }),
-      );
-    const before = this.problemOf(id);
-    if (before) throw new Error(before.message);
-    const next = fn(note);
-    if (next === note) return;
-    this._put(next);
-    this.flush();
-    await this._queue.whenIdle();
-    const problem = this.problemOf(id);
-    if (!problem) return;
-    if (this._unsaved.get(id) === next) {
-      this._unsaved.delete(id);
-      this._setProblem(id, null);
-      this._notes = new Map(this._notes).set(id, note);
-      this._changed();
-    }
-    throw new Error(problem.message);
+    let from = null;
+    let next = null;
+    let failure = null;
+    const attempt = (note) => {
+      try {
+        return fn(note);
+      } catch (err) {
+        failure = err;
+        return null;
+      }
+    };
+    await this._queue.push(
+      async () => {
+        // The same note when it goes again: the store knows its own write by it.
+        if (!next) {
+          from = this.note(id);
+          const problem = this.problemOf(id);
+          const reason = from ? null : t('The note no longer exists.');
+          if (problem) failure = new Error(problem.message);
+          else if (reason) failure = new Error(t('{reason} Nothing was written.', { reason }));
+          else next = attempt(from);
+        }
+        if (!next || next === from) return;
+        this._edits += 1;
+        const version = await this._store.save(next, this._stored.get(id)?.version ?? 0);
+        this._stored.set(id, { version, from: this.openedAt(id) });
+        const now = this.note(id);
+        if (!now) return;
+        if (this._unsaved.has(id)) {
+          const both = now === from ? next : attempt(now);
+          if (both) this._put(both);
+        } else {
+          this._edits += 1;
+          this._notes = new Map(this._notes).set(id, now === from ? next : (attempt(now) ?? now));
+          this._changed();
+        }
+      },
+      {
+        shown: false,
+        resendWhenBack: isUnknownOutcome,
+        refused: (err) => {
+          failure = statusOf(err) ? new Error(refusalOf(err)) : err;
+        },
+      },
+    );
+    if (failure) throw failure;
   }
 
   /** Write what waits, now. */

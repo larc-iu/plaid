@@ -126,7 +126,45 @@ describe('writing a note now', () => {
     expect(book.note('n1').claims).toHaveLength(1);
   });
 
-  it('puts the note back and says why when it was not stored', async () => {
+  it('keeps what is typed while it is stored, and leaves nothing when it is not', async () => {
+    let settle;
+    const save = vi.fn(() => new Promise((resolve, reject) => (settle = { resolve, reject })));
+    const book = bookOf(save);
+    const typed = (title) => book.change('n1', (n) => ({ ...n, title }));
+    const write = () => {
+      const done = book.writeNow('n1', (n) => withPlan(n, [claimOp()], MARK));
+      done.catch(() => {});
+      return done;
+    };
+
+    let done = write();
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    typed('T, typed');
+    settle.reject(Object.assign(new Error('large'), { status: 413 }));
+    await expect(done).rejects.toThrow('too large');
+    expect(book.note('n1')).toMatchObject({ title: 'T, typed', claims: [] });
+    expect(book.problemOf('n1')).toBeNull();
+
+    // Again: the typed title goes first, then the plan, more typed meanwhile.
+    done = write();
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    settle.resolve(2);
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(3));
+    typed('T, typed twice');
+    settle.resolve(3);
+    await done;
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(4));
+    const [last, version] = save.mock.calls[3];
+    expect([last.title, last.claims.length, last.applied, version]).toEqual([
+      'T, typed twice',
+      1,
+      ['op1'],
+      3,
+    ]);
+    settle.resolve(4);
+  });
+
+  it('leaves the note as it was and says why when it was not stored', async () => {
     const book = bookOf(async () => {
       throw Object.assign(new Error('refused'), { status: 409 });
     });
