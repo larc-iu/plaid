@@ -325,7 +325,7 @@ test('a reader has a note of their own added to, read and changed', async ({ bro
       CLAIM,
       '  q1 ',
       'q2, expects no hits',
-      '3 hits in 3 sentences',
+      '3 hits (words) in 3 sentences',
     ]) {
       expect(read).toContain(said);
     }
