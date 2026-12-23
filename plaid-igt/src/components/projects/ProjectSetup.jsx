@@ -32,6 +32,9 @@ export const ProjectSetup = () => {
   const [currentStep, setCurrentStep] = useState(0);
   // What the Confirmation step's presses made so far, kept over a step back.
   const made = useRef({ projectId: null, mints: {} }).current;
+  // The setup is running. No step is left meanwhile: a second press would run
+  // beside the first and make its layers twice.
+  const [isExecuting, setIsExecuting] = useState(false);
   const [setupData, setSetupData] = useState({
     // Will accumulate all setup configuration here
     basicInfo: {},
@@ -221,7 +224,7 @@ export const ProjectSetup = () => {
                   // Completed steps are real links back (revisit + edit); the
                   // current and future steps are inert labels (forward
                   // navigation goes through Next so validation runs).
-                  const done = index < currentStep;
+                  const done = index < currentStep && !isExecuting;
                   return (
                     <li key={step.id} className="flex items-center gap-2 text-sm">
                       <button
@@ -283,6 +286,8 @@ export const ProjectSetup = () => {
                     client={client}
                     onPrevious={handlePrevious}
                     made={made}
+                    isExecuting={isExecuting}
+                    setIsExecuting={setIsExecuting}
                   />
                 </div>
 

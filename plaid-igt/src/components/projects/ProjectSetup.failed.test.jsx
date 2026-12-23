@@ -48,7 +48,19 @@ describe('a new project whose setup failed', () => {
       box.dispatchEvent(new Event('input', { bubbles: true }));
     });
     for (let i = 0; i < 5; i++) await press('Next');
+    let answer;
+    executeProjectSetup.mockImplementationOnce(async ({ onProjectCreated }) => {
+      onProjectCreated('made-1');
+      await new Promise((go) => (answer = go));
+      return { projectId: 'made-1', resources: {}, failures: ['Vocabulary'] };
+    });
     await press('Create project');
+    // No step is left while it runs, so no second press runs beside it.
+    const steps = () => [...view.container.querySelectorAll('ol button')];
+    expect(steps().every((b) => b.disabled)).toBe(true);
+    await view.step(async () => answer());
+    await view.step(() => new Promise((r) => setTimeout(r, 0)));
+    expect(steps()[0].disabled).toBe(false);
     await press('Previous');
     await press('Next');
     await press('Create project');

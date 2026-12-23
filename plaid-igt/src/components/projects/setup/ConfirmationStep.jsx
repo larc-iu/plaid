@@ -23,9 +23,10 @@ export const ConfirmationStep = ({
   client,
   onPrevious,
   made,
+  isExecuting,
+  setIsExecuting,
 }) => {
   const navigate = useNavigate();
-  const [isExecuting, setIsExecuting] = useState(false);
   const [isComplete, setIsComplete] = useState(false);
   const [currentOperation, setCurrentOperation] = useState('');
   const [progress, setProgress] = useState(0);
