@@ -98,8 +98,9 @@ jobs:
           pip install -e './plaid-agent[dev]'
           # plaid-umr's comparison service scores with the ancast package, and
           # its tests run the real metric. plaid-models' tagger tests train a
-          # real CRF (python-crfsuite, its `crf` extra).
-          pip install ancast 'python-crfsuite>=0.9'
+          # real CRF (python-crfsuite, its `crf` extra). nltk is for the
+          # client's Punkt helper, as in ci.yml.
+          pip install ancast 'python-crfsuite>=0.9' nltk==3.10.3
       # `bb test` is every suite: the Clojure core, all three SPAs, and the
       # Python assistant and services. Shared with ci.yml and local dev
       # (bb/pipeline.clj), so the gate can't drift. The assistant's suite boots
@@ -108,6 +109,7 @@ jobs:
       - name: Run tests
         env:
           PLAID_PYTHON: python
+          PLAID_NLTK_REQUIRED: '1'
         run: bb test
       # The fidelity round trips: the kitchen sink built on a core of their
       # own (their own port and database, booted from source), exported and

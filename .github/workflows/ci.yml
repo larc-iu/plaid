@@ -175,15 +175,18 @@ jobs:
       # The client goes in first and editable, so the assistant resolves its
       # `larc-plaid-client` dependency against this checkout. plaid-umr's
       # comparison tests run the real ancast metric, and plaid-models' tagger
-      # tests train a real CRF (python-crfsuite, its `crf` extra).
+      # tests train a real CRF (python-crfsuite, its `crf` extra). The client's
+      # Punkt helper is tested over nltk's own word tokenizer, which needs no
+      # nltk data. PLAID_NLTK_REQUIRED fails those tests where nltk is missing.
       - name: Install the Python packages under test
         run: |
           python -m pip install --upgrade pip
           pip install -e ./plaid-client-py
           pip install -e './plaid-agent[dev]'
-          pip install ancast 'python-crfsuite>=0.9'
+          pip install ancast 'python-crfsuite>=0.9' nltk==3.10.3
       - name: Run the Python suites
         env:
           PLAID_PYTHON: python
           PLAID_PYTHON_FLOOR: python3.11
+          PLAID_NLTK_REQUIRED: '1'
         run: bb ci-fast python
