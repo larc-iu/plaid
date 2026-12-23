@@ -9,6 +9,7 @@
  * server relays to the one waiting requester.
  */
 import { apiPath } from './path.js';
+import { readEvents } from './sse.js';
 import { transformRequest, transformResponse } from './transforms.js';
 import { uuidv4 } from './ids.js';
 import { retryUnknown } from './http.js';
@@ -991,45 +992,23 @@ function streamServiceRequest(client, { url, method, body, onStatus, what, onOpe
       }
 
       if (onOpened) { try { onOpened(); } catch (_) { /* ignore */ } }
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let eventType = '';
-      let dataLine = '';
-
       try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done || settled) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() || '';
-          for (const rawLine of lines) {
-            const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
-            if (line.startsWith('event: ')) {
-              eventType = line.slice(7).trim();
-            } else if (line.startsWith('data: ')) {
-              dataLine = line.slice(6);
-            } else if (line === '' && eventType && dataLine) {
-              const payload = transformResponse(JSON.parse(dataLine));
-              waitAgain(); // it spoke, so it is not hung
-              if (eventType === 'accepted') {
-                if (onAccepted) { try { onAccepted(payload.requestId); } catch (_) { /* ignore */ } }
-              } else if (eventType === 'progress') {
-                if (onProgress) { try { onProgress(payload.progress); } catch (_) { /* ignore */ } }
-              } else if (eventType === 'result') {
-                finish(resolve, payload.data);
-                return;
-              } else if (eventType === 'error') {
-                const err = new Error(payload?.error || `${what} failed`);
-                // A refusal's code, when the service sent one beside its sentence.
-                if (typeof payload?.code === 'string') err.code = payload.code;
-                finish(reject, err);
-                return;
-              }
-              eventType = '';
-              dataLine = '';
-            }
+        for await (const { eventType, data } of readEvents(response.body, () => !settled)) {
+          const payload = transformResponse(JSON.parse(data));
+          waitAgain(); // it spoke, so it is not hung
+          if (eventType === 'accepted') {
+            if (onAccepted) { try { onAccepted(payload.requestId); } catch (_) { /* ignore */ } }
+          } else if (eventType === 'progress') {
+            if (onProgress) { try { onProgress(payload.progress); } catch (_) { /* ignore */ } }
+          } else if (eventType === 'result') {
+            finish(resolve, payload.data);
+            return;
+          } else if (eventType === 'error') {
+            const err = new Error(payload?.error || `${what} failed`);
+            // A refusal's code, when the service sent one beside its sentence.
+            if (typeof payload?.code === 'string') err.code = payload.code;
+            finish(reject, err);
+            return;
           }
         }
         finish(reject, lostAnswer(new Error('Service closed the connection without a result')));

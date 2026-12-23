@@ -21,7 +21,7 @@ import requests
 import urllib3.exceptions as urllib3_exceptions
 
 from plaid_client.http import PlaidAPIError, retry_unknown, segment, short_error
-from plaid_client.sse import SSE_CONNECT_TIMEOUT_S, abort_response
+from plaid_client.sse import SSE_CONNECT_TIMEOUT_S, abort_response, read_events
 from plaid_client.transforms import transform_request, transform_response
 
 logger = logging.getLogger(__name__)
@@ -1078,47 +1078,34 @@ def _await_stream(resp, timeout, on_progress, on_accepted):
     last_word = {'at': time.monotonic()}
 
     def reader():
-        event_type = ''
-        data_buf = ''
         try:
-            for line in resp.iter_lines(decode_unicode=True):
-                if done.is_set():
-                    break
-                if line is None:
-                    continue
-                if line.startswith('event: '):
-                    event_type = line[7:].strip()
-                elif line.startswith('data: '):
-                    data_buf = line[6:]
-                elif line == '' and event_type and data_buf:
-                    payload = transform_response(json.loads(data_buf))
-                    last_word['at'] = time.monotonic()  # it spoke, so it is not hung
-                    if event_type == 'accepted':
-                        if on_accepted:
-                            try:
-                                on_accepted(payload.get('request_id'))
-                            except Exception:
-                                pass
-                    elif event_type == 'progress':
-                        if on_progress:
-                            try:
-                                on_progress(payload.get('progress'))
-                            except Exception:
-                                pass
-                    elif event_type == 'result':
-                        result['value'] = payload.get('data')
-                        result['resolved'] = True
-                        done.set()
-                        return
-                    elif event_type == 'error':
-                        result['error'] = payload.get('error') or 'Service request failed'
-                        if isinstance(payload.get('code'), str):
-                            result['code'] = payload['code']
-                        result['resolved'] = True
-                        done.set()
-                        return
-                    event_type = ''
-                    data_buf = ''
+            for event_type, data in read_events(resp, done.is_set):
+                payload = transform_response(json.loads(data))
+                last_word['at'] = time.monotonic()  # it spoke, so it is not hung
+                if event_type == 'accepted':
+                    if on_accepted:
+                        try:
+                            on_accepted(payload.get('request_id'))
+                        except Exception:
+                            pass
+                elif event_type == 'progress':
+                    if on_progress:
+                        try:
+                            on_progress(payload.get('progress'))
+                        except Exception:
+                            pass
+                elif event_type == 'result':
+                    result['value'] = payload.get('data')
+                    result['resolved'] = True
+                    done.set()
+                    return
+                elif event_type == 'error':
+                    result['error'] = payload.get('error') or 'Service request failed'
+                    if isinstance(payload.get('code'), str):
+                        result['code'] = payload['code']
+                    result['resolved'] = True
+                    done.set()
+                    return
             if not result['resolved']:
                 result['error'] = 'Service closed the connection without a result'
                 result['pending'] = True
