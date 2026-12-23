@@ -9,7 +9,6 @@
   Token overlap and nesting are enforced in plaid.sql.constraints.token,
   not here."
   (:require [clojure.string :as str]
-            [taoensso.timbre :as log]
             [plaid.sql.cascade-statistics :as cascade-stats]
             [plaid.sql.common :as psc]
             [plaid.sql.crud :as crud]

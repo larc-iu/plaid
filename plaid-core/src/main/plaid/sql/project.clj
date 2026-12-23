@@ -6,7 +6,6 @@
   their own tx via `submit-operation!`."
   (:require [clojure.data.json :as json]
             [clojure.string :as str]
-            [taoensso.timbre :as log]
             [plaid.sql.audit-write :as psaw]
             [plaid.sql.cascade-statistics :as cascade-stats]
             [plaid.sql.common :as psc]

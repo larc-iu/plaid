@@ -6,8 +6,7 @@
   span is being deleted are removed explicitly first (audited via
   delete-by-id!) so audit_writes captures them; FK ON DELETE CASCADE
   then sweeps the now-orphaned span_tokens rows."
-  (:require [taoensso.timbre :as log]
-            [plaid.sql.bulk :as bulk]
+  (:require [plaid.sql.bulk :as bulk]
             [plaid.sql.audit-write :as psaw]
             [plaid.sql.cascade-statistics :as cascade-stats]
             [plaid.sql.common :as psc]

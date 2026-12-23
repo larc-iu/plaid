@@ -3,8 +3,7 @@
   references onto `spans`. Relations have no junction tables — the FK CASCADE on
   spans deletes them when a parent span is removed (and the span
   module audits that cascade explicitly)."
-  (:require [taoensso.timbre :as log]
-            [plaid.sql.bulk :as bulk]
+  (:require [plaid.sql.bulk :as bulk]
             [plaid.sql.common :as psc]
             [plaid.sql.crud :as crud]
             [plaid.sql.operation :refer [submit-operation!]]

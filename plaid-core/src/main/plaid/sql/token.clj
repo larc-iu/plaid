@@ -19,8 +19,7 @@
   keep every deleted row in the audit log, multi-delete! does the visible-entity
   cascade manually (relations → spans → vocab_links → tokens) and
   lets FK CASCADE only sweep up the now-orphaned junction rows."
-  (:require [taoensso.timbre :as log]
-            [plaid.sql.bulk :as bulk]
+  (:require [plaid.sql.bulk :as bulk]
             [plaid.sql.audit-write :as psaw]
             [plaid.sql.cascade-statistics :as cascade-stats]
             [plaid.sql.common :as psc]

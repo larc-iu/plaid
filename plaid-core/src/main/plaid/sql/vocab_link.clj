@@ -3,8 +3,7 @@
   `vocab_link_tokens` junction table (`order_idx` keeps the input order).
   Delete is a single row delete on `vocab_links`, and the FK ON DELETE
   CASCADE sweeps the junction rows."
-  (:require [taoensso.timbre :as log]
-            [plaid.sql.audit-write :as psaw]
+  (:require [plaid.sql.audit-write :as psaw]
             [plaid.sql.bulk :as bulk]
             [plaid.sql.cascade-statistics :as cascade-stats]
             [plaid.sql.common :as psc]
@@ -81,19 +80,6 @@
   [db id]
   (when-let [vl (psc/fetch-by-id db :vocab_links id)]
     (:project_id (psc/fetch-by-id db :documents (:document_id vl)))))
-
-(defn project-id-from-token
-  "Return the project id that owns the document of `token-id`."
-  [db token-id]
-  (when-let [t (psc/fetch-by-id db :tokens token-id)]
-    (when-let [d (psc/fetch-by-id db :documents (:document_id t))]
-      (:project_id d))))
-
-(defn document-id-from-token
-  "Return the document id that owns `token-id`."
-  [db token-id]
-  (when-let [t (psc/fetch-by-id db :tokens token-id)]
-    (:document_id t)))
 
 ;; ============================================================
 ;; Internal helpers
