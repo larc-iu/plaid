@@ -360,8 +360,12 @@ def plaid_error(e: Optional[BaseException]) -> Optional[PlaidAPIError]:
     """The refusal of core in ``e`` or in what caused it, or None. A
     document's lock lost (``DocumentLockLost``) carries what its renewal met
     as ``cause``, which is followed too: core refusing the renewal (423, a
-    restart dropped the lock) or out of reach (REV-J-B3 B3-4)."""
+    restart dropped the lock) or out of reach (REV-J-B3 B3-4). None for a
+    job's stop, which says itself why (``JobStopped.why``), whatever error was
+    being handled when it came."""
     while e is not None:
+        if isinstance(e, JobStopped):
+            return None
         if isinstance(e, PlaidAPIError):
             return e
         if isinstance(e, DocumentLockLost) and e.cause is not None:
