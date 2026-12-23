@@ -1884,6 +1884,9 @@ export const alignmentMutations = {
     // The sole morphemes spelled as their word before the edit, which follow
     // the words it respells (Luke, H17, as a Baseline save).
     const forms = soleForms(this.layerInfo, this.body);
+    const respells = (info.primaryTokenLayer?.tokens || []).some(
+      (w) => forms.has(w.id) && gaps.some((gap) => gap.start <= w.end && gap.end >= w.begin),
+    );
     this._applyRawPatch(show(sent));
     const state = {
       planned,
@@ -1923,12 +1926,17 @@ export const alignmentMutations = {
       if (ids.size) this._settle(ids);
       // A replayed answer (this send run again, or the client's own resend)
       // carries the body as it was when the write first landed: what is
-      // stored now is read once the queue has drained.
-      if (state.again || wasReplayed(results)) {
-        this._reloadOnceDrained();
-      } else {
+      // stored now is read once the queue has drained. Now, when the edit
+      // respells a word its morpheme's form follows, which goes by the
+      // document as stored.
+      const shown =
+        !state.again &&
+        !wasReplayed(results) &&
         this._showRowAnswer(textId, segmentId, sent, answer);
+      if (shown || (respells && (await this._reloadLanded()))) {
         await this._followSoleForms(forms);
+      } else if (!respells) {
+        this._reloadOnceDrained();
       }
       await this._rememberSpeaker(speaker);
     };
@@ -2017,8 +2025,8 @@ export const alignmentMutations = {
   // and what hangs off them (plaid-ui `applyReshape`), and the segment over
   // the extent the batch set after it. Only when the page shows exactly the
   // body the answer has, with no edit queued behind, and every token the
-  // edit moved on screen is one the answer names. Otherwise the document is
-  // read once the queue has drained.
+  // edit moved on screen is one the answer names. Answers whether it was
+  // shown: the document is to be read otherwise.
   _showRowAnswer(textId, segmentId, sent, answer) {
     const reshape = answer?.reshape;
     const text = this.layerInfo.primaryTextLayer?.text;
@@ -2028,10 +2036,7 @@ export const alignmentMutations = {
       settledId(segmentId),
     ]);
     const guessed = [...sent.changed].some((id) => !named.has(settledId(id)));
-    if (!reshape || guessed || this._queuedBehind() || text?.body !== answer.body) {
-      this._reloadOnceDrained();
-      return;
-    }
+    if (!reshape || guessed || this._queuedBehind() || text?.body !== answer.body) return false;
     this._applyRawPatch((next, infoNext, vocabs) => {
       Object.assign(next, applyReshape(next, textId, answer));
       reshapeVocabLinks(vocabs, reshape);
@@ -2043,6 +2048,7 @@ export const alignmentMutations = {
         segment.end = sent.extent.end;
       }
     });
+    return true;
   },
 
   // The body the next text write is planned on, as this copy has it now, and
