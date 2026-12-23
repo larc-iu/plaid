@@ -192,7 +192,7 @@ def test_lexicon_and_document_ops():
     assert w.ops[-1].pop('entry_read') and w.ops[-1] == {'kind': 'rename_entry', 'item_id': 'vi-gam', 'form': 'gam1', 'label': 'Rename entry "gam#1" (fish) → "gam1"'}
     call_tool(w, 'rename_document', {'document': 'Text 1', 'new_name': 'Text One'})
     assert w.ops[-1] == {'kind': 'rename_document', 'document_id': 'd1', 'name': 'Text One', 'label': 'Rename document "Text 1" → "Text One"'}
-    assert call_tool(w, 'rename_document', {'document': 'Text 1', 'new_name': 'Text 1'}).startswith('Planned 0')
+    assert call_tool(w, 'rename_document', {'document': 'Text 1', 'new_name': 'Text 1'}).startswith('Took back 1 planned change')
 
 
 def test_recent_changes_filters():

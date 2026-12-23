@@ -856,6 +856,11 @@ def q_concordance_hits(ws: Workspace, where: List[Any], mvar: Optional[str], whe
 #: The most punctuation tokens in a row a concordance's neighbour is read past.
 PUNCT_RUN = 4
 
+#: The most words of a sequence read as one ``seq`` with a run of up to
+#: PUNCT_RUN punctuation tokens in each gap: the engine takes 128 branches in
+#: all, a gap is five, and a condition can double them.
+SEQ_WORDS = 3
+
 
 def q_concordance_tally(ws: Workspace, where: List[Any], wvar: str, mvar: Optional[str], top: int = 25):
     """The tallies a concordance gives over EVERY occurrence ``where`` finds,
@@ -1317,7 +1322,9 @@ def q_lexicon_usage(ws: Workspace, vocabs: List[dict], items: Dict[str, dict]):
 
 def q_sequence(ws: Workspace, sequence: List[Dict[str, Any]], adjacent: bool, regex: bool, limit: int):
     """[(doc, sentence, [matched word ids])] for the first match in each of
-    the shown sentences, and the number of matching sentences."""
+    the shown sentences, the number of matching sentences, the condition keys
+    a word field and a morpheme field share, and how many documents the shown
+    ones come from when the document budget ended the list, else None."""
     c = ws.corpus
     p = c.p
     n = len(sequence)
@@ -1336,7 +1343,17 @@ def q_sequence(ws: Workspace, sequence: List[Dict[str, Any]], adjacent: bool, re
     # no token (REV8-PUNCT-4).
     skip = ignored_values(c)
     where: List[Any] = []
-    if adjacent:
+    if adjacent and skip and n > SEQ_WORDS:
+        # Longer, and the engine refuses the gaps' combinations: each word
+        # after the one before it, with no word that is shown between them.
+        for i, cons in enumerate(token_cons):
+            where.append(c.word(wvars[i], **cons))
+            if i:
+                gap = f'?gap{i}'
+                where += [['precedes*', wvars[i - 1], wvars[i]],
+                          ['not', c.word(gap), ['precedes*', wvars[i - 1], gap], ['precedes*', gap, wvars[i]],
+                           ['not', c.word(gap, value=skip)]]]
+    elif adjacent:
         seq: List[Any] = ['seq', {'layer': c.W}]
         for i, cons in enumerate(token_cons):
             if i and skip:
@@ -1356,6 +1373,7 @@ def q_sequence(ws: Workspace, sequence: List[Dict[str, Any]], adjacent: bool, re
     order = [['?sent.doc'], ['?sent.begin']] + [[f'{v}.begin'] for v in wvars]
     rows = c.entities(where, ['?sent'] + wvars, limit * 4, order, sample=True)
     out = []
+    stopped = None
     seen = set()
     loaded = set()
     for row in rows:
@@ -1364,6 +1382,7 @@ def q_sequence(ws: Workspace, sequence: List[Dict[str, Any]], adjacent: bool, re
             continue
         seen.add(sent['id'])
         if not c.may_load(sent['document'], loaded):
+            stopped = len({d.id for d, _s, _w in out})
             break
         doc, s, _, _ = c.locate(sent['document'], sent['id'])
         if s is None:
@@ -1371,7 +1390,7 @@ def q_sequence(ws: Workspace, sequence: List[Dict[str, Any]], adjacent: bool, re
         out.append((doc, s, [w['id'] for w in row[1:] if isinstance(w, dict)]))
         if len(out) >= limit:
             break
-    return out, total, list(dict.fromkeys(shared))
+    return out, total, list(dict.fromkeys(shared)), stopped
 
 
 def word_condition(c: Corpus, cond: Dict[str, Any], wvar: str, tag: str, regex: bool = False,

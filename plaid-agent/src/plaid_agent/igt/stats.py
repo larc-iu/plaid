@@ -3,7 +3,6 @@ sequence search. They run on the query engine (see queries.py), held to one
 document with ``document=``. check_integrity reads the documents themselves
 (it inspects raw text)."""
 
-import difflib
 import unicodedata
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional
@@ -352,8 +351,7 @@ def t_worklist(ws: Workspace, kind: str = 'unglossed', field: Optional[str] = No
         # other seven but reading. So naming a document lists every reference,
         # which is the list to plan from.
         counts, examples = q_worklist(ws, kind, f, lvl, user, refs=bool(held))
-    return _worklist_lines(ws, kind, f, lvl, limit, counts,
-                           {k: v[:limit] for k, v in examples.items()}, user, ws.corpus.clipped_note(f'{lvl}s'))
+    return _worklist_lines(ws, kind, f, lvl, limit, counts, examples, user, ws.corpus.clipped_note(f'{lvl}s'))
 
 
 def _worklist_lines(ws, kind, f, lvl, limit, counts: Dict[str, int], examples: Dict[str, List[str]],
@@ -535,11 +533,11 @@ def t_check_lexicon(ws: Workspace, lexicon: Optional[str] = None, section: Optio
             if other <= fm or (fm, other) in seen:
                 continue
             seen.add((fm, other))
-            if abs(len(fm) - len(other)) <= 1 and difflib.SequenceMatcher(None, fm, other).ratio() >= 0.8 \
-                    and sum(a != b for a, b in zip(fm, other)) + abs(len(fm) - len(other)) == 1:
+            if _one_apart(fm, other):
                 near.append(f'{fm} / {other}')
     if want('near'):
-        listing('pairs of forms one character apart (possible variants or duplicates)', near, 'pairs')
+        listing('pairs of forms one character apart, a replaced one only in forms of five or more characters (possible '
+                'variants or duplicates)', near, 'pairs')
 
     if want('refs'):
         # A reference that resolves to nothing: an entry deleted through the
@@ -657,6 +655,16 @@ def t_check_integrity(ws: Workspace, document: Optional[str] = None) -> str:
 
 # --- sequence_search ----------------------------------------------------------------
 
+def _one_apart(a: str, b: str) -> bool:
+    """Whether two forms differ by one character: added or left out, or in
+    forms of five or more replaced (shorter ones would pair every "ka" with
+    every "ki")."""
+    if len(a) == len(b):
+        return len(a) >= 5 and sum(x != y for x, y in zip(a, b)) == 1
+    short, long = sorted((a, b), key=len)
+    return len(short) > 1 and len(long) == len(short) + 1 and any(long[:i] + long[i + 1:] == short for i in range(len(long)))
+
+
 def t_sequence_search(ws: Workspace, sequence: list, adjacent: bool = True, document: Optional[str] = None,
                       regex: bool = False, limit: int = 40) -> str:
     """Sentences containing a sequence of words, each described by conditions
@@ -677,16 +685,19 @@ def t_sequence_search(ws: Workspace, sequence: list, adjacent: bool = True, docu
             f'\n    w{i} ' + render_word(s.words[i - 1], ws.project, name=ws.link_name)[len(s.words[i - 1].ref) + 1:] for i in matches))
     from .queries import q_sequence
     with ws.corpus.within(document):
-        found, total, shared = q_sequence(ws, sequence, bool(adjacent), bool(regex), limit)
+        found, total, shared, stopped = q_sequence(ws, sequence, bool(adjacent), bool(regex), limit)
     clipped = ws.corpus.clipped_note('matches')
     clipped += ''.join(f'\n("{k}" names a word field and a morpheme field, so a word matched when either holds the '
                        f'value.)' for k in shared)
     for d, s, word_ids in found:
         show(ws.corpus.tag(d.id), s, [w.index for w in s.words if w.id in word_ids])
+    if stopped:
+        clipped += (f'\n(The ones shown come from the first {stopped} documents with matches. Name a document to see '
+                    'its own.)')
     ws.note_read(len(out), 'match', of=total)
     if not total:
         return 'No sentence matches that sequence.' + clipped
     return truncate('\n'.join([f'{total} sentence{"s" if total != 1 else ""} match'
-                                + (f' (showing {limit})' if total > limit else '') + ':' + clipped] + out))
+                                + (f' (showing {len(out)})' if total > len(out) else '') + ':' + clipped] + out))
 
 
