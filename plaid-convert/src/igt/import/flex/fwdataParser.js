@@ -130,8 +130,9 @@ function dateText(val) {
 
 /**
  * <Custom name="Plural"><Str>…</Str></Custom> values on an object →
- * {name: string}, or null. Handles the value shapes FLEx uses for custom
- * fields (Str / AStr / AUni / val attribute); reference-typed custom fields
+ * {name: value}, or null: {ws: text} for a field that holds a text in each
+ * writing system (AStr / AUni), and a string for one that names none (Str, or
+ * the val attribute of a date or number). Reference-typed custom fields
  * (objsur) are skipped. `types` is each field's type by name: FLEx writes 0
  * for a date or a number nobody filled.
  */
@@ -142,18 +143,12 @@ function customValues(n, types) {
     let value = null;
     const strEl = child(c, 'Str');
     if (strEl) value = nfc(runText(strEl));
-    else {
-      const aStr = c.children.find((x) => x.tag === 'AStr');
-      const aUni = c.children.find((x) => x.tag === 'AUni');
-      if (aStr) value = nfc(runText(aStr));
-      else if (aUni) value = nfc(aUni.text);
-      else if (c.attrs.val != null) {
-        const type = types.get(c.attrs.name);
-        if (type === 'GenDate') value = dateText(c.attrs.val);
-        else if (type !== 'Integer' || c.attrs.val !== '0') value = c.attrs.val;
-      }
-    }
-    if (value != null && String(value).trim() !== '') {
+    else if (c.attrs.val != null) {
+      const type = types.get(c.attrs.name);
+      if (type === 'GenDate') value = dateText(c.attrs.val);
+      else if (type !== 'Integer' || c.attrs.val !== '0') value = c.attrs.val;
+    } else value = multiAnyOf(c);
+    if (value != null && (typeof value !== 'string' || value.trim() !== '')) {
       (out ??= {})[c.attrs.name] = value;
     }
   }

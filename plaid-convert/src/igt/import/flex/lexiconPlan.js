@@ -79,8 +79,8 @@ export function headwordOf(entry, baselineWs) {
  *
  * - an item already in the vocabulary with the sense's guid as its
  *   `flexSense` is reused, not made again,
- * - multilingual values go per analysis writing system (`entryKey`), only
- *   those of `analysisWss` (null: all),
+ * - multilingual values go per analysis writing system (`entryKey`), all
+ *   but those of `leftOutWss` (the ones a person was offered and unticked),
  * - an entry that had one sense when it was imported and has more now gets its
  *   new senses under the item it is there, and no second headword,
  * - a sense the import makes under an entry with several senses carries
@@ -106,7 +106,7 @@ export function planFlexLexicon(
     baselineWs,
     primaryAnalysisWs = 'en',
     posWs = 'en',
-    analysisWss = null,
+    leftOutWss = [],
     lexiconFields = [],
     customFieldWs = {},
     variants = false,
@@ -116,16 +116,17 @@ export function planFlexLexicon(
   requireMint(mint, 'planFlexLexicon');
   const senseToItem = itemsBySourceKey(existing?.items, 'flexSense');
 
-  const wsOk = analysisWss ? new Set(analysisWss) : null;
+  const leftOut = new Set(leftOutWss);
   // What this import knows of each key it writes, for the field schema: the
   // writing system of a per-language key, and the role of a gloss or a
   // definition. Never read back from the key's name.
   const keyLang = new Map();
-  const perWs = (base, m) => {
+  // `own` is the writing system the bare key is in.
+  const perWs = (base, m, own = primaryAnalysisWs) => {
     const out = {};
     for (const [ws, text] of Object.entries(m ?? {})) {
-      if (wsOk && !wsOk.has(ws)) continue;
-      const key = entryKey(base, ws, primaryAnalysisWs);
+      if (leftOut.has(ws)) continue;
+      const key = entryKey(base, ws, own);
       out[key] = text;
       keyLang.set(key, ws);
     }
@@ -164,6 +165,15 @@ export function planFlexLexicon(
     rootOf.set(guid, held.get(id)?.metadata?.parent ?? id);
   }
 
+  const customs = (custom) => {
+    const out = {};
+    for (const [name, value] of Object.entries(custom ?? {})) {
+      if (typeof value === 'string') out[name] = value;
+      else Object.assign(out, perWs(name, value, customFieldWs[name]));
+    }
+    return out;
+  };
+
   const pending = [];
   // Every metadata key written, in first-seen order, for the field schema.
   // The settled core fields come first even when no item fills them.
@@ -184,8 +194,8 @@ export function planFlexLexicon(
       ...(morphType != null && { morphType }),
       ...(entry.homograph ? { homograph: entry.homograph } : {}),
       ...(lexemeForm != null && lexemeForm !== form && { lexemeForm }),
-      ...(entry.custom ?? {}),
-      ...(sense?.custom ?? {}),
+      ...customs(entry.custom),
+      ...customs(sense?.custom),
       ...extras(entry.extra),
       ...extras(sense?.extra),
       flexEntry: entry.guid,

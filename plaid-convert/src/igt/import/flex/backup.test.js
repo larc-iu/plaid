@@ -168,3 +168,44 @@ describe('the custom fields of a lexicon', () => {
     expect(stored('-070000002', '3').Seen).toBe('about 0700 BC');
   });
 });
+
+describe('the languages of lexicon fields', () => {
+  const customFields =
+    '<CustomField class="LexEntry" name="Plural" type="MultiUnicode" wsSelector="-3" />' +
+    '<CustomField class="LexEntry" name="Kin" type="MultiUnicode" wsSelector="-4" />';
+  const ir = (inside, senseInside = `<Gloss>${uni({ en: 'house', pt: 'casa' })}</Gloss>`) =>
+    backup({
+      analysis: 'en pt',
+      customFields,
+      words: [{ form: 'kai' }],
+      rts: [entry('kai', { qaa: 'kai' }, { k1: senseInside }, { inside })],
+    });
+  const plural = `<Custom name="Plural">${uni({ pt: 'casas', en: 'houses' })}</Custom><Custom name="Kin">${uni({ qaa: 'kaia' })}</Custom>`;
+
+  it('a custom field keeps its text in each, under its own language', () => {
+    const { items, fields } = planned(ir(plural));
+    expect(items[0].metadata).toMatchObject({
+      Plural: 'houses',
+      'Plural (pt)': 'casas',
+      Kin: 'kaia',
+    });
+    expect(fields).toMatchObject({
+      Plural: { lang: 'en' },
+      'Plural (pt)': { lang: 'pt' },
+      Kin: { lang: 'qaa' },
+    });
+  });
+
+  it('a language that was unticked is left out, and one that was never offered is not', () => {
+    const comment = `<Comment>${str({ en: 'old', qaa: 'kala' })}</Comment>`;
+    const { items } = planned(ir(plural + comment), { analysisWss: ['pt'] });
+    expect(items[0].metadata).toMatchObject({
+      gloss: 'casa',
+      Plural: 'casas',
+      Kin: 'kaia',
+      'Comment (qaa)': 'kala',
+    });
+    expect(Object.values(items[0].metadata)).not.toContain('houses');
+    expect(Object.values(items[0].metadata)).not.toContain('old');
+  });
+});

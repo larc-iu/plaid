@@ -92,9 +92,9 @@ export const entryKey = (base, ws, primaryWs) =>
  */
 // FLEx pins each custom field to one writing system in <CustomField
 // wsSelector>: -1 analysis, -2 vernacular, and the plural -3..-6 forms of the
-// same two. A value itself arrives as a bare string, so the field's writing
-// system is the only record of what language it is in, and the LIFT export
-// needs it to tag the <form> correctly. Lexicon classes only.
+// same two. That is the writing system of the field's bare key, and the only
+// record of what language a value with no writing system of its own is in,
+// which the LIFT export needs to tag the <form>. Lexicon classes only.
 const VERNACULAR_SELECTORS = new Set(['-2', '-4', '-6']);
 
 function customFieldWritingSystems(ir, baselineWs, primaryAnalysisWs) {
@@ -217,7 +217,6 @@ export function deriveImportConfig(ir, build, opts = {}) {
     documentMetadata,
     primaryAnalysisWs,
     posWs,
-    analysisWss: opts.analysisWss ?? null,
     lexiconFields: opts.lexiconFields ?? [],
     baselineWs: build.baselineWs,
   };

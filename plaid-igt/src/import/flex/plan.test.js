@@ -459,7 +459,7 @@ describe('planFlexLexicon', () => {
     expect(bySense(items, 's2').metadata).toMatchObject({ gloss: 'tale', 'gloss (ru)': 'сказка' });
     expect(Object.keys(bySense(items, 's2').metadata)[0]).toBe('gloss');
     let fields;
-    ({ items, fields } = lex({ analysisWss: ['en'] }));
+    ({ items, fields } = lex({ leftOutWss: ['ru'] }));
     expect(bySense(items, 's2').metadata).not.toHaveProperty('gloss (ru)');
     expect(fields).not.toHaveProperty('gloss (ru)');
     ({ items } = lex({ primaryAnalysisWs: 'ru' }));

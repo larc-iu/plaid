@@ -144,7 +144,9 @@ export function planFlexProject(given, choices = {}, { mint, sentenceLinks } = {
       primaryAnalysisWs: config.primaryAnalysisWs,
       posWs: config.posWs,
       customFieldWs: config.customFieldWs ?? {},
-      analysisWss: config.analysisWss ?? null,
+      leftOutWss: flexDefaults(ir, source.build).analysisWss.filter(
+        (ws) => !answers.analysisWss.includes(ws),
+      ),
       lexiconFields: config.lexiconFields ?? [],
       variants: config.variants === true,
       mint,
