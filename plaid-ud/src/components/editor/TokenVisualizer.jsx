@@ -11,6 +11,7 @@ import { byPosition, tokensWithin } from '../../domain/sentenceRows.js';
 import { notifyError, notifyInfo } from '../../utils/feedback.jsx';
 import { stableKey } from '@ui/domain/pendingIds.js';
 import { useFollowedState } from '@ui/hooks/useFollowedState.js';
+import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 import classes from './TokenVisualizer.module.css';
 
@@ -572,7 +573,7 @@ export const TokenVisualizer = ({
                           )
                         }
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
+                          if (isEnter(e)) {
                             e.preventDefault();
                             saveWords(word);
                           }

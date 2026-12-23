@@ -3,6 +3,7 @@ import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { Input } from '@ui/components/ui/input';
 import { Label } from '@ui/components/ui/label';
+import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 
 // One metadata field: its name and its value, committed on blur or Enter. Each
@@ -67,7 +68,7 @@ const Field = ({ name, declared, value, readOnly, onCommit, onRemove }) => {
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (isEnter(e)) {
               e.preventDefault();
               e.currentTarget.blur();
             } else if (e.key === 'Escape') {
@@ -170,7 +171,7 @@ const AddField = ({ taken, validateName, onAdd }) => {
         }}
         onBlur={submit}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') {
+          if (isEnter(e)) {
             e.preventDefault();
             e.currentTarget.blur();
           } else if (e.key === 'Escape') {

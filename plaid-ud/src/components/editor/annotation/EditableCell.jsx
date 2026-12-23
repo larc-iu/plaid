@@ -12,7 +12,7 @@ import {
 import { NO_OPTIONS, tabTooSoon } from './cellInput.js';
 import { useEditorSession, controlledField } from './editorSession.js';
 import { caretAtArrowEdge } from '@ui/lib/bidi.js';
-import { isImeKey } from '@ui/lib/chords.js';
+import { isEnter, isImeKey } from '@ui/lib/chords.js';
 import { textIncludes } from '@ui/domain/collation.js';
 import { useConflictCell } from '@ui/hooks/useConflictCell.js';
 import { ConflictNote } from '@ui/components/shared/conflict-note.jsx';
@@ -275,7 +275,7 @@ export const EditableCell = React.memo(
         return;
       }
 
-      if (e.key === 'Enter') {
+      if (isEnter(e)) {
         // Ctrl/Cmd+Enter is the per-token "accept predictions" gesture (handled by
         // the sentence container). Let it bubble and keep focus on this cell
         // rather than blurring.
@@ -586,7 +586,7 @@ export const EditableCell = React.memo(
               if (tabTooSoon(e)) e.preventDefault();
               return;
             }
-            if (e.key === 'Enter') {
+            if (isEnter(e)) {
               // Ctrl/Cmd+Enter is the per-token accept gesture, handled by the
               // one onKeyDown above the whole sentence list (useReviewGestures):
               // let it bubble and keep focus here. preventDefault claims the key

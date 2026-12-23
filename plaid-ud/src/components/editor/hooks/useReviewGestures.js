@@ -7,6 +7,7 @@ import {
   wordHasDiscardable,
   wordHasMaterial,
 } from '../../../domain/reviewTargets.js';
+import { isEnter } from '@ui/lib/chords.js';
 
 // The review gestures, owned at document level because every one of them can
 // cross a sentence boundary and a SentenceRow only knows its own sentence:
@@ -162,7 +163,7 @@ export function useReviewGestures({ sentences, doc, readOnly, visibleFields, rev
       const [, tokenId, field] = m;
       const cell = e.target;
 
-      if (e.key === 'Enter') {
+      if (isEnter(e)) {
         e.preventDefault();
         cancelPending();
         // Nothing to accept: hold position. A hop with no visible change reads

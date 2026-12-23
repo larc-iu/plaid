@@ -109,6 +109,29 @@ describe('the token panel and help line', () => {
   });
 });
 
+describe('Enter in a word box', () => {
+  it('saves the words, but not when it takes a candidate of an input method', async () => {
+    const props = editing();
+    const view = await mount(props);
+    const panel = await openPanel(view, 'w1');
+    const input = panel.querySelector('input');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    await view.step(async () => {
+      input.focus();
+      setter.call(input, 'Dog');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const enter = (init) =>
+      view.step(async () =>
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...init })),
+      );
+    await enter({ isComposing: true });
+    expect(props.onSetWordMorphemes).not.toHaveBeenCalled();
+    await enter();
+    expect(props.onSetWordMorphemes).toHaveBeenCalledWith(words[0], ['Dog']);
+  });
+});
+
 describe('a press and release inside one token', () => {
   const pressAndRelease = (view, from, to) =>
     view.step(async () => {

@@ -6,6 +6,7 @@ import { groupSuggestions, probLabel } from '../../../utils/provenanceUi.js';
 import { notifyWarning } from '../../../utils/feedback.jsx';
 import { useEditorSession, controlledField } from './editorSession.js';
 import { textIncludes } from '@ui/domain/collation.js';
+import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 
 // Inline editor for a dependency-relation label, rendered inside the tree's
@@ -226,7 +227,7 @@ export function DeprelEditor({ relation, onCommit, onCancel, onDelete, onTab }) 
           // listener (Escape = bail, Ctrl+D = enter) doesn't also fire while the
           // editor owns these keys — keeps Enter/Escape returning focus to the
           // selected label instead of clearing it.
-          if (e.key === 'Enter') {
+          if (isEnter(e)) {
             e.preventDefault();
             e.stopPropagation();
             // Arrow keys highlight an option without touching `value`, so the

@@ -2,6 +2,7 @@ import { provState, PROV_STATES } from '@larc-iu/plaid-client';
 import { provCellTitle, provMark } from '../../../utils/provenanceUi.js';
 import { DeprelEditor } from './DeprelEditor.jsx';
 import { arrowStep } from '@ui/lib/bidi.js';
+import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 import {
   LABEL_EDITOR_HEIGHT,
@@ -118,7 +119,7 @@ export const ArcLabel = ({
       onBlur={() => onFocusOut?.()}
       onKeyDown={(e) => {
         if (onChord?.(e)) return;
-        if (e.key === 'Enter') {
+        if (isEnter(e)) {
           e.preventDefault();
           onOpen?.();
         } else if (e.key === 'Tab') {

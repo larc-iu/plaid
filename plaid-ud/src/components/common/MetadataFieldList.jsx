@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { Input } from '@ui/components/ui/input';
+import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 
 // The project's metadata fields for one level, as removable chips plus an input
@@ -61,7 +62,7 @@ export const MetadataFieldList = ({ value, onChange, validate, placeholder, labe
           if (error) setError(null);
         }}
         onKeyDown={(e) => {
-          if (e.key !== 'Enter') return;
+          if (!isEnter(e)) return;
           e.preventDefault();
           add();
         }}

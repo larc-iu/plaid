@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { Input } from '@ui/components/ui/input';
+import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 
 // An editable list of short strings: the current values as removable chips, and
@@ -53,7 +54,7 @@ export const TagList = ({ value, onChange, placeholder = t('Add and press Enter'
         aria-label={label}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') {
+          if (isEnter(e)) {
             e.preventDefault();
             add();
           } else if (e.key === 'Backspace' && !draft && tags.length) {
