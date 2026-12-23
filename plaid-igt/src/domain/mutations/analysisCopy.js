@@ -342,8 +342,10 @@ export const analysisCopyMutations = {
   // analysis deliberately, so it lands as their work (the writer's create
   // stamp: nothing for a verifier), not as an unverified guess. Words already
   // carrying exactly the target analysis are skipped. Returns the number of
-  // words changed (false on failure).
-  async bulkReplaceAnalyses(proposals) {
+  // words changed (false on failure). `onLanded` is called with the ids of the
+  // words of each batch once it is stored, so a caller answered false can tell
+  // the words written before the refusal.
+  async bulkReplaceAnalyses(proposals, { onLanded } = {}) {
     const targetSig = new Map();
     const targets = [];
     const already = [];
@@ -418,6 +420,7 @@ export const analysisCopyMutations = {
         const ids = new Map();
         await this._sendAnalysesChunk(words, ids, (b) => queueStrip(b, strips));
         this._settle(ids);
+        onLanded?.(chunk.map((c) => c.wordTokenId));
       }
       // The occurrences that already carried this analysis are what the
       // person chose it from: they are confirmed with the rest.

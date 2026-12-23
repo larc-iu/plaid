@@ -413,7 +413,15 @@ describe('Re-analyze checks the version the preview read', () => {
   // A document as the runner sees one: its words, its version, and the
   // re-analyze, which reports a conflict the way DocumentModel does (onError,
   // then the document is read again, then false).
-  function fakeDoc(client, server, id, tokens, { conflictOnce = false, onRead = [] } = {}) {
+  // `refuseAfter`: the first send stores that many words, and is then refused
+  // with `status`.
+  function fakeDoc(
+    client,
+    server,
+    id,
+    tokens,
+    { conflictOnce = false, onRead = [], refuseAfter = null, status = 409 } = {},
+  ) {
     const doc = {
       id,
       raw: { version: server.versions[id] },
@@ -425,7 +433,7 @@ describe('Re-analyze checks the version the preview read', () => {
         this.raw = { version: server.versions[id] };
         this.tokenLookup = new Map(onRead.map((t) => [t.id, t]));
       },
-      async bulkReplaceAnalyses(proposals) {
+      async bulkReplaceAnalyses(proposals, { onLanded } = {}) {
         const version = client.documentVersions[id];
         this.sends.push({
           strict: client.strictModeDocumentId,
@@ -444,7 +452,17 @@ describe('Re-analyze checks the version the preview read', () => {
           return false;
         }
         server.versions[id] += 1;
-        return proposals.length;
+        const ids = proposals.map((p) => p.wordTokenId);
+        if (refuseAfter != null) {
+          onLanded(ids.slice(0, refuseAfter));
+          refuseAfter = null;
+          server.versions[id] += 1;
+          this.onError?.(`HTTP ${status}`, Object.assign(new Error('x'), { status }), 'x');
+          await this.reload();
+          return false;
+        }
+        onLanded(ids);
+        return ids.length;
       },
     };
     return doc;
@@ -638,6 +656,38 @@ describe('Re-analyze checks the version the preview read', () => {
       );
     },
   );
+
+  // The words a first batch stored before the second was refused are done:
+  // they are counted as changed, and not written again.
+  it('words written before a refusal partway through a document count as changed', async () => {
+    const { server, client } = serverAndClient({ a: 2 });
+    const before = ['w1', 'w2', 'w3'].map((id) => token(id, 'KITTY'));
+    const now = [token('w1', 'FELINE'), token('w2', 'KITTY'), token('w3', 'TOMCAT')];
+    const doc = fakeDoc(client, server, 'a', before, { refuseAfter: 1, onRead: now });
+    const out = await applyReanalyze(
+      client,
+      { rows: before.map((t) => ({ docId: 'a', id: t.id, ...signatures(t) })), docs: [doc] },
+      { analysis: target, label: 'Re-analyze' },
+    );
+    expect(out).toEqual({ changed: 2, skipped: 1, failedDoc: null });
+    expect(doc.sends.map((s) => s.words)).toEqual([['w1', 'w2', 'w3'], ['w2']]);
+  });
+
+  it('words written before a failure partway through a document count as changed', async () => {
+    const { server, client } = serverAndClient({ a: 2 });
+    const before = ['w1', 'w2', 'w3'].map((id) => token(id, 'KITTY'));
+    const doc = fakeDoc(client, server, 'a', before, {
+      refuseAfter: 2,
+      status: 500,
+      onRead: before,
+    });
+    const out = await applyReanalyze(
+      client,
+      { rows: before.map((t) => ({ docId: 'a', id: t.id, ...signatures(t) })), docs: [doc] },
+      { analysis: target, label: 'Re-analyze', onError: () => {} },
+    );
+    expect(out).toEqual({ changed: 2, skipped: 0, failedDoc: 'a' });
+  });
 
   it('another failure still stops the run and is shown', async () => {
     const { server, client } = serverAndClient({ a: 2, b: 2 });
