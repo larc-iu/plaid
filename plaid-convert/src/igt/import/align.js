@@ -92,6 +92,48 @@ export const surfaceOf = (word) =>
     .map((p) => p.form)
     .join('');
 
+// An affix or clitic given as an item of its own, with its joint: "-s", "ge-".
+const LEADING_JOINT = /^\s*[-=]/;
+const TRAILING_JOINT = /[-=]\s*$/;
+const joinsBefore = (item) => LEADING_JOINT.test(item) && surfaceOf(item) !== '';
+const joinsAfter = (item) => TRAILING_JOINT.test(item) && surfaceOf(item) !== '';
+
+/**
+ * How analyzed items make up the words of `text`, as lists of their indexes:
+ * an item that begins with a joint goes with the item before it, and one that
+ * ends with a joint with the item after it ("baby", "-s" for *babies*). Only
+ * when there are more items than words in the text, which says that they are
+ * not all words: otherwise each item is one.
+ */
+export function joinAffixes(text, items) {
+  const each = items.map((_, i) => [i]);
+  const isWord = (s) => !allPunct(s) || joinsBefore(s) || joinsAfter(s);
+  const words = textRuns(text, 0, text.length).filter(
+    (r) => !allPunct(text.slice(r.beginU16, r.endU16)),
+  );
+  if (items.filter(isWord).length <= words.length) return each;
+  const groups = [];
+  items.forEach((item, i) => {
+    if (i > 0 && (joinsBefore(item) || joinsAfter(items[i - 1]))) groups.at(-1).push(i);
+    else groups.push([i]);
+  });
+  return groups;
+}
+
+/**
+ * The items of one group of `joinAffixes` as one word, or the `values` beside
+ * them (their glosses) as one value, divided by the joints the items have.
+ */
+export function joinItems(items, values = items) {
+  let joined = values[0] ?? '';
+  for (let i = 1; i < items.length; i += 1) {
+    const joint = joinsBefore(items[i]) ? items[i].trim()[0] : items[i - 1].trim().at(-1);
+    const next = values[i] ?? '';
+    joined = `${joined.replace(TRAILING_JOINT, '')}${joint}${next.replace(LEADING_JOINT, '')}`;
+  }
+  return joined;
+}
+
 // Punctuation and symbols, minus emoji: the same rule the app's ignored-token
 // config applies to whole tokens (domain/igtConfig.js), from its table.
 const isPunct = (c) => isPunctOrSymbol(c) && !isPictograph(c);

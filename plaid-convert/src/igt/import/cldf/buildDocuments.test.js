@@ -146,6 +146,60 @@ describe('buildCldfDocuments', () => {
     ]);
   });
 
+  it('joins affixes given as items of their own to their word, with their glosses and tags', () => {
+    const columns = [...BASIC_COLUMNS, col('POS', null, { separator: '\t', null: [] })];
+    const build = (row, options = {}) =>
+      buildCldfDocuments(
+        dataset(`ID,Primary_Text,Analyzed_Word,Gloss,POS\r\n${row}\r\n`, columns),
+        options,
+      );
+    const built = build(
+      '1,The babies cry loudly.,the\tbaby\t-s\tcry\tloud\t-ly,DEF\tchild\t-PL\tcry\tloud\t-ADV,D\tN\t\tV\tA\t-sfx',
+    );
+    const [doc] = built.documents;
+    const at = (w) => doc.body.slice(w.begin, w.end);
+    expect(doc.words.map((w) => [at(w), w.fields.POS])).toEqual([
+      ['The', 'D'],
+      ['babies', 'N'],
+      ['cry', 'V'],
+      ['loudly', 'A-sfx'],
+    ]);
+    expect(doc.words.map((w) => w.morphemes.map((m) => [m.form, m.fields.Gloss]))).toEqual([
+      [['the', 'DEF']],
+      [
+        ['baby', 'child'],
+        ['s', 'PL'],
+      ],
+      [['cry', 'cry']],
+      [
+        ['loud', 'loud'],
+        ['ly', 'ADV'],
+      ],
+    ]);
+    expect(built.stats.unalignedWords).toBe(0);
+    expect(built.warnings).toEqual([]);
+
+    // A prefix, a clitic, an affix with no gloss, and glosses with no joints.
+    const morphs = (d) => d.words.map((w) => w.morphemes.map((m) => [m.form, m.fields.Gloss]));
+    const [other] = build('1,gemaakt perros,ge-\tmaakt\tperro\t=s,PTCP\tmake\tdog\t,', {
+      glossScope: 'Morpheme',
+    }).documents;
+    expect(morphs(other)).toEqual([
+      [
+        ['ge', 'PTCP'],
+        ['maakt', 'make'],
+      ],
+      [
+        ['perro', 'dog'],
+        ['s', undefined],
+      ],
+    ]);
+
+    // As many items as words in the text: every item is a word.
+    const [even] = build('1,baby -s – cry,baby\t-s\tcry,child\tPL\tcry,').documents;
+    expect(even.words.map((w) => even.body.slice(w.begin, w.end))).toEqual(['baby', '-s', 'cry']);
+  });
+
   it("reads a column's declared null as no value, with a CLDF term or without", () => {
     const na = { null: ['NA', ''] };
     const table = (url, component, columns) => ({

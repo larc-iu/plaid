@@ -32,6 +32,8 @@ import {
   alignWords,
   alignSurfaces,
   composeOnEdges,
+  joinAffixes,
+  joinItems,
   placingSpelling,
 } from '../align.js';
 import { sameName } from '../../../ui/lib/nameKey.js';
@@ -83,13 +85,30 @@ const typeByJoints = (pieces) => {
 // per-word column) is read against them. An empty item of Analyzed_Word is no
 // word. A list as long as Analyzed_Word gives a value to each of its items, so
 // the value of an empty one goes with it. Any other list is read against the
-// words alone.
-const readWords = (examples, row) => {
+// words alone. An affix given as an item of its own is joined to its word, and
+// the values beside the two with it (joinAffixes), but not in our own export,
+// where every item is a word and "o-" can be one.
+const readWords = (examples, row, own) => {
   const items = list(examples, row, 'analyzedWord');
   const kept = items.map((_, i) => i).filter((i) => items[i] !== '');
+  const words = kept.map((i) => items[i]);
+  const text = cell(examples, row, 'primaryText');
+  const groups = own || text === '' ? words.map((_, i) => [i]) : joinAffixes(text, words);
   return {
-    analyzed: kept.map((i) => items[i]),
-    beside: (values) => (values.length === items.length ? kept.map((i) => values[i]) : values),
+    analyzed: groups.map((g) => joinItems(g.map((i) => words[i]))),
+    // `pieces` keeps a place for each joined item with no value, for values
+    // that go to the morphemes. A word's own value has no such places.
+    beside: (values, { pieces = false } = {}) => {
+      const each = values.length === items.length ? kept.map((i) => values[i]) : values;
+      return groups.map((g) => {
+        const at = g.filter((i) => pieces || (each[i] ?? '') !== '');
+        if (at.every((i) => (each[i] ?? '') === '')) return '';
+        return joinItems(
+          at.map((i) => words[i]),
+          at.map((i) => each[i] ?? ''),
+        );
+      });
+    },
     linesUp: (values) => values.length === items.length || values.length === kept.length,
   };
 };
@@ -486,7 +505,7 @@ export function buildCldfDocuments(dataset, options = {}) {
   for (const column of perWord) {
     let off = 0;
     for (const row of examples?.rows || []) {
-      const { analyzed, linesUp } = readWords(examples, row);
+      const { analyzed, linesUp } = readWords(examples, row, ownExamples);
       const values =
         column === glossColumn?.name
           ? list(examples, row, 'gloss')
@@ -693,7 +712,7 @@ export function buildCldfDocuments(dataset, options = {}) {
     const parsed = [];
 
     for (const row of ordered) {
-      const { analyzed, beside } = readWords(examples, row);
+      const { analyzed, beside } = readWords(examples, row, ownExamples);
       const primary = cell(examples, row, 'primaryText');
       // No primary text: synthesize one from the analyzed words. The original
       // spacing and punctuation are not recoverable, so say so.
@@ -775,7 +794,9 @@ export function buildCldfDocuments(dataset, options = {}) {
         fields,
       });
 
-      const glosses = beside(list(examples, row, 'gloss'));
+      const glosses = beside(list(examples, row, 'gloss'), {
+        pieces: o.glossScope === 'Morpheme',
+      });
       const exact = surfaceList
         ? alignSurfaces(body, beginU16, beginU16 + text.length, placeBy)
         : null;
@@ -791,7 +812,10 @@ export function buildCldfDocuments(dataset, options = {}) {
       // 240-word line split its tags 240 times.
       const wordColumns = custom
         .filter((c) => c.scope !== 'Sentence')
-        .map((c) => [c, beside(columnList(examples, row, c.column))]);
+        .map((c) => [
+          c,
+          beside(columnList(examples, row, c.column), { pieces: c.scope === 'Morpheme' }),
+        ]);
 
       analyzed.forEach((word, wi) => {
         const span = spans[wi];
