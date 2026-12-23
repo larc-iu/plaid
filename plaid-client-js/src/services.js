@@ -130,8 +130,8 @@ export function requesterMessage(error, secrets = []) {
  *
  * Every path that reports a failed request goes through here, so a raw message
  * cannot reach a requester from one of them. (Python's twin additionally lets a
- * `ValueError` through unprefixed, as an authored refusal; JS has no
- * distinguished refusal type, so every failure is named by the service.)
+ * `Refusal` through unprefixed. A JS service sends a refusal in its own words
+ * with `helper.error(message, code)`.)
  *
  * @param {any} error
  * @param {string} [serviceName]

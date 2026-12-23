@@ -448,6 +448,7 @@ class BaseService(ABC):
         # access, the id belongs to another account), as opposed to ones it
         # could not be reached for, by when (monotonic) that was.
         self._refused_projects: Dict[str, float] = {}
+        # Held while a request is handled: each comes on a thread of its own.
         self._processing_lock = threading.Lock()
         # Which projects to serve: a fixed list, or None for "every project the
         # token can access" (serve-all). Set by :meth:`run`.
@@ -584,11 +585,12 @@ class BaseService(ABC):
     #: ``requester_client``.
     CONCURRENT = False
 
-    def handle_service_request(self, request_data: Dict[str, Any], response_helper) -> None:
+    def handle_service_request(self, request_data: Dict[str, Any],
+                               response_helper) -> Optional[threading.Thread]:
         """Wrap :meth:`process_request` with a single-flight lock + error reporting.
 
-        When serving several projects each has its own SSE reader thread, so a
-        cross-project race is real. We REJECT (don't block) a second concurrent
+        ``serve`` calls this on a thread of its own for each request, so two
+        requests, of one project or of two, can race. We REJECT (don't block) a second concurrent
         request: blocking could outlast the requester's response timeout, badly
         so for slow models. The work is CPU/GPU-bound anyway — one at a time is
         the right model. (:attr:`CONCURRENT` services skip the lock and handle
