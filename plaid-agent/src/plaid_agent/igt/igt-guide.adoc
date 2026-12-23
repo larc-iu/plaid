@@ -2867,6 +2867,7 @@ It has two forms:
 
 * **Unicode punctuation** takes every punctuation mark and symbol, with a few exceptions such as ∅ and the tone letters.
 * **Explicit list** instead takes only the tokens you list, separated by commas.
+A listed punctuation mark also splits words where it stands. A listed letter is ignored only as a word of its own.
 
 Under **Unicode punctuation**, the **characters that behave as letters** are the project's own exceptions, such as the apostrophe of an orthography that writes a glottal stop with one.
 Each listed character joins the word around it instead of splitting it, and stays on the word's form in the lexicon.
