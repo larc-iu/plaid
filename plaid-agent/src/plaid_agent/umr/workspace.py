@@ -140,6 +140,7 @@ class Workspace(BaseWorkspace):
         self.refuse_unwritable(op, replacing=replacing)
         self.refuse_unknown_relation(op)
         self.refuse_second_graph(op, replacing=replacing)
+        self.refuse_half_attributes(op, replacing=replacing)
 
     def refuse_unwritable(self, op: Dict[str, Any], replacing: Optional[int] = None) -> None:
         """A concept, relation, variable or value the .umr file cannot hold,
@@ -349,11 +350,40 @@ class Workspace(BaseWorkspace):
                                 f'the two (discard_plan and stage the rest again), or plan them in separate '
                                 f'turns.', kind='conflict')
 
+    def refuse_half_attributes(self, op: Dict[str, Any], replacing: Optional[int] = None) -> None:
+        """A change of one node's attributes beside a change over a concept
+        that reaches the node with another attribute, in either order. The
+        named change writes the node's whole list and wins, so the attribute
+        of the wider one would be missing there. A named change of the same
+        attribute is the user's word on that node and stands."""
+        pair = ('set_attrs', 'attrs_scope')
+        doc = self._docs.get(op.get('document_id'))
+        if op.get('kind') not in pair or doc is None:
+            return
+        for i, prev in enumerate(self.ops):
+            if i == replacing or prev.get('document_id') != doc.id or prev.get('kind') not in pair \
+                    or prev['kind'] == op['kind']:
+                continue
+            named, wide = (op, prev) if op['kind'] == 'set_attrs' else (prev, op)
+            node = doc.nodes_by_id.get(named.get('span_id'))
+            if node is None or not any(n.id == node.id for _s, n, _placed in attrs_scope_targets(doc, wide)):
+                continue
+            rel = wide.get('rel')
+            if [a.get('value') for a in named.get('attrs') or [] if a.get('rel') == rel] != holds(node, rel):
+                continue
+            value = wide.get('value')
+            line = f'with {rel} {value} in it' if value else f'without {rel}'
+            raise ToolError(f'One change in this plan sets {rel} on every node with a concept matching '
+                            f'"{wide.get("concept")}", {node.var} among them, and another writes all of '
+                            f'{node.var}\'s attributes without it. Plan {node.var}\'s line {line}, or plan the '
+                            f'two in separate turns.', kind='conflict')
+
     def _where(self, op: Dict[str, Any]) -> str:
         """A planned change's sentence, as the user would name it."""
         doc = self._docs.get(op.get('document_id'))
         name = f' in {plain_quote(doc.name)}' if doc is not None else ''
-        return f's{op.get("sentence")}{name}'
+        n = op.get('sentence')
+        return f's{doc.number_of(n) if doc is not None and n else n}{name}'
 
     def describe_changes(self, ops: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         # A rule's card row was built when it was staged and goes in

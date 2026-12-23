@@ -3,7 +3,7 @@
 import pytest
 from plaid_client import apply_metadata_ops
 
-from umr_fixtures import SENTENCE_1_PENMAN, umr_client, umr_ws
+from umr_fixtures import SENTENCE_1_PENMAN, document_raw, umr_client, umr_ws
 
 from plaid_agent.umr.plan import execute_plan
 from plaid_agent.umr.toolkit import TOOLS, WRITE_TOOLS, call_tool
@@ -93,7 +93,6 @@ def test_a_corpus_read_shows_hits_from_documents_down_the_whole_corpus():
     the largest documents. Taking the top of that list showed the corpus as
     its twelve biggest texts; the documents are spread down the list instead,
     and each shows a few (the fault UD's search was fixed for)."""
-    from umr_fixtures import document_raw
     from plaid_agent.umr.corpus import RENDER_DOC_BUDGET
     docs = {}
     for i in range(30):
@@ -113,8 +112,30 @@ def test_a_corpus_read_shows_hits_from_documents_down_the_whole_corpus():
                for name in names)
 
 
+def test_find_nodes_by_attribute_says_when_it_read_only_some_of_the_documents():
+    docs = {}
+    for i in range(30):
+        raw = document_raw()
+        raw['id'], raw['name'] = f'd{i}', f'Doc {i}'
+        docs[f'd{i}'] = raw
+    w = umr_ws(umr_client(documents=docs))
+    # What the engine counts is every node of each document.
+    w.client.query = lambda body: {'return': 'aggregate', 'results': [[f'd{i}', 4] for i in range(30)]}
+    out = run(w, 'find_nodes', attribute=':aspect').splitlines()
+    assert out[:2] == ['12 node(s) shown from 12 document(s):',
+                       'Read 12 of 30 documents. Name a document for a complete answer.'], out
+    out = run(w, 'find_nodes', attribute=':polarity')
+    assert out == 'No node matched.\nRead 12 of 30 documents. Name a document for a complete answer.', out
+
+
 def test_find_nodes_refuses_a_request_that_names_nothing_to_look_for(ws):
-    assert 'Give concept, role or attribute' in run(ws, 'find_nodes')
+    assert 'Give one of concept, role and attribute' in run(ws, 'find_nodes')
+
+
+def test_find_nodes_refuses_two_things_to_look_for_at_once(ws):
+    """It read the first and dropped the rest without a word."""
+    out = run(ws, 'find_nodes', concept='dog', attribute=':aspect')
+    assert out.startswith('Error: Give one of concept, role and attribute'), out
 
 
 def test_frequency_list_counts_through_the_engine(ws):
@@ -541,7 +562,6 @@ def test_set_attributes_says_plainly_what_a_line_leaves_out(ws):
 
 def _with_concept_do():
     """The fixture with s2t's concept "do", which "dog" also holds."""
-    from umr_fixtures import document_raw
     raw = document_raw()
     concepts = next(sl for tl in raw['text_layers'][0]['token_layers']
                     for sl in tl.get('span_layers', []) if sl['id'] == 'm-concept')
@@ -567,7 +587,6 @@ def test_find_nodes_shows_the_concept_itself_first_and_says_how_many_only_contai
 
 
 def test_find_nodes_by_role_counts_the_role_itself_apart_too():
-    from umr_fixtures import document_raw
     raw = document_raw()
     rel_layer = next(rl for tl in raw['text_layers'][0]['token_layers']
                      for sl in tl.get('span_layers', [])

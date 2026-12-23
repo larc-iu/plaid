@@ -171,12 +171,12 @@ PLAN: leave one or more words with no head at all. Use set_head to re-attach ins
 
 ### confirm
 
-PLAN: mark values as reviewed and correct, which is what clears the ~ and ^ marks. With refs, only those words; without, everything in the document that is waiting, as ONE planned change for the whole document. With field, only that column (deprel is allowed here too); without, all of them. Give `documents` instead of `document` to cover several at once: a list of names, or "all" for every document with something waiting (up to 100).
+PLAN: mark values as reviewed and correct, which is what clears the ~ and ^ marks. With refs, only those words; without, everything in the document that is waiting, as ONE planned change for the whole document. With field, only that column (form and deprel are allowed here too); without, all of them. Give `documents` instead of `document` to cover several at once: a list of names, or "all" for every document with something waiting (up to 100).
 
 - `document` (string): Document id or exact name (see project_overview).
 - `refs` (array of string): Word references in the same document, e.g. ["s3.w2", "s3.w5"].
 - `documents` (array of string): Several documents, by id or name; or ["all"].
-- `field` (one of `lemma`, `upos`, `xpos`, `features`, `deprel`)
+- `field` (one of `form`, `lemma`, `upos`, `xpos`, `features`, `deprel`)
 
 ### discard_predictions
 
@@ -185,7 +185,7 @@ PLAN: throw away machine values nobody has confirmed, so the columns go back to 
 - `document` (string): Document id or exact name (see project_overview).
 - `refs` (array of string): Word references in the same document, e.g. ["s3.w2", "s3.w5"].
 - `documents` (array of string): Several documents, by id or name; or ["all"].
-- `field` (one of `lemma`, `upos`, `xpos`, `features`, `deprel`)
+- `field` (one of `form`, `lemma`, `upos`, `xpos`, `features`, `deprel`)
 
 ### run_parse
 
@@ -307,7 +307,7 @@ Places where the corpus disagrees with itself: one lemma under several UPOS, one
 What is unfinished. kind "unverified" is machine output nobody has confirmed, "contributed" a contributor's unreviewed work, "missing" words with no value in a column at all. Without a document it counts per document, so a session has somewhere to start. WITH A DOCUMENT it names the words themselves, by reference, whichever kind you ask for: that is the list to plan from, and it saves reading or searching the document to find them.
 
 - `kind` (one of `unverified`, `contributed`, `missing`)
-- `field` (one of `lemma`, `upos`, `xpos`, `features`, `deprel`): One column; without it, all five including the tree (deprel).
+- `field` (one of `form`, `lemma`, `upos`, `xpos`, `features`, `deprel`): One column; without it, all of them including the tree (deprel). No word is missing a form.
 - `document` (string): Document id or exact name (see project_overview).
 - `documents` (array of string)
 - `limit` (integer): How many rows per column (default 20, max 500).

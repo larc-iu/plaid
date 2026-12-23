@@ -16,6 +16,9 @@ Two things that shape everything here:
 from typing import Any, Dict, List
 
 from ..core.corpus import Corpus as BaseCorpus, rx  # noqa: F401 - rx is re-exported
+# A span that holds a value: a word whose lemma was never given, or was
+# cleared, keeps a valueless lemma span while a relation hangs on it.
+from .grew import ANY_VALUE  # noqa: F401 - re-exported
 from .project import UdProject
 from .tools import Workspace
 
@@ -55,6 +58,13 @@ class Corpus(BaseCorpus):
     def unconfirmed_relation(self, var: str = '?r') -> list:
         """The same, for a head: a dependency is a relation, not a span."""
         return ['not', ['relation', var, {'metadata': {'provConfirmed': True}}]]
+
+    def bare_tokens(self) -> List[tuple]:
+        """[(document id, tokens)] of the surface tokens no UD word is on
+        yet (another app made them). A read shows each as a word with nothing
+        on it, and it has no row on the word layer for a query to find."""
+        return self.documents_with([['token', '?k', {'layer': self.p.token_layer_id}],
+                                    ['not', self.word('?t'), ['within', '?t', '?k']]], '?k')
 
     # --- forms ----------------------------------------------------------
     #
