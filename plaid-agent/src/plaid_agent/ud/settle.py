@@ -24,16 +24,17 @@ from ..core.history import doc_label
 from ..core.keep import is_keep
 from ..core.project import word_ref
 from ..core.trace import plural
-from .plan import KIND, SCOPES, entity_of
+from .plan import KIND, SCOPES, confirmed_id, entity_of, kept_entities, rewritten_id
 from .project import FEATURES
-from .review import counts_phrase
+from .review import all_words, confirm_targets, counts_phrase, per_field
 
 #: The key a scope op keeps what its preview found under, before anything
 #: the plan names is taken out: ``{count, per_field, counted, card}``.
 FOUND = 'found'
 
-#: The kinds settled here: the scopes that change values. A confirmation
-#: writes no value, so nothing a plan names is taken out of it.
+#: The kinds settled by the values the plan names or keeps: the scopes that
+#: change values. A confirmation writes none, and is counted less the values
+#: the plan writes itself (:func:`_settle_confirms`).
 SETTLED = ('discard_scope', 'replace_scope')
 
 
@@ -101,8 +102,14 @@ def _found(op: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def settle_scopes(ws) -> None:
-    """Each discard or replacement in ``ws.ops`` counted less the values a
-    named op or a keep of the plan stands on, in place."""
+    """Each scope in ``ws.ops`` counted as approval writes it, in place: a
+    discard or replacement less the values a named op or a keep of the plan
+    stands on, a confirmation less those the plan writes itself."""
+    _settle_changes(ws)
+    _settle_confirms(ws)
+
+
+def _settle_changes(ws) -> None:
     idx = [i for i, op in enumerate(ws.ops) if op.get('kind') in SETTLED]
     if not idx:
         return
@@ -136,6 +143,62 @@ def settle_scopes(ws) -> None:
             out[FOUND] = found
         if out != op:
             ws.ops[i] = out
+
+
+def rewritten_ids(ws) -> set:
+    """The stored spans and relations the plan gives a value of its own, by a
+    named change or by a replacement over a field."""
+    out = {rewritten_id(op) for op in ws.ops}
+    kept = kept_entities(ws.ops)
+    for op in ws.ops:
+        if op.get('kind') == 'replace_scope' and (op.get('replacement') or ''):
+            from .bulk import replace_ops
+            chs = _replace_found(ws, op)
+            out |= {rewritten_id(o) for o in replace_ops(chs, op['field']) if entity_of(o) not in kept}
+    return out - {None}
+
+
+def standing(ws) -> List[Dict[str, Any]]:
+    """The plan's changes less each named confirmation of a value the plan
+    writes itself, which approval leaves out."""
+    if not any(op.get('kind') == 'confirm' for op in ws.ops):
+        return ws.ops
+    ids = rewritten_ids(ws)
+    return [op for op in ws.ops if op.get('kind') != 'confirm' or confirmed_id(op) not in ids]
+
+
+def confirm_label(ws, document_id: str, n: int, per: Dict[str, int], left: int) -> str:
+    """A whole-document confirmation's row."""
+    where = doc_label(ws, document_id, qname)
+    if not n:
+        return f'confirm nothing in {where}: the plan writes every value waiting for review itself'
+    off = f', {left} off the list left unconfirmed' if left else ''
+    return f'confirm {n} values in {where} ({counts_phrase(per)}{off})'
+
+
+def _settle_confirms(ws) -> None:
+    idx = [i for i, op in enumerate(ws.ops) if op.get('kind') == 'confirm_scope']
+    if not idx:
+        return
+    ids = rewritten_ids(ws)
+    for i in idx:
+        op = ws.ops[i]
+        if not ids and op.get(FOUND) is None:
+            continue
+        targets, off = confirm_targets(all_words(ws.doc(op['document_id'])), op.get('fields') or [], ws.project)
+        left = [t for t in targets if (t[3] or t[4]) not in ids]
+        if len(left) == len(targets) and op.get(FOUND) is None:
+            continue
+        per = per_field(left)
+        out = {**op, FOUND: _found(op), 'count': len(left), 'per_field': per,
+               'label': confirm_label(ws, op['document_id'], len(left), per, len(off))}
+        out.pop('contributed_count', None)
+        theirs = sum(1 for t in left if t[5] == 'contributed')
+        if theirs:
+            out['contributed_count'] = theirs
+        if op.get('card') is not None:
+            out['card'] = rule_card(ws, op, [o for o in scope_found(ws, op) if confirmed_id(o) not in ids])
+        ws.ops[i] = out
 
 
 def _later_replaced(ws, idx: List[int]) -> Dict[int, List[tuple]]:

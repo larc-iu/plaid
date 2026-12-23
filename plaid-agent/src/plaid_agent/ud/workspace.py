@@ -358,17 +358,17 @@ class Workspace(BaseWorkspace):
                 '(discard_plan and stage the rest again), or plan them in separate turns.', kind='conflict')
 
     def plan_view(self) -> List[Dict[str, Any]]:
-        from .settle import settle_scopes
+        from .settle import settle_scopes, standing
         settle_scopes(self)
-        return self.ops
+        return standing(self)
 
     def settle_for_payload(self) -> List[Dict[str, Any]]:
         from ..core.plan import compact_ops
-        from .settle import digested, settle_scopes
-        # Each discard or replacement counted as approval writes it: less
-        # what the plan names or keeps.
+        from .settle import digested, settle_scopes, standing
+        # Each scope counted as approval writes it: less what the plan names
+        # or keeps.
         settle_scopes(self)
-        return compact_ops(digested(self, self.mark_replaced_work(copy.deepcopy(self.ops))), compact_spec(self))
+        return compact_ops(digested(self, self.mark_replaced_work(copy.deepcopy(standing(self)))), compact_spec(self))
 
     def describe_changes(self, ops: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         # A replace's card row was built when it was staged and goes in

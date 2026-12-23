@@ -1001,6 +1001,9 @@ def t_confirm(ws: Workspace, document: str = None, refs=None, field: str = None,
         if not targets:
             return (' '.join(x for x in (left_phrase(left), 'Nothing else to confirm.') if x) if left
                     else 'Nothing to confirm: every value named is already a person\'s work or confirmed.')
+        targets, own = _still_to_confirm(ws, targets, planned=True)
+        if not targets:
+            return own
         staged = []
         for sentence, w, f, span_id, relation_id, state in targets:
             ref = word_ref(sentence, w)
@@ -1009,24 +1012,61 @@ def t_confirm(ws: Workspace, document: str = None, refs=None, field: str = None,
                            **contributed_work(state),
                            'label': f'confirm the head of {ref}' if f == 'deprel' else f'confirm {f} on {ref}'})
         ws.add_ops(staged)
-        return (f'Planned confirming {len(targets)} value(s).' + _reviewed_phrase(ws, targets)
+        return (f'Planned confirming {len(targets)} value(s).' + _reviewed_phrase(ws, targets) + own
                 + (f' {left_phrase(left)}' if left else ''))
     fields = _scope_fields(ws, 'confirm_scope', doc, fields)
     targets, left = confirm_targets(_whole_document(ws, doc), fields, ws.project)
     if not targets:
         return (f'{left_phrase(left)} Nothing else in {doc_label(ws, doc.id, qname)} is waiting for review.' if left
                 else f'Nothing in {doc_label(ws, doc.id, qname)} is waiting for review.')
-    counts = per_field(targets)
-    off = f', {len(left)} off the list left unconfirmed' if left else ''
-    from .settle import as_rule
-    ws.add_op(as_rule(ws, {
+    found = targets
+    targets, own = _still_to_confirm(ws, targets)
+    if not targets:
+        return own
+    # Staged with all it finds, which is what approval checks. The plan
+    # counts it less what `_still_to_confirm` left out (settle_scopes).
+    # It covers the confirmations by name of the same values, which go.
+    counts = per_field(found)
+    from .plan import confirmed_id
+    from .settle import as_rule, confirm_label
+    ids = {t[3] or t[4] for t in found}
+    scope = as_rule(ws, {
         'kind': 'confirm_scope', 'document_id': doc.id, 'fields': fields,
-        'count': len(targets), 'per_field': counts, 'ref': None,
-        **({'contributed_count': k} if (k := sum(1 for t in targets if t[5] == 'contributed')) else {}),
-        'label': f'confirm {len(targets)} values in {doc_label(ws, doc.id, qname)} ({counts_phrase(counts)}{off})'}))
+        'count': len(found), 'per_field': counts, 'ref': None,
+        **({'contributed_count': k} if (k := sum(1 for t in found if t[5] == 'contributed')) else {}),
+        'label': confirm_label(ws, doc.id, len(found), counts, len(left))})
+    with ws.staging():
+        ws.take_back([op for op in ws.ops if op.get('kind') == 'confirm' and confirmed_id(op) in ids])
+        ws.add_op(scope)
+    counts = per_field(targets)
     return (f'Planned confirming {len(targets)} value(s) in {doc_label(ws, doc.id, qname)}: {counts_phrase(counts)}. '
-            f'That is one planned change covering the whole document.' + _reviewed_phrase(ws, targets)
+            f'That is one planned change covering the whole document.' + _reviewed_phrase(ws, targets) + own
             + (f' {left_phrase(left)}' if left else ''))
+
+
+def _still_to_confirm(ws: Workspace, targets, planned: bool = False) -> tuple:
+    """``targets`` less the values this plan writes itself, which are the
+    assistant's and nobody has reviewed, and with ``planned`` less those it
+    confirms already. Returns ``(the rest, a sentence on what was left
+    out)``."""
+    from .plan import confirmed_id
+    from .settle import rewritten_ids
+    written = rewritten_ids(ws)
+    named = {confirmed_id(op) for op in ws.ops if op.get('kind') == 'confirm'} if planned else set()
+    wide = {op.get('document_id'): op.get('fields') or [] for op in ws.ops if op.get('kind') == 'confirm_scope'} \
+        if planned else {}
+    for did, fields in wide.items():
+        named |= {t[3] or t[4] for t in confirm_targets(all_words(ws.doc(did)), fields, ws.project)[0]}
+    ids = [t[3] or t[4] for t in targets]
+    said = []
+    if (n := sum(1 for i in ids if i in written)):
+        said.append(f'{n} value(s) left out: this plan writes a new value there, which nobody has reviewed.')
+    if (n := sum(1 for i in ids if i in named and i not in written)):
+        said.append(f'{n} value(s) left out: this plan confirms them already.')
+    rest = [t for t, i in zip(targets, ids) if i not in written and i not in named]
+    if not rest:
+        return [], 'Nothing more to confirm. ' + ' '.join(said)
+    return rest, ''.join(f' {s}' for s in said)
 
 
 def _reviewed_phrase(ws: Workspace, targets) -> str:
