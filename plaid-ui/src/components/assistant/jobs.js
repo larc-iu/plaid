@@ -199,6 +199,25 @@ export const ask = (store, service, convId, op, fields = {}, { tab = null } = {}
 export const metaOf = (store, result) =>
   result?.meta ? { ...result.meta, projectId: store.projectId } : null;
 
+// The assistant of this app that acts on a listed conversation, asked of the
+// row's OWN project (`own` is its store): the one that answers it when it is
+// online there, else any. Null when none is.
+const assistantOf = async (own, meta) => {
+  const found = await own.client.messages.discoverServices(own.projectId);
+  const online = assistantsAmong(found, own.app);
+  return online.find((s) => s.serviceId === meta.serviceId) ?? online[0] ?? null;
+};
+
+// Rename one conversation, under its own project and through an assistant
+// there. Answers as `ask` does, with the entry in `meta`.
+export const renameConversation = async (store, meta, title, { tab = null } = {}) => {
+  const own = { ...store, projectId: meta.projectId || store.projectId };
+  const service = await assistantOf(own, meta);
+  if (!service) throw Object.assign(new Error(t(WENT_OFFLINE)), { notLive: true });
+  const result = await ask(own, service, meta.id, 'rename', { title }, { tab });
+  return { ...result, meta: metaOf(own, result) };
+};
+
 // Delete one conversation. The service does it (it stops a turn running there
 // first, and refuses while an approval runs). With no assistant of this app
 // online on the conversation's project, the page deletes it itself, the one
@@ -208,11 +227,8 @@ export const metaOf = (store, result) =>
 // The keys are the ROW's OWN project: a row listed from another project is
 // deleted under that project's keys.
 export const deleteConversation = async (store, meta, { tab = null } = {}) => {
-  const { client, app } = store;
   const own = { ...store, projectId: meta.projectId };
-  const found = await client.messages.discoverServices(meta.projectId);
-  const online = assistantsAmong(found, app);
-  const service = online.find((s) => s.serviceId === meta.serviceId) ?? online[0] ?? null;
+  const service = await assistantOf(own, meta);
   if (!service) return deleteOffline(own, meta.id);
   const result = await ask(own, service, meta.id, 'delete', {}, { tab });
   if (result?.kind === 'refused') throw Object.assign(new Error(result.message), { refused: true });

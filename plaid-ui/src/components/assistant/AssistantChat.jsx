@@ -1113,9 +1113,7 @@ export const AssistantChat = ({
     loading: list.loading,
     hrefFor: (m) => adapter.convHref(m.projectId, m.id),
     onDelete: (m) => list.remove(m, { tab: held.tab }),
-    // A rename goes to the conversation's own project's assistant, which is
-    // the one answering here for a row of this project.
-    onRename: service ? (m, title) => list.rename(m, title, { service, tab: held.tab }) : null,
+    onRename: service ? (m, title) => list.rename(m, title, { tab: held.tab }) : null,
   };
   // What the composer invites while a plan waits: a decision. Not on a plan a
   // later reply's job card stands after: the conversation moved on to the job
