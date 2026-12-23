@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { act } from 'react';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 
-const state = { doc: null, project: { name: 'P' } };
+const state = { doc: null, project: { name: 'P' }, reload: () => {} };
 vi.mock('@ui/hooks/useDocumentEditor.js', () => ({
   useDocumentEditor: () => ({
     doc: state.doc,
@@ -10,6 +10,7 @@ vi.mock('@ui/hooks/useDocumentEditor.js', () => ({
     documentId: 'd1',
     project: state.project,
     setChromeBusy: () => {},
+    reload: state.reload,
   }),
 }));
 vi.mock('@ui/hooks/useDocumentTitle.js', () => ({ useDocumentTitle: () => {} }));
@@ -151,5 +152,33 @@ describe('ExportEditor', () => {
     expect(r.container.querySelector('[role="alert"]')).toBeNull();
     expect(r.container.querySelector('textarea').value).toBe('(s1d / dog)');
     expect(buttons(r).Copy.disabled).toBe(false);
+  });
+
+  // x-permissions-reader-r4#1: the file was written from the page's copy, and
+  // missed what others had saved since the page opened.
+  it('reads the document again when it opens, after its repair', async () => {
+    let done;
+    state.reload = vi.fn();
+    state.project = { name: 'P', writers: ['w@x.org'] };
+    state.doc = {
+      id: 'd2',
+      name: 'Lunch',
+      exportProblems: [],
+      reconcileOnOpen: () => new Promise((resolve) => (done = resolve)),
+      describeReconcile: () => null,
+      toUmr: () => '(s2t / tree)',
+    };
+    const r = await renderComponent(<ExportEditor />);
+    expect(state.reload).not.toHaveBeenCalled();
+    await act(async () => done({ findings: [] }));
+    expect(state.reload).toHaveBeenCalledTimes(1);
+    await r.unmount();
+    // A reader has no repair to wait for.
+    state.reload = vi.fn();
+    state.project = { name: 'P' };
+    const reader = await renderComponent(<ExportEditor />);
+    expect(state.reload).toHaveBeenCalledTimes(1);
+    await reader.unmount();
+    state.reload = () => {};
   });
 });

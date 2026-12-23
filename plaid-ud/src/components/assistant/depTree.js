@@ -15,6 +15,7 @@
 // sentence, which is what the switch under it is for.
 
 import { arcHeight, arcPath, assignLevels } from '../../utils/arcLayout.js';
+import { displayWidth } from '@ui/lib/displayWidth.js';
 import { RTL, detectDirection } from '@ui/domain/textDirection.js';
 
 const WORD_GAP = 16; // space between words
@@ -56,7 +57,7 @@ const mirror = (placed, width) =>
 export const measure = (words) => {
   let x = PAD;
   return words.map((w) => {
-    const width = Math.max(String(w.form).length, String(w.deprel || '').length) * CHAR;
+    const width = Math.max(displayWidth(w.form), displayWidth(w.deprel)) * CHAR;
     const at = { ...w, x: x + width / 2, left: x, width };
     x += width + WORD_GAP;
     return at;

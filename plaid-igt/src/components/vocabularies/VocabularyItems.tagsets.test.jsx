@@ -47,7 +47,7 @@ const stub = (items) => ({
   vocabItems: { bulkUpdate: async () => ({}), create: async () => ({ id: 'server-1' }) },
 });
 
-const mount = async (client, at) => {
+const mount = async (client, at, props = {}) => {
   auth.client = client;
   const view = await renderComponent(
     <MemoryRouter initialEntries={[at]}>
@@ -57,6 +57,7 @@ const mount = async (client, at) => {
         client={client}
         fields={FIELDS}
         writes={new WriteQueue()}
+        {...props}
       />
     </MemoryRouter>,
   );
@@ -99,5 +100,43 @@ describe("an entry's values under a tagset", () => {
       expect([id, button('Save').disabled]).toEqual([id, !allowed]);
       await view.unmount();
     }
+  });
+});
+
+// r6#1: the filter stayed on with the button that turns it off gone.
+describe('the entries outside their tagset, listed alone', () => {
+  it('gives way to every entry once the last one is mended', async () => {
+    const lexicon = [
+      { id: 'ti', form: 'ti', metadata: { morphType: 'suffix', gloss: 'sbj:3.pfv' } },
+      { id: 'sa', form: 'sa', metadata: { gloss: '3' } },
+    ];
+    const client = stub(lexicon);
+    client.vocabItems.get = async (id) => lexicon.find((i) => i.id === id);
+    const view = await mount(client, '/vocabularies/v1?item=ti');
+    const listed = (form) => all(document.body, 'a').some((a) => a.textContent.includes(form));
+    await view.step(() => button('1 outside tagset').click());
+    expect([listed('ti'), listed('sa')]).toEqual([true, false]);
+    await view.step(() => setValue(glossInput(), '3'));
+    await view.step(() => button('Save').click());
+    await view.step(() => new Promise((r) => setTimeout(r, 0)));
+    expect([listed('ti'), listed('sa')]).toEqual([true, true]);
+    await view.unmount();
+  });
+});
+
+// r4#3: the plan can hold new tagsets or fields, which this screen is given.
+describe('an assistant plan applied beside the entries', () => {
+  it("reads the vocabulary's settings again, and the entries", async () => {
+    const onSettingsApplied = vi.fn(async () => {});
+    const client = stub(LEXICON);
+    const view = await mount(client, '/vocabularies/v1', { onSettingsApplied });
+    client.vocabLayers.get = async () => ({
+      id: 'v1',
+      items: [{ id: 'nuo', form: 'nuo', metadata: {} }],
+    });
+    await view.step(() => subject.current.onApplied());
+    expect(onSettingsApplied).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain('nuo');
+    await view.unmount();
   });
 });

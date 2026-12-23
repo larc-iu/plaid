@@ -32,7 +32,7 @@ change in a sentence a reshape of the plan re-cuts).
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from ..core.opkind import EXCLUSIVE, shaped
-from .plan import (KIND, LEXICON_MAINTAINER, RESHAPES, SENTENCE_SHAPE, TEXT_SHAPE, WORD_SHAPE, analysed_morphemes,
+from .plan import (KIND, LEXICON_MAINTAINER, REPAIR_OF, RESHAPES, SENTENCE_SHAPE, TEXT_SHAPE, WORD_SHAPE, analysed_morphemes,
                    lexicon_need)
 from .notes import NOTE_KINDS
 from .project import IgtProject, is_virtual
@@ -141,7 +141,8 @@ _MANY = ('token_ids', 'span_ids', 'link_ids', 'other_ids')
 def deletes(op: Dict[str, Any]) -> bool:
     """Whether an applied op takes something away (:data:`DELETING_KINDS`,
     or a value set to nothing)."""
-    return op.get('kind') in DELETING_KINDS or (op.get('kind') == 'set_span' and (op.get('value') or '') == '')
+    return op.get('kind') in DELETING_KINDS \
+        or (op.get('kind') in ('set_span', 'set_orthography') and (op.get('value') or '') == '')
 
 
 def token_of(op: Dict[str, Any]) -> Optional[str]:
@@ -244,7 +245,9 @@ def depends_on(ops: List[Dict[str, Any]], sentence_of: Callable[[Optional[str]],
     """For each op (by index), the ops it depends on, by the plan layer's own
     links between ops: a link on a morpheme of a staged analysis, or a change
     to a morpheme the analysis replaces, depends on that analysis; a link to
-    an entry the plan creates depends on its create; any op in a sentence a
+    an entry the plan creates depends on its create; what a delete or a merge
+    of an entry repairs (``plan.REPAIR_OF``: a reference to it, its senses)
+    depends on that delete or merge; any op in a sentence a
     reshape of the plan re-cuts (``reshaped(op)``: its sentence ids, or None
     for the whole document) depends on that reshape. ``sentence_of`` places
     a token."""
@@ -256,6 +259,8 @@ def depends_on(ops: List[Dict[str, Any]], sentence_of: Callable[[Optional[str]],
             for mid in analysed_morphemes([op]):
                 rewritten[mid] = i
     created = {op.get('key'): i for i, op in enumerate(ops) if op.get('kind') == 'create_entry'}
+    removed = {op.get('item_id') if op.get('kind') == 'delete_entry' else op.get('remove_id'): i
+               for i, op in enumerate(ops) if op.get('kind') in ('delete_entry', 'merge_entries')}
     shapes: List[Tuple[int, Optional[Set[str]]]] = []
     for i, op in enumerate(ops):
         if op.get('kind') in RESHAPES and op.get('kind') not in ('set_analysis', 'discard_analysis'):
@@ -264,6 +269,8 @@ def depends_on(ops: List[Dict[str, Any]], sentence_of: Callable[[Optional[str]],
         kind = op.get('kind')
         if kind in ('link', 'link_phrase') and op.get('new_entry_key') in created:
             deps[i].add(created[op['new_entry_key']])
+        if op.get(REPAIR_OF) in removed:
+            deps[i].add(removed[op[REPAIR_OF]])
         if kind == 'link' and op.get('analysis_word_id') in analysis_of:
             deps[i].add(analysis_of[op['analysis_word_id']])
         for key in ('token_id', 'morpheme_id'):

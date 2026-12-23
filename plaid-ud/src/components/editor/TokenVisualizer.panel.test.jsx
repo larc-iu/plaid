@@ -268,3 +268,30 @@ describe('the token panel', () => {
     expect(panel()).toBeNull();
   });
 });
+
+describe('the token panel of a document that cannot be edited', () => {
+  it('names the words of a multi-word token, and does not open on any other', async () => {
+    const view = await render(
+      <TokenVisualizer
+        text={TEXT}
+        originalText={TEXT}
+        sentenceTokens={[{ id: 's1', begin: 0, end: 14 }]}
+        wordTokens={words}
+        morphemeTokens={morphemes}
+        morphemeForms={
+          new Map([
+            ['m3a', 'de'],
+            ['m3b', 'el'],
+          ])
+        }
+        onOpenInAnnotate={vi.fn()}
+      />,
+    );
+    const badges = all(view.container, '[data-mwt]');
+    await hover(view, badges[1]);
+    expect(panel()).toBeNull();
+    await hover(view, badges[2]);
+    expect(all(panel(), 'li').map((li) => li.textContent)).toEqual(['de', 'el']);
+    expect(all(panel(), 'input, button')).toEqual([]);
+  });
+});

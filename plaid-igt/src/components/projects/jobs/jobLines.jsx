@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
 import { AuthContext } from '@ui/contexts/useAuth.js';
-import { jobStateText, workerSeen } from '@ui/domain/jobs.js';
+import { jobStateText } from '@ui/domain/jobs.js';
 import { t, tx } from '@ui/lib/i18n.js';
 import { instructionsLength, jobPath } from './jobText.js';
 
@@ -13,10 +13,10 @@ import { instructionsLength, jobPath } from './jobText.js';
 export const AppLink = ({ to, state, ...rest }) =>
   useInRouterContext() ? <Link to={to} state={state} {...rest} /> : <a href={`#${to}`} {...rest} />;
 
-// Said when no worker asked for work lately (`worker` is `jobs.worker()`'s
+// Said when no worker asked for work lately (`worker` is `readWorker`'s
 // answer, null while it is read).
 export const NoWorkerLine = ({ worker }) =>
-  worker && !workerSeen(worker) ? (
+  worker && !worker.seen ? (
     <p className="text-sm text-muted-foreground">
       {t('No job worker is running. The job waits until one starts.')}
     </p>

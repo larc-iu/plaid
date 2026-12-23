@@ -4,6 +4,8 @@
 // words. A thin bracket under their forms, labelled "del", says they are one
 // written token (SentenceRow and TokenColumn draw it).
 
+import { displayWidth } from '@ui/lib/displayWidth.js';
+
 // What the label is estimated to need, per character, at the label's 12px.
 // The same kind of estimate the column widths are made from (SentenceRow).
 const LABEL_CHAR_WIDTH = 8;
@@ -43,7 +45,7 @@ export const widenForLabels = (widths, groups, gap) => {
   let out = widths;
   for (const { start, size, form } of groups) {
     const span = bracketWidth(out, start, size, gap);
-    const need = [...(form || '')].length * LABEL_CHAR_WIDTH + LABEL_PADDING;
+    const need = displayWidth(form) * LABEL_CHAR_WIDTH + LABEL_PADDING;
     if (span >= need) continue;
     if (out === widths) out = [...widths];
     out[start + size - 1] += need - span;

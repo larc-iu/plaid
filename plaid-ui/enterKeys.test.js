@@ -5,12 +5,13 @@ import { repoRoot } from './src/test/apps.js';
 // The Enter that confirms an input method's candidate (typing Chinese or
 // Japanese) is the input method's, never the Enter that sends or commits
 // what was typed. Every Enter is read by plaid-ui's `isEnter`
-// (src/lib/chords.js), with no exceptions: no other source file of plaid-ui
-// or plaid-igt compares a key to 'Enter' itself.
+// (src/lib/chords.js), with no exceptions: no other source file of plaid-ui,
+// plaid-igt or plaid-ud compares a key to 'Enter' itself.
 
 const PATHSPECS = [
   'plaid-ui/src/**',
   'plaid-igt/src/**',
+  'plaid-ud/src/**',
   ':!*.test.*',
   ':!**/src/test/**',
   ':!plaid-ui/src/lib/chords.js',
@@ -28,7 +29,7 @@ const offenders = (root) =>
   );
 
 describe('Enter is read only by isEnter', () => {
-  it('holds over plaid-ui and plaid-igt', () => {
+  it('holds over plaid-ui, plaid-igt and plaid-ud', () => {
     const found = offenders(repoRoot());
     expect(
       found,
@@ -43,6 +44,7 @@ describe('Enter is read only by isEnter', () => {
       'plaid-igt/src/c.js': "if ('Enter' === e.key) go();\n",
       'plaid-igt/src/d.js': 'if (e.code === "Enter") go();\n',
       'plaid-igt/src/e.js': "switch (e.key) {\n  case 'Enter':\n    go();\n}\n",
+      'plaid-ud/src/f.jsx': "onKeyDown={(e) => e.key === 'Enter' && save()}\n",
       'plaid-igt/src/clean.js': 'if (isEnter(e)) send();\n',
       'plaid-ui/src/lib/chords.js': "export const isEnter = (e) => e?.key === 'Enter';\n",
     });
@@ -51,6 +53,7 @@ describe('Enter is read only by isEnter', () => {
       'plaid-igt/src/c.js:1',
       'plaid-igt/src/d.js:1',
       'plaid-igt/src/e.js:2',
+      'plaid-ud/src/f.jsx:1',
       'plaid-ui/src/a.jsx:1',
     ]);
   });

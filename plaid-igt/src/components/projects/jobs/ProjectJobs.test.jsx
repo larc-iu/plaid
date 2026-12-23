@@ -7,7 +7,7 @@ import { renderComponent, all } from '@ui/test/renderComponent.jsx';
 // worker, and the actions it is handed (the Assistant button and the "⋯"
 // menu, for a writer) with the one line saying how a job is set up.
 const { ProjectJobs } = await import('./ProjectJobs.jsx');
-const { JOB_POLL_MS } = await import('@ui/domain/jobs.js');
+const { JOB_ACTIVE_POLL_MS, JOB_POLL_MS } = await import('@ui/domain/jobs.js');
 
 const job = (id, over = {}) => ({
   id,
@@ -137,20 +137,25 @@ describe('the Jobs tab', () => {
     await unknown.unmount();
   });
 
-  it('reads the list again while a job is active, and stops once none is', async () => {
+  it('reads the list again while a job is active, and less often once none is', async () => {
     vi.useFakeTimers();
     const answers = [
       [job('j1', { state: 'running', finishedAt: null })],
       [job('j1', { state: 'done' })],
+      // Started in the assistant's panel beside the list.
+      [job('j2', { state: 'waiting', finishedAt: null }), job('j1', { state: 'done' })],
     ];
     let i = 0;
-    const client = { jobs: { list: vi.fn(async () => answers[Math.min(i++, 1)]) } };
+    const client = { jobs: { list: vi.fn(async () => answers[Math.min(i++, 2)]) } };
     const v = await mount(client);
     expect(rows(v.container)[0][0]).toBe('Running');
     await v.step(() => vi.advanceTimersByTimeAsync(JOB_POLL_MS));
     expect(rows(v.container)[0][0]).toBe('Done');
-    await v.step(() => vi.advanceTimersByTimeAsync(JOB_POLL_MS * 3));
+    await v.step(() => vi.advanceTimersByTimeAsync(JOB_ACTIVE_POLL_MS - 1));
     expect(client.jobs.list).toHaveBeenCalledTimes(2);
+    await v.step(() => vi.advanceTimersByTimeAsync(1));
+    expect(client.jobs.list).toHaveBeenCalledTimes(3);
+    expect(rows(v.container)).toHaveLength(2);
     await v.unmount();
   });
 });

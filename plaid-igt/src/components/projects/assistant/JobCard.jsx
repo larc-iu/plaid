@@ -16,6 +16,7 @@ import {
   instructionsLength,
   jobPath,
   jobSetupOf,
+  readWorker,
   setupTextText,
   startJob,
 } from '../jobs/jobText.js';
@@ -141,16 +142,27 @@ export const JobCard = ({
   useEffect(() => {
     if (!undecided || readOnly) return undefined;
     let live = true;
-    client.projects
-      .get(projectId)
-      .then((p) => live && setProject(p))
-      .catch(() => {});
-    client.jobs
-      .worker()
+    let read = false;
+    // Without the project the card cannot offer Start: one that could not be
+    // read is read again when the window comes back into focus.
+    const readProject = () => {
+      if (read) return;
+      client.projects
+        .get(projectId)
+        .then((p) => {
+          read = true;
+          if (live) setProject(p);
+        })
+        .catch(() => {});
+    };
+    readProject();
+    readWorker(client)
       .then((w) => live && setWorker(w))
       .catch(() => {});
+    window.addEventListener('focus', readProject);
     return () => {
       live = false;
+      window.removeEventListener('focus', readProject);
     };
   }, [client, projectId, undecided, readOnly]);
 
@@ -158,6 +170,11 @@ export const JobCard = ({
     if (!jobId || readOnly) return undefined;
     let live = true;
     let timer = null;
+    // One read is ever waiting, also after a look on focus.
+    const lookAgain = () => {
+      clearTimeout(timer);
+      timer = setTimeout(look, JOB_POLL_MS);
+    };
     const look = () =>
       client.jobs
         .get(jobId)
@@ -166,9 +183,15 @@ export const JobCard = ({
           // Its state as the job page says it, in every state, and
           // "Undone" once undone (RPF3-D3, RP2-1 finding 9).
           setNotStarted(j ? (j.undone ? t('Undone') : (jobStateText(j.state) ?? null)) : null);
-          if (isJobActive(j)) timer = setTimeout(look, JOB_POLL_MS);
+          if (isJobActive(j)) lookAgain();
         })
-        .catch(() => live && setNotStarted(null));
+        .catch((err) => {
+          if (!live) return;
+          // Gone, or no longer this person's to read. Any other failure keeps
+          // the state shown and is read again.
+          if ([403, 404].includes(statusOf(err))) setNotStarted(null);
+          else lookAgain();
+        });
     look();
     // Read again when the window comes back into focus: a job undone on its
     // own page then reads "Undone" here (REV-RPF3 note on D3).

@@ -11,7 +11,7 @@
 
 // By real path, so the node suite loads it (no `@ui` alias there).
 import { CATEGORICAL, DYES } from '../../../plaid-ui/src/domain/dyes.js';
-import { MODES, cleanDescriptions } from './udVocabMode.js';
+import { MODES } from './udVocabMode.js';
 import { shippedDescriptions } from './udVocabDescriptions.js';
 import { readUdConfig } from '../domain/udConfig.js';
 
@@ -327,16 +327,17 @@ const cleanInventory = (inventory) =>
 // uposColors, featureInventory, modes, descriptions}`. Mode and descriptions
 // are sibling keys beside `vocab` (udVocabMode.js). Descriptions are stored
 // only where they differ from what ships, so a project that never edited them
-// stores nothing and follows the app's copy. A layer the project lacks writes
+// stores nothing and follows the app's copy, and a shipped one cleared is
+// stored empty, or it would come back. A layer the project lacks writes
 // nothing.
 export const vocabCells = (info, drafts) => {
   // What ships, as the reader saw it: a description left as shown is not stored.
   const shipped = shippedDescriptions();
   const storedDescriptions = (map, ships) =>
-    cleanDescriptions(
-      Object.fromEntries(
-        Object.entries(map || {}).filter(([value, text]) => text !== (ships?.[value] ?? '')),
-      ),
+    Object.fromEntries(
+      Object.entries(map || {})
+        .map(([value, text]) => [value, typeof text === 'string' ? text.trim() : ''])
+        .filter(([value, text]) => text !== (ships?.[value] ?? '')),
     );
   const cells = [];
   const add = (bundle, entity, key, value) => entity && cells.push({ bundle, entity, key, value });

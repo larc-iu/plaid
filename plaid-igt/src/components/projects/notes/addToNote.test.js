@@ -32,4 +32,13 @@ describe('putInNote', () => {
   it('puts nothing under a claim deleted meanwhile', () => {
     expect(() => putInNote(newNote(), { claimId: 'gone' }, { search })).toThrow(/no longer exists/);
   });
+
+  it('keeps a pattern without the white space it was run with', () => {
+    const search = { pattern: ' m[]\n' };
+    const note = putInNote(newNote(), { claimId: 'c', newClaim: '' }, { search });
+    expect(note.claims[0].searches[0].pattern).toBe('m[]');
+    const example = { doc: 'd', sentence: 's', ...search };
+    const pinned = putInNote(note, { claimId: 'c' }, { example });
+    expect(pinned.claims[0].examples[0].search).toBe(note.claims[0].searches[0].id);
+  });
 });

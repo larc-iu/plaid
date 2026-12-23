@@ -37,7 +37,6 @@ export const NoteExample = ({
   const { doc, sentence } = example;
   useEffect(() => {
     let current = true;
-    setRow(undefined);
     sentenceOf(documents, { doc, sentence }).then(
       (found) => current && setRow(found),
       () => current && setRow(false),
@@ -93,7 +92,10 @@ export const NoteExample = ({
                 variant="link"
                 size="sm"
                 className="h-auto p-0"
-                onClick={() => setAttempt((n) => n + 1)}
+                onClick={() => {
+                  setRow(undefined);
+                  setAttempt((n) => n + 1);
+                }}
               >
                 {t('Try again')}
               </Button>

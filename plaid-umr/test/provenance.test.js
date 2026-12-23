@@ -533,3 +533,25 @@ test("a contributor's changed concept or role drops the producer's provProb", as
   assert.equal(await doc.setRole(edge.id, ':manner'), true);
   assert.equal(doc.edge(edge.id).metadata.provProb, undefined);
 });
+
+// umr-app-r3#1: Accept graph left the drafted relations the sentence's block
+// writes unaccepted, and Discard graph then deleted them.
+test("accepting a sentence's graph accepts the document-level relations of its block", async () => {
+  const { doc, calls } = load({ machine: true });
+  const sentence = doc.sentences.find((s) => s.triples.length);
+  // One between two constants is written by several blocks, and stays out.
+  const own = (s) => s.triples.filter((x) => doc.node(x.target).sentence === s.index);
+  const ids = own(sentence).map((x) => x.id);
+  assert.ok(ids.length);
+  assert.ok(await doc.confirmSentence(sentence.index));
+  own(doc.sentence(sentence.index)).forEach((x) =>
+    assert.notEqual(provState(x.metadata), PROV_STATES.MACHINE),
+  );
+  const sent = calls.filter((c) => c.name.startsWith('relations.')).flatMap((c) => c.args[0]);
+  assert.ok(
+    ids.every((id) => JSON.stringify(sent).includes(id)),
+    'each is sent',
+  );
+  assert.equal(doc.canConfirmSentence(sentence.index), false);
+  assert.equal(doc.canDiscardSentence(sentence.index), false);
+});

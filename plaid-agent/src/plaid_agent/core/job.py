@@ -360,8 +360,12 @@ def plaid_error(e: Optional[BaseException]) -> Optional[PlaidAPIError]:
     """The refusal of core in ``e`` or in what caused it, or None. A
     document's lock lost (``DocumentLockLost``) carries what its renewal met
     as ``cause``, which is followed too: core refusing the renewal (423, a
-    restart dropped the lock) or out of reach (REV-J-B3 B3-4)."""
+    restart dropped the lock) or out of reach (REV-J-B3 B3-4). None for a
+    job's stop, which says itself why (``JobStopped.why``), whatever error was
+    being handled when it came."""
     while e is not None:
+        if isinstance(e, JobStopped):
+            return None
         if isinstance(e, PlaidAPIError):
             return e
         if isinstance(e, DocumentLockLost) and e.cause is not None:
@@ -523,6 +527,9 @@ class Job:
         self.shared_at: Optional[float] = None
         self.lost: Optional[str] = None
         self.reason: Optional[str] = None
+        #: the job is stopped and its report is being written (:func:`_finish`):
+        #: its reads wait for a busy core as any call does, the stop heard
+        self.ending = False
         #: seconds the job took turns with people on the model, waited for
         #: people to finish editing a document (an app's ``edits``, RPF3-D1)
         #: and waited for a model not answering
@@ -671,7 +678,7 @@ class Job:
         between steps, never inside a write."""
         if self.lost:
             raise JobStopped(self.lost)
-        if self.state == 'stopping':
+        if self.state == 'stopping' and not self.ending:
             raise JobStopped('cancelled')
 
     def cancelled(self) -> bool:
@@ -973,10 +980,16 @@ def _give_up(job: Job, e: BaseException) -> None:
         # people's values changed is kept.
         def row_report(d: str) -> Dict[str, Any]:
             row = job.rows.get(d) or {}
+            counts, skipped = row.get('counts') or empty_counts(), list(row.get('skipped') or [])
+            if row.get('state') != 'done' or counts.get('matched') == 0:
+                # The checks list a document's sentences too long before any
+                # work: none counts where the job did not get to it.
+                counts = {k: v for k, v in counts.items() if k != TOO_LONG_MORE}
+                skipped = [s for s in skipped if s.get('reason') != 'too-long']
             return {'document_id': d, 'name': row.get('name'),
                     'state': row.get('state') if row.get('state') in ROW_FINAL else 'not-reached',
                     'sentences': row.get('sentences'), 'targets': row.get('targets'), 'done': row.get('done'),
-                    'counts': row.get('counts') or empty_counts(), 'skipped': list(row.get('skipped') or [])}
+                    'counts': counts, 'skipped': skipped}
         report = build_report(job, 'failed', WORKER_ERROR, [row_report(d) for d in job.order], {}, {})
     except Exception as bad:  # noqa: BLE001 - the smallest report rather than none
         logger.warning('Job %s: its documents could not be counted for the report: %s', job.id, bad)
@@ -992,6 +1005,10 @@ def _finish(job: Job, state: str, runner, harmonize, entries, reason: Optional[s
     end's own sentence (a check that failed, the error met). Otherwise the
     last progress line ("Writing the report.") is cleared, so the app words
     the end by its state and reason."""
+    if state != 'done':
+        # What landed is still asked of core: a stop heard already never
+        # leaves the report saying that nothing was written.
+        job.ending = True
     if not said:
         job.set(message=None)
     if state != 'done':

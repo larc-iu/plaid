@@ -90,3 +90,13 @@ test('a value on a word another user gave a value meanwhile is refused', async (
     ['VBZ'],
   );
 });
+
+test("storedVersion is the server's version of the document, own writes included", async () => {
+  const { doc, state, morphemes } = server();
+  await doc.updateAnnotation(morphemes[1], 'xpos', 'VBD');
+  await doc.updateAnnotation(morphemes[0], 'xpos', 'PRP');
+  await doc.whenSaved();
+  assert.equal(state.version, 3);
+  assert.equal(doc.storedVersion, 3);
+  assert.notEqual(doc.version, 3);
+});

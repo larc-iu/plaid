@@ -38,6 +38,15 @@ export const SearchEditor = ({
     one: t('The search is not saved.'),
   });
 
+  // One the assistant's plan changed while it is open is read again, or saving
+  // would put the old one back.
+  useEffect(() => {
+    setPattern(search?.pattern ?? '');
+    setLabel(search?.label ?? '');
+    setExpectNone(!!search?.expectNone);
+    setError(null);
+  }, [search?.pattern, search?.label, search?.expectNone]);
+
   const box = useRef(null);
   useEffect(() => {
     const field = box.current.querySelector('textarea');
@@ -49,13 +58,24 @@ export const SearchEditor = ({
     setPattern(value);
     setError(null);
   };
+  // The box as it is once the check is answered, null when it was closed meanwhile.
+  const now = useRef(null);
+  useEffect(() => {
+    now.current = { pattern, label, expectNone };
+    return () => {
+      now.current = null;
+    };
+  }, [pattern, label, expectNone]);
   const save = async () => {
     if (busy || !pattern.trim()) return;
     setBusy(true);
     try {
       const wrong = await check(pattern);
+      const held = now.current;
+      // A pattern typed since is not the one checked: it waits for its own Save.
+      if (held?.pattern !== pattern) return;
       if (wrong) setError(wrong);
-      else onSave({ expectNone, label: label.trim(), pattern: pattern.trim() });
+      else onSave({ ...held, label: held.label.trim(), pattern: pattern.trim() });
     } catch (err) {
       setError({ message: humanizeError(err, t('Failed to save the search.')) });
     } finally {

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Notice } from '@ui/components/shared/Notice.jsx';
 import { CommentsBrowser } from '@ui/components/shared/CommentsBrowser';
 import { buildEntryAnchorIndex } from '@/domain/commentAnchors';
-import { notifyError } from '@/utils/feedback';
+import { humanizeError } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
 
 // Every thread on a vocabulary's entries: the vocabulary's counterpart of the
@@ -16,10 +17,12 @@ export const VocabularyCommentsTab = ({
   canDeleteAny,
 }) => {
   const [items, setItems] = useState(null);
+  const [failed, setFailed] = useState(null);
 
   useEffect(() => {
     if (!client || !vocabularyId) return undefined;
     let alive = true;
+    setFailed(null);
     client.vocabLayers
       .get(vocabularyId, true)
       .then((v) => {
@@ -27,8 +30,8 @@ export const VocabularyCommentsTab = ({
       })
       .catch((err) => {
         if (!alive) return;
-        notifyError(t('Failed to load the entries'), err);
-        setItems([]);
+        console.error('Error reading the entries for the comments:', err);
+        setFailed(err);
       });
     return () => {
       alive = false;
@@ -42,6 +45,15 @@ export const VocabularyCommentsTab = ({
     [items, hasGloss],
   );
 
+  // Without the entries no thread can be told current from outdated.
+  if (failed) {
+    return (
+      <Notice tone="error" role="alert" className="my-4">
+        <p className="font-medium">{t('Failed to load the entries')}</p>
+        <p>{humanizeError(failed)}</p>
+      </Notice>
+    );
+  }
   if (!anchors) {
     return <p className="py-6 text-sm text-muted-foreground">{t('Loading comments…')}</p>;
   }
