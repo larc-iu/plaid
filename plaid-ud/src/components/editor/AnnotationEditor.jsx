@@ -13,7 +13,7 @@ import { useUnsavedGuard } from '@ui/hooks/useUnsavedDraft.js';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { useDocumentEditor } from '@ui/hooks/useDocumentEditor.js';
 import { useReviewGestures } from './hooks/useReviewGestures.js';
-import { routeGridTab } from './annotation/tabOrder.js';
+import { useGridTab } from './hooks/useGridTab.js';
 import { useSentenceDeepLink } from './hooks/useSentenceDeepLink.js';
 import { usePrecedent } from './hooks/usePrecedent.js';
 import { usePagedList, pageKey, TALL_LIST_PAGE_SIZE } from '@ui/hooks/usePagedList';
@@ -199,6 +199,7 @@ export const AnnotationEditor = () => {
   // bottom of a page they have not read yet, so that pager takes them back up.
   // The top one does not, because they are already there.
   const listTopRef = useRef(null);
+  const gridTab = useGridTab(listTopRef);
   const handlePageFromBottom = useCallback(
     (next) => {
       setPage(next);
@@ -606,7 +607,7 @@ export const AnnotationEditor = () => {
             <div
               onKeyDown={(event) => {
                 reviewKeyDown(event);
-                routeGridTab(event);
+                gridTab(event);
               }}
               ref={listTopRef}
             >

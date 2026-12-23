@@ -164,3 +164,26 @@ test('a click on one word and then on another writes nothing', async ({ page }) 
   await page.mouse.click(bar.x + 5, bar.y + bar.height / 2);
   await nothingWritten(page);
 });
+
+// Enter leaves the cell, and the browser alone would go on to the next row of
+// the same word (ud-editor-r6#1).
+test('Tab after Enter goes on along the row', async ({ page }) => {
+  await open(page);
+  const upos = (i) => page.locator(`[id="${S.morphIds[i]}-upos"]`);
+  await upos(0).click();
+  await page.keyboard.type('PRON');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(upos(1)).toBeFocused();
+  await page.keyboard.type('VERB');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Shift+Tab');
+  await expect(upos(0)).toBeFocused();
+  const values = async () => {
+    const info = getUdLayerInfo(await S.client.documents.get(S.documentId, true));
+    return S.morphIds
+      .slice(0, 2)
+      .map((id) => info.uposLayer.spans.find((s) => s.tokens[0] === id)?.value);
+  };
+  await expect.poll(values).toEqual(['PRON', 'VERB']);
+});
