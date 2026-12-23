@@ -83,6 +83,18 @@ export function collectClientErrors(page) {
   page.on('pageerror', (err) => {
     errors.push({ text: `pageerror: ${err.message}`, stack: err.stack });
   });
+  // Something the page's Content Security Policy refused (`bb e2e-built`, whose
+  // core sends one). Chromium logs some refusals itself and not others: one the
+  // code catches goes unsaid. The script is sent before any later goto.
+  page
+    .addInitScript(() => {
+      document.addEventListener('securitypolicyviolation', (e) =>
+        console.error(
+          `Content Security Policy: ${e.effectiveDirective} refused ${e.blockedURI} (${e.sourceFile}:${e.lineNumber})`,
+        ),
+      );
+    })
+    .catch(() => {});
   page.on('requestfailed', (req) => {
     failures.push({ url: req.url(), method: req.method(), failure: req.failure()?.errorText });
   });

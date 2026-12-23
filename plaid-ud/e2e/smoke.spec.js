@@ -16,13 +16,16 @@ import { getFixture } from './fixtureProject.js';
 // The `waitForTimeout` is not a gate on an assertion, which would retry anyway:
 // it is settling time for `failures`, which is a plain array read once. A late
 // 500 that arrives after the read is a failure this test exists to see.
+//
+// `bb e2e-built` runs this over the built app too, served at /ud/ under the
+// apps' Content Security Policy, so its addresses are relative (`./#/...`).
 
 test('text editor loads for a 3-layer UD doc', async ({ page }) => {
   const { projectId, documentId } = await getFixture();
   const diag = collectClientErrors(page);
   await seedAuth(page);
 
-  await page.goto(`/#/projects/${projectId}/documents/${documentId}/edit`);
+  await page.goto(`./#/projects/${projectId}/documents/${documentId}/edit`);
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(500);
 

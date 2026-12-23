@@ -3,7 +3,8 @@ name: Nightly Tests
 # Every night master moved: `bb test` (every unit suite in one job), the
 # fidelity round trips (`bb fidelity`), and, in a job of its own, the
 # Playwright suites of igt, ud and umr, each on a private core with a fresh
-# database (`bb e2e`), and the converter's npm package installed and checked
+# database (`bb e2e`) and their smoke specs over the built apps
+# (`bb e2e-built`), and the converter's npm package installed and checked
 # on Windows and macOS. ci.yml runs the unit suites per push.
 # The fidelity round trips and e2e run only here. A release needs a green run
 # of this workflow on the tagged commit with its suites run, not skipped
@@ -234,6 +235,16 @@ jobs:
           PLAID_PYTHON: python
           PLAID_E2E_DIR: ${{ runner.temp }}/e2e
         run: bb e2e
+      # Each app's smoke spec over the BUILT app, served by a core as the jar
+      # serves it, with the apps' Content Security Policy: a page error, a
+      # refused eval or a request to another host fails here, where the dev
+      # server above sends no policy. About four minutes.
+      - name: Run the smoke specs over the built apps
+        if: ${{ !cancelled() }}
+        env:
+          PLAID_PYTHON: python
+          PLAID_E2E_DIR: ${{ runner.temp }}/e2e
+        run: bb e2e-built
       # Each suite's core, Vite and Playwright logs and its failure output.
       - if: failure()
         uses: actions/upload-artifact@v7
