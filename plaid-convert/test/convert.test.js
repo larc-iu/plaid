@@ -220,6 +220,17 @@ describe('what a conversion carries', () => {
     expect(xml).toContain(`${String.fromCodePoint(0x10330)}ka`);
   });
 
+  it('leaves a file beside the .eaf that is no recording out, such as ELAN’s .pfsx, and says so', async () => {
+    const pfsx = { name: 'lake.pfsx', bytes: new TextEncoder().encode('<preferences/>') };
+    const out = await convert([eaf(), pfsx], {
+      from: 'eaf',
+      to: 'elan',
+      choices: answered('eaf'),
+    });
+    expect(out.files).toHaveLength(1);
+    expect(english(out.notes)).toContain('Not read: lake.pfsx');
+  });
+
   it('converts a document with recordings only a browser can mix with none, and says so', async () => {
     const out = await convert(
       [eaf('lake.eaf', { media: ['left.wav', 'right.wav'] }), wav('left.wav'), wav('right.wav')],

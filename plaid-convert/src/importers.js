@@ -31,6 +31,7 @@ import {
   flexDefaults,
   readFlexFiles,
   selectedBuild,
+  isMediaFile,
 } from './igt/import/flex/choices.js';
 import { columnCell, readCldfDataset } from './igt/import/cldf/readDataset.js';
 import {
@@ -472,7 +473,12 @@ async function readElan(files) {
     );
   const parsed = [];
   for (const file of eafs) parsed.push(await readAnnotationFile(file));
-  return { parsed, media };
+  // Another file beside them, such as the .pfsx ELAN writes, is no recording.
+  return {
+    parsed,
+    media: media.filter(isMediaFile),
+    notRead: media.filter((f) => !isMediaFile(f)).map((f) => f.name),
+  };
 }
 
 // The labels of the twelve settings, as the screen names them.
@@ -689,6 +695,7 @@ function reviewElan(source, answers, { mint }) {
       );
     }
   }
+  if (source.notRead.length) notes.push(`Not read: ${source.notRead.join(', ')}`);
   if (media.unmatched?.length) {
     notes.push(`No file names these recordings: ${media.unmatched.map((f) => f.name).join(', ')}`);
   }
