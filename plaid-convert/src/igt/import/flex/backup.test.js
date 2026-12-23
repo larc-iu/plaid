@@ -307,3 +307,24 @@ describe('a category with no name in the language read', () => {
     expect(items[0].metadata.pos).toBe('verbo');
   });
 });
+
+describe('the headword of an entry', () => {
+  it('is its citation form, but not one that is only in another writing system', () => {
+    const cited = (texts) => ({ inside: `<CitationForm>${uni(texts)}</CitationForm>` });
+    const { items } = planned(
+      backup({
+        words: [{ form: 'man' }],
+        rts: [
+          entry('e1', { qaa: 'man' }, {}, cited({ 'qaa-Zxxx-x-audio': '123man.wav' })),
+          entry('e2', { qaa: 'kai' }, {}, cited({ qaa: 'kaia' })),
+          entry('e3', { ipa: 'mɔ' }, {}, cited({ ipa: 'mɔa' })),
+        ],
+      }),
+    );
+    expect(items.map((i) => [i.form, i.metadata.lexemeForm])).toEqual([
+      ['man', undefined],
+      ['kaia', 'kai'],
+      ['mɔa', 'mɔ'],
+    ]);
+  });
+});

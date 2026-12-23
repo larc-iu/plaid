@@ -61,15 +61,18 @@ const pickIn = (m, ws) => (m == null ? null : (m[ws] ?? pickEn(m)));
 /**
  * An entry's headword in a project whose main writing system is `baselineWs`:
  * its CITATION form (the dictionary headword) when one exists, else the lexeme
- * form, `{form, morphType}` without affix or clitic markers, FLEx's type kept
+ * form, each in that writing system before either in another (a citation form
+ * may be filled in an audio one alone). `{form, morphType}` without affix or clitic markers, FLEx's type kept
  * (R38), and the `lexemeForm` as FLEx writes it.
  */
 export function headwordOf(entry, baselineWs) {
   const lexemeForm = pickIn(entry.forms, baselineWs);
-  return {
-    ...entryForm(entry.morphType ?? null, pickIn(entry.citationForm, baselineWs) ?? lexemeForm),
-    lexemeForm,
-  };
+  const form =
+    entry.citationForm?.[baselineWs] ??
+    entry.forms?.[baselineWs] ??
+    pickEn(entry.citationForm) ??
+    lexemeForm;
+  return { ...entryForm(entry.morphType ?? null, form), lexemeForm };
 }
 
 /**
