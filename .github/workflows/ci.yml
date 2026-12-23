@@ -173,13 +173,14 @@ jobs:
         run: bb ci-fast cljfmt
       # The client goes in first and editable, so the assistant resolves its
       # `larc-plaid-client` dependency against this checkout. plaid-umr's
-      # comparison tests run the real ancast metric.
+      # comparison tests run the real ancast metric, and plaid-models' tagger
+      # tests train a real CRF (python-crfsuite, its `crf` extra).
       - name: Install the Python packages under test
         run: |
           python -m pip install --upgrade pip
           pip install -e ./plaid-client-py
           pip install -e './plaid-agent[dev]'
-          pip install ancast
+          pip install ancast 'python-crfsuite>=0.9'
       - name: Run the Python suites
         env:
           PLAID_PYTHON: python

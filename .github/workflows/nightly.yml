@@ -95,8 +95,9 @@ jobs:
           pip install -e ./plaid-client-py
           pip install -e './plaid-agent[dev]'
           # plaid-umr's comparison service scores with the ancast package, and
-          # its tests run the real metric.
-          pip install ancast
+          # its tests run the real metric. plaid-models' tagger tests train a
+          # real CRF (python-crfsuite, its `crf` extra).
+          pip install ancast 'python-crfsuite>=0.9'
       # `bb test` is every suite: the Clojure core, all three SPAs, and the
       # Python assistant and services. Shared with ci.yml and local dev
       # (bb/pipeline.clj), so the gate can't drift. The assistant's suite boots
