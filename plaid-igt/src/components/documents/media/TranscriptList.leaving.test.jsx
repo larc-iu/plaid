@@ -129,6 +129,30 @@ describe('leaving the transcript with something typed', () => {
     await r.unmount();
   });
 
+  it('the new-segment row keeps what is typed while a service run holds the document, and still asks', async () => {
+    const doc = makeDoc();
+    const ops = makeOps({ vad: { proposals: [], dismiss: vi.fn() } });
+    const r = await renderComponent(element(doc, ops));
+    const last = q(r.container, 'textarea[aria-label="Segment 2 text"]');
+    await r.step(() => last.focus());
+    await r.step(async () => {
+      last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await settle();
+    });
+    const SPEAKER = 'input[aria-label="New segment speaker"]';
+    await r.step(() => setValue(q(r.container, SPEAKER), 'Zoe'));
+    await r.step(() => setValue(q(r.container, NEW_TEXT), 'bisa nan'));
+    await r.rerender(element(doc, ops, true));
+    expect(q(r.container, NEW_TEXT)).toBeNull();
+    expect(hasUnsavedDraft()).toBe('The new segment you have typed');
+    await r.rerender(element(doc, ops));
+    expect(q(r.container, NEW_TEXT).value).toBe('bisa nan');
+    expect(q(r.container, SPEAKER).value).toBe('Zoe');
+    await r.step(() => setValue(q(r.container, NEW_TEXT), ''));
+    expect(hasUnsavedDraft()).toBe(null);
+    await r.unmount();
+  });
+
   it('a row typed into asks nothing of a tab or a link, is saved when the transcript goes away, and a reload asks', async () => {
     const doc = makeDoc();
     const r = await renderComponent(element(doc, makeOps()));

@@ -1248,27 +1248,38 @@ const NewSegmentRow = memo(function NewSegmentRow({
   documentId,
   onFocusRow,
   onHolds,
+  kept,
   segments,
 }) {
-  const [draft, setDraft] = useState('');
+  // What is typed, text and speaker (null when not typed), is the list's to
+  // hold (`kept`, a ref): the row is not drawn while the document is held for
+  // a service's run, and has it again after.
+  const [draft, showDraft] = useState(kept.current.text);
+  const setDraft = (text) => {
+    kept.current.text = text;
+    showDraft(text);
+  };
   // 'new' or 'align' (Existing text).
   const [mode, setMode] = useState('new');
   // A speaker typed into the box, held until the row makes its segment or is
   // emptied with Escape. A ref, read by the saves, and state, for `holds`.
-  const speakerTyped = useRef(false);
-  const [speakerHeld, setSpeakerHeld] = useState(false);
-  const setTyped = (typed) => {
+  const speakerTyped = useRef(kept.current.speaker !== null);
+  const [speakerHeld, setSpeakerHeld] = useState(speakerTyped.current);
+  const setTyped = (typed, name = '') => {
     speakerTyped.current = typed;
+    kept.current.speaker = typed ? name : null;
     setSpeakerHeld(typed);
   };
   // Whether the row holds typed text, a typed speaker, or Existing text
   // pressed (with the words picked in it), for the list, which draws it
-  // while it does.
-  const holds = draft !== '' || speakerHeld || mode === 'align';
-  useEffect(() => {
-    onHolds?.(holds);
-    return () => onHolds?.(false);
-  }, [onHolds, holds]);
+  // while it does, and asks before typed text is left ('text'). What it holds
+  // stands while the row is not drawn.
+  const holds = draft.trim()
+    ? 'text'
+    : draft !== '' || speakerHeld || mode === 'align'
+      ? 'held'
+      : '';
+  useEffect(() => onHolds(holds), [onHolds, holds]);
   // Existing text: the part of the free text picked so far, UTF-16 offsets
   // into it, as the box reports them.
   const [picked, setPicked] = useState(null);
@@ -1282,7 +1293,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
   // None over a stretch on a segment of that speaker (offeredSpeaker).
   const remembered = useStickySpeaker(documentId);
   const sticky = offeredSpeaker(remembered, segments, stretch);
-  const [speaker, setSpeaker] = useState(sticky);
+  const [speaker, setSpeaker] = useState(kept.current.speaker ?? sticky);
   useEffect(() => {
     if (!speakerTyped.current) setSpeaker(sticky);
   }, [sticky]);
@@ -1297,11 +1308,6 @@ const NewSegmentRow = memo(function NewSegmentRow({
   const aligning = mode === 'align' && canAlign;
   const pickedText = aligning && picked ? available.text.slice(picked.start, picked.end) : '';
   const holdsText = aligning ? !!picked : draft.trim().length > 0;
-  // Only Enter saves this row, so what it holds is asked about on every way
-  // out, as Baseline's edit box is.
-  useUnsavedDraft(draft.trim() ? 'The new segment you have typed' : null, null, {
-    one: t('The new segment you have typed is not saved. Leaving loses it.'),
-  });
 
   useLayoutEffect(() => autoGrow(ref.current), [draft, mode]);
   // Stable, so the running clock's re-renders do not hand the box over again
@@ -1530,7 +1536,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
         autoComplete="off"
         className="h-8 text-xs"
         onChange={(e) => {
-          setTyped(true);
+          setTyped(true, e.target.value);
           setSpeaker(e.target.value);
         }}
         onKeyDown={onKeyDown}
@@ -2472,7 +2478,13 @@ export const TranscriptList = memo(function TranscriptList({
   // is in the row, and while it holds typed text. Else it is not drawn. In a
   // document with no rows at all it always shows, as the way to start.
   const [newFocused, setNewFocused] = useState(false);
-  const [newHolds, setNewHolds] = useState(false);
+  const [newHolds, setNewHolds] = useState('');
+  const newKept = useRef({ text: '', speaker: null });
+  // Only Enter saves that row, so what it holds is asked about on every way
+  // out, as Baseline's edit box is.
+  useUnsavedDraft(newHolds === 'text' ? 'The new segment you have typed' : null, null, {
+    one: t('The new segment you have typed is not saved. Leaving loses it.'),
+  });
   const showNew = !readOnly && (!!stretch || newFocused || newHolds || rows.length === 0);
   // Reached by Enter in the last row while not drawn: drawn, then given the
   // caret once it is.
@@ -2979,6 +2991,7 @@ export const TranscriptList = memo(function TranscriptList({
             onStep={handleStep}
             onFocusRow={handleFocusNew}
             onHolds={setNewHolds}
+            kept={newKept}
             textRef={newTextRef}
             documentId={doc.id}
             segments={doc.alignmentTokens}
