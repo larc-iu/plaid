@@ -104,3 +104,19 @@ test('a plain comment with an = in it is kept whole and exported as it was', () 
   for (const line of [...plain, '# speaker = A', '# note = a=b'])
     assert.ok(out.includes(line), line);
 });
+
+// The server refuses a metadata key of over 200 characters or with a control
+// character in it, and with it the whole document.
+test('a comment the server cannot hold as a name does not stop the import', async () => {
+  const { warnings, metadata } = await importOf([
+    `# ${'x'.repeat(200)}`,
+    `# ${'y'.repeat(201)}`,
+    `# ${'z'.repeat(201)} = v`,
+    '# visual-style 1\tbgColor:blue',
+    row(1, 'Hi'),
+  ]);
+  assert.deepEqual(metadata, [{ ['x'.repeat(200)]: true, 'visual-style 1 bgColor:blue': true }]);
+  assert.deepEqual(warnings, [
+    '2 comment lines dropped: a comment with no value, or a comment’s name, holds at most 200 characters.',
+  ]);
+});

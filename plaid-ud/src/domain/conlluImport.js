@@ -183,6 +183,7 @@ async function importDocument(client, projectId, name, conlluText, precomputedLa
     emptyNodeDeps = 0,
     unreadableDeps = 0,
     repeatedComments = 0,
+    longComments = 0,
     wordlessBlocks = 0,
   } = parsedData.dropped || {};
   if (emptyNodes > 0 || emptyNodeDeps > 0) {
@@ -218,6 +219,14 @@ async function importDocument(client, projectId, name, conlluText, precomputedLa
       t(
         '{n, plural, one {# repeated comment line} other {# repeated comment lines}} dropped: Plaid UD stores one comment line of each name per sentence.',
         { n: repeatedComments },
+      ),
+    );
+  }
+  if (longComments > 0) {
+    importWarnings.push(
+      t(
+        '{n, plural, one {# comment line} other {# comment lines}} dropped: a comment with no value, or a comment’s name, holds at most 200 characters.',
+        { n: longComments },
       ),
     );
   }

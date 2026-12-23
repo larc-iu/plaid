@@ -53,6 +53,11 @@ const sentenceName = (n, metadata) =>
     ? { n, named: 'yes', sentId: metadata.sent_id }
     : { n, named: 'no', sentId: '' };
 
+// The longest name of a comment, or comment with no `=`, that the server takes
+// as a metadata key (max-metadata-key-length in core's sql/metadata.clj). It
+// takes no control character in one either.
+const MAX_KEY_LENGTH = 200;
+
 // An ID, a HEAD or a range bound is digits and nothing else. parseInt alone
 // read `2a` as 2 and `1.5` as 1.
 const wholeNumber = (v) => (/^\d+$/.test(v) ? Number(v) : NaN);
@@ -80,6 +85,7 @@ export function parseCoNLLU(text) {
   // A sentence holds one comment of each name, so a second `# comment = ...`
   // (or a bare line said twice) is dropped and counted, and the first stays.
   let repeatedComments = 0;
+  let longComments = 0;
   // Blocks that name a sentence (`sent_id`, `text`) or hold rows, and have no
   // word row: nothing to store, so they are dropped and counted.
   let wordlessBlocks = 0;
@@ -88,8 +94,10 @@ export function parseCoNLLU(text) {
   // Sentences with a comment line after a row: where an ID 1 follows, a
   // blank line before a new sentence is missing.
   const commentAfterRow = new Set();
-  const comment = (key, value) => {
-    if (Object.hasOwn(currentMetadata, key)) repeatedComments += 1;
+  const comment = (name, value) => {
+    const key = name.replace(/\p{Cc}+/gu, ' ');
+    if (key.length > MAX_KEY_LENGTH) longComments += 1;
+    else if (Object.hasOwn(currentMetadata, key)) repeatedComments += 1;
     else currentMetadata[key] = value;
   };
   // The end of a block, at a blank line or at the end of the file. One with
@@ -365,6 +373,7 @@ export function parseCoNLLU(text) {
       emptyNodeDeps: droppedEmptyNodeDeps,
       unreadableDeps,
       repeatedComments,
+      longComments,
       wordlessBlocks,
     },
   };
