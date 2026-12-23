@@ -693,6 +693,56 @@ describe('buildCldfDocuments — languages and lexicon', () => {
     expect(languages.object).toMatchObject({ name: 'Spanish', glottocode: 'stan1288' });
   });
 
+  it("keeps every column of someone else's SenseTable", () => {
+    const table = (url, component, cols) => ({
+      url,
+      'dc:conformsTo': `${TERMS}${component}`,
+      tableSchema: { columns: cols },
+    });
+    const { lexicon, warnings } = buildCldfDocuments(
+      dataset(
+        'ID,Primary_Text\r\n1,uno\r\n',
+        BASIC_COLUMNS,
+        [
+          table('entries.csv', 'EntryTable', [
+            col('ID', 'id'),
+            col('Headword', 'headword'),
+            col('Comment', 'comment'),
+            col('Dialect'),
+          ]),
+          table('senses.csv', 'SenseTable', [
+            col('ID', 'id'),
+            col('Entry_ID', 'entryReference'),
+            col('Description', 'description'),
+            col('Semantic_Domain'),
+            col('Gloss_fr'),
+            col('gloss'),
+            col('Comment', 'comment'),
+            col('Sense_Dialect'),
+          ]),
+        ],
+        {
+          'entries.csv': 'ID,Headword,Comment,Dialect\r\ne1,dog,old,north\r\n',
+          'senses.csv':
+            'ID,Entry_ID,Description,Semantic_Domain,Gloss_fr,gloss,Comment,Sense_Dialect\r\n' +
+            's1,e1,hound,animals,chien,dg,rare,south\r\n',
+        },
+      ),
+    );
+    expect(lexicon[0].metadata).toEqual({ gloss: 'hound', Comment: 'old', Dialect: 'north' });
+    expect(lexicon[0].senses[0].metadata).toEqual({
+      Semantic_Domain: 'animals',
+      Gloss_fr: 'chien',
+      'gloss (2)': 'dg',
+      'Comment (2)': 'rare',
+      Dialect: 'south',
+    });
+    expect(warnings).toEqual([
+      'Two fields both arrive as "gloss". The one in the column "gloss" is imported as "gloss (2)".',
+      'Two fields both arrive as "Comment". The one in the column "Comment" is imported as "Comment (2)".',
+    ]);
+  });
+
   it('sets no language when the dataset covers several, and warns', () => {
     const ds = dataset(
       'ID,Language_ID,Primary_Text,Analyzed_Word,Gloss\r\n1,spa,hola,hola,hi\r\n2,eng,hi,hi,hi\r\n',

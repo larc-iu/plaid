@@ -1148,9 +1148,36 @@ export function buildCldfDocuments(dataset, options = {}) {
   // Part_Of_Speech fill gloss, definition and pos.
   const ownSenses = ownLexicon && isOwnExport(senses);
   const sensesByEntry = new Map();
+  // The field a column of the EntryTable fills.
+  const entryField = (name) =>
+    decodeColumnName(name.startsWith('Entry_') ? name.slice('Entry_'.length) : name, ownLexicon);
   // A sense row carries what the entry row cannot: its own part of speech,
-  // its longer definition, and one `Sense_<field>` column per lexicon field.
-  const senseCustom = (senses ? customColumnsOf(senses) : []).filter((n) => n.startsWith('Sense_'));
+  // its longer definition, and its columns CLDF has no place for, each a
+  // field. A Sense_ prefix, as our own export writes, says the field is the
+  // entry's one of that name. Any other column whose name an entry's column or
+  // the sense's gloss, definition or part of speech has is a field of its own,
+  // since an entry of one sense holds the values of both.
+  const senseColumns = senses ? customColumnsOf(senses) : [];
+  const senseFields = new Map();
+  if (!ownSenses) {
+    const taken = new Set(['gloss']);
+    if (senses?.byTerm.partOfSpeech) taken.add('pos');
+    if (senseColumns.includes('Definition')) taken.add('definition');
+    const entryFields = entries ? customColumnsOf(entries).map(entryField) : [];
+    for (const column of senseColumns) {
+      if (column === 'Definition' || column === 'Plaid_ID') continue;
+      const prefixed = column.startsWith('Sense_');
+      const wanted = prefixed ? column.slice('Sense_'.length) : column;
+      // A reserved name is structure, not a field. A column called
+      // Sense_parent would otherwise write a string into the key the sense
+      // tree is built from and make the item a child of nothing.
+      if (isReservedFieldName(wanted)) continue;
+      const name = freeName(new Set([...taken, ...(prefixed ? [] : entryFields)]), wanted, column);
+      if (name !== wanted) nameClashes.push({ column, wanted, name });
+      taken.add(name);
+      senseFields.set(column, name);
+    }
+  }
   // Our own export writes every field of an item in a column of its own, on
   // the item's own row, and CLDF's Description and Part_Of_Speech only repeat
   // the fields chosen for them, so its lexicon is read from those columns
@@ -1165,7 +1192,7 @@ export function buildCldfDocuments(dataset, options = {}) {
       const plaidId = row.Plaid_ID ?? '';
       if (plaidId !== '' && plaidId === entryPlaidIds.get(key)) continue;
       const metadata = {};
-      for (const name of senseCustom) {
+      for (const name of senseColumns.filter((n) => n.startsWith('Sense_'))) {
         const v = columnCell(senses, row, name);
         const field = decodeColumnName(name.slice('Sense_'.length), true);
         if (v && !isReservedFieldName(field)) metadata[field] = v;
@@ -1183,13 +1210,9 @@ export function buildCldfDocuments(dataset, options = {}) {
     if (definition) metadata.definition = definition;
     // A description that is the definition again is a sense with no gloss.
     const gloss = definition && definition === description ? '' : description;
-    for (const name of senseCustom) {
-      const v = columnCell(senses, row, name);
-      const key = name.slice('Sense_'.length);
-      // A reserved name is structure, not a field. A column called
-      // Sense_parent would otherwise write a string into the key the sense
-      // tree is built from and make the item a child of nothing.
-      if (v && !isReservedFieldName(key)) metadata[key] = v;
+    for (const [column, name] of senseFields) {
+      const v = columnCell(senses, row, column);
+      if (v) metadata[name] = v;
     }
     if (!sensesByEntry.has(key)) sensesByEntry.set(key, []);
     sensesByEntry.get(key).push({ id: cell(senses, row, 'id'), description: gloss, metadata });
@@ -1222,10 +1245,7 @@ export function buildCldfDocuments(dataset, options = {}) {
       if (name === 'Homograph' && ordinal) continue;
       const v = columnCell(entries, row, name);
       if (!v) continue;
-      const key = decodeColumnName(
-        name.startsWith('Entry_') ? name.slice('Entry_'.length) : name,
-        ownLexicon,
-      );
+      const key = entryField(name);
       // As above: a reserved name never becomes a field, so it never reaches
       // an item's metadata from a data column either. That drops a foreign
       // Homograph column whose value is not an ordinal, which has nowhere to
