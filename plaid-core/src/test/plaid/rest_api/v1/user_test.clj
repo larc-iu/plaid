@@ -527,3 +527,21 @@
                          (range 12))]
       (is (= 403 (first statuses)))
       (is (= 429 (last statuses))))))
+
+(deftest a-deactivated-admin-is-not-another-admin
+  (let [other "second-admin@b.com"
+        call (fn [method path body]
+               (rest-handler (cond-> (admin-request method path) body (mock/json-body body))))
+        other-path (str "/api/v1/users/" other)
+        last-admin? (fn [resp]
+                      (and (= 400 (:status resp))
+                           (some? (re-find #"last admin" (:error (parse-response-body resp))))))]
+    (is (= 201 (:status (call :post "/api/v1/users" {:email other :password "first-pass" :is-admin true}))))
+    (is (= 204 (:status (call :delete other-path nil))))
+    (testing "the one admin who can sign in can be neither demoted nor deactivated"
+      (is (last-admin? (call :patch "/api/v1/users/admin@example.com" {:is-admin false})))
+      (is (last-admin? (call :delete "/api/v1/users/admin@example.com" nil)))
+      (is (true? (:user/is-admin (user/get db "admin@example.com")))))
+    (testing "the deactivated one can still be demoted"
+      (is (= 200 (:status (call :patch other-path {:is-admin false}))))
+      (is (false? (:user/is-admin (user/get db other)))))))

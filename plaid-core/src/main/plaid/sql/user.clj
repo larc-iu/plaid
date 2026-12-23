@@ -339,13 +339,13 @@
                           created)))))
 
 (defn- count-other-admins
-  "Count global admins OTHER than `eid`. Used to enforce the
+  "Count global admins OTHER than `eid` who can sign in. Used to enforce the
   'at least one global admin must remain' invariant on the user
-  delete + demote paths."
+  delete + demote paths. A deactivated admin keeps `is_admin` and cannot act."
   [tx eid]
   (or (:c (psc/q1 tx {:select [[[:count :*] :c]]
                       :from [:users]
-                      :where [:and [:= :is_admin 1] [:<> :id eid]]}))
+                      :where [:and [:= :is_admin 1] [:<> :id eid] [:= :deactivated_at nil]]}))
       0))
 
 (defn merge
