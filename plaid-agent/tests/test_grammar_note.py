@@ -282,6 +282,30 @@ def test_what_is_there_changes_only_as_it_was_read(action, args, part):
     assert 'Planned 1 change' in _call(ws, action, note='Prefixes', **_with_document(ws, args))
 
 
+def test_a_claim_is_changed_only_when_all_of_it_was_shown():
+    """An answer is cut at its limit, and what was cut off was not read."""
+    ws, value = _full()
+    first = value['claims'][0]
+    long = {**first, 'id': 'c2', 'argument': 'a' * 11_000 + ' the tail'}
+    last = {**first, 'id': 'c3', 'claim': 'The last claim.', 'argument': 'Short.'}
+    huge = {**first, 'id': 'c4', 'argument': 'a' * 13_000}
+    _store(ws, {**value, 'claims': [{**first, 'argument': 'b' * 2_000}, long, last, huge]})
+    read = _call(ws, 'read', note='Prefixes')
+    assert 'too long to show whole' in read and 'the tail' not in read and 'The last claim.' not in read
+    unseen = 'was not shown whole when you read the note'
+    _refused(ws, unseen, 'write_argument', note='Prefixes', claim=2, text='Other.')
+    _refused(ws, unseen, 'remove', note='Prefixes', claim=3, part='claim')
+    alone = _call(ws, 'read', note='Prefixes', claim=2)
+    assert 'the tail' in alone and 'too long to show whole' not in alone and 'Claim 1' not in alone
+    _refused(ws, unseen, 'remove', note='Prefixes', claim=3, part='claim')
+    # The claim it did show, and the one read alone since.
+    for n in (1, 2):
+        assert 'Planned 1 change' in _call(ws, 'write_argument', note='Prefixes', claim=n, text='Other.')
+    ws.ops.clear()
+    assert 'too long to show whole' in _call(ws, 'read', note='Prefixes', claim=4)
+    _refused(ws, unseen, 'write_argument', note='Prefixes', claim=4, text='Other.')
+
+
 def test_a_change_carries_what_was_there_and_shows_before_and_after():
     ws, _ = _read_note()
     _call(ws, 'change_claim', note='Prefixes', claim=1, text='Prefixes come last.')
