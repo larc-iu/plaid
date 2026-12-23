@@ -658,9 +658,5 @@
   "The form changed after the preview. Preview again.": "Le formulaire a changé depuis l’aperçu. Relancez l’aperçu.",
   "The word form changed. Find occurrences again.": "La forme du mot a changé. Relancez la recherche des occurrences.",
   "Text to find": "Texte à rechercher",
-  "Words with no analysis are not included.": "Les mots sans analyse ne sont pas inclus.",
-  "Piece {p} of morpheme {form}": "Morceau {p} du morphème {form}",
-  "Piece {p} of morpheme {k} of \"{word}\" in sentence {n}": "Morceau {p} du morphème {k} de « {word} » dans la phrase {n}",
-  "A piece of “{form}” cannot be merged with the piece before it": "Un morceau de « {form} » ne peut pas être fusionné avec le morceau précédent",
-  "A piece of “{form}” cannot be split": "Un morceau de « {form} » ne peut pas être scindé"
+  "Words with no analysis are not included.": "Les mots sans analyse ne sont pas inclus."
 }

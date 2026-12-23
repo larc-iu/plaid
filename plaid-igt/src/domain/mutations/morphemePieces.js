@@ -426,6 +426,27 @@ export const pieceReaders = {
   },
 
   /**
+   * What "Continues at" offers for `morphemeId`: the word's morphemes that
+   * start after it does, `[{ id, n, text }]`, `n` the place their first piece
+   * has among the word's pieces, from 1.
+   */
+  morphemesAfter(morphemeId) {
+    const word = this._wordPieces(morphemeId);
+    if (!word) return [];
+    return word.pieces.flatMap((p, i) =>
+      i > word.at && p.piece === 0 && p.row !== word.row
+        ? [{ id: p.row.id, n: i + 1, text: blankAsEmpty(p.row.form ?? '') }]
+        : [],
+    );
+  },
+
+  /** Whether `morphemeId` is in several pieces. */
+  isInPieces(morphemeId) {
+    const word = this._wordPieces(morphemeId);
+    return !!word && several(word.pieces, word.row);
+  },
+
+  /**
    * The later morphemes of the word that picking an entry with the form
    * `entryForm` joins to `morphemeId`: the entry's form has several pieces,
    * this morpheme is the first, and later ones are the others in order, with

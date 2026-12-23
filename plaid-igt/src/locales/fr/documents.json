@@ -458,5 +458,17 @@
   "filled {n, plural, one {# empty {field} value on morphemes} other {# empty {field} values on morphemes}}": "{n, plural, one {# valeur vide de {field} remplie sur les morphèmes} other {# valeurs vides de {field} remplies sur les morphèmes}}",
   "filled {n, plural, one {# empty {field} value} other {# empty {field} values}}": "{n, plural, one {# valeur vide de {field} remplie} other {# valeurs vides de {field} remplies}}",
   "filled {n, plural, one {# empty value} other {# empty values}}": "{n, plural, one {# valeur vide remplie} other {# valeurs vides remplies}}",
-  "could not tag {n, plural, one {# sentence} other {# sentences}}": "impossible d’étiqueter {n, plural, one {# phrase} other {# phrases}}"
+  "could not tag {n, plural, one {# sentence} other {# sentences}}": "impossible d’étiqueter {n, plural, one {# phrase} other {# phrases}}",
+  "Continues at": "Continue à",
+  "Join “{form}”, number {n} in the word, to this morpheme": "Joindre « {form} », numéro {n} dans le mot, à ce morphème",
+  "“{form}” has a link or values of its own. Joining deletes them.": "« {form} » a un lien ou des valeurs propres. La jonction les supprime.",
+  "Join “{form}”": "Joindre « {form} »",
+  "Make one morpheme of each piece": "Faire un morphème de chaque morceau",
+  "Separate": "Séparer",
+  "joins {forms} and deletes its link and values": "joint {forms} et supprime son lien et ses valeurs",
+  "joins {forms}": "joint {forms}",
+  "Piece {p} of morpheme {form}": "Morceau {p} du morphème {form}",
+  "Piece {p} of morpheme {k} of \"{word}\" in sentence {n}": "Morceau {p} du morphème {k} de « {word} » dans la phrase {n}",
+  "A piece of “{form}” cannot be merged with the piece before it": "Un morceau de « {form} » ne peut pas être fusionné avec le morceau précédent",
+  "A piece of “{form}” cannot be split": "Un morceau de « {form} » ne peut pas être scindé"
 }

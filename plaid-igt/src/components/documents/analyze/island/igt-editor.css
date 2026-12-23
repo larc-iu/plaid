@@ -982,6 +982,31 @@
   background: var(--igt-surface);
   color: var(--igt-gray-900);
 }
+.igt-vocab-pop__pieces {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 5px 8px;
+  border-top: 1px solid var(--igt-line);
+  font-size: 11px;
+  color: var(--igt-gray-500);
+}
+.igt-vocab-pop__pieces--asked {
+  border-top: none;
+  padding-top: 0;
+}
+.igt-vocab-pop__piece {
+  padding: 1px 6px;
+  border: 1px solid var(--igt-gray-300);
+  border-radius: calc(var(--radius) - 4px);
+  background: var(--igt-surface);
+  color: var(--igt-gray-900);
+}
+.igt-vocab-pop__piece:hover,
+.igt-vocab-pop__piece[aria-pressed='true'] {
+  background: var(--igt-band);
+}
 .igt-vocab-pop__type-note {
   padding: 0 8px 5px;
   font-size: 11px;

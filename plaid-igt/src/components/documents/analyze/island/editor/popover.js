@@ -69,6 +69,9 @@ export const popover = {
     // The type picked in the Type row for the entry being created, undefined
     // while none was picked (_newEntryType).
     this._popoverCreateType = undefined;
+    // The morpheme "Continues at" is about to join, while the popover says
+    // what that deletes (vocabPopover.js _piecesRow).
+    this._popoverJoin = null;
     clearTimeout(this._createClickTimer);
     this._createClickTimer = null;
     this._popoverReturnId = null;

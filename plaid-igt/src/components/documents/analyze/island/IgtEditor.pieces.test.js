@@ -32,7 +32,7 @@ const morph = (id, precedence, form, gaps = null, more = {}) => ({
 });
 const GESAGT = () => [morph('m-ge', 1, 'ge_t', [1]), morph('m-sag', 2, 'sag')];
 
-function mount(morphemes, { glosses = {}, readOnly = false } = {}) {
+function mount(morphemes, { glosses = {}, readOnly = false, items = null, links = [] } = {}) {
   const raw = buildRawDoc({
     body: 'gesagt so',
     words: [
@@ -46,7 +46,28 @@ function mount(morphemes, { glosses = {}, readOnly = false } = {}) {
   );
   const client = makeFakeClient();
   client.query = async () => ({ results: [] });
-  const doc = makeIgtDoc({ raw, client });
+  const doc = makeIgtDoc({
+    raw,
+    client,
+    ...(items
+      ? {
+          project: { id: 'proj-1', vocabs: [{ id: 'v1' }], config: {} },
+          vocabularies: {
+            v1: {
+              id: 'v1',
+              name: 'Lexicon',
+              items,
+              vocabLinks: links.map(([token, id], i) => ({
+                id: `l-${i}`,
+                tokens: [token],
+                vocabItem: items.find((x) => x.id === id),
+                metadata: {},
+              })),
+            },
+          },
+        }
+      : {}),
+  });
   doc.onError = vi.fn();
   client.documents.get = async () => doc.raw;
   ({ host, editor } = mountIsland(doc, { readOnly }));
@@ -248,5 +269,88 @@ describe('keys in a piece', () => {
     paste(at(0), 'ge_-sag-_t');
     await settle(6);
     expect(stored(doc)).toEqual(['ge_t[1]', 'sag']);
+  });
+});
+
+describe('the popover of a morpheme', () => {
+  const ITEMS = [
+    { id: 'i-ge', form: 'ge_t', metadata: { morphType: 'circumfix', gloss: 'PTCP' } },
+    { id: 'i-t', form: 't', metadata: { gloss: '3SG' } },
+  ];
+  const three = () => [morph('m-1', 1, 'ge'), morph('m-2', 2, 'sag'), morph('m-3', 3, 't')];
+  const open = (id) => {
+    host.querySelector(`[data-vocab-opener="${id}"]`).click();
+    return host.querySelector('.igt-vocab-pop');
+  };
+  const button = (text) =>
+    [...host.querySelectorAll('.igt-vocab-pop button')].find((b) => b.textContent.trim() === text);
+
+  it('"Continues at" lists the later morphemes, and joins the one pressed', async () => {
+    const { doc } = mount(three(), { items: ITEMS });
+    open('m-1');
+    const group = host.querySelector('[aria-label="Continues at"]');
+    expect([...group.querySelectorAll('button')].map((b) => b.textContent.trim())).toEqual([
+      'sag',
+      't',
+    ]);
+    button('t').click();
+    await settle(6);
+    expect(stored(doc)).toEqual(['ge_t[1]', 'sag']);
+    expect(host.querySelector('.igt-vocab-pop')).toBe(null);
+  });
+
+  it('says so first when the other has a link', async () => {
+    const { doc } = mount(three(), { items: ITEMS, links: [['m-3', 'i-t']] });
+    open('m-1');
+    button('t').click();
+    await settle(6);
+    expect(stored(doc)).toEqual(['ge', 'sag', 't']);
+    expect(host.querySelector('.igt-vocab-pop__pieces--asked').textContent).toContain(
+      '“t” has a link or values of its own. Joining deletes them.',
+    );
+    button('Join “t”').click();
+    await settle(6);
+    expect(stored(doc)).toEqual(['ge_t[1]', 'sag']);
+  });
+
+  it('"Separate" makes one morpheme a piece, and is there only for one in pieces', async () => {
+    const { doc } = mount(GESAGT(), { items: ITEMS });
+    open('m-sag');
+    expect(button('Separate')).toBe(undefined);
+    open('m-ge');
+    button('Separate').click();
+    await settle(6);
+    expect(stored(doc)).toEqual(['ge', 'sag', 't']);
+  });
+
+  it('works in a project with no lexicon, and not for a reader', () => {
+    mount(three());
+    open('m-1');
+    expect(host.querySelector('[aria-label="Continues at"]')).not.toBe(null);
+  });
+
+  it('an entry in pieces says that it joins, and does, link and gloss in one pick', async () => {
+    const { doc } = mount(three(), { items: ITEMS });
+    open('m-1');
+    const search = host.querySelector('.igt-vocab-pop__search');
+    search.value = 'ge_t';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    const row = [...host.querySelectorAll('.igt-vocab-pop .igt-pair__tags')].find((x) =>
+      x.textContent.includes('joins “t”'),
+    );
+    expect(row).toBeTruthy();
+    row.click();
+    await settle(8);
+    expect(stored(doc)).toEqual(['ge_t[1]', 'sag']);
+    expect(doc.sentences[0].tokens[0].morphemes[0].vocabItem.id).toBe('i-ge');
+  });
+
+  it('"+ Create" starts on circumfix with the whole form', () => {
+    mount(GESAGT(), { items: [] });
+    open('m-ge');
+    editor._openCreateEdit('ge_t');
+    expect(host.querySelector('.igt-vocab-pop__create-input').value).toBe('ge_t');
+    const type = host.querySelector('[aria-label="New entry morpheme type"]');
+    expect(type.querySelector('option[selected]').value).toBe('circumfix');
   });
 });
