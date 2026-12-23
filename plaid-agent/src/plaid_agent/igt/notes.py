@@ -22,7 +22,7 @@ in ``applied``). Such a plan is a plan of its own, and of one note.
 import copy
 from typing import Any, Dict, List, Optional
 
-from plaid_client import uuid7
+from plaid_client import PlaidAPIError, uuid7
 
 from ..core.args import whole
 from ..core.bidi import qv
@@ -84,16 +84,26 @@ def _prefix(project_id: str) -> str:
     return f'igt:grammar-note:{project_id}:'
 
 
-# An id as the store's key search writes it, so that a note's files are not listed.
-_ANY_ID = '-'.join('?' * n for n in (8, 4, 4, 4, 12))
+def _value(client, user: str, key: str) -> Any:
+    """One value of the user's, or None when it is not there."""
+    try:
+        entry = client.user_data.get(user, key)
+    except PlaidAPIError as e:
+        if e.status == 404:
+            return None
+        raise
+    return entry.get('value') if isinstance(entry, dict) else None
 
 
 def _list(ws) -> List[Dict[str, Any]]:
     if ws.requester_id is None:
         raise ToolError('Whose notes to read is not known.', kind='not-allowed')
     prefix = _prefix(ws.project.id)
-    held = ws.client.user_data.list(ws.requester_id, prefix=prefix, pattern=prefix + _ANY_ID, include_values=True)
-    notes = [{**e['value'], 'id': e['key'][len(prefix):]} for e in held or []]
+    # The delegated token lists by a prefix alone, which brings the keys of the
+    # notes' files too. Those have more segments after the prefix.
+    ids = [e['key'][len(prefix):] for e in ws.client.user_data.list(ws.requester_id, prefix=prefix)]
+    held = [(i, _value(ws.client, ws.requester_id, prefix + i)) for i in ids if ':' not in i]
+    notes = [{**value, 'id': i} for i, value in held if value]
     return sorted(notes, key=lambda n: (n.get('title') or '').casefold())
 
 
@@ -229,8 +239,7 @@ def _files(ws, note) -> Attachments:
     base = f'{_prefix(ws.project.id)}file:{note["id"]}:'
 
     def part(file_id: str, n: int) -> Optional[str]:
-        entry = ws.client.user_data.get(ws.requester_id, f'{base}{file_id}:part:{n}')
-        value = entry.get('value') if isinstance(entry, dict) else entry
+        value = _value(ws.client, ws.requester_id, f'{base}{file_id}:part:{n}')
         return value if isinstance(value, str) else None
 
     out = Attachments([])
@@ -424,11 +433,11 @@ def guard_notes(op: Dict[str, Any], others: List[Dict[str, Any]]) -> None:
 
 
 def describe_note_op(op: Dict[str, Any]) -> Dict[str, Any]:
-    """A card row of an addition: ``note`` is what the app draws it from."""
+    """A card row of an addition: ``detail`` is what the app draws it from."""
     was = op.get('was') or ''
     return {'label': op.get('label') or '', 'change': None, 'writes_text': 0, 'replaces_work': 0,
             'where': {'kind': 'note', 'note_id': op['note'], 'title': op.get('title') or ''},
-            'note': {'number': op['number'], 'new': op['kind'] == CLAIM,
+            'detail': {'number': op['number'], 'new': op['kind'] == CLAIM,
                      'claim': op.get('text') or op.get('claim_text') or '',
                      'searches': [{k: v for k, v in s.items() if k not in ('id', 'counter')}
                                   for s in op.get('searches') or []],
@@ -442,8 +451,8 @@ def verify_notes(client, project_id: str, ops) -> Dict[str, int]:
     every addition (the app wrote them), and a refusal otherwise."""
     from ..core.plan import PlanError
     from .plan import KIND
-    entry = client.user_data.list(ops[0]['user'], prefix=f'{_prefix(project_id)}{ops[0]["note"]}', include_values=True)
-    applied = set(((entry or [{}])[0].get('value') or {}).get('applied') or [])
+    note = _value(client, ops[0]['user'], f'{_prefix(project_id)}{ops[0]["note"]}') or {}
+    applied = set(note.get('applied') or [])
     if any(op['id'] not in applied for op in ops):
         raise PlanError('The note was not changed: the app writes it when the plan is approved there. Approve it '
                         'from the app', 0, len(ops))

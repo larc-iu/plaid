@@ -1390,16 +1390,19 @@ KIND = ok.registry([
            target=lambda op: ('create_field', op.get('owner'), op.get('scope'), (op.get('name') or '').lower()),
            stamped=False),
     # Additions to a grammar note, written by the app and read back here
-    # (igt/notes.py).
+    # (igt/notes.py). Every one is marked as machine-made until the person
+    # checks its claim, so approving one has no stamp to choose.
     OpKind(grammar_notes.CLAIM, ('claim', 'claims'), replaces=None, required=('id', 'user', 'note', 'claim', 'text'),
-           stage=APP, shape=grammar_notes.SHAPE),
+           stage=APP, shape=grammar_notes.SHAPE, stamped=False),
     OpKind(grammar_notes.SEARCH, ('addition of searches', 'additions of searches'), replaces=None,
-           required=('id', 'user', 'note', 'claim', 'searches'), stage=APP, shape=grammar_notes.SHAPE),
+           required=('id', 'user', 'note', 'claim', 'searches'), stage=APP, shape=grammar_notes.SHAPE,
+           stamped=False),
     OpKind(grammar_notes.EXAMPLE, ('pinned example', 'pinned examples'), replaces=None,
-           required=('id', 'user', 'note', 'claim', 'example'), stage=APP, shape=grammar_notes.SHAPE),
+           required=('id', 'user', 'note', 'claim', 'example'), stage=APP, shape=grammar_notes.SHAPE,
+           stamped=False),
     OpKind(grammar_notes.ARGUMENT, ('argument', 'arguments'), replaces=None,
            required=('id', 'user', 'note', 'claim', 'argument'), stage=APP, shape=grammar_notes.SHAPE,
-           target=lambda op: ('note_argument', op.get('claim'))),
+           target=lambda op: ('note_argument', op.get('claim')), stamped=False),
     OpKind('rename_document', ('renamed document', 'renamed documents'), replaces=None,
            required=('document_id', 'name'),
            apply=_apply_rename_document, target=lambda op: ('rename_document', op.get('document_id')), stamped=False),

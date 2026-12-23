@@ -82,11 +82,11 @@ def test_a_claim_is_planned_with_its_pair_and_their_counts():
     assert (evidence['role'], counter['role'], evidence['counter']) == ('evidence', 'counter', counter['id'])
     assert evidence['found']['hits'] > 0 and counter['found']['hits'] > 0
     payload = ws.plan_payload()
-    assert payload['page_writes'] is True and payload['own'] is True and 'stamp_choice' not in payload
+    assert payload['page_writes'] is True and payload['own'] is True and payload['stamp_choice'] is False
     (row,) = payload['changes']
     assert row['where'] == {'kind': 'note', 'note_id': NOTE_ID, 'title': 'Prefixes'}
-    assert row['note']['claim'] == 'It is gam.' and row['count'] == 1
-    assert [s['pattern'] for s in row['note']['searches']] == [EVIDENCE, COUNTER]
+    assert row['detail']['claim'] == 'It is gam.' and row['count'] == 1
+    assert [s['pattern'] for s in row['detail']['searches']] == [EVIDENCE, COUNTER]
     assert EVIDENCE in row['label'] and COUNTER in row['label']
 
 
@@ -167,3 +167,13 @@ def test_the_tool_is_short_opt_in_and_no_jobs():
 def test_the_steps_say_what_was_done():
     said = TRACER.describe('grammar_note', {'action': 'add_searches', 'note': 'Prefixes', 'claim': 1})
     assert said == 'Planned searches for claim 1 of “Prefixes”'
+
+
+def test_the_notes_are_listed_as_a_delegated_token_may():
+    """Core lets one list by a prefix alone, never by a pattern."""
+    ws = _ws()
+    asked = []
+    listing = ws.client.user_data.list
+    ws.client.user_data.list = lambda user, **kw: asked.append(kw) or listing(user, **kw)
+    _call(ws, 'read')
+    assert asked == [{'prefix': f'igt:grammar-note:{ws.project.id}:'}]

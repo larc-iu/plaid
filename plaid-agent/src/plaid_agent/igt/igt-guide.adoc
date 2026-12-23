@@ -1494,6 +1494,19 @@ A count that is no longer the same is not a change, and neither is an edited arg
 
 The list of notes shows how many claims of each note are checked and how many have changed.
 
+== Additions by the assistant
+
+Ask the assistant for an addition to a note, for instance "add a claim to my note Prefixes that the attributive prefix is always word-initial".
+It can read the notes and their files, and it can propose a claim, searches for a claim, a sentence as an example, and an argument.
+It adds nothing to a note unless asked, and nothing is in the note before the plan is approved (see <<_plans>>).
+
+Every evidence search it proposes comes with a counterexample search for what would contradict the claim, and the plan shows both patterns with their counts.
+It does not create or delete notes, and it does not change the text of a claim or a search that is there.
+
+What it added is marked **Machine-made** in the note.
+**Mark as checked** on the claim accepts all of it, and **Accept** beside the mark accepts one part.
+A part that is edited loses the mark.
+
 == Loose evidence
 
 Searches and examples that belong to no claim yet go under **Loose evidence**, without a role.
