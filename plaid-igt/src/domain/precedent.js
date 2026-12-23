@@ -149,9 +149,9 @@ export function dropCut(tally, ...cuts) {
 // grouped by that form and its tokenValue is null: its value would be only
 // the word it sits in, and grouping by it too split one form into a group
 // per word (about 140,000 on a large project, past core's 100,000-group cap,
-// SCL3-2). A token without one (a word, or a morpheme whose form is empty)
-// is grouped by its value and its morphForm is null. The two `or`
-// alternatives are each other's negation, so every token is in one.
+// SCL3-2). A token with no form key (a word, or the morpheme of a word nobody
+// segmented) is grouped by its value and its morphForm is null. A morpheme
+// whose form was emptied is in neither: it has no form to count under.
 // morphType is the entry's, so a phrase entry's links can be left out of a
 // single word's precedent; prov and provConfirmed are the link's (null when
 // absent).
@@ -165,13 +165,19 @@ export function dropCut(tally, ...cuts) {
 // query counts the links of every project the login can read. The counts are
 // this project's (ruling, 2026-09-27), so `projectId` is required.
 const HAS_FORM = { metadata: { form: { regex: '[\\s\\S]' } } };
+// No form stored at all: a word, or the morpheme of a word nobody segmented,
+// which reads as its word's text. An emptied form is a form, of nothing.
+const noForm = (t) => [
+  ['not', ['token', t, HAS_FORM]],
+  ['not', ['token', t, { metadata: { form: '' } }]],
+];
 
 export function linkPrecedentQueries(vocabIds, { projectId, docId = null } = {}) {
   if (!projectId) throw new Error('Link precedent is counted per project: projectId is required');
-  const token = (t, formClause) => [
+  const token = (t, formClauses) => [
     ['link-token', '?l', t],
     ['token', t, { layer: '?tl', ...(docId ? { doc: docId } : {}) }],
-    formClause,
+    ...formClauses,
     ['not', ['link-token', '?l', '?t2'], ['precedes*', t, '?t2']],
     ['not', ['link-token', '?l', '?t2'], ['precedes*', '?t2', t]],
   ];
@@ -181,11 +187,7 @@ export function linkPrecedentQueries(vocabIds, { projectId, docId = null } = {})
       ['vocab', '?v', { layer: vid }],
       ['link-item', '?l', '?v'],
       ['token-layer', '?tl', {}],
-      [
-        'or',
-        token('?w', ['not', ['token', '?w', HAS_FORM]]),
-        token('?m', ['token', '?m', HAS_FORM]),
-      ],
+      ['or', token('?w', noForm('?w')), token('?m', [['token', '?m', HAS_FORM]])],
     ],
     return: {
       group: [
@@ -205,38 +207,52 @@ export function linkPrecedentQueries(vocabIds, { projectId, docId = null } = {})
 // One grouped query per word- and morpheme-scope annotation layer: how often
 // each (form, value) pairing was written, split by provenance state. Row
 // shape: [form, value, prov, provConfirmed, count] (prov keys null when
-// absent). Returns [{ kind, field, query }]. With `docId`, the same counts
+// absent). A morpheme that stores no form (its word was never segmented) reads
+// as its word's text, so a morpheme row ends [..., provConfirmed, wordText,
+// count], with wordText null and form set for one that stores a form, and the
+// other way round for one that does not. Returns [{ kind, field, query }]. With `docId`, the same counts
 // for that one document alone. The layers are this project's, so the counts
 // are too.
 export function valuePrecedentQueries(layerInfo, { docId = null } = {}) {
   const inDoc = docId ? { doc: docId } : {};
   const out = [];
-  const add = (kind, tokenLayerId, layers, formPath) => {
+  const prov = ['?s.metadata.prov', '?s.metadata.provConfirmed'];
+  const add = (kind, tokenLayerId, layers, tokens, group) => {
     if (!tokenLayerId) return;
     for (const l of layers || []) {
       out.push({
         kind,
         field: l.name,
         query: {
-          where: [
-            ['span', '?s', { layer: l.id, ...inDoc }],
-            ['token', '?t', { layer: tokenLayerId, ...inDoc }],
-            ['covers', '?s', '?t'],
-          ],
-          return: {
-            group: [formPath, '?s.value', '?s.metadata.prov', '?s.metadata.provConfirmed'],
-            aggregates: [['count']],
-          },
+          where: [['span', '?s', { layer: l.id, ...inDoc }], ...tokens(tokenLayerId)],
+          return: { group, aggregates: [['count']] },
         },
       });
     }
   };
-  add(KINDS.WORD, layerInfo?.primaryTokenLayer?.id, layerInfo?.spanLayers?.word, '?t.value');
+  const covered = (t, layer) => [
+    ['token', t, { layer, ...inDoc }],
+    ['covers', '?s', t],
+  ];
+  add(
+    KINDS.WORD,
+    layerInfo?.primaryTokenLayer?.id,
+    layerInfo?.spanLayers?.word,
+    (layer) => covered('?t', layer),
+    ['?t.value', '?s.value', ...prov],
+  );
   add(
     KINDS.MORPHEME,
     layerInfo?.morphemeTokenLayer?.id,
     layerInfo?.spanLayers?.morpheme,
-    '?t.metadata.form',
+    (layer) => [
+      [
+        'or',
+        [...covered('?m', layer), ['token', '?m', HAS_FORM]],
+        [...covered('?w', layer), ...noForm('?w')],
+      ],
+    ],
+    ['?m.metadata.form', '?s.value', ...prov, '?w.value'],
   );
   return out;
 }
@@ -287,7 +303,9 @@ export function foldLinkRows(tally, resultsPerVocab, ignoredCfg = null) {
 
 /** Fold one valuePrecedentQueries result (rows for one kind + field). */
 export function foldValueRows(tally, kind, field, rows, ignoredCfg = null) {
-  for (const [form, value, prov, confirmed, n] of rows || []) {
+  for (const [stored, value, prov, confirmed, ...rest] of rows || []) {
+    const n = rest.at(-1);
+    const form = stored ?? (rest.length > 1 ? rest[0] : null);
     addPrecedent(
       tally,
       kind,

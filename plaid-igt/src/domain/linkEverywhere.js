@@ -5,7 +5,7 @@
 // left out, so nothing anyone decided is relinked.
 
 import { morphFormOf } from './igtExport.js';
-import { extractAnalysis, isUnanalyzedWord } from './analysisMemory.js';
+import { extractAnalysis, takesAnalysis } from './analysisMemory.js';
 import { shownWordLink } from './wordLink.js';
 
 /**
@@ -70,7 +70,11 @@ export function sameFormUnanalyzed(sentences, tokenId, ignoredCfg = null) {
   const ids = [];
   for (const s of sentences || []) {
     for (const t of s.tokens || []) {
-      if (t.id !== word.id && t.content === word.content && isUnanalyzedWord(t, ignoredCfg)) {
+      if (
+        t.id !== word.id &&
+        t.content === word.content &&
+        takesAnalysis(t, analysis, ignoredCfg)
+      ) {
         ids.push(t.id);
       }
     }

@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { LoadError } from '@ui/components/shared/LoadError.jsx';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { DocumentFileExport } from '@ui/components/shared/DocumentFileExport.jsx';
 import { useDocumentEditor } from '@ui/hooks/useDocumentEditor.js';
@@ -14,8 +15,10 @@ export const ExportEditor = () => {
   useDocumentTitle(tc('noun', 'Export'), doc?.name, project?.name);
   // The file is written from this page's copy, so it is read again first: an
   // edit saved from another tab is in the server's document and not in it.
+  const [unread, setUnread] = useState(false);
+  const readAgain = useCallback(async () => setUnread((await reload?.()) === false), [reload]);
   useEffect(() => {
-    reload?.();
+    readAgain();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -34,22 +37,29 @@ export const ExportEditor = () => {
       content={conlluContent}
       refused={Boolean(refusal)}
       notice={
-        refusal ? (
-          <Notice>{refusal}</Notice>
-        ) : (
-          losses.length > 0 && (
-            <Notice tone="warning">
-              <p className="font-medium">
-                {t('This file cannot say everything the document does.')}
-              </p>
-              <ul className="mt-1 list-disc ps-5">
-                {losses.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-            </Notice>
-          )
-        )
+        <>
+          {unread && (
+            <LoadError onRetry={readAgain}>
+              {t('The document could not be read again. Recent changes may not be in this file.')}
+            </LoadError>
+          )}
+          {refusal ? (
+            <Notice>{refusal}</Notice>
+          ) : (
+            losses.length > 0 && (
+              <Notice tone="warning">
+                <p className="font-medium">
+                  {t('This file cannot say everything the document does.')}
+                </p>
+                <ul className="mt-1 list-disc ps-5">
+                  {losses.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </Notice>
+            )
+          )}
+        </>
       }
     >
       {/* Sized to the document up to 400 rows: a treebank is read by

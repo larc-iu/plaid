@@ -34,6 +34,9 @@ export const sameCell = (a, b) => {
   return isPendingId(made) || stableKey(made) !== made;
 };
 
+// Whether an element is drawn: a minimized row's cells stay in the DOM.
+export const isDrawn = (el) => el.getClientRects().length > 0;
+
 // The cell whose key is `key`, optionally among the elements `sel` matches.
 // A key carries its field's name, which is whatever a maintainer typed
 // ('Gloss "a"'), so it is compared as a value rather than put into a

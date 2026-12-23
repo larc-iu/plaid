@@ -891,3 +891,11 @@ describe('glossSmallCaps and capsAreSmallCaps', () => {
     expect(capsAreSmallCaps('John-PL')).toBe(false);
   });
 });
+
+describe('a value typed with its accent as a mark of its own', () => {
+  it('is the composed value of the list', () => {
+    const tagset = normalizeTagset({ mode: 'closed', values: [{ value: 'f\u00e9m' }] });
+    expect(isValueAllowed('fe\u0301m', tagset)).toBe(true);
+    expect(isValueAllowed('fem', tagset)).toBe(false);
+  });
+});

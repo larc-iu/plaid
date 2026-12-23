@@ -958,6 +958,29 @@ const SegmentRow = memo(function SegmentRow({
   );
 });
 
+// A proposal's row, dashed because it is not data yet, and its times.
+const ProposalFrame = ({ proposal, active, selected, children }) => (
+  <div
+    data-segment-id={proposal.id}
+    data-vad-proposal-row={proposal.id}
+    data-row-time={proposal.timeBegin}
+    data-selected={selected ? '' : undefined}
+    className={cn(
+      ROW_GRID,
+      'rounded-md border border-dashed px-2 py-1',
+      ROW_SIZE,
+      active && 'bg-muted/60',
+      selected && ROW_SELECTED,
+    )}
+  >
+    <div className={TIME_COLUMN}>
+      <span>{formatTime(proposal.timeBegin)}</span>
+      <span>{formatTime(proposal.timeEnd)}</span>
+    </div>
+    {children}
+  </div>
+);
+
 // The row that adds a segment by ear: it runs from the end of the last
 // segment to wherever playback is when Enter is pressed. Adding a segment
 // earlier in the recording is the timeline's job (drag over the stretch).
@@ -1147,23 +1170,7 @@ const ProposalRow = memo(function ProposalRow({
   };
 
   return (
-    <div
-      data-segment-id={proposal.id}
-      data-vad-proposal-row={proposal.id}
-      data-row-time={proposal.timeBegin}
-      data-selected={selected ? '' : undefined}
-      className={cn(
-        ROW_GRID,
-        'rounded-md border border-dashed px-2 py-1',
-        ROW_SIZE,
-        active && 'bg-muted/60',
-        selected && ROW_SELECTED,
-      )}
-    >
-      <div className={TIME_COLUMN}>
-        <span>{formatTime(proposal.timeBegin)}</span>
-        <span>{formatTime(proposal.timeEnd)}</span>
-      </div>
+    <ProposalFrame proposal={proposal} active={active} selected={selected}>
       <Input
         value={speaker}
         list={SPEAKER_LIST_ID}
@@ -1227,7 +1234,29 @@ const ProposalRow = memo(function ProposalRow({
           <X className="h-4 w-4" />
         </Button>
       </div>
-    </div>
+    </ProposalFrame>
+  );
+});
+
+// A proposal's row for someone who cannot write: its times, its speaker and
+// its play button, and nothing that accepts, discards or reshapes it.
+const ReadOnlyProposalRow = memo(function ReadOnlyProposalRow({
+  proposal,
+  active,
+  selected = false,
+  playing,
+  onPlayToggle,
+}) {
+  return (
+    <ProposalFrame proposal={proposal} active={active} selected={selected}>
+      <span className="pt-1.5 text-xs text-muted-foreground">{proposal.speaker}</span>
+      <p className={cn(ROW_TEXT, 'py-1.5 font-text text-sm italic text-muted-foreground')}>
+        {t('Proposed segment')}
+      </p>
+      <div className={ROW_BUTTONS}>
+        <RowPlayButton playing={playing} onClick={() => onPlayToggle(proposal)} tabbable />
+      </div>
+    </ProposalFrame>
   );
 });
 
@@ -1663,9 +1692,10 @@ export const TranscriptList = memo(function TranscriptList({
   const readCurrentTime = useCallback(() => opsRef.current.getCurrentTime?.() ?? null, []);
 
   // Speech detection's proposals sit in this list among the real segments, in
-  // time order, because that is the order somebody transcribing works in. They
-  // are not offered to a reader, who could not accept one.
-  const proposals = readOnly ? EMPTY : mediaOps.vad?.proposals || EMPTY;
+  // time order, because that is the order somebody transcribing works in. A
+  // reader sees them too, as the timeline shows them. They are of a recording,
+  // so a document with none lists none.
+  const proposals = (playback && mediaOps.vad?.proposals) || EMPTY;
 
   // One list, both kinds, by time. `index` counts real segments only, so the
   // spoken row labels stay "Segment 1, 2, 3" whatever is proposed between them.
@@ -2743,6 +2773,15 @@ export const TranscriptList = memo(function TranscriptList({
           cellKey={segmentKey(row.token)}
           threshold={doc.confidenceThreshold}
           contributor={doc.isContributor}
+        />
+      ) : readOnly ? (
+        <ReadOnlyProposalRow
+          key={row.key}
+          proposal={row.proposal}
+          active={row.proposal.id === activeId}
+          selected={row.proposal.id === selectedId}
+          playing={row.proposal.id === playingId}
+          onPlayToggle={handlePlayToggleProposal}
         />
       ) : (
         <ProposalRow
