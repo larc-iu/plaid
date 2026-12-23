@@ -88,7 +88,8 @@ def schemas(subject: str) -> List[Dict[str, Any]]:
         {'type': 'function', 'function': {
             'name': 'read_url',
             'description': ('Read one web page in full. Only a link that web_search returned in this '
-                            'conversation, or one the user pasted, can be opened. HTML, plain text and '
+                            'turn, or one the user pasted, can be opened: search again for one an '
+                            'earlier turn found. HTML, plain text and '
                             'PDF. A PDF (or a DOI or landing page that leads to one) is stored with the '
                             'conversation as a file and this returns its sections: read it with '
                             'read_file by section or page. A scanned PDF has no text to read: say so '

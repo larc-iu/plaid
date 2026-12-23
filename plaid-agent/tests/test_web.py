@@ -106,7 +106,7 @@ def test_extraction_survives_a_broken_page():
 
 def test_only_urls_this_conversation_turned_up_can_be_opened():
     s = WebSession(CFG)
-    with pytest.raises(WebError, match='has not come up in this conversation'):
+    with pytest.raises(WebError, match='has not come up in this turn'):
         s.fetch('https://example.org/anything')
 
     # A link the user pasted is one they chose to share.

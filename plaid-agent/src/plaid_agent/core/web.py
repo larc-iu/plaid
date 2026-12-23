@@ -71,7 +71,8 @@ class Page:
     """What a fetch brought back. ``pdf`` holds a PDF's bytes, and then
     ``text`` is empty and ``filename`` is the name the server gave the file.
     ``via`` is the landing page a PDF was reached from, as ``(url, title)``.
-    ``links`` are the PDFs an HTML page links to."""
+    ``links`` are the PDFs an HTML page links to, and ``note`` what the fetch
+    has to say beside the text (cut short, a PDF it names that failed)."""
     url: str
     title: str = ''
     text: str = ''
@@ -79,6 +80,7 @@ class Page:
     filename: str = ''
     via: Optional[tuple] = None
     links: List[str] = field(default_factory=list)
+    note: str = ''
 
 
 @dataclass
@@ -531,9 +533,9 @@ class WebSession:
 
     def fetch(self, url: str, client=None) -> Page:
         if not self.allowed(url):
-            raise WebError('That URL has not come up in this conversation. Only a page from a '
-                           'web_search result, or one the user pasted, can be opened. Search for it '
-                           'first, or ask the user for the link.')
+            raise WebError('That URL has not come up in this turn. Only a page from a web_search '
+                           'result of this turn, or one the user pasted, can be opened. Search for it '
+                           '(again, if an earlier turn found it), or ask the user for the link.')
         out = fetch(url, self.cfg, client)
         self.read = True
         # A page's links to its PDFs are as good as the page: the model may

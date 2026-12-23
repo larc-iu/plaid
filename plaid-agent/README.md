@@ -402,8 +402,8 @@ it, which can include forms, glosses and document metadata.
 
 This is the one place where text by strangers enters a turn, so it is fenced:
 
-- `read_url` opens only a link that `web_search` returned in this
-  conversation or that the user pasted into the chat.
+- `read_url` opens only a link that `web_search` returned in the same
+  turn or that the user pasted into the chat.
 - A fetch is refused if the URL, or anything it redirects to, resolves onto
   the network the service runs on (loopback, private ranges, link-local, and
   the Plaid server itself). The service usually runs beside Plaid, so an
