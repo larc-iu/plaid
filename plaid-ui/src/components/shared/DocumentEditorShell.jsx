@@ -13,6 +13,7 @@ import { useWriteLock } from '../../hooks/useWriteLock.js';
 import { useAssistantAvailable } from '../assistant/useAssistantAvailable.js';
 import { useAskAssistant, useAssistantSubject } from '../assistant/subject.js';
 import { useResumedRun } from '../../hooks/useResumedRun.js';
+import { useHoldCommentDrafts } from '../../hooks/useCommentDrafts.js';
 import { useSavingGuard } from '../../hooks/useSavingGuard.js';
 import { useTabParam } from '../../hooks/useTabParam.js';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle.js';
@@ -472,6 +473,8 @@ const DocumentEditor = ({ app, documentClient }) => {
   useEffect(() => doc?.hold(), [doc]);
   // A comment post, edit or delete on its way asks the same way.
   useSavingGuard(comments);
+  // One typed and not sent is kept while its tab is open, its thread closed.
+  useHoldCommentDrafts(comments, tab);
 
   // The tab first, as in every app, then the document and its project.
   const tabLabel = app.tabs.list.find((entry) => entry.value === tab)?.label;

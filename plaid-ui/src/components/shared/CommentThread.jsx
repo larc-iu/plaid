@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import { useConfirm } from './ConfirmProvider.jsx';
 import { Button } from '../ui/button.jsx';
@@ -8,10 +7,11 @@ import { timeAgo, fullTimestamp } from '../../lib/formatTime.js';
 import { initials } from '../../lib/initials.js';
 import { personDye } from '../../domain/projectTartan.js';
 import { isPending, withReturnedDraft } from '../../domain/CommentStore.js';
-import { useUnsavedDraft } from '../../hooks/useUnsavedDraft.js';
+import { editKey } from '../../domain/commentDrafts.js';
+import { useCommentDraft, useHoldCommentDrafts } from '../../hooks/useCommentDrafts.js';
 import { useSavingGuard } from '../../hooks/useSavingGuard.js';
 import { isEnter } from '../../lib/chords.js';
-import { t, tc, msg } from '../../lib/i18n.js';
+import { t, tc } from '../../lib/i18n.js';
 
 // One thread: its comments oldest first, and a box to add to it.
 //
@@ -29,40 +29,15 @@ const onMetaEnter = (fn) => (event) => {
   }
 };
 
-// What leaving asks about while a comment is typed and not yet saved.
-const TYPED = msg('The comment you have typed');
-const TYPED_SEVERAL = msg('comments you have typed');
-// The leave question's own sentences for them.
-const typedSaid = () => ({
-  one: t('The comment you have typed is not saved. Leaving loses it.'),
-  several: (n) => t('{n} comments you have typed are not saved. Leaving loses them.', { n }),
-});
-
-// False once the component has unmounted, for a write that answers later.
-const useMounted = () => {
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  return mounted;
-};
-
 const metaKeyLabel = () =>
   typeof navigator !== 'undefined' && navigator.platform?.startsWith('Mac') ? '⌘' : 'Ctrl';
 
 const Comment = ({ comment, store, canWrite, canDeleteAny, onEdit, onRemove }) => {
-  const [draft, setDraft] = useState(null); // null = not editing
-  // An edit on its way: the text is kept until the server has it.
-  const [sending, setSending] = useState(false);
-  const mounted = useMounted();
-  useUnsavedDraft(
-    sending || (draft !== null && draft.trim() && draft.trim() !== comment.body) ? t(TYPED) : null,
-    t(TYPED_SEVERAL),
-    typedSaid(),
-  );
+  // null = not editing. Kept on the store, so a thread closed and opened again
+  // is still being edited.
+  const key = editKey(comment.id);
+  const [draft, keepDraft] = useCommentDraft(store.drafts, key);
+  const changes = (text) => !!text.trim() && text.trim() !== comment.body;
   const pending = isPending(comment);
   const mine = comment.authorId === store.currentUserId;
   const name = store.authorName(comment.authorId);
@@ -87,18 +62,18 @@ const Comment = ({ comment, store, canWrite, canDeleteAny, onEdit, onRemove }) =
   };
 
   if (draft !== null) {
-    const unchanged = !draft.trim() || draft.trim() === comment.body;
+    const unchanged = !changes(draft);
     // The editor closes at once (the body shows the edit), and opens again
     // with the text when the edit is refused.
     const save = async () => {
       if (unchanged) return;
       const text = draft.trim();
-      setDraft(null);
-      setSending(true);
-      const ok = await onEdit(comment, text);
-      if (!mounted.current) return;
-      setSending(false);
-      if (!ok) setDraft((current) => current ?? text);
+      await store.drafts.whileSending(text, async () => {
+        keepDraft(null);
+        const ok = await onEdit(comment, text);
+        const there = store.threadFor(comment.entityId).some((c) => c.id === comment.id);
+        if (!ok && there && store.drafts.get(key) === null) keepDraft(text);
+      });
     };
     return (
       <li className="border-b px-3 py-2 last:border-b-0">
@@ -108,18 +83,18 @@ const Comment = ({ comment, store, canWrite, canDeleteAny, onEdit, onRemove }) =
           aria-label={t('Edit your comment')}
           value={draft}
           autoFocus
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => keepDraft(e.target.value, changes(e.target.value))}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               e.stopPropagation();
-              setDraft(null);
+              keepDraft(null);
               return;
             }
             onMetaEnter(save)(e);
           }}
         />
         <div className="mt-1.5 flex justify-end gap-2">
-          <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>
+          <Button size="sm" variant="ghost" onClick={() => keepDraft(null)}>
             {t('Cancel')}
           </Button>
           <Button size="sm" disabled={unchanged} onClick={save}>
@@ -168,7 +143,7 @@ const Comment = ({ comment, store, canWrite, canDeleteAny, onEdit, onRemove }) =
                 title={t('Edit')}
                 aria-label={t('Edit this comment')}
                 className="rounded p-1 hover:bg-muted hover:text-foreground"
-                onClick={() => setDraft(comment.body)}
+                onClick={() => keepDraft(comment.body, false)}
               >
                 <Pencil className="h-3.5 w-3.5" />
               </button>
@@ -204,11 +179,11 @@ export const CommentThread = ({
   anchorLabel = null,
   autoFocusComposer = false,
 }) => {
-  const [composer, setComposer] = useState('');
-  // Posts on their way. What was typed is kept until the server has it.
-  const [sending, setSending] = useState(0);
-  const mounted = useMounted();
-  useUnsavedDraft(composer.trim() || sending ? t(TYPED) : null, t(TYPED_SEVERAL), typedSaid());
+  // What is typed here outlives this thread's time on screen, and so does a
+  // post on its way: refused, its text is in the box when the thread opens next.
+  const [kept, keepComposer] = useCommentDraft(store.drafts, entityId);
+  const composer = kept ?? '';
+  useHoldCommentDrafts(store);
   // Closing the tab asks while a post is on its way, even once this thread
   // has left the screen.
   useSavingGuard(store);
@@ -216,15 +191,14 @@ export const CommentThread = ({
   const submit = async () => {
     const body = composer.trim();
     if (!body) return;
-    setComposer('');
-    setSending((n) => n + 1);
-    // The caption is posted WITH the comment, because a comment outlives its
-    // anchor: when the thing it was about is merged or retyped away, this is
-    // what the thread has left to show.
-    const created = await store.post(entityType, entityId, body, anchorLabel);
-    if (!mounted.current) return;
-    setSending((n) => n - 1);
-    if (!created) setComposer((current) => withReturnedDraft(body, current));
+    await store.drafts.whileSending(body, async () => {
+      keepComposer(null);
+      // The caption is posted WITH the comment, because a comment outlives its
+      // anchor: when the thing it was about is merged or retyped away, this is
+      // what the thread has left to show.
+      const created = await store.post(entityType, entityId, body, anchorLabel);
+      if (!created) keepComposer(withReturnedDraft(body, store.drafts.get(entityId) ?? ''));
+    });
   };
 
   return (
@@ -257,7 +231,7 @@ export const CommentThread = ({
             aria-label={t('Add a comment')}
             autoFocus={autoFocusComposer}
             value={composer}
-            onChange={(e) => setComposer(e.target.value)}
+            onChange={(e) => keepComposer(e.target.value)}
             onKeyDown={onMetaEnter(submit)}
           />
           <div className="mt-1.5 flex items-center justify-between">

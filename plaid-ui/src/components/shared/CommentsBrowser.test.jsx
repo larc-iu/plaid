@@ -3,6 +3,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { renderComponent } from '../../test/renderComponent.jsx';
 import { CommentsBrowser } from './CommentsBrowser.jsx';
 import { ConfirmProvider } from './ConfirmProvider.jsx';
+import { CommentDrafts } from '../../domain/commentDrafts.js';
+import { hasUnsavedDraft } from '../../hooks/useUnsavedDraft.js';
 import { CommentStore } from '../../domain/CommentStore.js';
 
 // The control that opens what a thread is about is a destination, so it is an
@@ -20,6 +22,7 @@ const comment = (id) => ({
 // The smallest store the browser reads.
 const store = () => ({
   isLoaded: true,
+  drafts: new CommentDrafts(),
   getSnapshot: () => 1,
   subscribe: () => () => {},
   authorName: () => 'u',
@@ -284,11 +287,56 @@ describe('comments that could not be read', () => {
   });
 });
 
+const type = (el, value) => {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+};
+
+describe('what is typed in a thread', () => {
+  it('is there when the thread is opened again, and leaving asks meanwhile', async () => {
+    const mine = { ...said, id: 'c2', entityId: 's2', authorId: 'me@x.com', body: 'mine' };
+    const { real } = realStore([said, mine]);
+    await real.load();
+    const view = await renderComponent(
+      <ConfirmProvider>
+        {browse({
+          store: real,
+          canWrite: true,
+          anchors: new Map([...anchors, ['s2', { label: 'Sentence 2', kind: 'sentence' }]]),
+        })}
+      </ConfirmProvider>,
+    );
+    const { container, step, unmount } = view;
+    const toggle = (label) =>
+      step(() =>
+        [...container.querySelectorAll('li button.text-left')]
+          .find((b) => b.textContent.includes(label))
+          .click(),
+      );
+    const boxes = () => [...container.querySelectorAll('textarea')].map((b) => b.value);
+    await toggle('Sentence 1');
+    await step(() => type(container.querySelector('textarea'), 'half typed'));
+    await toggle('Sentence 2');
+    expect(boxes()).toEqual(['']);
+    expect(hasUnsavedDraft()).toBe('The comment you have typed');
+    // An edit too.
+    await step(() => container.querySelector('[aria-label="Edit this comment"]').click());
+    await step(() => type(container.querySelector('textarea'), ''));
+    expect(boxes()).toEqual(['', '']);
+    await step(() => type(container.querySelector('textarea'), 'mine, longer'));
+    await toggle('Sentence 1');
+    expect(boxes()).toEqual(['half typed']);
+    await toggle('Sentence 2');
+    expect(boxes()).toEqual(['mine, longer', '']);
+
+    // Leaving the screen, which asks, is the end of both.
+    await unmount();
+    expect(hasUnsavedDraft()).toBe(null);
+    expect(real.drafts.unsaved).toBe(0);
+  });
+});
+
 describe('the first comment on a document', () => {
-  const type = (el, value) => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, value);
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-  };
   const openEmpty = async (comments) => {
     const { real } = realStore([], comments);
     await real.load();

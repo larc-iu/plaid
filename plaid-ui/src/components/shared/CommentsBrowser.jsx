@@ -5,6 +5,7 @@ import { SearchInput, ListCount, ListPager } from './list-search.jsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select.jsx';
 import { usePagedList, TALL_LIST_PAGE_SIZE } from '../../hooks/usePagedList.js';
 import { useCommentStore } from '../../domain/useCommentStore.js';
+import { useHoldCommentDrafts } from '../../hooks/useCommentDrafts.js';
 import { threadList, plainText } from '../../domain/commentThreads.js';
 import { detectDirection } from '../../domain/textDirection.js';
 import { CommentThread } from './CommentThread.jsx';
@@ -159,6 +160,7 @@ export const CommentsBrowser = ({
   present = null,
 }) => {
   useCommentStore(store);
+  useHoldCommentDrafts(store);
   const version = store?.getSnapshot?.() ?? 0;
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('recent');

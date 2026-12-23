@@ -15,6 +15,7 @@ import { clipText } from '../lib/text.js';
 import { isGone, isIdTaken, isUnknownOutcome } from '../lib/errors.js';
 import { isPendingId, newId, recordSettled } from './pendingIds.js';
 import { WriteQueue } from './WriteQueue.js';
+import { CommentDrafts } from './commentDrafts.js';
 import { t } from '../lib/i18n.js';
 
 // Comments sort oldest-first by (createdAt, id), matching the server's keyset
@@ -122,6 +123,8 @@ export class CommentStore {
     this._confirmed = new Map();
     this._bodyMax = COMMENT_BODY_MAX_FALLBACK;
     this._listeners = new Set();
+    // What is typed into its threads and not yet sent.
+    this.drafts = new CommentDrafts();
 
     // Optional sink for surfacing errors loudly (a toast). Framework-agnostic:
     // the mount wrapper sets this to notifyError; tests leave it null. Same
@@ -144,6 +147,8 @@ export class CommentStore {
   getSnapshot = () => this._version;
 
   _emit() {
+    // An edit typed in a comment that has gone has nothing left to save into.
+    this.drafts.keepEditsOf((id) => this._byId.has(id));
     this._version++;
     this._listeners.forEach((fn) => fn());
   }
