@@ -492,6 +492,11 @@ export const AssistantChat = ({
   useEffect(() => {
     if (convId) {
       if (convId !== activeRef.current?.id) openRef.current(convId);
+      else {
+        // Back to the one on screen: a read of another no longer decides.
+        openSeq.current++;
+        setOpening(null);
+      }
     } else {
       // A read still under way is for a conversation the address no longer names.
       openSeq.current++;
@@ -1024,7 +1029,9 @@ export const AssistantChat = ({
       setActive(shown);
     }
     setNotice(null);
-    const back = async () => {
+    // `undecided`: the plan was not discarded, so when the record cannot be
+    // read either, the card goes back to what it was.
+    const back = async (undecided = false) => {
       try {
         const read = await readConv(store, conv.id);
         if (activeRef.current?.id !== conv.id) return;
@@ -1037,6 +1044,9 @@ export const AssistantChat = ({
           activeRef.current = conv;
           setActive(conv);
           setNotice({ convId: conv.id, text: t(DELETED), gone: true });
+        } else if (undecided && shown && activeRef.current === shown) {
+          activeRef.current = conv;
+          setActive(conv);
         }
       }
     };
@@ -1045,7 +1055,7 @@ export const AssistantChat = ({
       result = await ask(store, service, conv.id, 'discard', { planId }, { tab: held.tab });
     } catch (e) {
       notifyError(humanizeError(e, t('Failed to discard the plan.')), t('Not discarded'));
-      await back();
+      await back(true);
       return;
     }
     const m = metaOf(store, result);
@@ -1057,7 +1067,7 @@ export const AssistantChat = ({
         setNotice({ convId: conv.id, text: result.message, gone: result.why === 'gone' });
       }
     }
-    await back();
+    await back(result?.kind === 'refused');
   };
 
   // How a job card ended, once the page started its job (or core refused it,

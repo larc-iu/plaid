@@ -479,3 +479,25 @@ describe('the size meter', () => {
     await m.unmount();
   });
 });
+
+describe('a discard that is lost with the connection', () => {
+  it('puts the card back undecided, though the record cannot be read either', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const plan = { id: 'plan-1', summary: '1 change', labels: ['Set a gloss'] };
+    const client = fakeClient({
+      conv: {
+        ...CONV,
+        display: [...CONV.display, { kind: 'assistant', text: 'A plan.', plan, status: null }],
+      },
+    });
+    const m = await mount(client);
+    await flush(m, 10);
+    client.messages.requestService.mockRejectedValue(new Error('offline'));
+    client.userData.get = vi.fn().mockRejectedValue(new Error('offline'));
+    await m.step(() => button(m, 'Discard').click());
+    await flush(m, 10);
+    expect(button(m, 'Discard')).toBeTruthy();
+    expect(button(m, 'Discard').disabled).toBe(false);
+    await m.unmount();
+  });
+});
