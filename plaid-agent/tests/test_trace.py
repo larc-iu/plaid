@@ -131,7 +131,8 @@ def test_summary_counts_documents_searches_and_changes():
     assert [s['kind'] for s in steps] == [DOCUMENT, DOCUMENT, DOCUMENT, READ, 'meta', PLAN]
     assert summarize_steps(steps) == 'read 2 documents · 1 search · 1 planned change · 6 steps'
     assert summarize_steps(steps[4:5]) == '1 step'
-    assert summarize_steps([]) == '0 steps'
+    # None is the page's to say.
+    assert summarize_steps([]) == ''
 
 
 def test_a_run_of_code_that_saved_files_counts_as_saving_not_as_a_read():

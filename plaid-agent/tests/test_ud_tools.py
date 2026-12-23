@@ -1424,7 +1424,7 @@ def test_a_discarded_lemma_an_enhanced_edge_hangs_on_keeps_its_place():
     assert ws.client.payloads('relations.delete') == ['r-4']
 
 
-def test_a_head_that_is_not_a_number_reads_as_english(ws):
+def test_a_head_with_stray_characters_reads_as_english(ws):
     # `isdigit` is true of "²" and of the digits inside "--1", so int() got
     # them and answered the model with its own error text.
     for bad in ('--1', '²', '1.0', 1.5):

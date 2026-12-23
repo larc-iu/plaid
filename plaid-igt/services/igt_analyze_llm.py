@@ -54,7 +54,7 @@ from plaid_client.workflows.igt.config import read_lexicon_field, role_field
 from plaid_client.workflows.igt.senses import build_sense_tree, morph_type_of
 from plaid_client.workflows.igt.similar import Pool, features, pick
 from plaid_client.workflows.igt import (
-    derive, word_state, parse_interleaved, align_words, analysis_for,
+    derive, word_state, typed_whole, parse_interleaved, align_words, analysis_for,
     tagset_for, mode_rule, value_lines, entry_types_of, morph_type, gloss_of,
 )
 from plaid_client.workflows.igt.analyze import (AnalysisProgress, begin_analysis, finish_analysis,
@@ -81,7 +81,8 @@ each word in the baseline, and the morphemes are written in the baseline.
 - **Examples**: how many analyzed sentences to show the model per sentence.
 - **Overwrite human-edited annotations**: by default the service only writes
   words that have no analysis yet or whose analysis is entirely machine-made
-  and unverified, other than one copied from a previous analysis. Enable this
+  and unverified, other than one copied from a previous analysis. A word a
+  person typed whole gets a gloss and is not split. Enable this
   to replace copied, human-made and human-verified analyses too (their
   morphemes, every morpheme field, and links are discarded).
 
@@ -372,7 +373,9 @@ def rank_examples(pool, index, words, k=DEFAULT_EXAMPLES) -> List[dict]:
 
 # --- prompt --------------------------------------------------------------------------
 
-def build_user_prompt(language, metalanguage, words, translation, entries, examples) -> str:
+def build_user_prompt(language, metalanguage, words, translation, entries, examples, whole=()) -> str:
+    """``whole`` is the places (from 0) of the words whose whole form a person
+    gave: an analysis that splits one is not written, so the model is told."""
     parts = [f'Language: {language}. Glosses and translations in {metalanguage}.']
     if entries:
         parts.append('Lexicon entries found in this sentence (form: gloss [type, part of speech]):\n' +
@@ -389,6 +392,8 @@ def build_user_prompt(language, metalanguage, words, translation, entries, examp
     tail = f'Now gloss this sentence.\nText: {" ".join(words)}'
     if translation:
         tail += f'\nTranslation: {translation}'
+    if whole:
+        tail += '\nKeep in one piece, as GLOSS(word): ' + ', '.join(f'{words[i]} (word {i + 1})' for i in whole)
     tail += '\nGlosses:'
     parts.append(tail)
     return '\n\n'.join(parts)
@@ -486,7 +491,6 @@ class LLMAnalyzeService(BaseService):
             plans = []
             failed = []
             not_asked = []
-            replaced = 0
             total = len(targets)
             # A model that does not answer at all is down: the run stops after two
             # sentences in a row get no answer, rather than wait out a deadline on
@@ -498,8 +502,9 @@ class LLMAnalyzeService(BaseService):
                 words = [w['surface'] for w in s['words']]
                 entries = matching_entries(lexicon, words)
                 examples = rank_examples(pool, index, words, n_examples) if n_examples else []
+                whole = [] if request.overwrite else [i for i in idxs if typed_whole(s['words'][i])]
                 prompt = build_user_prompt(language, metalanguage, words, (s['translation'] or '').strip(),
-                                           entries, examples)
+                                           entries, examples, whole)
                 try:
                     reply = self.model.complete(
                         system, prompt, should_stop=lambda: response_helper.cancelled,
@@ -546,12 +551,10 @@ class LLMAnalyzeService(BaseService):
                     # into one, which no longer spells any of them.
                     out.glosses = [spellings.read(g) for g in out.glosses]
                     plans.append({'word': w, 'analysis': analysis_for(w['surface'], out), 'sentence_id': s['id']})
-                    if w['state'] != 'unanalyzed':
-                        replaced += 1
 
             print(self.model.usage_line())
             finish_analysis(self.client, response_helper, run, plans, service_id=self.service_id,
-                            label='LLM glossing', stamp_detail=stamp_detail, replaced=replaced,
+                            label='LLM glossing', stamp_detail=stamp_detail,
                             failed=failed, not_asked=not_asked,
                             lexicon_entries=len(lexicon), example_sentences=len(pool),
                             tagset=tagset['name'] if tagset else None)

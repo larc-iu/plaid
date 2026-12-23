@@ -342,6 +342,32 @@ describe('what the cell engine is told while an edit is out', () => {
     expect(view.base).toBe('');
   });
 
+  // A value read in under newer typing is a conflict on leaving, whether or not
+  // an older edit of the cell was out when it came (Luke, 2026-12-23).
+  it('of a cell typed into since, lost to someone else, is a conflict when the cell is left', () => {
+    const view = cellView({ focused: true, typed: 'mine' });
+    view.base = 'mi';
+    view.rebase = (value) => (view.base = value);
+    const { engine, heard, stored } = setup({ stored: { k: '' }, views: { k: view } });
+    const t = engine.sending('k', { saved: '', typed: 'mi' });
+    stored.k = 'theirs';
+    expect(engine.settle(t, refused()).kind).toBe('typedSince');
+    expect(heard).toEqual([]);
+    expect(engine.lostOnLeave('k', 'mine', view.base)).toBe(true);
+    expect(engine.conflictOf('k')).toMatchObject({ typed: 'mine', stored: 'theirs' });
+    expect(heard).toMatchObject([{ kind: 'conflict', typed: 'mine', stored: 'theirs' }]);
+  });
+
+  it('of a cell typed into since, stored after all, leaves the newer text free to go', () => {
+    const view = cellView({ focused: true, typed: 'mine' });
+    view.rebase = (value) => (view.base = value);
+    const { engine, stored } = setup({ stored: { k: '' }, views: { k: view } });
+    const t = engine.sending('k', { saved: '', typed: 'mi' });
+    stored.k = 'mi';
+    expect(engine.settle(t, refused()).kind).toBe('typedSince');
+    expect(engine.lostOnLeave('k', 'mine', view.base)).toBe(false);
+  });
+
   it('holds nothing once the document has closed', () => {
     const { engine } = setup({ stored: { k: '' } });
     const t = engine.sending('k', { saved: '', typed: 'A' });

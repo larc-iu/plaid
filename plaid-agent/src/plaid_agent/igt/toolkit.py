@@ -104,6 +104,9 @@ _MORPHEMES = {'type': 'array', 'items': {'type': 'object', 'properties': {
                'Left out, a "=" the word has there now is kept.'},
     'fields': {'type': 'object', 'additionalProperties': {'type': 'string'}}}, 'required': ['form']}}
 
+_REPLACE_TYPED = {'type': 'boolean', 'description': 'true only when the user asks to split or respell a word whose '
+                  'whole form a person gave. Such a word is refused otherwise.'}
+
 TOOLS = [
     _fn('project_overview',
         'The project: its annotation fields by scope (Word / Morpheme / Sentence), orthographies, lexicons, and the '
@@ -189,7 +192,7 @@ TOOLS = [
         'link_entry and unlink_entry, so its new morphemes can be glossed, retyped or linked in the same plan. '
         'One analysis on every occurrence of a word form, in one call: set_analysis_for_form.',
         {'document': _DOC, 'ref': {'type': 'string', 'description': 'The word, sN.wN.'},
-         'morphemes': _MORPHEMES},
+         'morphemes': _MORPHEMES, 'replace_typed': _REPLACE_TYPED},
         ['document', 'ref', 'morphemes']),
     _fn('analyze_sentence',
         'PLAN: segment and gloss sentences word by word. Each sentence is {ref, words}, words one "FORMS GLOSS" '
@@ -214,7 +217,8 @@ TOOLS = [
         '(e.g. make sN.wN.m2 an enclitic). type "" clears the type. A linked morpheme goes by its entry\'s type: '
         'set that with set_entry_field (field "morphType").',
         {'document': _DOC, 'ref': {'type': 'string', 'description': 'The morpheme, sN.wN.mN.'},
-         'form': {'type': 'string'}, 'type': {'type': 'string'}}, ['document', 'ref']),
+         'form': {'type': 'string'}, 'type': {'type': 'string'}, 'replace_typed': _REPLACE_TYPED},
+        ['document', 'ref']),
     _fn('set_orthography',
         'PLAN: set an orthography value (an alternative transcription tier, not the baseline) on words. Every '
         'word lacking one, from the baseline or another orthography, in one call: copy_to_orthography.',
@@ -485,7 +489,8 @@ TOOLS += [
          'morphemes': {'type': 'array', 'items': {'type': 'object', 'properties': {
              'form': {'type': 'string'}, 'type': {'type': 'string'},
              'fields': {'type': 'object', 'additionalProperties': {'type': 'string'}}}, 'required': ['form']}},
-         'document': _DOC, 'skip_analyzed': {'type': 'boolean'}}, ['form', 'morphemes']),
+         'document': _DOC, 'skip_analyzed': {'type': 'boolean'}, 'replace_typed': _REPLACE_TYPED},
+        ['form', 'morphemes']),
     _fn('merge_entries',
         'PLAN: fold one lexicon entry into another (links move to the kept entry, the other is deleted).',
         {'keep_form': {'type': 'string'}, 'remove_form': {'type': 'string'}, 'lexicon': {'type': 'string'},
@@ -1425,12 +1430,18 @@ def _worded_for(ws, t: Dict[str, Any]) -> Dict[str, Any]:
     (``core.tools.next_step``): retype_sentence's, a later turn a job does
     not have (REV-DF5-3), analyze_sentence's in a piece in sentences, whose
     items take its own columns alone (``lines.piece_tool``), and create_entry's, which in a job is said to be
-    never to correct an existing entry (:data:`JOB_NEW_ENTRY`)."""
+    never to correct an existing entry (:data:`JOB_NEW_ENTRY`). A job is not
+    offered ``replace_typed``, which only a person's asking allows
+    (``tools.asked_to_replace``)."""
     from ..core.tools import next_step
     from .lines import job_columns, piece_tool
     if t['function']['name'] == 'analyze_sentence' and job_columns(ws):
         # Its items take the piece's columns and no other.
         return piece_tool(t, job_columns(ws))
+    given = t['function'].get('parameters') or {}
+    if 'replace_typed' in (given.get('properties') or {}):
+        kept = {k: v for k, v in given['properties'].items() if k != 'replace_typed'}
+        t = {**t, 'function': {**t['function'], 'parameters': {**given, 'properties': kept}}}
     if t['function']['name'] == 'create_entry':
         said = t['function']['description'] + next_step(ws, '', JOB_NEW_ENTRY)
         return {**t, 'function': {**t['function'], 'description': said}}

@@ -119,3 +119,35 @@ def test_the_model_reads_the_baseline_and_the_morphemes_are_written_in_it(make):
     created = [c['kwargs']['metadata']['form'] for kind, c in service.client.calls
                if kind == 'tokens.create']
     assert created == ['iyor']
+
+
+@pytest.mark.parametrize('make', [_polygloss, _llm], ids=['polygloss', 'llm'])
+@pytest.mark.parametrize('overwrite', [False, True])
+def test_a_word_a_person_typed_whole_is_not_split(make, overwrite):
+    """Luke's ruling, 2026-12-23: the model splits "geliyor", and a person had
+    typed it whole. An unverified gloss a machine put on it makes no
+    difference. The run's Overwrite, which the person ticks, still replaces."""
+    machine = {'prov': 'inferred', 'provSource': 'service:old'}
+    doc = _document()
+    morph = doc['text_layers'][0]['token_layers'][2]
+    morph['tokens'][0]['metadata'] = {'form': 'ev'}
+    morph['tokens'][1]['metadata'] = {'form': 'geliyor'}
+    morph['span_layers'][0]['spans'] = [{'id': 'g1', 'tokens': ['m1'], 'value': 'home', 'metadata': machine},
+                                        {'id': 'g2', 'tokens': ['m2'], 'value': 'comes', 'metadata': machine}]
+    service = make()
+    service.client = servicetest.FakeClient([doc], project={'id': 'p1', 'config': {}, 'vocabs': []})
+    helper = servicetest.run(service, {**REQUEST, 'overwrite': overwrite})
+    assert helper.errors == []
+    [result] = helper.results
+    writes = [kind for kind, _ in service.client.calls if kind.startswith(('tokens.', 'spans.'))]
+    [prompt] = service.model.prompts
+    if overwrite:
+        assert result['words_written'] == 2 and 'tokens.create' in writes and 'one piece' not in prompt
+        return
+    assert (result['words_written'], result['words_replaced'], result['skipped']['protected']) == (1, 1, 1)
+    # "ev" is glossed again on the person's morpheme, "geliyor" keeps what it had.
+    assert writes == ['spans.delete', 'spans.create']
+    [made] = [c for kind, c in service.client.calls if kind == 'spans.create']
+    assert made['args'][:3] == ('glossL', ['m1'], 'house')
+    if make is _llm:
+        assert 'Keep in one piece, as GLOSS(word): ev (word 1), geliyor (word 2)\nGlosses:' in prompt

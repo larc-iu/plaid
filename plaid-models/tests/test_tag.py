@@ -5,6 +5,7 @@ baseline, the pass, the status, the report, and a served model's writes
 into empty units only."""
 
 import copy
+import os
 
 import pytest
 from plaid_client import testing as servicetest
@@ -23,7 +24,12 @@ from plaid_models.serve import ChannelService, Host
 from plaid_models.tasks import GLOSS, TAG, TASKS, project_units
 from plaid_models.trainer import Trainer
 
-pytest.importorskip('pycrfsuite')
+# The gate installs python-crfsuite and sets PLAID_MODELS_REQUIRE_LIVE, so a
+# missing package fails there, where a skip would drop this whole file unseen.
+if os.environ.get('PLAID_MODELS_REQUIRE_LIVE'):
+    import pycrfsuite  # noqa: F401
+else:
+    pytest.importorskip('pycrfsuite')
 
 POS = 'sl-pos'
 #: A small language: each word's part of speech, ``None`` for a word with none.

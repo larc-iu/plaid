@@ -3,17 +3,18 @@ delegated token may not write (`BaseAssistantService.page_wrote`): the
 preflight that lets the page write, the mark it leaves on the plan, and how
 such a plan is settled once its changes read as planned."""
 
+import json
 import traceback
 from datetime import timedelta
 from typing import Any, Dict, Optional
 
 from plaid_client.service import requester_message
 
-from .conversation import find_plan, now_iso, plan_settling
+from .conversation import REFUSED_MAX, find_plan, now_iso, plan_settling
 from .ops import parse_time
 from .conversation import WROTE
 from .approval import decided_refusal
-from .outcome import approval_mode, recorded_as
+from .outcome import _sentence, approval_mode, recorded_as
 
 
 class PageWrites:
@@ -107,8 +108,14 @@ class PageWrites:
     def _op_unmark(self, ctx) -> None:
         """The page's write after a ready preflight failed: the mark comes
         off, unless the settings read as planned after all (then a discard
-        still records the plan applied). Answers done either way."""
+        still records the plan applied). With a ``reason``, the page found
+        what the plan changes changed since it was made, so the plan is
+        settled as out of date, as an approval settles one (`out_of_date`).
+        ``reason_message`` is the reason as the page's message (its English
+        text and values), kept for the card to show in the reader's language.
+        Answers done either way."""
         plan_id = ctx.data.get('plan_id')
+        reason = str(ctx.data.get('reason') or '').strip()[:REFUSED_MAX]
         with ctx.lock:
             conv, meta = self._prepare(ctx)
             if conv is None:
@@ -118,6 +125,14 @@ class PageWrites:
             if (item is not None and item.get('status') is None and (item.get('plan') or {}).get(PAGE_WRITING)
                     and not self._page_wrote(ctx, item)):
                 self._set_mark(ctx, plan_id, None)
+                if reason:
+                    said = _sentence(reason)
+                    shown = ctx.data.get('reason_message')
+                    kept = {'reason_message': shown} if (
+                        isinstance(shown, dict) and len(json.dumps(shown)) <= REFUSED_MAX) else {}
+                    self._write(ctx.store, ctx.conv_id,
+                                plan_settling(plan_id, 'stale', f'(note) The plan was not applied: {said} '
+                                                                'Nothing was written.', reason=said, **kept), None)
             self._done(ctx, ctx.store.meta(ctx.conv_id) or meta)
 
     def _reviewed_now(self, ctx, item) -> bool:

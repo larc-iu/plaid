@@ -189,7 +189,8 @@ def test_a_type_change_never_makes_a_persons_morpheme_machine_work(mode, contrib
 def test_a_form_and_a_type_in_one_plan_leave_a_whole_stamp(mode, contributor, stored):
     from plaid_client.metadata_ops import apply_metadata_ops
     w = fake_ws(FakeClient(documents={'d1': _one_morpheme(stored)}))
-    out = call_tool(w, 'set_morpheme', {'document': 'd1', 'ref': 's1.w1.m1', 'form': 'Ali-de', 'type': 'root'})
+    out = call_tool(w, 'set_morpheme', {'document': 'd1', 'ref': 's1.w1.m1', 'form': 'Ali-de', 'type': 'root',
+                                       'replace_typed': True})
     assert 'Planned' in out, out
     w.client.calls.clear()
     execute_plan(w.client, w.ops, source=SOURCE, label='l', project=w.project, stamp_mode=mode,

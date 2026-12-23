@@ -38,7 +38,8 @@ from .fit import collation_key, fits, nfc, spelled
 from .lexicon import _create_entry
 from .project import IgtDoc, IgtProject
 from .retyped import numbered_otherwise, renumbering, run_listed_otherwise
-from .tools import ANALYSIS_OF, FITTED_TO, NEW_ENTRY, confirm_hint, entries_note, held_chain, parse_analysis, surface_misfit, t_link_entry, word_analysis_op
+from .targets import typed_whole
+from .tools import ANALYSIS_OF, FITTED_TO, NEW_ENTRY, confirm_hint, entries_note, held_chain, parse_analysis, refuse_split_of_typed, surface_misfit, t_link_entry, word_analysis_op
 from .vocab import ROLE_GLOSS
 from .workspace import Workspace
 
@@ -80,8 +81,8 @@ An ambiguous one is never created for.
 Checks. An item of punctuation alone is left out. Then the items must be as many as the ref's words, \
 and item n is word n's: another number stages nothing of the sentence, and the answer shows the words \
 beside the items. A word whose forms and gloss differ in morphemes, hold an empty one, or are over \
-twice the word's length plus 3, is listed and not staged: the other words are. Forms that differ from \
-the word otherwise are staged with a note. A word given the morphemes it holds, as many, of the same \
+twice the word's length plus 3, is listed and not staged: the other words are. So is a split of a word \
+whose whole form a person gave. Forms that differ from the word otherwise are staged with a note. A word given the morphemes it holds, as many, of the same \
 forms and joints, keeps them: only values that differ and links of unlinked morphemes are staged. Up \
 to 20 sentences a call, each on its own.'''
 
@@ -435,6 +436,9 @@ def _check(ws: Workspace, label: str, words, items: List[str], columns):
     bad: Dict[int, tuple] = {}
     for j, w in enumerate(words):
         morphs, wrong = _parse_item(items[j], names, w, cfg)
+        typed = refuse_split_of_typed(ws, typed_whole(w), [f for f, _d, _c in morphs]) if morphs else None
+        if typed:
+            morphs, wrong = None, [typed]
         if wrong:
             bad[j] = (items[j], wrong)
         parsed.append(morphs)

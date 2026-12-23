@@ -230,6 +230,33 @@ describe('bulkReplaceAnalyses', () => {
     expect(confirms[1].args).toEqual(confirms[0].args);
   });
 
+  it('names the words of each batch stored before one is refused', async () => {
+    const client = clientFor({ reloadDoc: strippedRaw() });
+    const batched = client.batched.bind(client);
+    let n = 0;
+    client.batched = async (fn) => {
+      if (n++ === 1) throw Object.assign(new Error('changed'), { status: 409 });
+      return batched(fn);
+    };
+    // Long enough that each word is a batch of its own.
+    const long = {
+      word: { vocabItemId: null, fields: {} },
+      morphemes: Array.from({ length: 500 }, (_, i) => ({
+        form: `k${i}`,
+        morphType: null,
+        vocabItemId: null,
+        fields: { Gloss: 'x' },
+      })),
+    };
+    const landed = [];
+    const out = await docFor(analyzedRaw(), client).bulkReplaceAnalyses(
+      ['w-1', 'w-2'].map((id) => ({ wordTokenId: id, analysis: long })),
+      { onLanded: (ids) => landed.push(...ids) },
+    );
+    expect(out).toBe(false);
+    expect(landed).toEqual(['w-1']);
+  });
+
   it('skips words that already carry exactly the target analysis', async () => {
     const client = clientFor();
     const doc = docFor(analyzedRaw(), client);

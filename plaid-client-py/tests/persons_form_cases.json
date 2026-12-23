@@ -1,0 +1,13 @@
+[
+  { "name": "typed whole, given a split", "surface": "dogs", "metadata": { "form": "dogs" }, "pieces": ["dog", "s"], "form": "dogs", "fits": false },
+  { "name": "typed whole, given the same word", "surface": "dogs", "metadata": { "form": "dogs" }, "pieces": ["dogs"], "form": "dogs", "fits": true },
+  { "name": "typed whole, given another spelling", "surface": "dogs", "metadata": { "form": "dogs" }, "pieces": ["dog"], "form": "dogs", "fits": false },
+  { "name": "typed whole with a capital, given small letters", "surface": "Dogs", "metadata": { "form": "Dogs" }, "pieces": ["dogs"], "form": "Dogs", "fits": true },
+  { "name": "a dotted capital I is a small i", "surface": "İyi", "metadata": { "form": "İyi" }, "pieces": ["iyi"], "form": "İyi", "fits": true },
+  { "name": "an accent as a separate mark is the same letter", "surface": "café", "metadata": { "form": "café" }, "pieces": ["cafe\u0301"], "form": "café", "fits": true },
+  { "name": "a contributor's form", "surface": "dogs", "metadata": { "form": "dogs", "prov": "contributed", "provSource": "user:c@x.org" }, "pieces": ["dog", "s"], "form": "dogs", "fits": false },
+  { "name": "a machine's form a person accepted", "surface": "dogs", "metadata": { "form": "dogs", "prov": "inferred", "provSource": "service:x", "provConfirmed": true }, "pieces": ["dog", "s"], "form": "dogs", "fits": false },
+  { "name": "a machine's form nobody accepted", "surface": "dogs", "metadata": { "form": "dogs", "prov": "inferred", "provSource": "service:x" }, "pieces": ["dog", "s"], "form": null, "fits": true },
+  { "name": "no form stored", "surface": "dogs", "metadata": {}, "pieces": ["dog", "s"], "form": null, "fits": true },
+  { "name": "an emptied form", "surface": "dogs", "metadata": { "form": "" }, "pieces": ["dog", "s"], "form": null, "fits": true }
+]

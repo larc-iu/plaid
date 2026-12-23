@@ -136,6 +136,53 @@ test('a lost gloss shows the stored value and yours under it, and Enter keeps yo
   }
 });
 
+// Luke, 2026-12-23: text typed on in the cell while its first save is out is a
+// conflict on leaving when that save lost to someone else's value, as text
+// typed with no save out is, and is not stored over it.
+test('a gloss typed on while its save was lost shows the stored value, and yours under it', async ({
+  browser,
+}) => {
+  const A = await openTab(browser);
+  const B = await openTab(browser);
+  try {
+    const before = await glossOf(morphs[1]);
+    const cell = glossCell(B.page, morphs[1]);
+    const release = B.hold();
+    await cell.click();
+    await B.page.keyboard.press('Control+a');
+    await B.page.keyboard.type('mi');
+    await B.page.keyboard.press('Tab');
+    await cell.click();
+    await B.page.keyboard.press('End');
+    await B.page.keyboard.type('ne');
+    await expect(cell).toHaveValue('mine');
+    expect(await glossOf(morphs[1])).toBe(before);
+    await glossCell(A.page, morphs[1]).click();
+    await A.page.keyboard.press('Control+a');
+    await A.page.keyboard.type('theirs');
+    await A.page.keyboard.press('Tab');
+    await expect.poll(() => glossOf(morphs[1])).toBe('theirs');
+    release();
+    await settled(B.page);
+    await expect(cell).toHaveValue('mine');
+    const writes = B.writes;
+    await B.page.keyboard.press('Tab');
+    await expect(cell).toHaveValue('theirs');
+    await expect(B.page.locator('.igt-field-conflict')).toHaveText(
+      'Yours: mine · Enter to keep yours',
+    );
+    await B.page.waitForTimeout(500);
+    expect(B.writes).toBe(writes);
+    expect(await glossOf(morphs[1])).toBe('theirs');
+    await cell.click();
+    await B.page.keyboard.press('Enter');
+    await expect.poll(() => glossOf(morphs[1])).toBe('mine');
+  } finally {
+    await A.ctx.close();
+    await B.ctx.close();
+  }
+});
+
 test('Escape lets a lost gloss go, and the stored value stays', async ({ browser }) => {
   const A = await openTab(browser);
   const B = await openTab(browser);

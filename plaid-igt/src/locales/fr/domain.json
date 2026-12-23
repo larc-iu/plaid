@@ -185,6 +185,7 @@
   "The selected text lies outside the reach of this time range: a neighboring segment would fall out of time order. Adjust the time range or the neighboring segments.": "Le texte sélectionné dépasse les limites de cette plage de temps : un segment voisin sortirait de l’ordre temporel. Ajustez la plage de temps ou les segments voisins.",
   "The selected text overlaps an existing segment.": "Le texte sélectionné chevauche un segment existant.",
   "The short meaning shown under the form in the interlinear line.": "Le sens court affiché sous la forme dans la ligne interlinéaire.",
+  "The tagset settings this plan changes were changed since it was made.": "Les paramètres de jeux d’étiquettes que ce plan modifie ont changé depuis sa création.",
   "The tagset settings this plan changes were changed since it was made, so nothing was written. Ask the assistant to plan it again.": "Les paramètres de jeux d’étiquettes que ce plan modifie ont changé depuis sa création, rien n’a donc été écrit. Demandez à l’assistant de le planifier de nouveau.",
   "The text is saved. Its sentences were not made.": "Le texte est enregistré. Ses phrases n’ont pas été créées.",
   "The text is saved. Its sentences were not split at line breaks.": "Le texte est enregistré. Ses phrases n’ont pas été coupées aux sauts de ligne.",

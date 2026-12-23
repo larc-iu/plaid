@@ -444,6 +444,23 @@ describe('what a step shows, round 13', () => {
     await view.unmount();
   });
 
+  // The record drops a long conversation's older steps and keeps their line.
+  it('says what a turn did whose steps are no longer kept, not that it took none', async () => {
+    const { rounds } = reader({ r9: { id: 'r9', n: 1, asked: 'hi', thinking: 'Weighing it.' } });
+    const item = {
+      kind: 'error',
+      text: 'The answer was too large.',
+      steps: [],
+      stepsSummary: 'read 3 sentences in 1 document · 4 steps',
+      replyRound: 'r9',
+      replyThought: true,
+    };
+    const view = await renderComponent(<Turn item={item} rounds={rounds} />);
+    expect(view.container.textContent).toContain('read 3 sentences in 1 document · 4 steps');
+    expect(view.container.textContent).not.toContain('No steps');
+    await view.unmount();
+  });
+
   it('shows the reasoning a stopped turn kept, above its line', async () => {
     const { rounds } = reader({ r9: { id: 'r9', n: 1, asked: 'hi', thinking: 'Weighing it.' } });
     const item = {

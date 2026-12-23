@@ -272,6 +272,37 @@ def test_a_failed_write_takes_the_mark_off_so_a_later_hand_write_leaves_it_disca
     assert _item(store)[0]['status'] == 'discarded'
 
 
+def test_a_plan_its_page_found_out_of_date_is_settled_so_and_the_model_is_told(proj):
+    ws, plan = _planned(proj)
+    store = _seed(proj, plan)
+    assert _ready(_ask(proj, plan, preflight=True))
+    said = 'The title was edited since this plan was made.'
+    shown = {'message': said, 'values': {}}
+    assert _ask(proj, plan, op='unmark', request_id='r10', reason=said,
+                reason_message=shown).done[0]['kind'] == 'done'
+    # Sent again (its answer was lost), it settles nothing twice.
+    assert _ask(proj, plan, op='unmark', request_id='r11', reason=said,
+                reason_message=shown).done[0]['kind'] == 'done'
+    conv, _ = store.load('c1')
+    item = conv['display'][1]
+    assert item['status'] == 'stale' and item['reason'] == said, item
+    # The page's message, which the card shows in the reader's language.
+    assert item['reason_message'] == shown
+    assert sum('was not applied' in str(m['content']) for m in conv['messages']) == 1
+    assert conv['messages'][-1] == {
+        'role': 'user', 'content': f'(note) The plan was not applied: {said} Nothing was written.'}
+
+
+def test_a_reason_settles_nothing_that_was_written_after_all(proj):
+    ws, plan = _planned(proj)
+    store = _seed(proj, plan)
+    assert _ready(_ask(proj, plan, preflight=True))
+    _page_write(proj, ws, plan)
+    assert _ask(proj, plan, op='unmark', request_id='r10', reason='It was edited.').done[0]['kind'] == 'done'
+    item, _ = _item(store)
+    assert item.get('status') is None and item['plan']['page_writing'], item
+
+
 def test_an_unmark_after_the_settings_read_as_planned_keeps_the_mark(proj):
     ws, plan = _planned(proj)
     store = _seed(proj, plan)

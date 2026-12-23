@@ -1,9 +1,11 @@
 name: Nightly Tests
 
 # Every night master moved: `bb test` (every unit suite in one job), the
-# fidelity round trips (`bb fidelity`), and, in a job of its own, the
+# fidelity round trips (`bb fidelity`), the LaTeX book's compile tests
+# (`bb latex-book`), and, in a job of its own, the
 # Playwright suites of igt, ud and umr, each on a private core with a fresh
-# database (`bb e2e`), and the converter's npm package installed and checked
+# database (`bb e2e`) and their smoke specs over the built apps
+# (`bb e2e-built`), and the converter's npm package installed and checked
 # on Windows and macOS. ci.yml runs the unit suites per push.
 # The fidelity round trips and e2e run only here. A release needs a green run
 # of this workflow on the tagged commit with its suites run, not skipped
@@ -95,8 +97,9 @@ jobs:
           pip install -e ./plaid-client-py
           pip install -e './plaid-agent[dev]'
           # plaid-umr's comparison service scores with the ancast package, and
-          # its tests run the real metric.
-          pip install ancast
+          # its tests run the real metric. plaid-models' tagger tests train a
+          # real CRF (python-crfsuite, its `crf` extra).
+          pip install ancast 'python-crfsuite>=0.9'
       # `bb test` is every suite: the Clojure core, all three SPAs, and the
       # Python assistant and services. Shared with ci.yml and local dev
       # (bb/pipeline.clj), so the gate can't drift. The assistant's suite boots
@@ -138,6 +141,13 @@ jobs:
           PLAID_VALIDATORS_REQUIRED: '1'
           PLAID_LATEX_REQUIRED: '1'
         run: bb fidelity
+      # The exported LaTeX book again, by the unit tests that compile it
+      # (its contents page, its links between examples and into the
+      # vocabulary). `bb test` above ran before the TeX install and skipped
+      # them. Under a minute.
+      - name: Compile the LaTeX book's unit tests
+        if: ${{ !cancelled() }}
+        run: bb latex-book
       # The converter's plan reader (plaid-convert) against a private core:
       # the same plans imported into core and read with no server, compared
       # by snapshot, warnings and every export. Nightly only, like the round trips above, since it
@@ -226,6 +236,16 @@ jobs:
           PLAID_PYTHON: python
           PLAID_E2E_DIR: ${{ runner.temp }}/e2e
         run: bb e2e
+      # Each app's smoke spec over the BUILT app, served by a core as the jar
+      # serves it, with the apps' Content Security Policy: a page error, a
+      # refused eval or a request to another host fails here, where the dev
+      # server above sends no policy. About four minutes.
+      - name: Run the smoke specs over the built apps
+        if: ${{ !cancelled() }}
+        env:
+          PLAID_PYTHON: python
+          PLAID_E2E_DIR: ${{ runner.temp }}/e2e
+        run: bb e2e-built
       # Each suite's core, Vite and Playwright logs and its failure output.
       - if: failure()
         uses: actions/upload-artifact@v7

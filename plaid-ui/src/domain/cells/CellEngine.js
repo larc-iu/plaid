@@ -89,8 +89,9 @@ export class CellEngine {
    *
    * A CellView: `{ focused(), typedSince(typed), takeUp({ typed, saved, pick }),
    * showStored(value, { conflict, left }), rebase(value), update() }`. `rebase`
-   * tells a cell typed into since its refused edit went out what is stored
-   * now, which is what the newer text is typed over.
+   * tells a cell typed into since its refused edit went out what the newer
+   * text is typed over: what was stored before that edit, so a value someone
+   * else stored meanwhile is a conflict when the cell is left (`lostOnLeave`).
    */
   constructor({
     read,
@@ -365,10 +366,11 @@ export class CellEngine {
     if (superseded) return { kind: 'superseded', typed, status };
     const view = this._viewOf(key);
     // Typed into again since this edit went out: that text is newer, and
-    // leaving the cell sends it, over what is stored now.
+    // leaving the cell sends it, unless someone else's value is stored now.
     const now = this._readNow(key);
     if (view?.typedSince?.(typed)) {
-      if (now !== undefined) view.rebase?.(same(now, typed) && !outcome.readBack ? base : now);
+      // Read again and holding the refused value: it is stored after all.
+      if (now !== undefined) view.rebase?.(same(now, typed) && outcome.readBack ? now : base);
       return { kind: 'typedSince', typed, status };
     }
     if (now === undefined) {
@@ -475,7 +477,8 @@ export class CellEngine {
    * another value is stored now that the cell has not shown: that value was
    * read in under the typing. `typed` lost to it, nothing is to be sent, and
    * true is answered. An edit of this cell still on its way is the cell's own
-   * change, and one that was refused has moved the base (`rebase`).
+   * change, and text typed over one that was refused is typed over what was
+   * stored before it (`rebase`).
    */
   lostOnLeave(key, typed, base) {
     if (this.sendingNow(key)) return false;

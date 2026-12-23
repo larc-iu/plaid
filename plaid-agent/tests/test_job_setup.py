@@ -51,10 +51,10 @@ def _planned(client, setup, plans, monkeypatch):
     return job, use(monkeypatch, Model(answer))
 
 
-def _client():
+def _client(raw=None):
     from job_fixtures import JobClient
     from test_job_fields import role_document
-    return JobClient({'d1': role_document()}, project=role_project())
+    return JobClient({'d1': raw or role_document()}, project=role_project())
 
 
 def _written(client):
@@ -566,7 +566,15 @@ def test_everything_a_job_writes_on_a_target_outside_its_setup_is_counted_under_
     rows sum to what was written outside the setup. Links and entries are
     not targets and are not counted."""
     from plaid_agent.igt import jobread
-    client = _client()
+    from test_job_fields import role_document
+    # The forms are a machine's: a job splits and respells no whole form a
+    # person gave (test_typed_whole.py).
+    raw = role_document()
+    for tk in raw['text_layers'][0]['token_layers']:
+        for t in tk.get('tokens') or []:
+            if (t.get('metadata') or {}).get('form'):
+                t['metadata'] = {**t['metadata'], 'prov': 'inferred', 'provSource': 'service:old'}
+    client = _client(raw)
     finished = _piece_also(monkeypatch, client, ROLE_ONLY, {'pieces': 'document', 'fills': [ROLE_NAME]}, [
         ('set_analysis', {'document': 'Story', 'ref': 's1.w1',
                           'morphemes': [{'form': 'k', 'fields': {'Morph Gloss': 'NEW1'}},

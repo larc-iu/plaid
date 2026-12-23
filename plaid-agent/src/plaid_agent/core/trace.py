@@ -447,7 +447,10 @@ def sentences_read(steps: List[Dict[str, Any]]) -> int:
 
 
 def summarize_steps(steps: List[Dict[str, Any]]) -> str:
-    """The one line the trace collapses to."""
+    """The one line the trace collapses to, and '' for a turn that took no
+    step: the page says that in its own words."""
+    if not steps:
+        return ''
     total = plural(len(steps), 'step')
     # The changes the plan holds, not the calls that staged them: one graph
     # replacement is seven changes, and a refused call is none. The step line

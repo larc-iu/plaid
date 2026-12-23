@@ -28,7 +28,7 @@ reached all ask this module.
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Optional, Tuple
 
-from plaid_client.workflows.igt.derive import word_state as _stored_word_state
+from plaid_client.workflows.igt.derive import persons_form, word_state as _stored_word_state
 
 from .project import SCOPES, Field, IgtProject, Morpheme, Sentence, Word
 
@@ -90,6 +90,14 @@ def word_state(w: Word) -> str:
         'morph_spans': {m.id: [(n, {'metadata': sp.metadata}) for n, sp in m.fields.items()] for m in morphs},
         'morph_links': {m.id: [{'metadata': m.link.metadata}] for m in morphs if m.link is not None},
     })
+
+
+def typed_whole(w: Word) -> Optional[str]:
+    """``plaid_client.workflows.igt.derive.typed_whole`` of a parsed word: the
+    form a person gave the word as its one morpheme, or None. Work of a
+    person's that :func:`word_state` does not tell."""
+    morphs = [m for m in w.morphemes if not m.virtual]
+    return persons_form(morphs[0].metadata) if len(morphs) == 1 else None
 
 
 def _target(project: IgtProject, f: Field) -> Target:
@@ -542,7 +550,7 @@ def people_count(sentences: Iterable[Sentence], t: Target) -> int:
     verified (its provenance not a machine's: a person's, a contributor's or
     confirmed), what a job that changes it makes an unverified machine value
     (RPF-A2, the owner's R1): a word segmented by people (``word_state``
-    protected) for segmentation, a field's value by its span's provenance.
+    protected, or :func:`typed_whole`) for segmentation, a field's value by its span's provenance.
     An orthography's values carry no provenance of their own: none."""
     from plaid_client.provenance import prov_state
 
@@ -556,7 +564,7 @@ def people_count(sentences: Iterable[Sentence], t: Target) -> int:
             continue
         for w in s.words:
             if t.segments:
-                n += word_state(w) == 'protected'
+                n += word_state(w) == 'protected' or typed_whole(w) is not None
             elif t.orthography is not None:
                 continue
             elif t.scope == 'Morpheme':

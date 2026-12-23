@@ -18,7 +18,9 @@
 import { humanizeError, isUnknownOutcome, statusOf } from '@ui/lib/errors.js';
 import { notifyError } from '@ui/lib/notify.js';
 import { WriteQueue } from '@ui/domain/WriteQueue.js';
-import { t } from '@ui/lib/i18n.js';
+import { msg, t } from '@ui/lib/i18n.js';
+import { outOfDate } from '@/domain/planRefusal';
+import { message } from '../../../../../plaid-convert/src/messages.js';
 import { addFile, newNote, removeFile } from './noteModel.js';
 import { notesStore } from './notesStore.js';
 
@@ -217,9 +219,9 @@ export class NoteBook {
         if (!next) {
           from = this.note(id) ?? (create ? { ...newNote(), id } : null);
           const problem = this.problemOf(id);
-          const reason = from ? null : t('The note no longer exists.');
+          const reason = from ? null : message(msg('The note no longer exists.'));
           if (problem) failure = new Error(problem.message);
-          else if (reason) failure = new Error(t('{reason} Nothing was written.', { reason }));
+          else if (reason) failure = outOfDate(reason);
           else next = attempt(from);
         }
         if (!next || next === from) return;

@@ -11,9 +11,13 @@
     - Exercise EVERY one of the known operation types at least once through
       the REST surface.
     - Mechanically prove coverage: `SELECT DISTINCT op_type FROM operations`
-      must equal the known set (any miss is named; any NEW op type the source
-      grows without updating this test also fails — a deliberate guard that
-      forces the author to consider history replay for new ops).
+      must equal the known set (any miss is named).
+    - Fail on an operation type the source has and this file does not name
+      (`every-operation-type-in-the-source-is-accounted-for`), so whoever
+      adds one looks at its history replay. The scan reads types written
+      out. The ones put together from parts (the metadata verbs, a layer's
+      update, shift and delete, the project roles) are in `known-op-types`
+      by hand.
     - Prove the tailer never stalled and drained fully.
     - Prove OLTP == history (`?as-of=`) deep-read for the richly-populated
       survivor document — one reconciliation that validates the cumulative
@@ -25,12 +29,11 @@
   asserted at INTERMEDIATE timestamps. End-state parity has a blind spot —
   a wrong replay that a later op overwrites still reconciles at the end — so
   the depth scenarios time-travel to the instant right after each risky
-  mutation, where an overwritten bug is still visible.
-
-  Regenerate `known-op-types` after adding an operation:
-    grep -rhoE \":type :[a-z-]+/[a-z-]+\" src/main/plaid/sql/*.clj | sort -u"
+  mutation, where an overwritten bug is still visible."
   (:require [clojure.data.json :as json]
+            [clojure.java.io :as io]
             [clojure.set :as set]
+            [clojure.string :as str]
             [clojure.test :refer :all]
             [clojure.walk :as walk]
             [next.jdbc :as jdbc]
@@ -158,7 +161,7 @@
 ;; ============================================================
 
 (def ^:private known-op-types
-  #{"document/create" "document/delete" "document/delete-metadata"
+  #{"document/copy" "document/create" "document/delete" "document/delete-metadata"
     "document/patch-metadata" "document/restore" "document/set-metadata"
     "document/update"
     "guideline/create" "guideline/delete" "guideline/update"
@@ -169,13 +172,15 @@
     "project/add-writer" "project/create" "project/delete"
     "project/remove-maintainer" "project/remove-reader" "project/remove-vocab"
     "project/remove-writer" "project/update"
-    "relation/bulk-create" "relation/bulk-delete" "relation/create"
+    "relation/bulk-create" "relation/bulk-delete" "relation/bulk-update"
+    "relation/create"
     "relation/delete" "relation/delete-metadata" "relation/patch-metadata"
     "relation/set-metadata"
     "relation/update-attributes" "relation/update-endpoint"
     "relation-layer/create" "relation-layer/delete" "relation-layer/shift"
     "relation-layer/update"
-    "span/bulk-create" "span/bulk-delete" "span/create" "span/delete"
+    "span/bulk-create" "span/bulk-delete" "span/bulk-update" "span/create"
+    "span/delete"
     "span/delete-metadata" "span/patch-metadata"
     "span/set-metadata"
     "span/update-attributes" "span/update-tokens"
@@ -184,7 +189,8 @@
     "text/set-metadata"
     "text/update-body"
     "text-layer/create" "text-layer/delete" "text-layer/shift" "text-layer/update"
-    "token/bulk-create" "token/bulk-delete" "token/create" "token/delete"
+    "token/bulk-create" "token/bulk-delete" "token/bulk-update" "token/create"
+    "token/delete"
     "token/delete-metadata" "token/merge" "token/patch-metadata"
     "token/set-metadata"
     "token/shift-boundary" "token/split" "token/update"
@@ -193,8 +199,10 @@
     "user/create" "user/deactivate" "user/reactivate" "user/update"
     "api-token/create" "api-token/revoke"
     "vocab/create" "vocab/delete" "vocab/home" "vocab/move" "vocab/unlink" "vocab/update"
+    "vocab-item/bulk-create" "vocab-item/bulk-delete" "vocab-item/bulk-merge"
     "vocab-item/create" "vocab-item/delete" "vocab-item/delete-metadata"
     "vocab-item/merge" "vocab-item/patch-metadata" "vocab-item/set-metadata"
+    "vocab-link/bulk-create" "vocab-link/bulk-delete"
     "vocab-link/create" "vocab-link/delete" "vocab-link/delete-metadata"
     "vocab-link/patch-metadata" "vocab-link/set-metadata"})
 
@@ -210,6 +218,44 @@
 ;; project; no route writes it.
 (def ^:private rest-unreachable-op-types
   #{"vocab/home"})
+
+;; Operation types the source has that this test does not run, each with why.
+(def ^:private exempt-op-types
+  {"audit-entry/undo"     "history/undo_test.clj: writes the rows of the operation it takes back"
+   "vocab-item/merge-into" "history/undo_test.clj and history/changes_test.clj"
+   "vocab-item/restore"   "history/vocab_history_test.clj reads vocabularies as of a time after it"
+   "invite/create"        "no part of a document's or a project's as-of read"
+   "invite/redeem"        "no part of a document's or a project's as-of read"
+   "invite/revoke"        "no part of a document's or a project's as-of read"
+   "media/upload"         "bumps the document's version only (rest_api/v1/media_audit_test.clj)"
+   "media/delete"         "bumps the document's version only (rest_api/v1/media_audit_test.clj)"
+   "user/set-avatar"      "no part of a document's or a project's as-of read"
+   "user/delete-avatar"   "no part of a document's or a project's as-of read"
+   "user/logout"          "no part of a document's or a project's as-of read"})
+
+;; ex-info `:type`s written as an operation's is.
+(def ^:private error-types
+  #{"history/invalid-timestamp" "history/pruned" "plaid/migrations-not-run"})
+
+(defn- source-op-types
+  "Every `:type :x/y` and `:op-type :x/y` written in src/main, but for the
+  error types."
+  []
+  (->> (file-seq (io/file "src/main"))
+       (filter #(str/ends-with? (.getName ^java.io.File %) ".clj"))
+       (mapcat #(re-seq #":(?:op-)?type\s+:([a-z-]+/[a-z-]+)" (slurp %)))
+       (map second)
+       (remove error-types)
+       set))
+
+(deftest every-operation-type-in-the-source-is-accounted-for
+  (let [in-source (source-op-types)
+        exempt    (set (keys exempt-op-types))]
+    (is (contains? in-source "token/split") "the scan reads the source")
+    (is (empty? (set/difference in-source known-op-types exempt))
+        "the source has an operation type this file does not know: confirm its history replay, then run it in the test below, or exempt it with a reason")
+    (is (empty? (set/difference exempt in-source))
+        "an exempt operation type is gone from the source: take it off the list")))
 
 (def ^:private expected-op-types
   (set/difference known-op-types rest-unreachable-op-types))
@@ -387,7 +433,9 @@
                                               [{:token-layer-id tklB :text text-id :begin 0 :end 3}
                                                {:token-layer-id tklB :text text-id :begin 3 :end 6}])
                           :body :ids)                                        ; token/bulk-create
+            _ (assert-ok (bulk-update-tokens admin-request [{:id (first bulk-toks) :metadata [{:op "set" :path ["b"] :value "1"}]}])) ; token/bulk-update
             _ (assert-status 204 (bulk-delete-tokens admin-request bulk-toks)) ; token/bulk-delete
+            _ (assert-ok (bulk-update-tokens admin-request [{:id t4 :metadata [{:op "set" :path ["b"] :value "2"}]}])) ; (one that survives)
             tok-throw (-> (create-token admin-request tklB text-id 7 9) :body :id)
             _ (assert-no-content (delete-token admin-request tok-throw))     ; token/delete
 
@@ -405,6 +453,7 @@
                                               [{:span-layer-id slA :tokens [t5] :value "B1"}])
                            :body :ids)                                       ; span/bulk-create
             _ (assert-status 204 (bulk-delete-spans admin-request bulk-spans)) ; span/bulk-delete
+            _ (assert-ok (bulk-update-spans admin-request [{:id s2 :value "PLACE-2"}])) ; span/bulk-update
             span-throw (-> (create-span admin-request slA [t6] "THROW") :body :id)
             _ (assert-status 204 (delete-span admin-request span-throw))     ; span/delete
 
@@ -422,6 +471,7 @@
                                                  [{:relation-layer-id rlA :source s1 :target s2 :value "BR"}])
                           :body :ids)                                        ; relation/bulk-create
             _ (assert-status 204 (bulk-delete-relations admin-request bulk-rels)) ; relation/bulk-delete
+            _ (assert-ok (bulk-update-relations admin-request [{:id r1 :value "governs-2"}])) ; relation/bulk-update
             _ (assert-status 204 (delete-relation admin-request r2))         ; relation/delete
 
             ;; ---- layer constraints ----
@@ -457,6 +507,16 @@
             _ (assert-ok (update-vocab-link-metadata admin-request vl-throw {"a" "b"}))
             _ (assert-ok (delete-vocab-link-metadata admin-request vl-throw)) ; vocab-link/delete-metadata
             _ (assert-status 204 (delete-vocab-link admin-request vl-throw)) ; vocab-link/delete
+            bulk-vis (-> (bulk-create-vocab-items admin-request [{:vocab-layer-id vS :form "uno"}
+                                                                 {:vocab-layer-id vS :form "dos"}
+                                                                 {:vocab-layer-id vS :form "tres"}])
+                         :body :ids)                                         ; vocab-item/bulk-create
+            _ (assert-ok (bulk-update-vocab-items admin-request [{:id (first bulk-vis) :form "eins"}])) ; vocab-item/bulk-merge
+            _ (assert-status 204 (bulk-delete-vocab-items admin-request [(last bulk-vis)])) ; vocab-item/bulk-delete
+            bulk-vls (-> (bulk-create-vocab-links admin-request [{:vocab-item (first bulk-vis) :tokens [t3]}
+                                                                 {:vocab-item (second bulk-vis) :tokens [t4]}])
+                         :body :ids)                                         ; vocab-link/bulk-create
+            _ (assert-status 204 (bulk-delete-vocab-links admin-request [(second bulk-vls)])) ; vocab-link/bulk-delete
 
             ;; throwaway vocab, at home in another project, to exercise
             ;; project/add-vocab (a borrow), project/remove-vocab, vocab/move
@@ -490,6 +550,10 @@
                                    {:method :post
                                     :path (str "/api/v1/documents/" doc "/restore?as-of="
                                                (latest-op-ts))}))          ; document/restore
+            doc-copy (created-id (api-call admin-request
+                                           {:method :post
+                                            :path (str "/api/v1/documents/" doc "/copy")
+                                            :body {:name "FC-Doc-Copy"}}))   ; document/copy
 
             ts (latest-op-ts)
             _ (drain!)]
@@ -506,8 +570,8 @@
             (is (empty? missing)
                 (str "operation types expected but NOT exercised by this test: " missing))
             (is (empty? unexpected)
-                (str "operation types exercised but NOT in known-op-types — source grew a new "
-                     "op type; confirm history replay handles it, then add it here: " unexpected))))
+                (str "operation types exercised but NOT in known-op-types: confirm history "
+                     "replay handles them, then add them there: " unexpected))))
 
         (testing "every emitted audit shape is a known (table, change_type) pair"
           (doseq [[table change] (distinct-audit-shapes)]
@@ -517,13 +581,14 @@
                 (str "audit row has an unknown change_type — extend the fold/known sets deliberately: " change))))
 
         (testing "OLTP == history deep-read for the fully-populated survivor doc"
-          (let [oltp (-> (api-call admin-request
-                                   {:method :get
-                                    :path (str "/api/v1/documents/" doc "?include-body=true")})
-                         :body normalize-for-compare)
-                history (-> (get-doc-as-of doc ts true) :body normalize-for-compare)]
-            (is (= oltp history)
-                "survivor document reconstructs identically through history after every op type fired")))
+          (doseq [[what id] [["survivor document" doc] ["copy of it" doc-copy]]]
+            (let [oltp (-> (api-call admin-request
+                                     {:method :get
+                                      :path (str "/api/v1/documents/" id "?include-body=true")})
+                           :body normalize-for-compare)
+                  history (-> (get-doc-as-of id ts true) :body normalize-for-compare)]
+              (is (= oltp history)
+                  (str what " reconstructs identically through history after every op type fired")))))
 
         (testing "deleted throwaway doc is absent from both OLTP and history at latest ts"
           (is (= 404 (:status (api-call admin-request

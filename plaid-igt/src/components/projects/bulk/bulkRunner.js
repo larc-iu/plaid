@@ -877,10 +877,11 @@ const asPreviewed = (doc, r) => {
 // a run over unanalyzed words has nothing to strip and so no versioned write
 // before it reads the document itself). Its occurrences whose analysis is no
 // longer the one the preview showed are skipped, and the rest re-analyzed at
-// the version just read. A document refused again is skipped whole. A
-// document whose mutation fails otherwise stops the run (its error has
-// already been surfaced through doc.onError). Earlier documents keep their
-// changes, and the count reports how far it got. Returns { changed, skipped,
+// the version just read. A document refused again has the rest of them
+// skipped. A document whose mutation fails otherwise stops the run (its error
+// has already been surfaced through doc.onError). What was written before a
+// refusal or a failure stays, earlier in the document too, and is counted as
+// changed. Returns { changed, skipped,
 // failedDoc }.
 export async function applyReanalyze(
   client,
@@ -908,9 +909,15 @@ export async function applyReanalyze(
         }
         onError?.(msg, err, ...rest);
       };
+      // The words written here, whatever comes after them.
+      const landed = new Set();
+      const onLanded = (ids) => ids.forEach((id) => landed.add(id));
       const replace = (targets) =>
         atVersion(client, docId, doc.raw?.version, () =>
-          doc.bulkReplaceAnalyses(targets.map((r) => ({ wordTokenId: r.id, analysis }))),
+          doc.bulkReplaceAnalyses(
+            targets.map((r) => ({ wordTokenId: r.id, analysis })),
+            { onLanded },
+          ),
         );
       // A read that failed after an earlier document landed stops the run and
       // says so. With nothing written, its error is thrown.
@@ -945,20 +952,21 @@ export async function applyReanalyze(
         n = await replace(targets);
       }
       if (n === false && refused) {
-        targets = docRows.filter((r) => asPreviewed(doc, r));
-        skipped += docRows.length - targets.length;
+        const left = docRows.filter((r) => !landed.has(r.id));
+        targets = left.filter((r) => asPreviewed(doc, r));
+        skipped += left.length - targets.length;
         refused = false;
         n = targets.length ? await replace(targets) : 0;
         if (n === false && refused) {
-          skipped += targets.length;
-          continue;
+          skipped += targets.filter((r) => !landed.has(r.id)).length;
+          n = 0;
         }
       }
+      changed += landed.size;
       if (n === false) {
         failedDoc = doc.document?.name || docId;
         break;
       }
-      changed += n;
     }
   });
   return { changed, skipped, failedDoc };

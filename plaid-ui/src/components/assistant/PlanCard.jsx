@@ -364,8 +364,8 @@ export const PlanCard = ({
         </button>
       )}
       {/* Where the buttons were, so it is read where Approve was pressed: a
-          fact in the card's own tone, not an alarm. The reason is the
-          service's sentence, as the record keeps it. */}
+          fact in the card's own tone, not an alarm. The reason is
+          `staleReason` (planChanges.js). */}
       {stale && (
         <div
           role="status"

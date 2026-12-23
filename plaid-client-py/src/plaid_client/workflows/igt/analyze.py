@@ -7,9 +7,9 @@ shares, so each service holds only its model loop::
     with begin_analysis(self.client, response_helper, request, fetch_percent=3) as run:
         if run is None or not run.choose_targets():
             return
-        plans, replaced = ...  # the model's analyses of run.targets
+        plans = ...  # the model's analyses of run.targets
         finish_analysis(self.client, response_helper, run, plans, service_id=self.service_id,
-                        label='PolyGloss analysis', stamp_detail=..., replaced=replaced)
+                        label='PolyGloss analysis', stamp_detail=...)
 
 :func:`begin_analysis` holds the document from the read the run plans from
 through the last write (Luke's ruling R15), and the result
@@ -25,8 +25,8 @@ from plaid_client.provenance import service_source
 from plaid_client.service import PhasedProgress, Refusal, held_run, HeldRun
 from plaid_client.workflows.requester import Requester, requester_of
 
-from .derive import derive, field_layer_id, select_targets
-from .write import analysis_result, write_analyses
+from .derive import derive, field_layer_id, select_targets, word_state
+from .write import analysis_result, writable_plans, write_analyses
 
 
 class AnalysisProgress(PhasedProgress):
@@ -161,18 +161,23 @@ def begin_analysis(client, response_helper, request: AnalysisRequest, *,
 
 
 def finish_analysis(client, response_helper, run: AnalysisRun, plans: Sequence[dict], *,
-                    service_id: str, label: str, stamp_detail: Dict[str, Any], replaced: int,
+                    service_id: str, label: str, stamp_detail: Dict[str, Any],
                     entry_types: Optional[Dict[str, str]] = None, **extra) -> None:
     """Write ``plans`` as one operation labelled ``"<label> (<n> words)"``
     with who asked, stamped as ``service_id``'s with ``stamp_detail``, and
     leave the result on the run. ``entry_types`` is as :func:`write_analyses`
-    takes it, required when a plan links. ``extra`` goes to :func:`analysis_result`
+    takes it, required when a plan links. A plan that would split or respell a
+    whole form a person gave is left out, counted with the words left alone
+    (:func:`~.write.writable_plans`). ``extra`` goes to :func:`analysis_result`
     (``failed``, ``not_asked``, a service's own counts). The writes cannot be
     stopped once begun: a stop halfway would leave words half analyzed."""
     progress = AnalysisProgress(response_helper)
     response_helper.progress(88, 'Writing analyses…')
     source = service_source(service_id)
     request = run.request
+    plans, left = writable_plans(plans, request.overwrite)
+    run.skipped['protected'] += left
+    replaced = sum(1 for p in plans if word_state(p['word']) != 'unanalyzed')
     with response_helper.critical():
         with client.operation(request.requester.label(f'{label} ({len(plans)} words)'),
                               kind='service-run', ref=source):
@@ -181,7 +186,8 @@ def finish_analysis(client, response_helper, run: AnalysisRun, plans: Sequence[d
                                f'Writing analyses ({done}/{total} batches)…')
 
             written = write_analyses(client, plans, run.gloss_layer_id, request.morph_layer_id,
-                                     source, stamp_detail, on_progress=wrote, entry_types=entry_types)
+                                     source, stamp_detail, on_progress=wrote, entry_types=entry_types,
+                                     overwrite=request.overwrite)
     run.held.result = analysis_result(request.document_id, len(run.sentences), len(run.targets), run.skipped,
                                       written=written, replaced=replaced,
                                       translation_missing=run.translation_missing, **extra)

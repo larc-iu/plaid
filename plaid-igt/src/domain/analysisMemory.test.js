@@ -11,7 +11,10 @@ import {
   computeAnalysisCopyProposals,
   matchSpellings,
   suggestedAnalysis,
+  analysisFor,
+  personsForm,
 } from './analysisMemory.js';
+import personsFormCases from '../../../plaid-client-py/tests/persons_form_cases.json';
 
 const MACHINE = { prov: 'inferred', provSource: 'rule:test' };
 const VERIFIED = { ...MACHINE, provConfirmed: true };
@@ -404,6 +407,18 @@ describe('a form the word stores of its own', () => {
     expect(gloss('mark')).toBe('sign');
     // Two against two.
     expect(gloss('mARK')).toBeUndefined();
+  });
+
+  // The rule every machine writer goes by: plaid_client's fits_typed is held to
+  // the same cases (tests/test_workflows_igt.py).
+  it.each(personsFormCases)('$name', ({ surface, metadata, pieces, form, fits }) => {
+    expect(personsForm(metadata)).toBe(form);
+    const token = word({
+      content: surface,
+      morphemes: [{ ...morph({ content: surface }), metadata }],
+    });
+    const analysis = { word: { fields: {} }, morphemes: pieces.map((p) => ({ form: p })) };
+    expect(analysisFor(token, analysis) != null).toBe(fits);
   });
 
   it('is a person’s unless its provenance is an unverified machine’s', () => {

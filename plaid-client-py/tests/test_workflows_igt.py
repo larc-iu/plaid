@@ -6,8 +6,12 @@ Run with::
     cd plaid-client-py && python -m pytest tests/ -q
 """
 
+import json
 import os
 import sys
+from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
@@ -17,6 +21,7 @@ from plaid_client.workflows.igt import (
     field_layer_id,
     ParsedWord, parse_interleaved, align_words, analysis_for, clitic_types,
     derive, word_state, select_targets, is_token_ignored, chunk_plans, write_analyses, virtual_morpheme,
+    fits_typed, persons_form, typed_whole,
     normalize_tagset, read_tagsets, tagset_for, vocab_tagset_for, governed_fields, mode_rule, value_lines,
 )
 
@@ -473,7 +478,7 @@ def _linked_clitic_metas(entry_types, analysis=None, keep=False):
     linked to item-c: each new morpheme's, and with ``keep`` the kept first
     one's after its patch."""
     from plaid_client.metadata_ops import apply_metadata_ops
-    m0 = ({'id': 'm0', 'metadata': {'form': 'abc'}} if keep
+    m0 = ({'id': 'm0', 'metadata': {'form': 'abc', **MACHINE}} if keep
           else virtual_morpheme({'id': 'w1', 'begin': 0, 'end': 3}))
     analysis = analysis or {**analysis_for('abc', ParsedWord('A(ab)=C(c)')), 'links': [None, 'item-c']}
     plan = {'word': {'text_id': 't1', 'surface': 'abc', 'morphs': [m0], 'morph_spans': {m0['id']: []},
@@ -639,7 +644,7 @@ def test_an_unanalyzed_words_stored_morpheme_is_patched_in_place_with_what_else_
     Outdated. It is patched in place, and slots 2..n are created beside it."""
     from plaid_client.metadata_ops import apply_metadata_ops
     record = {'record': 'r-17', 'source_kind': 'default full-word morpheme'}
-    m0 = {'id': 'm0', 'metadata': {'form': 'dogs', 'biloxi': record, 'provConfirmed': True}}
+    m0 = {'id': 'm0', 'metadata': {'biloxi': record, 'provConfirmed': True}}
     word = _word('dogs', [m0])  # a comment anchored on m0 lives as long as m0 does
     assert word_state(word) == 'unanalyzed'
     client = _rewrite(word, 'dog(dog)-PL(s)')
@@ -686,7 +691,7 @@ def test_a_kept_morpheme_takes_no_form_prob_outside_zero_to_one():
     stored there. It is cleared instead, as a new morpheme leaves it out."""
     from plaid_client.workflows.igt import ParsedWord as _P
     from plaid_client.metadata_ops import apply_metadata_ops
-    m0 = {'id': 'm0', 'metadata': {'form': 'dogs', 'provProb': 0.5}}
+    m0 = {'id': 'm0', 'metadata': {'form': 'dogs', **MACHINE, 'provProb': 0.5}}
     word = {**_word('dogs', [m0]), 'text_id': 't1', 'token': {'id': 'w1', 'begin': 0, 'end': 4}}
     for bad in (2, -0.1, 'x', True):
         analysis = {**analysis_for('dogs', _P('dog(dog)-PL(s)')), 'form_probs': [bad, bad]}
@@ -830,3 +835,91 @@ def test_a_reply_in_decomposed_characters_is_read_composed():
     # x-unicode-offsets-r3#2
     a = _analysis_of('caf\u00e9', 'cafe\u0301(cafe\u0301)')
     assert (a['segments'], a['glosses']) == (['caf\u00e9'], ['caf\u00e9'])
+
+
+# --- a whole form a person gave (Luke's ruling, 2026-12-23) --------------------
+
+PERSONS_FORM_CASES = json.loads((Path(__file__).parent / 'persons_form_cases.json').read_text(encoding='utf-8'))
+
+
+@pytest.mark.parametrize('case', PERSONS_FORM_CASES, ids=lambda c: c['name'])
+def test_the_rule_for_a_whole_form_a_person_gave_is_igts(case):
+    """plaid-igt's analysisMemory.test.js reads the same cases."""
+    own = typed_whole(_word(case['surface'], [{'id': 'm0', 'metadata': case['metadata']}]))
+    assert own == persons_form(case['metadata']) == case['form']
+    assert fits_typed(own, case['pieces']) is case['fits']
+
+
+def _typed(gloss=None, link=None, pos=None, **meta):
+    """"dogs" typed whole by a person, with what its morpheme holds."""
+    spans = [(layer, {'id': i, 'value': v, 'metadata': m}) for layer, i, v, m in
+             ([('glossL', 'g0', 'OLD', gloss)] if gloss is not None else [])
+             + ([('posL', 'p0', 'N', pos)] if pos is not None else [])]
+    links = [{'id': 'l0', 'vocab_item': {'id': 'old'}, 'metadata': link}] if link is not None else []
+    return _word('dogs', [{'id': 'm0', 'metadata': {'form': 'dogs', **meta}}],
+                 morph_spans={'m0': spans}, morph_links={'m0': links})
+
+
+def _write_typed(word, reply, links=None, **kw):
+    word = {**word, 'text_id': 't1', 'token': {'id': 'w1', 'begin': 0, 'end': 4}}
+    analysis = analysis_for('dogs', ParsedWord(reply))
+    client = testing.FakeClient([])
+    n = write_analyses(client, [{'word': word, 'analysis': {**analysis, **({'links': links} if links else {})}}],
+                       'glossL', 'morphL', 'service:x', {}, entry_types={}, **kw)
+    return n, [c for b in _batch_log(client) for c in b]
+
+
+def test_a_word_a_person_typed_whole_is_glossed_and_never_split():
+    """The person's morpheme is not touched: not split, not deleted, and its
+    form gets no machine mark, which would let the next run split it. That a
+    machine has glossed the word since makes no difference."""
+    for word, gone in ((_typed(), []),
+                       (_typed(gloss=MACHINE, link=MACHINE, pos=MACHINE),
+                        [('spans', 'delete', 'g0'), ('vocab_links', 'delete', 'l0')]),
+                       (_typed(prov='contributed', provSource='user:c'), []),
+                       (_typed(gloss=MACHINE, **VERIFIED), [('spans', 'delete', 'g0')])):
+        assert _write_typed(word, 'dog(dog)-PL(s)') == (0, [])
+        for reply in ('DOG(dogs)', 'DOG(Dogs)'):
+            n, log = _write_typed(word, reply, links=['item'])
+            assert n == 1 and not [c for c in log if c[0] == 'tokens']
+            assert [(c[0], c[1], c[2][0]) for c in log if c[1] == 'delete'] == gone
+            [gloss] = [c for c in log if c[:2] == ('spans', 'create')]
+            assert gloss[2][:3] == ('glossL', ['m0'], 'DOG') and gloss[2][3]['prov'] == 'inferred'
+            [link] = [c for c in log if c[:2] == ('vocab_links', 'create')]
+            assert link[2][:2] == ('item', ['m0'])
+
+
+def test_overwrite_splits_a_word_a_person_typed_whole():
+    n, log = _write_typed(_typed(), 'dog(dog)-PL(s)', overwrite=True)
+    assert n == 1 and [c[1] for c in log if c[0] == 'tokens' and c[1] != 'update'] == ['patch_metadata', 'create']
+
+
+def test_a_whole_form_a_machine_wrote_may_still_be_split():
+    n, log = _write_typed(_typed(**MACHINE), 'dog(dog)-PL(s)')
+    assert n == 1 and len([c for c in log if c[:2] == ('tokens', 'create')]) == 1
+
+
+def test_the_result_counts_a_split_not_written_as_a_word_left_alone():
+    from types import SimpleNamespace as NS
+    from plaid_client.workflows.igt.analyze import AnalysisRun, finish_analysis
+    from plaid_client.workflows.requester import Requester
+    client = testing.FakeClient([])
+
+    class Helper:
+        def progress(self, *a, **k):
+            pass
+
+        def critical(self):
+            import contextlib
+            return contextlib.nullcontext()
+    words = [{**w, 'text_id': 't1', 'token': {'id': f'w{i}', 'begin': 0, 'end': 4}}
+             for i, w in enumerate([_typed(), _typed(gloss=MACHINE), _typed(gloss=MACHINE, **MACHINE)])]
+    replies = ['dog(dog)-PL(s)', 'DOG(dogs)', 'dog(dog)-PL(s)']
+    run = AnalysisRun(request=NS(document_id='d', overwrite=False, morph_layer_id='morphL', requester=Requester(None, None)),
+                      held=NS(result=None), doc={}, sentences=[], gloss_layer_id='glossL', translation_missing=None,
+                      skipped={'protected': 2, 'precedent': 0, 'unaligned': 0})
+    finish_analysis(client, Helper(), run, [{'word': w, 'analysis': analysis_for('dogs', ParsedWord(r))}
+                                            for w, r in zip(words, replies)],
+                    service_id='x', label='X', stamp_detail={})
+    assert run.held.result['words_written'] == run.held.result['words_replaced'] == 2
+    assert run.held.result['skipped']['protected'] == 3

@@ -11,7 +11,13 @@
   Each run gets a directory of its own (under PLAID_E2E_DIR when set, else the
   system temp dir) holding the core's, Vite's and Playwright's logs and the
   Playwright output, kept afterwards. What it removes at the end is only what
-  it made in this run: the database directory and the Vite dependency cache."
+  it made in this run: the database directory and the Vite dependency cache.
+
+  `bb e2e-built` runs the smoke specs the same way over the BUILT apps: each
+  is built into the run's directory, which goes on the core's classpath, so
+  the core serves it as the jar does, with the apps' Content Security Policy,
+  and there is no Vite. A build that breaks where the dev server does not (a
+  library that evaluates code, a request to another host) fails there."
   (:require [babashka.fs :as fs]
             [babashka.http-client :as http]
             [babashka.process :as p]
@@ -108,6 +114,16 @@
               (Thread/sleep 1000)
               (recur (inc i))))))
 
+(defn- check-served!
+  "Fails unless the core answers `base` with the built page and its policy,
+  without which the specs would prove nothing about either."
+  [base]
+  (let [r (http/get base {:throw false :version :http1.1 :timeout 10000})]
+    (when-not (and (= 200 (:status r)) (str/includes? (str (:body r)) "<div id=\"root\""))
+      (throw (ex-info (str base " did not serve the built app (" (:status r) ")") {})))
+    (when-not (get-in r [:headers "content-security-policy"])
+      (throw (ex-info (str base " carries no Content-Security-Policy") {})))))
+
 (defn- stop! [proc]
   (when (and proc (p/alive? proc))
     (p/destroy-tree proc)
@@ -124,9 +140,17 @@
   []
   (try {"PLAID_AGENT_PYTHON" (pl/python-exe)} (catch Exception _ {})))
 
+(defn- build-app!
+  "The app built as the release builds it, into `dir`/<app>, where the core
+  looks for it on its classpath (plaid.server.middleware/bundled-spa-roots)."
+  [app dir]
+  (pl/step (str "Build plaid-" app))
+  (p/shell {:dir (str "plaid-" app)}
+           "npm" "run" "build" "--" "--outDir" (str (fs/path dir app)) "--emptyOutDir"))
+
 (defn- run-suite!
-  "One app's suite. Answers {:app :exit :dir}."
-  [app pw-args]
+  "One app's suite, over the built app with `built?`. Answers {:app :exit :dir}."
+  [app pw-args built?]
   (let [app-dir  (str "plaid-" app)
         run-dir  (str (fs/create-temp-dir (cond-> {:prefix (str "plaid-e2e-" app "-")}
                                             (run-root) (assoc :dir (run-root)))))
@@ -134,21 +158,31 @@
         cport    (free-port)
         vport    (free-port)
         core     (str "http://127.0.0.1:" cport)
+        spas     (fs/path run-dir "spas")
         ;; Vite is bound to 127.0.0.1 and probed there: `localhost` may resolve
         ;; to ::1 first on a runner, and bb's probe dials IPv4.
-        base     (str "http://127.0.0.1:" vport)
+        base     (if built? (str core "/" app "/") (str "http://127.0.0.1:" vport))
         cache    (str (fs/absolutize (fs/path app-dir "node_modules" (str ".vite-e2e-" (fs/file-name run-dir)))))
         cfg      (str (fs/path db-dir "config.toml"))
         log      (fn [n] (fs/file run-dir n))
         core-p   (atom nil)
         vite-p   (atom nil)]
-    (pl/step (str "e2e " app ": core on " cport ", Vite on " vport ", logs in " run-dir))
+    (pl/step (str "e2e " app ": core on " cport
+                  (if built? ", serving the built app" (str ", Vite on " vport))
+                  ", logs in " run-dir))
     (spit cfg (config-toml cport db-dir))
     (try
-      (reset! core-p (p/process ["clojure" "-J-Xmx4g"
-                                 "-J--add-opens=java.base/java.nio=ALL-UNNAMED"
-                                 "-J--enable-native-access=ALL-UNNAMED"
-                                 "-M" "-m" "plaid.server.main" "--config" cfg]
+      (when built? (build-app! app spas))
+      (reset! core-p (p/process (concat ["clojure" "-J-Xmx4g"
+                                         "-J--add-opens=java.base/java.nio=ALL-UNNAMED"
+                                         "-J--enable-native-access=ALL-UNNAMED"]
+                                        ;; Extra paths go first, so this build is
+                                        ;; served and not one `bb build` left in
+                                        ;; plaid-core/resources.
+                                        (when built?
+                                          ["-Sdeps" (pr-str {:aliases {:spas {:extra-paths [(str (fs/absolutize spas))]}}})])
+                                        [(if built? "-M:spas" "-M")
+                                         "-m" "plaid.server.main" "--config" cfg])
                                 {:dir "plaid-core"
                                  :extra-env {"PLAID_ADMIN_EMAIL" (:email admin)
                                              "PLAID_ADMIN_PASSWORD" (:password admin)}
@@ -161,14 +195,17 @@
                             "PLAYWRIGHT_BASE_URL" base}
                            (python-env))]
         (println "  core up, token minted")
-        (reset! vite-p (p/process ["node" "node_modules/vite/bin/vite.js"
-                                   "--config" "../plaid-ui/e2e/vite.e2e.config.js"
-                                   "--host" "127.0.0.1" "--port" (str vport) "--strictPort"]
-                                  {:dir app-dir
-                                   :extra-env (assoc env "PLAID_E2E_VITE_CACHE" cache)
-                                   :out (log "vite.log") :err :out}))
-        (wait-for-vite! base @vite-p)
-        (println "  Vite up, running Playwright")
+        (when-not built?
+          (reset! vite-p (p/process ["node" "node_modules/vite/bin/vite.js"
+                                     "--config" "../plaid-ui/e2e/vite.e2e.config.js"
+                                     "--host" "127.0.0.1" "--port" (str vport) "--strictPort"]
+                                    {:dir app-dir
+                                     :extra-env (assoc env "PLAID_E2E_VITE_CACHE" cache)
+                                     :out (log "vite.log") :err :out}))
+          (wait-for-vite! base @vite-p)
+          (println "  Vite up"))
+        (when built? (check-served! base))
+        (println "  running Playwright")
         (let [r (apply p/shell {:dir app-dir :continue true :extra-env env}
                        (concat ["node" "node_modules/@playwright/test/cli.js" "test"
                                 (str "--output=" (fs/path run-dir "playwright"))
@@ -183,18 +220,19 @@
         (stop! @vite-p)
         (stop! @core-p)
         (pl/rm-rf db-dir)
+        (pl/rm-rf (str spas))
         (pl/rm-rf cache)))))
 
-(defn run-e2e!
-  "Usage: bb e2e [igt|ud|umr ...] [-- <playwright args>]. With no app it runs
-  all three, one after another."
-  [args]
+(defn- run-apps!
+  "`args` as `bb e2e` takes them. `default-pw` is Playwright's arguments when
+  none are given."
+  [args {:keys [built? default-pw]}]
   (pl/ensure-repo-root!)
   (pl/ensure-node!)
   (when-not (fs/which "clojure")
     (pl/fail "clojure not found on PATH: each suite boots a plaid-core from source"))
   (let [[mine more] (split-with #(not= "--" %) args)
-        pw-args     (rest more)
+        pw-args     (or (seq (rest more)) default-pw)
         chosen      (if (seq mine) (vec mine) apps)]
     (doseq [a chosen]
       (when-not (some #{a} apps)
@@ -206,9 +244,22 @@
     ;; which resolves its imports from plaid-convert's own node_modules.
     (when-not (fs/exists? "plaid-convert/node_modules/intl-messageformat")
       (pl/fail "plaid-convert/node_modules is missing: install it first (`npm ci` there)"))
-    (let [results (mapv #(run-suite! % pw-args) chosen)]
+    (let [results (mapv #(run-suite! % pw-args built?) chosen)]
       (pl/step "e2e summary")
       (doseq [{:keys [app exit dir]} results]
         (println (str "  " (if (zero? exit) "✓" "✗") " " app "  (" dir ")")))
       (when (some (comp pos? :exit) results)
         (System/exit 1)))))
+
+(defn run-e2e!
+  "Usage: bb e2e [igt|ud|umr ...] [-- <playwright args>]. With no app it runs
+  all three, one after another."
+  [args]
+  (run-apps! args {:built? false}))
+
+(defn run-e2e-built!
+  "Usage: bb e2e-built [igt|ud|umr ...] [-- <playwright args>]. The smoke specs
+  over the built apps. Any spec can be named that goes to its pages by
+  `./#/...`, which a page under /<app>/ needs."
+  [args]
+  (run-apps! args {:built? true :default-pw ["e2e/smoke.spec.js"]}))

@@ -1156,7 +1156,7 @@ class CwompAnalyzer:
                     jobs.append((s, i, model.query(encode_piece(s['words'][i]['surface']), transcript, translation)))
             response_helper.progress(25, f'Analyzing {len(jobs)} words…')
             embs = model.encode_queries([q for _, _, q in jobs])
-            plans, replaced = [], 0
+            plans = []
             for n, ((s, i, _), emb) in enumerate(zip(jobs, embs)):
                 if n % 50 == 0:
                     progress.count(AnalyzeProgress.ANALYZE, n, len(jobs), f'Analyzing words ({n}/{len(jobs)})…')
@@ -1180,12 +1180,10 @@ class CwompAnalyzer:
                     'links': [link_for(d) for d in picked],
                     'gloss_details': [alternatives_detail(d, confirmed) for d in picked],
                     'surface_mismatch': False, 'degraded': False}})
-                if w['state'] != 'unanalyzed':
-                    replaced += 1
 
             stamp_detail = machine_detail(self.version, **model.describe())
             if request.requester is not None:
                 stamp_detail = request.requester.detail(stamp_detail)
             finish_analysis(self.client, response_helper, run, plans, service_id=self.service_id,
-                            label='CWoMP analysis', stamp_detail=stamp_detail, replaced=replaced,
+                            label='CWoMP analysis', stamp_detail=stamp_detail,
                             entry_types=entry_types)

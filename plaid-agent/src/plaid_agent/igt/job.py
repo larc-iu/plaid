@@ -75,7 +75,7 @@ from .prompt import JOB_SYSTEM, build_job_prompt
 from .tools import trim_ignored_edges
 from .trace import TRACER
 from .items import STAGED_TAIL
-from .targets import Target, word_state  # noqa: F401 (word_state: tests)
+from .targets import Target, typed_whole, word_state  # noqa: F401 (word_state: tests)
 from .fit import entry_gloss as _entry_gloss, fitting_entry, surface_key  # noqa: F401 (fitting_entry: tests)
 from .vocab import ROLE_GLOSS, ROLE_STATUS
 from .workspace import Workspace
@@ -735,7 +735,7 @@ def job_owned(w: Word, job_id: str) -> bool:
     and every piece of content on it, its word fields included, is
     :func:`job_piece`. A word anyone else has written on since, a person or
     another producer, is not, and harmonize leaves it whole."""
-    if word_state(w) != 'machine':
+    if word_state(w) != 'machine' or typed_whole(w):
         return False
     pieces = word_pieces(w)
     return bool(pieces) and all(job_piece(p, job_id) for p in pieces)
@@ -1019,11 +1019,23 @@ def holds_change(doc, project: IgtProject, change: Dict[str, Any]) -> bool:
         holder = None if f is None else morph if f.scope == 'Morpheme' else w if f.scope == 'Word' else s
         sp = holder.fields.get(f.name) if holder is not None else None
         return sp is not None and sp.value not in (None, '') and _cut(sp.value, JOB_CHANGE_VALUE_CHARS) == to
-    if change.get('kind') == 'set_analysis' and w is not None and word_state(w) != 'unanalyzed':
+    if change.get('kind') == 'set_analysis' and w is not None and holds_analysis(w):
         # By every morpheme field the change writes (``IgtRunner.describe``).
         return _cut(rendering(word_analysis(w), gloss_name(project), others=change.get(MORPHEME_FIELDS) or ()),
                     JOB_CHANGE_VALUE_CHARS) == to
     return False
+
+
+def holds_analysis(w: Word) -> bool:
+    """Whether ``w`` has an analysis to show: any, or a whole form a person
+    gave."""
+    return word_state(w) != 'unanalyzed' or typed_whole(w) is not None
+
+
+def peoples_analysis(w: Word) -> bool:
+    """Whether an analysis replaced or discarded on ``w`` takes a piece people
+    wrote."""
+    return word_state(w) == 'protected' or typed_whole(w) is not None
 
 
 def peoples(metadata, value=True) -> bool:
@@ -1092,7 +1104,7 @@ def replaces_people(op: Dict[str, Any], doc, project: IgtProject) -> int:
     view counts "replaced a person's value" (REV-RPF2-1): a value whose span
     is not a machine's (a person's, a contributor's or confirmed) set to
     another value or cleared, one; an analysis replaced or discarded on a
-    word holding any piece people wrote (``word_state`` protected), each
+    word holding any piece people wrote (:func:`peoples_analysis`), each
     morpheme, value and link of people's in its morphemes; a link people
     made replaced or taken away, one; the form or the type of a morpheme
     people made set to another, one (a form that only follows its word's
@@ -1123,7 +1135,7 @@ def replaces_people(op: Dict[str, Any], doc, project: IgtProject) -> int:
         return int(sp is not None and sp.value not in (None, '') and prov_state(sp.metadata) != 'machine'
                    and (op.get('value') or '') != sp.value)
     if kind in ('set_analysis', 'discard_analysis'):
-        return peoples_in_morphemes(w) if w is not None and word_state(w) == 'protected' else 0
+        return peoples_in_morphemes(w) if w is not None and peoples_analysis(w) else 0
     if kind in ('set_morpheme_form', 'set_morph_type') and not op.get('respelled'):
         if m is None or m.virtual:
             return 0
@@ -1210,7 +1222,7 @@ def people_links_removed(op: Dict[str, Any], doc, project: IgtProject) -> set:
     if kind in ('set_analysis', 'discard_analysis'):
         hit = _found(doc, token_of(op))
         w = hit[1] if hit is not None else None
-        return in_morphemes(w) if w is not None and word_state(w) == 'protected' else set()
+        return in_morphemes(w) if w is not None and peoples_analysis(w) else set()
     if kind not in jobapply.TEXT_KINDS:
         return set()
     _sentences, gone_words, analysed = text_removes(op, doc)
@@ -6262,7 +6274,7 @@ class IgtRunner:
                                             for f in m.get('fields') or [] if f.get('layer_id') in by_layer})
             if others:
                 extra = {MORPHEME_FIELDS: others}
-            if hit is not None and hit[1] is not None and word_state(hit[1]) != 'unanalyzed':
+            if hit is not None and hit[1] is not None and holds_analysis(hit[1]):
                 before = rendering(word_analysis(hit[1]), gloss, others=others)
             after = rendering({'morphemes': [{'form': m.get('form'), 'equals': m.get('equals_before'),
                                               'fields': {by_layer[f.get('layer_id')]: f.get('value')

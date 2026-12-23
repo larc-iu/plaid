@@ -1024,7 +1024,7 @@ Everything it produces shows in violet until you accept or discard it (see <<_pr
 The dialog lists the steps in the order they run:
 
 1. **Translate.** A translation service drafts a free translation for every sentence. It runs first because the later steps read the translation. Needs a connected translation service.
-2. **Segment and gloss.** An analysis service, such as PolyGloss or a language model, proposes morphemes and glosses for every word a person has not analyzed. What it writes on a word takes the place of a suggested analysis there (see <<_suggested_analyses>>). Needs a connected analysis service.
+2. **Segment and gloss.** An analysis service, such as PolyGloss or a language model, proposes morphemes and glosses for every word a person has not analyzed. What it writes on a word takes the place of a suggested analysis there (see <<_suggested_analyses>>). A word whose morpheme form a person typed as the whole word gets a gloss and is not split. Needs a connected analysis service.
 3. **Tag**, one step for each connected tagging service whose field the project has, named for that field, such as **Tag POS**. It fills that field only where it is empty, and never replaces a value. A step that tags morphemes runs only after a step that segments, or on a document with segmented words.
 4. **Link to lexicon entries** (**Link words to lexicon entries** in a project without morphemes). A linking service links words and morphemes no person has linked to lexicon entries. It runs last so that it can link the stems step 2 produced. Needs the project to have a vocabulary. The step is listed only while a linking service is online. Without one, the grid suggests links instead (see <<_linking_to_the_lexicon>>).
 
@@ -1936,7 +1936,7 @@ A job writes every change it plans in its documents and in the project's lexicon
 That covers values, analyses, links, comments, lexicon entries, and deletions.
 Three things about its writing matter most:
 
-* **It can change and delete what people wrote or confirmed.** The report counts such changes under **People's work**.
+* **It can change and delete what people wrote or confirmed.** The report counts such changes under **People's work**. The one exception is a word whose morpheme form a person typed as the whole word: a job glosses it and never splits or respells it.
 * **Everything it writes is machine-made and unverified** (see <<_provenance>>), also where it replaces a person's value. It shows in violet italic until a person confirms or edits it.
 * **It edits the text only when its plan says the instructions ask for that.** The plan on its page then ends **Text may be edited.**
 

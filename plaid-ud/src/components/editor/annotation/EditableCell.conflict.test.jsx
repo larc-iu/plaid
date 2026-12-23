@@ -251,9 +251,10 @@ describe('an edit refused because someone else changed the cell first', () => {
     await run.view.unmount();
   });
 
-  // Unified with plaid-igt: newer text typed into the focused cell when the
-  // refusal of the older edit lands wins, silently, and leaving sends it.
-  it('newer typing in the focused cell when the refusal lands wins, with no note', async () => {
+  // Unified with plaid-igt: newer text typed into the focused cell stays when
+  // the refusal of the older edit lands, and leaving the cell loses it to the
+  // value someone else stored (Luke, 2026-12-23).
+  it('newer typing when the refusal lands stays, and leaving the cell shows theirs with yours under it', async () => {
     let answer;
     const onAnnotationUpdate = vi.fn(() => new Promise((r) => (answer = r)));
     const stored = new Map([['t1:lemma', 'sit']]);
@@ -275,6 +276,12 @@ describe('an edit refused because someone else changed the cell first', () => {
     expect(feedback.notifyWarning).not.toHaveBeenCalled();
     onAnnotationUpdate.mockImplementation(() => Promise.resolve({ landed: true }));
     await view.step(async () => blur(input));
+    expect(onAnnotationUpdate).toHaveBeenCalledTimes(1);
+    expect(input.value).toBe('sitB');
+    expect(noteOf(view)?.textContent).toBe('Yours: sitD · Enter to keep yours');
+    input.focus();
+    await view.step(async () => focus(input));
+    await view.step(async () => press(input, 'Enter'));
     expect(onAnnotationUpdate).toHaveBeenLastCalledWith('t1', 'lemma', 'sitD');
     await view.unmount();
   });

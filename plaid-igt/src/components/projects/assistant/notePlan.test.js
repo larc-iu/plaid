@@ -93,6 +93,18 @@ describe('additions of the assistant to a note', () => {
     const edited = changeClaim(note, id, { argument: 'Mine' });
     expect(() => withPlan(edited, [op], MARK)).toThrow('edited since');
     expect(() => withPlan(newNote(), [op], MARK)).toThrow('no longer exists');
+    // The reason alone, as a message: the assistant is told it in English, and
+    // the card shows it in the reader's language.
+    let error;
+    try {
+      withPlan(edited, [op], MARK);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toMatchObject({
+      message: 'The argument was edited since this plan was made. Nothing was written.',
+      outOfDate: { message: 'The argument was edited since this plan was made.', values: {} },
+    });
   });
 
   it('puts text blocks in their place, and refuses one edited or gone', () => {
@@ -390,6 +402,9 @@ describe('writing a note now', () => {
     );
     expect(book.note('n1').claims).toHaveLength(0);
     expect(book.holdsUnsaved).toBe(false);
-    await expect(book.writeNow('gone', (n) => n)).rejects.toThrow('The note no longer exists.');
+    await expect(book.writeNow('gone', (n) => n)).rejects.toMatchObject({
+      message: 'The note no longer exists. Nothing was written.',
+      outOfDate: { message: 'The note no longer exists.', values: {} },
+    });
   });
 });

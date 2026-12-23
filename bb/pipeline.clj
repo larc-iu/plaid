@@ -474,6 +474,20 @@
     (p/shell {:dir "plaid-igt"}
              "node" "--import" "./e2e/live/aliases.mjs" (str "e2e/fidelity/" script))))
 
+(defn run-latex-book!
+  "The exported LaTeX book compiled with LuaLaTeX
+  (plaid-igt/src/export/latexBook.compile.test.js): its table of contents,
+  its links between examples and its links into the vocabulary. The unit
+  suites skip that file where no TeX is installed. Here a missing one fails."
+  []
+  (ensure-repo-root!)
+  (ensure-node!)
+  (when-not (fs/exists? "plaid-igt/node_modules")
+    (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
+  (step "The LaTeX book compiles, with its contents and links")
+  (p/shell {:dir "plaid-igt" :extra-env {"PLAID_LATEX_REQUIRED" "1"}}
+           "node" "node_modules/vitest/vitest.mjs" "run" "src/export/latexBook.compile.test.js"))
+
 ;; The SAMPLE_PROMPT.md files are snapshots of what the model is actually
 ;; sent, and they rot silently: a tool changes and the file goes on describing
 ;; the tool as it was. `bb test` fails while any of them is stale, so this is
