@@ -10,6 +10,16 @@ const rows = [
   { id: '4', form: 'mar', head: '1', deprel: 'obl', token: false },
 ];
 
+describe('measure', () => {
+  it('gives a Chinese or Japanese word the room of its wide characters', () => {
+    const [latin, japanese] = measure([
+      { id: '1', form: 'taberu', deprel: 'root' },
+      { id: '2', form: '食べる', deprel: 'dep' },
+    ]);
+    expect(japanese.width).toBe(latin.width);
+  });
+});
+
 describe('arcs', () => {
   it('leaves the multi-word token line out: it is not a word of the tree', () => {
     const placed = measure(rows.filter((r) => !r.token));
