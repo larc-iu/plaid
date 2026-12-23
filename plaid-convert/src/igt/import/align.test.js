@@ -287,6 +287,13 @@ describe('alignWords', () => {
     expect('yegirxo zown'.slice(spans[0].beginU16, spans[0].endU16)).toBe('yegirxo');
   });
 
+  it('keeps a whole run for such a word also when two words share a later one', () => {
+    const body = 'Yegirxo medio-día.';
+    const { spans, warnings } = align(body, ['y-egir-x', 'medio', 'día']);
+    expect(spans.map((s) => body.slice(s.beginU16, s.endU16))).toEqual(['Yegirxo', 'medio', 'día']);
+    expect(warnings).toEqual([]);
+  });
+
   it('keeps an edge mark the word itself spells', () => {
     const body = "Dio parar∅ 'n. Fin";
     const { spans } = alignWords(body, 0, body.length, ['Dio', 'parar∅', "'n", 'Fin']);

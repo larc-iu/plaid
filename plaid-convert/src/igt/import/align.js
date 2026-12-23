@@ -196,7 +196,7 @@ function findIn(body, run, form, start) {
  * and cannot drift.
  *
  * One run holds SEVERAL words when there are more words left than runs left and
- * the characters are there: "medio-día" is one run and two words wherever a
+ * the characters of the next one are there too: "medio-día" is one run and two words wherever a
  * tokenizer splits inside a run (a hyphen, an apostrophe, a clitic), and our
  * own exports write such words. Each of those takes only its own characters,
  * and what lies between them belongs to no word, which is where it was before
@@ -256,13 +256,17 @@ export function alignWords(body, begin, end, forms) {
     const run = runs[j];
     // Where this form's own characters are in that run, when they are there.
     const own = hit >= 0 ? findIn(body, run, form, run.beginU16) : null;
-    // More words left than runs left: this run may hold several of them, each
-    // taking only its own characters.
-    const shared = forms.length - fi > runs.length - j ? own : null;
-    if (shared && shared.endU16 < run.endU16) {
-      spans.push(shared);
+    // More words left than runs left, and the next word is in what this one
+    // leaves of the run: the two share it, each taking only its own
+    // characters.
+    if (
+      own &&
+      forms.length - fi > runs.length - j &&
+      findIn(body, run, forms[fi + 1], own.endU16)
+    ) {
+      spans.push(own);
       ri = j;
-      from = shared.endU16;
+      from = own.endU16;
       claimed.add(j);
       return;
     }
