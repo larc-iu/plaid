@@ -224,9 +224,9 @@ test('leaving the document stops Auto-analyze after the step in flight, and comi
   await expect(toasts(page)).toHaveCount(1);
 });
 
-// REV-RUN-1: the page that was left announced the step wherever the person
-// had gone. What the step came to is said once, on the document.
-test('a step that answers while the document is away is said once, on coming back', async ({
+// What the step came to is said once, where the person is (Luke, 2026-12-23),
+// and the document says nothing more on coming back.
+test('a step that answers while the document is away is said there once, with the steps that did not run', async ({
   page,
 }) => {
   await open(page);
@@ -236,21 +236,18 @@ test('a step that answers while the document is away is said once, on coming bac
   await page.goto(`/#/projects/${projectId}`);
   await expect(banner(page)).toHaveCount(0);
   answer();
-  // The answer reaches the page that was left in well under this.
-  expect(await toastsOver(page, 3000)).toEqual([]);
+  await expect(toasts(page)).toContainText('Link to lexicon entries did not run.');
+  await toasts(page)
+    .getByRole('link', { name: /^run-banner / })
+    .click();
 
-  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
-  await expect(
-    toasts(page).filter({ hasText: 'Link to lexicon entries did not run.' }),
-  ).toBeVisible({
-    timeout: 15000,
-  });
-  await expect(banner(page)).toHaveCount(0, { timeout: 15000 });
-  await page.waitForTimeout(1000);
-  await expect(toasts(page)).toHaveCount(1);
+  await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
+  await expect(toasts(page)).toHaveCount(0);
+  expect(await toastsOver(page, 2000)).toEqual([]);
+  await expect(banner(page)).toHaveCount(0);
 });
 
-test('a step that fails while the document is away is said once, as a failure, on coming back', async ({
+test('a step that fails while the document is away is said there once, as a failure', async ({
   page,
 }) => {
   await open(page);
@@ -260,14 +257,10 @@ test('a step that fails while the document is away is said once, as a failure, o
   await page.goto(`/#/projects/${projectId}`);
   await expect(banner(page)).toHaveCount(0);
   failHeld('The model is not loaded');
-  expect(await toastsOver(page, 3000)).toEqual([]);
-
-  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
-  await expect(toasts(page)).toHaveText(
-    [/Translate failed: The model is not loaded\. Link to lexicon entries did not run\./],
-    { timeout: 15000 },
-  );
-  await expect(banner(page)).toHaveCount(0, { timeout: 15000 });
+  await expect(toasts(page)).toHaveText([
+    /Translate failed: The model is not loaded\. Link to lexicon entries did not run\./,
+  ]);
+  await expect(toasts(page)).toHaveAttribute('data-type', 'error');
 });
 
 test('reloading mid-run asks first, and the reloaded page rejoins the run', async ({ page }) => {

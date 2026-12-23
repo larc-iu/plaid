@@ -211,6 +211,47 @@ describe('useResumedRun', () => {
     expect(readRunRecord('d1')).toBe(null);
   });
 
+  // The person always learns how a run went: one that ended with the app
+  // closed is said as the document opens, and never a second time.
+  it.each([
+    ['finished', async () => ({ drafted: 3 }), 'notifySuccess'],
+    ['failed', () => Promise.reject(new Error('The model is not loaded')), 'notifyError'],
+    ['was stopped', async () => ({ stopped: true }), 'notifyInfo'],
+  ])('says once that a run %s while the app was closed', async (_, answer, say) => {
+    writeRunRecord('d1', { requestId: 'r1', projectId: 'p1', label: 'Draft' });
+    attach = answer;
+    for (let opened = 0; opened < 2; opened += 1) {
+      const lock = { step: vi.fn(), report: vi.fn(), onProgress: vi.fn(), release: vi.fn() };
+      const Probe = () => {
+        useResumedRun({}, { id: 'd1', _reload: async () => {} }, () => lock);
+        return null;
+      };
+      const view = await renderComponent(<Probe />);
+      await view.step(() => new Promise((r) => setTimeout(r, 5)));
+      await view.unmount();
+      expect(notify[say]).toHaveBeenCalledTimes(1);
+      expect(readRunRecord('d1')).toBe(null);
+    }
+    expect(Object.values(notify).flatMap((fn) => fn.mock.calls)).toHaveLength(1);
+  });
+
+  it('reads the document again when its run was announced while it loaded', async () => {
+    writeRunRecord('d1', { requestId: 'r1', projectId: 'p1', label: 'Draft' });
+    const lock = { report: vi.fn(), release: vi.fn() };
+    const reload = vi.fn(async () => {});
+    const Probe = ({ doc }) => {
+      useResumedRun({}, doc, () => lock, {}, 'd1');
+      return null;
+    };
+    const view = await renderComponent(<Probe doc={null} />);
+    localStorage.clear(); // said from another page
+    await view.rerender(<Probe doc={{ id: 'd1', _reload: reload }} />);
+    await vi.waitFor(() => expect(lock.release).toHaveBeenCalled());
+    expect(reload).toHaveBeenCalledTimes(1);
+    for (const fn of Object.values(notify)) expect(fn).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
   it('says nothing of a run of one request that is gone from the server', async () => {
     await rejoin(null, { fails: Object.assign(new Error('gone'), { status: 404 }) });
     for (const fn of Object.values(notify)) expect(fn).not.toHaveBeenCalled();
@@ -265,7 +306,8 @@ describe('useResumedRun', () => {
 
   it('says a stopped run stopped, whatever its counts', async () => {
     await rejoin({ stopped: true, drafted: 0 });
-    expect(notify.notifyInfo).toHaveBeenCalled();
+    // Not that earlier results are in the document: it may have none.
+    expect(notify.notifyInfo).toHaveBeenCalledWith('Stopped.', 'Draft');
     expect(notify.notifyWarning).not.toHaveBeenCalled();
   });
 
@@ -275,7 +317,10 @@ describe('useResumedRun', () => {
     beforeEach(() => {
       openPages.clear();
       vi.stubGlobal('navigator', {
-        locks: { query: async () => ({ held: [...openPages].map((name) => ({ name })) }) },
+        locks: {
+          query: async () => ({ held: [...openPages].map((name) => ({ name })) }),
+          request: async () => {},
+        },
       });
     });
     afterEach(() => vi.unstubAllGlobals());

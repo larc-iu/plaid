@@ -98,7 +98,7 @@ beforeEach(() => {
 });
 
 describe('Auto-analyze when its document is left', () => {
-  it('names the steps after a service step when it is left while the results load', async () => {
+  it('keeps the record of a step left while its results load, with the steps after it', async () => {
     steps({ translate: true, analyze: true });
     const loaded = deferred();
     doc.reload.mockImplementationOnce(() => loaded.promise);
@@ -117,11 +117,12 @@ describe('Auto-analyze when its document is left', () => {
     await tick();
     await tick();
     expect(requestService).toHaveBeenCalledTimes(1);
-    // The step's results are in the document. What is left to say is what
-    // did not run.
-    const record = readRunRecord('d1');
-    expect(record).toMatchObject({ stepsAfter: ['Segment and gloss'] });
-    expect(record.requestId ?? null).toBe(null);
+    // How the step went is still to be said, and what did not run.
+    expect(readRunRecord('d1')).toMatchObject({
+      requestId: 'req-1',
+      step: 'Translate',
+      stepsAfter: ['Segment and gloss'],
+    });
     const feedback = await import('@/utils/feedback');
     for (const say of ['notifySuccess', 'notifyError', 'notifyInfo', 'notifyWarning']) {
       expect(feedback[say]).not.toHaveBeenCalled();
