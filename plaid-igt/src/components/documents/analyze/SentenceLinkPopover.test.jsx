@@ -77,6 +77,23 @@ describe('making a link', () => {
     expect(document.activeElement).toBe(search());
   });
 
+  it('finds an accented letter typed as a letter and a separate mark', async () => {
+    const doc = makeIgtDoc({
+      raw: buildRawDoc({
+        body: 'one fish. \u00e1ka fish.',
+        sentences: [
+          { id: 's-1', begin: 0, end: 10 },
+          { id: 's-2', begin: 10, end: 19 },
+        ],
+        words: [],
+        links: { labels: ['paraphrase of'], ends: [], relations: [] },
+      }),
+    });
+    const { view } = await open(doc, { mode: 'create', sentenceId: 's-1' });
+    await view.step(() => type(search(), 'A' + String.fromCharCode(0x301) + 'k'));
+    expect(choices()).toHaveLength(1);
+  });
+
   it('narrows by number or by words, and links the one Enter picks, with the label chosen', async () => {
     const doc = docWith();
     const spy = vi.spyOn(doc, 'linkSentences');

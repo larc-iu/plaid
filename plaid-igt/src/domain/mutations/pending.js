@@ -16,6 +16,7 @@
 
 import { createdId, createdIds } from '@larc-iu/plaid-client';
 import { pendingId, settledId, settleIds } from '@ui/domain/pendingIds.js';
+import { recordMade } from '../madeMorphemes.js';
 import { isVirtualMorphemeId, virtualMorphemeWordId } from '../virtualMorpheme.js';
 
 export const pendingMutations = {
@@ -84,6 +85,7 @@ export const pendingMutations = {
         precedence: 1,
         metadata: { ...(meta || {}), ...(stamp || {}) },
       };
+      recordMade(create.id, id);
       creates.push(create);
       planned.set(id, create.id);
       return create.id;

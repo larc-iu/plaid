@@ -38,9 +38,10 @@
 // machine-made in the project counts as it is in the open document's.
 
 import { PROV, PROV_STATES, ROLES, isMachine } from '@larc-iu/plaid-client';
-import { collationKey, nfc } from '@ui/domain/collation';
+import { nfc } from '@ui/domain/collation';
 
 import { trimIgnoredEdges } from './igtConfig.js';
+import { caseSpellings } from './lowerForm.js';
 import { isMweType } from './mwe.js';
 import { isZeroMorph } from './zeroMorph.js';
 
@@ -464,6 +465,19 @@ export function precedentCounts(tally, kind, form, slot, { excludeMachine = fals
 }
 
 /**
+ * precedentCounts over `form` in every letter case (caseSpellings), added
+ * together: value -> count, or null when there are none.
+ */
+export function precedentCountsAnyCase(tally, kind, form, slot, options) {
+  const out = new Map();
+  for (const f of caseSpellings(form)) {
+    for (const [v, n] of precedentCounts(tally, kind, f, slot, options) || [])
+      out.set(v, (out.get(v) || 0) + n);
+  }
+  return out.size ? out : null;
+}
+
+/**
  * The winning value of a value -> count map. With tieBreak 'none' (the
  * default) a tie on the top count yields null — a strict majority is
  * required, ambiguous forms stay undecided rather than guessed wrong half
@@ -522,15 +536,12 @@ export function changedForms(before, after) {
 /**
  * Every form a derived sentence's words and morphemes are counted under (in
  * NFC), which are the only forms its cells look up in the tally: a word's
- * form trimmed by the ignore rule, a morpheme's verbatim, and each of them
- * lowercased, which a link suggestion looks up second (autoLink.js).
+ * form trimmed by the ignore rule, a morpheme's verbatim, and each of them in
+ * every letter case, which a guess and a link suggestion look up second.
  */
 export function formsOfSentence(sentence, ignoredCfg = null) {
   const out = new Set();
-  const add = (form) => {
-    out.add(nfc(form));
-    out.add(collationKey(form));
-  };
+  const add = (form) => caseSpellings(form).forEach((f) => out.add(f));
   for (const t of sentence?.tokens || []) {
     add(precedentForm(t.content, KINDS.WORD, ignoredCfg));
     for (const m of t.morphemes || []) add(morphFormOf(m));

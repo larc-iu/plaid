@@ -1,31 +1,16 @@
 import { settledId } from '@ui/domain/pendingIds.js';
 import { reshaped, neighboursAt } from '@ui/domain/cells/recut.js';
+import { isVirtualMorphemeId, virtualMorphemeWordId } from '@/domain/virtualMorpheme.js';
+import { cellKeyParts, morphemeMadeFor } from './cellKeys.js';
 import { morphFormOf } from './shared.js';
 
 // What is stored under a grid cell, read from the document and never from the
 // cell, for the cell engine (plaid-ui cells/CellEngine.js). A cell on a page
 // that is not drawn is read the same way as a drawn one.
 //
-// A cell key is `<kind>:<id>:<field>`, or `mf:<id>` for a morpheme's form:
-// `or` a word's orthography, `wa` a word's annotation, `ma` a morpheme's,
-// `sa` a sentence's. The id may itself hold a colon (`virtual:<word>`), and so
-// may the field. Each value is read with the same
-// accessor the grid draws it with (grid.js), over the same sentences, words
+// Each value is read with the same accessor the grid draws it with (grid.js), over the same sentences, words
 // and morphemes, so an unanalyzed word's morpheme is there by the same
 // derivation.
-
-// A cell key's kind, the row it names as written in the key, and the field
-// ('' for `mf:`). The one parser of a cell key: nothing else splits one.
-export const cellKeyParts = (key) => {
-  const k = key ?? '';
-  const at = k.indexOf(':');
-  if (at < 0) return { kind: k, row: '', field: '' };
-  const kind = k.slice(0, at);
-  const rest = k.slice(at + 1);
-  const row = /^(virtual:[^:]+|[^:]+)/.exec(rest)?.[1] ?? '';
-  const field = rest.slice(row.length + 1);
-  return { kind, row, field };
-};
 
 const partsOf = (key) => {
   const { kind, row, field } = cellKeyParts(key);
@@ -67,6 +52,14 @@ const indexOf = (doc) => {
   return index;
 };
 
+// The id the morpheme `row` is shown under now: a virtual one is the morpheme
+// this page has made of it, once it has (cellKeys.js `canonicalCellKey`).
+const rowNow = (index, row) => {
+  if (!isVirtualMorphemeId(row) || index.morphemes.has(row)) return row;
+  const word = index.words.get(settledId(virtualMorphemeWordId(row)));
+  return morphemeMadeFor(word?.morphemes, row)?.id ?? row;
+};
+
 // The row a key names and the value under it, or null for a row that is gone.
 const cellOf = (doc, key) => {
   const { kind, row, field } = partsOf(key);
@@ -79,7 +72,7 @@ const cellOf = (doc, key) => {
       : { value: word.annotations?.[field]?.value ?? '', ids: [word.annotations?.[field]?.id] };
   }
   if (kind === 'ma' || kind === 'mf') {
-    const morph = index.morphemes.get(row);
+    const morph = index.morphemes.get(rowNow(index, row));
     if (!morph) return null;
     return kind === 'mf'
       ? { value: morphFormOf(morph), ids: [morph.id] }
@@ -98,6 +91,13 @@ const cellOf = (doc, key) => {
 
 /** The value stored under the cell `key` names, or undefined when its row is gone. */
 export const readCell = (doc, key) => cellOf(doc, key)?.value;
+
+/** The key the cell `key` names is drawn under now. */
+export const drawnCellKey = (doc, key) => {
+  const { kind, row } = cellKeyParts(key);
+  if (kind !== 'ma' && kind !== 'mf') return key;
+  return `${kind}:${rowNow(indexOf(doc), row)}${key.slice(kind.length + 1 + row.length)}`;
+};
 
 /** The ids of what the cell `key` names writes, as stored now. */
 export const cellEntityIds = (doc, key) => (cellOf(doc, key)?.ids ?? []).filter(Boolean);
@@ -126,7 +126,7 @@ const wordNow = (doc, wordId, rowId) => {
   const morphemes = word.morphemes || [];
   const at =
     rowId && rowId !== wordId
-      ? morphemes.findIndex((m) => settledId(m.id) === settledId(rowId))
+      ? morphemes.findIndex((m) => settledId(m.id) === settledId(rowNow(index, rowId)))
       : -1;
   return {
     word: word.content,
@@ -148,7 +148,8 @@ export const shapeOf = (doc, key) => {
     const now = sentenceNow(doc, row);
     return now == null ? null : { sentenceId: row, sentence: now.text, sentences: now };
   }
-  const word = kind === 'or' || kind === 'wa' ? row : indexOf(doc).wordOf.get(row)?.id;
+  const word =
+    kind === 'or' || kind === 'wa' ? row : indexOf(doc).wordOf.get(rowNow(indexOf(doc), row))?.id;
   if (!word) return null;
   const now = wordNow(doc, word, row);
   return now && { wordId: word, rowId: row, ...now };

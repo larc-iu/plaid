@@ -370,6 +370,32 @@ describe('a pick from Alt+Down', () => {
     expect(morph(doc, 3).vocabItem?.id).toBe('c1');
   });
 
+  it('sent again after its save was refused writes the link too', async () => {
+    const { doc, client } = mount();
+    await settle(4);
+    const stored = structuredClone(doc.raw);
+    client.documents.get = async () => structuredClone(stored);
+    const batch = client.batch;
+    client.batch = () => ({
+      ...batch.call(client),
+      submit: async () => {
+        throw Object.assign(new Error('HTTP 500 refused'), { status: 500 });
+      },
+    });
+    const el = cell('ma:m-4:Gloss');
+    openAlts(el);
+    key(el, 'Enter');
+    await settle(20);
+    expect(morph(doc, 3).vocabItem ?? null).toBeNull();
+    client.batch = batch;
+    cell('ma:m-4:Gloss').focus();
+    expect(cell('ma:m-4:Gloss').value).toBe('feline');
+    key(cell('ma:m-4:Gloss'), 'Enter');
+    await settle(10);
+    expect(morph(doc, 3).annotations.Gloss?.value).toBe('feline');
+    expect(morph(doc, 3).vocabItem?.id).toBe('c1');
+  });
+
   it('Enter at once takes the highlighted current pair, confirming its link and gloss', async () => {
     const { doc } = mount();
     await settle(4);

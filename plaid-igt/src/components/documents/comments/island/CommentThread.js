@@ -15,7 +15,7 @@ import { html, svg, nothing } from 'lit-html';
 import { repeat } from 'lit-html/directives/repeat.js';
 import { live } from 'lit-html/directives/live.js';
 import { isPending } from '@ui/domain/CommentStore';
-import { timeAgo } from '@ui/lib/formatTime.js';
+import { fullTimestamp, timeAgo } from '@ui/lib/formatTime.js';
 import { initials } from '@ui/lib/initials.js';
 import { personDye } from '@ui/domain/projectTartan.js';
 import { renderCommentBody } from './renderCommentBody.js';
@@ -138,14 +138,14 @@ function commentRow(comment, ctx) {
         <time
           class="igt-cmt__time"
           datetime=${comment.createdAt}
-          title=${new Date(comment.createdAt).toLocaleString()}
+          title=${fullTimestamp(comment.createdAt)}
         >
           ${pending ? t('sending…') : timeAgo(comment.createdAt)}
         </time>
         ${comment.edited
           ? html`<span
               class="igt-cmt__edited"
-              title=${t('Edited {date}', { date: new Date(comment.updatedAt).toLocaleString() })}
+              title=${t('Edited {date}', { date: fullTimestamp(comment.updatedAt) })}
               >${t('edited')}</span
             >`
           : nothing}

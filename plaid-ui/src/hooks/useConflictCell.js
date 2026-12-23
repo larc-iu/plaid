@@ -28,6 +28,9 @@ export function useConflictCell(engine, key, { stored, editingRef, typedRef, set
   // Whether a refused value waits in the cell to be sent again, for the cell
   // to mark it as not saved.
   const [unsent, setUnsent] = useState(() => !!cells.unsentOf(key));
+  // What the text in the cell is typed over: the stored value while nothing
+  // is typed, and as it was then from the first keystroke on.
+  const baseRef = useRef(stored ?? '');
   const untouched = () => !editingRef.current || !typedRef.current;
 
   useEffect(
@@ -35,13 +38,18 @@ export function useConflictCell(engine, key, { stored, editingRef, typedRef, set
       drawCell(cells, key, {
         focused: () => editingRef.current,
         typedSince: () => editingRef.current && typedRef.current,
-        takeUp: ({ typed }) => {
+        takeUp: ({ typed, saved }) => {
           if (!editingRef.current) return false;
+          baseRef.current = saved;
           showRef.current(typed);
           return true;
         },
         showStored: (value) => {
+          baseRef.current = value;
           if (untouched()) showRef.current(value);
+        },
+        rebase: (value) => {
+          baseRef.current = value;
         },
         update: () => {
           setConflict(cells.conflictOf(key));
@@ -75,6 +83,8 @@ export function useConflictCell(engine, key, { stored, editingRef, typedRef, set
     cells.reconcile();
     setConflict(cells.conflictOf(key));
     setUnsent(!!cells.unsentOf(key));
+    // An edit of this cell on its way is its own change.
+    if (untouched() || cells.sendingNow(key)) baseRef.current = now;
     // A focused cell nobody typed in follows too, or leaving it would write
     // the value it showed back over the new one.
     if (untouched()) {
@@ -117,6 +127,13 @@ export function useConflictCell(engine, key, { stored, editingRef, typedRef, set
      * it is refused. Answers the engine's decision.
      */
     commit: (typed, saved, write, meta = {}) => {
+      // Another value was read in while this one was being typed: a conflict,
+      // and nothing is sent.
+      if (cells.lostOnLeave(key, typed, baseRef.current)) {
+        setConflict(cells.conflictOf(key));
+        setShown(cells.display(key, storedRef.current ?? ''));
+        return Promise.resolve({ kind: 'conflict', typed });
+      }
       const ticket = cells.sending(key, { saved, typed, ...meta });
       setConflict(null);
       setUnsent(false);

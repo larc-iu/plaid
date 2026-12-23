@@ -58,7 +58,8 @@ import { analysisSuggestions } from './editor/analysisSuggestions.js';
 import { sentencePlay } from './editor/sentencePlay.js';
 import { readPageSize } from './editor/pageSize.js';
 import { sentenceLinks } from './editor/sentenceLinks.js';
-import { cellEntityIds, cellKeyParts, readCell, recutOf, shapeOf } from './editor/cellReader.js';
+import { canonicalCellKey, cellKeyParts } from './editor/cellKeys.js';
+import { cellEntityIds, drawnCellKey, readCell, recutOf, shapeOf } from './editor/cellReader.js';
 import { keys } from '@/lib/keymap.js';
 import { onOnlineChange } from '@ui/lib/retrying.js';
 import { saveStateOf } from '@ui/lib/saveState.js';
@@ -284,15 +285,23 @@ export class IgtEditor {
     // value at rest, the unsent mark, the note. The engine is the document's
     // (heldCells.js), so an island built again on it (after a history entry
     // was on screen, or a tab switch) finds every value it held.
-    this._cells = heldCellEngine(doc, 'analyze', () => new CellEngine()).bind({
+    this._cells = heldCellEngine(
+      doc,
+      'analyze',
+      () => new CellEngine({ canonicalKey: canonicalCellKey }),
+    ).bind({
       read: (key) => readCell(this.doc, key),
       shape: (key) => shapeOf(this.doc, key),
       recut: (snapshot) => recutOf(this.doc, snapshot),
       entityIds: (key) => cellEntityIds(this.doc, key),
       view: domCells({
         find: (key, canonical) =>
-          cellByKey(this.container, key) ?? cellByKey(this.container, canonical),
+          cellByKey(this.container, key) ??
+          cellByKey(this.container, drawnCellKey(this.doc, canonical)),
         putBackOf: (key) => this._cells.putBackOf(key),
+        picked: (el, pick) => {
+          el.igtPick = pick;
+        },
         shown: (el, value) => this._syncCellClasses(el, value, el.igtTagset ?? null),
       }),
       announce: announceCells({
@@ -329,7 +338,8 @@ export class IgtEditor {
     // key is handled and the character lands where the reader is looking. This
     // is also what stops a held-down Ctrl+Enter from stacking beats.
     this._flushBeatOnInput = () => this._flushBeat();
-    this.container.addEventListener('keydown', this._flushBeatOnInput, true);
+    this._flushBeatOnKey = this._flushBeatOnKey.bind(this);
+    this.container.addEventListener('keydown', this._flushBeatOnKey, true);
     this.container.addEventListener('pointerdown', this._flushBeatOnInput, true);
     // Whether the focus change under way is a click's or a tap's (cells.js
     // _commitField: a refused value never takes back focus one moved). A
@@ -583,7 +593,7 @@ export class IgtEditor {
     window.removeEventListener('resize', this._onDockWidth);
     document.removeEventListener('visibilitychange', this._onVisibility);
     this.container.removeEventListener('keydown', this._predictionKeydown);
-    this.container.removeEventListener('keydown', this._flushBeatOnInput, true);
+    this.container.removeEventListener('keydown', this._flushBeatOnKey, true);
     this.container.removeEventListener('pointerdown', this._flushBeatOnInput, true);
     document.removeEventListener('pointerdown', this._onPointerLeave, true);
     document.removeEventListener('mousedown', this._onPointerLeave, true);

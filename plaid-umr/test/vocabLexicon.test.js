@@ -204,3 +204,12 @@ test('an entry whose parent is gone or loops is an entry of its own', () => {
   assert.deepEqual(read('d'), ['kd', false, null]);
   assert.deepEqual(read('f'), ['ke', true, 'prefix']);
 });
+
+test('typing an accent as a separate mark finds the entry stored with it', () => {
+  const lex = buildLexicon([{ ...vocab, items: [{ id: 'a', form: '\u00e1ka', metadata: {} }] }]);
+  const typed = 'a' + String.fromCharCode(0x301) + 'k';
+  assert.deepEqual(
+    entriesStartingWith(lex, typed).map((e) => e.id),
+    ['a'],
+  );
+});
