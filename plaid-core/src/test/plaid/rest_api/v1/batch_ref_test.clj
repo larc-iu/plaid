@@ -9,14 +9,15 @@
   who cannot read that document anything about it."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [plaid.sql.common :as psc]
-            [plaid.fixtures :refer [db with-db with-mount-states with-rest-handler
+            [plaid.fixtures :refer [db with-db with-mount-states with-rest-handler rest-handler
                                     admin-request user1-request with-admin with-test-users
                                     api-call assert-status assert-no-content with-clean-db]]
             [plaid.test-helpers :refer [create-test-project create-text-layer
                                         create-token-layer create-text create-token
                                         create-span-layer create-span
                                         create-vocab-layer link-vocab-to-project
-                                        get-document]]))
+                                        get-document]]
+            [ring.mock.request :as mock]))
 
 (use-fixtures :once with-db with-mount-states with-rest-handler with-admin with-test-users)
 (use-fixtures :each with-clean-db)
@@ -222,3 +223,26 @@
                                                     :path (str "/api/v1/vocab-items/bulk" q)
                                                     :body [{:vocab-layer-id vocab :form "probe"}]}))))
     (is (= 1 (count (entries vocab))))))
+
+(deftest an-entry-create-takes-the-document-both-clients-name
+  ;; core-batch-idempotency-r6#2: a strict client names its document with
+  ;; document-version-of, and an entry create sent with an Idempotency-Key
+  ;; ran unchecked, while one without a key was refused as naming none
+  (let [{:keys [vocab doc]} (setup!)
+        v (version doc)
+        create (fn [suffix body stamp key]
+                 (:status (rest-handler
+                           (cond-> (-> (admin-request :post (str "/api/v1/vocab-items" suffix stamp))
+                                       (mock/json-body body))
+                             key (mock/header "Idempotency-Key" key)))))
+        one {:vocab-layer-id vocab :form "dog"}]
+    (doseq [[suffix body] [["" one] ["/bulk" [one]]]
+            keyed? [true false]
+            :let [create #(create suffix body % (when keyed? (str (random-uuid))))
+                  before (count (entries vocab))]]
+      (testing (str "vocab-items" suffix (if keyed? ", keyed" ", unkeyed"))
+        (is (= 409 (create (str "?document-version=" (dec v) "&document-version-of=" doc))))
+        (is (= 400 (create (str "?document-version=" v))))
+        (is (= before (count (entries vocab))))
+        (is (= 201 (create (str "?document-version=" v "&document-version-of=" doc))))
+        (is (= (inc before) (count (entries vocab))))))))

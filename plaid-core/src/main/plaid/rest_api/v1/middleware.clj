@@ -649,7 +649,7 @@
               (subs param (count "document-version="))))
           (str/split qs #"&"))))
 
-(defn- claimed-document
+(defn claimed-document
   "The document a strict-mode client's claim is about, the
   `document-version-of` of the query string as a UUID, or nil when the
   request names none (H20-1)."
