@@ -183,6 +183,38 @@ export const documentMutations = {
     });
   },
 
+  // One sentence per line over a text that has none (another app saved it, or
+  // cleared its sentences): what a Baseline save with nothing typed writes,
+  // as the Tokenize tab says to do. Shown before it is sent.
+  async makeSentences() {
+    const { sentenceTokenLayer, primaryTextLayer } = this.layerInfo;
+    const textId = primaryTextLayer?.text?.id;
+    if (!sentenceTokenLayer?.id || !textId) {
+      this.refuse(notSetUp('No sentence layer found'));
+      return false;
+    }
+    if (!this.body || sentenceTokenLayer.tokens?.length) return true;
+    const label = msg('Failed to save baseline text');
+    if (!this._canWrite(label)) return false;
+    const sentences = sentenceSeed(sentenceTokenLayer.id, textId, this.body).map((s) => ({
+      id: pendingId(),
+      ...s,
+    }));
+    this._applyRawPatch((next, infoNext) => {
+      if (infoNext.sentenceTokenLayer.tokens?.length) return;
+      infoNext.sentenceTokenLayer.tokens = sentences.map(({ id, text, begin, end }) => ({
+        id,
+        text,
+        begin,
+        end,
+      }));
+    });
+    return this._queueWrite(label, async () => {
+      await this._client.tokens.bulkCreate(sentences);
+      this._settle(new Map(sentences.map((s) => [s.id, s.id])));
+    });
+  },
+
   // The Baseline tab's save: the edits typed in the box, as gaps of `base`
   // (`{ start, end, value }` in code points, see plaid-ui's editLog.js), and
   // `digest`, the digest of `base` the server issued, or null when it was not
@@ -484,6 +516,12 @@ export const documentMutations = {
   // characters the server composes, so the body it stores is known only from
   // its answer, and the sentences are seeded after it (`_saveBaselineEdit`).
   // False when the gaps change nothing.
+  //
+  // What the steps after the edit compare with (`plan.before`) is read here,
+  // from the document the plan is made on, and again whenever it is made
+  // again: what someone else changed before that is not this save's edit. A
+  // send run again under the same keys keeps it, since the document read by
+  // then may hold the edit.
   async _planBaselineEdit(plan, stored) {
     const ready = await planOn(plan, stored, {
       read: () => this._readStoredText(),
@@ -491,6 +529,15 @@ export const documentMutations = {
       conflict: t(BASELINE_CONFLICT),
       unread: t(NO_DIGEST),
     });
+    plan.before = {
+      // The sole morphemes spelled as their word (`_followSoleForms`).
+      forms: soleForms(this.layerInfo, this.body),
+      segments: segmentTexts(this.layerInfo, this.body),
+      sentences: new Set((this.layerInfo.sentenceTokenLayer?.tokens || []).map((s) => s.id)),
+      // A text of whitespace only (H1-3): its one sentence is cut per line as
+      // a new text's is, as the Baseline tab's hint says.
+      blank: !/[^\s\u0085]/u.test(this.body),
+    };
     const after = applyTextOps(plan.base, gapsToOps(plan.gaps));
     plan.seed =
       cpLength(after) > 0 &&
@@ -516,12 +563,6 @@ export const documentMutations = {
   async setMetadataKeys(partial) {
     return this.patchMetadata(metadataOps(partial));
   },
-  //
-  // What the steps after the edit compare with (`plan.before`) is read here,
-  // from the document the plan is made on, and again whenever it is made
-  // again: what someone else changed before that is not this save's edit. A
-  // send run again under the same keys keeps it, since the document read by
-  // then may hold the edit.
 
   // Combined save for the Details tab: the name, and the fields whose value
   // the form changed, in one queued write. The name is written as `rename`
@@ -529,15 +570,6 @@ export const documentMutations = {
   // was is not written, so a value someone else saved to it meanwhile stays.
   async saveNameAndMetadata(name, metadataPartial) {
     const label = msg('Failed to save document');
-    plan.before = {
-      // The sole morphemes spelled as their word (`_followSoleForms`).
-      forms: soleForms(this.layerInfo, this.body),
-      segments: segmentTexts(this.layerInfo, this.body),
-      sentences: new Set((this.layerInfo.sentenceTokenLayer?.tokens || []).map((s) => s.id)),
-      // A text of whitespace only (H1-3): its one sentence is cut per line as
-      // a new text's is, as the Baseline tab's hint says.
-      blank: !/[^\s\u0085]/u.test(this.body),
-    };
     if (!this._canWrite(label)) return false;
     const current = this._raw?.metadata || {};
     // `plaid` and the provenance keys are Plaid's own, never a field's value.

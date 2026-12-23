@@ -49,6 +49,7 @@ describe('useBaselineOperations', () => {
 
   it('sends nothing for a save with nothing changed, and leaves the box', async () => {
     const doc = withDigest({ body: 'the fish' });
+    doc.layerInfo.sentenceTokenLayer.tokens = [{ id: 's1', begin: 0, end: 8 }];
     const h = await mountDocumentHook(useBaselineOperations, { doc });
     await act(async () => h.api.handleEdit());
     await act(async () => h.api.handleSave());
