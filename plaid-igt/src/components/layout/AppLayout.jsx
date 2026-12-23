@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { AppShell } from '@ui/components/shared/AppShell.jsx';
 import { msg } from '@ui/lib/i18n.js';
 import { IGT_ASSISTANT } from '../projects/assistant/adapter.js';
+import { RUN_NOTICES } from '../documents/runNotices.js';
 import { keys } from '@/lib/keymap.js';
 
 // The app shell, which is plaid-ui's, as in plaid-ud and plaid-umr: the header
@@ -60,6 +61,7 @@ export function AppLayout() {
       adapter={IGT_ASSISTANT}
       keymap={keys}
       nav={NAV}
+      runNotices={RUN_NOTICES}
       guideHref="https://larc-iu.github.io/plaid/igt-guide.html"
       adminTo="/admin"
       isAssistantRoute={isAssistantRoute}

@@ -216,7 +216,8 @@ test('Transcribe says the server could not be reached when its request is lost o
           .filter((k) => k.includes(id)),
       documentId,
     );
-  expect(await kept()).toHaveLength(1);
+  // The run's record, and this tab's mark that it follows it.
+  expect(await kept()).toHaveLength(2);
   await page.unroute(/\/services\/[^/]+\/requests/);
   await page.reload();
   await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });

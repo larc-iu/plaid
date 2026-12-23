@@ -4,9 +4,8 @@ import { notifySuccess, notifyWarning } from './notify.js';
 // words it from the counts the service reports (the core manual, "Service
 // results"): `{level, title, message, sticky?}`. Anything but a success is a
 // warning, and a `sticky` one, which names what failed, stays until
-// dismissed. Shared by the page that started the run (useServiceRequest) and
-// the one that rejoined it after a reload (useResumedRun), so the two say the
-// same thing.
+// dismissed. Any other page that says how the run ended words it from the same
+// notice (runEnd.jsx).
 export const showRunNotice = (notice) => {
   const sticky = notice?.sticky === true ? [{ duration: Infinity }] : [];
   const say = notice?.level === 'success' ? notifySuccess : notifyWarning;

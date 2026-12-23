@@ -1,6 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { DOC_GUTTER } from '@ui/lib/pageWidth.js';
-import { TASKS, cpSlice } from '@larc-iu/plaid-client';
+import { cpSlice } from '@larc-iu/plaid-client';
 import { useStrictClient } from './contexts/StrictModeContext.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { DocumentProvider } from './contexts/DocumentContext.jsx';
@@ -16,9 +16,7 @@ import { Notice } from '@ui/components/shared/Notice.jsx';
 import { ExportRunner } from '@/components/export/ExportRunner.jsx';
 import { DocumentTokenize } from './tokenize/DocumentTokenize.jsx';
 import { TOKEN_ROLE_WORDS } from '@/domain/restoreSummary.js';
-import { transcribeNotice } from './media/transcribeNotice.js';
-import { tokenizeNotice } from './tokenize/tokenizeNotice.js';
-import { analyzeNotice, tagNotice, translateNotice } from './analyze/analyzeNotice.js';
+import { RUN_NOTICES } from './runNotices.js';
 import { DocumentMetadata } from './metadata/DocumentMetadata.jsx';
 import { DocumentBaseline } from './baseline/DocumentBaseline.jsx';
 import { AnalyzeIsland } from './analyze/AnalyzeIsland.jsx';
@@ -79,13 +77,7 @@ const landing = (doc) => {
 const IGT_SHELL = {
   // A run rejoined after a reload words its counts as the tab that started it
   // does. Auto-analyze records each step's task (analyze, translate, tag).
-  runNotices: {
-    [TASKS.TRANSCRIBE]: transcribeNotice,
-    [TASKS.TOKENIZE]: tokenizeNotice,
-    [TASKS.ANALYZE]: analyzeNotice,
-    [TASKS.TRANSLATE]: translateNotice,
-    [TASKS.TAG]: tagNotice,
-  },
+  runNotices: RUN_NOTICES,
   // The user rides along for the provenance convention: a person whose work
   // the project reviews (plaid.review) is a contributor, whose edits are
   // stamped as such (IgtDocument.contributorId).
