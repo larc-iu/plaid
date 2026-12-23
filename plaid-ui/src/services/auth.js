@@ -4,7 +4,7 @@ import { notifySuccess, notifyWithAction } from '../lib/notify.js';
 import { hasUnsavedDraft } from '../hooks/useUnsavedDraft.js';
 import { anyDocumentSaving } from '../hooks/useSavingGuard.js';
 import { signedInAgain } from '../lib/signInAgain.js';
-import { markSigningOut, rememberReturnTo } from '../lib/returnTo.js';
+import { markSigningOut, rememberReturnTo, takeReturnTo } from '../lib/returnTo.js';
 import { t } from '../lib/i18n.js';
 
 // The session every app in this repo holds: one backend, one JWT, one set of
@@ -141,7 +141,11 @@ const onAuthError = (error) => {
   const unsent =
     (error?.method && error.method !== 'GET') || !!hasUnsavedDraft() || anyDocumentSaving();
   if (!unsent) {
-    authService.logout('expired');
+    // Another tab has signed in since, as someone else (`adoptToken` took it
+    // otherwise). That sign-in is the browser's: this page comes up on it.
+    const stored = localStorage.getItem('token');
+    if (stored && stored !== sessionToken()) window.location.reload();
+    else authService.logout('expired');
     return;
   }
   const toastId = notifyWithAction(t('Your sign-in is no longer valid.'), t('Signed out'), {
@@ -159,13 +163,17 @@ const onAuthError = (error) => {
   signInLost = { user: getUserIdFromToken(sessionToken() || ''), toastId };
 };
 
-// Another tab signing the same user in hands this one its token.
+// Another tab signing the same user in hands this one its token. With no
+// sign-in lost here it is taken quietly: a password changed there has ended
+// this tab's token, and its next read would sign the browser out.
 const adoptToken = (token) => {
-  if (!signInLost || !token || getUserIdFromToken(token) !== signInLost.user) return;
+  const mine = signInLost ? signInLost.user : client && getUserIdFromToken(client.token);
+  if (!mine || !token || getUserIdFromToken(token) !== mine) return;
   for (const c of liveClients()) {
     c.token = token;
     c._authErrorFired = false;
   }
+  if (!signInLost) return;
   toast.dismiss(signInLost.toastId);
   signInLost = null;
   signedInAgain();
@@ -270,7 +278,16 @@ export const authService = {
       { email, password, displayName },
       { onAuthError },
     );
-    return { ...(await establishSession(track(authed))), projectId };
+    const session = await establishSession(track(authed));
+    // Signed in without the sign-in page, which clears these on its way out:
+    // why the last session ended, and where it was.
+    try {
+      sessionStorage.removeItem('plaid:logout-reason');
+    } catch {
+      /* storage unavailable */
+    }
+    takeReturnTo();
+    return { ...session, projectId };
   },
 
   logout(reason = null) {

@@ -115,6 +115,19 @@ describe('authService', () => {
     expect(session()).toEqual(afterLogin);
   });
 
+  // core-users-services-r6#5: the next ordinary sign-out said the session had
+  // expired, and the next sign-in went to the page the expired one ended on.
+  it('forgets why the last session ended once a redeemed link signs in', async () => {
+    window.location.hash = '#/projects/p1';
+    authService.logout('expired');
+    expect(sessionStorage.getItem('plaid:return-to')).toBe('/projects/p1');
+    redeemInvite.mockResolvedValue({ client: clientFor('ada@example.com') });
+    await authService.redeemInvite('CODE', { password: 'pw' });
+    authService.logout();
+    expect(sessionStorage.getItem('plaid:logout-reason')).toBe(null);
+    expect(sessionStorage.getItem('plaid:return-to')).toBe(null);
+  });
+
   it('says which project a redeemed invite joined', async () => {
     redeemInvite.mockResolvedValue({ client: clientFor('ada@example.com'), projectId: 'p1' });
     const result = await authService.redeemInvite('CODE', {
@@ -375,6 +388,29 @@ describe('a 401', () => {
     freshSession('ada@example.com');
     anotherTabSignsInAs('bob@example.com');
     expect(authService.newClient().token).toBe(tokenFor('ada@example.com'));
+  });
+
+  // x-two-tabs-r2#3: the password changed in another tab, which signed in again.
+  it('takes a new sign-in of its own user quietly, before any refusal', () => {
+    const c = freshSession('ada@example.com');
+    const token = `${tokenFor('ada@example.com')}2`;
+    localStorage.setItem('token', token);
+    otherTabSignsIn(token);
+    expect(c.token).toBe(token);
+    expect(notify.success).not.toHaveBeenCalled();
+  });
+
+  // core-users-services-r6#1
+  it('on a read leaves the sign-in another tab made for someone else', () => {
+    const c = freshSession('ada@example.com');
+    anotherTabSignsInAs('bob@example.com');
+    otherTabSignsIn(tokenFor('bob@example.com'));
+    expect(c.token).toBe(tokenFor('ada@example.com'));
+    window.location.reload.mockClear();
+    refuse(c, 'GET');
+    expect(localStorage.getItem('token')).toBe(tokenFor('bob@example.com'));
+    expect(window.location.reload).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe('#/projects/p1');
   });
 
   it("waits for this tab's user, not whoever another tab signed in before the 401", () => {
