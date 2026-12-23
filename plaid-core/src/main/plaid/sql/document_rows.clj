@@ -47,7 +47,7 @@
 
 (def entity-type
   "The `entity_metadata.entity_type` spelling for each table."
-  {:texts "text" :tokens "token" :spans "span" :relations "relation" :vocab_links "vocab-link"})
+  (select-keys crud/entity-types [:texts :tokens :spans :relations :vocab_links]))
 
 (defn tokens-of [row] (vec (or (:tokens row) [])))
 

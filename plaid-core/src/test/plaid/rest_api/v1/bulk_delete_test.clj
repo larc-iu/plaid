@@ -218,3 +218,32 @@
       (assert-forbidden r)
       (is (true? (-> r :body :unresolved))))
     (assert-status 404 (delete-token admin-request t1))))
+
+(deftest history-counts-what-was-deleted
+  ;; core-batch-idempotency-r1#2: the description counted the ids sent, so
+  ;; one gone id beside a live one read \"Delete 2 spans\"
+  (let [{:keys [t1 s1 r1 l1 v1]} (setup)
+        delete! (fn [route id]
+                  (assert-no-content (api-call admin-request {:method :delete :path (routes route)
+                                                              :body [(random-uuid) id]}))
+                  (:description (psc/q1 db {:select [:description] :from [:operations]
+                                            :order-by [[:ts :desc] [:id :desc]] :limit 1})))]
+    (is (= "Delete 1 vocab mapping" (delete! :vocab-links l1)))
+    (is (= "Delete 1 relation" (delete! :relations r1)))
+    (is (= "Delete 1 span" (delete! :spans s1)))
+    (is (= "Delete 1 token" (delete! :tokens t1)))
+    (is (= "Delete 1 vocab item" (delete! :vocab-items v1)))))
+
+(deftest an-empty-create-or-update-says-the-list-is-empty
+  ;; core-batch-idempotency-r2#2: a writer was refused 403, as if they had
+  ;; lost their place in the project, where an admin got the reason
+  (setup)
+  (doseq [[route noun] {:tokens "Token" :spans "Span" :relations "Relation"
+                        :vocab-links "Vocab link" :vocab-items "Vocab item"}
+          method [:post :patch]
+          :when (not= [:vocab-links :patch] [route method])
+          who [user1-request admin-request]]
+    (testing (str route " " method)
+      (let [res (api-call who {:method method :path (routes route) :body []})]
+        (assert-status 400 res)
+        (is (= (str noun " list is empty") (-> res :body :error)))))))

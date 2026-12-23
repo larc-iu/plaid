@@ -98,7 +98,7 @@ const build = {
           morphemes: [
             {
               forms: { [BASE_WS]: 'мах' },
-              gloss: { en: 'tale?' },
+              gloss: { en: 'tale?', ru: 'сказка?' },
               pos: null,
               morphType: 'root',
               senseGuid: 's2',
@@ -232,6 +232,20 @@ describe('deriveImportConfig', () => {
       'Morpheme:POS',
       'Sentence:Translation',
       'Sentence:Note',
+    ]);
+  });
+
+  it('makes no field for a language only a text left out is in', () => {
+    const [doc] = build.documents;
+    const words = doc.words.slice(0, 1);
+    const config = deriveImportConfig(ir, { ...build, documents: [{ ...doc, words }] });
+    expect(config.fields.map((f) => f.name)).toEqual([
+      'Gloss',
+      'POS',
+      'Gloss',
+      'POS',
+      'Translation',
+      'Note',
     ]);
   });
 });

@@ -1,5 +1,6 @@
 (ns plaid.server.middleware-security-test
-  (:require [clojure.test :refer [deftest is]]
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is]]
             [plaid.test-helpers :refer [delete-tree!]]
             [plaid.server.config :as config]
             [plaid.server.middleware :as middleware]
@@ -68,3 +69,19 @@
               (is (= type (first (.split (str (get-in res [:headers "Content-Type"])) ";"))) uri)))))
       (finally
         (delete-tree! tmp)))))
+
+(deftest another-origin-may-read-the-headers-the-clients-read
+  ;; core-batch-idempotency-r6#1: a browser hides every response header but a
+  ;; few from a page of another origin, so strict mode there never saw a
+  ;; document's new version and its second write was refused
+  (let [handler (middleware/wrap-cross-origin
+                 (constantly {:status 200 :headers {"X-Document-Versions" "{}"} :body ""})
+                 {:access-control-allow-origin ["https://app.example.org"]
+                  :access-control-allow-methods [:get :post]
+                  :access-control-allow-headers ["Authorization"]})
+        exposed (fn [origin]
+                  (get-in (handler {:request-method :post :uri "/x" :headers {"origin" origin}})
+                          [:headers "Access-Control-Expose-Headers"]))]
+    (doseq [header ["X-Document-Versions" "X-Document-Versions-Omitted" "Idempotent-Replayed"]]
+      (is (contains? (set (str/split (str (exposed "https://app.example.org")) #", ")) header)))
+    (is (nil? (exposed "https://other.example.org")))))

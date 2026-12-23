@@ -653,6 +653,18 @@
   [_]
   {:status 404 :headers {"Content-Type" "text/plain; charset=utf-8"} :body "Not Found"})
 
+(defn wrap-cross-origin
+  "Let a page of another origin use the server, as `cors-config` allows, and
+  read the response headers the clients read, which a browser otherwise hides
+  from it. Those are one string: ring-cors joins no list for that key."
+  [handler cors-config]
+  (wrap-cors handler
+             :access-control-allow-origin (map origin-string->exact-pattern (:access-control-allow-origin cors-config))
+             :access-control-allow-methods (:access-control-allow-methods cors-config)
+             :access-control-allow-headers (:access-control-allow-headers cors-config)
+             :access-control-expose-headers (str "X-Document-Versions, X-Document-Versions-Omitted, "
+                                                 "Idempotent-Replayed, Content-Encoding, Content-Range")))
+
 (mount/defstate middleware
   :start
   (let [defaults-config (:ring.middleware/defaults-config config)
@@ -717,6 +729,4 @@
         ;; should never trip this cap.
         (wrap-json-body-cap max-json-body-bytes
                             {imports/path (max imports/max-import-body-bytes max-json-body-bytes)})
-        (wrap-cors :access-control-allow-origin (map origin-string->exact-pattern allow-origins)
-                   :access-control-allow-methods (:access-control-allow-methods cors-config)
-                   :access-control-allow-headers (:access-control-allow-headers cors-config)))))
+        (wrap-cross-origin cors-config))))

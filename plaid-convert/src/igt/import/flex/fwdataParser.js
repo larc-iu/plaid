@@ -33,6 +33,7 @@ const KEEP_CLASSES = new Set([
   'LexEntry',
   'LexEntryRef',
   'LexEntryType',
+  'LexEntryInflType',
   'LexSense',
   'LexExampleSentence',
   'CmTranslation',
@@ -115,27 +116,40 @@ function str(n, tag) {
   return el ? nfc(runText(el)) : null;
 }
 
+// A FLEx date (GenDate) as text: the digits YYYYMMDDP, a month or day not
+// known 00, and a leading "-" for BC. Null for an empty one. P says how exact
+// the date is and is not read: real files show only 1, on whole dates, so
+// which digit means before, about or after is not known here.
+function dateText(val) {
+  const m = /^(-?)(\d{1,5})(\d\d)(\d\d)\d$/.exec(val);
+  if (!m || !Number(m[2])) return null;
+  const [, bc, year, month, day] = m;
+  const known = [year.padStart(4, '0'), month, day];
+  while (known.at(-1) === '00') known.pop();
+  return `${known.join('-')}${bc ? ' BC' : ''}`;
+}
+
 /**
  * <Custom name="Plural"><Str>…</Str></Custom> values on an object →
- * {name: string}, or null. Handles the value shapes FLEx uses for custom
- * fields (Str / AStr / AUni / val attribute); reference-typed custom fields
- * (objsur) are skipped.
+ * {name: value}, or null: {ws: text} for a field that holds a text in each
+ * writing system (AStr / AUni), and a string for one that names none (Str, or
+ * the val attribute of a date or number). Reference-typed custom fields
+ * (objsur) are skipped. `types` is each field's type by name: FLEx writes 0
+ * for a date or a number nobody filled.
  */
-function customValues(n) {
+function customValues(n, types) {
   let out = null;
   for (const c of n.children) {
     if (c.tag !== 'Custom' || !c.attrs.name) continue;
     let value = null;
     const strEl = child(c, 'Str');
     if (strEl) value = nfc(runText(strEl));
-    else {
-      const aStr = c.children.find((x) => x.tag === 'AStr');
-      const aUni = c.children.find((x) => x.tag === 'AUni');
-      if (aStr) value = nfc(runText(aStr));
-      else if (aUni) value = nfc(aUni.text);
-      else if (c.attrs.val != null) value = c.attrs.val;
-    }
-    if (value != null && String(value).trim() !== '') {
+    else if (c.attrs.val != null) {
+      const type = types.get(c.attrs.name);
+      if (type === 'GenDate') value = dateText(c.attrs.val);
+      else if (type !== 'Integer' || c.attrs.val !== '0') value = c.attrs.val;
+    } else value = multiAnyOf(c);
+    if (value != null && (typeof value !== 'string' || value.trim() !== '')) {
       (out ??= {})[c.attrs.name] = value;
     }
   }
@@ -272,12 +286,19 @@ function streamCollect(xml) {
 export const pickEn = (m) => (m == null ? null : (m.en ?? Object.values(m)[0] ?? null));
 
 /**
+ * A category's name in the writing system the import reads them in, else its
+ * first name: one name a category, and none is lost for lacking that one.
+ */
+export const posName = (pos, posWs) => pos?.[posWs] ?? Object.values(pos ?? {})[0] ?? null;
+
+/**
  * Parse a .fwdata XML string into the neutral FLEx IR.
  *
  * Returns {
  *   version, writingSystems: {vernacular, analysis},
  *   wsUsage: {wordForms, wordGloss, morphGloss, freeTranslation, literalTranslation, note},
- *   posWss, posWs, texts, lexicon, lexiconFields, customFields, warnings, unread
+ *   posWss, posWs, texts, lexicon, lexiconFields, customFields,
+ *   customFieldsLeftOut, warnings, unread
  * }
  */
 export function parseFwdata(xml) {
@@ -326,6 +347,11 @@ export function parseFwdata(xml) {
     analysis: wsList('CurAnalysisWss', 'AnalysisWss'),
   };
 
+  const customTypes = (cl) =>
+    new Map(customFields.filter((f) => f.class === cl).map((f) => [f.name, f.type]));
+  const entryCustom = customTypes('LexEntry');
+  const senseCustom = customTypes('LexSense');
+
   // Shared lookups
   // A category is ONE object with a name in each analysis writing system, so
   // its label is kept per writing system and the import reads the one it is
@@ -350,11 +376,14 @@ export function parseFwdata(xml) {
   const msaPos = (guid) => {
     const msa = guid == null ? null : byGuid.get(guid);
     if (!msa) return null;
-    return posAbbrev(
-      refGuid(msa, 'PartOfSpeech') ??
-        refGuid(msa, 'ToPartOfSpeech') ??
-        refGuid(msa, 'FromPartOfSpeech'),
-    );
+    const own = refGuid(msa, 'PartOfSpeech');
+    const from = posAbbrev(refGuid(msa, 'FromPartOfSpeech'));
+    const to = posAbbrev(refGuid(msa, 'ToPartOfSpeech'));
+    if (own || !from || !to) return own ? posAbbrev(own) : (to ?? from);
+    // A derivational affix makes one category of another, which FLEx writes
+    // "v>n", in each writing system that names both.
+    const both = Object.keys(to).filter((ws) => from[ws]);
+    return both.length ? Object.fromEntries(both.map((ws) => [ws, `${from[ws]}>${to[ws]}`])) : to;
   };
   // Human approval: a WfiAnalysis is human-approved when its Evaluations
   // include the "Approves" evaluation of an agent with Human=true (FLEx keeps
@@ -398,7 +427,8 @@ export function parseFwdata(xml) {
   // Variants and complex forms. A LexEntryRef is OWNED by the entry that IS
   // the variant (RefType 0) or the complex form (RefType 1); its
   // ComponentLexemes point at the entries or senses it varies, or is built
-  // from. Its type ("Dialectal Variant", "Compound") is a LexEntryType.
+  // from. Its type ("Dialectal Variant", "Compound") is a LexEntryType, or a
+  // LexEntryInflType for an irregularly inflected form ("Plural", "Past").
   const entryTypeName = (guid) => {
     const t = guid == null ? null : byGuid.get(guid);
     return t ? (pickEn(multiUni(t, 'Name')) ?? pickEn(multiUni(t, 'Abbreviation'))) : null;
@@ -466,12 +496,25 @@ export function parseFwdata(xml) {
       gloss: multiUni(s, 'Gloss'),
       definition: multiStr(s, 'Definition'),
       pos: msaPos(refGuid(s, 'MorphoSyntaxAnalysis')),
-      custom: customValues(s),
+      custom: customValues(s, senseCustom),
       extra: extraFields(s, SENSE_HANDLED),
       examples,
     };
     senseCache.set(guid, sense);
     return sense;
+  };
+
+  // An irregularly inflected form ("men", a Plural variant of "man") is
+  // glossed as its base with what the variant type adds ("man.pl"), in each
+  // writing system the type says it in.
+  const inflectedGloss = (gloss, typeGuid) => {
+    const type = gloss && typeGuid ? byGuid.get(typeGuid) : null;
+    if (!type) return gloss;
+    const before = multiUni(type, 'GlossPrepend');
+    const after = multiUni(type, 'GlossAppend');
+    return Object.fromEntries(
+      Object.entries(gloss).map(([ws, g]) => [ws, `${before?.[ws] ?? ''}${g}${after?.[ws] ?? ''}`]),
+    );
   };
 
   // Morpheme bundles
@@ -481,8 +524,12 @@ export function parseFwdata(xml) {
     const allo = refGuid(b, 'Morph') ? allomorphs.get(refGuid(b, 'Morph')) : null;
     const senseGuid = refGuid(b, 'Sense');
     const sense = senseGuid ? senseOf(senseGuid) : null;
-    const forms = multiStr(b, 'Form') ?? allo?.forms ?? null;
-    const gloss = sense?.gloss ?? null;
+    // The allomorph the bundle points to is the form FLEx shows and exports.
+    // The bundle's own string is what was typed once, read where the
+    // allomorph has no form in that writing system.
+    const typed = multiStr(b, 'Form');
+    const forms = typed || allo?.forms ? { ...typed, ...allo?.forms } : null;
+    const gloss = inflectedGloss(sense?.gloss ?? null, refGuid(b, 'InflType'));
     track(usage.morphGloss, gloss);
     return {
       forms,
@@ -493,9 +540,6 @@ export function parseFwdata(xml) {
       entryGuid: allo?.entryGuid ?? null,
     };
   };
-
-  // How many paragraphs are written in each writing system.
-  const paragraphWss = new Map();
 
   // A segment analysis ref → word or punctuation item. A word's `surface` is
   // its form in the writing system of the paragraph it is in, where it has one:
@@ -591,7 +635,6 @@ export function parseFwdata(xml) {
       const contentStr = child(child(p, 'Contents'), 'Str');
       const rawForOffsets = runText(contentStr ?? { children: [] });
       const ws = wsOf(contentStr);
-      if (ws && rawContent.trim()) paragraphWss.set(ws, (paragraphWss.get(ws) ?? 0) + 1);
       // Decomposed once a paragraph, not once a segment: a paragraph of a
       // thousand segments otherwise decomposes its whole text a thousand times.
       const decomposedForOffsets = rawForOffsets.normalize('NFD');
@@ -627,6 +670,7 @@ export function parseFwdata(xml) {
       }
       paragraphs.push({
         guid: pGuid,
+        ws,
         content: rawContent,
         parseIsCurrent: valAttr(p, 'ParseIsCurrent') === 'True',
         segments,
@@ -680,7 +724,7 @@ export function parseFwdata(xml) {
       morphType: lf?.morphType ?? null,
       homograph: Number(valAttr(e, 'HomographNumber') ?? 0),
       entryRefs: entryRefsByOwner.get(e.attrs.guid) ?? [],
-      custom: customValues(e),
+      custom: customValues(e, entryCustom),
       extra,
       senses,
     });
@@ -688,15 +732,6 @@ export function parseFwdata(xml) {
   const lexiconFields = [...lexFieldStats.values()]
     .map((st) => ({ ...st, wss: [...st.wss] }))
     .sort((a, b) => b.entries + b.senses - (a.entries + a.senses) || byFolded(a.name, b.name));
-
-  // The baseline is the vernacular writing system most paragraphs are in, put
-  // first (the project's own first one when none is written in more).
-  const { vernacular } = writingSystems;
-  const inParagraphs = (ws) => paragraphWss.get(ws) ?? 0;
-  const baseline = [...vernacular].sort((a, b) => inParagraphs(b) - inParagraphs(a))[0];
-  if (baseline) {
-    writingSystems.vernacular = [baseline, ...vernacular.filter((ws) => ws !== baseline)];
-  }
 
   // The writing systems the categories are named in, the project's own
   // analysis order first. English is the default because a FLEx category's
@@ -706,14 +741,35 @@ export function parseFwdata(xml) {
     ...[...posWsSeen].filter((ws) => !writingSystems.analysis.includes(ws)),
   ];
 
-  // What the file holds that nothing here reads, counted for a conversion to
-  // report: allomorphs beyond the lexeme form, the senses that name semantic
-  // domains, and the objects of UNREAD_CLASSES (lexical relations, constituent
-  // charts, the media files of pictures and pronunciations among them).
-  // Nothing in the import reads it.
+  // The custom fields of entries and senses that hold a list choice or whole
+  // paragraphs, each with how many hold one: `[{name, count}]`.
+  const holds = (guid) => {
+    const held = byGuid.get(guid);
+    if (held?.attrs.class !== 'StText') return true;
+    return refGuids(held, 'Paragraphs').some((p) => {
+      const contents = byGuid.has(p) && child(byGuid.get(p), 'Contents');
+      const text = contents && child(contents, 'Str');
+      return !!text && runText(text).trim() !== '';
+    });
+  };
+  const leftOut = new Map();
+  for (const c of [...cls('LexEntry'), ...cls('LexSense')].flatMap((n) => n.children)) {
+    if (c.tag !== 'Custom' || !c.attrs.name) continue;
+    if (!c.children.some((o) => o.tag === 'objsur' && holds(o.attrs.guid))) continue;
+    leftOut.set(c.attrs.name, (leftOut.get(c.attrs.name) ?? 0) + 1);
+  }
+  const customFieldsLeftOut = [...leftOut].map(([name, count]) => ({ name, count }));
+
+  // What the file holds that nothing here reads, counted for the review and a
+  // conversion's report: allomorphs beyond the lexeme form, the senses that
+  // name semantic domains or a Status, and the objects of UNREAD_CLASSES
+  // (lexical relations, constituent charts, the media files of pictures and
+  // pronunciations among them).
   const unread = {
+    customFields: customFieldsLeftOut.reduce((n, f) => n + f.count, 0),
     allomorphs: cls('LexEntry').reduce((n, e) => n + refGuids(e, 'AlternateForms').length, 0),
     semanticDomains: cls('LexSense').filter((s) => refGuids(s, 'SemanticDomains').length).length,
+    senseStatus: cls('LexSense').filter((s) => refGuid(s, 'Status')).length,
     pronunciations: unreadClasses.get('LexPronunciation') ?? 0,
     etymologies: unreadClasses.get('LexEtymology') ?? 0,
     reversals: unreadClasses.get('ReversalIndexEntry') ?? 0,
@@ -733,6 +789,7 @@ export function parseFwdata(xml) {
     lexicon,
     lexiconFields,
     customFields,
+    customFieldsLeftOut,
     warnings,
     unread,
   };

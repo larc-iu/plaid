@@ -28,6 +28,7 @@
   bumped. The worker's routes carry `:plaid/idempotency false`, as the
   heartbeat of a lock does: each is a signal of the moment, never replayed."
   (:require [plaid.rest-api.v1.auth :as pra]
+            [plaid.rest-api.v1.middleware :as prm]
             [plaid.rest-api.v1.pagination :as pagination]
             [plaid.server.events :as events]
             [plaid.sql.common :as psc]
@@ -63,11 +64,7 @@
   [f]
   (try (f)
        (catch clojure.lang.ExceptionInfo e
-         (let [{:keys [code] body :plaid/body} (ex-data e)]
-           (or (job/refusal e)
-               (when (and (int? code) (<= 400 code 499))
-                 {:status code :body (or body {:error (ex-message e)})})
-               (throw e))))))
+         (or (job/refusal e) (prm/refusal-response e)))))
 
 (defn- not-found []
   {:status 404 :body {:error "Job not found"}})

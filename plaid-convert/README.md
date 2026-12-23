@@ -321,6 +321,13 @@ writes a field's "@" as brackets: the field `Gloss@en` is the tier
 `Gloss [en]`, and comes back as the field `Gloss [en]`. An "@" in a
 speaker's name is written the same way.
 
+FLEx texts whose paragraphs are in more than one writing system have one
+choice more, `baselineWs`, the main writing system: the texts' other
+spellings become orthographies, and a backup's headwords are read in it. Its
+options show how many paragraphs are in each, with a sentence and a headword.
+Its value is null until given, as `{"baselineWs": {"value": "qaa"}}`, and
+`convert` refuses without it.
+
 `convert(files, {from, to, choices})` takes the choices back, any `value`
 changed, as `{id: {value}}` or as the whole `choices` that `describe` gave.
 A choice left out keeps the value `describe` gives. A choice that is not on offer, a

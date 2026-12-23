@@ -33,7 +33,7 @@ const OPTIONS = [
     icon: FileUp,
     title: msg('Import from FLEx (.fwbackup)'),
     description: msg(
-      'Create a project from a FLEx backup (.fwbackup): texts, glosses, morpheme analyses, translations, and the full lexicon.',
+      'Create a project from a FLEx backup (.fwbackup): texts, glosses, morpheme analyses, translations, and the lexicon.',
     ),
   },
   {

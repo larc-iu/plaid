@@ -18,6 +18,7 @@
             [plaid.media.storage :as media]
             [plaid.rest-api.v1.api-token :as api-token]
             [plaid.rest-api.v1.auth :as pra]
+            [plaid.rest-api.v1.middleware :as prm]
             [plaid.rest-api.v1.pagination :as pagination]
             [plaid.rest-api.v1.rate-limit :as rl]
             [plaid.server.backup :as backup]
@@ -272,9 +273,7 @@
                            {:status (if (:ok result) 200 500)
                             :body result})
                          (catch clojure.lang.ExceptionInfo e
-                           (if (= 409 (:code (ex-data e)))
-                             {:status 409 :body {:error (ex-message e)}}
-                             (throw e)))))}}]
+                           (prm/refusal-response e))))}}]
 
    ["/jobs"
     {:get {:summary (str "Every project's assistant jobs, newest first; keyset-paginated. "

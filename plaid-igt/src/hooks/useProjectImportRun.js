@@ -50,7 +50,7 @@ import { holdReload } from '@ui/lib/holdReload.js';
 const RETRY_WAITS = [500, 1500, 3000];
 
 export function useProjectImportRun({ client, kind, notify = true }) {
-  const [stage, setStage] = useState('pick'); // pick | parsing | review | running | done
+  const [stage, enterStage] = useState('pick'); // pick | parsing | review | running | done
   const [progress, setProgress] = useState(null); // {label, pct} | null
   const [runError, setRunError] = useState(null);
   // Whether that error was the Stop button rather than a failure. The run
@@ -68,6 +68,15 @@ export function useProjectImportRun({ client, kind, notify = true }) {
   // The new-version dialog waits while the run goes.
   const running = stage === 'running';
   useEffect(() => (running ? holdReload() : undefined), [running]);
+
+  // Reading another file leaves how the last one's run ended behind.
+  const setStage = (next) => {
+    if (next === 'parsing') {
+      setRunError(null);
+      setStopped(false);
+    }
+    enterStage(next);
+  };
 
   const start = async ({
     source = null,
