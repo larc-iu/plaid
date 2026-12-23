@@ -35,3 +35,36 @@ def test_a_replacement_stores_a_feature_without_the_spaces_around_it(ws):
 
 def test_a_replacement_that_only_adds_spaces_changes_nothing(ws):
     assert replace(ws, 'sp-x1', 'Number=Plur', 'Number=Plur ').startswith('Nothing to change')
+
+
+def set_feature(ws, feature, value):
+    return call_tool(ws, 'set_feature', {'document': 'Viaje', 'refs': ['s1.w1'], 'feature': feature, 'value': value})
+
+
+def test_a_replacement_does_not_rename_onto_a_feature_the_plan_gives_the_word(ws):
+    assert 'Planned' in set_feature(ws, 'Gender', 'Masc')
+    out = replace(ws, 'sp-x2', 'Mood=Ind', 'Gender=Fem')
+    assert out.startswith('Error: This would give 1 word(s) a second Gender.'), out
+    assert len(ws.ops) == 1
+
+
+def test_a_feature_a_planned_replacement_makes_is_not_given_again(ws):
+    assert 'Planned' in replace(ws, 'sp-x2', 'Mood=Ind', 'Gender=Fem')
+    out = set_feature(ws, 'Gender', 'Masc')
+    assert out.startswith('Error: This plan already turns Mood into Gender on s1.w1'), out
+    assert len(ws.ops) == 1
+
+
+def test_two_replacements_do_not_make_one_feature_of_two_pairs(ws):
+    assert 'Planned' in replace(ws, 'sp-x2', 'Mood=Ind', 'Gender=Fem')
+    out = replace(ws, 'sp-x1', 'Number=Plur', 'Gender=Masc')
+    assert out.startswith('Error: This would give 1 word(s) a second Gender.'), out
+    # The same pair renamed again is one feature: the later one is written.
+    assert 'Planned' in replace(ws, 'sp-x2', 'Mood=Ind', 'Gender=Masc')
+
+
+def test_the_whole_bundle_given_by_name_leaves_the_replacement_nothing_to_rename(ws):
+    assert 'Planned' in replace(ws, 'sp-x2', 'Mood=Ind', 'Gender=Fem')
+    out = call_tool(ws, 'set_field', {'document': 'Viaje', 'refs': ['s1.w1'], 'field': 'features',
+                                      'value': 'Gender=Masc|Number=Plur'})
+    assert 'Planned' in out, out

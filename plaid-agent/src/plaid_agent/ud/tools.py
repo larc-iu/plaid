@@ -503,6 +503,8 @@ def _feature_ops(ws: Workspace, doc: UdDoc, layer_id: str, w: Word,
     planned = _planned_features(ws, layer_id, w)
     sentence = ws.sentence_of(doc, w)
     ref = word_ref(sentence, w)
+    from .bulk import planned_renames
+    renamed = [r for r in planned_renames(ws) if r[0]['token_id'] == w.id]
     stage, drop = [], []
     for key, value in want.items():
         sp = w.feature_span(key)
@@ -521,6 +523,11 @@ def _feature_ops(ws: Workspace, doc: UdDoc, layer_id: str, w: Word,
             continue
         if (planned.get(key) or None) == (value or None):
             continue
+        made = next((old for ch, old, new in renamed if value and new == key and old not in want), None)
+        if made is not None:
+            raise ToolError(f'This plan already turns {made} into {key} on {ref}, so this would give it a second '
+                            f'{key}. Keep one of the two (discard_plan and stage the rest again), or plan them '
+                            'in separate turns.', kind='conflict')
         stage.append({'kind': 'set_span', 'layer_id': layer_id, 'token_id': w.id,
                       'span_id': sp.id if sp else None, 'value': f'{key}={value}' if value else '',
                       'field': FEATURES, 'feature': key, 'document_id': doc.id, 'ref': ref,
