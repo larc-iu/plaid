@@ -145,13 +145,21 @@ function lossLines(documents) {
     for (const text of doc.warnings) {
       const plain = typeof text === 'string';
       const { n, ...rest } = plain ? {} : text.values;
-      const counted = !plain && typeof n === 'number' && text.message.includes('{n, plural');
-      // A kind counted once for each file, its message with no count of its
-      // own (placeholder times): the line's count is the files'.
+      // A count out of a file's own `total` is that file's, never summed: the
+      // line says it as each of its files has it.
+      const counted =
+        !plain &&
+        typeof n === 'number' &&
+        text.message.includes('{n, plural') &&
+        !('total' in rest);
+      // A kind counted once for each file, its message with no count to sum
+      // (placeholder times): the line's change has the files' count.
       const own = plain ? null : text.values.change;
       const perFile = !counted && typeof own?.n === 'number';
-      const values = perFile ? { ...text.values, change: { ...own, n: null } } : text.values;
-      const key = JSON.stringify(plain ? text : [text.message, counted ? rest : values]);
+      const values = counted ? rest : plain ? null : text.values;
+      const key = JSON.stringify(
+        plain ? text : [text.message, own ? { ...values, change: { ...own, n: null } } : values],
+      );
       const line = lines.get(key);
       if (!line) lines.set(key, { text, documents: [doc.name], files: [doc.id] });
       else {

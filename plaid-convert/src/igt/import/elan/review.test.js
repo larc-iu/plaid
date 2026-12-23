@@ -622,3 +622,40 @@ it('names the file a change is in where two files carry one document name', () =
   const overlapping = importChanges(built).find((c) => c.kind === CHANGE.OVERLAPPING_TIMES);
   expect(overlapping.items).toEqual([{ names: [], n: 1, files: ['story.eaf'] }]);
 });
+
+it('never sums a count said out of the file’s own recordings, and sums a loss of files with other counts', () => {
+  const media = `<HEADER TIME_UNITS="milliseconds"><MEDIA_DESCRIPTOR MEDIA_URL="file:///a.wav" MIME_TYPE="audio/x-wav"/><MEDIA_DESCRIPTOR MEDIA_URL="file:///b.wav" MIME_TYPE="audio/x-wav"/></HEADER>`;
+  const files = ['1.eaf', '2.eaf', '3.eaf'].map((name, i) =>
+    readEaf(
+      eafXml(
+        [
+          {
+            id: 'tx',
+            anns: [
+              ['s0', 'nada', 0, 500],
+              ...Array.from({ length: i + 1 }, (_, k) => [`u${k}`, 'uno', null, null]),
+            ],
+          },
+        ],
+        TYPES,
+      ).replace('<HEADER TIME_UNITS="milliseconds"/>', media),
+      name,
+    ),
+  );
+  const m = matchMediaFiles(files, [{ name: 'a.wav', size: 1, type: 'audio/wav' }], {
+    shared: true,
+  });
+  const built = buildFromOutcomes(files, settingsOf({ tx: B.SENTENCES }, files), {
+    mediaByFile: m.byFile,
+    mediaTracks: m.tracks,
+  });
+  const kind = (k) => built.losses.filter((l) => l.text.values.change?.kind === k);
+  const [chosen, ...more] = kind(CHANGE.RECORDINGS_NOT_CHOSEN);
+  expect(more).toEqual([]);
+  expect(chosen.text.values).toMatchObject({ n: 1, total: 2, names: 'b.wav' });
+  expect(chosen.text.values.change.n).toBe(3);
+  expect(chosen.files).toEqual(['1.eaf', '2.eaf', '3.eaf']);
+  // One, two and three sentences without a time: one line for the six.
+  const untimed = kind(CHANGE.BAD_TIMES);
+  expect(untimed.map((l) => [l.text.values.n, l.text.values.change.n])).toEqual([[6, 6]]);
+});
