@@ -569,13 +569,19 @@ export const analysisCopyMutations = {
         if (s0.form != null && s0.form !== own) patch.form = s0.form;
         // A form a person typed keeps its own provenance, which covers the
         // type too: a machine's copy leaves the type out, since its mark would
-        // let the next machine respell the form.
+        // let the next machine respell the form. A person's stamps it as a
+        // type set by hand does (setMorphemeType).
         const typed = !!personsForm(p.m0.metadata);
         if (!typed || !isMachine(stamp)) {
           if (s0.morphType != null) patch.morphType = s0.morphType;
           Object.assign(patch, equalsWritten(s0));
         }
-        const merged = typed ? patch : { ...patch, ...stampForm(s0.form) };
+        const mark = !typed
+          ? stampForm(s0.form)
+          : Object.keys(patch).length
+            ? this.editStamp(p.m0.metadata)
+            : null;
+        const merged = { ...patch, ...mark };
         if (Object.keys(merged).length && (Object.keys(patch).length || slots.length > 1)) {
           if (word.create) word.create.metadata = { ...word.create.metadata, ...merged };
           else word.patch = merged;

@@ -215,6 +215,46 @@ describe('a whole form a person typed', () => {
     expect(m.annotations.Gloss.value).toBe('DOG');
   });
 
+  it('carries the edit of whoever accepts a type onto it', async () => {
+    const mountWith = (metadata, user) =>
+      makeIgtDoc({
+        raw: buildRawDoc({
+          body: 'Dogs cat',
+          words: [{ id: 'w-1', begin: 0, end: 4 }],
+          morphemes: [{ id: 'm-1', begin: 0, end: 4, precedence: 1, metadata }],
+        }),
+        project: {
+          id: 'proj-1',
+          vocabs: [{ id: 'v1' }],
+          writers: ['b@x'],
+          config: { plaid: { review: { users: ['b@x'] } } },
+        },
+        vocabularies: VOCABS(),
+        client: makeFakeClient(),
+        user,
+      });
+    const accept = (doc) =>
+      doc.adoptWordAnalysis('w-1', analysis, doc.adoptStamp(ANALYSIS_COPY_SOURCE, {}));
+
+    const contributor = mountWith({ form: 'Dogs' }, { id: 'b@x', isAdmin: false });
+    await accept(contributor);
+    expect(morphemes(contributor)[0].metadata).toEqual({
+      form: 'Dogs',
+      morphType: 'stem',
+      prov: 'contributed',
+      provSource: 'user:b@x',
+    });
+
+    const theirs = { form: 'Dogs', prov: 'contributed', provSource: 'user:b@x' };
+    const verifier = mountWith(theirs);
+    await accept(verifier);
+    expect(morphemes(verifier)[0].metadata).toEqual({
+      ...theirs,
+      morphType: 'stem',
+      provConfirmed: true,
+    });
+  });
+
   it('gets only its empty gloss from Accept suggestions, and no split', async () => {
     const { doc } = await typed();
     const rule = { source: ANALYSIS_COPY_SOURCE, detail: {}, ref: 'builtin:analysis-copy' };
