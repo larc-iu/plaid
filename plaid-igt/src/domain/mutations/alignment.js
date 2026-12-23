@@ -236,6 +236,12 @@ const findTemporalInversion = (tokens, posBegin, timeBegin, excludeId = null) =>
   return null;
 };
 
+// Whether a write gives `token` another start. Only then is it asked the
+// time-order rule: segments already out of order (a FLEx import's times) keep
+// their text and their ends editable.
+const startMoved = (token, timeBegin) =>
+  !sameRowValue('timeBegin', timeBegin, rowValue(token.metadata, 'timeBegin'));
+
 const bodyOf = (info) => info.primaryTextLayer?.text?.body ?? '';
 
 // The words a text write's answer says the server made on the word layer
@@ -413,7 +419,9 @@ const planEdit = (info, segment, gaps, next, timeBegin) => {
   const body = bodyOf(info);
   const newTextLength = cpLength(body) - (tokenEnd - tokenBegin) + cpLength(next);
 
-  const inversion = findTemporalInversion(alignmentTokens, tokenBegin, timeBegin, segment.id);
+  const inversion = startMoved(segment, timeBegin)
+    ? findTemporalInversion(alignmentTokens, tokenBegin, timeBegin, segment.id)
+    : null;
   if (inversion) {
     return {
       error: t(
@@ -1134,7 +1142,9 @@ export const alignmentMutations = {
     if (timeEnd < timeBegin) return t('Invalid time range: end must be at or after start');
     // Bounds are metadata-only with no _reload, so a temporal/positional
     // inversion here would persist silently. Guard it like createAlignment does.
-    const inversion = findTemporalInversion(tokens, token.begin, timeBegin, alignmentId);
+    const inversion = startMoved(token, timeBegin)
+      ? findTemporalInversion(tokens, token.begin, timeBegin, alignmentId)
+      : null;
     if (inversion) {
       return t(
         '{side, select, previous {The new time range would put this segment out of order with the previous segment.} other {The new time range would put this segment out of order with the next segment.}}',
