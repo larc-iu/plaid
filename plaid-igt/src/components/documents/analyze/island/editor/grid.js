@@ -466,7 +466,13 @@ export const grid = {
               >${this._morphFormInput(morph, word, siblings, index, spot)}${this._conflictNote(
                 `mf:${morph.id}:${spot.piece}`,
               )}</span
-            ></span
+            >${
+              // Where the morpheme's own column has its link chip, so that the
+              // forms stand on one line.
+              morph.vocabItem || !this.readOnly
+                ? html`<span class="igt-piece-slot"></span>`
+                : nothing
+            }</span
           >
         </div>
         ${ctx.morphFields.map((name) => {

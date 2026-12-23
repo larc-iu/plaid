@@ -904,6 +904,10 @@
 .igt-tie--contributed {
   border-color: var(--igt-amber-soft);
 }
+/* The room of the link chip (.igt-vocab__opener), under a later piece. */
+.igt-piece-slot {
+  height: 16px;
+}
 /* A field's value under a later piece: the same value again, not a cell. */
 .igt-morph-cell[data-copy-of] {
   cursor: text;
@@ -2601,6 +2605,7 @@
 .igt-vocab__face,
 .igt-vocab__hint,
 .igt-field,
+.igt-piece-copy,
 .igt-gap-form,
 .igt-vocab-pop__form,
 .igt-alts__value,
