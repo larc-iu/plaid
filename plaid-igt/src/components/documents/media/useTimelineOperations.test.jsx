@@ -893,6 +893,18 @@ describe('useTimelineOperations: the view kept per document', () => {
     }
   });
 
+  it('keeps a scroll made just before the tab is left', async () => {
+    localStorage.clear();
+    writeTimelineView('doc-13', { pixelsPerSecond: 10, left: 12 });
+    const h = await mount(makeOps({ document: { id: 'doc-13' }, pixelsPerSecond: 10 }));
+    await h.step(() => h.api.openView());
+    box(h).scrollLeft = 300;
+    await h.step(() => h.api.handleTimelineScroll());
+    await h.unmount();
+    expect(readTimelineView('doc-13')).toEqual({ pixelsPerSecond: 10, left: 30 });
+    localStorage.clear();
+  });
+
   it('keeps nothing before the view it opens on is back', async () => {
     localStorage.clear();
     vi.useFakeTimers();

@@ -236,8 +236,9 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(saveView, VIEW_SAVE_DELAY_MS);
   }, [saveView]);
-  // Leaving the tab keeps what was there at that moment.
-  useEffect(
+  // Leaving the tab keeps what was there at that moment. A layout effect, whose
+  // cleanup runs while the scrolling box is still there to be read.
+  useLayoutEffect(
     () => () => {
       if (saveTimerRef.current === null) return;
       clearTimeout(saveTimerRef.current);
