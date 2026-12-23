@@ -726,7 +726,10 @@ export function planImport(parsedSentences, warnings = [], { existing = null } =
         }
         return name;
       }
-      return varToKey.get(name) || null;
+      // Two sentences of an invalid file may name one variable: the block's
+      // own sentence comes first.
+      const own = `${index}:${name}`;
+      return nodeIndex.has(own) ? own : varToKey.get(name) || null;
     };
     ['temporal', 'modal', 'coref'].forEach((group) => {
       (dg[group] || []).forEach(([a, rel, b]) => {

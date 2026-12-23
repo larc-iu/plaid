@@ -566,3 +566,25 @@ describe("the file's text of a sentence", () => {
     assert.doesNotMatch(doc.toUmr(), /Sentence:/);
   });
 });
+
+// umr-app-r1#3: two sentences naming one variable (an invalid file) had the
+// first one's block relations put on the second one's node.
+test("a block's relation goes to its own sentence's node when two share a name", () => {
+  const plan = planImport(
+    parseUmrFile(
+      file(
+        {
+          graph: '(s1b / bark-01)',
+          alignment: 's1b: 3-3',
+          doc: '(s1s0 / sentence\n    :modal ((author :full-affirmative s1b)))',
+        },
+        { graph: '(s1b / bite-01)', alignment: 's1b: 3-3' },
+      ),
+    ).sentences,
+    [],
+  );
+  assert.deepEqual(
+    plan.triples.map((x) => [x.source, x.target]),
+    [['author', '1:s1b']],
+  );
+});
