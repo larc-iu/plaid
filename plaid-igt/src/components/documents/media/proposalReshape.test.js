@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  clampProposalEdge,
   halfProposal,
   mergePlan,
   mergeRegions,
@@ -7,11 +8,11 @@ import {
   proposalId,
   proposalSplitProblem,
   splitRegion,
-  toMs,
   transcriptOrder,
   withRegion,
   withoutRegion,
 } from './proposalReshape.js';
+import { toMs } from '../../../domain/alignmentTimes.js';
 
 // The fixed rules of a proposal's split and merge, on the lists the
 // proposals hook keeps.
@@ -212,5 +213,17 @@ describe('adding and taking away a kept proposal', () => {
       { timeBegin: 3, timeEnd: 4 },
     ];
     expect(withoutRegion(regions, 'vad-3.000-4.000')).toEqual([{ timeBegin: 1, timeEnd: 2 }]);
+  });
+});
+
+describe('an edge of a proposal dragged against a segment', () => {
+  it('stops at the whole millisecond outside a segment stored between two', () => {
+    const p = prop(4.2, 6);
+    const drag = (handle, time, segments) =>
+      clampProposalEdge([p], p.id, handle, time, { duration: 10, segments });
+    expect(drag('left', 1, [seg('a', 0, 3.84537)])).toBe(3.846);
+    expect(drag('left', 1, [seg('a', 0, 3.845)])).toBe(3.845);
+    expect(drag('right', 9, [seg('a', 7.0006, 8)])).toBe(7);
+    expect(drag('right', 9, [seg('a', 7.001, 8)])).toBe(7.001);
   });
 });

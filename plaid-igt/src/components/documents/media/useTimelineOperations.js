@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
-import { clampResize, MIN_SEGMENT } from '../../../domain/alignmentTimes.js';
+import { clampResize, MIN_SEGMENT, toMs } from '../../../domain/alignmentTimes.js';
 import { readPlaybackPosition, readTimelineView, writeTimelineView } from './timelineView.js';
-import { clampProposalEdge, proposalId, retimeRegion, toMs } from './proposalReshape.js';
+import { clampProposalEdge, proposalId, retimeRegion } from './proposalReshape.js';
 import { proposalSelection } from './selectionRow.js';
 
 // Constants

@@ -30,11 +30,11 @@ import {
   proposalId,
   proposalSplitProblem,
   splitRegion,
-  toMs,
   transcriptOrder,
   withRegion,
   withoutRegion,
 } from './proposalReshape.js';
+import { toMs } from '../../../domain/alignmentTimes.js';
 import { useVadProposals, VAD_METADATA_KEY } from './useVadProposals.js';
 import {
   playsRange,

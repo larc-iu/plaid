@@ -879,6 +879,29 @@ describe('TranscriptList', () => {
       await r.unmount();
     });
 
+    it('a start typed as the end the row above shows is taken, for one speaker too', async () => {
+      const tokens = [
+        { id: 'a', begin: 0, end: 3, metadata: { timeBegin: 0, timeEnd: 1.49937, speaker: 'Ana' } },
+        { id: 'b', begin: 4, end: 7, metadata: { timeBegin: 1.6, timeEnd: 3, speaker: 'Ana' } },
+      ];
+      const doc = makeDoc({ body: 'the cat', tokens });
+      const r = await renderComponent(element(doc, makeOps()));
+      await r.step(() => clickTime(r.container, 2, 'start'));
+      const s = timeBox(r.container, 2, 'start', 'seconds');
+      const ms = timeBox(r.container, 2, 'start', 'milliseconds');
+      await r.step(() => setValue(s, '01'));
+      await r.step(() => setValue(ms, '499'));
+      await r.step(async () => {
+        press(ms, 'Enter');
+        await settle();
+      });
+      expect(doc.updateAlignmentBounds).toHaveBeenCalledWith('b', {
+        timeBegin: 1.49937,
+        timeEnd: 3,
+      });
+      await r.unmount();
+    });
+
     it('Up and Down step the box under the caret, carrying across boxes, and leaving saves', async () => {
       const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
       const r = await renderComponent(element(doc, makeOps()));

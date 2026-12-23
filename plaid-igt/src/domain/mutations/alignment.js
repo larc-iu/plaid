@@ -71,7 +71,7 @@ import { newSegmentSentenceCuts, sentenceOfSegment } from '../segments.js';
 import { reshapeVocabLinks, tokenizeLayerOf } from './document.js';
 import { getIgtLayerInfo } from '../layerInfo.js';
 import { isTokenIgnored, readIgnoredTokens } from '../igtConfig.js';
-import { MIN_SEGMENT, overlapProblem, rangeProblem } from '../alignmentTimes.js';
+import { MIN_SEGMENT, overlapProblem, rangeProblem, timesToStore } from '../alignmentTimes.js';
 import { allAsLabelled, asLabelled, placeholderSpeakers } from '../placeholderSpeakers.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
@@ -680,7 +680,8 @@ export const alignmentMutations = {
   // over the inserted range with `{timeBegin, timeEnd}` metadata. The text is
   // a sentence of its own: the sentence it lands in is cut around it
   // (`planCreate`), in the same batch.
-  async createAlignment({ text, timeBegin, timeEnd, speaker }) {
+  async createAlignment({ text, speaker, ...asked }) {
+    const { timeBegin, timeEnd } = timesToStore(this.alignmentTokens, null, asked);
     // composed, as the server stores it, so the segment is measured on it
     const trimmed = composeText((text || '').trim()).text;
     if (!trimmed) {
@@ -889,7 +890,8 @@ export const alignmentMutations = {
   // the segments that start before it and those that start after, see
   // `alignableRange`)
   // and may not overlap another segment.
-  async alignBaseline({ begin, end, timeBegin, timeEnd, speaker }) {
+  async alignBaseline({ begin, end, speaker, ...asked }) {
+    const { timeBegin, timeEnd } = timesToStore(this.alignmentTokens, null, asked);
     if (timeEnd < timeBegin) {
       this.refuse(t('Invalid time range: end must be at or after start'));
       return false;
@@ -1154,8 +1156,9 @@ export const alignmentMutations = {
    * end before the start, the time-order rule, or the overlap rule
    * (alignmentTimes.js). What `updateAlignmentBounds` refuses with.
    */
-  segmentTimesProblem(alignmentId, { timeBegin, timeEnd }) {
+  segmentTimesProblem(alignmentId, asked) {
     const tokens = this.layerInfo.alignmentTokenLayer?.tokens || [];
+    const { timeBegin, timeEnd } = timesToStore(tokens, alignmentId, asked);
     const token = tokens.find((tok) => tok.id === alignmentId);
     if (!token) return t('Segment not found');
     if (timeEnd < timeBegin) return t('Invalid time range: end must be at or after start');
@@ -1180,7 +1183,7 @@ export const alignmentMutations = {
 
   // Resize: just metadata. No text edit, no cascade. Patches the alignment's
   // metadata in place.
-  async updateAlignmentBounds(alignmentId, { timeBegin, timeEnd }) {
+  async updateAlignmentBounds(alignmentId, asked) {
     const info = this.layerInfo;
     const alignmentTokenLayer = info.alignmentTokenLayer;
     const token = (alignmentTokenLayer?.tokens || []).find((tok) => tok.id === alignmentId);
@@ -1188,6 +1191,7 @@ export const alignmentMutations = {
       this.refuse(t('Segment not found'));
       return false;
     }
+    const { timeBegin, timeEnd } = timesToStore(alignmentTokenLayer.tokens, alignmentId, asked);
     // The times it has: no write, so no edit stamp confirms a machine segment.
     const same = (a, b) => Math.abs(a - (b || 0)) < 0.0005;
     if (same(timeBegin, token.metadata?.timeBegin) && same(timeEnd, token.metadata?.timeEnd)) {

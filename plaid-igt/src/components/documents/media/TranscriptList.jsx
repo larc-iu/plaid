@@ -38,7 +38,13 @@ import { PLAYBACK_RATE_STEP } from './useMediaOperations';
 import { useDocumentCtx, useUnsavedDraft } from '../contexts/DocumentContext.jsx';
 import { useDocumentModel } from '@ui/domain/useDocumentModel.js';
 import { formatTime } from '@/domain/media/formatTime.js';
-import { MIN_SEGMENT, mayOverlap, rangeProblem } from '../../../domain/alignmentTimes.js';
+import {
+  MIN_SEGMENT,
+  mayOverlap,
+  rangeProblem,
+  timesToStore,
+  toMs,
+} from '../../../domain/alignmentTimes.js';
 import { allAsLabelled } from '../../../domain/placeholderSpeakers.js';
 import { TimecodeField } from './TimecodeField.jsx';
 import { useRunningTime } from './playbackClock.js';
@@ -2218,8 +2224,10 @@ export const TranscriptList = memo(function TranscriptList({
       const i = sorted.findIndex((tok) => tok.id === id);
       if (i < 0) return false;
       const token = sorted[i];
-      const timeBegin = which === 'begin' ? seconds : timeBeginOf(token);
-      const timeEnd = which === 'end' ? seconds : timeEndOf(token);
+      const { timeBegin, timeEnd } = timesToStore(doc.alignmentTokens, id, {
+        timeBegin: which === 'begin' ? seconds : timeBeginOf(token),
+        timeEnd: which === 'end' ? seconds : timeEndOf(token),
+      });
       const problem = rangeProblem(allAsLabelled(doc.alignmentTokens), id, timeBegin, timeEnd, {
         duration: opsRef.current.duration,
         minWidth: MIN_SEGMENT,
@@ -2335,7 +2343,9 @@ export const TranscriptList = memo(function TranscriptList({
         // The one it made: its times and its speaker, as another speaker's
         // segment may stand over the same times (else the one at its times).
         const same = (doc.alignmentTokens || []).filter(
-          (tok) => timeBeginOf(tok) === proposal.timeBegin && timeEndOf(tok) === proposal.timeEnd,
+          (tok) =>
+            toMs(timeBeginOf(tok)) === proposal.timeBegin &&
+            toMs(timeEndOf(tok)) === proposal.timeEnd,
         );
         const made =
           same.find((tok) => (tok.metadata?.speaker || '') === speaker) ??
