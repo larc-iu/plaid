@@ -82,6 +82,22 @@ const snapshot = (state) =>
     ),
   });
 
+// The tab before the project is read.
+const EMPTY_DRAFT = {
+  uposVocab: [],
+  xposVocab: [],
+  deprelVocab: [],
+  deprelColors: {}, // { baseRel: '#hex' }
+  uposColors: {}, // { UPOS: '#hex' }
+  featureInventory: [], // [{ key, values }]
+  documentFields: [], // field names
+  sentenceFields: [], // field names
+  // Whether each vocabulary refuses off-list values, and the one-line
+  // definitions shown beside a value in the picker.
+  modes: {},
+  descriptions: { upos: {}, xpos: {}, deprel: {}, feats: {} },
+};
+
 // The tab's settings one at a time, each with the card it is on. A Save that
 // another maintainer's save refused (409) reads the project again, and only
 // the settings changed there take the new value. Every other change on the
@@ -161,12 +177,26 @@ export const ProjectCustomization = () => {
 
   const [saving, setSaving] = useState(false);
 
-  const [uposVocab, setUposVocab] = useState([]);
-  const [xposVocab, setXposVocab] = useState([]);
-  const [deprelVocab, setDeprelVocab] = useState([]);
-  const [deprelColors, setDeprelColors] = useState({}); // { baseRel: '#hex' }
-  const [uposColors, setUposColors] = useState({}); // { UPOS: '#hex' }
-  const [featureInventory, setFeatureInventory] = useState([]); // [{key, values}]
+  // Every setting on the tab, as seedFrom reads it from the project.
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const {
+    uposVocab,
+    xposVocab,
+    deprelVocab,
+    deprelColors,
+    uposColors,
+    featureInventory,
+    documentFields,
+    sentenceFields,
+    modes,
+    descriptions,
+  } = draft;
+  // One setting changed, to a value or by a function of the one before.
+  const setField = (field) => (next) =>
+    setDraft((prev) => ({
+      ...prev,
+      [field]: typeof next === 'function' ? next(prev[field]) : next,
+    }));
 
   // A FEATS description belongs to the whole `Key=Value` pair, because that is
   // what a span stores and what the picker offers. A key with no values listed
@@ -178,29 +208,10 @@ export const ProjectCustomization = () => {
       ),
     [featureInventory],
   );
-  const [documentFields, setDocumentFields] = useState([]); // field names
-  const [sentenceFields, setSentenceFields] = useState([]); // field names
-  // Whether each vocabulary refuses off-list values, and the one-line
-  // definitions shown beside a value in the picker.
-  const [modes, setModes] = useState({});
-  const [descriptions, setDescriptions] = useState({ upos: {}, xpos: {}, deprel: {}, feats: {} });
 
   // Save waits until something on the tab differs from what the project has.
   const baseline = useMemo(() => (project ? snapshot(seedFrom(project)) : null), [project]);
-  const dirty =
-    baseline !== null &&
-    snapshot({
-      uposVocab,
-      xposVocab,
-      deprelVocab,
-      deprelColors,
-      uposColors,
-      featureInventory,
-      documentFields,
-      sentenceFields,
-      modes,
-      descriptions,
-    }) !== baseline;
+  const dirty = baseline !== null && snapshot(draft) !== baseline;
 
   // Leaving the tab, the page or the window with a change made asks first.
   useUnsavedDraft(dirty ? 'The change to these settings' : null, null, {
@@ -218,32 +229,26 @@ export const ProjectCustomization = () => {
     const before = seeded.current?.id === project.id ? seeded.current.seed : null;
     seeded.current = { id: project.id, seed };
     const moved = (path) => !before || !sameSetting(before, seed, path);
-    const take = (head) => (prev) => (moved(head) ? seed[head] : prev);
-    const takeEach = (head) => (prev) =>
-      Object.fromEntries(
-        Object.keys(VOCAB_CARDS).map((v) => [v, moved(`${head}.${v}`) ? seed[head][v] : prev[v]]),
-      );
-    setUposVocab(take('uposVocab'));
-    setXposVocab(take('xposVocab'));
-    setDeprelVocab(take('deprelVocab'));
-    setDeprelColors(take('deprelColors'));
-    setUposColors(take('uposColors'));
-    setFeatureInventory(take('featureInventory'));
-    setModes(takeEach('modes'));
-    setDescriptions(takeEach('descriptions'));
-    setDocumentFields(take('documentFields'));
-    setSentenceFields(take('sentenceFields'));
+    setDraft((prev) => {
+      const next = { ...prev };
+      for (const [path] of SETTINGS) {
+        if (!moved(path)) continue;
+        const [head, vocab] = path.split('.');
+        next[head] = vocab ? { ...next[head], [vocab]: seed[head][vocab] } : seed[head];
+      }
+      return next;
+    });
   }, [project]);
 
   const setMode = (field) => (closed) =>
-    setModes((prev) => ({ ...prev, [field]: closed ? MODES.CLOSED : MODES.OPEN }));
+    setField('modes')((prev) => ({ ...prev, [field]: closed ? MODES.CLOSED : MODES.OPEN }));
 
   const setDescription = (field) => (value, text) =>
-    setDescriptions((prev) => ({ ...prev, [field]: { ...prev[field], [value]: text } }));
+    setField('descriptions')((prev) => ({ ...prev, [field]: { ...prev[field], [value]: text } }));
 
   // Set/clear a single color in a {label: '#hex'} map (clearing falls back to auto).
-  const setColorIn = (setter) => (key, value) => {
-    setter((prev) => {
+  const setColorIn = (field) => (key, value) => {
+    setField(field)((prev) => {
       const next = { ...prev };
       if (value) next[key] = value;
       else delete next[key];
@@ -311,18 +316,7 @@ export const ProjectCustomization = () => {
       return;
     }
     setSaving(true);
-    const current = {
-      uposVocab,
-      xposVocab,
-      deprelVocab,
-      deprelColors,
-      uposColors,
-      featureInventory,
-      documentFields,
-      sentenceFields,
-      modes,
-      descriptions,
-    };
+    const current = draft;
     const loadedSeed = seedFrom(project);
     try {
       const client = getClient();
@@ -387,7 +381,7 @@ export const ProjectCustomization = () => {
       <Card>
         <CardHeader className="flex-row items-center justify-between space-y-0">
           <CardTitle>{t('UPOS tags')}</CardTitle>
-          {resetButton(() => setUposVocab([...UPOS_TAGS]), t('Reset to universal 17'))}
+          {resetButton(() => setField('uposVocab')([...UPOS_TAGS]), t('Reset to universal 17'))}
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">
@@ -397,7 +391,7 @@ export const ProjectCustomization = () => {
           </p>
           <TagList
             value={uposVocab}
-            onChange={setUposVocab}
+            onChange={setField('uposVocab')}
             label={t('UPOS tags')}
             placeholder={t('Add a UPOS tag and press Enter')}
           />
@@ -425,7 +419,7 @@ export const ProjectCustomization = () => {
           </p>
           <TagList
             value={xposVocab}
-            onChange={setXposVocab}
+            onChange={setField('xposVocab')}
             label={t('XPOS tags')}
             placeholder={t('Add an XPOS tag and press Enter')}
           />
@@ -446,7 +440,10 @@ export const ProjectCustomization = () => {
       <Card>
         <CardHeader className="flex-row items-center justify-between space-y-0">
           <CardTitle>{t('Dependency relations')}</CardTitle>
-          {resetButton(() => setDeprelVocab([...UNIVERSAL_DEPRELS]), t('Reset to universal 38'))}
+          {resetButton(
+            () => setField('deprelVocab')([...UNIVERSAL_DEPRELS]),
+            t('Reset to universal 38'),
+          )}
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">
@@ -457,7 +454,7 @@ export const ProjectCustomization = () => {
           </p>
           <TagList
             value={deprelVocab}
-            onChange={setDeprelVocab}
+            onChange={setField('deprelVocab')}
             label={t('Dependency relations')}
             placeholder={t('Add a relation and press Enter')}
           />
@@ -500,7 +497,7 @@ export const ProjectCustomization = () => {
                 label={rel}
                 value={deprelColors[rel] || ''}
                 auto={autoColor(rel)}
-                onChange={(v) => setColorIn(setDeprelColors)(rel, v)}
+                onChange={(v) => setColorIn('deprelColors')(rel, v)}
               />
             ))}
           </div>
@@ -524,7 +521,7 @@ export const ProjectCustomization = () => {
                 label={tag}
                 value={uposColors[tag] || ''}
                 auto={autoColor(tag)}
-                onChange={(v) => setColorIn(setUposColors)(tag, v)}
+                onChange={(v) => setColorIn('uposColors')(tag, v)}
               />
             ))}
           </div>
@@ -550,7 +547,7 @@ export const ProjectCustomization = () => {
                 placeholder={t('e.g. Number')}
                 aria-label={t('Feature name')}
                 onChange={(e) =>
-                  setFeatureInventory((prev) =>
+                  setField('featureInventory')((prev) =>
                     prev.map((x, j) => (j === i ? { ...x, key: e.target.value } : x)),
                   )
                 }
@@ -561,7 +558,7 @@ export const ProjectCustomization = () => {
                   label={entry.key ? t('{name} values', { name: entry.key }) : t('Feature values')}
                   placeholder={t('Add a value and press Enter')}
                   onChange={(vals) =>
-                    setFeatureInventory((prev) =>
+                    setField('featureInventory')((prev) =>
                       prev.map((x, j) => (j === i ? { ...x, values: vals } : x)),
                     )
                   }
@@ -574,7 +571,9 @@ export const ProjectCustomization = () => {
                 aria-label={
                   entry.key ? t('Remove {name}', { name: entry.key }) : t('Remove feature')
                 }
-                onClick={() => setFeatureInventory((prev) => prev.filter((_, j) => j !== i))}
+                onClick={() =>
+                  setField('featureInventory')((prev) => prev.filter((_, j) => j !== i))
+                }
               >
                 <Trash2 className="h-4 w-4" />
               </Button>
@@ -584,7 +583,9 @@ export const ProjectCustomization = () => {
             variant="outline"
             size="sm"
             className="self-start"
-            onClick={() => setFeatureInventory((prev) => [...prev, { key: '', values: [] }])}
+            onClick={() =>
+              setField('featureInventory')((prev) => [...prev, { key: '', values: [] }])
+            }
           >
             {t('Add feature')}
           </Button>
@@ -622,7 +623,7 @@ export const ProjectCustomization = () => {
           </p>
           <TagList
             value={documentFields}
-            onChange={setDocumentFields}
+            onChange={setField('documentFields')}
             validate={(name, taken) => metadataFieldError(name, 'document', taken)}
             label={t('Document fields')}
             placeholder={t('Add a field and press Enter')}
@@ -643,7 +644,7 @@ export const ProjectCustomization = () => {
           </p>
           <TagList
             value={sentenceFields}
-            onChange={setSentenceFields}
+            onChange={setField('sentenceFields')}
             validate={(name, taken) => metadataFieldError(name, 'sentence', taken)}
             label={t('Sentence fields')}
             placeholder={t('Add a field and press Enter')}
