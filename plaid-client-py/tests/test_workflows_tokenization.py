@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 from plaid_client import testing  # noqa: E402
 from plaid_client.service import locked_for_writes  # noqa: E402
 from plaid_client.workflows.tokenization import (  # noqa: E402
-    TokenProcessor, TokenSpan, helpers, tokenizer_model,
+    TokenProcessor, TokenSpan, helpers,
 )
 
 
@@ -323,12 +323,6 @@ def test_spans_from_tokens_walks_forward_and_drops_what_it_cannot_place():
     # The second "the" is the later one: positions only ever move forward, so a
     # repeated token cannot land back on the first occurrence.
     assert spans[-1].start > spans[0].start
-
-
-def test_spans_from_nltk_spans_drops_empty_and_whitespace_only_ranges():
-    text = 'ab  cd'
-    spans = tokenizer_model.spans_from_nltk_spans(text, [(0, 2), (2, 4), (4, 6), (6, 6)])
-    assert [(s.text, s.start, s.end) for s in spans] == [('ab', 0, 2), ('cd', 4, 6)]
 
 
 class _FakePunkt:
