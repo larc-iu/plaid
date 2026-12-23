@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { EmptyState } from '@ui/components/shared/EmptyState.jsx';
@@ -15,6 +15,9 @@ import { noteBookFor } from './noteBook.js';
 import { NoteList } from './NoteList.jsx';
 import { NotePage } from './NotePage.jsx';
 
+// The claim a link to a note is to goes with that note.
+const COMPANIONS = ['claim'];
+
 /**
  * The project's Grammar notes tab: this person's own notes, listed by title,
  * and the one open, which `?note=` names. Anyone who opens the project keeps
@@ -25,7 +28,8 @@ export const ProjectNotes = ({ project, projectId, client, userId }) => {
   useSyncExternalStore(book.subscribe, book.getSnapshot);
   useSavingGuard(book);
   const [failed, setFailed] = useState(false);
-  const [noteId, setNoteId, noteTo] = useDetailParam('note');
+  const [noteId, setNoteId, noteTo] = useDetailParam('note', { companions: COMPANIONS });
+  const [params] = useSearchParams();
 
   const load = useCallback(async () => {
     setFailed(false);
@@ -86,6 +90,7 @@ export const ProjectNotes = ({ project, projectId, client, userId }) => {
             // open on it would write back the text it was opened with.
             key={`${note.id} ${book.openedAt(note.id)}`}
             note={note}
+            atClaim={params.get('claim')}
             book={book}
             client={client}
             project={project}

@@ -35,6 +35,7 @@ import { PatternHelp } from './PatternHelp.jsx';
 import { SearchForm } from './SearchForm.jsx';
 import { atMostRows, formFrom, keptRows, putRows, rowsIn, useSearchForm } from './useSearchForm.js';
 import { SaveSearch } from './SaveSearch.jsx';
+import { AddToNote } from '../notes/AddToNote.jsx';
 import { SavedSearchList } from './SavedSearchList.jsx';
 import { useSavedSearches } from './useSavedSearches.js';
 
@@ -232,17 +233,46 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
     putRows(next, keptOf(search));
     return { search: `?${next}` };
   };
+  // What is being put in a grammar note, AddToNote's `what`, else null.
+  const [noting, setNoting] = useState(null);
   // On the line that counts the results, whichever kind they are.
   const saveSearch = result && (
-    <SaveSearch
-      key={result.pattern}
-      saved={saved}
-      pattern={result.pattern}
-      onSave={(name) =>
-        saved.save({ name, pattern: result.pattern, rows: keptRows(ranRows.current) })
-      }
-    />
+    <>
+      <SaveSearch
+        key={result.pattern}
+        saved={saved}
+        pattern={result.pattern}
+        onSave={(name) =>
+          saved.save({ name, pattern: result.pattern, rows: keptRows(ranRows.current) })
+        }
+      />
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => {
+          const { pattern: ofResult } = result;
+          const label = saved.list.find((s) => s.pattern === ofResult)?.name;
+          setNoting({ search: { pattern: ofResult, label } });
+        }}
+      >
+        {t('Add to note')}
+      </Button>
+    </>
   );
+  const noteHit = (doc, docName, row) =>
+    setNoting({
+      example: { doc, sentence: row.sentenceId, pattern: result.pattern },
+      shown: (
+        <>
+          <bdi className="font-text">
+            {(row.sentence.tokens ?? []).map((w) => w.content).join(' ')}
+          </bdi>
+          <span className="block text-xs text-muted-foreground">
+            <bdi className="font-text">{docName}</bdi> #{row.sentenceIndex + 1}
+          </span>
+        </>
+      ),
+    });
 
   const edit = (value) => {
     setPattern(value);
@@ -483,7 +513,13 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
               />
             )}
           </div>
-          <HitList groups={result.groups} projectId={projectId} fields={fields} marking={marking} />
+          <HitList
+            groups={result.groups}
+            projectId={projectId}
+            fields={fields}
+            marking={marking}
+            onNote={noteHit}
+          />
           {result.remainingDocs > 0 && (
             <ListHint className="border-t px-4 py-3">
               {t(
@@ -539,6 +575,16 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
             </ListHint>
           )}
         </div>
+      )}
+
+      {noting && (
+        <AddToNote
+          client={client}
+          userId={userId}
+          projectId={projectId}
+          what={noting}
+          onClose={() => setNoting(null)}
+        />
       )}
 
       {!result && busy && (

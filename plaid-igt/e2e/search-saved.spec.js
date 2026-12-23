@@ -117,3 +117,67 @@ test('a search is saved, opened again after a reload, renamed and deleted', asyn
   await page.goto(at);
   await expect(text).toBeVisible();
 });
+
+test('a search goes to a new note, and a hit of it under its claim', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/#/projects/${corpus.projectId}?tab=search`);
+  const text = page.getByPlaceholder('Search this project…');
+  await text.fill('ka');
+  await text.press('Enter');
+  const hits = page.locator('[data-hits-of]');
+  await expect(hits.first()).toBeVisible();
+  const shot = async (name) => {
+    if (!process.env.NOTES_SHOTS) return;
+    // Past the dialog's fade.
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${process.env.NOTES_SHOTS}/${name}.png` });
+  };
+  await shot('1-search-results');
+  const dialog = page.getByRole('dialog');
+  await button(page, 'Add to note').first().click();
+  await dialog.getByLabel('Label').fill('Forms with ka');
+  await dialog.getByLabel('Title').fill('Verbs');
+  await dialog.getByLabel('Claim', { exact: true }).fill('Some forms have ka.');
+  await shot('1-add-search');
+  await button(dialog, 'Add').click();
+  await expect(dialog).toHaveCount(0);
+  const toNote = page.getByRole('link', { name: 'Verbs' });
+  await expect(page.getByText('Added to Verbs')).toBeVisible();
+  await shot('1-added');
+
+  // The note and claim last added to are chosen for the hit.
+  await hits.first().getByRole('button', { name: 'Add to note' }).first().click();
+  await expect(dialog.getByRole('radio', { name: 'Verbs' })).toBeChecked();
+  await expect(dialog.getByRole('radio', { name: '1. Some forms have ka.' })).toBeChecked();
+  await shot('1-pin-hit');
+  await button(dialog, 'Add').click();
+  await expect(dialog).toHaveCount(0);
+  // The same one again is refused, and says why.
+  await hits.first().getByRole('button', { name: 'Add to note' }).first().click();
+  await button(dialog, 'Add').click();
+  await expect(dialog.getByRole('alert')).toHaveText('The sentence is pinned already.');
+  await button(dialog, 'Cancel').click();
+
+  // Advanced search adds the pattern that ran, not the one typed since.
+  await button(page, 'Advanced').click();
+  const box = page.getByLabel('Pattern', { exact: true });
+  await box.fill('w{ ^ m[gloss="go"] }');
+  await box.press('Control+Enter');
+  await expect(hits.first()).toBeVisible();
+  await expect(button(page, 'Save search')).toBeVisible();
+  await box.fill('w[');
+  await button(page, 'Add to note').first().click();
+  await dialog.getByRole('radio', { name: 'New claim' }).check();
+  await dialog.getByLabel('Claim', { exact: true }).fill('Go comes first.');
+  await button(dialog, 'Add').click();
+
+  await toNote.last().click();
+  const claims = page.locator('[data-claim]');
+  await expect(claims).toHaveCount(2);
+  await expect(page).toHaveURL(/tab=notes&note=[^&]+&claim=/);
+  await expect(claims.nth(1)).toBeFocused();
+  await expect(claims.nth(0).locator('[data-search="q1"]')).toContainText('Forms with ka');
+  await expect(claims.nth(0).locator('[data-example]')).toHaveCount(1);
+  await expect(claims.nth(0).locator('[data-example] mark').first()).toBeVisible();
+  await expect(claims.nth(1).locator('[data-search="q2"]')).toContainText('w{ ^ m[gloss="go"] }');
+});

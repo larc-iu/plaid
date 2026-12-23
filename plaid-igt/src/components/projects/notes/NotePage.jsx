@@ -62,7 +62,17 @@ const NO_LINKS = [];
 const proseOf = (body) => body.map(({ claim, block }) => (claim ? claim.argument : block.text));
 
 /** One grammar note, written in place: every change is kept as it is made. */
-export const NotePage = ({ note, book, client, project, projectId, userId, backTo, onDelete }) => {
+export const NotePage = ({
+  note,
+  atClaim,
+  book,
+  client,
+  project,
+  projectId,
+  userId,
+  backTo,
+  onDelete,
+}) => {
   const layerInfo = useMemo(() => getIgtLayerInfo(project), [project]);
   const fields = useMemo(() => interlinearFields(layerInfo), [layerInfo]);
   const documents = useMemo(() => noteDocuments(client, project), [client, project]);
@@ -98,6 +108,14 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
   useEffect(() => {
     if (!editing && opener.current) document.getElementById(opener.current)?.focus();
   }, [editing]);
+
+  // A link to a claim opens the note there.
+  useEffect(() => {
+    const card = atClaim && document.querySelector(`[data-claim="${CSS.escape(atClaim)}"]`);
+    if (!card) return;
+    card.scrollIntoView({ block: 'start' });
+    card.focus({ preventScroll: true });
+  }, [atClaim]);
 
   const { countFor } = counts;
   const links = note.links ?? NO_LINKS;
