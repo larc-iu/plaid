@@ -344,12 +344,16 @@ export class CellEngine {
   settle(ticket, outcome = {}) {
     const { key, k, flight, n, typed } = ticket;
     flight.open -= 1;
-    // The document closed while the edit was out: there is no cell to put it
-    // back into, and nothing left to ask before leaving.
-    if (flight.released) return { kind: 'released', typed };
     const superseded = n !== flight.latest;
     const base = flight.base;
     if (outcome.landed) flight.base = typed;
+    // The document closed while the edit was out: there is no cell to put it
+    // back into, and nothing left to ask before leaving. A refusal is still
+    // said, wherever the person is now.
+    if (flight.released) {
+      if (!outcome.landed && !superseded) this._sayRefused(ticket, base, outcome);
+      return { kind: 'released', typed };
+    }
     if (!flight.open && this._flights.get(k) === flight) this._flights.delete(k);
     if (outcome.landed) {
       if (this._putBacks.delete(k)) this._changed(key);
@@ -439,6 +443,21 @@ export class CellEngine {
     });
     this._changed(key);
     return { kind: 'putBack', typed, stored, status };
+  }
+
+  // Says that the edit of a closed document was refused as changed elsewhere,
+  // holding nothing. Any other failure the document model says itself.
+  _sayRefused({ key, typed, field, shape, entityIds }, base, { status, readBack, error, since }) {
+    const now = this._readNow(key);
+    if (readBack && now !== undefined && same(now, typed)) return;
+    const stored = now !== undefined && same(now, typed) ? base : now;
+    if (stored !== undefined && !same(stored, base)) {
+      const recut = this._recutSince(shape, key);
+      const ids = entityIds.filter(Boolean);
+      this._announce?.({ kind: 'conflict', key, typed, stored, recut, entityIds: ids, since });
+    } else if (status === 409 || isGone(error)) {
+      this._announce?.({ kind: 'lost', key, typed, field });
+    }
   }
 
   /**

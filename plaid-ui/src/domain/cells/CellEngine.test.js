@@ -351,6 +351,31 @@ describe('what the cell engine is told while an edit is out', () => {
     expect(hasUnsavedDraft()).toBeNull();
   });
 
+  it('still says an edit refused after the document has closed, and holds nothing', () => {
+    const after = (stored, outcome) => {
+      const { engine, heard, stored: now } = setup({ stored: { k: 'old' } });
+      const t = engine.sending('k', { saved: 'old', typed: 'mine', entityIds: ['s1'] });
+      engine.clear();
+      now.k = stored;
+      expect(engine.settle(t, outcome).kind).toBe('released');
+      expect(engine.size).toBe(0);
+      return heard;
+    };
+    expect(after('theirs', refused(409))).toEqual([
+      expect.objectContaining({
+        kind: 'conflict',
+        typed: 'mine',
+        stored: 'theirs',
+        entityIds: ['s1'],
+      }),
+    ]);
+    // Another change came first elsewhere, and there is no cell to keep it in.
+    expect(after('old', refused(409)).map((e) => e.kind)).toEqual(['lost']);
+    expect(after(undefined, refused(409)).map((e) => e.kind)).toEqual(['lost']);
+    expect(after('mine', refused(409))).toEqual([]);
+    expect(after('old', refused(500))).toEqual([]);
+  });
+
   it('hands back where the value was taken from with the value', () => {
     const { engine } = setup({ stored: { k: '' } });
     const pick = { value: 'A', source: 'lexicon' };
