@@ -68,3 +68,15 @@ def test_a_time_relation_with_another_label_the_other_way_round_is_still_refused
     out = run(ws, 'add_triple', a='s2r', rel=':after', b='s1b')
     assert 'the wrong way round' in out, out
     assert [op['label'] for op in ws.ops] == ['(s1b :before s2r)']
+
+
+def test_a_node_the_plan_adds_or_renames_is_said_to_be_planned(ws):
+    run(ws, 'apply_penman', sentence=2, text='(s2r / run-01 :ARG0 (s2t / thing) :place (s2p / park))')
+    out = run(ws, 'add_triple', a='author', rel=':full-affirmative', b='s2p')
+    assert out.startswith('Error: "s2p" is a node this plan adds'), out
+    call_tool(ws, 'discard_plan', {})
+    run(ws, 'apply_penman', sentence=2, text='(s2r / run-01 :ARG0 (s2q / thing))')
+    assert 'rename_node' in [op['kind'] for op in ws.ops]
+    out = run(ws, 'add_triple', a='s1b', rel=':before', b='s2q')
+    assert out.startswith('Error: "s2q" is the name this plan gives s2t'), out
+    assert run(ws, 'add_triple', a='s1b', rel=':before', b='s2t').startswith('Planned')

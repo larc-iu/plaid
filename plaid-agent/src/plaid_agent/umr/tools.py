@@ -452,6 +452,14 @@ def _end(ws: Workspace, doc: UmrDoc, name: str, side: str) -> Dict[str, Any]:
         return {'var': name, 'span_id': node.id, 'node': node, 'constant': constant}
     if constant:
         return {'var': name, 'span_id': None, 'node': None, 'constant': True}
+    planned = next((op for op in ws.ops if op.get('kind') in ('create_node', 'rename_node')
+                    and op.get('document_id') == doc.id and op.get('var') == name), None)
+    if planned is not None:
+        if planned['kind'] == 'rename_node':
+            raise ToolError(f'"{name}" is the name this plan gives {planned.get("from_var")}, which it has once the '
+                            f'user approves the plan. Name it {planned.get("from_var")} here.', kind='conflict')
+        raise ToolError(f'"{name}" is a node this plan adds, and it is not in {plain_quote(doc.name)} until the '
+                        'user approves the plan. Plan its document-level relations after that.', kind='conflict')
     raise ToolError(f'No node "{name}" in {plain_quote(doc.name)}, and it is not one of the constants '
                     + ', '.join(DOC_CONSTANTS) + '.', kind='not-found')
 
