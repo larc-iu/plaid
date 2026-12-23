@@ -2532,8 +2532,16 @@ export class UmrDocument extends DocumentModel {
           id: e.id,
           key: `${e.role} ${nameOf(this.node(e.target))}`,
           order: e.order,
-        }));
-      const nextKeys = new Map(edges.map((e) => [`${e.role} ${e.target}`, e]));
+        }))
+        .sort((a, b) => a.order - b.order);
+      // Each stored edge is one typed line: of two alike that an import
+      // brought, one can be taken out.
+      const typed = new Map();
+      edges.forEach((e) => {
+        const key = `${e.role} ${e.target}`;
+        if (!typed.has(key)) typed.set(key, []);
+        typed.get(key).push(e);
+      });
       // A place that changed only because a child before it went, or came,
       // is a renumber, which is no one's edit. One that changed because the
       // children kept on both sides now stand in another order is a move,
@@ -2564,20 +2572,18 @@ export class UmrDocument extends DocumentModel {
         });
       }
       oldEdges.forEach((e) => {
-        if (!nextKeys.has(e.key)) plan.edgesDelete.push(e.id);
-        else if (nextKeys.get(e.key).order !== e.order) {
+        const line = typed.get(e.key)?.shift();
+        if (!line) plan.edgesDelete.push(e.id);
+        else if (line.order !== e.order) {
           plan.orders.push({
             edgeId: e.id,
-            order: nextKeys.get(e.key).order,
+            order: line.order,
             moved: movedChild(`edge ${e.key}`),
           });
         }
       });
-      const oldKeys = new Set(oldEdges.map((e) => e.key));
-      edges.forEach((e) => {
-        if (!oldKeys.has(`${e.role} ${e.target}`)) {
-          plan.edgesAdd.push({ sourceVar: v, role: e.role, targetVar: e.target, order: e.order });
-        }
+      [...typed.values()].flat().forEach((e) => {
+        plan.edgesAdd.push({ sourceVar: v, role: e.role, targetVar: e.target, order: e.order });
       });
     });
     // A node the text no longer names goes.
@@ -2623,6 +2629,27 @@ export class UmrDocument extends DocumentModel {
       const why = conceptProblem(node.concept);
       if (why) errors.push({ message: t('{label}: {error}', { label: v, error: why }) });
       const old = oldByVar.get(v);
+      // The same relation twice, as the canvas refuses it, save as often as
+      // it is stored already.
+      const lines = new Map();
+      node.children.forEach((child) => {
+        if (child.kind !== 'node') return;
+        const key = `${child.rel} ${child.value}`;
+        lines.set(key, { child, count: (lines.get(key)?.count ?? 0) + 1 });
+      });
+      lines.forEach(({ child, count }) => {
+        const stored = (old?.out ?? []).filter(
+          (e) => e.role === child.rel && nameOf(this.node(e.target)) === child.value,
+        ).length;
+        if (count <= Math.max(1, stored)) return;
+        errors.push({
+          message: t('{source} {rel} {target} is already there.', {
+            source: v,
+            rel: child.rel,
+            target: child.value,
+          }),
+        });
+      });
       node.children.forEach((child) => {
         const edge =
           child.kind === 'node'

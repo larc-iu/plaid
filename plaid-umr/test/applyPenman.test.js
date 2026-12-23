@@ -596,3 +596,37 @@ test('a stored value no editor would take is kept on its node, and nowhere else'
     /s1e: .*quote/,
   );
 });
+
+// umr-app-r1#4: a relation typed twice was stored twice, and taking one of
+// two stored ones out of the text changed nothing.
+test('a relation typed twice is refused, on a node there is and on a new one', () => {
+  const { doc } = load();
+  const [first, ...rest] = doc.penmanOf(1).split('\n');
+  const twice = [first, '    :ARG1 s1p', '    :ARG1 s1p', ...rest].join('\n');
+  assert.deepEqual(
+    doc.planPenman(1, twice).errors.map((e) => e.message),
+    ['s1l :ARG1 s1p is already there.'],
+  );
+  const fresh = [first, '    :ARG1 (s1t / thing :mod s1p :mod s1p)', ...rest].join('\n');
+  assert.deepEqual(
+    doc.planPenman(1, fresh).errors.map((e) => e.message),
+    ['s1t :mod s1p is already there.'],
+  );
+});
+
+test('a relation a file brought twice stays as it is, and one of the two can be taken out', async () => {
+  const text = FILE.replace(':ARG0 s1p :aspect', ':ARG0 s1p :ARG0 s1p :aspect');
+  const plan = planImport(parseUmrFile(text).sentences, []);
+  const doc = new UmrDocument({ raw: rawFromPlan(plan), client: recordingClient().client });
+  doc._reload = async () => {};
+  const stored = () => doc.graph.sentences[0].edges.filter((e) => e.role === ':ARG0').length;
+  const written = doc.penmanOf(1);
+  assert.equal(stored(), 3);
+  assert.equal(doc.planPenman(1, written).changes, 0);
+  const once = written.replace(/(\n *:ARG0 s1p)\1/, '$1');
+  assert.notEqual(once, written);
+  assert.equal(doc.planPenman(1, once).edgesDelete.length, 1);
+  assert.ok(await doc.applyPenman(1, once));
+  assert.equal(stored(), 2);
+  assert.equal(doc.penmanOf(1), once);
+});
