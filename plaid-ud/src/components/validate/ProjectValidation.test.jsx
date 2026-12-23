@@ -296,3 +296,62 @@ describe('UD Validation, enhanced relations', () => {
     expect(view.container.textContent).toContain('Doc one');
   });
 });
+
+describe('UD Validation, where a value is', () => {
+  const COUNTED = '"group":["?d","?S"]';
+  const openRow = async (value) => {
+    await view.step(async () => {
+      [...view.container.querySelectorAll('button')]
+        .find((b) => b.querySelector('code')?.textContent === value)
+        .click();
+      await settle();
+    });
+  };
+  const mount = async (where) => {
+    info.current = { ...infoWith(['NOUN']), sentenceTokenLayer: { id: 'sent' } };
+    client.current.query = vi.fn(async (q) => {
+      const text = JSON.stringify(q);
+      if (text.includes(COUNTED)) return where();
+      return { results: text.includes('"feats"') ? [] : [['X', 3]] };
+    });
+    client.current.projects.listDocuments = vi.fn(async () => [{ id: 'd1', name: 'Doc one' }]);
+    view = await renderComponent(
+      <MemoryRouter>
+        <ProjectValidation />
+      </MemoryRouter>,
+    );
+    await view.step(settle);
+  };
+
+  // core-layers-constraints-r1#2: "3 times" listed two links.
+  it('says how many times a sentence holds it', async () => {
+    await mount(async () => ({
+      results: [
+        ['d1', 's1', 2],
+        ['d1', 's2', 1],
+      ],
+    }));
+    await openRow('X');
+    expect([...view.container.querySelectorAll('a')].map((a) => a.textContent)).toEqual([
+      'occurrence 1 (2 times)',
+      'occurrence 2',
+    ]);
+  });
+
+  // core-layers-constraints-r1#3
+  it('searches again when a row whose search failed is opened again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const where = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ results: [['d1', 's1', 1]] });
+    await mount(where);
+    await openRow('X');
+    expect(view.container.textContent).toContain('Failed to search for this value.');
+    await openRow('X');
+    expect(where).toHaveBeenCalledTimes(1);
+    await openRow('X');
+    expect(view.container.textContent).not.toContain('Failed to search for this value.');
+    expect(view.container.textContent).toContain('Doc one');
+  });
+});
