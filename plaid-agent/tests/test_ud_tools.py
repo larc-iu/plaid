@@ -2024,3 +2024,15 @@ def test_a_discard_leaves_a_machine_lemma_that_a_persons_enhanced_edge_hangs_on(
     ws = Workspace(client, load_project(client, PID))
     out = run(ws, 'discard_predictions', document='Viaje', field='lemma')
     assert 'Planned discarding 3 ' in out and 'Left 2 machine lemma(s)' in out, out
+
+
+def test_a_read_shows_a_comment_that_has_no_value():
+    from ud_fixtures import FakeClient, document_raw, project_raw
+    raw = document_raw()
+    raw['metadata']['checked'] = True
+    sentence = raw['text_layers'][0]['token_layers'][0]['tokens'][0]
+    sentence['metadata'].update({'newpar': True, 'newpar id': 'p1', 'provConfirmed': True})
+    client = FakeClient(project=project_raw(), documents={'ud1': raw})
+    lines = run(Workspace(client, load_project(client, PID)), 'read_document', document='Viaje').splitlines()
+    assert '# newpar' in lines and '# newpar id = p1' in lines and '# checked' in lines, lines
+    assert not any('prov' in line for line in lines), lines
