@@ -20,6 +20,7 @@ from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
 from plaid_client.workflows.igt.config import orthography_key
+from plaid_client.workflows.igt.glossing import is_zero_morph
 
 from ..core.bidi import plain_quote, qv
 from ..core.corpus import rx, spread
@@ -1759,10 +1760,11 @@ KEEPS_FORMS = 'keeps_forms'
 
 def _forms_kept(ws: Workspace, rep, spelled: Dict[str, Tuple[str, str]], changing: set, before_m) -> set:
     """The words of ``changing`` whose morpheme forms a respelling leaves as
-    they are, as Bulk Edit's does (bulkPlan.js collectRespellRows
-    ``keepsForms``): each has a form of its own, together they spell the word,
-    and respelled they would not spell the new one, as when ``^k`` matches at
-    every form's start. ``spelled`` is each word's spelling before and after,
+    they are, as Bulk Edit's does (bulkPlan.js ``misspells``): each has a form
+    of its own, together they spell the word, and respelled they would not
+    spell the new one, as when ``^k`` matches at every form's start. A zero
+    morph spells nothing, and forms that spell the word but for capitals are
+    asked the same of the new one. ``spelled`` is each word's spelling before and after,
     and a form an earlier rule sets (``before_m``) is read as it leaves it."""
     c = ws.corpus
     forms: Dict[str, Dict[str, str]] = defaultdict(dict)
@@ -1773,13 +1775,20 @@ def _forms_kept(ws: Workspace, rep, spelled: Dict[str, Tuple[str, str]], changin
                 was = before_m.get(m['id'])
                 forms[w['id']][m['id']] = (was['form'] if was else (m.get('metadata') or {}).get('form')) or ''
 
-    def spell(parts, word):
-        return unicodedata.normalize('NFC', ''.join(parts)) == unicodedata.normalize('NFC', word)
+    def nfc(s):
+        return unicodedata.normalize('NFC', s)
+
+    def any_case(s):
+        return nfc(s).lower()
+
+    def joined(parts):
+        return ''.join(f for f in parts if not is_zero_morph(f))
     kept = set()
     for wid, by_id in forms.items():
         own = list(by_id.values())
         old, new = spelled[wid]
-        if all(own) and spell(own, old) and not spell([rep(f) for f in own], new):
+        read = next((r for r in (nfc, any_case) if all(own) and r(joined(own)) == r(old)), None)
+        if read and read(joined([rep(f) for f in own])) != read(new):
             kept.add(wid)
     return kept
 

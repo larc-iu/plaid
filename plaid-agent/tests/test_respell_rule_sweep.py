@@ -25,6 +25,7 @@ from test_service_flow import said_by
 
 N = int(os.environ.get('RESPELL_SWEEP_N', '8'))
 FIRST = int(os.environ.get('RESPELL_SWEEP_SEED', '0'))
+ZERO = '∅'
 STEMS = ['ka', 'to', 'mi', 'gam', 'tao', 'kano', 'ma']
 SUFFIXES = ['s', 'n', 'ak']
 PATTERNS = ['a', 'o', 'k', 'm', 'ka', 'am', 'ä', 'ö', 'n', 'gam', 'to']
@@ -37,20 +38,45 @@ def _docs(rng):
         words = []
         for _ in range(rng.randint(3, 6)):
             parts = [rng.choice(STEMS)] + ([rng.choice(SUFFIXES)] if rng.random() < 0.5 else [])
-            words.append((''.join(parts), '', [(p, '') for p in parts]))
+            word = ''.join(parts)
+            # As at the start of a sentence: the forms keep their small letters.
+            word = word.capitalize() if rng.random() < 0.2 else word
+            words.append((word, '', [(p, '') for p in parts + ([ZERO] if rng.random() < 0.15 else [])]))
         out[d] = _doc(d, name, words)
     return out
 
 
 def _rep(spec):
+    """A match of any case keeps its capitals, as the Respell screen has it
+    (every pattern and replacement here is in small letters): "a" to "ä" makes
+    "Ali" "Äli"."""
     flags = 0 if spec['case_sensitive'] else re.IGNORECASE
     pat = re.escape(spec['pattern'])
 
+    def write(m):
+        found, new = m.group(0), spec['replacement']
+        if len(found) > 1 and found.isupper():
+            return new.upper()
+        return new[0].upper() + new[1:] if found[0].isupper() else new
+
     def rep(v):
         if spec['whole']:
-            return spec['replacement'] if re.fullmatch(pat, v, flags) else v
-        return re.sub(pat, lambda _m: spec['replacement'], v, flags=flags)
+            m = re.fullmatch(pat, v, flags)
+            return write(m) if m else v
+        return re.sub(pat, write, v, flags=flags)
     return rep
+
+
+def _keeps(forms, word, respelled, new) -> bool:
+    """Forms that spelled the word, but for its capitals, and would not spell
+    the new one stay."""
+    def spelled(parts):
+        return ''.join(parts).replace(ZERO, '')
+    if not all(forms) or spelled(forms).lower() != word.lower():
+        return False
+    if spelled(forms) == word:
+        return spelled(respelled) != new
+    return spelled(respelled).lower() != new.lower()
 
 
 def _state(docs):
@@ -79,8 +105,7 @@ def _apply(state, spec) -> bool:
             if new == w[0]:
                 continue
             found = True
-            # Forms that spelled the word and would not spell the new one stay.
-            keeps = ''.join(w[1]) == w[0] and all(w[1]) and ''.join(rep(f) for f in w[1]) != new
+            keeps = _keeps(w[1], w[0], [rep(f) for f in w[1]], new)
             w[0] = new
             if spec['morpheme_forms'] and not keeps:
                 w[1] = [rep(f) if rep(f).strip() else f for f in w[1]]

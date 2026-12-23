@@ -103,6 +103,23 @@ def test_a_pattern_for_the_edge_of_a_word_leaves_forms_it_would_misspell(live_cl
         s.delete()
 
 
+def test_a_capital_or_a_zero_morph_does_not_hide_that_forms_spell_their_word(live_client):
+    c = live_client
+    words = [('Kataka', '', [('kata', ''), ('ka', '')]), ('kaka', '', [('ka', ''), ('ka', ''), ('∅', '')]),
+             ('kaga', '', [('ka', ''), ('ka', '')])]
+    s = seed(c, project(), {'d0': _doc('d0', 'Doc A', words)}, {VOCAB: lexicon_raw()}, name='respell capital')
+    try:
+        ws = Workspace(c, load_project(c, s.project_id))
+        out = _ok(call_tool(ws, 'respell_all', {'pattern': '^k', 'replacement': 'g', 'regex': True}))
+        assert '2 words keep the morpheme forms as they are' in out, out
+        _p, h, _ = approve(c, s.project_id, ws)
+        assert not h.errors, h.errors
+        # The last word's forms never spelled it, so each is respelled.
+        assert _read(c, s)[1:3] == (['Gataka', 'gaka', 'gaga'], ['kata', 'ka', 'ka', 'ka', '∅', 'ga', 'ga'])
+    finally:
+        s.delete()
+
+
 def test_a_respelling_that_spells_back_writes_nothing_there(live_client, doc_a):
     c, (s, ws) = live_client, doc_a
     _ok(call_tool(ws, 'respell_all', {'pattern': 'a', 'replacement': 'ä', 'lexicon': False}))

@@ -109,6 +109,13 @@ describe('collectRespellRows / respellOps', () => {
     // The forms still spell the word, so they follow it.
     ['kataka', ['kata', 'ka'], 'k', 'contains', 'g', 'gataga', ['gata', 'ga']],
     ['kata', ['kata'], '^k', 'regex', 'g', 'gata', ['gata']],
+    // A zero morph spells nothing, and a capital is no other spelling.
+    ['kataka', ['kata', 'ka', '∅'], '^k', 'regex', 'g', 'gataka', null],
+    ['kataka', ['kata', 'ka', '∅'], 'k', 'contains', 'g', 'gataga', ['gata', 'ga', '∅']],
+    ['Kataka', ['kata', 'ka'], '^[Kk]', 'regex', 'g', 'gataka', null],
+    ['Kataka', ['kata', 'ka'], 'k', 'contains', 'g', 'Gataga', ['gata', 'ga']],
+    // Capitals that are all a respelling changes still count.
+    ['kataka', ['kata', 'ka'], '^k', 'regex', 'K', 'Kataka', null],
     // Underlying forms never spelled the word: each is respelled as before.
     ['kataga', ['kata', 'ka'], '^k', 'regex', 'g', 'gataga', ['gata', 'ga']],
   ])('%s as %j, %s (%s) to %s', (word, forms, find, matchType, repl, next, after) => {
@@ -127,7 +134,8 @@ describe('collectRespellRows / respellOps', () => {
     const [row] = collectRespellRows(doc, buildReplacer(find, matchType, repl).apply);
     expect(row.new).toBe(next);
     expect(!!row.keepsForms).toBe(after === null);
-    expect(row.morphemes.map((m) => m.new)).toEqual(after ?? []);
+    const changed = (after ?? []).filter((form, i) => form !== forms[i]);
+    expect(row.morphemes.map((m) => m.new)).toEqual(changed);
     expect(chainText(row.chain ?? [], true).new).toBe((after ?? forms).join('-'));
   });
 

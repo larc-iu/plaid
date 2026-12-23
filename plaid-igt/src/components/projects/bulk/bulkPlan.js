@@ -28,6 +28,7 @@ import { cpSlice, entryForm, sameStoredValue } from '@larc-iu/plaid-client';
 import { extractAnalysis, analysisSignature } from '../../../domain/analysisMemory.js';
 import { equalsBefore, morphemeJoiner } from '../../../domain/affixMarkers.js';
 import { morphemeGlossReading } from '../../../domain/tagsets.js';
+import { isZeroMorph } from '../../../domain/zeroMorph.js';
 import { RESPELL_UNCHANGED, respellIgnoredRule, respellRefusal } from '../../../domain/respell.js';
 import { buildReplacer } from '../../../domain/replacer.js';
 import { msg, t } from '@ui/lib/i18n.js';
@@ -83,6 +84,18 @@ const hasOwnForm = (m) =>
 // vocabulary's own Replace does (planVocabReplace).
 export const blank = (s) => (s ?? '').trim() === '';
 
+const inNfc = (s) => s.normalize('NFC');
+const anyCase = (s) => inNfc(s).toLowerCase();
+const joined = (forms) => forms.filter((f) => !isZeroMorph(f)).join('');
+
+// Whether morpheme `forms` that spell `word` would, as `respelled`, no longer
+// spell `next`. A zero morph spells nothing. Forms that spell the word but for
+// capitals ("kata" and "ka" in "Kataka") are asked the same of the new one.
+const misspells = (forms, word, respelled, next) => {
+  const read = [inNfc, anyCase].find((as) => as(joined(forms)) === as(word));
+  return !!read && read(joined(respelled)) !== read(next);
+};
+
 const sentenceContext = (doc, s, idx, marks) => ({
   docId: doc.id,
   docName: doc.document?.name || '(untitled)',
@@ -124,7 +137,6 @@ export function collectRespellRows(doc, apply) {
   // The segments a respelled word lies in, whose text it changes: Apply
   // stamps them as a Baseline save does (applyRespell).
   const segments = doc.layerInfo.alignmentTokenLayer?.tokens || [];
-  const spells = (forms, word) => forms.join('').normalize('NFC') === word.normalize('NFC');
   (doc.sentences || []).forEach((s, idx) => {
     for (const tok of s.tokens || []) {
       const next = apply(tok.content);
@@ -136,8 +148,9 @@ export function collectRespellRows(doc, apply) {
       const keepsForms =
         !!own &&
         own.some((f) => apply(f) != null) &&
-        spells(own, tok.content) &&
-        !spells(
+        misspells(
+          own,
+          tok.content,
           own.map((f) => apply(f) ?? f),
           next,
         );
