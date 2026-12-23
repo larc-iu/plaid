@@ -23,7 +23,7 @@ import {
   createdIds,
 } from '@larc-iu/plaid-client';
 import { pendingId, settledId } from '@ui/domain/pendingIds.js';
-import { isUnanalyzedWord, extractAnalysis, analysisSignature } from '../analysisMemory.js';
+import { takesAnalysis, extractAnalysis, analysisSignature } from '../analysisMemory.js';
 import { isVirtualMorphemeId } from '../virtualMorpheme.js';
 import { shownWordLink } from '../wordLink.js';
 import { EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY } from './equalsRule.js';
@@ -195,24 +195,38 @@ export const analysisCopyMutations = {
     const label = msg('Failed to accept word analysis');
     if (!this._canWrite(label)) return false;
     const confirm = this.writer.confirmFragment();
-    const { tokenIds } = this._reviewableIdsOf([todo[0].token], options);
-    const reviewed = tokenIds.filter((id) => id === wordTokenId);
     const plan = this._planAnalysesApply(todo, stamp);
+    // Its morpheme's own mark, unless the plan writes over it, and the
+    // expressions the word is in, as the word's accept does.
+    const patched = new Set(plan.words.filter((w) => w.patch).map((w) => w.m0Id));
+    const { tokenIds } = this._reviewableIdsOf([todo[0].token], options);
+    const reviewed = tokenIds.filter((id) => !patched.has(id));
+    const links = this._reviewableMweLinkIdsOf(todo[0].token);
     this._showAnalysesApply(plan);
-    if (reviewed.length) {
-      this._applyRawPatch((next, info) => {
-        (info.primaryTokenLayer?.tokens || []).forEach((tok) => {
-          if (tok.id === wordTokenId) tok.metadata = mergeMetadata(tok.metadata, confirm);
-        });
+    if (reviewed.length || links.length) {
+      const tokenSet = new Set(reviewed);
+      const linkSet = new Set(links);
+      this._applyRawPatch((next, info, vocabs) => {
+        for (const layer of [info.primaryTokenLayer, info.morphemeTokenLayer]) {
+          (layer?.tokens || []).forEach((tok) => {
+            if (tokenSet.has(tok.id)) tok.metadata = mergeMetadata(tok.metadata, confirm);
+          });
+        }
+        Object.values(vocabs || {}).forEach((v) =>
+          (v.vocabLinks || []).forEach((l) => {
+            if (linkSet.has(l.id)) l.metadata = mergeMetadata(l.metadata, confirm);
+          }),
+        );
       });
     }
     return this._queueWrite(
       label,
       async () => {
         const ids = new Map();
-        await this._sendAnalysesChunk(plan.words, ids, (b) =>
-          reviewed.forEach((id) => b.tokens.patchMetadata(settledId(id), metadataOps(confirm))),
-        );
+        await this._sendAnalysesChunk(plan.words, ids, (b) => {
+          reviewed.forEach((id) => b.tokens.patchMetadata(settledId(id), metadataOps(confirm)));
+          links.forEach((id) => b.vocabLinks.patchMetadata(settledId(id), metadataOps(confirm)));
+        });
         this._settle(ids);
       },
       undefined,
@@ -340,7 +354,9 @@ export const analysisCopyMutations = {
       const current = extractAnalysis(token);
       // Already carrying it: nothing to write, but this is one of the words
       // the person pointed at, so it stops reading as somebody else's guess.
-      if (current && analysisSignature(current) === sig) {
+      // An emptied form reads as the word's there, but it is still to be written.
+      const emptied = token.morphemes.length === 1 && token.morphemes[0].metadata?.form === '';
+      if (current && !emptied && analysisSignature(current) === sig) {
         already.push(p.wordTokenId);
         continue;
       }
@@ -368,8 +384,11 @@ export const analysisCopyMutations = {
     }
     if (cur.length) chunks.push(cur);
 
-    return (await this._queueWrite(msg('Failed to re-analyze words'), async () => {
-      for (const chunk of chunks) {
+    // What each chunk writes, planned and shown at its first try: a send whose
+    // answer was lost is sent again as the same request.
+    const prepared = new Map();
+    const prepare = (chunk) => {
+      if (!prepared.has(chunk)) {
         // Planned on the document as it stands now, after the chunks before.
         const storedNow = storedPrecedences(this.layerInfo);
         const strips = chunk
@@ -385,8 +404,16 @@ export const analysisCopyMutations = {
         if (todo === false) throw new Error(notSetUp('Morpheme layer not configured'));
         const plan = this._planAnalysesApply(todo, this.createStamp || {});
         this._showAnalysesApply(plan);
+        prepared.set(chunk, { strips, words: plan.words });
+      }
+      return prepared.get(chunk);
+    };
+
+    return (await this._queueWrite(msg('Failed to re-analyze words'), async () => {
+      for (const chunk of chunks) {
+        const { strips, words } = prepare(chunk);
         const ids = new Map();
-        await this._sendAnalysesChunk(plan.words, ids, (b) => queueStrip(b, strips));
+        await this._sendAnalysesChunk(words, ids, (b) => queueStrip(b, strips));
         this._settle(ids);
       }
       // The occurrences that already carried this analysis are what the
@@ -415,7 +442,7 @@ export const analysisCopyMutations = {
     const todo = [];
     for (const p of proposals || []) {
       const token = this.tokenLookup.get(p.wordTokenId);
-      if (!token || !isUnanalyzedWord(token)) continue;
+      if (!token || !takesAnalysis(token, p.analysis)) continue;
       if (!(token.morphemes?.length === 1)) continue;
       todo.push({ ...p, token, m0: token.morphemes[0] });
     }
@@ -495,6 +522,9 @@ export const analysisCopyMutations = {
       };
       word.links = [];
       word.spans = [];
+      // Empty values stored under a field the copy fills: a field holds one
+      // value, so they go first, in the same batch.
+      word.drop = [];
       const linkTo = (tokenId, vocabItemId, into) => {
         const found = vocab.home(vocabItemId);
         if (found) into.links.push({ id: pendingId(), tokenId, ...found, metadata: stamp });
@@ -511,10 +541,11 @@ export const analysisCopyMutations = {
         const fromEquals = slot.equals?.[EQUALS_TYPE_KEY] === slot.morphType;
         return entryType || !fromEquals ? { ...slot, morphType: null } : slot;
       };
-      const spansOn = (tokenId, fields, layersByName, into) => {
+      const spansOn = (tokenId, fields, layersByName, into, held = null) => {
         for (const [name, value] of Object.entries(fields || {})) {
           const layer = layersByName.get(name);
           if (!layer) continue;
+          if (held?.[name]) word.drop.push(held[name].id);
           into.spans.push({
             id: pendingId(),
             layerId: layer.id,
@@ -531,7 +562,9 @@ export const analysisCopyMutations = {
       // links/spans carry their own provenance.
       if (s0) {
         const patch = {};
-        if (s0.form != null && s0.form !== token.content) patch.form = s0.form;
+        // An emptied form stands for the word's own, and is written back as it.
+        const own = p.m0.metadata?.form ?? token.content;
+        if (s0.form != null && s0.form !== own) patch.form = s0.form;
         if (s0.morphType != null) patch.morphType = s0.morphType;
         Object.assign(patch, equalsWritten(s0));
         const merged = { ...patch, ...stampForm(s0.form) };
@@ -540,7 +573,7 @@ export const analysisCopyMutations = {
           else word.patch = merged;
         }
         linkTo(m0Id, s0.vocabItemId, word);
-        spansOn(m0Id, s0.fields, morphLayersByName, word);
+        spansOn(m0Id, s0.fields, morphLayersByName, word, p.m0.annotations);
       }
       // A stored first morpheme storing anything but 1 reads after the slots
       // made from 2, or ties with one (none reads last, R4-1-2), so it takes
@@ -571,8 +604,8 @@ export const analysisCopyMutations = {
         });
       // Word-level link + fields.
       linkTo(token.id, analysis.word?.vocabItemId, word);
-      spansOn(token.id, analysis.word?.fields, wordLayersByName, word);
-      word.ops = opsForWord(p) + (word.renumber ? 1 : 0);
+      spansOn(token.id, analysis.word?.fields, wordLayersByName, word, token.annotations);
+      word.ops = opsForWord(p) + (word.renumber ? 1 : 0) + word.drop.length;
       words.push(word);
     });
     return { words };
@@ -590,6 +623,12 @@ export const analysisCopyMutations = {
           x,
         ]),
       );
+      const dropped = new Set(words.flatMap((w) => w.drop));
+      if (dropped.size) {
+        spanLayers.forEach((sl) => {
+          if (sl.spans) sl.spans = sl.spans.filter((s) => !dropped.has(s.id));
+        });
+      }
       words.forEach((w) => {
         if (w.patch || w.renumber) {
           const m = byId.get(w.m0Id);
@@ -722,6 +761,8 @@ export const analysisCopyMutations = {
     const spansAt = [];
     const results = await this._client.batched(async (b) => {
       before?.(b);
+      const drop = chunk.flatMap((w) => w.drop);
+      if (drop.length) b.spans.bulkDelete(drop.map(settledId));
       first = this._queueMorphemes(b, chunk.map((w) => w.create).filter(Boolean));
       const extraRefs = new Map();
       if (extra.length) {
@@ -850,7 +891,20 @@ export const analysisCopyMutations = {
       .filter(({ id, precedence }) => !isVirtualMorphemeId(id) && stored(id) !== precedence);
 
     if (!linkIds.length && !spanIds.length && !morphIds.length && !resetFirst) return null;
-    return { linkIds, spanIds, morphIds, resetFirst, renumber };
+    // A morpheme that stays keeps the type its entry gave it, as unlinking it
+    // alone does (ruling Q1).
+    const goneLinks = new Set(linkIds);
+    const keepTypes = (token.morphemes || [])
+      .filter(
+        (m) =>
+          m.vocabItem &&
+          goneLinks.has(m.vocabItem.linkId) &&
+          m.id !== resetFirst &&
+          !morphIds.includes(m.id),
+      )
+      .map((m) => ({ id: m.id, type: this._morphemeEntryType(m) }))
+      .filter((k) => k.type);
+    return { linkIds, spanIds, morphIds, resetFirst, renumber, keepTypes };
   },
 
   // Discard every machine-unverified piece of one word's analysis at once —
@@ -881,7 +935,7 @@ export const analysisCopyMutations = {
     }
     const plan = this._discardPlan(token, { morphemes });
     if (!plan) return true;
-    const { linkIds, spanIds, morphIds, resetFirst, renumber } = plan;
+    const { linkIds, spanIds, morphIds, resetFirst, renumber, keepTypes } = plan;
     const label = msg('Failed to discard word analysis');
     if (!this._canWrite(label)) return false;
 
@@ -891,6 +945,7 @@ export const analysisCopyMutations = {
     const goneSpans = new Set(spanIds);
     const goneLinks = new Set(linkIds);
     const precedenceOf = new Map(renumber.map((r) => [r.id, r.precedence]));
+    const typeOf = new Map(keepTypes.map((k) => [k.id, k.type]));
     this._applyRawPatch((next, info, vocabs) => {
       const layer = info.morphemeTokenLayer;
       if (layer && Array.isArray(layer.tokens)) {
@@ -899,6 +954,7 @@ export const analysisCopyMutations = {
           if (m.id === resetFirst)
             m.metadata = applyMetadataOps(m.metadata || {}, RESET_MORPHEME_OPS);
           if (precedenceOf.has(m.id)) m.precedence = precedenceOf.get(m.id);
+          if (typeOf.has(m.id)) m.metadata = { ...(m.metadata || {}), morphType: typeOf.get(m.id) };
         });
       }
       for (const scope of ['word', 'morpheme']) {
@@ -925,6 +981,9 @@ export const analysisCopyMutations = {
         if (resetFirst) {
           b.tokens.patchMetadata(settledId(resetFirst), RESET_MORPHEME_OPS);
         }
+        keepTypes.forEach(({ id, type }) =>
+          b.tokens.patchMetadata(settledId(id), [{ op: 'set', path: ['morphType'], value: type }]),
+        );
         renumber.forEach(({ id, precedence }) =>
           b.tokens.update(settledId(id), undefined, undefined, precedence),
         );

@@ -2967,7 +2967,7 @@ describe('discardWordAnalysis', () => {
       value: 'X',
       metadata,
     }));
-    const item = { id: 'i-1', form: 'x' };
+    const item = { id: 'i-1', form: 'x', metadata: { morphType: 'suffix' } };
     const vocabLinks = on('link', (n, metadata) => ({
       id: `l-${n}`,
       tokens: [`m-${n}`],
@@ -2984,7 +2984,11 @@ describe('discardWordAnalysis', () => {
     expect(ids('tokens.delete')).toEqual(deleted.morphemes.map((n) => `m-${n}`));
     expect(ids('spans.delete')).toEqual(deleted.glosses.map((n) => `g-${n}`));
     expect(ids('vocabLinks.delete')).toEqual(deleted.links.map((n) => `l-${n}`));
-    expect(ids('tokens.patchMetadata')).toEqual(reset ? [`m-${reset}`] : []);
+    // A morpheme that stays keeps the type its entry gave it.
+    const typed = c.typed.map((n) => `m-${n}`);
+    expect(ids('tokens.patchMetadata')).toEqual([...(reset ? [`m-${reset}`] : []), ...typed]);
+    const own = doc.sentences[0].tokens[0].morphemes;
+    typed.forEach((id) => expect(own.find((m) => m.id === id).morphType).toBe('suffix'));
     expect(args('tokens.update').map((a) => [a[0], a[3]])).toEqual(
       renumbered.map(([n, precedence]) => [`m-${n}`, precedence]),
     );

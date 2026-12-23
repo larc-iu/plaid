@@ -159,6 +159,31 @@ describe('bulkReplaceAnalyses', () => {
     }
   });
 
+  it('sends the same request again when the answer was lost', async () => {
+    const client = clientFor({ reloadDoc: strippedRaw() });
+    const doc = docFor(analyzedRaw(), client);
+    const real = doc._sendAnalysesChunk;
+    const sent = [];
+    doc._sendAnalysesChunk = function (words, ...rest) {
+      sent.push(words);
+      return real.call(this, words, ...rest);
+    };
+    // The queue's own resend: the send runs again on the document it changed.
+    doc._queueWrite = async (label, send) => {
+      await send();
+      await send();
+      return true;
+    };
+    expect(await doc.bulkReplaceAnalyses([{ wordTokenId: 'w-2', analysis: targetAnalysis }])).toBe(
+      1,
+    );
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toBe(sent[0]);
+    const kindsOf = (n) => client.calls.filter((c) => c.kind === n).map((c) => c.args);
+    const [a, b] = kindsOf('spans.bulkDelete');
+    expect(b).toEqual(a);
+  });
+
   it('skips words that already carry exactly the target analysis', async () => {
     const client = clientFor();
     const doc = docFor(analyzedRaw(), client);
