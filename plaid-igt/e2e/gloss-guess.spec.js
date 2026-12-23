@@ -311,7 +311,10 @@ test('A1-13: the list holds the arrows, and Escape hands the grid back', async (
 test('A1-12: Alt+Down lists the values seen for the form, ranked with counts; picking writes it verified', async ({
   page,
 }) => {
-  const d = await mkdoc(`${LOS} ${LOS} ${LOS} ${LOS}`);
+  // A word of its own: the glosses the tests above left in other documents
+  // count for theirs, on an unsegmented word too.
+  const own = `doce${NONCE}`;
+  const d = await mkdoc(`${own} ${own} ${own} ${own}`);
   await client.spans.create(ids.gloss, [d.m[0]], 'DET.PL');
   await client.spans.create(ids.gloss, [d.m[1]], 'DET.PL');
   await client.spans.create(ids.gloss, [d.m[2]], 'the.PL');
