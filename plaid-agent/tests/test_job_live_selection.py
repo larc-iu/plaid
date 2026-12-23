@@ -122,3 +122,40 @@ def test_changes_in_more_documents_than_a_tool_opens_are_all_written(world, monk
     assert finished['report']['totals']['changes'] == 12 and not finished['report'].get('proposed')
     assert finished['report']['notice'].startswith('The job worked on all 12 documents in one step and changed 12'), \
         finished['report']['notice']
+
+
+def test_an_unopened_document_the_server_does_not_answer_for_is_worked_later_and_the_others_written_now(
+        world, monkeypatch):
+    """The step staged a change in each of 12 texts it opened none of, and
+    core does not answer for one of them past every try: that one is worked
+    by the walk, and the job is not ended."""
+    from plaid_client import PlaidAPIError
+    from plaid_agent.igt.job import IgtRunner
+    admin, writer, make = world
+    s = make({f'd{i}': document(f'd{i}', f'Text {i}', [{'words': ['ka']}]) for i in range(1, 13)})
+    met, alone, real, staged = [], [], IgtRunner.read, []
+
+    def read(self, project, document_id, *a, **kw):
+        if staged and document_id == s.ids['d11'] and len(met) < 3:
+            met.append(1)
+            raise PlaidAPIError('HTTP 503', status=503, method='GET')
+        return real(self, project, document_id, *a, **kw)
+    monkeypatch.setattr(IgtRunner, 'read', read)
+
+    def answer(asked, n, kwargs):
+        if n > 1:
+            return reply('Glossed ka.')
+        morphemes = [{'form': 'ka', 'fields': {'Morph Gloss': 'go'}}]
+        if 'the whole selection above' in asked:
+            staged.append(1)
+            return reply(calls=[call(20, 'set_analysis_for_form', {'form': 'ka', 'morphemes': morphemes})])
+        if 'Your piece' not in asked:
+            return reply('Done.')
+        alone.append(asked.split('"')[1])
+        return reply(calls=[call(1, 'set_analysis', {'document': alone[-1], 'ref': 's1.w1', 'morphemes': morphemes})])
+    use(monkeypatch, Model(answer))
+    job = _job(admin, writer, s, 'selection')
+    finished = run_job(job, _runner(job))
+    assert len(met) == 3 and finished['state'] == 'done', (finished.get('reason'), job.status.get('message'))
+    assert [_gloss_of(admin, s, f'd{i}', f'd{i}-s1w1') for i in range(1, 13)] == [['go']] * 12
+    assert alone == ['Text 11']

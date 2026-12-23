@@ -536,6 +536,15 @@ def piece_tag(piece: Dict[str, Any]) -> str:
     return analysis_key(canonical(piece))[:PIECE_TAG_CHARS]
 
 
+def append_key(op: Dict[str, Any]) -> Optional[str]:
+    """What a change that adds text at the end of a document is known by, its
+    text, or None for any other: it stands in no sentence, so a writing row
+    keeps this (``appends``)."""
+    if op.get('kind') != 'edit_text' or op.get('sentence_id') is not None:
+        return None
+    return analysis_key(canonical((op.get('new') or '').split()))[:PIECE_TAG_CHARS]
+
+
 #: How many hex characters of a piece's key its tag keeps.
 PIECE_TAG_CHARS = 16
 #: The tag of the selection piece: one per job.
@@ -2671,9 +2680,11 @@ class Write:
             'entries': sum(1 for o in loose if o.get('kind') == 'create_entry')}) + self.of_people_and_text(loose) \
             + text_counts(loose)
         if loose or +counts:
+            appends = [append_key(o) for o in loose if append_key(o)]
             out.append((self.document_id, {
                 'write': self.id, 'try': seed, 'piece': self.piece, 'loose': True,
                 'counts': {k: n for k, n in counts.items() if n}, 'parts': self.parts_of(loose),
+                **({'appends': appends} if appends else {}),
                 # A selection's change of no document is handed on to its
                 # next write when this one does not land (``LOOSE``): never
                 # listed here.
@@ -2893,9 +2904,9 @@ class IgtRunner:
         #: the documents whose piece after a text edit was put off once: it
         #: goes back to be taken at the start of the walk once (REV-RPF3-5)
         self.after_text_put_off: set = set()
-        #: document id -> the sentences the job's text edits made whole, till
-        #: the piece after the edit has run (:meth:`close_made`)
-        self.text_made: Dict[str, set] = {}
+        #: the sentences the walk gave back to the piece after a text edit
+        #: (:meth:`unclosed`): each once per worker
+        self.taken_after: set = set()
         #: documents a piece of the whole document or of the selection has
         #: covered in this run: what remains of them is worked in stretches,
         #: never as the whole document again (BRIEF RW B1)
@@ -3466,8 +3477,14 @@ class IgtRunner:
         # the piece never opened: opened now, so each is written as any other.
         for d in [d for d in live if d in by_doc and d not in ws._docs]:
             try:
-                ws._docs[d] = core_job.through_core(job, lambda: self.read(project, d))
+                ws._docs[d] = self.off_on_trouble(d, lambda: self.read(project, d))
                 ws.doc(d)
+            except Deferred as e:
+                # Core did not answer for this one: worked by the walk, the
+                # others written now.
+                error = e.error
+                core_job.through_core(job, lambda: (self.fall_back(d, 'unreachable'), self.put_off(d, error)))
+                del by_doc[d]
             except Gone:
                 core_job.through_core(job, lambda: job.update_row(d, state='gone'))
                 del by_doc[d]
@@ -3683,7 +3700,10 @@ class IgtRunner:
             self.job.update_row(document_id, state='gone')
             return
         out = self.excluded(document_id)
-        again = {sid for sid, n in self.changed.items() if n == 1} | self.retake.get(document_id, set())
+        # A sentence the job's text edit made whose piece has not run is the
+        # walk's too, and a worker that takes the job up again knows it.
+        again = ({sid for sid, n in self.changed.items() if n == 1} | self.retake.get(document_id, set())
+                 | {s.id for s in self.unclosed(document_id, doc)})
         left = {s.id for s in leave}
         part = [s for s in doc.sentences if s.id not in out and s.id not in again and s.id not in left]
         if part:
@@ -4097,6 +4117,14 @@ class IgtRunner:
                 self.after_text(project, document_id)
                 continue
             self.settle(project, document_id, doc)
+            made = [s for s in self.unclosed(document_id, doc) if s.id not in self.taken_after]
+            if made:
+                # The worker was lost, or put off twice, between a text edit
+                # and the piece after it: taken now, never as sentences
+                # nobody has worked.
+                self.text_edited[document_id] = {s.id for s in made}
+                self.taken_after |= self.text_edited[document_id]
+                continue
             pending = self.pending(doc, project, document_id,
                                    every=self.every_sentence())
             if not pending:
@@ -4494,43 +4522,56 @@ class IgtRunner:
         summed up: either way its sentences go back to be taken at the start
         of the document's walk, once (REV-RPF3-5, -8). A second put-off
         leaves them, and Left blank lists what is empty there. One an error
-        ends before its write began keeps its sentences too, for the caller
-        to take again."""
-        ids = self.text_edited.pop(document_id, None)
+        ends keeps its sentences too, for the caller to take again: core is
+        asked first what its write landed (:meth:`settle`), so what it wrote
+        is not empty then, and what it writes again there is ``repeated``."""
+        ids = self.text_edited.get(document_id)
         if not ids:
+            self.text_edited.pop(document_id, None)
             return
-        self.after_text_wrote = False
+        if self.unknown(document_id):
+            self.settle(project, document_id, self.read(project, document_id))
+        self.text_edited.pop(document_id, None)
         try:
             self.after_text_piece(project, document_id, ids)
-            self.after_text_wrote = True
-            self.close_made(project, document_id)
         except (Deferred, Gone):
             raise
         except BaseException:
-            if not self.after_text_wrote:
-                self.text_edited[document_id] = ids
+            self.text_edited[document_id] = ids
             raise
+        core_job.through_core(self.job, lambda: self.close_made(project, document_id))
+
+    def unclosed(self, document_id: str, doc) -> List[Sentence]:
+        """The sentences of ``doc`` the job's text edits made whole (each of
+        its words added too: one that holds a word there was before, a
+        split's, is still its own piece's to work), not recorded as worked
+        yet. Known from the job's rows (:meth:`added`), so a worker that
+        takes the job up again knows them too. A job that edits no text reads
+        no such row."""
+        if not self.edits_text():
+            return []
+        words, sentences = self.added()
+        out = self.excluded(document_id)
+        return [s for s in doc.sentences if s.id in sentences and s.id not in out
+                and all(w.id in words for w in s.words)]
 
     def close_made(self, project: IgtProject, document_id: str) -> None:
-        """The sentences the job's text edit made, recorded as worked once the
-        piece after it has run (or had nothing to fill): the job wrote them,
-        and the walk never takes one as a sentence nobody has worked, to be
-        followed by the same text once more. The cursor stays: they may stand
-        after sentences still to work."""
-        ids = (self.text_made.get(document_id) or set()) - self.excluded(document_id)
-        doc = self.read(project, document_id) if ids else None
-        part = [s for s in doc.sentences if s.id in ids] if ids else []
-        if not part:
-            self.text_made.pop(document_id, None)
+        """The sentences the job's text edit made (:meth:`unclosed`),
+        recorded as worked once the piece after it has run (or had nothing to
+        fill): the job wrote them, and the walk never takes one as a sentence
+        nobody has worked, to be followed by the same text once more. The
+        cursor stays: they may stand after sentences still to work. Safe to
+        do again: one recorded is closed."""
+        if not self.edits_text() or not self.added()[1]:
             return
-        st = Stretch(doc, project, part, self.job.id, targets=[])
-        piece = piece_tag({'document': document_id, 'first': part[0].id, 'whole': False, 'after_text': True})
-        core_job.through_core(self.job, lambda: self.manifest(
-            Write(document_id, piece, st, [s.id for s in part], [], Counter(), doc)))
+        doc = self.read(project, document_id)
+        part = self.unclosed(document_id, doc)
+        if part:
+            piece = piece_tag({'document': document_id, 'first': part[0].id, 'whole': False, 'after_text': True})
+            self.manifest(Write(document_id, piece, Stretch(doc, project, part, self.job.id, targets=[]),
+                                [s.id for s in part], [], Counter(), doc))
         row = self.job.rows.get(document_id) or {}
-        core_job.through_core(self.job, lambda: self.job.update_row(
-            document_id, **self.tally(document_id, row.get('skipped'))))
-        self.text_made.pop(document_id, None)
+        self.job.update_row(document_id, **self.tally(document_id, row.get('skipped')))
 
     def after_text_piece(self, project: IgtProject, document_id: str, ids: set) -> None:
         """The one piece of :meth:`after_text`, over the sentences ``ids``."""
@@ -4606,7 +4647,6 @@ class IgtRunner:
             # error never runs the model context again (D21).
             core_job.through_core(job, lambda: self.record_piece(project, piece, note, ws.tables, doc, part))
             core_job.through_core(job, lambda: self.record_refusals(ws, document_id))
-            self.after_text_wrote = True
             if ws.ops:
                 try:
                     self.off_on_trouble(document_id, lambda: self.write(project, document_id, ws, doc, part, prints,
@@ -5647,8 +5687,11 @@ class IgtRunner:
         again = {s.id for s in doc.sentences if s.id in mine or wrote_in(s, known)}
         done = self.loose_done()
         from .jobapply import sentence_of
+        # Text added at the end names no sentence: known by what it says. A
+        # job never adds to a document a text it has added there already.
+        appended = {k for r in rows if landed(r) for k in r.get('appends') or ()}
         kept = [o for o in ops if getattr(sentence_of(o, doc), 'id', None) not in again
-                and (o.get(LOOSE) is None or o[LOOSE] not in done)]
+                and (o.get(LOOSE) is None or o[LOOSE] not in done) and append_key(o) not in appended]
         repeated, ops = len(ops) - len(kept), kept
         # A word or a translation any landed write of the job wrote, in any
         # sentence, that reads blank now: a person undid it, and the job
@@ -5756,12 +5799,6 @@ class IgtRunner:
                     had = {s.id: shape(s) for s in w.fresh.sentences}
                     self.text_edited.setdefault(document_id, set()).update(
                         s.id for s in after.sentences if had.get(s.id) != shape(s))
-                    # Those it made whole: a sentence that holds a word there
-                    # was before (a split's) is still its own piece's to work.
-                    words = {w.id for s in w.fresh.sentences for w in s.words}
-                    self.text_made.setdefault(document_id, set()).update(
-                        s.id for s in after.sentences if s.id not in had
-                        and not any(x.id in words for x in s.words))
             if put_off is not None:
                 self.settled.discard(document_id)
                 raise put_off
