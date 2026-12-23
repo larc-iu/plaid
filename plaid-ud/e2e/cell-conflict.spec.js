@@ -118,39 +118,51 @@ for (const [field, mine, theirs, word] of [
 
 // Luke, 2026-12-23: text typed on in the cell while its first save is out is a
 // conflict on leaving when that save lost to someone else's value, as text
-// typed with no save out is, and is not stored over it.
+// typed with no save out is, and is not stored over it. The save waits behind
+// one of another cell, whose refusal has the document read again, so the
+// other tab's value is in the grid before the cell hears that its own save
+// lost. With one save out the grid is drawn after that, which hid the fault.
 test('a lemma typed on while its save was lost shows the stored value, and yours under it', async ({
   browser,
 }) => {
   const A = await openTab(browser);
   const B = await openTab(browser);
-  const morphId = S.morphIds[1];
+  const [first, second] = S.morphIds;
   try {
-    const cell = cellOf(B.page, morphId, 'lemma');
+    const cell = cellOf(B.page, second, 'lemma');
     const release = B.hold();
-    await typeInto(B.page, morphId, 'lemma', 'mi');
+    await typeInto(B.page, first, 'lemma', 'one');
+    await typeInto(B.page, second, 'lemma', 'mi');
     await cell.click();
     await B.page.keyboard.press('End');
     await B.page.keyboard.type('ne');
     await expect(cell).toHaveValue('mine');
-    await typeInto(A.page, morphId, 'lemma', 'theirs');
-    await expect.poll(() => stored(morphId, 'lemma')).toBe('theirs');
-    const answered = B.page.waitForResponse((r) => r.status() === 409);
+    await typeInto(A.page, first, 'lemma', 'uno');
+    await typeInto(A.page, second, 'lemma', 'theirs');
+    await expect.poll(() => stored(second, 'lemma')).toBe('theirs');
     release();
-    await answered;
-    await B.page.waitForLoadState('networkidle');
+    await expect(cellOf(B.page, first, 'lemma')).toHaveValue('uno');
+    await B.page.waitForTimeout(500);
     await expect(cell).toHaveValue('mine');
     const writes = B.writes;
     await B.page.keyboard.press('Tab');
     await expect(cell).toHaveValue('theirs');
-    const note = B.page.locator(`[id="${morphId}-lemma-conflict"]`);
+    const note = B.page.locator(`[id="${second}-lemma-conflict"]`);
     await expect(note).toHaveText('Yours: mine · Enter to keep yours');
     await B.page.waitForTimeout(500);
     expect(B.writes).toBe(writes);
-    expect(await stored(morphId, 'lemma')).toBe('theirs');
+    expect(await stored(second, 'lemma')).toBe('theirs');
+
+    // Enter keeps yours, written once, and the conflict is over.
     await cell.click();
     await B.page.keyboard.press('Enter');
-    await expect.poll(() => stored(morphId, 'lemma')).toBe('mine');
+    await expect.poll(() => stored(second, 'lemma')).toBe('mine');
+    await expect(note).toHaveCount(0);
+    await cell.click();
+    await B.page.keyboard.press('Tab');
+    await B.page.waitForTimeout(500);
+    expect(B.writes).toBe(writes + 1);
+    await expect(note).toHaveCount(0);
   } finally {
     await A.ctx.close();
     await B.ctx.close();
