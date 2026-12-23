@@ -23,11 +23,16 @@ const requests = vi.hoisted(() => ({
   held: [],
 }));
 const services = vi.hoisted(() => ({ list: [] }));
+// `project`: what a read of the project waits for, so a run stays running.
+const held = vi.hoisted(() => ({ project: null }));
 const auth = vi.hoisted(() => ({
   client: {
     server: { limits: async () => null },
     projects: {
-      get: async () => ({ id: 'p1', name: 'Corpus' }),
+      get: async () => {
+        await held.project;
+        return { id: 'p1', name: 'Corpus' };
+      },
       listDocuments: async () => [],
     },
     messages: {
@@ -156,6 +161,7 @@ beforeEach(() => {
     held: [],
   });
   services.list = [];
+  held.project = null;
   plans.length = 0;
 });
 afterEach(async () => {
@@ -2247,5 +2253,94 @@ describe('the ELAN import of a file whose top tier holds sentence numbers', () =
       expect(asked[1].again).not.toContain(idOf(asked[1], N.number));
       expect(asked[1].noSentences[0].wordsUnder).toEqual([idOf(asked[1], N.number)]);
     });
+  });
+});
+
+describe('while the import runs, and while files are read', () => {
+  it('stays on the run where the address goes back to the Files step, and a link asks first', async () => {
+    await open(undefined, { confirms: true });
+    let go;
+    held.project = new Promise((resolve) => (go = resolve));
+    await click(importButton());
+    await wait(() => !!button('Stop'));
+    await view.step(async () => {
+      router.navigate('/projects/p1/import-elan');
+      await settle();
+    });
+    expect(button('Stop')).toBeTruthy();
+    expect(view.container.querySelector('#elan-files-heading')).toBeNull();
+    const link = document.createElement('a');
+    link.href = `${window.location.origin}/projects/p1`;
+    document.body.append(link);
+    await click(link);
+    expect(document.body.textContent).toContain(
+      'The import continues. Its result will not be shown.',
+    );
+    await click(
+      [...document.body.querySelectorAll('button')].find((b) => b.textContent === 'Cancel'),
+    );
+    link.remove();
+    await view.step(async () => {
+      go();
+      await settle();
+    });
+    await wait(() => plans.length > 0);
+  });
+
+  it('takes a recording chosen again under one name in place of the first, and both of one choice', async () => {
+    const wav = (bytes) => new File([new Uint8Array(bytes)], 'other.wav', { type: 'audio/wav' });
+    const rows = () => text().split('other.wav').length - 1;
+    await open([new File([eaf()], 'a.eaf'), wav(1000)], { atFiles: true });
+    await wait(() => rows() === 1);
+    await chooseAgain([wav(2000)]);
+    expect(rows()).toBe(1);
+    expect(text()).toContain('2.0 KB');
+    expect(text()).not.toContain('1.0 KB');
+    await chooseAgain([wav(3000), wav(4000)]);
+    expect(rows()).toBe(2);
+  });
+
+  it('reads one choice of files at a time', async () => {
+    await open(undefined, { atFiles: true });
+    let read;
+    const slow = new File([eaf()], 'b.eaf');
+    const held = new Promise((resolve) => (read = resolve));
+    const whole = slow.arrayBuffer.bind(slow);
+    slow.arrayBuffer = () => held.then(whole);
+    const text0 = slow.text.bind(slow);
+    slow.text = () => held.then(text0);
+    const input = view.container.querySelector('input[type="file"]');
+    const choose = (files) =>
+      view.step(async () => {
+        Object.defineProperty(input, 'files', { value: files, configurable: true });
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        await settle();
+      });
+    await choose([slow]);
+    expect(text()).toContain('Reading files…');
+    expect(button('Add files')).toBeFalsy();
+    await choose([new File([eaf()], 'c.eaf')]);
+    await view.step(async () => {
+      read();
+      await settle();
+    });
+    await wait(() => text().includes('b.eaf'));
+    expect(text()).not.toContain('c.eaf');
+    expect(button('Add files')).toBeTruthy();
+  });
+
+  it('lays the drawing and the preview out by the whole document, not the first letter shown', async () => {
+    const file = timedEaf([
+      [
+        'tx',
+        [
+          ['a1', 0, 1000, 'OK שלום'],
+          ['a2', 1000, 2000, 'שלום עולם טוב'],
+        ],
+      ],
+    ]);
+    await open([new File([file], 'a.eaf')], { pick: { tx: 'sentences' } });
+    expect(stepper()).toBe('Sentence 1 of 2');
+    expect(preview().querySelector('ol').getAttribute('dir')).toBe('rtl');
   });
 });
