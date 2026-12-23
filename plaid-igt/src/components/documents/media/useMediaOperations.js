@@ -985,10 +985,7 @@ export const useMediaOperations = () => {
           (tok) => !mayOverlap({ metadata: { speaker: r.speaker ?? '' } }, tok),
         );
       const theirs = (r) =>
-        r.channel === i &&
-        (!r.speaker || r.speaker === was) &&
-        r.speaker !== speaker &&
-        !hidden(r);
+        r.channel === i && (!r.speaker || r.speaker === was) && r.speaker !== speaker && !hidden(r);
       reshapeProposals((regions) =>
         regions.some(theirs) ? regions.map((r) => (theirs(r) ? { ...r, speaker } : r)) : regions,
       );
