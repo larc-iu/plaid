@@ -228,7 +228,8 @@ def _as_planned(ws, note: Dict[str, Any]) -> Dict[str, Any]:
         if kind not in NOTE_KINDS or kind == CREATE or op['note'] != note['id']:
             continue
         for link in op.get('links') or []:
-            note['links'].append({**link, 'planned': True})
+            if not any(k['handle'] == link['handle'] for k in note['links']):
+                note['links'].append({**link, 'planned': True})
             note['next_link'] = max(note.get('next_link') or 1, int(link['handle'][1:]) + 1)
         if kind == CHANGE_TITLE:
             note.update(title=op['text'], title_was=op['was'])
@@ -608,8 +609,10 @@ def _link_said(ws, link, now_too: bool) -> str:
 
 def _linked(ws, note, text: str, taken: List[Dict[str, Any]]) -> Tuple[str, List[Dict[str, Any]]]:
     """A text with each citation in it as the handle of a link, and the links
-    that are new: one to what the note, or ``taken``, links already keeps that
-    handle. Refused where a citation or a handle names nothing."""
+    it names that are not stored: one to what the note, or ``taken``, links
+    already keeps that handle. One planned with another change comes along, since
+    that change may be planned anew without it. Refused where a citation or a
+    handle names nothing."""
     held = [*(note.get('links') or []), *taken]
     first = max([note.get('next_link') or 1, *(int(k['handle'][1:]) + 1 for k in held)])
     new: List[Dict[str, Any]] = []
@@ -642,7 +645,9 @@ def _linked(ws, note, text: str, taken: List[Dict[str, Any]]) -> Tuple[str, List
         raise ToolError(f'The note has no link {{{unknown[0]}}}. Link an item with <cite doc="Text 1" ref="s4.w3"/>. '
                         f'{NOTHING}', kind='not-found')
     out = TAG_RE.sub(link, text)
-    return out, new
+    named = {h.lower() for h in LINK_RE.findall(out)}
+    unstored = {k['handle']: k for k in [*(k for k in held if k.get('planned')), *taken, *new]}
+    return out, [{key: v for key, v in k.items() if key != 'planned'} for h, k in unstored.items() if h in named]
 
 
 def _links_said(links: List[Dict[str, Any]]) -> str:
@@ -1028,7 +1033,7 @@ def _with_links(links) -> Dict[str, Any]:
 
 
 def _links_of(claims) -> List[Dict[str, Any]]:
-    return [k for c, *_ in claims for k in c['links']]
+    return list({k['handle']: k for c, *_ in claims for k in c['links']}.values())
 
 
 def _counted(claims) -> List[Tuple[int, List[Dict[str, Any]]]]:

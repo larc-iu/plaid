@@ -578,10 +578,26 @@ def test_a_citation_in_prose_becomes_a_link_and_the_answer_says_to_what():
     assert (r1['doc'], r1['sentence'], r1['token']) == (doc.id, s.id, word.id)
     assert r1['was'] == {'text': word.surface, 'gloss': r1['was']['gloss'], 'document': doc.name, 'number': 1}
     assert 'token' not in r2 and r2['was']['text'] == ' '.join(w.surface for w in s.words)
-    assert 'links' not in argument
-    assert 'Links: {r1} is ' in out and word.surface in out
+    assert argument['links'] == [r1]
+    assert out.count('{r1} is ') == 1 and word.surface in out
     assert ws.plan_payload()['changes'][1]['detail']['links'] == [r1, r2]
-    assert '{r1} (planned): ' in _call(ws, 'read', note='New')
+    assert _call(ws, 'read', note='New').count('{r1} (planned): ') == 1
+
+
+def test_a_link_stays_with_a_text_that_is_planned_anew():
+    ws = _with_texts()
+    cite = _cite(_first_doc(ws), 's1.w1')
+    _call(ws, 'read', note='Prefixes')
+    for text in (f'See {cite}.', f'Do see {cite}.', 'See {r1}, yes.'):
+        assert 'Links: {r1} is ' in _call(ws, 'write_argument', note='Prefixes', claim=1, text=text)
+        [op] = ws.ops
+        assert '{r1}' in op['argument'] and [k['handle'] for k in op['links']] == ['r1']
+        assert 'planned' not in op['links'][0]
+    # Another text naming it has it still once the first no longer does.
+    _call(ws, 'change_text', note='Prefixes', block=1, text='{r1} here.')
+    _call(ws, 'write_argument', note='Prefixes', claim=1, text='Nothing.')
+    argument, block = ws.ops
+    assert 'links' not in argument and [k['handle'] for k in block['links']] == ['r1']
 
 
 @pytest.mark.parametrize('ref, said', [('s999', 'sentences'), ('s1.w99', 'words'), ('s1.w1.m9', 'morphemes'),
