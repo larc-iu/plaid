@@ -15,7 +15,6 @@
 import { GrewRuntimeError, GrewUnsupportedError } from '../errors.js';
 import {
   getFeat,
-  getFeats,
   setFeat,
   delFeat,
   freshEdgeId,
@@ -181,10 +180,15 @@ function literalLabel(ctx, cmd, label) {
 // The value a command reads of a feature. One a word has twice has no one value
 // to give.
 function oneValue(ctx, cmd, node, name, feat) {
-  const { length } = getFeats(node, feat);
-  if (length > 1)
-    fail(ctx, cmd, t('{node}.{feat} has {n} values.', { node: name, feat, n: length }));
+  if (!columnOf(feat)) return oneFeature(ctx, cmd, node, name, String(feat));
   return getFeat(node, feat);
+}
+
+// The same of one FEATS key, whatever it is called.
+function oneFeature(ctx, cmd, node, name, key) {
+  const n = 1 + (node.moreFeats.get(key)?.length || 0);
+  if (n > 1) fail(ctx, cmd, t('{node}.{feat} has {n} values.', { node: name, feat: key, n }));
+  return node.feats.get(key);
 }
 
 const sameEdge = (g, { id, src, tgt, label }) =>
@@ -221,7 +225,12 @@ function applyCommand(ctx, cmd) {
         if (!e) fail(ctx, cmd, t("Edge ''{name}'' was already deleted.", { name: cmd.id }));
         label = e.label;
       }
-      if (sameEdge(g, { src: src.id, tgt: tgt.id, label })) return; // ineffective
+      const twin = sameEdge(g, { src: src.id, tgt: tgt.id, label });
+      if (twin) {
+        // Nothing to add, and the name given is that edge's.
+        if (cmd.id && cmd.label) ctx.edges.set(cmd.id, twin.id);
+        return;
+      }
       const id = freshEdgeId(g);
       g.edges.set(id, { id, src: src.id, tgt: tgt.id, label, metadata: null });
       if (cmd.id && cmd.label) ctx.edges.set(cmd.id, id);
@@ -315,12 +324,13 @@ function applyCommand(ctx, cmd) {
       const tgt = nodeOf(ctx, cmd, cmd.tgt);
       for (const [name, v] of src.feats) {
         if (cmd.filter && !labelMatches(cmd.filter, name)) continue;
-        const cur = oneValue(ctx, cmd, tgt, cmd.tgt, name);
-        oneValue(ctx, cmd, src, cmd.src, name);
-        if (cur === undefined) setFeat(tgt, name, v);
+        // Read and written as FEATS and not by name: a feature called `Form`
+        // is not the word's form.
+        const cur = oneFeature(ctx, cmd, tgt, cmd.tgt, name);
+        oneFeature(ctx, cmd, src, cmd.src, name);
+        if (cur === undefined) tgt.feats.set(name, v);
         else
-          setFeat(
-            tgt,
+          tgt.feats.set(
             name,
             cmd.kind === 'append_feats' ? `${cur}${cmd.sep}${v}` : `${v}${cmd.sep}${cur}`,
           );

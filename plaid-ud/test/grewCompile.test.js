@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { textRegex } from '../src/grew/regex.js';
+import { serverRegex } from '../src/grew/userRegex.js';
 import { parseAndCompile } from '../src/grew/index.js';
 import { translatePattern } from '../../plaid-ui/src/domain/javaRegex.js';
 
@@ -215,6 +217,26 @@ test('a sentence text is compared without the space that ends it', () => {
     assert.equal(find(isNot, text), true);
   }
   assert.equal(find('global { text = "a (b)"|"c " }', 'c\n'), true);
+});
+
+// ud-grew-search-r1#2: `$` came after the space that ends a sentence followed
+// by another on its line, so the sentence was never found.
+test('a $ in a regex over the sentence text is the end of its words', () => {
+  const find = (regex, text) => new RegExp(textRegex(regex)).test(text);
+  for (const text of ['ok?', 'ok? ', 'ok?\n']) {
+    assert.equal(find(String.raw`\?$`, text), true);
+    assert.equal(find('^ok[?$]$', text), true);
+  }
+  for (const text of ['ok.', 'ok. ', 'ok.\n']) assert.equal(find('[^.?!]$', text), false);
+  assert.equal(find('[^.?!]$', 'ok '), true);
+  assert.equal(find(String.raw`\?$`, 'ok? yes'), false);
+  assert.equal(find(String.raw`\$`, 'ok? '), false);
+  const sent = (src) =>
+    clauses(compile(src).query.where, 'token').find((c) => c[2].value)[2].value.regex;
+  assert.equal(
+    sent(String.raw`global { text = re"\?$" }`),
+    serverRegex({ type: 'regex', pattern: textRegex(String.raw`\?$`), flavor: 're', flags: '' }),
+  );
 });
 
 test('<> takes a list, and means none of it', () => {

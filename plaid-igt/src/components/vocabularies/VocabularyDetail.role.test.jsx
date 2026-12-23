@@ -327,3 +327,38 @@ describe('the vocabulary tagsets, the published Status value', () => {
     await view.unmount();
   });
 });
+
+// r4#1: the whole list was made at the click, so the entries read for the
+// change took back whatever else was set meanwhile.
+describe('a field type changed while its entries are still being read', () => {
+  it('keeps what was set on another field meanwhile', async () => {
+    const { server, client } = serverOf({ gloss: {}, link: {}, note: {} });
+    const get = client.vocabLayers.get;
+    let answer;
+    const held = new Promise((r) => {
+      answer = r;
+    });
+    client.vocabLayers.get = async (id, withItems) => {
+      if (withItems) await held;
+      return { ...(await get(id)), items: [] };
+    };
+    const view = await mount(client);
+    const pick = (select, value) => {
+      select.value = value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const typeSelect = document.querySelector('[data-trigger="type-link"]').closest('select');
+    await view.step(() => pick(typeSelect, 'item'));
+    await view.step(async () => {
+      pick(roleSelect('note'), 'pos');
+      await settle(5);
+    });
+    await view.step(async () => {
+      answer();
+      await settle(20);
+    });
+    expect(server.config.igt.fields.link).toMatchObject({ type: 'item' });
+    expect(server.config.igt.fields.note).toMatchObject({ role: 'pos' });
+    await view.unmount();
+  });
+});

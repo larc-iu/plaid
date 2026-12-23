@@ -100,9 +100,7 @@ def test_the_cases_cover_both_answers(js_answers):
 
 
 def test_a_character_outside_the_bmp_is_named_whole():
-    """The one place the two are allowed to differ: the Search tab reads text
-    by UTF-16 unit and names half of an emoji it does not expect. The port
-    names the character, at the same position."""
+    """Not by half, though the Search tab reads text by UTF-16 unit."""
     with pytest.raises(GrewError) as e:
         parse_and_compile('pattern { \U0001F600 }', py_layers(JS_LAYERS['plain']))
     assert (e.value.message, e.value.line, e.value.col) == ("Unexpected character '\U0001F600'", 1, 11)

@@ -2,24 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { SafeMarkdown } from '@ui/components/shared/markdown.jsx';
 import { Suspended } from '@ui/components/shared/Suspended';
 import { isEnter, isImeKey } from '@ui/lib/chords.js';
-import { lazyNamed } from '@ui/lib/lazyNamed';
 import { cn } from '@ui/lib/utils';
 import { t, tx } from '@ui/lib/i18n.js';
 import { LinkCard } from './LinkCard.jsx';
 import { LinkList } from './LinkList.jsx';
 import { linkPart, openingOf } from './linkPart.js';
+import { editorNow } from './noteEditor.js';
 import { EVIDENCE } from './noteFocus.js';
 import { HANDLE_PATTERN, handleParts } from './noteHandles.js';
 import { hasEvidence, searchesOf } from './noteModel.js';
-
-// The guideline editor, and so its Markdown. It is the only thing here that
-// loads Tiptap, so it waits until someone is about to write.
-const importEditor = () => import('@ui/components/guidelines/GuidelineEditor.jsx');
-const GuidelineEditor = lazyNamed(importEditor, 'GuidelineEditor');
-const loadEditor = () => {
-  // One that fails is said when the text opens.
-  importEditor().catch(() => {});
-};
 
 // A handle by what it stands for: its count, underlined as a number that moves
 // with the texts, or the handle as typed.
@@ -54,6 +45,12 @@ const optionsOf = (note, read) => [
     };
   }),
 ];
+
+// GuidelineEditor, the same one until the text is left.
+const TextEditor = (props) => {
+  const [Editor] = useState(editorNow);
+  return <Editor {...props} />;
+};
 
 // The box of a text, the same read and written, so that nothing moves as it
 // opens.
@@ -155,7 +152,7 @@ export const NoteArgument = ({ id, label, value, writing, page, onWrite, onChang
         }}
       >
         <Suspended fallback={value.trim() ? reading : null}>
-          <GuidelineEditor
+          <TextEditor
             key={typed.opened}
             value={value}
             onChange={type}
@@ -200,7 +197,6 @@ export const NoteArgument = ({ id, label, value, writing, page, onWrite, onChang
       )}
       data-reading
       onClick={click}
-      onPointerEnter={loadEditor}
     >
       <button
         type="button"
@@ -208,7 +204,6 @@ export const NoteArgument = ({ id, label, value, writing, page, onWrite, onChang
         className="sr-only"
         aria-label={label}
         data-write
-        onFocus={loadEditor}
         onKeyDown={key}
         onClick={() => onWrite({})}
       />

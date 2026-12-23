@@ -4,6 +4,8 @@ import {
   splitEntryLevel,
   nextSenseOrder,
   planHomographOrder,
+  homographGroup,
+  homographOf,
   withParentSet,
 } from '@/domain/vocabDictionary';
 import { t } from '@ui/lib/i18n.js';
@@ -26,11 +28,14 @@ export function useSenseMoves({
   dispatch,
 }) {
   const {
+    items,
     setItems,
     foldPatches,
     bulkRepoint,
     settleEntries,
     sendInTurn,
+    refuseMoved,
+    metadataNow,
     commitPatches,
     commitMetadata,
   } = entries;
@@ -75,9 +80,20 @@ export function useSenseMoves({
     // both: the interlinear line reads the morph type off the item a token is
     // linked to, which stays the sense.
     const { entry, sense } = splitEntryLevel(it.metadata, fields);
-    const headMeta = { ...entry, ...place };
     const headId = pendingId();
+    const headMeta = { ...entry, ...place };
     const senseMeta = { ...sense, parent: headId, senseOrder: 1 };
+    // Entries spelled alike with no number stored go by the order they were
+    // made in, which would put the new headword last. Their order as shown is
+    // stored instead, the new headword in the entry's place.
+    const patches = [{ id, metadata: senseMeta }];
+    const alike = above ? [] : homographGroup(items, id);
+    if (alike.some((r) => homographOf(r) == null)) {
+      const order = alike.map((r) => r.id);
+      headMeta.homograph = order.indexOf(id) + 1;
+      patches.push(...planHomographOrder(alike, order).filter((p) => p.id !== id));
+    }
+    const before = metadataNow(items);
     setItems((prev) => [
       ...prev,
       {
@@ -87,7 +103,7 @@ export function useSenseMoves({
         ...(Object.keys(headMeta).length ? { metadata: headMeta } : {}),
       },
     ]);
-    foldPatches([{ id, metadata: senseMeta }]);
+    foldPatches(patches);
     // The split moved the headword-only fields off this item, so the open
     // draft is re-seeded from it. Left alone it reads dirty without an edit,
     // and a Save would put those fields back on the sense.
@@ -96,6 +112,21 @@ export function useSenseMoves({
       `Add a headword over "${it.form}"`,
       async () => {
         const meta = followIds(headMeta);
+        // What goes up is copied from the entry as this page shows it, so the
+        // split is refused when someone else has changed any of it since. A
+        // resend finds the entry under the headword it made.
+        await refuseMoved(id, (now) => {
+          const is = now.metadata || {};
+          if (is.parent === followIds(headId)) return false;
+          const was = followIds(it.metadata || {});
+          const goesUp = { ...splitEntryLevel(is, fields).entry, ...entry };
+          return (
+            now.form !== it.form ||
+            [...Object.keys(goesUp), 'parent', 'senseOrder'].some(
+              (k) => JSON.stringify(is[k] ?? null) !== JSON.stringify(was[k] ?? null),
+            )
+          );
+        });
         // One batch, so a refused repoint leaves no headword without its
         // sense. The headword is made under the id minted here.
         await client.batched(async (b) => {
@@ -106,7 +137,7 @@ export function useSenseMoves({
             undefined,
             { id: headId },
           );
-          await bulkRepoint([{ id, metadata: senseMeta }], new Map([[id, it.metadata]]), b);
+          await bulkRepoint(patches, before, b);
         });
         settleEntries(new Map([[headId, headId]]));
       },

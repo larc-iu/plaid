@@ -26,26 +26,63 @@ const block = (text) => `${text.trim()}\n\n`;
 const environment = (name, node) =>
   block(`\\begin{${name}}\n${inline(node).trim()}\n\\end{${name}}`);
 
+// `\\` and `\item` read a `*` or a `[` after them as their own, past white space.
+const guarded = (text) => (/^\s*[*[]/.test(text) ? `{}${text}` : text);
+
+// The cells of a table's rows, in which a line break is a space.
+const cellsOf = (node) => {
+  for (const br of node.querySelectorAll('br')) br.replaceWith(' ');
+  return [...node.querySelectorAll('tr')].map((tr) => [...tr.children]);
+};
+
 const table = (node) => {
-  const rows = [...node.querySelectorAll('tr')].map((tr) =>
-    [...tr.children].map((cell) => texLine(inline(cell))),
-  );
+  const rows = cellsOf(node).map((cells) => cells.map((cell) => texLine(inline(cell))));
   const width = Math.max(1, ...rows.map((r) => r.length));
-  const lines = rows.map((r) => `${r.join(' & ')} \\\\`);
+  const lines = rows.map((r) => `${guarded(r.join(' & '))} \\\\`);
   return block(`\\begin{tabular}{${'l'.repeat(width)}}\n${lines.join('\n')}\n\\end{tabular}`);
 };
 
+// A list that does not start at 1 sets the counter of its own depth.
+const numberedList = (node) => {
+  const items = environment('enumerate', node);
+  if (node.start === 1) return items;
+  let depth = 'i';
+  for (let up = node.parentElement?.closest('ol'); up; up = up.parentElement?.closest('ol')) {
+    depth += 'i';
+  }
+  const counter = `\\setcounter{enum${depth === 'iiii' ? 'iv' : depth}}{${node.start - 1}}`;
+  return items.replace('\n', () => `\n${counter}\n`);
+};
+
+// Line by line, so that the lines stay under one another whatever they hold.
+const codeBlock = (node) =>
+  block(
+    `\\noindent ${node.textContent
+      .replace(/\n$/, '')
+      .split('\n')
+      .map((line) => `\\texttt{${texEscape(line).replace(/\s/g, '~')}}`)
+      .join('\\\\\n')}`,
+  );
+
+const webLink = (node) => {
+  const address = node.getAttribute('href') ?? '';
+  const shown = inline(node);
+  return !address || address === node.textContent ? shown : `${shown} (${texEscape(address)})`;
+};
+
 const TEX = {
+  A: webLink,
   P: (n) => block(inline(n)),
-  BR: () => '\\\\\n',
+  BR: () => '\\\\\n{}',
   HR: () => '',
   STRONG: (n) => `\\textbf{${inline(n)}}`,
   EM: (n) => `\\emph{${inline(n)}}`,
   CODE: (n) => `\\texttt{${inline(n)}}`,
-  PRE: (n) => block(inline(n)),
+  DEL: (n) => `\\sout{${inline(n)}}`,
+  PRE: codeBlock,
   UL: (n) => environment('itemize', n),
-  OL: (n) => environment('enumerate', n),
-  LI: (n) => `\\item ${inline(n).trim()}\n`,
+  OL: numberedList,
+  LI: (n) => `\\item ${guarded(inline(n).trim())}\n`,
   BLOCKQUOTE: (n) => environment('quote', n),
   H1: (n) => block(`\\subsection*{${texLine(inline(n))}}`),
   H2: (n) => block(`\\subsection*{${texLine(inline(n))}}`),
@@ -111,11 +148,12 @@ const list = (node, markOf) =>
 const PLAIN = {
   BR: () => '\n',
   UL: (n) => list(n, () => '- '),
-  OL: (n) => list(n, (i) => `${i + 1}. `),
+  OL: (n) => list(n, (i) => `${n.start + i}. `),
+  DEL: (n) => `~~${words(n)}~~`,
   TABLE: (n) =>
     block(
-      [...n.querySelectorAll('tr')]
-        .map((tr) => [...tr.children].map((cell) => words(cell).trim()).join('\t'))
+      cellsOf(n)
+        .map((cells) => cells.map((cell) => words(cell).trim()).join('\t'))
         .join('\n'),
     ),
 };

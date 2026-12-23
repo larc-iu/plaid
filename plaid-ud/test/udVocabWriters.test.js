@@ -11,6 +11,7 @@ import {
   readFeatureInventory,
   readVocab,
 } from '../src/utils/udVocab.js';
+import { readDescriptions } from '../src/utils/udVocabMode.js';
 import { UPOS_DESCRIPTIONS } from '../src/utils/udVocabDescriptions.js';
 
 const info = {
@@ -43,6 +44,19 @@ test('the settings cells are the shapes the readers read', () => {
   assert.equal(at('u', 'vocabMode'), 'closed');
   // Only what differs from the shipped definitions is stored.
   assert.deepEqual(at('u', 'vocabDescriptions'), { NOUN: 'a thing' });
+  // A shipped definition cleared stays cleared.
+  const cleared = vocabCells(info, {
+    ...drafts,
+    descriptions: { upos: { ...UPOS_DESCRIPTIONS, NOUN: ' ' }, xpos: { NN: '' } },
+  });
+  const descriptionsOf = (id) =>
+    cleared.find((c) => c.entity.id === id && c.key === 'vocabDescriptions').value;
+  assert.deepEqual(descriptionsOf('u'), { NOUN: '' });
+  assert.equal(
+    readDescriptions({ ud: { vocabDescriptions: descriptionsOf('u') } }, UPOS_DESCRIPTIONS).NOUN,
+    '',
+  );
+  assert.deepEqual(descriptionsOf('x'), {});
   assert.deepEqual(at('f', 'inventory'), [{ key: 'Case', values: ['Nom', 'Acc'] }]);
   const config = { ud: { inventory: at('f', 'inventory'), vocab: at('x', 'vocab') } };
   assert.deepEqual(readFeatureInventory(config).map.get('Case'), ['Nom', 'Acc']);

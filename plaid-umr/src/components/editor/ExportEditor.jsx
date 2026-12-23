@@ -11,11 +11,17 @@ import { t, tc } from '@ui/lib/i18n.js';
 export const ExportEditor = () => {
   // Project, document and the breadcrumbs/tab strip all come from
   // DocumentEditorShell, which guarantees both are loaded before this renders.
-  const { doc, project } = useDocumentEditor();
+  const { doc, project, reload } = useDocumentEditor();
   useDocumentTitle(tc('noun', 'Export'), doc?.name, project?.name);
   // The repair on open, as Annotate runs it, so the file carries the names
   // it gives (a sentence IGT moved renumbers its variables).
   const reconciling = useRepairOnOpen();
+  // The file is written from this page's copy, so it is read again once the
+  // repair has ended: an edit saved elsewhere is not in it.
+  useEffect(() => {
+    if (!reconciling) reload?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reconciling]);
   // The vocabularies, for the type each linked morpheme goes by, which sets
   // the joints of the gloss lines. The file is written again once they are
   // read.

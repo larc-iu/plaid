@@ -89,10 +89,12 @@ export const CompareEditor = () => {
   const chosenId = againstId ?? report?.against?.id ?? null;
 
   // The other side of the report, read live: its graphs are what the right
-  // column shows. A document that has gone since says so.
+  // column shows, read again for each new report. A document that has gone
+  // since says so.
   const [other, setOther] = useState(null);
   const [otherError, setOtherError] = useState(null);
   const otherId = report?.against?.id || null;
+  const reportAt = report?.at || null;
   useEffect(() => {
     let live = true;
     setOther(null);
@@ -104,7 +106,7 @@ export const CompareEditor = () => {
     return () => {
       live = false;
     };
-  }, [client, otherId, projectId, project, user]);
+  }, [client, otherId, reportAt, projectId, project, user]);
 
   const rows = useMemo(() => (report ? scoreRows(report) : []), [report]);
 
@@ -199,6 +201,7 @@ export const CompareEditor = () => {
                 row={sentenceReport(report, sentence.index)}
                 left={doc.penmanOf(sentence.index)}
                 right={other ? other.penmanOf(sentence.index) : null}
+                unread={!!otherError}
                 otherName={report.against?.name || t('the other document')}
                 thisHref={annotateHref(projectId, documentId)}
                 otherHref={report.against?.id ? annotateHref(projectId, report.against.id) : null}
@@ -234,7 +237,16 @@ const formatWhen = (iso) => {
 // the variables of the nodes that disagree are marked, and the pairs are
 // listed under them, the ones whose concepts differ first and with both
 // concepts. The sentence number and each marked variable open Annotate on it.
-function SentenceComparison({ sentence, row, left, right, otherName, thisHref, otherHref }) {
+function SentenceComparison({
+  sentence,
+  row,
+  left,
+  right,
+  unread,
+  otherName,
+  thisHref,
+  otherHref,
+}) {
   const { mine, theirs } = sentenceMarks(row);
   const pairs = row?.matches || [];
   const differ = pairs.filter(conceptsDiffer);
@@ -283,7 +295,7 @@ function SentenceComparison({ sentence, row, left, right, otherName, thisHref, o
           text={right}
           marks={theirs}
           hrefFor={otherHref ? (v) => otherHref(sentence.index, v) : null}
-          placeholder={right == null ? t('Loading…') : undefined}
+          placeholder={right != null ? undefined : unread ? t('Not read') : t('Loading…')}
         />
       </div>
       {pairs.length > 0 && (

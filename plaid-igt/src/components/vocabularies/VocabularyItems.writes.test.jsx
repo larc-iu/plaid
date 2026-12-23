@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { renderComponent, all } from '@ui/test/renderComponent.jsx';
 import { settle } from '@/domain/test-helpers.js';
 import { applyMetadataOps } from '@larc-iu/plaid-client';
@@ -781,6 +781,25 @@ describe('Bulk Add and Replace', () => {
     ]);
   });
 
+  // r2#3: the whole screen gave way to the error, with what was typed.
+  it('keeps the entries on screen when the read after an import fails, and says so', async () => {
+    const { client } = stub([{ id: 'a', form: 'uno', metadata: {} }]);
+    const view = await mount(client, '/vocabularies/v1?item=a');
+    await view.step(() => setValue(glossInput(), 'typed'));
+    client.vocabLayers.get = async () => {
+      throw new Error('down');
+    };
+    feedback.notifyError.mockClear();
+    await view.step(() => subject.current.onApplied());
+    expect(glossInput().value).toBe('typed');
+    expect(listed()).toEqual(['uno']);
+    expect(feedback.notifyError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'down' }),
+      'Failed to load entries',
+    );
+    await view.unmount();
+  });
+
   it('sends a Replace behind a save still on its way', async () => {
     const { calls, held, view } = await saving();
     await replaceEdit(view);
@@ -977,6 +996,58 @@ describe('a refused entry write', () => {
     expect(feedback.notifySuccess).not.toHaveBeenCalled();
   });
 
+  // r4#2: the create names its own id, and landing it replaced the address of
+  // whatever page the person had gone to by then.
+  it('leaves a person who went to another page there, landed or refused', async () => {
+    for (const landed of [true, false]) {
+      const { client, holds } = stub([{ id: 'a', form: 'uno' }]);
+      const held = deferred();
+      holds.push(held);
+      auth.client = client;
+      const Elsewhere = () => {
+        const { pathname, search } = useLocation();
+        return <p id="at">{pathname + search}</p>;
+      };
+      const view = (mounted = await renderComponent(
+        <MemoryRouter initialEntries={['/vocabularies/v1?item=new']}>
+          <Link to="/projects/p1">Project</Link>
+          <Routes>
+            <Route
+              path="/vocabularies/v1"
+              element={
+                <VocabularyItems
+                  vocabularyId="v1"
+                  vocabulary={{ id: 'v1' }}
+                  client={client}
+                  fields={FIELDS}
+                  writes={new WriteQueue()}
+                />
+              }
+            />
+            <Route path="*" element={<Elsewhere />} />
+          </Routes>
+        </MemoryRouter>,
+      ));
+      for (let i = 0; i < 3; i += 1) await view.step(async () => {});
+      await view.step(() => setValue(formInput(), 'nuevo'));
+      await view.step(() => button('Create').click());
+      await view.step(() =>
+        all(document.body, 'a')
+          .find((a) => a.textContent === 'Project')
+          .click(),
+      );
+      expect(document.querySelector('#at').textContent).toBe('/projects/p1');
+      await view.step(async () => {
+        if (landed) held.resolve();
+        else held.reject(new Error('refused'));
+        await settle(5);
+      });
+      expect(document.querySelector('#at')?.textContent).toBe('/projects/p1');
+      await view.unmount();
+      mounted = null;
+    }
+  });
+
   // REV4 J2, J4: homonyms are ordinary in a lexicon, so each Create is an
   // entry of its own under an id of its own. The queue sends a create whose
   // answer was lost again until it is answered, so no press is left unsure.
@@ -1123,6 +1194,32 @@ describe('a refused entry write', () => {
 
 // The usage query names this vocabulary in the projects that link it, and
 // with none it is refused. Nothing is asked, and nothing is shown.
+describe('the examples of an entry', () => {
+  it('are not written over when someone else changed them since they were read (two-tabs-r1#2)', async () => {
+    const [a, b] = [{ text: 'uno kai' }, { text: 'dos kai' }];
+    const { client, calls, items } = stub([
+      { id: 'one', form: 'uno', metadata: { examples: [a, b] } },
+    ]);
+    const view = await mount(client, '/vocabularies/v1?item=one');
+    const remove = () => document.querySelector('[aria-label="Remove example"]').click();
+    items[0].metadata.examples = [a, b, { text: 'tres kai' }];
+    feedback.notifyError.mockClear();
+    await view.step(remove);
+    await view.step(settle);
+    expect(calls).toEqual([]);
+    expect(feedback.notifyError).toHaveBeenCalledWith(
+      'Changed elsewhere. Now showing the latest version. Redo your edit.',
+      'Failed to remove the example',
+    );
+    // The list as stored is on screen, and removing from it goes through.
+    expect(document.body.textContent).toContain('tres kai');
+    await view.step(remove);
+    await view.step(settle);
+    expect(items[0].metadata.examples).toEqual([b, { text: 'tres kai' }]);
+    await view.unmount();
+  });
+});
+
 describe('usage counts', () => {
   const usageQueries = (client) =>
     client.query.mock.calls.filter(([q]) => q.return?.group?.includes('?tl.config.plaid.role'));

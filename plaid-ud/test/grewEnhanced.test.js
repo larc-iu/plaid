@@ -537,6 +537,64 @@ test('two extras a rule leaves over one pair under one label are one edge', () =
   );
 });
 
+// ud-grew-rewrite-r3#1: only the extras the rule touched were compared.
+test('an extra relabelled to one already stored over its pair is dropped', () => {
+  const conllu = TWO_HEADS.replace('2:obj|2:iobj', '2:obj|1:dep|1:dep:x');
+  const r = run(conllu, 'pattern { e: S -[E:dep]-> F } commands { e.label = "E:dep:x" }');
+  assert.deepEqual(
+    r.writes.main.map((w) => w.op),
+    ['deleteRelation'],
+  );
+  assert.deepEqual(
+    r.changes.map((c) => c.text),
+    ['she → fish: E:dep removed, the graph already has it'],
+  );
+});
+
+// ud-grew-rewrite-r5#4: the pair it moved to held an extra of its own, so no
+// suppressor was made there, and the plain relation came into the graph.
+test('a relabel that moves to a new head takes its suppressor over another extra', () => {
+  const conllu = [
+    '# text = she sang and danced loudly',
+    '1\tshe\tshe\tPRON\t_\t_\t2\tnsubj\t_\t_',
+    '2\tsang\tsing\tVERB\t_\t_\t0\troot\t_\t_',
+    '3\tand\tand\tCCONJ\t_\t_\t4\tcc\t_\t_',
+    '4\tdanced\tdance\tVERB\t_\t_\t2\tconj\t2:conj:and|5:dep\t_',
+    '5\tloudly\tloudly\tADV\t_\t_\t2\tadvmod\t_\t_',
+  ].join('\n');
+  const r = run(
+    conllu,
+    `pattern { V [lemma="sing"]; W [lemma="dance"]; L [lemma="loudly"]; e: V -[conj]-> W }
+     commands { shift_out V =[conj]=> L }`,
+  );
+  const made = r.writes.main.filter((w) => w.op === 'createRelation');
+  assert.equal(made.length, 1);
+  assert.equal(made[0].value, null);
+  assert.ok(r.changes.some((c) => c.text.includes('conj left out of the enhanced graph')));
+});
+
+// The extra already at the new head is the relabel's own label: the moved row is
+// a second copy and goes, and its suppressor is still needed there.
+test('a relabel that moves onto the same label at the new head keeps the plain relation out', () => {
+  const conllu = [
+    '# text = she sang and danced loudly',
+    '1\tshe\tshe\tPRON\t_\t_\t2\tnsubj\t_\t_',
+    '2\tsang\tsing\tVERB\t_\t_\t0\troot\t_\t_',
+    '3\tand\tand\tCCONJ\t_\t_\t4\tcc\t_\t_',
+    '4\tdanced\tdance\tVERB\t_\t_\t2\tconj\t2:conj:and|5:conj:and\t_',
+    '5\tloudly\tloudly\tADV\t_\t_\t2\tadvmod\t_\t_',
+  ].join('\n');
+  const r = run(
+    conllu,
+    `pattern { V [lemma="sing"]; W [lemma="dance"]; L [lemma="loudly"]; e: V -[conj]-> W }
+     commands { shift_out V =[conj]=> L }`,
+  );
+  const made = r.writes.main.filter((w) => w.op === 'createRelation');
+  assert.equal(made.length, 1);
+  assert.equal(made[0].value, null);
+  assert.ok(r.changes.some((c) => c.text.includes('conj left out of the enhanced graph')));
+});
+
 test('a relation leaving the tree for the enhanced graph, then dropped, says so', () => {
   const conllu = [
     '# text = she sang loud',

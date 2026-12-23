@@ -117,6 +117,9 @@ export const VocabularyItems = ({
   canComment = false,
   past = null,
   historyPending = false,
+  // Reads the vocabulary's fields and tagsets again, after an assistant plan
+  // that may have changed them.
+  onSettingsApplied = null,
   canRestore = false,
   onRestored = null,
   onOpenHistory = null,
@@ -195,6 +198,7 @@ export const VocabularyItems = ({
     settleEntries,
     unseedUnlessTyped,
     sendInTurn,
+    refuseMoved,
     sendPlanned,
     commitMetadata,
     foldPatches,
@@ -304,6 +308,9 @@ export const VocabularyItems = ({
   useEffect(() => {
     if (!emptyField || emptyCount === 0) dispatch({ type: 'scope/clearEmptyOnly' });
   }, [emptyField, emptyCount]);
+  useEffect(() => {
+    if (offTagsetIds.size === 0) dispatch({ type: 'scope/clearOffTagsetOnly' });
+  }, [offTagsetIds]);
   const emptyOnly = scope.emptyOnly && !!emptyField && emptyCount > 0;
 
   // The machine drafts (Status `machine`, what a job writes on the entries it
@@ -509,21 +516,46 @@ export const VocabularyItems = ({
     if (!shown.length) return;
     const ids = shown.map((it) => settledId(it.id));
     const links = (await vocabLinked()) ? await countLinksTo(client, ids) : 0;
-    const confirmed = await confirm({
-      title: t('Delete {n, plural, one {# entry} other {# entries}}?', { n: shown.length }),
-      description: links
-        ? shown.length === 1
+    // What else it writes, as the single delete's question says it.
+    const gone = new Set(shown.map((it) => it.id));
+    const patches = planDeleteRefs(items, fields, [...gone]);
+    const freesSenses = patches.some((p) => gone.has(tree.parentOf.get(p.id)));
+    const of = shown.length;
+    const said = [];
+    if (links == null)
+      said.push(
+        t(
+          'The links to {of, plural, one {it} other {them}} could not be counted. They are removed.',
+          { of },
+        ),
+      );
+    else if (links)
+      said.push(
+        of === 1
           ? t('{n, plural, one {# link to it is} other {# links to it are}} removed.', { n: links })
           : t('{n, plural, one {# link to them is} other {# links to them are}} removed.', {
               n: links,
-            })
-        : undefined,
+            }),
+      );
+    if (patches.length)
+      said.push(
+        freesSenses
+          ? t(
+              '{n, plural, one {# entry refers} other {# entries refer}} to {of, plural, one {it. Its} other {them. Their}} senses become entries of their own, and those references are removed.',
+              { n: patches.length, of },
+            )
+          : t(
+              '{n, plural, one {# entry refers} other {# entries refer}} to {of, plural, one {it} other {them}}. Those references are removed.',
+              { n: patches.length, of },
+            ),
+      );
+    const confirmed = await confirm({
+      title: t('Delete {n, plural, one {# entry} other {# entries}}?', { n: of }),
+      description: said.join(' ') || undefined,
       confirmLabel: t('Delete'),
       destructive: true,
     });
     if (!confirmed) return;
-    const gone = new Set(shown.map((it) => it.id));
-    const patches = planDeleteRefs(items, fields, [...gone]);
     if (selectedId && gone.has(selectedId)) goItem(null, { replace: true });
     if (patches.length) foldPatches(patches);
     setItems((prev) => prev.filter((it) => !gone.has(it.id)));
@@ -544,6 +576,17 @@ export const VocabularyItems = ({
   // there: a refusal can arrive first.
   const creatingRef = useRef(null);
   if (creatingRef.current === selectedId) creatingRef.current = null;
+  // A write that lands or is refused after this screen is left moves no one:
+  // `goItem` would replace the address of the page they went to.
+  useEffect(() => {
+    selectedIdRef.current = selectedId;
+    return () => {
+      selectedIdRef.current = null;
+      creatingRef.current = null;
+    };
+    // The ref follows every render, so only leaving matters here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // The draft as of the latest render, for the async writes below that finish
   // a round trip later and need to know what the form was filled from.
   const draftRef = useRef(draft);
@@ -680,7 +723,9 @@ export const VocabularyItems = ({
       !!assistantProject &&
       !!user &&
       isReviewed(assistantProject, user.id, { isAdmin: !!user.isAdmin }),
-    onApplied: handleImported,
+    onApplied: async () => {
+      await Promise.all([onSettingsApplied?.(), handleImported()]);
+    },
     // What `@` offers in the composer: this vocabulary's entries, by the
     // reference `find_entry` takes (the form, and its homograph number after a
     // "#"). The label writes the number out, the way the screen does. This is
@@ -930,6 +975,7 @@ export const VocabularyItems = ({
     deleteRefsChanged,
     deleteHidden,
     deleteTypesLost,
+    deleting,
     openDelete,
     confirmDelete,
   } = useEntryDelete({
@@ -968,12 +1014,28 @@ export const VocabularyItems = ({
       confirm,
       dispatch,
     });
+  // The examples are one list, written whole, so the write is refused when
+  // someone else changed them since they were read here.
+  const saveExamples = (item, metadata, label, failure) => {
+    const { id, form } = item;
+    return commitMetadata(id, metadata, label, failure, () =>
+      refuseMoved(
+        id,
+        (now) =>
+          !!changedUnderSave(
+            followIds({ form, metadata: item.metadata }),
+            followIds({ form, metadata }),
+            now,
+          ),
+      ),
+    );
+  };
   const handleAddExample = async (docId, tokenId) => {
     if (!selectedItem) return;
     const next = withExampleAdded(selectedItem.metadata, { document: docId, token: tokenId });
     if (next === selectedItem.metadata) return;
-    commitMetadata(
-      selectedItem.id,
+    saveExamples(
+      selectedItem,
       next,
       `Add an example to "${selectedItem.form}"`,
       t('Failed to add the example'),
@@ -981,8 +1043,8 @@ export const VocabularyItems = ({
   };
   const handleRemoveExample = async (index) => {
     if (!selectedItem) return;
-    commitMetadata(
-      selectedItem.id,
+    saveExamples(
+      selectedItem,
       withExampleRemoved(selectedItem.metadata, index),
       `Remove an example from "${selectedItem.form}"`,
       t('Failed to remove the example'),
@@ -1298,7 +1360,8 @@ export const VocabularyItems = ({
                         label: selectedItem.form,
                         detail: hasGloss ? selectedItem.metadata?.gloss || '' : '',
                       })}
-                      canWrite={canComment}
+                      // An entry deleted since takes no comment.
+                      canWrite={canComment && !(past && !liveItem)}
                       canDeleteAny={canManage}
                     />
                   </div>
@@ -1385,6 +1448,7 @@ export const VocabularyItems = ({
         deleteRefsChanged={deleteRefsChanged}
         deleteHidden={deleteHidden?.id === selectedItem?.id ? deleteHidden : null}
         deleteTypesLost={deleteTypesLost}
+        deleting={deleting}
         onConfirmDelete={confirmDelete}
         focusAfterClose={focusEntryList}
       />

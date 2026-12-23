@@ -150,7 +150,7 @@ export function wordHasMaterial(sentences, tokenId, predicate) {
   for (const sentence of sentences || []) {
     const entry = (sentence.tokens || []).find((t) => t.token.id === tokenId);
     if (!entry) continue;
-    if (spansOf(entry).some((s) => s && predicate(s.metadata))) return true;
+    if (reviewSpansOf(entry).some((s) => s && predicate(s.metadata))) return true;
     const lemmaId = entry.lemma?.id;
     if (!lemmaId) return false;
     return sentenceArcs(sentence).some((r) => r.target === lemmaId && predicate(r.metadata));

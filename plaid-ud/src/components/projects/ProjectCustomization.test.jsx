@@ -191,4 +191,81 @@ describe('UD customization', () => {
     expect(messages.some((m) => m.includes('is not a color'))).toBe(false);
     await view.unmount();
   });
+
+  const saveAndRead = async (view) => {
+    feedback.notifyError.mockClear();
+    await view.step(() => button(view.container, 'Save').click());
+    expect(managed.current.fetchProject).not.toHaveBeenCalled();
+    return feedback.notifyError.mock.calls[0];
+  };
+
+  // core-layers-constraints-r2#2: as an emptied tag list, it came back whole.
+  it('refuses to save an empty feature inventory', async () => {
+    const view = await mount();
+    await view.step(() => view.container.querySelector('[aria-label="Remove Number"]').click());
+    expect(await saveAndRead(view)).toEqual([
+      'Feature inventory: the list is empty.',
+      'UD settings not saved',
+    ]);
+  });
+
+  // core-layers-constraints-r2#1: only one of the two rows was read back.
+  it('refuses to save a feature listed twice, and says which', async () => {
+    const view = await mount();
+    await view.step(() => button(view.container, 'Add feature').click());
+    const names = view.container.querySelectorAll('[aria-label="Feature name"]');
+    await view.step(() => type(names[names.length - 1], ' Number '));
+    expect(await saveAndRead(view)).toEqual([
+      'Feature inventory: Number is listed twice.',
+      'UD settings not saved',
+    ]);
+  });
+
+  // ud-editor-r1#3: a new relation is `dep`, or `root` on the root, so a
+  // closed list without one of them refused every relation drawn.
+  it('refuses to close a relation list without dep or root, and says which', async () => {
+    const view = await mount();
+    await view.step(() => view.container.querySelector('#deprel-closed').click());
+    const [message] = await saveAndRead(view);
+    expect(message).toBe(
+      'Dependency relations: a closed list needs dep, the label a new relation gets.',
+    );
+  });
+
+  // A field name is refused with its reason, which goes with the next letter.
+  // A tag typed twice is dropped without one.
+  it('says why a field name is refused, and takes no field out on Backspace', async () => {
+    const view = await mount();
+    const press = (input, key) =>
+      input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    const box = view.container.querySelector('input[aria-label="Document fields"]');
+    const list = box.parentElement;
+    const chips = () => list.querySelectorAll('button').length;
+    await view.step(() => type(box, 'genre'));
+    await view.step(() => press(box, 'Enter'));
+    expect(chips()).toBe(1);
+    expect(box.value).toBe('');
+    for (const refused of ['a.b', 'genre']) {
+      await view.step(() => type(box, refused));
+      await view.step(() => press(box, 'Enter'));
+      expect(chips()).toBe(1);
+      expect(box.value).toBe(refused);
+      expect(list.querySelector('p.text-destructive')).not.toBe(null);
+      await view.step(() => type(box, `${refused}x`));
+      expect(list.querySelector('p')).toBe(null);
+      await view.step(() => type(box, ''));
+    }
+    await view.step(() => press(box, 'Backspace'));
+    expect(chips()).toBe(1);
+
+    const upos = view.container.querySelector('input[aria-label="UPOS tags"]');
+    const tags = () => upos.parentElement.querySelectorAll('button').length;
+    await view.step(() => type(upos, 'NOUN'));
+    await view.step(() => press(upos, 'Enter'));
+    expect([tags(), upos.value]).toEqual([2, '']);
+    expect(upos.parentElement.querySelector('p')).toBe(null);
+    await view.step(() => press(upos, 'Backspace'));
+    expect(tags()).toBe(1);
+    await view.unmount();
+  });
 });

@@ -1,7 +1,7 @@
 // Tab walks the grid row by row through `data-tab-order`, and leaves the page's
 // own Tab order (header, tabs, toolbars) to the browser.
 import { describe, it, expect, afterEach } from 'vitest';
-import { routeGridTab } from './tabOrder.js';
+import { stepGridTab } from './tabOrder.js';
 
 let host;
 afterEach(() => host?.remove());
@@ -15,7 +15,9 @@ const grid = () => {
     <div class="col"><input id="l0" data-tab-order="1"><input id="u0" data-tab-order="3"></div>
     <div class="col"><input id="l1" data-tab-order="2"><input id="u1" data-tab-order="4"></div>`;
   document.body.appendChild(host);
-  host.addEventListener('keydown', routeGridTab);
+  host.addEventListener('keydown', (e) =>
+    stepGridTab(e, host, Number(e.target.dataset.tabOrder ?? NaN)),
+  );
   return host;
 };
 
@@ -32,7 +34,7 @@ const tab = (id, shiftKey = false) => {
   return event;
 };
 
-describe('routeGridTab', () => {
+describe('stepGridTab', () => {
   it('moves along the row, then to the start of the next row', () => {
     grid();
     tab('l0');

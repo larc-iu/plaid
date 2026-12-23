@@ -32,6 +32,11 @@ describe('a file of a note, downloaded again', () => {
     expect(new Uint8Array(await blob.arrayBuffer())).toEqual(content);
   });
 
+  it('keeps how many lines it has, which the assistant is told', async () => {
+    const file = await readFile(new File(['Who came?\nNobody.\n'], 'notes.txt'));
+    expect(file.lines).toBe(2);
+  });
+
   it('is named as the text it is when it was a PDF', () => {
     expect(downloadOf({ name: 'Paper.PDF' }, 'text').name).toBe('Paper.PDF.txt');
   });

@@ -69,6 +69,12 @@ export const ItemPicker = ({
     if (isImeKey(e)) return;
     if (!open || !matches.length) {
       if (e.key === 'Escape') setOpen(false);
+      // Text that names no entry yet is not a value, so Enter on it does not
+      // save the form around the box.
+      if (isEnter(e) && !e.ctrlKey && !e.metaKey && query.trim()) {
+        e.preventDefault();
+        setOpen(true);
+      }
       return;
     }
     if (e.key === 'ArrowDown') {
@@ -86,7 +92,8 @@ export const ItemPicker = ({
     }
   };
 
-  return (
+  const noMatches = !!query.trim() && !matches.length;
+  const picker = (
     <Popover open={open && matches.length > 0} onOpenChange={setOpen}>
       <PopoverAnchor asChild>
         <Input
@@ -146,5 +153,15 @@ export const ItemPicker = ({
         </ul>
       </PopoverContent>
     </Popover>
+  );
+  return (
+    <>
+      {picker}
+      {noMatches && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {t('No matches')}
+        </p>
+      )}
+    </>
   );
 };

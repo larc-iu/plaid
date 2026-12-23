@@ -415,6 +415,7 @@ function parseSentence(chunk, index, warn, error) {
 
   let snt = null;
   let sentenceText = '';
+  let idLineText = '';
   let sentenceLine = null;
   const meta = [];
   const ilg = [];
@@ -428,7 +429,8 @@ function parseSentence(chunk, index, warn, error) {
           warn('multiple-sent-id', t('More than one sentence id in the token block.'));
         }
         snt = Number(match[1]);
-        sentenceText = (match[2] ?? '').trim();
+        idLineText = (match[2] ?? '').trim();
+        sentenceText = idLineText;
         continue;
       }
       meta.push(trimmed);
@@ -472,8 +474,15 @@ function parseSentence(chunk, index, warn, error) {
     warn('missing-sent-id', t('No sentence id line. The position in the file is used instead.'));
     snt = index;
   }
-  const words = ilg.find((line) => line.key === 'words')?.items ?? [];
-  if (!words.length) warn('missing-words', t('No Words line in the token block.'));
+  // Without a Words line, the tokens are those after the sentence id, as the
+  // official validator reads them. The space between them, lined up in
+  // columns in some files, is then no text of the sentence's own.
+  let words = ilg.find((line) => line.key === 'words')?.items ?? [];
+  if (!words.length && idLineText) {
+    words = idLineText.split(/\s+/);
+    if (sentenceLine === null) sentenceText = words.join(' ');
+    warn('words-from-sent-id', t('No Words line. The words after the sentence id are used.'));
+  } else if (!words.length) warn('missing-words', t('No Words line in the token block.'));
 
   const graphText = trimBlankEnds(blocks.graph).join('\n');
   let graph = null;

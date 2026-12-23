@@ -15,6 +15,7 @@ import {
   holdFor,
   KEPT_VARIABLE,
   wordForFile,
+  wordsLine,
 } from './sentenceGraph.js';
 import { createOnce } from '../../../plaid-ui/src/lib/createOnce.js';
 import { pendingId } from '../../../plaid-ui/src/domain/pendingIds.js';
@@ -570,9 +571,13 @@ export function planImport(parsedSentences, warnings = [], { existing = null } =
     };
     // The file's text where the body is only its words joined. Onto an
     // existing document the body is the text, and a copy stored beside it
-    // would go stale at the next edit in IGT.
+    // would go stale at the next edit in IGT. In a new document it is read
+    // only while the words are still these (sentenceGraph.js `recordFields`).
     const sentenceText = (ps.sentenceText || '').trim();
-    if (!existing && sentenceText && sentenceText !== line) meta.text = sentenceText;
+    if (!existing && sentenceText && sentenceText !== line) {
+      meta.text = sentenceText;
+      meta.textWords = wordsLine(ps.words);
+    }
     // `triples`: the triples between two constants this sentence's block
     // writes, as indexes into the plan's triples or, attaching, the ids of
     // ones the document has. The import lists them in the sentence's record.
@@ -661,7 +666,6 @@ export function planImport(parsedSentences, warnings = [], { existing = null } =
               target: `${index}:${child.value}`,
               role: child.rel,
               order,
-              sentence: index,
             });
           } else {
             attrs.push({ rel: child.rel, value: child.value, order });
@@ -721,7 +725,10 @@ export function planImport(parsedSentences, warnings = [], { existing = null } =
         }
         return name;
       }
-      return varToKey.get(name) || null;
+      // Two sentences of an invalid file may name one variable: the block's
+      // own sentence comes first.
+      const own = `${index}:${name}`;
+      return nodeIndex.has(own) ? own : varToKey.get(name) || null;
     };
     ['temporal', 'modal', 'coref'].forEach((group) => {
       (dg[group] || []).forEach(([a, rel, b]) => {
@@ -806,21 +813,9 @@ export function planImport(parsedSentences, warnings = [], { existing = null } =
     warnings.push(
       t(
         'Sentence {n}: {held, plural, one {# document-level relation is} other {# document-level relations are}} held until {k, plural, one {sentence {list} is} other {sentences {list} are}} mended.',
-        { n: shown(index), held: n, k: which.length, list: listOf(which) },
+        { n: shown(index), held: n, k: which.length, list: listOf(which.map(shown)) },
       ),
     );
-  });
-
-  // An edge to a node the sentence never defined (a reference the parser
-  // could not resolve) has nowhere to land.
-  const kept = edges.filter((e) => {
-    const ok = nodeIndex.has(e.source) && nodeIndex.has(e.target);
-    if (!ok) {
-      warnings.push(
-        `Sentence ${shown(e.sentence)}: ${e.role} to ${e.target.split(':')[1]} dropped, no such node.`,
-      );
-    }
-    return ok;
   });
 
   // A graph kept as text is not "no graph": it has its own line above.
@@ -837,7 +832,7 @@ export function planImport(parsedSentences, warnings = [], { existing = null } =
     pieces,
     nodes,
     nodeIndex,
-    edges: kept.map(({ source, target, role, order }) => ({ source, target, role, order })),
+    edges,
     triples,
   };
 }

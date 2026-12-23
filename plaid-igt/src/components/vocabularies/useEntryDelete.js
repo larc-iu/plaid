@@ -124,9 +124,32 @@ export function useEntryDelete({
     }
   };
 
+  // The press of Delete whose reads are still on their way, one at a time.
+  // Closing the question takes it back, so nothing is deleted once they land.
+  const pressRef = useRef(null);
+  const [deleting, setDeleting] = useState(false);
+  useEffect(() => {
+    if (dialog?.kind === 'delete') return;
+    pressRef.current = null;
+    setDeleting(false);
+  }, [dialog]);
   const confirmDelete = async (e) => {
     e?.preventDefault?.();
-    if (!selectedItem) return;
+    if (!selectedItem || pressRef.current) return;
+    const press = {};
+    pressRef.current = press;
+    setDeleting(true);
+    try {
+      await deleteAsked(() => pressRef.current === press && shownRef.current.mounted);
+    } finally {
+      if (pressRef.current === press) {
+        pressRef.current = null;
+        setDeleting(false);
+      }
+    }
+  };
+  // `stillAsked()` is false once the question was closed.
+  const deleteAsked = async (stillAsked) => {
     const deletedId = selectedItem.id;
     const opened = await deleteCountRef.current;
     const seen = await countLinks(deletedId);
@@ -138,9 +161,10 @@ export function useEntryDelete({
     try {
       stored = await readNow();
     } catch (err) {
-      notifyError(err, t('Failed to delete the entry'));
+      if (stillAsked()) notifyError(err, t('Failed to delete the entry'));
       return;
     }
+    if (!stillAsked()) return;
     const patches = planDeleteRefs(stored, fields, [settledId(deletedId)]);
     const linksChanged =
       opened?.id === deletedId && opened.n != null && seen != null && seen !== opened.n;
@@ -270,6 +294,7 @@ export function useEntryDelete({
     deleteRefsChanged,
     deleteHidden,
     deleteTypesLost,
+    deleting,
     openDelete,
     confirmDelete,
   };
