@@ -2532,6 +2532,7 @@ export class ConlluDocument extends DocumentModel {
         ? conlluLosses({
             sentences: this.sentences,
             sentenceTokens: this.layerInfo.sentenceTokenLayer?.tokens,
+            body: this.body,
           })
         : [],
     );

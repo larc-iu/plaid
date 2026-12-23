@@ -160,3 +160,16 @@ test('a direction mark with no letter beside it is no token (x-i18n-rtl-r6#2)', 
   const sign = String.fromCodePoint(0x0600);
   assert.deepEqual(basicTokenize(sign), [[0, 1]]);
 });
+
+test('a line with nothing visible on it is no sentence (ud-editor-r1#4)', () => {
+  assert.deepEqual(newlineSentenceRanges('Dogs bark.\n \nCats meow.'), [
+    [0, 13],
+    [13, 23],
+  ]);
+  assert.deepEqual(newlineSentenceRanges('\nDogs bark.'), [[0, 11]]);
+  assert.deepEqual(newlineSentenceRanges(' \n\t\none\ntwo\n '), [
+    [0, 8],
+    [8, 13],
+  ]);
+  assert.deepEqual(newlineSentenceRanges(' \n \n'), [[0, 4]]);
+});

@@ -78,8 +78,10 @@ export function basicTokenize(text, locale = 'und') {
  * A run of line breaks (`\n` or `\r\n`) ends a sentence and is kept with the
  * sentence it follows, so the ranges tile the whole text (the sentence layer is
  * partitioning, and a
- * gap in it is not a thing the server will accept). A text with no newline in
- * it is one sentence, and so is an empty one.
+ * gap in it is not a thing the server will accept). A line with nothing
+ * visible on it is no sentence: it goes with the one before, or with the first
+ * one at the start of the text. A text with no newline in it is one sentence,
+ * and so are an empty one and one of blank lines alone.
  *
  * The regex matches in UTF-16, so each boundary is converted to a code-point
  * offset: token ranges are code points everywhere in Plaid.
@@ -93,13 +95,23 @@ export function newlineSentenceRanges(text) {
   let start = 0;
   const newlineRun = /(\r?\n)+/g;
   let m;
+  // Whether the line before the next break is blank, and whether every line
+  // so far is.
+  let lineStart = 0;
+  let blankSoFar = true;
+  const add = (lineEnd, end) => {
+    const blank = isInvisible(text.slice(lineStart, lineEnd));
+    if (ranges.length && (blank || blankSoFar)) ranges[ranges.length - 1][1] = end;
+    else ranges.push([start, end]);
+    blankSoFar &&= blank;
+    start = end;
+  };
   while ((m = newlineRun.exec(text)) !== null) {
-    const endCp = utf16ToCp(text, m.index + m[0].length);
-    ranges.push([start, endCp]);
-    start = endCp;
+    const end16 = m.index + m[0].length;
+    add(m.index, utf16ToCp(text, end16));
+    lineStart = end16;
   }
-  if (start < len) ranges.push([start, len]);
-  if (ranges.length === 0) ranges.push([0, len]);
+  if (start < len || ranges.length === 0) add(text.length, len);
   return ranges;
 }
 

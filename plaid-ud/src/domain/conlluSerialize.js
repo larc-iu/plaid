@@ -1,3 +1,4 @@
+import { cpSlicer } from '@larc-iu/plaid-client';
 import { isInvisible } from '../utils/basicTokenize.js';
 import { isProvKey } from '../utils/provenanceUi.js';
 import { enhancedEdges, isSuppressor, serializeDeps } from './enhancedGraph.js';
@@ -96,12 +97,17 @@ const respelledTokens = (sentence) => {
   return out;
 };
 
-export function conlluLosses({ sentences, sentenceTokens } = {}) {
+export function conlluLosses({ sentences, sentenceTokens, body = '' } = {}) {
   const out = [];
   // A sentence that holds no tokens has no rows, so the file has no lines
-  // for it. `sentenceTokens` are the stored sentences, each row's own among them.
+  // for it. `sentenceTokens` are the stored sentences, each row's own among
+  // them, over `body`. One with nothing visible in it (a blank line) loses
+  // nothing by it, and Tokenize has no token to give it.
   const kept = new Set((sentences || []).map((s) => s.sentenceToken?.id));
-  const empty = (sentenceTokens || []).filter((tok) => !kept.has(tok.id)).length;
+  const slice = cpSlicer(body);
+  const empty = (sentenceTokens || []).filter(
+    (tok) => !kept.has(tok.id) && !isInvisible(slice(tok.begin, tok.end)),
+  ).length;
   if (empty) {
     out.push(
       t(
