@@ -496,8 +496,8 @@
                   are the same string at every call site, so it has one home.
     :noun         lowercase noun for the description and the 404, e.g.
                   \"vocab item\"
-    :project-fn   optional (fn [db eid]) -> the op's :project (vocab items
-                  are project-less)
+    :project-fn   optional (fn [db eid]) -> the op's :project (an entry's
+                  is its vocabulary's home)
     :doc-id-fn    optional (fn [db eid]) -> the op's :document (a document's
                   own id, the parent's document_id, or nothing)
     :after-fn     optional (fn [tx parent-row]) run inside the operation

@@ -390,7 +390,7 @@
 
 (defn- entry-readable?
   "Whether the caller reads the entry whose operations are `ops`: through a
-  project its operations name, else (an entry's metadata write names none)
+  project its operations name, else (one names a project that is gone, or none)
   through its rows' documents or vocabularies, as the changes read lets it
   be seen. Both undo routes ask it before anything else, so a caller who
   cannot read an entry learns nothing of it (REV-UN4-2, REV-JU-1)."

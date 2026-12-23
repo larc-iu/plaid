@@ -36,9 +36,9 @@
 (defn linked-document-ids
   "Ids of the documents holding a vocab_link to any of `item-ids`, which a
   write to the entries' forms restates and bumps. A document of a project
-  being deleted is left out (R39): no reader sees it, and the purge never
-  reaches the audit row a bump would write under an operation that names no
-  project. Must be read BEFORE the links go away."
+  being deleted is left out (R39): no reader sees it, and its purge never
+  reaches the audit row a bump would write under an operation of the
+  vocabulary's home. Must be read BEFORE the links go away."
   [tx item-ids]
   (if-let [ids (seq item-ids)]
     (->> (psc/q tx {:select-distinct [:vl.document_id]
@@ -265,8 +265,8 @@
 
   The exception is a link in a project being deleted (R39): it is removed
   unaudited, with no version bump, since nothing travels back to that
-  project, and the purge never reaches rows written under these ops, which
-  name no project."
+  project, and its purge never reaches rows written under these ops, which
+  name the vocabulary's home."
   [tx ids]
   (when (seq ids)
     (cascade-stats/prepare! tx))
@@ -658,9 +658,9 @@
                                                            :where [:= :vocab_item_id survivor-id]})
                                  ;; A link in a project being deleted (R39) is
                                  ;; not moved: the losers' delete removes it
-                                 ;; unaudited with no version bump, as the
+                                 ;; unaudited with no version bump, as its
                                  ;; purge never reaches rows written under
-                                 ;; this op, which names no project.
+                                 ;; this op, which names the entries' home.
                                  loser-links (if (seq existing-ids)
                                                (let [rows (psc/q tx {:select [:id :document_id]
                                                                      :from :vocab_links
@@ -702,12 +702,13 @@
 ;; ============================================================
 
 (def ^:private metadata-fns
-  ;; A vocab item has no project and no document: its vocabulary is global,
-  ;; granted to projects. Its layer is touched after every metadata write so
-  ;; readers see the vocabulary change.
+  ;; A vocab item has no document. Its project is its vocabulary's home, as
+  ;; for every other entry write. Its layer is touched after every metadata
+  ;; write so readers see the vocabulary change.
   (metadata/metadata-fns {:table :vocab_items
                           :entity-type "vocab-item"
                           :noun "vocab item"
+                          :project-fn (fn [db eid] (op-project (homes-of-items db [eid])))
                           :after-fn (fn [tx row] (op/touch-vocab-layer! tx (:vocab_layer_id row)))}))
 
 (def ^{:doc "Replace all metadata on the vocab item with metadata-map."
