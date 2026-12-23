@@ -181,7 +181,7 @@ describe('what a conversion carries', () => {
     expect(
       english(back.warnings).filter((w) => /still the placeholders a Plaid export gave it/.test(w)),
     ).toEqual([
-      "Uno, Tres: The file's times are all still the placeholders a Plaid export gave it, so no time alignment is imported.",
+      "The file's times are all still the placeholders a Plaid export gave it, so no time alignment is imported.",
     ]);
   });
 
