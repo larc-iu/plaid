@@ -10,7 +10,7 @@ import { LinkCard } from './LinkCard.jsx';
 import { LinkList } from './LinkList.jsx';
 import { linkPart, openingOf } from './linkPart.js';
 import { HANDLE_PATTERN, handleParts } from './noteHandles.js';
-import { searchesOf } from './noteModel.js';
+import { hasEvidence, searchesOf } from './noteModel.js';
 
 // The guideline editor, and so its Markdown. It is the only thing here that
 // loads Tiptap, so it waits until someone writes.
@@ -80,7 +80,7 @@ export const NoteArgument = ({ id, value, writing, page, onWrite, onChange }) =>
     onChange(next);
   };
   if (writing) {
-    const options = optionsOf(page.noteNow(), read);
+    const note = page.noteNow();
     return (
       <div className="flex flex-col gap-2">
         <Suspended>
@@ -89,7 +89,7 @@ export const NoteArgument = ({ id, value, writing, page, onWrite, onChange }) =>
             value={value}
             onChange={type}
             insertRef={page.insert}
-            atoms={{ pattern: HANDLE_PATTERN, mark: markText, options }}
+            atoms={{ pattern: HANDLE_PATTERN, mark: markText, options: optionsOf(note, read) }}
             compact
             autoFocus
           />
@@ -99,9 +99,11 @@ export const NoteArgument = ({ id, value, writing, page, onWrite, onChange }) =>
           <Button size="sm" onClick={() => onWrite(false)}>
             {t('Done')}
           </Button>
-          {options.length > 0 && (
+          {hasEvidence(note) && (
             <span className="text-xs text-muted-foreground">
-              {tx('Type {brace} for a search or link.', { brace: <code>{'{'}</code> })}
+              {tx('Click a word or morpheme to link it, or type {brace} for a search or link.', {
+                brace: <code>{'{'}</code>,
+              })}
             </span>
           )}
         </div>

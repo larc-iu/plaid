@@ -129,7 +129,7 @@ const Morphemes = ({ word, rows, matched, marking }) => {
       {morphemes.map((m, i) => {
         const asked = matched?.get(m.id);
         return (
-          <span key={m.id} data-morpheme>
+          <span key={m.id} data-morpheme={m.id}>
             <Line look={FORM} hit={asked?.elements} marking={marking} {...formLine[i]}>
               {forms[i]}
             </Line>
@@ -187,7 +187,7 @@ const Word = ({ unit: { token: word, before, after }, rows, matched, marking }) 
   const asked = matched?.get(word.id);
   const hit = elementsOfWord(word, matched, marking);
   return (
-    <span data-word>
+    <span data-word={word.id}>
       <span className={FORM}>
         <Gaps pieces={before} />
         {hit ? (
@@ -230,7 +230,8 @@ const Word = ({ unit: { token: word, before, after }, rows, matched, marking }) 
  * fields the search named, in the colours of `marking` (markingOf) when there is
  * one. `lexicons`, the document's vocabularies, is given by
  * a search that asked about entries: the entry of each word and morpheme then
- * has its row, as in Analyze.
+ * has its row, as in Analyze. A word's column has its id in `data-word` and a
+ * morpheme's in `data-morpheme`.
  */
 export const InterlinearSentence = memo((props) => {
   const { sentence, fields, dir, matched, marking = null, lexicons = null } = props;

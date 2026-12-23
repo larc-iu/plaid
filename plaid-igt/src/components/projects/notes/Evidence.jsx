@@ -28,6 +28,7 @@ export const PartHeading = ({ children }) => (
 export const Evidence = memo(({ at, place, page }) => {
   const { change, editing, setEditing, counts, setMoving } = page;
   const confirm = useConfirm();
+  const writing = !!editing?.argument;
   const canMove = at === LOOSE && page.hasClaims;
 
   // The sentences pinned from a search, which are in its colours.
@@ -84,6 +85,7 @@ export const Evidence = memo(({ at, place, page }) => {
                 fields={page.fields}
                 held={(sentence) => holds(place, sentence)}
                 onLink={page.link}
+                writing={writing}
                 onPin={(hit) => change((n) => pin(n, at, { ...hit, search: search.id }))}
                 onRetry={() => counts.ask(search.pattern)}
                 onAccept={() => change((n) => acceptSearch(n, at, search.id))}
@@ -115,6 +117,7 @@ export const Evidence = memo(({ at, place, page }) => {
                   last={i === place.examples.length - 1}
                   onAccept={() => change((n) => acceptExample(n, at, example.sentence))}
                   onLink={page.link}
+                  writing={writing}
                   onUnpin={() => change((n) => unpin(n, at, example.sentence))}
                   onMoveBy={(by) => change((n) => moveExampleBy(n, at, example.sentence, by))}
                   onMove={canMove ? () => setMoving({ sentence: example.sentence }) : null}

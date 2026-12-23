@@ -47,7 +47,7 @@
   "This sentence no longer exists.": "Cette phrase n’existe plus.",
   "Failed to load this sentence.": "Échec du chargement de cette phrase.",
   "Argument": "Argument",
-  "Type {brace} for a search or link.": "Tapez {brace} pour une recherche ou un lien.",
+  "Click a word or morpheme to link it, or type {brace} for a search or link.": "Cliquez sur un mot ou un morphème pour le lier, ou tapez {brace} pour une recherche ou un lien.",
   "No search {handle}": "Aucune recherche {handle}",
   "No count": "Aucun nombre",
   "Checked": "Contrôlées",

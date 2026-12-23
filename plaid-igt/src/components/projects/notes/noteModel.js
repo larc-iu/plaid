@@ -53,6 +53,9 @@ const without = (object, key) => {
 /** Every place of a note that holds searches and examples. */
 const placesOf = (note) => [...note.claims, note.loose];
 export const searchesOf = (note) => placesOf(note).flatMap((p) => p.searches);
+/** Whether a note has any search or example. */
+export const hasEvidence = (note) =>
+  placesOf(note).some((p) => p.searches.length + p.examples.length > 0);
 
 const changePlace = (note, at, fn) =>
   at === LOOSE
