@@ -318,9 +318,9 @@ describe('latestState', () => {
 describe('historyMessage', () => {
   it('names the moment, and the entry it follows', () => {
     const at = '2026-09-14T12:00:00.000Z';
-    expect(historyMessage(at, null)).toBe(`Restore to ${new Date(at).toLocaleString()}`);
+    expect(historyMessage(at, null)).toBe('Restore to 2026-09-14 12:00:00 UTC');
     expect(historyMessage(at, 'Tokenize')).toBe(
-      `Restore to ${new Date(at).toLocaleString()} (after “Tokenize”)`,
+      'Restore to 2026-09-14 12:00:00 UTC (after “Tokenize”)',
     );
   });
 });

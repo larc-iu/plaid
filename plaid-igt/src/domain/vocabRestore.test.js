@@ -85,7 +85,7 @@ describe('entryRestoreMessage', () => {
   it('names the entry as the list writes it, and the time', () => {
     const at = '2026-09-27T12:00:00Z';
     expect(entryRestoreMessage('kai 1', at)).toBe(
-      `Restore entry “kai 1” to ${new Date(at).toLocaleString()}`,
+      'Restore entry “kai 1” to 2026-09-27 12:00:00 UTC',
     );
   });
 });

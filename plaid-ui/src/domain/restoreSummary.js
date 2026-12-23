@@ -19,7 +19,7 @@
 // `[singular, plural]` pair still works, and reads right in English only.
 
 import { humanizeError } from '../lib/errors.js';
-import { fullTimestamp } from '../lib/formatTime.js';
+import { auditTime } from '../lib/formatTime.js';
 import { msg, t } from '../lib/i18n.js';
 
 const changed = (c) => (c?.inserted ?? 0) + (c?.updated ?? 0) + (c?.deleted ?? 0);
@@ -247,7 +247,7 @@ export const nameKeptLine = (summary) => {
 // The audit message a restore is written under.
 // In English, as every audit label is.
 export const historyMessage = (asOf, label) =>
-  `Restore to ${fullTimestamp(asOf)}` + (label ? ` (after “${label}”)` : ''); // i18n-ignore: an audit label
+  `Restore to ${auditTime(asOf)}` + (label ? ` (after “${label}”)` : ''); // i18n-ignore: an audit label
 
 // A 409 from the restore is the server saying the old state no longer fits a
 // layer as it is now, and it says which one, so it passes through verbatim.
