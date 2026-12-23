@@ -244,20 +244,30 @@ const tagify = (name) =>
     .slice(0, 30);
 
 /**
- * The tag each orthography starts with: its name as a tag, or a private-use
- * one by its place, `qaa-x-orth2`, when the name gives none (Кириллица) or one
- * that is taken. FLEx keeps one value per writing system, so no two may share
- * a tag, the baseline's included.
+ * The tag each orthography starts with: its name as a tag, or, when the name
+ * gives none (Кириллица) or one that is taken, a private-use one by the first
+ * number from its place on that is free, `qaa-x-orth2`. FLEx keeps one value
+ * per writing system, so no two may share a tag, the baseline's included.
  */
 function orthographyTags(names, baseline) {
   const taken = new Set([writingSystemTag(baseline).toLowerCase()]);
-  const tags = {};
-  names.forEach((name, i) => {
-    const own = writingSystemTag(tagify(name));
-    tags[name] = !own || taken.has(own) ? `qaa-x-orth${i + 1}` : tagify(name);
-    taken.add(own);
+  // What the names give is taken first: a FLEx import names an orthography by
+  // its tag, `qaa-x-orth2` among them.
+  const own = names.map((name) => {
+    const tag = writingSystemTag(tagify(name));
+    if (!tag || taken.has(tag)) return null;
+    taken.add(tag);
+    return tagify(name);
   });
-  return tags;
+  return Object.fromEntries(
+    names.map((name, i) => {
+      let tag = own[i];
+      for (let n = i + 1; tag === null; n += 1) {
+        if (!taken.has(`qaa-x-orth${n}`)) taken.add((tag = `qaa-x-orth${n}`));
+      }
+      return [name, tag];
+    }),
+  );
 }
 
 // Pre-fill the flextext field→item-type mapping from the fields' stored roles

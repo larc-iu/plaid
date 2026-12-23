@@ -95,6 +95,12 @@ describe('newPreset', () => {
         'ipa!': 'qaa-x-orth4',
       },
     });
+    // A FLEx import names an orthography by its tag, one of these included.
+    expect(tags(['Кириллица', 'qaa-x-orth1', 'ဗမာ']).orthographies).toEqual({
+      Кириллица: 'qaa-x-orth2',
+      'qaa-x-orth1': 'qaa-x-orth1',
+      ဗမာ: 'qaa-x-orth3',
+    });
     // Nor the baseline's own tag.
     expect(tags(['Lez'], { object: { iso639P3: 'lez' } }).orthographies).toEqual({
       Lez: 'qaa-x-orth1',
