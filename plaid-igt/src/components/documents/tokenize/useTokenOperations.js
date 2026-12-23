@@ -4,6 +4,7 @@ import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { useDocumentModel } from '@ui/domain/useDocumentModel.js';
 import { useServiceRequest } from '@ui/hooks/useServiceRequest.js';
 import { useServiceRun } from '@ui/hooks/useServiceRun.js';
+import { documentPlace, refuseElsewhere, sayRunEnd } from '@ui/lib/runEnd.jsx';
 import {
   countAnnotationLossForWord,
   countSubWordAnnotationLoss,
@@ -286,19 +287,26 @@ export const useTokenOperations = () => {
     // Built-in rule-based tokenizer fills untokenized ranges only — non-destructive.
     // It still writes and reloads, so it takes the lock like the service path.
     // No record: a built-in run is this page's own work, and dies with it.
-    const lock = acquireWriteLock(t('Tokenize'));
+    let place = null; // the document's, once it was left
+    const lock = acquireWriteLock(t('Tokenize'), {
+      onLeave: () => {
+        place = documentPlace(project.id, doc.id, doc.name);
+        refuseElsewhere(doc, place);
+      },
+    });
     if (!lock) return;
+    const say = (level, message, title) => sayRunEnd({ level, message, title }, place);
     setBusy(true);
     try {
       const created = await doc.tokenize(); // built-in rule-based; reloads internally
       // null = failure (already toasted by the domain via doc.onError); 0 = nothing
       // to do; N = created.
       if (created === null) return;
-      if (created > 0) notifySuccess(t('Created {n} tokens', { n: created }));
-      else notifyInfo(t('Text is already fully tokenized'));
+      if (created > 0) say('success', t('Created {n} tokens', { n: created }));
+      else say('info', t('Text is already fully tokenized'));
     } catch (error) {
       console.error('Tokenization failed:', error);
-      notifyError(humanizeError(error), t('Failed to tokenize'));
+      say('error', humanizeError(error), t('Failed to tokenize'));
     } finally {
       setBusy(false);
       lock.release();

@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useServiceSpot } from './useServiceSpot.js';
-import { writeRunRecord, clearRunRecord } from '../domain/runRecord.js';
+import { writeRunRecord, clearRunRecord, holdRunPage } from '../domain/runRecord.js';
 import { reloadAfterRun } from '../lib/runReload.js';
 import { notifyError } from '../lib/notify.js';
 import { t } from '../lib/i18n.js';
@@ -58,18 +58,21 @@ export const useServiceRun = ({
       }
       if (!spot.service) return;
       // Set when the document is left inside the app. The service goes on, and
-      // the record stays for the page that comes back, which rejoins the run
-      // and is the one that says how it went.
+      // the record stays for whoever says how it went: the app's shell
+      // (useAwayRuns), or this document's page if it is open again by then.
       let left = false;
+      let releasePage = null;
       const lock = acquireWriteLock(label, {
         onCancel: cancelRequest,
         onLeave: () => {
           left = true;
+          releasePage?.();
         },
       });
       if (!lock) return;
+      // This page says how it ends: another tab on the document follows.
+      releasePage = holdRunPage(doc.id);
       lock.report({ message: t('Starting the service…') });
-      let said = false; // how it went was said on this page
       try {
         await requestService(
           projectId,
@@ -93,7 +96,9 @@ export const useServiceRun = ({
           },
         );
         if (left) return;
-        said = true;
+        // Said on this page, so it is not still to be said by another one if
+        // the document is left while its results load.
+        clearRunRecord(doc.id);
         // Re-reading a large document is seconds of work, so it is named rather
         // than left as dead air.
         lock.report({ percent: null, message: t('Loading results…') });
@@ -104,17 +109,17 @@ export const useServiceRun = ({
         console.error(`${label} failed:`, error);
         // The request survived our giving up on it.
         const stillOut = error?.pending === true;
-        said = said || (!stillOut && !left);
         // A run that failed may still have written (its answer lost, or
         // stopped partway), so the document is read again. Not while it is
         // still out: its results are read when it finishes.
         if (!stillOut && !left) {
+          clearRunRecord(doc.id);
           await doc
             .reload()
             .catch((err) => console.error(`Reload after the failed ${label} failed:`, err));
         }
       } finally {
-        if (said) clearRunRecord(doc.id);
+        releasePage();
         lock.release();
       }
     },

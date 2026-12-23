@@ -1,10 +1,16 @@
 import { useEffect, useRef } from 'react';
-import { notifySuccess, notifyWarning, notifyInfo, notifyError } from '../lib/notify.js';
-import { humanizeError } from '../lib/errors.js';
-import { showRunNotice } from '../lib/runNotice.js';
-import { clearRunRecord, readRunRecord, runPageOpen } from '../domain/runRecord.js';
+import { notifyWarning } from '../lib/notify.js';
+import {
+  claimRun,
+  documentOpened,
+  followInTab,
+  holdRunPage,
+  readRunRecord,
+  runPageOpen,
+} from '../domain/runRecord.js';
 import { reloadAfterRun } from '../lib/runReload.js';
-import { listOf, t } from '../lib/i18n.js';
+import { runEndWords, sayRunEnd } from '../lib/runEnd.jsx';
+import { t } from '../lib/i18n.js';
 import { useServiceRequest } from './useServiceRequest.js';
 
 // Picks a service run back up after the page that started it went away.
@@ -16,7 +22,10 @@ import { useServiceRequest } from './useServiceRequest.js';
 // thing the progress work was meant to prevent.
 //
 // Runs once per opened document. A record that names a request the server no
-// longer knows (404: expired, or finished and collected) is simply forgotten.
+// longer knows (404: expired, or finished and collected) is forgotten, with
+// only the steps after it that did not run left to say. A run that ended while
+// the app was closed is said here, once. While the document is not open, the
+// app's shell says how a run ends (useAwayRuns).
 //
 // The page that orders a run's steps may still be open in another tab. This
 // page then follows the run, step by step, and leaves its end to that page to
@@ -26,21 +35,49 @@ import { useServiceRequest } from './useServiceRequest.js';
 // function for it, the one the page that started the run passed as `notice`:
 // it words the result's counts, so a rejoined run says what the run would
 // have said on the page that started it (R18).
+//
+// `openId` is the document's id from before it has loaded, so the shell knows
+// from the start that it is open.
 // How often a followed run is looked at between its steps.
 const FOLLOW_MS = 500;
 
-export function useResumedRun(client, doc, acquireWriteLock, notices = {}) {
+export function useResumedRun(
+  client,
+  doc,
+  acquireWriteLock,
+  notices = {},
+  openId = doc?.id ?? null,
+) {
   const { attachToRequest, cancelRequest } = useServiceRequest(client);
   const documentId = doc?.id ?? null;
   // One attempt per document, even under StrictMode's double-invoke.
   const triedFor = useRef(null);
+  // Whether a run was out as the document opened: one that ended while it
+  // loaded may have written after it was read.
+  const runAtOpen = useRef(null);
+  if (runAtOpen.current === null) runAtOpen.current = !!readRunRecord(openId);
+
+  useEffect(() => (openId ? documentOpened(openId) : undefined), [openId]);
 
   useEffect(() => {
     if (!documentId || triedFor.current === documentId) return;
     triedFor.current = documentId;
 
-    if (!readRunRecord(documentId)) return;
-    runPageOpen(documentId).then((open) => (open ? follow() : rejoin(readRunRecord(documentId))));
+    const readAgain = async () => {
+      const lock = acquireWriteLock(t('A service'), { shown: false });
+      await reloadAfterRun(() => doc._reload());
+      lock?.release();
+    };
+
+    if (!readRunRecord(documentId)) {
+      if (runAtOpen.current) readAgain();
+      return;
+    }
+    runPageOpen(documentId).then((open) => {
+      if (open) return follow();
+      const record = readRunRecord(documentId);
+      return record ? rejoin(record) : readAgain();
+    });
 
     // Until the page that orders the run is done with it, or is closed.
     const follow = async () => {
@@ -80,111 +117,83 @@ export function useResumedRun(client, doc, acquireWriteLock, notices = {}) {
     };
 
     const rejoin = (record) => {
-      if (!record) return;
-      // Auto-analyze's steps are ordered in the browser, so the page that went
-      // away took the steps after this one with it: whatever this step came to,
-      // they did not run.
-      const notRun = Array.isArray(record.stepsAfter) ? record.stepsAfter : [];
-      const after = notRun.length ? t('{steps} did not run.', { steps: listOf(notRun) }) : '';
+      const { requestId } = record;
       // Nothing to rejoin: the run stopped in this browser, and only what did
       // not run is left to say.
-      if (!record.requestId) {
-        if (after) notifyWarning(after, record.label);
-        clearRunRecord(documentId);
+      if (!requestId) {
+        const said = runEndWords(record, {}, notices);
+        if (claimRun(documentId, null) && said) sayRunEnd(said);
         return;
       }
+      followInTab(documentId);
 
       // The record's start, so the banner's clock counts the whole run and not
       // just the time since the reload. What it knows is one step, the one in
       // flight, with its percent and message as the request reports them.
       let left = false;
+      let releasePage = null;
       const lock = acquireWriteLock(record.label || t('A service'), {
         onCancel: cancelRequest,
-        // Left again: the page that comes back rejoins it and says how it went.
+        // Left again: the shell says how it went, or the page that comes back.
         onLeave: () => {
           left = true;
+          releasePage?.();
         },
         startedAt: record.startedAt,
       });
       if (!lock) return; // something already holds it; this page did not reload
+      releasePage = holdRunPage(documentId);
       lock.report({ message: t('Rejoining…') });
 
       let stillOut = false; // the request survived our giving up on it
-      let answered = false; // the request's own answer came, so a throw is ours
+      // How it went, said once, after the document shows what it wrote.
+      const end = async (outcome) => {
+        lock.report({ percent: null, message: t('Loading results…') });
+        if (!left) await reloadAfterRun(() => doc._reload());
+        if (left) return;
+        const said = runEndWords(record, outcome, notices);
+        if (claimRun(documentId, requestId) && said) sayRunEnd(said);
+      };
       (async () => {
         try {
-          const result = await attachToRequest(record.projectId, record.requestId, {
-            onProgress: lock.onProgress,
-          });
-          answered = true;
-          lock.report({ percent: null, message: t('Loading results…') });
-          await reloadAfterRun(() => doc._reload());
-          if (left) return;
-          if (result?.stopped === true) {
-            // Someone stopped it — from this page's banner, or another of their
-            // tabs. Not a finish, and not a failure.
-            notifyInfo(t('Stopped partway. Earlier results are in the document.'), record.label);
-          } else {
-            // The app's words for the counts, as the page that started the run
-            // would have shown them (useServiceRequest's `succeed`): a run that
-            // failed every item still comes back a success, and only the counts
-            // say so. A task the app words nothing for is said to have finished.
-            const notice = record.task ? notices?.[record.task]?.(result) : null;
-            if (after) {
-              // The step's own words come first, then the steps that did not run.
+          let outcome;
+          try {
+            const result = await attachToRequest(record.projectId, requestId, {
+              onProgress: lock.onProgress,
+            });
+            outcome = { result };
+          } catch (error) {
+            if (left) return;
+            if (error?.status === 404) {
+              // Gone: it expired, or the server restarted. Read again, so
+              // anything it wrote is on screen. What it came to is lost.
+              outcome = { error };
+            } else if (error?.pending) {
+              // Still out there: we stopped waiting, it did not stop working. Keep
+              // the record so the next reload rejoins it again. (attachToRequest
+              // does not toast, unlike a submitted request, so this says it.)
+              stillOut = true;
               notifyWarning(
-                notice?.message
-                  ? `${notice.message} ${after}`
-                  : t('The step that was running finished. {after}', { after }),
+                t('Lost contact with the service. It is still running. Reload to pick it back up.'),
                 record.label,
-                ...(notice?.sticky ? [{ duration: Infinity }] : []),
               );
-            } else if (notice) showRunNotice(notice);
-            else notifySuccess(t('{name} finished.', { name: record.label }), record.label);
+              return;
+            } else if (Number.isFinite(error?.status) && !error.said) {
+              // A refusal of the rejoin itself carries its status. The service's
+              // own error, kept by the server for whoever comes back, does not.
+              console.error('Could not rejoin the service request:', error);
+              notifyWarning(t('Failed to rejoin the run.'), record.label);
+              return;
+            } else outcome = { error };
           }
-        } catch (error) {
-          if (left) return;
-          if (error?.status === 404) {
-            // Gone: it expired, or it finished and its result was collected by
-            // the page that made it. Reload so anything it wrote is on screen.
-            // What it came to is lost with it, but not which steps did not run.
-            await reloadAfterRun(() => doc._reload());
-            if (after) notifyWarning(after, record.label);
-          } else if (error?.pending) {
-            // Still out there: we stopped waiting, it did not stop working. Keep
-            // the record so the next reload rejoins it again. (attachToRequest
-            // does not toast, unlike a submitted request, so this says it.)
-            stillOut = true;
-            notifyWarning(
-              t('Lost contact with the service. It is still running. Reload to pick it back up.'),
-              record.label,
-            );
-          } else if (!answered && !Number.isFinite(error?.status)) {
-            // The service's own error, kept by the server for the page that
-            // comes back: a refusal of the rejoin itself carries its status.
-            // Said as the page that started it would have said it.
-            await reloadAfterRun(() => doc._reload());
-            const said = humanizeError(error, t('The service reported an error.'));
-            const stop = /[.!?]$/.test(said) ? '' : '.';
-            notifyError(
-              [
-                t('{name} failed: {error}', {
-                  name: record.step || record.label,
-                  error: `${said}${stop}`,
-                }),
-                after,
-              ]
-                .filter(Boolean)
-                .join(' '),
-              record.label,
-            );
-          } else {
-            console.error('Could not rejoin the service request:', error);
-            notifyWarning(t('Failed to rejoin the run.'), record.label);
-          }
+          await end(outcome);
         } finally {
-          if (!stillOut && !left) clearRunRecord(documentId);
+          if (!stillOut && !left) claimRun(documentId, requestId);
+          releasePage();
           lock.release();
+          // A run of several requests went on to its next (one per channel).
+          const next = stillOut || left ? null : readRunRecord(documentId);
+          if (next?.requestId && next.requestId !== requestId) rejoin(next);
         }
       })();
     };

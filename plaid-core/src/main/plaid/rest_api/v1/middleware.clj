@@ -661,7 +661,10 @@
 (defn- names-ids?
   "Does the request name any entity by id, in its path or anywhere in its
   body? A versioned write whose ids resolve to no document names things that
-  were deleted, where one naming none (an empty bulk body) names nothing."
+  were deleted, where one naming none names nothing. No route sends the second
+  kind here now: an empty bulk body is answered before the version is
+  looked at (`auth/wrap-bulk-of-something`, `wrap-bulk-delete-of-nothing`),
+  and every other versioned route requires an id."
   [request]
   (let [{:keys [path body]} (:parameters request)]
     (boolean (some uuid? (tree-seq coll? seq [(vals path) body])))))
