@@ -56,6 +56,7 @@ from plaid_client.workflows.igt.similar import Pool, features, pick
 from plaid_client.workflows.igt import (
     derive, word_state, typed_whole, parse_interleaved, align_words, analysis_for,
     tagset_for, mode_rule, value_lines, entry_types_of, morph_type, gloss_of,
+    PIECE_SEPARATOR, in_pieces, pieces_said,
 )
 from plaid_client.workflows.igt.analyze import (AnalysisProgress, begin_analysis, finish_analysis,
                                                 read_analysis_request)
@@ -104,6 +105,17 @@ their glosses for the same morphemes, their segmentation style, and their
 gloss abbreviations. Grammatical glosses are UPPERCASE, lexical glosses are
 lowercase. If a word cannot be segmented with confidence, keep it whole as
 GLOSS(word)."""
+
+
+#: Added to the system prompt for a run whose project holds a morpheme in
+#: several pieces (:func:`load_examples`, :func:`pieces_in_lexicon`). Only then
+#: is a "_" in the reply read that way: a project whose forms merely hold the
+#: character keeps it as one.
+PIECES_PROMPT = """\
+A morpheme in several pieces (a circumfix, or a root interleaved with a
+pattern) is written piece by piece where each piece is said, with '_' on the
+side of a piece that faces the gap, and its one gloss repeated on every piece:
+PTCP(ge_)-say(sag)-PTCP(_t). The lexicon lists it whole, as ge_t."""
 
 
 def tagset_paragraph(tagset, max_values=TAGSET_BUDGET) -> str:
@@ -266,17 +278,26 @@ def load_lexicon(client, project, on_progress=None, gloss_lexicon_field=None,
 
 def matching_entries(entries, words, budget=DEFAULT_LEXICON_BUDGET) -> List[dict]:
     """Entries whose form occurs inside one of the words (casefolded), most
-    linked first, then longest form first."""
+    linked first, then longest form first. A form with "_" (a circumfix,
+    ge_t) occurs in a word that holds its parts in order."""
     folded = [w.casefold() for w in words]
     hits = []
     for e in entries:
         f = (e['form'] or '').casefold().strip('-=')
         if not f:
             continue
-        if any(f in w for w in folded):
+        parts = f.split(PIECE_SEPARATOR)
+        spread = re.compile('.*'.join(map(re.escape, parts)), re.DOTALL) if all(parts) else None
+        if any(f in w or (spread and spread.search(w)) for w in folded):
             hits.append(e)
     hits.sort(key=lambda e: (-e['count'], -len(e['form']), e['form']))
     return hits[:budget]
+
+
+def pieces_in_lexicon(entries) -> bool:
+    """Whether the lexicon holds a circumfix. An entry stores no gap list, so
+    its type is all that says its "_" stands between pieces."""
+    return any(e['type'] == 'circumfix' and PIECE_SEPARATOR in e['form'] for e in entries)
 
 
 def format_entry(e) -> str:
@@ -299,16 +320,17 @@ def render_sentence(sentence, gloss_layer_id, entry_types=None, write=str) -> Op
     a gloss (an example must be complete to teach anything). `entry_types`
     maps an entry id to the morph type it goes by: a linked morpheme goes by
     its entry's and stores no copy of it. `write` spells a gloss
-    (:class:`GlossSpellings`)."""
+    (:class:`GlossSpellings`). A morpheme in several pieces is written piece
+    by piece in the order they are said (:data:`PIECES_PROMPT`)."""
     items = []
     for w in sentence['words']:
         pieces = []
-        for m in w['morphs']:
+        for p in pieces_said(w):
+            m = p['m']
             gloss = (gloss_of(w, m, gloss_layer_id) or {}).get('value')
             if not gloss:
                 return None
-            seg = (m.get('metadata') or {}).get('form') or w['surface']
-            pieces.append((write(gloss), seg, morph_type(w, m, entry_types)))
+            pieces.append((write(gloss), p['spelled'], morph_type(w, m, entry_types)))
         if not pieces:
             return None
         s = ''
@@ -325,8 +347,9 @@ def load_examples(client, project_id, layers, gloss_field, translation_field,
                   exclude_doc_id, on_progress=None,
                   entry_types=None, write=str) -> List[dict]:
     """Fully person-analyzed (or verified) sentences from other documents of
-    the project: [{text, translation, line, feats}]. `entry_types` and
-    `write` are as render_sentence takes them."""
+    the project: [{text, translation, line, feats, pieces (whether a word of
+    it holds a morpheme in several pieces)}]. `entry_types` and `write` are as
+    render_sentence takes them."""
     pool = []
     docs = [d for d in (client.projects.list_documents(project_id) or []) if d['id'] != exclude_doc_id]
     for n, d in enumerate(docs):
@@ -347,7 +370,8 @@ def load_examples(client, project_id, layers, gloss_field, translation_field,
                 continue
             pool.append({'text': ' '.join(w['surface'] for w in s['words']),
                          'feats': example_features(w['surface'] for w in s['words']),
-                         'translation': (s['translation'] or '').strip(), 'line': line})
+                         'translation': (s['translation'] or '').strip(), 'line': line,
+                         'pieces': any(in_pieces(w) for w in s['words'])})
     return pool
 
 
@@ -484,6 +508,9 @@ class LLMAnalyzeService(BaseService):
                     AnalyzeProgress.EXAMPLES, n, total, f'Collecting analyzed sentences ({n}/{total} documents)…'),
             ) if n_examples else []
             index = example_index(pool)
+            pieces = pieces_in_lexicon(lexicon) or any(ex['pieces'] for ex in pool)
+            if pieces:
+                system += '\n\n' + PIECES_PROMPT
 
             # One model call per sentence.
             stamp_detail = self.stamp_detail(request.requester, **self.model.describe(),
@@ -550,7 +577,8 @@ class LLMAnalyzeService(BaseService):
                     # Before a word that could not be read joins its glosses
                     # into one, which no longer spells any of them.
                     out.glosses = [spellings.read(g) for g in out.glosses]
-                    plans.append({'word': w, 'analysis': analysis_for(w['surface'], out), 'sentence_id': s['id']})
+                    plans.append({'word': w, 'analysis': analysis_for(w['surface'], out, pieces),
+                                  'sentence_id': s['id']})
 
             print(self.model.usage_line())
             finish_analysis(self.client, response_helper, run, plans, service_id=self.service_id,

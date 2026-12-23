@@ -4,6 +4,10 @@ Run: pytest plaid-igt/services/tests
 import importlib.util
 import pathlib
 
+import pytest
+
+from plaid_client.workflows.llm import Reply
+
 _spec = importlib.util.spec_from_file_location(
     'igt_analyze_llm', pathlib.Path(__file__).parent.parent / 'igt_analyze_llm.py')
 llm = importlib.util.module_from_spec(_spec)
@@ -149,7 +153,7 @@ def test_the_sentence_in_hand_is_never_its_own_example(monkeypatch):
                 return {'id': doc_id}
 
     def derive(doc, *layers, gloss_field=None, translation_field=None):
-        return [{'words': [{'surface': w} for w in t.split()], 'translation': ''} for t in texts[doc['id']]], 'G'
+        return [{'words': [{'surface': w, 'morphs': []} for w in t.split()], 'translation': ''} for t in texts[doc['id']]], 'G'
     monkeypatch.setattr(llm, 'derive', derive)
     monkeypatch.setattr(llm, 'word_state', lambda w: 'protected')
     monkeypatch.setattr(llm, 'render_sentence', lambda s, g, *_: ' '.join(w['surface'] for w in s['words']))
@@ -406,3 +410,44 @@ def test_a_gloss_spelled_with_an_underscore_wins_over_one_spelled_with_a_space()
         glosses = llm.GlossSpellings()
         assert [glosses.write(g) for g in order] == ['to_go', 'to_go']
         assert glosses.read('to_go') == 'to_go'
+
+
+# --- a morpheme in several pieces ------------------------------------------------
+
+def test_a_morpheme_in_pieces_is_shown_piece_by_piece_with_its_gloss_under_each():
+    m1, s1 = morph('m1', 'ge_t', 'PTCP')
+    m1['metadata']['pieceGaps'] = [1]
+    m2, s2 = morph('m2', 'sag', 'say')
+    w = {'surface': 'gesagt', 'morphs': [m1, m2], 'morph_spans': {'m1': s1, 'm2': s2}}
+    assert llm.render_sentence(sentence([w]), 'G') == 'PTCP(ge_)-say(sag)-PTCP(_t)'
+    del m1['metadata']['pieceGaps']
+    assert llm.render_sentence(sentence([w]), 'G') == 'PTCP(ge_t)-say(sag)'
+
+
+def test_a_circumfix_entry_is_found_in_a_word_that_holds_its_pieces_in_order():
+    entries = [entry('ge_t', 'PTCP', type_='circumfix'), entry('t_ge', 'X'), entry('_', 'Y'), entry('sag', 'say')]
+    assert [e['form'] for e in llm.matching_entries(entries, ['gesagt'])] == ['ge_t', 'sag']
+
+
+def _forms_written(service):
+    from plaid_client import apply_metadata_ops
+    metas = [apply_metadata_ops({}, c[1]) if kind == 'tokens.patch_metadata' else c['kwargs']['metadata']
+             for kind, c in service.client.calls if kind in ('tokens.patch_metadata', 'tokens.create')]
+    return [(m['form'], m.get('pieceGaps')) for m in metas]
+
+
+@pytest.mark.parametrize('entry_type, told', [('circumfix', True), ('suffix', False)])
+def test_the_spelling_is_explained_and_read_only_where_the_project_has_one(entry_type, told):
+    """A project whose forms merely hold a "_" is not told, and its "_" stays
+    a character."""
+    vocab = {'id': 'v1', 'name': 'Lexicon', 'config': {}, 'items': [
+        {'id': 'i1', 'form': 'ge_yor', 'metadata': {'gloss': 'PROG', 'morphType': entry_type}}]}
+    service, result = _run(Reply(text='house(ev) PROG(ge_)-come(li)-PROG(_yor)'), vocab=vocab)
+    assert result['words_written'] == 2
+    assert ('A morpheme in several pieces' in service.model.shown) is told
+    if told:
+        assert _forms_written(service) == [('ev', None), ('ge_yor', [1]), ('li', None)]
+        assert _glosses_written(service) == ['house', 'PROG', 'come']
+    else:
+        assert _forms_written(service) == [('ev', None), ('ge_', None), ('li', None), ('_yor', None)]
+        assert _glosses_written(service) == ['house', 'PROG', 'come', 'PROG']

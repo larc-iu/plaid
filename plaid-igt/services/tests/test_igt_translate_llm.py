@@ -42,6 +42,13 @@ def test_gloss_line_marks_unglossed_pieces_and_needs_at_least_one_gloss():
     assert tr.gloss_line(sent, None) is None
     bare = {'words': [{'surface': 'kedi', 'text': 'kedi', 'morphs': [m3], 'morph_spans': {'m3': s3}}]}
     assert tr.gloss_line(bare, 'G') is None
+    # A circumfix is shown where each piece is said.
+    ge, on_ge = morph('m4', 'ge_t', 'PTCP')
+    ge['metadata']['pieceGaps'] = [1]
+    sag, on_sag = morph('m5', 'sag', 'say')
+    said = {'words': [{'surface': 'gesagt', 'text': 'gesagt', 'morphs': [ge, sag],
+                       'morph_spans': {'m4': on_ge, 'm5': on_sag}}]}
+    assert tr.gloss_line(said, 'G') == 'PTCP(ge)-say(sag)-PTCP(t)'
 
 
 def test_build_user_prompt_layout():
