@@ -57,6 +57,12 @@ class Corpus(BaseCorpus):
         """A graph node: a span in the concept layer."""
         return ['span', var, {'layer': self.p.concept_layer_id, **c}]
 
+    def graph_node(self, var: str = '?n', **c) -> List[list]:
+        """A node of a sentence's graph: the clauses of :meth:`node`, less the
+        document graph's constants (author, document-creation-time), which are
+        spans in the same layer and belong to no sentence."""
+        return [self.node(var, **c), ['not', ['=', f'{var}.metadata.umr.constant', True]]]
+
     def edge(self, var: str = '?r', **c) -> list:
         """A sentence-level relation between two nodes."""
         return ['relation', var, {'layer': self.p.relation_layer_id, **c}]
@@ -74,7 +80,7 @@ class Corpus(BaseCorpus):
         """How much corpus there is."""
         return {
             'sentences': self.count([['token', '?s', {'layer': self.p.sentence_layer_id}]], ['?s']),
-            'nodes': self.count([self.node('?n')], ['?n']),
+            'nodes': self.count(self.graph_node('?n'), ['?n']),
             'relations': self.count([self.edge('?r')], ['?r']),
         }
 
@@ -94,7 +100,7 @@ def t_find_nodes(ws: Workspace, concept: str = None, role: str = None, attribute
     limit = clamp_limit(limit, *READ_LIMITS['search'])
     corpus = ws.corpus
     if concept:
-        where = [corpus.node('?n', value=_spec(concept, regex, whole, case_sensitive))]
+        where = corpus.graph_node('?n', value=_spec(concept, regex, whole, case_sensitive))
         var = '?n'
     elif role:
         where = [corpus.edge('?r', value=_spec(role, regex, whole, case_sensitive))]
@@ -102,7 +108,7 @@ def t_find_nodes(ws: Workspace, concept: str = None, role: str = None, attribute
     else:
         # Attributes are metadata, which the engine does not index by value, so
         # the read is narrowed by the document and scanned here.
-        where = [corpus.node('?n')]
+        where = corpus.graph_node('?n')
         var = '?n'
 
     if document:
@@ -217,9 +223,9 @@ def t_search(ws: Workspace, pattern: str = None, where: str = 'words', document:
         totals = {}
     else:
         spec = _spec(pattern, regex, whole, case_sensitive)
-        clause = (corpus.word('?w', value=spec) if where == 'words'
-                  else corpus.node('?n', value=spec))
-        rows = corpus.documents_with([clause], '?w' if where == 'words' else '?n')
+        clauses = ([corpus.word('?w', value=spec)] if where == 'words'
+                   else corpus.graph_node('?n', value=spec))
+        rows = corpus.documents_with(clauses, '?w' if where == 'words' else '?n')
         totals = dict(rows)
         # A few from each of several documents, not every hit from the one
         # with the most (which is the largest document).
@@ -350,12 +356,9 @@ def t_frequency_list(ws: Workspace, what: str = 'concept', document: str = None,
     corpus = ws.corpus
     if what == 'attribute':
         return _attribute_counts(ws, document, limit)
-    clause = {'concept': corpus.node, 'role': corpus.edge,
-              'document-relation': corpus.triple}[what]
-    where = [clause('?x')]
-    if document:
-        did = ws.resolve_document_id(document)
-        where = [clause('?x', doc=did)]
+    here = {'doc': ws.resolve_document_id(document)} if document else {}
+    where = (corpus.graph_node('?x', **here) if what == 'concept'
+             else [(corpus.edge if what == 'role' else corpus.triple)('?x', **here)])
     rows = corpus.group(where, ['?x.value'])
     rows = [r for r in rows if r[0]]
     ws.note_read(min(len(rows), limit), 'row', of=len(rows))
@@ -382,7 +385,7 @@ def _attribute_counts(ws: Workspace, document: str, limit: int) -> str:
         # Spread down the ranked list rather than the top of it: the documents
         # with the most nodes are the largest, and their attributes are one
         # kind of text's.
-        doc_ids = spread(corpus.documents_with([corpus.node('?n')], '?n'),
+        doc_ids = spread(corpus.documents_with(corpus.graph_node('?n'), '?n'),
                          limit, RENDER_DOC_BUDGET).ids
     if not doc_ids:
         ws.note_read(0, 'row')
