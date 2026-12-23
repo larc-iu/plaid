@@ -817,3 +817,10 @@ def test_a_hyphen_inside_a_word_is_the_words_own_not_a_boundary():
     # No parentheses at all is still one morpheme with the joined gloss.
     out = parse_interleaved('house-PL')[0]
     assert (out.malformed, analysis_for('evler', out)['glosses']) == (True, ['house-PL'])
+
+
+def test_a_morpheme_with_no_form_leaves_the_word_as_one():
+    # igt-services-jobs-r1#3: an empty morpheme was written.
+    for line in ('house(ev)-PL()', 'house()-PL(ler)'):
+        a = analysis_for('evler', ParsedWord(line))
+        assert (a['segments'], a['glosses'], a['degraded']) == (['evler'], ['house-PL'], True)

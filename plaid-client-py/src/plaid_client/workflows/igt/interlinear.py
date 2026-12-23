@@ -154,7 +154,7 @@ class ParsedWord:
                 self.glosses.append(p)
                 self.segments.append('')
                 self.malformed = True
-        if not any(self.segments):
+        if not all(self.segments):
             self.malformed = True
 
     @property
