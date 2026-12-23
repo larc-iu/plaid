@@ -85,16 +85,11 @@
         (when-let [dotted (seq (filter #(str/includes? (name %) ".") (:find ast)))]
           (err! :validate (str ":find takes entity variables, not field paths: " (vec dotted)
                                " — use return \"entities\" to get full entities")))
-        ;; ?__-prefixed names are reserved for internal columns (e.g. order-by's
-        ;; hidden __ord_N projections); reject them to avoid alias collisions.
+        ;; ?__-prefixed names are the desugarer's own (`desugar/fresh!`).
         (when-let [reserved (seq (filter #(str/starts-with? (name %) "?__") (:find ast)))]
           (err! :validate (str "Variable names beginning with ?__ are reserved: " (vec reserved))))
-        ;; Find vars become SQL column aliases — the ONLY user-derived
-        ;; identifier the compiler ever emits. Constrain the charset so a
-        ;; hostile or typo'd name is a structured 400 HERE, instead of
-        ;; relying on HoneySQL's suspicious-entity-check deep in the
-        ;; compiler (an opaque 500 — and the only line of defense should
-        ;; format options ever change).
+        ;; Find vars name the result's columns, so a typo'd one is a 400
+        ;; here. None becomes an SQL identifier (`compile/find-column`).
         (when-let [bad (seq (remove #(re-matches #"\?[A-Za-z][A-Za-z0-9_-]*" (name %))
                                     (:find ast)))]
           (err! :validate (str ":find variable names must start with a letter and use only "

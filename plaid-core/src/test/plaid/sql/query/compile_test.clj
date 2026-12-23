@@ -40,8 +40,8 @@
       (is (some #(= "\"NOUN\"" %) (nodes hq))))
     (testing "layer ids drive an IN filter (= the ACL filter for layer-named clauses)"
       (is (some #(= % [:in :s_1.span_layer_id ["L1" "L2"]]) (nodes hq))))
-    (testing "select-distinct with the find var aliased without the ?"
-      (is (= [[:s_1.id :s]] (:select-distinct hq))))
+    (testing "the find var is aliased by its position"
+      (is (= [[:s_1.id :__f_0]] (:select-distinct hq))))
     (is (string? sql))))
 
 (deftest acl-invariant-layerless-var-scoped-by-the-in-scope-layers

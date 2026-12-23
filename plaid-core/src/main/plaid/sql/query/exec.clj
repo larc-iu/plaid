@@ -620,7 +620,7 @@
         find-vars (:find head)
         return-type (:return head)
         cols (find-cols find-vars)
-        col-kws (mapv keyword cols)
+        col-kws (mapv qc/find-column (range (count cols)))
         ;; exec owns the limit policy: compile every branch without its own
         ;; :limit, then apply the effective limit once at assembly.
         resolved (mapv (fn [b] (qr/resolve-query db user-id (dissoc b :limit))) branches)
