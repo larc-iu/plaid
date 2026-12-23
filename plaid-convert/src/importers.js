@@ -32,7 +32,7 @@ import {
   readFlexFiles,
   selectedBuild,
 } from './igt/import/flex/choices.js';
-import { readCldfDataset } from './igt/import/cldf/readDataset.js';
+import { columnCell, readCldfDataset } from './igt/import/cldf/readDataset.js';
 import {
   GLOSS_SCOPES,
   READ_COMPONENTS,
@@ -294,6 +294,7 @@ function reviewFlex(source, answers, { limits, mint }) {
     ...(flextext
       ? (ir.unread ?? []).map(({ label, count }) => ({ id: 'flextextUnread', count, label }))
       : Object.entries(ir.unread ?? {}).map(([id, count]) => ({ id, count }))),
+    ...(build.spellingsLeftOut ?? []).map(({ ws, count }) => ({ id: 'spellings', count, ws })),
     { id: 'liftEntries', count: source.liftEntries },
   ]);
   return {
@@ -371,7 +372,7 @@ function reviewCldf(source, answers, { mint }) {
   const OFF = 'off';
   const scopes = answers.take('columns', {
     type: 'each',
-    label: message('Columns CLDF has no term for: place for each'),
+    label: message('Other columns: place for each'),
     items: columns.map((c) => ({
       key: c.name,
       label: c.label,
@@ -402,7 +403,7 @@ function reviewCldf(source, answers, { mint }) {
   const on = columns.filter((c) => scopes[c.name] !== OFF);
   const names = answers.take('columnNames', {
     type: 'each',
-    label: message('Columns CLDF has no term for: the field each becomes'),
+    label: message('Other columns: the field each becomes'),
     items: on.map((c) => ({ key: c.name, label: c.label })),
     value: Object.fromEntries(on.map((c) => [c.name, options.customColumns[c.name].name])),
     name: true,
@@ -421,8 +422,9 @@ function reviewCldf(source, answers, { mint }) {
   const problems = build.documents.length ? [] : ['The dataset holds no examples to import.'];
   // The columns left out, by their values, and the tables no part of the
   // import reads, by their rows.
-  const filled = (row, column) => String(row[column] ?? '').trim() !== '';
-  const examples = dataset.components?.ExampleTable?.rows ?? [];
+  const table = dataset.components?.ExampleTable;
+  const examples = table?.rows ?? [];
+  const filled = (row, column) => columnCell(table, row, column).trim() !== '';
   const off = columns.filter((c) => scopes[c.name] === OFF);
   const unread = Object.entries(dataset.components ?? {}).filter(
     ([component]) => !READ_COMPONENTS.includes(component),
