@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 from ..core.limits import QUERY_SECONDS
 from ..core.tools import ToolError, is_query_timeout, truncate
 from .guide import guide_source, parse, sections_called
-from .pattern_compile import Plan, compile_search, field_list, search_target
+from .pattern_compile import UNIT_WORDS, Plan, compile_search, field_list, search_target
 from .pattern_syntax import (SearchPatternError, code, entry_ids_in, entry_tests, field_name, letter_cases,
                              list_of, quote)
 
@@ -42,6 +42,9 @@ reply. At most {cards} a reply.
 To search for one entry of several spelled alike, name it by its id: entry="ka" & entry.id="...". A search that \
 ends count by a.entry, checked, says how each such entry is written. The id alone decides, and the text directly \
 before it is for the user to read.
+The count is of what the pattern finds: sentences, words, morphemes, or pairs of them. m[] .. m[] finds every pair, \
+so one sentence can hold several. Where the user asks for sentences, wrap the units in s{{ }}, which finds each \
+sentence once.
 In the reply, say in plain words what the search finds and how many hits it has. Do not write the pattern out there: \
 the card shows it.
 When you answered a question with other tools and the user asks for the search, show a pattern for it, and where its \
@@ -78,14 +81,19 @@ def _run(ws, query: Dict[str, Any]) -> Dict[str, Any]:
         raise
 
 
+def _sentences(ws, plan: Plan) -> int:
+    """How many sentences the results are in."""
+    rows = _run(ws, plan.sentences).get('results') or []
+    return rows[0][0] if rows else 0
+
+
 def _count(ws, plan: Plan) -> Dict[str, Any]:
     """What run.js's ``countResults`` answers: the hits by document, and the
     sentences they are in (None when they are sentences)."""
     by_doc = [(d, n) for d, n in _run(ws, plan.by_doc).get('results') or []]
     found = {'hits': sum(n for _, n in by_doc), 'documents': len(by_doc)}
     if plan.sentences:
-        rows = _run(ws, plan.sentences).get('results') or []
-        found['sentences'] = rows[0][0] if rows else 0
+        found['sentences'] = _sentences(ws, plan)
     return {**found, 'by_doc': sorted(by_doc, key=lambda r: -r[1])}
 
 
@@ -149,13 +157,27 @@ def _n(n: int, one: str) -> str:
     return f'{n:,} {one}{"" if n == 1 else "s"}'
 
 
+def _unit(plan: Plan, n: int) -> str:
+    """What one result of the pattern is, or ``n`` of them: "words", "pairs
+    of morphemes", "sets of 2 to 3 words"."""
+    many = list_of([UNIT_WORDS[u][1] for u in plan.units], 'or')
+    size = len(plan.results)
+    if size == 1:
+        return list_of([UNIT_WORDS[u][0] for u in plan.units], 'or') if n == 1 else many
+    if plan.least == size == 2:
+        return f'pair{"" if n == 1 else "s"} of {many}'
+    return f'set{"" if n == 1 else "s"} of {size if plan.least == size else f"{plan.least} to {size}"} {many}'
+
+
 def _counted(ws, plan: Plan):
     """``(card fields, what the model is told)`` of what the pattern finds."""
     if plan.kind == 'values':
         rows = _count_by_keys(ws, plan)
         total = sum(r['n'] for r in rows)
         ws.note_read(min(len(rows), ROWS_SAID), 'row', of=len(rows))
-        said = f'{_n(len(rows), "distinct value")}, {_n(total, "occurrence")}'
+        said = f'{_n(len(rows), "distinct value")}, {_n(total, "occurrence")} ({_unit(plan, total)})'
+        if plan.sentences:
+            said += f' in {_n(_sentences(ws, plan), "sentence")}'
         if rows:
             entries = any(k['kind'] == 'entry' for k in plan.values['keys'])
             alike = _homonyms(ws) if entries else set()
@@ -165,7 +187,7 @@ def _counted(ws, plan: Plan):
     found = _count(ws, plan)
     by_doc = found.pop('by_doc')
     ws.note_read(found['hits'], 'match')
-    said = _n(found['hits'], 'hit')
+    said = f'{_n(found["hits"], "hit")} ({_unit(plan, found["hits"])})'
     if 'sentences' in found:
         said += f' in {_n(found["sentences"], "sentence")}'
     said += f' in {_n(found["documents"], "document")}'
@@ -251,6 +273,9 @@ def t_search_pattern(ws, action: str, pattern: Optional[str] = None) -> str:
         raise ToolError(f'This reply already shows {MAX_CARDS} searches. Offer the rest in your reply, for the user '
                         'to ask for.', kind='too-large')
     counted, said = count_card(ws, plan)
+    if act == 'check' and plan.sentences and plan.kind != 'values':
+        said += (f' The count is of {_unit(plan, 2)}: if the user asked for sentences, wrap the units in s{{ }}, which '
+                 'finds each sentence once.')
     said += _entries_said(ws, entries) + _cases_said(ws, text)
     if act == 'check':
         return truncate(f'The pattern {code(text)} reads. {said}\nThe user has not seen it. Action "show" puts it on '

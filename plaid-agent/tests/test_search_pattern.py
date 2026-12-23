@@ -77,13 +77,36 @@ def test_a_shown_pattern_is_on_the_reply_with_its_count():
     hits = sum(1 for s in ws.doc('d1').sentences for w in s.words if w.surface == 'gam')
     assert hits and card == {'project': 'p1', 'pattern': 'w[form="gam"]', 'kind': 'hits', 'hits': hits,
                              'documents': card['documents'], 'sentences': card['sentences']}
-    said = f'{hits} hit{"s" if hits > 1 else ""} in {card["sentences"]} sentence'
+    said = f'{hits} hit{"s (words)" if hits > 1 else " (word)"} in {card["sentences"]} sentence'
     assert said in checked and said in shown
     # Shown again it is the same card, and a second pattern another.
     _call(ws, 'show', 'w[form="gam"]')
     _call(ws, 'show', 's[]')
     assert [c['pattern'] for c in ws.search_cards] == ['w[form="gam"]', 's[]']
     assert 'sentences' not in ws.search_cards[1]
+
+
+@pytest.mark.parametrize('pattern, said', [
+    ('w[]', '4 hits (words) in 2 sentences in 1 document'),
+    ('w{ m[] m[] }', '2 hits (words) in 2 sentences in 1 document'),
+    ('m[] .. m[]', '4 hits (pairs of morphemes) in 2 sentences in 1 document'),
+    ('w[] w[] w[]', '1 hit (set of 3 words) in 1 sentence in 1 document'),
+    ('( w[] | w[] w[] )', '6 hits (sets of 1 to 2 words) in 2 sentences in 1 document'),
+    ('( w[] | m[] )', '9 hits (words or morphemes) in 2 sentences in 1 document'),
+    ('w[]@a count by a.form', '4 distinct values, 4 occurrences (words) in 2 sentences'),
+    ('s{ m[] .. m[] }', '2 hits (sentences) in 1 document'),
+])
+def test_a_count_names_what_it_counts_and_the_sentences_they_are_in(pattern, said):
+    checked, shown = (_call(_ws(), a, pattern) for a in ('check', 'show'))
+    assert said in checked and said in shown, checked
+
+
+def test_a_check_says_how_to_find_sentences_instead():
+    said = 'The count is of pairs of morphemes: if the user asked for sentences, wrap the units in s{ }'
+    assert said in _call(_ws(), 'check', 'm[] .. m[]')
+    assert 'if the user asked for sentences' not in _call(_ws(), 'check', 's{ m[] .. m[] }')
+    assert 'Where the user asks for sentences, wrap the units in s{ }, which finds each sentence once.' in \
+        _call(_ws(), 'help')
 
 
 def test_a_count_by_says_its_rows():
@@ -157,9 +180,9 @@ def test_an_entry_that_is_gone_is_refused():
 def test_an_entry_respelled_is_found_by_its_id_and_named_as_it_is():
     ws = _homonyms_linked()
     out = _call(ws, 'check', 'm[entry="net" & entry.id="vi-gam2"]')
-    assert '2 hits in ' in out and 'The entry with id "vi-gam2" is "gam#2".' in out, out
+    assert '2 hits (morphemes) in ' in out and 'The entry with id "vi-gam2" is "gam#2".' in out, out
     # A spelling anywhere else is a test like the rest.
-    assert '0 hits in ' in _call(ws, 'check', 'm[entry.id="vi-gam2" & entry="net"]')
+    assert '0 hits (morphemes) in ' in _call(ws, 'check', 'm[entry.id="vi-gam2" & entry="net"]')
 
 
 @pytest.mark.parametrize('pattern, said', [

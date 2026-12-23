@@ -110,7 +110,7 @@ class Plan:
     caller's to add."""
 
     def __init__(self, kind: str, results: List[str], units: List[str], where: List[list],
-                 sentences: Optional[Dict[str, Any]], values: Optional[Dict[str, Any]]):
+                 sentences: Optional[Dict[str, Any]], values: Optional[Dict[str, Any]], least: int):
         self.kind = kind
         self.results = results
         self.units = units
@@ -121,6 +121,10 @@ class Plan:
         #: [...key columns, results], or, when ``distinct`` is set,
         #: [...key columns, ...result ids], to count here.
         self.values = values
+        #: The fewest units a result is of, where alternatives are of
+        #: different lengths and the shorter fill up with their last. The app
+        #: draws the units and has no use for it.
+        self.least = least
 
     @property
     def by_doc(self) -> Dict[str, Any]:
@@ -558,6 +562,7 @@ def compile_search(src: str, target: Dict[str, Any], limits: Optional[Dict[str, 
     if len(ways) > branch_cap:
         too_many(tree['seq']['at'])
     width = max(len(w['slots']) for w in ways)
+    least = min(len(set(w['slots'])) for w in ways)
     ways = [{**w, 'slots': _padded(w['slots'], width)} for w in ways]
     results = [f'?r{i + 1}' for i in range(width)]
     units = units_of(tree['seq'])
@@ -707,7 +712,7 @@ def compile_search(src: str, target: Dict[str, Any], limits: Optional[Dict[str, 
         results=results, units=units, where=where,
         sentences=None if of_sentences or not layers['s'] else {
             'where': sentences_where, 'return': {'group': [], 'aggregates': [['count', '?S']]}},
-        values=values() if output_keys else None)
+        values=values() if output_keys else None, least=least)
 
 
 def _padded(slots: List[int], width: int) -> List[int]:
