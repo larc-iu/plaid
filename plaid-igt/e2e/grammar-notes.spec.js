@@ -612,7 +612,7 @@ test('a claim and its argument are edited in place and saved with no button', as
 test('a text refused for a change in another tab stays to be copied', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await seedAuth(page);
-  await newNote(page, 'Two tabs in place', 'First claim');
+  await newNote(page, 'Refused in place', 'First claim');
   await saved(page);
   const older = await page.context().newPage();
   await seedAuth(older);
@@ -633,7 +633,7 @@ test('a text refused for a change in another tab stays to be copied', async ({ p
   );
   await expect(older.locator('[data-problem]')).toBeVisible();
   await view(older, 'A4-refused');
-  expect(await storedClaims('Two tabs in place')).toEqual(['Changed elsewhere']);
+  expect(await storedClaims('Refused in place')).toEqual(['Changed elsewhere']);
 });
 
 test('a new note says what it holds, and pieces go in between others', async ({ page }) => {

@@ -7,7 +7,7 @@ const STEP = 12;
 
 /** The place in `items`, from the top, that a drop at `y` puts a piece before:
  * 0 to items.length, by the middle of each. */
-export const placeAt = (items, y) => {
+const placeAt = (items, y) => {
   const at = items.findIndex(({ top, height }) => y < top + height / 2);
   return at < 0 ? items.length : at;
 };
