@@ -31,7 +31,8 @@ function alignSegment(body, begin, end, analyses, baselineWs, spell = (s) => s) 
   let cursor = begin;
   for (const a of analyses) {
     // `surface` is the form a word is written with in the text, where the IR
-    // knows it: a .flextext's text is rebuilt from exactly those forms.
+    // knows it: a .flextext's text is rebuilt from exactly those forms, and a
+    // backup's paragraph says the writing system it is in.
     const form = spell(
       a.kind === 'punct' ? a.form : (a.surface ?? a.forms?.[baselineWs] ?? pickEn(a.forms)),
     );
