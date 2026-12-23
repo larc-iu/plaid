@@ -622,16 +622,27 @@ export const lexiconView = (items) => {
   };
 };
 
+// Metadata for `item` as an entry of its own, with the morph type it went by
+// while a headword stood over it: a sense made by hand carries none, and
+// neither do the morphemes linked to it.
+const asRoot = (tree, item) => {
+  const meta = withParent(item.metadata, null, null);
+  const inherited = morphTypeOf(tree, item.id);
+  return inherited && inherited !== meta.morphType ? { ...meta, morphType: inherited } : meta;
+};
+
 /**
  * Metadata for `item` made a sense of `parentId` (appended last), or its own
- * entry again when `parentId` is null.
+ * entry again, keeping its morph type, when `parentId` is null.
  */
 export const withParentSet = (tree, item, parentId) =>
-  withParent(item.metadata, parentId, parentId ? nextSenseOrder(tree, parentId) : null);
+  parentId
+    ? withParent(item.metadata, parentId, nextSenseOrder(tree, parentId))
+    : asRoot(tree, item);
 
 /**
  * Where a dragged item lands, as `[{id, metadata}]` patches:
- *   {kind: 'root'}            its own entry (parent and order cleared)
+ *   {kind: 'root'}            its own entry (parent and order cleared, type kept)
  *   {kind: 'into', id}        last sense of `id`
  *   {kind: 'before'|'after', id}  a sibling of `id`, just before or after it
  * A drop onto itself, or into its own subtree, moves nothing. Before or
@@ -644,7 +655,7 @@ export const planSenseDrop = (tree, id, target) => {
   const inSubtree = new Set([id, ...descendantsOf(tree, id).map((d) => d.id)]);
   if (target.kind === 'root') {
     if (!tree.parentOf.get(id)) return [];
-    return [{ id, metadata: withParent(item.metadata, null, null) }];
+    return [{ id, metadata: asRoot(tree, item) }];
   }
   if (!tree.byId.has(target.id) || inSubtree.has(target.id)) return [];
   let parent;

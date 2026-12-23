@@ -88,6 +88,32 @@ describe('ExamplesPanel, an example the viewer cannot open', () => {
   });
 });
 
+describe('ExamplesPanel, an example whose document failed to load', () => {
+  it('says so, not that it is gone, and offers no Remove (r2#4)', async () => {
+    load.byDoc['d-down'] = failure(500, { error: 'Internal server error' });
+    load.byDoc['d-offline'] = new Error('Network error');
+    const view = await mount({
+      canEdit: true,
+      item: {
+        id: 'e3',
+        form: 'tsu',
+        metadata: {
+          examples: [
+            { document: 'd-down', token: 't1' },
+            { document: 'd-offline', token: 't2' },
+          ],
+        },
+      },
+    });
+    await view.step(() => new Promise((r) => setTimeout(r, 0)));
+    for (const row of rows(view.container)) {
+      expect(row.textContent).toContain('This example could not be loaded.');
+      expect(row.querySelector('[aria-label="Remove example"]')).toBeNull();
+    }
+    await view.unmount();
+  });
+});
+
 // GH #68: an example of a morpheme entry picks the morpheme out in its word,
 // as the Concordance tab on the same page does.
 describe('ExamplesPanel, a morpheme example', () => {

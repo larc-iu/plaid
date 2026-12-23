@@ -213,11 +213,20 @@ def next_sense_order(tree: SenseTree, parent_id: str):
     return max(largest, len(sibs)) + 1
 
 
+def _as_root(tree: SenseTree, item: dict) -> dict:
+    """Metadata for ``item`` as an entry of its own, with the morph type it
+    went by while a headword stood over it."""
+    meta = with_parent(item.get('metadata'), None, None)
+    inherited = morph_type_of(tree, item['id'])
+    return {**meta, 'morphType': inherited} if inherited else meta
+
+
 def with_parent_set(tree: SenseTree, item: dict, parent_id: Optional[str]) -> dict:
     """Metadata for ``item`` made a sense of ``parent_id`` (appended last), or
-    its own entry again when ``parent_id`` is None."""
-    return with_parent(item.get('metadata'), parent_id,
-                       next_sense_order(tree, parent_id) if parent_id else None)
+    its own entry again, keeping its morph type, when ``parent_id`` is None."""
+    if not parent_id:
+        return _as_root(tree, item)
+    return with_parent(item.get('metadata'), parent_id, next_sense_order(tree, parent_id))
 
 
 def _renumbered(sibs: List[dict], parent_id: str) -> List[dict]:
@@ -232,7 +241,7 @@ def _renumbered(sibs: List[dict], parent_id: str) -> List[dict]:
 
 def plan_sense_drop(tree: SenseTree, item_id: str, target: Optional[dict]) -> List[dict]:
     """Where a moved item lands, as [{id, metadata}] patches:
-      {kind: 'root'}                its own entry (parent and order cleared)
+      {kind: 'root'}                its own entry (parent and order cleared, type kept)
       {kind: 'into', id}            last sense of that item
       {kind: 'before'|'after', id}  a sibling of that item, just before or after
 
@@ -249,7 +258,7 @@ def plan_sense_drop(tree: SenseTree, item_id: str, target: Optional[dict]) -> Li
     if kind == 'root':
         if not tree.parent_of.get(item_id):
             return []
-        return [{'id': item_id, 'metadata': with_parent(item.get('metadata'), None, None)}]
+        return [{'id': item_id, 'metadata': _as_root(tree, item)}]
     tid = target.get('id')
     if tid not in tree.by_id or tid in in_subtree:
         return []

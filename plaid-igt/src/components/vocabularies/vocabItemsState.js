@@ -190,6 +190,10 @@ export function reducer(state, action) {
         ...state,
         scope: { ...state.scope, offTagsetOnly: !state.scope.offTagsetOnly },
       };
+    case 'scope/clearOffTagsetOnly':
+      return state.scope.offTagsetOnly
+        ? { ...state, scope: { ...state.scope, offTagsetOnly: false } }
+        : state;
 
     // ---- dialogs: one at a time ----
     case 'dialog/open':
