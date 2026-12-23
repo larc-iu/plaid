@@ -344,7 +344,7 @@ export const Turn = ({
       item.steps?.length > 0 || item.replyRound ? (
         <WorkTrace
           steps={item.steps || []}
-          summary={item.steps?.length > 0 ? item.stepsSummary : t('No steps')}
+          summary={item.stepsSummary || t('No steps')}
           partial={item.partial}
           rounds={rounds}
           gone={roundsGone}
@@ -410,7 +410,7 @@ export const Turn = ({
         {(item.steps?.length > 0 || item.replyRound) && (
           <WorkTrace
             steps={item.steps || []}
-            summary={item.steps?.length > 0 ? item.stepsSummary : t('No steps')}
+            summary={item.stepsSummary || t('No steps')}
             partial={item.partial}
             rounds={rounds}
             gone={roundsGone}
