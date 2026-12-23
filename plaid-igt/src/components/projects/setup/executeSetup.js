@@ -153,15 +153,19 @@ async function executeProjectSetupImpl({
   const projectName = setupData.basicInfo?.projectName?.trim();
   if (isNewProject && !resumeProjectId && projectName) {
     updateProgress(10, t('Creating new project…'));
-    // Keyed by the name, as the vocabularies are: a name changed in review
-    // after a lost answer mints a fresh id rather than opening the old one.
-    const newProject = await createOnce(mintOf(`project:${nameKey(projectName)}`), (id) =>
-      client.projects.create(projectName, undefined, { id }),
-    );
+    // One id whatever the name is now, so a name changed after a lost answer
+    // does not leave the project that press made behind and make a second.
+    let madeNow = false;
+    const newProject = await createOnce(mintOf('project'), async (id) => {
+      const answer = await client.projects.create(projectName, undefined, { id });
+      madeNow = true;
+      return answer;
+    });
     currentProjectId = newProject.id;
-    // An earlier press made it: createOnce answers its id alone.
     resources.project = { name: projectName, ...newProject };
     await onProjectCreated?.(newProject.id);
+    // An earlier press made it, maybe under the name it had then.
+    if (!madeNow) await client.projects.update(currentProjectId, projectName);
   } else if (
     isNewProject &&
     existingProject &&
