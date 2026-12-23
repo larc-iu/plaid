@@ -494,7 +494,14 @@ class WebSession:
     read: bool = False
 
     def offer(self, urls) -> None:
-        self.offered.update(canonical(u) for u in urls)
+        """Add these addresses to what may be opened. One that is no address
+        (a host with full-width punctuation, a bracket that is no IPv6 one)
+        is passed over: a message that holds one is still a message."""
+        for u in urls:
+            try:
+                self.offered.add(canonical(u))
+            except ValueError:
+                continue
 
     def allowed(self, url: str) -> bool:
         return canonical(url) in self.offered

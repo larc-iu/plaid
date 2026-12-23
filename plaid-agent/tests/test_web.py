@@ -388,3 +388,12 @@ def test_a_rebound_record_is_refused_by_fetch_itself(monkeypatch):
     assert 'connected to 127.0.0.1' in str(e.value)
     assert 'inside the network' in str(e.value)
     assert not read, 'the body was read before the peer was checked'
+
+
+@pytest.mark.parametrize('said', ['https://example.com：你看过吗', 'https://example.com？', 'https://[your-server]/api'])
+def test_an_address_that_is_none_does_not_break_the_conversation(said):
+    from plaid_agent.core.web import session_for
+    s = session_for(CFG, [{'role': 'user', 'content': f'{said} and https://example.org/a'},
+                          {'role': 'user', 'content': 'next'}])
+    assert s.allowed('https://example.org/a')
+    assert s.offered == {'https://example.org/a'}
