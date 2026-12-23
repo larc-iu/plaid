@@ -848,6 +848,9 @@ def _restated_head(ws: Workspace, doc: UdDoc, word: Word, sentence: Sentence, op
         # Nothing left to keep it out of: it planned nothing to take back.
         ws.take_back([ws.ops[at]])
     elif at is not None:
+        # The stored head may close a cycle with the heads the plan gives
+        # other words, as one half of a root swap does without the other.
+        ws.refuse_cycle(op, replacing=at)
         ws.take_back([ws.ops[at]])
         ws.step_label = f'Took back the planned change to the head of {ref}'
         return f'Took back the planned change to the head of {ref} ("{word.form}"): it stays {stays}.'
