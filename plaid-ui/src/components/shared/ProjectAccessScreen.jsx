@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { UserPlus, Plus, MoreVertical } from 'lucide-react';
 import { Button } from '../ui/button';
 import {
@@ -45,10 +46,14 @@ export const ProjectAccessScreen = ({
 
   // Account administration (create, edit, deactivate, reset link) is shared
   // with plaid-igt's admin panel. An account created here joins the project.
+  const [accountsChanged, setAccountsChanged] = useState(0);
   const userAdmin = useUserAdmin({
     client,
     currentUser: user,
-    onChanged: onDataUpdate,
+    onChanged: () => {
+      setAccountsChanged((n) => n + 1);
+      return onDataUpdate();
+    },
     projectId,
     roleHints: grantRoleHints(roleOptions),
   });
@@ -85,6 +90,7 @@ export const ProjectAccessScreen = ({
         currentUser={user}
         onDataUpdate={onDataUpdate}
         roleOptions={roleOptions}
+        accountsChanged={accountsChanged}
         headerAction={
           isAdmin && (
             <Button size="sm" onClick={userAdmin.openCreate}>
