@@ -3,6 +3,7 @@ import { Button } from '@ui/components/ui/button';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { highlightGrew } from './grewSyntax.js';
 import { CodeEditor } from '@ui/components/shared/CodeEditor.jsx';
+import { caretLine } from '@ui/lib/caretLine.js';
 import { t } from '@ui/lib/i18n.js';
 
 // The query editor: a syntax-highlighted code box (CodeEditor + our tolerant
@@ -87,7 +88,7 @@ function QueryError({ error }) {
           <pre className="overflow-x-auto rounded bg-background/60 p-2 text-xs text-foreground">
             {error.sourceLine}
             {'\n'}
-            {' '.repeat(Math.max(0, (error.col || 1) - 1))}^
+            {caretLine(error.sourceLine, error.col || 1)}
           </pre>
         )}
       </div>
