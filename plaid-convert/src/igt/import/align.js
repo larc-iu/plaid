@@ -95,6 +95,8 @@ export const surfaceOf = (word) =>
 // config applies to whole tokens (domain/igtConfig.js), from its table.
 const isPunct = (c) => isPunctOrSymbol(c) && !isPictograph(c);
 
+const allPunct = (s) => [...s].every(isPunct);
+
 // The whole character that begins at, or ends at, a UTF-16 index: punctuation
 // outside the BMP (the Chakma danda) is two units, and neither is a mark.
 const charAt = (s, u) => String.fromCodePoint(s.codePointAt(u));
@@ -244,7 +246,12 @@ export function alignWords(body, begin, end, forms) {
       spans.push(null);
       return;
     }
-    const j = hit >= 0 ? hit : ri;
+    // With no match it takes the next run, past punctuation standing free of
+    // any word that the analysis left out ("– Allahes").
+    let j = hit >= 0 ? hit : ri;
+    if (hit < 0 && !allPunct(form)) {
+      while (j < ri + slack && allPunct(body.slice(runs[j].beginU16, runs[j].endU16))) j += 1;
+    }
     const run = runs[j];
     // Where this form's own characters are in that run, when they are there.
     const own = hit >= 0 ? findIn(body, run, form, run.beginU16) : null;
@@ -277,8 +284,7 @@ export function alignWords(body, begin, end, forms) {
   // letters in it went to no word at all. A run of punctuation the analysis
   // leaves out is neither, and counting words alone called that a mismatch.
   const leftOver = runs.filter(
-    (run, j) =>
-      !claimed.has(j) && [...body.slice(run.beginU16, run.endU16)].some((c) => !isPunct(c)),
+    (run, j) => !claimed.has(j) && !allPunct(body.slice(run.beginU16, run.endU16)),
   );
   if (forms.length && runs.length !== forms.length && (guessed || leftOver.length)) {
     warnings.push(

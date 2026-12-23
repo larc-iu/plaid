@@ -189,6 +189,35 @@ describe('alignWords', () => {
     expect(spans.map((s) => body.slice(s.beginU16, s.endU16))).toEqual(['Hola', 'amigo']);
   });
 
+  it('never puts a word that is not in the text on a free-standing punctuation mark', () => {
+    const forms = ['Allah-s', 'yisi-a', 'b-ukad-n'];
+    for (const body of [
+      '– Allahes yisä bukayn.',
+      '« Allahes yisä bukayn »',
+      'Allahes yisä – bukayn.',
+    ]) {
+      const { spans } = align(body, forms);
+      expect(spans.map((s) => body.slice(s.beginU16, s.endU16))).toEqual([
+        'Allahes',
+        'yisä',
+        'bukayn',
+      ]);
+    }
+  });
+
+  it('gives a mark that is itself analyzed as a word its own mark, spelled another way or not', () => {
+    const body = 'Allahes – bukayn « fin »';
+    for (const mark of ['–', '--']) {
+      const { spans } = align(body, ['Allah-s', mark, 'b-ukad-n', 'fin']);
+      expect(spans.map((s) => body.slice(s.beginU16, s.endU16))).toEqual([
+        'Allahes',
+        '–',
+        'bukayn',
+        'fin',
+      ]);
+    }
+  });
+
   it('mixes exact matches and positional fallbacks within one sentence', () => {
     // A real Tsez line: "yiła-a" and "ašuni-q" are morphophonemic and appear
     // nowhere in the text, "neła-q" and "harizi" do occur, and the third word
