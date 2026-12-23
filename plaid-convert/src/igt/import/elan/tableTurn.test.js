@@ -179,6 +179,25 @@ describe('an answer put on the settings', () => {
     expect(out.set.map((x) => x.id)).toEqual([idOf(r, 'tx'), idOf(r, 'wd'), idOf(r, 'ft')]);
   });
 
+  it('keeps a setting the files’ structure gave that it confirms, also when the tier above changes', () => {
+    const r = requestOf(new Map([['tx', { becomes: B.SENTENCES }]]));
+    const out = applyTurn(
+      { chosen: new Map([['tx', { becomes: B.SENTENCES }]]), by: new Map() },
+      {
+        say: 'Fine.',
+        asks: false,
+        set: { [idOf(r, 'ft')]: { becomes: 'on every sentence', name: 'ft' } },
+        noticed: [],
+      },
+      r,
+    );
+    // No change to say, and not marked as the assistant's.
+    expect(out.set).toEqual([]);
+    expect(out.by.has(K.ft)).toBe(false);
+    const later = withPresets(files, new Map(out.chosen).set('tx', { becomes: B.OUT }));
+    expect(later.get(K.ft)).toEqual({ becomes: B.ON_SENTENCE, field: 'ft' });
+  });
+
   it('never changes a name a person set, and counts it kept as they set it', () => {
     const chosen = new Map([[K.ft, { becomes: B.OUT }]]);
     const by = new Map([[K.ft, BY.PERSON]]);

@@ -33,12 +33,13 @@ const planLevel = (plan) => (plan.units.length === 1 ? LEVEL[plan.units[0]] : nu
  * A row for each sentence of a document that holds one of the `results` found
  * in it: the sentence as it is derived, and what the pattern matched there
  * (matchesOf). Sentences are taken until they hold MAX_DOC_HITS tokens the
- * results name. A search that asked about entries shows them (`lexicons`).
+ * results name, and `taken` is how many they do. A search that asked about
+ * entries shows them (`lexicons`).
  */
 function hitRows(doc, plan, results) {
   const matchesIn = matchesOf(plan, doc, results);
   let taken = 0;
-  return (doc.sentences || []).flatMap((sentence, sentenceIndex) => {
+  const rows = (doc.sentences || []).flatMap((sentence, sentenceIndex) => {
     const found = taken < MAX_DOC_HITS && matchesIn(sentence);
     if (!found) return [];
     taken += found.hits;
@@ -59,6 +60,7 @@ function hitRows(doc, plan, results) {
       },
     ];
   });
+  return { rows, taken };
 }
 
 // The layers a spreadsheet's rows read: the text, its sentences and words, the
@@ -102,12 +104,14 @@ async function runHits(client, project, plan, counts) {
   const groups = docs.map((doc, i) => {
     const [docId, docHits] = toLoad[i];
     const results = found.byDoc.get(docId);
+    const { rows, taken } = hitRows(doc, plan, results);
+    const tokens = new Set(results.flat()).size;
     return {
       docId,
       docName: doc.document?.name || '(untitled)',
       docHits,
-      capped: new Set(results.flat()).size > MAX_DOC_HITS || results.length < docHits,
-      rows: hitRows(doc, plan, results),
+      capped: (taken >= MAX_DOC_HITS && taken < tokens) || results.length < docHits,
+      rows,
     };
   });
   return {
@@ -126,15 +130,25 @@ const counted = ({ total, sentences, byDoc }) => ({
   totalDocs: byDoc.length,
 });
 
+/** A count refused since the server answers with a part of it alone. */
+export class TooManyToCountError extends Error {
+  constructor() {
+    super(t('Too many matches to count. Narrow the search.'));
+    this.name = 'TooManyToCountError';
+  }
+}
+
 // ---- count by --------------------------------------------------------------
 
 /** The `count by` table of a plan, most first: { mode: 'values', keys,
  * rows: [{ id, values, entries, wanted, count }], allRows, totalValues,
  * totalHits }. `values` are texts, `entries` the entry each is or null
  * (readEntryNames), and `wanted` each value as refinePattern takes it.
- * `rows` is what is shown and `allRows` every row, for the download. */
+ * `rows` is what is shown and `allRows` every row, for the download. Counts of
+ * only a part of the matches are too low, so they throw TooManyToCountError. */
 async function runValues(client, project, plan) {
-  const { keys, rows } = await countByKeys(client, plan);
+  const { keys, rows, truncated } = await countByKeys(client, plan);
+  if (truncated) throw new TooManyToCountError();
   const names = keys.some((k) => k.kind === 'entry') ? await readEntryNames(client, project) : null;
   const shown = rows.map(({ values, count }) => {
     const entries = values.map((v, i) =>

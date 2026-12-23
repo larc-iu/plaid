@@ -7,11 +7,11 @@ import { typeOver, useCompletionList, useFieldValues } from './useCompletionList
  * Completion in the pattern box: `value` is the pattern and `textarea` a ref
  * to its box. The list opens as the person types, or with `pattern.complete`,
  * and is about the place the caret had then, so it closes when the caret goes
- * anywhere else. The values of a field are asked for once while the box is on
- * screen.
+ * anywhere else. The values of a field are asked for once after each result
+ * (`since`, useFieldValues).
  */
-export function usePatternCompletion({ client, project, layerInfo, value, textarea }) {
-  const values = useFieldValues({ client, project, layerInfo });
+export function usePatternCompletion({ client, project, layerInfo, value, textarea, since }) {
+  const values = useFieldValues({ client, project, layerInfo, since });
   const { target } = values;
   // The pattern and the place the list is for, or null when it is closed.
   const [place, setPlace] = useState(null);

@@ -14,7 +14,7 @@ import {
   listFormats,
 } from '../src/convert.js';
 import { uuidv7 } from '../src/client/ids.js';
-import { IMPORTS } from '../src/importers.js';
+import { IMPORTS, readSource, reviewSource } from '../src/importers.js';
 import { english } from './english.js';
 import { answered, ALL, eaf, srt, wav } from './fixtures.js';
 import { eafXml } from './elanOutcomes.js';
@@ -42,6 +42,19 @@ const texts = (file) =>
       .filter(([p]) => !/\.wav$/i.test(p))
       .map(([p, b]) => [p, strFromU8(b)]),
   );
+
+// A CLDF dataset with one example, its Primary_Text blank.
+const noPrimaryText = () => {
+  const [file] = ALL().cldf;
+  const zip = unzipSync(file.bytes);
+  const path = Object.keys(zip).find((p) => /examples\.csv$/.test(p));
+  const [head, first] = strFromU8(zip[path]).split('\n');
+  const at = head.split(',').indexOf('Primary_Text');
+  const cells = first.match(/("([^"]|"")*"|[^,]*)(,|$)/g).map((c) => c.replace(/,$/, ''));
+  cells[at] = '';
+  zip[path] = strToU8(`${head}\n${cells.slice(0, head.split(',').length).join(',')}\n`);
+  return [{ name: file.name, bytes: zipSync(zip) }];
+};
 
 let scratch;
 beforeAll(async () => {
@@ -197,7 +210,7 @@ describe('what a conversion carries', () => {
     // Said once for both marked files: the build gives its documents'
     // losses one line for each kind (lossLines).
     expect(said.filter((w) => /still the placeholders a Plaid export gave it/.test(w))).toEqual([
-      "The file's times are all still the placeholders a Plaid export gave it, so no time alignment is imported.",
+      "Uno, Tres: The file's times are all still the placeholders a Plaid export gave it, so no time alignment is imported.",
     ]);
     const written = texts(again.files[0]);
     const marked = Object.entries(written)
@@ -218,6 +231,53 @@ describe('what a conversion carries', () => {
     expect(xml).toContain(composed);
     expect(xml).not.toContain(`pe${String.fromCodePoint(0x301)}ta`);
     expect(xml).toContain(`${String.fromCodePoint(0x10330)}ka`);
+  });
+
+  it('names the document of each warning where there are several, and none where there is one', async () => {
+    const cues = '1\n00:00:01,000 --> 00:00:04,000\nuno\n\n2\n00:00:02,500 --> 00:00:06,000\ndos\n';
+    const file = (name) => ({ name, bytes: new TextEncoder().encode(cues) });
+    const overlap = (out) => english(out.warnings).filter((w) => /overlaps/.test(w));
+    const one = await convert([file('Uno.srt')], { from: 'srt', to: 'vtt' });
+    expect(overlap(one)).toEqual([expect.stringMatching(/^Utterance 2 overlaps/)]);
+    const two = await convert([file('Uno.srt'), file('Dos.srt')], { from: 'srt', to: 'vtt' });
+    const [said, ...more] = overlap(two);
+    expect(more).toEqual([]);
+    expect(said).toMatch(/^(Uno, Dos|Dos, Uno): Utterance 2 overlaps/);
+  });
+
+  it('says which recordings of a FLEx text are over the size limit, and which none names', async () => {
+    const files = [
+      ...ALL().fwbackup.filter((f) => !/\.wav$/i.test(f.name)),
+      { name: 'stray.wav', bytes: wav('stray.wav').bytes },
+    ];
+    const source = await readSource('fwbackup', files);
+    // The text as one FLEx timed against a recording.
+    const named = 'lake.wav';
+    source.value.build.documents[0].mediaName = named;
+    source.value.media.push(new File([new Uint8Array(20_000_000)], named));
+    const review = reviewSource(source, { limits: { mediaFileBytes: 10_000_000 }, mint: uuidv7 });
+    expect(english(review.notes)).toEqual(
+      expect.arrayContaining([
+        `Over the 10 MB limit, and left out: ${named}`,
+        'No file names these recordings: stray.wav',
+      ]),
+    );
+  });
+
+  it('says a general warning of a CLDF dataset once', async () => {
+    const out = await convert(noPrimaryText(), { from: 'cldf', to: 'flextext' });
+    expect(english(out.warnings).filter((w) => /Primary_Text/.test(w))).toHaveLength(1);
+  });
+
+  it('leaves a file beside the .eaf that is no recording out, such as ELAN’s .pfsx, and says so', async () => {
+    const pfsx = { name: 'lake.pfsx', bytes: new TextEncoder().encode('<preferences/>') };
+    const out = await convert([eaf(), pfsx], {
+      from: 'eaf',
+      to: 'elan',
+      choices: answered('eaf'),
+    });
+    expect(out.files).toHaveLength(1);
+    expect(english(out.notes)).toContain('Not read: lake.pfsx');
   });
 
   it('converts a document with recordings only a browser can mix with none, and says so', async () => {

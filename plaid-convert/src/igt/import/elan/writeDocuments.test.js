@@ -458,4 +458,70 @@ describe('the recordings of a file', () => {
       ['lopez.wav', 'Lopez'],
     ]);
   });
+
+  // A file whose one sentence lies at 1 to 2 s and whose recordings are
+  // `media`, `[name, type, origin]`, and `given` the files chosen.
+  const withMedia = (media, given, opts = {}) => {
+    const descriptors = media
+      .map(
+        ([url, type, origin]) =>
+          `<MEDIA_DESCRIPTOR MEDIA_URL="${url}" MIME_TYPE="${type}"${origin ? ` TIME_ORIGIN="${origin}"` : ''}/>`,
+      )
+      .join('');
+    const files = [
+      readEaf(
+        eafXml([{ id: 'tx', anns: [['a1', 'uno', 1000, 2000]] }]).replace(
+          '<HEADER TIME_UNITS="milliseconds"/>',
+          `<HEADER TIME_UNITS="milliseconds">${descriptors}</HEADER>`,
+        ),
+        'f.eaf',
+      ),
+    ];
+    const recordings = given.map((name) => ({ name, size: 10, type: 'audio/wav' }));
+    const m = matchMediaFiles(files, recordings, { shared: true });
+    const build = buildFromOutcomes(files, new Map([['tx', { becomes: B.SENTENCES }]]), {
+      mediaByFile: m.byFile,
+      mediaTracks: m.tracks,
+      ...opts,
+    });
+    return { m, doc: build.documents[0], recordings };
+  };
+
+  it('takes a recording by its whole name before one of its name without the extension, and never for two', () => {
+    const { m, doc, recordings } = withMedia(
+      [
+        ['file:///s.mp4', 'video/mp4', 5000],
+        ['file:///s.wav', 'audio/x-wav'],
+      ],
+      ['s.wav'],
+    );
+    expect(m.tracks.get('f.eaf').map((t) => [t.name, t.file])).toEqual([
+      ['s.mp4', null],
+      ['s.wav', recordings[0]],
+    ]);
+    expect(doc.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([[1, 2]]);
+    expect(doc.metadata['Media file']).toBe('s.wav');
+    // Two audio recordings of one name and one file given: no mix of it with itself.
+    const two = withMedia(
+      [
+        ['file:///s.mp3', 'audio/mpeg'],
+        ['file:///s.wav', 'audio/x-wav'],
+      ],
+      ['s.wav'],
+    );
+    expect(two.doc.mediaTracks).toBe(null);
+    expect(two.doc.mediaFile).toBe(two.recordings[0]);
+  });
+
+  it('stores the recording’s name with its URL escapes read out, and never a path', () => {
+    const escaped = [['file:///x/Market%20talk%20%C3%A9.wav', 'audio/x-wav']];
+    const name = (media, given) => withMedia(media, given).doc.metadata['Media file'];
+    expect(name(escaped, [])).toBe('Market talk é.wav');
+    expect(name(escaped, ['Market talk é.wav'])).toBe('Market talk é.wav');
+    // A file really named with the escapes keeps them.
+    expect(name(escaped, ['Market%20talk%20%C3%A9.wav'])).toBe('Market%20talk%20%C3%A9.wav');
+    expect(name([['file:///C:\\x\\Talk.wav', 'audio/x-wav']], [])).toBe('Talk.wav');
+    // The name in the file stays where the recording was converted before it was chosen.
+    expect(name([['file:///x/s.mp4', 'video/mp4']], ['s.mp3'])).toBe('s.mp4');
+  });
 });

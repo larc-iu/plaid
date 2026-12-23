@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { narrowed, searchTarget, valueOption } from '@/search/index.js';
 import { isEnter } from '@ui/lib/chords.js';
 import { readValues } from './completionValues.js';
@@ -11,13 +11,15 @@ const bare = (e) => !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
 
 /**
  * The values of the project's fields, each field asked for once while the
- * caller is on screen: `read` holds, by the field as JSON, { options } or
+ * caller is on screen, and again after each new result (`since`), which may come
+ * after an edit. The values read before stand until then. `read` holds, by the field as JSON, { options } or
  * { failed } and nothing while it is being read, and `ask(field)` asks.
  */
-export function useFieldValues({ client, project, layerInfo }) {
+export function useFieldValues({ client, project, layerInfo, since = null }) {
   const target = useMemo(() => searchTarget(project, layerInfo), [project, layerInfo]);
   const [read, setRead] = useState(() => new Map());
   const asked = useRef(new Set());
+  useEffect(() => asked.current.clear(), [since]);
   const ask = useCallback(
     (wanted) => {
       if (asked.current.has(wanted)) return;
@@ -42,14 +44,20 @@ export function useFieldValues({ client, project, layerInfo }) {
  * The list of a completion ({ typed, options | values, resting }, or null when
  * it is closed), its values out of `values` (useFieldValues), and its keys:
  * the arrows, Enter or Tab for the row they are on, and Escape. A resting
- * completion has no row chosen until an arrow chooses one.
+ * completion has no row chosen until an arrow chooses one, and one with `oneLine`
+ * lists no value with a line break.
  */
 export function useCompletionList({ completion, values, onAccept, onClose }) {
   const listId = useId();
   const [active, setActive] = useState(0);
   const wanted = completion?.values ? JSON.stringify(completion.values) : null;
   const answer = wanted ? values.read.get(wanted) : null;
-  const options = completion?.options ?? answer?.options;
+  const all = completion?.options ?? answer?.options;
+  const oneLine = Boolean(completion?.oneLine);
+  const options = useMemo(
+    () => (oneLine ? all?.filter((o) => !/[\r\n]/.test(o.text)) : all),
+    [all, oneLine],
+  );
   const { shown, more } = useMemo(
     () => (completion && options ? narrowed(completion, options, SHOWN_MAX) : NONE),
     [completion, options],

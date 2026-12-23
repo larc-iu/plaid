@@ -3,7 +3,13 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import FOLDS from './javaCaseFolds.js';
-import { decomposePattern, namesMark, translatePattern, SERVER_PATTERN_MAX } from './javaRegex.js';
+import {
+  decomposePattern,
+  namesMark,
+  regexTester,
+  translatePattern,
+  SERVER_PATTERN_MAX,
+} from './javaRegex.js';
 
 // Java's Unicode \w (UNICODE_CHARACTER_CLASS), as the server reads it.
 const W = '[\\x{200c}\\x{200d}\\p{IsAlphabetic}\\p{M}\\p{Nd}\\p{Pc}]';
@@ -538,5 +544,29 @@ describe('namesMark', () => {
       const { server } = translatePattern(p);
       expect([p, namesMark(server)]).toEqual([p, !['\\w', '\\b', 'a.', '\\H', '\\S'].includes(p)]);
     }
+  });
+});
+
+// The cases of core's canonical-finder.
+describe('regexTester', () => {
+  const composed = 'ká'.normalize('NFC');
+  const apart = composed.normalize('NFD');
+  const mark = String.fromCodePoint(0x301);
+  it.each([
+    [composed, [composed, apart], ['ka']],
+    [apart, [composed, apart], ['ka']],
+    [mark, [composed, apart], ['ka']],
+    ['\\x{301}', [composed, apart], ['ka']],
+    ['\\p{M}', [composed, apart], ['ka']],
+    ['ka$', ['ka'], [composed, apart]],
+    // Text as stored keeps the matches it gives.
+    ['a', [apart, 'ka'], [composed]],
+  ])('%s', (pattern, found, not) => {
+    const test = regexTester(pattern);
+    expect([found.map(test), not.map(test)]).toEqual([found.map(() => true), not.map(() => false)]);
+  });
+  it('takes the options of translatePattern, and gives null for what it refuses', () => {
+    expect(regexTester('KA', { caseInsensitive: true })('ka')).toBe(true);
+    expect(regexTester('ka(')).toBeNull();
   });
 });

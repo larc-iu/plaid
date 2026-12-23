@@ -310,6 +310,53 @@ describe('the previews read what they need', () => {
     expect(client.reads.map((r) => r.layers)).toEqual([substrate, substrate]);
   });
 
+  it('a respell joins a clitic with "=" when its entry gives it the type', async () => {
+    const client = readClient();
+    const raw = buildRawDoc({
+      body: 'kani',
+      words: [{ id: 'w-1', begin: 0, end: 4 }],
+      morphemes: [
+        { id: 'm-1', text: 'text-1', begin: 0, end: 4, precedence: 1, metadata: { form: 'ka' } },
+        { id: 'm-2', text: 'text-1', begin: 0, end: 4, precedence: 2, metadata: { form: 'ni' } },
+      ],
+    });
+    const entry = { id: 'k2', form: 'ni', metadata: { morphType: 'enclitic' } };
+    raw.textLayers[0].tokenLayers[2].vocabs = [
+      { id: 'v-clitic', vocabLinks: [{ id: 'l1', tokens: ['m-2'], vocabItem: entry }] },
+    ];
+    client.query = async () => ({ results: [['d1', 1]] });
+    client.documents.get = async (id) => ({ ...structuredClone(raw), id });
+    client.vocabLayers.get = async () => ({ id: 'v-clitic', name: 'Lexicon', items: [entry] });
+    const p = { ...project(), vocabs: [{ id: 'v-clitic' }] };
+    const { rows, replan } = await planRespell(client, p, getIgtLayerInfo(p), {
+      find: 'a',
+      matchType: 'contains',
+      apply: buildReplacer('a', 'contains', 'e').apply,
+    });
+    const joiners = (list) => list[0].chain.map((c) => c.joiner);
+    expect(joiners(rows)).toEqual(['', '=']);
+    expect(joiners((await replan('d1')).rows)).toEqual(['', '=']);
+  });
+
+  // Planned without a vocabulary, a re-analysis would take the old links away
+  // and write none, and a respell would leave its entries out unsaid.
+  it('a preview that cannot read a vocabulary fails, and plans nothing', async () => {
+    const client = readClient();
+    client.vocabLayers.get = async () => {
+      throw Object.assign(new Error('HTTP 502'), { status: 502 });
+    };
+    const p = { ...project(), vocabs: [{ id: 'v-unread' }] };
+    const said = '1 vocabulary could not be read. Preview again.';
+    await expect(planReanalyze(client, p, getIgtLayerInfo(p), 'ka')).rejects.toThrow(said);
+    await expect(
+      planRespell(client, p, getIgtLayerInfo(p), {
+        find: 'ka',
+        matchType: 'exact',
+        apply: replace.apply,
+      }),
+    ).rejects.toThrow(said);
+  });
+
   // A project the pattern language reads, and the documents it matches in.
   const patternClient = (results) => {
     const client = readClient();

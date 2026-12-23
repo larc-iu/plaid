@@ -3,6 +3,7 @@ import { isReviewed, writerPolicy } from '@larc-iu/plaid-client';
 import { useAuth } from '@/contexts/AuthContext';
 import { notifyError, notifyWarning, humanizeError } from '@/utils/feedback';
 import { isUnknownOutcome } from '@ui/lib/errors.js';
+import { holdRun } from '@ui/hooks/useSavingGuard.js';
 import { msg, t } from '@ui/lib/i18n.js';
 import { readTagsetName, resolveTagset } from '@/domain/tagsets';
 
@@ -140,6 +141,8 @@ export const useRun = (inputs) => {
   const run = async (label, fn, { reset = false } = {}) => {
     if (busy) return null;
     const applying = label === 'Apply';
+    // Leaving asks first while an apply is on, and an update of Plaid waits.
+    const release = applying ? holdRun() : null;
     setRunning(label);
     setStartedAt(Date.now());
     setProgress(applying ? t('Applying…') : t('Searching…'));
@@ -165,6 +168,7 @@ export const useRun = (inputs) => {
       notifyError(humanizeError(err), applying ? t('Failed to apply') : t('Failed to preview'));
       return null;
     } finally {
+      release?.();
       setRunning(null);
       setProgress('');
       setStartedAt(null);

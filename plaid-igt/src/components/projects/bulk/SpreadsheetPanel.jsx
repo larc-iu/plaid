@@ -20,6 +20,9 @@ import { notifyStopped, skippedNote, tagsetForTarget, useRun, useWriter } from '
 import { ApplyBar, ChangeGrid, MatchGroups, Progress, SelectionSummary } from './parts.jsx';
 import { usePreviewFocus } from './usePreviewFocus.js';
 
+// A row a stopped Apply has not already sent or skipped.
+const notApplied = (x) => !x.applied;
+
 // Update from a spreadsheet: a hits file downloaded from Search, read back.
 // Every column starts as Leave out, and only the columns mapped to a field
 // write. The rows are found by their ids, a blank cell changes nothing, and a
@@ -177,7 +180,7 @@ export const SpreadsheetPanel = ({ project, projectId, client, layerInfo }) => {
   };
 
   const plan = r.plan;
-  const selectedRows = plan ? plan.rows.filter((x) => r.selected.has(x.id) && !x.applied) : [];
+  const selectedRows = plan ? plan.rows.filter((x) => r.selected.has(x.id) && notApplied(x)) : [];
   const selectedDocs = new Set(selectedRows.map((x) => x.docId)).size;
 
   const doApply = async () => {
@@ -330,7 +333,12 @@ export const SpreadsheetPanel = ({ project, projectId, client, layerInfo }) => {
               { n: selectedRows.length, docs: selectedDocs },
             )}.`}
           >
-            <SelectionSummary rows={plan.rows} selected={r.selected} setSelected={r.setSelected} />
+            <SelectionSummary
+              rows={plan.rows}
+              selected={r.selected}
+              setSelected={r.setSelected}
+              selectable={notApplied}
+            />
           </ApplyBar>
           <SkipList skips={plan.skips} />
           {plan.blanks > 0 && (
@@ -349,6 +357,7 @@ export const SpreadsheetPanel = ({ project, projectId, client, layerInfo }) => {
             selected={r.selected}
             toggle={r.toggle}
             toggleMany={r.toggleMany}
+            selectable={notApplied}
             renderRow={(row) => <SheetChange row={row} />}
           />
         </>

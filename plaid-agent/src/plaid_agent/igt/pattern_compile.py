@@ -19,6 +19,7 @@ from typing import Any, Callable, Dict, List, Optional
 from plaid_client.workflows.igt.glossing import ZERO_MORPH
 from plaid_client.workflows.igt.punctuation_classes import LETTER_SYMBOLS
 
+from ..core.java_regex import nfc, nfd
 from .pattern_syntax import (BUILT_IN_FIELDS, PROV_KEY, check_entries, code, each_of, error_at, field_name,
                              is_choice, list_of, parse, units_of, value_spec)
 
@@ -53,7 +54,10 @@ def word_value_spec(cfg: Optional[Dict[str, Any]]) -> Optional[Dict[str, str]]:
         symbols = ''.join(f'{cp(chr(a))}-{cp(chr(b))}' for a, b in LETTER_SYMBOLS)
         return {'regex': '[^\\p{P}\\p{S}]|[\\p{IsExtended_Pictographic}' + symbols + ''.join(map(cp, letters)) + ']'}
     if kind == 'blacklist' and cfg.get('blacklist'):
-        listed = '|'.join(''.join(map(cp, w)) for w in cfg['blacklist'])
+        # Each in NFC and in NFD: a pattern that names a mark is also matched
+        # against the text in NFD, where a composed letter in it finds nothing.
+        spelled = [s for w in cfg['blacklist'] for s in dict.fromkeys((nfc(w), nfd(w)))]
+        listed = '|'.join(''.join(map(cp, w)) for w in spelled)
         return {'regex': f'^(?!(?:{listed})\\z)'}
     return None
 
