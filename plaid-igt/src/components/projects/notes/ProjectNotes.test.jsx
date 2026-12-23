@@ -244,6 +244,24 @@ describe('the Grammar notes tab', () => {
     expect(view.container.querySelectorAll('[data-example]')).toHaveLength(2);
   });
 
+  it('stays up when a search is deleted that no longer found an example pinned from it', async () => {
+    const value = note();
+    value.claims[0].examples = [{ doc: 'd1', sentence: 'd1-s1', search: 's1' }];
+    const view = await mount(value);
+    await view.settle();
+    expect(view.text()).toContain('No longer found by q1');
+    await view.step(() =>
+      view.container.querySelector('[data-search="q1"] button[aria-label="Delete"]').click(),
+    );
+    const confirm = [...document.querySelectorAll('[role="alertdialog"] button')].at(-1);
+    expect(confirm.textContent).toBe('Delete');
+    await view.step(() => confirm.click());
+    await view.settle();
+    expect(view.container.querySelector('[data-search="q1"]')).toBeNull();
+    expect(view.container.querySelectorAll('[data-example]')).toHaveLength(1);
+    expect(view.text()).not.toContain('No longer found');
+  });
+
   it('puts the count in place of a handle in an argument, and marks one with no search', async () => {
     const value = note();
     value.claims[0].argument = 'Of {q2} verbs, {q1}, not {q9}.';
