@@ -12,14 +12,13 @@ import { governedFields, tagsetEnforces, validateValue } from './tagsets.js';
 /**
  * [value, count] rows for one document-metadata field, project-wide.
  *
- * `field` is interpolated into a dot-path, and the query parser splits field
- * references on ".", so a name containing one would silently group by nothing.
- * DocumentMetadataManager rejects periods in field names for this reason.
+ * `field` goes into a dot-path, and the query parser splits field references
+ * on ".", so a period in the name (an imported field may hold one) is escaped.
  */
 export const metadataFreqQuery = (projectId, field) => ({
   scope: { projectIds: [projectId] },
   where: [['document', '?d', { metadata: { [field]: { regex: '.' } } }]],
-  return: { group: [`?d.metadata.${field}`], aggregates: [['count']] },
+  return: { group: [`?d.metadata.${field.replaceAll('.', '\\.')}`], aggregates: [['count']] },
 });
 
 const metadataFields = (config) =>
