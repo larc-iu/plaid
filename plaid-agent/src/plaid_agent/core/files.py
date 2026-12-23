@@ -520,9 +520,8 @@ class FileKeeper:
         a = Attachment(ref, lambda fid, n: None)
         a._text = text
         files.add(a)
-        # The name the model is told, which `Attachments.of` gives it again
-        # from the same order when the conversation is next read.
-        self.refs.append({**ref, 'name': name})
+        # Under the name the model is told, which is also the download's.
+        self.refs.append({**ref, 'name': a.name})
         return a
 
     def _store_parts(self, client, base: str, text: str, budget: int) -> Tuple[List[str], List[str]]:

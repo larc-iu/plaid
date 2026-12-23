@@ -241,6 +241,8 @@ def test_saving_again_under_the_name_it_was_given_replaces_the_file():
     w = _ws(('words.csv', 'a,b\n1,2\n'))
     save = save_api(w)['save_file']
     assert '"words (2).csv"' in save('words.csv', 'a,b\n3,4\n')
+    # The download's name is the one the reply gives.
+    assert [r['name'] for r in w.keeper.refs] == ['words (2).csv']
     save('words (2).csv', 'a,b\n5,6\n')
     assert [r['name'] for r in w.keeper.refs] == ['words (2).csv']
     assert sorted(a.name for a in w.files) == ['words (2).csv', 'words.csv']
