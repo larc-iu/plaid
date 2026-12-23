@@ -15,6 +15,7 @@ const { CLIENT, authService } = vi.hoisted(() => {
       redeemInvite: vi.fn(),
       logout: vi.fn(),
       refreshAccount: vi.fn(async () => null),
+      staysThoughLost: vi.fn(() => false),
     },
   };
 });
@@ -151,6 +152,19 @@ describe('AuthProvider', () => {
     expect(authService.refreshAccount).toHaveBeenCalledWith('bea@example.com');
     expect(seen.user.isAdmin).toBe(false);
     expect(localStorage.getItem('isAdmin')).toBe('false');
+  });
+
+  // A document read again with the sign-in lost signed out over typed text.
+  it('stays signed in on screen for a refused read while the page holds unsent text', async () => {
+    authService.getCurrentUser.mockReturnValue({ id: 'bea@example.com', displayName: 'Bea' });
+    authService.staysThoughLost.mockReturnValue(true);
+    const { step } = await mount();
+    await step(() => seen.logout('expired'));
+    expect(authService.logout).not.toHaveBeenCalled();
+    expect(seen.user.displayName).toBe('Bea');
+    await step(() => seen.logout());
+    expect(authService.logout).toHaveBeenCalledTimes(1);
+    authService.staysThoughLost.mockReturnValue(false);
   });
 
   // core-users-services-r4#3

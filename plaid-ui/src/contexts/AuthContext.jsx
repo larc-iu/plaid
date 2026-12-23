@@ -72,7 +72,10 @@ export const AuthProvider = ({ children }) => {
   };
 
   // `reason` ('expired', 'password-changed') lets the login page say why it is showing.
+  // A screen whose read was refused asks with 'expired', and the page still
+  // stays while it holds something unsent (services/auth.js).
   const logout = (reason = null) => {
+    if (reason === 'expired' && authService.staysThoughLost()) return;
     authService.logout(reason);
     setUser(null);
   };

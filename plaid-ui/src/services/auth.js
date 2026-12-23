@@ -2,7 +2,7 @@ import PlaidClient from '@larc-iu/plaid-client';
 import { toast } from 'sonner';
 import { notifySuccess, notifyWithAction } from '../lib/notify.js';
 import { hasUnsavedDraft } from '../hooks/useUnsavedDraft.js';
-import { anyDocumentSaving } from '../hooks/useSavingGuard.js';
+import { anyDocumentSaving, anyWriteInFlight } from '../hooks/useSavingGuard.js';
 import { signedInAgain } from '../lib/signInAgain.js';
 import { markSigningOut, rememberReturnTo, takeReturnTo } from '../lib/returnTo.js';
 import { t } from '../lib/i18n.js';
@@ -50,8 +50,8 @@ const SIGN_OUT_WAIT_MS = 2000;
 /**
  * Run `fn` when this tab signs out, before the page reloads. It may return a
  * promise, which is waited on for a short while. It also runs, with
- * `{ elsewhere: true }`, when another tab of the browser signs out, and that
- * page stays. Returns a function that takes the hook back.
+ * `{ elsewhere: true }`, when another tab of the browser signs out or signs
+ * someone else in. Returns a function that takes the hook back.
  */
 export const onSignOut = (fn) => {
   signOutHooks.add(fn);
@@ -108,6 +108,10 @@ function getUserIdFromToken(token) {
 // refused, a draft typed, or a document still sending, the page stays: a
 // notice offers sign-in in a new tab, and when that tab signs the same user
 // in, every client this tab made takes the new token and carries on.
+//
+// A sign-out in another tab, or someone else signing in there, ends this
+// tab's sign-in too (`endedElsewhere`): whoever sits down next must find no
+// tab that still reads and writes as the last person.
 
 // The token this tab signed in with. localStorage holds whatever tab signed
 // in last, which need not be this tab's user.
@@ -133,21 +137,28 @@ const liveClients = () => {
 // { user, toastId } while this tab's sign-in is lost, else null.
 let signInLost = null;
 
+// Whether leaving this page now would lose something not sent.
+const unsentHere = () => !!hasUnsavedDraft() || anyDocumentSaving() || anyWriteInFlight();
+
+// The person this tab is signed in as, or was when its sign-in was lost.
+const thisUser = () => {
+  if (signInLost) return signInLost.user;
+  return client?.token ? getUserIdFromToken(client.token) : null;
+};
+
+// The person the browser's stored sign-in is for, which any tab may have made.
+const storedUser = () => {
+  const token = localStorage.getItem('token');
+  return token ? getUserIdFromToken(token) : null;
+};
+
 const signInUrl = () =>
   `${window.location.origin}${window.location.pathname}${window.location.search}#${signInRoute().replace(/^#/, '')}`;
 
-const onAuthError = (error) => {
-  if (signInLost) return;
-  const unsent =
-    (error?.method && error.method !== 'GET') || !!hasUnsavedDraft() || anyDocumentSaving();
-  if (!unsent) {
-    // Another tab has signed in since, as someone else (`adoptToken` took it
-    // otherwise). That sign-in is the browser's: this page comes up on it.
-    const stored = localStorage.getItem('token');
-    if (stored && stored !== sessionToken()) window.location.reload();
-    else authService.logout('expired');
-    return;
-  }
+// The page stays for what is unsent on it, and says how to go on.
+// `user` is this tab's, from its own client: localStorage is shared by every
+// tab of the origin, and another may have signed someone else in already.
+const loseSignIn = (user) => {
   const toastId = notifyWithAction(t('Your sign-in is no longer valid.'), t('Signed out'), {
     kind: 'error',
     duration: Infinity,
@@ -158,36 +169,82 @@ const onAuthError = (error) => {
       window.open(signInUrl(), '_blank', 'noopener');
     },
   });
-  // This tab's user, from its own client: localStorage is shared by every tab
-  // of the origin, and another tab may have signed someone else in already.
-  signInLost = { user: getUserIdFromToken(sessionToken() || ''), toastId };
+  signInLost = { user, toastId };
+};
+
+const onAuthError = (error) => {
+  if (signInLost) return;
+  const unsent = (error?.method && error.method !== 'GET') || unsentHere();
+  if (!unsent) {
+    // Another tab has signed in since, as someone else (`adoptToken` took it
+    // otherwise). That sign-in is the browser's: this page comes up on it.
+    const stored = localStorage.getItem('token');
+    if (stored && stored !== sessionToken()) window.location.reload();
+    else authService.logout('expired');
+    return;
+  }
+  loseSignIn(thisUser());
 };
 
 // Another tab signing the same user in hands this one its token. With no
 // sign-in lost here it is taken quietly: a password changed there has ended
 // this tab's token, and its next read would sign the browser out.
 const adoptToken = (token) => {
-  const mine = signInLost ? signInLost.user : client && getUserIdFromToken(client.token);
-  if (!mine || !token || getUserIdFromToken(token) !== mine) return;
   for (const c of liveClients()) {
     c.token = token;
     c._authErrorFired = false;
   }
   if (!signInLost) return;
-  toast.dismiss(signInLost.toastId);
+  const { toastId } = signInLost;
   signInLost = null;
+  if (!toastId) return;
+  toast.dismiss(toastId);
   signedInAgain();
   notifySuccess(t('Signed in'));
 };
+
+// The browser is signed out, or signed in as someone else, by another tab.
+// No client of this tab may send as its old user again. The page goes too,
+// to the sign-in page or up as whoever is signed in now, except where
+// something on it is unsent: then it stays with the notice, and only the same
+// person signing in again lets it send.
+const endedElsewhere = () => {
+  const user = thisUser();
+  const hooks = runSignOutHooks({ elsewhere: true });
+  for (const c of liveClients()) c.token = null;
+  if (signInLost) return;
+  if (unsentHere()) {
+    loseSignIn(user);
+    return;
+  }
+  // Lost with no notice, for a read refused while the page goes.
+  signInLost = { user, toastId: null };
+  hooks.then(() => {
+    if (!signInLost) return;
+    // As after a Sign out here: the next person does not land on this page.
+    // An invite needs no sign-in, so it stays open.
+    if (!localStorage.getItem('token') && !window.location.hash.startsWith('#/invite/')) {
+      markSigningOut();
+      window.location.hash = signInRoute();
+    }
+    window.location.reload();
+  });
+};
+
+// Compares this tab's sign-in with the browser's.
+const checkStoredSignIn = () => {
+  const user = thisUser();
+  if (!user) return;
+  if (storedUser() === user) adoptToken(localStorage.getItem('token'));
+  else endedElsewhere();
+};
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
-    if (e.key === 'token' && e.newValue) adoptToken(e.newValue);
-    // Another tab signed out (`logout` takes the token away): what this tab
-    // keeps for the login goes too, or it would write it back to a browser
-    // store the other tab has just emptied. The page itself stays.
-    else if ((e.key === 'token' || e.key === null) && !localStorage.getItem('token')) {
-      runSignOutHooks({ elsewhere: true });
-    }
+    if (e.key === 'token' || e.key === null) checkStoredSignIn();
+  });
+  // A page the browser kept whole for Back heard nothing meanwhile.
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) checkStoredSignIn();
   });
 }
 
@@ -290,11 +347,25 @@ export const authService = {
     return { ...session, projectId };
   },
 
+  // Whether a read refused now is not a reason to sign out: the notice is up
+  // and something here is unsent, or the page is leaving already.
+  staysThoughLost: () => !!signInLost && (!signInLost.toastId || unsentHere()),
+
   logout(reason = null) {
     // Named before anything is cleared, so a missing route is loud.
     const route = signInRoute();
     markSigningOut();
+    // Someone else has signed in from another tab since. Theirs is the
+    // browser's sign-in now, and stays.
+    const mine = thisUser();
+    const stored = storedUser();
+    const keepStored = !!mine && !!stored && stored !== mine;
     client = null;
+    signInLost = null;
+    if (keepStored) {
+      window.location.reload();
+      return;
+    }
     // Tell the login page why it is being shown (read once, then cleared).
     try {
       if (reason) sessionStorage.setItem('plaid:logout-reason', reason);
