@@ -72,6 +72,19 @@ describe('useVadProposals persistence', () => {
     await r.unmount();
   });
 
+  it("a service's times are proposed to the millisecond, as they are kept", async () => {
+    let api;
+    const r = await renderComponent(<Probe onReady={(v) => (api = v)} />);
+    await r.step(() =>
+      api.acceptServiceRegions([
+        { timeBegin: 0.42049, timeEnd: 3.10002 },
+        { timeBegin: 5.0001, timeEnd: 5.0003 },
+      ]),
+    );
+    expect(api.proposals).toEqual([{ id: 'vad-0.420-3.100', timeBegin: 0.42, timeEnd: 3.1 }]);
+    await r.unmount();
+  });
+
   it('ignores cuts measured from a different recording', async () => {
     const other = await renderComponent(<Probe saved={{ ...kept(REGIONS), media: 'print:x' }} />);
     expect(shown(other)).toBe('');

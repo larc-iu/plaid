@@ -4,7 +4,13 @@ import { TASKS, serviceSource } from '@larc-iu/plaid-client';
 import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { transcribeNotice } from './transcribeNotice.js';
 import { regionsFor, regionsOf } from './transcribeRegions.js';
-import { offersSegments, offersSpeakers, offersTranscript } from './speechSteps.js';
+import {
+  needsSegments,
+  offersSegments,
+  offersSpeakers,
+  offersTranscript,
+  takesSegments,
+} from './speechSteps.js';
 import { useDocumentModel } from '@ui/domain/useDocumentModel.js';
 import {
   notifySuccess,
@@ -30,11 +36,12 @@ import {
   proposalId,
   proposalSplitProblem,
   splitRegion,
-  toMs,
   transcriptOrder,
   withRegion,
   withoutRegion,
 } from './proposalReshape.js';
+import { mayOverlap, toMs } from '../../../domain/alignmentTimes.js';
+import { segmentTimeIndex } from './segmentTimeIndex.js';
 import { useVadProposals, VAD_METADATA_KEY } from './useVadProposals.js';
 import {
   playsRange,
@@ -187,6 +194,15 @@ const playingOf = (range) => ({
   end: range.end,
   ...(range.id != null ? { id: range.id } : {}),
 });
+
+// A row's stretch, `range` with an id, at the times the row has now.
+const liveRange = (range, tokens, proposals) => {
+  if (range?.id == null) return range;
+  const row =
+    resolveSelection({ ...range, kind: 'segment' }, tokens) ??
+    resolveSelection({ ...range, kind: 'proposal' }, tokens, proposals);
+  return row ? { ...range, start: row.start, end: row.end } : range;
+};
 
 // A Transcribe request let go because it was stopped before the server took it.
 const LET_GO = Symbol('let go');
@@ -576,6 +592,22 @@ export const useMediaOperations = () => {
     return waiting;
   }, [wantWhole]);
 
+  // The URL the element has loaded, null from the moment another is on its way
+  // to it (see `mediaReady`).
+  const loadedUrlRef = useRef(null);
+  // The version of the recording that URL is of, which a place in it is kept
+  // with (timelineView.js). The document may name another by then, one put in
+  // its place while this one is still in the element.
+  const loadedVersionRef = useRef(null);
+  // The URL the element is given (`srcUrl` below, set at each render).
+  const srcUrlRef = useRef(null);
+  // The element, only once it has its file.
+  const playableElement = useCallback(() => {
+    const el = mediaElementRef.current;
+    const url = srcUrlRef.current;
+    return el && url && loadedUrlRef.current === url ? el : null;
+  }, []);
+
   // Ask for a new link and carry on from where playback was. `force` is the
   // person asking (Try again), which is always honoured.
   const renewLink = useCallback(
@@ -587,9 +619,10 @@ export const useMediaOperations = () => {
         return false;
       }
       if (!force) relink.renewedAt = now;
-      const el = mediaElementRef.current;
-      relink.resume =
-        el && mediaUrlRef.current ? { time: el.currentTime, playing: !el.paused } : null;
+      // Read off an element that has its file. One whose last link never
+      // loaded is at 0, and the place kept for that link stands.
+      const el = playableElement();
+      if (el) relink.resume = { time: el.currentTime, playing: !el.paused };
       const key = relink.key;
       setMediaLoadError(null);
       client.documents
@@ -614,7 +647,7 @@ export const useMediaOperations = () => {
         });
       return true;
     },
-    [client, documentId],
+    [client, documentId, playableElement],
   );
 
   // The element could not read its link. A link stops working when it
@@ -667,9 +700,6 @@ export const useMediaOperations = () => {
   // effect below lets the URL go, would otherwise still hand the element the
   // old one.
   const [file, setFile] = useState(null); // { blob, url }
-  // The URL the element has loaded, null from the moment another is on its way
-  // to it (see `mediaReady`).
-  const loadedUrlRef = useRef(null);
   useEffect(() => {
     const blob = media.blob;
     if (!blob || blob.size > PLAY_FROM_FILE_LIMIT) return undefined;
@@ -820,21 +850,6 @@ export const useMediaOperations = () => {
   };
   const toggleChannelMute = useCallback((i) => setChannelMix((m) => toggledIn(m, 'muted', i)), []);
   const toggleChannelSolo = useCallback((i) => setChannelMix((m) => toggledIn(m, 'solo', i)), []);
-  // The speaker on a channel, written to the document and shown at once.
-  const setChannelSpeaker = useCallback(
-    (i, name) => {
-      const next = withChannelSpeaker(
-        channelSpeakersRef.current,
-        i,
-        name,
-        channelCountRef.current ?? 0,
-      );
-      doc.setMetadataKeys({ [CHANNEL_SPEAKERS_KEY]: next }).catch((err) => {
-        console.error('Could not save the channel speaker:', err);
-      });
-    },
-    [doc],
-  );
   // The channels are not speakers after all: the recording then plays and
   // shows as any other. It asks first, as nothing puts the speakers back.
   const removeChannelSpeakers = useCallback(async () => {
@@ -871,13 +886,13 @@ export const useMediaOperations = () => {
   // plays `srcUrl`, the link or the file once it is here.
   const mediaUrlRef = useRef(media.url);
   mediaUrlRef.current = media.url;
-  const srcUrlRef = useRef(srcUrl);
   srcUrlRef.current = srcUrl;
   const fileUrlRef = useRef(fileUrl);
   fileUrlRef.current = fileUrl;
   const handleMediaLoaded = useCallback(
     (url) => {
       loadedUrlRef.current = url;
+      loadedVersionRef.current = mediaVersionOf(relinkRef.current.key);
       setLoadedUrl(url);
       setMediaLoadError(null);
       elementDone();
@@ -893,7 +908,7 @@ export const useMediaOperations = () => {
         return;
       }
       // A recording opened again goes on from where this browser left it.
-      const kept = readPlaybackPosition(doc.id);
+      const kept = readPlaybackPosition(doc.id, loadedVersionRef.current);
       if (el && kept > 0 && !(el.currentTime > 0) && kept < el.duration) {
         el.currentTime = kept;
         setCurrentTime(kept);
@@ -901,12 +916,6 @@ export const useMediaOperations = () => {
     },
     [elementDone, doc, setCurrentTime],
   );
-  // The element, only once it has its file.
-  const playableElement = useCallback(() => {
-    const el = mediaElementRef.current;
-    const url = srcUrlRef.current;
-    return el && url && loadedUrlRef.current === url ? el : null;
-  }, []);
   // What a play or a pause asked for while the element takes another source of
   // this recording (the whole file in place of the link, or a renewed link) is
   // kept in, `{ time, playing }`, and done from once that has loaded
@@ -950,6 +959,39 @@ export const useMediaOperations = () => {
     saved: doc.storedMetadata[VAD_METADATA_KEY] ?? null,
     onPersist: canWrite ? persistCuts : null,
   });
+  // The speaker on a channel, written to the document and shown at once. The
+  // channel's proposals in its name, or in none, are the new one's: typed
+  // into, they would bring the old name back. One a segment hides stays as it
+  // is: in another name than the segment's it would come back over it.
+  const { reshape: reshapeProposals } = vad;
+  const setChannelSpeaker = useCallback(
+    (i, name) => {
+      const was = channelSpeakersRef.current?.[i] ?? '';
+      const next = withChannelSpeaker(
+        channelSpeakersRef.current,
+        i,
+        name,
+        channelCountRef.current ?? 0,
+      );
+      doc.setMetadataKeys({ [CHANNEL_SPEAKERS_KEY]: next }).catch((err) => {
+        console.error('Could not save the channel speaker:', err);
+      });
+      const speaker = next[i] || undefined;
+      const segments = segmentTimeIndex(doc.alignmentTokens);
+      const hidden = (r) =>
+        segments.some(
+          r.timeBegin,
+          r.timeEnd,
+          (tok) => !mayOverlap({ metadata: { speaker: r.speaker ?? '' } }, tok),
+        );
+      const theirs = (r) =>
+        r.channel === i && (!r.speaker || r.speaker === was) && r.speaker !== speaker && !hidden(r);
+      reshapeProposals((regions) =>
+        regions.some(theirs) ? regions.map((r) => (theirs(r) ? { ...r, speaker } : r)) : regions,
+      );
+    },
+    [doc, reshapeProposals],
+  );
   // Proposals kept on the document are shown at once, and dropped if the
   // recording's print, when it lands, says they are another recording's.
   // Proposals to keep (a service's, a split's other half) are kept once the
@@ -1057,7 +1099,9 @@ export const useMediaOperations = () => {
   const docIdRef = useRef(doc.id);
   docIdRef.current = doc.id;
   const playingSelectionRef = useRef(playingSelection);
-  playingSelectionRef.current = playingSelection;
+  // A row's stretch at the row's times now: an edge moved while it plays is
+  // where it ends or loops back to. Gone, the times it was played at.
+  playingSelectionRef.current = liveRange(playingSelection, alignmentTokens, vad.proposals);
   // The last stretch played to its end, and where: `{ at, range }` (playFrom.js).
   const endedRef = useRef(null);
   const loopSegmentRef = useRef(loopSegment);
@@ -1071,10 +1115,13 @@ export const useMediaOperations = () => {
     const el = mediaElement;
     if (!el) return undefined;
     // Where playback rests, after a seek or a pause, is kept for the next
-    // time the document opens (timelineView.js).
+    // time the document opens (timelineView.js), the start too. An element
+    // with no file yet is at 0 and rests nowhere.
     const sync = () => {
       setCurrentTime(el.currentTime);
-      if (el.paused && el.currentTime > 0) writePlaybackPosition(docIdRef.current, el.currentTime);
+      if (el.paused && playableElement() === el) {
+        writePlaybackPosition(docIdRef.current, loadedVersionRef.current, el.currentTime);
+      }
     };
     el.addEventListener('seeked', sync);
     if (!isPlaying) {
@@ -1106,7 +1153,7 @@ export const useMediaOperations = () => {
       cancelAnimationFrame(frame);
       el.removeEventListener('seeked', sync);
     };
-  }, [mediaElement, isPlaying, clock, setCurrentTime]);
+  }, [mediaElement, isPlaying, clock, setCurrentTime, playableElement]);
 
   // Where playback is while it plays is kept too: every POSITION_KEEP_EVERY
   // seconds of the recording, and
@@ -1122,7 +1169,7 @@ export const useMediaOperations = () => {
     const keep = () => {
       if (loadedUrlRef.current && el.currentTime > 0) {
         keptAt = el.currentTime;
-        writePlaybackPosition(mediaDocumentId, el.currentTime);
+        writePlaybackPosition(mediaDocumentId, loadedVersionRef.current, el.currentTime);
       }
     };
     const onTimeUpdate = () => {
@@ -1198,6 +1245,26 @@ export const useMediaOperations = () => {
     },
     [playableElement, swapping, setCurrentTime],
   );
+
+  // A stretch that reaches the end of the recording ends with it: the element
+  // stops by itself, at or before the stretch's end, and no frame sees the
+  // end passed.
+  useEffect(() => {
+    const el = mediaElement;
+    if (!el) return undefined;
+    const onEnded = () => {
+      const range = playingSelectionRef.current;
+      if (!range) return;
+      if (loopSegmentRef.current) {
+        playRange(range);
+      } else {
+        endedRef.current = { at: el.currentTime, range };
+        setPlayingSelection(null);
+      }
+    };
+    el.addEventListener('ended', onEnded);
+    return () => el.removeEventListener('ended', onEnded);
+  }, [mediaElement, playRange]);
 
   // Play a stretch the way a transcriber expects of a segment they paused in:
   // on from the pause, or from its start (playFrom.js has the rule). Stops at
@@ -1553,6 +1620,13 @@ export const useMediaOperations = () => {
       // first puts its own in their place.
       let filling = proposals;
       const regionsOf = (run) => regionsFor(service, filling, run);
+      // A channel with no proposals is heard whole, except by a service that
+      // hears only inside segments, and after speech was detected in this run:
+      // no speech was found on it. Such a channel is not asked about.
+      const onlySegments = needsSegments(service) || (!!detectWith && takesSegments(service));
+      const isAsked = (run) => !onlySegments || regionsOf(run).length > 0;
+      if (needsSegments(service) && !detectWith && !runs.some(isAsked))
+        return Promise.resolve(t('The channels chosen have no proposed segments.'));
 
       const serviceId = service.serviceId;
       const documentId = doc.document.id;
@@ -1676,6 +1750,10 @@ export const useMediaOperations = () => {
             // the document, and move the version its writes are checked
             // against. The wait for edits below waits for this one too.
             vad.flush();
+            if (!runs.some(isAsked)) {
+              notifyInfo(t('The channels chosen have no proposed segments.'), t('Transcribe'));
+              return;
+            }
           }
           // Every write the ASR service makes is ONE logical operation in the
           // audit log: the open operation propagates to the service via the
@@ -1703,6 +1781,7 @@ export const useMediaOperations = () => {
 
               for (const [i, run] of runs.entries()) {
                 if (stopped) return;
+                if (!isAsked(run)) continue;
                 if (runs.length > 1) lock.step(firstChannelStep + i);
                 // A channel's notice names its speaker, since each channel is a
                 // run of its own and says its own counts.
@@ -2298,7 +2377,9 @@ export const useMediaOperations = () => {
         stopPlayingAt(proposal, time);
         vad.reshape((regions) => splitRegion(regions, target, time));
         const left = { ...proposal, timeEnd: time };
-        setSelection(proposalSelection({ ...left, id: proposalId(left) }));
+        const leftId = proposalId(left);
+        playedAs(target, leftId);
+        setSelection(proposalSelection({ ...left, id: leftId }));
         return true;
       }
       const token = (doc.alignmentTokens || []).find((tok) => tok.id === target);
@@ -2351,6 +2432,7 @@ export const useMediaOperations = () => {
       underPlayback,
       proposalOf,
       stopPlayingAt,
+      playedAs,
       getCurrentTime,
       clock,
       channelSpeakers,
@@ -2407,7 +2489,7 @@ export const useMediaOperations = () => {
         }
         return ok;
       }
-      const plan = doc.segmentMergePlan(target);
+      const plan = doc.segmentMergePlan(target, { nextId: reshaped.nextId });
       if (plan.error) {
         notifyError(plan.error, t('Not merged'));
         return false;
@@ -2435,7 +2517,9 @@ export const useMediaOperations = () => {
       ) {
         return false;
       }
-      const ok = await shownOrRefused(doc, () => doc.mergeSegment(target));
+      const ok = await shownOrRefused(doc, () =>
+        doc.mergeSegment(target, { nextId: reshaped.nextId }),
+      );
       if (ok) {
         playedAs(plan.next.id, target);
         setSelection({
@@ -2609,8 +2693,10 @@ export const useMediaOperations = () => {
       const step = keys.is('media.nextRow', e) ? 1 : keys.is('media.prevRow', e) ? -1 : 0;
       if (step && !inDialog) {
         e.preventDefault();
-        const rows = rowsNow();
-        const base = selectedRow() ?? underPlayback()[0] ?? null;
+        // The transcript lists no proposals for a reader.
+        const listed = (row) => !!row && (!readOnly || row.kind === 'segment');
+        const rows = rowsNow().filter(listed);
+        const base = [selectedRow(), ...underPlayback()].find(listed) ?? null;
         const i = base ? rows.findIndex((r) => r.id === base.id) : -1;
         const at = getCurrentTime() ?? clock.get();
         const target =

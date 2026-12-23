@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
-import { clampResize, MIN_SEGMENT } from '../../../domain/alignmentTimes.js';
+import { clampResize, MIN_SEGMENT, toMs } from '../../../domain/alignmentTimes.js';
+import { mediaVersionOf } from './serverEnvelope.js';
 import { readPlaybackPosition, readTimelineView, writeTimelineView } from './timelineView.js';
-import { clampProposalEdge, proposalId, retimeRegion, toMs } from './proposalReshape.js';
+import { clampProposalEdge, proposalId, retimeRegion } from './proposalReshape.js';
 import { proposalSelection } from './selectionRow.js';
 
 // Constants
@@ -171,7 +172,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     const chosen = clampZoom(view ? view.pixelsPerSecond : OPEN_ZOOM);
     // A position kept past the end (a shorter recording since) is ignored, as
     // the player ignores it (REV N4).
-    const kept = readPlaybackPosition(id);
+    const kept = readPlaybackPosition(id, mediaVersionOf(mediaOps.document?.mediaUrl));
     const playback = kept != null && kept < duration ? kept : (mediaOps.clock.get() ?? 0);
     const left = Math.max(
       0,
@@ -190,6 +191,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
   }, [
     mediaOps.duration,
     mediaOps.document?.id,
+    mediaOps.document?.mediaUrl,
     mediaOps.pixelsPerSecond,
     mediaOps.clock,
     handlePixelsPerSecondChange,
@@ -236,8 +238,9 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(saveView, VIEW_SAVE_DELAY_MS);
   }, [saveView]);
-  // Leaving the tab keeps what was there at that moment.
-  useEffect(
+  // Leaving the tab keeps what was there at that moment. A layout effect, whose
+  // cleanup runs while the scrolling box is still there to be read.
+  useLayoutEffect(
     () => () => {
       if (saveTimerRef.current === null) return;
       clearTimeout(saveTimerRef.current);
@@ -439,7 +442,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     [getTimeFromPosition, mediaOps.duration, mediaOps.vad, doc, setTempTokenBoundsInFrame],
   );
 
-  const handleResizeEnd = useCallback(async () => {
+  const handleResizeEnd = useCallback(() => {
     const { id, bounds, from, proposal: isProposal, at } = resizeRef.current;
     if (!id || !bounds) return;
     // Taken out of the ref before the write, so a second release during it is
@@ -487,8 +490,11 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
         return;
       }
       // A selected segment stays selected at its new times, by its id.
-      // The domain method does the optimistic patch + reload-on-error.
-      await doc.updateAlignmentBounds(id, {
+      // The new times show at once, and a refusal reloads the document and
+      // says why. Not waited for: until the server answers, the drag would
+      // go on holding the timeline's presses and Esc, and its end would cut
+      // short the drag of another edge.
+      doc.updateAlignmentBounds(id, {
         timeBegin: bounds.start,
         timeEnd: bounds.end,
       });

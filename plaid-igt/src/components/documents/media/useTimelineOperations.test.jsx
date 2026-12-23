@@ -580,6 +580,38 @@ describe('useTimelineOperations: resizing a segment', () => {
     await h.unmount();
   });
 
+  it('while an edge saves, the track takes a press and another edge is dragged and saved', async () => {
+    const doc = resizable();
+    const answers = [];
+    doc.updateAlignmentBounds = vi.fn((id, times) => {
+      // Shown at once, as the document's own does, and answered much later.
+      doc.alignmentTokens = [{ id, metadata: times }];
+      return new Promise((resolve) => answers.push(resolve));
+    });
+    const ops = makeOps({ doc });
+    const h = await mount(ops);
+    await h.step(() => h.api.handleResizeStart(grab(20), 'a-1', 'right'));
+    await h.step(() => move(300));
+    await h.step(() => release());
+    expect(h.api.isResizing).toBe(false);
+    await mouse(h, 'mousedown', 400);
+    await mouse(h, 'mouseup', 400);
+    expect(ops.mediaElement.currentTime).toBe(40);
+
+    await h.step(() => h.api.handleResizeStart(grab(10), 'a-1', 'left'));
+    await h.step(() => move(50));
+    // The first save lands in mid-drag, and the drag goes on.
+    await h.step(async () => answers[0](true));
+    expect(h.api.isResizing).toBe(true);
+    await h.step(() => move(80));
+    await h.step(() => release());
+    expect(doc.updateAlignmentBounds).toHaveBeenLastCalledWith('a-1', {
+      timeBegin: 8,
+      timeEnd: 30,
+    });
+    await h.unmount();
+  });
+
   it('commits the last move even when the release lands in the same commit', async () => {
     const doc = resizable();
     const h = await mount(makeOps({ doc }));
@@ -861,6 +893,18 @@ describe('useTimelineOperations: the view kept per document', () => {
     }
   });
 
+  it('keeps a scroll made just before the tab is left', async () => {
+    localStorage.clear();
+    writeTimelineView('doc-13', { pixelsPerSecond: 10, left: 12 });
+    const h = await mount(makeOps({ document: { id: 'doc-13' }, pixelsPerSecond: 10 }));
+    await h.step(() => h.api.openView());
+    box(h).scrollLeft = 300;
+    await h.step(() => h.api.handleTimelineScroll());
+    await h.unmount();
+    expect(readTimelineView('doc-13')).toEqual({ pixelsPerSecond: 10, left: 30 });
+    localStorage.clear();
+  });
+
   it('keeps nothing before the view it opens on is back', async () => {
     localStorage.clear();
     vi.useFakeTimers();
@@ -879,7 +923,7 @@ describe('useTimelineOperations: the view kept per document', () => {
 
   it('a document never opened opens at 100 px/s, playback a quarter of the way in', async () => {
     localStorage.clear();
-    writePlaybackPosition('doc-9', 30);
+    writePlaybackPosition('doc-9', null, 30);
     const ops = makeOps({ document: { id: 'doc-9' } });
     const h = await mount(ops);
     Object.defineProperty(box(h), 'clientWidth', { value: 800, configurable: true });
@@ -896,7 +940,7 @@ describe('useTimelineOperations: the view kept per document', () => {
   // end while playback was at 0.
   it('a position kept past the end of the recording is ignored', async () => {
     localStorage.clear();
-    writePlaybackPosition('doc-12', 500);
+    writePlaybackPosition('doc-12', null, 500);
     const ops = makeOps({ document: { id: 'doc-12' } });
     const h = await mount(ops);
     Object.defineProperty(box(h), 'clientWidth', { value: 800, configurable: true });
