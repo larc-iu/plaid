@@ -340,7 +340,17 @@ def _own(name: str, a: Dict[str, Any]) -> Optional[str]:
             return f'Read the grammar note {note}' if a.get('note') else 'Listed the grammar notes'
         if act == 'read_file':
             return f'Read {q(a.get("name"))} of the grammar note {note}'
-        return {'add_claim': f'Planned a claim for the grammar note {note}',
+        part = str(a.get('part') or '').strip().lower()
+        what = {'claim': f'claim {claim}', 'search': f'{q(a.get("search"))} of claim {claim}',
+                'example': f'example {a.get("example")} of claim {claim}',
+                'argument': f'the argument of claim {claim}'}.get(part, f'a part of claim {claim}')
+        return {'create_note': f'Planned the new grammar note {q(a.get("text"))}',
+                'change_title': f'Planned another title for the grammar note {note}',
+                'change_claim': f'Planned another text for claim {claim} of {note}',
+                'change_search': f'Planned a change to search {q(a.get("search"))} of {note}',
+                'change_example': f'Planned another sentence for example {a.get("example")} of claim {claim} of {note}',
+                'remove': f'Planned to remove {what} of {note}',
+                'add_claim': f'Planned a claim for the grammar note {note}',
                 'add_searches': f'Planned searches for claim {claim} of {note}',
                 'pin_example': f'Planned an example for claim {claim} of {note}',
                 'write_argument': f'Planned an argument for claim {claim} of {note}',
@@ -394,7 +404,7 @@ _PROGRESS = {
     'search_pattern': lambda a: ('Reading how search patterns work…' if _action(a) == 'help'
                                  else 'Checking a search…'),
     'grammar_note': lambda a: ('Reading grammar notes…' if _action(a) in ('help', 'read', 'read_file')
-                               else 'Planning an addition to a grammar note…'),
+                               else 'Planning changes to a grammar note…'),
     'read_job': lambda a: 'Reading a job…' if a.get('job') else 'Listing the jobs…',
 }
 

@@ -229,6 +229,9 @@ class Workspace(BaseWorkspace):
         # (``retyped.shown_listings``). The reply keeps them for later turns
         # (``numberings_kept``).
         self.shown_listings: Dict[str, List[dict]] = {}
+        # The grammar notes read this turn, by id, as they were stored then: a
+        # change to one is made from what the model saw (``notes._was``).
+        self.notes_read: Dict[str, dict] = {}
         # Whether a read this turn printed the format legend (``render``).
         self.legend_shown = False
         # (has a recording, its length) by document, read once a turn
@@ -1228,7 +1231,7 @@ class Workspace(BaseWorkspace):
     UNATTENDED = False
 
     def refuse_reader(self, op: Optional[Dict[str, Any]] = None, tool: Optional[str] = None) -> None:
-        """A Reader keeps grammar notes of their own, so additions to one are
+        """A Reader keeps grammar notes of their own, so changes to one are
         theirs to approve."""
         if (op or {}).get('kind') not in NOTE_KINDS and tool != NOTE_TOOL:
             super().refuse_reader(op, tool)

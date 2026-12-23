@@ -40,7 +40,7 @@ from .tagsets import t_tagsets
 from .sentencelinks import t_sentence_links
 from .fields import t_create_field
 from .jobcard import t_propose_job
-from .notes import t_grammar_note
+from .notes import ACTIONS as NOTE_ACTIONS, t_grammar_note
 from .patterns import t_search_pattern
 from .jobread import t_read_job
 from .items import stage_items, takes_items, with_items
@@ -609,18 +609,19 @@ TOOLS += [_fn('search_pattern',
 _IMPL['search_pattern'] = t_search_pattern
 
 # The user's own grammar notes, behind one short schema and its manual: few
-# conversations add to one, and none unasked (notes.py).
+# conversations write to one, and none unasked (notes.py).
 TOOLS += [_fn('grammar_note',
-              'PLAN: additions to the user\'s own grammar note, only when the user asks for them, or read their '
-              'notes. Call with action "help" first.',
-              {'action': {'type': 'string', 'enum': ['help', 'read', 'read_file', 'add_claim', 'add_searches',
-                                                     'pin_example', 'write_argument']},
+              'PLAN: a new grammar note of the user\'s own or changes to one, only when the user asks for them, or '
+              'read their notes. Call with action "help" first.',
+              {'action': {'type': 'string', 'enum': list(NOTE_ACTIONS)},
                'note': {'type': 'string'}, 'claim': {'type': 'integer'}, 'text': {'type': 'string'},
                'evidence': {'type': 'array', 'items': {
                    'type': 'object', 'required': ['pattern', 'counterexample'],
                    'properties': {'pattern': {'type': 'string'}, 'counterexample': {'type': 'string'},
                                   'label': {'type': 'string'}, 'counterexample_label': {'type': 'string'}}}},
                'searches': {'type': 'array', 'items': {'type': 'object'}},
+               'search': {'type': 'string'}, 'pattern': {'type': 'string'}, 'label': {'type': 'string'},
+               'example': {'type': 'integer'}, 'part': {'type': 'string'},
                'document': _DOC, 'sentence': {'type': 'string'}, 'role': {'type': 'string'},
                'name': {'type': 'string'}, 'start_line': {'type': 'integer'}, 'page': {'type': 'string'},
                'section': {'type': 'string'}}, ['action'])]

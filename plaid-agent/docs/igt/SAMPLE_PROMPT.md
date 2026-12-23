@@ -677,14 +677,19 @@ Write a search the user asked to see or run: a pattern for the app's Search tab,
 
 ### grammar_note
 
-PLAN: additions to the user's own grammar note, only when the user asks for them, or read their notes. Call with action "help" first.
+PLAN: a new grammar note of the user's own or changes to one, only when the user asks for them, or read their notes. Call with action "help" first.
 
-- `action` (one of `help`, `read`, `read_file`, `add_claim`, `add_searches`, `pin_example`, `write_argument`, required)
+- `action` (one of `help`, `read`, `read_file`, `create_note`, `add_claim`, `add_searches`, `pin_example`, `write_argument`, `change_title`, `change_claim`, `change_search`, `change_example`, `remove`, required)
 - `note` (string)
 - `claim` (integer)
 - `text` (string)
 - `evidence` (array of object {pattern: string (required), counterexample: string (required), label: string, counterexample_label: string})
 - `searches` (array of object)
+- `search` (string)
+- `pattern` (string)
+- `label` (string)
+- `example` (integer)
+- `part` (string)
 - `document` (string): Document id or exact name (see project_overview).
 - `sentence` (string)
 - `role` (string)

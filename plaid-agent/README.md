@@ -570,8 +570,9 @@ The modules below are `igt/` unless they say otherwise.
   Search tab's own pattern language, `patterns.py`: `check` reads and counts
   one, `show` puts it on the reply as a card that opens it in the tab),
   `grammar_note` (the user's own grammar notes, `notes.py`: it reads them and,
-  when asked, plans a claim, searches, an example or an argument, an evidence
-  search only with its counterexample search. The page writes the note), and
+  when asked, plans a new note, a claim, searches, an example or an argument,
+  another text for one that is there, or its removal, an evidence search never
+  without a counterexample search. The page writes the note), and
   the escape hatch `query` + `query_help` (Plaid's query language,
   project-scoped, layers by name). Writes append resolved operations to the turn's plan:
   `set_field` (one field, or several at once with `values`, each on the refs

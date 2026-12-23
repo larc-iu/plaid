@@ -87,7 +87,7 @@ class AssistantService(BaseAssistantService):
         # Tagset changes and new fields, each always a plan of its own, are
         # written by the app (plaid-igt domain/tagsetPlan.js and
         # domain/fieldPlan.js) before it sends the approval.
-        # So are additions to a grammar note (assistant/notePlan.js).
+        # So is a grammar note (assistant/notePlan.js).
         if note_ops(ops):
             try:
                 return verify_notes(client, project_id, ops)

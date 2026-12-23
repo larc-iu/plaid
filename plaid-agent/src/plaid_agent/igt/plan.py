@@ -1389,20 +1389,26 @@ KIND = ok.registry([
            required=('owner', 'name'), stage=APP, shape=SETTINGS,
            target=lambda op: ('create_field', op.get('owner'), op.get('scope'), (op.get('name') or '').lower()),
            stamped=False),
-    # Additions to a grammar note, written by the app and read back here
-    # (igt/notes.py). Every one is marked as machine-made until the person
-    # checks its claim, so approving one has no stamp to choose.
-    OpKind(grammar_notes.CLAIM, ('claim', 'claims'), replaces=None, required=('id', 'user', 'note', 'claim', 'text'),
-           stage=APP, shape=grammar_notes.SHAPE, stamped=False),
-    OpKind(grammar_notes.SEARCH, ('addition of searches', 'additions of searches'), replaces=None,
-           required=('id', 'user', 'note', 'claim', 'searches'), stage=APP, shape=grammar_notes.SHAPE,
-           stamped=False),
-    OpKind(grammar_notes.EXAMPLE, ('pinned example', 'pinned examples'), replaces=None,
-           required=('id', 'user', 'note', 'claim', 'example'), stage=APP, shape=grammar_notes.SHAPE,
-           stamped=False),
-    OpKind(grammar_notes.ARGUMENT, ('argument', 'arguments'), replaces=None,
-           required=('id', 'user', 'note', 'claim', 'argument'), stage=APP, shape=grammar_notes.SHAPE,
-           target=lambda op: ('note_argument', op.get('claim')), stamped=False),
+    # A new grammar note and changes to one, written by the app and read back
+    # here (igt/notes.py). All of it is marked as machine-made until the person
+    # checks its claim, so approving one has no stamp to choose. The card shows
+    # the text a change replaces or removes, whoever made it.
+    *(OpKind(kind, noun, replaces=None, required=('id', 'user', 'note', *required), stage=APP,
+             shape=grammar_notes.SHAPE, target=target, stamped=False)
+      for kind, noun, required, target in (
+          (grammar_notes.CREATE, ('new grammar note', 'new grammar notes'), ('text',), None),
+          (grammar_notes.CLAIM, ('claim', 'claims'), ('claim', 'text'), None),
+          (grammar_notes.SEARCH, ('addition of searches', 'additions of searches'), ('claim', 'searches'), None),
+          (grammar_notes.EXAMPLE, ('pinned example', 'pinned examples'), ('claim', 'example'), None),
+          (grammar_notes.ARGUMENT, ('argument', 'arguments'), ('claim', 'argument'), grammar_notes.note_target),
+          (grammar_notes.CHANGE_TITLE, ('changed title', 'changed titles'), ('text',), grammar_notes.note_target),
+          (grammar_notes.CHANGE_CLAIM, ('changed claim', 'changed claims'), ('claim', 'text', 'was'),
+           grammar_notes.note_target),
+          (grammar_notes.CHANGE_SEARCH, ('changed search', 'changed searches'), ('claim', 'search', 'pattern', 'was'),
+           grammar_notes.note_target),
+          (grammar_notes.CHANGE_EXAMPLE, ('changed example', 'changed examples'), ('claim', 'example', 'was'),
+           grammar_notes.note_target),
+          (grammar_notes.REMOVE, ('removal', 'removals'), ('claim', 'part', 'was'), None))),
     OpKind('rename_document', ('renamed document', 'renamed documents'), replaces=None,
            required=('document_id', 'name'),
            apply=_apply_rename_document, target=lambda op: ('rename_document', op.get('document_id')), stamped=False),
@@ -2279,7 +2285,7 @@ def _execute(client, ops, *, label, project, counts, notes, stamps: Stamps, trac
         return verify_settings(client, project, ops)
     if grammar_notes.note_ops(ops):
         if project is None:
-            raise ValueError('additions to a grammar note need the project')
+            raise ValueError('changes to a grammar note need the project')
         return grammar_notes.verify_notes(client, project.id, ops)
     # An unknown kind, one that should have been resolved away, or one staged
     # for a pass this executor does not run refuses before the first batch
