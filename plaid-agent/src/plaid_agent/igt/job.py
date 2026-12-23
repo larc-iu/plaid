@@ -544,15 +544,16 @@ SELECTION_TAG = piece_tag({'selection': True})
 LOOSE = '_loose'
 
 
-def mark_text(document_id: str, words: Dict[str, str]) -> str:
+def mark_text(document_id: str, words: Dict[str, str], n: int = 0) -> str:
     """A sentence record's analysis: its document and what the job wrote on
     each of its words it can vouch for (:func:`word_tag` to
     :func:`word_key`), as many as a decision's analysis holds
     (``JOB_ANALYSIS_MAX_CHARS``). A word not listed is one harmonize
-    leaves."""
+    leaves. ``n``: how many records the sentence had before this one, of
+    words a later write of the job wrote."""
     pairs = list(words.items())
     while True:
-        text = canonical({'document': document_id, 'words': dict(pairs)})
+        text = canonical({'document': document_id, 'words': dict(pairs), **({'n': n} if n else {})})
         if len(text) <= JOB_ANALYSIS_MAX_CHARS or not pairs:
             return text
         pairs.pop()
@@ -5613,10 +5614,15 @@ class IgtRunner:
         written = self.written(document_id)
         kept = [o for o in ops if not written.undone(o, doc, project, job.id)]
         undone, ops = len(ops) - len(kept), kept
+        # A piece after a text edit fills words of sentences the job has
+        # finished: they are its own to vouch for all the same.
+        vouch = Stretch(doc, project, part, job.id, frozenset(), written, self.targets(project),
+                        only=self.only_new(project)) if self.following else None
         out = self.excluded(document_id)
         part = [s for s in part if s.id not in out]
-        st = Stretch(doc, project, part, job.id, self.known_words(document_id), self.written(document_id),
+        st = Stretch(doc, project, part, job.id, self.known_words(document_id), written,
                      self.targets(project), only=self.only_new(project))
+        vouch = vouch or st
         row = job.rows.get(document_id) or {}
         group = row.get('gloss_group')
         if not group:
@@ -5633,8 +5639,8 @@ class IgtRunner:
                         # -2): nothing is sent, the document is put off.
                         raise Deferred(document_id)
                     try:
-                        held = self.write_held(project, document_id, client, ws, st, prints, ops, group, piece,
-                                               repeated, undone, summary)
+                        held = self.write_held(project, document_id, client, ws, st, vouch, prints, ops, group,
+                                               piece, repeated, undone, summary)
                         w, changed, after, vouched, proposed, put_off = held
                     except BaseException:
                         # Tries of it may have landed: the document is
@@ -5715,7 +5721,7 @@ class IgtRunner:
             # the piece as it goes. A call core fails here leaves the
             # document to be settled again from what core holds.
             self.record(project, document_id, after, part, st, changed, vouched,
-                        self.made_entries(ws, after, st, w.ops))
+                        self.made_entries(ws, after, vouch, w.ops))
         except BaseException as e:
             self.settled.discard(document_id)
             # The write landed: never made again from its gate with the
@@ -5745,7 +5751,7 @@ class IgtRunner:
         raise Deferred(document_id)
 
     def write_held(self, project: IgtProject, document_id: str, client, ws: JobWorkspace, st: Stretch,
-                   prints: Dict[str, str], ops: List[Dict[str, Any]], group: str, piece: str = '',
+                   vouch: Stretch, prints: Dict[str, str], ops: List[Dict[str, Any]], group: str, piece: str = '',
                    repeated: int = 0, undone: int = 0, summary: Optional[str] = None):
         """The write, the lock held: the piece's ops checked again against
         the document as it is (:meth:`recheck`), sent (:meth:`send`), and
@@ -5754,8 +5760,9 @@ class IgtRunner:
         changes)``.
 
         The words vouched for are those the job knows it wrote exactly as
-        they now read (REV-J-B3 B3-1, B3-2): targets still blank as the lock
-        was taken, in a document whose version is still the one the job's
+        they now read (REV-J-B3 B3-1, B3-2): the targets of ``vouch`` still
+        blank as the lock was taken, and the words this write changed that
+        read until then as the job had recorded them, in a document whose version is still the one the job's
         own last write left (strict mode moves the client's version with
         each of the job's writes, and under the lock only the starter's own
         browser could write besides). Any other write since, and none is
@@ -5768,8 +5775,9 @@ class IgtRunner:
         kept, counts, changed, proposed = self.recheck(ws, project, fresh, st, prints, ops)
         counts['repeated'] += repeated
         counts['changed'] += undone
-        blank = {w.id for s in fresh.sentences if s.id in st.sentence_ids and s.id not in changed
-                 for w in s.words if w.id in st.words and tg.empty_in_word(w, st.targets)}
+        blank = {w.id for s in fresh.sentences if s.id in vouch.sentence_ids and s.id not in changed
+                 for w in s.words if w.id in vouch.words and tg.empty_in_word(w, vouch.targets)}
+        recorded = self.reads_as_recorded(fresh, kept)
         self.machine_status(project, kept)
         own = [s.id for s in st.doc.sentences if s.id in st.sentence_ids and s.id not in changed]
         setup = self.job_setup(project)
@@ -5816,7 +5824,18 @@ class IgtRunner:
         if not exact:
             logger.info('Job %s: %s moved during the write (version %s, read %s): its words are not vouched for',
                         job.id, document_id, known, after.version)
-        return w, changed, after, frozenset(blank) if exact else frozenset(), proposed, put_off
+        rewrote = {x.id for s in after.sentences for x in s.words if recorded.get(x.id, word_key(x)) != word_key(x)}
+        return w, changed, after, frozenset(blank | rewrote) if exact else frozenset(), proposed, put_off
+
+    def reads_as_recorded(self, doc, ops: List[Dict[str, Any]]) -> Dict[str, str]:
+        """The words of the sentences ``ops`` write in that read in ``doc`` as
+        the job recorded it wrote them, each with that key (:func:`word_key`)."""
+        ids = {getattr(jobapply.sentence_of(o, doc), 'id', None) for o in ops}
+        near = [s for s in doc.sentences if s.id in ids and any(job_owned(w, self.job.id) for w in s.words)]
+        if not near:
+            return {}
+        recorded = self.recorded_in(near)
+        return {w.id: recorded[w.id] for s in near for w in s.words if recorded.get(w.id) == word_key(w)}
 
     def send(self, client, project: IgtProject, document_id: str, group: str, w: Write) -> None:
         """Send a write as TRIES (:meth:`Write.cut`), each one request, in
@@ -6564,8 +6583,6 @@ class IgtRunner:
         (:meth:`tally`)."""
         job = self.job
         row = job.rows.get(document_id) or {}
-        now = {s.id: s for s in doc.sentences}
-        records = []
         last = None
         retry = []
         skipped = list(row.get('skipped') or [])
@@ -6587,10 +6604,10 @@ class IgtRunner:
                 continue
             if not retry:
                 last = s.id
-            if s.id in now and vouched:
-                r = self.vouched_record(document_id, now[s.id], vouched, made)
-                if r is not None:
-                    records.append(r)
+        # Wherever they stand: a later piece may write a word of a sentence
+        # that is not its own.
+        records = [r for r in (self.vouched_record(document_id, s, vouched, made) for s in doc.sentences) if r] \
+            if vouched else []
         fields: Dict[str, Any] = {}
         if retry:
             first = retry[0]
@@ -6646,15 +6663,18 @@ class IgtRunner:
         form is ``RECORD_FORM`` and the sentence id (a form with a space,
         which no word has) and whose analysis holds the words' keys. Before
         a call the marks are asked again, so a call that landed before an
-        error is never sent twice."""
+        error is never sent twice. A sentence that has a mark and whose words
+        a later write of the job wrote gets another, which :meth:`marks`
+        reads after it."""
         if not records:
             return
         there = self.marks([r['sentence'] for r in records])
         batch: List[Dict[str, Any]] = []
         for r in records:
-            if r['sentence'] in there:
+            held = there.get(r['sentence'])
+            text = mark_text(document_id, r['words'], held['n'] + 1 if held is not None else 0)
+            if held is not None and json.loads(text)['words'].items() <= held['words'].items():
                 continue
-            text = mark_text(document_id, r['words'])
             group = r['decisions'] + [{'form': mark_form(r['sentence']), 'key': analysis_key(text),
                                        'analysis': text, 'count': 1, 'document_id': document_id,
                                        'sentence_id': r['sentence']}]
@@ -6724,13 +6744,17 @@ class IgtRunner:
         return out
 
     def marks(self, sentence_ids: List[str]) -> Dict[str, Dict[str, Any]]:
-        """The record core holds of each sentence of ``sentence_ids`` that
-        has one, as :func:`mark_text` wrote it."""
+        """What core holds of each sentence of ``sentence_ids`` that has a
+        record, as :func:`mark_text` wrote them: ``{words, n}``, each word's
+        newest key and the newest record's ``n``."""
+        read = [(r['form'][len(RECORD_FORM):], json.loads(r['analysis']))
+                for r in self.job.lookup_decisions([mark_form(sid) for sid in sentence_ids])
+                if (r.get('form') or '').startswith(RECORD_FORM)]
         out: Dict[str, Dict[str, Any]] = {}
-        for r in self.job.lookup_decisions([mark_form(sid) for sid in sentence_ids]):
-            form = r.get('form') or ''
-            if form.startswith(RECORD_FORM):
-                out[form[len(RECORD_FORM):]] = json.loads(r['analysis'])
+        for sid, mark in sorted(read, key=lambda x: x[1].get('n') or 0):
+            held = out.setdefault(sid, {'words': {}, 'n': 0})
+            held['words'].update(mark['words'])
+            held['n'] = mark.get('n') or 0
         return out
 
     # --- harmonize (SPEC 8) -------------------------------------------------------------
@@ -6891,16 +6915,15 @@ class IgtRunner:
         wrote on each word it vouched for (CONTRACT, added by J-FIX-B3)."""
         out: Dict[str, str] = {}
         for doc in docs.values():
-            marks = self.marks([s.id for s in doc.sentences])
-            for s in doc.sentences:
-                keys = (marks.get(s.id) or {}).get('words')
-                if not isinstance(keys, dict):
-                    continue
-                for w in s.words:
-                    key = keys.get(word_tag(w.id))
-                    if key:
-                        out[w.id] = key
+            out.update(self.recorded_in(doc.sentences))
         return out
+
+    def recorded_in(self, sentences: List[Sentence]) -> Dict[str, str]:
+        """:meth:`recorded_words` over ``sentences``."""
+        marks = self.marks([s.id for s in sentences])
+        keys = {s.id: marks[s.id]['words'] for s in sentences if s.id in marks}
+        return {w.id: keys[s.id][word_tag(w.id)] for s in sentences if s.id in keys
+                for w in s.words if word_tag(w.id) in keys[s.id]}
 
     @staticmethod
     def commented(client, project: IgtProject, document_id: str) -> set:
