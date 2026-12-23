@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { setupHref } from './setup.jsx';
 import { ConlluDocument } from '../../domain/ConlluDocument.js';
 import { importErrorText } from '../../domain/conlluImport.js';
@@ -5,6 +6,7 @@ import { splitConlluByNewdoc } from '../../utils/conlluParser.js';
 import { getUdLayerInfo } from '../../utils/udLayerUtils.js';
 import { humanizeError } from '../../utils/feedback.jsx';
 import { conlluRefusal } from '../../domain/conlluSerialize.js';
+import { Notice } from '@ui/components/shared/Notice.jsx';
 import { ProjectImportExportPage } from '@ui/components/shared/ProjectImportExportPage.jsx';
 import { zip, unzip } from '@ui/lib/zip.js';
 import { readInOrder } from '@ui/lib/documentReads.js';
@@ -75,10 +77,12 @@ const prepareImport = async ({ client, project, projectId }) => {
 
 const exportDocuments = async ({ client, projectId, onProgress }) => {
   const docs = (await client.projects.listDocuments(projectId)) || [];
-  if (docs.length === 0) return { documents: 0, entries: [], skipped: [] };
+  if (docs.length === 0) return { documents: 0, entries: [], skipped: [], partial: [] };
   onProgress(0, docs.length);
   const entries = [];
   const skipped = [];
+  // The documents whose file leaves something out, with what it leaves out.
+  const partial = [];
   // Four reads at a time (readInOrder's bound), the documents taken in the
   // project's order.
   const reads = readInOrder(docs, (d) =>
@@ -93,15 +97,46 @@ const exportDocuments = async ({ client, projectId, onProgress }) => {
       if (reason) {
         skipped.push({ name: d.name, reason });
       } else {
+        const losses = doc.conlluLosses();
         entries.push({ name: d.name, text });
+        if (losses.length) partial.push({ id: d.id, name: d.name, losses });
       }
     } catch (err) {
       skipped.push({ name: d.name, reason: humanizeError(err, t('Failed to load it.')) });
     }
     onProgress(++done, docs.length);
   }
-  return { documents: docs.length, entries, skipped };
+  return { documents: docs.length, entries, skipped, partial };
 };
+
+// How many of a document's losses are listed. Its Export tab lists them all.
+const LOSSES_SHOWN = 3;
+
+const PartialFiles = ({ documents }) => (
+  <Notice tone="warning" className="mt-6">
+    <p className="font-medium">
+      {t(
+        '{n, plural, one {# file cannot say everything its document does} other {# files cannot say everything their documents do}}',
+        { n: documents.length },
+      )}
+    </p>
+    <ul className="ms-5 max-h-[360px] list-disc space-y-1 overflow-y-auto text-xs">
+      {documents.map(({ id, name, losses }) => (
+        <li key={id}>
+          <b dir="auto">{name}</b>
+          <ul className="ms-4 list-disc">
+            {losses.slice(0, LOSSES_SHOWN).map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+            {losses.length > LOSSES_SHOWN && (
+              <li>{t('{n} more on its Export tab', { n: losses.length - LOSSES_SHOWN })}</li>
+            )}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  </Notice>
+);
 
 const FORMAT = {
   app: 'UD', // i18n-ignore: the app's name
@@ -116,11 +151,25 @@ const FORMAT = {
   },
   layerInfo: getUdLayerInfo,
   prepareImport,
-  exportDocuments,
   zip,
   unzip,
 };
 
-export const ProjectImportExport = () => (
-  <ProjectImportExportPage tabs={ProjectTabs} setupHref={setupHref} format={FORMAT} />
-);
+export const ProjectImportExport = () => {
+  const [partial, setPartial] = useState([]);
+  const format = {
+    ...FORMAT,
+    exportDocuments: async (args) => {
+      setPartial([]);
+      const found = await exportDocuments(args);
+      setPartial(found.partial);
+      return found;
+    },
+  };
+  return (
+    <>
+      <ProjectImportExportPage tabs={ProjectTabs} setupHref={setupHref} format={format} />
+      {partial.length > 0 && <PartialFiles documents={partial} />}
+    </>
+  );
+};

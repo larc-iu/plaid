@@ -797,6 +797,7 @@ To export a whole project, use its **Import and export** tab, which packages eve
 A sentence that holds no tokens is left out of the file, and the tab counts such sentences.
 Text that no token covers is in `# text` but has no row.
 **Tokenize** in the Text Editor gives both their tokens.
+After a project export, the documents whose files leave something out are listed under the button.
 
 = Settings
 
@@ -1122,6 +1123,9 @@ The import says how many relations it dropped. It drops:
 === Comment lines
 * A comment line under `# newdoc id`, such as `# source = ...`, becomes a field of the document's first sentence, not of the document.
 * So does one above a file's first `# newdoc id`, such as a licence, or right above a later one.
+* A comment line with an empty value, such as `# text_en =`, is not stored.
+* A comment line with no value, or a comment's name, holds at most 200 characters. A longer one is dropped, and the import says how many.
+* Comment lines with no word rows under them, up to the next blank line, are dropped where they hold a `sent_id` or a `text`, and the import says how many such sentences there are.
 * A sentence holds one field of each name. Where a file repeats a comment line, such as a second `# comment = ...`, the first is kept, the repeat is dropped, and the import says how many.
 
 === Exported files
