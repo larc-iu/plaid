@@ -15,12 +15,15 @@ import { UserSearch } from './UserSearch.jsx';
 import { useUserAdmin } from '../../hooks/useUserAdmin.js';
 import { useUserSearch } from '../../hooks/useUserSearch.js';
 import { canManageProject } from '../../domain/permissions.js';
-import { GRANT_ROLES, aclMemberIds, grantRoleHints } from '../../domain/projectRoles.js';
+import {
+  GRANT_ROLES,
+  ROLE_LABELS,
+  aclMemberIds,
+  grantRoleHints,
+} from '../../domain/projectRoles.js';
 import { setProjectRoleReporting } from './reportRoleChange.js';
 import { TYPE } from '../../lib/typeScale.js';
-import { msg, t } from '../../lib/i18n.js';
-
-const ROLE_LABELS = { reader: msg('Reader'), writer: msg('Writer'), maintainer: msg('Maintainer') };
+import { t } from '../../lib/i18n.js';
 
 /**
  * Who is on a project, what they may do, and how somebody else gets on it: the

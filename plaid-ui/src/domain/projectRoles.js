@@ -13,6 +13,13 @@ export const ROLE_RANK = { maintainer: 0, writer: 1, reader: 2, none: 3 };
 // offers them: no way to take access away, because there is nothing to take.
 export const GRANT_ROLES = ['reader', 'writer', 'maintainer'];
 
+/** The three as messages: the screen that shows one calls t() on it. */
+export const ROLE_LABELS = {
+  reader: msg('Reader'),
+  writer: msg('Writer'),
+  maintainer: msg('Maintainer'),
+};
+
 /**
  * What each role grants, in the words of the app asking, for every screen that
  * offers the choice: the members table, the invitation links, the search
@@ -31,9 +38,9 @@ export const GRANT_ROLES = ['reader', 'writer', 'maintainer'];
  */
 export const projectRoleOptions = ({ readerHint, writerHint }) => [
   { value: 'none', label: msg('No access'), hint: NO_ACCESS_HINT },
-  { value: 'reader', label: msg('Reader'), hint: readerHint },
-  { value: 'writer', label: msg('Writer'), hint: writerHint },
-  { value: 'maintainer', label: msg('Maintainer'), hint: MAINTAINER_HINT },
+  { value: 'reader', label: ROLE_LABELS.reader, hint: readerHint },
+  { value: 'writer', label: ROLE_LABELS.writer, hint: writerHint },
+  { value: 'maintainer', label: ROLE_LABELS.maintainer, hint: MAINTAINER_HINT },
 ];
 
 /** The same hints by role, for the pickers that cannot offer 'none'. */

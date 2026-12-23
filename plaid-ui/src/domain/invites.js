@@ -34,9 +34,6 @@ export const INVITE_STATUS_TITLE = {
 /** Whether a link can still be revoked: one that works, or one that could again. */
 export const inviteRevocable = (status) => status === 'active' || status === 'inactive';
 
-/** The three levels an invite can grant on a project, lowest first. */
-export const GRANT_ROLES = ['reader', 'writer', 'maintainer'];
-
 /**
  * The two numbers of a new link, as typed, checked against what the server
  * takes: `{ maxUses, ttlDays }`, or `{ problem }`, a message. `Number` and not

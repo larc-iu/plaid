@@ -20,11 +20,11 @@ import { notifySuccess, notifyError } from '../../lib/notify.js';
 import { humanizeError } from '../../lib/errors.js';
 import { ROW_DELETE_CLASS } from '../../lib/destructive.js';
 import { useLatestCall } from '../../hooks/useLatestCall.js';
-import { GRANT_ROLES, fmtDate, inviteNumbers, inviteRevocable } from '../../domain/invites.js';
+import { fmtDate, inviteNumbers, inviteRevocable } from '../../domain/invites.js';
+import { GRANT_ROLES, ROLE_LABELS } from '../../domain/projectRoles.js';
 import { TYPE } from '../../lib/typeScale.js';
-import { msg, t, tx } from '../../lib/i18n.js';
+import { t, tx } from '../../lib/i18n.js';
 
-const ROLE_LABELS = { reader: msg('Reader'), writer: msg('Writer'), maintainer: msg('Maintainer') };
 const roleLabel = (role) => (ROLE_LABELS[role] ? t(ROLE_LABELS[role]) : (role ?? ''));
 
 const EMPTY_FORM = { role: 'writer', maxUses: '1', ttlDays: '14', note: '' };

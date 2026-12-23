@@ -24,7 +24,8 @@ import { timeAgo, fullTimestamp } from '@ui/lib/formatTime.js';
 import { notifySuccess, notifyError, humanizeError } from '@/utils/feedback';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { InviteStatusBadge } from '@ui/components/shared/InviteStatusBadge.jsx';
-import { inviteLinkFor, inviteNumbers, GRANT_ROLES, inviteRevocable } from '@ui/domain/invites.js';
+import { inviteLinkFor, inviteNumbers, inviteRevocable } from '@ui/domain/invites.js';
+import { GRANT_ROLES, ROLE_LABELS } from '@ui/domain/projectRoles.js';
 import { ProjectLink } from './ProjectLink';
 import { ROLE_HINTS } from '@/domain/roleGrants.js';
 import { textIncludes } from '@ui/domain/collation.js';
@@ -361,10 +362,7 @@ export const AdminInvites = ({ client }) => {
                   <SelectContent>
                     {GRANT_ROLES.map((r) => (
                       <SelectItem key={r} value={r} hint={t(ROLE_HINTS[r])}>
-                        {t(
-                          '{role, select, reader {Reader} writer {Writer} maintainer {Maintainer} other {{role}}}',
-                          { role: r },
-                        )}
+                        {t(ROLE_LABELS[r])}
                       </SelectItem>
                     ))}
                   </SelectContent>
