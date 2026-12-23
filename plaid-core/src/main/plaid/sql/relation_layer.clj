@@ -1,8 +1,7 @@
 (ns plaid.sql.relation-layer
   "Relation layers: the `relation_layers` table, ordered within a span
   layer by `order_idx`. Relations cascade-delete via FK ON DELETE CASCADE."
-  (:require [taoensso.timbre :as log]
-            [plaid.sql.cascade-statistics :as cascade-stats]
+  (:require [plaid.sql.cascade-statistics :as cascade-stats]
             [plaid.sql.common :as psc]
             [plaid.sql.crud :as crud]
             [plaid.sql.layer :as layer]

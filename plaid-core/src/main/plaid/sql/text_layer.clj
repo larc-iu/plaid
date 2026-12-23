@@ -3,8 +3,7 @@
   `order_idx`. Writes open their own tx via `submit-operation!`. Child rows (token_layers and below) are
   cleaned up by FK ON DELETE CASCADE — we do not manually delete
   them here."
-  (:require [taoensso.timbre :as log]
-            [plaid.sql.cascade-statistics :as cascade-stats]
+  (:require [plaid.sql.cascade-statistics :as cascade-stats]
             [plaid.sql.common :as psc]
             [plaid.sql.crud :as crud]
             [plaid.sql.layer :as layer]

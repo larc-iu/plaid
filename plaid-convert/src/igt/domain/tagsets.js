@@ -402,7 +402,8 @@ export const replacePartAtCaret = (value, caret, delimiters, replacement) => {
  * the same tag), but stray spaces around a delimiter are a typo, not a tag.
  */
 export const tagsetHas = (tagset, part) => {
-  const want = str(part).trim();
+  // The list is stored composed, and a typed accent may be a mark of its own.
+  const want = str(part).trim().normalize('NFC');
   if (!want) return false;
   return (tagset?.values || []).some((v) => v.value === want);
 };

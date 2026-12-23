@@ -1,6 +1,6 @@
 (ns plaid.rest-api.v1.vocab-item
   (:require [plaid.rest-api.v1.auth :as pra]
-            [plaid.sql.audit-write :as psaw]
+            [plaid.server.log-buffer :as log-buffer]
             [plaid.rest-api.v1.metadata :as metadata]
             [plaid.rest-api.v1.middleware :as prm]
             [reitit.coercion.malli]
@@ -62,8 +62,9 @@
 ;; belongs to no document, so the stamp alone names nothing to check, and a
 ;; create that ignored it let "+ Create" make an entry for a document that
 ;; had already moved on (V1 H1-6). So a stamp is checked when `?document-id=`
-;; says which document it is for, and refused when it does not, except inside
-;; a batch, where the batch's other writes (the link the entry is made for)
+;; or `?document-version-of=` (which both clients send with every stamp) says
+;; which document it is for, and refused when neither does, except inside a
+;; batch, where the batch's other writes (the link the entry is made for)
 ;; carry the check, as they do for every other write that names no document.
 (def ^:private document-query
   [:map
@@ -71,7 +72,7 @@
    [:document-id {:optional true} :uuid]])
 
 (def ^:private unplaced-version
-  (str "document-version names no document on an entry create. Send document-id with it, "
+  (str "document-version names no document on an entry create. Send document-id or document-version-of with it, "
        "or create the entry in a batch with the link it is for."))
 
 (defn- document-project-id
@@ -90,11 +91,17 @@
                       (prm/wrap-document-version #(get-in % [:parameters :query :document-id]))
                       (pra/wrap-reader-required document-project-id))]
     (fn [request]
-      (let [{:keys [document-version document-id]} (get-in request [:parameters :query])]
+      (let [{:keys [document-version document-id]} (get-in request [:parameters :query])
+            ;; an operation of a batch, not a single write sent with an
+            ;; Idempotency-Key, which runs in the same transaction shell
+            in-batch? (get request log-buffer/sub-request-key)
+            document-id (or document-id
+                            (when (and document-version (not in-batch?))
+                              (prm/claimed-document request)))]
         (cond
-          document-id (versioned request)
+          document-id (versioned (assoc-in request [:parameters :query :document-id] document-id))
           (nil? document-version) (handler request)
-          psaw/*batch-validated-document-versions* (handler request)
+          in-batch? (handler request)
           :else {:status 400 :body {:error unplaced-version}})))))
 
 (def vocab-item-routes
@@ -102,7 +109,7 @@
 
    [""
     {:post {:summary (str "Create a new vocab item. An entry belongs to no document: <query>document-version</query> "
-                          "is checked against <query>document-id</query>, and refused without it outside a batch. "
+                          "is checked against <query>document-id</query>, else <query>document-version-of</query>, and refused without either outside a batch. "
                           "<body>id</body>, optional, is the new item's id, a UUIDv7 the client minted (else the server "
                           "mints one). An id used before, even by an item since deleted, is refused with 409 and "
                           "<body>id-taken</body>.")
@@ -138,7 +145,8 @@
                     ;; vocab-WRITER on the first entry's layer is the coarse
                     ;; gate; the handler then checks write access on EVERY
                     ;; distinct layer, which the single-id middleware can't.
-                    :middleware [[pra/wrap-vocab-writer-required bulk-get-layer-id]
+                    :middleware [[pra/wrap-bulk-of-something "Vocab item"]
+                                 [pra/wrap-vocab-writer-required bulk-get-layer-id]
                                  metadata/wrap-inline-metadata-shape-guard
                                  wrap-entry-document-version]
                     :parameters {:query document-query
@@ -169,7 +177,8 @@
                      ;; Same two-step gate as the other bulk verbs: the coarse
                      ;; vocab-WRITER check runs on the first entry's layer, and
                      ;; the handler then checks every distinct layer.
-                     :middleware [[pra/wrap-vocab-writer-required bulk-get-layer-id-from-entry]
+                     :middleware [[pra/wrap-bulk-of-something "Vocab item"]
+                                  [pra/wrap-vocab-writer-required bulk-get-layer-id-from-entry]
                                   metadata/wrap-inline-metadata-shape-guard]
                      :parameters {:body [:sequential
                                          [:map
@@ -248,14 +257,12 @@
               :handler (fn [{{{:keys [id]} :path {:keys [expected-link-count]} :query} :parameters
                              db :db
                              user-id :user/id :as req}]
-                         (let [{:keys [success code error documents links]}
+                         (let [{:keys [success documents] :as result}
                                (vocab-item/delete db id user-id expected-link-count)]
                            (if success
                              (prm/assoc-document-versions-in-header
                               {:status 204} db (pra/readable-document-ids req documents))
-                             {:status (or code 500)
-                              :body (cond-> {:error (or error "Internal server error")}
-                                      links (assoc :links links))})))}}]
+                             (prm/op-error result {:extras? true}))))}}]
 
    ["/:id/merge"
     {:conflicting true

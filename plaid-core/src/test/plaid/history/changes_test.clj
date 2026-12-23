@@ -15,6 +15,7 @@
                                     assert-created assert-ok with-clean-db]]
             [plaid.history.changes :as changes]
             [plaid.history.read :as hread]
+            [plaid.server.project-removal :as removal]
             [plaid.sql.common :as psc]
             [plaid.sql.document :as doc]
             [plaid.test-helpers :refer :all])
@@ -586,14 +587,18 @@
           (is (empty? (all-changes user2-request entry :document-id doc))))))))
 
 (deftest a-unit-in-a-deleted-project
-  (let [{:keys [proj spans]} (setup!)
-        _ (assert-done (add-project-reader admin-request proj "user1@example.com"))
-        g (str (random-uuid))
-        _ (assert-ok (update-span (in-group admin-request g) (nth spans 0) :value "g"))
-        _ (is (= 1 (count (all-changes user1-request g))))
-        _ (assert-done (delete-test-project admin-request proj))]
-    (is (= 404 (:status (changes-page admin-request g))))
-    (is (= 403 (:status (changes-page user1-request g))))))
+  ;; the purge takes the unit with the project, as on a running server
+  (reset! removal/purge-history? true)
+  (try
+    (let [{:keys [proj spans]} (setup!)
+          _ (assert-done (add-project-reader admin-request proj "user1@example.com"))
+          g (str (random-uuid))
+          _ (assert-ok (update-span (in-group admin-request g) (nth spans 0) :value "g"))
+          _ (is (= 1 (count (all-changes user1-request g))))
+          _ (assert-done (delete-test-project admin-request proj))]
+      (is (= 404 (:status (changes-page admin-request g))))
+      (is (= 403 (:status (changes-page user1-request g)))))
+    (finally (reset! removal/purge-history? false))))
 
 ;; ============================================================
 ;; The property: every before, put back, gives the state before

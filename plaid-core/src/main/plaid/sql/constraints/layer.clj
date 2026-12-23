@@ -1415,10 +1415,6 @@
                   :direct (constantly ["vocab_links" [:tokens]]) :phrase phrase-single-link
                   :wire-extra nil :remedy remedy-single-link! :rank 2}})
 
-(def types-by-kind
-  "The constraint types a layer of each kind may carry."
-  (reduce-kv (fn [m t {:keys [kinds]}] (reduce #(update %1 %2 (fnil conj #{}) t) m kinds)) {} registry))
-
 (def remediable
   "Types whose violations a structural write gets a remedy for. The others
   are refused wherever the violation comes from."

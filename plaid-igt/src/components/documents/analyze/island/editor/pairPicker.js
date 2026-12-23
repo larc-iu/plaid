@@ -286,6 +286,8 @@ export const pairPicker = {
         // A row that showed no value of its own, or kept a person's, does not
         // vouch for the value there.
         confirmValue: row.value !== '' && !row.senseValue,
+        // The person emptied the cell, and the row names no value for it.
+        clear: !!field && value === '' && stored !== '',
         adopted: metadata != null || (!searched && (row.model || row.count > 0)),
         // The picked alternative's probability, the value's provProb.
         prob: typeof row.prob === 'number' ? row.prob : null,

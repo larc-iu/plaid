@@ -15,8 +15,9 @@
 
 (defn- setup
   "A text over `body` with one sentence per entry of `sents` (else one), a
-  word over each run without spaces, and `ignored` as the words' rule."
-  [body & {:keys [sents ignored]}]
+  word at each of `runs` (else over each run without spaces), and `ignored`
+  as the words' rule."
+  [body & {:keys [sents ignored runs]}]
   (let [proj (create-test-project admin-request "TokProj")
         doc (create-test-document admin-request proj "Doc")
         tl (-> (create-text-layer admin-request proj "TL") :body :id)
@@ -34,7 +35,7 @@
                                                                                  :begin b :end e})
                                                                     (or sents [[0 (count body)]])))))
         m (re-matcher #"\S+" body)
-        runs (loop [out []] (if (.find m) (recur (conj out [(.start m) (.end m)])) out))]
+        runs (or runs (loop [out []] (if (.find m) (recur (conj out [(.start m) (.end m)])) out)))]
     (doseq [[b e] runs] (create-token admin-request words text-id b e))
     {:proj proj :doc doc :text text-id :tl tl :words words :sentences sentences}))
 
@@ -349,3 +350,11 @@
     (is (re-find #"Words" (str (-> res :body :error))))
     (is (= [] (words-of words)))
     (is (nil? (psc/q1 db {:select [:id] :from [:texts] :where [:= :document_id doc]})))))
+
+(deftest letters-added-to-the-front-of-an-untokenized-first-word-make-one-word
+  ;; core-text-tokens-r2#2: the first sentence began after the typed text
+  ;; until the partition was closed, which cut `Hello` into `H` and `ello`
+  (let [{:keys [text words sentences]} (setup "ello world" :runs [])]
+    (assert-ok (patch text {:edits [(ins 0 "H")] :tokenize-layer words}))
+    (is (= [[0 5]] (words-of words)))
+    (is (= [[0 11]] (words-of sentences)))))

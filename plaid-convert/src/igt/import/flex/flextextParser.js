@@ -278,14 +278,16 @@ function readWord(w, census, vernaculars = []) {
   // that writes the phonetic one first put that spelling in the baseline.
   // Counted under the writing system it ends up reading in, which is what
   // decides the project's baseline.
+  let ws = null;
   if (first.kind === 'word') {
-    const preferred = vernaculars.find((ws) => forms[ws] != null) ?? firstLang;
+    const preferred = vernaculars.find((tag) => forms[tag] != null) ?? firstLang;
+    ws = preferred ?? null;
     if (preferred != null && forms[preferred] != null)
       first = { kind: 'word', text: forms[preferred] };
     if (preferred != null) census.use('wordFirst', preferred);
   }
   if (first.kind === 'punct') {
-    return { piece: first, analysis: { kind: 'punct', form: first.text } };
+    return { ws: null, piece: first, analysis: { kind: 'punct', form: first.text } };
   }
   // A word that is nothing but punctuation is spaced as punctuation, which is
   // where this parts from FieldWorks: Plaid's own export writes a punctuation
@@ -325,6 +327,7 @@ function readWord(w, census, vernaculars = []) {
   // what an empty list says, as it does for a .fwbackup.
   const machineAgents = [...guesses].sort(byCodePoint);
   return {
+    ws,
     piece,
     analysis: {
       kind: 'word',
@@ -358,6 +361,8 @@ function readPhrase(ph, census, vernaculars = []) {
     // text's own baseline where it offers it, and in the writing system of
     // its first txt item otherwise, which is what its words do too.
     if (type === 'txt') {
+      // An empty line gives no text: the next one does, or the words.
+      if (!v) continue;
       if (givenByLang[lang ?? ''] == null) givenByLang[lang ?? ''] = valueOf(item);
       if (given == null) {
         given = valueOf(item);
@@ -405,6 +410,8 @@ function readPhrase(ph, census, vernaculars = []) {
   const order = lineLang != null ? [lineLang, ...vernaculars] : vernaculars;
   const pieces = [];
   const analyses = [];
+  // The writing systems the phrase is written in: its line's, or else its words'.
+  const wss = [];
   let empty = 0;
   for (const w of kids(wordsEl, 'word')) {
     const r = readWord(w, census, order);
@@ -414,10 +421,13 @@ function readPhrase(ph, census, vernaculars = []) {
     }
     pieces.push(r.piece);
     analyses.push(r.analysis);
+    if (r.ws) wss.push(lineLang ?? r.ws);
   }
+  if (!wss.length && lineLang) wss.push(lineLang);
   const text = (line != null ? line : joinPhrase(pieces)).trim();
   return {
     text,
+    wss,
     segnum,
     empty,
     segment: {
@@ -479,6 +489,7 @@ function readText(it, census, warnings, fileLabel, vernaculars = []) {
   for (const p of kids(kid(it, 'paragraphs'), 'paragraph')) {
     let content = '';
     const segments = [];
+    const wss = new Map(); // writing system → how many words are written in it
     for (const ph of kids(kid(p, 'phrases'), 'phrase')) {
       sentence += 1;
       const r = readPhrase(ph, census, vernaculars);
@@ -509,8 +520,9 @@ function readText(it, census, warnings, fileLabel, vernaculars = []) {
       if (content) content += ' ';
       segments.push({ ...r.segment, beginOffset: content.length });
       content += r.text;
+      for (const ws of r.wss) wss.set(ws, (wss.get(ws) ?? 0) + 1);
     }
-    paragraphs.push({ guid: p.attrs.guid ?? null, content, segments });
+    paragraphs.push({ guid: p.attrs.guid ?? null, ws: byCount(wss)[0] ?? null, content, segments });
   }
 
   return {
@@ -581,9 +593,13 @@ const byCount = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).map(([lang])
  *   unread             [{label, count}]: what the files hold that is not read
  * A text found in two files (the same guid) is read once, from the first by
  * name, and the warning names that file and says whether the copies differ.
- * The texts of a project share one baseline, so a set whose texts declare
- * their vernaculars in different orders is read again in the one most words
- * are in (`baseline`), and the other spellings stay orthographies.
+ * The texts of a project share one baseline. Where every paragraph is written
+ * in one writing system, a set whose texts declare their vernaculars in
+ * different orders is read again with that one first (`baseline`), and the
+ * other spellings stay orthographies. Where the paragraphs are in several, the
+ * main one is a person's to say: the IR keeps the `files`, to be read again in
+ * the one chosen (buildFlexDocuments).
+ * A file given with no `xml` is one that is no .flextext, and is named as not read.
  */
 export function parseFlextextFiles(files, baseline = null) {
   const census = makeCensus();
@@ -596,7 +612,11 @@ export function parseFlextextFiles(files, baseline = null) {
   // its document will be.
   const twice = [];
   const sorted = [...files].sort((a, b) => byFolded(a.name, b.name));
-  for (const file of sorted) {
+  for (const { name, xml } of sorted) {
+    if (xml == null)
+      warnings.push(message('{file} is not a .flextext file. Not read.', { file: name }));
+  }
+  for (const file of sorted.filter((f) => f.xml != null)) {
     let parsed;
     try {
       parsed = parseFlextext(file.xml, file.name, census, baseline);
@@ -637,18 +657,30 @@ export function parseFlextextFiles(files, baseline = null) {
     });
   }
 
-  // The baseline is the writing system most words are written in, whatever
-  // the files declare; the other vernacular ones words carry are orthographies.
   const { langs } = census;
-  const most = byCount(langs.wordFirst)[0] ?? null;
-  if (baseline == null && orders.some((order) => order.indexOf(most) > 0)) {
-    return parseFlextextFiles(files, most);
-  }
   const anyVernacular = [...declared.values()].some(Boolean);
+  const isVernacular = (l) => !anyVernacular || declared.get(l) === true;
+  // The writing systems the paragraphs are in, by how many are in each.
+  const inParagraphs = new Map();
+  for (const { ws, content } of texts.flatMap((t) => t.paragraphs)) {
+    if (ws && content && isVernacular(ws)) inParagraphs.set(ws, (inParagraphs.get(ws) ?? 0) + 1);
+  }
+  const written = byCount(inParagraphs);
+  const [agreed] = written;
+  if (
+    baseline == null &&
+    written.length === 1 &&
+    orders.some((order) => order.indexOf(agreed) > 0)
+  ) {
+    return parseFlextextFiles(files, agreed);
+  }
+  // Paragraphs in no writing system declared vernacular: the one of the words.
+  const first = baseline ?? agreed ?? byCount(langs.wordFirst)[0];
   const vernacular = [
     ...new Set([
-      ...(most ? [most] : []),
-      ...byCount(langs.wordForms).filter((l) => !anyVernacular || declared.get(l)),
+      ...(first ? [first] : []),
+      ...written,
+      ...byCount(langs.wordForms).filter(isVernacular),
       ...[...declared].filter(([, v]) => v).map(([l]) => l),
     ]),
   ];
@@ -701,6 +733,7 @@ export function parseFlextextFiles(files, baseline = null) {
       lexDefinition: [],
     },
     texts,
+    ...(written.length > 1 ? { files } : {}),
     lexicon: [],
     lexiconFields: [],
     customFields: [],

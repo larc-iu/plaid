@@ -317,12 +317,23 @@
                                      (when (and (pos? n) (= "partitioning" overlap_mode) (had id) (not (has id)))
                                        {:token/layer id :token/begin 0 :token/end n})))
                              shape))
+          ;; `ts` with the partitions as the gap fill leaves them over `n`
+          ;; code points
+          partition? (into #{} (keep #(when (= "partitioning" (:overlap_mode %)) (:id %))) shape)
+          filled (fn [ts n]
+                   (->> (group-by #(partition? (:token/layer %)) ts)
+                        (mapcat (fn [[p? ts]]
+                                  (if p?
+                                    (mapcat #(token/partition-cover (vec (sort-by :token/begin %)) n)
+                                            (vals (group-by :token/layer ts)))
+                                    ts)))))
           ;; "Tokenize new text": the words of the text the save typed, made
           ;; on the tokens as the save leaves them (see `ta/new-words`).
           sent-made (cond-> (vec sent-made)
                       tokenize (into (tokenize-words tokenize sent-body (ta/typed-ranges gaps)
-                                                     (concat (remove #(deleted-set (:token/id %)) sent-tokens)
-                                                             sent-heads sent-made))))
+                                                     (filled (concat (remove #(deleted-set (:token/id %)) sent-tokens)
+                                                                     sent-heads sent-made)
+                                                             (cp/cp-count sent-body)))))
           ;; The body is stored composed. Text an edit inserted that composes
           ;; with a letter beside it becomes one character with it, except
           ;; where a token edge falls between them: there the character stays
@@ -347,15 +358,8 @@
           ;; of the transaction instead (`finish-partitions!`).
           _ (let [parent-of (into {} (keep (fn [r] (when-let [p (:parent_token_layer_id r)] [(:id r) p]))) shape)
                   was-out (into #{} (map :token/id) (outside-parents parent-of tokens))
-                  partition? (into #{} (keep #(when (= "partitioning" (:overlap_mode %)) (:id %))) shape)
-                  ;; partitions as the gap fill leaves them
-                  after (->> (concat (remove #(deleted-set (:token/id %)) new-tokens) heads made)
-                             (group-by #(partition? (:token/layer %)))
-                             (mapcat (fn [[p? ts]]
-                                       (if p?
-                                         (mapcat #(token/partition-cover (vec (sort-by :token/begin %)) (cp/cp-count new-body))
-                                                 (vals (group-by :token/layer ts)))
-                                         ts))))]
+                  after (filled (concat (remove #(deleted-set (:token/id %)) new-tokens) heads made)
+                                (cp/cp-count new-body))]
               (when-let [t (first (remove #(was-out (:token/id %)) (outside-parents parent-of after)))]
                 (let [named (fn [l] (or (some #(when (= l (:id %)) (:name %)) shape) l))]
                   (throw (ex-info (str "The change would leave a token of layer \"" (named (:token/layer t))

@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { parseFwdata } from './fwdataParser.js';
 import { buildDocuments } from './buildDocuments.js';
+import { buildFlexDocuments, mainWsChoices } from './choices.js';
+import { planFlexProject } from './plan.js';
 
 // A backup of one text: `paragraphs` are [{ ws, words: [{ws: form}] }], each
 // written with its words' forms in `ws`, or with `text` where it is given.
@@ -56,16 +58,28 @@ describe('the writing system a backup’s text is written in', () => {
     expect(build.orthographyWss).toEqual(['ipa']);
   });
 
-  it('places the words of each paragraph in its own, the baseline the one of most', () => {
-    const build = buildDocuments(
-      backup('ipa qaa', [
-        { ws: 'qaa', words: [chalu] },
-        { ws: 'ipa', words: [shipi] },
-        { ws: 'qaa', words: [shipi] },
-      ]),
+  it('takes no baseline for paragraphs in two, whichever most are in, and the one chosen when one is', () => {
+    const ir = backup('ipa qaa', [
+      { ws: 'qaa', words: [chalu] },
+      { ws: 'ipa', words: [shipi] },
+      { ws: 'qaa', words: [shipi] },
+    ]);
+    expect(buildDocuments(ir)).toMatchObject({ baselineWs: null, orthographyWss: [] });
+    expect(mainWsChoices(ir)).toEqual([
+      { ws: 'ipa', paragraphs: 1, sentence: 'ʃipi', headword: null },
+      { ws: 'qaa', paragraphs: 2, sentence: 'chalu', headword: null },
+    ]);
+    for (const [ws, other] of [
+      ['qaa', 'ipa'],
+      ['ipa', 'qaa'],
+    ]) {
+      const build = buildFlexDocuments('fwbackup', ir, ws);
+      expect(placed(build)).toEqual(['chalu', 'ʃipi', 'shipi']);
+      expect(build).toMatchObject({ baselineWs: ws, orthographyWss: [other] });
+    }
+    expect(() => buildFlexDocuments('fwbackup', ir, 'en')).toThrow(
+      'No paragraph is in en. Paragraphs are in ipa, qaa.',
     );
-    expect(placed(build)).toEqual(['chalu', 'ʃipi', 'shipi']);
-    expect(build.baselineWs).toBe('qaa');
   });
 
   it('counts the spellings that are neither in the text nor an orthography', () => {
@@ -76,6 +90,7 @@ describe('the writing system a backup’s text is written in', () => {
         { ws: 'ipa', words: [shipi] },
         { ws: 'qaa', words: [old] },
       ]),
+      { baselineWs: 'qaa' },
     );
     // "shipi" is spelled in `old` as the text spells it, and the paragraph in
     // ipa has no place for the spelling of the baseline.
@@ -92,5 +107,56 @@ describe('the writing system a backup’s text is written in', () => {
     );
     expect(placed(build)).toEqual(['chalu', 'shipi']);
     expect(build.baselineWs).toBe('qaa');
+  });
+});
+
+describe('a plan of paragraphs in two writing systems', () => {
+  const ir = {
+    ...backup('ipa qaa', [
+      { ws: 'qaa', words: [chalu] },
+      { ws: 'ipa', words: [shipi] },
+    ]),
+    lexicon: [
+      { guid: 'e0', forms: { qaa: 'ne' }, entryRefs: [], senses: [] },
+      { guid: 'e1', forms: chalu, entryRefs: [], senses: [] },
+    ],
+  };
+  const source = { format: 'fwbackup', ir, build: buildFlexDocuments('fwbackup', ir) };
+  let n = 0;
+  const plan = (choices) =>
+    planFlexProject(
+      source,
+      { projectName: 'P', lexicon: { name: 'L' }, ...choices },
+      { mint: () => `i${(n += 1)}` },
+    );
+
+  it('is refused until the main one is chosen', () => {
+    expect(() => plan({})).toThrow('Paragraphs are in ipa, qaa. Choose the main writing system.');
+  });
+
+  it('previews the headword of one entry in each', () => {
+    expect(mainWsChoices(ir).map((c) => c.headword)).toEqual(['tʃalu', 'chalu']);
+  });
+
+  it('stores the headwords in the chosen one and the other spelling as an orthography', () => {
+    const stored = (baselineWs) => {
+      const { project, documents } = plan({ baselineWs });
+      const words = documents[0].textLayers[0].tokenLayers.flatMap((l) => l.tokens);
+      return {
+        headwords: project.vocabs[0].items.map((i) => i.form),
+        spellings: words.map((w) => w.metadata).filter(Boolean),
+        object: project.config.igt.languages.object.tag,
+      };
+    };
+    expect(stored('qaa')).toEqual({
+      headwords: ['ne', 'chalu'],
+      spellings: [{ 'orthog:ipa': 'tʃalu' }, { 'orthog:ipa': 'ʃipi' }],
+      object: 'qaa',
+    });
+    expect(stored('ipa')).toEqual({
+      headwords: ['ne', 'tʃalu'],
+      spellings: [{ 'orthog:qaa': 'chalu' }, { 'orthog:qaa': 'shipi' }],
+      object: 'ipa',
+    });
   });
 });

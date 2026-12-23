@@ -10,6 +10,7 @@ import {
   filterAnalysis,
   computeAnalysisCopyProposals,
   matchSpellings,
+  suggestedAnalysis,
 } from './analysisMemory.js';
 
 const MACHINE = { prov: 'inferred', provSource: 'rule:test' };
@@ -330,5 +331,43 @@ describe('the spellings asked about', () => {
       'perros',
       'gatos',
     ]);
+  });
+});
+
+describe('a form the word stores of its own', () => {
+  const table = (...tokens) => buildAnalysisTable(tallyAnalyses(new Map(), sentences(...tokens)));
+  const glossed = (form, ...rest) =>
+    word({
+      content: form,
+      morphemes: [morph({ content: form, annotations: { Gloss: span('DOG') } }), ...rest],
+    });
+
+  it('emptied, stands for the word and never travels as a blank', () => {
+    const emptied = word({ content: 'dog', morphemes: [morph({ form: '', content: 'dog' })] });
+    expect(extractAnalysis(emptied)).toBe(null);
+    const both = word({
+      content: 'dog',
+      morphemes: [morph({ form: '', content: 'dog', annotations: { Gloss: span('DOG') } })],
+    });
+    expect(analysisSignature(extractAnalysis(both))).toBe(
+      analysisSignature(extractAnalysis(glossed('dog'))),
+    );
+  });
+
+  it('typed as the whole word, takes no segmentation, and takes a gloss', () => {
+    const typed = word({ content: 'dogs', morphemes: [morph({ form: 'dogs', content: 'dogs' })] });
+    const bare = word({ content: 'dogs' });
+    const split = word({
+      content: 'dogs',
+      morphemes: [morph({ form: 'dog' }), morph({ form: 's' })],
+    });
+    expect(suggestedAnalysis(bare, table(split))).not.toBe(null);
+    expect(suggestedAnalysis(typed, table(split))).toBe(null);
+    expect(suggestedAnalysis(typed, table(glossed('dogs')))).not.toBe(null);
+  });
+
+  it('a sentence-initial İ word follows its lowercase word', () => {
+    expect(suggestedAnalysis(word({ content: 'İki' }), table(glossed('iki')))).not.toBe(null);
+    expect(matchSpellings(['İki'])).toEqual(['İki', 'iki']);
   });
 });
