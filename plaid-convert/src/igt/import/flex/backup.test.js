@@ -40,3 +40,21 @@ describe('a morpheme that names an entry and no sense', () => {
     expect(morphemes).toEqual([{ form: 'kai' }, { form: 'mo' }]);
   });
 });
+
+describe('the form of a morpheme', () => {
+  it('is its allomorph’s, and the typed one only where the allomorph has none', () => {
+    const { morphemes } = planned(
+      backup({
+        words: [
+          { form: 'kai', bundles: [`${form('ai')}<Morph>${ref('kai-form')}</Morph>`] },
+          { form: 'mo', bundles: [`${form('mo')}<Morph>${ref('ipa-form')}</Morph>`] },
+        ],
+        rts: [
+          entry('kai', { qaa: 'yai' }, { k1: '' }),
+          entry('ipa', { 'qaa-fonipa': 'mɔ' }, { i1: '' }),
+        ],
+      }),
+    );
+    expect(morphemes.map((m) => m.form)).toEqual(['yai', 'mo']);
+  });
+});

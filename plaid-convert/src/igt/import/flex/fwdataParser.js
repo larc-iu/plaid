@@ -481,7 +481,11 @@ export function parseFwdata(xml) {
     const allo = refGuid(b, 'Morph') ? allomorphs.get(refGuid(b, 'Morph')) : null;
     const senseGuid = refGuid(b, 'Sense');
     const sense = senseGuid ? senseOf(senseGuid) : null;
-    const forms = multiStr(b, 'Form') ?? allo?.forms ?? null;
+    // The allomorph the bundle points to is the form FLEx shows and exports.
+    // The bundle's own string is what was typed once, read where the
+    // allomorph has no form in that writing system.
+    const typed = multiStr(b, 'Form');
+    const forms = typed || allo?.forms ? { ...typed, ...allo?.forms } : null;
     const gloss = sense?.gloss ?? null;
     track(usage.morphGloss, gloss);
     return {
