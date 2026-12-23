@@ -1,15 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { repoRoot, withMoved } from '@ui/test/apps.js';
 
 // Unknown progress is null, never 0, and a new step starts with its fraction
 // unknown (memory plaid_igt_service_run_idiom). A bar at 0% while the first
 // answer is awaited reads as hung (beta review R4-5-7). Read off the source
-// of igt and plaid-ui.
+// of igt and plaid-ui, their code in plaid-convert included.
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ROOTS = [path.resolve(HERE, '..'), path.resolve(HERE, '../../../plaid-ui/src')];
+const ROOTS = withMoved(['plaid-igt/src', 'plaid-ui/src']).map((t) => path.join(repoRoot(), t));
 
 const sources = (dir) =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
