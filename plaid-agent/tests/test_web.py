@@ -397,3 +397,11 @@ def test_an_address_that_is_none_does_not_break_the_conversation(said):
                           {'role': 'user', 'content': 'next'}])
     assert s.allowed('https://example.org/a')
     assert s.offered == {'https://example.org/a'}
+
+
+def test_a_page_wholly_inside_a_form_is_read():
+    title, text = extract('<title>T</title><body><form id="aspnetForm" method="post"><h1>Kuki-Chin</h1>'
+                          '<select><option>All</option></select><button>Go</button>'
+                          '<p>Verb stems alternate.</p></form></body>')
+    assert (title, text) == ('T', 'Kuki-Chin\n\nVerb stems alternate.') or text.split() == [
+        'Kuki-Chin', 'Verb', 'stems', 'alternate.']

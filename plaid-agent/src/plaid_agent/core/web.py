@@ -171,10 +171,11 @@ def urls_in(text: str) -> List[str]:
 
 class _Text(HTMLParser):
     """HTML to something a model can read: the title, then the text, with the
-    furniture (scripts, navigation, forms) left out and blocks kept apart."""
+    furniture (scripts, navigation, buttons) left out and blocks kept apart.
+    A form is read: some sites hold the whole page in one."""
 
     SKIP = {'script', 'style', 'noscript', 'nav', 'header', 'footer', 'aside',
-            'form', 'svg', 'template', 'iframe', 'button', 'select'}
+            'svg', 'template', 'iframe', 'button', 'select'}
     BREAK = {'p', 'br', 'div', 'section', 'article', 'li', 'tr', 'td', 'th', 'blockquote',
              'pre', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'figcaption', 'dt', 'dd'}
 
