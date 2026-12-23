@@ -61,11 +61,12 @@ async function fetchDocumentMedia(client, documentId) {
  * `reading` paces it: a document and its comments, a vocabulary, the
  * guidelines, a recording, a vocabulary's comments. The list of documents, an
  * example document outside the scope, an author's name and a token layer's
- * shape are read once.
+ * shape are read once. With `asOf`, `project` is the project as it was then
+ * and `live` as it is now.
  */
 export function clientSource(
   client,
-  { project, asOf = null, reading, fetchMedia, onDocument = null },
+  { project, live = project, asOf = null, reading, fetchMedia, onDocument = null },
 ) {
   const projectId = project.id;
   return {
@@ -82,7 +83,10 @@ export function clientSource(
         project,
         asOf,
       );
-      return { vocabularies, failed };
+      // A vocabulary taken off the project since may be closed to this person
+      // now: the past state goes out without its entries.
+      const linked = new Set((live.vocabs || []).map((v) => v.id));
+      return { vocabularies, failed: failed.filter((id) => linked.has(id)) };
     },
     guidelines: () => reading(() => client.guidelines.list(projectId, { includeBodies: true })),
     async readDocument(id, { layers = null, comments = false } = {}) {
@@ -139,8 +143,20 @@ export async function runExport({
     if (shouldStop()) throw new ExportCancelled();
   };
   const reading = (read) => readAgainOnBlip(read, retryDelaysMs, checkStop);
-  return writeExport(clientSource(client, { project, asOf, reading, fetchMedia, onDocument }), {
-    project,
+  // A past state is written from the project as it was then: core refuses a
+  // read that names a layer added since, and a field deleted since is still
+  // the document's.
+  const then = asOf ? await reading(() => client.projects.get(project.id, { asOf })) : project;
+  const source = clientSource(client, {
+    project: then,
+    live: project,
+    asOf,
+    reading,
+    fetchMedia,
+    onDocument,
+  });
+  return writeExport(source, {
+    project: then,
     preset,
     scope,
     asOf,
