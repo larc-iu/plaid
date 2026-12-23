@@ -551,6 +551,28 @@ test('an extra relabelled to one already stored over its pair is dropped', () =>
   );
 });
 
+// ud-grew-rewrite-r5#4: the pair it moved to held an extra of its own, so no
+// suppressor was made there, and the plain relation came into the graph.
+test('a relabel that moves to a new head takes its suppressor over another extra', () => {
+  const conllu = [
+    '# text = she sang and danced loudly',
+    '1\tshe\tshe\tPRON\t_\t_\t2\tnsubj\t_\t_',
+    '2\tsang\tsing\tVERB\t_\t_\t0\troot\t_\t_',
+    '3\tand\tand\tCCONJ\t_\t_\t4\tcc\t_\t_',
+    '4\tdanced\tdance\tVERB\t_\t_\t2\tconj\t2:conj:and|5:dep\t_',
+    '5\tloudly\tloudly\tADV\t_\t_\t2\tadvmod\t_\t_',
+  ].join('\n');
+  const r = run(
+    conllu,
+    `pattern { V [lemma="sing"]; W [lemma="dance"]; L [lemma="loudly"]; e: V -[conj]-> W }
+     commands { shift_out V =[conj]=> L }`,
+  );
+  const made = r.writes.main.filter((w) => w.op === 'createRelation');
+  assert.equal(made.length, 1);
+  assert.equal(made[0].value, null);
+  assert.ok(r.changes.some((c) => c.text.includes('conj left out of the enhanced graph')));
+});
+
 test('a relation leaving the tree for the enhanced graph, then dropped, says so', () => {
   const conllu = [
     '# text = she sang loud',

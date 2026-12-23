@@ -431,7 +431,12 @@ export function diffGraphs(before, rewritten, layerInfo) {
     }
     const basics = basicLabels.get(pair);
     const relabels = kept.some((p) => !basics?.has(bareLabel(p.a.label)));
-    const suppress = Boolean(basics) && relabels && !enhancedPairsBefore.has(pair);
+    // A relabel that moved here with its tree edge brings its suppressor,
+    // whatever other extra the pair held.
+    const suppress =
+      Boolean(basics) &&
+      relabels &&
+      !(after.movedPairs?.has(pair) ? suppressedBefore : enhancedPairsBefore).has(pair);
     const treeGivesIt = (p) =>
       basics?.has(bareLabel(p.a.label)) && !suppress && !suppressedBefore.has(pair);
     for (const p of kept) {
@@ -609,13 +614,16 @@ function withRelabelsMoved(before, after) {
   }
   if (!newHead.size) return after;
   const edges = new Map(after.edges);
+  const movedPairs = new Set();
   for (const [id, b] of before.edges) {
     const a = after.edges.get(id);
     if (!a || !isEnhancedLabel(b.label) || !newHead.has(pair(b))) continue;
     if (a.src !== b.src || a.tgt !== b.tgt || a.label !== b.label) continue;
-    edges.set(id, { ...a, src: newHead.get(pair(b)) });
+    const moved = { ...a, src: newHead.get(pair(b)) };
+    edges.set(id, moved);
+    movedPairs.add(pair(moved));
   }
-  return { ...after, edges };
+  return { ...after, edges, movedPairs };
 }
 
 // Each cycle of a one-head-a-word tree (`headOf` maps a word to its head), as
