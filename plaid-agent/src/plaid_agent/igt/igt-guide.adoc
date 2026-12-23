@@ -3554,6 +3554,12 @@ What is counted:
 * Optional units add no hits of their own.
 * An ignored token is not a word. It is never found or counted, the words on either side of it are one directly after the other, and the last word of a sentence is the one before its full stop.
 
+What a pattern cannot ask for:
+
+* How often a value occurs, such as words found only once. `w[]@a count by a.form` lists every form with its count.
+* When something was changed, or by whom.
+* Times in the recording.
+
 [[_ref_tagsets]]
 == Tagsets
 
