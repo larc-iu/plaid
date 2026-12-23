@@ -6,6 +6,7 @@ import { isProvKey } from '../utils/provenanceUi.js';
 import { getUdLayerInfo, missingUdLayerLabels } from '../utils/udLayerUtils.js';
 import { makeValidators } from '../utils/udVocabMode.js';
 import { parseCoNLLU, buildConlluHierarchy } from '../utils/conlluParser.js';
+import { tokenFormMetadata } from './conlluSerialize.js';
 import { SUPPRESS_KEY, planEnhancedRow } from './enhancedGraph.js';
 import { humanizeError, statusOf } from '../../../plaid-ui/src/lib/errors.js';
 import { msg, t } from '../../../plaid-ui/src/lib/i18n.js';
@@ -180,9 +181,12 @@ async function importDocument(client, projectId, name, conlluText, precomputedLa
   const {
     emptyNodes = 0,
     miscTokens = 0,
+    rangeValues = 0,
     emptyNodeDeps = 0,
     unreadableDeps = 0,
     repeatedComments = 0,
+    longComments = 0,
+    wordlessBlocks = 0,
   } = parsedData.dropped || {};
   if (emptyNodes > 0 || emptyNodeDeps > 0) {
     // One line for both: an enhanced dependency that hangs from an empty node
@@ -220,11 +224,35 @@ async function importDocument(client, projectId, name, conlluText, precomputedLa
       ),
     );
   }
+  if (longComments > 0) {
+    importWarnings.push(
+      t(
+        '{n, plural, one {# comment line} other {# comment lines}} dropped: a comment with no value, or a comment’s name, holds at most 200 characters.',
+        { n: longComments },
+      ),
+    );
+  }
+  if (wordlessBlocks > 0) {
+    importWarnings.push(
+      t(
+        '{n, plural, one {# sentence with no word rows} other {# sentences with no word rows}} dropped.',
+        { n: wordlessBlocks },
+      ),
+    );
+  }
   if (miscTokens > 0) {
     importWarnings.push(
       t(
         'MISC values on {n, plural, one {# token row} other {# token rows}} dropped: Plaid UD does not store the MISC column.',
         { n: miscTokens },
+      ),
+    );
+  }
+  if (rangeValues > 0) {
+    importWarnings.push(
+      t(
+        'Values in the LEMMA to DEPS columns of {n, plural, one {# multi-word token row} other {# multi-word token rows}} dropped: Plaid UD stores them on words only.',
+        { n: rangeValues },
       ),
     );
   }
@@ -349,21 +377,23 @@ async function importDocument(client, projectId, name, conlluText, precomputedLa
       if (Object.keys(meta).length > 0) op.metadata = meta;
       return op;
     });
+    // One code-point spread of the text for every word. `cpSlice` spreads the
+    // whole text per call, which on a 20,000-word file was 30 s.
+    const sliceText = cpSlicer(hierarchy.text);
     const wordOps = [];
     hierarchy.sentences.forEach((s) =>
       s.words.forEach((w) => {
         const op = { tokenLayerId: wordTokenLayer.id, text: textId, begin: w.begin, end: w.end };
         const meta = {};
-        if (w.isMwt && w.hasExplicitForm && w.surfaceForm) meta.form = w.surfaceForm;
+        if (w.isMwt && w.hasExplicitForm && w.surfaceForm) {
+          Object.assign(meta, tokenFormMetadata(w.surfaceForm, sliceText(w.begin, w.end)));
+        }
         if (Object.keys(meta).length > 0) op.metadata = meta;
         wordOps.push(op);
       }),
     );
     const morphemeOps = [];
     const morphemeMeta = []; // parallel to morphemeOps
-    // One code-point spread of the text for every word. `cpSlice` spreads the
-    // whole text per call, which on a 20,000-word file was 30 s.
-    const sliceText = cpSlicer(hierarchy.text);
     hierarchy.sentences.forEach((s, sentIdx) => {
       s.words.forEach((w) => {
         const wordSubstring = sliceText(w.begin, w.end);
@@ -612,7 +642,7 @@ async function importDocument(client, projectId, name, conlluText, precomputedLa
         const wrapped = new Error(
           t('{error} The partial document “{name}” was not deleted. Delete it by hand.', {
             error: importErrorText(err),
-            name: name.trim(),
+            name: (storedName ?? name).trim(),
           }),
         );
         wrapped.cause = err;

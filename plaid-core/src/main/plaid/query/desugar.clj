@@ -108,6 +108,13 @@
         tvars (mapv second pairs)]
     (into clauses (map (fn [a b] [:precedes a b]) tvars (rest tvars)))))
 
+(defn- check-branches!
+  "Refuse a query that expands to `n` branches when that is too many."
+  [n]
+  (when (> n query-branch-cap)
+    (err! :validate (str "Query expands to more than " query-branch-cap
+                         " branches — reduce :or / :seq / :optional alternatives"))))
+
 (defn- seq-alternatives
   "Validate one :seq clause and return its alternatives — a vector of conjunctive
   clause-lists, one per bounded-quantifier length combo. `counter` is the shared
@@ -124,8 +131,11 @@
       (err! :validate ":seq needs at least one element"))
     (doseq [e elements]
       (validate-seq-atom! (seq-element-atom e) (not (seq-atom? e))))
-    (mapv (fn [combo] (seq-fragment config (vec elements) combo counter))
-          (cartesian (mapv element-counts elements)))))
+    (let [counts (mapv element-counts elements)]
+      ;; before they are built: a few wide gaps make millions
+      (check-branches! (reduce *' (map count counts)))
+      (mapv (fn [combo] (seq-fragment config (vec elements) combo counter))
+            (cartesian counts)))))
 
 (declare expand-clauses)
 
@@ -224,9 +234,7 @@
    (fn [branches clause]
      (let [alts (expand-clause clause counter)
            next-branches (vec (for [b branches alt alts] (into b alt)))]
-       (when (> (count next-branches) query-branch-cap)
-         (err! :validate (str "Query expands to more than " query-branch-cap
-                              " branches — reduce :or / :seq / :optional alternatives")))
+       (check-branches! (count next-branches))
        next-branches))
    [[]]
    clauses))

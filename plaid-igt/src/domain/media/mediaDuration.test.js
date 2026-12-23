@@ -62,6 +62,7 @@ describe('wavDuration', () => {
 
   it('reads to the end of the file when the data chunk declares no size', async () => {
     expect(await __test.wavDuration(fileOf(wav({ dataSize: 0 })))).toBe(10);
+    expect(await __test.wavDuration(fileOf(wav({ dataSize: 0xffffffff })))).toBe(10);
   });
 
   it('is null without a byte rate, and for anything that is not RIFF/WAVE', async () => {

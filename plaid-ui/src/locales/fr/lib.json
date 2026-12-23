@@ -42,7 +42,7 @@
   "Check the password": "Vérifiez le mot de passe",
   "Checking": "Vérification",
   "Copy details": "Copier les détails",
-  "Creator no longer has the access this link grants": "Son créateur n’a plus l’accès que ce lien accorde",
+  "Creator no longer has the access this link grants, or the account it resets is deactivated": "Son créateur n’a plus l’accès que ce lien accorde, ou le compte à réinitialiser est désactivé",
   "Data integrity issue detected": "Problème d’intégrité des données détecté",
   "Deferred": "Reporté",
   "Deleted": "Supprimé",

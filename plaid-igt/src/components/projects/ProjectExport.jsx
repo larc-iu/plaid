@@ -15,7 +15,8 @@ import { ExportPresetEditor } from './settings/ExportPresetEditor';
 //
 // A reader cannot edit presets, so there is nothing to list them for: they get
 // the run controls directly, choosing a preset from the ones that exist. That
-// is the capability they had before this tab existed.
+// is the capability they had before this tab existed. A link to one preset
+// starts the picker on it.
 export const ProjectExport = ({
   project,
   projectId,
@@ -32,6 +33,7 @@ export const ProjectExport = ({
           client={client}
           project={project}
           documents={documents}
+          initialPresetId={presetId}
           showPresetsLink={false}
         />
       </div>
@@ -41,6 +43,7 @@ export const ProjectExport = ({
     <ExportPresetEditor
       projectId={projectId}
       client={client}
+      documents={documents}
       presetId={presetId}
       onProjectUpdate={onProjectUpdate}
     />

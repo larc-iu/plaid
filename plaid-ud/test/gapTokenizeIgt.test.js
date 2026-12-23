@@ -56,14 +56,17 @@ const rng = (seed) => () => {
   return seed / 2147483648;
 };
 
-// IGT's words over [begin, end): runs of neither whitespace nor a break.
+// IGT's words over [begin, end): runs of neither whitespace nor a break, less
+// one of soft hyphens alone, the alphabet's one invisible character.
 const igtWords = (cps, begin, end, cfg) => {
   const words = [];
   let start = null;
   for (let i = begin; i <= end; i += 1) {
     const breaks = i === end || /\s/.test(cps[i]) || shouldTokenizeCharacter(cps[i], cfg);
     if (breaks) {
-      if (start !== null) words.push([start, i]);
+      if (start !== null && !/^\u00ad+$/.test(cps.slice(start, i).join(''))) {
+        words.push([start, i]);
+      }
       start = null;
     } else if (start === null) start = i;
   }

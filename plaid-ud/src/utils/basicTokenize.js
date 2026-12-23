@@ -42,6 +42,16 @@ const segmenterFor = (locale) => {
   return segmenter;
 };
 
+// Whether `s` holds no character a reader sees: whitespace, control and format
+// characters (the marks that set a text's direction) and the other
+// default-ignorable ones. The same class as core's `invisible-only`
+// (sql/common.clj), which leaves out the format characters that are drawn, the
+// Arabic number signs among them. The empty string is invisible.
+const DRAWN_FORMAT = /[\u0600-\u0605\u06DD\u070F\u0890\u0891\u08E2\u{110BD}\u{110CD}]/u;
+export const isInvisible = (s) =>
+  /^[\p{White_Space}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]*$/u.test(s) &&
+  !DRAWN_FORMAT.test(s);
+
 export function basicTokenize(text, locale = 'und') {
   const ranges = [];
   let cp = 0; // running code-point offset (segments tile the text in order)
@@ -50,12 +60,13 @@ export function basicTokenize(text, locale = 'und') {
     // Skip pure-whitespace segments; everything else (word-like OR
     // punctuation/symbol) becomes its own token. A segment can hold
     // whitespace at an edge (a soft hyphen joins the space before it under
-    // UAX #29), and a token never does.
+    // UAX #29), and a token never does. Nor does a mark that shows nothing,
+    // with no letter beside it, make a token.
     let b = 0;
     let e = cps.length;
     while (b < e && isWordSpace(cps[b])) b += 1;
     while (e > b && isWordSpace(cps[e - 1])) e -= 1;
-    if (e > b) ranges.push([cp + b, cp + e]);
+    if (e > b && !isInvisible(segment)) ranges.push([cp + b, cp + e]);
     cp += cps.length;
   }
   return ranges;
@@ -67,8 +78,10 @@ export function basicTokenize(text, locale = 'und') {
  * A run of line breaks (`\n` or `\r\n`) ends a sentence and is kept with the
  * sentence it follows, so the ranges tile the whole text (the sentence layer is
  * partitioning, and a
- * gap in it is not a thing the server will accept). A text with no newline in
- * it is one sentence, and so is an empty one.
+ * gap in it is not a thing the server will accept). A line with nothing
+ * visible on it is no sentence: it goes with the one before, or with the first
+ * one at the start of the text. A text with no newline in it is one sentence,
+ * and so are an empty one and one of blank lines alone.
  *
  * The regex matches in UTF-16, so each boundary is converted to a code-point
  * offset: token ranges are code points everywhere in Plaid.
@@ -82,13 +95,23 @@ export function newlineSentenceRanges(text) {
   let start = 0;
   const newlineRun = /(\r?\n)+/g;
   let m;
+  // Whether the line before the next break is blank, and whether every line
+  // so far is.
+  let lineStart = 0;
+  let blankSoFar = true;
+  const add = (lineEnd, end) => {
+    const blank = isInvisible(text.slice(lineStart, lineEnd));
+    if (ranges.length && (blank || blankSoFar)) ranges[ranges.length - 1][1] = end;
+    else ranges.push([start, end]);
+    blankSoFar &&= blank;
+    start = end;
+  };
   while ((m = newlineRun.exec(text)) !== null) {
-    const endCp = utf16ToCp(text, m.index + m[0].length);
-    ranges.push([start, endCp]);
-    start = endCp;
+    const end16 = m.index + m[0].length;
+    add(m.index, utf16ToCp(text, end16));
+    lineStart = end16;
   }
-  if (start < len) ranges.push([start, len]);
-  if (ranges.length === 0) ranges.push([0, len]);
+  if (start < len || ranges.length === 0) add(text.length, len);
   return ranges;
 }
 
@@ -151,7 +174,8 @@ export function gapTokenize(text, sentenceRanges, tokens, locale = 'und', ignore
 }
 
 // The words IGT's tokenizer makes of cps[begin, end): runs of characters that
-// are neither whitespace nor a break under the project's config.
+// are neither whitespace nor a break under the project's config, and not of
+// invisible marks alone.
 function igtWords(cps, begin, end, ignoredTokens) {
   const words = [];
   let start = null;
@@ -159,7 +183,7 @@ function igtWords(cps, begin, end, ignoredTokens) {
     const breaks =
       i === end || isWordSpace(cps[i]) || shouldTokenizeCharacter(cps[i], ignoredTokens);
     if (breaks) {
-      if (start !== null) words.push([start, i]);
+      if (start !== null && !isInvisible(cps.slice(start, i).join(''))) words.push([start, i]);
       start = null;
     } else if (start === null) start = i;
   }

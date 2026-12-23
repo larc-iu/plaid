@@ -80,3 +80,27 @@
                       "where" [["or" [["span" "?s" {"layer" pos "value" "NOUN"}]]
                                 [["span" "?s" {"layer" pos "value" "VERB"}]]]]
                       "return" "count"}))))))
+
+(deftest a-find-variable-comes-back-under-any-allowed-name
+  (let [{:keys [noun0 verb1 noun2 t0 pos]} (build!)
+        run (fn [q] (qe/run db "admin@example.com" q))]
+    (testing "a name with a hyphen"
+      (let [q {"find" ["?my-span"] "where" [["span" "?my-span" {"layer" pos}]]}
+            r (run q)]
+        (is (= ["my-span"] (:columns r)))
+        (is (= #{(str noun0) (str verb1) (str noun2)} (set (map first (tuples r)))))
+        (is (= #{"NOUN" "VERB"} (set (map (comp :span/value first) (:results (run (assoc q "return" "entities")))))))))
+    (testing "names that differ in case alone, over several branches"
+      (let [r (run {"find" ["?T" "?t"]
+                    "where" [["covers" "?T" "?t"]
+                             ["or" [["span" "?T" {"layer" pos "value" "NOUN"}]
+                                    ["token" "?t" {"begin" 0}]]
+                              [["span" "?T" {"layer" pos "value" "ADJ"}]]]]})]
+        (is (= ["T" "t"] (:columns r)))
+        (is (= [[(str noun0) (str t0)]] (tuples r)))))
+    (testing "names that are SQL keywords, sorted"
+      (is (= [[(str noun0) (str t0)]]
+             (tuples (run {"find" ["?case" "?from"]
+                           "where" [["covers" "?case" "?from"] ["token" "?from" {"begin" 0}]
+                                    ["span" "?case" {"layer" pos}]]
+                           "order-by" [["?from.begin" "asc"]]})))))))

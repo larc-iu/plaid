@@ -27,9 +27,9 @@
 // and always partition the baseline, while alignment tokens are an independent
 // partition that is frequently absent. A sentence's interval is [min timeBegin,
 // max timeEnd] over the alignment tokens WHOLLY INSIDE it, which is truthful in
-// every configuration and non-overlapping by construction (the alignment layer
-// is server-enforced :non-overlapping and createAlignment refuses temporal
-// inversions, so text order tracks time order). An alignment token straddling a
+// every configuration. The Media tab keeps text order and time order the same,
+// but an import may bring times that run back or overlap, so buildModel checks
+// both. An alignment token straddling a
 // sentence boundary belongs to no sentence: it is dropped and its sentences stay
 // unaligned, rather than being given a time that isn't theirs, and the export
 // warns with the count. The Media tab refuses a merge that would make one, but
@@ -209,15 +209,33 @@ const derivedMediaName = (docData) => {
   return base.includes('.') ? base : docData.name || base || 'media';
 };
 
+const toMs = (seconds) => Math.round(seconds * 1000);
+
 // ---- model -----------------------------------------------------------------
+
+// Slots by time, one with no value after the latest time before it in the text.
+// Behind the slot it follows, an unaligned sentence would lie inside a long one
+// that another speaker's short one interrupts.
+const inTimeOrder = (slots) => {
+  let latest = -Infinity;
+  return slots
+    .map((slot) => {
+      if (slot.value === null) return { slot, at: latest };
+      latest = Math.max(latest, slot.value);
+      return { slot, at: slot.value };
+    })
+    .sort((a, b) => (a.at === b.at ? 0 : a.at - b.at))
+    .map(({ slot }) => slot);
+};
 
 /**
  * Walk the document once, minting every TIME_SLOT and ANNOTATION_ID up front.
- * Slots are allocated in text order (which is time order), so TIME_ORDER comes
- * out non-decreasing without a sort: for each sentence, its begin slot, then
- * each contained segment's begin/end, then its end slot. Boundary slots repeat
- * a value rather than sharing a slot. Included_In forbids slot sharing, and
- * EAF explicitly allows several slots with the same TIME_VALUE.
+ * Slots are allocated in text order: for each sentence, its begin slot, then
+ * each contained segment's begin/end, then its end slot. Text order is mostly
+ * time order but need not be (a FLEx import keeps the times it finds), so
+ * TIME_ORDER is put in order at the end (inTimeOrder). Boundary slots repeat a
+ * value rather than sharing a slot. Included_In forbids slot sharing, and EAF
+ * explicitly allows several slots with the same TIME_VALUE.
  */
 function buildModel(igtDoc, options, nextAnn) {
   const body = igtDoc.body ?? '';
@@ -255,7 +273,9 @@ function buildModel(igtDoc, options, nextAnn) {
     options?.perSpeaker && prelim.some((p) => p.speaker)
       ? [...new Set(prelim.map((p) => p.speaker))]
       : [null];
-  const groupOf = (p) => (speakers.length === 1 ? null : p.speaker);
+  // Split, the speaker names the tier set, even when there is only one.
+  const split = speakers.some((sp) => sp !== null);
+  const groupOf = (p) => (split ? p.speaker : null);
 
   // EAF's base constraints, stated in the spec's prose rather than in the
   // schema: annotations on one tier may not overlap in time. Two people talking
@@ -265,10 +285,14 @@ function buildModel(igtDoc, options, nextAnn) {
   // rather than asserting an interval that is not allowed: the same
   // degrade-to-less-precision rule the rest of this module follows. Its
   // segments go with it, since Included_In children need an aligned parent.
+  // Compared in the order of their times, which need not be the order of the
+  // text.
   for (const speaker of speakers) {
     let lastEnd = -Infinity;
-    for (const p of prelim) {
-      if (groupOf(p) !== speaker || !p.timing) continue;
+    const timed = prelim
+      .filter((p) => groupOf(p) === speaker && p.timing)
+      .sort((a, b) => a.timing.beginMs - b.timing.beginMs);
+    for (const p of timed) {
       if (p.timing.beginMs < lastEnd) {
         p.timing = null;
         p.inside = [];
@@ -294,12 +318,33 @@ function buildModel(igtDoc, options, nextAnn) {
   // not have one does not carry time slots nothing references.
   const wantSegmentTier = prelim.some((p) => p.inside.length > 1);
 
+  // The same rule on the Segment tier: two speakers at once inside one
+  // sentence. A segment is its time, so the later one is left out and counted.
+  let overlappedSegments = 0;
+  if (wantSegmentTier) {
+    for (const speaker of speakers) {
+      let lastEnd = -Infinity;
+      const dropped = new Set();
+      const segments = prelim
+        .filter((p) => groupOf(p) === speaker)
+        .flatMap((p) => p.inside)
+        .sort((a, b) => toMs(a.metadata.timeBegin) - toMs(b.metadata.timeBegin));
+      for (const t of segments) {
+        if (toMs(t.metadata.timeBegin) < lastEnd) dropped.add(t);
+        else lastEnd = toMs(t.metadata.timeEnd);
+      }
+      if (!dropped.size) continue;
+      overlappedSegments += dropped.size;
+      for (const p of prelim) p.inside = p.inside.filter((t) => !dropped.has(t));
+    }
+  }
+
   const sentences = prelim.map(({ sentence, speaker, timing, inside }) => {
     const beginSlot = nextSlot(timing ? timing.beginMs : null);
     const segments = (wantSegmentTier ? inside : []).map((t) => ({
       annId: nextAnn(),
-      beginSlot: nextSlot(Math.round(t.metadata.timeBegin * 1000)),
-      endSlot: nextSlot(Math.round(t.metadata.timeEnd * 1000)),
+      beginSlot: nextSlot(toMs(t.metadata.timeBegin)),
+      endSlot: nextSlot(toMs(t.metadata.timeEnd)),
       value: slice(t.begin, t.end),
     }));
     const endSlot = nextSlot(timing ? timing.endMs : null);
@@ -335,7 +380,16 @@ function buildModel(igtDoc, options, nextAnn) {
   // Segments that cross a sentence break: inside no sentence, so not written.
   const placed = new Set(prelim.flatMap((p) => validInside(p.sentence)));
   const straddling = validAlignment.filter((t) => !placed.has(t)).length;
-  return { timeSlots, sentences, speakers, wantSegmentTier, overlapped, straddling, placeholder };
+  return {
+    timeSlots: inTimeOrder(timeSlots),
+    sentences,
+    speakers,
+    wantSegmentTier,
+    overlapped,
+    overlappedSegments,
+    straddling,
+    placeholder,
+  };
 }
 
 // ---- tier emission ---------------------------------------------------------
@@ -422,6 +476,15 @@ export function buildEafDocument(igtDoc, options = {}, context = {}) {
       message(
         '{n, plural, one {# sentence overlap in time with another on the same tier, so they were written without times. Turn on "One tier set per speaker" to keep the alignment of overlapping speech.} other {# sentences overlap in time with another on the same tier, so they were written without times. Turn on "One tier set per speaker" to keep the alignment of overlapping speech.}}',
         { n: model.overlapped },
+      ),
+    );
+  }
+
+  if (model.overlappedSegments && onWarning) {
+    onWarning(
+      message(
+        '{n, plural, one {# segment overlapping another inside one sentence was left out of the Segment tier.} other {# segments overlapping another inside one sentence were left out of the Segment tier.}}',
+        { n: model.overlappedSegments },
       ),
     );
   }

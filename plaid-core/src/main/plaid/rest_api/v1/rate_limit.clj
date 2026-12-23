@@ -15,7 +15,7 @@
   per-IP one; we still want a noisy IP to be throttled regardless of
   any individual success).
 
-  Storage: two in-process atoms. Good enough for a single-node
+  Storage: three in-process atoms. Good enough for a single-node
   deployment; if/when we scale horizontally this needs to move to
   SQLite or Redis.
 
@@ -23,8 +23,7 @@
   a process-wide sweep removes expired inactive buckets at most once a
   minute. Additionally each atom is hard-capped at
   `max-bucket-entries` (50K) — on overflow we evict the bucket with the
-  OLDEST newest-timestamp."
-  (:require [mount.core :as mount :refer [defstate]]))
+  OLDEST newest-timestamp.")
 
 (def ^:private window-ms (* 15 60 1000))
 (def ^:private max-failures 10)
@@ -49,62 +48,21 @@
 
 (def ^:private global-prune-interval-ms 60000)
 
-(defstate ^{:doc "Map of [ip user] -> vector of failure timestamps (ms)."}
-  attempt-buckets
-  :start (atom {})
-  :stop (reset! attempt-buckets {}))
-
-(defstate ^{:doc "Map of ip -> vector of failure timestamps (ms)."}
-  ip-buckets
-  :start (atom {})
-  :stop (reset! ip-buckets {}))
+(defonce ^{:private true
+           :doc "Map of [ip user] -> vector of failure timestamps (ms)."}
+  attempt-buckets (atom {}))
 
 (defonce ^{:private true
-           :doc "Fallback atom used when mount hasn't started the defstate
-                 yet — keeps tests that don't run (mount/start) (current
-                 plaid.fixtures behavior) from blowing up
-                 inside the limiter. Production paths go through
-                 `attempt-buckets` directly."}
-  fallback-atom (atom {}))
+           :doc "Map of ip -> vector of failure timestamps (ms)."}
+  ip-buckets (atom {}))
 
 (defonce ^{:private true
-           :doc "Fallback atom for `ip-buckets`."}
-  fallback-ip-atom (atom {}))
-
-(defstate ^{:doc "Map of ip -> vector of failed invite-attempt timestamps (ms)."}
-  invite-buckets
-  :start (atom {})
-  :stop (reset! invite-buckets {}))
-
-(defonce ^{:private true
-           :doc "Fallback atom for `invite-buckets`."}
-  fallback-invite-atom (atom {}))
+           :doc "Map of ip -> vector of failed invite-attempt timestamps (ms)."}
+  invite-buckets (atom {}))
 
 (defonce ^{:private true
            :doc "Timestamp of the last global inactive-bucket sweep."}
   last-global-prune-at (atom nil))
-
-(defn- buckets-atom
-  "Return whichever atom is live for this caller — the mount-started
-  one if available, otherwise the test-only fallback. After
-  `(mount/start)` the var holds the bare atom directly; before start
-  it holds a `DerefableState` that throws on swap!."
-  []
-  (if (instance? clojure.lang.IAtom attempt-buckets)
-    attempt-buckets
-    fallback-atom))
-
-(defn- ip-buckets-atom
-  []
-  (if (instance? clojure.lang.IAtom ip-buckets)
-    ip-buckets
-    fallback-ip-atom))
-
-(defn- invite-buckets-atom
-  []
-  (if (instance? clojure.lang.IAtom invite-buckets)
-    invite-buckets
-    fallback-invite-atom))
 
 (defn- prune-bucket
   "Drop timestamps older than `now - window-ms` from a single bucket
@@ -140,9 +98,9 @@
 
 (defn- maybe-prune-all! [now]
   (when (claim-global-prune! now)
-    (swap! (buckets-atom) prune-all! now)
-    (swap! (ip-buckets-atom) prune-all! now)
-    (swap! (invite-buckets-atom) prune-all! now)))
+    (swap! attempt-buckets prune-all! now)
+    (swap! ip-buckets prune-all! now)
+    (swap! invite-buckets prune-all! now)))
 
 (defn- enforce-size-cap
   "If `m` is over the entry cap, evict the bucket whose newest timestamp
@@ -158,6 +116,15 @@
       (if victim
         (dissoc m victim)
         m))))
+
+(defn- bump!
+  "Record a failure at `now` in bucket `k` of the map in `buckets`, pruning
+  that bucket and holding the map to its size cap."
+  [buckets k now]
+  (swap! buckets
+         (fn [m]
+           (let [bucket (or (prune-bucket now (clojure.core/get m k [])) [])]
+             (enforce-size-cap (assoc m k (conj bucket now)) k)))))
 
 (defn- client-ip
   "Best-effort client IP. We don't trust X-Forwarded-For here — if a
@@ -185,10 +152,10 @@
   ([request username]
    (over-limit? request username (System/currentTimeMillis)))
   ([request username now]
-   (let [user-bucket (clojure.core/get @(buckets-atom)
+   (let [user-bucket (clojure.core/get @attempt-buckets
                                        (bucket-key request username)
                                        [])
-         ip-bucket (clojure.core/get @(ip-buckets-atom)
+         ip-bucket (clojure.core/get @ip-buckets
                                      (client-ip request)
                                      [])]
      (or (>= (bucket-count-live now user-bucket) max-failures)
@@ -205,16 +172,8 @@
    (let [k (bucket-key request username)
          ip (client-ip request)]
      (maybe-prune-all! now)
-     (swap! (buckets-atom)
-            (fn [m]
-              (let [bucket (or (prune-bucket now (clojure.core/get m k [])) [])
-                    next-m (assoc m k (conj bucket now))]
-                (enforce-size-cap next-m k))))
-     (swap! (ip-buckets-atom)
-            (fn [m]
-              (let [bucket (or (prune-bucket now (clojure.core/get m ip [])) [])
-                    next-m (assoc m ip (conj bucket now))]
-                (enforce-size-cap next-m ip)))))))
+     (bump! attempt-buckets k now)
+     (bump! ip-buckets ip now))))
 
 (defn clear!
   "Clear the (ip, username) bucket on successful login so a momentarily
@@ -226,16 +185,24 @@
   use that single success to wipe their spray history)."
   [request username]
   (let [k (bucket-key request username)]
-    (swap! (buckets-atom) dissoc k)))
+    (swap! attempt-buckets dissoc k)))
+
+(defn clear-user!
+  "Clear `username`'s bucket at every address, once an admin or a
+  reset link has given the account a new password: the failures were guesses at
+  the old one. The per-ip
+  buckets stay, as in `clear!`."
+  [username]
+  (swap! attempt-buckets
+         (fn [m] (into {} (remove (fn [[[_ user] _]] (= user username))) m))))
 
 (defn reset-all!
   "Test hook — clear every bucket (both per-(ip,user) and per-ip) so
-  one test's failed-login spam can't leak into the next via the shared
-  fallback atoms."
+  one test's failed-login spam can't leak into the next."
   []
-  (reset! (buckets-atom) {})
-  (reset! (ip-buckets-atom) {})
-  (reset! (invite-buckets-atom) {})
+  (reset! attempt-buckets {})
+  (reset! ip-buckets {})
+  (reset! invite-buckets {})
   (reset! last-global-prune-at nil))
 
 (defn- live-entries
@@ -262,15 +229,15 @@
     :logins  (mapv (fn [[[ip username] n]]
                      {:ip ip :user-id username :failures n
                       :limit max-failures :blocked (>= n max-failures)})
-                   (live-entries @(buckets-atom) now))
+                   (live-entries @attempt-buckets now))
     :ips     (mapv (fn [[ip n]]
                      {:ip ip :failures n
                       :limit max-ip-failures :blocked (>= n max-ip-failures)})
-                   (live-entries @(ip-buckets-atom) now))
+                   (live-entries @ip-buckets now))
     :invites (mapv (fn [[ip n]]
                      {:ip ip :failures n
                       :limit max-invite-failures :blocked (>= n max-invite-failures)})
-                   (live-entries @(invite-buckets-atom) now))}))
+                   (live-entries @invite-buckets now))}))
 
 (defn clear-buckets!
   "Forget recorded failures. With no `ip`, clears everything. With an `ip`,
@@ -283,9 +250,9 @@
   (if (nil? ip)
     (reset-all!)
     (do
-      (swap! (ip-buckets-atom) dissoc ip)
-      (swap! (invite-buckets-atom) dissoc ip)
-      (swap! (buckets-atom)
+      (swap! ip-buckets dissoc ip)
+      (swap! invite-buckets dissoc ip)
+      (swap! attempt-buckets
              (fn [m]
                (reduce-kv (fn [acc [bucket-ip bucket-user :as k] v]
                             (if (and (= bucket-ip ip)
@@ -325,16 +292,12 @@
   ([request now]
    (let [ip (client-ip request)]
      (maybe-prune-all! now)
-     (swap! (invite-buckets-atom)
-            (fn [m]
-              (let [bucket (or (prune-bucket now (clojure.core/get m ip [])) [])
-                    next-m (assoc m ip (conj bucket now))]
-                (enforce-size-cap next-m ip)))))))
+     (bump! invite-buckets ip now))))
 
 (defn over-invite-limit?
   ([request] (over-invite-limit? request (System/currentTimeMillis)))
   ([request now]
-   (let [bucket (clojure.core/get @(invite-buckets-atom) (client-ip request) [])]
+   (let [bucket (clojure.core/get @invite-buckets (client-ip request) [])]
      (>= (bucket-count-live now bucket) max-invite-failures))))
 
 (defn wrap-invite-rate-limit

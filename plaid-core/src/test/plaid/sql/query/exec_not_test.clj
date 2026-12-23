@@ -152,3 +152,24 @@
           (is (= (ids t2) (apply kept inner bind))))))
     (testing "in an or inside a negation, which is two negations"
       (is (= (ids t1) (kept ["or" [["=" "?t.begin" 0]] [["=" "?t.begin" 6]]]))))))
+
+(deftest a-relation-clause-needs-no-constraint-map
+  (let [{:keys [tokl sl]} (build!)
+        rl (id (h/create-relation-layer admin-request sl "deps"))
+        [noun verb] (map (fn [v] (first (map first (:results (qe/run db "admin@example.com"
+                                                                     {"find" ["?s"]
+                                                                      "where" [["span" "?s" {"layer" sl "value" v}]]})))))
+                         ["NOUN" "VERB"])
+        rel (id (h/create-relation admin-request rl noun verb "dep"))
+        run (fn [q] (qe/run db "admin@example.com" q))]
+    (testing "at the top level"
+      (is (= [[(str rel)]] (tuples (run {"find" ["?r"] "where" [["relation" "?r"]]})))))
+    (testing "inside a :not: the spans nothing points at"
+      (is (= [[(str noun)]]
+             (tuples (run {"find" ["?s"]
+                           "where" [["span" "?s" {"layer" sl}]
+                                    ["not" ["relation" "?r"] ["target" "?r" "?s"]]]})))))
+    (testing "beside a containment"
+      (is (= 0 (:count (run {"find" ["?r"]
+                             "where" [["relation" "?r"] ["source" "?r" "?s"] ["covers" "?s" "?t"]
+                                      ["within" "?t" "?p"] ["token" "?p" {"layer" tokl}]]})))))))

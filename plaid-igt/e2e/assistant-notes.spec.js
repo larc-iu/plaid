@@ -234,6 +234,8 @@ test('a refused write adds nothing, and what is added to a checked claim is not 
     await approve.click();
     await sent;
     await page.getByLabel('Title').fill('Prefixes, typed');
+    // Going to the title left the argument, which is opened again.
+    await claim.getByRole('button', { name: 'Add argument' }).click();
     go();
     await expect(page.getByText('Applied', { exact: true })).toBeVisible();
     await expect(editor).toHaveText('It stands first.');
@@ -323,7 +325,7 @@ test('a reader has a note of their own added to, read and changed', async ({ bro
       CLAIM,
       '  q1 ',
       'q2, expects no hits',
-      '3 hits in 3 sentences',
+      '3 hits (words) in 3 sentences',
     ]) {
       expect(read).toContain(said);
     }
@@ -580,7 +582,7 @@ test('a changed claim and search show before and after, and a removal all that g
     // The claim and both searches.
     await expect(claim.locator('[data-machine-made]')).toHaveCount(3);
     const changed = claim.locator('[data-changed]');
-    await expect(changed).toContainText('Changed since checked');
+    await expect(changed).toContainText('Edited since checked');
     for (const said of [
       'Claim edited',
       'q1: pattern edited',

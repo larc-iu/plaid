@@ -1454,7 +1454,10 @@ A note has a title, any number of claims, and text blocks between them.
 **Add claim** and **Add text** put a piece at the end of the note.
 Between two pieces, and above the first, a plus button shows under the pointer or on reaching it with the keyboard, and adds a claim or a text block there.
 Where an assistant is running, an empty note and an empty list of notes also have **Ask assistant**, which opens it with a request to finish and send.
-Changes are saved as they are made.
+Clicking the title, a claim, an argument or a text block puts the cursor there to edit it.
+On the keyboard, **Tab** moves from one to the next, and **Enter** or typing edits an argument or a text block at its end.
+Changes are saved as they are typed, and **Saved** shows above the note after them.
+Going on to another part of the note, or **Escape**, ends the editing and undoes nothing.
 A note the server could not save says **Not saved** and why, until **Try again** or the next change saves it.
 A note that was changed or deleted in another tab or browser is not saved over: the text typed here stays on screen to copy, and **Reload** replaces it with the newer note.
 
@@ -1494,7 +1497,7 @@ It says so when its search no longer finds it, and when the sentence no longer e
 
 == Argument
 
-**Add argument** opens the editor guidelines are written in.
+**Add argument** starts an argument, written as a guideline is, with the same toolbar under it.
 A handle in braces, `+{q1}+`, stands for the count of that search, and is replaced by the number while reading and in a copy.
 Any search of the note can be named.
 Typing `{` lists the searches and links of the note: the arrow keys choose one and **Enter** puts it in.
@@ -1526,20 +1529,21 @@ A link stays in the note until then.
 
 **Add text above**, in the menu of a claim or a text block, puts a text block before it, as the plus button between two pieces does.
 A text block is written in the same editor as an argument, and can name searches and hold links in the same way.
-**Move up** and **Move down** move claims and text blocks past one another.
+The handle at the left edge of a claim or a text block drags it to another place, which a line shows.
+**Move up** and **Move down**, in the menu of each, do the same one place at a time.
 A text block left with nothing in it is deleted.
 A copy of the note has each text block in its place.
 
 == Checked claims
 
 **Mark as checked** records that you have checked a claim, with the date.
-When the text, a search's pattern or its **Expect no hits** is edited, or a search is added or deleted, the claim says **Changed since checked** and lists what was edited, such as "q2: pattern edited".
+When the text, a search's pattern or its **Expect no hits** is edited, or a search is added or deleted, the claim says **Edited since checked** and lists what was edited, such as "q2: pattern edited".
 It counts as checked again after another **Mark as checked**, or when the edit is undone.
 A count that is no longer the same is not a change, and neither is an edited argument or label.
 What the assistant wrote or changed since is a change until it is accepted, and an argument or example it removed is one until the next **Mark as checked** (see <<_changes_by_the_assistant>>).
 **Remove check** is in the claim's menu.
 
-The list of notes shows how many claims of each note are checked and how many have changed.
+The list of notes shows how many claims of each note are checked and how many are edited since.
 
 == Changes by the assistant
 
@@ -1561,16 +1565,16 @@ Ask again for a plan made from the new text.
 
 A search it removes leaves the other searches of the claim in place, and the examples pinned from it.
 
-It does not delete notes, reorder claims, text blocks or examples, or change loose evidence and files.
+It does not delete notes, reorder claims, text blocks or examples, or change the searches outside claims and the files.
 
 What it wrote or changed is marked **Machine-made** in the note.
 **Mark as checked** on the claim accepts all of it, and **Accept** beside the mark accepts one part.
 A new title and a text block have marks of their own, which checking a claim leaves.
 A part that is edited loses the mark.
 
-== Loose evidence
+== Searches outside claims
 
-Searches and examples that belong to no claim yet go under **Loose evidence**.
+Searches and examples that belong to no claim yet go under **Searches outside claims**.
 **Move to claim** puts one under a claim.
 A search takes its pinned examples with it.
 
@@ -1590,7 +1594,7 @@ Examples are numbered and written as <<_copying_a_sentence>> writes them.
 In plain text the argument is written as it reads on screen, without its formatting.
 A link to a word or morpheme copies as its form in italics and its gloss in quotation marks.
 A link to a sentence copies as the number of the example, such as (3), when the sentence is one of the copied examples, and otherwise as its document and number.
-Searches and loose evidence are not copied.
+Searches, and examples outside claims, are not copied.
 
 = History
 
@@ -2686,6 +2690,7 @@ A README in the `.zip` repeats these steps.
 
 A FLEx preset also carries the writing-system tags FieldWorks will see, for the baseline text, each alternate orthography, and glosses and translations.
 Use the codes your FieldWorks project already uses, or FLEx will offer to add a new writing system when you import.
+An orthography with no tag is not exported, and two that share a tag overwrite each other in FLEx.
 
 [[_exporting_to_praat]]
 === Exporting to Praat
@@ -4015,7 +4020,7 @@ When the import is complete, the changes on import are said again, with any the 
 | **Word tiers** writes the words as written, segmented into morphemes, or both. **One tier set per speaker** gives each speaker their own tiers, and without it a sentence that overlaps the one before is left out. With **Include media files** on, the TextGrid lasts as long as a WAV or MP4 recording. Otherwise it ends at the last segment. The export says how many sentences it left out.
 
 | **Subtitles**
-| **Cue text** writes each segment's text, or a sentence field such as the translation. With a field, a cue shows the field of every sentence its segment overlaps, so a sentence of two segments shows its translation under both. **Speaker** writes the segment's speaker, as `Ana:` before the text in SubRip and as a voice, `<v Ana>`, in WebVTT. It is off in a new SubRip preset, since an imported `.srt` keeps `Ana:` in the text, and on in a new WebVTT preset, whose voices import as speakers. Overlapping segments stay overlapping cues. A segment with no time or no text is left out, and the export says how many. A document with no segments gives an empty file, and the export says so. Text that looks like a tag, such as `<i>`, is written as it is in SubRip, and a video player reads it as one.
+| **Cue text** writes each segment's text, or a sentence field such as the translation. With a field, a cue shows the field of every sentence its segment overlaps, so a sentence of two segments shows its translation under both. **Speaker** writes the segment's speaker, as `Ana:` before the text in SubRip and as a voice, `<v Ana>`, in WebVTT. It is off in a new SubRip preset, since an imported `.srt` keeps `Ana:` in the text, and on in a new WebVTT preset, whose voices import as speakers. Overlapping segments stay overlapping cues. A segment with no time or no text is left out, and so is a sentence with no segment, and the export says how many. A document with no segments gives an empty file, and the export says so. Text that looks like a tag, such as `<i>`, is written as it is in SubRip, and a video player reads it as one.
 
 | **Plaid IGT JSON**
 | A project with two vocabularies of one name is refused: rename one first.

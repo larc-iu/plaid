@@ -65,6 +65,27 @@ describe('proposeLexiconField', () => {
   });
 });
 
+describe('proposeLexiconField, for names in any script', () => {
+  const at = (name, ...keys) =>
+    proposeLexiconField(
+      { name, scope: 'Morpheme' },
+      lexiconFieldChoices([vocab(Object.fromEntries(keys.map((k) => [k, {}])))]),
+    );
+
+  it('pairs a name with its own entry field, not the first in its language', () => {
+    expect(at('Перевод (ru)', 'Часть речи (ru)', 'Перевод (ru)')).toBe('Перевод (ru)');
+    expect(at('Глосса (ru)', 'Часть речи (ru)', 'Перевод (ru)')).toBeNull();
+    expect(at('词性 2', '例句 2', '词性 2')).toBe('词性 2');
+    expect(at('Перевод', 'Перевод')).toBe('Перевод');
+    // Two vowel signs apart are two names.
+    expect(at('कि', 'का')).toBeNull();
+  });
+
+  it('pairs nothing with a name of no letter or digit', () => {
+    expect(at('— (ru)', 'Перевод (ru)', '* (ru) old')).toBeNull();
+  });
+});
+
 describe('withLexiconFields', () => {
   it('keeps a stated Lexicon field, none included, and proposes the rest', () => {
     const core = lexiconFieldChoices([]);

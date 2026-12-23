@@ -6,7 +6,7 @@ import { TYPE } from '@ui/lib/typeScale.js';
 import { Input } from '@ui/components/ui/input';
 import { Label } from '@ui/components/ui/label';
 import { Switch } from '@ui/components/ui/switch';
-import { useConfirm } from '@ui/components/shared/ConfirmProvider';
+import { useUnsavedDraft, useUnsavedGuard } from '@ui/hooks/useUnsavedDraft.js';
 import { notifySuccess, notifyError } from '@/utils/feedback';
 import { discoverExportLayers } from '@/export/exportLayers';
 import { readLanguages } from '@/domain/igtConfig';
@@ -80,9 +80,9 @@ const OPTIONS_EDITORS = {
 // project's tab structure stays put. Name and options are edited here; the
 // format is fixed at creation. Saving rewrites the project's whole preset list
 // (config.igt.export.presets).
-export const ExportPresetEditor = ({ projectId, client, presetId, onProjectUpdate }) => {
+export const ExportPresetEditor = ({ projectId, client, documents, presetId, onProjectUpdate }) => {
   const navigate = useNavigate();
-  const confirm = useConfirm();
+  const guardLeaving = useUnsavedGuard();
   const [project, setProject] = useState(null);
   const [presets, setPresets] = useState(null);
   const [draft, setDraft] = useState(null);
@@ -116,6 +116,9 @@ export const ExportPresetEditor = ({ projectId, client, presetId, onProjectUpdat
   const layers = useMemo(() => (project ? discoverExportLayers(project) : null), [project]);
   const saved = presets?.find((p) => p.id === presetId) ?? null;
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(saved);
+  useUnsavedDraft(dirty ? 'The change to this export preset' : null, null, {
+    one: t('The change to this export preset is not saved. Leaving loses it.'),
+  });
   const listUrl = `/projects/${projectId}/export`;
 
   const update = (patch) => setDraft((d) => ({ ...d, ...patch }));
@@ -141,7 +144,9 @@ export const ExportPresetEditor = ({ projectId, client, presetId, onProjectUpdat
         `Edit export preset “${edited.name}”`, // i18n-ignore: an audit label, stored on the server
       );
       setPresets(stored.presets);
-      setDraft(stored.presets.find((p) => p.id === presetId));
+      // What was changed while the save ran stays, as a change not yet saved.
+      const next = stored.presets.find((p) => p.id === presetId);
+      setDraft((d) => (d === draft ? next : d));
       // The page's own project object holds the presets too, and the runner
       // below reads the preset it runs out of THAT. Left stale, saving and
       // running in one sitting exported the settings from before the save.
@@ -160,18 +165,7 @@ export const ExportPresetEditor = ({ projectId, client, presetId, onProjectUpdat
   };
 
   const back = async () => {
-    if (
-      dirty &&
-      !(await confirm({
-        title: t('Discard changes?'),
-        description: t('This preset has unsaved changes.'),
-        confirmLabel: t('Discard'),
-        destructive: true,
-      }))
-    ) {
-      return;
-    }
-    navigate(listUrl);
+    if (await guardLeaving()) navigate(listUrl);
   };
 
   const backButton = (
@@ -256,17 +250,15 @@ export const ExportPresetEditor = ({ projectId, client, presetId, onProjectUpdat
       </div>
 
       <div className="rounded-md border bg-muted/20 p-4">
-        {dirty ? (
-          <p className="text-sm text-muted-foreground">{t('Save to run this preset.')}</p>
-        ) : (
-          <ExportRunner
-            client={client}
-            project={project}
-            canManage
-            presetId={presetId}
-            showPresetsLink={false}
-          />
-        )}
+        <ExportRunner
+          client={client}
+          project={project}
+          documents={documents}
+          canManage
+          presetId={presetId}
+          blocked={dirty ? t('Save to run this preset.') : null}
+          showPresetsLink={false}
+        />
       </div>
     </div>
   );

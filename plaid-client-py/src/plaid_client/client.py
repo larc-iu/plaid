@@ -4823,7 +4823,8 @@ class PlaidClient(_Operations):
         Returns the kind of link (``"signup"`` or ``"password-reset"``), its
         ``status`` (``"active"``, ``"used"``, ``"expired"``, ``"revoked"``,
         or ``"inactive"`` when its creator can no longer grant what it
-        grants), and the project it grants access to, if any.
+        grants or the account it resets is deactivated), and the project it
+        grants access to, if any.
 
         Raises ``PlaidAPIError`` with status 404 if the code is unknown. A
         known-but-dead code returns normally with a non-active ``status``, so
