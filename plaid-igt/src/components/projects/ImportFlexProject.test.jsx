@@ -256,6 +256,29 @@ describe('the warnings of the review screen', () => {
   });
 });
 
+describe('the orthographies of the review screen', () => {
+  it('cannot share a name', async () => {
+    const { view, button, type, text } = await reviewBackup({
+      vernacular: 'qaa ipa new',
+      words: [{ form: 'kai', forms: { ipa: 'kʰai', new: 'kay' } }],
+    });
+    const box = (ws) => view.container.querySelector(`input[aria-label="${ws}"]`);
+    const said = 'An orthography with this name already exists';
+    await type(box('ipa'), 'Other');
+    expect(text()).not.toContain(said);
+    expect(button(/^Import \d/).disabled).toBe(false);
+    await type(box('new'), 'other ');
+    expect(text()).toContain(said);
+    expect(button(/^Import \d/).disabled).toBe(true);
+    // An empty box keeps the writing system's tag.
+    await type(box('new'), '');
+    expect(button(/^Import \d/).disabled).toBe(false);
+    await type(box('ipa'), 'new');
+    expect(button(/^Import \d/).disabled).toBe(true);
+    await view.unmount();
+  });
+});
+
 describe('the main writing system on the review screen', () => {
   const word = (ka, ipa) =>
     `<word><item type="txt" lang="ka">${ka}</item><item type="txt" lang="ipa">${ipa}</item></word>`;

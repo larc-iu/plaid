@@ -55,6 +55,21 @@ group('the main writing system of FLEx texts in two', () => {
     expect(await textIn('ipa')).toMatch(/\(1\)\s+tʃalu  mɪ\n[\s\S]*\(1\)\s+ʃipi\n/);
   });
 
+  it('refuses two orthographies of one name', async () => {
+    const three = file(
+      'c.flextext',
+      ['ka', 'ipa', 'new'],
+      '<word><item type="txt" lang="ka">a</item><item type="txt" lang="ipa">b</item><item type="txt" lang="new">c</item></word>',
+    );
+    const problems = async (value) =>
+      (await describeWith([three], given({ from, choices: { orthographyNames: { value } } })))
+        .problems;
+    expect(await problems({ ipa: 'Other', new: 'other' })).toEqual([
+      'Two orthographies are named "other" (choice "orthographyNames").',
+    ]);
+    expect(await problems({ ipa: 'Other', new: 'New' })).toEqual([]);
+  });
+
   it('is not asked when every paragraph is in one', async () => {
     const { choices, problems } = await describeWith(files().slice(0, 1), given({ from }));
     expect(choices).not.toHaveProperty('baselineWs');

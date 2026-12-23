@@ -1,6 +1,6 @@
 // A small FLEx backup for the FLEx import's tests: `rts` (the objects a test
 // is about, as fwdata XML) with one text of one sentence, `words` of
-// `{form, bundles, pos}`, each bundle the inside of a WfiMorphBundle, and the
+// `{form, forms, bundles, category}`, each bundle the inside of a WfiMorphBundle, and the
 // plan the import makes of it.
 
 import { parseFwdata } from '../src/igt/import/flex/fwdataParser.js';
@@ -50,8 +50,8 @@ export function backupXml({
   segment = '',
   paragraph = words.map((w) => w.form).join(' '),
 } = {}) {
-  const made = words.flatMap(({ form, bundles = [], category = '' }, i) => [
-    rt('WfiWordform', `w${i}`, `<Form>${uni({ qaa: form })}</Form>`),
+  const made = words.flatMap(({ form, forms = {}, bundles = [], category = '' }, i) => [
+    rt('WfiWordform', `w${i}`, `<Form>${uni({ qaa: form, ...forms })}</Form>`),
     rt(
       'WfiAnalysis',
       `a${i}`,

@@ -26,6 +26,7 @@ import {
   ReadingPanel,
 } from './ImportPanels';
 import { Notice } from '@ui/components/shared/Notice.jsx';
+import { sameNameIgnoringCase } from '@/domain/nameMatch';
 import { compareNames } from '@ui/domain/collation.js';
 import { useAuth } from '../../contexts/AuthContext';
 import { useClientApart } from '@/hooks/useClientApart';
@@ -208,6 +209,15 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
   );
   const ir = build?.ir;
   const mainWsMissing = !!parsed?.mainWss.length && !mainWs;
+
+  // The orthographies whose name another has too. A box left empty keeps the
+  // writing system's tag.
+  const orthoName = (ws) => orthoNames[ws]?.trim() || ws;
+  const sameOrthoName = new Set(
+    (build?.orthographyWss ?? []).filter((ws, _, all) =>
+      all.some((other) => other !== ws && sameNameIgnoringCase(orthoName(other), orthoName(ws))),
+    ),
+  );
 
   const limits = useServerLimits();
   const maxBytes = limits?.mediaFileBytes ?? null;
@@ -748,10 +758,17 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                         onChange={(e) =>
                           setOrthoNames((prev) => ({ ...prev, [o.ws]: e.target.value }))
                         }
+                        aria-label={o.ws}
+                        aria-invalid={sameOrthoName.has(o.ws) || undefined}
                         disabled={locked}
                       />
                     </div>
                   ))}
+                  {sameOrthoName.size > 0 && (
+                    <p className="text-sm text-destructive">
+                      {t('An orthography with this name already exists')}
+                    </p>
+                  )}
                 </div>
               </div>
             )}
@@ -801,6 +818,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                       selectedTexts.size === 0 ||
                       !lexiconChoiceValid ||
                       mainWsMissing ||
+                      sameOrthoName.size > 0 ||
                       readying
                     }
                   >

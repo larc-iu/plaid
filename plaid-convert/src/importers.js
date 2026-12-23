@@ -330,12 +330,17 @@ function reviewFlex(source, answers, { limits, mint }) {
     timed: chosen.documents.some((d) => d.alignments?.length),
     notes,
     notRead,
-    problems:
-      mainWss.length && baselineWs === null
+    problems: [
+      ...(mainWss.length && baselineWs === null
         ? [
             `Paragraphs are in ${mainWss.map(({ ws }) => ws).join(', ')}. Choose the main writing system (choice "baselineWs").`,
           ]
-        : [],
+        : []),
+      ...build.orthographyWss
+        .map((ws) => orthographyNames[ws]?.trim() || ws)
+        .filter((n, i, all) => all.findIndex((m) => m.toLowerCase() === n.toLowerCase()) !== i)
+        .map((n) => `Two orthographies are named "${n}" (choice "orthographyNames").`),
+    ],
     // What the import makes, with nothing written: the converter reads it
     // as the project it would make, and `send` is what sends it to a server
     // (sendReview in tool/server.js).
