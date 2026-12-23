@@ -70,6 +70,8 @@ export const LayerSelectionStep = ({ data, onDataChange, projectId, client }) =>
     if (!project) return;
     if (didInitDefaultsRef.current) return;
     didInitDefaultsRef.current = true;
+    // Chosen already: the step was left and come back to.
+    if (data?.textLayerType) return;
 
     if (adoptedBaseline) {
       onDataChange({ ...data, textLayerType: 'adopted', adoptedBaselineId: adoptedBaseline.id });

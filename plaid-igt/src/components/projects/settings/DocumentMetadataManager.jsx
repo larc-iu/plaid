@@ -81,11 +81,9 @@ export const DocumentMetadataManager = ({
       return;
     }
 
-    // A metadata field name reaches the query engine as a dot-path
-    // (?d.metadata.<name>, see searchQueries.metadataFreqQuery), and the
-    // parser splits field references on ".". A name containing one would scan
-    // as having no values at all — a silent all-clear in the Validation tab
-    // rather than an error.
+    // A period in a name is a step into a nested value wherever a query names
+    // the field as a path, so a new field takes none. An imported one may hold
+    // one (metadataFreqQuery escapes it).
     if (trimmedName.includes('.')) {
       notifyError(t('Field names cannot contain a period'), t('Invalid field name'));
       return;
@@ -151,6 +149,15 @@ export const DocumentMetadataManager = ({
   const handleSetTagset = (name, choice) => {
     const tagset = choice === NO_TAGSET ? null : choice;
     return saveChanges(enabledFields.map((f) => (f.name === name ? { ...f, tagset } : f)));
+  };
+
+  // Only switched-on fields are stored, so the arrows order those: a field
+  // moves past the next one that is on, over any that is off between them.
+  const neighbour = (index, step) => {
+    if (!enabledFields[index].enabled) return -1;
+    let i = index + step;
+    while (enabledFields[i] && !enabledFields[i].enabled) i += step;
+    return enabledFields[i] ? i : -1;
   };
 
   const tableData = enabledFields.map((field, index) => ({
@@ -262,10 +269,10 @@ export const DocumentMetadataManager = ({
                     {/* A predefined field is not deleted but reset to its default. */}
                     <RowControls
                       name={record.name}
-                      onUp={() => move(index, index - 1)}
-                      onDown={() => move(index, index + 1)}
-                      canUp={index > 0}
-                      canDown={index < tableData.length - 1}
+                      onUp={() => move(index, neighbour(index, -1))}
+                      onDown={() => move(index, neighbour(index, 1))}
+                      canUp={neighbour(index, -1) !== -1}
+                      canDown={neighbour(index, 1) !== -1}
                       onRemove={() =>
                         record.isCustom
                           ? handleDeleteCustomField(record.name)

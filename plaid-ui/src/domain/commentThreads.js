@@ -7,15 +7,26 @@
 // renders exactly what it is handed. Framework-agnostic, like everything else
 // under domain/.
 
+import { textIncludes } from './collation.js';
 import { describeAnchor, anchorCaption } from './commentAnchors.js';
 
-// The words of a Markdown body, for a one-line summary and for search.
+// The words of a Markdown body, for a one-line summary. A mark goes only where
+// it marks something: DEM_SG and an asterisk before an ungrammatical form are
+// text.
 export function plainText(markdown) {
+  // Code is taken out first and put back last, so nothing in it is a mark.
+  const code = [];
   return String(markdown ?? '')
     .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`+([^`]+)`+/g, (_, text) => `\uE000${code.push(text) - 1}\uE000`)
     .replace(/^[ \t]*(?:>[ \t]?)+/gm, '')
-    .replace(/[`*_~#]+/g, '')
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|~~)(?=\S)(.+?)(?<=\S)\1/g, '$2')
+    .replace(/(?<![\p{L}\p{N}_])__(?=\S)(.+?)(?<=\S)__(?![\p{L}\p{N}_])/gu, '$1')
+    .replace(/\*(?=[^\s*])([^*]*?)(?<=\S)\*/g, '$1')
+    .replace(/(?<![\p{L}\p{N}_])_(?=[^\s_])(.*?)(?<=\S)_(?![\p{L}\p{N}_])/gu, '$1')
+    .replace(/\uE000(\d+)\uE000/g, (_, i) => code[i])
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -42,18 +53,15 @@ function describe(store, anchors, { entityType, entityId, comments }, present = 
     caption: anchorCaption(anchor),
     latestAt: latest(comments),
     firstAt: earliest(comments),
-    // What search matches against: the heading, the caption, every body, and
-    // every author's name.
-    text: [
+    // What search matches against: the heading, the caption, every body as it
+    // was typed and as it reads, and every author's name.
+    texts: [
       anchor.label,
       anchor.detail,
       comments[0]?.anchorLabel,
-      ...comments.map((c) => plainText(c.body)),
+      ...comments.flatMap((c) => [c.body, plainText(c.body)]),
       ...comments.map((c) => store.authorName(c.authorId)),
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase(),
+    ].filter(Boolean),
   };
 }
 
@@ -89,11 +97,9 @@ export function sortThreads(threads, sort = 'recent') {
 }
 
 function filterThreads(threads, query = '') {
-  const q = String(query ?? '')
-    .trim()
-    .toLowerCase();
+  const q = String(query ?? '').trim();
   if (!q) return threads;
-  return threads.filter((t) => t.text.includes(q));
+  return threads.filter((t) => t.texts.some((text) => textIncludes(text, q)));
 }
 
 /**

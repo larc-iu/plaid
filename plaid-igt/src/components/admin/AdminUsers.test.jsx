@@ -168,3 +168,34 @@ describe('the last seen column', () => {
     await unmount();
   });
 });
+
+describe('an open account', () => {
+  it('shows an edit made from it, and the next edit starts from that', async () => {
+    const ada = { ...USERS[0], isAdmin: false };
+    const client = fakeClient();
+    client.users.get = vi.fn(async () => ({ ...ada }));
+    client.users.update = vi.fn(async (_id, change) =>
+      Object.assign(ada, { isAdmin: true, change }),
+    );
+    const { container, step, unmount } = await at(
+      '/admin?tab=users&user=ada%40example.com',
+      client,
+    );
+    const press = (label) =>
+      step(async () => {
+        [...document.querySelectorAll('button')]
+          .filter((b) => b.textContent.trim() === label)
+          .at(-1)
+          .click();
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    const admin = () => document.querySelector('[role="dialog"] [role="switch"]');
+    await press('Edit');
+    await step(async () => admin().click());
+    await press('Save');
+    expect(container.textContent).toContain('Admin');
+    await press('Edit');
+    expect(admin().getAttribute('aria-checked')).toBe('true');
+    await unmount();
+  });
+});

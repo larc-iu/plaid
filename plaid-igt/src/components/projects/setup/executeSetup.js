@@ -153,15 +153,27 @@ async function executeProjectSetupImpl({
   const projectName = setupData.basicInfo?.projectName?.trim();
   if (isNewProject && !resumeProjectId && projectName) {
     updateProgress(10, t('Creating new project…'));
-    // Keyed by the name, as the vocabularies are: a name changed in review
-    // after a lost answer mints a fresh id rather than opening the old one.
-    const newProject = await createOnce(mintOf(`project:${nameKey(projectName)}`), (id) =>
-      client.projects.create(projectName, undefined, { id }),
-    );
+    // One id whatever the name is now, so a name changed after a lost answer
+    // does not leave the project that press made behind and make a second.
+    let madeNow = false;
+    const newProject = await createOnce(mintOf('project'), async (id) => {
+      const answer = await client.projects.create(projectName, undefined, { id });
+      madeNow = true;
+      return answer;
+    });
     currentProjectId = newProject.id;
-    // An earlier press made it: createOnce answers its id alone.
     resources.project = { name: projectName, ...newProject };
     await onProjectCreated?.(newProject.id);
+    // An earlier press made it, maybe under the name it had then.
+    if (!madeNow) await client.projects.update(currentProjectId, projectName);
+  } else if (
+    isNewProject &&
+    existingProject &&
+    projectName &&
+    !sameName(existingProject.name, projectName)
+  ) {
+    // The name was changed after a press that made the project and failed.
+    await client.projects.update(currentProjectId, projectName);
   }
 
   // Step 2: Find or create the substrate, ADOPTING a shared substrate that
@@ -509,7 +521,10 @@ async function executeProjectSetupImpl({
     for (const vocab of enabledVocabs) {
       try {
         if (vocab.isCustom && vocab.id.startsWith('new-')) {
-          const alreadyLinked = linkedVocabs.find((v) => sameName(v.name, vocab.name));
+          // One of this project's own: a borrowed one may share the name.
+          const alreadyLinked = linkedVocabs.find(
+            (v) => v.project === currentProjectId && sameName(v.name, vocab.name),
+          );
           if (alreadyLinked) {
             vocabulariesProcessed.push(alreadyLinked);
             continue;

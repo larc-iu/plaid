@@ -15,9 +15,10 @@ import { useLatestCall } from '../../hooks/useLatestCall.js';
 import { useDetailParam } from '../../hooks/useDetailParam.js';
 import { pageKey, LIST_PAGE_SIZE, usePagedList } from '../../hooks/usePagedList.js';
 import { collationKey, compareText, textIncludes } from '../../domain/collation.js';
-import { humanizeError, isUnknownOutcome, statusOf } from '../../lib/errors.js';
+import { humanizeError, isGone, isUnknownOutcome, statusOf } from '../../lib/errors.js';
 import { createOnce } from '../../lib/createOnce.js';
 import { lazyNamed } from '../../lib/lazyNamed.js';
+import { markdownWords } from '../../lib/markdown.js';
 import { notifyError, notifySuccess } from '../../lib/notify.js';
 import { useGuidelineCaps } from './guidelineCaps.js';
 import { cn } from '../../lib/utils.js';
@@ -47,7 +48,13 @@ const inReadingOrder = (entries) =>
 
 // A draft carries what it was opened with (`base`), so what counts as typed is
 // a difference from that and not merely an open editor.
+//
+// `key` is this draft's alone. The editor reads its text once, as it opens, so
+// each draft opened is an editor of its own.
+let draftsOpened = 0;
+const draftKey = () => (draftsOpened += 1);
 const blankDraft = () => ({
+  key: draftKey(),
   id: null,
   title: '',
   body: '',
@@ -96,6 +103,8 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
   const openedRef = useRef(opened);
   openedRef.current = opened;
   const [draft, setDraft] = useState(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const [saving, setSaving] = useState(false);
   // Set when a save was refused because somebody else had saved first. The
   // NEXT save goes through unconditionally, which is what "Save again to
@@ -123,26 +132,48 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
 
+  // The index only: each entry carries its body's LENGTH, not its text. The
+  // bodies come with it once something is searched for.
+  const withBodies = useRef(false);
+  const failed = useRef(false);
+  const readList = useCallback(
+    () =>
+      withBodies.current
+        ? client.guidelines.list(projectId, { includeBodies: true })
+        : client.guidelines.list(projectId),
+    [client, projectId],
+  );
+
   const load = useCallback(async () => {
     const isCurrent = begin();
     setLoading(true);
     try {
-      // The index only: each entry carries its body's LENGTH, not its text.
-      const rows = await client.guidelines.list(projectId);
+      const rows = await readList();
       if (!isCurrent()) return;
       setEntries(rows);
+      failed.current = false;
       setLoadError(null);
     } catch (error) {
       if (!isCurrent()) return;
+      failed.current = true;
       setLoadError(humanizeError(error, t('Failed to load the guidelines.')));
     } finally {
       if (isCurrent()) setLoading(false);
     }
-  }, [begin, client, projectId]);
+  }, [begin, readList]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  const sought = query.trim();
+  const searching = !!sought;
+  useEffect(() => {
+    // After a read that failed, either way: clearing the search is a way back.
+    if (!failed.current && (!searching || withBodies.current)) return;
+    withBodies.current = searching;
+    load();
+  }, [searching, load]);
 
   // The body is fetched when a guideline is opened, never with the list.
   useEffect(() => {
@@ -168,18 +199,32 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
     };
   }, [beginBody, client, selectedId]);
 
+  // Back, or an address typed, away from the guideline being written closes its
+  // editor: what was typed has been asked about by then.
+  useEffect(() => {
+    setDraft((d) => (d && d.id !== selectedId ? null : d));
+    setOverwrite(false);
+  }, [selectedId]);
+
   const ordered = useMemo(() => inReadingOrder(entries), [entries]);
+  // The text as it reads: it is stored as "DEM\_SG" and "kitab<strong>-ta</strong>".
+  const words = useMemo(
+    () => new Map(entries.map((g) => [g.id, searching ? markdownWords(g.body) : ''])),
+    [entries, searching],
+  );
   const matched = useMemo(
     () =>
-      query
-        ? ordered.filter((g) => textIncludes(g.title, query) || textIncludes(g.body, query))
+      sought
+        ? ordered.filter((g) =>
+            [g.title, g.body, words.get(g.id)].some((text) => textIncludes(text, sought)),
+          )
         : ordered,
-    [ordered, query],
+    [ordered, words, sought],
   );
   const paged = usePagedList(matched, {
     // A row is one line now that a guideline has no summary under its title.
     pageSize: LIST_PAGE_SIZE,
-    resetKey: query,
+    resetKey: sought,
     storageKey: pageKey('guidelines', projectId),
   });
 
@@ -193,7 +238,7 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
     if (!opened) return;
     setOverwrite(false);
     const body = opened.body ?? '';
-    setDraft({ ...opened, body, base: { title: opened.title, body } });
+    setDraft({ ...opened, key: draftKey(), body, base: { title: opened.title, body } });
   };
 
   const save = async () => {
@@ -233,20 +278,37 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
       } else {
         // The draft keeps the id of what it makes across presses, so Save
         // after an answer that never came cannot make a second.
-        const created = await createOnce(draft.mint, (id) =>
-          client.guidelines.create(projectId, title, {
+        let stored = false;
+        const created = await createOnce(draft.mint, async (id) => {
+          const row = await client.guidelines.create(projectId, title, {
             body: draft.body,
             pinned: draft.pinned,
             id,
-          }),
-        );
+          });
+          stored = true;
+          return row;
+        });
+        // An earlier press had made it, with the text of then. The draft is an
+        // edit of it from here on, so a Save after a refusal is one too.
+        if (!stored) {
+          setDraft((d) => ({ ...d, id: created.id }));
+          await client.guidelines.update(created.id, {
+            title,
+            body: draft.body,
+            pinned: draft.pinned,
+          });
+        }
         setSelectedId(created.id, { replace: true });
       }
       setDraft(null);
       setOverwrite(false);
       await load();
       // Reopen so the pane shows what was saved rather than what was loaded.
-      if (draft.id) setOpened(await client.guidelines.get(draft.id));
+      // Not over another one opened meanwhile.
+      if (draft.id) {
+        const saved = await client.guidelines.get(draft.id);
+        if (selectedRef.current === draft.id) setOpened(saved);
+      }
       notifySuccess(draft.id ? t('Guideline saved.') : t('Guideline created.'));
     } catch (error) {
       if (statusOf(error) === 409) {
@@ -281,7 +343,11 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
       const full = await client.guidelines.get(id);
       setOpened((prev) => (prev?.id === id ? full : prev));
     } catch (error) {
-      if (statusOf(error) !== 404) throw error;
+      // The server answers a read of what is gone as it does a write (isGone),
+      // 404 or 403 `unresolved`. What is being written stays on screen.
+      const gone = statusOf(error) === 404 || error?.responseData?.unresolved === true;
+      if (!gone) throw error;
+      if (draftRef.current?.id !== id) setSelectedId(null, { replace: true });
     }
   };
 
@@ -323,7 +389,7 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
         } catch (error) {
           // Already gone: a delete sent again after its answer was lost, or
           // one someone else made first.
-          if (statusOf(error) !== 404) throw error;
+          if (!isGone(error)) throw error;
         }
       },
       {
@@ -466,6 +532,7 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
             </div>
             <Suspended>
               <GuidelineEditor
+                key={draft.key}
                 value={draft.body}
                 disabled={saving}
                 onChange={(body) => setDraft((d) => ({ ...d, body }))}
@@ -492,6 +559,12 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
                 type="button"
                 variant="outline"
                 onClick={() => {
+                  // Someone else's save refused this one: show theirs.
+                  if (overwrite) {
+                    resync().catch((error) =>
+                      notifyError(humanizeError(error, t('Failed to open that guideline.'))),
+                    );
+                  }
                   setOverwrite(false);
                   setDraft(null);
                 }}

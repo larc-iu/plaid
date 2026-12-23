@@ -71,6 +71,7 @@ const stub = (project, tokenLayerShapes = {}) => {
       get: async () => project,
       create: make('project'),
       setConfig: setConfig('project'),
+      update: async (projectId, name) => (calls.renamed ??= []).push([projectId, name]),
       linkVocab: async (projectId, vocabId) => calls.linked.push(vocabId),
     },
     textLayers: { create: make('text'), setConfig: setConfig('text') },
@@ -827,33 +828,31 @@ describe('setup makes the project and its vocabularies under minted ids', () => 
     expect(second.calls.linked).toEqual([]);
   });
 
-  it('mints a fresh project id when the name changed since the press that lost its answer', async () => {
+  // A create that landed and whose answer was lost, then a new name: the same
+  // project under the new name, never a second one.
+  it('goes on with the project whose answer was lost when the name changed since', async () => {
     const mints = {};
-    const sent = [];
-    const first = stub(null);
-    first.client.projects.create = async (name, audit, opts) => {
-      sent.push(opts?.id);
+    const { client } = stub(null);
+    const projects = new Map();
+    client.projects.create = async (name, audit, { id }) => {
+      if (projects.has(id)) throw idTaken();
+      projects.set(id, name);
       throw Object.assign(new Error('Failed to fetch'), { status: 0 });
     };
-    const press = (client, projectName) =>
+    client.projects.update = async (id, name) => projects.set(id, name);
+    const press = (projectName) =>
       executeProjectSetup({
         client,
         isNewProject: true,
         resumeProjectId: null,
-        setupData: { ...SETUP_DATA, basicInfo: { ...SETUP_DATA.basicInfo, projectName } },
+        setupData: { ...SETUP_DATA, basicInfo: { projectName } },
         onProgress: () => {},
         mints,
       });
-    await expect(press(first.client, 'A')).rejects.toThrow();
-    const second = stub(null);
-    const create = second.client.projects.create;
-    second.client.projects.create = async (name, audit, opts) => {
-      sent.push(opts?.id);
-      return create(name, audit, opts);
-    };
-    await press(second.client, 'B');
-    expect(sent).toHaveLength(2);
-    expect(sent[1]).not.toBe(sent[0]);
+    await expect(press('A')).rejects.toThrow();
+    const done = await press('B');
+    expect(done.failures).toEqual([]);
+    expect([...projects]).toEqual([[done.projectId, 'B']]);
   });
 
   // H-PROJECT-5
@@ -868,6 +867,7 @@ describe('setup makes the project and its vocabularies under minted ids', () => 
     });
     expect(madeOf(calls, 'project').map((c) => c.name)).toEqual(['Wiz 1']);
     expect(result.resources.project.name).toBe('Wiz 1');
+    expect(calls.renamed).toBeUndefined();
   });
 
   it('names the project in what it made when an earlier press made it', async () => {
@@ -991,5 +991,27 @@ describe("setup writes each field's record", () => {
       ['sl-free', 'sentenceRole', 'translation'],
       ['sl-mg', 'lexiconField', 'gloss'],
     ]);
+  });
+});
+
+describe('a press after one that failed', () => {
+  const project = (name, vocabs = []) => ({ id: 'p1', name, config: {}, textLayers: [], vocabs });
+
+  it('gives the project the name changed since, and nothing when it is the same', async () => {
+    const name = SETUP_DATA.basicInfo.projectName;
+    const changed = stub(project('Before'));
+    await run(changed.client, 'p1');
+    expect(changed.calls.renamed).toEqual([['p1', name]]);
+    expect(madeOf(changed.calls, 'project')).toEqual([]);
+    const same = stub(project(name));
+    await run(same.client, 'p1');
+    expect(same.calls.renamed).toBeUndefined();
+  });
+
+  it('makes a new vocabulary though a borrowed one of its name is linked', async () => {
+    const name = 'Lezgi Lexicon';
+    const borrowed = stub(project('P', [{ id: 'v9', name, project: 'other' }]));
+    await run(borrowed.client, 'p1');
+    expect(madeOf(borrowed.calls, 'vocab').map((c) => c.name)).toEqual([name]);
   });
 });

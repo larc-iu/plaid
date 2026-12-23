@@ -458,7 +458,11 @@ describe('the import record', () => {
   // REV-BL-APPS-4: a vocabulary the record names that is gone since (404) has
   // no mark to take off. Failing on it left a finished import with only a
   // Try again that never worked.
-  it('clears the record when a vocabulary it names is gone', async () => {
+  // Core answers a non-admin 403 `unresolved` for a vocabulary that is gone.
+  it.each([
+    [404, undefined],
+    [403, { unresolved: true }],
+  ])('clears the record when a vocabulary it names is gone (%s)', async (status, responseData) => {
     let config = { igt: { import: { kind: 'CLDF', vocabsMade: ['v1', 'v2'] } } };
     const unmarked = [];
     const client = {
@@ -473,7 +477,7 @@ describe('the import record', () => {
       },
       vocabLayers: {
         get: async (id) => {
-          if (id === 'v1') throw refusal(404, 'Not found');
+          if (id === 'v1') throw Object.assign(refusal(status, 'Not found'), { responseData });
           return { config: { igt: { import: { projectId: 'p1' } } } };
         },
         deleteConfig: async (id) => unmarked.push(id),

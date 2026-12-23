@@ -140,24 +140,18 @@ const explicitEntries = (text) => {
   return out;
 };
 const sameChars = (a, b) => a.length === b.length && a.every((c, i) => c === b[i]);
+// Why a change of the ignored-tokens rule is held: the annotated words it
+// hides, null when they could not be counted.
+const heldText = (hidden) =>
+  hidden === null
+    ? t('Not saved. The annotated words this change hides could not be counted.')
+    : t(
+        'Not saved. This change hides the annotations on {n, plural, one {# word} other {# words}}.',
+        { n: hidden },
+      );
 // Two ignored-token rules (the shape edited here) that store the same.
 const ruleKey = (rule) => JSON.stringify(storedIgnoredTokens(rule));
 const sameRule = (a, b) => ruleKey(a) === ruleKey(b);
-// The fields as a save stores them, for telling a project read back after a
-// save of this page's (its echo) from a change made elsewhere.
-const fieldsKey = (list) =>
-  JSON.stringify(
-    (list || []).map((f) => [
-      f.name,
-      f.scope,
-      f.tagset ?? null,
-      f.lang ?? null,
-      f.lexiconField ?? null,
-      f.sentenceRole ?? null,
-      f.language ?? null,
-    ]),
-  );
-
 export const FieldsManager = ({
   initialData,
   onLoadData,
@@ -207,6 +201,8 @@ export const FieldsManager = ({
   const [fields, setFields] = useState([]);
   const [ignoredTokens, setIgnoredTokens] = useState(defaultIgnoredTokensSetup);
   const [newFieldName, setNewFieldName] = useState('');
+  const typedNameRef = useRef('');
+  typedNameRef.current = newFieldName;
   // Typed and not added: leaving the screen or the setup step asks first.
   useUnsavedDraft(newFieldName.trim() ? 'The name you have typed' : null, null, {
     one: t('The name you have typed is not saved. Leaving loses it.'),
@@ -241,10 +237,10 @@ export const FieldsManager = ({
   // stored (`saved`), never against what the screen showed when it was typed:
   // a key typed while the last key's save was out made a save whose
   // `previous` was older than the store, refused as "Changed elsewhere".
-  // `sent` holds what this page has sent since the queue was last empty, so
-  // the project read back after one of them (its echo, older than what has
-  // been typed since) is not taken for a change made elsewhere and put into
-  // the table and the boxes over the typing.
+  // A project read back while any save or move is out or waiting is older than
+  // what is shown, so it is taken in only once the last has settled
+  // (`settled` counts those times), and once each (`taken`).
+  // `shown` is what the table shows, for a step that waited since its click.
   // The translation fields' language boxes by field name, for focusLanguage.
   const languageInputs = useRef(new Map());
   const focusedRef = useRef(false);
@@ -258,7 +254,8 @@ export const FieldsManager = ({
   }, [focusLanguage, fields]);
   const savedRef = useRef(null);
   const shownRef = useRef(null);
-  const sentRef = useRef({ fields: new Set(), ignored: new Set() });
+  const takenRef = useRef(null);
+  const [settled, setSettled] = useState(0);
   const pendingRef = useRef(0);
   const chainRef = useRef(Promise.resolve());
   // A change of the ignored-tokens rule that hides annotated words, held for
@@ -282,7 +279,43 @@ export const FieldsManager = ({
     { value: 'Sentence', label: scopeLabel('Sentence') },
   ];
 
+  const show = (next) => {
+    setFields(next.fields);
+    setIgnoredTokens(next.ignoredTokens);
+    shownRef.current = next;
+  };
+
+  // The project as read, put into the table and the boxes.
+  const takeIn = (fieldsData) => {
+    const loadedIgnored = fieldsData.ignoredTokens || defaultIgnoredTokensSetup();
+    const known = savedRef.current?.ignoredTokens;
+    const unchanged = !!known && sameRule(known, loadedIgnored);
+    const next = {
+      fields: fieldsData.fields,
+      ignoredTokens: unchanged ? known : loadedIgnored,
+    };
+    show(next);
+    savedRef.current = next;
+    if (unchanged) return;
+    // Adopting the stored list unconditionally would wipe the field
+    // mid-edit: typing "-ab" saves nothing, the reload arrives, and
+    // the two characters already typed disappear before a third can
+    // be. Adopt it only when it says something the field does not
+    // already say.
+    const incoming = loadedIgnored.unicodePunctuationExceptions || [];
+    if (!sameChars(incoming, exceptionChars(exceptionsTextRef.current))) {
+      writeExceptionsText(incoming.join(', '));
+    }
+    const incomingExplicit = loadedIgnored.explicitIgnoredTokens || [];
+    if (!sameChars(incomingExplicit, explicitEntries(explicitTextRef.current))) {
+      writeExplicitText(incomingExplicit.join(', '));
+    }
+  };
+
   useEffect(() => {
+    const given = initialData ?? 'defaults';
+    if (pendingRef.current || takenRef.current === given) return;
+    takenRef.current = given;
     const initializeData = async () => {
       try {
         let fieldsData = initialData;
@@ -300,43 +333,12 @@ export const FieldsManager = ({
           };
         }
 
-        const loadedIgnored = fieldsData.ignoredTokens || defaultIgnoredTokensSetup();
-        // This effect re-runs on every save, because the parent hands down a
-        // fresh project. What one of this page's own saves stored is already
-        // shown, or something newer typed since is, so only a change made
-        // elsewhere (or the first load) is taken in.
-        const idle = pendingRef.current === 0;
-        const saved = { ...savedRef.current };
-        if (!sentRef.current.fields.has(fieldsKey(fieldsData.fields))) {
-          setFields(fieldsData.fields);
-          if (idle) saved.fields = fieldsData.fields;
-        }
-        const known = savedRef.current?.ignoredTokens;
-        const unchanged = !!known && ruleKey(known) === ruleKey(loadedIgnored);
-        if (!unchanged && !sentRef.current.ignored.has(ruleKey(loadedIgnored))) {
-          setIgnoredTokens(loadedIgnored);
-          if (idle) saved.ignoredTokens = loadedIgnored;
-          // Adopting the stored list unconditionally would wipe the field
-          // mid-edit: typing "-ab" saves nothing, the reload arrives, and
-          // the two characters already typed disappear before a third can
-          // be. Adopt it only when it says something the field does not
-          // already say.
-          const incoming = loadedIgnored.unicodePunctuationExceptions || [];
-          if (!sameChars(incoming, exceptionChars(exceptionsTextRef.current))) {
-            writeExceptionsText(incoming.join(', '));
-          }
-          const incomingExplicit = loadedIgnored.explicitIgnoredTokens || [];
-          if (!sameChars(incomingExplicit, explicitEntries(explicitTextRef.current))) {
-            writeExplicitText(incomingExplicit.join(', '));
-          }
-        }
-        savedRef.current = saved;
+        takeIn(fieldsData);
         setIsInitialized(true);
       } catch (error) {
         console.error('Failed to load fields configuration:', error);
         // Still set as initialized even on error, so we show the default fields
-        setFields(DEFAULT_FIELDS);
-        setIgnoredTokens(defaultIgnoredTokensSetup());
+        show({ fields: DEFAULT_FIELDS, ignoredTokens: defaultIgnoredTokensSetup() });
         writeExceptionsText('');
         writeExplicitText('');
         setIsInitialized(true);
@@ -350,60 +352,53 @@ export const FieldsManager = ({
     };
 
     initializeData();
-    // Runs once per initialData; the callbacks are read fresh and must not
+    // Runs once per initialData, after any save of it has settled; the callbacks are read fresh and must not
     // start another load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialData]);
+  }, [initialData, settled]);
 
-  // Shown at once, and put back when the save is refused. Resolves to
-  // whether it landed.
-  const saveChanges = (newFields, newIgnoredTokens) => {
-    const shown = { fields: newFields, ignoredTokens: newIgnoredTokens };
-    setFields(newFields);
-    setIgnoredTokens(newIgnoredTokens);
-    shownRef.current = shown;
-    sentRef.current.fields.add(fieldsKey(newFields));
-    sentRef.current.ignored.add(ruleKey(newIgnoredTokens));
+  // One save or move, in its turn: shown at once, and put back when it is
+  // refused. `send` resolves to whether it stored everything shown. Resolves
+  // to whether it landed.
+  const sendInTurn = (shown, send, failed) => {
+    const before = shownRef.current;
+    show(shown);
     pendingRef.current += 1;
     const run = chainRef.current.then(async () => {
-      // `previous` is what this page last stored, so a save can write only
-      // what the user changed here, and a change made elsewhere is refused.
-      const previous = savedRef.current ?? { fields, ignoredTokens };
+      // What this page last stored, so a save can write only what the user
+      // changed here, and a change made elsewhere is refused.
+      const previous = savedRef.current ?? before;
       try {
-        if (onSaveChanges) {
-          await onSaveChanges({ ...shown, previous });
-        }
-        savedRef.current = shown;
+        if (await send(previous)) savedRef.current = shown;
         return true;
       } catch (error) {
         // Values in use that a closed list refuses are an answer, not a fault.
         if (!error?.refusedValues) console.error('Failed to save fields configuration:', error);
         // Put back what is stored, unless a later change is shown: that one
         // saves next, against what is stored.
-        if (shownRef.current === shown) {
-          setFields(previous.fields);
-          setIgnoredTokens(previous.ignoredTokens);
-          shownRef.current = previous;
-        }
+        if (shownRef.current === shown) show(previous);
         if (onError) {
           onError(error);
         } else {
-          notifyError(error, t('Not saved'));
+          notifyError(error, failed);
         }
         return false;
       } finally {
         pendingRef.current -= 1;
-        if (pendingRef.current === 0) {
-          const saved = savedRef.current ?? previous;
-          sentRef.current = {
-            fields: new Set([fieldsKey(saved.fields)]),
-            ignored: new Set([ruleKey(saved.ignoredTokens)]),
-          };
-        }
+        if (pendingRef.current === 0) setSettled((n) => n + 1);
       }
     });
     chainRef.current = run;
     return run;
+  };
+
+  const saveChanges = (newFields, newIgnoredTokens) => {
+    const shown = { fields: newFields, ignoredTokens: newIgnoredTokens };
+    const send = async (previous) => {
+      await onSaveChanges?.({ ...shown, previous });
+      return true;
+    };
+    return sendInTurn(shown, send, t('Not saved'));
   };
 
   const handleAddField = async () => {
@@ -433,7 +428,9 @@ export const FieldsManager = ({
     setNewFieldName('');
     setNewFieldScope('Word');
     if (!(await saveChanges(updatedFields, ignoredTokens))) {
-      // What was typed goes back in the box, to be added again.
+      // What was typed goes back in the box, to be added again, unless the
+      // next name is being typed there.
+      if (typedNameRef.current) return;
       setNewFieldName(trimmedName);
       setNewFieldScope(newField.scope);
       return;
@@ -446,10 +443,12 @@ export const FieldsManager = ({
     );
   };
 
+  // Read off what is shown now: the annotations were counted since the click.
   const handleDeleteField = async (key) => {
-    const field = fields.find((f) => fieldKey(f) === key);
-    const updatedFields = fields.filter((f) => fieldKey(f) !== key);
-    if (!(await saveChanges(updatedFields, ignoredTokens))) return;
+    const shown = shownRef.current;
+    const field = shown.fields.find((f) => fieldKey(f) === key);
+    const updatedFields = shown.fields.filter((f) => fieldKey(f) !== key);
+    if (!(await saveChanges(updatedFields, shown.ignoredTokens))) return;
 
     notifyInfo(t('Field “{name}” removed', { name: field?.name ?? key }));
   };
@@ -581,17 +580,14 @@ export const FieldsManager = ({
     const movedField = fields[currentIndex];
 
     if (onMoveField) {
-      // Shown at once, the server's shift behind it, and put back if refused.
-      const before = fields;
-      setFields(newFields);
-      try {
-        await onMoveField(movedField, direction);
-      } catch (error) {
-        console.error('Failed to move field:', error);
-        setFields(before);
-        if (onError) onError(error);
-        else notifyError(error, t('Not moved'));
-      }
+      await sendInTurn(
+        { fields: newFields, ignoredTokens },
+        async () => {
+          await onMoveField(movedField, direction);
+          return false; // the order only
+        },
+        t('Not moved'),
+      );
       return;
     }
 
@@ -646,7 +642,10 @@ export const FieldsManager = ({
     if (seq !== ignoredSeq.current) return;
     if (hidden === 0) {
       setHeldIgnored(null);
-      await saveChanges(fields, next);
+      // The table as it is now: a field may have changed during the count.
+      await saveChanges(shownRef.current.fields, next);
+    } else if (goneRef.current) {
+      notifyError(heldText(hidden), t('Ignored tokens'));
     } else {
       setHeldIgnored({ next, hidden });
     }
@@ -720,6 +719,22 @@ export const FieldsManager = ({
     if (sameChars(tokens, shownIgnored.explicitIgnoredTokens || [])) return;
     await changeIgnored({ ...shownIgnored, explicitIgnoredTokens: tokens });
   };
+
+  // A change held for Save is lost with the screen, so every way out asks.
+  // One still being counted is not asked about: it saves when it hides
+  // nothing, and otherwise says that it was not saved (changeIgnored).
+  useUnsavedDraft(
+    heldIgnored && heldIgnored.hidden !== undefined ? 'The change to the ignored tokens' : null,
+    null,
+    { one: t('The change to the ignored tokens is not saved. Leaving loses it.') },
+  );
+  const goneRef = useRef(false);
+  useEffect(() => {
+    goneRef.current = false;
+    return () => {
+      goneRef.current = true;
+    };
+  }, []);
 
   // A list typed in, and a change held for Save, are not stored yet: a reload
   // asks first, and the screen going with no blur (Back) saves the list.
@@ -1146,7 +1161,9 @@ export const FieldsManager = ({
                 )}
               </div>
               <Input
-                placeholder={t('Add tokens to ignore (e.g. {examples})', { examples: '. , ; !' })}
+                placeholder={t('Separate with commas (e.g. {examples})', {
+                  examples: '., ,, ;, !',
+                })}
                 value={explicitText}
                 onChange={(event) => {
                   typedListRef.current = 'explicit';
@@ -1169,12 +1186,7 @@ export const FieldsManager = ({
               <span className="flex-1">
                 {heldIgnored.hidden === undefined
                   ? t('Counting the annotated words this change hides…')
-                  : heldIgnored.hidden === null
-                    ? t('Not saved. The annotated words this change hides could not be counted.')
-                    : t(
-                        'Not saved. This change hides the annotations on {n, plural, one {# word} other {# words}}.',
-                        { n: heldIgnored.hidden },
-                      )}
+                  : heldText(heldIgnored.hidden)}
               </span>
               <Button
                 size="sm"
