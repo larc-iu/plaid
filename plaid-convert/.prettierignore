@@ -5,3 +5,6 @@ test-results
 playwright-report
 package-lock.json
 *.min.js
+
+# One case a line, written from its generator and read by the tests of every port.
+src/ui/domain/pieces.conformance.json
