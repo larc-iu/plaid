@@ -236,7 +236,9 @@ const landedRespell = (includeMorphemes) => (row, now) =>
     ));
 
 // The selected lexicon rows whose entry still has the form the preview read,
-// read again from each vocabulary. A renamed or deleted entry is left out.
+// read again from each vocabulary (`kept`), and the ones that already have the
+// new form (`landed`), which is this run's own write from an attempt whose
+// answer was lost. Any other renamed or deleted entry is in neither.
 async function unchangedEntries(client, lexiconRows) {
   const byVocab = new Map();
   for (const r of lexiconRows) {
@@ -244,12 +246,16 @@ async function unchangedEntries(client, lexiconRows) {
     byVocab.get(r.vocabId).push(r);
   }
   const kept = [];
+  const landed = [];
   for (const [vocabId, vocabRows] of byVocab) {
     const vocab = await readVocabulary(client, vocabId);
     const formOf = new Map((vocab?.items || []).map((it) => [it.id, it.form]));
-    for (const r of vocabRows) if (formOf.get(r.id) === r.old) kept.push(r);
+    for (const r of vocabRows) {
+      if (formOf.get(r.id) === r.old) kept.push(r);
+      else if (formOf.get(r.id) === r.new) landed.push(r);
+    }
   }
-  return kept;
+  return { kept, landed };
 }
 
 // Apply selected respell rows. Per document: one text update carrying every
@@ -353,10 +359,12 @@ export async function applyRespell(
       try {
         const open = lexiconRows.filter((r) => !r.applied && !r.locked && !r.invalid);
         if (open.length) onProgress?.(t('Respelling lexicon entries…'));
-        const kept = await unchangedEntries(client, open);
+        const { kept, landed } = await unchangedEntries(client, open);
+        landed.forEach((r) => (r.applied = true));
+        out.entriesChanged += landed.length;
         const keptSet = new Set(kept);
         for (const r of open) {
-          if (keptSet.has(r)) continue;
+          if (keptSet.has(r) || r.applied) continue;
           r.applied = true;
           out.entriesSkipped += 1;
         }
