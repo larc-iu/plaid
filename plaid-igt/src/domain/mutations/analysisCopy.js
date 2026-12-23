@@ -830,9 +830,9 @@ export const analysisCopyMutations = {
   },
 
   // Whether discardWordAnalysis would change anything on this word.
-  canDiscardWord(wordTokenId, { morphemes = true } = {}) {
+  canDiscardWord(wordTokenId, { morphemes = true, leave } = {}) {
     const token = this.tokenLookup.get(wordTokenId);
-    return !!token && !!this._discardPlan(token, { morphemes });
+    return !!token && !!this._discardPlan(token, { morphemes, leave });
   },
 
   // Whether a morpheme holds a link or a value this writer does not review:
@@ -845,16 +845,18 @@ export const analysisCopyMutations = {
   },
 
   // What discarding the word's proposal deletes, resets and renumbers, or
-  // null for nothing.
-  _discardPlan(token, { morphemes }) {
+  // null for nothing. `leave` as in _reviewableIdsOf.
+  _discardPlan(token, { morphemes, leave = new Set() }) {
     const linkIds = [];
     const spanIds = [];
     const morphIds = [];
     let resetFirst = null;
+    const proposed = (m) => this.reviewable(m.metadata) && !leave.has(m.id);
     const collectAttached = (tok) => {
-      if (this.reviewableState(tok.vocabItem?.prov)) linkIds.push(tok.vocabItem.linkId);
+      if (this.reviewableState(tok.vocabItem?.prov) && !leave.has(`link:${tok.id}`))
+        linkIds.push(tok.vocabItem.linkId);
       for (const span of Object.values(tok.annotations || {})) {
-        if (span && this.reviewable(span.metadata)) spanIds.push(span.id);
+        if (span && this.reviewable(span.metadata) && !leave.has(span.id)) spanIds.push(span.id);
       }
     };
     collectAttached(token);
@@ -873,7 +875,7 @@ export const analysisCopyMutations = {
     );
     const survivors = [];
     morphs.forEach((m, i) => {
-      if (i > 0 && this.reviewable(m.metadata) && !this._holdsKeptWork(m)) {
+      if (i > 0 && proposed(m) && !this._holdsKeptWork(m)) {
         morphIds.push(m.id); // spans/links cascade with the token
         return;
       }
@@ -882,7 +884,7 @@ export const analysisCopyMutations = {
     });
     // Beside a machine morpheme that stays, a first one keeps its form.
     const [first, ...later] = survivors;
-    if (first && this.reviewable(first.metadata) && !later.some((m) => this.reviewable(m.metadata)))
+    if (first && proposed(first) && !later.some((m) => this.reviewable(m.metadata)))
       resetFirst = first.id;
     // From what each stores: one storing none reads in place but is numbered.
     const stored = storedPrecedences(this.layerInfo);
@@ -927,13 +929,13 @@ export const analysisCopyMutations = {
   // one exception is the link the word's chip shows from its only morpheme
   // (shownWordLink), which is seen: it goes, and the morpheme that holds it is
   // reset as this discard resets a first morpheme with morphemes shown.
-  async discardWordAnalysis(wordTokenId, { morphemes = true } = {}) {
+  async discardWordAnalysis(wordTokenId, { morphemes = true, leave } = {}) {
     const token = this.tokenLookup.get(wordTokenId);
     if (!token) {
       this.refuse(t('Word not found'));
       return false;
     }
-    const plan = this._discardPlan(token, { morphemes });
+    const plan = this._discardPlan(token, { morphemes, leave });
     if (!plan) return true;
     const { linkIds, spanIds, morphIds, resetFirst, renumber, keepTypes } = plan;
     const label = msg('Failed to discard word analysis');
@@ -1024,8 +1026,10 @@ export const analysisCopyMutations = {
 
   // `morphemes` false leaves the words' morphemes out, all but the link a
   // word's chip shows from its only morpheme (shownWordLink) and that
-  // morpheme's own provenance, which the link vouches for.
-  _reviewableIdsOf(words, { morphemes = true } = {}) {
+  // morpheme's own provenance, which the link vouches for. `leave` names what
+  // a minimized row holds, which is left out too: value and morpheme ids, and
+  // `link:` with a token's id for its link.
+  _reviewableIdsOf(words, { morphemes = true, leave = new Set() } = {}) {
     const spanIds = [];
     const tokenIds = [];
     const linkIds = [];
@@ -1036,11 +1040,12 @@ export const analysisCopyMutations = {
       if (this.reviewable(word.morphemes[0].metadata)) tokenIds.push(shown.tokenId);
     };
     const collect = (tok) => {
-      if (this.reviewableState(tok.vocabItem?.prov)) linkIds.push(tok.vocabItem.linkId);
+      if (this.reviewableState(tok.vocabItem?.prov) && !leave.has(`link:${tok.id}`))
+        linkIds.push(tok.vocabItem.linkId);
       for (const span of Object.values(tok.annotations || {})) {
-        if (span && this.reviewable(span.metadata)) spanIds.push(span.id);
+        if (span && this.reviewable(span.metadata) && !leave.has(span.id)) spanIds.push(span.id);
       }
-      if (this.reviewable(tok.metadata)) tokenIds.push(tok.id);
+      if (this.reviewable(tok.metadata) && !leave.has(tok.id)) tokenIds.push(tok.id);
     };
     for (const token of words) {
       if (!token) continue;
