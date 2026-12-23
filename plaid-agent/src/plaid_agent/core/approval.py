@@ -2,6 +2,7 @@
 under the documents' locks, and how its outcome is settled on the record and
 said to the user once the locks are released."""
 
+import traceback
 from typing import Any, Dict, List, Optional
 
 from plaid_client import DocumentLockLost, PlaidAPIError, ServiceCancelled, service_source
@@ -135,9 +136,19 @@ class Approving:
         try:
             try:
                 project = self.load_project(ctx.client, ctx.store.project_id)
-            except ValueError as e:
-                self._write(ctx.store, ctx.conv_id, lambda stored: stored, ctx.request_id)
-                ctx.helper.error(str(e))
+            except Exception as e:  # noqa: BLE001 - nothing was written: the plan stays to be approved
+                line = str(e) if isinstance(e, ValueError) else (
+                    'Nothing was written. The project could not be read: '
+                    f'{requester_message(e, secrets=self.REQUEST_SECRETS)}')
+                kept = plan_refused(plan_id, line)
+                try:
+                    self._write(ctx.store, ctx.conv_id, kept, ctx.request_id)
+                except Exception:  # noqa: BLE001 - the server is away for this too
+                    # Written before the next op reads the record: a marker
+                    # left standing would be taken for a run that died writing.
+                    traceback.print_exc()
+                    self._keep_unsaved(ctx.store, ctx.conv_id, kept, ctx.request_id, self.cfg.model)
+                ctx.helper.error(line)
                 return
             self._apply(ctx.client, project, ctx.store, ctx.conv_id, conv, meta,
                         {'plan_id': plan_id, 'as_human': ctx.data.get('as_human'),
