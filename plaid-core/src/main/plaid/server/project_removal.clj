@@ -22,6 +22,7 @@
             [plaid.server.sql :as server-sql]
             [plaid.sql.datasource :as psd]
             [plaid.sql.project :as prj]
+            [plaid.sql.project-purge :as purge]
             [taoensso.timbre :as log])
   (:import (java.util.concurrent Executors ScheduledExecutorService ThreadFactory TimeUnit)))
 
@@ -31,7 +32,7 @@
   (atom false))
 
 (defonce ^{:doc "When true, the removed project's operations and audit rows are
-  purged too (`prj/purge-deleted-project-history!`). Off by default so the test
+  purged too (`purge/purge-deleted-project-history!`). Off by default so the test
   suite, which deletes projects and then asserts on their audit rows, never
   races a purge. The HTTP server flips it at startup."}
   purge-history?
@@ -47,7 +48,7 @@
 
 (def ^:private purge-pause-ms
   "The least the history purge stands off the database after each of its
-  chunks, in the background (`prj/purge-deleted-project-history!` stands off
+  chunks, in the background (`purge/purge-deleted-project-history!` stands off
   for as long as the chunk took when that is more). Above the 100 ms a
   writer parked in busy_timeout sleeps between polls, so it wins the lock."
   150)
@@ -64,11 +65,11 @@
   (psd/retry-busy datasource (str "Project removal: " what) attempts f))
 
 (defn- purge-history!
-  "Purge `pid`'s history (`prj/purge-deleted-project-history!`), standing off
+  "Purge `pid`'s history (`purge/purge-deleted-project-history!`), standing off
   between chunks in the background, and log what went."
   [datasource pid]
   (log/info "Purged history for deleted project" pid
-            (prj/purge-deleted-project-history!
+            (purge/purge-deleted-project-history!
              datasource pid {:pause-ms (if @background? purge-pause-ms 0)})))
 
 (defn remove-project!
@@ -88,7 +89,7 @@
            (log/warn e "ANALYZE before a project removal failed; removing with the statistics there are"))))
   (let [t0 (System/nanoTime)
         n (loop [n 0]
-            (if-let [doc-id (with-retries "a document" datasource #(prj/remove-hidden-document! datasource pid))]
+            (if-let [doc-id (with-retries "a document" datasource #(purge/remove-hidden-document! datasource pid))]
               (do
                 (let [{:keys [failed]} (media/delete-media-files! [doc-id])]
                   (when (pos? failed)
@@ -99,7 +100,7 @@
               n))]
     (when (and @purge-history? (prj/hidden? datasource pid))
       (purge-history! datasource pid))
-    (if (with-retries "the project row" datasource #(prj/remove-hidden-project! datasource pid))
+    (if (with-retries "the project row" datasource #(purge/remove-hidden-project! datasource pid))
       (log/info (format "Removed deleted project %s: %d documents in %dms"
                         pid n (quot (- (System/nanoTime) t0) 1000000)))
       ;; Already removed (a second run of the same removal), or a document
@@ -110,12 +111,12 @@
 
 (defn sweep-stranded-history!
   "Purge the history of every project that is gone but still has some
-  (`prj/stranded-history-project-ids`): one removed with the purge off, or
+  (`purge/stranded-history-project-ids`): one removed with the purge off, or
   history a purge left before the project row came to be removed last. Does
   nothing unless `purge-history?`. Returns the ids purged."
   [datasource]
   (if @purge-history?
-    (let [ids (prj/stranded-history-project-ids datasource)]
+    (let [ids (purge/stranded-history-project-ids datasource)]
       (doseq [pid ids]
         (when-not (psd/pool-closed? datasource)
           (purge-history! datasource pid)))

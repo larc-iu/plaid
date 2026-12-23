@@ -2,7 +2,7 @@
   "The history purge of a deleted project must never hold the write lock long
   enough for a save to time out.
 
-  Each chunk of `prj/purge-deleted-project-history!` is one autocommit DELETE,
+  Each chunk of `purge/purge-deleted-project-history!` is one autocommit DELETE,
   and a DELETE on `operations` runs an FK cascade into `audit_writes` per row.
   On stale planner statistics (a table analysed while nearly empty) SQLite
   plans that cascade as a scan of `audit_writes` per deleted row, and one
@@ -14,7 +14,7 @@
             [next.jdbc :as jdbc]
             [plaid.sql.common :as psc]
             [plaid.sql.datasource :as psd]
-            [plaid.sql.project :as prj])
+            [plaid.sql.project-purge :as purge])
   (:import (java.io File)))
 
 (defn- build-history!
@@ -55,13 +55,13 @@
   (:n (psc/q1 ds ["SELECT count(*) AS n FROM operations WHERE project_id = ?" pid])))
 
 (deftest a-chunk-is-sized-by-the-time-the-last-took
-  (let [{:keys [max-rows]} prj/purge-chunking]
+  (let [{:keys [max-rows]} purge/purge-chunking]
     (testing "a fast chunk grows, at most twofold"
-      (is (= 100 (prj/next-purge-chunk 50 1)))
-      (is (= max-rows (prj/next-purge-chunk max-rows 1)) "never past the cap"))
+      (is (= 100 (purge/next-purge-chunk 50 1)))
+      (is (= max-rows (purge/next-purge-chunk max-rows 1)) "never past the cap"))
     (testing "a slow chunk shrinks to what fits the budget"
-      (is (= 25 (prj/next-purge-chunk 50 200)))
-      (is (= 1 (prj/next-purge-chunk 5 100000)) "never below one row"))))
+      (is (= 25 (purge/next-purge-chunk 50 200)))
+      (is (= 1 (purge/next-purge-chunk 5 100000)) "never below one row"))))
 
 (deftest saves-keep-landing-while-a-purge-runs
   (let [db-path (temp-db-path)
@@ -88,7 +88,7 @@
                               (Thread/sleep 10)
                               (recur (inc i) (conj out r)))
                             out)))
-                purge (try (prj/purge-deleted-project-history! ds "gone" {:pause-ms 150})
+                purge (try (purge/purge-deleted-project-history! ds "gone" {:pause-ms 150})
                            (finally (reset! purging false)))
                 outcomes @saves]
             (is (= gone (:operations purge)) "the deleted project's history is gone")
