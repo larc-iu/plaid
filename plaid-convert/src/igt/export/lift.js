@@ -240,6 +240,8 @@ const FLEX_BUILTIN_FIELDS = {
   Exemplar: { level: 'sense', el: 'field', type: 'exemplar' },
   ImportResidue: { level: 'sense', el: 'field', type: 'import-residue' },
 };
+const builtinOf = (name) =>
+  Object.hasOwn(FLEX_BUILTIN_FIELDS, name) ? FLEX_BUILTIN_FIELDS[name] : undefined;
 
 /**
  * The built-ins of one level among `grouped`, as the <note>/<field> lines
@@ -251,7 +253,7 @@ function builtinsXml(indent, grouped, level) {
   const lines = [];
   const custom = new Map();
   for (const [base, values] of grouped) {
-    const spec = FLEX_BUILTIN_FIELDS[base];
+    const spec = builtinOf(base);
     if (!spec) {
       custom.set(base, values);
       continue;
@@ -336,7 +338,7 @@ function placeBuiltins(group, headParts, headIsASense, ctx) {
     if (!free) homeless(headParts.posKey);
   }
   for (const [base, values] of senses.get(group.head.id)) {
-    if (FLEX_BUILTIN_FIELDS[base]?.level !== 'sense') continue;
+    if (builtinOf(base)?.level !== 'sense') continue;
     for (const [lang, text] of values) {
       let placed = false;
       for (const id of tops) {
@@ -713,12 +715,13 @@ export function buildLiftLexicon({
   const analysisLang = writingSystemTag(options?.langs?.analysis) || 'en';
   // A vocabulary can say which writing system a field is in (config.igt.fields
   // <name>.lang). Merged across vocabularies: a name shared by two lexicons is
-  // the same field for LIFT's purposes.
-  const fieldLangs = {};
+  // the same field for LIFT's purposes. No prototype on these three: a field
+  // may be named "constructor".
+  const fieldLangs = Object.create(null);
   // And what each field holds (its role), merged the same way.
-  const fieldRoles = {};
+  const fieldRoles = Object.create(null);
   // And where each comes in its vocabulary's field order.
-  const fieldRank = {};
+  const fieldRank = Object.create(null);
   // The reference fields, by name, merged the same way: their values are item
   // ids and become <relation>s rather than text.
   const refFields = new Set();

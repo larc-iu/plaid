@@ -416,6 +416,17 @@ describe('buildLiftLexicon', () => {
     expect(warnings).toEqual([]);
   });
 
+  it('keeps a field named like a property every object has', () => {
+    const { lift } = build([
+      { id: 'v1', items: [item('i1', 'a', { constructor: 'one', toString: 'two' })] },
+    ]);
+    const fields = [...parse(lift).querySelectorAll('sense > field')];
+    expect(fields.map((f) => [f.getAttribute('type'), f.textContent.trim()])).toEqual([
+      ['constructor', 'one'],
+      ['toString', 'two'],
+    ]);
+  });
+
   it('tags a single-writing-system field with the language the vocabulary records', () => {
     const dom = parse(
       build([
