@@ -333,7 +333,11 @@ def _own(name: str, a: Dict[str, Any]) -> Optional[str]:
 
     # --- the user's grammar notes -----------------------------------------------
     if name == 'grammar_note':
-        act, note, claim = _action(a), q(a.get('note')), a.get('claim')
+        act, claim = _action(a), a.get('claim')
+        # The note is left out where it is the one planned in the turn.
+        note = q(a['note']) if a.get('note') else 'the new note'
+        new = len(a['claims']) if isinstance(a.get('claims'), list) else 1 if a.get('claims') else 0
+        claims = 'a claim' if new == 1 else f'{new} claims'
         if act == 'help':
             return 'Read how to help with a grammar note'
         if act == 'read':
@@ -344,13 +348,13 @@ def _own(name: str, a: Dict[str, Any]) -> Optional[str]:
         what = {'claim': f'claim {claim}', 'search': f'{q(a.get("search"))} of claim {claim}',
                 'example': f'example {a.get("example")} of claim {claim}',
                 'argument': f'the argument of claim {claim}'}.get(part, f'a part of claim {claim}')
-        return {'create_note': f'Planned the new grammar note {q(a.get("text"))}',
+        return {'create_note': f'Planned the new grammar note {q(a.get("text"))}{f" with {claims}" if new else ""}',
                 'change_title': f'Planned another title for the grammar note {note}',
                 'change_claim': f'Planned another text for claim {claim} of {note}',
                 'change_search': f'Planned a change to search {q(a.get("search"))} of {note}',
                 'change_example': f'Planned another sentence for example {a.get("example")} of claim {claim} of {note}',
                 'remove': f'Planned to remove {what} of {note}',
-                'add_claim': f'Planned a claim for the grammar note {note}',
+                'add_claims': f'Planned {claims} for {"the grammar note " + note if a.get("note") else note}',
                 'add_searches': f'Planned searches for claim {claim} of {note}',
                 'pin_example': f'Planned an example for claim {claim} of {note}',
                 'write_argument': f'Planned an argument for claim {claim} of {note}',

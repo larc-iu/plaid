@@ -11,7 +11,7 @@ import {
 } from '@ui/components/ui/dropdown-menu';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { cn } from '@ui/lib/utils';
-import { t } from '@ui/lib/i18n.js';
+import { listOf, t } from '@ui/lib/i18n.js';
 import { ReviewChanges, ReviewState } from './ClaimReview.jsx';
 import { CopyMenu } from './CopyMenu.jsx';
 import { Evidence, PartHeading } from './Evidence.jsx';
@@ -19,8 +19,16 @@ import { NoteArgument } from './NoteArgument.jsx';
 import { addSearchId, argumentId } from './noteFocus.js';
 import { MachineMark } from './MachineMark.jsx';
 import { acceptedClaim, machineMade } from './noteMarks.js';
-import { acceptArgument, acceptClaim, changeClaim, moveClaim, removeClaim } from './noteModel.js';
+import {
+  acceptArgument,
+  acceptClaim,
+  changeClaim,
+  hasUnexpectedHits,
+  moveClaim,
+  removeClaim,
+} from './noteModel.js';
 import { checkOf, reviewOf } from './noteReview.js';
+import { WarningMark } from './WarningMark.jsx';
 
 /** One claim of a note: its text, its searches and examples, its argument. */
 export const ClaimCard = memo(({ claim, number, first, last, page }) => {
@@ -31,6 +39,9 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
   const adding = editing?.at === id && editing.id === null;
 
   const review = reviewOf(claim);
+  const unexpected = claim.searches.filter((s) =>
+    hasUnexpectedHits(s, page.counts.countFor(s.pattern)),
+  );
   const check = () => {
     // Checking accepts what the assistant added to it.
     const checked = checkOf(claim, page.userId);
@@ -110,6 +121,11 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
           </DropdownMenu>
         </div>
       </div>
+      {unexpected.length > 0 && (
+        <WarningMark className="ms-6 text-sm" data-unexpected>
+          {t('Unexpected hits: {handles}', { handles: listOf(unexpected.map((s) => s.handle)) })}
+        </WarningMark>
+      )}
       <ReviewChanges claim={claim} review={review} />
       <Evidence at={id} place={claim} page={page} />
       {(claim.argument || writing) && (

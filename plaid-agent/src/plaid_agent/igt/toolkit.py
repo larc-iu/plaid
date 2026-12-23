@@ -610,19 +610,22 @@ _IMPL['search_pattern'] = t_search_pattern
 
 # The user's own grammar notes, behind one short schema and its manual: few
 # conversations write to one, and none unasked (notes.py).
+_NOTE_SEARCH = {'type': 'object', 'required': ['pattern'],
+                'properties': {'pattern': {'type': 'string'}, 'label': {'type': 'string'},
+                               'expect_none': {'type': 'boolean'}}}
 TOOLS += [_fn('grammar_note',
-              'PLAN: a new grammar note of the user\'s own or changes to one, only when the user asks for them, or '
-              'read their notes. Call with action "help" first.',
+              'PLAN: a new grammar note of the user\'s own or changes to one, only when they ask, or read their notes. '
+              'Searches are checked and counted when added: no separate check. Call with action "help" first.',
               {'action': {'type': 'string', 'enum': list(NOTE_ACTIONS)},
                'note': {'type': 'string'}, 'claim': {'type': 'integer'}, 'text': {'type': 'string'},
-               'evidence': {'type': 'array', 'items': {
-                   'type': 'object', 'required': ['pattern', 'counterexample'],
-                   'properties': {'pattern': {'type': 'string'}, 'counterexample': {'type': 'string'},
-                                  'label': {'type': 'string'}, 'counterexample_label': {'type': 'string'}}}},
-               'searches': {'type': 'array', 'items': {'type': 'object'}},
+               'claims': {'type': 'array', 'items': {
+                   'type': 'object', 'required': ['text'],
+                   'properties': {'text': {'type': 'string'}, 'searches': {'type': 'array', 'items': _NOTE_SEARCH},
+                                  'argument': {'type': 'string'}}}},
+               'searches': {'type': 'array', 'items': _NOTE_SEARCH},
                'search': {'type': 'string'}, 'pattern': {'type': 'string'}, 'label': {'type': 'string'},
-               'example': {'type': 'integer'}, 'part': {'type': 'string'},
-               'document': _DOC, 'sentence': {'type': 'string'}, 'role': {'type': 'string'},
+               'expect_none': {'type': 'boolean'}, 'example': {'type': 'integer'}, 'part': {'type': 'string'},
+               'document': _DOC, 'sentence': {'type': 'string'},
                'name': {'type': 'string'}, 'start_line': {'type': 'integer'}, 'page': {'type': 'string'},
                'section': {'type': 'string'}}, ['action'])]
 _IMPL['grammar_note'] = t_grammar_note

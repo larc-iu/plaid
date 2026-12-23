@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { acceptedClaim } from './noteMarks.js';
 import { checkOf, reviewOf } from './noteReview.js';
 
-const search = (n, pattern) => ({ id: `s${n}`, handle: `q${n}`, role: 'evidence', pattern });
+const search = (n, pattern) => ({ id: `s${n}`, handle: `q${n}`, pattern });
 const claim = {
   claim: 'A.',
   argument: '',
@@ -21,8 +21,8 @@ describe('the check of a claim', () => {
       snapshot: {
         claim: 'A.',
         searches: [
-          { id: 's1', handle: 'q1', role: 'evidence', pattern: 'a' },
-          { id: 's2', handle: 'q2', role: 'evidence', pattern: 'b' },
+          { id: 's1', handle: 'q1', pattern: 'a' },
+          { id: 's2', handle: 'q2', pattern: 'b' },
         ],
       },
     });
@@ -40,12 +40,18 @@ describe('the check of a claim', () => {
     expect(reviewOf({ ...checked, claim: 'A.' }).state).toBe('checked');
   });
 
-  it('goes stale by a search’s pattern or role, and by one added or deleted', () => {
+  it('goes stale by a search’s pattern or what it expects, and by one added or deleted', () => {
     expect(changesAfter({ searches: [{ ...a, pattern: 'c' }, b] })).toEqual([
       { kind: 'pattern', handle: 'q1' },
     ]);
-    expect(changesAfter({ searches: [a, { ...b, role: 'counter' }] })).toEqual([
-      { kind: 'role', handle: 'q2' },
+    expect(changesAfter({ searches: [a, { ...b, expectNone: true }] })).toEqual([
+      { kind: 'expectNone', handle: 'q2' },
+    ]);
+    const none = { ...claim, searches: [{ ...a, expectNone: true }, b] };
+    const was = { ...none, checked: checkOf(none, 'ann') };
+    expect(reviewOf(was).state).toBe('checked');
+    expect(reviewOf({ ...was, searches: [a, b] }).changes).toEqual([
+      { kind: 'expectNone', handle: 'q1' },
     ]);
     expect(changesAfter({ searches: [a, b, search(3, 'c')] })).toEqual([
       { kind: 'added', handle: 'q3' },
@@ -55,7 +61,7 @@ describe('the check of a claim', () => {
 
   it('goes stale by an argument or example of the assistant, until it is accepted', () => {
     const mark = { prov: 'inferred', provSource: 'service:s' };
-    const example = { doc: 'd', sentence: 's', role: 'counter', ...mark };
+    const example = { doc: 'd', sentence: 's', ...mark };
     const added = { ...checked, argument: 'x', argumentProv: mark, examples: [example] };
     expect(reviewOf(added)).toEqual({
       state: 'changed',

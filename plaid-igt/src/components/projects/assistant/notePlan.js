@@ -14,14 +14,13 @@
 //   note_change_title    {text, was}
 //   note_claim           {text, searches}
 //   note_search          {searches}
-//   note_example         {example: {doc, sentence, role}}
+//   note_example         {example: {doc, sentence}}
 //   note_argument        {argument, was}
 //   note_change_claim    {text, was}
-//   note_change_search   {search, handle, pattern, searchLabel, was}
-//   note_change_example  {example: {doc, sentence, role}, was}
+//   note_change_search   {search, handle, pattern, searchLabel, expectNone, was}
+//   note_change_example  {example: {doc, sentence}, was}
 //   note_remove          {part, search?, handle?, was}
-// A search is {id, handle, role, label?, pattern, counter?, found}, `counter`
-// the id of the counterexample search an evidence search comes with.
+// A search is {id, handle, label?, expectNone?, pattern, found}.
 //
 // `was` is the part as the assistant read it (WAS below). One edited since is
 // not changed and not removed, and nothing of the plan is written.
@@ -31,7 +30,7 @@ import { t } from '@ui/lib/i18n.js';
 import { noteBookFor } from '../notes/noteBook.js';
 import { renameHandles } from '../notes/noteHandles.js';
 import { asOwn } from '../notes/noteMarks.js';
-import { exampleRole, holds, removeSearch } from '../notes/noteModel.js';
+import { holds, removeSearch } from '../notes/noteModel.js';
 import { removedSince } from '../notes/noteReview.js';
 import { written } from '../ownEntries.js';
 
@@ -44,35 +43,18 @@ const without = (object, key) =>
 
 // ---- what a change is compared by, as notes.py's `_was` reads it -------------
 
-const searchWas = ({ role, label, pattern }) => ({ role, label: label ?? '', pattern });
-const exampleWas = (claim, e) => ({
-  sentence: e.sentence,
-  role: exampleRole(claim, e) ?? '',
+const searchWas = ({ label, expectNone, pattern }) => ({
+  label: label ?? '',
+  expectNone: !!expectNone,
+  pattern,
 });
 const claimWas = (claim) => ({
   claim: claim.claim,
   argument: claim.argument,
   searches: claim.searches.map((s) => ({ id: s.id, ...searchWas(s) })),
-  examples: claim.examples.map((e) => exampleWas(claim, e)),
+  examples: claim.examples.map((e) => e.sentence),
 });
 const same = (now, was) => written(now) === written(was);
-
-// ---- evidence and its counterexample ------------------------------------------
-
-const paired = ({ searches = [] }) =>
-  searches.every(
-    (s) =>
-      s.role !== 'evidence' || searches.some((c) => c.id === s.counter && c.role === 'counter'),
-  );
-const unpaired = () => refuse(t('An evidence search has no counterexample search.'));
-
-// Whether an operation could leave a claim's evidence with no counterexample
-// search: it gives evidence another pattern, or takes a counterexample away.
-const mayOrphan = ({ kind, part, was, pattern }) =>
-  (kind === 'note_change_search' && was.role === 'evidence' && pattern !== was.pattern) ||
-  (kind === 'note_remove' && part === 'search' && was.role === 'counter');
-const orphaned = ({ searches }) =>
-  searches.some((s) => s.role === 'evidence') && !searches.some((s) => s.role === 'counter');
 
 // ---- the operations -------------------------------------------------------------
 
@@ -85,11 +67,8 @@ const searchOf = (claim, { search, handle, was }) => {
   return now;
 };
 const exampleOf = (claim, { was }) => {
-  const now = claim.examples.find((e) => e.sentence === was.sentence);
+  const now = claim.examples.find((e) => e.sentence === was);
   if (!now) refuse(t('The example is no longer pinned.'));
-  if (!same(exampleWas(claim, now), was)) {
-    refuse(t('The example was edited since this plan was made.'));
-  }
   return now;
 };
 const checkArgument = (claim, was) => {
@@ -97,12 +76,20 @@ const checkArgument = (claim, was) => {
 };
 const swap = (list, now, next) => list.map((x) => (x === now ? next : x));
 
+// A search as a plan gives it, what is unset left out.
+const planned = (search, { label, expectNone, pattern }) => ({
+  ...search,
+  ...(label ? { label } : {}),
+  ...(expectNone ? { expectNone: true } : {}),
+  pattern,
+});
+
 const REMOVE = {
   claim: (claim, { was }) => {
     if (!same(claimWas(claim), was)) refuse(t('The claim was edited since this plan was made.'));
     return null;
   },
-  // The examples pinned from it stay, with its role.
+  // The examples pinned from it stay.
   search: (claim, op) => {
     searchOf(claim, op);
     return removeSearch({ claims: [claim] }, claim.id, op.search).claims[0];
@@ -135,8 +122,10 @@ const ON_CLAIM = {
   },
   note_change_search: (claim, op, { stamp }) => {
     const now = searchOf(claim, op);
-    const { pattern, searchLabel: label } = op;
-    const next = { ...without(asOwn(now), 'label'), ...(label ? { label } : {}), pattern };
+    const next = planned(without(without(asOwn(now), 'label'), 'expectNone'), {
+      ...op,
+      label: op.searchLabel,
+    });
     return { ...claim, searches: swap(claim.searches, now, { ...next, ...stamp }) };
   },
   note_change_example: (claim, op, { stamp }) => {
@@ -185,7 +174,6 @@ export const withPlan = (note, ops, stamp) => {
   const by = { stamp, handles };
   let next = { ...note, claims: [...note.claims] };
   for (const op of left) {
-    if (!paired(op)) unpaired();
     applied.add(op.id);
     if (op.kind in ON_NOTE) {
       next = ON_NOTE[op.kind](next, op, by);
@@ -195,17 +183,14 @@ export const withPlan = (note, ops, stamp) => {
     const at = next.claims.findIndex((c) => c.id === op.claim);
     if (at < 0) refuse(t('The claim no longer exists.'));
     let claim = ON_CLAIM[op.kind](next.claims[at], op, by);
-    for (const { id, role, label, pattern } of op.searches ?? []) {
+    for (const given of op.searches ?? []) {
       const handle = `q${next.nextHandle}`;
       next.nextHandle += 1;
-      const search = { id, handle, role, ...(label ? { label } : {}), pattern, ...stamp };
+      const search = { ...planned({ id: given.id, handle }, given), ...stamp };
       claim = { ...claim, searches: [...claim.searches, search] };
     }
     if (claim) next.claims[at] = claim;
     else next.claims.splice(at, 1);
-  }
-  for (const { claim: id } of left.filter(mayOrphan)) {
-    if (next.claims.some((c) => c.id === id && orphaned(c))) unpaired();
   }
   return { ...next, applied: [...applied] };
 };

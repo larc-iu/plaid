@@ -3,11 +3,29 @@ import { Link } from 'react-router-dom';
 import { DataTable } from '@ui/components/shared/data-table';
 import { compareNames } from '@ui/domain/collation.js';
 import { t, tc } from '@ui/lib/i18n.js';
+import { getIgtLayerInfo } from '@/domain/layerInfo';
+import { hasUnexpectedHits, searchesOf } from './noteModel.js';
 import { reviewOf } from './noteReview.js';
+import { useNoteCounts } from './useNoteCounts.js';
+import { WarningMark } from './WarningMark.jsx';
 
 /** The notes with how many claims each has, how many are checked and how many
- * have changed since, and any that is not saved. */
-export const NoteList = ({ notes, problemOf, project, hrefOf }) => {
+ * have changed since, and any that is not saved or has a search with hits where
+ * none are expected. Only the searches that expect none are counted for it. */
+export const NoteList = ({ notes, problemOf, client, project, hrefOf }) => {
+  const layerInfo = useMemo(() => getIgtLayerInfo(project), [project]);
+  const patterns = useMemo(
+    () =>
+      notes.flatMap((note) =>
+        searchesOf(note)
+          .filter((s) => s.expectNone)
+          .map((s) => s.pattern),
+      ),
+    [notes],
+  );
+  const { countFor } = useNoteCounts(client, project, layerInfo, patterns);
+  const isUnexpected = (note) =>
+    searchesOf(note).some((s) => hasUnexpectedHits(s, countFor(s.pattern)));
   const rows = useMemo(
     () =>
       notes.map((note) => {
@@ -50,6 +68,9 @@ export const NoteList = ({ notes, problemOf, project, hrefOf }) => {
               <span className="font-medium">{row.note.title}</span>
             ) : (
               <span className="text-muted-foreground">{t('Untitled')}</span>
+            )}
+            {isUnexpected(row.note) && (
+              <WarningMark className="ms-2 text-xs">{t('Unexpected hits')}</WarningMark>
             )}
             {problemOf(row.note.id) && (
               <span className="ms-2 text-xs text-destructive">{t('Not saved')}</span>

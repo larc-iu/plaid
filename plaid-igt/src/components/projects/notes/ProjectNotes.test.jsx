@@ -46,7 +46,14 @@ const typeInto = (box, text) => {
 };
 
 const NOTE = '01900000-0000-7000-8000-000000000001';
-const search = (n, role, pattern) => ({ id: `s${n}`, handle: `q${n}`, role, pattern });
+// The role is of a note written before searches had none, and is not read.
+const search = (n, pattern, more) => ({
+  id: `s${n}`,
+  handle: `q${n}`,
+  role: 'evidence',
+  pattern,
+  ...more,
+});
 const note = (over = {}) => ({
   title: 'Negation',
   nextHandle: 4,
@@ -54,7 +61,7 @@ const note = (over = {}) => ({
     {
       id: 'c1',
       claim: 'Negation is a prefix.',
-      searches: [search(1, 'evidence', 'w[]'), search(2, 'counter', 'm[]')],
+      searches: [search(1, 'w[]'), search(2, 'm[]')],
       examples: [],
       argument: '',
     },
@@ -127,14 +134,70 @@ describe('the Grammar notes tab', () => {
     await view.unmount();
   });
 
-  it('shows each count with its unit, and the counterexamples beside the evidence', async () => {
+  it('shows each count with its unit', async () => {
     countPattern.mockImplementation(async (_c, _p, _l, pattern) =>
       pattern === 'w[]' ? count(2440, 'w') : count(1, null),
     );
     const view = await mount(note());
     expect(view.text()).toContain('2,440 words');
-    expect(view.text()).toContain('Counterexample');
     expect(view.text()).toContain('1 hit');
+    expect(view.text()).not.toContain('xpected');
+    expect(view.text()).not.toContain('Evidence');
+  });
+
+  const NONE = { expectNone: true };
+  const expecting = (over) =>
+    note({
+      claims: [{ ...note().claims[0], searches: [search(1, 'w[]'), search(2, 'm[]', NONE)] }],
+      ...over,
+    });
+  const unexpected = (view) => view.container.querySelector('[data-unexpected]');
+
+  it('says where a search has hits and none are expected, checked or not, and quietly where it has none', async () => {
+    const [claim] = expecting().claims;
+    const checked = checkOf(claim, 'ann');
+    const view = await mount(expecting({ claims: [{ ...claim, checked }] }));
+    expect(view.container.querySelector('[data-search="q2"]').textContent).toContain(
+      '3 words, expected none',
+    );
+    expect(view.container.querySelector('[data-search="q1"]').textContent).not.toContain(
+      'expected',
+    );
+    expect(unexpected(view).textContent).toBe('Unexpected hits: q2');
+    expect(view.container.querySelector('[data-checked]')).not.toBeNull();
+    await view.unmount();
+
+    countPattern.mockImplementation(async () => count(0, 'w'));
+    const quiet = await mount(expecting());
+    expect(quiet.container.querySelector('[data-search="q2"]').textContent).toContain(
+      'No hits, as expected',
+    );
+    expect(unexpected(quiet)).toBeNull();
+    await quiet.unmount();
+  });
+
+  it('does not take a count that failed for hits', async () => {
+    countPattern.mockImplementation(async (_c, _p, _l, pattern) => {
+      if (pattern === 'm[]') throw new SearchPatternError('No morphemes', {});
+      return count(3, 'w');
+    });
+    const view = await mount(expecting());
+    const row = view.container.querySelector('[data-search="q2"]').textContent;
+    expect(row).toContain('No morphemes');
+    expect(row).toContain('Expect no hits');
+    expect(unexpected(view)).toBeNull();
+    await view.unmount();
+  });
+
+  it('marks a note in the list, by the searches that expect none alone', async () => {
+    const view = await mount(expecting());
+    countPattern.mockClear();
+    await view.step(() => view.container.querySelector('a[href$="tab=notes"]').click());
+    await view.settle();
+    await view.settle();
+    expect(countPattern.mock.calls.map((c) => c[3])).toEqual(['m[]']);
+    expect(view.container.querySelector('tbody td').textContent).toBe('NegationUnexpected hits');
+    await view.unmount();
   });
 
   it('shows a broken pattern’s error in place of its count, the other counts beside it', async () => {
@@ -174,7 +237,7 @@ describe('the Grammar notes tab', () => {
     await view.settle();
     const [kept, lost, cut] = view.container.querySelectorAll('[data-example]');
     expect(kept.textContent).toContain('No longer found by q1');
-    expect(lost.textContent).toContain('CounterexampleThis sentence no longer exists.');
+    expect(lost.textContent).toContain('This sentence no longer exists.');
     expect(cut.textContent).toContain('This sentence no longer exists.');
     const remove = [...lost.querySelectorAll('button')].find((b) => b.textContent === 'Remove');
     await view.step(() => remove.click());

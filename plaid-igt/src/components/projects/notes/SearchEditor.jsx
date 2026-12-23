@@ -1,33 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@ui/components/ui/button';
 import { Input } from '@ui/components/ui/input';
-import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
 import { useUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 import { humanizeError } from '@/utils/feedback';
 import { PatternError, PatternField } from '@/components/projects/search/PatternBox.jsx';
 import { PatternHelp } from '@/components/projects/search/PatternHelp.jsx';
 import { t } from '@ui/lib/i18n.js';
-import { ROLES } from './noteModel.js';
-
-/** The three roles as a choice of one. */
-export const RoleChoice = ({ value, onChange }) => (
-  <SegmentedControl
-    label={t('Role')}
-    value={value}
-    onChange={onChange}
-    options={ROLES.map((r) => ({ value: r.value, label: t(r.label) }))}
-  />
-);
+import { Checkbox } from '../bulk/parts.jsx';
 
 /**
- * A search of a note being written: its role, label and pattern. A pattern this
+ * A search of a note being written: its pattern and label, and
+ * whether it is expected to find nothing. A pattern this
  * project cannot read is not saved, and its error shows under the box.
  * `check(pattern)` answers that error, or null. `hitsOf` is PatternField's, the
  * pattern of the sentences pinned under it.
  */
 export const SearchEditor = ({
   search = null,
-  loose,
   client,
   project,
   layerInfo,
@@ -36,15 +25,15 @@ export const SearchEditor = ({
   onSave,
   onCancel,
 }) => {
-  const [role, setRole] = useState(search?.role ?? 'evidence');
   const [label, setLabel] = useState(search?.label ?? '');
+  const [expectNone, setExpectNone] = useState(!!search?.expectNone);
   const [pattern, setPattern] = useState(search?.pattern ?? '');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const typed =
     pattern !== (search?.pattern ?? '') ||
     label !== (search?.label ?? '') ||
-    (search && !loose && role !== search.role);
+    expectNone !== !!search?.expectNone;
   useUnsavedDraft(typed ? t('The search you have typed') : null, null, {
     one: t('The search is not saved.'),
   });
@@ -66,7 +55,7 @@ export const SearchEditor = ({
     try {
       const wrong = await check(pattern);
       if (wrong) setError(wrong);
-      else onSave({ role, label: label.trim(), pattern: pattern.trim() });
+      else onSave({ expectNone, label: label.trim(), pattern: pattern.trim() });
     } catch (err) {
       setError({ message: humanizeError(err, t('Failed to save the search.')) });
     } finally {
@@ -76,14 +65,7 @@ export const SearchEditor = ({
 
   return (
     <div className="flex flex-col gap-3 rounded-md border bg-muted/30 p-3" data-search-editor>
-      {(search || !loose) && (
-        <div className="flex items-center gap-3">
-          {search && (
-            <span className="font-mono text-xs text-muted-foreground">{search.handle}</span>
-          )}
-          {!loose && <RoleChoice value={role} onChange={setRole} />}
-        </div>
-      )}
+      {search && <span className="font-mono text-xs text-muted-foreground">{search.handle}</span>}
       <div ref={box} className="flex flex-col gap-2">
         <PatternField
           value={pattern}
@@ -109,6 +91,10 @@ export const SearchEditor = ({
           className="bg-background"
         />
       </div>
+      <label className="flex items-center gap-2 self-start text-sm">
+        <Checkbox checked={expectNone} onChange={setExpectNone} />
+        {t('Expect no hits')}
+      </label>
       <div className="flex items-center gap-2">
         <Button size="sm" onClick={save} disabled={busy || !pattern.trim()}>
           {t('Save')}

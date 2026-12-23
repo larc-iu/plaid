@@ -6,10 +6,10 @@
 //     loose: { searches, examples }, applied,
 //     files: [{ id, name, bytes, chunks, bom }] }
 //
-// A search is { id, handle, role, label, pattern } and an example
-// { doc, sentence, search, role }: a document id and a sentence's token id,
-// never a copy of the text. An example's role is its search's, and it holds one
-// of its own only where it has no search in the claim to take it from.
+// A search is { id, handle, label, expectNone, pattern }, the label and
+// `expectNone` (true, on one expected to find nothing) absent where unset. An
+// example is { doc, sentence, search }: a document id and a sentence's token id,
+// never a copy of the text, and the search of its place it was pinned from.
 //
 // A part the assistant wrote carries the provenance keys (noteMarks.js), and
 // `applied` holds the ids of its changes written (assistant/notePlan.js).
@@ -17,17 +17,9 @@
 // `at` names a place that holds searches and examples: a claim's id, or LOOSE.
 
 import { uuidv7 } from '@larc-iu/plaid-client';
-import { msg } from '@ui/lib/i18n.js';
 import { accepted, asOwn } from './noteMarks.js';
 
 export const LOOSE = 'loose';
-
-export const ROLES = [
-  { value: 'evidence', label: msg('Evidence') },
-  { value: 'counter', label: msg('Counterexample') },
-  { value: 'unannotated', label: msg('Not annotated') },
-];
-export const roleLabel = (role) => ROLES.find((r) => r.value === role)?.label ?? null;
 
 export const newNote = () => ({
   id: uuidv7(),
@@ -99,39 +91,42 @@ export const moveClaim = (note, id, by) => ({
 
 // ---- searches --------------------------------------------------------------
 
+// What a person types of a search, as it is stored.
+const typedSearch = ({ label, expectNone, pattern }) => ({
+  ...(label ? { label } : {}),
+  ...(expectNone ? { expectNone: true } : {}),
+  pattern,
+});
+const sameSearch = (a, b) =>
+  a.pattern === b.pattern &&
+  !!a.expectNone === !!b.expectNone &&
+  (a.label ?? '') === (b.label ?? '');
+
+/** Whether a search expected to find nothing finds something. `count` is its
+ * live count (useNoteCounts.js): one still read or failed says nothing. */
+export const hasUnexpectedHits = ({ expectNone }, count) =>
+  !!expectNone && count.state === 'ok' && count.total > 0;
+
 /** A new search, under the note's next handle, which no search had before. */
-export const addSearch = (note, at, { role, label, pattern }) => ({
+export const addSearch = (note, at, typed) => ({
   ...changePlace(note, at, (p) => ({
     ...p,
     searches: [
       ...p.searches,
-      {
-        id: uuidv7(),
-        handle: `q${note.nextHandle}`,
-        ...(at === LOOSE ? {} : { role }),
-        ...(label ? { label } : {}),
-        pattern,
-      },
+      { id: uuidv7(), handle: `q${note.nextHandle}`, ...typedSearch(typed) },
     ],
   })),
   nextHandle: note.nextHandle + 1,
 });
 
-export const changeSearch = (note, at, id, { role, label, pattern }) =>
+export const changeSearch = (note, at, id, typed) =>
   changePlace(note, at, (p) => ({
     ...p,
     searches: p.searches.map((s) =>
       s.id === id
         ? {
-            ...without(
-              pattern === s.pattern && role === s.role && (label || '') === (s.label ?? '')
-                ? s
-                : asOwn(s),
-              'label',
-            ),
-            ...(at === LOOSE ? {} : { role }),
-            ...(label ? { label } : {}),
-            pattern,
+            ...without(without(sameSearch(typed, s) ? s : asOwn(s), 'label'), 'expectNone'),
+            ...typedSearch(typed),
           }
         : s,
     ),
@@ -143,21 +138,16 @@ export const acceptSearch = (note, at, id) =>
     searches: p.searches.map((s) => (s.id === id ? accepted(s) : s)),
   }));
 
-/** Delete a search. The examples pinned from it stay, with its role. */
+/** Delete a search. The examples pinned from it stay. */
 export const removeSearch = (note, at, id) =>
-  changePlace(note, at, (p) => {
-    const role = p.searches.find((s) => s.id === id)?.role;
-    return {
-      ...p,
-      searches: p.searches.filter((s) => s.id !== id),
-      examples: p.examples.map((e) =>
-        e.search === id ? { ...without(e, 'search'), ...(role ? { role } : {}) } : e,
-      ),
-    };
-  });
+  changePlace(note, at, (p) => ({
+    ...p,
+    searches: p.searches.filter((s) => s.id !== id),
+    examples: p.examples.map((e) => (e.search === id ? without(e, 'search') : e)),
+  }));
 
-/** Move a loose search into a claim under a role, its pinned examples with it. */
-export const moveSearch = (note, id, claimId, role) => {
+/** Move a loose search into a claim, its pinned examples with it. */
+export const moveSearch = (note, id, claimId) => {
   const search = note.loose.searches.find((s) => s.id === id);
   if (!search) return note;
   const mine = note.loose.examples.filter((e) => e.search === id);
@@ -170,7 +160,7 @@ export const moveSearch = (note, id, claimId, role) => {
   };
   return changePlace(left, claimId, (c) => ({
     ...c,
-    searches: [...c.searches, { ...search, role }],
+    searches: [...c.searches, search],
     examples: [...c.examples, ...mine.filter((e) => !holds(c, e.sentence))],
   }));
 };
@@ -204,21 +194,14 @@ export const moveExampleBy = (note, at, sentence, by) =>
     ),
   }));
 
-/** Move a loose example into a claim under a role. Its search stays behind, so
- * it keeps the role itself. */
-export const moveExample = (note, sentence, claimId, role) => {
+/** Move a loose example into a claim. Its search stays behind. */
+export const moveExample = (note, sentence, claimId) => {
   const example = note.loose.examples.find((e) => e.sentence === sentence);
   if (!example) return note;
   return changePlace(unpin(note, LOOSE, sentence), claimId, (c) =>
-    holds(c, sentence)
-      ? c
-      : { ...c, examples: [...c.examples, { doc: example.doc, sentence, role }] },
+    holds(c, sentence) ? c : { ...c, examples: [...c.examples, { doc: example.doc, sentence }] },
   );
 };
-
-/** The role an example is marked with, or null for a loose one. */
-export const exampleRole = (place, example) =>
-  place.searches.find((s) => s.id === example.search)?.role ?? example.role ?? null;
 
 // ---- files -----------------------------------------------------------------
 

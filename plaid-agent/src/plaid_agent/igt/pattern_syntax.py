@@ -15,8 +15,8 @@ snake case, so a change to one is found in the other. The tree is the same too
 place are counted in code points.
 """
 
-import unicodedata
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 from plaid_client.workflows.igt.word_breaks import is_js_space

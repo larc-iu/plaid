@@ -3,7 +3,7 @@ import { cn } from '@ui/lib/utils';
 import { t } from '@ui/lib/i18n.js';
 import { APP_ROUTES } from '../../../appRoutes.js';
 import { AppLink } from '../jobs/jobLines.jsx';
-import { roleLabel } from '../notes/noteModel.js';
+import { WarningMark } from '../notes/WarningMark.jsx';
 import { PatternEntries } from '../search/PatternEntries.jsx';
 import { PatternText } from '../search/PatternText.jsx';
 import { hitsLine, searchPath } from '../search/searchTotals.js';
@@ -59,17 +59,30 @@ const TextChange = ({ was, now }) => {
   );
 };
 
+/** What a search that is expected to find nothing finds. */
+const Expected = ({ found }) =>
+  found?.hits ? (
+    <WarningMark>{t('Expected none')}</WarningMark>
+  ) : (
+    <span className="text-muted-foreground">
+      {found ? t('No hits, as expected') : t('Expect no hits')}
+    </span>
+  );
+
 /** A pattern with what it finds. `found` is null for one that no longer reads,
  * and absent where a count says nothing (one that is to go). */
-const Pattern = ({ pattern, found, projectId, removed = false }) => (
+const Pattern = ({ pattern, expectNone, found, projectId, removed = false }) => (
   <>
     <div className={cn(removed && 'line-through decoration-destructive/50')}>
       <PatternText pattern={pattern} />
     </div>
     <PatternEntries pattern={pattern} projectId={projectId} />
+    {expectNone && found === undefined && <Expected />}
     {found !== undefined && (
       <span className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
-        {found ? hitsLine(found) : t('No count')}
+        {!found && t('No count')}
+        {found && !(expectNone && !found.hits) && hitsLine(found)}
+        {expectNone && <Expected found={found} />}
         <AppLink
           to={searchPath(projectId, pattern)}
           className="inline-flex items-center gap-1 hover:text-foreground hover:underline"
@@ -82,26 +95,43 @@ const Pattern = ({ pattern, found, projectId, removed = false }) => (
   </>
 );
 
+/** A search under its handle, which an argument names it by, and its label. */
+const SearchPart = ({ search, projectId, removed }) => {
+  const { handle, label, pattern, expectNone, found } = search;
+  const said = label && (removed ? <del dir="auto">{label}</del> : <bdi>{label}</bdi>);
+  return (
+    <Part
+      label={
+        <>
+          {handle}
+          {said && <> · {said}</>}
+        </>
+      }
+    >
+      <Pattern {...{ pattern, expectNone, found, projectId, removed }} />
+    </Part>
+  );
+};
+
 const SearchChange = ({ search, projectId }) => {
-  const { handle, role, was, now } = search;
-  const label = `${handle} · ${t(roleLabel(role))}`;
-  if (was.pattern === now.pattern) {
+  const { handle, was, now } = search;
+  if (was.pattern === now.pattern && was.expectNone === now.expectNone) {
     return (
-      <Part label={label}>
-        <Pattern pattern={now.pattern} found={now.found} projectId={projectId} />
+      <Part label={handle}>
+        <Pattern {...now} projectId={projectId} />
         <span className="font-medium text-foreground">{t('Label')}</span>
         <LabelChange was={was.label} now={now.label} />
       </Part>
     );
   }
-  const side = ({ label: said, pattern, found }) => (
+  const side = ({ label, pattern, expectNone, found = null }) => (
     <>
-      {said && <span dir="auto">{said}</span>}
-      <Pattern pattern={pattern} found={found ?? null} projectId={projectId} />
+      {label && <span dir="auto">{label}</span>}
+      <Pattern {...{ pattern, expectNone, found, projectId }} />
     </>
   );
   return (
-    <Part label={label}>
+    <Part label={handle}>
       <Side side="before">{side(was)}</Side>
       <Side side="after">{side(now)}</Side>
     </Part>
@@ -160,15 +190,12 @@ const Removed = ({ removed, claim, projectId }) => {
         </p>
       )}
       {searches.map((s) => (
-        <Part key={s.handle} label={`${s.handle} · ${t(roleLabel(s.role))}`}>
-          {s.label && <del>{s.label}</del>}
-          <Pattern pattern={s.pattern} projectId={projectId} removed />
-        </Part>
+        <SearchPart key={s.handle} search={s} projectId={projectId} removed />
       ))}
-      {examples.map((e, i) => (
-        <Part key={i} label={e.role ? `${t('Example')} · ${t(roleLabel(e.role))}` : t('Example')}>
+      {examples.map((shown, i) => (
+        <Part key={i} label={t('Example')}>
           <del className="decoration-destructive/50">
-            <SentenceText shown={e.shown} />
+            <SentenceText shown={shown} />
           </del>
         </Part>
       ))}
@@ -210,7 +237,7 @@ const TitleChange = ({ detail, projectId, applied }) => (
 );
 
 /** A change to a grammar note on a plan card (`detail`, the service's): the
- * claim it is of, and each search with its role, pattern and count, the example
+ * claim it is of, and each search with its label, pattern and count, the example
  * or the argument, before and after where it takes the place of what is there. */
 export const NoteChange = ({ detail, projectId, applied = false }) => {
   const { number, claim, was, searches = [], search, example, argument, removed } = detail;
@@ -236,15 +263,11 @@ export const NoteChange = ({ detail, projectId, applied = false }) => {
         </p>
       )}
       {searches.map((s) => (
-        <Part key={s.handle} label={t(roleLabel(s.role))}>
-          {s.label && <span dir="auto">{s.label}</span>}
-          <Pattern pattern={s.pattern} found={s.found} projectId={projectId} />
-        </Part>
+        <SearchPart key={s.handle} search={s} projectId={projectId} />
       ))}
       {search && <SearchChange search={search} projectId={projectId} />}
       {example && (
         <Part label={t('Example')}>
-          <span className="text-muted-foreground">{t(roleLabel(example.role))}</span>
           {was === undefined ? (
             <SentenceLink example={example} projectId={projectId} />
           ) : (

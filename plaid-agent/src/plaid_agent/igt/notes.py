@@ -7,14 +7,10 @@ claim, searches of a claim, a pinned example, an argument), another text for a
 part that is there, or the removal of a part. It never deletes a note, and
 never touches loose evidence.
 
-EVIDENCE COMES WITH ITS COUNTEREXAMPLE. A new evidence search is one row of
-``evidence`` that holds the counterexample search too, and there is no other
-way to give one: :func:`_searches` refuses a row without it, and the two are
-one operation, so no plan carries half. After that the rule is the claim's: a
-claim whose evidence search is given another pattern, or that loses a
-counterexample search, still has a counterexample search
-(:func:`_still_countered`). The app refuses both again when it writes
-(``assistant/notePlan.js``).
+ADDING IS CHECKING. Every pattern of a call is read and counted before anything
+is planned, the answer gives each count, and a call with a pattern that does not
+hold plans nothing and names all of them (:func:`_searches`). New claims come
+as a list, each with its searches and argument, so a whole note is one call.
 
 A CHANGE IS OF THE PART AS IT WAS READ. What is there is changed or removed only
 in a turn that read the note (``ws.notes_read``), a claim only when the answer
@@ -31,11 +27,11 @@ in ``applied``). Such a plan is a plan of its own, and of one note.
 
 import copy
 import re
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from plaid_client import PlaidAPIError, uuid7
 
-from ..core.args import whole
+from ..core.args import read_bool, whole
 from ..core.bidi import qv
 from ..core.files import Attachment, Attachments
 from ..core.filetools import described, t_read_file
@@ -55,18 +51,21 @@ CHANGE_TITLE, CHANGE_CLAIM, CHANGE_SEARCH, CHANGE_EXAMPLE, REMOVE = (
 NOTE_KINDS = (CREATE, CLAIM, SEARCH, EXAMPLE, ARGUMENT, CHANGE_TITLE, CHANGE_CLAIM, CHANGE_SEARCH, CHANGE_EXAMPLE,
               REMOVE)
 
-ACTIONS = ('help', 'read', 'read_file', 'create_note', 'add_claim', 'add_searches', 'pin_example', 'write_argument',
+ACTIONS = ('help', 'read', 'read_file', 'create_note', 'add_claims', 'add_searches', 'pin_example', 'write_argument',
            'change_title', 'change_claim', 'change_search', 'change_example', 'remove')
 #: What "remove" takes, by its ``part``.
 PARTS = ('claim', 'search', 'example', 'argument')
 
-ROLES = {'evidence': 'evidence', 'counterexample': 'counter', 'not annotated': 'unannotated'}
-ROLE_SAID = {v: k for k, v in ROLES.items()}
+#: The keys of a claim and of a search in a call.
+CLAIM_KEYS = ('text', 'searches', 'argument')
+SEARCH_KEYS = ('pattern', 'label', 'expect_none')
 
-#: The longest title, claim and argument planned, and the most searches of one call.
+#: The longest title, claim and argument planned, the most claims of one call,
+#: and the most searches it gives one claim.
 TITLE_MAX = 200
 CLAIM_MAX = 1_000
 ARGUMENT_MAX = 20_000
+CLAIMS_MAX = 30
 SEARCHES_MAX = 8
 #: Searches counted and examples quoted when a note is read.
 READ_COUNTS = 20
@@ -78,46 +77,49 @@ APART_NEXT = 'Finish this plan with the user first (approve or discard), then pl
 
 _HOW = '''grammar_note reads the user's own grammar notes in this project and plans changes to one. Plan one only when \
 the user asks for it in this conversation. Never write to a note otherwise: offer it in your reply.
-A note is a title and a list of numbered claims. A claim has one or two sentences of text, searches (q1, q2, ...) that \
-are evidence, counterexample or not annotated (sentences that cannot decide the claim), numbered example sentences and \
-an argument in Markdown. The arguments are the note's only prose. {q3} in an argument stands for the current count \
-of q3.
+A note is a title and a list of numbered claims. A claim has one or two sentences of text, searches (q1, q2, ...), \
+numbered example sentences and an argument in Markdown. The arguments are the note's only prose. {q3} in an argument \
+stands for the current count of q3.
 READ
 - "read": the notes by title, or with note one of them in full, its files included. With note and claim, that claim \
 alone: for a note too long to read at once, which says so.
 - "read_file", with note and name: the text of a file of the note. start_line, page and section are read_file's.
 ADD
-- "create_note", with text: a new note with that title. Add its claims in the same plan, with the title as note.
-- "add_claim", with note and text: a new claim. evidence and searches may come with it.
-- "add_searches", with note, claim and evidence or searches: searches for a claim.
-- "pin_example", with note, claim, document, sentence ("s3") and role: a sentence as an example.
+- "create_note", with text (the title) and claims: a new note, whole, in one call.
+- "add_claims", with note and claims: new claims at the end of a note.
+claims is a list of {text, searches, argument}, searches a list of {pattern, label, expect_none}. searches, argument, \
+label and expect_none may be left out. For example:
+{"action": "create_note", "text": "Negation", "claims": [{"text": "The negative prefix is always word-initial.", \
+"searches": [{"pattern": "w{ ^ m[gloss=\\"NEG\\"] }", "label": "Prefix first in its word"}, {"pattern": \
+"w{ m[] .. m[gloss=\\"NEG\\"] }", "label": "Prefix after another morpheme", "expect_none": true}], "argument": \
+"All {q1} negated words begin with it."}]}
+- "add_searches", with note, claim and searches: searches for a claim that is there.
+- "pin_example", with note, claim, document and sentence ("s3"): a sentence as an example.
 - "write_argument", with note, claim and text: the argument of a claim. It replaces the whole argument, so start \
 from the one there.
 CHANGE OR REMOVE. "read" the note first, in this turn, and change only what the user asked for.
 - "change_title", with note and text.
 - "change_claim", with note, claim and text: the whole new text of the claim.
-- "change_search", with note, claim, search ("q3") and pattern, label or both. A label of "" takes the label away. Its \
-role stays.
+- "change_search", with note, claim, search ("q3") and any of pattern, label and expect_none. A label of "" takes the \
+label away.
 - "change_example", with note, claim, example (its number), document and sentence: another sentence in its place.
 - "remove", with note, claim and part: "claim", "search" (with search), "example" (with example) or "argument". It \
 takes that part and nothing else.
-note is a title, or an id for a note with none. claim is its number in the note, and a claim planned in this turn has \
-the next number. The numbers stay as they are until the plan is approved.
-EVIDENCE. evidence is a list of {pattern, counterexample, label, counterexample_label}: pattern finds what supports \
-the claim, counterexample what would contradict it. The counterexample is a search of its own, written as if to \
-prove the claim wrong, and a row without one is refused. searches is a list of {role, pattern, label} with role \
-"counterexample" or "not annotated".
-A claim with evidence keeps a counterexample search. A change that would leave it with none is refused: plan the other \
-counterexample first. When you change what an evidence search finds, or the claim itself, look at whether the \
-counterexample still fits, and change it too when it does not.
-Every pattern is read and counted before it is planned. Read its hits with your other tools before you say what they \
-show, and check a pattern you are unsure of with search_pattern, whose help has the language.
+note is the title exactly as it is written, or the id of the note. Leave it out for the note you created in this \
+turn. claim is its number in the note, and claims planned in this turn have the next numbers. Searches are numbered \
+through the whole note in the order given, q1 first in a new one. Both numbers stay as they are until the plan is \
+approved.
+SEARCHES. Give each search a label saying what it shows. Where the claim rules something out, add a search for it \
+with expect_none true.
+Every pattern is checked and counted when you add it, and the answer has the counts, so do not check patterns \
+one by one first. When one does not hold, nothing of that call is planned and the answer says what is wrong: correct \
+it and give the call again. The help of search_pattern has the language and this project's fields. Read the hits \
+with your other tools before you say what they show, above all those of a search that expects none.
 The user sees each search with its count, and each change with the text before and after, and approves or discards the \
 whole plan. What they approve is marked as machine-made in the note until they check it, and a claim they had checked \
-reads as changed. A change is refused on approval when they edited that part meanwhile. In the reply give both counts \
-of each new or changed pair, and say what the counterexamples are when there are any. You cannot delete a whole note, \
-change a search's role, reorder anything, or touch loose evidence or files: the user does that in the Grammar notes \
-tab.'''
+reads as changed. A change is refused on approval when they edited that part meanwhile. In the reply say which \
+searches that expect none have hits. You cannot delete a whole note, reorder anything, or touch loose evidence or \
+files: the user does that in the Grammar notes tab.'''
 
 
 def _prefix(project_id: str) -> str:
@@ -157,8 +159,12 @@ def _name(note) -> str:
 
 
 def _note(ws, named: Any) -> Dict[str, Any]:
-    """The note ``named`` by title or id, as this plan leaves it."""
-    notes = [_as_planned(ws, n) for n in [*_list(ws), *_new_notes(ws)]]
+    """The note ``named`` by title or id, or the one this plan creates when none
+    is named, as this plan leaves it."""
+    new = _new_notes(ws)
+    if named in (None, '') and new:
+        return _as_planned(ws, new[0])
+    notes = [_as_planned(ws, n) for n in [*_list(ws), *new]]
     if not notes:
         raise ToolError('The user has no grammar notes in this project. When they ask for one, plan it with action '
                         '"create_note".', kind='not-found')
@@ -167,8 +173,10 @@ def _note(ws, named: Any) -> Dict[str, Any]:
         [n for n in notes if want and want.casefold() in _titles(n)]
     if len(found) != 1:
         listed = ', '.join(f'{_name(n)} (id {n["id"]})' for n in notes)
-        why = 'Several notes have that title: give the id' if found else 'note is the title of one of the notes'
-        raise ToolError(f'{why}. The notes: {listed}.', kind='ambiguous' if found else 'not-found')
+        why = ('Several notes have that title: give the id' if found else
+               'note is the title of one of the notes exactly as it is written, or its id')
+        own = ' Leave note out for the one this plan creates.' if new else ''
+        raise ToolError(f'{why}. The notes: {listed}.{own}', kind='ambiguous' if found else 'not-found')
     return found[0]
 
 
@@ -207,10 +215,11 @@ def _as_planned(ws, note: Dict[str, Any]) -> Dict[str, Any]:
         elif kind == CHANGE_SEARCH:
             for s in claim['searches']:
                 if s['id'] == op['search']:
-                    s.update(pattern=op['pattern'], label=op['search_label'], changed=True)
+                    s.update(pattern=op['pattern'], label=op['search_label'], expect_none=op['expect_none'],
+                             changed=True)
         elif kind == CHANGE_EXAMPLE:
             for e in claim['examples']:
-                if _pinned(e) == op['was']['sentence']:
+                if _pinned(e) == op['was']:
                     e.update({**op['example'], 'changed': True, 'sentence_was': _pinned(e),
                               'doc_was': e.get('doc_was') or e['doc']})
         elif kind == REMOVE:
@@ -241,7 +250,7 @@ def _removed_of(claim, op) -> List[Dict[str, Any]]:
     if op['part'] == 'search':
         return [s for s in claim['searches'] if s['id'] == op['search']]
     if op['part'] == 'example':
-        return [e for e in claim['examples'] if _pinned(e) == op['was']['sentence']]
+        return [e for e in claim['examples'] if _pinned(e) == op['was']]
     return []
 
 
@@ -312,30 +321,33 @@ def _count_stored(ws, pattern: str):
         ws.reads = held
 
 
-def _counted_said(ws, pattern: str) -> str:
+#: What a count that is not zero says of a search that expects none.
+UNEXPECTED = 'though none are expected'
+
+
+def _counted_said(ws, search) -> str:
     try:
-        return _count_stored(ws, pattern)[1].rstrip('.')
+        found, said = _count_stored(ws, search['pattern'])
+        return f'{said.rstrip(".")}{f", {UNEXPECTED}" if _unexpected(search, found) else ""}'
     except ToolError as e:
         return f'fails: {str(e).splitlines()[0]}'
+
+
+def _unexpected(search, found) -> bool:
+    return bool(search.get('expect_none') and found['hits'])
 
 
 def _read_searches(ws, searches, left: List[int]) -> List[str]:
     out = []
     for s in searches:
-        role = ROLE_SAID.get(s.get('role'), 'loose')
         label = f' {qv(s["label"])}' if s.get('label') else ''
         count = ''
         if left[0] > 0:
             left[0] -= 1
-            count = f': {_counted_said(ws, s["pattern"])}'
-        out.append(f'  {s["handle"]}, {role}{label}{_state(s)}{_machine(s)}: {code(s["pattern"])}{count}')
+            count = f': {_counted_said(ws, s)}'
+        expects = ', expects no hits' if s.get('expect_none') else ''
+        out.append(f'  {s["handle"]}{label}{expects}{_state(s)}{_machine(s)}: {code(s["pattern"])}{count}')
     return out
-
-
-def _role_of(place, example) -> str:
-    """The role an example goes under: its search's, or its own."""
-    roles = {s['id']: s.get('role') for s in place['searches']}
-    return roles.get(example.get('search')) or example.get('role') or ''
 
 
 def _shown(ws, example) -> Optional[Dict[str, str]]:
@@ -358,12 +370,12 @@ def _shown_said(shown: Optional[Dict[str, str]]) -> str:
 def _read_examples(ws, place, left: List[int]) -> List[str]:
     out = []
     for i, e in enumerate(place['examples'], start=1):
-        said = f'  {i}. {ROLE_SAID.get(_role_of(place, e), "loose")}'
+        said = f'  {i}.'
         if left[0] <= 0:
-            out.append(f'{said}: not read here')
+            out.append(f'{said} Not read here')
             continue
         left[0] -= 1
-        out.append(f'{said}{_state(e)}{_machine(e)}: {_shown_said(_shown(ws, e))}')
+        out.append(f'{said}{_state(e)}{_machine(e)} {_shown_said(_shown(ws, e))}')
     return out
 
 
@@ -378,7 +390,7 @@ def _read(ws, named: Any, number: Any = None) -> str:
         if not notes:
             return 'The user has no grammar notes in this project.'
         return truncate('\n'.join(['The user\'s own grammar notes in this project:', *(
-            f'- {_name(n)}{_state(n)}: {len(n["claims"])} claims, {len(n["files"])} files' for n in notes)]))
+            f'- {_name(n)}{_state(n)}: {_n(len(n["claims"]), "claim")}, {_n(len(n["files"]), "file")}' for n in notes)]))
     note = _note(ws, named)
     only = None if number is None else _claim(note, number)['id']
     counts, examples = [READ_COUNTS], [READ_EXAMPLES]
@@ -454,12 +466,13 @@ def _read_file(ws, note, name, start_line, page, section) -> str:
 
 # --- planning -------------------------------------------------------------------
 
-def _rows(given: Any, name: str) -> List[Dict[str, Any]]:
+def _rows(given: Any, name: str, keys: Tuple[str, ...]) -> List[Dict[str, Any]]:
     if given in (None, ''):
         return []
     rows = given if isinstance(given, list) else [given]
-    if not all(isinstance(r, dict) for r in rows):
-        raise ToolError(f'{name} is a list of objects. Action "help" has their keys.', kind='invalid-argument')
+    if not all(isinstance(r, dict) and set(r) <= set(keys) for r in rows):
+        raise ToolError(f'{name} is a list of objects with the keys {", ".join(keys)}, and no others. Nothing was '
+                        'planned.', kind='invalid-argument')
     return rows
 
 
@@ -471,73 +484,55 @@ def _hits_plan(ws, pattern: str):
     plan, _ = read_pattern(ws, pattern)
     if plan.kind == 'values':
         raise ToolError(f'{code(pattern)} counts values. A search of a note finds hits: leave out the count by. '
-                        'Nothing was planned.', kind='invalid-argument')
+                        f'{NOTHING}', kind='invalid-argument')
     return plan
 
 
-SAME_SEARCH = ('The counterexample is the same search as the evidence. It must find what would contradict the claim. '
-               'Nothing was planned.')
+NOTHING = 'Nothing was planned.'
 
 
-def _searches(ws, note, claim: Optional[Dict[str, Any]], evidence: Any, searches: Any) -> List[Dict[str, Any]]:
-    """The searches a call gives, read, counted and under the handles they
-    will have. Each evidence row carries its counterexample (see the module's
-    note)."""
+def _searches(ws, given: Any, held: List[Dict[str, Any]], first: int, wrong: List[str], of: str = '',
+              ) -> List[Dict[str, Any]]:
+    """The searches a call gives a claim that has ``held``, read, counted and
+    under the handles from ``first`` on. A pattern that does not hold is said
+    in ``wrong``, so that one answer names all of them (:func:`_sound`)."""
+    rows = _rows(given, 'searches', SEARCH_KEYS)
+    if len(rows) > SEARCHES_MAX:
+        raise ToolError(f'At most {SEARCHES_MAX} searches for a claim in one call. {NOTHING}', kind='too-large')
+    taken = {s['pattern']: s['handle'] for s in _kept(held)}
     out: List[Dict[str, Any]] = []
-    asks: Dict[str, List[list]] = {}
-    held = {s['pattern']: s['handle'] for s in _kept((claim or {}).get('searches') or [])}
-
-    def add(role: str, pattern: str, label: str) -> str:
-        if pattern in held:
-            raise ToolError(f'The claim already has the search {code(pattern)}, as {held[pattern]}. Nothing was '
-                            'planned.', kind='conflict')
-        if len(out) >= SEARCHES_MAX:
-            raise ToolError(f'At most {SEARCHES_MAX} searches a call. Nothing was planned.', kind='too-large')
-        plan = _hits_plan(ws, pattern)
-        s = {'id': uuid7(), 'handle': f'q{(note.get("next_handle") or 1) + len(out)}', 'role': role,
-             'pattern': pattern, 'found': count_card(ws, plan)[0], **({'label': label} if label else {})}
-        held[pattern] = s['handle']
-        asks[s['id']] = plan.where
-        out.append(s)
-        return s['id']
-
-    for row in _rows(evidence, 'evidence'):
-        pattern, counter = _text(row.get('pattern')), _text(row.get('counterexample'))
+    for n, row in enumerate(rows, first):
+        pattern, label = _text(row.get('pattern')), _text(row.get('label'))
         if not pattern:
-            raise ToolError('Each evidence row has a pattern. Nothing was planned.', kind='invalid-argument')
-        if not counter:
-            raise ToolError(f'The evidence search {code(pattern)} has no counterexample search, so nothing was '
-                            'planned. Give its row a counterexample: a pattern that finds what would contradict the '
-                            'claim.', kind='invalid-argument')
-        same = ToolError(SAME_SEARCH, kind='invalid-argument')
-        if counter == pattern:
-            raise same
-        add('evidence', pattern, _text(row.get('label')))
-        # One counterexample may answer several evidence rows of a call.
-        mine = next((s['id'] for s in out if s['role'] == 'counter' and s['pattern'] == counter), None)
-        at = next(s for s in out if s['pattern'] == pattern)
-        at['counter'] = mine or add('counter', counter, _text(row.get('counterexample_label')))
-        if asks[at['id']] == asks[at['counter']]:
-            # The same search spaced or quoted another way.
-            raise same
-    for row in _rows(searches, 'searches'):
-        role = ROLES.get(_text(row.get('role')).lower())
-        if role == 'evidence':
-            raise ToolError('An evidence search goes in evidence, in one row with its counterexample. Nothing was '
-                            'planned.', kind='invalid-argument')
-        if role is None or not _text(row.get('pattern')):
-            raise ToolError('Each of searches has a role, "counterexample" or "not annotated", and a pattern. '
-                            'Nothing was planned.', kind='invalid-argument')
-        add(role, _text(row.get('pattern')), _text(row.get('label')))
+            raise ToolError(f'Each search has a pattern. {NOTHING}', kind='invalid-argument')
+        if pattern in taken:
+            raise ToolError(f'The claim already has the search {code(pattern)}, as {taken[pattern]}. {NOTHING}',
+                            kind='conflict')
+        expects = read_bool(row.get('expect_none'), 'expect_none')
+        taken[pattern] = f'q{n}'
+        try:
+            found = count_card(ws, _hits_plan(ws, pattern))[0]
+        except ToolError as e:
+            wrong.append(f'{of}{code(pattern)}\n{str(e).removesuffix(NOTHING).rstrip()}')
+            continue
+        out.append({'id': uuid7(), 'handle': f'q{n}', 'pattern': pattern, 'found': found,
+                    **({'label': label} if label else {}), **({'expect_none': True} if expects else {})})
     return out
 
 
-def _hits(n: int) -> str:
-    return f'{n:,} hit{"" if n == 1 else "s"}'
+def _sound(wrong: List[str]) -> None:
+    if wrong:
+        raise ToolError('\n'.join([*wrong, f'{NOTHING} Correct {"it" if len(wrong) == 1 else "them"} and give the '
+                                   'whole call again.']), kind='query-refused')
+
+
+def _n(n: int, one: str) -> str:
+    return f'{n:,} {one}{"" if n == 1 else "s"}'
 
 
 def _found_said(s) -> str:
-    return f'{s["handle"]} {ROLE_SAID[s["role"]]} {code(s["pattern"])} ({_hits(s["found"]["hits"])})'
+    expects = (f', {UNEXPECTED}' if _unexpected(s, s['found']) else ', as expected') if s.get('expect_none') else ''
+    return f'{s["handle"]} {code(s["pattern"])} ({_n(s["found"]["hits"], "hit")}{expects})'
 
 
 def _long_text(value: Any, most: int, what: str) -> str:
@@ -579,8 +574,7 @@ def _stage(ws, note, kind: str, claim: Optional[Dict[str, Any]], label: str, **f
 
 
 # What a change is compared by, here and in the app (`WAS` in notePlan.js): the
-# parts of a note as plain values, with keys of one word, which the wire leaves
-# as they are.
+# parts of a note as plain values.
 
 def _title_part(note) -> str:
     return note.get('title') or ''
@@ -600,26 +594,25 @@ def _argument_part(note, claim_id: str) -> Optional[str]:
     return claim.get('argument') or '' if claim else None
 
 
-def _search_was(s) -> Dict[str, str]:
-    return {'role': s['role'], 'label': s.get('label') or '', 'pattern': s['pattern']}
+def _search_was(s) -> Dict[str, Any]:
+    return {'label': s.get('label') or '', 'expect_none': bool(s.get('expect_none')), 'pattern': s['pattern']}
 
 
-def _search_part(note, claim_id: str, search_id: str) -> Optional[Dict[str, str]]:
+def _search_part(note, claim_id: str, search_id: str) -> Optional[Dict[str, Any]]:
     claim = _claim_part(note, claim_id)
     return next((_search_was(s) for s in claim['searches'] if s['id'] == search_id), None) if claim else None
 
 
-def _example_part(note, claim_id: str, sentence: str) -> Optional[Dict[str, str]]:
+def _example_part(note, claim_id: str, sentence: str) -> Optional[str]:
     claim = _claim_part(note, claim_id)
-    return next(({'sentence': sentence, 'role': _role_of(claim, e)} for e in claim['examples']
-                 if e['sentence'] == sentence), None) if claim else None
+    return next((sentence for e in claim['examples'] if e['sentence'] == sentence), None) if claim else None
 
 
 def _whole_claim_part(note, claim_id: str) -> Optional[Dict[str, Any]]:
     claim = _claim_part(note, claim_id)
     return {'claim': claim['claim'], 'argument': claim.get('argument') or '',
             'searches': [{'id': s['id'], **_search_was(s)} for s in claim['searches']],
-            'examples': [{'sentence': e['sentence'], 'role': _role_of(claim, e)} for e in claim['examples']],
+            'examples': [e['sentence'] for e in claim['examples']],
             } if claim else None
 
 
@@ -644,52 +637,34 @@ def _was(ws, note, part: Callable, *ids, what: str) -> Any:
     return stored
 
 
-def _still_countered(claim, without: Optional[str] = None) -> None:
-    """Refuses to leave evidence in a claim with no counterexample search,
-    the search ``without`` gone."""
-    left = [s for s in _kept(claim['searches']) if s['id'] != without]
-    evidence = [s['handle'] for s in left if s['role'] == 'evidence']
-    if evidence and not any(s['role'] == 'counter' for s in left):
-        raise ToolError(f'Claim {claim["number"]} would have evidence ({", ".join(evidence)}) and no counterexample '
-                        'search, so nothing was planned. Plan a counterexample search for it first (action '
-                        '"add_searches", with searches).', kind='invalid-argument')
-
-
-def _changed_search(ws, held, at, search: Any, pattern: Any, label: Any) -> str:
+def _changed_search(ws, held, at, search: Any, pattern: Any, label: Any, expect_none: Any) -> str:
     s = _search(at, search)
     was = _was(ws, held, _search_part, at['id'], s['id'], what=s['handle'])
     # Beside what this plan already gives the search.
-    asked = _text(pattern) or s['pattern']
-    named = s.get('label') or '' if label is None else _text(label)
-    if (asked, named) == (s['pattern'], s.get('label') or ''):
-        raise ToolError(f'{s["handle"]} reads so already. Give it another pattern or label. Nothing was planned.',
+    now = _search_was(s)
+    new = {'pattern': _text(pattern) or now['pattern'], 'label': now['label'] if label is None else _text(label),
+           'expect_none': read_bool(expect_none, 'expect_none', now['expect_none'])}
+    if new == now:
+        raise ToolError(f'{s["handle"]} reads so already. Give it another pattern, label or expect_none. {NOTHING}',
                         kind='conflict')
+    asked = new['pattern']
     plan = _hits_plan(ws, asked)
-    others = [o for o in _kept(at['searches']) if o['id'] != s['id']]
-    if asked != was['pattern']:
-        same = next((o for o in others if o['pattern'] == asked), None)
-        if same:
-            raise ToolError(f'The claim already has the search {code(asked)}, as {same["handle"]}. Nothing was '
-                            'planned.', kind='conflict')
-        if s['role'] == 'evidence':
-            _still_countered(at)
-        for o in others:
-            if {o['role'], s['role']} == {'evidence', 'counter'} and _where(ws, o['pattern']) == plan.where:
-                raise ToolError(SAME_SEARCH, kind='invalid-argument')
+    same = next((o for o in _kept(at['searches']) if o['id'] != s['id'] and o['pattern'] == asked), None)
+    if same and asked != was['pattern']:
+        raise ToolError(f'The claim already has the search {code(asked)}, as {same["handle"]}. {NOTHING}',
+                        kind='conflict')
     found = count_card(ws, plan)[0]
-    new = {'handle': s['handle'], 'role': s['role'], 'pattern': asked, 'found': found}
-    _stage(ws, held, CHANGE_SEARCH, at, f'{s["handle"]} {code(was["pattern"])} to {code(asked)}'
-           if asked != was['pattern'] else f'{s["handle"]} label {qv(was["label"])} to {qv(named)}',
-           claim_text=at['claim'], search=s['id'], handle=s['handle'], pattern=asked, search_label=named, was=was,
-           found=found, found_was=_found_now(ws, was['pattern']) if asked != was['pattern'] else found)
-    return _planned(ws, at, [new])
+    _stage(ws, held, CHANGE_SEARCH, at, f'{s["handle"]} {_worded(was)} to {_worded(new)}',
+           claim_text=at['claim'], search=s['id'], handle=s['handle'], pattern=asked, search_label=new['label'],
+           expect_none=new['expect_none'], was=was, found=found,
+           found_was=_found_now(ws, was['pattern']) if asked != was['pattern'] else found)
+    return _planned(ws, 1, [(at['number'], [{'handle': s['handle'], **new, 'found': found}])])
 
 
-def _where(ws, pattern: str) -> Optional[list]:
-    try:
-        return read_pattern(ws, pattern)[0].where
-    except ToolError:
-        return None
+def _worded(s) -> str:
+    """A search in a line of the History."""
+    label = f' {qv(s["label"])}' if s['label'] else ''
+    return f'{code(s["pattern"])}{label}{", expects no hits" if s["expect_none"] else ""}'
 
 
 def _found_now(ws, pattern: str) -> Optional[Dict[str, Any]]:
@@ -719,7 +694,7 @@ _PART_OF = {CHANGE_TITLE: 'title', CHANGE_CLAIM: 'claim', CHANGE_SEARCH: 'search
 def _of(op) -> tuple:
     """The part of a note an operation changes or removes."""
     part = op['part'] if op['kind'] == REMOVE else _PART_OF.get(op['kind'])
-    which = op['search'] if part == 'search' else op['was']['sentence'] if part == 'example' else None
+    which = op['search'] if part == 'search' else op['was'] if part == 'example' else None
     return part, op.get('claim'), which
 
 
@@ -745,8 +720,6 @@ def _remove(ws, held, at, part: Any, search: Any, example: Any) -> str:
         said = s['handle']
         was = _was(ws, held, _search_part, at['id'], s['id'], what=said)
         touched = any(_of(op) == ('search', at['id'], s['id']) for op in ws.ops)
-        if s['role'] == 'counter':
-            _still_countered(at, without=s['id'])
         fields = {'search': s['id'], 'handle': s['handle']}
         said_gone = f'{s["handle"]} {code(was["pattern"])}'
     elif what == 'example':
@@ -770,7 +743,7 @@ def _remove(ws, held, at, part: Any, search: Any, example: Any) -> str:
                         'the rest again. Nothing more was planned.', kind='conflict')
     _stage(ws, held, REMOVE, at, f'remove {said_gone}', claim_text=at['claim'], part=what, was=was, **fields)
     named = _naming(ws, held, fields.get('handles') or ([fields['handle']] if 'handle' in fields else []))
-    return _planned(ws, at, [], named)
+    return _planned(ws, 1, [(at['number'], [])], named)
 
 
 def _naming(ws, held, handles: List[str]) -> str:
@@ -783,10 +756,56 @@ def _naming(ws, held, handles: List[str]) -> str:
             'count: tell the user, or plan that argument without it.') if left else ''
 
 
-def t_grammar_note(ws, action: str, note: str = None, claim: Any = None, text: str = None, evidence: Any = None,
+def _claims(ws, note, given: Any) -> List[Tuple[Dict[str, Any], List[Dict[str, Any]], str]]:
+    """The claims a call gives a note, each as ``(claim, searches, argument)``,
+    all of them checked before any is planned."""
+    rows = _rows(given, 'claims', CLAIM_KEYS)
+    if len(rows) > CLAIMS_MAX:
+        raise ToolError(f'At most {CLAIMS_MAX} claims a call. {NOTHING}', kind='too-large')
+    note = {**note, 'claims': list(note['claims'])}
+    handle = note.get('next_handle') or 1
+    out, wrong = [], []
+    for row in rows:
+        said = _claim_said(note, row.get('text'))
+        argument = _long_text(row['argument'], ARGUMENT_MAX, 'the argument') if _text(row.get('argument')) else ''
+        claim = {'id': uuid7(), 'number': len(note['claims']) + 1, 'claim': said}
+        found = _searches(ws, row.get('searches'), [], handle, wrong, f'Claim {claim["number"]}: ')
+        handle += len(found)
+        note['claims'].append(claim)
+        out.append((claim, found, argument))
+    _sound(wrong)
+    return out
+
+
+def _stage_claims(ws, note, claims) -> int:
+    """Plans new claims. How many changes that is."""
+    for claim, found, argument in claims:
+        said = claim['claim']
+        _stage(ws, note, CLAIM, claim, '; '.join([f'new claim {qv(said)}', *map(_found_said, found)]), text=said,
+               searches=found)
+        if argument:
+            _stage(ws, note, ARGUMENT, claim, f'argument: {argument}', claim_text=said, argument=argument, was='')
+    return len(claims) + sum(1 for *_, argument in claims if argument)
+
+
+def _create(ws, text: Any, claims: Any) -> str:
+    _known(ws)
+    title = _title(ws, text)
+    note = {'id': uuid7(), 'title': title, 'claims': []}
+    new = _claims(ws, note, claims)
+    others = [f'{_name(n)}, {_n(len(n["claims"]), "claim")}' for n in _list(ws)]
+    _stage(ws, note, CREATE, None, 'new note', text=title)
+    said = _planned(ws, 1 + _stage_claims(ws, note, new), [(c['number'], found) for c, found, _ in new])
+    if not others:
+        return said
+    return truncate(f'{said}\nThe user\'s other notes: {"; ".join(others)}. If they meant one of these, discard_plan '
+                    'and add the claims there.')
+
+
+def t_grammar_note(ws, action: str, note: str = None, claim: Any = None, text: str = None, claims: Any = None,
                    searches: Any = None, search: str = None, pattern: str = None, label: str = None,
-                   example: Any = None, part: str = None, document: str = None, sentence: str = None,
-                   role: str = None, name: str = None, start_line: int = None, page: str = None,
+                   expect_none: Any = None, example: Any = None, part: str = None, document: str = None,
+                   sentence: str = None, name: str = None, start_line: int = None, page: str = None,
                    section: str = None) -> str:
     """Read the user's grammar notes, or plan a change to one."""
     act = _text(action).lower()
@@ -801,10 +820,7 @@ def t_grammar_note(ws, action: str, note: str = None, claim: Any = None, text: s
         raise ToolError(f'action is {", ".join(ACTIONS[:-1])} or {ACTIONS[-1]}. Call with action "help" first.',
                         kind='invalid-argument')
     if act == 'create_note':
-        _known(ws)
-        title = _title(ws, text)
-        _stage(ws, {'id': uuid7(), 'title': title}, CREATE, None, 'new note', text=title)
-        return f'{ws.planned_note(1)} The note {qv(title)}. {UNTIL}'
+        return _create(ws, text, claims)
     held = _note(ws, note)
     if act == 'read_file':
         return _read_file(ws, held, name, start_line, page, section)
@@ -815,48 +831,45 @@ def t_grammar_note(ws, action: str, note: str = None, claim: Any = None, text: s
             raise ToolError('The title reads so already. Nothing was planned.', kind='conflict')
         _stage(ws, held, CHANGE_TITLE, None, f'title {qv(was)} to {qv(title)}', text=title, was=was)
         return f'{ws.planned_note(1)} {UNTIL}'
-    if act == 'add_claim':
-        said = _claim_said(held, text)
-        found = _searches(ws, held, None, evidence, searches)
-        new = {'id': uuid7(), 'number': len(held['claims']) + 1}
-        _stage(ws, held, CLAIM, new, '; '.join([f'new claim {qv(said)}', *map(_found_said, found)]), text=said,
-               searches=found)
-        return _planned(ws, new, found)
+    if act == 'add_claims':
+        new = _claims(ws, held, claims)
+        if not new:
+            raise ToolError(f'Give claims. {NOTHING}', kind='invalid-argument')
+        return _planned(ws, _stage_claims(ws, held, new), [(c['number'], found) for c, found, _ in new])
     at = _claim(held, claim)
     if act == 'change_claim':
         said = _claim_said(held, text, at)
         was = _was(ws, held, _claim_text_part, at['id'], what=f'Claim {at["number"]}')
         _stage(ws, held, CHANGE_CLAIM, at, f'{qv(was)} to {qv(said)}', text=said, was=was)
-        return _planned(ws, at, [])
+        return _planned(ws, 1, [(at['number'], [])])
     if act == 'change_search':
-        return _changed_search(ws, held, at, search, pattern, label)
+        return _changed_search(ws, held, at, search, pattern, label, expect_none)
     if act == 'remove':
         return _remove(ws, held, at, part, search, example)
     if act == 'add_searches':
-        found = _searches(ws, held, at, evidence, searches)
+        wrong: List[str] = []
+        found = _searches(ws, searches, at['searches'], held.get('next_handle') or 1, wrong)
+        _sound(wrong)
         if not found:
-            raise ToolError('Give evidence or searches. Nothing was planned.', kind='invalid-argument')
+            raise ToolError(f'Give searches. {NOTHING}', kind='invalid-argument')
         _stage(ws, held, SEARCH, at, '; '.join(map(_found_said, found)), claim_text=at['claim'], searches=found)
-        return _planned(ws, at, found)
+        return _planned(ws, 1, [(at['number'], found)])
     if act == 'pin_example':
-        kept = ROLES.get(_text(role).lower())
-        if kept is None:
-            raise ToolError('role is evidence, counterexample or not annotated.', kind='invalid-argument')
         doc, s = _sentence(ws, at, document, sentence)
-        new = {'doc': doc.id, 'sentence': s.id, 'role': kept}
+        new = {'doc': doc.id, 'sentence': s.id}
         shown = _shown(ws, new)
-        _stage(ws, held, EXAMPLE, at, f'{ROLE_SAID[kept]} example {_shown_said(shown)}', claim_text=at['claim'],
+        _stage(ws, held, EXAMPLE, at, f'example {_shown_said(shown)}', claim_text=at['claim'],
                example=new, shown=shown)
-        return _planned(ws, at, [])
+        return _planned(ws, 1, [(at['number'], [])])
     if act == 'change_example':
         e = _example(at, example)
         was = _was(ws, held, _example_part, at['id'], _pinned(e), what=f'Example {example}')
         doc, s = _sentence(ws, at, document, sentence)
-        new = {'doc': doc.id, 'sentence': s.id, 'role': was['role']}
+        new = {'doc': doc.id, 'sentence': s.id}
         shown, before = _shown(ws, new), _shown(ws, {'doc': e.get('doc_was') or e['doc'], 'sentence': _pinned(e)})
         _stage(ws, held, CHANGE_EXAMPLE, at, f'example {_shown_said(before)} to {_shown_said(shown)}',
                claim_text=at['claim'], example=new, shown=shown, shown_was=before, was=was)
-        return _planned(ws, at, [])
+        return _planned(ws, 1, [(at['number'], [])])
     said = _long_text(text, ARGUMENT_MAX, 'the argument')
     if at.get('argument_gone'):
         raise ToolError(GONE.format(what='the argument'), kind='conflict')
@@ -869,7 +882,7 @@ def t_grammar_note(ws, action: str, note: str = None, claim: Any = None, text: s
         was = _was(ws, held, _argument_part, at['id'], what=f'The argument of claim {at["number"]}')
     _stage(ws, held, ARGUMENT, at, f'argument {was} to {said}' if was else f'argument: {said}', claim_text=at['claim'],
            argument=said, was=was)
-    return _planned(ws, at, [])
+    return _planned(ws, 1, [(at['number'], [])])
 
 
 def _stored(ws, note) -> Dict[str, Any]:
@@ -883,9 +896,15 @@ def _stored(ws, note) -> Dict[str, Any]:
 UNTIL = 'Nothing is in the note until the user approves.'
 
 
-def _planned(ws, claim, found, more: str = '') -> str:
-    counted = ' '.join(f'{_found_said(s)}.' for s in found)
-    return truncate(f'{ws.planned_note(1)} For claim {claim["number"]}. {counted}'.strip() + f'{more} {UNTIL}')
+def _planned(ws, n: int, claims, more: str = '') -> str:
+    """What planning ``n`` changes says back: the hits where none are expected,
+    then the count of every search by its claim."""
+    odd = [f'{s["handle"]} ({_n(s["found"]["hits"], "hit")})' for _, found in claims for s in found
+           if _unexpected(s, s['found'])]
+    warned = (f' HITS WHERE NONE ARE EXPECTED: {", ".join(odd)}. Read them before you answer, and tell the user.'
+              if odd else '')
+    lines = [f'Claim {number}{": " if found else "."}{", ".join(map(_found_said, found))}' for number, found in claims]
+    return truncate('\n'.join([f'{ws.planned_note(n)}{more} {UNTIL}{warned}', *lines]))
 
 
 # --- the plan -------------------------------------------------------------------
@@ -920,14 +939,14 @@ def _detail(op: Dict[str, Any]) -> Dict[str, Any]:
                                         {'new': True, 'note': op['note']})}
     out: Dict[str, Any] = {'number': op['number'], 'claim': op.get('text') or op.get('claim_text') or ''}
     if kind in (CLAIM, SEARCH):
-        out.update(new=kind == CLAIM, searches=[{k: v for k, v in s.items() if k not in ('id', 'counter')}
+        out.update(new=kind == CLAIM, searches=[{k: v for k, v in s.items() if k != 'id'}
                                                 for s in op.get('searches') or []])
     elif kind == CHANGE_CLAIM:
         out['was'] = op['was']
     elif kind == CHANGE_SEARCH:
-        out['search'] = {'handle': op['handle'], 'role': op['was']['role'],
-                         'was': {**op['was'], 'found': op.get('found_was')},
-                         'now': {'label': op['search_label'], 'pattern': op['pattern'], 'found': op['found']}}
+        out['search'] = {'handle': op['handle'], 'was': {**op['was'], 'found': op.get('found_was')},
+                         'now': {'label': op['search_label'], 'expect_none': op['expect_none'],
+                                 'pattern': op['pattern'], 'found': op['found']}}
     elif kind == ARGUMENT:
         out.update(argument=op['argument'], was=op.get('was') or '')
     elif kind == REMOVE:
@@ -947,10 +966,10 @@ def _removed(op: Dict[str, Any]) -> Dict[str, Any]:
     if part == 'search':
         return {'part': part, 'searches': [{**was, 'handle': op['handle']}]}
     if part == 'example':
-        return {'part': part, 'examples': [{'role': was['role'], 'shown': shown[0] if shown else None}]}
+        return {'part': part, 'examples': shown}
     return {'part': part, 'argument': was['argument'],
             'searches': [{**s, 'handle': h} for s, h in zip(was['searches'], op['handles'])],
-            'examples': [{'role': e['role'], 'shown': w} for e, w in zip(was['examples'], shown)]}
+            'examples': shown}
 
 
 def verify_notes(client, project_id: str, ops) -> Dict[str, int]:

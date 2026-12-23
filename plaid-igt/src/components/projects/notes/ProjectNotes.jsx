@@ -119,6 +119,7 @@ export const ProjectNotes = ({ project, projectId, client, userId }) => {
         <NoteList
           notes={notes}
           problemOf={(id) => book.problemOf(id)}
+          client={client}
           project={project}
           hrefOf={noteTo}
         />

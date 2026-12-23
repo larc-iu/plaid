@@ -12,16 +12,36 @@ import { searchPath } from '@/components/projects/search/searchTotals.js';
 import { editId } from './noteFocus.js';
 import { MachineMark } from './MachineMark.jsx';
 import { machineMade } from './noteMarks.js';
-import { roleLabel } from './noteModel.js';
+import { hasUnexpectedHits } from './noteModel.js';
 import { SearchResults } from './SearchResults.jsx';
+import { WarningMark } from './WarningMark.jsx';
 
 const COUNTED = {
   s: (n) => t('{n, plural, one {# sentence} other {# sentences}}', { n }),
   w: (n) => t('{n, plural, one {# word} other {# words}}', { n }),
   m: (n) => t('{n, plural, one {# morpheme} other {# morphemes}}', { n }),
 };
+const UNEXPECTED = {
+  s: (n) => t('{n, plural, one {# sentence} other {# sentences}}, expected none', { n }),
+  w: (n) => t('{n, plural, one {# word} other {# words}}, expected none', { n }),
+  m: (n) => t('{n, plural, one {# morpheme} other {# morphemes}}, expected none', { n }),
+};
 const countText = ({ total, unit }) =>
   COUNTED[unit]?.(total) ?? t('{n, plural, one {# hit} other {# hits}}', { n: total });
+
+/** A count, and whether it is as expected where the search expects none. */
+const CountText = ({ search, count }) => {
+  if (hasUnexpectedHits(search, count)) {
+    const { total: n, unit } = count;
+    return (
+      <WarningMark>
+        {UNEXPECTED[unit]?.(n) ??
+          t('{n, plural, one {# hit} other {# hits}}, expected none', { n })}
+      </WarningMark>
+    );
+  }
+  return search.expectNone ? t('No hits, as expected') : countText(count);
+};
 
 export const IconButton = ({ icon: Icon, label, className, ...props }) => (
   <Button
@@ -47,7 +67,7 @@ export const MoveButton = ({ onClick }) => (
   </Button>
 );
 
-/** One search of a note: its handle, role, label and pattern, its live count,
+/** One search of a note: its handle, label and pattern, its live count,
  * which opens the results in place, and a link to them in the Search tab. With
  * `hasExamples`, sentences it found are pinned below. */
 export const NoteSearch = ({
@@ -71,11 +91,6 @@ export const NoteSearch = ({
         <span className="w-7 shrink-0 pt-1 font-mono text-xs text-muted-foreground">
           {search.handle}
         </span>
-        {search.role && (
-          <span className="w-28 shrink-0 pt-0.5 text-sm font-medium">
-            {t(roleLabel(search.role))}
-          </span>
-        )}
         <div className={cn('min-w-0 flex-1', search.label ? 'pt-0.5' : 'pt-1')}>
           {search.label && (
             <p dir="auto" className="text-sm">
@@ -90,6 +105,9 @@ export const NoteSearch = ({
             since={count.plan}
           />
           {machineMade(search) && <MachineMark onAccept={onAccept} />}
+          {count.state === 'error' && search.expectNone && (
+            <p className="mt-1 text-xs text-muted-foreground">{t('Expect no hits')}</p>
+          )}
           {count.state === 'error' && (
             <p className="mt-1 break-words text-xs text-destructive" role="alert">
               {unreadable ? count.error.message : humanizeError(count.error, t('Failed to search'))}
@@ -113,7 +131,11 @@ export const NoteSearch = ({
               onClick={() => setOpen((o) => !o)}
               data-count
             >
-              {known ? countText(count) : <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {known ? (
+                <CountText search={search} count={count} />
+              ) : (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              )}
               {known && count.total > 0 && (
                 <ChevronDown
                   className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')}

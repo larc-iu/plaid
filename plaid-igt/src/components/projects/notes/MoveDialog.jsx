@@ -15,12 +15,10 @@ import {
   SelectValue,
 } from '@ui/components/ui/select';
 import { t } from '@ui/lib/i18n.js';
-import { RoleChoice } from './SearchEditor.jsx';
 
-/** Where a loose search or example goes: a claim, and a role in it. */
+/** Where a loose search or example goes: a claim. */
 export const MoveDialog = ({ claims, onMove, onClose }) => {
   const [claimId, setClaimId] = useState(claims[0].id);
-  const [role, setRole] = useState('evidence');
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent aria-describedby={undefined}>
@@ -39,14 +37,11 @@ export const MoveDialog = ({ claims, onMove, onClose }) => {
             ))}
           </SelectContent>
         </Select>
-        <div>
-          <RoleChoice value={role} onChange={setRole} />
-        </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             {t('Cancel')}
           </Button>
-          <Button onClick={() => onMove(claimId, role)}>{t('Move')}</Button>
+          <Button onClick={() => onMove(claimId)}>{t('Move')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

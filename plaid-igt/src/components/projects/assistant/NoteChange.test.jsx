@@ -13,7 +13,6 @@ it('names the entry an id in a planned search stands for', async () => {
   };
   const search = {
     handle: 'q1',
-    role: 'counter',
     pattern: 'm[entry="ka" & entry.id="e1"]',
     found: { hits: 2, sentences: 2, documents: 1 },
   };
@@ -55,13 +54,26 @@ describe('a change on the card', () => {
   it('shows both patterns with their counts, one that does not read with none', async () => {
     const search = {
       handle: 'q1',
-      role: 'evidence',
-      was: { label: '', pattern: 'w[a]', found: null },
-      now: { label: 'New', pattern: 'w[b]', found: found(3) },
+      was: { label: '', expectNone: false, pattern: 'w[a]', found: null },
+      now: { label: 'New', expectNone: true, pattern: 'w[b]', found: found(3) },
     };
     const at = await draw({ search });
     expect(at('note-before').textContent).toContain('w[a]No count');
     expect(at('note-after').textContent).toContain('Neww[b]3 hits');
+    expect(at('note-after').textContent).toContain('Expected none');
+    expect(at('note-before').textContent).not.toContain('xpect');
+  });
+
+  it('shows a new search with its label, and whether what it expects holds', async () => {
+    const row = (n, more) => ({ handle: `q${n}`, pattern: 'w[a]', found: found(0), ...more });
+    const none = { expectNone: true };
+    const at = await draw({
+      searches: [row(1, { label: 'Inside' }), row(2, none), row(3, { ...none, found: found(2) })],
+    });
+    const text = at('note-change').textContent;
+    expect(text).toContain('q1 · Insidew[a]0 hits');
+    expect(text).toContain('q2w[a]No hits, as expected');
+    expect(text).toMatch(/q3w\[a\]2 hits in 2 sentences in 1 documentExpected none/);
   });
 
   it('shows all the text of a claim that goes', async () => {
@@ -69,12 +81,20 @@ describe('a change on the card', () => {
       removed: {
         part: 'claim',
         argument: 'So it is.',
-        searches: [{ handle: 'q1', role: 'evidence', label: 'L', pattern: 'w[a]' }],
-        examples: [{ role: 'counter', shown: null }],
+        searches: [{ handle: 'q1', label: 'L', expectNone: true, pattern: 'w[a]' }],
+        examples: [null],
       },
     });
     const text = at('note-removed').textContent;
-    for (const said of ['Delete claim', 'A.', 'q1', 'w[a]', 'So it is.', 'no longer exists']) {
+    for (const said of [
+      'Delete claim',
+      'A.',
+      'q1 · L',
+      'w[a]',
+      'Expect no hits',
+      'So it is.',
+      'no longer exists',
+    ]) {
       expect(text).toContain(said);
     }
   });

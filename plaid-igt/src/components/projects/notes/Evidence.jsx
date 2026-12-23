@@ -7,7 +7,6 @@ import {
   acceptSearch,
   addSearch,
   changeSearch,
-  exampleRole,
   holds,
   moveExampleBy,
   pin,
@@ -29,8 +28,7 @@ export const PartHeading = ({ children }) => (
 export const Evidence = memo(({ at, place, page }) => {
   const { change, editing, setEditing, counts, setMoving } = page;
   const confirm = useConfirm();
-  const loose = at === LOOSE;
-  const canMove = loose && page.hasClaims;
+  const canMove = at === LOOSE && page.hasClaims;
 
   // The sentences pinned from a search, which are in its colours.
   const hasExamples = (search) => place.examples.some((e) => e.search === search.id);
@@ -40,7 +38,6 @@ export const Evidence = memo(({ at, place, page }) => {
     <SearchEditor
       key={search?.id ?? 'new'}
       search={search}
-      loose={loose}
       client={page.client}
       project={page.project}
       layerInfo={page.layerInfo}
@@ -108,7 +105,6 @@ export const Evidence = memo(({ at, place, page }) => {
                 <NoteExample
                   key={example.sentence}
                   example={example}
-                  role={exampleRole(place, example)}
                   search={search}
                   count={search && counts.countFor(search.pattern)}
                   documents={page.documents}

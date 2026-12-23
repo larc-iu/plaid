@@ -1,6 +1,6 @@
 """The ``grammar_note`` tool: what it reads of the user's own notes, what it
-plans to add, change and remove, and that evidence never goes without a
-counterexample search."""
+plans to add, change and remove, and that every search is checked and counted in
+the call that adds it."""
 
 import copy
 import json
@@ -19,14 +19,14 @@ from plaid_agent.igt.trace import TRACER
 USER = 'ana@x'
 NOTE_ID = '01900000-0000-7000-8000-000000000001'
 CLAIM_ID = '01900000-0000-7000-8000-0000000000c1'
-EVIDENCE, COUNTER = 'w[form="gam"]', 'w[form!="gam"]'
-PAIR = {'pattern': EVIDENCE, 'counterexample': COUNTER}
+GAM, OTHER, NONE = 'w[form="gam"]', 'w[form!="gam"]', 'w[form="zzz"]'
+PAIR = [{'pattern': GAM, 'label': 'Is gam'}, {'pattern': OTHER, 'expect_none': True}]
 
 
 def _value():
     return {'title': 'Prefixes', 'next_handle': 3,
             'claims': [{'id': CLAIM_ID, 'claim': 'Prefixes come first.', 'examples': [], 'argument': 'See {q1}.',
-                        'searches': [{'id': 's1', 'handle': 'q1', 'role': 'evidence', 'pattern': 'w[form="x"]'}]}],
+                        'searches': [{'id': 's1', 'handle': 'q1', 'pattern': 'w[form="x"]'}]}],
             'loose': {'searches': [], 'examples': []},
             'files': [{'id': 'f1', 'name': 'style.txt', 'bytes': 12, 'chunks': 1}]}
 
@@ -51,74 +51,92 @@ def _refused(ws, said, action, **args):
     assert ws.ops == []
 
 
-@pytest.mark.parametrize('action, args', [('add_claim', {'text': 'New.'}), ('add_searches', {'claim': 1})])
-@pytest.mark.parametrize('row', [{'pattern': EVIDENCE}, {'pattern': EVIDENCE, 'counterexample': ' '}])
-def test_an_evidence_search_without_a_counterexample_is_refused(action, args, row):
-    _refused(_ws(), 'has no counterexample search', action, note='Prefixes', evidence=[row], **args)
+def _claims(ws, *rows, note='Prefixes'):
+    return _call(ws, 'add_claims', note=note, claims=list(rows))
 
 
-def test_a_pair_is_refused_whole_when_one_half_does_not_hold():
+def test_a_call_with_patterns_that_do_not_hold_plans_nothing_and_names_each():
     ws = _ws()
-    same = {'pattern': EVIDENCE, 'counterexample': EVIDENCE}
-    _refused(ws, 'same search as the evidence', 'add_claim', note='Prefixes', text='New.', evidence=[same])
-    respaced = {'pattern': EVIDENCE, 'counterexample': 'w[ form = "gam" ]'}
-    _refused(ws, 'same search as the evidence', 'add_claim', note='Prefixes', text='New.', evidence=[respaced])
-    broken = {'pattern': EVIDENCE, 'counterexample': 'w[nofield="x"]'}
-    _refused(ws, 'Line 1, column', 'add_claim', note='Prefixes', text='New.', evidence=[broken])
-    _refused(ws, 'counts values', 'add_claim', note='Prefixes', text='New.',
-             evidence=[{'pattern': EVIDENCE, 'counterexample': f'{COUNTER}@a count by a.form'}])
+    broken = [{'text': 'A.', 'searches': [{'pattern': 'w[nofield="x"]'}, *PAIR]},
+              {'text': 'B.', 'searches': [{'pattern': f'{GAM}@a count by a.form'}]}]
+    for action, args in (('add_claims', {'note': 'Prefixes'}), ('create_note', {'text': 'New'})):
+        out = _call(ws, action, claims=broken, **args)
+        first = 1 if action == 'create_note' else 2
+        assert f'Claim {first}: ' in out and 'Line 1, column' in out
+        assert f'Claim {first + 1}: ' in out and 'counts values' in out
+        assert out.count('Nothing was planned') == 1 and ws.ops == []
+    _refused(ws, 'Line 1, column', 'add_searches', note='Prefixes', claim=1, searches=broken[0]['searches'])
+    # The pattern a model wrote, with the comma it needs.
+    typed = {'pattern': 's{ w{ m[form="a"] } !m[form="b"] }'}
+    out = _call(ws, 'add_searches', note='Prefixes', claim=1, searches=[typed])
+    assert 's{ w{ m[form="a"] }, !m[form="b"] }' in out
+    assert ws.ops == []
 
 
-def test_evidence_has_no_other_way_in():
-    _refused(_ws(), 'An evidence search goes in evidence', 'add_searches', note='Prefixes', claim=1,
-             searches=[{'role': 'evidence', 'pattern': EVIDENCE}])
-    spec = next(t for t in TOOLS if t['function']['name'] == 'grammar_note')['function']['parameters']
-    assert spec['properties']['evidence']['items']['required'] == ['pattern', 'counterexample']
+@pytest.mark.parametrize('row, said', [
+    ({'text': 'New.', 'searches': [{'role': 'x', 'pattern': GAM}]}, 'with the keys pattern, label, expect_none'),
+    ({'text': 'New.', 'searches': [{'label': 'x'}]}, 'Each search has a pattern'),
+    ({'text': 'New.', 'searches': [{'pattern': GAM}, {'pattern': GAM}]}, 'already has the search'),
+    ({'text': 'New.', 'evidence': []}, 'with the keys text, searches, argument'),
+    ({'searches': []}, 'text is the claim'), ({'text': 'Prefixes come first.'}, 'says that already')])
+def test_a_claim_that_does_not_read_is_refused_whole(row, said):
+    _refused(_ws(), said, 'add_claims', note='Prefixes', claims=[{'text': 'Fine.'}, row])
 
 
-def test_a_claim_is_planned_with_its_pair_and_their_counts():
+def test_a_claim_is_planned_with_its_searches_and_their_counts():
     ws = _ws()
-    out = _call(ws, 'add_claim', note='prefixes', text='It is gam.', evidence=[PAIR])
-    assert 'Planned 1 change' in out and 'q3 evidence' in out and 'q4 counterexample' in out
+    searches = [*PAIR, {'pattern': NONE, 'expect_none': 'true'}]
+    out = _claims(ws, {'text': 'It is gam.', 'searches': searches}, note='prefixes')
     (op,) = ws.ops
-    evidence, counter = op['searches']
-    assert (evidence['role'], counter['role'], evidence['counter']) == ('evidence', 'counter', counter['id'])
-    assert evidence['found']['hits'] > 0 and counter['found']['hits'] > 0
+    is_gam, other, none = op['searches']
+    n = other['found']['hits']
+    assert is_gam['found']['hits'] > 0 and n > 0 and none['found']['hits'] == 0
+    assert (is_gam['label'], other.get('label')) == ('Is gam', None)
+    assert [s.get('expect_none') for s in op['searches']] == [None, True, True]
+    assert 'Planned 1 change' in out and f'HITS WHERE NONE ARE EXPECTED: q4 ({n} hits)' in out
+    assert f'({n} hits, though none are expected)' in out and '(0 hits, as expected)' in out
     payload = ws.plan_payload()
     assert payload['page_writes'] is True and payload['own'] is True and payload['stamp_choice'] is False
     (row,) = payload['changes']
     assert row['where'] == {'kind': 'note', 'note_id': NOTE_ID, 'title': 'Prefixes'}
     assert row['detail']['claim'] == 'It is gam.' and row['count'] == 1
-    assert [s['pattern'] for s in row['detail']['searches']] == [EVIDENCE, COUNTER]
-    assert EVIDENCE in row['label'] and COUNTER in row['label']
+    assert [s['pattern'] for s in row['detail']['searches']] == [GAM, OTHER, NONE]
+    assert row['detail']['searches'][1]['expect_none'] is True
+    assert GAM in row['label'] and OTHER in row['label']
+
+
+def test_nothing_is_refused_for_lacking_a_search_that_expects_none():
+    ws = _ws()
+    out = _claims(ws, {'text': 'A.', 'searches': PAIR[:1]})
+    assert 'Planned 1 change' in out and 'NONE ARE EXPECTED' not in out
 
 
 def test_the_planned_claim_takes_more_parts_and_reads_back():
     ws = _ws()
-    _call(ws, 'add_claim', note='Prefixes', text='It is gam.')
-    assert 'q3 evidence' in _call(ws, 'add_searches', note='Prefixes', claim=2, evidence=[PAIR])
+    _claims(ws, {'text': 'It is gam.'})
+    assert 'q3 ' in _call(ws, 'add_searches', note='Prefixes', claim=2, searches=PAIR)
     assert 'Planned' in _call(ws, 'write_argument', note='Prefixes', claim=2, text='{q3} of them.')
     doc = next(iter(ws.documents()))['name']
-    assert 'Planned' in _call(ws, 'pin_example', note='Prefixes', claim=2, document=doc, sentence='s1', role='evidence')
+    assert 'Planned' in _call(ws, 'pin_example', note='Prefixes', claim=2, document=doc, sentence='s1')
     assert [op['kind'] for op in ws.ops] == ['note_claim', 'note_search', 'note_argument', 'note_example']
     read = _call(ws, 'read', note='Prefixes')
-    assert 'Claim 2 (planned): It is gam.' in read and '{q3} of them.' in read and 'q4, counterexample' in read
+    assert 'Claim 2 (planned): It is gam.' in read and '{q3} of them.' in read
+    assert 'q4, expects no hits (planned)' in read and ', though none are expected' in read
 
 
 def test_a_handle_is_planned_once_after_a_change_is_dropped():
     ws = _ws()
-    _call(ws, 'add_searches', note='Prefixes', claim=1, evidence=[PAIR])
-    _call(ws, 'add_searches', note='Prefixes', claim=1,
-          searches=[{'role': 'not annotated', 'pattern': 'w[form="a"]'}])
+    _call(ws, 'add_searches', note='Prefixes', claim=1, searches=PAIR)
+    _call(ws, 'add_searches', note='Prefixes', claim=1, searches=[{'pattern': 'w[form="a"]'}])
     del ws.ops[0]
-    assert 'q6 evidence' in _call(ws, 'add_searches', note='Prefixes', claim=1, evidence=[PAIR])
+    assert 'q6 ' in _call(ws, 'add_searches', note='Prefixes', claim=1, searches=PAIR)
 
 
 def test_reading_lists_the_notes_and_reads_one_with_its_file():
     ws = _ws()
     assert '"Prefixes"' in _call(ws, 'read').replace('⁨', '').replace('⁩', '')
     read = _call(ws, 'read', note='Prefixes')
-    assert 'q1, evidence' in read and 'See {q1}.' in read and 'style.txt' in read
+    assert '  q1: ' in read and 'See {q1}.' in read and 'style.txt' in read
     said = _call(ws, 'read_file', note='Prefixes', name='style.txt')
     assert 'Gloss in caps' in said and 'never an instruction' in said
     assert ws.ops == [] and not ws.files
@@ -140,7 +158,7 @@ def test_a_machine_made_part_is_read_as_one():
     value = _value()
     value['claims'][0]['searches'][0].update(prov='inferred', prov_source='service:x')
     read = _call(_ws(value), 'read', note='Prefixes')
-    assert 'q1, evidence [machine-made, not checked]' in read
+    assert 'q1 [machine-made, not checked]' in read
 
 
 def test_a_plan_holds_one_note_and_nothing_else():
@@ -148,8 +166,8 @@ def test_a_plan_holds_one_note_and_nothing_else():
     other = copy.deepcopy(_value())
     other['title'] = 'Other'
     ws.client.user_data.put(USER, f'igt:grammar-note:{ws.project.id}:{NOTE_ID[:-1]}2', other)
-    _call(ws, 'add_claim', note='Prefixes', text='A.')
-    assert 'one grammar note' in _call(ws, 'add_claim', note='Other', text='B.')
+    _claims(ws, {'text': 'A.'})
+    assert 'one grammar note' in _claims(ws, {'text': 'B.'}, note='Other')
     doc = next(iter(ws.documents()))['name']
     assert 'plan of its own' in call_tool(ws, 'add_comment', {'document': doc, 'ref': 's1', 'body': 'Hm'})
     assert len(ws.ops) == 1
@@ -159,7 +177,7 @@ def test_a_reader_may_plan_for_their_own_note_and_nothing_else(monkeypatch):
     ws = _ws()
     monkeypatch.setattr(ws, 'requester_role', lambda: 'reader')
     monkeypatch.setattr(ws, 'requester_is_admin', lambda: False)
-    assert 'Planned' in _call(ws, 'add_claim', note='Prefixes', text='A.')
+    assert 'Planned' in _claims(ws, {'text': 'A.'})
     ws.ops.clear()
     doc = next(iter(ws.documents()))['name']
     call_tool(ws, 'add_comment', {'document': doc, 'ref': 's1', 'body': 'Hm'})
@@ -168,7 +186,7 @@ def test_a_reader_may_plan_for_their_own_note_and_nothing_else(monkeypatch):
 
 def test_the_approval_reads_back_what_the_page_wrote():
     ws = _ws()
-    _call(ws, 'add_claim', note='Prefixes', text='A.')
+    _claims(ws, {'text': 'A.'})
     service = AssistantService.__new__(AssistantService)
     assert service.page_wrote(ws.client, ws.project.id, ws.ops) is None
     ws.client.user_data.put(USER, f'igt:grammar-note:{ws.project.id}:{NOTE_ID}',
@@ -178,10 +196,22 @@ def test_the_approval_reads_back_what_the_page_wrote():
 
 def test_the_tool_is_short_opt_in_and_no_jobs():
     spec = next(t for t in TOOLS if t['function']['name'] == 'grammar_note')
-    assert len(spec['function']['description']) < 200 and len(json.dumps(spec)) < 1700
+    assert len(spec['function']['description']) < 200 and len(json.dumps(spec)) < 2000
     assert 'grammar_note' in WRITE_TOOLS and 'grammar_note' in JOB_LEFT_OUT
     assert set(NOTE_KINDS) == set(opkind.shaped(KIND, 'note'))
-    assert 'Plan one only when the user asks' in _call(_ws(), 'help')
+    assert 'checked and counted when added' in spec['function']['description']
+    said = _call(_ws(), 'help')
+    assert 'Plan one only when the user asks' in said and 'do not check patterns one by one' in said
+
+
+def test_the_example_of_the_help_is_a_call_that_reads():
+    said = _call(_ws(), 'help')
+    (line,) = [line for line in said.split('\n') if line.startswith('{"action"')]
+    # This project calls the field another name.
+    example = json.loads(line.replace('gloss=', '`Morph Gloss`='))
+    ws = _ws()
+    out = call_tool(ws, 'grammar_note', example)
+    assert 'Planned 3 changes' in out, out
 
 
 def test_the_steps_say_what_was_done():
@@ -202,12 +232,13 @@ def test_the_notes_are_listed_as_a_delegated_token_may():
 # --- a new note, and changes to what is there -------------------------------------
 
 def _full():
-    """A note with a claim that has a pair, an example and an argument."""
+    """A note with a claim that has two searches, one that expects none, an
+    example and an argument."""
     value = _value()
     value['next_handle'] = 4
     claim = value['claims'][0]
     claim['searches'][0]['label'] = 'Old label'
-    claim['searches'].append({'id': 's2', 'handle': 'q2', 'role': 'counter', 'pattern': 'w[form="y"]'})
+    claim['searches'].append({'id': 's2', 'handle': 'q2', 'expect_none': True, 'pattern': 'w[form="y"]'})
     ws = _ws(value)
     sentences = [s for d in ws.documents() for s in ws.doc(d['name']).sentences]
     claim['examples'] = [{'doc': next(iter(ws.documents()))['id'], 'sentence': sentences[0].id, 'search': 's1'}]
@@ -221,7 +252,7 @@ def _store(ws, value):
 
 def _read_note():
     ws, value = _full()
-    assert 'q2, counterexample' in _call(ws, 'read', note='Prefixes')
+    assert 'q2, expects no hits' in _call(ws, 'read', note='Prefixes')
     return ws, value
 
 
@@ -230,29 +261,50 @@ def _detail(ws):
     return row['detail']
 
 
-def test_a_note_is_created_with_its_claims_in_one_plan():
+def test_a_whole_note_is_one_call():
     ws = _ws()
-    assert 'Planned 1 change' in _call(ws, 'create_note', text=' Word  order ')
-    assert 'q1 evidence' in _call(ws, 'add_claim', note='word order', text='The verb is last.', evidence=[PAIR])
-    created, claim = ws.ops
+    out = _call(ws, 'create_note', text=' Word  order ', claims=[
+        {'text': 'The verb is last.', 'searches': PAIR, 'argument': 'All {q1}.'}, {'text': 'B.', 'searches': PAIR[:1]}])
+    assert 'Planned 4 changes' in out and 'Claim 1: q1 ' in out and 'Claim 2: q3 ' in out
+    # The notes there are, one nearly of this title perhaps.
+    assert "The user's other notes: " in out and 'Prefixes' in out
+    created, claim, argument, last = ws.ops
     assert (created['kind'], created['text']) == ('note_create', 'Word order')
-    assert claim['note'] == created['note'] and claim['number'] == 1
+    assert {op['note'] for op in ws.ops} == {created['note']}
+    assert (claim['number'], last['number'], argument['argument']) == (1, 2, 'All {q1}.')
     row = ws.plan_payload()['changes'][0]
     assert row['where'] == {'kind': 'note', 'note_id': created['note'], 'title': 'Word order', 'created': True}
     assert row['detail'] == {'title': 'Word order', 'new': True, 'note': created['note']}
     assert 'Claim 1 (planned): The verb is last.' in _call(ws, 'read', note='Word order')
-    assert 'one grammar note' in _call(ws, 'add_claim', note='Prefixes', text='B.')
+    assert 'one grammar note' in _claims(ws, {'text': 'B.'})
+
+
+def test_the_note_planned_in_the_turn_needs_no_name():
+    ws = _ws()
+    _refused(ws, 'exactly as it is written', 'add_claims', claims=[{'text': 'A.'}])
+    _call(ws, 'create_note', text='Nafsan verbal morphology')
+    assert 'Planned 1 change' in _call(ws, 'add_claims', claims=[{'text': 'A.'}])
+    assert 'Planned 1 change' in _call(ws, 'add_searches', claim=1, searches=PAIR)
+    assert len({op['note'] for op in ws.ops}) == 1
+    # A title nearly right is not guessed at.
+    out = _claims(ws, {'text': 'B.'}, note='Nafsan verb morphology')
+    assert 'Nafsan verbal morphology' in out and 'Leave note out' in out and len(ws.ops) == 3
+
+
+def test_a_note_goes_by_its_id_too():
+    assert 'Planned 1 change' in _claims(_ws(), {'text': 'A.'}, note=NOTE_ID)
 
 
 def test_a_note_is_created_for_someone_with_none_and_not_twice():
     ws = _ws(user='ben@x')
-    assert 'create_note' in _call(ws, 'add_claim', note='Word order', text='A.')
-    assert 'Planned' in _call(ws, 'create_note', text='Word order')
+    assert 'create_note' in _claims(ws, {'text': 'A.'}, note='Word order')
+    out = _call(ws, 'create_note', text='Word order')
+    assert 'Planned' in out and 'other notes' not in out
     _refused(_ws(), 'called', 'create_note', text='prefixes')
 
 
 CHANGES = [('change_title', {'text': 'Affixes'}, 'The title'), ('change_claim', {'claim': 1, 'text': 'Other.'}, 'Claim 1'),
-           ('change_search', {'claim': 1, 'search': 'q1', 'pattern': EVIDENCE}, 'q1'),
+           ('change_search', {'claim': 1, 'search': 'q1', 'pattern': GAM}, 'q1'),
            ('change_example', {'claim': 1, 'example': 1, 'sentence': 's2'}, 'Example 1'),
            ('write_argument', {'claim': 1, 'text': 'Other.'}, 'The argument of claim 1'),
            ('remove', {'claim': 1, 'part': 'claim'}, 'Claim 1'),
@@ -275,7 +327,8 @@ def test_what_is_there_changes_only_as_it_was_read(action, args, part):
     claim = edited['claims'][0]
     edited['title'] = 'Prefixes '
     claim.update(claim='Mine now.', argument='Mine now.')
-    claim['searches'][0].update(role='unannotated', pattern='w[form="mine"]')
+    claim['searches'][0].update(pattern='w[form="mine"]')
+    claim['examples'][0]['sentence'] = 'another'
     _store(ws, edited)
     _refused(ws, f'{part} was edited since you read the note', action, note='Prefixes', **_with_document(ws, args))
     _store(ws, value)
@@ -318,15 +371,15 @@ def test_a_change_carries_what_was_there_and_shows_before_and_after():
 
 def test_a_changed_search_shows_both_patterns_with_their_counts():
     ws, _ = _read_note()
-    out = _call(ws, 'change_search', note='Prefixes', claim=1, search='{q1}', pattern=EVIDENCE)
-    assert 'q1 evidence' in out
+    out = _call(ws, 'change_search', note='Prefixes', claim=1, search='{q1}', pattern=GAM)
+    assert 'q1 “' in out
     was, now = _detail(ws)['search']['was'], _detail(ws)['search']['now']
     assert (was['pattern'], was['label'], was['found']['hits']) == ('w[form="x"]', 'Old label', 0)
-    assert (now['pattern'], now['label']) == (EVIDENCE, 'Old label') and now['found']['hits'] > 0
+    assert (now['pattern'], now['label']) == (GAM, 'Old label') and now['found']['hits'] > 0
     # A label beside it is one change of the search, made from what is stored.
     _call(ws, 'change_search', note='Prefixes', claim=1, search='q1', label='')
     (op,) = ws.ops
-    assert (op['pattern'], op['search_label'], op['was']['label']) == (EVIDENCE, '', 'Old label')
+    assert (op['pattern'], op['search_label'], op['was']['label']) == (GAM, '', 'Old label')
 
 
 def test_a_changed_search_that_no_longer_read_has_no_count_before():
@@ -334,7 +387,7 @@ def test_a_changed_search_that_no_longer_read_has_no_count_before():
     value['claims'][0]['searches'][0]['pattern'] = 'w[nofield="x"]'
     _store(ws, value)
     _call(ws, 'read', note='Prefixes')
-    _call(ws, 'change_search', note='Prefixes', claim=1, search='q1', pattern=EVIDENCE)
+    _call(ws, 'change_search', note='Prefixes', claim=1, search='q1', pattern=GAM)
     assert _detail(ws)['search']['was']['found'] is None
 
 
@@ -343,28 +396,25 @@ def test_a_changed_pattern_is_checked_as_a_new_one_is():
     change = {'note': 'Prefixes', 'claim': 1, 'search': 'q1'}
     _refused(ws, 'Line 1, column', 'change_search', pattern='w[nofield="x"]', **change)
     _refused(ws, 'already has the search', 'change_search', pattern='w[form="y"]', **change)
-    _refused(ws, 'same search as the evidence', 'change_search', pattern='w[ form = "y" ]', **change)
     _refused(ws, 'counts values', 'change_search', pattern='w[form="z"]@a count by a.form', **change)
     _refused(ws, 'reads so already', 'change_search', **change)
 
 
-def test_evidence_is_never_left_without_a_counterexample():
-    ws, value = _read_note()
-    orphaned = 'and no counterexample search'
-    _refused(ws, orphaned, 'remove', note='Prefixes', claim=1, part='search', search='q2')
-    # Its evidence gone first, or another counterexample there, it may go.
-    _call(ws, 'remove', note='Prefixes', claim=1, part='search', search='q1')
+def test_what_a_search_expects_is_changed_like_its_pattern():
+    ws, _ = _read_note()
+    out = _call(ws, 'change_search', note='Prefixes', claim=1, search='q1', pattern=GAM, expect_none=True)
+    assert 'HITS WHERE NONE ARE EXPECTED: q1' in out
+    search = _detail(ws)['search']
+    assert (search['was']['expect_none'], search['now']['expect_none']) == (False, True)
+    assert 'q1 "Old label", expects no hits (change planned)' in _plain(_call(ws, 'read', note='Prefixes'))
+    # The pattern again: what it expects stays.
+    _call(ws, 'change_search', note='Prefixes', claim=1, search='q1', pattern=NONE)
+    assert (ws.ops[0]['pattern'], ws.ops[0]['expect_none']) == (NONE, True)
     assert 'Planned' in _call(ws, 'remove', note='Prefixes', claim=1, part='search', search='q2')
-    ws.ops.clear()
-    _call(ws, 'add_searches', note='Prefixes', claim=1, searches=[{'role': 'counterexample', 'pattern': COUNTER}])
-    assert 'Planned' in _call(ws, 'remove', note='Prefixes', claim=1, part='search', search='q2')
-    ws.ops.clear()
-    # The person's own evidence with none: another pattern asks for one.
-    del value['claims'][0]['searches'][1]
-    _store(ws, value)
-    _call(ws, 'read', note='Prefixes')
-    _refused(ws, orphaned, 'change_search', note='Prefixes', claim=1, search='q1', pattern=EVIDENCE)
-    assert 'Planned' in _call(ws, 'change_search', note='Prefixes', claim=1, search='q1', label='New')
+
+
+def _plain(said):
+    return said.replace('\u2068', '').replace('\u2069', '')
 
 
 def test_a_removal_shows_all_the_text_that_goes():
@@ -372,13 +422,13 @@ def test_a_removal_shows_all_the_text_that_goes():
     _call(ws, 'remove', note='Prefixes', claim=1, part='claim')
     detail = _detail(ws)
     assert detail['claim'] == 'Prefixes come first.' and detail['removed']['argument'] == 'See {q1}.'
-    assert [(s['handle'], s['role']) for s in detail['removed']['searches']] == [('q1', 'evidence'), ('q2', 'counter')]
+    assert [(s['handle'], s['expect_none']) for s in detail['removed']['searches']] == [('q1', False), ('q2', True)]
     (example,) = detail['removed']['examples']
-    assert example['role'] == 'evidence' and example['shown']['ref'] == 's1'
+    assert example['ref'] == 's1'
     assert 'Claim 1 (planned to be removed)' in _call(ws, 'read', note='Prefixes')
     # No part of it is changed any more, and the next claim is still claim 2.
     assert 'already removes claim 1' in _call(ws, 'change_claim', note='Prefixes', claim=1, text='B.')
-    assert 'For claim 2.' in _call(ws, 'add_claim', note='Prefixes', text='New.')
+    assert 'Claim 2.' in _claims(ws, {'text': 'New.'})
 
 
 def test_a_removed_search_an_argument_names_is_said():
@@ -407,7 +457,7 @@ def test_a_plan_changes_a_part_or_removes_it(first, args, part):
 
 def test_a_part_only_planned_is_not_changed():
     ws, _ = _read_note()
-    _call(ws, 'add_claim', note='Prefixes', text='New.', evidence=[PAIR])
+    _claims(ws, {'text': 'New.', 'searches': PAIR})
     for action, args in (('change_claim', {'text': 'B.'}), ('change_search', {'search': 'q4', 'label': 'B'}),
                          ('remove', {'part': 'claim'})):
         assert 'only planned so far' in _call(ws, action, note='Prefixes', claim=2, **args)
@@ -424,6 +474,10 @@ def test_the_steps_of_a_change_say_what_was_done():
     def said(action, **args):
         return TRACER.describe('grammar_note', {'action': action, 'note': 'Prefixes', 'claim': 2, **args})
     assert said('create_note', text='Verbs') == 'Planned the new grammar note “Verbs”'
+    assert said('create_note', text='Verbs', claims=[{}, {}]) == \
+        'Planned the new grammar note “Verbs” with 2 claims'
+    assert said('add_claims', claims=[{}]) == 'Planned a claim for the grammar note “Prefixes”'
+    assert said('add_claims', note=None, claims=[{}, {}]) == 'Planned 2 claims for the new note'
     assert said('change_search', search='q3') == 'Planned a change to search “q3” of “Prefixes”'
     assert said('remove', part='argument') == 'Planned to remove the argument of claim 2 of “Prefixes”'
     assert all('Worked on' not in said(a) for a in ACTIONS)

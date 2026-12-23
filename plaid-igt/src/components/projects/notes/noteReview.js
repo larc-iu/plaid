@@ -12,10 +12,10 @@ export const checkOf = (claim, by) => ({
   at: new Date().toISOString(),
   snapshot: {
     claim: claim.claim,
-    searches: claim.searches.map(({ id, handle, role, pattern }) => ({
+    searches: claim.searches.map(({ id, handle, expectNone, pattern }) => ({
       id,
       handle,
-      role,
+      ...(expectNone ? { expectNone } : {}),
       pattern,
     })),
   },
@@ -36,8 +36,8 @@ export const removedSince = (claim, part) =>
 
 /**
  * What was edited since the check of a claim, in the order of its searches:
- * [{ kind, handle }], the kinds 'claim', 'added', 'deleted', 'pattern', 'role'
- * and 'machine' (another edit by the assistant, of the label), then 'argument'
+ * [{ kind, handle }], the kinds 'claim', 'added', 'deleted', 'pattern',
+ * 'expectNone' and 'machine' (another edit by the assistant, of the label), then 'argument'
  * and 'example' for a machine-made one and 'argumentRemoved' and
  * 'exampleRemoved' for one the assistant removed.
  */
@@ -46,15 +46,16 @@ const changesOf = (claim) => {
   const changes = [];
   if (claim.claim !== snapshot.claim || machineMade(claim)) changes.push({ kind: 'claim' });
   for (const search of claim.searches) {
-    const { id, handle, role, pattern } = search;
+    const { id, handle, pattern } = search;
     const was = snapshot.searches.find((s) => s.id === id);
     if (!was) {
       changes.push({ kind: 'added', handle });
       continue;
     }
+    const expected = !!search.expectNone === !!was.expectNone;
     if (pattern !== was.pattern) changes.push({ kind: 'pattern', handle });
-    if (role !== was.role) changes.push({ kind: 'role', handle });
-    if (pattern === was.pattern && role === was.role && machineMade(search)) {
+    if (!expected) changes.push({ kind: 'expectNone', handle });
+    if (pattern === was.pattern && expected && machineMade(search)) {
       changes.push({ kind: 'machine', handle });
     }
   }

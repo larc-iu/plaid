@@ -281,11 +281,11 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
         <MoveDialog
           claims={note.claims}
           onClose={() => setMoving(null)}
-          onMove={(claimId, role) => {
+          onMove={(claimId) => {
             change((n) =>
               moving.search
-                ? moveSearch(n, moving.search, claimId, role)
-                : moveExample(n, moving.sentence, claimId, role),
+                ? moveSearch(n, moving.search, claimId)
+                : moveExample(n, moving.sentence, claimId),
             );
             setMoving(null);
           }}

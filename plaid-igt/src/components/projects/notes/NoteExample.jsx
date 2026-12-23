@@ -5,19 +5,17 @@ import { markingOf } from '@/components/shared/marking.js';
 import { t } from '@ui/lib/i18n.js';
 import { MachineMark } from './MachineMark.jsx';
 import { machineMade } from './noteMarks.js';
-import { roleLabel } from './noteModel.js';
 import { sentenceOf } from './noteSearches.js';
 import { IconButton, MoveButton } from './NoteSearch.jsx';
 import { SentenceLine } from './SentenceLine.jsx';
 
 /**
- * A pinned sentence as it is now, marked with its role. `search` is the one it
+ * A pinned sentence as it is now. `search` is the one it
  * was pinned from and `count` that search's count, when there still is one: an
  * example the search no longer finds says so.
  */
 export const NoteExample = ({
   example,
-  role,
   search,
   count,
   documents,
@@ -64,9 +62,6 @@ export const NoteExample = ({
   }, [documents, plan, doc]);
   const matches = row && found ? found(row.sentence) : undefined;
 
-  const mark = role && (
-    <span className="text-xs font-medium text-foreground">{t(roleLabel(role))}</span>
-  );
   return (
     <li className="flex items-start gap-3 py-2" data-example={sentence}>
       {row ? (
@@ -77,7 +72,6 @@ export const NoteExample = ({
           matched={matches?.matched}
           marking={marking}
           entries={plan?.entries}
-          mark={mark}
         >
           {matches === null && (
             <span>{t('No longer found by {handle}', { handle: search.handle })}</span>
@@ -85,7 +79,6 @@ export const NoteExample = ({
         </SentenceLine>
       ) : (
         <p className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
-          {mark}
           {row === null && t('This sentence no longer exists.')}
           {row === undefined && t('Loading…')}
           {row === false && (

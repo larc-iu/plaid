@@ -4,7 +4,7 @@ import {
   addClaim,
   addSearch,
   changeSearch,
-  exampleRole,
+  hasUnexpectedHits,
   moveClaim,
   moveExample,
   moveExampleBy,
@@ -16,7 +16,7 @@ import {
   unpin,
 } from './noteModel.js';
 
-const search = (role, pattern, label) => ({ role, pattern, label });
+const search = (pattern, label, expectNone) => ({ pattern, label, expectNone });
 const oneClaim = () => {
   const note = addClaim(newNote());
   return { note, at: note.claims[0].id };
@@ -26,49 +26,55 @@ const claimOf = (note) => note.claims[0];
 describe('a grammar note', () => {
   it('gives each search the next handle and never one again', () => {
     let { note, at } = oneClaim();
-    note = addSearch(note, at, search('evidence', 'w[]'));
-    note = addSearch(note, LOOSE, search(null, 'm[]'));
+    note = addSearch(note, at, search('w[]'));
+    note = addSearch(note, LOOSE, search('m[]'));
     expect(searchesOf(note).map((s) => s.handle)).toEqual(['q1', 'q2']);
     note = removeSearch(note, LOOSE, note.loose.searches[0].id);
-    note = addSearch(note, at, search('counter', 's[]'));
+    note = addSearch(note, at, search('s[]'));
     expect(searchesOf(note).map((s) => s.handle)).toEqual(['q1', 'q3']);
   });
 
-  it('gives a loose search no role and leaves out an empty label', () => {
-    const note = addSearch(newNote(), LOOSE, search('evidence', 'w[]', ''));
+  it('leaves out an empty label and an unticked box', () => {
+    const note = addSearch(newNote(), LOOSE, search('w[]', '', false));
     expect(Object.keys(note.loose.searches[0]).sort()).toEqual(['handle', 'id', 'pattern']);
+  });
+
+  it('says which search finds something where none is expected', () => {
+    const ok = (total) => ({ state: 'ok', total });
+    const none = { expectNone: true };
+    expect(hasUnexpectedHits(none, ok(3))).toBe(true);
+    expect(hasUnexpectedHits(none, ok(0))).toBe(false);
+    expect(hasUnexpectedHits({}, ok(3))).toBe(false);
+    for (const state of ['loading', 'error'])
+      expect(hasUnexpectedHits(none, { state })).toBe(false);
   });
 
   it('keeps the handle when a search is edited, and drops a label emptied', () => {
     let { note, at } = oneClaim();
-    note = addSearch(note, at, search('evidence', 'w[]', 'all'));
-    note = changeSearch(note, at, claimOf(note).searches[0].id, search('counter', 'm[]', ''));
-    expect(claimOf(note).searches[0]).toMatchObject({
-      handle: 'q1',
-      role: 'counter',
-      pattern: 'm[]',
-    });
-    expect(claimOf(note).searches[0]).not.toHaveProperty('label');
+    note = addSearch(note, at, search('w[]', 'all', true));
+    note = changeSearch(note, at, claimOf(note).searches[0].id, search('m[]', ''));
+    const { id: _id, ...edited } = claimOf(note).searches[0];
+    expect(edited).toEqual({ handle: 'q1', pattern: 'm[]' });
   });
 
   it('moves a loose search into a claim with its pinned examples', () => {
     let { note, at } = oneClaim();
-    note = addSearch(note, LOOSE, search(null, 'w[]'));
+    note = addSearch(note, LOOSE, search('w[]', '', true));
     const { id } = note.loose.searches[0];
     note = pin(note, LOOSE, { doc: 'd', sentence: 's1', search: id });
-    note = moveSearch(note, id, at, 'counter');
+    note = moveSearch(note, id, at);
     expect(note.loose).toEqual({ searches: [], examples: [] });
-    expect(claimOf(note).searches).toMatchObject([{ handle: 'q1', role: 'counter' }]);
-    expect(exampleRole(claimOf(note), claimOf(note).examples[0])).toBe('counter');
+    expect(claimOf(note).searches).toMatchObject([{ handle: 'q1', expectNone: true }]);
+    expect(claimOf(note).examples).toEqual([{ doc: 'd', sentence: 's1', search: id }]);
   });
 
-  it('moves a loose example into a claim by itself, with a role of its own', () => {
+  it('moves a loose example into a claim by itself', () => {
     let { note, at } = oneClaim();
-    note = addSearch(note, LOOSE, search(null, 'w[]'));
+    note = addSearch(note, LOOSE, search('w[]'));
     note = pin(note, LOOSE, { doc: 'd', sentence: 's1', search: note.loose.searches[0].id });
-    note = moveExample(note, 's1', at, 'unannotated');
+    note = moveExample(note, 's1', at);
     expect(note.loose.searches).toHaveLength(1);
-    expect(claimOf(note).examples).toEqual([{ doc: 'd', sentence: 's1', role: 'unannotated' }]);
+    expect(claimOf(note).examples).toEqual([{ doc: 'd', sentence: 's1' }]);
   });
 
   it('pins a sentence once in a claim, reorders and unpins', () => {
@@ -84,13 +90,13 @@ describe('a grammar note', () => {
     expect(order()).toEqual(['a']);
   });
 
-  it('keeps an example and its role when its search is deleted', () => {
+  it('keeps an example when its search is deleted', () => {
     let { note, at } = oneClaim();
-    note = addSearch(note, at, search('counter', 'w[]'));
+    note = addSearch(note, at, search('w[]'));
     const { id } = claimOf(note).searches[0];
     note = pin(note, at, { doc: 'd', sentence: 'a', search: id });
     note = removeSearch(note, at, id);
-    expect(claimOf(note).examples).toEqual([{ doc: 'd', sentence: 'a', role: 'counter' }]);
+    expect(claimOf(note).examples).toEqual([{ doc: 'd', sentence: 'a' }]);
   });
 
   it('reorders claims and stops at the ends', () => {

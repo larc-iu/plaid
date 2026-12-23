@@ -16,8 +16,8 @@ import { isNotePlan, markOf, withPlan } from './notePlan.js';
 const SERVICE = 'igt:assist:m';
 const MARK = markOf(SERVICE);
 const pair = (q, c) => [
-  { id: 's-e', handle: q, role: 'evidence', pattern: 'w[a]', counter: 's-c', found: { hits: 3 } },
-  { id: 's-c', handle: c, role: 'counter', pattern: 'w[b]', found: { hits: 1 } },
+  { id: 's-e', handle: q, label: 'L', pattern: 'w[a]', found: { hits: 3 } },
+  { id: 's-c', handle: c, expectNone: true, pattern: 'w[b]', found: { hits: 1 } },
 ];
 const claimOp = (searches) => ({
   kind: 'note_claim',
@@ -36,20 +36,25 @@ describe('additions of the assistant to a note', () => {
       prov: 'inferred',
       provSource: `service:${SERVICE}`,
     });
-    expect(claim.searches.map((s) => [s.handle, s.role, machineMade(s)])).toEqual([
-      ['q1', 'evidence', true],
-      ['q2', 'counter', true],
+    expect(claim.searches.map((s) => [s.handle, machineMade(s)])).toEqual([
+      ['q1', true],
+      ['q2', true],
     ]);
-    expect(claim.searches[0]).not.toHaveProperty('counter');
-    expect(claim.searches[0]).not.toHaveProperty('found');
+    const own = ({ handle, label, expectNone, pattern }) => ({
+      handle,
+      label,
+      expectNone,
+      pattern,
+    });
+    expect(claim.searches[0]).toEqual({
+      id: 's-e',
+      handle: 'q1',
+      label: 'L',
+      pattern: 'w[a]',
+      ...MARK,
+    });
+    expect(own(claim.searches[1])).toEqual({ handle: 'q2', expectNone: true, pattern: 'w[b]' });
     expect(next.nextHandle).toBe(3);
-  });
-
-  it('refuses an evidence search without its counterexample', () => {
-    const [evidence] = pair('q1', 'q2');
-    expect(() => withPlan(newNote(), [claimOp([evidence])], MARK)).toThrow(
-      'no counterexample search',
-    );
   });
 
   it('adds nothing twice', () => {
@@ -97,7 +102,7 @@ describe('additions of the assistant to a note', () => {
 
     const [e] = note.claims[0].searches;
     const save = (pattern) =>
-      changeSearch(note, id, e.id, { role: e.role, pattern }).claims[0].searches[0];
+      changeSearch(note, id, e.id, { label: e.label, pattern }).claims[0].searches[0];
     expect(machineMade(save(e.pattern))).toBe(true);
     expect(save('w[z]')).not.toHaveProperty('prov');
 
@@ -128,19 +133,19 @@ describe('changes of the assistant to a note', () => {
     claim: 'Old.',
     argument: 'See {q1}.',
     searches: [
-      { id: 's1', handle: 'q1', role: 'evidence', label: 'L', pattern: 'w[a]' },
-      { id: 's2', handle: 'q2', role: 'counter', pattern: 'w[b]' },
+      { id: 's1', handle: 'q1', label: 'L', pattern: 'w[a]' },
+      { id: 's2', handle: 'q2', expectNone: true, pattern: 'w[b]' },
     ],
     examples: [
       { doc: 'd', sentence: 'x1', search: 's1' },
-      { doc: 'd', sentence: 'x2', role: 'counter' },
+      { doc: 'd', sentence: 'x2' },
     ],
   };
   const kept = { ...claim, id: 'c2', claim: 'Another.' };
   const note = { ...newNote(), id: 'n1', title: 'T', nextHandle: 3, claims: [claim, kept] };
-  const S1 = { role: 'evidence', label: 'L', pattern: 'w[a]' };
-  const S2 = { role: 'counter', label: '', pattern: 'w[b]' };
-  const X1 = { sentence: 'x1', role: 'evidence' };
+  const S1 = { label: 'L', expectNone: false, pattern: 'w[a]' };
+  const S2 = { label: '', expectNone: true, pattern: 'w[b]' };
+  const X1 = 'x1';
   const op = (kind, rest) => ({ kind, id: `${kind}-1`, claim: 'c1', ...rest });
   const title = { kind: 'note_change_title', id: 't', text: 'New', was: 'T' };
   const text = op('note_change_claim', { text: 'New.', was: 'Old.' });
@@ -149,10 +154,11 @@ describe('changes of the assistant to a note', () => {
     handle: 'q1',
     pattern: 'w[c]',
     searchLabel: 'L',
+    expectNone: true,
     was: S1,
   });
   const sentence = op('note_change_example', {
-    example: { doc: 'd', sentence: 'x3', role: 'evidence' },
+    example: { doc: 'd', sentence: 'x3' },
     was: X1,
   });
   const argument = op('note_argument', { argument: 'New.', was: 'See {q1}.' });
@@ -160,7 +166,7 @@ describe('changes of the assistant to a note', () => {
   const whole = remove('claim', {
     // In another order of keys, as a record may bring them back.
     was: {
-      examples: [X1, { role: 'counter', sentence: 'x2' }],
+      examples: [X1, 'x2'],
       searches: [
         { ...S1, id: 's1' },
         { ...S2, id: 's2' },
@@ -191,12 +197,14 @@ describe('changes of the assistant to a note', () => {
     const [c, other] = next.claims;
     expect(other).toBe(kept);
     expect(c.claim).toBe('New.');
-    expect(c.searches[0]).toEqual({ ...claim.searches[0], pattern: 'w[c]', ...MARK });
+    expect(c.searches[0]).toEqual({
+      ...claim.searches[0],
+      expectNone: true,
+      pattern: 'w[c]',
+      ...MARK,
+    });
     expect(c.searches[1]).toBe(claim.searches[1]);
-    expect(c.examples).toEqual([
-      { doc: 'd', sentence: 'x3', role: 'evidence', ...MARK },
-      claim.examples[1],
-    ]);
+    expect(c.examples).toEqual([{ doc: 'd', sentence: 'x3', ...MARK }, claim.examples[1]]);
     expect([c.argument, c.argumentProv]).toEqual(['New.', MARK]);
     // The mark goes again over one a person had accepted, whole.
     const accepted = { ...claim, ...MARK, provConfirmed: true };
@@ -207,8 +215,8 @@ describe('changes of the assistant to a note', () => {
     expect(withPlan(note, [whole], MARK).claims).toEqual([kept]);
     const c = first([removals.search]);
     expect(c.searches).toEqual([claim.searches[1]]);
-    // The example pinned from it stays, under its role.
-    expect(c.examples[0]).toEqual({ doc: 'd', sentence: 'x1', role: 'evidence' });
+    // The example pinned from it stays.
+    expect(c.examples[0]).toEqual({ doc: 'd', sentence: 'x1' });
     expect(first([removals.example]).examples).toEqual([claim.examples[1]]);
     expect(first([removals.argument]).argument).toBe('');
   });
@@ -217,6 +225,7 @@ describe('changes of the assistant to a note', () => {
     ['The title was edited', title, { title: 'Mine' }],
     ['The claim was edited', text, { claim: 'Mine.' }],
     ['Search q1 was edited', pattern, { searches: [{ ...claim.searches[0], label: 'Mine' }] }],
+    ['Search q1 was edited', pattern, { searches: [{ ...claim.searches[0], expectNone: true }] }],
     ['Search q1 no longer exists', pattern, { searches: [claim.searches[1]] }],
     ['no longer pinned', sentence, { examples: [] }],
     ['pinned already', sentence, { examples: [claim.examples[0], { doc: 'd', sentence: 'x3' }] }],
@@ -238,26 +247,16 @@ describe('changes of the assistant to a note', () => {
     expect(() => withPlan(note, [other, change], MARK)).not.toThrow();
   });
 
-  it('refuses to leave evidence with no counterexample search', () => {
-    const counter = remove('search', { search: 's2', handle: 'q2', was: S2 });
-    const said = 'An evidence search has no counterexample search.';
-    expect(() => first([counter])).toThrow(said);
-    const alone = { ...note, claims: [{ ...claim, searches: [claim.searches[0]] }] };
-    expect(() => first([pattern], alone)).toThrow(said);
-    // Another label asks for none, and neither does evidence that goes with it.
-    const label = { ...pattern, pattern: 'w[a]', searchLabel: 'New' };
-    expect(first([label], alone).searches[0].label).toBe('New');
-    expect(first([removals.search, { ...counter, id: 'b' }]).searches).toEqual([]);
-    const another = op('note_search', {
-      searches: [{ id: 's3', handle: 'q3', role: 'counter', pattern: 'w[z]' }],
-    });
-    expect(first([counter, another]).searches.map((s) => s.handle)).toEqual(['q1', 'q3']);
+  it('removes a search whatever the others are', () => {
+    const second = remove('search', { search: 's2', handle: 'q2', was: S2 });
+    expect(first([second]).searches).toEqual([claim.searches[0]]);
   });
 
   it.each([
     ['its text', text, 'claim'],
-    ['a pattern', pattern, 'pattern'],
-    ['a label', { ...pattern, pattern: 'w[a]', searchLabel: 'New' }, 'machine'],
+    ['a pattern', { ...pattern, expectNone: false }, 'pattern'],
+    ['what it expects', { ...pattern, pattern: 'w[a]' }, 'expectNone'],
+    ['a label', { ...pattern, pattern: 'w[a]', searchLabel: 'New', expectNone: false }, 'machine'],
     ['an example', sentence, 'example'],
     ['the argument', argument, 'argument'],
     ['a search gone', removals.search, 'deleted'],
