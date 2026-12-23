@@ -823,8 +823,8 @@ function sentenceInputs(s, number, { token, words, morphemes, edgesIn, triplesAt
 }
 
 // Chains as connected components over the coreference triples, whichever way
-// they point, numbered in
-// order of first mention, and each node told its chain.
+// they point, numbered in order of first mention, and each node told its
+// chain.
 function corefChains(docRelations, nodesById) {
   const parent = new Map();
   const find = (x) => {
@@ -884,10 +884,6 @@ const storedLines = (s) =>
     s.words.length,
   );
 
-// An edge with a cycle role (CYCLE_ROLES) into a node does not make it a
-// child, so the root of `(s / say-01 :ARG1 (b / believe-01 :quote s))` is
-// still say-01.
-//
 /**
  * The ids of what the nodes `starts` reach by edges inside sentence `index`,
  * themselves included, as a Set in the order they are walked. `nodeOf` finds
@@ -913,6 +909,10 @@ export const reachWithin = (
   return into;
 };
 
+// An edge with a cycle role (CYCLE_ROLES) into a node does not make it a
+// child, so the root of `(s / say-01 :ARG1 (b / believe-01 :quote s))` is
+// still say-01.
+//
 // The sentence's roots. The first node marked as the root (the file's own,
 // kept at import) is one whatever reaches it, since a graph may cycle back
 // into its root through more than :quote in the released data. A later
