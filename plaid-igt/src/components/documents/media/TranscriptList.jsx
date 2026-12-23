@@ -119,6 +119,9 @@ const FIRST_VIEW = 1000;
 // scrolls, so it cut off a ring drawn outside the row, at the left and at the
 // first row's top.
 const ROW_SELECTED = 'border-ring/70 ring-1 ring-inset ring-ring/70';
+// The check's place on a row that has none, so that the text box keeps its
+// width, and its lines their breaks, when a row is accepted.
+const CheckSlot = () => <span aria-hidden="true" className="h-8 w-8 shrink-0" />;
 const timeBeginOf = (tok) => tok.metadata?.timeBegin ?? 0;
 const timeEndOf = (tok) => tok.metadata?.timeEnd ?? timeBeginOf(tok);
 const byTime = (a, b) => timeBeginOf(a) - timeBeginOf(b);
@@ -921,7 +924,7 @@ const SegmentRow = memo(function SegmentRow({
       )}
 
       <div className={cn(ROW_BUTTONS, 'flex items-center gap-0.5')}>
-        {reviewable && (
+        {reviewable ? (
           <Button
             variant="ghost"
             size="icon"
@@ -935,6 +938,8 @@ const SegmentRow = memo(function SegmentRow({
           >
             <Check className="h-4 w-4" />
           </Button>
+        ) : (
+          !readOnly && <CheckSlot />
         )}
         {playback && <RowPlayButton playing={playing} onClick={playToggle} tabbable={readOnly} />}
         {!readOnly && (
@@ -1250,7 +1255,8 @@ const ProposalRow = memo(function ProposalRow({
         onFocus={() => onFocusRow(proposal)}
         onBlur={onBoxBlur}
       />
-      <div className={cn(ROW_BUTTONS, 'flex gap-1')}>
+      <div className={cn(ROW_BUTTONS, 'flex items-center gap-0.5')}>
+        <CheckSlot />
         <RowPlayButton playing={playing} onClick={() => onPlayToggle(proposal)} />
         <Button
           variant="ghost"

@@ -67,7 +67,11 @@ test('a machine segment is accepted as it is, by Enter and by the check', async 
   await expect(text(1)).toBeFocused();
   await expect(text(1)).toHaveClass(MACHINE);
 
-  // Enter: the mark goes and the caret is in the next row.
+  // Enter: the mark goes and the caret is in the next row. The text box keeps
+  // its place and size.
+  const boxes = () => Promise.all([1, 2, 3, 4].map((n) => text(n).boundingBox()));
+  const before = await boxes();
+  expect(new Set(before.map((b) => b.width)).size).toBe(1);
   await page.keyboard.press('Enter');
   await expect(text(1)).not.toHaveClass(MACHINE);
   await expect(accept(1)).toHaveCount(0);
@@ -78,6 +82,7 @@ test('a machine segment is accepted as it is, by Enter and by the check', async 
   await expect(text(3)).not.toHaveClass(MACHINE);
   await expect(text(2)).toBeFocused();
   await expect(text(2)).toHaveClass(MACHINE);
+  expect(await boxes()).toEqual(before);
   await shot('accept-after');
 
   await expect
