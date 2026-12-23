@@ -10,6 +10,7 @@ case table and compares.
 
 from bisect import bisect_right
 
+from ...constraints import JS_TRIMMED
 from .punctuation_classes import WORD_BREAK
 
 _BREAK_STARTS = [a for a, _ in WORD_BREAK]
@@ -52,11 +53,10 @@ def is_kept_out(c: str, cfg) -> bool:
 # editor's tokenizer reads as whitespace (plaid-ui ``isWordSpace``, plaid-core
 # ``space?``). Python's ``str.isspace`` differs at the edges: it takes the
 # information separators U+001C to U+001F, and not U+FEFF.
-_JS_SPACE = frozenset('\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006'
-                      '\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff')
+WORD_SPACE = frozenset(JS_TRIMMED) | {'\x85'}
 
 
 def is_js_space(c: str) -> bool:
     """Whitespace as the editor's tokenizer reads it (JavaScript's ``\\s``
     and NEL)."""
-    return c in _JS_SPACE
+    return c in WORD_SPACE
