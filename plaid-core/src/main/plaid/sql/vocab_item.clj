@@ -36,8 +36,8 @@
 (defn linked-document-ids
   "Ids of the documents holding a vocab_link to any of `item-ids`, which a
   write to the entries' forms restates and bumps. A document of a project
-  being deleted is left out (R39): no reader sees it, and its purge never
-  reaches the audit row a bump would write under an operation of the
+  being deleted is left out (R39): no reader sees it, and its purge may
+  have run before the audit row a bump would write under an operation of the
   vocabulary's home. Must be read BEFORE the links go away."
   [tx item-ids]
   (if-let [ids (seq item-ids)]
@@ -265,7 +265,7 @@
 
   The exception is a link in a project being deleted (R39): it is removed
   unaudited, with no version bump, since nothing travels back to that
-  project, and its purge never reaches rows written under these ops, which
+  project, and its purge may have run before rows written under these ops, which
   name the vocabulary's home."
   [tx ids]
   (when (seq ids)
@@ -656,8 +656,9 @@
                                  ;; A link in a project being deleted (R39) is
                                  ;; not moved: the losers' delete removes it
                                  ;; unaudited with no version bump, as its
-                                 ;; purge never reaches rows written under
-                                 ;; this op, which names the entries' home.
+                                 ;; purge may have run before rows written
+                                 ;; under this op, which names the entries'
+                                 ;; home.
                                  loser-links (if (seq existing-ids)
                                                (let [rows (psc/q tx {:select [:id :document_id]
                                                                      :from :vocab_links
