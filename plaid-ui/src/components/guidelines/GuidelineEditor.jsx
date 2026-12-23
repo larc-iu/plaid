@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import {
   Bold,
@@ -20,8 +20,10 @@ import { Textarea } from '../ui/textarea.jsx';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover.jsx';
 import { cn } from '../../lib/utils.js';
 import { GUIDELINE_EXTENSIONS, parseMarkdown, serializeMarkdown } from './guidelineMarkdown.js';
+import { AtomList } from './AtomList.jsx';
+import { atomExtension, matching, openedAt, withAtoms, withoutAtoms } from './textAtoms.js';
 import './guidelines.css';
-import { isEnter } from '../../lib/chords.js';
+import { isEnter, isImeKey } from '../../lib/chords.js';
 import { t } from '../../lib/i18n.js';
 
 // The body editor. Rich text by default, with the Markdown underneath one
@@ -127,6 +129,20 @@ const LinkButton = ({ editor }) => {
   );
 };
 
+const docWithAtoms = (markdown, { pattern }) => withAtoms(parseMarkdown(markdown), pattern);
+
+// The list "{" opens over the text, `null` while it is shut: { from, to, query,
+// active, closed }, `closed` once Escape shut it for the "{" it is at.
+const nextMenu = (was, at, typed) => {
+  if (!at || !(typed || was)) return null;
+  const same = was?.from === at.from;
+  return {
+    ...at,
+    active: same && was.query === at.query ? was.active : 0,
+    closed: same && was.closed,
+  };
+};
+
 /**
  * Edit one guideline body.
  *
@@ -135,6 +151,12 @@ const LinkButton = ({ editor }) => {
  * `compact` gives it a shorter box, for a form with other fields to show, and
  * `autoFocus` puts the cursor at the end of the text. `insertRef` is given a
  * function that puts a text at the cursor.
+ *
+ * `atoms`, fixed as the editor opens but for what its functions answer, makes
+ * the runs of the text that match `atoms.pattern` stand as one unit each
+ * (textAtoms.js), drawn by `atoms.mark`, a SafeMarkdown `markText`. Typing "{"
+ * offers `atoms.options`, [{ text, label, hint }]. The Markdown is the same
+ * with and without them.
  */
 export function GuidelineEditor({
   value,
@@ -143,8 +165,20 @@ export function GuidelineEditor({
   compact = false,
   autoFocus = false,
   insertRef = null,
+  atoms = null,
 }) {
   const [source, setSource] = useState(false);
+  const atomsNow = useRef(atoms);
+  atomsNow.current = atoms;
+  const [redraw] = useState(() => new Set());
+  const [extensions] = useState(() =>
+    atoms
+      ? [...GUIDELINE_EXTENSIONS, atomExtension({ read: () => atomsNow.current, redraw })]
+      : GUIDELINE_EXTENSIONS,
+  );
+  const [menu, setMenu] = useState(null);
+  const offered = menu && !menu.closed ? matching(atoms.options, menu.query) : [];
+  const listId = useId();
   // The document as last told. The editor reports an update as it opens too,
   // and the text it opens on, perhaps written another way ("* a" for "- a"), is
   // no edit. Nor are the blank lines after it, which the editor adds itself.
@@ -153,9 +187,10 @@ export function GuidelineEditor({
 
   const editor = useEditor(
     {
-      extensions: GUIDELINE_EXTENSIONS,
-      content: value ?? '',
-      contentType: 'markdown',
+      extensions,
+      ...(atoms
+        ? { content: docWithAtoms(value, atoms) }
+        : { content: value ?? '', contentType: 'markdown' }),
       editable: !disabled,
       autofocus: autoFocus ? 'end' : false,
       // The editor mounts in an effect rather than during render, which is what
@@ -167,9 +202,16 @@ export function GuidelineEditor({
           // Language data goes in a guideline, and half of it is not English.
           spellcheck: 'false',
         },
+        handleKeyDown: (_, e) => listKey.current(e),
       },
+      onTransaction: ({ editor: ed, transaction }) => {
+        if (atomsNow.current) {
+          setMenu((was) => nextMenu(was, openedAt(ed.state), transaction.docChanged));
+        }
+      },
+      onBlur: () => setMenu(null),
       onUpdate: ({ editor: ed }) => {
-        const markdown = serializeMarkdown(ed.getJSON());
+        const markdown = serializeMarkdown(withoutAtoms(ed.getJSON()));
         if (markdown.trimEnd() === told.current) return;
         told.current = markdown.trimEnd();
         onChange(markdown);
@@ -184,6 +226,37 @@ export function GuidelineEditor({
     if (!editor) return;
     editor.setEditable(!disabled);
   }, [editor, disabled]);
+
+  const mark = atoms?.mark;
+  useEffect(() => {
+    for (const draw of redraw) draw();
+  }, [redraw, mark]);
+
+  const pick = ({ text }) => {
+    editor
+      .chain()
+      .focus()
+      .insertContentAt({ from: menu.from, to: menu.to }, { type: 'text', text })
+      .run();
+  };
+  // Whether a key was the list's. The editor asks before it acts on one.
+  const listKey = useRef(null);
+  listKey.current = (e) => {
+    if (!offered.length || isImeKey(e)) return false;
+    const step = { ArrowDown: 1, ArrowUp: offered.length - 1 }[e.key];
+    if (step) setMenu({ ...menu, active: (menu.active + step) % offered.length });
+    else if (isEnter(e) || (e.key === 'Tab' && !e.shiftKey)) pick(offered[menu.active]);
+    else if (e.key === 'Escape') setMenu({ ...menu, closed: true });
+    else return false;
+    e.preventDefault();
+    return true;
+  };
+  const activeId = offered.length ? `${listId}-${menu.active}` : null;
+  useEffect(() => {
+    const box = editor?.isInitialized ? editor.view.dom : null;
+    if (activeId) box?.setAttribute('aria-activedescendant', activeId);
+    else box?.removeAttribute('aria-activedescendant');
+  }, [editor, activeId]);
 
   const sourceBox = useRef(null);
   useEffect(() => {
@@ -206,7 +279,9 @@ export function GuidelineEditor({
   // Coming back from the source view, the text typed there is the document.
   const leaveSource = useCallback(() => {
     setSource(false);
-    if (editor) editor.commands.setContent(value ?? '', { contentType: 'markdown' });
+    if (!editor) return;
+    if (atomsNow.current) editor.commands.setContent(docWithAtoms(value, atomsNow.current));
+    else editor.commands.setContent(value ?? '', { contentType: 'markdown' });
   }, [editor, value]);
 
   if (source) {
@@ -313,6 +388,17 @@ export function GuidelineEditor({
         </Button>
       </div>
       <EditorContent editor={editor} />
+      {offered.length > 0 && (
+        <AtomList
+          id={listId}
+          editor={editor}
+          from={menu.from}
+          options={offered}
+          active={menu.active}
+          onPick={pick}
+          onClose={() => setMenu((was) => was && { ...was, closed: true })}
+        />
+      )}
     </div>
   );
 }

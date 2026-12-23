@@ -47,7 +47,7 @@
   "This sentence no longer exists.": "Cette phrase n’existe plus.",
   "Failed to load this sentence.": "Échec du chargement de cette phrase.",
   "Argument": "Argument",
-  "{handle}: count of q1": "{handle} : nombre de q1",
+  "Type {brace} for a search or link.": "Tapez {brace} pour une recherche ou un lien.",
   "No search {handle}": "Aucune recherche {handle}",
   "No count": "Aucun nombre",
   "Checked": "Contrôlées",
