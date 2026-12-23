@@ -331,9 +331,10 @@ export const useServiceRequest = (client) => {
               },
             );
         run?.resolve(result);
+        const stopped = result?.stopped === true;
+        const changed = stopped && !quiet?.() ? !unsent && (await changedSince()) : null;
+        // Asked last: the page may be left while the version is read.
         if (!quiet?.()) {
-          const stopped = result?.stopped === true;
-          const changed = stopped ? !unsent && (await changedSince()) : null;
           succeed(
             result,
             {
@@ -359,8 +360,8 @@ export const useServiceRequest = (client) => {
           error.said = failureWords(error, { errorMessage, lostMessage, serviceName });
         }
         run?.reject(error);
+        const changed = error?.pending || quiet?.() ? null : await changedSince();
         if (!quiet?.()) {
-          const changed = error?.pending ? null : await changedSince();
           fail(
             error,
             { errorMessage, errorTitle, stoppedTitle, lostMessage, serviceName, runName },
