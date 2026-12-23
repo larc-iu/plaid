@@ -384,9 +384,11 @@ export const analysisCopyMutations = {
     }
     if (cur.length) chunks.push(cur);
 
-    // What each chunk writes, planned and shown at its first try: a send whose
-    // answer was lost is sent again as the same request.
+    // What each chunk writes, and what is confirmed after them, planned and
+    // shown at its first try: a send whose answer was lost is sent again as the
+    // same request.
     const prepared = new Map();
+    let confirmed;
     const prepare = (chunk) => {
       if (!prepared.has(chunk)) {
         // Planned on the document as it stands now, after the chunks before.
@@ -419,9 +421,8 @@ export const analysisCopyMutations = {
       // The occurrences that already carried this analysis are what the
       // person chose it from: they are confirmed with the rest.
       if (already.length) {
-        await this._client.batched(async (b) => {
-          this._queueConfirm(b, already);
-        });
+        if (confirmed === undefined) confirmed = this._showConfirm(already);
+        if (confirmed) await this._client.batched(async (b) => this._sendConfirm(b, confirmed));
         await this._reloadLanded();
       }
     }))
@@ -1096,15 +1097,6 @@ export const analysisCopyMutations = {
     tokenIds.forEach((id) => b.tokens.patchMetadata(settledId(id), ops));
     linkIds.forEach((id) => b.vocabLinks.patchMetadata(settledId(id), ops));
     spanIds.forEach((id) => b.spans.patchMetadata(settledId(id), ops));
-  },
-
-  // The same for a caller already inside a send, on its batch `b`. Answers
-  // whether there was anything to confirm.
-  _queueConfirm(b, wordTokenIds) {
-    const confirmed = this._showConfirm(wordTokenIds);
-    if (!confirmed) return false;
-    this._sendConfirm(b, confirmed);
-    return true;
   },
 
   // The adoptions an accept of this word writes now, resolved against the word

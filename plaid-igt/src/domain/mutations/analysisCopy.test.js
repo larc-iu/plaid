@@ -184,6 +184,52 @@ describe('bulkReplaceAnalyses', () => {
     expect(b).toEqual(a);
   });
 
+  it('confirms the words that carry it already, also when that answer was lost', async () => {
+    const MACHINE = { prov: 'inferred', provSource: 'service:test' };
+    const raw = buildRawDoc({
+      body: 'kat kat',
+      words: [
+        { id: 'w-1', begin: 0, end: 3 },
+        { id: 'w-2', begin: 4, end: 7 },
+      ],
+      morphemes: [
+        { id: 'm-1', text: 'text-1', begin: 0, end: 3, precedence: 1, metadata: {} },
+        { id: 'm-2', text: 'text-1', begin: 4, end: 7, precedence: 1, metadata: {} },
+      ],
+    });
+    raw.textLayers[0].tokenLayers[2].spanLayers[0].spans = [
+      { id: 'g-1', tokens: ['m-1'], value: 'cat', metadata: MACHINE },
+      { id: 'g-2', tokens: ['m-2'], value: 'dog' },
+    ];
+    // A person's value beside the machine's: the analysis counts as decided.
+    raw.textLayers[0].tokenLayers[1].spanLayers[0].spans = [
+      { id: 'p-1', tokens: ['w-1'], value: 'N' },
+    ];
+    const client = clientFor({ reloadDoc: raw });
+    const batched = client.batched.bind(client);
+    let n = 0;
+    client.batched = async (fn) => {
+      const results = await batched(fn);
+      if (n++ === 1) throw new Error('no answer');
+      return results;
+    };
+    const doc = docFor(raw, client);
+    // The queue's own resend: the send runs again on the document it changed.
+    doc._queueWrite = async (label, send) => {
+      await expect(send()).rejects.toThrow('no answer');
+      await send();
+      return true;
+    };
+    const cat = {
+      word: { vocabItemId: null, fields: { POS: 'N' } },
+      morphemes: [{ form: 'kat', morphType: null, vocabItemId: null, fields: { Gloss: 'cat' } }],
+    };
+    await doc.bulkReplaceAnalyses(['w-1', 'w-2'].map((id) => ({ wordTokenId: id, analysis: cat })));
+    const confirms = client.calls.filter((c) => c.kind === 'spans.patchMetadata');
+    expect(confirms.map((c) => c.args[0])).toEqual(['g-1', 'g-1']);
+    expect(confirms[1].args).toEqual(confirms[0].args);
+  });
+
   it('skips words that already carry exactly the target analysis', async () => {
     const client = clientFor();
     const doc = docFor(analyzedRaw(), client);
