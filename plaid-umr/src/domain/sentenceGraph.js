@@ -968,20 +968,8 @@ function rootsOf(sentence, nodesById) {
 
 // The ids of the nodes the export writes for a sentence: what its first root
 // reaches.
-export function writtenIds(sentence, nodesById) {
-  const seen = new Set();
-  const stack = sentence.roots.slice(0, 1);
-  while (stack.length) {
-    const n = stack.pop();
-    if (!n || seen.has(n.id)) continue;
-    seen.add(n.id);
-    n.out.forEach((e) => {
-      const t = nodesById.get(e.target);
-      if (t?.sentence === sentence.index) stack.push(t);
-    });
-  }
-  return seen;
-}
+export const writtenIds = (sentence, nodesById) =>
+  reachWithin(sentence.index, (id) => nodesById.get(id), sentence.roots.slice(0, 1));
 
 // `writtenIds` of a sentence of `graph`, kept per sentence object where the
 // graph was built with a keeper: a kept sentence's own nodes, edges and the
