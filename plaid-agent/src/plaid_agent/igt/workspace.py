@@ -1261,6 +1261,12 @@ class Workspace(BaseWorkspace):
             doc = next((d for d in self._docs.values() if d.find(token)), None) if merged else None
             if doc is not None:
                 restage_merges(self, doc, [token])
+        # An entry change is worked out over the ones planned before it, so
+        # one that replaces an earlier one stands after the changes planned
+        # since, not in the earlier one's place.
+        if op.get('kind') in ('set_entry_field', 'set_entry_metadata') and self.ops[-1] is not op:
+            self.ops[:] = [o for o in self.ops if o is not op] + [op]
+            self._gone_at = -1
 
     def pin_entry(self, op: Dict[str, Any]) -> None:
         """Note on a change to an entry's fields or structure the entry as
@@ -1422,6 +1428,8 @@ class Workspace(BaseWorkspace):
 
     def after_discard(self) -> None:
         self.new_entries.clear()
+        self.item_patches.clear()
+        self._patch_version += 1
         super().after_discard()
 
     def superseded_note(self) -> str:

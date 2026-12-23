@@ -680,10 +680,28 @@ def _apply_set_entry_metadata(ctx: Context, op) -> int:
     return 1
 
 
-def _write_entry_metadata(ctx: Context, op) -> None:
+def _write_entry_metadata(ctx: Context, op, without=frozenset()) -> None:
     # A patch, so a null clears that key and the rest of the entry's metadata
     # is left alone.
-    ctx.b.add(lambda batch, o=op: batch.vocab_items.patch_metadata(o['item_id'], metadata_ops(o['metadata'])))
+    patch = {k: v for k, v in op['metadata'].items() if k not in without}
+    if patch:
+        ctx.b.add(lambda batch, i=op['item_id'], p=patch: batch.vocab_items.patch_metadata(i, metadata_ops(p)))
+
+
+def _written_after(ops, repair) -> frozenset:
+    """The metadata keys of ``repair``'s entry that a change standing after
+    it in the plan writes. That change was worked out over the repair, and
+    the repair is written in the plan's last batch, so it would put its own
+    value over the later one."""
+    at = next((i for i, o in enumerate(ops) if o is repair), len(ops))
+    keys = set()
+    for o in ops[at + 1:]:
+        if o.get('item_id') == repair['item_id']:
+            if o.get('kind') == 'set_entry_field':
+                keys.add(o['field'])
+            elif o.get('kind') == 'set_entry_metadata':
+                keys.update(o['metadata'])
+    return frozenset(keys)
 
 
 def _apply_set_doc_metadata(ctx: Context, op) -> int:
@@ -2441,7 +2459,7 @@ def _write_lexicon(ctx: Context, ops) -> None:
         merged.add(op['remove_id'])
         with b.writing_for(op):
             for r in repairs.pop(op['remove_id'], ()):
-                _write_entry_metadata(ctx, r)
+                _write_entry_metadata(ctx, r, _written_after(ops, r))
             b.add(lambda batch, k=op['keep_id'], r=op['remove_id']: batch.vocab_items.merge(k, [r]))
     try:
         # A delete's change can fill a batch, which is then sent as its
@@ -2453,7 +2471,7 @@ def _write_lexicon(ctx: Context, ops) -> None:
         for op, n in deletes:
             with b.writing_for(op):
                 for r in repairs.pop(op['item_id'], ()):
-                    _write_entry_metadata(ctx, r)
+                    _write_entry_metadata(ctx, r, _written_after(ops, r))
                 for mid in op.get('keep_on') or []:
                     _keep_type(ctx, mid, op['keep_type'], bulk=True)
                 # Before the delete, which moves the versions of the
@@ -2466,7 +2484,7 @@ def _write_lexicon(ctx: Context, ops) -> None:
         # A repair whose delete or merge the plan no longer holds.
         for r in [r for rs in repairs.values() for r in rs]:
             with b.writing_for(r):
-                _write_entry_metadata(ctx, r)
+                _write_entry_metadata(ctx, r, _written_after(ops, r))
         b.flush()
     except PlaidAPIError as e:
         # Every link it has in this project is one the plan read, so the
