@@ -27,7 +27,7 @@
   "Click an existing node, or empty space for a new node.": "Cliquez sur un nœud existant, ou sur un espace vide pour un nouveau nœud.",
   "Click the child's word, an existing node, or empty space for no word.": "Cliquez sur le mot de l’enfant, sur un nœud existant, ou sur un espace vide pour aucun mot.",
   "Click to change, drag to move under another node": "Cliquer pour modifier, glisser pour déplacer sous un autre nœud",
-  "Click to change. Shift+Backspace in the editor to delete.": "Cliquer pour modifier. Maj+Retour arrière dans l’éditeur pour supprimer.",
+  "Click to change. {key} in the editor to delete.": "Cliquer pour modifier. {key} dans l’éditeur pour supprimer.",
   "Click words or type their numbers to anchor to them. Enter to finish.": "Cliquez sur des mots ou tapez leurs numéros pour vous y ancrer. Entrée pour terminer.",
   "Compare": "Comparer",
   "Compare with": "Comparer avec",
