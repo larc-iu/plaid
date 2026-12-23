@@ -28,6 +28,7 @@ import { textIncludes } from '@ui/domain/collation.js';
 import { sameConfig } from '@ui/domain/configCells.js';
 import { nameKey } from '@ui/lib/nameKey.js';
 import { t, tx, msg, listOf, tc, tm } from '@ui/lib/i18n.js';
+import { useUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 import { isEnter } from '@ui/lib/chords.js';
 
 // The editor for a project's tagsets. Owns a draft of the whole map and hands
@@ -121,6 +122,9 @@ export const TagsetsManager = ({
   reservedMessage = () => t('This value is reserved and cannot be renamed or removed'),
 }) => {
   const [draft, setDraft] = useState(tagsets);
+  // What is shown now, for a step that waited since its click.
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const { send, saving, idle } = useSavesInTurn(onSaveChanges);
   const tagsetsRef = useRef(tagsets);
   tagsetsRef.current = tagsets;
@@ -148,6 +152,25 @@ export const TagsetsManager = ({
   const deferredQuery = useDeferredValue(valueQuery);
   const [valuePage, setValuePage] = useState(0);
   const [pendingDelete, setPendingDelete] = useState(null);
+  // Typed and not added: leaving asks first.
+  useUnsavedDraft(
+    newTagsetName.trim() || newValue.trim() || (pasteOpen && pasteText.trim())
+      ? 'Typed text here'
+      : null,
+    null,
+    { one: t('Typed text here is not saved. Leaving loses it.') },
+  );
+  // The React keys of the tagsets and their values. A renamed one keeps its
+  // key, so its boxes stay the ones the focus is moving into, and its old
+  // name gets a new key should anything take it.
+  const keysRef = useRef({ of: new Map(), made: 0 });
+  const keyOf = (id) => keysRef.current.of.get(id) ?? id;
+  const keepKey = (from, to) => {
+    const keys = keysRef.current;
+    keys.of.set(to, keyOf(from));
+    keys.of.set(from, `${from}#${(keys.made += 1)}`);
+  };
+  const valueId = (name, value) => `${keyOf(name)}:${value}`;
   // A seed waiting on a decision: { name, tags, lexical } (see seedCandidates).
   const [seedPending, setSeedPending] = useState(null);
   // A change to the tagset `name` not saved because values in use are not in
@@ -155,6 +178,7 @@ export const TagsetsManager = ({
   const [refused, setRefused] = useState(null);
 
   const save = async (next, meta, name) => {
+    draftRef.current = next;
     setDraft(next);
     try {
       const saved = await send(next, meta);
@@ -177,8 +201,10 @@ export const TagsetsManager = ({
     }
   };
 
-  const patch = (name, changes) =>
-    save({ ...draft, [name]: { ...draft[name], ...changes } }, undefined, name);
+  const patch = (name, changes) => {
+    const now = draftRef.current;
+    return save({ ...now, [name]: { ...now[name], ...changes } }, undefined, name);
+  };
 
   const handleAddTagset = async () => {
     // composed, as the server stores the name, so a name typed in another
@@ -198,8 +224,9 @@ export const TagsetsManager = ({
     notifySuccess(t('Tagset “{name}” added', { name }));
   };
 
-  const handleRenameTagset = async (from, to) => {
-    const name = nameKey(to).trim();
+  const handleRenameTagset = async (from, box) => {
+    const name = nameKey(box.value).trim();
+    box.value = from;
     if (!name || name === from) return;
     if (draft[name]) {
       notifyError(t('A tagset named "{name}" already exists', { name }), t('Duplicate tagset'));
@@ -212,9 +239,14 @@ export const TagsetsManager = ({
     // Fields point at a tagset BY NAME, so the save carries the rename along
     // and the wrapper repoints every field that used the old name in the same
     // operation. Left to the user, they all silently fell back to free.
+    box.value = name;
+    keepKey(from, name);
+    setOpenName((now) => (now === from ? name : now));
     const saved = await save(next, { renamed: { from, to: name } });
-    if (!saved) return;
-    setOpenName(name);
+    if (!saved) {
+      setOpenName((now) => (now === name ? from : now));
+      return;
+    }
     // The fields the save repointed, read when it saved, else the ones this
     // page knows.
     const n = saved.repointed ?? (usage?.[from] || []).length;
@@ -235,9 +267,15 @@ export const TagsetsManager = ({
   };
 
   const handleAddValues = async (name, records) => {
-    const tagset = draft[name];
+    const tagset = draftRef.current[name];
+    if (!tagset) return 0; // renamed or deleted while the values were read
     const have = new Set(tagset.values.map((v) => v.value));
-    const fresh = records.filter((r) => r.value && !have.has(r.value));
+    const fresh = [];
+    for (const record of records) {
+      if (!record.value || have.has(record.value)) continue;
+      have.add(record.value);
+      fresh.push(record);
+    }
     if (!fresh.length) {
       // Two different nothings: nothing was found, or everything found is
       // already here. Saying the second when the first happened sends people
@@ -286,7 +324,9 @@ export const TagsetsManager = ({
   const handleSeedAttested = async (name) => {
     try {
       const rows = await onLoadAttested(name);
-      const { tags, lexical } = seedCandidates(rows, draft[name]);
+      const tagset = draftRef.current[name];
+      if (!tagset) return;
+      const { tags, lexical } = seedCandidates(rows, tagset);
       // Lowercase values wait on a decision (see seedCandidates): in a glossed
       // project they are the stems, and there are far more of them than tags.
       // Seeding them unasked is how a tagset came to hold 1,700 values.
@@ -343,6 +383,9 @@ export const TagsetsManager = ({
       );
       return false;
     }
+    if (changes.value !== undefined) {
+      keepKey(valueId(name, draft[name].values[index].value), valueId(name, changes.value));
+    }
     const values = draft[name].values.map((v, i) => (i === index ? { ...v, ...changes } : v));
     return patch(name, { values });
   };
@@ -384,7 +427,7 @@ export const TagsetsManager = ({
           fields.some((f) => f.scope === 'word'),
         );
         return (
-          <div key={name} className="overflow-hidden rounded-md border">
+          <div key={keyOf(name)} className="overflow-hidden rounded-md border">
             <div className="flex items-center gap-2 px-3 py-2">
               <Button
                 variant="ghost"
@@ -438,7 +481,7 @@ export const TagsetsManager = ({
                   <p className="text-sm font-medium">{t('Name')}</p>
                   <Input
                     defaultValue={name}
-                    onBlur={(e) => handleRenameTagset(name, e.currentTarget.value)}
+                    onBlur={(e) => handleRenameTagset(name, e.currentTarget)}
                   />
                 </div>
 
@@ -621,12 +664,13 @@ export const TagsetsManager = ({
                                 </thead>
                                 <tbody>
                                   {paged.pageItems.map(({ rec, i }) => {
-                                    // Keyed by value, not position: the row's
+                                    // Keyed by value (kept over a rename),
+                                    // not position: the row's
                                     // inputs are uncontrolled, and an index
                                     // key hands a row's DOM node, text and
                                     // all, to whichever record slides into
                                     // its slot after a removal.
-                                    const key = `${name}:${rec.value}`;
+                                    const key = keyOf(valueId(name, rec.value));
                                     const extras = extraKeys(rec);
                                     return (
                                       <ValueRow
@@ -867,15 +911,20 @@ const ValueRow = ({
             title={reserved ? reservedMessage(rec.value) : undefined}
             aria-label={t('Value {value}', { value: rec.value })}
             onBlur={(e) => {
-              const v = e.currentTarget.value.trim();
-              if (v && v !== rec.value && onPatch({ value: v }) !== false) return;
-              e.currentTarget.value = rec.value;
+              const box = e.currentTarget;
+              const v = box.value.trim();
+              const changed = v && v !== rec.value && onPatch({ value: v }) !== false;
+              box.value = changed ? v : rec.value;
             }}
           />
         </td>
         <td className="px-2 py-1">
           <Input
             className="h-7"
+            // Uncontrolled, so made again when the stored text changes: the
+            // old text would be written back on the next blur.
+            key={rec.description ?? ''}
+            aria-label={t('Description of {value}', { value: rec.value })}
             defaultValue={rec.description ?? ''}
             onBlur={(e) => {
               const next = e.currentTarget.value;
@@ -905,6 +954,7 @@ const ValueRow = ({
                 <span className="w-32 shrink-0 truncate font-mono text-xs">{k}</span>
                 <Input
                   className="h-7 max-w-md"
+                  key={String(rec[k] ?? '')}
                   defaultValue={String(rec[k] ?? '')}
                   onBlur={(e) => {
                     const next = e.currentTarget.value;
