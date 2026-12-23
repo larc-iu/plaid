@@ -437,6 +437,16 @@ def t_delete_word(ws: Workspace, document: str, refs) -> str:
     return ws.planned_note(len(staged))
 
 
+def sentence_start_at(body: str, before: int, begin: int) -> int:
+    """Where a sentence starting with the word at ``begin`` starts, as a
+    Ctrl+click on it does (``sentenceStartAt``): the marks right against the
+    word go with it ("¿", an opening quote), unless they touch the word
+    before too, which ends at ``before``."""
+    between = body[before:begin]
+    marks = len(between) - max((i + 1 for i, ch in enumerate(between) if ch.isspace()), default=0)
+    return begin - marks if marks < len(between) else begin
+
+
 def t_split_sentence(ws: Workspace, document: str, ref: str, before_word: int) -> str:
     """PLAN: start a new sentence at a word of an existing one."""
     doc = ws.doc(document)
@@ -460,13 +470,14 @@ def t_split_sentence(ws: Workspace, document: str, ref: str, before_word: int) -
         raise ToolError(CUT_IN_MERGE.format(ref=ref), kind='conflict', code='text', advice=CUT_IN_MERGE_ADVICE)
     renumbered_cut(ws, s, w, f'{ws.doc_label(doc.id)} {ref}', n)
     refuse_cut_listed_otherwise(ws, doc, s, w, n, f'{ws.doc_label(doc.id)} {ref}')
-    left = doc.body[s.begin:w.begin].strip()
-    right = doc.body[w.begin:s.end].strip()
+    cut = sentence_start_at(doc.body, s.words[n - 2].end, w.begin)
+    left = doc.body[s.begin:cut].strip()
+    right = doc.body[cut:s.end].strip()
     note = ' (sentence values such as the translation stay with the first part)' if s.fields else ''
     # A relation a layer keeps inside one sentence goes when the cut leaves
     # its ends on two sides, in the split's own transaction.
     note += loss_note(len(other_layers_crossing(_other_layers(ws, doc), ws.project.sentence_layer_id,
-                                                s.id, w.begin)))
+                                                s.id, cut)))
     # A multi-word expression this plan links is cut by the split as one in
     # the document is (an expression never spans sentences), so it is told
     # the same. One that replaces an expression over the same words is that
@@ -474,7 +485,7 @@ def t_split_sentence(ws: Workspace, document: str, ref: str, before_word: int) -
     planned = [(op.get('existing_link_id') or f'planned {i}', op['token_ids'])
                for i, op in enumerate(ws.ops) if op.get('kind') == 'link_phrase']
     note += split_mwe_note(doc, s, n, planned)
-    ws.add_op({'kind': 'split_sentence', 'sentence_id': s.id, 'position': w.begin,
+    ws.add_op({'kind': 'split_sentence', 'sentence_id': s.id, 'position': cut,
                'token_at': {'begin': s.begin, 'end': s.end}, **held_of([s.metadata]),
                **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)}',
                           f'split before w{n} {qv(w.surface)} → {qv(left[:40])} | {qv(right[:40])}{note}')})

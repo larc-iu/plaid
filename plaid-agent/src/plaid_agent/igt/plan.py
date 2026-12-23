@@ -2449,6 +2449,19 @@ def _write_lexicon(ctx: Context, ops) -> None:
     repairs: Dict[str, List[Dict[str, Any]]] = {}
     for op in ctx.repairs:
         repairs.setdefault(op[REPAIR_OF], []).append(op)
+    # The types the deletes leave on their morphemes are written before
+    # anything here moves a document's version: a rename, a merge or another
+    # delete does, and a type written to that document after it is refused.
+    # A plan too big for one batch keeps each delete whole instead, so no type
+    # stands where the delete is then refused.
+    types_first = (sum(1 + len(op.get('keep_on') or []) for op, _n in deletes) + len(ctx.pending_renames)
+                   + len(ctx.pending_merges) + len(ctx.repairs)) < b.budget
+    if types_first:
+        for op, _n in deletes:
+            with b.writing_for(op):
+                for mid in op.get('keep_on') or []:
+                    _keep_type(ctx, mid, op['keep_type'], bulk=True)
+        b.drain()
     for op in ctx.pending_renames:
         with b.writing_for(op):
             _write_rename_entry(ctx, op)
@@ -2472,7 +2485,7 @@ def _write_lexicon(ctx: Context, ops) -> None:
             with b.writing_for(op):
                 for r in repairs.pop(op['item_id'], ()):
                     _write_entry_metadata(ctx, r, _written_after(ops, r))
-                for mid in op.get('keep_on') or []:
+                for mid in (op.get('keep_on') or []) if not types_first else []:
                     _keep_type(ctx, mid, op['keep_type'], bulk=True)
                 # Before the delete, which moves the versions of the
                 # documents its links are in.
@@ -2726,7 +2739,8 @@ def _write_text_edit(client, project, op: Dict[str, Any], new_id, values=(),
     new_body, at = composed
     region_end = at(b + len(new))
     b = at(b)
-    forms = _followed_forms(project, before, stored_tl, people_kept=stamps is not None and stamps.machine)
+    forms = _followed_forms(project, before, stored_tl, people_kept=stamps is not None and stamps.machine,
+                            stamps=stamps)
     sents = sorted((t['begin'], t['end'], t['id']) for t in (sent_layer or {}).get('tokens') or [])
     sent_marks = {t['id']: t.get('metadata') for t in (sent_layer or {}).get('tokens') or []}
     seeded: List[Dict[str, Any]] = []
@@ -2955,10 +2969,12 @@ def _sole_forms(tl, project, body: str) -> Dict[str, tuple]:
     return out
 
 
-def _followed_forms(project, before: Dict[str, tuple], tl, people_kept: bool = False) -> List[Dict[str, Any]]:
+def _followed_forms(project, before: Dict[str, tuple], tl, people_kept: bool = False,
+                    stamps: Optional[Stamps] = None) -> List[Dict[str, Any]]:
     """The writes that respell, with its word, the form of a word's one
     morpheme that spelled the whole word, the word respelled by the edit
-    (Luke, H17), unstamped as the app's Baseline save writes it. ``tl`` is
+    (Luke, H17), stamped as the app's Baseline save stamps it, the approver's
+    edit of the value (``Stamps.value_edit_stamp``). ``tl`` is
     the text layer as stored after the edit. A new spelling holding
     whitespace is not followed: a morpheme form never holds a space. Mirror
     of ``followedForms``.
@@ -2985,7 +3001,9 @@ def _followed_forms(project, before: Dict[str, tuple], tl, people_kept: bool = F
             continue
         if people_kept and not is_machine(ms[0].get('metadata') or {}):
             continue
-        writes.append({'id': was[0], 'metadata': metadata_ops({'form': text})})
+        stamp = (stamps.value_edit_stamp(ms[0].get('metadata'), changes=True, value=text,
+                                         probs_key=FORM_PROBS_KEY) if stamps is not None else None) or {}
+        writes.append({'id': was[0], 'metadata': metadata_ops({'form': text, **stamp})})
     return writes
 
 
