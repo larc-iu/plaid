@@ -71,6 +71,7 @@ const SAMPLES = {
   numberedTwoLines: '1. x\n   - y\n     <em>ka-</em>tab',
   numberedParagraphs: '1. one\n\n   more\n2. two',
   cellsLikeLists: '| 1.  | -   |\n| --- | --- |\n| + a | #   |',
+  twoTables: 'x\n\n| a   |\n| --- |\n| b   |\n\n| c   |\n| --- |\n| d   |\n\ny',
   tablePipe: [
     '| Form \\| gloss | Note   |',
     '| ------------- | ------ |',

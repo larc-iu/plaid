@@ -120,10 +120,11 @@ const OWN = {
     },
   },
   table: {
-    // A "|" in a cell is not the end of it.
+    // A "|" in a cell is not the end of it. Blocks stand one empty line apart,
+    // and Tiptap's own ones around a table grew at each edit between two.
     renderMarkdown(node, h) {
       const renderChildren = (...args) => h.renderChildren(...args).replaceAll('|', '\\|');
-      return this.parent(node, { ...h, renderChildren });
+      return this.parent(node, { ...h, renderChildren }).trim();
     },
   },
 };
