@@ -241,6 +241,27 @@ describe('useConversationList', () => {
     await unmount();
   });
 
+  it('shows the list last asked for, whichever read answers last', async () => {
+    const client = fakeClient([]);
+    const answers = [];
+    client.userData.list = vi.fn(() => new Promise((resolve) => answers.push(resolve)));
+    const { box, read, step, unmount } = await mount(client);
+    const entry = (id) => ({
+      key: `igt:assistant:here:meta:${id}`,
+      value: meta(id, '2026-09-09T00:00:00Z'),
+    });
+    const got = [];
+    await step(() => {
+      box.list.reload().then((r) => got.push(r));
+      box.list.reload();
+    });
+    await step(() => answers[1]([entry('new')]));
+    await step(() => answers[0]([entry('old')]));
+    expect(read()).toBe('new@here');
+    expect(got).toEqual([null]);
+    await unmount();
+  });
+
   it('says so when the list cannot be read, and keeps rendering', async () => {
     const client = fakeClient([]);
     client.userData.list.mockRejectedValue(new Error('nope'));

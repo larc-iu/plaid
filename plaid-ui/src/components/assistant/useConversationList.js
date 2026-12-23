@@ -31,20 +31,27 @@ export const useConversationList = ({ client, userId, app, projectId, onRemoved 
   const [allProjects, setAllProjects] = useState(false);
   const [projectNames, setProjectNames] = useState(new Map());
 
+  // Answers the rows, or null when they could not be read or another read (of
+  // the next project, or a wider one) was asked for meanwhile: only the latest
+  // one is the list.
+  const readSeq = useRef(0);
   const reload = useCallback(async () => {
     if (!store.userId) return [];
+    const seq = ++readSeq.current;
     setLoading(true);
     try {
       const metas = await readMetas(store, { allProjects });
+      if (seq !== readSeq.current) return null;
       setRows(metas);
       setLoaded(true);
       return metas;
     } catch (e) {
+      if (seq !== readSeq.current) return null;
       console.error('[Assistant] could not load conversations', e);
       notifyError(humanizeError(e, t('Failed to load past conversations.')));
-      return [];
+      return null;
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) setLoading(false);
     }
   }, [store, allProjects]);
 
