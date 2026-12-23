@@ -44,5 +44,5 @@ def test_a_document_numbered_by_its_file_is_named_by_those_numbers():
     assert ws.ops[0]['ref'] == 's6.s6t'
     assert '(s6.s6t)' in call_tool(ws, 'plan_status', {})
     run(ws, 'set_attributes', sentence=5, var='s5d', line=':refer-number plural')
-    out = run(ws, 'apply_penman', sentence=5, penman='(s5b / bark-01 :aspect state)')
+    out = run(ws, 'apply_penman', sentence=5, text='(s5b / bark-01 :ARG0 (s5d / dog) :aspect state)')
     assert 'This plan already changes s5 in "Story"' in out, out
