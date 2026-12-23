@@ -230,6 +230,16 @@ it('keeps the number sign a heading ends in', () => {
   expect(roundTrip(markdown).trim()).toBe(markdown);
 });
 
+it('reads a heading of two lines underlined with = as one heading', () => {
+  expect(roundTrip('Two\nlines\n===').trim()).toBe('# Two lines');
+});
+
+it('keeps italic that meets a strikethrough', () => {
+  const markdown = written(paragraph(text('ka-', 'italic'), text('ta', 'strike')));
+  expect(markdown).toBe('<em>ka-</em>~~ta~~');
+  expect(markdownToSafeHtml(markdown)).toContain('<em>ka-</em><del>ta</del>');
+});
+
 it('writes a pasted list counted in letters as a numbered list', () => {
   const item = (w) => ({ type: 'listItem', content: [paragraph(text(w))] });
   const list = {
@@ -294,6 +304,7 @@ describe('an address with an underscore', () => {
     ['See (https://x.org/a_b), then', 'https://x.org/a_b'],
     ['https://x.org/a_(b)', 'https://x.org/a_(b)'],
     ['at www.x.org/a_b.', 'www.x.org/a_b', 'http://www.x.org/a_b'],
+    ['seehttps://x.org/a_b', 'https://x.org/a_b'],
     ['ask a_b@x.org.', 'a_b@x.org', 'mailto:a_b@x.org'],
   ])('%s', (typed, shown, href = shown) => {
     const markdown = written(paragraph(text(typed)));

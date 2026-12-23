@@ -16,9 +16,16 @@ const edge = (node, at) => {
   return [...node.text].at(at) ?? ' ';
 };
 
+// The character on the other side of a run's marker. A strikethrough's own
+// marker counts as a letter there.
+const beside = (node, run, at, type) =>
+  type !== 'strike' && markOf(node, 'strike') && !markOf(run, 'strike') ? '~' : edge(node, at);
+
 // Markdown reads no marker between a letter outside and punctuation inside it.
 const unread = (outside, inside) =>
-  PUNCTUATION.test(inside) && !/\s/.test(outside) && !PUNCTUATION.test(outside);
+  PUNCTUATION.test(inside) &&
+  !/\s/.test(outside) &&
+  (outside === '~' || !PUNCTUATION.test(outside));
 
 // Each run of bold, italic or strikethrough whose marker would not be read
 // ("kitab" then a bold "-ta") told to take the tag instead.
@@ -30,8 +37,8 @@ const withTags = (content) => {
       let to = from;
       while (markOf(out[to + 1], type)) to += 1;
       if (
-        unread(edge(out[from - 1], -1), edge(out[from], 0)) ||
-        unread(edge(out[to + 1], 0), edge(out[to], -1))
+        unread(beside(out[from - 1], out[from], -1, type), edge(out[from], 0)) ||
+        unread(beside(out[to + 1], out[to], 0, type), edge(out[to], -1))
       ) {
         for (let i = from; i <= to; i += 1) {
           const marks = out[i].marks.map((m) =>
@@ -50,7 +57,7 @@ const withTags = (content) => {
 // written with a backslash, which a reader's own reading of a bare address
 // takes into it. The punctuation after one is not part of it, nor is a bracket
 // that closes one opened before it.
-const ADDRESS = /\b(?:https?:\/\/|www\.)[^\s<]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/giu;
+const ADDRESS = /(?:https?:\/\/|www\.)[^\s<]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/giu;
 const trimmed = (address) => {
   const found = address.replace(/[?!.,:;*_~'"]+$/, '');
   const unopened = found.endsWith(')') && found.split(')').length > found.split('(').length;
@@ -110,9 +117,13 @@ const unmerged = (table) => {
   return { ...table, content: table.content.map((row, r) => ({ ...row, content: rows[r] })) };
 };
 
-// A heading is one line in Markdown, so a line break in one is a space.
+// A heading is one line in Markdown, so a line break in one is a space, a new
+// line in its text too ("Two\nlines\n===" is one heading).
 const onOneLine = (content) =>
-  content.map((node) => (node.type === 'hardBreak' ? { type: 'text', text: ' ' } : node));
+  content.map((node) => {
+    if (node.type === 'hardBreak') return { type: 'text', text: ' ' };
+    return node.text ? { ...node, text: node.text.replace(/\n/g, ' ') } : node;
+  });
 
 /** The document as `serializeMarkdown` hands it to Tiptap's writer. */
 export const asWritten = (node) => {
