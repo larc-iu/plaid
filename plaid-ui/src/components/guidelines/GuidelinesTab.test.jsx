@@ -109,6 +109,25 @@ describe('the guidelines list', () => {
     await unmount();
   });
 
+  it('finds a word however its text is stored', async () => {
+    const stored = {
+      g1: 'Write DEM\\_SG, or a &lt;b&gt;.',
+      g2: 'The form kitab<strong>-ta</strong>.',
+    };
+    const list = vi.fn(async () => INDEX.map((g) => ({ ...g, body: stored[g.id] ?? '' })));
+    const { container, step, unmount } = await mount({ client: fakeClient({ list }) });
+    const box = container.querySelector('input[placeholder^="Search guidelines"]');
+    for (const [typed, found] of [
+      ['DEM_SG', 'Zeta'],
+      ['<b>', 'Zeta'],
+      ['kitab-ta', 'Alpha'],
+    ]) {
+      await step(() => typeInto(box, typed));
+      expect(rowTitles(container)).toEqual([found]);
+    }
+    await unmount();
+  });
+
   it('shows the list again once a search whose read failed is cleared', async () => {
     const list = vi.fn(async (_p, { includeBodies } = {}) => {
       if (includeBodies) throw new Error('HTTP 500');

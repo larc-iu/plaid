@@ -18,6 +18,7 @@ import { collationKey, compareText, textIncludes } from '../../domain/collation.
 import { humanizeError, isGone, isUnknownOutcome, statusOf } from '../../lib/errors.js';
 import { createOnce } from '../../lib/createOnce.js';
 import { lazyNamed } from '../../lib/lazyNamed.js';
+import { markdownWords } from '../../lib/markdown.js';
 import { notifyError, notifySuccess } from '../../lib/notify.js';
 import { useGuidelineCaps } from './guidelineCaps.js';
 import { cn } from '../../lib/utils.js';
@@ -206,12 +207,19 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
   }, [selectedId]);
 
   const ordered = useMemo(() => inReadingOrder(entries), [entries]);
+  // The text as it reads: it is stored as "DEM\_SG" and "kitab<strong>-ta</strong>".
+  const words = useMemo(
+    () => new Map(entries.map((g) => [g.id, searching ? markdownWords(g.body) : ''])),
+    [entries, searching],
+  );
   const matched = useMemo(
     () =>
       sought
-        ? ordered.filter((g) => textIncludes(g.title, sought) || textIncludes(g.body, sought))
+        ? ordered.filter((g) =>
+            [g.title, g.body, words.get(g.id)].some((text) => textIncludes(text, sought)),
+          )
         : ordered,
-    [ordered, sought],
+    [ordered, words, sought],
   );
   const paged = usePagedList(matched, {
     // A row is one line now that a guideline has no summary under its title.
