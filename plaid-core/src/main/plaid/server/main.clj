@@ -15,19 +15,15 @@
             [plaid.server.services-extract])
   (:gen-class))
 
-(defn- parse-args
-  "Pull recognized flags out of the raw command line. Currently just
-   `--config <path>`, which points at an operator-supplied TOML config file.
-   When absent, the config defstate falls back to PLAID_CONFIG / data/config.toml
-   and auto-writes the commented template on first launch."
+(defn- settings-or-exit!
+  "The command line's settings, or an exit with what is wrong with it."
   [args]
-  (loop [a (seq args) m {}]
-    (cond
-      (nil? a) m
-      (= "--config" (first a)) (recur (nnext a) (assoc m :config (second a)))
-      :else (recur (next a) m))))
+  (try (boot/parse-args args)
+       (catch clojure.lang.ExceptionInfo e
+         (binding [*out* *err*] (println (ex-message e)))
+         (System/exit 1))))
 
-(defn -main [& args]
+(defn- start! [settings]
   ;; Core never draws: AWT (the avatar resizing in plaid.media.avatar) must
   ;; not look at DISPLAY, or a shell whose X server is gone makes every
   ;; picture upload a 500. A manifest cannot carry a system property, so a
@@ -56,5 +52,8 @@
                            (binding [*out* *err*]
                              (println "mount/stop did not complete within 25s; abandoning"))
                            (.interrupt stopper))))))
-  (when-let [exit-code (boot/start-cleanly! (parse-args args))]
+  (when-let [exit-code (boot/start-cleanly! settings)]
     (System/exit exit-code)))
+
+(defn -main [& args]
+  (start! (settings-or-exit! args)))
