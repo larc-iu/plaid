@@ -3,6 +3,7 @@ import { reshaped, neighboursAt } from '@ui/domain/cells/recut.js';
 import { isVirtualMorphemeId, virtualMorphemeWordId } from '@/domain/virtualMorpheme.js';
 import { cellKeyParts, morphemeMadeFor } from './cellKeys.js';
 import { morphFormOf } from './shared.js';
+import { pieceGapsOf, piecesOfForm } from '@ui/domain/pieces.js';
 
 // What is stored under a grid cell, read from the document and never from the
 // cell, for the cell engine (plaid-ui cells/CellEngine.js). A cell on a page
@@ -74,9 +75,16 @@ const cellOf = (doc, key) => {
   if (kind === 'ma' || kind === 'mf') {
     const morph = index.morphemes.get(rowNow(index, row));
     if (!morph) return null;
-    return kind === 'mf'
-      ? { value: morphFormOf(morph), ids: [morph.id] }
-      : { value: morph.annotations?.[field]?.value ?? '', ids: [morph.annotations?.[field]?.id] };
+    if (kind === 'mf') {
+      const value = piecesOfForm(morphFormOf(morph), pieceGapsOf(morph.metadata))[
+        Number(field || 0)
+      ];
+      return value === undefined ? null : { value, ids: [morph.id] };
+    }
+    return {
+      value: morph.annotations?.[field]?.value ?? '',
+      ids: [morph.annotations?.[field]?.id],
+    };
   }
   if (kind === 'sa') {
     const sentence = index.sentences.get(row);

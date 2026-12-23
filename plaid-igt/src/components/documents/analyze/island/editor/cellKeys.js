@@ -1,13 +1,14 @@
 import { settleKey } from '@ui/domain/pendingIds.js';
 import { madeFrom } from '@/domain/madeMorphemes.js';
 
-// A cell key is `<kind>:<id>:<field>`, or `mf:<id>` for a morpheme's form:
+// A cell key is `<kind>:<id>:<field>`, or `mf:<id>` for a morpheme's form, or
+// `mf:<id>:<n>` for its piece n (from 1) when it is in several:
 // `or` a word's orthography, `wa` a word's annotation, `ma` a morpheme's,
 // `sa` a sentence's. The id may itself hold a colon (`virtual:<word>`), and so
 // may the field.
 
 // A cell key's kind, the row it names as written in the key, and the field
-// ('' for `mf:`). The one parser of a cell key: nothing else splits one.
+// ('' for `mf:`, or the piece's number). The one parser of a cell key: nothing else splits one.
 export const cellKeyParts = (key) => {
   const k = key ?? '';
   const at = k.indexOf(':');

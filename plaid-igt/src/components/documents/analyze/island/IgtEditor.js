@@ -847,9 +847,9 @@ export class IgtEditor {
       return;
     }
     let el = null;
-    if (pf.wordId != null && pf.precedence != null) {
+    if (pf.wordId != null && pf.at != null) {
       el = this.container.querySelector(
-        `.igt-morph-field[data-word="${pf.wordId}"][data-prec="${pf.precedence}"]`,
+        `.igt-morph-field[data-word="${pf.wordId}"][data-at="${pf.at}"]`,
       );
     }
     if (!el) {
