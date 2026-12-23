@@ -435,3 +435,14 @@ def test_a_long_page_still_shows_its_pdf_links_and_closes_its_fence(monkeypatch)
     assert "more characters of the page's text were not shown]" in out
     assert out.endswith('PDF links on this page:\nhttps://example.org/paper.pdf\n' + FENCE_END)
     assert w.web.allowed('https://example.org/paper.pdf')
+
+
+def test_an_address_that_is_none_is_refused_in_the_tools_own_words(monkeypatch):
+    resolving(monkeypatch, {'example.org': '93.184.216.34'})
+    s = WebSession(CFG)
+    s.offer(['https://example.org/a'])
+    with pytest.raises(WebError, match='has not come up'):
+        s.fetch('http://[::1')
+    client = transport(lambda request: httpx.Response(302, headers={'location': 'javascript:1'}))
+    with pytest.raises(WebError, match='https://example.org/a could not be read'):
+        s.fetch('https://example.org/a', client)

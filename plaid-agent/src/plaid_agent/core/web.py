@@ -384,7 +384,7 @@ def fetch(url: str, cfg: WebConfig, client=None, follow_pdf: bool = True) -> Pag
                             capped = True
                             break
                     text = _decoded(body, r)
-            except httpx.HTTPError as e:
+            except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:  # or it redirects to what is no address
                 raise WebError(f'{seen} could not be read: ' + (' '.join(str(e).split())[:200] or 'the request failed.'))
             # A page longer than the cap is cut mid-document, so say so rather
             # than let the model read a half page as a whole one.
@@ -523,7 +523,10 @@ class WebSession:
                 continue
 
     def allowed(self, url: str) -> bool:
-        return canonical(url) in self.offered
+        try:
+            return canonical(url) in self.offered
+        except ValueError:  # no address at all
+            return False
 
     def search(self, query: str, limit: int, client=None) -> List[Result]:
         results = search(query, limit, self.cfg, client)
