@@ -334,6 +334,10 @@ export const ProjectCustomization = () => {
         (c) => !sameConfig(c.value, loaded.get(c.id)?.value),
       );
       await client.batched((b) => queueVocabCells(b, project, changed));
+      // The tab holds what is stored now, so the project read next replaces
+      // only a setting another maintainer changed after it, and what was typed
+      // during the save stays.
+      seeded.current = { id: project.id, seed: current };
       await fetchProject();
       notifySuccess(t('UD settings saved'));
     } catch (err) {
