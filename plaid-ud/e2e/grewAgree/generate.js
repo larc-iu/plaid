@@ -69,8 +69,9 @@ const NO_VALUE = true; // a comment that is a name alone, `# genre`
 // A sentence: `words` with 1-based heads (0 the root, null no head), `deps`
 // (its DEPS column as [head, label] pairs, null for `_`), `spans` the first
 // words of two-word tokens, `emptyAfter` the words an empty node follows. A
-// feature given twice has a list of its values.
-export function randomTree(r) {
+// feature given twice has a list of its values. `oddRoots` is how often a root
+// has another label than `root`.
+export function randomTree(r, oddRoots = 0.04) {
   const n = r.weighted([
     [2, 1],
     [2, 2],
@@ -111,7 +112,7 @@ export function randomTree(r) {
       // No head, though a word may still come to hang from it.
     } else if (!joined.length || r.chance(0.06)) {
       word.head = 0;
-      word.deprel = r.chance(0.04) ? r.pick(DEPRELS) : 'root';
+      word.deprel = r.chance(oddRoots) ? r.pick(DEPRELS) : 'root';
     } else {
       word.head = r.pick(joined);
       word.deprel = r.chance(0.02) ? 'root' : r.pick(DEPRELS);
@@ -303,14 +304,15 @@ const randomLabel = (r) =>
     [0.1, () => ({ parts: [['deep', 'x']] })],
   ])();
 
-// One clause over nodes `a` and `b`. `local` says it stands in a `without`,
+// One clause over nodes `a` and `b`. `negated` says it stands in a `without`,
 // where the search refuses a few comparisons: they stay in, rarely.
-function randomRelation(r, a, b, local) {
+function randomRelation(r, a, b, negated) {
   return r.weighted([
     [5, () => ({ kind: 'edge', from: a, to: b, label: randomLabel(r) })],
     [0.6, () => ({ kind: 'edge', from: a, to: '*', label: randomLabel(r) })],
     [0.6, () => ({ kind: 'edge', from: '*', to: b, label: randomLabel(r) })],
     [1, () => ({ kind: 'edge', from: '*', to: b, label: { labels: ['root'] } })],
+    [0.4, () => ({ kind: 'edge', from: '*', to: '*', label: randomLabel(r) })],
     [1.5, () => ({ kind: 'next', left: a, right: b, turned: r.chance(0.3) })],
     [1.5, () => ({ kind: 'before', left: a, right: b, turned: r.chance(0.3) })],
     [
@@ -334,8 +336,8 @@ function randomRelation(r, a, b, local) {
         const name = r.pick(['lemma', 'upos', 'xpos', 'Number', 'Case']);
         const other = r.chance(0.1) ? r.pick(['upos', 'xpos', 'Tense', 'form']) : name;
         const feats = name === 'Number' || name === 'Case';
-        const op = r.chance(local ? 0.03 : 0.4) ? '<>' : '=';
-        return local && feats && r.chance(0.9)
+        const op = r.chance(negated ? 0.03 : 0.4) ? '<>' : '=';
+        return negated && feats && r.chance(0.9)
           ? { kind: 'compare', a, b, name: 'lemma', other: 'lemma', op }
           : { kind: 'compare', a, b, name, other, op };
       },
@@ -400,7 +402,7 @@ const randomGlobal = (r) =>
   ])();
 
 // A lexicon of a rule, `lex.w` a lemma and `lex.p` a UPOS, with a clause or two
-// that asks for its fields: in the pattern, and at times in a `without`.
+// that asks for its fields: in the pattern, and at times in a `with` or `without`.
 function addLexicon(r, blocks, nodes) {
   const asks = () => {
     const [name, field] = r.pick([
@@ -412,6 +414,7 @@ function addLexicon(r, blocks, nodes) {
   };
   blocks.find((b) => b.type === 'pattern').items.push(asks());
   if (r.chance(0.6)) blocks.push({ type: 'without', items: [asks()] });
+  if (r.chance(0.6)) blocks.push({ type: 'with', items: [asks()] });
   return Array.from({ length: 1 + r.int(5) }, () => ({
     w: r.pick(WORDS),
     p: r.pick(UPOS),
@@ -419,8 +422,86 @@ function addLexicon(r, blocks, nodes) {
   }));
 }
 
-// `{ blocks: [{ type, items }], loose, lexicon }`, `loose` the nodes written
-// `X$`, `lexicon` the entries of a rule's lexicon.
+// The clauses of a `with` or a `without`, over the pattern's `nodes` and words of
+// the block's own. Every block draws its own words from the same few names, so two
+// blocks often use one name, each for a word of its own. `edges` is how many
+// edges the pattern names, `e1` on.
+function filterClauses(r, type, nodes, edges) {
+  const negated = type === 'without';
+  // A `with` asks for little, so that it often holds, and in several ways.
+  const relation = (a, b) => {
+    const item = randomRelation(r, a, b, negated);
+    return !negated && item.label && r.chance(0.6) ? { ...item, label: null } : item;
+  };
+  const items = [];
+  const other = (id) => r.pick(nodes.length > 1 ? nodes.filter((n) => n !== id) : nodes);
+  const locals = ['P', 'Q', 'R'].slice(
+    0,
+    r.weighted([
+      [nodes.length ? 3 : 0, 0],
+      [6, 1],
+      [2, 2],
+      [0.3, 3],
+    ]),
+  );
+  if (!locals.length) {
+    const id = r.pick(nodes);
+    const kind = r.weighted([
+      [5, 'node'],
+      [5, 'relation'],
+      [edges ? 3 : 0, 'edge'],
+      [edges > 1 ? 3 : 0, 'cross'],
+    ]);
+    if (kind === 'node') items.push(randomNode(r, id));
+    else if (kind === 'relation') items.push(relation(id, other(id)));
+    else if (kind === 'cross') items.push({ kind, a: 'e1', b: 'e2' });
+    else {
+      // An edge the pattern names, asked about again.
+      const [from, to] = r.pick([
+        [id, '*'],
+        ['*', id],
+        ['*', '*'],
+      ]);
+      items.push({ kind, id: `e${1 + r.int(edges)}`, from, to, label: randomLabel(r) });
+    }
+  }
+  locals.forEach((id, i) => {
+    if (r.chance(negated ? 0.6 : 0.25)) items.push(randomNode(r, id));
+    const near = [...nodes, ...locals.slice(0, i)];
+    if (!near.length || r.chance(0.1)) {
+      if (!items.length) items.push(randomNode(r, id));
+      return;
+    }
+    const [a, b] = r.chance(0.5) ? [id, r.pick(near)] : [r.pick(near), id];
+    items.push(relation(a, b));
+  });
+  // An edge the block names itself, which another block may name as well, and
+  // at times one it crosses: a second of its own, or one of the pattern's.
+  const own = items.filter((i) => i.kind === 'edge' && !i.id);
+  if (own.length && r.chance(0.3)) {
+    own[0].id = 'f1';
+    if (!negated && r.chance(0.5)) {
+      const ends = [...nodes, ...locals];
+      const [from, to] = [r.pick(ends), r.pick(ends)];
+      const second = edges && r.chance(0.5) ? 'e1' : 'f2';
+      if (second === 'f2') items.push({ kind: 'edge', id: 'f2', from, to, label: null });
+      items.push({ kind: 'cross', a: 'f1', b: second });
+    }
+  }
+  return items;
+}
+
+// The ids a block writes with their `$`. It is written where a node is declared
+// or ends an edge, and nowhere else.
+export const markedIn = ({ items, loose = [] }) => {
+  const written = items.flatMap((i) =>
+    i.kind === 'node' ? [i.id] : ['edge', 'below'].includes(i.kind) ? [i.from, i.to] : [],
+  );
+  return loose.filter((id) => written.includes(id));
+};
+
+// `{ blocks: [{ type, items, loose }], lexicon }`, `loose` the nodes a block
+// writes `X$`, `lexicon` the entries of a rule's lexicon.
 export function randomPattern(r) {
   const nodes = ['X', 'Y', 'Z'].slice(
     0,
@@ -486,55 +567,21 @@ export function randomPattern(r) {
       blocks.push({ type: r.pick(['with', 'pattern']), items: pattern.slice(cut) });
   }
 
-  const count = r.weighted([
-    [5, 0],
-    [4, 1],
-    [1.5, 2],
-    [0.5, 3],
-  ]);
-  for (let w = 0; w < count; w += 1) {
-    const items = [];
-    const locals = ['P', 'Q', 'R'].slice(
-      0,
-      r.weighted([
-        [nodes.length ? 3 : 0, 0],
-        [6, 1],
-        [2, 2],
-        [0.3, 3],
-      ]),
-    );
-    if (!locals.length) {
-      const id = r.pick(nodes);
-      const kind = r.weighted([
-        [5, 'node'],
-        [5, 'relation'],
-        [edges ? 3 : 0, 'edge'],
-        [edges > 1 ? 3 : 0, 'cross'],
-      ]);
-      if (kind === 'node') items.push(randomNode(r, id));
-      else if (kind === 'relation') items.push(randomRelation(r, id, other(id), true));
-      else if (kind === 'cross') items.push({ kind, a: 'e1', b: 'e2' });
-      else {
-        // An edge the pattern names, asked about again.
-        const [from, to] = r.pick([
-          [id, '*'],
-          ['*', id],
-          ['*', '*'],
-        ]);
-        items.push({ kind, id: `e${1 + r.int(edges)}`, from, to, label: randomLabel(r) });
-      }
-    }
-    locals.forEach((id, i) => {
-      if (r.chance(0.6)) items.push(randomNode(r, id));
-      const near = [...nodes, ...locals.slice(0, i)];
-      if (!near.length || r.chance(0.1)) {
-        if (!items.length) items.push(randomNode(r, id));
-        return;
-      }
-      const [a, b] = r.chance(0.5) ? [id, r.pick(near)] : [r.pick(near), id];
-      items.push(randomRelation(r, a, b, true));
-    });
-    blocks.push({ type: 'without', items });
+  // A clause cut off into a `with` takes the edge it names along.
+  const patternEdges = new Set(
+    blocks
+      .filter((b) => b.type === 'pattern')
+      .flatMap((b) => b.items)
+      .filter((i) => i.kind === 'edge' && i.id)
+      .map((i) => i.id),
+  ).size;
+  for (const [type, ...weights] of [
+    ['with', 6, 3, 2, 0.4],
+    ['without', 5, 4, 1.5, 0.5],
+  ]) {
+    const count = r.weighted(weights.map((w, n) => [w, n]));
+    for (let k = 0; k < count; k += 1)
+      blocks.push({ type, items: filterClauses(r, type, nodes, patternEdges) });
   }
   const globals = [];
   if (!nodes.length || r.chance(0.12)) globals.push(randomGlobal(r));
@@ -546,14 +593,57 @@ export function randomPattern(r) {
 
   const lexicon = nodes.length && r.chance(0.06) ? addLexicon(r, blocks, nodes) : undefined;
 
-  // `X$` is written where a node is declared or ends an edge, and nowhere else.
-  const marked = blocks
-    .flatMap((b) => b.items)
-    .flatMap((i) =>
-      i.kind === 'node' ? [i.id] : ['edge', 'below'].includes(i.kind) ? [i.from, i.to] : [],
-    )
-    .filter((id) => id !== '*');
-  return { blocks, loose: marked.length && r.chance(0.12) ? [r.pick(marked)] : [], lexicon };
+  // A `$` is written of one node, in one block or in every block that has it.
+  if (r.chance(0.12)) {
+    const [block, id] =
+      r.pick(
+        blocks.flatMap((b) =>
+          b.type === 'global'
+            ? []
+            : markedIn({ ...b, loose: ['X', 'Y', 'Z', 'W', 'P', 'Q', 'R'] }).map((n) => [b, n]),
+        ),
+      ) || [];
+    if (id) for (const b of r.chance(0.5) ? blocks : [block]) b.loose = [id];
+  }
+  // The order the blocks are written in says nothing.
+  if (r.chance(0.15)) blocks.reverse();
+  return { blocks, lexicon };
+}
+
+// A pattern whose nodes may well stand on the root anchor, by a root with
+// another label than `root`: labelled edges, few of them, in the pattern and in
+// one or two `with` blocks. A rewrite asks for such sentences apart
+// (rewrite/discovery.js), and any other pattern seldom depends on it.
+export function randomAnchorPattern(r) {
+  const label = () => ({ labels: [r.pick(DEPRELS), r.pick(DEPRELS), r.pick(DEPRELS)] });
+  const clause = (ids) => {
+    const a = r.pick(ids);
+    const b = r.pick(ids.filter((id) => id !== a));
+    return r.weighted([
+      [8, () => ({ kind: 'edge', from: a, to: b, label: label() })],
+      [2, () => ({ kind: 'before', left: a, right: b, turned: false })],
+      [1, () => ({ kind: 'next', left: a, right: b, turned: false })],
+      [1, () => ({ kind: 'below', from: a, to: b, label: null })],
+    ])();
+  };
+  const nodes = ['X', 'Y', 'Z'].slice(0, 1 + r.int(3));
+  const items = r.chance(0.4) || nodes.length === 1 ? [randomNode(r, 'X')] : [];
+  if (nodes.length > 1) items.push(clause(nodes));
+  const written = items.flatMap((i) => [i.id, i.from, i.to, i.left, i.right]);
+  for (const id of nodes) if (!written.includes(id)) items.push({ kind: 'node', id, alts: [[]] });
+  const blocks = [{ type: 'pattern', items }];
+  for (let k = r.int(3); k >= 0; k -= 1) {
+    const ids = [...nodes, ...['P', 'Q'].slice(0, 1 + r.int(2))];
+    // Two blocks' own words are both the root anchor where each heads one word.
+    const own = Array.from({ length: 1 + r.int(2) }, () =>
+      r.chance(0.5) ? { kind: 'edge', from: 'P', to: r.pick(nodes), label: label() } : clause(ids),
+    );
+    const block = { type: 'with', items: own };
+    const marked = markedIn({ ...block, loose: ids });
+    if (marked.length && r.chance(0.5)) block.loose = [r.pick(marked)];
+    blocks.push(block);
+  }
+  return { blocks };
 }
 
 // --- a pattern as Grew text ---
@@ -579,7 +669,7 @@ const labelText = (label) => {
   return parts.join(', ');
 };
 
-function itemText(item, loose) {
+function itemText(item, loose = []) {
   const node = (id) => (loose.includes(id) ? `${id}$` : id);
   switch (item.kind) {
     case 'node':
@@ -615,9 +705,10 @@ function itemText(item, loose) {
   }
 }
 
-export const patternText = ({ blocks, loose, lexicon }) => {
+export const patternText = ({ blocks, lexicon }) => {
   const texts = blocks.map(
-    ({ type, items }) => `${type} { ${items.map((item) => itemText(item, loose)).join('; ')} }`,
+    ({ type, items, loose }) =>
+      `${type} { ${items.map((item) => itemText(item, loose)).join('; ')} }`,
   );
   if (!lexicon) return texts.join(' ');
   // Only a rule has a lexicon. What its commands say is nothing to the matching.
@@ -633,6 +724,8 @@ export function smallerPatterns(q) {
   q.blocks.forEach((block, b) => {
     if (q.blocks.length > 1) out.push({ ...q, blocks: replaced(q.blocks, b) });
     const swap = (items) => ({ ...q, blocks: replaced(q.blocks, b, { ...block, items }) });
+    if (block.loose)
+      out.push({ ...q, blocks: replaced(q.blocks, b, { ...block, loose: undefined }) });
     block.items.forEach((item, i) => {
       if (block.items.length > 1) out.push(swap(replaced(block.items, i)));
       if (item.kind === 'node') {
@@ -650,6 +743,5 @@ export function smallerPatterns(q) {
         out.push(swap(replaced(block.items, i, { ...item, id: undefined })));
     });
   });
-  if (q.loose.length) out.push({ ...q, loose: [] });
   return out;
 }

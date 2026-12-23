@@ -150,6 +150,42 @@
     (is (nil? (lead/bare-parts side-by-side '#{?z})))
     (is (nil? (lead/bare-parts side-by-side '#{?s ?a})))))
 
+;; a word over two others, each through a span of its own
+(def ^:private branches
+  (concat (for [t '[?tv ?tx ?ty]] [:token t {:layer "w"}])
+          (for [[g t] '[[?v ?tv] [?x ?tx] [?y ?ty]]] [:covers g t])
+          (for [g '[?v ?x ?y]] [:span g {:layer "g"}])
+          [[:relation '?r {:layer "r" :value "obj" :source '?v :target '?x}]
+           [:relation '?q {:layer "r" :source '?v :target '?y}]]))
+
+(deftest of-the-tokens-relations-join-one-is-read-from-the-container
+  (let [in-s (for [t '[?tv ?tx ?ty]] [:within t '?s])
+        where (concat branches [sentence] in-s)]
+    (is (= '#{?tx ?ty ?r ?q} (lead/checked-vars where nil)))
+    (testing "one whose span has an exact value first"
+      (is (= '#{?tv ?tx ?r ?q} (lead/checked-vars (concat where [[:span '?p {:value "NOUN"}] [:covers '?p '?ty]]) nil)))
+      (is (= '#{?tx ?ty ?r ?q}
+             (lead/checked-vars (concat where [[:span '?p {:value {:regex "N"}}] [:covers '?p '?ty]]) nil))))
+    (testing "of each container"
+      (is (= '#{?ty ?r ?q} (lead/checked-vars (concat branches '[[:within ?tv ?s] [:within ?tx ?s2] [:within ?ty ?s2]]) nil))))
+    (testing "a token no relation joins to them, and a shared value, are left alone"
+      (is (= '#{?tx ?ty ?r ?q}
+             (lead/checked-vars (concat where [[:token '?tz {:layer "w"}] [:within '?tz '?s] [:precedes* '?tz '?tv]
+                                               [:= {clauses/field-key {:var '?tz :path ["value"]}}
+                                                {clauses/field-key {:var '?tv :path ["value"]}}]])
+                                nil))))
+    (testing "a container that is one of a few leads to them all"
+      (doseq [[cmap few?] [[{:id "s1"} true] [{:metadata {"sent_id" "a"}} true] [{:metadata {:sent_id {:literal "a"}}} true]
+                           [{:metadata {"sent_id" {:regex "a"}}} false] [{:layer "s"} false]]]
+        (is (= few? (empty? (lead/checked-vars (concat branches in-s [[:token '?s cmap]]) nil))) (pr-str cmap)))))
+  (testing "in a not, none where one of them is bound outside"
+    (let [body (concat (rest branches) [[:within '?tx '?s] [:within '?ty '?s]])]
+      (is (= '#{?tx ?ty ?r ?q} (lead/checked-vars body '#{?tv ?s})))
+      (is (= '#{?ty ?r ?q} (lead/checked-vars body '#{?s})))))
+  (testing "nothing without a relation or without a container"
+    (is (= #{} (lead/checked-vars branches nil)))
+    (is (= #{} (lead/checked-vars [[:token '?t {}] [:covers '?a '?t] sentence [:within '?t '?s]] nil)))))
+
 (deftest only-a-literal-has-an-index-to-be-held-from
   (doseq [[v exact?] {"A" true ["A" "B"] true 3 true nil true
                       {:regex "A"} false {:var '?v} false "a\u0301" false ["A" "a\u0301"] false}]
@@ -173,6 +209,7 @@
     (dotimes [i 3]
       (let [doc (h/create-test-document admin-request pid (str "d" i))
             n-s 4 per 3 n (* n-s per)
+            glosses (atom [])
             tx (id (h/create-text admin-request txtl doc (str/join (repeat n "abcd "))))
             token! (fn [l b e & [p]] (id (h/create-token admin-request l tx b e p)))
             span! (fn [l t v] (id (h/create-span admin-request l [t] v)))]
@@ -186,8 +223,12 @@
                                          (token! M b (+ b 4) (when (.nextBoolean rnd) k))
                                          (token! M (+ b k) (+ b k 1)))]
                                  (span! MG m (pick rnd ["A" "A" "B" "C" 7])))))]
+              (swap! glosses into spans)
               (when (next spans)
                 (h/create-relation admin-request rel (first spans) (second spans) "r")))))
+        ;; relations over the words and over the sentences, and of a span to itself
+        (dotimes [_ 14]
+          (h/create-relation admin-request rel (pick rnd @glosses) (pick rnd @glosses) (pick rnd ["r" "q"])))
         (dotimes [_ 10]
           (let [b (.nextInt rnd (* 5 n)) e (min (* 5 n) (+ b (pick rnd [0 0 1 3 8 15])))]
             (span! XG (token! X b e) (pick rnd ["A" "B"]))))))
@@ -198,6 +239,10 @@
         x (fn [g t v] [["span" g {"layer" XG "value" v}] ["covers" g t] ["token" t {"layer" X}]])
         v-word (fn [w v] [["span" "?p" {"layer" WP "value" v}] ["covers" "?p" w] ["token" w {"layer" W}]])
         s ["token" "?s" {"layer" S}]
+        tree (fn [r1 a b r2 c d]
+               (concat [["relation" r1 {"layer" rel "source" a "target" b}] ["relation" r2 {"layer" rel "source" c "target" d}]]
+                       (mapcat #(vector ["span" % {"layer" MG}] ["covers" % (str "?t" (subs % 1))] ["token" (str "?t" (subs % 1)) {"layer" M}])
+                               (distinct [a b c d]))))
         in (fn [a b] ["within" a b])
         q (fn [find & cs] {"find" find "where" (vec (apply concat cs)) "limit" 100000})
         not* (fn [& cs] [(into ["not"] (apply concat cs))])
@@ -227,6 +272,14 @@
      "last in" (q ["?ta" "?w"] (v-word "?w" "n") (m "?a" "?ta" "A") [["last-in" "?ta" "?w"]])
      "two values at the two ends" (q ["?s"] (m "?a" "?ta" "A") (m "?b" "?tb" "A") [s ["first-in" "?ta" "?s"] ["last-in" "?tb" "?s"]])
      "a relation inside a sentence" (q ["?a" "?b" "?s"] (m "?a" "?ta" "A") (m "?b" "?tb" "B") [["relation" "?r" {"layer" rel "source" "?a" "target" "?b"}] s (in "?ta" "?s") (in "?tb" "?s")])
+     "two branches" (q ["?a" "?b" "?c" "?s"] (tree "?r1" "?a" "?b" "?r2" "?a" "?c") [s (in "?ta" "?s") (in "?tb" "?s") (in "?tc" "?s")])
+     "two branches of the first of a sentence" (q ["?a" "?b" "?c" "?s"] (tree "?r1" "?a" "?b" "?r2" "?a" "?c") [s ["first-in" "?ta" "?s"] (in "?tb" "?s") (in "?tc" "?s")])
+     "a chain with a value at its end" (q ["?a" "?b" "?s"] (tree "?r1" "?a" "?b" "?r2" "?b" "?c") (m "?c" "?tc" "B") [s (in "?ta" "?s") (in "?tb" "?s") (in "?tc" "?s")])
+     "a chain, any extents" (q ["?a" "?c" "?x1"] (tree "?r1" "?a" "?b" "?r2" "?b" "?c") [["token" "?x1" {"layer" X}] (in "?ta" "?x1") (in "?tb" "?x1")])
+     "a chain over two sentences" (q ["?a" "?c"] (tree "?r1" "?a" "?b" "?r2" "?b" "?c") [s ["token" "?s2" {"layer" S}] (in "?ta" "?s") (in "?tb" "?s2") (in "?tc" "?s2") ["!=" "?s" "?s2"]])
+     "two relations of one sentence" (q ["?r1" "?r2"] (tree "?r1" "?a" "?b" "?r2" "?c" "?d") [s (in "?ta" "?s") (in "?tb" "?s") (in "?tc" "?s") (in "?td" "?s")])
+     "no chain under it" (q ["?a" "?s"] (m "?a" "?ta" "A") [s (in "?ta" "?s")] (not* (tree "?r1" "?a" "?b" "?r2" "?b" "?c") [(in "?tb" "?s") (in "?tc" "?s")]))
+     "a sentence with a chain" (q ["?s"] [s] (not* (not* (tree "?r1" "?a" "?b" "?r2" "?b" "?c") [(in "?ta" "?s") (in "?tb" "?s") (in "?tc" "?s")])))
      "same document" (q ["?s"] (m "?a" "?ta" "A") (m "?b" "?tb" "B") [["token" "?ta" {"doc" {"var" "?d"}}] ["token" "?tb" {"doc" {"var" "?d"}}] ["token" "?s" {"layer" S "doc" {"var" "?d"}}] (in "?ta" "?s") (in "?tb" "?s")])
      "no value" (q ["?s"] [s] (not* (m "?a" "?ta" "A") [(in "?ta" "?s")]))
      "none of a list" (q ["?s"] [s] (not* (m "?a" "?ta" ["B" "C"]) [(in "?ta" "?s")]))
@@ -257,11 +310,12 @@
 (def ^:private bounded-within-pred @#'qc/within-pred)
 
 (defn- unhinted
-  "What `body` answers with nothing held, no bare tokens read in turn, and
-  `within` bounded as its definition says it."
+  "What `body` answers with nothing held, no bare tokens read in turn, no
+  container only checked, and `within` bounded as its definition says it."
   [body]
   (with-redefs [lead/held-spans (constantly #{})
                 lead/bare-parts (constantly nil)
+                lead/checked-vars (constantly #{})
                 qc/within-pred (fn [c p _ & _] (let [pred (bounded-within-pred c p false)
                                                      hint [:<= (keyword (str (name c) ".begin")) (keyword (str (name p) ".end_"))]]
                                                  (is (some #{hint} pred) "the bound is there to be left out")
@@ -318,6 +372,19 @@
     (testing "the text its form is cut from comes after the token"
       (let [order (aliases "two regexes, counted by the second one's form")]
         (is (= ["t" "st" "s" "txt"] (map #(first (str/split % #"_")) (take-last 4 order))) (pr-str order))))))
+
+(deftest the-ends-of-a-tree-are-not-read-from-their-sentence
+  ;; Left to itself SQLite may read every morpheme of the sentence for each end,
+  ;; depending on its statistics.
+  (let [ids (build! (java.util.Random. 1) 1)
+        checks (fn [k]
+                 (let [sql (first (psc/format-sql (qc/compile-query (qr/resolve-query db "admin@example.com" (first (ast/expand (get (shapes ids) k)))))))
+                       n (fn [re] (count (re-seq re sql)))]
+                   [(n #"\(\(\+ ?t_\d+\.text_id\) = t_\d+\.text_id\)") (n #"\(\+ ?r_\d+\.document_id\)")]))]
+    (doseq [[k tokens relations] [["two branches" 2 2] ["a chain with a value at its end" 2 2]
+                                  ["two relations of one sentence" 2 2] ["no chain under it" 2 2]
+                                  ["two values in a sentence" 0 0] ["in order" 0 0]]]
+      (is (= [tokens relations] (checks k)) k))))
 
 (deftest tokens-side-by-side-are-read-from-their-sentence
   ;; Left to itself SQLite may start from every word and look for its sentence

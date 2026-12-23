@@ -4,8 +4,9 @@
 // has changed and must be matched again before anything is written, which no
 // server query can do.
 //
-// A match binds every top-level node id to a node and every edge clause to an
-// edge (named or not, so two parallel edges give two matches, as in Grew).
+// A match binds every node of the pattern to a node and every edge clause of it
+// to an edge (named or not, so two parallel edges give two matches, as in Grew).
+// The `with` and `without` blocks bind nothing (scopes.js).
 // Matches come out in one deterministic order — nodes are tried in linear
 // order, edges in sortedEdges order — so "the first match" is well defined
 // where Grew's is arbitrary.
@@ -14,24 +15,17 @@ import { GrewUnsupportedError } from '../errors.js';
 import { getFeats, liveNodes, structureEdges, sortedEdges } from './graph.js';
 import { splitLabel, isEnhancedLabel, bareLabel } from '../edgeLabel.js';
 import { localMatches } from '../userRegex.js';
+import { nodesOfClause, scopesOf } from '../scopes.js';
 import { t } from '../../../../plaid-ui/src/lib/i18n.js';
 
 const analysed = new WeakMap();
 
-// Pre-digest a rule/request AST once: positive clauses, without blocks,
-// globals, top-level node ids in declaration order.
+// Pre-digest a rule/request AST once.
 function analyse(rule) {
   let a = analysed.get(rule);
   if (a) return a;
-  const positive = [];
-  const withouts = [];
-  const globals = [];
-  for (const block of rule.blocks) {
-    if (block.type === 'pattern' || block.type === 'with') positive.push(...block.items);
-    else if (block.type === 'without') withouts.push(block.items);
-    else if (block.type === 'global') globals.push(...block.items);
-  }
-  for (const item of [...positive, ...withouts.flat()]) {
+  const { pattern, withs, withouts, globals } = scopesOf(rule);
+  for (const item of [pattern, ...withs, ...withouts].flatMap((block) => block.items)) {
     if (item.kind === 'edge') refuseEdgeFeatures(item.label);
     if (item.kind === 'dominates') refuseDominates(item);
     if (
@@ -46,15 +40,13 @@ function analyse(rule) {
       );
     }
   }
+  const withLexicons = (block) => ({ ...block, lexConstraints: lexConstraintsOf(block.items) });
   a = {
-    positive,
-    withouts,
+    pattern: withLexicons(pattern),
+    withs: withs.map(withLexicons),
+    withouts: withouts.map(withLexicons),
     globals,
-    topNodes: nodeIdsOf(positive),
-    nonInjective: new Set(rule.nonInjective || []),
     lexicons: rule.lexicons || {},
-    lexConstraints: lexConstraintsOf(positive),
-    withoutLex: withouts.map(lexConstraintsOf),
   };
   analysed.set(rule, a);
   return a;
@@ -166,68 +158,6 @@ function reduceLexicons(constraints, base, graph, nodes) {
   return out;
 }
 
-// Node ids a clause list mentions, in first-mention order.
-function nodeIdsOf(items) {
-  const ids = [];
-  const add = (id) => {
-    if (id && !ids.includes(id)) ids.push(id);
-  };
-  for (const item of items) {
-    switch (item.kind) {
-      case 'node':
-        add(item.id);
-        break;
-      case 'nodefeat':
-        add(item.node);
-        break;
-      case 'featcmp':
-        add(item.left.node);
-        add(item.right.node);
-        break;
-      case 'order':
-        add(item.left);
-        add(item.right);
-        break;
-      case 'dist':
-        add(item.a);
-        add(item.b);
-        break;
-      case 'edge':
-      case 'dominates': {
-        const l = item.kind === 'edge' ? item.src : item.left;
-        const r = item.kind === 'edge' ? item.tgt : item.right;
-        if (!l.wild) add(l.id);
-        if (!r.wild) add(r.id);
-        break;
-      }
-      default:
-        break;
-    }
-  }
-  return ids;
-}
-
-const nodeRefsOf = (item) => {
-  switch (item.kind) {
-    case 'node':
-      return [item.id];
-    case 'nodefeat':
-      return [item.node];
-    case 'featcmp':
-      return [item.left.node, item.right.node];
-    case 'order':
-      return [item.left, item.right];
-    case 'dist':
-      return [item.a, item.b];
-    case 'edge':
-      return [item.src, item.tgt].filter((r) => !r.wild).map((r) => r.id);
-    case 'dominates':
-      return [item.left, item.right].filter((r) => !r.wild).map((r) => r.id);
-    default:
-      return [];
-  }
-};
-
 // --- public API ---
 
 /** Throws where `rule` asks what no sentence can be asked. */
@@ -241,16 +171,14 @@ export function findMatches(rule, graph, { limit = Infinity } = {}) {
   const a = analyse(rule);
   const out = [];
   if (!checkGlobals(a.globals, graph)) return out;
-  const ctx = { graph, nonInjective: a.nonInjective };
-  solve(ctx, a.positive, a.topNodes, new Map(), new Map(), (nodes, edges) => {
-    const lexicons = reduceLexicons(a.lexConstraints, a.lexicons, graph, nodes);
+  const { items, nodes: ids, loose, lexConstraints } = a.pattern;
+  solve({ graph, loose }, items, ids, new Map(), new Map(), (nodes, edges) => {
+    // The entries of each lexicon the pattern leaves. A block that asks for a
+    // lexicon field asks it of these, and leaves them as they are.
+    const lexicons = reduceLexicons(lexConstraints, a.lexicons, graph, nodes);
     if (!lexicons) return true;
-    if (
-      a.withouts.some((items, i) =>
-        hasExtension(ctx, items, nodes, edges, a.withoutLex[i], lexicons),
-      )
-    )
-      return true;
+    const holds = (block) => hasExtension(graph, block, nodes, edges, lexicons);
+    if (!a.withs.every(holds) || a.withouts.some(holds)) return true;
     out.push({ nodes: new Map(nodes), edges: new Map(edges), lexicons });
     return out.length < limit;
   });
@@ -277,7 +205,7 @@ function solve(ctx, items, nodeVars, nodes, edges, emit) {
   const step = (i, nodesB, edgesB, remaining) => {
     if (stopped) return;
     // Check every clause whose nodes are now all bound; edge clauses branch.
-    const ready = remaining.filter((it) => nodeRefsOf(it).every((v) => nodesB.has(v)));
+    const ready = remaining.filter((it) => nodesOfClause(it).every((v) => nodesB.has(v)));
     const later = remaining.filter((it) => !ready.includes(it));
     runClauses(ctx, ready, nodesB, edgesB, (edgesC) => {
       if (stopped) return;
@@ -289,7 +217,7 @@ function solve(ctx, items, nodeVars, nodes, edges, emit) {
       const v = localVars[i];
       for (const n of candidates(ctx, v, later, nodesB)) {
         if (stopped) return;
-        if (!ctx.nonInjective.has(v) && isBoundNode(nodesB, n.id, ctx.nonInjective)) continue;
+        if (!ctx.loose.has(v) && isBoundNode(nodesB, n.id, ctx.loose)) continue;
         nodesB.set(v, n.id);
         step(i + 1, nodesB, edgesC, later);
         nodesB.delete(v);
@@ -300,8 +228,8 @@ function solve(ctx, items, nodeVars, nodes, edges, emit) {
 }
 
 // Is `nodeId` already the value of some injective variable?
-function isBoundNode(nodes, nodeId, nonInjective) {
-  for (const [v, id] of nodes) if (id === nodeId && !nonInjective.has(v)) return true;
+function isBoundNode(nodes, nodeId, loose) {
+  for (const [v, id] of nodes) if (id === nodeId && !loose.has(v)) return true;
   return false;
 }
 
@@ -381,12 +309,12 @@ function qualifyingEdges(g, it, nodes) {
   );
 }
 
-// True when the `without` items can be satisfied on top of the match.
-function hasExtension(ctx, items, nodes, edges, lexConstraints = [], lexicons = {}) {
+// Whether a `with` or `without` block holds of a match: its clauses can be met
+// on top of it, with its own nodes placed in one way at least.
+function hasExtension(graph, { items, nodes: own, loose, lexConstraints }, nodes, edges, lexicons) {
   let found = false;
-  const localVars = nodeIdsOf(items).filter((v) => !nodes.has(v));
-  solve(ctx, items, [...nodes.keys(), ...localVars], new Map(nodes), new Map(edges), (nodesB) => {
-    if (!reduceLexicons(lexConstraints, lexicons, ctx.graph, nodesB)) return true;
+  solve({ graph, loose }, items, own, new Map(nodes), new Map(edges), (nodesB) => {
+    if (!reduceLexicons(lexConstraints, lexicons, graph, nodesB)) return true;
     found = true;
     return false;
   });

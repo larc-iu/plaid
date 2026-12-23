@@ -269,6 +269,12 @@ export const GrewHelp = ({ onPick }) => (
           <li>{tx('{clause}: dominates', { clause: code('X ->> Y') })}</li>
           <li>{tx('{clause}: same value across nodes', { clause: code('X.lemma = Y.lemma') })}</li>
           <li>{tx('{clause}: linear distance', { clause: code('delta(X,Y)=2') })}</li>
+          <li>
+            {tx(
+              '{clause}: must also match. Words named only here are not marked, counted or rewritten, and another block may use the same names for other words',
+              { clause: code('with { … }') },
+            )}
+          </li>
           <li>{tx('{clause}: must NOT match', { clause: code('without { … }') })}</li>
           <li>
             {tx('{clause}: whole-sentence constraint', {

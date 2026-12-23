@@ -6,7 +6,9 @@
 //   { blocks: Block[], nonInjective: string[] }   // node ids marked `X$`
 //
 // Block:
-//   { type: 'pattern'|'with'|'without'|'global', items: Clause[], line }
+//   { type: 'pattern'|'with'|'without'|'global', items: Clause[],
+//     nonInjective: string[], line }        // node ids the block marks `X$`
+//   Which names a block shares with the pattern and which are its own: scopes.js.
 //
 // Clause (pattern/with/without):
 //   { kind:'node', id, alts: FeatureStruct[], line }          // X [..] | [..]

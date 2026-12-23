@@ -444,12 +444,14 @@ class _Parser:
         kw = self.next()
         self.expect('LBRACE', "'{'")
         items = []
+        marked, self.non_injective = self.non_injective, {}
         while not self.at('RBRACE') and not self.at(EOF):
             items.append(self.global_item() if kw['value'] == 'global' else self.clause())
             while self.at('SEMI'):
                 self.next()
         self.expect('RBRACE', "'}'")
-        return {'type': kw['value'], 'items': items, 'line': kw['line']}
+        own, self.non_injective = self.non_injective, {**marked, **self.non_injective}
+        return {'type': kw['value'], 'items': items, 'nonInjective': list(own), 'line': kw['line']}
 
     # --- pattern, with and without clauses ---
 

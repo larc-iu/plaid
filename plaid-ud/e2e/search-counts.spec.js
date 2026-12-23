@@ -131,3 +131,21 @@ test('counting by a tag groups the matches', async ({ page }) => {
   await expect(table.getByText('DET')).toBeVisible({ timeout: 8000 });
   await expect(table.getByText('3', { exact: true })).toBeVisible();
 });
+
+// Every verb here has three determiners in its sentence and is one match.
+test('a match a `with` block fits in several ways counts once', async ({ page }) => {
+  await openSearch(page);
+  await page.locator('textarea').fill('pattern { V [upos=VERB] } with { D [upos=DET] }');
+  await page.getByRole('button', { name: 'Search', exact: true }).last().click();
+  await expect(page.getByText(/1 matching sentence/)).toBeVisible({ timeout: 8000 });
+  await expect(page.locator('mark')).toHaveText(['runs', 'sleeps', 'sings']);
+
+  await page.getByLabel('Count by').click();
+  // The block's own word is no part of the match, so there is no counting by it.
+  await expect(page.getByRole('option', { name: 'D.upos' })).toHaveCount(0);
+  await page.getByRole('option', { name: 'V.lemma' }).click();
+  await page.getByRole('button', { name: 'Count' }).click();
+  const table = page.locator('table');
+  await expect(table.getByText('33%')).toHaveCount(3, { timeout: 8000 });
+  await expect(table.getByText('1', { exact: true })).toHaveCount(3);
+});

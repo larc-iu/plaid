@@ -79,6 +79,25 @@ test('runs a Grew query and shows highlighted matching sentences', async ({ page
   await expect(page).toHaveURL(/\/documents\/[^/]+\/annotate\?sent=/);
 });
 
+// The two blocks use V for two words, the verb over the noun and the determiner
+// under it, and neither is part of the match.
+test("a `with` block narrows the hits, and only the pattern's words are marked", async ({
+  page,
+}) => {
+  await seedAuth(page);
+  await page.goto(`${BASE}/#/projects/${PID}/search`);
+  const box = page.getByPlaceholder(/pattern \{/);
+  await box.fill('pattern { N [] } with { V -[nsubj]-> N } with { N -[det]-> V }');
+  await runPattern(page);
+  await expect(page.getByText('2 matching sentences')).toBeVisible();
+  await expect(page.locator('mark')).toHaveText(['dog', 'cat']);
+
+  await box.fill('pattern { N [] } with { V -[nsubj]-> N; V [lemma="run"] }');
+  await runPattern(page);
+  await expect(page.getByText('1 matching sentence')).toBeVisible();
+  await expect(page.locator('mark')).toHaveText(['dog']);
+});
+
 test('reports a clear error for an unsupported feature', async ({ page }) => {
   await seedAuth(page);
   await page.goto(`${BASE}/#/projects/${PID}/search`);

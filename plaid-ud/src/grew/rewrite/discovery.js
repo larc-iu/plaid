@@ -18,6 +18,7 @@
 import { compileGrew } from '../compile.js';
 import { bareLabel } from '../edgeLabel.js';
 import { localMatches } from '../userRegex.js';
+import { nodesOf, scopesOf } from '../scopes.js';
 import { ANCHOR } from './graph.js';
 
 /**
@@ -109,34 +110,13 @@ function clauseOnAnchor(item, on) {
   }
 }
 
-const nodesOf = (item) => {
-  switch (item.kind) {
-    case 'node':
-      return [item.id];
-    case 'nodefeat':
-      return [item.node];
-    case 'featcmp':
-      return [item.left.node, item.right.node];
-    case 'order':
-      return [item.left, item.right];
-    case 'dist':
-      return [item.a, item.b];
-    case 'edge':
-      return [item.src.id, item.tgt.id];
-    case 'dominates':
-      return [item.left.id, item.right.id];
-    default:
-      return [];
-  }
-};
-
-// Every choice of nodes that can stand on the anchor together. Two nodes are
-// two different ones unless one of them is written `X$`.
-function anchorSets(ids, loose) {
+// Every choice of nodes that can stand on the anchor together, given whether two
+// nodes may be one.
+function anchorSets(ids, mayBeOne) {
   let sets = [new Set()];
   for (const id of ids) {
     const joined = sets
-      .filter((on) => loose.has(id) || [...on].every((other) => loose.has(other)))
+      .filter((on) => [...on].every((other) => mayBeOne(id, other)))
       .map((on) => new Set([...on, id]));
     sets = [...sets, ...joined];
   }
@@ -144,23 +124,64 @@ function anchorSets(ids, loose) {
 }
 
 // The rule once for each such choice, without its `without` blocks, or null
-// where an ordinary root will do for one.
+// where an ordinary root will do for one. A node of a `with` may stand on the
+// anchor as well as one of the pattern. Two blocks may use one name for two
+// nodes, so a block's own node goes by the block and the name.
 function anchorReadings(rule) {
-  const items = rule.blocks
-    .filter((b) => b.type === 'pattern' || b.type === 'with')
-    .flatMap((b) => b.items);
-  const ids = [...new Set(items.flatMap(nodesOf).filter(Boolean))];
-  const able = ids.filter((id) => items.every((item) => clauseOnAnchor(item, new Set([id]))));
-  const globals = rule.blocks.filter((b) => b.type === 'global');
+  const { pattern, withs, globals } = scopesOf(rule);
+  const blocks = [pattern, ...withs].map((block, b) => ({
+    ...block,
+    key: (id) => (pattern.nodes.includes(id) ? `0 ${id}` : `${b} ${id}`),
+  }));
+  const [main] = blocks;
+  const owners = new Map(
+    blocks.flatMap((block) => block.nodes.map((id) => [block.key(id), { block, id }])),
+  );
+  const mayBeOne = (a, b) => {
+    const [x, y] = [owners.get(a), owners.get(b)];
+    if (x.block !== y.block && x.block !== main && y.block !== main) return true;
+    return x.block.loose.has(x.id) || y.block.loose.has(y.id);
+  };
+  // What each block leaves to ask with the nodes of `on` on the anchor, or null
+  // where one of its clauses cannot hold.
+  const read = (on) => {
+    const left = blocks.map(({ items, nodes, key }) => {
+      const names = new Set([...pattern.nodes, ...nodes].filter((id) => on.has(key(id))));
+      return items.map((item) => clauseOnAnchor(item, names));
+    });
+    return left.flat().includes(null) ? null : left.map((clauses) => clauses.flat());
+  };
+
   const readings = [];
-  for (const on of anchorSets(able, new Set(rule.nonInjective || []))) {
-    // With every node on the anchor and no edge there is no word to change.
-    if (on.size === ids.length && !items.some((item) => item.kind === 'edge')) continue;
-    const left = items.map((item) => clauseOnAnchor(item, on));
-    if (left.includes(null)) continue;
-    const clauses = left.flat();
-    if (clauses.every((c) => !c.src?.anchor || canBeRoot(c.label))) return null;
-    readings.push({ ...rule, blocks: [{ type: 'pattern', items: clauses }, ...globals] });
+  const ids = [...owners.keys()];
+  const able = ids.filter((id) => read(new Set([id])));
+  const hasEdge = blocks.some(({ items }) => items.some((item) => item.kind === 'edge'));
+  for (const on of anchorSets(able, mayBeOne)) {
+    // With every node on the anchor and no edge there is no word to change. (A
+    // request with no node in its pattern matches the sentence as a whole.)
+    if (pattern.nodes.length && on.size === ids.length && !hasEdge) continue;
+    const left = read(on);
+    if (!left) continue;
+    if (left.flat().every((c) => !c.src?.anchor || canBeRoot(c.label))) return null;
+    // A word whose clauses are all left out is still a word of the pattern, and
+    // no block's own.
+    const [clauses, ...filters] = left;
+    const kept = nodesOf(clauses);
+    const bare = pattern.nodes
+      .filter((id) => !on.has(main.key(id)) && !kept.includes(id))
+      .map((id) => ({ kind: 'node', id, alts: [[]] }));
+    readings.push({
+      ...rule,
+      blocks: [
+        { type: 'pattern', items: [...clauses, ...bare] },
+        ...filters.map((items, i) => ({
+          type: 'with',
+          items,
+          nonInjective: [...withs[i].loose],
+        })),
+        { type: 'global', items: globals },
+      ],
+    });
   }
   return readings;
 }

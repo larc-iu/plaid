@@ -94,6 +94,41 @@ const applyAll = async (page, n) => {
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
 };
 
+// X is a dependent of the noun in one block and its head in the other. Nothing
+// is applied, so the tests below read the document as it was seeded.
+test('a rule with `with` blocks previews its change on the words of the pattern alone', async ({
+  page,
+}) => {
+  const box = await openSearch(page);
+  await preview(
+    page,
+    box,
+    'pattern { N [upos=NOUN, !Mid] } with { N -> X } with { X -> N } commands { N.Mid = Yes }',
+  );
+  await expect(page.getByText('3 sentences in 1 document, 3 selected')).toBeVisible();
+  await expect(page.getByText(/Mid=Yes added/)).toHaveText([
+    'dog: Mid=Yes added',
+    'cat: Mid=Yes added',
+    'hearing: Mid=Yes added',
+    'cat: Mid=Yes added',
+    'hat: Mid=Yes added',
+  ]);
+  await expect(page.getByText('2×')).toHaveCount(2);
+
+  // A name of a block is not one a command can use.
+  await preview(
+    page,
+    box,
+    'pattern { N [upos=NOUN] } with { N -[det]-> D } commands { D.upos = PRON }',
+  );
+  const refusal = page.getByRole('alert');
+  await expect(refusal).toContainText('Rule error (line 1)');
+  await expect(refusal).toContainText(
+    "'D' is named only in a `with` block. A command can use only names from `pattern`.",
+  );
+  await expect(page.getByText(/selected$/)).toHaveCount(0);
+});
+
 test('a feature rewrite: preview, apply, and the rule then matches nothing', async ({ page }) => {
   const box = await openSearch(page);
   await preview(page, box, 'pattern { X [upos=DET] } commands { X.upos = PRON }');

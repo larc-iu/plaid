@@ -4,9 +4,9 @@
 //
 // A match is compared whole: the sentence, the word each pattern node stands
 // on, and the relation each NAMED edge stands on. That is as fine as a search
-// answers. An edge with no name, and a node or edge of a `without`, is in no
-// search result, so of those only their effect is compared, and two matches
-// that differ in an unnamed edge alone count once.
+// answers. An edge with no name is in no search result, and a node or edge that
+// a `with` or `without` names itself is in no match, so of those only their effect
+// is compared, and two matches that differ in an unnamed edge alone count once.
 
 import { ConlluDocument } from '../../src/domain/ConlluDocument.js';
 import { createUdProject } from '../../src/domain/udProjectSetup.js';
@@ -24,9 +24,9 @@ import { edgeKey, plainMatches } from './plainMatcher.js';
 // The differences that are known. Anything else is a problem.
 export const KNOWN_DIFFERENCES = {
   // Intended. To a rule the root anchor is a node like any other, as in Grew,
-  // so a word of a `without` may stand on it: `without { P < X }` never holds of
-  // a first word. A search has words alone.
-  anchorInWithout: 'a word of a `without` stands on the root anchor',
+  // so a word of a filter block may stand on it: `without { P < X }` never holds
+  // of a first word, and `with { P < X }` always does. A search has words alone.
+  anchorInFilter: 'a word of a `with` or `without` stands on the root anchor',
 };
 
 // What a search refuses and a rule reads, each with why. A rewrite with such a
@@ -53,6 +53,9 @@ const SEARCH_ONLY_REFUSALS = {
   'edge-label': 'a label no edge can have, which a rule reads as no match',
   'query-size': "core's own limit on a query's length",
 };
+
+// Those of them that are of a `without`. A `with` is never refused for one.
+const WITHOUT_ONLY = ['feats-cmp-in-without', 'featcmp-neq-in-without', 'cross-unknown-edge'];
 
 /** A project holding `trees` as the sentences of one document. */
 export async function loadBank(client, trees, name) {
@@ -123,7 +126,14 @@ async function searched(client, bank, ast) {
       limit: 100000,
     });
   } catch (e) {
-    return refusal(e);
+    const { refused } = refusal(e);
+    const blocks = ast.blocks.filter((b) => b.type !== 'without');
+    if (WITHOUT_ONLY.includes(refused) && blocks.length < ast.blocks.length) {
+      const rest = await searched(client, bank, { ...ast, blocks });
+      if (WITHOUT_ONLY.includes(rest.refused)) return { refused: `${refused}, in a \`with\`` };
+      return { refused };
+    }
+    return { refused: WITHOUT_ONLY.includes(refused) ? `${refused}, in a \`with\`` : refused };
   }
   if (compiled.impossible) return { matches: new Set() };
   const query = JSON.stringify(compiled.query);
@@ -148,7 +158,7 @@ async function searched(client, bank, ast) {
     });
     matches.add(matchKey(s, nodes, edges));
   }
-  return { matches, query };
+  return { matches, query, repeats: answer.results.length - matches.size };
 }
 
 // The sentences a rewrite would read for the rule (rewrite/discovery.js), or
@@ -186,7 +196,7 @@ async function discovered(client, bank, ast, search) {
 
 // The rule matcher's matches: `onWords` without those that put a node on the
 // root anchor, and `sentences` those a rule can change (a match of the anchor
-// alone names nothing that is stored).
+// alone, with no named edge, names nothing that is stored).
 function matched(bank, ast, graphOf) {
   const matches = new Set();
   const onWords = new Set();
@@ -204,7 +214,8 @@ function matched(bank, ast, graphOf) {
         matches.add(key);
         const placed = Object.values(nodes);
         if (!placed.includes(0)) onWords.add(key);
-        if (!placed.length || placed.some((i) => i > 0)) sentences.add(s);
+        if (!placed.length || placed.some((i) => i > 0) || Object.keys(edges).length)
+          sentences.add(s);
       }
     });
   } catch (e) {
@@ -272,6 +283,7 @@ export async function comparePattern(client, bank, text, pattern = null) {
     };
   }
   if (search.failed) return { problems, outcome: 'unanswered', failed: search.failed };
+  if (search.repeats) problems.push(`the search lists ${search.repeats} matches again`);
 
   if (pattern) {
     const d = difference(search.matches, plain(bank, pattern, false));
@@ -283,9 +295,9 @@ export async function comparePattern(client, bank, text, pattern = null) {
     // With the anchor taken out, the rule matcher has to give what the search
     // gives.
     const alone = matched(bank, ast, (s) => s.wordsAlone);
-    const hasWithout = ast.blocks.some((b) => b.type === 'without');
-    if (hasWithout && !difference(search.matches, alone.matches))
-      outcome = KNOWN_DIFFERENCES.anchorInWithout;
+    const filtered = ast.blocks.some((b) => b.type === 'with' || b.type === 'without');
+    if (filtered && !difference(search.matches, alone.matches))
+      outcome = KNOWN_DIFFERENCES.anchorInFilter;
     else problems.push(told('the search', 'the rule matcher', d));
   }
   return { problems, outcome, search: search.matches, rule: rule.onWords };

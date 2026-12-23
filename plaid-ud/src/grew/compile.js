@@ -13,6 +13,11 @@
 //   sentence           -> a token ?S on the Sentences layer; every node is
 //                         `within ?S`, scoping the whole pattern to one sentence
 //
+// A match is one row of what the query finds: the sentence, the pattern's nodes
+// and its named edges. A `with` adds its clauses to the query under names of its
+// own, which are not found, and a query's rows are distinct, so a match the block
+// fits in several ways is still one. A `without` is a `not`.
+//
 // See docs/query.adoc for the QL clause set and its limits (or/seq expansion
 // <=128 branches; nesting <=64).
 
@@ -33,6 +38,7 @@ import {
 } from './regex.js';
 import { splitLabel, compactLabel, bareLabel } from './edgeLabel.js';
 import { serverRegex } from './userRegex.js';
+import { nodesOf, scopesOf } from './scopes.js';
 
 const COLUMN_FEATS = { upos: 'uposLayer', xpos: 'xposLayer', lemma: 'lemmaLayer' };
 
@@ -89,6 +95,14 @@ const widestExpansion = (clauses) => {
   return Math.max(count(clauses), widest);
 };
 
+// The edges a list of clauses names, each with the nodes at its ends.
+const namedEdges = (items) =>
+  new Map(
+    items
+      .filter((item) => item.kind === 'edge' && item.id)
+      .map(({ id, src, tgt }) => [id, { srcId: src.id ?? null, tgtId: tgt.id ?? null }]),
+  );
+
 class Compiler {
   constructor(layerInfo, opts) {
     this.li = layerInfo || {};
@@ -99,12 +113,11 @@ class Compiler {
     this.warnings = [];
     this.impossible = false;
     this.nFresh = 0;
-    this.nonInjective = new Set(); // node ids written `X$`
-    this.boundTop = new Set(); // node ids bound at top level
+    this.loose = new Set(); // pattern node ids written `X$`
+    this.boundTop = new Set(); // pattern node ids, each bound at top level
     this.topLemma = new Map(); // node id -> top-level lemma span var
     this.edgesById = new Map(); // named edge id -> {srcId, tgtId}
     this.edgeLayerVar = new Map(); // named edge id -> the layer variable it was bound with
-    this.topNodeIds = new Set(); // ids that appear in pattern/with
   }
 
   fresh(p = 'g') {
@@ -126,45 +139,30 @@ class Compiler {
 
   compile(ast) {
     this.lexicons = ast.lexicons || null;
-    this.nonInjective = new Set(ast.nonInjective || []);
+    const { pattern, withs, withouts, globals } = scopesOf(ast);
+    this.loose = pattern.loose;
     const SENT = this.layerId('sentenceTokenLayer', 'Sentences');
     this.where.push(['token', '?S', { layer: SENT }]);
 
-    // First pass: discover top-level nodes and named edges across pattern/with.
-    for (const block of ast.blocks) {
-      if (block.type === 'pattern' || block.type === 'with') {
-        for (const item of block.items) this.discover(item);
-      }
-    }
-    // Bind every top-level node token up front (so find vars are bound, and
-    // local scopes can reference them as outer variables).
-    for (const id of this.topNodeIds) {
-      this.bindTopNode(id);
-    }
+    // Bind every pattern node up front (so find vars are bound, and a filter
+    // block can reference them as outer variables).
+    for (const id of pattern.nodes) this.bindTopNode(id);
+    this.edgesById = namedEdges(pattern.items);
 
-    // Second pass: compile clauses block by block.
-    for (const block of ast.blocks) {
-      if (block.type === 'pattern' || block.type === 'with') {
-        for (const item of block.items) this.emitClause(item, this.topCtx());
-      } else if (block.type === 'without') {
-        const sub = [];
-        const ctx = this.notCtx(sub, 1);
-        for (const item of block.items) this.emitClause(item, ctx);
-        const locals = [...ctx.localBound];
-        locals.forEach((id, i) =>
-          this.emitDistinct(id, [...this.topNodeIds, ...locals.slice(0, i)], sub),
-        );
-        // A block that asks nothing always holds, so nothing is without it.
-        if (sub.length) this.where.push(['not', ...sub]);
-        else this.impossible = true;
-      } else if (block.type === 'global') {
-        for (const item of block.items) this.emitGlobal(item);
-      }
+    for (const item of pattern.items) this.emitClause(item, this.topCtx());
+    withs.forEach((block, i) => this.emitWith(block, i + 1));
+    for (const block of withouts) {
+      const sub = [];
+      this.emitFilter(block, this.notCtx(block, sub));
+      // A block that asks nothing always holds, so nothing is without it.
+      if (sub.length) this.where.push(['not', ...sub]);
+      else this.impossible = true;
     }
+    for (const item of globals) this.emitGlobal(item);
 
     // Injective matching: distinct named non-`$` nodes map to distinct tokens.
-    const ids = [...this.topNodeIds].sort();
-    ids.forEach((id, i) => this.emitDistinct(id, ids.slice(i + 1), this.where));
+    const ids = [...pattern.nodes].sort();
+    ids.forEach((id, i) => this.emitDistinct(id, ids.slice(i + 1), this.topCtx()));
 
     // Core's limits come in `opts.limits` (GET /info, `client.server.limits()`).
     // Without them the query is sent and core refuses it.
@@ -211,87 +209,101 @@ class Compiler {
       impossible: this.impossible,
       // What the pattern named, so a caller can offer "count by" over it
       // without parsing the query text again.
-      nodes: [...this.topNodeIds].sort(),
+      nodes: ids,
       edges: [...this.edgesById.keys()].sort(),
     };
   }
 
+  // A `with` joins its clauses to the query, whose rows are distinct. That is the
+  // fastest where edges tie its words to the pattern, and there are few ways to
+  // place them. Where a word is loose in the sentence, the ways of several blocks
+  // would multiply, so such a block is asked on its own: that it is not so that
+  // it does not hold.
+  emitWith(block, n) {
+    const ctx = this.withCtx(block, n);
+    const tied = this.tied(block.items);
+    if (tied || block.items.some((item) => this.refusedInNot(item))) {
+      this.emitFilter(block, { ...ctx, tied });
+      return;
+    }
+    const sub = [];
+    this.checkDepth(2);
+    this.emitFilter(block, { ...ctx, list: sub, inNot: true, depth: 2 });
+    this.where.push(['not', ['not', ...sub]]);
+  }
+
+  // Whether every word and edge of a block hangs on a word or edge of the
+  // pattern by edges.
+  tied(items) {
+    const reached = new Set(this.boundTop);
+    const edges = items.filter((item) => item.kind === 'edge' && !this.edgesById.has(item.id));
+    const hangs = ({ src, tgt }) => reached.has(src.id) || reached.has(tgt.id);
+    for (let before = -1; before !== reached.size; ) {
+      before = reached.size;
+      for (const { src, tgt } of edges.filter(hangs))
+        for (const { id } of [src, tgt]) if (id) reached.add(id);
+    }
+    return edges.every(hangs) && nodesOf(items).every((id) => reached.has(id));
+  }
+
+  // Whether a clause is a comparison that cannot stand in a `not`.
+  refusedInNot({ kind, op, left }) {
+    return kind === 'featcmp' && (op !== '=' || !COLUMN_FEATS[left.feat.toLowerCase()]);
+  }
+
+  // The clauses of a `with` or `without` block, with each node of its own another
+  // word than the pattern's and than the block's others.
+  emitFilter({ items }, ctx) {
+    for (const item of items) this.emitClause(item, ctx);
+    const own = [...ctx.localBound];
+    own.forEach((id, i) => this.emitDistinct(id, [...this.boundTop, ...own.slice(0, i)], ctx));
+  }
+
   // Whether two nodes are always two words.
-  toldApart(a, b) {
-    return a !== b && !this.nonInjective.has(a) && !this.nonInjective.has(b);
+  toldApart(a, b, ctx) {
+    return a !== b && !ctx.loose.has(a) && !ctx.loose.has(b);
   }
 
   // Node `id` is another word than each of `others`.
-  emitDistinct(id, others, list) {
+  emitDistinct(id, others, ctx) {
     for (const other of others) {
-      if (this.toldApart(id, other)) list.push(['!=', `?n_${id}`, `?n_${other}`]);
+      if (this.toldApart(id, other, ctx))
+        ctx.list.push(['!=', this.nodeVar(id, ctx), this.nodeVar(other, ctx)]);
     }
   }
 
-  topCtx() {
+  // The variable of a node or a named edge: the pattern's, or the block's own.
+  // A `with` stands in the query itself, so its own names carry its number.
+  nodeVar(id, ctx) {
+    return this.boundTop.has(id) ? `?n_${id}` : `?${ctx.prefix}n_${id}`;
+  }
+  edgeVar(id, ctx) {
+    return this.edgesById.has(id) ? `?e_${id}` : `?${ctx.prefix}e_${id}`;
+  }
+
+  newCtx(scope, list, loose) {
     return {
-      scope: 'top',
-      list: this.where,
+      scope,
+      list,
+      loose,
       inNot: false,
       depth: 0,
+      tied: false,
+      prefix: '',
+      edges: new Map(),
       localBound: new Set(),
       localLemma: new Map(),
     };
   }
-  notCtx(list, depth) {
-    return {
-      scope: 'local',
-      list,
-      inNot: true,
-      depth,
-      localBound: new Set(),
-      localLemma: new Map(),
-    };
+  topCtx() {
+    return this.newCtx('top', this.where, this.loose);
   }
-
-  // --- discovery pass ---
-
-  discover(item) {
-    const addNode = (id) => {
-      if (id) this.topNodeIds.add(id);
-    };
-    switch (item.kind) {
-      case 'node':
-        addNode(item.id);
-        break;
-      case 'nodefeat':
-        addNode(item.node);
-        break;
-      case 'featcmp':
-        addNode(item.left.node);
-        addNode(item.right.node);
-        break;
-      case 'order':
-        addNode(item.left);
-        addNode(item.right);
-        break;
-      case 'dist':
-        addNode(item.a);
-        addNode(item.b);
-        break;
-      case 'dominates':
-        if (!item.left.wild) addNode(item.left.id);
-        if (!item.right.wild) addNode(item.right.id);
-        break;
-      case 'edge':
-        addNode(item.src.id);
-        if (!item.tgt.wild) addNode(item.tgt.id);
-        if (item.id)
-          this.edgesById.set(item.id, {
-            srcId: item.src.id ?? null,
-            tgtId: item.tgt.wild ? null : item.tgt.id,
-          });
-        break;
-      case 'cross':
-        break; // operands are edge ids; endpoints discovered via their edges
-      default:
-        break;
-    }
+  withCtx({ items, loose }, n) {
+    const ctx = this.newCtx('with', this.where, loose);
+    return { ...ctx, prefix: `w${n}_`, edges: namedEdges(items) };
+  }
+  notCtx({ loose }, list) {
+    return { ...this.newCtx('not', list, loose), inNot: true, depth: 1 };
   }
 
   // The extra `where` clauses that bind one field of one pattern node (or one
@@ -323,7 +335,7 @@ class Compiler {
       return { variable, also: [layer], where: [['relation', `?e_${node}`, cm]] };
     }
 
-    if (!this.topNodeIds.has(node)) {
+    if (!this.boundTop.has(node)) {
       throw new GrewUnsupportedError(
         'count-by',
         t('The pattern has no node named {name}.', { name: node }),
@@ -344,7 +356,7 @@ class Compiler {
       );
     }
 
-    const ctx = { scope: 'top', list: this.where, localBound: new Set(), localLemma: new Map() };
+    const ctx = this.topCtx();
     if (COLUMN_FEATS[lower]) {
       const layer = this.layerId(COLUMN_FEATS[lower], lower);
       const span = this.fresh('grp');
@@ -373,7 +385,6 @@ class Compiler {
   }
 
   bindTopNode(id) {
-    if (this.boundTop.has(id)) return;
     this.boundTop.add(id);
     const MORPH = this.layerId('morphemeTokenLayer', 'word');
     this.where.push(['token', `?n_${id}`, { layer: MORPH }]);
@@ -386,20 +397,24 @@ class Compiler {
   // --- ensure a node token / lemma span is bound in a given scope ---
 
   nodeTok(id, ctx) {
-    if (this.boundTop.has(id)) return `?n_${id}`;
-    if (!ctx.localBound.has(id)) {
+    const v = this.nodeVar(id, ctx);
+    if (!this.boundTop.has(id) && !ctx.localBound.has(id)) {
       const MORPH = this.layerId('morphemeTokenLayer', 'word');
-      ctx.list.push(['token', `?n_${id}`, { layer: MORPH }]);
-      ctx.list.push(['within', `?n_${id}`, '?S']);
+      ctx.list.push(['token', v, { layer: MORPH }]);
+      // Where an edge leads to the word, that it is in the sentence is a check
+      // on it. Asked plainly, the server may start from it and pair all the
+      // words of a sentence: 30 s for two blocks of two edges, against 0.1 s.
+      const inside = ['within', v, '?S'];
+      ctx.list.push(ctx.tied ? ['not', ['not', inside]] : inside);
       ctx.localBound.add(id);
     }
-    return `?n_${id}`;
+    return v;
   }
 
   lemmaSpan(id, ctx) {
     const LEMMA = this.layerId('lemmaLayer', 'Lemma');
     if (this.topLemma.has(id)) return this.topLemma.get(id);
-    if (ctx.scope === 'top') {
+    if (!ctx.inNot && this.boundTop.has(id)) {
       const v = `?lem_${id}`;
       this.where.push(['span', v, { layer: LEMMA }]);
       this.where.push(['covers', v, this.nodeTok(id, ctx)]);
@@ -734,21 +749,22 @@ class Compiler {
         ),
       );
     }
-    const rv = item.id ? `?e_${item.id}` : this.fresh('r');
-    // A named edge is returnable only when bound at top level (a find variable
-    // can't live inside a `without`/`not`).
+    const rv = item.id ? this.edgeVar(item.id, ctx) : this.fresh('r');
+    // Only the pattern's named edges are part of a match.
     if (item.id && ctx.scope === 'top' && !this.find.includes(rv)) this.find.push(rv);
     const ends = {};
     if (item.src.id) ends.source = this.lemmaSpan(item.src.id, ctx);
     if (!item.tgt.wild) ends.target = this.lemmaSpan(item.tgt.id, ctx);
-    if (item.src.anchor) {
+    // `* -> *` names no word, so it is tied to the sentence here, unless it asks
+    // again of an edge the pattern has.
+    const again = ctx.scope !== 'top' && this.edgesById.has(item.id);
+    if (item.src.anchor || (!item.src.id && item.tgt.wild && !again))
       ends.target ??= this.anyLemmaSpan(ctx);
-      ends.source = ends.target;
-    }
+    if (item.src.anchor) ends.source = ends.target;
     const sides = this.edgeSides(item.label, ctx).map((cm) => ({ ...cm, ...ends }));
     this.emitRelation(item, rv, sides, ctx);
     // Nor is a root its own word's dependent, though it is stored as that loop.
-    if (item.src.id && !(ends.target && this.toldApart(item.src.id, item.tgt.id))) {
+    if (item.src.id && !(ends.target && this.toldApart(item.src.id, item.tgt.id, ctx))) {
       ctx.list.push(['!=', `${rv}.source`, `${rv}.target`]);
     }
   }
@@ -816,9 +832,29 @@ class Compiler {
       : { layer: this.layerId('relationLayer', 'Dependency') };
     const labels = (split.enhanced || split.basic)?.labels;
     if (labels) m.value = labels.length === 1 ? labels[0] : labels;
-    ctx.list.push(['related*', a, b, m]);
-    // The root's stored loop is no path from a word to itself.
-    if (!this.toldApart(item.left.id, item.right.id)) ctx.list.push(['!=', a, b]);
+    if (this.toldApart(item.left.id, item.right.id, ctx)) {
+      ctx.list.push(['related*', a, b, m]);
+      return;
+    }
+    // A root is stored as a loop, which is no path from a word to itself. One
+    // that is goes by another word, as it can in the enhanced graph.
+    const around = [];
+    const by = this.anyLemmaSpan({ ...ctx, list: around });
+    around.push(['relation', this.fresh('r'), { ...m, source: a, target: by }]);
+    around.push(['!=', a, by], ['related*', by, b, m]);
+    if (a === b) {
+      ctx.list.push(...around);
+      return;
+    }
+    this.checkDepth(ctx.depth + 1);
+    ctx.list.push([
+      'or',
+      [
+        ['related*', a, b, m],
+        ['!=', a, b],
+      ],
+      around,
+    ]);
   }
 
   emitOrder(item, ctx) {
@@ -948,8 +984,9 @@ class Compiler {
   }
 
   emitCross(item, ctx) {
-    const e1 = this.edgesById.get(item.left);
-    const e2 = this.edgesById.get(item.right);
+    const edge = (id) => this.edgesById.get(id) || ctx.edges.get(id);
+    const e1 = edge(item.left);
+    const e2 = edge(item.right);
     if (!e1 || !e2)
       throw new GrewUnsupportedError(
         'cross-unknown-edge',
@@ -1127,16 +1164,20 @@ class Compiler {
       this.where.push(['not', ['token', '?S', { metadata: { [key]: ANY_METADATA } }]]);
       return;
     }
-    const inner =
-      op === '<>'
-        ? { regex: notExactlyRegex(this.litValue(value)) }
-        : (this.valueConstraint(value, this.topCtx()) ?? ANY_METADATA);
+    // A comment with no value (`# checked`) is stored as true, which is no text,
+    // and a regex is matched against it as the text `1`. So `<>`, which holds of
+    // it whatever is named, asks for the key and then for none of the values.
+    if (op === '<>') {
+      const named = { literal: this.litValue(value) };
+      this.where.push(['token', '?S', { metadata: { [key]: ANY_METADATA } }]);
+      this.where.push(['not', ['token', '?S', { metadata: { [key]: named } }]]);
+      return;
+    }
+    const inner = this.valueConstraint(value) ?? ANY_METADATA;
     // A bare metadata value beginning with `?` reads as a variable, which the
     // engine refuses (400), so a value or a list of them goes as a literal.
     const spec = typeof inner === 'string' || Array.isArray(inner) ? { literal: inner } : inner;
     this.where.push(['token', '?S', { metadata: { [key]: spec } }]);
-    // A comment with no value (`# checked`) is stored as true, which is no text,
-    // and a regex is matched against it as the text `1`.
     if (value.type === 'regex')
       this.where.push(['not', ['token', '?S', { metadata: { [key]: true } }]]);
   }
