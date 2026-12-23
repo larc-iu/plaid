@@ -116,7 +116,7 @@ def _replacer(field: str, *args) -> Callable[[str], str]:
 def spec_of(op: Dict[str, Any]) -> Tuple[Dict[str, Any], Callable[[str], str]]:
     spec = rx(op['pattern'], regex=bool(op.get('regex')), whole=bool(op.get('whole')),
               case_sensitive=bool(op.get('case_sensitive')))
-    rep = _replacer(op['field'], op['pattern'], op.get('replacement') or '', bool(op.get('regex')),
+    rep = _replacer(op.get('field'), op['pattern'], op.get('replacement') or '', bool(op.get('regex')),
                     bool(op.get('whole')), bool(op.get('case_sensitive')))
     return spec, rep
 
