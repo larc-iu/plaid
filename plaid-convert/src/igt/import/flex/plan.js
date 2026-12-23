@@ -36,7 +36,7 @@ import {
 } from './config.js';
 import { planFlexLexicon, seededVocabConfig } from './lexiconPlan.js';
 import { readAffixMarkers } from '../../domain/affixMarkers.js';
-import { pickEn } from './fwdataParser.js';
+import { pickEn, posName } from './fwdataParser.js';
 import { FormatError, message } from '../../../messages.js';
 
 /** The audit label and reference a FLEx import of `format` is filed under. */
@@ -333,7 +333,7 @@ function planFlexDocument(doc, ctx) {
     value == null ? [] : [{ layerId: fieldLayers.get(f), value, metadata: unapprovedStamp(word) }];
   const spansOf = (prefix, unit, word) => [
     ...fieldsBy(`${prefix}Gloss`).flatMap((f) => span(f, unit.gloss?.[f.ws], word)),
-    ...fieldsBy(`${prefix}Pos`).flatMap((f) => span(f, unit.pos?.[f.ws], word)),
+    ...fieldsBy(`${prefix}Pos`).flatMap((f) => span(f, posName(unit.pos, f.ws), word)),
   ];
   const byLayer = new Map();
   const add = (owner, tokenId, spans) => {

@@ -7,7 +7,7 @@
 import { stampInferred } from '../../../client/provenance.js';
 import { SENTENCE_ROLES } from '../../domain/igtConfig.js';
 import { withLangSuffix } from '../../domain/fieldNames.js';
-import { pickEn } from './fwdataParser.js';
+import { pickEn, posName } from './fwdataParser.js';
 
 // Everything a word carries comes out of ONE WfiAnalysis: its gloss, its
 // category, and the morph bundles the segmentation is built from. FLEx records
@@ -143,11 +143,15 @@ export function deriveImportConfig(ir, build, opts = {}) {
     ir.posWs ??
     (analysisWss.includes('en') && (!wsAllowed || wsAllowed.has('en')) ? 'en' : primaryAnalysisWs);
   addField('wordGloss', 'Word', 'Gloss', ir.wsUsage.wordGloss);
-  if (build.documents.some((d) => d.words.some((w) => w.pos?.[posWs]))) {
+  if (build.documents.some((d) => d.words.some((w) => posName(w.pos, posWs)))) {
     perWs.push({ kind: 'wordPos', scope: 'Word', ws: posWs, name: 'POS' });
   }
   addField('morphGloss', 'Morpheme', 'Gloss', ir.wsUsage.morphGloss);
-  if (build.documents.some((d) => d.words.some((w) => w.morphemes?.some((m) => m.pos?.[posWs])))) {
+  if (
+    build.documents.some((d) =>
+      d.words.some((w) => w.morphemes?.some((m) => posName(m.pos, posWs))),
+    )
+  ) {
     perWs.push({ kind: 'morphPos', scope: 'Morpheme', ws: posWs, name: 'POS' });
   }
   addField('freeTranslation', 'Sentence', 'Translation', ir.wsUsage.freeTranslation);

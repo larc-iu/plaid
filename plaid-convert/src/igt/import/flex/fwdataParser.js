@@ -285,6 +285,12 @@ function streamCollect(xml) {
 export const pickEn = (m) => (m == null ? null : (m.en ?? Object.values(m)[0] ?? null));
 
 /**
+ * A category's name in the writing system the import reads them in, else its
+ * first name: one name a category, and none is lost for lacking that one.
+ */
+export const posName = (pos, posWs) => pos?.[posWs] ?? Object.values(pos ?? {})[0] ?? null;
+
+/**
  * Parse a .fwdata XML string into the neutral FLEx IR.
  *
  * Returns {

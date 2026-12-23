@@ -276,3 +276,34 @@ describe('the translation of a lexicon example', () => {
     expect(translations({ analysisWss: ['pt'] })).toEqual(['uma casa', undefined]);
   });
 });
+
+describe('a category with no name in the language read', () => {
+  it('keeps the name it has, on words, morphemes and entries', () => {
+    const { items, values } = planned(
+      backup({
+        analysis: 'es en',
+        words: [
+          { form: 'kai', category: `<Category>${ref('n')}</Category>` },
+          {
+            form: 'mo',
+            category: `<Category>${ref('v')}</Category>`,
+            bundles: [`<Sense>${ref('m1')}</Sense>`],
+          },
+        ],
+        rts: [
+          rt('PartOfSpeech', 'n', `<Abbreviation>${uni({ es: 'sust', en: 'n' })}</Abbreviation>`),
+          rt('PartOfSpeech', 'v', `<Abbreviation>${uni({ es: 'verbo' })}</Abbreviation>`),
+          rt('MoStemMsa', 'msa', `<PartOfSpeech>${ref('v')}</PartOfSpeech>`),
+          entry(
+            'mo',
+            { qaa: 'mo' },
+            { m1: `<MorphoSyntaxAnalysis>${ref('msa')}</MorphoSyntaxAnalysis>` },
+          ),
+        ],
+      }),
+    );
+    expect(values('Word', 'POS')).toEqual(['n', 'verbo']);
+    expect(values('Morpheme', 'POS')).toEqual(['verbo']);
+    expect(items[0].metadata.pos).toBe('verbo');
+  });
+});

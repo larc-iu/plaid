@@ -24,7 +24,7 @@ import { statusFieldSeed } from '../../domain/vocabDictionary.js';
 import { readVocabFields } from '../../domain/igtConfig.js';
 import { itemsBySourceKey } from '../lexicon.js';
 import { entryKey } from './config.js';
-import { pickEn } from './fwdataParser.js';
+import { pickEn, posName } from './fwdataParser.js';
 
 /**
  * The config a vocabulary setup makes starts with (executeSetup.js, step 8):
@@ -235,7 +235,7 @@ export function planFlexLexicon(
         ...senseText('definition', sense.definition),
         // One category, named in each analysis writing system: the entry
         // takes it in the one the import reads, as the words do.
-        ...(sense.pos?.[posWs] != null && { pos: sense.pos[posWs] }),
+        ...(sense.pos && { pos: posName(sense.pos, posWs) }),
         ...(examples.length ? { examples } : {}),
         ...entryMeta(sense),
       };
