@@ -68,6 +68,7 @@ const SAMPLES = {
   numberedMarks: '1. **one** and *two*\n2. [x](https://a.org)\n   - `inner` ~~b~~\n     1. deep',
   numberedTen: '9. a\n10. b\n    - c\n11. d',
   numberedParagraphs: '1. one\n\n   more\n2. two',
+  cellsLikeLists: '| 1.  | -   |\n| --- | --- |\n| + a | #   |',
   tablePipe: [
     '| Form \\| gloss | Note   |',
     '| ------------- | ------ |',
@@ -198,6 +199,43 @@ describe('what is typed in the editor', () => {
       });
     }
     expect(written(paragraph(text('kitab-'), text('ta', 'bold')))).toBe('kitab-**ta**');
+  });
+});
+
+describe('a line that begins like a list, a heading or a rule', () => {
+  const lines = (...typed) =>
+    paragraph(
+      ...typed.flatMap((line, i) => (i ? [{ type: 'hardBreak' }, text(line)] : [text(line)])),
+    );
+
+  it.each([
+    ['1) mark the root'],
+    ['1998. The year'],
+    ['+ a'],
+    ['- a'],
+    ['# 3 is wrong'],
+    ['-'],
+    ['    four spaces'],
+    ['\ta tab'],
+    ['ka', '---', 'x'],
+    ['ka', '==='],
+    ['a', '- b'],
+    ['a', '1. b', '## c'],
+    ['a | b', '--- | ---'],
+    ['| a |', '|---|'],
+    ['> a', '```', 'b'],
+  ])('%j stays a paragraph', (...typed) => {
+    for (const markdown of [
+      written(lines(...typed)),
+      written({ type: 'bulletList', content: [{ type: 'listItem', content: [lines(...typed)] }] }),
+    ]) {
+      const box = document.createElement('div');
+      box.innerHTML = markdownToSafeHtml(markdown);
+      expect(box.querySelector('ol, ul ul, h1, h2, h3, hr, table, pre, blockquote')).toBe(null);
+      const words = (s) => s.replace(/\s/g, '');
+      expect(words(box.textContent)).toBe(words(typed.join('')));
+      expect(roundTrip(markdown).trim()).toBe(markdown);
+    }
   });
 });
 

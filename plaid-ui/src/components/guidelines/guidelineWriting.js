@@ -77,6 +77,18 @@ const withAddresses = (content) =>
     return out;
   });
 
+/**
+ * A paragraph as written, with what would make a line of it a list item, a
+ * heading, a rule, a table or a block of code said to be text.
+ */
+export const plainLines = (markdown) =>
+  markdown
+    // Four spaces make code. No-break ones do not, and stand as wide.
+    .replace(/^(?: {4,}| {0,3}\t)\s*/, (space) => '\u00a0'.repeat(space.length))
+    .replace(/^([ \t]*)([-+]|#{1,6})(?=[ \t]|$)/gm, '$1\\$2')
+    .replace(/^([ \t]*\d{1,9})([.)])(?=[ \t]|$)/gm, '$1\\$2')
+    .replace(/^([ \t]*)(?=[-=:|][-=:| \t]*$)/gm, '$1\\');
+
 /** The document as `serializeMarkdown` hands it to Tiptap's writer. */
 export const asWritten = (node) => {
   if (!node.content || node.type === 'codeBlock') return node;

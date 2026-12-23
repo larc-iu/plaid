@@ -1,7 +1,7 @@
 import { StarterKit } from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
 import { Markdown, MarkdownManager } from '@tiptap/markdown';
-import { asWritten } from './guidelineWriting.js';
+import { asWritten, plainLines } from './guidelineWriting.js';
 
 // The dialect a guideline is written in, in one place.
 //
@@ -69,6 +69,13 @@ const OWN = {
   bold: taggedMark('**', 'strong'),
   italic: taggedMark('*', 'em'),
   strike: taggedMark('~~', 'del'),
+  paragraph: {
+    // A cell of a table is one line that starts nothing.
+    renderMarkdown(node, h, ctx) {
+      const markdown = this.parent(node, h, ctx);
+      return ctx?.parentType === 'table' ? markdown : plainLines(markdown);
+    },
+  },
   bulletList: {
     parseMarkdown(token, h) {
       return this.parent({ ...token, items: token.items?.map(itemWithBox) }, h);
