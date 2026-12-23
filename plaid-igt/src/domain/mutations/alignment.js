@@ -485,16 +485,34 @@ const rowPatch = (mine, was, stamp) => {
 
 // The text delete that takes `segment`'s text with it: the surrounding
 // whitespace is swallowed, keeping ONE separator when text survives on both
-// sides so the neighbours do not run together. No op for a segment with none.
+// sides so the neighbours do not run together. It is a line break when there
+// is one on either side, else the first whitespace there is, and none where
+// there is none (a script written without spaces). `ops` in the order they are
+// made, and `range`, the stretch of `body` they delete, or null. No op for a
+// segment with no text.
+//
+// The separator is always kept at the end of the text before, where the
+// sentence that text is in holds it. A line break from further on takes the
+// place of the space there.
 const planDeleteText = (body, segment) => {
-  let beforeText = cpSlice(body, 0, segment.begin);
-  let afterText = cpSlice(body, segment.end);
-  beforeText = beforeText.replace(/\s+$/, '');
-  afterText = afterText.replace(/^\s+/, '');
-  const keepSeparator = beforeText && afterText ? 1 : 0;
-  const index = cpLength(beforeText) + keepSeparator;
-  const numDeleted = cpLength(body) - cpLength(afterText) - index;
-  return numDeleted > 0 ? [{ type: 'delete', index, value: numDeleted }] : [];
+  if (segment.begin >= segment.end) return { ops: [], range: null };
+  const beforeText = cpSlice(body, 0, segment.begin);
+  const afterText = cpSlice(body, segment.end);
+  const spaceBefore = beforeText.slice(beforeText.trimEnd().length);
+  const spaceAfter = afterText.slice(0, afterText.length - afterText.trimStart().length);
+  const start = segment.begin - cpLength(spaceBefore);
+  const end = segment.end + cpLength(spaceAfter);
+  const both = start > 0 && end < cpLength(body);
+  const spaces = both ? spaceBefore + spaceAfter : '';
+  const separator = spaces.includes('\n') ? '\n' : spaces.slice(0, 1);
+  const kept = both && spaceBefore ? 1 : 0;
+  const index = start + kept;
+  const ops = [{ type: 'delete', index, value: end - index }];
+  if (separator && !(kept && spaceBefore[0] === separator)) {
+    ops.push({ type: 'insert', index: start, value: separator });
+    if (kept) ops.push({ type: 'delete', index: start + 1, value: 1 });
+  }
+  return { ops, range: [index, end] };
 };
 
 // The ids of the segments `info` holds, settled.
@@ -953,7 +971,8 @@ export const alignmentMutations = {
     const segment = (info.alignmentTokenLayer?.tokens || []).find((tok) => tok.id === alignmentId);
     if (!segment) return { annotations: 0, links: 0, shortened: { annotations: 0, links: 0 } };
     const body = bodyOf(info);
-    const ranges = planDeleteText(body, segment).map((op) => [op.index, op.index + op.value]);
+    const { range } = planDeleteText(body, segment);
+    const ranges = range ? [range] : [];
     const loss = countTextDeleteLoss(info.primaryTextLayer?.tokenLayers || [], ranges, {
       except: [segment.id],
       vocabLinks: Object.values(this.vocabularies || {}).flatMap((v) => v?.vocabLinks || []),
@@ -1036,7 +1055,7 @@ export const alignmentMutations = {
       return this._queueWrite(label, () => this._client.tokens.delete(settledId(alignmentId)));
     }
 
-    const textOps = planDeleteText(this.body, existingAlignment);
+    const { ops: textOps } = planDeleteText(this.body, existingAlignment);
     // What the delete takes, for the entity rule when it is refused.
     const over = cpSlice(this.body, existingAlignment.begin, existingAlignment.end);
     // What it deletes besides, as the person was asked about it.
@@ -1084,7 +1103,7 @@ export const alignmentMutations = {
           if (!lossWithin(this.segmentDeleteLoss(segment.id, fresh), seenLoss)) {
             return { conflict: { stored: over, mine: '' } };
           }
-          const ops = planDeleteText(bodyOf(fresh), segment);
+          const { ops } = planDeleteText(bodyOf(fresh), segment);
           return {
             send: (base) => send(segment.id, ops, base),
             show: () => this._showRead(updated, show(segment.id, ops)),
