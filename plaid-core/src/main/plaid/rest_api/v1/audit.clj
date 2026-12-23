@@ -217,21 +217,44 @@
        "that show no change are left out, so a reader can stop at the first page of an entry too large to show. "
        "A document or vocabulary named that the caller may not read counts nothing, as one that does not exist."))
 
+(defn- entry-gates
+  "What `request`'s caller may read and undo of an entry, row by row."
+  [{db :db :as request}]
+  (let [user-id (pra/->user-id request)
+        record (:user/record request)
+        scoped? (some? (:auth/token-scope request))
+        maintains? (memoize (fn [pid] (boolean (pra/privileged? request :project/maintainers (constantly pid)))))
+        readable-project? (pra/project-readable-fn request)
+        in-live? (fn [ok? doc-id] (boolean (when-let [p (changes/document-project db doc-id)]
+                                             (and (hread/project-live? db p) (ok? p)))))]
+    {:maintains? maintains?
+     :readable-project? readable-project?
+     :may-document? (memoize #(in-live? maintains? %))
+     ;; As the entry restore route: a delegated token puts back no entry.
+     :may-vocab? (memoize (fn [vocab-id]
+                            (boolean (and (not scoped?) vocab-id
+                                          (pra/vocab-maintainer? db vocab-id user-id record)))))
+     :readable-document? (memoize #(in-live? readable-project? %))
+     :readable-vocab? (memoize (fn [vocab-id] (boolean (and vocab-id (pra/vocab-reader? db vocab-id user-id record)))))}))
+
+(defn- entry-readable?
+  "Whether the caller of `gates` (`entry-gates`) reads the entry whose
+  operations are `ops`: through a project its operations name, else (one names
+  a project that is gone, or none) through its rows' documents or
+  vocabularies. The changes read and both undo routes ask it before anything
+  else, so a caller who cannot read an entry learns nothing of it (REV-UN4-2,
+  REV-JU-1)."
+  [db {:keys [readable-project? readable-document? readable-vocab?]} ops]
+  (or (some readable-project? (distinct (keep :project_id ops)))
+      (let [{:keys [documents vocabs]} (changes/unit-scopes db ops)]
+        (or (some readable-document? documents) (some readable-vocab? vocabs)))))
+
 (defn- entry-changes
   [{db :db {{:keys [entry-id]} :path query :query} :parameters :as request}]
   (let [user-id (pra/->user-id request)
         record (:user/record request)
-        readable-project? (pra/project-readable-fn request)
-        readable-document? (memoize (fn [doc-id]
-                                      (boolean (when-let [p (changes/document-project db doc-id)]
-                                                 (and (hread/project-live? db p) (readable-project? p))))))
-        readable-vocab? (memoize (fn [vocab-id] (pra/vocab-reader? db vocab-id user-id record)))
-        ops (changes/unit-ops db entry-id)
-        seen? (fn []
-                (or (some readable-project? (distinct (keep :project_id ops)))
-                    (let [{:keys [documents vocabs]} (changes/unit-scopes db ops)]
-                      (or (some readable-document? documents)
-                          (some readable-vocab? vocabs)))))]
+        {:keys [readable-document? readable-vocab?] :as gates} (entry-gates request)
+        ops (changes/unit-ops db entry-id)]
     (cond
       (and (empty? ops) (user/admin? record))
       {:status 404 :body {:error "Entry not found"}}
@@ -242,7 +265,7 @@
 
       ;; An admin reads every row, so an entry with no document or vocabulary
       ;; row (an account's change) has none to show, which is no refusal (ACL6-6).
-      (and (not (user/admin? record)) (not (seen?)))
+      (and (not (user/admin? record)) (not (entry-readable? db gates ops)))
       {:status 403 :body {:error (str "User " user-id " lacks sufficient privileges to read this entry")}}
 
       :else
@@ -321,25 +344,6 @@
        (format "%,d" undo/max-rows) " rows is refused 413. The versions of the documents written are returned in "
        "X-Document-Versions."))
 
-(defn- undo-gates
-  "The predicates an undo is held to row by row, for `request`'s caller."
-  [{db :db :as request}]
-  (let [user-id (pra/->user-id request)
-        record (:user/record request)
-        scoped? (some? (:auth/token-scope request))
-        maintains? (memoize (fn [pid] (boolean (pra/privileged? request :project/maintainers (constantly pid)))))
-        readable-project? (pra/project-readable-fn request)
-        in-live? (fn [ok? doc-id] (boolean (when-let [p (changes/document-project db doc-id)]
-                                             (and (hread/project-live? db p) (ok? p)))))]
-    {:maintains? maintains?
-     :may-document? (memoize #(in-live? maintains? %))
-     ;; As the entry restore route: a delegated token puts back no entry.
-     :may-vocab? (memoize (fn [vocab-id]
-                            (boolean (and (not scoped?) vocab-id
-                                          (pra/vocab-maintainer? db vocab-id user-id record)))))
-     :readable-document? (memoize #(in-live? readable-project? %))
-     :readable-vocab? (memoize (fn [vocab-id] (boolean (and vocab-id (pra/vocab-reader? db vocab-id user-id record)))))}))
-
 (defn- undo-refusal [request]
   {:status 403 :body {:error (str "User " (pra/->user-id request) " lacks sufficient privileges to undo this entry")}})
 
@@ -356,7 +360,7 @@
   operations are `ops`, and answer it: 403 when the caller maintains none of
   its rows, the summary otherwise."
   [{db :db :as request} ids ops opts]
-  (let [{:keys [maintains?] :as gates} (undo-gates request)
+  (let [{:keys [maintains?] :as gates} (entry-gates request)
         {:keys [summary documents error code reason]}
         (undo/undo db ids (merge (select-keys gates [:may-document? :may-vocab? :readable-document? :readable-vocab?])
                                  {:user (pra/->user-id request)}
@@ -388,24 +392,12 @@
       {:status 404 :body {:error "Entry not found"}})
     (assoc-in (undo-refusal request) [:body :unresolved] true)))
 
-(defn- entry-readable?
-  "Whether the caller reads the entry whose operations are `ops`: through a
-  project its operations name, else (one names a project that is gone, or none)
-  through its rows' documents or vocabularies, as the changes read lets it
-  be seen. Both undo routes ask it before anything else, so a caller who
-  cannot read an entry learns nothing of it (REV-UN4-2, REV-JU-1)."
-  [{db :db :as request} ops]
-  (or (some (pra/project-readable-fn request) (distinct (keep :project_id ops)))
-      (let [{:keys [readable-document? readable-vocab?]} (undo-gates request)
-            {:keys [documents vocabs]} (changes/unit-scopes db ops)]
-        (or (some readable-document? documents) (some readable-vocab? vocabs)))))
-
 (defn- entry-undo
   [{db :db {{:keys [entry-id]} :path query :query} :parameters :as request}]
   (let [ops (changes/unit-ops db entry-id)]
     (cond
       (empty? ops) (unknown-entry request [entry-id])
-      (not (entry-readable? request ops)) (undo-refusal request)
+      (not (entry-readable? db (entry-gates request) ops)) (undo-refusal request)
       :else (undo-answer request entry-id ops {:dry-run? (boolean (:dry-run query))
                                                :document-id (:document-id query)
                                                :vocab-id (:vocab-layer-id query)}))))
@@ -425,7 +417,8 @@
       (some (comp empty? val) ops-of)
       (unknown-entry request (keep (fn [[i ops]] (when (empty? ops) i)) ops-of))
 
-      (some (fn [[_ ops]] (not (entry-readable? request ops))) ops-of)
+      (let [gates (entry-gates request)]
+        (some (fn [[_ ops]] (not (entry-readable? db gates ops))) ops-of))
       (undo-refusal request)
 
       (< 1 (count projects))
