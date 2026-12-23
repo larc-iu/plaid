@@ -16,6 +16,7 @@ import {
 import { DocumentModel } from '../../../plaid-ui/src/domain/DocumentModel.js';
 import { pendingId, settledId } from '../../../plaid-ui/src/domain/pendingIds.js';
 import { isUnknownOutcome } from '../../../plaid-ui/src/lib/errors.js';
+import { countOf } from '../../../plaid-ui/src/lib/plural.js';
 import { applyTokenDelete } from '../../../plaid-ui/src/domain/annotationLoss.js';
 import { readProjectVocabularies } from '../../../plaid-ui/src/domain/interlinear.js';
 import { buildLexicon, vocabLinksByToken } from './vocabLexicon.js';
@@ -3201,7 +3202,7 @@ export class UmrDocument extends DocumentModel {
         this._settle(ids);
       },
       // i18n-ignore: an audit label
-      `Apply text to sentence ${sentence?.number ?? sentenceIndex} (${plan.changes.toLocaleString()} ${plan.changes === 1 ? 'change' : 'changes'})`,
+      `Apply text to sentence ${sentence?.number ?? sentenceIndex} (${countOf(plan.changes, 'change')})`,
       {
         // The text is the whole sentence: sent again on a later version, it
         // goes only while nobody else changed the sentence's graph (a node

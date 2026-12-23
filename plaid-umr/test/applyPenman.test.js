@@ -630,3 +630,22 @@ test('a relation a file brought twice stays as it is, and one of the two can be 
   assert.equal(stored(), 2);
   assert.equal(doc.penmanOf(1), once);
 });
+
+// x-i18n-rtl-r3#2: the count in the history label was written in the number
+// format of the browser that wrote it ("1.204 changes").
+test('the history label counts in one format, whatever the browser', async () => {
+  const { doc, calls } = load();
+  const attrs = Array.from({ length: 1100 }, (_, i) => `:op${i + 1} (s1t${i + 2} / thing)`);
+  const text = `(s1l / leave-02 ${attrs.join(' ')})`;
+  const own = Number.prototype.toLocaleString;
+  Number.prototype.toLocaleString = function (locale, ...rest) {
+    return own.call(this, locale ?? 'de-DE', ...rest);
+  };
+  try {
+    assert.ok(await doc.applyPenman(1, text));
+  } finally {
+    Number.prototype.toLocaleString = own;
+  }
+  const label = calls.find((c) => c.name === 'operation').args[0];
+  assert.match(label, /^Apply text to sentence 1 \(2,204 changes\)$/);
+});
