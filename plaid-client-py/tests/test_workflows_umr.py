@@ -867,3 +867,15 @@ def test_a_files_own_text_gives_way_to_the_words_once_one_is_edited():
     assert _read(raw).sentences[0].text == 'The dog barked.'
     raw['text_layers'][0]['text']['body'] = BODY.replace('dog', 'cat')
     assert _read(raw).sentences[0].text == 'The cat barked .'
+
+
+def test_a_file_numbered_from_0_keeps_its_first_number():
+    """umr-app-r3#4: a stored number 0 read as none, and the sentence went by
+    one past the file's last."""
+    raw = _document()
+    node_layer = next(l for l in raw['text_layers'][0]['token_layers'] if l['id'] == 'node')
+    record = next(t for t in node_layer['tokens'] if t['id'] == 'r1')
+    record['metadata']['umr'].update(snt=0, numbering='file')
+    node_layer['tokens'].append({'id': 'r2', 'begin': 17, 'end': 31,
+                                 'metadata': {'umr': {'snt': 1, 'numbering': 'file'}}})
+    assert [s.number for s in _read(raw).sentences] == [0, 1]

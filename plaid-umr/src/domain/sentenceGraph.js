@@ -137,7 +137,7 @@ function recordFields(holder) {
     // mapping resolves them and the layers into (`ilg`).
     storedIlg: meta.ilg || [],
     meta: meta.meta || [],
-    snt: meta.snt || null,
+    snt: meta.snt ?? null,
     // Written by an import whose file numbers its sentences otherwise than
     // 1, 2, 3 (`fileNumbersItsSentences`), on every record it makes.
     fileNumbered: meta.numbering === 'file',

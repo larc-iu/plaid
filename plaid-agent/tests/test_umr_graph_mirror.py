@@ -84,7 +84,7 @@ def test_the_mirror_read_the_names_both_readers_must_agree_on(variants):
     relation naming a deleted node is gone, and the one naming a renumbered
     node names the node that now has the name (REV-FIX7 L1, L2)."""
     names = {v['name']: v for v in variants if v['name'].startswith('names: ')}
-    assert len(names) == 4
+    assert len(names) == 5
 
     def read(name):
         return read_document(names[name]['raw'], resolve_layers(names[name]['raw']))

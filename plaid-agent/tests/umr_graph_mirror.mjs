@@ -9,11 +9,12 @@
 // sentence falls into parts) and the file's root marks (so the roots are
 // derived), which is how a graph looks while someone is building it.
 //
-// And four small documents of what the readers must agree on (`NAMES`): two
+// And five small documents of what the readers must agree on (`NAMES`): two
 // nodes of one sentence storing one name, names that differ only in case, and
 // the held relations of a graph kept as text after the open's repair dropped
 // one naming a deleted node and renumbered another node to its name. A
-// fourth has the file's own text of its sentences, one of them edited since.
+// fourth has the file's own text of its sentences, one of them edited since, and a fifth is
+// numbered from snt0.
 //
 // argv[2] is a JSON array of .umr paths. Writes one object per variant to
 // stdout: `{name, raw, sentences: [{roots, penman, order}]}`.
@@ -136,6 +137,8 @@ const NAMES = [
       text.body = text.body.replace('Can', 'Cem');
     },
   ],
+  // A file numbered from snt0.
+  ['numbered from 0', [person(0, 'Ali', 's0p'), person(1, 'Can', 's1p')], () => {}],
 ];
 
 const sentencesOf = (doc) =>

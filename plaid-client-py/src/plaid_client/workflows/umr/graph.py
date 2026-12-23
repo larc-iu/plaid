@@ -543,7 +543,7 @@ def _record_fields(holder: Optional[dict], begin: int, end: int, body: str) -> d
         record_token=holder['id'] if holder else None,
         text=meta.get('text') or body[begin:end].rstrip('\n'),
         text_words=meta.get('textWords'),
-        snt=meta.get('snt') or None, file_numbered=meta.get('numbering') == 'file',
+        snt=meta.get('snt'), file_numbered=meta.get('numbering') == 'file',
         stored_ilg=list(meta.get('ilg') or []),
         meta=list(meta.get('meta') or []), raw_graph=meta.get('rawGraph'),
         raw_alignment=meta.get('rawAlignment'),
