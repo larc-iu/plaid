@@ -167,8 +167,8 @@ class ParsedWord:
 
 
 def parse_interleaved(text: str) -> List[ParsedWord]:
-    """One output line -> its words."""
-    return [ParsedWord(w) for w in (text or '').split()]
+    """One output line -> its words, composed (NFC) as the app stores text."""
+    return [ParsedWord(w) for w in unicodedata.normalize('NFC', text or '').split()]
 
 
 def _norm(s):

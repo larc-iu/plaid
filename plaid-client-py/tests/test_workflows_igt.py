@@ -824,3 +824,9 @@ def test_a_morpheme_with_no_form_leaves_the_word_as_one():
     for line in ('house(ev)-PL()', 'house()-PL(ler)'):
         a = analysis_for('evler', ParsedWord(line))
         assert (a['segments'], a['glosses'], a['degraded']) == (['evler'], ['house-PL'], True)
+
+
+def test_a_reply_in_decomposed_characters_is_read_composed():
+    # x-unicode-offsets-r3#2
+    a = _analysis_of('caf\u00e9', 'cafe\u0301(cafe\u0301)')
+    assert (a['segments'], a['glosses']) == (['caf\u00e9'], ['caf\u00e9'])
