@@ -41,15 +41,21 @@ const PANELS = {
 
 const OP_IDS = OPERATIONS.map((o) => o.id);
 
+// An open activity on a client of its own. A run sends each document at the
+// version its preview read (strict mode) and files its writes under one
+// operation, and goes on when the person opens another activity, so neither
+// may be read by a write or a run of any other.
+const OpenPanel = ({ Panel, client: session, ...props }) => {
+  const client = useClientApart(session);
+  return <Panel {...props} client={client} />;
+};
+
 // Same layout as the Settings tab: the activities as a vertical tab list on
 // the left, the chosen activity (with its own title and explainer) on the
 // right. The activity rides in `?op=` next to `?tab=bulk`, so a reload or a
 // shared link lands on the same one.
-export const ProjectBulkEdit = ({ project, projectId, client: session }) => {
+export const ProjectBulkEdit = ({ project, projectId, client }) => {
   const layerInfo = useMemo(() => getIgtLayerInfo(project), [project]);
-  // Bulk Edit's own client: a run sends each document at the version its
-  // preview read (strict mode), which no other write of the tab may carry.
-  const client = useClientApart(session);
   const [op, setOp, opHref] = useTabParam(OP_IDS, 'respell', { param: 'op' });
 
   if (!layerInfo.primaryTokenLayer) {
@@ -85,18 +91,15 @@ export const ProjectBulkEdit = ({ project, projectId, client: session }) => {
       </TabsList>
 
       <div className="min-w-0 flex-1">
-        {OPERATIONS.map((o) => {
-          const Panel = PANELS[o.id];
-          return (
-            <TabsContent key={o.id} value={o.id} className="mt-0">
-              <div className="mb-4">
-                <h2 className={TYPE.card}>{t(o.label)}</h2>
-                <p className="text-sm text-muted-foreground">{t(o.blurb)}</p>
-              </div>
-              {op === o.id && <Panel {...panelProps} />}
-            </TabsContent>
-          );
-        })}
+        {OPERATIONS.map((o) => (
+          <TabsContent key={o.id} value={o.id} className="mt-0">
+            <div className="mb-4">
+              <h2 className={TYPE.card}>{t(o.label)}</h2>
+              <p className="text-sm text-muted-foreground">{t(o.blurb)}</p>
+            </div>
+            {op === o.id && <OpenPanel Panel={PANELS[o.id]} {...panelProps} />}
+          </TabsContent>
+        ))}
       </div>
     </Tabs>
   );
