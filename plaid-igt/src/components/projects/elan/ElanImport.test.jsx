@@ -26,7 +26,10 @@ const services = vi.hoisted(() => ({ list: [] }));
 const auth = vi.hoisted(() => ({
   client: {
     server: { limits: async () => null },
-    projects: { get: async () => ({ id: 'p1', name: 'Corpus' }) },
+    projects: {
+      get: async () => ({ id: 'p1', name: 'Corpus' }),
+      listDocuments: async () => [],
+    },
     messages: {
       discoverServices: async () => services.list,
       requestService: (projectId, serviceId, data, timeout, onProgress, signal) => {

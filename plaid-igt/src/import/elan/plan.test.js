@@ -253,10 +253,17 @@ describe('planElanAddition', () => {
     expect(words.spanLayers.map((l) => l.id)).toEqual(['sl-POS']);
   });
 
-  it('leaves out the files a failed run finished', () => {
-    const plan = planElanAddition(BUILD, { project: PROJECT }, { done: ['a.eaf'] });
+  it('leaves out the files a failed run finished, and adds their recordings', () => {
+    const done = [{ source: 'a.eaf', id: 'd-a' }];
+    const plan = planElanAddition(BUILD, { project: PROJECT }, { done });
     expect(plan.documents).toEqual([]);
+    expect(plan.media).toEqual([]);
     expect(plan.results.done).toBe(1);
+    const file = { name: 'a.wav' };
+    const documents = BUILD.documents.map((d) => ({ ...d, mediaFile: file }));
+    const again = planElanAddition({ ...BUILD, documents }, { project: PROJECT }, { done });
+    expect(again.documents).toEqual([]);
+    expect(again.media).toMatchObject([{ documentId: 'd-a', file, existing: true }]);
   });
 
   it('says the build’s losses one line for each kind, as Review did, for the documents it writes', () => {
@@ -276,7 +283,11 @@ describe('planElanAddition', () => {
       ],
     };
     // c.eaf was written by a failed run before: its line goes.
-    const plan = planElanAddition(build, { project: PROJECT }, { done: ['c.eaf'] });
+    const plan = planElanAddition(
+      build,
+      { project: PROJECT },
+      { done: [{ source: 'c.eaf', id: 'd-c' }] },
+    );
     expect(plan.warnings.filter((w) => w.text !== 'a batch warning')).toEqual([
       { text: lost, document: null, documents: ['A', 'B'] },
       { text: only, document: 'B', documents: ['B'] },
@@ -366,12 +377,12 @@ describe('planEmptyElanProject', () => {
 
 describe('doneForRetry', () => {
   const mapping = { settings: [['tx', { becomes: 'sentences' }]], files: ['a.eaf'] };
-  it('keeps the finished files only while the whole input of the build stays', () => {
-    const finished = { mapping, sources: ['a.eaf'] };
-    expect(doneForRetry(finished, mapping)).toEqual(['a.eaf']);
-    expect(
-      doneForRetry(finished, { ...mapping, settings: [['tx', { becomes: 'words' }]] }),
-    ).toEqual([]);
+  it('keeps the documents sent only while the whole input of the build stays', () => {
+    const sent = { mapping, documents: [{ source: 'a.eaf', id: 'd-a' }] };
+    expect(doneForRetry(sent, mapping)).toEqual(sent.documents);
+    expect(doneForRetry(sent, { ...mapping, settings: [['tx', { becomes: 'words' }]] })).toEqual(
+      [],
+    );
     expect(doneForRetry(null, mapping)).toEqual([]);
   });
 });

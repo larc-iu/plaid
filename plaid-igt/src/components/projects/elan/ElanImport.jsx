@@ -94,7 +94,7 @@ export const ElanImport = ({ client, userId, project, onProject, newProject = fa
   const latest = useRef(tbl);
   latest.current = tbl;
   const limits = useServerLimits();
-  const run = useElanAdditionRun({ client, projectId, project, onProject, limits });
+  const run = useElanAdditionRun({ client, projectId, onProject, limits });
   const conversion = useRecordingConversion(tbl.setMediaFiles);
   const durations = useMediaDurations(tbl.mediaFiles);
   const sampleRates = useMediaSampleRates(tbl.mediaFiles);
@@ -117,7 +117,7 @@ export const ElanImport = ({ client, userId, project, onProject, newProject = fa
     entryFields: entries,
     // A failed run may have changed it, or found it changed: read again, so
     // the card and a retry go by the vocabulary as it is.
-    again: run.runError,
+    again: run.runError?.cause ?? null,
   });
   // The names a Vocabulary Field's box offers: the chosen vocabulary's.
   const target = vocab.target;
@@ -138,11 +138,14 @@ export const ElanImport = ({ client, userId, project, onProject, newProject = fa
   });
   // Create vocabulary, ticked until the person says otherwise.
   const [makeVocab, setMakeVocab] = useState(true);
+  // Its fields as chosen, whether or not the vocabulary could be read.
+  const vocabularyOf =
+    makeVocab && glosses.length ? { glossFields: glosses, entryFields: entries } : null;
   // The vocabulary as the counts and the list read it, which the run plans
-  // from too (M33): one read, one target.
+  // from too (M33): one read, one target. None where they count nothing.
   const vocabulary =
-    makeVocab && glosses.length && vocab.counts && vocab.counts.entries + vocab.counts.links > 0
-      ? { glossFields: glosses, entryFields: entries, target: vocab.target?.id ?? null }
+    vocabularyOf && !(vocab.counts && vocab.counts.entries + vocab.counts.links === 0)
+      ? { ...vocabularyOf, target: vocab.target?.id ?? null }
       : null;
   // One state for the table and the chat: off while a turn is out or the
   // import runs (B-H2).
@@ -300,11 +303,9 @@ export const ElanImport = ({ client, userId, project, onProject, newProject = fa
         media: tbl.mediaFiles.map((f) => [f.name, f.size]),
         mixQuality,
         // Not the vocabulary's target, which a failed run that made the
-        // vocabulary changes from none to the one it made.
-        vocabulary: vocabulary && {
-          glossFields: vocabulary.glossFields,
-          entryFields: vocabulary.entryFields,
-        },
+        // vocabulary changes from none to the one it made, nor whether it
+        // could be read, which a lost connection changes.
+        vocabulary: vocabularyOf,
       },
     });
   };
@@ -558,7 +559,7 @@ export const ElanImport = ({ client, userId, project, onProject, newProject = fa
             )}
             {vocab.failed && (
               <p className="mt-1 text-sm text-destructive">
-                {t('Could not read “{name}”. No entries will be made.', {
+                {t('Could not read “{name}”. Import reads it again.', {
                   name: vocab.target.name,
                 })}
               </p>

@@ -48,22 +48,25 @@ export function useImportVocabulary({
   );
   const [read, setRead] = useState(null);
   const [failed, setFailed] = useState(null);
+  // By the target's id, so the project read again as a run starts keeps the
+  // read the card shows and the run plans from.
+  const targetId = target?.id ?? null;
   useEffect(() => {
-    if (!target) return undefined;
+    if (!targetId) return undefined;
     let cancelled = false;
     setRead(null);
     setFailed(null);
     client.vocabLayers
-      .get(target.id, true)
+      .get(targetId, true)
       .then((v) => !cancelled && setRead(v))
       .catch((e) => {
         console.error('Could not read the vocabulary:', e);
-        if (!cancelled) setFailed(target.id);
+        if (!cancelled) setFailed(targetId);
       });
     return () => {
       cancelled = true;
     };
-  }, [client, target, again]);
+  }, [client, targetId, again]);
   const key = [...glossFields, '', ...entryFields].join('\u0000');
   const wanted = !!build && glossFields.length > 0;
   // A read of another vocabulary than the target counts for nothing.
