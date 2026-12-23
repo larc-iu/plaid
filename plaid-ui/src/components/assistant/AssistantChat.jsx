@@ -704,8 +704,9 @@ export const AssistantChat = ({
     setStopped(null);
     setNotice(null);
     // The chip is the reference the question is about, said the way the
-    // assistant addresses one. A question that already names it is left alone.
-    const text = focus && !typed.includes(focus.ref) ? `${focus.ref}: ${typed}` : typed;
+    // assistant addresses one. It always goes first: whether the typed text
+    // names it already cannot be told (s1 in "s12", an entry "a").
+    const text = focus ? `${focus.ref}: ${typed}` : typed;
     const base = activeRef.current ?? newConversation();
     const tab = held.tab;
     const pending = attachments;
