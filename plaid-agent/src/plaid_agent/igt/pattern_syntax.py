@@ -587,6 +587,8 @@ class _Parser:
             read = self.next()['value']
             v = {'regex': read['pattern'], 'ignoreCase': read['ignoreCase']}
             error = regex_error(v)
+            if error and v['ignoreCase'] and not regex_error({**v, 'ignoreCase': False}):
+                self.fail(f'Check your regex: {error} Take the “i” off its end', tok)
             if error:
                 self.fail(f'Check your regex: {error}', tok)
             return v

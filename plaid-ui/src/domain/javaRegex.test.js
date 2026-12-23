@@ -131,7 +131,8 @@ describe('translatePattern', () => {
       '[\\W]': '\\W is not supported in [...]. Use [^\\w...] instead.',
       '(a)?\\1': '\\1 must refer to a group that always matches before it.',
       '(?:(a)|b)\\1': '\\1 must refer to a group that always matches before it.',
-      '(?i)(a)\\1': 'A back reference cannot be used with (?i).',
+      '(?i)(a)\\1':
+        'A back reference, such as \\1, matches the same letters in the same case, so it cannot be used when case is ignored. Match case instead.',
       '(?i)\\p{Lu}': '\\p{Lu} cannot be used with (?i).',
       '(?<=a*)b': 'A lookbehind must have a bounded length.',
       '*a': 'Nothing to repeat before *. Write \\* for the character.',

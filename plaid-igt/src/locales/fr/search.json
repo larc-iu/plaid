@@ -16,6 +16,7 @@
   "Advanced": "Avancé",
   "Alternatives are of words and morphemes, not of sentences and another unit": "Les alternatives portent sur des mots et des morphèmes, pas sur des phrases et une autre unité",
   "An absent unit has no name": "Une unité absente n’a pas de nom",
+  "Check your regex: {error} Take the “i” off its end": "Vérifiez votre expression régulière : {error} Retirez le « i » à la fin",
   "Complete the search pattern at the caret": "Compléter le motif de recherche au curseur",
   "Completions": "Complétions",
   "Conditions after {where} are joined with {and}. For either of two values write {example}": "Les conditions après {where} se joignent avec {and}. Pour l’une ou l’autre de deux valeurs, écrivez {example}",

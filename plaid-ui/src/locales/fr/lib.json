@@ -5,7 +5,7 @@
   "(? must be followed by a flag or a group kind.": "(? doit être suivi d’une option ou d’un type de groupe.",
   "(?>...) is not supported.": "(?>...) n’est pas pris en charge.",
   "(none)": "(aucune)",
-  "A back reference cannot be used with (?i).": "Une référence arrière ne peut pas être utilisée avec (?i).",
+  "A back reference, such as \\1, matches the same letters in the same case, so it cannot be used when case is ignored. Match case instead.": "Une référence arrière, comme \\1, retrouve les mêmes lettres dans la même casse et ne peut donc pas être utilisée quand la casse est ignorée. Respectez la casse.",
   "A back reference inside a lookbehind is not supported.": "Une référence arrière dans une assertion arrière n’est pas prise en charge.",
   "A count above {n} is not supported.": "Un nombre de répétitions supérieur à {n} n’est pas pris en charge.",
   "A group name is letters and digits.": "Un nom de groupe est fait de lettres et de chiffres.",

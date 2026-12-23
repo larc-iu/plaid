@@ -537,6 +537,8 @@ export function parse(src) {
       const { pattern, ignoreCase } = next().value;
       const v = { regex: pattern, ignoreCase };
       const error = regexError(v);
+      if (error && ignoreCase && !regexError({ regex: pattern }))
+        fail(t('Check your regex: {error} Take the “i” off its end', { error }), tok);
       if (error) fail(t('Check your regex: {error}', { error }), tok);
       return v;
     }

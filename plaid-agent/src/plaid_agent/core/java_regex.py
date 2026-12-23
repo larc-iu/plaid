@@ -387,7 +387,8 @@ class _Parser:
 
     def backref(self, n):
         if self.flags['ci']:
-            _fail('A back reference cannot be used with (?i).')
+            _fail('A back reference, such as \\1, matches the same letters in the same case, so it cannot be used '
+                  'when case is ignored. Match case instead.')
         return {'t': 'backref', 'n': n}
 
     def parse_class(self):

@@ -436,7 +436,12 @@ function parse(pattern, caseInsensitive) {
   };
 
   const backref = (n) => {
-    if (flags.ci) fail(t('A back reference cannot be used with (?i).'));
+    if (flags.ci)
+      fail(
+        t(
+          'A back reference, such as \\1, matches the same letters in the same case, so it cannot be used when case is ignored. Match case instead.',
+        ),
+      );
     return { t: 'backref', n };
   };
 
