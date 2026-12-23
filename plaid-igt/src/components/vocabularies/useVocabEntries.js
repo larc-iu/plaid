@@ -77,8 +77,9 @@ export function useVocabEntries({
   // is made while it is on the wire, so the list never drops an edit the
   // server is still to get. `inTurn` is the refused write's own refetch, which
   // the queue is waiting on. It throws when it fails, so the queue tries it
-  // again.
-  const fetchItems = async ({ quiet = false, inTurn = false } = {}) => {
+  // again. `reseed` fills the open draft again from what is read, unless
+  // something is typed in it.
+  const fetchItems = async ({ quiet = false, inTurn = false, reseed = false } = {}) => {
     try {
       if (!quiet) setLoading(true);
       if (!client) throw new Error('Not authenticated');
@@ -90,6 +91,9 @@ export function useVocabEntries({
       const read = () => readVocabulary(client, vocabularyId);
       const vocabularyData = await (inTurn ? read() : writes.readWhenIdle(read));
       const fetched = vocabularyData.items || [];
+      // Asked against the entries still on screen: the refused change is in
+      // them, so once they are replaced the draft would read as typed.
+      if (reseed) unseedUnlessTyped();
       setItems(fetched);
       setError('');
       fetchUsageCounts(); // not awaited
@@ -216,11 +220,12 @@ export function useVocabEntries({
   // A refusal's refetch re-seeds the open draft from what the server holds, unless
   // something is typed into it: the entry open now need not be the one the
   // refused write was about, and what is typed there is not the server's to
-  // take back. `refused` replaces that step for a write with its own way back.
+  // take back. A write with a `refused` of its own has its own way back.
   const unseedUnlessTyped = () => {
     if (!typedRef.current) dispatch({ type: 'draft/unseed' });
   };
   const resync = () => fetchItems({ quiet: true, inTurn: true });
+  const resyncDraft = () => fetchItems({ quiet: true, inTurn: true, reseed: true });
   // A save says nothing when it lands, the way every screen that shows an
   // edit at once does. A refusal is toasted, unless `answered(err)` says the
   // write's own `refused` shows it. `resync` stands in for the entries'
@@ -232,14 +237,14 @@ export function useVocabEntries({
     label,
     write,
     failure,
-    { refused, answered, resync: reread = resync, minted } = {},
+    { refused, answered, resync: reread = refused ? resync : resyncDraft, minted } = {},
   ) =>
     keyedSend(writes, client, label, write, {
       minted,
       refused: async (err) => {
         console.error(`${label}:`, err);
         if (!answered?.(err)) notifyError(err?.entryMoved ? err.message : err, failure);
-        await (refused || unseedUnlessTyped)(err);
+        await refused?.(err);
       },
       resync: reread,
     });
@@ -277,9 +282,8 @@ export function useVocabEntries({
       ref,
       refused: (err) => {
         error = err;
-        unseedUnlessTyped();
       },
-      resync,
+      resync: resyncDraft,
     });
     return { landed, error };
   };
