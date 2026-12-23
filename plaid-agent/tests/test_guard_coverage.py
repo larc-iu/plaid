@@ -25,7 +25,8 @@ IGT_ARGS = {'document': 'Text 1', 'ref': 's1.w1', 'refs': ['s1.w1'], 'field': 'G
             'morphemes': [{'form': 'gam'}], 'sequence': [{'Gloss': 'ERG'}], 'indexes': [1],
             'orthography': 'IPA', 'target': 'IPA', 'source': 'baseline', 'forms': ['a', 'b'],
             'gloss': 'fish', 'number': 1, 'index': 0, 'type': 'stem', 'entry_id': 'vi-gam',
-            'documents': ['all'], 'fields': {'gloss': 'x'}, 'order': ['1', '2'], 'new_name': 'Renamed'}
+            'scope': 'word', 'documents': ['all'], 'fields': {'gloss': 'x'}, 'order': ['1', '2'], 'new_name': 'Renamed',
+            'sentences': [{'ref': 's1', 'words': ['Ali-di gam-x', 'a', 'b']}]}
 UD_ARGS = {'document': 'Viaje', 'ref': 's1.w2', 'refs': ['s1.w2'], 'field': 'lemma', 'value': 'x',
            'pattern': 'mar', 'replacement': 'y', 'head': 1, 'deprel': 'obj', 'feature': 'Number',
            'body': 'a note', 'as_of': '2026-01-01T00:00:00Z', 'forms': ['a', 'b'],
@@ -38,7 +39,8 @@ IGT_OVERRIDES = {
     'set_morpheme': {'ref': 's1.w1.m1', 'form': 'Ali'},
     'merge_sentences': {'ref': 's2'},
     'split_sentence': {'ref': 's1', 'before_word': 2},
-    'retype_sentence': {'ref': 's1', 'text': 'Ali-di gam akuna.'},
+    'retype_sentence': {'ref': 's1', 'text': 'Ali-di gam akunax.'},
+    'delete_sentence': {'refs': ['s1']},
     'merge_words': {'refs': ['s1.w1', 's1.w2']},
     'link_phrase': {'refs': ['s1.w1', 's1.w2']},
     'unlink_phrase': {'refs': ['s1.w2', 's1.w3']},
@@ -57,10 +59,12 @@ ACTIONS = {
     'senses': [{'action': 'add', 'entry_id': 'vi-gam', 'fields': {'gloss': 'x'}},
                {'action': 'move', 'entry_id': 'vi-gam', 'number': 1},
                {'action': 'free', 'entry_id': 'vi-gam'},
-               {'action': 'order_homographs', 'entry_form': 'gam', 'order': ['1', '2']},
+               {'action': 'order_homographs', 'entry_id': 'vi-gam', 'order': ['2', '1']},
                {'action': 'promote_example', 'entry_id': 'vi-gam', 'document': 'Text 1', 'ref': 's1.w2'},
                {'action': 'remove_example', 'entry_id': 'vi-gam', 'index': 0}],
     'guidelines': _GUIDELINE_ACTIONS,
+    'grammar_note': [{'action': 'create_note', 'text': 'Case', 'claims': [{'text': 'Ergative subjects.'}]}],
+    'tagsets': [{'action': 'edit', 'tagset': 'Leipzig', 'changes': {'add': ['NOM']}}],
 }
 
 IGT_RESTORE = {'kind': 'restore_document', 'document_id': 'd1', 'as_of': '2026-01-01T00:00:00Z',
@@ -74,9 +78,14 @@ def _igt_ws():
     from fixtures import FakeClient
     from plaid_agent.igt.project import load_project
     from plaid_agent.igt.workspace import Workspace
-    c = FakeClient(project=project_raw(), documents={'d1': document_raw()}, lexicon=lexicon_raw(),
+    project = {**project_raw(), 'maintainers': ['a@b.com']}
+    c = FakeClient(project=project, documents={'d1': document_raw()}, lexicon=lexicon_raw(),
                    restore_summary=None)
-    return Workspace(c, load_project(c, 'p1'))
+    ws = Workspace(c, load_project(c, 'p1'))
+    # Whose notes grammar_note reads: without a person it refuses every
+    # action. A maintainer, since the fields and tagsets are theirs to change.
+    ws.requester_id = 'a@b.com'
+    return ws
 
 
 def _ud_ws():
@@ -216,14 +225,38 @@ def _reached(app):
     return out
 
 
-@pytest.mark.parametrize('app,floor', [('igt', 30), ('ud', 11)])
-def test_most_write_tools_are_refused_by_the_funnel_itself(app, floor):
+# The write tools the sweep's fixtures do not take as far as the guard, each
+# with what stops it first. Nothing here proves the guard holds for them.
+NOT_REACHED = {
+    'igt': {
+        'confirm': 'the fixture document has nothing awaiting review',
+        'discard_analysis': 'the fixture document has no machine analysis',
+        'restore_document': 'the fixture reports nothing to restore',
+        'sentence_links': 'the fixture project has no sentence-link layers',
+        'unlink_phrase': 'the fixture document has no multi-word expression',
+        ('senses', 'move'): 'the fixture lexicon has no senses',
+        ('senses', 'free'): 'the fixture lexicon has no senses',
+        ('senses', 'remove_example'): 'the fixture entries have no examples',
+    },
+    'ud': {
+        'replace_in_field': 'the fake client runs no query',
+        'restore_document': 'the fixture reports nothing to restore',
+    },
+}
+
+
+@pytest.mark.parametrize('app', ['igt', 'ud'])
+def test_the_write_tools_are_refused_by_the_funnel_itself(app):
     """The sweep above passes for a tool that refused its own arguments and
-    never reached the plan at all, so this counts the ones that really got
-    there. A drop means the arguments above stopped reaching the plan, and the
-    sweep stopped proving anything about those tools."""
+    never reached the plan at all, so the ones that stop short are named. A
+    new write tool whose arguments are not here fails until they are, or until
+    it is listed with its reason, and one that starts to reach the guard comes
+    off the list."""
     reached = _reached(app)
-    assert len(reached) >= floor, f'only {len(reached)} of {app}\'s write tools reached the guard: {reached}'
+    tools = IGT_TOOLS if app == 'igt' else UD_TOOLS
+    short = {(t[0], ACTIONS[t[0]][t[1]]['action']) if isinstance(t, tuple) else t
+             for t in tools if t not in reached and t not in TAKES_AWAY}
+    assert short == set(NOT_REACHED[app])
 
 
 # --- UMR: the certain-delete refusal ------------------------------------------
