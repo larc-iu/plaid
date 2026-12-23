@@ -5,6 +5,7 @@ import {
   coreUrl,
   tokenFixtures,
   collectClientErrors,
+  cleanDiagnostics as cleanAppDiagnostics,
   reportDiagnostics,
 } from '../../plaid-ui/e2e/appFixtures.js';
 import { writeDelayFixtures } from '../../plaid-ui/e2e/writeDelay.js';
@@ -27,16 +28,8 @@ export const CORE = coreUrl();
 
 export { collectClientErrors, reportDiagnostics };
 
-// What a spec asserts on: the failed requests and console errors, less the
-// one 404 every session sees. A person who has never rebound a key has no
-// keymap entry, and the browser logs the read as a failed resource.
-export const cleanDiagnostics = (diag) => {
-  const failures = diag.failures.filter((f) => !f.url.includes('/data/umr%3Akeymap'));
-  const errors = diag.errors.filter(
-    (e) => !(e.text.startsWith('Failed to load resource') && failures.length === 0),
-  );
-  return { failures, errors };
-};
+// What a spec asserts on (see plaid-ui/e2e/appFixtures.js).
+export const cleanDiagnostics = (diag) => cleanAppDiagnostics('umr', diag);
 // PLAID_E2E_WRITE_DELAY_MS holds the page's writes (see plaid-ui/e2e/writeDelay.js).
 export const test = base.extend(writeDelayFixtures);
 export { expect };

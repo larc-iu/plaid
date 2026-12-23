@@ -7,7 +7,7 @@
 // that a new parse error in a fixture shows up as a failure instead of being
 // absorbed by a tolerance.
 
-import { test, describe, before } from 'node:test';
+import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -24,12 +24,13 @@ import { rawFromPlan } from './rawFromPlan.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES = path.join(here, 'fixtures', 'umr');
 // umrtools lives outside git, beside the design docs. `UMR_VALIDATOR` names
-// it anywhere else. On larc it is under the plaid-main project, and the path
-// this used to name alone (the laptop's) does not exist there, so the oracle
-// skipped on every run.
+// it anywhere else, and is then the only place looked in: the nightly sets it,
+// and there a missing validator fails (`pythonOrSkip`). On larc it is under
+// the plaid-main project, and the path this used to name alone (the laptop's)
+// does not exist there, so the oracle skipped on every run.
 const VALIDATOR =
-  [
-    process.env.UMR_VALIDATOR,
+  process.env.UMR_VALIDATOR ||
+  ([
     path.join(
       os.homedir(),
       '.claude/projects/-home-lgessler-plaid-main/docs/umr/umrtools/validate.py',
@@ -38,9 +39,8 @@ const VALIDATOR =
       os.homedir(),
       '.claude/projects/-home-luke-local-plaid/docs/umr/umrtools/validate.py',
     ),
-  ]
-    .filter(Boolean)
-    .find((candidate) => fs.existsSync(candidate)) ?? '(no umrtools/validate.py found)';
+  ].find((candidate) => fs.existsSync(candidate)) ??
+    '(no umrtools/validate.py found)');
 
 // The sentences whose graphs the corpora themselves got wrong, and what is
 // wrong with each. Every other sentence must parse without an error.
@@ -186,6 +186,20 @@ function findPython() {
   return null;
 }
 
+// The interpreter to run the validator with. Without one, or without the
+// validator, the test is skipped and this is null, or it fails where
+// UMR_VALIDATOR says the validator is there.
+function pythonOrSkip(t) {
+  const python = findPython();
+  let missing = null;
+  if (!fs.existsSync(VALIDATOR)) missing = `umrtools/validate.py is not at ${VALIDATOR}`;
+  else if (!python) missing = "no python3 with the 'regex' module; set UMR_PYTHON to one";
+  if (!missing) return python;
+  if (process.env.UMR_VALIDATOR) throw new Error(missing);
+  t.skip(missing);
+  return null;
+}
+
 // The most permissive set of relaxations the validator offers. Even with all
 // of them the originals fail, because the block-structure errors have no flag;
 // what matters is that what we write fails less.
@@ -222,25 +236,11 @@ function countErrors(python, file) {
 }
 
 describe('the official validator', () => {
-  let python = null;
-  let workDir = null;
-
-  before(() => {
-    if (!fs.existsSync(VALIDATOR)) return;
-    python = findPython();
-    if (python) workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'umr-oracle-'));
-  });
-
   fixtures.forEach((name) => {
     test(name, (t) => {
-      if (!fs.existsSync(VALIDATOR)) {
-        t.skip(`umrtools/validate.py is not at ${VALIDATOR}`);
-        return;
-      }
-      if (!python) {
-        t.skip("no python3 with the 'regex' module; set UMR_PYTHON to one");
-        return;
-      }
+      const python = pythonOrSkip(t);
+      if (!python) return;
+      const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'umr-oracle-'));
       const written = path.join(workDir, name);
       fs.writeFileSync(written, serializeUmrFile(parseUmrFile(read(name))));
       const before_ = countErrors(python, path.join(FIXTURES, name));
@@ -268,15 +268,8 @@ describe('the official validator on an export from the app', () => {
       ? 'the Portuguese sample with its untokenized text, exported, passes and reads back'
       : 'the Portuguese sample, imported and exported, passes';
     test(title, (t) => {
-      if (!fs.existsSync(VALIDATOR)) {
-        t.skip(`umrtools/validate.py is not at ${VALIDATOR}`);
-        return;
-      }
-      const python = findPython();
-      if (!python) {
-        t.skip("no python3 with the 'regex' module; set UMR_PYTHON to one");
-        return;
-      }
+      const python = pythonOrSkip(t);
+      if (!python) return;
       const parsed = parseUmrFile(read('portuguese_umr-0001.umr'));
       const plan = planImport(parsed.sentences, []);
       const texts = parsed.sentences.map((ps) => ps.words.join(' ').replace(/ ([.,!?])/g, '$1'));
@@ -332,15 +325,8 @@ const WRITING_TESTS = new Set([
 describe('the official validator on each sample exported from the app', () => {
   fixtures.forEach((name) => {
     test(name, (t) => {
-      if (!fs.existsSync(VALIDATOR)) {
-        t.skip(`umrtools/validate.py is not at ${VALIDATOR}`);
-        return;
-      }
-      const python = findPython();
-      if (!python) {
-        t.skip("no python3 with the 'regex' module; set UMR_PYTHON to one");
-        return;
-      }
+      const python = pythonOrSkip(t);
+      if (!python) return;
       const parsed = parseUmrFile(read(name));
       const doc = new UmrDocument({ raw: rawFromPlan(planImport(parsed.sentences, [])) });
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'umr-oracle-sample-'));
@@ -364,15 +350,8 @@ describe('the official validator on each sample exported from the app', () => {
 describe('temporal contradictions agree with the official validator', () => {
   fixtures.forEach((name) => {
     test(name, (t) => {
-      if (!fs.existsSync(VALIDATOR)) {
-        t.skip(`umrtools/validate.py is not at ${VALIDATOR}`);
-        return;
-      }
-      const python = findPython();
-      if (!python) {
-        t.skip("no python3 with the 'regex' module; set UMR_PYTHON to one");
-        return;
-      }
+      const python = pythonOrSkip(t);
+      if (!python) return;
       const parsed = parseUmrFile(read(name));
       const doc = new UmrDocument({ raw: rawFromPlan(planImport(parsed.sentences, [])) });
       const written = doc.toUmr();
@@ -450,15 +429,8 @@ describe('valueGrammarProblem agrees with the official validator', () => {
   ];
   VALUES.forEach((value) => {
     test(JSON.stringify(value), (t) => {
-      if (!fs.existsSync(VALIDATOR)) {
-        t.skip(`umrtools/validate.py is not at ${VALIDATOR}`);
-        return;
-      }
-      const python = findPython();
-      if (!python) {
-        t.skip("no python3 with the 'regex' module; set UMR_PYTHON to one");
-        return;
-      }
+      const python = pythonOrSkip(t);
+      if (!python) return;
       const text = [
         '#'.repeat(80),
         '# :: snt1',

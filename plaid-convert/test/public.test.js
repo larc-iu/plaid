@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BUILT = join(HERE, 'dist/node/plaid-convert.mjs');
@@ -26,10 +26,13 @@ const newest = (dir) =>
 const builtIsCurrent =
   existsSync(BUILT) &&
   statSync(BUILT).mtimeMs > Math.max(newest(join(HERE, 'src')), newest(join(HERE, 'tool')));
+// The entries are loaded here and not in a test or a hook, whose time limits a
+// first load of every module runs past on a busy machine.
 const ENTRIES = [
-  ['tool/index.js', () => import('../tool/index.js')],
-  ...(builtIsCurrent ? [['dist/node/plaid-convert.mjs', () => import(BUILT)]] : []),
+  ['tool/index.js', await import('../tool/index.js')],
+  ...(builtIsCurrent ? [['dist/node/plaid-convert.mjs', await import(BUILT)]] : []),
 ];
+const server = await import('../tool/server.js');
 
 const NOW = '2026-12-10T12:00:00.000Z';
 const utf8 = (s) => new TextEncoder().encode(s);
@@ -64,11 +67,7 @@ describe.runIf(builtIsCurrent)('the build', () => {
   });
 });
 
-describe.each(ENTRIES)('the public entry, %s', (entry, load) => {
-  let plaid;
-  beforeAll(async () => {
-    plaid = await load();
-  });
+describe.each(ENTRIES)('the public entry, %s', (entry, plaid) => {
   const mint = () => plaid.sequentialIds(Date.parse(NOW));
   it('exports these names and no others', () => {
     expect(Object.keys(plaid).sort()).toEqual(
@@ -200,8 +199,7 @@ describe.each(ENTRIES)('the public entry, %s', (entry, load) => {
 });
 
 describe('the server entry, tool/server.js', () => {
-  it('exports these names and no others, each a function of a client it is given', async () => {
-    const server = await import('../tool/server.js');
+  it('exports these names and no others, each a function of a client it is given', () => {
     expect(Object.keys(server).sort()).toEqual(['exportProject', 'importFiles']);
     for (const f of Object.values(server)) expect(typeof f).toBe('function');
   });

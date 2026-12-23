@@ -10,8 +10,9 @@ name: CI
 #
 # What runs elsewhere:
 # - nightly.yml: `bb test` (the same suites in one job), the fidelity round
-#   trips (`bb fidelity`), the Playwright suites on private cores (`bb e2e`),
-#   and the converter's package checked on Windows and macOS (a hosted Mac is
+#   trips (`bb fidelity`), the LaTeX book's compile tests (`bb latex-book`), the
+#   Playwright suites on private cores (`bb e2e`) and over the built apps
+#   (`bb e2e-built`), and the converter's package checked on Windows and macOS (a hosted Mac is
 #   often not free, which cancelled the job here and failed the push run).
 # - release.yml, on a tag: no suites. `bb release-gate` checks that this
 #   workflow (a push run) and a nightly (its suites run, not skipped) both
@@ -173,15 +174,19 @@ jobs:
         run: bb ci-fast cljfmt
       # The client goes in first and editable, so the assistant resolves its
       # `larc-plaid-client` dependency against this checkout. plaid-umr's
-      # comparison tests run the real ancast metric.
+      # comparison tests run the real ancast metric, and plaid-models' tagger
+      # tests train a real CRF (python-crfsuite, its `crf` extra). The client's
+      # Punkt helper is tested over nltk's own word tokenizer, which needs no
+      # nltk data. PLAID_NLTK_REQUIRED fails those tests where nltk is missing.
       - name: Install the Python packages under test
         run: |
           python -m pip install --upgrade pip
           pip install -e ./plaid-client-py
           pip install -e './plaid-agent[dev]'
-          pip install ancast
+          pip install ancast 'python-crfsuite>=0.9' nltk==3.10.3
       - name: Run the Python suites
         env:
           PLAID_PYTHON: python
           PLAID_PYTHON_FLOOR: python3.11
+          PLAID_NLTK_REQUIRED: '1'
         run: bb ci-fast python

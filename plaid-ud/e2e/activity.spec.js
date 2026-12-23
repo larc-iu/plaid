@@ -118,6 +118,12 @@ test('a writer is not, and the route gives them nothing', async ({ page }) => {
   expect(await moreTabNames(page)).toEqual([]);
 
   await page.goto(`/#/projects/${S.projectId}/activity`);
+  // The page has read the project and sent them away, so the absences below
+  // are its answer and not its loading state.
+  await expect(page.getByText("Only a project's maintainers can open this page.")).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(page).toHaveURL(/\/projects$/);
   await expect(page.getByText('Recent work')).toHaveCount(0);
   await expect(page.getByText('Recent changes')).toHaveCount(0);
 });

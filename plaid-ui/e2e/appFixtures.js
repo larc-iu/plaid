@@ -83,6 +83,18 @@ export function collectClientErrors(page) {
   page.on('pageerror', (err) => {
     errors.push({ text: `pageerror: ${err.message}`, stack: err.stack });
   });
+  // Something the page's Content Security Policy refused (`bb e2e-built`, whose
+  // core sends one). Chromium logs some refusals itself and not others: one the
+  // code catches goes unsaid. The script is sent before any later goto.
+  page
+    .addInitScript(() => {
+      document.addEventListener('securitypolicyviolation', (e) =>
+        console.error(
+          `Content Security Policy: ${e.effectiveDirective} refused ${e.blockedURI} (${e.sourceFile}:${e.lineNumber})`,
+        ),
+      );
+    })
+    .catch(() => {});
   page.on('requestfailed', (req) => {
     failures.push({ url: req.url(), method: req.method(), failure: req.failure()?.errorText });
   });
@@ -104,6 +116,17 @@ export function collectClientErrors(page) {
     }
   });
   return { errors, failures, apiCalls };
+}
+
+// What a spec asserts on: the failed requests and console errors, less the one
+// 404 every session sees. A person who has never rebound a key has no keymap
+// entry (`<app>:keymap`), and the browser logs the read as a failed resource.
+export function cleanDiagnostics(app, diag) {
+  const failures = diag.failures.filter((f) => !f.url.includes(`/data/${app}%3Akeymap`));
+  const errors = diag.errors.filter(
+    (e) => !(e.text.startsWith('Failed to load resource') && failures.length === 0),
+  );
+  return { failures, errors };
 }
 
 // What a smoke test prints. The assertions in those specs are soft so that

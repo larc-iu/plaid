@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { gitGrep, isComment, scratchRepo, trackedFiles, unmarked } from './src/test/repoGates.js';
-import { repoRoot } from './src/test/apps.js';
+import { repoRoot, withMoved } from './src/test/apps.js';
 
 // The apps do not know each other (memory feedback_apps_dont_know_each_other.md)
 // and no app code is written for one service (feedback_no_service_specific_app_code.md).
@@ -165,7 +165,7 @@ const bundledServiceIds = (root) =>
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const APP_SOURCES = [
-  ...[...APP_DIRS, UI].map((d) => `${d}/src/**`),
+  ...withMoved([...APP_DIRS, UI].map((d) => `${d}/src`)).map((t) => `${t}/**`),
   ':!*.test.*',
   ':!**/src/test/**',
   ':!**/src/data/**',

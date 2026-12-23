@@ -563,18 +563,29 @@ describe('the vocabulary schema written from a stale page', () => {
     // the third change's turn.
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const { setConfig } = client.vocabLayers;
-    client.vocabLayers.setConfig = (...args) => wait(5).then(() => setConfig(...args));
+    let landed = 0;
+    client.vocabLayers.setConfig = async (...args) => {
+      await wait(5);
+      await setConfig(...args);
+      landed += 1;
+    };
+    // Steps until nothing is on its way, however long the queue takes: a fixed
+    // wait ran out before the write was sent on a busy machine.
+    const sentAll = async () => {
+      while (asks()) await view.step(() => wait(5));
+    };
     await view.step(() => {
       for (let i = 0; i < 3; i += 1) firstInlineSwitch().click();
     });
-    for (let i = 0; i < 40; i += 1) await view.step(() => wait(5));
+    expect(asks()).toBe(true);
+    await sentAll();
+    expect(landed).toBe(0);
     expect(server.config.igt.fields).toEqual(theirs);
     expect(document.body.textContent).toContain('Remark');
     // One made after it is sent.
-    await view.step(async () => {
-      firstInlineSwitch().click();
-      await wait(100);
-    });
+    await view.step(() => firstInlineSwitch().click());
+    expect(asks()).toBe(true);
+    await sentAll();
     expect(Object.keys(server.config.igt.fields)).toContain('remark');
     expect(server.config.igt.fields).not.toEqual(theirs);
     await view.unmount();
