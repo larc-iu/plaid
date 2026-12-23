@@ -11,8 +11,8 @@ import { t } from '../../lib/i18n.js';
 // message is the record (see mentions.js).
 //
 // Two halves feed the list. `offer` is the SCREEN's, which knows what it is
-// showing; the project's documents are read here, once, because no screen has
-// them all.
+// showing; the project's documents are read here, because no screen has them
+// all.
 //
 // `enabled` is whether a mention can be started at all, which is whether a
 // message can be sent.
@@ -25,12 +25,18 @@ export const useMentions = ({ client, projectId, enabled, text, setText, inputRe
   // keystroke.
   const [dismissed, setDismissed] = useState(-1);
   const [activeId, setActiveId] = useState(null); // the highlighted row
-  const [documents, setDocuments] = useState(null); // the project's documents, once
+  const [documents, setDocuments] = useState(null); // the project's documents, as last read
 
   const mention = enabled ? activeMention(text, caret) : null;
   const open = !!mention && mention.from !== dismissed;
+  // Once that `@` is gone (sent, deleted, left), a new one at the same place
+  // opens the list again.
+  useEffect(() => {
+    if (!mention) setDismissed(-1);
+  }, [mention]);
 
-  // The project's documents, read once and filtered here. There is no name
+  // The project's documents, read each time the list opens (the last read
+  // showing meanwhile) and filtered here. There is no name
   // query on the endpoint, so this takes one page of the server's largest: a
   // project past that lists its first thousand, and the reader names the rest
   // the way they always have, by typing.
@@ -38,7 +44,7 @@ export const useMentions = ({ client, projectId, enabled, text, setText, inputRe
     setDocuments(null);
   }, [projectId]);
   useEffect(() => {
-    if (!open || documents || !client || !projectId) return undefined;
+    if (!open || !client || !projectId) return undefined;
     let alive = true;
     client.projects
       .listDocumentsPage(projectId, { limit: 1000 })
@@ -51,11 +57,11 @@ export const useMentions = ({ client, projectId, enabled, text, setText, inputRe
       )
       // Without them the list still offers what the screen knows, which is
       // the half a reader is most likely to want.
-      .catch(() => alive && setDocuments([]));
+      .catch(() => alive && setDocuments((was) => was ?? []));
     return () => {
       alive = false;
     };
-  }, [open, documents, client, projectId]);
+  }, [open, client, projectId]);
 
   // What the screen offers first, then the project's documents: a reference to
   // what is in front of you is the common case.
