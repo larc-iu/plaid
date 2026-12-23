@@ -42,7 +42,7 @@ import { SettingControl, SettingLine, SpeakerBox } from './ElanSetting.jsx';
 import { shortValue, valueTip } from './importSentences.js';
 import { useHostWords } from './hostWords.js';
 import { LIT } from './links.js';
-import { startsRightToLeft, timeLayout } from './timeLayout.js';
+import { timeLayout } from './timeLayout.js';
 
 // Where a box of the drawing is on screen, and the part of its track in view
 // in the scroller `el`: between the names and the settings, as far as those
@@ -189,6 +189,7 @@ const treeOf = (file, hidden = () => false) => {
  * @param saysWhy  whether the marked value shows its reason unhovered
  * @param lit  the ids of the annotations marked as made into what is pointed
  *   at in In Plaid (links.js), or null
+ * @param rtl  whether the document reads from the right
  */
 export const ElanDrawing = ({
   count = 1,
@@ -217,6 +218,7 @@ export const ElanDrawing = ({
   seek = null,
   saysWhy = false,
   lit = null,
+  rtl = false,
 }) => {
   const [unfolded, setUnfolded] = useState(false);
   const words = useHostWords();
@@ -251,7 +253,6 @@ export const ElanDrawing = ({
   // The first line of each tier key holds its setting.
   const first = new Set();
   const names = useMemo(() => [...files.map((f) => f.fileName)].sort(byCodePoint), [files]);
-  const rtl = startsRightToLeft(sentences?.[index]?.value);
   // Each tier's speaker in the file shown (speakersOf) and the one an
   // emptied box gives: the files' own (fileSpeakersOf), else the name of a
   // Sentences tier of no speaker beside another (bareSpeakersOf). The box
