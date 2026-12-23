@@ -22,7 +22,14 @@ import {
 import { SearchInput } from '@ui/components/shared/list-search';
 import { compareNames } from '@ui/domain/collation.js';
 import { t } from '@ui/lib/i18n.js';
-import { STARTER_TEXTS, activeJobOf, instructionsLength, jobPath, startJob } from './jobText.js';
+import {
+  STARTER_TEXTS,
+  activeJobOf,
+  instructionsLength,
+  jobPath,
+  startJob,
+  readWorker,
+} from './jobText.js';
 import { InstructionsCount, JobActiveLine, NoWorkerLine } from './jobLines.jsx';
 
 // Number order, so "Text 2" comes before "Text 10" (RP-9), the order of
@@ -86,8 +93,7 @@ const StartJobDialog = ({ projectId, client, documents: given, onClose }) => {
 
   useEffect(() => {
     let live = true;
-    client.jobs
-      .worker()
+    readWorker(client)
       .then((w) => live && setWorker(w))
       .catch(() => {});
     if (!given) {

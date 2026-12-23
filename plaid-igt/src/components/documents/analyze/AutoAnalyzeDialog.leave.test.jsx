@@ -117,8 +117,8 @@ describe('Auto-analyze when its document is left', () => {
     await tick();
     await tick();
     expect(requestService).toHaveBeenCalledTimes(1);
-    // The step's own end was said while the person was there. What is left
-    // to say is what did not run.
+    // The step's results are in the document. What is left to say is what
+    // did not run.
     const record = readRunRecord('d1');
     expect(record).toMatchObject({ stepsAfter: ['Segment and gloss'] });
     expect(record.requestId ?? null).toBe(null);
@@ -153,6 +153,22 @@ describe('Auto-analyze when its document is left', () => {
       label: 'Auto-analyze',
       stepsAfter: ['Segment and gloss'],
     });
+  });
+
+  it('records a later step with the time the run began', async () => {
+    steps({ translate: true, analyze: true });
+    vi.useFakeTimers({ toFake: ['Date'], now: 1000 });
+    requestService.mockImplementation(async (_p, _d, _s, _args, { onRequestId }) => {
+      onRequestId(`req-${requestService.mock.calls.length}`);
+      vi.setSystemTime(60_000);
+      return requestService.mock.calls.length > 1 ? new Promise(() => {}) : { sentencesWritten: 1 };
+    });
+    const view = await renderComponent(<Page />);
+    await view.step(() => view.container.querySelector('[data-run]').click());
+    await view.step(tick);
+    expect(readRunRecord('d1')).toMatchObject({ requestId: 'req-2', startedAt: 1000 });
+    vi.useRealTimers();
+    await view.unmount();
   });
 
   // REV-RUN-1: the page that was left said the step out loud wherever the
