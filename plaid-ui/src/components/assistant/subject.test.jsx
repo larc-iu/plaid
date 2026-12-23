@@ -301,6 +301,27 @@ describe('useStartConversation', () => {
     await unmount();
   });
 
+  it('hands over a first message for the reader to send', async () => {
+    const seen = [];
+    const Asks = () => {
+      const start = useStartConversation();
+      return (
+        <button type="button" data-testid="ask" onClick={() => start('Write a note')}>
+          Ask
+        </button>
+      );
+    };
+    const { container, step, unmount } = await renderComponent(
+      <AssistantSubjectProvider>
+        <Panel seen={seen} />
+        <Asks />
+      </AssistantSubjectProvider>,
+    );
+    await step(() => container.querySelector('[data-testid="ask"]').click());
+    expect(seen.at(-1)).toEqual({ seq: 1, draft: 'Write a note' });
+    await unmount();
+  });
+
   it('does nothing outside a provider', async () => {
     const { container, step, unmount } = await renderComponent(<Discuss />);
     await step(() => container.querySelector('[data-testid="discuss"]').click());

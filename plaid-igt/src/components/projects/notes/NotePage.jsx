@@ -15,6 +15,7 @@ import { copyInterlinear } from '@/components/shared/interlinearCopy.js';
 import { interlinearFields } from '@/domain/interlinearFields.js';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
 import { t } from '@ui/lib/i18n.js';
+import { AskAssistant } from './AskAssistant.jsx';
 import { ClaimCard } from './ClaimCard.jsx';
 import { CopyMenu } from './CopyMenu.jsx';
 import { Evidence } from './Evidence.jsx';
@@ -323,15 +324,31 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
           </Fragment>
         );
       })}
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" onClick={() => claimAbove(null)}>
-          <Plus className="h-4 w-4" />
-          {t('Add claim')}
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => newText(null)}>
-          <Plus className="h-4 w-4" />
-          {t('Add text')}
-        </Button>
+      <div
+        className={cn(
+          'flex flex-col gap-3',
+          !body.length && 'items-center rounded-lg border bg-card px-4 py-10 text-center',
+        )}
+        data-empty={!body.length || undefined}
+      >
+        {!body.length && (
+          <p className="text-sm text-muted-foreground">
+            {t('Claims, each with searches and example sentences, and text between them.')}
+          </p>
+        )}
+        <div className={cn('flex flex-wrap gap-2', !body.length && 'justify-center')}>
+          <Button size="sm" onClick={() => claimAbove(null)}>
+            <Plus className="h-4 w-4" />
+            {t('Add claim')}
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => newText(null)}>
+            <Plus className="h-4 w-4" />
+            {t('Add text')}
+          </Button>
+          {!body.length && (
+            <AskAssistant client={client} projectId={projectId} title={note.title} />
+          )}
+        </div>
       </div>
 
       <section className="mt-2 flex flex-col gap-3 rounded-lg border p-4" data-loose>

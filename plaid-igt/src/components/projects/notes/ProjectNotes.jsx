@@ -10,6 +10,7 @@ import { useDetailParam } from '@ui/hooks/useDetailParam.js';
 import { useSavingGuard } from '@ui/hooks/useSavingGuard.js';
 import { useSignInAgain } from '@ui/lib/signInAgain.js';
 import { t } from '@ui/lib/i18n.js';
+import { AskAssistant } from './AskAssistant.jsx';
 import { noteBookFor } from './noteBook.js';
 import { NoteList } from './NoteList.jsx';
 import { NotePage } from './NotePage.jsx';
@@ -128,8 +129,14 @@ export const ProjectNotes = ({ project, projectId, client, userId }) => {
           <EmptyState
             project={project}
             title={t('No grammar notes yet.')}
+            hint={t('Claims, each with searches and example sentences, and text between them.')}
             className="py-16"
-            action={newButton}
+            action={
+              <div className="flex flex-wrap justify-center gap-2">
+                {newButton}
+                <AskAssistant client={client} projectId={projectId} />
+              </div>
+            }
           />
         </div>
       )}

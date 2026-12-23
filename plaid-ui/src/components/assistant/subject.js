@@ -64,11 +64,12 @@ export const useAssistantFocus = () => {
 // A screen's side of starting a conversation about itself ("Discuss with the
 // assistant", on a job's page): the panel opens on a NEW conversation, whose
 // first message is then asked from what the screen published. Nothing is sent
-// by itself: the reader writes the first message. Outside a provider it is a
-// no-op.
+// by itself: the reader writes the first message, or sends or changes the one
+// the screen hands over as text (`startConversation(draft)`). Outside a provider
+// it is a no-op.
 export const useStartConversation = () => useContext(SubjectContext)?.startConversation ?? noAsk;
 
-// The panel's side of the same: a request (`{seq}`, `seq` new for each press)
+// The panel's side of the same: a request (`{seq, draft}`, `seq` new for each press)
 // or null, and how to let go of it once it is taken. The shell
 // opens the dock when this turns non-null.
 export const useAssistantFresh = () => {
