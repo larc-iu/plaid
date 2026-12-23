@@ -259,7 +259,14 @@ export function diffGraphs(before, rewritten, layerInfo) {
   for (const [id, b] of before.edges) {
     const a = after.edges.get(id);
     if (!a) {
-      if (touchesDeleted(b)) continue; // cascades with the word
+      if (touchesDeleted(b)) {
+        // It goes with the word, which goes after the moves (runner.js). Its
+        // dependent may get another head there, so in a document whose writes
+        // take several requests it has to go first.
+        if (!deleted.has(b.tgt) && !isEnhancedLabel(b.label))
+          writes.main.push({ op: 'deleteRelation', id });
+        continue;
+      }
       changes.push({
         kind: 'edge',
         ...line(msg('{src} → {tgt}: {label} removed'), {
