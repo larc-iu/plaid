@@ -233,9 +233,6 @@ export function messagesApi(client) {
      * @param {number} [timeout=10000] - Timeout in ms
      * @param {function} [onProgress] - Called with each progress payload
      * @param {AbortSignal} [signal] - Abort to stop waiting
-     * @param {{onFinished?: (requestId: string) => void}} [opts] - {onFinished}:
-     *   called before the result or error when the request had already
-     *   finished as it was rejoined
      * @returns {Promise<any>} The service's result
      */
     attachServiceRequest: (
@@ -244,7 +241,6 @@ export function messagesApi(client) {
       timeout,
       onProgress,
       signal,
-      opts,
     ) =>
       attachServiceRequest(
         client,
@@ -253,7 +249,6 @@ export function messagesApi(client) {
         timeout,
         onProgress,
         signal,
-        opts,
       ),
 
     /**

@@ -629,8 +629,7 @@
 
 (defn- attach-stream
   "An SSE stream that joins an existing request: the latest progress, then
-  the result when it comes; or, if it is already in, a `finished` event and
-  the stored result at once."
+  the result when it comes; or the stored result at once if it is already in."
   [req request-id]
   (http-kit/as-channel
    req
@@ -646,7 +645,6 @@
 
           (:result entry)
           (let [{:keys [event data]} (:result entry)]
-            (http-kit/send! channel (sse-event "finished" {:request-id request-id}) false)
             (http-kit/send! channel (sse-event event data) false)
             (http-kit/close channel))
 

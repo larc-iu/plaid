@@ -287,24 +287,3 @@
     (testing "another requester's stream stays open"
       (is (not @other-closed))
       (is (= 1 (count (:requesters (events/get-request other))))))))
-
-(deftest rejoining-a-finished-request-says-it-was-already-over
-  ;; So a page can tell a run that ended while it was away from one it saw end.
-  (events/reset-state!)
-  (let [pid (create-project!)
-        requester (writer! pid "req-c@example.com")
-        attach! (fn [request-id]
-                  (let [closed (atom false)
-                        sent (atom [])
-                        ch (stub-channel closed sent)]
-                    (with-redefs [http-kit/as-channel (fn [_ {:keys [on-open]}]
-                                                        (on-open ch)
-                                                        {:status 200 :body ""})]
-                      (fix/rest-handler ((token-req-fn requester) :get
-                                                                  (str "/api/v1/projects/" pid
-                                                                       "/service-requests/" request-id))))
-                    (keep #(when (string? %) (second (re-find #"^event: (\S+)" %))) @sent)))]
-    (events/track-request! "r1" (Object.) pid "svc" "req-c@example.com")
-    (is (= ["accepted"] (attach! "r1")) "still running")
-    (events/finish-request! "r1" "result" {:data {:kind "turn"}})
-    (is (= ["accepted" "finished" "result"] (attach! "r1")) "already over")))
