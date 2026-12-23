@@ -1381,6 +1381,38 @@ describe('useMediaOperations: a transcription whose document is left', () => {
     expect(readRunRecord('doc-1')).toMatchObject({ label: 'Transcribe' });
     clearRunRecord('doc-1');
   });
+
+  it('names the channel on its record, and keeps none once it was said here', async () => {
+    const answers = [];
+    const client = fakeClient({
+      messages: {
+        discoverServices: vi.fn(async () => SERVICES),
+        requestService: vi.fn((...args) => {
+          args[6].onAccepted?.();
+          return new Promise((resolve) => answers.push(resolve));
+        }),
+      },
+    });
+    const doc = withMedia('/api/v1/documents/doc-1/media?v=a', { body: '' });
+    let loaded;
+    doc.reload = vi.fn(() => new Promise((resolve) => (loaded = resolve)));
+    const h = await mountMedia({ doc, client });
+    await h.step(() =>
+      h.api.handleTranscribe({
+        channels: [{ channel: 0, speaker: 'Ana' }, { channel: 1 }],
+      }),
+    );
+    expect(readRunRecord('doc-1')).toMatchObject({ part: 'Ana' });
+    await h.step(() => answers[0]({ segmentsAdded: 2 }));
+    expect(readRunRecord('doc-1')).toMatchObject({ part: 'Channel 2' });
+    await h.step(() => answers[1]({ segmentsAdded: 1 }));
+    // Its message is up and the transcript is loading: left now, no other
+    // page has anything to say.
+    expect(doc.reload).toHaveBeenCalled();
+    expect(readRunRecord('doc-1')).toBe(null);
+    await h.step(() => loaded());
+    await h.unmount();
+  });
 });
 
 // A study reads the audit log: a transcription, every write the service
