@@ -470,8 +470,9 @@ _PARENT_ONLY = tuple(c for c in DOC_CONSTANTS if c != 'have-condition-91')
 
 
 def _reversed_triple_problem(ws: Workspace, doc: UmrDoc, source: Dict[str, Any], target: Dict[str, Any],
-                             rel: str, group: str) -> Optional[str]:
-    """Why (a rel b) has its ends the wrong way round, or None.
+                             rel: str, group: str, instead: Optional[Dict[str, Any]] = None) -> Optional[str]:
+    """Why (a rel b) has its ends the wrong way round, or None. ``instead`` is
+    a planned relation this one would take the place of, so it does not count.
 
     A document-level triple puts the reference (the parent) first. Models
     write the English order instead, (s6r :before document-creation-time) for
@@ -500,7 +501,7 @@ def _reversed_triple_problem(ws: Workspace, doc: UmrDoc, source: Dict[str, Any],
                 down.setdefault(var_of[t.source], set()).add(var_of[t.target])
     for op in ws.ops:
         if (op.get('kind') == 'create_triple' and op.get('document_id') == doc.id
-                and op.get('group') == group):
+                and op.get('group') == group and op is not instead):
             down.setdefault(op['source_var'], set()).add(op['target_var'])
     seen, todo = set(), [b]
     while todo:
@@ -536,7 +537,12 @@ def t_add_triple(ws: Workspace, document: str = None, a: str = None, rel: str = 
     target = _end(ws, doc, b, 'target')
     if source['var'] == target['var']:
         raise ToolError('A triple joins two different nodes.', kind='invalid-argument')
-    why = _reversed_triple_problem(ws, doc, source, target, rel, group)
+    # The same time relation planned the other way round is the one being
+    # corrected (the answer to it says how), so this one takes its place.
+    opposite = next((op for op in ws.ops if op.get('kind') == 'create_triple' and op.get('document_id') == doc.id
+                     and op.get('rel') == rel and op.get('source_var') == target['var']
+                     and op.get('target_var') == source['var']), None) if group == 'temporal' else None
+    why = _reversed_triple_problem(ws, doc, source, target, rel, group, instead=opposite)
     if why:
         raise ToolError(why, kind='invalid-argument')
     # Already there, in this direction, or in either for a coreference, as
@@ -614,7 +620,10 @@ def t_add_triple(ws: Workspace, document: str = None, a: str = None, rel: str = 
             op['sentence_id'] = doc.sentences[anchor.sentence - 1].id
             op['ref'] = f's{doc.number_of(anchor.sentence)}.{anchor.var}'
     staged.append(op)
-    ws.add_ops(_staged(staged))
+    with ws.staging():
+        if opposite is not None:
+            ws.take_back([opposite])
+        ws.add_ops(_staged(staged))
     # Said in words, so a triple written in the English order reads back
     # wrong to the model that wrote it.
     reading = ''
@@ -622,7 +631,8 @@ def t_add_triple(ws: Workspace, document: str = None, a: str = None, rel: str = 
         reading = (f' It says {target["var"]} happened {rel[1:]} {source["var"]}. If the user meant '
                    f'the opposite, write ({target["var"]} {rel} {source["var"]}) instead.')
     return (f'Planned the document-level relation ({source["var"]} {rel} {target["var"]}) '
-            f'[{group}] in {plain_quote(doc.name)}.' + reading)
+            f'[{group}] in {plain_quote(doc.name)}'
+            + (f', in place of the planned {opposite["label"]}' if opposite is not None else '') + '.' + reading)
 
 
 def _untriple(ws: Workspace, op: Dict[str, Any]) -> None:

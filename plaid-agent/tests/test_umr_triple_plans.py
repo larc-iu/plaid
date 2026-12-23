@@ -53,3 +53,18 @@ def test_a_constant_two_relations_share_is_planned_once_and_nothing_is_supersede
     out = run(ws, 'add_triple', a='author', rel=':full-affirmative', b='s2r')
     assert 'superseded' not in out, out
     assert [op['kind'] for op in ws.ops] == ['create_node', 'create_triple', 'create_triple']
+
+
+def test_a_time_relation_written_the_other_way_round_takes_the_place_of_the_first(ws):
+    out = run(ws, 'add_triple', a='s1b', rel=':before', b='s2r')
+    assert 'write (s2r :before s1b) instead' in out
+    out = run(ws, 'add_triple', a='s2r', rel=':before', b='s1b')
+    assert 'in place of the planned (s1b :before s2r).' in out, out
+    assert [op['label'] for op in ws.ops] == ['(s2r :before s1b)']
+
+
+def test_a_time_relation_with_another_label_the_other_way_round_is_still_refused(ws):
+    run(ws, 'add_triple', a='s1b', rel=':before', b='s2r')
+    out = run(ws, 'add_triple', a='s2r', rel=':after', b='s1b')
+    assert 'the wrong way round' in out, out
+    assert [op['label'] for op in ws.ops] == ['(s1b :before s2r)']
