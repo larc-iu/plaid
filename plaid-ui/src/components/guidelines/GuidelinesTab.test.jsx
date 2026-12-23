@@ -311,8 +311,11 @@ describe('a writer', () => {
       expect(body()).toBe('The alpha body.');
     });
     await step(() => byText(container, 'button', 'New').click());
-    await settled();
-    expect(body()).toBe('');
+    // Waited for, not timed: on a busy machine the editor is not there in 50 ms.
+    await vi.waitFor(async () => {
+      await settled();
+      expect(body()).toBe('');
+    });
     await unmount();
   });
 
