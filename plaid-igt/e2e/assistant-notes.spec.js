@@ -678,8 +678,9 @@ test('a claim is read as checked or as edited since, and a change taken back is 
   try {
     await page.goto(`/#/projects/${corpus.projectId}?tab=notes&note=${NOTE_ID}`);
     const claims = page.locator('[data-claim]');
-    const total = await claims.nth(1).locator('[data-search="q3"] [data-count]').textContent();
-    expect(total).toMatch(/^\d+ morphemes$/);
+    const count = claims.nth(1).locator('[data-search="q3"] [data-count]');
+    await expect(count).toHaveText(/^\d+ morphemes$/);
+    const total = await count.textContent();
     await ask(page, 'One change is planned.');
 
     // What the model was given stands where the step of the reading opens.
@@ -690,8 +691,10 @@ test('a claim is read as checked or as edited since, and a change taken back is 
       await read.click({ timeout: 1000 });
     }).toPass();
     await expect(page.getByText(/Claim 1 \(marked as checked\)/).last()).toBeVisible();
-    const given = page.getByText(/Claim 2 \(edited since it was checked\)/).last();
-    await expect(given).toContainText(`${total.split(' ')[0]} hits`);
+    await expect(page.getByText(/Claim 2 \(edited since it was checked\)/).last()).toBeVisible();
+    await expect(
+      page.getByText(new RegExp(`q3.*: ${total.split(' ')[0]} hits`)).last(),
+    ).toBeVisible();
 
     await expect(page.getByTestId('note-change')).toHaveCount(1);
     await approve(page).click();
@@ -719,11 +722,15 @@ test('an open note shows the texts as an approved plan leaves them', async ({ pa
   const service = await start([
     {
       content: '',
+      calls: [{ name: 'read_document', arguments: { document: doc.name, sentences: [1] } }],
+    },
+    {
+      content: '',
       calls: [
         {
           name: 'set_field',
           arguments: {
-            document: corpus.documents[0].name,
+            document: doc.name,
             refs: ['s1.w1.m1'],
             field: 'Gloss',
             value: 'egret',
@@ -739,7 +746,7 @@ test('an open note shows the texts as an approved plan leaves them', async ({ pa
     await expect(claim.locator('[data-example]')).toContainText('heron');
     await expect(claim.locator('[data-search="q1"] [data-count]')).toHaveText('0 morphemes');
     await ask(page, 'The gloss is planned.');
-    await approve(page).click();
+    await page.getByRole('button', { name: 'Approve as verified' }).click();
     await expect(page.getByText('Applied', { exact: true })).toBeVisible();
     await expect(claim.locator('[data-example] [data-interlinear]')).toContainText('egret');
     await expect(claim.locator('[data-search="q1"] [data-count]')).toHaveText('1 morpheme');
