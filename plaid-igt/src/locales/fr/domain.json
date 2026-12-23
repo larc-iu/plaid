@@ -194,6 +194,7 @@
   "This code already exists.": "Ce code existe déjà.",
   "This document has too many sentences to reset. Split it into shorter documents.": "Ce document a trop de phrases pour être réinitialisé. Divisez-le en documents plus courts.",
   "This entry does not exist or cannot be opened.": "Cette entrée n’existe pas ou ne peut pas être ouverte.",
+  "The two segments are not next to each other in the text.": "Les deux segments ne se suivent pas dans le texte.",
   "This is the last segment.": "C’est le dernier segment.",
   "This job does not exist or cannot be opened.": "Cette tâche n’existe pas ou ne peut pas être ouverte.",
   "This job has not ended. A job is undone once it has stopped.": "Cette tâche n’est pas terminée. Une tâche s’annule une fois arrêtée.",

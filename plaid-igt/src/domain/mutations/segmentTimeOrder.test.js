@@ -2,6 +2,7 @@
 // store them: B is heard first and its text comes after A's.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { buildRawDoc, resetIds, makeIgtDoc, settle } from '../test-helpers.js';
+import { mergePlan } from '@/components/documents/media/proposalReshape.js';
 import { segmentServer } from '../../test/segmentServer.js';
 
 const seg = (id, begin, end, timeBegin, timeEnd) => ({
@@ -42,5 +43,24 @@ describe('segments already out of time order', () => {
     expect(server.segments().find((t) => t.id === 'a').metadata.timeEnd).toBe(11);
     expect(await doc.updateAlignmentBounds('a', { timeBegin: 9, timeEnd: 11 })).toBe(false);
     expect(doc.error).toMatch(/out of order with the previous segment/);
+  });
+
+  it('merges only with the segment the transcript shows below it', async () => {
+    const raw = buildRawDoc({
+      body: 'alpha bravo charlie',
+      alignmentTokens: [seg('a', 0, 5, 10, 12), seg('b', 6, 11, 0, 2), seg('c', 12, 19, 20, 22)],
+    });
+    const server = segmentServer(raw);
+    const doc = open(server);
+    // By time: b, a, c. In the text c comes after b.
+    const plan = mergePlan(doc.alignmentTokens, [], 'b');
+    expect(plan).toEqual({ kind: 'segments', nextId: 'a' });
+    const error = 'The two segments are not next to each other in the text.';
+    expect(doc.segmentMergePlan('b', plan)).toEqual({ error });
+    // The last by time or in the text, and not in the other.
+    expect(doc.segmentMergePlan('c', { nextId: 'a' })).toEqual({ error });
+    expect(await doc.mergeSegment('b', plan)).toBe(false);
+    expect(server.sent).toEqual([]);
+    expect(server.segments().map((t) => t.id)).toEqual(['a', 'b', 'c']);
   });
 });

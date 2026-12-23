@@ -2281,10 +2281,10 @@ describe('useMediaOperations: split and merge', () => {
       press({ key: 'm', code: 'KeyM', altKey: true });
       await settle();
     });
-    expect(h.doc.segmentMergePlan).toHaveBeenCalledWith('s1');
+    expect(h.doc.segmentMergePlan).toHaveBeenCalledWith('s1', { nextId: 's2' });
     expect(dialog().textContent).toContain("Removes speaker Ana. The merged segment is Tom's.");
     await answer(h, 'Merge');
-    expect(h.doc.mergeSegment).toHaveBeenCalledWith('s1');
+    expect(h.doc.mergeSegment).toHaveBeenCalledWith('s1', { nextId: 's2' });
     expect(h.api.selection).toMatchObject({ kind: 'segment', id: 's1' });
     await h.unmount();
   });
@@ -2430,7 +2430,7 @@ describe('useMediaOperations: the selected segment', () => {
     await h.step(() => h.api.playRangeFromHere({ start: 4, end: 6, id: 's2' }));
     h.el.currentTime = 5;
     await h.step(() => h.api.handleMergePrevious('s2'));
-    expect(h.doc.mergeSegment).toHaveBeenCalledWith('s1');
+    expect(h.doc.mergeSegment).toHaveBeenCalledWith('s1', { nextId: 's2' });
     await h.step(() => h.api.playRangeFromHere({ start: 0, end: 6, id: 's1' }));
     expect(h.el.currentTime).toBe(5);
     await h.unmount();
@@ -2464,14 +2464,14 @@ describe('useMediaOperations: the selected segment', () => {
       press({ key: 'm', code: 'KeyM' });
       await settle();
     });
-    expect(h.doc.mergeSegment).toHaveBeenLastCalledWith('s1');
+    expect(h.doc.mergeSegment).toHaveBeenLastCalledWith('s1', { nextId: 's2' });
     await h.step(() => h.api.setSelection({ start: 4, end: 6, kind: 'segment', id: 's2' }));
     await h.step(async () => {
       press({ key: 'M', code: 'KeyM', shiftKey: true });
       await settle();
     });
     expect(h.doc.mergeSegment).toHaveBeenCalledTimes(2);
-    expect(h.doc.mergeSegment).toHaveBeenLastCalledWith('s1');
+    expect(h.doc.mergeSegment).toHaveBeenLastCalledWith('s1', { nextId: 's2' });
     await h.unmount();
   });
 

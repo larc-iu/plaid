@@ -2407,7 +2407,7 @@ export const useMediaOperations = () => {
         }
         return ok;
       }
-      const plan = doc.segmentMergePlan(target);
+      const plan = doc.segmentMergePlan(target, { nextId: reshaped.nextId });
       if (plan.error) {
         notifyError(plan.error, t('Not merged'));
         return false;
@@ -2435,7 +2435,9 @@ export const useMediaOperations = () => {
       ) {
         return false;
       }
-      const ok = await shownOrRefused(doc, () => doc.mergeSegment(target));
+      const ok = await shownOrRefused(doc, () =>
+        doc.mergeSegment(target, { nextId: reshaped.nextId }),
+      );
       if (ok) {
         playedAs(plan.next.id, target);
         setSelection({

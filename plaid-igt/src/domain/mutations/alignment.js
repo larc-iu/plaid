@@ -1471,14 +1471,21 @@ export const alignmentMutations = {
    * segment's speaker when the two differ (`speaker`) and the keys of its
    * metadata with another value than this one's (`keys`), which the merge
    * drops.
+   *
+   * `nextId`, the segment the screen shows after this one: refused when the
+   * next one in the text is another, as in a document whose segments are out
+   * of time order (a FLEx import's times).
    */
-  segmentMergePlan(alignmentId) {
+  segmentMergePlan(alignmentId, { nextId = null } = {}) {
     const info = this.layerInfo;
     const tokens = [...(info.alignmentTokenLayer?.tokens || [])].sort(sortByBegin);
     const i = tokens.findIndex((tok) => tok.id === alignmentId);
     if (i < 0) return { error: t('Segment not found') };
     const segment = tokens[i];
     const next = tokens[i + 1];
+    if (nextId != null && settledId(next?.id) !== settledId(nextId)) {
+      return { error: t('The two segments are not next to each other in the text.') };
+    }
     if (!next) return { error: t('This is the last segment.') };
     // Two segments that are each exactly one sentence, one right after the
     // other, merge their sentences too. Otherwise a segment across a
@@ -1532,8 +1539,8 @@ export const alignmentMutations = {
   // segment survives over both texts, and the text between them, with both
   // stretches of time, and the later one goes, its annotations moved onto the
   // survivor. Shown at once and sent as one batch.
-  async mergeSegment(alignmentId) {
-    const plan = this.segmentMergePlan(alignmentId);
+  async mergeSegment(alignmentId, { nextId = null } = {}) {
+    const plan = this.segmentMergePlan(alignmentId, { nextId });
     if (plan.error) {
       this.refuse(plan.error);
       return false;

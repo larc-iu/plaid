@@ -124,7 +124,7 @@ describe('merging with the next row', () => {
   it('passes by a proposal that overlaps a segment, to the next segment', () => {
     const ana = [seg('a1', 0, 5, 'Ana'), seg('a2', 5.5, 8, 'Ana')];
     const ben = prop(3, 6, { speaker: 'Ben' });
-    expect(mergePlan(ana, [ben], 'a1')).toEqual({ kind: 'segments' });
+    expect(mergePlan(ana, [ben], 'a1')).toEqual({ kind: 'segments', nextId: 'a2' });
     // One that does not overlap it, before the next segment, is next.
     const gap = prop(5.1, 5.4, { speaker: 'Ana' });
     expect(mergePlan(ana, [ben, gap], 'a1')).toMatchObject({ kind: 'stretch', proposal: gap });
@@ -148,7 +148,10 @@ describe('merging with the next row', () => {
   });
 
   it('leaves two segments to the document', () => {
-    expect(mergePlan([seg('s0', 1, 2), ...tokens], [], 's0')).toEqual({ kind: 'segments' });
+    expect(mergePlan([seg('s0', 1, 2), ...tokens], [], 's0')).toEqual({
+      kind: 'segments',
+      nextId: 's1',
+    });
   });
 
   it('refuses the last row and a next row that overlaps', () => {

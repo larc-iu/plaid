@@ -179,7 +179,7 @@ export const previousRowId = (tokens, proposals, id) => {
 
 /**
  * How merging row `id` (a segment or a proposal) with the next row would go:
- * - `{ kind: 'segments' }`, two segments, the document's own merge;
+ * - `{ kind: 'segments', nextId }`, two segments, the document's own merge;
  * - `{ kind: 'proposals', first, next, merged }`, one proposal over both
  *   spans, with the first one's speaker, else the next one's, and the first
  *   one's channel;
@@ -198,7 +198,9 @@ export const mergePlan = (tokens, proposals, id) => {
   const row = rows[i];
   const next = nextRow(rows, i);
   if (!next) return { error: t('This is the last segment.') };
-  if (row.kind === 'segment' && next.kind === 'segment') return { kind: 'segments' };
+  if (row.kind === 'segment' && next.kind === 'segment') {
+    return { kind: 'segments', nextId: next.id };
+  }
   if (overlaps(next, row)) return { error: t('The next segment overlaps this one.') };
   const [mine, theirs] = [speakerOf(row), speakerOf(next)];
   const proposal = row.kind === 'proposal' ? row : next;
