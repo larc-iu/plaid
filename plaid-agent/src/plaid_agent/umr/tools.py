@@ -282,6 +282,9 @@ def t_set_attributes(ws: Workspace, document: str = None, sentence=None, var: st
         raise ToolError('The attribute line could not be read. ' + problems[0], kind='invalid-argument')
     placed = place_attributes(node, attrs)
     if placed_key(node.attrs) == placed_key(placed):
+        if _take_back(ws, {'kind': 'set_attrs', 'span_id': node.id}):
+            return (f'Took back the planned change to the attributes of {node.var} in s{s.number}: it stays '
+                    f'{node.attr_line() or "without attributes"}.')
         return f'Nothing to change: {node.var} already has those attributes.'
     shown = ' '.join(f'{a["rel"]} {a["value"]}' for a in placed) or '(none)'
     # The one key that changes, never the composed namespace: a second op on
@@ -296,6 +299,17 @@ def t_set_attributes(ws: Workspace, document: str = None, sentence=None, var: st
     # model did not write says so.
     return (f'Planned the attributes of {node.var} in s{s.number}: {shown} '
             f'({attrs_change(node.attrs, placed)}).' + ws.warned(_dropped(node.attrs, placed)))
+
+
+def _take_back(ws: Workspace, op: Dict[str, Any]) -> bool:
+    """Take the planned change ``op`` would have replaced out of the plan:
+    asked for what is stored, the earlier change goes instead of standing
+    under an answer that says nothing changes."""
+    at = ws.replacing(op)
+    if at is None:
+        return False
+    ws.take_back([ws.ops[at]])
+    return True
 
 
 def _dropped(before: List[Dict[str, Any]], after: List[Dict[str, Any]]) -> str:
@@ -366,6 +380,11 @@ def t_set_attribute_for_concept(ws: Workspace, document: str = None, concept: st
                      + (', …' if len(kept) > SAMPLE_LINES else '')
                      + '). Pass overwrite=true only if the user asked to replace existing values.')
     if not targets:
+        # The earlier change of this attribute over the same concept, which
+        # this one would have replaced.
+        if _take_back(ws, op):
+            return (f'Took back the planned {rel} change on concept "{concept}" in {plain_quote(doc.name)}: with '
+                    f'{what}, no node there would end up different.' + (f' {kept_note}' if kept_note else ''))
         return (f'Nothing to change: no node in {plain_quote(doc.name)} with a concept matching "{concept}" '
                 f'would end up different ({what}).' + (f' {kept_note}' if kept_note else ''))
     replacing = replacing_phrase(targets, rel) if value else ''
