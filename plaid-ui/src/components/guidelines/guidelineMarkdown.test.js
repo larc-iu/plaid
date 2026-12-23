@@ -202,6 +202,16 @@ describe('what is typed in the editor', () => {
   });
 });
 
+it('writes a pasted list counted in letters as a numbered list', () => {
+  const item = (w) => ({ type: 'listItem', content: [paragraph(text(w))] });
+  const list = {
+    type: 'orderedList',
+    attrs: { start: 1, type: 'a' },
+    content: ['x', 'y'].map(item),
+  };
+  expect(written(list)).toBe('1. x\n2. y');
+});
+
 it('writes a heading of two lines as one heading', () => {
   const content = [text('one', 'bold'), { type: 'hardBreak' }, text('two')];
   expect(written({ type: 'heading', attrs: { level: 2 }, content })).toBe('## **one** two');

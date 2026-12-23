@@ -119,5 +119,8 @@ export const asWritten = (node) => {
   if (!node.content || node.type === 'codeBlock') return node;
   let { content } = node.type === 'table' ? unmerged(node) : node;
   if (node.type === 'heading') content = onOneLine(content);
-  return { ...node, content: withTags(withAddresses(content.map(asWritten))) };
+  // A pasted list counted in letters is a numbered one: Markdown has no other.
+  const { type: counted, ...attrs } = node.attrs ?? {};
+  const kept = node.type === 'orderedList' && counted ? { ...node, attrs } : node;
+  return { ...kept, content: withTags(withAddresses(content.map(asWritten))) };
 };
