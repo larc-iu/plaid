@@ -5,7 +5,8 @@
   (:require [clojure.test :refer [deftest is testing]]
             [clojure.set]
             [plaid.query.ast :as ast]
-            [plaid.query.clauses :as clauses]))
+            [plaid.query.clauses :as clauses]
+            [plaid.query.desugar :as desugar]))
 
 (defn- code-of [f]
   (try (f) ::no-throw
@@ -883,3 +884,11 @@
     (testing "the refusal says how to match a document by name"
       (is (re-find #"\"document\"" (try (ast/parse+validate {"find" ["?s"] "where" (conj span ["=" "?s.doc" "Text 3"])})
                                         (catch clojure.lang.ExceptionInfo e (ex-message e))))))))
+
+(deftest a-seq-with-too-many-alternatives-is-refused-before-they-are-built
+  (let [gap ["rep" 0 16 ["token" {}]]
+        q {"find" ["?a"] "where" [["seq" {"layer" "w"} ["token" {} "as" "?a"] gap gap gap gap]]}]
+    (with-redefs-fn {#'desugar/cartesian (fn [_] (throw (AssertionError. "the alternatives were built")))}
+      #(let [e (try (ast/expand q) (catch clojure.lang.ExceptionInfo e e))]
+         (is (= 400 (:code (ex-data e))))
+         (is (re-find #"more than 128 branches" (ex-message e)))))))
