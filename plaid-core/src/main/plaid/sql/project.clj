@@ -188,7 +188,9 @@
 (defn maintainer-ids [db id]
   (user-ids-for-role db id "maintainer"))
 
-(def ^:private role-rank {"reader" 1 "writer" 2 "maintainer" 3})
+(def role-rank
+  "The project roles by strength."
+  {"reader" 1 "writer" 2 "maintainer" 3})
 
 (defn role-of
   "The strongest role `user-id` holds on `project-id`, as the key `get` lists
