@@ -197,7 +197,14 @@ describe('findUntokenizedRanges with sentences', () => {
       { start: 5, end: 8 },
     ]);
     expect(
-      findUntokenizedRanges(text, [{ begin: 1, end: 3 }, { begin: 5, end: 6 }], sentences),
+      findUntokenizedRanges(
+        text,
+        [
+          { begin: 1, end: 3 },
+          { begin: 5, end: 6 },
+        ],
+        sentences,
+      ),
     ).toEqual([
       { start: 0, end: 1 },
       { start: 3, end: 5 },

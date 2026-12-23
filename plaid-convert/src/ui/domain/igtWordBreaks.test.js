@@ -44,7 +44,10 @@ describe('which characters IGT ignores', () => {
   });
 
   it('cuts no word at a letter an explicit list names, only at punctuation it names', () => {
-    const listed = { type: 'blacklist', blacklist: ['x', '0', '\u{1d465}', '\u0301', '.', '\u2192'] };
+    const listed = {
+      type: 'blacklist',
+      blacklist: ['x', '0', '\u{1d465}', '\u0301', '.', '\u2192'],
+    };
     for (const c of ['x', '0', '\u{1d465}', '\u0301', ',']) {
       expect(shouldTokenizeCharacter(c, listed)).toBe(false);
     }

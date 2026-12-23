@@ -43,7 +43,10 @@ describe('Tokenize where untokenized letters touch across a sentence break', () 
       [0, 2],
       [2, 4],
     ]);
-    expect(wordTokens(doc).map((w) => surface(doc, w))).toEqual(['\u{20000}\u597d', '\u4e16\u754c']);
+    expect(wordTokens(doc).map((w) => surface(doc, w))).toEqual([
+      '\u{20000}\u597d',
+      '\u4e16\u754c',
+    ]);
     expect(insideOne(doc)).toBe(true);
   });
 
