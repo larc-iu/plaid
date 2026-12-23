@@ -109,6 +109,18 @@ describe('planSheet', () => {
     expect(plan.versions).toEqual({ [A]: 3 });
   });
 
+  it('reads a field under the name it has now, renamed since the page opened', async () => {
+    const a = rawDoc(A);
+    const sheet = sheetFor([a], setCell('POS', 'ART', 'the'));
+    const targets = targetsOf(sheet, a).filter((x) => x.field === 'POS');
+    const now = structuredClone(a);
+    now.textLayers[0].tokenLayers[1].spanLayers[0].name = 'POS (UD)';
+    const plan = await planSheet(readingClient([now]), PROJECT, sheet, targets);
+    expect(plan.rows.map((r) => [r.kind, r.spanId, r.old, r.new])).toEqual([
+      ['update', `p-${A}`, 'DET', 'ART'],
+    ]);
+  });
+
   // A linked suffix stores no type of its own, and one with none has its gloss
   // read as a stem's, which such a tagset leaves free.
   it("holds an affix's gloss to a mixed tagset when its entry says it is one", async () => {

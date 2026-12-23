@@ -259,6 +259,14 @@ export function buildChange({ action, find, matchType, repl, value }) {
   return { action, ...buildReplacer(find, matchType, repl) };
 }
 
+/**
+ * The name `target`'s field has in `doc`, which its annotations are under. The
+ * target was read when the page opened, and a field can be renamed since.
+ */
+export const fieldNameIn = (doc, target) =>
+  doc.layerInfo?.spanLayers?.[target.scope]?.find((l) => l.id === target.layerId)?.name ??
+  target.field;
+
 // How a morpheme's new gloss is read under a tagset (morphemeGlossReading),
 // with the word's other glosses as this change leaves them.
 const glossReadingAfter = (morphemes, m, field, change, ids) =>
@@ -287,13 +295,14 @@ const glossReadingAfter = (morphemes, m, field, change, ids) =>
 // left with nothing is `invalid: 'empty'`.
 export function collectFieldRows(doc, target, change, ids) {
   const rows = [];
+  const field = fieldNameIn(doc, target);
   const push = (s, idx, old, marks, ofEntity) => {
     const next = change.apply(old);
     if (next == null) return;
     rows.push({ old, new: next, ...ofEntity(next), ...sentenceContext(doc, s, idx, marks) });
   };
   const annotation = (s, idx, entity, marks, context) => {
-    const span = entity.annotations?.[target.field];
+    const span = entity.annotations?.[field];
     push(s, idx, span?.value ?? '', marks, () => ({
       ...(span?.id
         ? // What the write's provenance stamp is read from (applyField).
@@ -333,7 +342,7 @@ export function collectFieldRows(doc, target, change, ids) {
           annotation(s, idx, m, mark, () => ({
             word: tok.content,
             morpheme: morphFormOf(m),
-            reading: glossReadingAfter(tok.morphemes, m, target.field, change, ids),
+            reading: glossReadingAfter(tok.morphemes, m, field, change, ids),
           }));
       }
     }

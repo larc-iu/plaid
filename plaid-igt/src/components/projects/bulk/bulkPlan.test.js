@@ -280,6 +280,24 @@ describe('collectRespellRows / respellOps', () => {
 const fieldRows = (doc, target, apply) =>
   collectFieldRows(doc, target, { action: 'replace', apply }, everyTokenId(doc));
 
+describe('collectFieldRows, a field renamed since the page opened', () => {
+  it('reads the values under the name it has now', () => {
+    const raw = buildRawDoc({ body: 'the cat' });
+    const layer = raw.textLayers[0].tokenLayers[1].spanLayers[0];
+    layer.spans = [{ id: 'sp-1', tokens: ['w-1'], value: 'DET' }];
+    const was = { kind: 'span', scope: 'word', field: layer.name, layerId: layer.id };
+    layer.name = 'POS (UD)';
+    const doc = new IgtDocument({ raw, client: makeFakeClient() });
+    const rows = collectFieldRows(
+      doc,
+      was,
+      buildChange({ action: 'set', value: 'D' }),
+      new Set(['w-1']),
+    );
+    expect(rows.map((r) => [r.kind, r.id, r.old, r.new])).toEqual([['span', 'sp-1', 'DET', 'D']]);
+  });
+});
+
 describe('collectFieldRows', () => {
   const raw = buildRawDoc({ body: 'the cat' });
   raw.textLayers[0].tokenLayers[1].spanLayers[0].spans = [
