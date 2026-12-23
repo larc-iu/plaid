@@ -261,6 +261,13 @@ describe('alignWords', () => {
     ]);
   });
 
+  it('leaves a full stop outside the BMP out of the word before it, as any full stop', () => {
+    // Chakma, whose danda is two UTF-16 units.
+    const body = '𑄌𑄋𑄴𑄟𑄳𑄦 𑄌𑄋𑄴𑅁';
+    const { spans } = align(body, ['𑄌𑄋𑄴𑄟𑄳𑄦', '𑄌𑄋𑄴']);
+    expect(spans.map((s) => body.slice(s.beginU16, s.endU16))).toEqual(['𑄌𑄋𑄴𑄟𑄳𑄦', '𑄌𑄋𑄴']);
+  });
+
   it('warns when the two sequences are not the same length', () => {
     const { warnings } = align('uno dos tres', ['uno', 'dos']);
     expect(warnings.join(' ')).toMatch(/2 analyzed words for 3 words of text/);
@@ -299,6 +306,11 @@ describe('cutsAWord', () => {
     expect(cutsAWord('«casa» x', at('«casa» x', 'casa', 'x'))).toBe(false);
     expect(cutsAWord('(tik-in) x', at('(tik-in) x', 'tik-in', 'x'))).toBe(false);
     expect(cutsAWord('"West Bengal", x', at('"West Bengal", x', 'West Bengal', 'x'))).toBe(false);
+  });
+  it('reads punctuation outside the BMP as punctuation, and a letter there as a letter', () => {
+    expect(cutsAWord('𑄌𑄋𑄴𑅁', at('𑄌𑄋𑄴𑅁', '𑄌𑄋𑄴'))).toBe(false);
+    expect(cutsAWord('𑅁𑄌𑄋𑄴', at('𑅁𑄌𑄋𑄴', '𑄌𑄋𑄴'))).toBe(false);
+    expect(cutsAWord('𑄌𑄋𑄴', at('𑄌𑄋𑄴', '𑄌'))).toBe(true);
   });
   it('catches a form that leaves part of a word in no word', () => {
     expect(cutsAWord('yegirxo zown', at('yegirxo zown', 'yegirx', 'zown'))).toBe(true);

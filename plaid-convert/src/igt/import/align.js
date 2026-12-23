@@ -95,6 +95,14 @@ export const surfaceOf = (word) =>
 // config applies to whole tokens (domain/igtConfig.js), from its table.
 const isPunct = (c) => isPunctOrSymbol(c) && !isPictograph(c);
 
+// The whole character that begins at, or ends at, a UTF-16 index: punctuation
+// outside the BMP (the Chakma danda) is two units, and neither is a mark.
+const charAt = (s, u) => String.fromCodePoint(s.codePointAt(u));
+const charBefore = (s, u) => {
+  const pair = u >= 2 ? s.slice(u - 2, u) : '';
+  return pair && pair.codePointAt(0) > 0xffff ? pair : s[u - 1];
+};
+
 /** The whitespace-delimited runs of body[begin, end), as UTF-16 spans. */
 function textRuns(body, begin, end) {
   const runs = [];
@@ -119,8 +127,8 @@ function trimEdges(body, run, keep = null) {
   let { beginU16: b, endU16: e } = run;
   const floor = keep ? keep.beginU16 : run.endU16;
   const ceiling = keep ? keep.endU16 : run.beginU16;
-  while (b < e && b < floor && isPunct(body[b])) b += 1;
-  while (e > b && e > ceiling && isPunct(body[e - 1])) e -= 1;
+  while (b < e && b < floor && isPunct(charAt(body, b))) b += charAt(body, b).length;
+  while (e > b && e > ceiling && isPunct(charBefore(body, e))) e -= charBefore(body, e).length;
   return b < e ? { beginU16: b, endU16: e } : run;
 }
 
@@ -331,15 +339,20 @@ function findSurface(body, surface, at) {
  * inside "ama-ka", where the word tier left the clitic off.
  */
 export function cutsAWord(body, spans) {
-  const isLetter = (i) => !/\s/.test(body[i]) && !isPunct(body[i]);
   return spans.some((span, i) => {
     const floor = spans[i - 1]?.endU16 ?? 0;
-    for (let j = span.beginU16 - 1; j >= floor && !/\s/.test(body[j]); j -= 1) {
-      if (isLetter(j)) return true;
+    for (let j = span.beginU16; j > floor; ) {
+      const c = charBefore(body, j);
+      if (/\s/.test(c)) break;
+      if (!isPunct(c)) return true;
+      j -= c.length;
     }
     const ceiling = spans[i + 1]?.beginU16 ?? body.length;
-    for (let j = span.endU16; j < ceiling && !/\s/.test(body[j]); j += 1) {
-      if (isLetter(j)) return true;
+    for (let j = span.endU16; j < ceiling; ) {
+      const c = charAt(body, j);
+      if (/\s/.test(c)) break;
+      if (!isPunct(c)) return true;
+      j += c.length;
     }
     return false;
   });
