@@ -156,7 +156,8 @@ const stem = (name) => matchKey(rawStem(name));
  * With `shared`, a file goes to every entry that names it instead: FLEx texts
  * cut from one long session are each timed against the whole recording.
  *
- * A file naming several recordings (one per speaker, say) has each matched:
+ * A file naming several recordings (one per speaker, say) has each matched,
+ * never one File to two of them:
  * `tracks` lists them in the file's order, each with the File chosen for it
  * or null. `byFile` holds the one file of a file naming one recording, and
  * the first matched of a file naming several.
@@ -176,31 +177,37 @@ export function matchMediaFiles(eafs, mediaFiles, { shared = false } = {}) {
   const missing = [];
   // The files whose recording was found by the file's own name.
   const byOwnName = new Set();
-  const claim = (predicate) => pool.find((f, i) => (shared || !taken.has(i)) && predicate(f, i));
+  // `mine` holds the files one .eaf has already, never given to it twice.
+  const claim = (predicate, mine = []) =>
+    pool.find((f, i) => (shared || !taken.has(i)) && !mine.includes(f) && predicate(f));
   // A name is matched as written (in one Unicode normalization) before it is
   // matched in any case, so of two recordings whose names differ only in
   // case, such as Story.wav and story.wav, each goes to the file that names
   // it in that case.
-  const claimName = (n) =>
-    claim((f) => nameKey(f.name) === nameKey(n)) || claim((f) => matchKey(f.name) === matchKey(n));
-  const claimStem = (n) =>
-    claim((f) => nameKey(rawStem(f.name)) === nameKey(rawStem(n))) ||
-    claim((f) => stem(f.name) === stem(n));
+  const claimName = (n, mine) =>
+    claim((f) => nameKey(f.name) === nameKey(n), mine) ||
+    claim((f) => matchKey(f.name) === matchKey(n), mine);
+  const claimStem = (n, mine) =>
+    claim((f) => nameKey(rawStem(f.name)) === nameKey(rawStem(n)), mine) ||
+    claim((f) => stem(f.name) === stem(n), mine);
   const miss = (name) => {
     if (name && !missing.some((m) => matchKey(m) === matchKey(name))) missing.push(name);
   };
   // Every name the files give first, then a file's own name, so a file
   // named after a recording never takes one another file names (M30).
   const named = (eafs || []).map((eaf) => {
-    const descriptors = mediaDescriptors(eaf);
-    const matched = descriptors.map((d) => {
-      const names = d.decoded ? [d.name, d.decoded] : [d.name];
-      const pick =
-        names.reduce((p, n) => p || claimName(n), null) ||
-        names.reduce((p, n) => p || claimStem(n), null);
-      if (pick) taken.add(pool.indexOf(pick));
-      return { ...d, file: pick ?? null };
-    });
+    const matched = mediaDescriptors(eaf).map((d) => ({ ...d, file: null }));
+    // Each recording by its whole name before any without its extension, so
+    // of s.mp4 and s.wav the file s.wav is never taken for s.mp4.
+    for (const by of [claimName, claimStem]) {
+      for (const d of matched) {
+        if (d.file) continue;
+        const mine = matched.map((m) => m.file).filter(Boolean);
+        const names = d.decoded ? [d.name, d.decoded] : [d.name];
+        d.file = names.reduce((p, n) => p || by(n, mine), null) ?? null;
+        if (d.file) taken.add(pool.indexOf(d.file));
+      }
+    }
     return { eaf, matched };
   });
   for (const { eaf, matched } of named) {
