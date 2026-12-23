@@ -341,6 +341,7 @@ function readWord(w, census, vernaculars = []) {
 
 function readPhrase(ph, census, vernaculars = []) {
   let given = null;
+  let givenLang = null;
   const givenByLang = {};
   let segnum = '';
   const freeTranslation = {};
@@ -360,6 +361,7 @@ function readPhrase(ph, census, vernaculars = []) {
       if (givenByLang[lang ?? ''] == null) givenByLang[lang ?? ''] = valueOf(item);
       if (given == null) {
         given = valueOf(item);
+        givenLang = lang;
         census.use('phraseText', lang);
       }
     } else if (type === 'gls' || type === 'lit') {
@@ -397,11 +399,15 @@ function readPhrase(ph, census, vernaculars = []) {
   const wordsEl = kid(ph, 'words');
   const milestones = kids(wordsEl, 'scrMilestone').length;
   if (milestones) census.skip(message('Chapter and verse numbers'), milestones);
+  const lineLang = vernaculars.find((ws) => givenByLang[ws] != null) ?? givenLang;
+  const line = lineLang != null ? givenByLang[lineLang] : given;
+  // The words read as the line does, to be found in it.
+  const order = lineLang != null ? [lineLang, ...vernaculars] : vernaculars;
   const pieces = [];
   const analyses = [];
   let empty = 0;
   for (const w of kids(wordsEl, 'word')) {
-    const r = readWord(w, census, vernaculars);
+    const r = readWord(w, census, order);
     if (!r) {
       empty += 1;
       continue;
@@ -409,8 +415,6 @@ function readPhrase(ph, census, vernaculars = []) {
     pieces.push(r.piece);
     analyses.push(r.analysis);
   }
-  const inBaseline = vernaculars.map((ws) => givenByLang[ws]).find((v) => v != null);
-  const line = inBaseline ?? given;
   const text = (line != null ? line : joinPhrase(pieces)).trim();
   return {
     text,
@@ -521,11 +525,13 @@ function readText(it, census, warnings, fileLabel, vernaculars = []) {
 }
 
 /**
- * Parse one .flextext. Returns { texts, languages, census, warnings }, where
+ * Parse one .flextext. Returns { texts, languages, vernaculars, census, warnings }, where
  * each text is in the IR's shape (see parseFwdata) with `guid` its FLEx guid
  * or null, and `languages` is [{lang, vernacular}] in the order declared.
+ * A text reads in `baseline`, one of its vernaculars, where given, else in the
+ * one it declares first.
  */
-export function parseFlextext(xml, fileName = '', census = makeCensus()) {
+export function parseFlextext(xml, fileName = '', census = makeCensus(), baseline = null) {
   const root = parseTree(xml);
   const doc = kid(root, 'document');
   if (!doc)
@@ -534,6 +540,7 @@ export function parseFlextext(xml, fileName = '', census = makeCensus()) {
     );
   const warnings = [];
   const languages = [];
+  const orders = [];
   const texts = kids(doc, 'interlinear-text').map((it, i, all) => {
     // This text's own declared writing systems, read before its phrases: the
     // vernacular ones, in the order the file declares them, are which line a
@@ -543,9 +550,12 @@ export function parseFlextext(xml, fileName = '', census = makeCensus()) {
       if (l.attrs.lang) {
         const vernacular = l.attrs.vernacular === 'true';
         languages.push({ lang: l.attrs.lang, vernacular });
-        if (vernacular) vernaculars.push(l.attrs.lang);
+        if (!vernacular) continue;
+        if (l.attrs.lang === baseline) vernaculars.unshift(baseline);
+        else vernaculars.push(l.attrs.lang);
       }
     }
+    orders.push(vernaculars);
     const label =
       all.length > 1 ? message('{file} (text {n})', { file: fileName, n: i + 1 }) : fileName;
     return {
@@ -553,7 +563,7 @@ export function parseFlextext(xml, fileName = '', census = makeCensus()) {
       ...readText(it, census, warnings, label, vernaculars),
     };
   });
-  return { texts, languages, census, warnings };
+  return { texts, languages, vernaculars: orders, census, warnings };
 }
 
 // --- a set of files -----------------------------------------------------------
@@ -571,11 +581,15 @@ const byCount = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).map(([lang])
  *   unread             [{label, count}]: what the files hold that is not read
  * A text found in two files (the same guid) is read once, from the first by
  * name, and the warning names that file and says whether the copies differ.
+ * The texts of a project share one baseline, so a set whose texts declare
+ * their vernaculars in different orders is read again in the one most words
+ * are in (`baseline`), and the other spellings stay orthographies.
  */
-export function parseFlextextFiles(files) {
+export function parseFlextextFiles(files, baseline = null) {
   const census = makeCensus();
   const warnings = [];
   const declared = new Map(); // lang → vernacular?
+  const orders = []; // each text's vernaculars, as it reads
   const texts = [];
   const seen = new Map(); // guid → file it was first read from
   // Texts read twice, said once the baseline is known, so each is named as
@@ -585,7 +599,7 @@ export function parseFlextextFiles(files) {
   for (const file of sorted) {
     let parsed;
     try {
-      parsed = parseFlextext(file.xml, file.name, census);
+      parsed = parseFlextext(file.xml, file.name, census, baseline);
     } catch (e) {
       throw new FormatError(
         message('{file}: {reason}', { file: file.name, reason: messageOf(e) }),
@@ -595,6 +609,7 @@ export function parseFlextextFiles(files) {
       );
     }
     for (const w of parsed.warnings) warnings.push(w);
+    for (const vernaculars of parsed.vernaculars) orders.push(vernaculars);
     for (const l of parsed.languages) {
       declared.set(l.lang, (declared.get(l.lang) ?? false) || l.vernacular);
     }
@@ -625,11 +640,14 @@ export function parseFlextextFiles(files) {
   // The baseline is the writing system most words are written in, whatever
   // the files declare; the other vernacular ones words carry are orthographies.
   const { langs } = census;
-  const baseline = byCount(langs.wordFirst)[0] ?? null;
+  const most = byCount(langs.wordFirst)[0] ?? null;
+  if (baseline == null && orders.some((order) => order.indexOf(most) > 0)) {
+    return parseFlextextFiles(files, most);
+  }
   const anyVernacular = [...declared.values()].some(Boolean);
   const vernacular = [
     ...new Set([
-      ...(baseline ? [baseline] : []),
+      ...(most ? [most] : []),
       ...byCount(langs.wordForms).filter((l) => !anyVernacular || declared.get(l)),
       ...[...declared].filter(([, v]) => v).map(([l]) => l),
     ]),

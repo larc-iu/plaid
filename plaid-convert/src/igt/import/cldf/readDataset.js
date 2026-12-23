@@ -87,9 +87,54 @@ export function list(component, row, term) {
   return raw.split(col.separator).map((v) => normalize(v, col.nulls));
 }
 
-/** Column names on this table that carry no CLDF term. */
+/** The value of the column called `name` in `row`, for a column with no term. */
+export function columnCell(component, row, name) {
+  const col = component?.columns?.find((c) => c.name === name);
+  return normalize(row[name] ?? '', col?.nulls ?? ['']);
+}
+
+/**
+ * The value of the column called `name` split into its items, on the
+ * separator the column declares, a tab when it declares none.
+ */
+export function columnList(component, row, name) {
+  const col = component?.columns?.find((c) => c.name === name);
+  return (row[name] ?? '')
+    .split(col?.separator || '\t')
+    .map((v) => normalize(v, col?.nulls ?? ['']));
+}
+
+// The terms the build reads of each table. A term that names a row of another
+// table ("exampleReference") is structure, never a value to show.
+const READ_TERMS = {
+  ExampleTable: [
+    'id',
+    'primaryText',
+    'analyzedWord',
+    'gloss',
+    'translatedText',
+    'comment',
+    'lgrConformance',
+    'position',
+  ],
+  ContributionTable: ['id', 'name', 'description', 'contributor', 'citation', 'source'],
+  EntryTable: ['id', 'headword', 'partOfSpeech'],
+  SenseTable: ['id', 'description', 'partOfSpeech'],
+};
+
+/**
+ * The columns of this table the build does not read by their CLDF term: those
+ * with none, those whose term it does not read (a line's Source), and a second
+ * column with a term another one has.
+ */
 export const customColumnsOf = (component) =>
-  (component?.columns || []).filter((c) => !c.term).map((c) => c.name);
+  (component?.columns || [])
+    .filter((c) => {
+      if (!c.term) return true;
+      if (c.term.endsWith('Reference')) return false;
+      return !READ_TERMS[component.component]?.includes(c.term) || component.byTerm[c.term] !== c;
+    })
+    .map((c) => c.name);
 
 // ---- metadata-free fallback -------------------------------------------------
 //

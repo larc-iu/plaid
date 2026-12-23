@@ -12,6 +12,7 @@
 import { t, msg } from '@ui/lib/i18n.js';
 import { fieldLabel, humanizeFieldName } from './vocabFields.js';
 import { morphTypeLabel } from './affixMarkers.js';
+import { sameNameIgnoringCase } from './nameMatch.js';
 
 // The labels vocabFields.js gives its known fields (FIELD_LABELS), by key.
 const SHOWN = {
@@ -47,6 +48,19 @@ const translated = (name, english) => {
   const known = Object.hasOwn(SHOWN, base) ? SHOWN[base] : null;
   return known && english.startsWith(known) ? t(known) + english.slice(known.length) : english;
 };
+
+/**
+ * The key of the app's own field that `typed` names, by its key or the label
+ * the screen shows it under ("POS" is `pos`), in any case, or null. What a
+ * person reads as a field's name adds that field and not another one. Status
+ * is left out: the field holding that role can have any name.
+ */
+export const ownFieldNamed = (typed) =>
+  Object.keys(SHOWN).find(
+    (key) =>
+      key !== 'status' &&
+      [key, SHOWN[key], t(SHOWN[key])].some((name) => sameNameIgnoringCase(name, typed)),
+  ) ?? null;
 
 /** `fieldLabel` for the screen. */
 export const fieldDisplayLabel = (field) =>

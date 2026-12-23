@@ -25,7 +25,7 @@ import {
 import { cn } from '@ui/lib/utils';
 import { msg, t, tx } from '@ui/lib/i18n.js';
 import { notifySuccess, notifyError, notifyWarning, humanizeError } from '@/utils/feedback';
-import { FIELD_TYPES } from '@/domain/vocabFields';
+import { FIELD_TYPES, humanizeFieldName } from '@/domain/vocabFields';
 import { fieldDisplayName } from '@/domain/vocabFieldLabels';
 import { buildReplacer, MATCH_EMPTY } from '@/domain/replacer';
 import { planVocabReplace, replaceWrites } from '@/domain/vocabReplace';
@@ -99,12 +99,14 @@ export const ReplaceDialog = ({
   // text, and is edited there too.
   const targets = useMemo(
     () => [
-      // i18n-ignore: the label also names the operation in the History
+      // `label` names the operation in the History, which is English whatever
+      // the reader's language. The screen's word is `targetShown`.
+      // i18n-ignore: goes into the History
       ...(canRename ? [{ name: 'form', label: 'Form' }] : []),
       ...fields
         // name-ok: A15 built-in entry key
         .filter((f) => f.name !== 'morphType' && f.type !== FIELD_TYPES.ITEM)
-        .map((f) => ({ name: f.name, label: fieldDisplayName(f.name) })),
+        .map((f) => ({ name: f.name, label: humanizeFieldName(f.name), tagset: f.tagset })),
     ],
     [fields, canRename],
   );
@@ -122,7 +124,7 @@ export const ReplaceDialog = ({
   const asked = filling ? repl !== '' : find !== '';
   const target = targets.find((x) => x.name === field) ?? targets[0];
   // name-ok: A15 built-in entry key
-  const targetShown = (x) => (x.name === 'form' ? t('Form') : x.label);
+  const targetShown = (x) => (x.name === 'form' ? t('Form') : fieldDisplayName(x.name));
   const tagset = tagsetFor(target.name);
   // The Status field's reserved values cannot be renamed here either: each
   // may become another Status value, or nothing, but no new spelling of itself.
@@ -423,15 +425,10 @@ export const ReplaceDialog = ({
           )}
           {outsideTagset > 0 && (
             <p className="rounded-md border border-destructive/50 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-              {target?.tagset
-                ? tx(
-                    '{n, plural, one {# value} other {# values}} would fall outside the <strong>{tagset}</strong> tagset and cannot be written.',
-                    { n: outsideTagset, tagset: target.tagset, strong },
-                  )
-                : tx(
-                    '{n, plural, one {# value} other {# values}} would fall outside the <strong>field</strong> tagset and cannot be written.',
-                    { n: outsideTagset, strong },
-                  )}
+              {tx(
+                '{n, plural, one {# value} other {# values}} would fall outside the <strong>{tagset}</strong> tagset and cannot be written.',
+                { n: outsideTagset, tagset: target.tagset, strong },
+              )}
             </p>
           )}
           {renamesReserved > 0 && (
