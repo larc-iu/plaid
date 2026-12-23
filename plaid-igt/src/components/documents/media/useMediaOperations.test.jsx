@@ -1041,6 +1041,36 @@ describe('useMediaOperations: playing one stretch', () => {
     await h.unmount();
     expect(raf.pending).toBe(0);
   });
+
+  it('one that reaches past the end of the recording loops, and ends with it when not looping', async () => {
+    fakeRaf().install();
+    const h = await mountMedia();
+    const el = Object.assign(new EventTarget(), fakeMediaElement([], { duration: 10 }), {
+      addEventListener: EventTarget.prototype.addEventListener,
+      removeEventListener: EventTarget.prototype.removeEventListener,
+    });
+    await loadRecording(h, el);
+    const toTheEnd = async () => {
+      el.currentTime = 10;
+      await h.step(() => h.api.handlePlayingChange(false));
+      await h.step(() => el.dispatchEvent(new Event('ended')));
+    };
+    const range = { start: 8, end: 10.004, id: 's1' };
+    await h.step(() => h.api.setLoopSegment(true));
+    await h.step(() => h.api.playRange(range));
+    await h.step(() => h.api.handlePlayingChange(true));
+    await toTheEnd();
+    expect(el.currentTime).toBe(8);
+    expect(el.play).toHaveBeenCalledTimes(2);
+    expect(h.api.playingSelection).toEqual(range);
+
+    await h.step(() => h.api.setLoopSegment(false));
+    await h.step(() => h.api.handlePlayingChange(true));
+    await toTheEnd();
+    expect(el.play).toHaveBeenCalledTimes(2);
+    expect(h.api.playingSelection).toBeNull();
+    await h.unmount();
+  });
 });
 
 // Two people talking at once: the stretch asked for overlaps the one played

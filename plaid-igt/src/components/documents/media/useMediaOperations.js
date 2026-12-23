@@ -1207,6 +1207,26 @@ export const useMediaOperations = () => {
     [playableElement, swapping, setCurrentTime],
   );
 
+  // A stretch that reaches the end of the recording ends with it: the element
+  // stops by itself, at or before the stretch's end, and no frame sees the
+  // end passed.
+  useEffect(() => {
+    const el = mediaElement;
+    if (!el) return undefined;
+    const onEnded = () => {
+      const range = playingSelectionRef.current;
+      if (!range) return;
+      if (loopSegmentRef.current) {
+        playRange(range);
+      } else {
+        endedRef.current = { at: el.currentTime, range };
+        setPlayingSelection(null);
+      }
+    };
+    el.addEventListener('ended', onEnded);
+    return () => el.removeEventListener('ended', onEnded);
+  }, [mediaElement, playRange]);
+
   // Play a stretch the way a transcriber expects of a segment they paused in:
   // on from the pause, or from its start (playFrom.js has the rule). Stops at
   // the end either way.
