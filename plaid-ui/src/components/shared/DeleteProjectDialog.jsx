@@ -8,6 +8,10 @@ import { Label } from '../ui/label';
 import { isEnter } from '../../lib/chords.js';
 import { t, tx, listOf } from '../../lib/i18n.js';
 
+// A name as the page draws it, where a run of spaces, or a no-break one, looks
+// like one space, and without regard to case.
+const asShown = (name) => nameKey(name).replace(/\s+/g, ' ').trim().toLowerCase();
+
 // How many other projects stand in the way of the delete, from core's 409
 // (`other-projects`), or null for any other answer.
 const borrowersOf = (error) => {
@@ -50,7 +54,7 @@ const nameList = (vocabularies) =>
  * after the consequence, since they are deleted with it, or core's refusal
  * while another project links one of them, which replaces the confirm (no
  * name to type, Cancel only). It asks for the project's name typed out,
- * matched without regard to case or surrounding space, and Enter in the name
+ * matched without regard to case or to how its spaces are typed, and Enter in the name
  * field submits. The dialog stays up, busy, until `onDelete` answers. A throw
  * is reported and closes it, except the same refusal, which it then shows.
  *
@@ -75,7 +79,7 @@ export const DeleteProjectDialog = ({
   const [preview, setPreview] = useState(null);
   const name = project?.name ?? '';
   const projectId = project?.id;
-  const matches = nameKey(typed).trim().toLowerCase() === nameKey(name).trim().toLowerCase();
+  const matches = asShown(typed) === asShown(name);
   // Empty every time it opens, whoever opens it: a name typed before a Cancel
   // must not leave the delete armed.
   useEffect(() => {

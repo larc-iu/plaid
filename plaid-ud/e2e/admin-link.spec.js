@@ -7,6 +7,7 @@
 // /admin/users is gone rather than kept in parallel.
 import PlaidClient from '@larc-iu/plaid-client';
 import { test, expect, seedAuth, signInAdmin, readToken, CORE } from './fixtures.js';
+import { headerAccount } from '../../plaid-ui/e2e/headerBand.js';
 
 const READER = { email: 'admin-link-reader@x.com', password: 'admin-link-pass-1' };
 
@@ -15,10 +16,7 @@ test("an admin is offered the server's admin area, in the app that hosts it", as
   await page.goto('/#/projects');
 
   // In the account menu.
-  await page
-    .locator('header')
-    .getByRole('button', { name: /a@b\.com/ })
-    .click();
+  await headerAccount(page).click();
   const link = page.getByRole('menu').getByRole('menuitem', { name: 'Admin' });
   await expect(link).toBeVisible({ timeout: 15000 });
 

@@ -168,6 +168,20 @@ describe('a turn this page sent', () => {
     expect(tones).toBe(0);
   });
 
+  it('can be stopped again when the request to stop it failed', async () => {
+    let release;
+    const t = setup({ outcome: { kind: 'stopped' }, wait: new Promise((r) => (release = r)) });
+    t.client.messages.cancelServiceRequest.mockRejectedValueOnce(new Error('offline'));
+    const j = send(t);
+    expect(await stopJob(t.client, 'p1', j)).toBe(false);
+    expect(j.stopping).toBe(false);
+    await stopJob(t.client, 'p1', j);
+    expect(j.stopping).toBe(true);
+    expect(t.client.messages.cancelServiceRequest).toHaveBeenCalledTimes(2);
+    release();
+    await j.promise;
+  });
+
   it('says nothing for one still running that the page lost contact with', async () => {
     const t = setup({ error: Object.assign(new Error('lost'), { pending: true }) });
     hidden = true;

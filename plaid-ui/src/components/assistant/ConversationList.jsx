@@ -222,7 +222,8 @@ const RenameBox = ({ title, onDone }) => {
       autoFocus
       aria-label={t('Conversation name')}
       value={value}
-      maxLength={200}
+      // As much as the assistant keeps of a name (its TITLE_MAX).
+      maxLength={60}
       onChange={(e) => setValue(e.target.value)}
       onKeyDown={(e) => {
         if (isEnter(e)) {

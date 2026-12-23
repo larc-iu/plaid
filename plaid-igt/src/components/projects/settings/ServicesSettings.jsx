@@ -50,6 +50,16 @@ const SPOTS = [
   },
 ];
 
+// Every tagger is offered in Auto-analyze, one step each, so there is no
+// default to choose.
+const SPOTS_WITHOUT_DEFAULT = [
+  {
+    key: TASKS.TAG,
+    label: msg('Tagging'),
+    description: msg('Each fills one field, as its own step in Auto-analyze.'),
+  },
+];
+
 // Project-level Services settings. The registry, the spot cards and the saving
 // are shared with plaid-ud; what is this app's is the list of spots.
 export const ServicesSettings = ({ projectId, client }) => (
@@ -61,5 +71,6 @@ export const ServicesSettings = ({ projectId, client }) => (
     projectId={projectId}
     client={client}
     spots={SPOTS}
+    spotsWithoutDefault={SPOTS_WITHOUT_DEFAULT}
   />
 );

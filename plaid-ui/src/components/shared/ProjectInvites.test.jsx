@@ -126,13 +126,15 @@ describe('ProjectInvites', () => {
     await step(() => typeInto(document.querySelector('#invite-uses'), '0'));
     await step(() => byText(document.body, 'button', 'Create link').click());
     expect(create).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith('Number of uses must be at least 1.', {});
+    const uses = 'Number of uses must be a whole number, 1 or more.';
+    expect(toast.error).toHaveBeenCalledWith(uses, {});
 
     await step(() => typeInto(document.querySelector('#invite-uses'), '2'));
     await step(() => typeInto(document.querySelector('#invite-ttl'), ''));
     await step(() => byText(document.body, 'button', 'Create link').click());
     expect(create).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith('Expiry must be at least 1 day.', {});
+    const expiry = 'Expiry must be a whole number of days, 1 to 365.';
+    expect(toast.error).toHaveBeenCalledWith(expiry, {});
     await unmount();
   });
 

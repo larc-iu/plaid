@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-import { renderComponent, texts } from '../../test/renderComponent.jsx';
+import { renderComponent, byText, texts } from '../../test/renderComponent.jsx';
 import { ActivityPanel } from './ActivityPanel.jsx';
 
 // One panel serves every project: the reader picks another and this component
@@ -137,5 +137,29 @@ describe('the last seen column', () => {
     // Someone who did not, and never made a request: a blank cell.
     expect(cell(tables[1], 'cy').textContent).toBe('');
     await view2.unmount();
+  });
+});
+
+describe('the activity panel when a read fails', () => {
+  // ui-shared-r5#1: everyone was listed under "No changes in this window", and
+  // the last window's numbers stood under the new one.
+  it('shows no one as quiet, and none of the last window', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const tally = vi.fn(async () => [row('ada', 9)]);
+    const client = { audit: { tally }, users: { avatarUrl: () => null } };
+    const roster = [
+      { id: 'ada', displayName: 'ada' },
+      { id: 'bea', displayName: 'bea' },
+    ];
+    const view = await renderComponent(panel(client, 'A', { roster }));
+    expect(shown(view.container)).toContain('ada');
+    expect(shown(view.container)).toContain('bea');
+    tally.mockRejectedValue(new TypeError('Failed to fetch'));
+    await view.step(() => byText(view.container, 'button', 'Last 7 days').click());
+    expect(shown(view.container)).not.toContain('ada');
+    expect(shown(view.container)).not.toContain('bea');
+    expect(view.container.textContent).toContain('Not loaded.');
+    await view.unmount();
+    vi.restoreAllMocks();
   });
 });

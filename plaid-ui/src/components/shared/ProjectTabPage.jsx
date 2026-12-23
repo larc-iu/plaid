@@ -12,7 +12,7 @@ import { t } from '../../lib/i18n.js';
  * it, and the screen's own body below.
  *
  * The strip is `tabs`, the app's own component, because which tabs a project
- * has is the app's. What is here is everything around it, and in particular
+ * has is the app's (it hands `onApplied` on to ProjectTabStrip). What is here is everything around it, and in particular
  * WHERE it sits: the row used to be wrapped in a different container on every
  * tab (`w-full`, `px-6 pt-4`, `max-w-6xl px-4 py-6`, `max-w-5xl px-4 py-6`), so
  * it jumped as the reader moved along it. There is one container now, the same
@@ -51,7 +51,7 @@ export const ProjectTabPage = ({ title, tabs: Tabs, withDocuments = false, child
   // shell's column, and the body takes the height under the strip.
   return (
     <div className={fill ? 'flex min-h-0 w-full flex-1 flex-col' : 'w-full'}>
-      <Tabs projectId={projectId} project={project} />
+      <Tabs projectId={projectId} project={project} onApplied={() => reload({ quiet: true })} />
       {body}
     </div>
   );

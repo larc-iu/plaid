@@ -220,6 +220,65 @@ describe('RedeemInvite', () => {
     expect(container.textContent).toBe('the project p1');
   });
 
+  // core-users-services-r2#3: Back showed the spent invite as an error.
+  it('leaves the history once the account is made', async () => {
+    auth.redeemInvite.mockResolvedValue({ success: true });
+    let go;
+    const Page = ({ name }) => {
+      go = useNavigate();
+      return <p>{name}</p>;
+    };
+    const { container, step } = await renderComponent(
+      <MemoryRouter initialEntries={['/before', '/invite/CODE']} initialIndex={1}>
+        <Routes>
+          <Route
+            path="/invite/:code"
+            element={<RedeemInvite loginPath="/login" homePath="/projects" />}
+          />
+          <Route path="/before" element={<Page name="before" />} />
+          <Route path="/projects" element={<Page name="the project list" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await step(async () => {
+      fill(container, 'invite-email', 'ada@example.com');
+      fill(container, 'invite-password', 'longenough');
+      fill(container, 'invite-confirm', 'longenough');
+      submit(container);
+    });
+    expect(container.textContent).toBe('the project list');
+    await step(async () => go(-1));
+    expect(container.textContent).toBe('before');
+  });
+
+  // core-users-services-r4#2: the whole link, pasted after a cut-off one.
+  it('starts over when another link is opened in the same tab', async () => {
+    authService.lookupInvite.mockImplementation(async (code) => {
+      if (code !== 'CODE') throw Object.assign(new Error('no'), { status: 404 });
+      return ACTIVE;
+    });
+    let go;
+    const Go = () => {
+      go = useNavigate();
+      return null;
+    };
+    const { container, step } = await renderComponent(
+      <MemoryRouter initialEntries={['/invite/CO']}>
+        <Go />
+        <Routes>
+          <Route
+            path="/invite/:code"
+            element={<RedeemInvite loginPath="/login" homePath="/projects" />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(alertText(container)).toContain('That invite link is not valid');
+    await step(async () => go('/invite/CODE'));
+    expect(alertText(container)).toBe('');
+    expect(container.textContent).toContain('Lezgi');
+  });
+
   it('warns a signed-in reader what a link with no project does to their session', async () => {
     authService.lookupInvite.mockResolvedValue({ status: 'active', kind: 'signup' });
     auth.user = { displayName: 'Ada' };

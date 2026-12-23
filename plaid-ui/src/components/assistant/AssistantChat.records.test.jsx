@@ -13,10 +13,12 @@ vi.mock('../../lib/notify.js', () => ({
   notifyWarning: vi.fn(),
 }));
 
-const { all } = await import('../../test/renderComponent.jsx');
+const { MemoryRouter } = await import('react-router-dom');
+const { all, renderComponent } = await import('../../test/renderComponent.jsx');
+const { AssistantChat } = await import('./AssistantChat.jsx');
 const { jobs, serviceCache } = await import('./jobs.js');
 const chat = await import('../../test/assistantChat.jsx');
-const { KEYS, META, SERVICE, chatClient, mountChat, typeAndSend } = chat;
+const { ADAPTER, KEYS, META, SERVICE, chatClient, mountChat, typeAndSend } = chat;
 
 const CONV = {
   messages: [
@@ -476,6 +478,88 @@ describe('the size meter', () => {
     const m = await mount(client);
     await flush(m, 10);
     expect(m.container.textContent).toContain('This conversation is full.');
+    await m.unmount();
+  });
+});
+
+describe('a discard that is lost with the connection', () => {
+  it('puts the card back undecided, though the record cannot be read either', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const plan = { id: 'plan-1', summary: '1 change', labels: ['Set a gloss'] };
+    const client = fakeClient({
+      conv: {
+        ...CONV,
+        display: [...CONV.display, { kind: 'assistant', text: 'A plan.', plan, status: null }],
+      },
+    });
+    const m = await mount(client);
+    await flush(m, 10);
+    client.messages.requestService.mockRejectedValue(new Error('offline'));
+    client.userData.get = vi.fn().mockRejectedValue(new Error('offline'));
+    await m.step(() => button(m, 'Discard').click());
+    await flush(m, 10);
+    expect(button(m, 'Discard')).toBeTruthy();
+    expect(button(m, 'Discard').disabled).toBe(false);
+    await m.unmount();
+  });
+});
+
+describe('a conversation opened while the last one is still being taken', () => {
+  it('is taken by this tab too', async () => {
+    const client = fakeClient();
+    client.records.set('igt:assistant:p1:meta:c2', { ...META, id: 'c2' });
+    client.records.set('igt:assistant:p1:conv:c2', CONV);
+    const real = client.messages.requestService.getMockImplementation();
+    client.messages.requestService.mockImplementation((pid, sid, data, ...rest) =>
+      data.conversationId === 'c1' ? new Promise(() => {}) : real(pid, sid, data, ...rest),
+    );
+    const chatAt = (conversationId) => (
+      <MemoryRouter initialEntries={['/projects/p1']}>
+        <AssistantChat
+          projectId="p1"
+          client={client}
+          userId="u1"
+          canWrite
+          adapter={ADAPTER}
+          conversationId={conversationId}
+        />
+      </MemoryRouter>
+    );
+    const m = await renderComponent(chatAt('c1'));
+    await flush(m, 10);
+    await m.rerender(chatAt('c2'));
+    await flush(m, 10);
+    const { requestService } = client.messages;
+    const { tab } = requestService.mock.calls[0][2];
+    expect(client.records.get('igt:assistant:p1:meta:c2').holder?.tab).toBe(tab);
+    await m.unmount();
+  });
+});
+
+describe('a plan beside a past version of the document', () => {
+  const plan = { id: 'plan-1', summary: '1 change', labels: ['Set a gloss'] };
+  const conv = {
+    ...CONV,
+    display: [...CONV.display, { kind: 'assistant', text: 'A plan.', plan, status: null }],
+  };
+  it('is not approved there, and says it needs the current version', async () => {
+    const m = await mountChat(fakeClient({ conv }), { subject: { viewingPast: true } });
+    await flush(m, 10);
+    expect(button(m, 'Approve as verified')).toBeUndefined();
+    expect(m.container.textContent).toContain(
+      'Applying needs the current version of the document.',
+    );
+    expect(m.container.textContent).not.toContain('write access');
+    await m.unmount();
+  });
+
+  it('names the access to a reader without it, whatever version is open', async () => {
+    const m = await mountChat(fakeClient({ conv }), {
+      canWrite: false,
+      subject: { viewingPast: true },
+    });
+    await flush(m, 10);
+    expect(m.container.textContent).toContain('Applying needs write access.');
     await m.unmount();
   });
 });

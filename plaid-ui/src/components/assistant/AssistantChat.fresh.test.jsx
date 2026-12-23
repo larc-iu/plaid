@@ -31,12 +31,12 @@ const CONV = {
 };
 
 // The panel's own state: which conversation is open, and the request.
-const Panel = ({ client, fresh, onFreshTaken, opened }) => {
+const Panel = ({ client, projectId = 'p1', fresh, onFreshTaken, opened }) => {
   const [convId, setConvId] = useState(null);
   opened.push(convId);
   return (
     <AssistantChat
-      projectId="p1"
+      projectId={projectId}
       projectName="Lamkang A"
       client={client}
       userId="u1"
@@ -97,6 +97,34 @@ describe('a new conversation a screen asked for', () => {
     expect(taken).toHaveBeenCalledTimes(1);
     expect(opened.at(-1)).toBe(null);
     expect(thread(m)).not.toContain('gloss it');
+    await m.unmount();
+  });
+});
+
+// The mark that keeps the newest thread from being resumed over the new
+// conversation outlived the visit: back in the project, the other project's
+// conversation stayed, and then read as deleted.
+describe('coming back to a project a new conversation was asked for in', () => {
+  it("shows that project's own thread, not the one from the project between", async () => {
+    const client = chatClient({ conv: CONV, where: { p2: [chat.SERVICE] } });
+    client.records.set('igt:assistant:p2:meta:c2', { ...chat.META, id: 'c2' });
+    client.records.set('igt:assistant:p2:conv:c2', {
+      messages: [],
+      display: [{ kind: 'user', text: 'the other project' }],
+    });
+    const at = (projectId, fresh) => (
+      <MemoryRouter initialEntries={['/projects']}>
+        <Panel client={client} projectId={projectId} fresh={fresh} opened={[]} />
+      </MemoryRouter>
+    );
+    const m = await renderComponent(at('p1', { seq: 1 }));
+    await chat.flush(m, 10);
+    await m.rerender(at('p2', null));
+    await chat.flush(m, 10);
+    expect(thread(m)).toContain('the other project');
+    await m.rerender(at('p1', null));
+    await chat.flush(m, 10);
+    expect(thread(m)).toContain('gloss it');
     await m.unmount();
   });
 });

@@ -68,6 +68,8 @@ import {
   stopJob,
   jobListeners,
   jobs,
+  takeReturned,
+  typed,
 } from './jobs.js';
 import { useHold } from './hold.js';
 
@@ -247,7 +249,11 @@ export const AssistantChat = ({
   const disclosure = service?.extras?.disclosure?.trim() || null;
 
   // --- the job in flight for the shown conversation ----------------------
-  const [input, setInput] = useState('');
+  // What was typed here and not sent, and its files, outlive this component:
+  // the panel is unmounted when it is hidden, and the tab and the panel are
+  // two of them. One message for each project, as there is one thread.
+  const typedKey = `${userId}:${projectId}`;
+  const [input, setInput] = useState(() => typed.get(typedKey)?.text ?? '');
   // A first message was handed over (`fresh.draft`): the box opens to show
   // it, its height set once, until a message is sent or another
   // conversation is opened or started. Null for the usual height.
@@ -256,7 +262,34 @@ export const AssistantChat = ({
   // until the message is sent. Nothing of them is stored before that: a file
   // picked and then thought better of leaves nothing behind, and the parts are
   // written under the conversation the message actually joins.
-  const [attachments, setAttachments] = useState([]);
+  const [attachments, setAttachments] = useState(() => typed.get(typedKey)?.files ?? []);
+  // Counted up when the files are let go of, so one still being read then is
+  // not attached to whatever comes after.
+  const filesSeq = useRef(0);
+  const typedAt = useRef(typedKey);
+  useEffect(() => {
+    if (typedAt.current !== typedKey) {
+      typedAt.current = typedKey;
+      filesSeq.current++;
+      const kept = typed.get(typedKey);
+      setInput(kept?.text ?? '');
+      setAttachments(kept?.files ?? []);
+      return;
+    }
+    if (input || attachments.length) typed.set(typedKey, { text: input, files: attachments });
+    else typed.delete(typedKey);
+  }, [typedKey, input, attachments]);
+  // The browser asks before a reload or a closed window takes it.
+  const typing = !!input.trim() || attachments.length > 0;
+  useEffect(() => {
+    if (!typing) return undefined;
+    const ask = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [typing]);
   const [attaching, setAttaching] = useState(false); // reading or storing one
   // The other projects the reader added to this conversation, held with the
   // conversation they were added to. Until the reader changes them, they are
@@ -459,6 +492,11 @@ export const AssistantChat = ({
   useEffect(() => {
     if (convId) {
       if (convId !== activeRef.current?.id) openRef.current(convId);
+      else {
+        // Back to the one on screen: a read of another no longer decides.
+        openSeq.current++;
+        setOpening(null);
+      }
     } else {
       // A read still under way is for a conversation the address no longer names.
       openSeq.current++;
@@ -470,6 +508,14 @@ export const AssistantChat = ({
   // The project a screen asked for a new conversation in: the newest thread is
   // not resumed over it (see the effect below `startNew`).
   const freshFor = useRef(null);
+  // For as long as the panel is on that project: coming back to it later is
+  // an ordinary return.
+  useEffect(
+    () => () => {
+      freshFor.current = null;
+    },
+    [projectId],
+  );
   useResumeConversation({
     keepNew: () => freshFor.current === projectIdRef.current,
     projectId,
@@ -485,6 +531,21 @@ export const AssistantChat = ({
       return a && !a.draft ? a.id : null;
     },
   });
+
+  // A message the record never took was not sent. It comes back to the
+  // composer, unless something new has been typed since, once its
+  // conversation is on screen. So do the files it carried, stored already and
+  // stored again on the next send.
+  const putBack = () => {
+    const back = activeRef.current && takeReturned(store, activeRef.current);
+    if (!back) return;
+    setInput((now) => now || back.text);
+    if (back.files.length) setAttachments((now) => (now.length ? now : back.files));
+    if (back.notice) setNotice(back.notice);
+  };
+  const putBackRef = useRef(putBack);
+  putBackRef.current = putBack;
+  useEffect(() => putBackRef.current(), [active?.id]);
 
   // Reflect jobs as they progress and finish, for whichever conversation is
   // shown; a finished job always refreshes the sidebar entry.
@@ -503,7 +564,8 @@ export const AssistantChat = ({
       if (j.done && j.result.meta) applyMeta(j.result.meta);
       else if (j.done && j.outcome?.meta) applyMeta({ ...j.outcome.meta, projectId: j.projectId });
       // A conversation deleted elsewhere leaves the list.
-      if (j.done && j.gone) forgetRow(j.id);
+      // So does the row of a first message that was never taken.
+      if (j.done && (j.gone || j.result.conv.draft)) forgetRow(j.id);
       // A plan that landed changed the project, so whatever is showing it
       // (the document beside this panel) is now stale (see changesTheView).
       if (changesTheView(j) && !j.declined) onAppliedRef.current?.();
@@ -517,14 +579,7 @@ export const AssistantChat = ({
         if ((j.declined || j.gone) && j.why)
           setNotice({ convId: j.id, text: j.why, gone: !!j.gone });
         else if (!j.declined) setNotice((n) => (n?.gone ? n : null));
-        // A message the record never took was not sent. It comes back to
-        // the composer, unless something new has been typed since.
-        if (j.unsent && !j.recorded) {
-          setInput((typed) => typed || j.unsent);
-          // And the files it carried, stored already and stored again on the
-          // next send.
-          if (j.unsentFiles?.length) setAttachments((now) => (now.length ? now : j.unsentFiles));
-        }
+        putBackRef.current();
         // Back to the composer only from inside the panel: an answer or an
         // applied plan never takes the keys from the page, where the reader
         // may be typing or using the page's own keys (H13-1, REV-HFA-10).
@@ -550,14 +605,19 @@ export const AssistantChat = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active?.id]);
 
-  const startNew = () => {
+  // `keep`: what was typed, and the files attached to it, go with the reader
+  // into the new conversation.
+  const startNew = ({ keep = false } = {}) => {
     openSeq.current++;
     setOpening(null);
     // Already sitting in an untouched new conversation: nothing to start.
     if (!activeRef.current?.draft || activeRef.current.display.length) {
       setActive(newConversation());
-      setInput('');
-      setAttachments([]);
+      if (!keep) {
+        filesSeq.current++;
+        setInput('');
+        setAttachments([]);
+      }
       setTall(null);
     }
     if (convIdRef.current) setConvId(null);
@@ -685,8 +745,8 @@ export const AssistantChat = ({
     if (projectIdRef.current === j.projectId) setConvIdRef.current(j.id);
   };
   const send = async (textOverride) => {
-    const typed = (textOverride ?? input).trim();
-    if (!typed || !canSend || sendingRef.current) return;
+    const message = (textOverride ?? input).trim();
+    if (!message || !canSend || sendingRef.current) return;
     sendingRef.current = true;
     // Sent from the panel (Enter, the Send button, an example): the
     // composer has the keys for the answer, where the button would drop
@@ -695,17 +755,18 @@ export const AssistantChat = ({
     primeTurnSignals();
     thread.toEnd();
     try {
-      await sendNow(typed);
+      await sendNow(message);
     } finally {
       sendingRef.current = false;
     }
   };
-  const sendNow = async (typed) => {
+  const sendNow = async (message) => {
     setStopped(null);
     setNotice(null);
     // The chip is the reference the question is about, said the way the
-    // assistant addresses one. A question that already names it is left alone.
-    const text = focus && !typed.includes(focus.ref) ? `${focus.ref}: ${typed}` : typed;
+    // assistant addresses one. It always goes first: whether the typed text
+    // names it already cannot be told (s1 in "s12", an entry "a").
+    const text = focus ? `${focus.ref}: ${message}` : message;
     const base = activeRef.current ?? newConversation();
     const tab = held.tab;
     const pending = attachments;
@@ -744,6 +805,8 @@ export const AssistantChat = ({
       // sending this message into a different thread would point it at them.
       if (activeRef.current?.id !== base.id) return;
     }
+    // Let go of here too: with the panel hidden meanwhile, no effect does.
+    typed.delete(typedKey);
     setInput('');
     setTall(null);
     setAttachments([]);
@@ -798,6 +861,7 @@ export const AssistantChat = ({
     const chosen = Array.from(picked || []);
     if (!chosen.length) return;
     setAttaching(true);
+    const seq = filesSeq.current;
     try {
       const budget = await valueBudget(client);
       const read = [];
@@ -825,7 +889,7 @@ export const AssistantChat = ({
           notifyError(humanizeError(e, t('Failed to read {name}.', { name: file.name })));
         }
       }
-      if (read.length) setAttachments((prev) => [...prev, ...read]);
+      if (read.length && seq === filesSeq.current) setAttachments((prev) => [...prev, ...read]);
     } catch (e) {
       notifyError(humanizeError(e, t('Failed to read that file.')));
     } finally {
@@ -906,14 +970,16 @@ export const AssistantChat = ({
   // Stop a turn: the service is asked to stop, and does so between steps.
   // Only turns can be stopped: an apply's writes are already under way, and
   // abandoning one would hide what landed.
-  const stopTurn = () => {
+  const stopTurn = async () => {
     // A turn another tab asked is that tab's to stop.
-    if (readOnly) return undefined;
+    if (readOnly) return;
     // Remember that the silence after this was asked for. Without it the retry
     // banner below tells the user "No answer came back for this message", which
     // blames the model for the user's own click.
-    setStopped({ convId: activeRef.current?.id ?? null });
-    return stopJob(client, projectId, jobFor(activeRef.current?.id));
+    const asked = { convId: activeRef.current?.id ?? null };
+    setStopped(asked);
+    const stopped = await stopJob(client, projectId, jobFor(asked.convId));
+    if (stopped === false) setStopped((now) => (now === asked ? null : now));
   };
 
   const approve = (plan, { asHuman = false, asUnverified = false } = {}, proposer = null) => {
@@ -967,7 +1033,9 @@ export const AssistantChat = ({
       setActive(shown);
     }
     setNotice(null);
-    const back = async () => {
+    // `undecided`: the plan was not discarded, so when the record cannot be
+    // read either, the card goes back to what it was.
+    const back = async (undecided = false) => {
       try {
         const read = await readConv(store, conv.id);
         if (activeRef.current?.id !== conv.id) return;
@@ -980,6 +1048,9 @@ export const AssistantChat = ({
           activeRef.current = conv;
           setActive(conv);
           setNotice({ convId: conv.id, text: t(DELETED), gone: true });
+        } else if (undecided && shown && activeRef.current === shown) {
+          activeRef.current = conv;
+          setActive(conv);
         }
       }
     };
@@ -988,7 +1059,7 @@ export const AssistantChat = ({
       result = await ask(store, service, conv.id, 'discard', { planId }, { tab: held.tab });
     } catch (e) {
       notifyError(humanizeError(e, t('Failed to discard the plan.')), t('Not discarded'));
-      await back();
+      await back(true);
       return;
     }
     const m = metaOf(store, result);
@@ -1000,27 +1071,36 @@ export const AssistantChat = ({
         setNotice({ convId: conv.id, text: result.message, gone: result.why === 'gone' });
       }
     }
-    await back();
+    await back(result?.kind === 'refused');
   };
 
   // How a job card ended, once the page started its job (or core refused it,
   // or the user discarded the card): shown at once, then asked of the
   // service, which records it and tells the model, and the record is shown
   // as it is.
-  const settleJob = async (index, { outcome, brief = null, reason = null, activeJob = null }) => {
+  // `convId` and `card` are those the button was drawn for: the card asks core
+  // first, and the reader may have opened another conversation by the time it
+  // answers.
+  const settleJob = async (
+    convId,
+    card,
+    { outcome, brief = null, reason = null, activeJob = null },
+  ) => {
+    if (!service || readOnly) return;
     const conv = activeRef.current;
-    const card = conv?.display[index]?.job;
-    if (!conv || !card || !service || readOnly) return;
-    const shown = shownJobEnded(conv, index, { outcome, brief, reason, activeJob });
-    activeRef.current = shown;
-    setActive(shown);
-    setNotice(null);
+    const index = conv?.id === convId ? conv.display.findIndex((d) => d.job?.id === card.id) : -1;
+    if (index >= 0) {
+      const shown = shownJobEnded(conv, index, { outcome, brief, reason, activeJob });
+      activeRef.current = shown;
+      setActive(shown);
+      setNotice(null);
+    }
     let result;
     try {
       result = await ask(
         store,
         service,
-        conv.id,
+        convId,
         'job',
         { cardId: card.id, outcome, reason, activeJob },
         { tab: held.tab },
@@ -1033,8 +1113,8 @@ export const AssistantChat = ({
     if (m) applyMeta(m);
     if (result?.kind === 'refused') notifyWarning(result.message, t('Not recorded'));
     try {
-      const read = await readConv(store, conv.id);
-      if (activeRef.current?.id !== conv.id) return;
+      const read = await readConv(store, convId);
+      if (activeRef.current?.id !== convId) return;
       activeRef.current = read.conv;
       setActive(read.conv);
       if (read.meta) applyMeta(read.meta);
@@ -1112,9 +1192,7 @@ export const AssistantChat = ({
     loading: list.loading,
     hrefFor: (m) => adapter.convHref(m.projectId, m.id),
     onDelete: (m) => list.remove(m, { tab: held.tab }),
-    // A rename goes to the conversation's own project's assistant, which is
-    // the one answering here for a row of this project.
-    onRename: service ? (m, title) => list.rename(m, title, { service, tab: held.tab }) : null,
+    onRename: service ? (m, title) => list.rename(m, title, { tab: held.tab }) : null,
   };
   // What the composer invites while a plan waits: a decision. Not on a plan a
   // later reply's job card stands after: the conversation moved on to the job
@@ -1149,6 +1227,9 @@ export const AssistantChat = ({
     activeMeta?.pending?.kind === 'apply' ? activeMeta.pending.planId || null : null;
   const applyingHere = (d) =>
     !!d.plan && (applyingPlanId === d.plan.id || (markedPlanId === d.plan.id && d.status == null));
+  // A plan or a job card is decided through the assistant, so its buttons
+  // wait while none is online, as they do while something else is under way.
+  const cardsWait = !!busy || !service || attaching || !!opening;
   // What the surface's own chrome is drawn from.
   const chrome = {
     conversation: active,
@@ -1164,6 +1245,8 @@ export const AssistantChat = ({
     service,
     busy: !!busy,
     canSend,
+    // Whether a message is begun, which an example would send away.
+    typing,
     send,
   };
 
@@ -1269,9 +1352,10 @@ export const AssistantChat = ({
                   {...turnContext(display, i)}
                   homeName={projectName}
                   canWrite={canWrite && !readOnly}
+                  viewingPast={!!subject?.viewingPast}
                   readOnly={readOnly}
                   contributor={contributor}
-                  busy={!!busy || applyingHere(d)}
+                  busy={cardsWait || applyingHere(d)}
                   applying={applyingHere(d)}
                   replanning={i === replanningAt}
                   onDownloadFile={downloadFile}
@@ -1279,7 +1363,7 @@ export const AssistantChat = ({
                   onDiscard={() => discard(i)}
                   client={client}
                   conversationId={active?.id ?? null}
-                  onSettleJob={d.job ? (ended) => settleJob(i, ended) : null}
+                  onSettleJob={d.job ? (ended) => settleJob(active.id, d.job, ended) : null}
                   onOpenPlan={() =>
                     client.events?.record?.('plan.opened', {
                       projectId,
@@ -1386,15 +1470,7 @@ export const AssistantChat = ({
           offerNew={!!noticeHere?.gone}
           usage={usage}
           record={record}
-          onStartNew={() => {
-            // What was typed, and the files attached to it, go with the reader
-            // into the new conversation.
-            const typed = input;
-            const files = attachments;
-            startNew();
-            setInput(typed);
-            setAttachments(files);
-          }}
+          onStartNew={() => startNew({ keep: true })}
           focus={focus}
           onClearFocus={onClearFocus}
           mentionOffer={subject?.mentions}

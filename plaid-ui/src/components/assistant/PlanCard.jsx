@@ -67,6 +67,8 @@ export const PlanCard = ({
   dismissed = false,
   applying,
   canWrite,
+  // The reader may write, but a past version of the document is on screen.
+  overPast = false,
   busy,
   onApprove,
   onDiscard,
@@ -468,7 +470,11 @@ export const PlanCard = ({
               </Button>
             </>
           ) : (
-            <span className="text-muted-foreground">{t('Applying needs write access.')}</span>
+            <span className="text-muted-foreground">
+              {overPast
+                ? t('Applying needs the current version of the document.')
+                : t('Applying needs write access.')}
+            </span>
           )}
           <Button type="button" size="sm" variant="outline" onClick={onDiscard} disabled={busy}>
             <X className="h-4 w-4" /> {t('Discard')}

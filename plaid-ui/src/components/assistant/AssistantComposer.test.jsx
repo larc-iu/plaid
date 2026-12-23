@@ -267,11 +267,60 @@ describe('AssistantComposer attachments', () => {
     await m.unmount();
   });
 
+  // Excel puts a picture of the copied cells beside their text.
+  it('leaves cells copied from a spreadsheet to the box, as text', async () => {
+    const onAttach = vi.fn();
+    const m = await mount({ onAttach });
+    const PICTURE = new File(['x'], 'image.png', { type: 'image/png' });
+    const paste = async (files, text) => {
+      const e = new Event('paste', { bubbles: true, cancelable: true });
+      e.clipboardData = { files, getData: () => text };
+      await m.step(() => m.box.dispatchEvent(e));
+      return e.defaultPrevented;
+    };
+    expect(await paste([PICTURE], 'ka\tgo')).toBe(false);
+    expect(onAttach).not.toHaveBeenCalled();
+    // A file copied in a file manager, whose name comes as text.
+    expect(await paste([FILE], 'wordlist.csv')).toBe(true);
+    expect(onAttach).toHaveBeenCalledTimes(1);
+    // A picture alone is still refused by name.
+    expect(await paste([PICTURE], '')).toBe(true);
+    await m.unmount();
+  });
+
+  // Chrome took two minutes over 2 MB of cells with the direction left open.
+  it('fixes the direction of the box while a long text is pasted, and only then', async () => {
+    const m = await mount({ onAttach: vi.fn() });
+    const paste = (text) =>
+      m.step(() => {
+        const e = new Event('paste', { bubbles: true, cancelable: true });
+        e.clipboardData = { files: [], getData: () => text };
+        m.box.dispatchEvent(e);
+      });
+    let during;
+    m.box.addEventListener('paste', () => queueMicrotask(() => (during = m.box.dir)));
+    await paste('ka\tgo\n'.repeat(20_000));
+    expect(during).toBe('ltr');
+    await m.step(() => new Promise((r) => setTimeout(r, 5)));
+    expect(m.box.dir).toBe('auto');
+    await paste('ka\tgo');
+    expect(during).toBe('auto');
+    await m.unmount();
+  });
+
   it('takes nothing while it cannot send', async () => {
     const onAttach = vi.fn();
     const m = await mount({ onAttach, canSend: false });
-    await m.step(() => fire(m.box, 'drop', 'dataTransfer', [FILE]));
+    let over;
+    let drop;
+    await m.step(() => {
+      over = fire(m.box, 'dragover', 'dataTransfer', [FILE]);
+      drop = fire(m.box, 'drop', 'dataTransfer', [FILE]);
+    });
     expect(onAttach).not.toHaveBeenCalled();
+    // Nor is the file the browser's, which would open it over the page.
+    expect(over.defaultPrevented && drop.defaultPrevented).toBe(true);
+    expect(over.dataTransfer.dropEffect).toBe('none');
     expect(m.container.querySelector('[aria-label="Attach a file"]').disabled).toBe(true);
     await m.unmount();
   });

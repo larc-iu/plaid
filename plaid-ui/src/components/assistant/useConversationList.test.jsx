@@ -22,6 +22,12 @@ const meta = (id, at, over = {}) => ({
   ...over,
 });
 
+const SERVICE = {
+  serviceId: 'igt:assist:one',
+  online: true,
+  extras: { tasks: ['assist'], app: 'igt', record: 4 },
+};
+
 const fakeClient = (entries, projects = []) => ({
   userData: {
     // A prefix narrows the listing, as the server's does: deleting a
@@ -192,8 +198,8 @@ describe('useConversationList', () => {
     ]);
     const { box, step, unmount } = await mount(client);
     await step(() => box.list.reload());
-    const service = { serviceId: 'igt:assist:one' };
-    await step(() => box.list.rename(box.list.rows[0], '  Verbs   again ', { service, tab: 't1' }));
+    client.messages.discoverServices = vi.fn(async () => [SERVICE]);
+    await step(() => box.list.rename(box.list.rows[0], '  Verbs   again ', { tab: 't1' }));
     expect(client.messages.requestService.mock.calls[0][2]).toMatchObject({
       conversationId: 'a',
       op: 'rename',
@@ -202,6 +208,57 @@ describe('useConversationList', () => {
     });
     expect(box.list.rows[0].title).toBe('Verbs again');
     expect(client.userData.delete).not.toHaveBeenCalled();
+    await unmount();
+  });
+
+  it("asks the row's own project's assistant for a new name", async () => {
+    const client = fakeClient([
+      { key: 'igt:assistant:there:meta:b', value: meta('b', '2026-09-09T00:00:00Z') },
+    ]);
+    const theirs = { ...SERVICE, serviceId: 'igt:assist:theirs' };
+    client.messages.discoverServices = vi.fn(async (pid) => [pid === 'there' ? theirs : SERVICE]);
+    const { box, step, unmount } = await mount(client);
+    await step(() => box.list.applyMeta(meta('b', '2026-09-09T00:00:00Z', { projectId: 'there' })));
+    await step(() => box.list.rename(box.list.rows[0], 'Verbs'));
+    expect(client.messages.requestService.mock.calls[0].slice(0, 2)).toEqual([
+      'there',
+      'igt:assist:theirs',
+    ]);
+    expect(box.list.rows[0].title).toBe('Verbs');
+    await unmount();
+  });
+
+  it('puts the old name back, and says why, with no assistant there', async () => {
+    const client = fakeClient([]);
+    client.messages.discoverServices = vi.fn(async () => []);
+    const { box, step, unmount } = await mount(client);
+    const row = meta('b', '2026-09-09T00:00:00Z', { projectId: 'there', title: 'Old' });
+    await step(() => box.list.applyMeta(row));
+    await step(() => box.list.rename(box.list.rows[0], 'Verbs'));
+    expect(client.messages.requestService).not.toHaveBeenCalled();
+    expect(box.list.rows[0].title).toBe('Old');
+    expect(notifyError.mock.calls[0][0]).toBe('The assistant went offline.');
+    await unmount();
+  });
+
+  it('shows the list last asked for, whichever read answers last', async () => {
+    const client = fakeClient([]);
+    const answers = [];
+    client.userData.list = vi.fn(() => new Promise((resolve) => answers.push(resolve)));
+    const { box, read, step, unmount } = await mount(client);
+    const entry = (id) => ({
+      key: `igt:assistant:here:meta:${id}`,
+      value: meta(id, '2026-09-09T00:00:00Z'),
+    });
+    const got = [];
+    await step(() => {
+      box.list.reload().then((r) => got.push(r));
+      box.list.reload();
+    });
+    await step(() => answers[1]([entry('new')]));
+    await step(() => answers[0]([entry('old')]));
+    expect(read()).toBe('new@here');
+    expect(got).toEqual([null]);
     await unmount();
   });
 

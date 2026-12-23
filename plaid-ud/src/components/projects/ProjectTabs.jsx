@@ -18,7 +18,7 @@ import { t, tc } from '@ui/lib/i18n.js';
 // layer-setup page.
 const SETTINGS = /\/(management|customization|services|tokens|general|configuration)$/;
 
-export const ProjectTabs = ({ projectId, project }) => {
+export const ProjectTabs = ({ projectId, project, onApplied }) => {
   const { user, getClient } = useAuth();
   // The tab is offered only when an assistant is online. The ROUTE still
   // works, so a link to a past conversation opens whether or not one is
@@ -54,5 +54,7 @@ export const ProjectTabs = ({ projectId, project }) => {
     },
   ];
 
-  return <ProjectTabStrip projectId={projectId} project={project} tabs={tabs} />;
+  return (
+    <ProjectTabStrip projectId={projectId} project={project} tabs={tabs} onApplied={onApplied} />
+  );
 };

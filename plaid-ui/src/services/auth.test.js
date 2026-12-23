@@ -115,6 +115,19 @@ describe('authService', () => {
     expect(session()).toEqual(afterLogin);
   });
 
+  // core-users-services-r6#5: the next ordinary sign-out said the session had
+  // expired, and the next sign-in went to the page the expired one ended on.
+  it('forgets why the last session ended once a redeemed link signs in', async () => {
+    window.location.hash = '#/projects/p1';
+    authService.logout('expired');
+    expect(sessionStorage.getItem('plaid:return-to')).toBe('/projects/p1');
+    redeemInvite.mockResolvedValue({ client: clientFor('ada@example.com') });
+    await authService.redeemInvite('CODE', { password: 'pw' });
+    authService.logout();
+    expect(sessionStorage.getItem('plaid:logout-reason')).toBe(null);
+    expect(sessionStorage.getItem('plaid:return-to')).toBe(null);
+  });
+
   it('says which project a redeemed invite joined', async () => {
     redeemInvite.mockResolvedValue({ client: clientFor('ada@example.com'), projectId: 'p1' });
     const result = await authService.redeemInvite('CODE', {
@@ -195,23 +208,21 @@ describe('authService', () => {
 
   // Every tab of the browser shares one IndexedDB: a tab left open would
   // otherwise write the counts back after another tab signed out.
-  it('lets go of what this tab keeps when another tab signs out, and stays', () => {
-    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+  it('lets go of what this tab keeps when another tab signs out', () => {
+    vi.spyOn(window.location, 'reload').mockImplementation(() => {});
     const hook = vi.fn();
     const off = onSignOut(hook);
     try {
       localStorage.setItem('token', tokenFor('ada@example.com'));
-      window.dispatchEvent(
-        new StorageEvent('storage', { key: 'token', newValue: tokenFor('bob@example.com') }),
-      );
+      authService.getClient();
+      const again = `${tokenFor('ada@example.com')}2`;
+      localStorage.setItem('token', again);
+      window.dispatchEvent(new StorageEvent('storage', { key: 'token', newValue: again }));
       expect(hook).not.toHaveBeenCalled();
       localStorage.removeItem('token');
       window.dispatchEvent(new StorageEvent('storage', { key: 'token', newValue: null }));
       expect(hook).toHaveBeenCalledTimes(1);
       expect(hook).toHaveBeenCalledWith({ elsewhere: true });
-      window.dispatchEvent(new StorageEvent('storage', { key: null }));
-      expect(hook).toHaveBeenCalledTimes(2);
-      expect(reload).not.toHaveBeenCalled();
     } finally {
       off();
     }
@@ -300,12 +311,20 @@ describe('a 401', () => {
     localStorage.setItem('token', tokenFor(userId));
     localStorage.setItem('userId', userId);
     localStorage.setItem('displayName', 'Ada');
+    authService.getClient();
     return authService.newClient();
   };
   const refuse = (c, method) =>
     c.options.onAuthError(Object.assign(new Error('HTTP 401'), { status: 401, method }));
-  const otherTabSignsIn = (token) =>
+  const otherTabSignsIn = (token) => {
+    localStorage.setItem('token', token);
     window.dispatchEvent(new StorageEvent('storage', { key: 'token', newValue: token }));
+  };
+  const otherTabSignsOut = () => {
+    localStorage.clear();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'token', newValue: null }));
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 0));
 
   it('on a read with nothing unsent signs out to the sign-in page', () => {
     const c = signedIn();
@@ -330,7 +349,8 @@ describe('a 401', () => {
 
     // Another user signing in elsewhere is not this tab's sign-in.
     otherTabSignsIn(tokenFor('bob@example.com'));
-    expect(c.token).toBe(tokenFor('ada@example.com'));
+    expect(c.token).toBe(null);
+    expect(window.location.reload).not.toHaveBeenCalled();
     expect(dismiss).not.toHaveBeenCalled();
 
     const fresh = `${tokenFor('ada@example.com')}2`;
@@ -377,13 +397,93 @@ describe('a 401', () => {
     expect(authService.newClient().token).toBe(tokenFor('ada@example.com'));
   });
 
+  // x-two-tabs-r2#3: the password changed in another tab, which signed in again.
+  it('takes a new sign-in of its own user quietly, before any refusal', () => {
+    const c = freshSession('ada@example.com');
+    const token = `${tokenFor('ada@example.com')}2`;
+    localStorage.setItem('token', token);
+    otherTabSignsIn(token);
+    expect(c.token).toBe(token);
+    expect(notify.success).not.toHaveBeenCalled();
+  });
+
+  // core-users-services-r6#1, before the page has heard of the other sign-in.
+  it('on a read leaves the sign-in another tab made for someone else', () => {
+    const c = freshSession('ada@example.com');
+    anotherTabSignsInAs('bob@example.com');
+    window.location.reload.mockClear();
+    refuse(c, 'GET');
+    expect(localStorage.getItem('token')).toBe(tokenFor('bob@example.com'));
+    expect(window.location.reload).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe('#/projects/p1');
+  });
+
+  // Ada signs out in one tab and Bob signs in: a tab of Ada's left open went on
+  // reading and writing as her, under whoever sat at the browser.
+  it('ends when another tab signs out, and goes to the sign-in page', async () => {
+    const c = freshSession('ada@example.com');
+    window.location.reload.mockClear();
+    otherTabSignsOut();
+    expect(c.token).toBe(null);
+    // A read refused while the page goes is not an expired session.
+    refuse(c, 'GET');
+    await settle();
+    expect(window.location.hash).toBe('#/login');
+    expect(window.location.reload).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem('plaid:logout-reason')).toBe(null);
+    expect(sessionStorage.getItem('plaid:return-to')).toBe(null);
+  });
+
+  it('ends when another tab signs someone else in, and comes up as them', async () => {
+    const c = freshSession('ada@example.com');
+    const own = authService.newClient();
+    window.location.reload.mockClear();
+    otherTabSignsIn(tokenFor('bob@example.com'));
+    expect([c.token, own.token]).toEqual([null, null]);
+    await settle();
+    expect(window.location.reload).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('token')).toBe(tokenFor('bob@example.com'));
+  });
+
+  it('keeps the page for typed text, sends nothing as anyone, and its Sign out leaves the other sign-in', async () => {
+    const c = freshSession('ada@example.com');
+    window.location.reload.mockClear();
+    unsaved.draft = 'The gloss you have typed';
+    try {
+      otherTabSignsOut();
+      otherTabSignsIn(tokenFor('bob@example.com'));
+    } finally {
+      unsaved.draft = null;
+    }
+    await settle();
+    expect(c.token).toBe(null);
+    expect(authService.newClient().token).toBe(null);
+    expect(window.location.reload).not.toHaveBeenCalled();
+    expect(notify.withAction).toHaveBeenCalledTimes(1);
+    unsaved.draft = 'The gloss you have typed';
+    expect(authService.staysThoughLost()).toBe(true);
+    unsaved.draft = null;
+    expect(authService.staysThoughLost()).toBe(false);
+    authService.logout();
+    expect(localStorage.getItem('token')).toBe(tokenFor('bob@example.com'));
+    expect(window.location.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves an open invite page where it is when another tab signs out', async () => {
+    freshSession('ada@example.com');
+    window.location.hash = '#/invite/CODE';
+    otherTabSignsOut();
+    await settle();
+    expect(window.location.hash).toBe('#/invite/CODE');
+  });
+
   it("waits for this tab's user, not whoever another tab signed in before the 401", () => {
     const c = freshSession('ada@example.com');
     anotherTabSignsInAs('bob@example.com');
     refuse(c, 'PATCH');
     expect(notify.withAction).toHaveBeenCalledTimes(1);
     otherTabSignsIn(`${tokenFor('bob@example.com')}4`);
-    expect(c.token).toBe(tokenFor('ada@example.com'));
+    expect(c.token).toBe(null);
     expect(dismiss).not.toHaveBeenCalled();
     // Ada signing in again elsewhere is what this tab waits for.
     otherTabSignsIn(`${tokenFor('ada@example.com')}4`);
