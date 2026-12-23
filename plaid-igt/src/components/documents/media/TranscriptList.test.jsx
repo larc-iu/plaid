@@ -710,6 +710,44 @@ describe('TranscriptList', () => {
     await r.unmount();
   });
 
+  it("a segment given another speaker lets go of the old speaker's proposals under it", async () => {
+    const tokens = [
+      { id: 'a', begin: 0, end: 3, metadata: { timeBegin: 1, timeEnd: 3, speaker: 'Ana' } },
+    ];
+    const kept = [
+      { timeBegin: 1, timeEnd: 3, speaker: 'Ana' },
+      { timeBegin: 2, timeEnd: 4, speaker: 'Ben' },
+      { timeBegin: 3, timeEnd: 5, speaker: 'Ana' },
+    ];
+    for (const [text, name] of [
+      [null, 'Cleo'],
+      ['dogs', ''],
+    ]) {
+      const doc = makeDoc({ body: 'the cat', tokens });
+      doc.dataVersion = 0;
+      doc.editAlignment = vi.fn(async () => {
+        doc.dataVersion += 1;
+        return true;
+      });
+      let regions = kept;
+      const vad = { proposals: [], reshape: vi.fn((edit) => (regions = edit(regions))) };
+      const r = await renderComponent(element(doc, makeOps({ vad })));
+      const speaker = r.container.querySelector('input[aria-label="Segment 1 speaker"]');
+      if (text) await r.step(() => setValue(rowTextareas(r.container)[0], text));
+      await r.step(() => setValue(speaker, name));
+      await r.step(async () => {
+        press(speaker, 'Enter');
+        await settle();
+      });
+      await r.step(async () => {
+        rowTextareas(r.container)[0].blur();
+        await settle();
+      });
+      expect(regions).toEqual(kept.slice(1));
+      await r.unmount();
+    }
+  });
+
   it('a speaker-only change relabels the segment without rewriting its text', async () => {
     const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
     const r = await renderComponent(element(doc, makeOps()));

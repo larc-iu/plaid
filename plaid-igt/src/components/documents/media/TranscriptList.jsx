@@ -2107,6 +2107,20 @@ export const TranscriptList = memo(function TranscriptList({
   // by Enter, asks once and not twice. It covers that text and no more loss
   // than was asked about, and only while the edit waits for Enter.
   const answered = useRef(new Map());
+  // A segment of `token`'s times given another speaker, or none, no longer
+  // hides the proposals kept under it: the ones it was made from, by the
+  // speaker it had, are let go, or they would come back over it.
+  const letGoUnder = useCallback((token, speaker) => {
+    const was = token.metadata?.speaker || '';
+    if (!was || speaker === was) return;
+    const from = timeBeginOf(token);
+    const to = timeEndOf(token);
+    const under = (r) => r.speaker === was && r.timeBegin < to && r.timeEnd > from;
+    opsRef.current.vad?.reshape?.((regions) =>
+      regions.some(under) ? regions.filter((r) => !under(r)) : regions,
+    );
+  }, []);
+
   const handleCommit = useCallback(
     async (id, { text, speaker, edits, saved, what }) => {
       let token = doc.alignmentTokens.find((tok) => tok.id === id);
@@ -2154,7 +2168,9 @@ export const TranscriptList = memo(function TranscriptList({
             }
             // A speaker typed with the text is no part of the question.
             if (token && speaker !== (token.metadata?.speaker || '')) {
-              doc.updateAlignmentSpeaker(id, speaker);
+              shownOrRefused(doc, () => doc.updateAlignmentSpeaker(id, speaker)).then((shown) => {
+                if (shown) letGoUnder(token, speaker);
+              });
             }
             return CANCELLED;
           }
@@ -2184,6 +2200,7 @@ export const TranscriptList = memo(function TranscriptList({
           answered.current.delete(id);
           return (await outcome).landed;
         }
+        letGoUnder(token, speaker);
         const ticket = cells.sending(segmentKey(token), {
           saved: saved ?? storedText,
           typed: text,
@@ -2204,11 +2221,13 @@ export const TranscriptList = memo(function TranscriptList({
         return true;
       }
       if (speaker !== storedSpeaker) {
-        return shownOrRefused(doc, () => doc.updateAlignmentSpeaker(id, speaker));
+        const shown = await shownOrRefused(doc, () => doc.updateAlignmentSpeaker(id, speaker));
+        if (shown) letGoUnder(token, speaker);
+        return shown;
       }
       return true;
     },
-    [doc, cells, confirm, dismissSaved],
+    [doc, cells, confirm, dismissSaved, letGoUnder],
   );
 
   // A typed or nudged boundary. Legal when the segment keeps a positive length,
