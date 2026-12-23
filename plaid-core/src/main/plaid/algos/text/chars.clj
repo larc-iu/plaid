@@ -45,6 +45,27 @@
   [c]
   (contains? #{0x0A 0x0D 0x85 0x2028 0x2029} (int c)))
 
+(def ^:private invisible-only
+  "A string with no visible character: only Unicode White_Space, control
+  (Cc) and format (Cf) characters, and the other Default_Ignorable_Code_Point
+  characters, which Java offers no property for and are listed from Unicode's
+  DerivedCoreProperties: the combining grapheme joiner, the Hangul fillers,
+  the Khmer inherent vowels, the Mongolian and other variation selectors, and
+  the reserved default-ignorables (U+2065, U+FFF0 to U+FFF8, U+E0000 to
+  U+E0FFF, which also holds the tag characters). Less the prepended
+  concatenation marks, which are Cf but drawn and so not default-ignorable:
+  U+0600 to U+0605, U+06DD, U+070F, U+0890, U+0891, U+08E2, U+110BD and
+  U+110CD. A name of one of those alone is visible."
+  #"[\p{IsWhite_Space}\p{Cc}\p{Cf}\x{034F}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180B}-\x{180D}\x{180F}\x{2065}\x{3164}\x{FE00}-\x{FE0F}\x{FFA0}\x{FFF0}-\x{FFF8}\x{E0000}-\x{E0FFF}&&[^\x{0600}-\x{0605}\x{06DD}\x{070F}\x{0890}\x{0891}\x{08E2}\x{110BD}\x{110CD}]]*")
+
+(defn visible?
+  "True when `s` holds at least one character that is not whitespace, a
+  control or format character or another default-ignorable code point (see
+  `invisible-only`): the one test of a name that must not be blank, and of a
+  run of text that Tokenize new text makes a word of."
+  [^String s]
+  (not (re-matches invisible-only s)))
+
 ;; Punctuation and symbols (Unicode P and S less the tone letters and the
 ;; skin-tone modifiers, which are letters), pictographs and the built-in
 ;; tokenizer's break class, read from the table igt and plaid-client-py read
@@ -129,7 +150,9 @@
   - `:break?`: whether a code point ends a word to the built-in tokenizer
     (plaid-ui `shouldTokenizeCharacter`): the break class less the
     letter-like characters under the punctuation rule, the entries of an
-    explicit list, and the break class under no rule.
+    explicit list that are punctuation (of the break class or `punct?`), and
+    the break class under no rule. A letter an explicit list names ignores
+    the word that is that letter, and cuts no word that holds it.
   - `:ignored-word?`: whether a word spelled with the given code points is
     one the rule ignores (plaid-ui `isTokenIgnored`): under the punctuation
     rule, all of it punctuation to the text rules (see `punct?`), and under
@@ -155,7 +178,8 @@
       "blacklist"
       (let [listed (single-code-points (entries "blacklist"))
             words (set (filter string? (entries "blacklist")))
-            break? (fn [c] (contains? listed (int c)))]
+            break? (fn [c] (and (contains? listed (int c))
+                                (or (break-class? c) (punct? #{} c))))]
         {:letter-like (fn [c] (and (in-ranges? (punct-classes "punct") c) (not (contains? listed (int c)))))
          :break? break?
          :ignored-word? (fn [cps] (contains? words (String. (int-array cps) 0 (count cps))))

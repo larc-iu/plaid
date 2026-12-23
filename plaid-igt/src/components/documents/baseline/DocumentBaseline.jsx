@@ -10,8 +10,11 @@ import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { t } from '@ui/lib/i18n.js';
 
 export function DocumentBaseline() {
-  const { doc, readOnly } = useDocumentCtx();
+  const { doc, readOnly, asOf } = useDocumentCtx();
   const ops = useBaselineOperations();
+  // A past version shows its own text. The box holds a draft of the current
+  // one, kept for the return to it.
+  const editing = ops.isEditing && !asOf;
 
   // The textarea is controlled by the hook's `editedText` alone. It used to
   // carry a second copy here and an effect writing one into the other on every
@@ -35,11 +38,11 @@ export function DocumentBaseline() {
   // straight into it. Closed by Save or Cancel, which go with it, the caret
   // goes back to Edit text.
   const editButtonRef = useRef(null);
-  const wasEditing = useRef(ops.isEditing);
+  const wasEditing = useRef(editing);
   useEffect(() => {
-    const opened = ops.isEditing && !wasEditing.current;
-    const closed = !ops.isEditing && wasEditing.current;
-    wasEditing.current = ops.isEditing;
+    const opened = editing && !wasEditing.current;
+    const closed = !editing && wasEditing.current;
+    wasEditing.current = editing;
     const lost = () => !document.activeElement || document.activeElement === document.body;
     if (opened) {
       requestAnimationFrame(() => {
@@ -51,7 +54,7 @@ export function DocumentBaseline() {
         if (lost()) editButtonRef.current?.focus();
       });
     }
-  }, [ops.isEditing]);
+  }, [editing]);
 
   // A document with no text yet opens straight into the editor: typing the
   // text is the only thing to do here, and a button in front of an empty box
@@ -74,7 +77,7 @@ export function DocumentBaseline() {
           {/* The heading is said to a screen reader only: the Baseline tab
               right above names the card. */}
           <h2 className="sr-only">{t('Baseline text')}</h2>
-          {!ops.isEditing && !readOnly && (
+          {!editing && !readOnly && (
             <div className="flex justify-end">
               <Button ref={editButtonRef} variant="outline" size="sm" onClick={ops.handleEdit}>
                 <Pencil className="h-4 w-4" /> {t('Edit text')}
@@ -82,7 +85,7 @@ export function DocumentBaseline() {
             </div>
           )}
 
-          {ops.isEditing ? (
+          {editing ? (
             <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="baseline-text">{t('Document text')}</Label>

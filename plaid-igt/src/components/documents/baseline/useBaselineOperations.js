@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { applyTextOps, gapsToOps } from '@larc-iu/plaid-client';
 import { useDocumentCtx, useUnsavedDraft } from '../contexts/DocumentContext.jsx';
 import { useDocumentModel } from '@ui/domain/useDocumentModel.js';
@@ -201,6 +201,7 @@ export const useBaselineOperations = () => {
     try {
       await save(at);
     } catch (err) {
+      if (!at.sent && left.current.signal.aborted) return;
       if (at.sent && !at.settled) {
         editLog.unsend(at.sent);
         setBase(base);
@@ -240,13 +241,36 @@ export const useBaselineOperations = () => {
     return said ? { said, loses: !!lost } : null;
   };
 
-  const save = async (at) => {
-    // Nothing changed (or typed and taken back): nothing to send, and no
-    // operation is written for it.
-    if (editLog.gaps().length === 0 || editedText === base) {
-      handleCancel();
-      return;
+  // Aborted when the tab is left. A save still reading or asking stops there:
+  // the person was told that leaving loses what they typed. One already sent
+  // goes on.
+  const left = useRef(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    left.current = controller;
+    return () => controller.abort();
+  }, []);
+
+  // A save with nothing typed sends no edit. A text with no sentences (made or
+  // cleared in another app) gets them, one per line.
+  const saveUntyped = async () => {
+    const info = doc.layerInfo;
+    if (doc.body && info?.sentenceTokenLayer?.id && !info.sentenceTokenLayer.tokens?.length) {
+      setSaving(true);
+      const ok = await doc.makeSentences();
+      setSaving(false);
+      if (!ok) return;
+      notifySuccess(t('Baseline text saved'));
+      // Typed while they were being made: the box stays open with it.
+      if (editLog.gaps().length > 0) return;
     }
+    handleCancel();
+  };
+
+  const save = async (at) => {
+    const { signal } = left.current;
+    // Nothing changed (or typed and taken back).
+    if (editLog.gaps().length === 0 || editedText === base) return saveUntyped();
     // A save that deletes or replaces text can delete words, sentences and
     // segments and what is on them, so it asks first. One that only inserts,
     // glued to a word or not, keeps every token (Luke, 2026-10-16), and one
@@ -266,6 +290,7 @@ export const useBaselineOperations = () => {
     for (;;) {
       const gaps = editLog.gaps();
       const question = await questionOfSave(gaps);
+      if (signal.aborted) return;
       if (JSON.stringify(gaps) !== JSON.stringify(editLog.gaps())) continue;
       if (!question || question.said === asked) break;
       const yes = await confirm({
@@ -273,6 +298,7 @@ export const useBaselineOperations = () => {
         description: question.said,
         confirmLabel: question.loses ? t('Save anyway') : t('Save'),
         destructive: question.loses,
+        signal,
       });
       if (!yes) {
         setSaving(false);
@@ -283,8 +309,7 @@ export const useBaselineOperations = () => {
     // Typed back to what it was during a read: nothing to send.
     if (editLog.gaps().length === 0) {
       setSaving(false);
-      handleCancel();
-      return;
+      return saveUntyped();
     }
     setChangedElsewhere(false);
     const sent = editLog.send();

@@ -6,12 +6,13 @@
  *
  * All offsets (begin/end) are 0-based Unicode CODE POINTS, matching Plaid's
  * canonical token-offset unit. JS strings are UTF-16, so we iterate/measure in
- * code points (Array.from / cpLength / cpSlice / utf16ToCp) rather than `[i]` /
+ * code points (Array.from / cpLength / cpSlicer) rather than `[i]` /
  * `.length` / `.slice`, which would mis-place tokens around astral characters.
  */
 
-import { cpSlice, cpLength, utf16ToCp } from '../../client/codepoint.js';
+import { cpSlicer, cpLength } from '../../client/codepoint.js';
 import {
+  isInvisible,
   isTokenIgnored,
   isUnicodePunctuation,
   isWordSpace,
@@ -38,9 +39,12 @@ const isWhitespace = isWordSpace;
  * Find ranges of text that are not covered by existing tokens
  * @param {string} text - Full text content
  * @param {Array} existingTokens - Array of existing token objects with begin/end
+ * @param {Array} sentences - The sentence tokens. A range is cut where one
+ *   begins, since a word lies in one sentence and the server refuses a word
+ *   across two.
  * @returns {Array} Array of {start, end} ranges that need tokenization
  */
-export function findUntokenizedRanges(text, existingTokens = []) {
+export function findUntokenizedRanges(text, existingTokens = [], sentences = []) {
   if (!text) return [];
 
   const ranges = [];
@@ -68,13 +72,26 @@ export function findUntokenizedRanges(text, existingTokens = []) {
     });
   }
 
-  return ranges;
+  const cuts = sentences.map((s) => s.begin).sort((a, b) => a - b);
+  let k = 0;
+  return ranges.flatMap(({ start, end }) => {
+    const pieces = [];
+    let from = start;
+    for (; k < cuts.length && cuts[k] < end; k += 1) {
+      if (cuts[k] <= from) continue;
+      pieces.push({ start: from, end: cuts[k] });
+      from = cuts[k];
+    }
+    pieces.push({ start: from, end });
+    return pieces;
+  });
 }
 
 /**
  * Tokenize text within specified ranges, respecting ignored tokens configuration.
  * A token the rule excludes (isTokenIgnored) is no word, as in core's
- * Tokenize: it stays in the gap like a break character.
+ * Tokenize: it stays in the gap like a break character. So does a run that
+ * shows nothing (a direction mark with no letter beside it).
  * @param {string} text - Full text content
  * @param {Object} config - Ignored tokens configuration
  * @param {Array} untokenizedRanges - Ranges to tokenize
@@ -99,7 +116,7 @@ export function tokenizeText(text, config, untokenizedRanges) {
         if (i > currentStart) {
           const tokenText = cps.slice(currentStart, i).join('');
           const trimmed = tokenText.trim();
-          if (trimmed.length > 0 && !isTokenIgnored(trimmed, config)) {
+          if (!isInvisible(trimmed) && !isTokenIgnored(trimmed, config)) {
             // Find the actual start and end positions of the trimmed text
             const leadingSpaces = tokenText.length - tokenText.trimStart().length;
             const trailingSpaces = tokenText.length - tokenText.trimEnd().length;
@@ -137,7 +154,7 @@ export function tokenizeText(text, config, untokenizedRanges) {
     if (currentStart < range.end) {
       const tokenText = cps.slice(currentStart, range.end).join('');
       const trimmed = tokenText.trim();
-      if (trimmed.length > 0 && !isTokenIgnored(trimmed, config)) {
+      if (!isInvisible(trimmed) && !isTokenIgnored(trimmed, config)) {
         // Find the actual start and end positions of the trimmed text
         const leadingSpaces = tokenText.length - tokenText.trimStart().length;
         const trailingSpaces = tokenText.length - tokenText.trimEnd().length;
@@ -164,7 +181,7 @@ export function tokenizeText(text, config, untokenizedRanges) {
  */
 export function lineSentenceRanges(text) {
   if (!text) return [];
-  const starts = [0]; // UTF-16 indices, converted once at the end
+  const starts = [0]; // UTF-16 indices, converted in one pass at the end
   const lineBreak = /\n\s*/g;
   let match;
   while ((match = lineBreak.exec(text)) !== null) {
@@ -174,10 +191,12 @@ export function lineSentenceRanges(text) {
     if (text.slice(starts[starts.length - 1], match.index).trim() === '') continue;
     starts.push(next);
   }
-  return starts.map((start, i) => ({
-    begin: utf16ToCp(text, start),
-    end: i + 1 < starts.length ? utf16ToCp(text, starts[i + 1]) : cpLength(text),
-  }));
+  let begin = 0;
+  return starts.map((start, i) => {
+    const sentence = { begin, end: begin + cpLength(text.slice(start, starts[i + 1])) };
+    begin = sentence.end;
+    return sentence;
+  });
 }
 
 /**
@@ -203,6 +222,8 @@ export function validateTokenization(tokens, text) {
   // Overlap is enforced server-side by the word token layer's :non-overlapping mode.
   // We only check out-of-bounds and text-mismatch here.
   const len = cpLength(text);
+  // One slicer for every token: cpSlice spreads the whole text on each call.
+  const slice = cpSlicer(text);
   tokens.forEach((token, index) => {
     if (token.begin < 0 || token.end > len) {
       errors.push(`Token ${index} out of bounds: ${token.begin}-${token.end}`);
@@ -212,7 +233,7 @@ export function validateTokenization(tokens, text) {
       errors.push(`Invalid token range at ${index}: ${token.begin}-${token.end}`);
     }
 
-    const expectedText = cpSlice(text, token.begin, token.end);
+    const expectedText = slice(token.begin, token.end);
     if (token.text !== expectedText) {
       errors.push(
         `Token text mismatch at ${index}: expected "${expectedText}", got "${token.text}"`,

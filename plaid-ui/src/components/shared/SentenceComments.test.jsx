@@ -175,7 +175,10 @@ describe('what is typed in a thread that is then closed', () => {
     await view.step(() => button.click());
     expect(box()).toBeNull();
     expect(hasUnsavedDraft()).toBe('The comment you have typed');
+    // The popover has not always finished closing, or opening, within the click's own tick.
+    await view.step(() => new Promise((resolve) => setTimeout(resolve, 0)));
     await view.step(() => button.click());
+    await view.step(() => new Promise((resolve) => setTimeout(resolve, 0)));
     expect(box().value).toBe('half typed');
   });
 

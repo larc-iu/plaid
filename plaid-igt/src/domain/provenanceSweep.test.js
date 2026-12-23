@@ -408,6 +408,7 @@ const TABLE = {
     contributor: C,
     verifier: PLAIN,
   },
+  makeSentences: { exempt: 'the line sentences of a text that has none, which hold no value' },
   editBaselineText: {
     run: (d) =>
       d.editBaselineText({
