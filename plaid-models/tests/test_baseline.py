@@ -34,12 +34,25 @@ def test_the_most_frequent_analysis_answers_and_a_tie_answers_nothing():
     assert answer(table, 'z') is None
 
 
-def test_the_lowercase_form_answers_only_when_the_exact_form_was_never_seen():
-    table = build_table([('ev', 1), ('Ev', 2), ('Ev', 3), ('su', 4)])
-    assert answer(table, 'Su') == 4
-    # The exact form's tie does not fall through to the lowercase one.
+def test_any_letter_case_answers_only_when_the_exact_form_was_never_seen():
+    """plaid-igt's resolveAnalysisForForm: the other letter cases are counted
+    together."""
+    table = build_table([('ev', 1), ('Ev', 2), ('Ev', 3), ('Su', 4), ('EL', 5), ('El', 6), ('El', 6)])
+    assert answer(table, 'su') == answer(table, 'SU') == 4
+    assert answer(table, 'el') == 6
+    # The exact form's tie does not fall through to any letter case.
     assert answer(table, 'Ev') is None
-    assert answer(table, 'EV') == 1
+    assert answer(table, 'EV') is None and answer(table, 'ev') == 1
+
+
+def test_an_analysis_found_in_another_letter_case_has_small_pieces_and_a_whole_word_its_own_spelling():
+    train = [sentence('t1', word('Evler', ['Ev', 'ler'], ['house', 'PL']), word('Su', ['Su'], ['water']))]
+    held = [sentence('h1', word('evler', ['ev', 'ler'], ['house', 'PL']), word('SU', ['SU'], ['water']),
+                     word('EVLER', ['EV', 'LER'], ['house', 'PL']))]
+    assert baseline_scores('lookup', train, held)['baseline_correct'] == 2
+    records = [{'id': 't1', 't': 'Evler Su', 'm': 'Ev-ler Su', 'g': 'house-PL water', 'l': ''}]
+    tested = [{'id': 'h1', 't': 'evler SU EVLER', 'm': 'ev-ler SU EV-LER', 'g': 'house-PL water house-PL', 'l': ''}]
+    assert baseline_scores('cwomp', records, tested)['baseline_correct'] == 2
 
 
 def test_the_baseline_counts_right_and_unanswered_words_and_the_models_verdicts_on_those():
@@ -76,7 +89,7 @@ def test_the_cwomp_reader_compares_as_cwomps_own_scoring_on_a_clitic_and_a_misal
              {'id': 't3', 't': 'evde', 'm': f'ev-{clitic}', 'g': 'house-LOC', 'l': ''}]
     held = [{'id': 'h1', 't': 'evde su kedi', 'm': f'ev-{clitic} su kedi', 'g': 'house-LOC WATER cat', 'l': ''},
             {'id': 'h2', 't': 'evde su', 'm': f'ev-{clitic}', 'g': 'house-LOC', 'l': ''}]
-    table = build_table(w for r in train for w in cwomp_words(r))
+    table = build_table((w for r in train for w in cwomp_words(r)), READERS['cwomp'].small)
 
     class Model:
         def query(self, w, t, l):
