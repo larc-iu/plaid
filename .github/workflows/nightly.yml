@@ -1,7 +1,8 @@
 name: Nightly Tests
 
 # Every night master moved: `bb test` (every unit suite in one job), the
-# fidelity round trips (`bb fidelity`), and, in a job of its own, the
+# fidelity round trips (`bb fidelity`), the LaTeX book's compile tests
+# (`bb latex-book`), and, in a job of its own, the
 # Playwright suites of igt, ud and umr, each on a private core with a fresh
 # database (`bb e2e`) and their smoke specs over the built apps
 # (`bb e2e-built`), and the converter's npm package installed and checked
