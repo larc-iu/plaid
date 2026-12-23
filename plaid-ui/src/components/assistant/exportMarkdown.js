@@ -151,9 +151,21 @@ const planToMarkdown = (plan, status, outcome, inProject, reason, recorded) => {
   const lines = [`**${heading}** ${markdownText(plan.summary)} (${said})`, ''];
   // The card's sentence saying why an out-of-date plan was refused.
   if (status === 'stale' && reason) lines.push(markdownText(staleLine(reason)), '');
+  // What the card says of a plan whose rows were not all written: which were,
+  // by their place in the plan, on one that stopped partway, and which wrote
+  // nothing on an applied one.
+  if (status === 'partial' && recorded.unknown)
+    lines.push(t('The server did not answer for the rest.'), '');
+  const written = new Set(recorded.written || []);
+  const unwritten = new Set(recorded.unwritten || []);
+  const end = (r) => {
+    if (status === 'partial') return written.has(r.index) ? t('(written)') : t('(not written)');
+    return status === 'applied' && unwritten.has(r.index) ? t('(nothing written)') : null;
+  };
   planRows(plan).forEach((r, i) => {
     // A rule's row is the rule in its words, its count on the line below.
-    lines.push(`${i + 1}. ${markdownText(r.rule ? r.change || r.label : r.label)}`);
+    const said = markdownText(r.rule ? r.change || r.label : r.label);
+    lines.push([`${i + 1}. ${said}`, end(r)].filter(Boolean).join(' '));
     if (!r.rule) return;
     // A rule: its count, every document it reaches by name up to the
     // card's cut, and its sample, as the card shows them unfolded.
@@ -173,6 +185,8 @@ const planToMarkdown = (plan, status, outcome, inProject, reason, recorded) => {
   // A long settled plan keeps its first rows only (planRecord.js).
   const omitted = changesOmitted(plan);
   if (rowsOmitted(plan) > 0 && omitted !== 0) lines.push('', omittedLine(omitted));
+  if (status === 'applied')
+    for (const note of recorded.applyNotes || []) lines.push('', markdownText(note));
   return lines.join('\n');
 };
 
@@ -220,13 +234,21 @@ const quoted = (text) =>
     .map((l) => (l ? `> ${l}` : '>'))
     .join('\n');
 
+// The day a moment falls on where the reader is, as the web page export and
+// the panel say it.
+const localDay = (iso) => {
+  const at = new Date(iso);
+  const two = (n) => String(n).padStart(2, '0');
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+};
+
 export const conversationToMarkdown = (conv, meta, { origin, projectId, projectName, adapter }) => {
   const ctx = { origin, projectId, adapter };
   const out = [`# ${markdownText(meta?.title || t('Conversation'))}`, ''];
   const facts = [];
   if (projectName) facts.push(t('Project: {name}', { name: markdownText(projectName) }));
   if (meta?.model) facts.push(t('Assistant: {names}', { names: markdownText(meta.model) }));
-  if (meta?.createdAt) facts.push(t('Started: {date}', { date: meta.createdAt.slice(0, 10) }));
+  if (meta?.createdAt) facts.push(t('Started: {date}', { date: localDay(meta.createdAt) }));
   if (facts.length) out.push(facts.join(' · '), '');
   const display = conv?.display || [];
   display.forEach((d, i) => {
@@ -243,7 +265,8 @@ export const conversationToMarkdown = (conv, meta, { origin, projectId, projectN
       if (d.files?.length) out.push(filesLine(msg('Attached: {names}'), d.files), '');
     } else if (d.kind === 'error') {
       workToMarkdown(out, d);
-      out.push(`> **${t('Error:')}** ${plain(d.text)}`, '');
+      // A turn the person stopped is no error.
+      out.push(d.stopped ? `> ${plain(d.text)}` : `> **${t('Error:')}** ${plain(d.text)}`, '');
     } else {
       out.push(`## ${t('Assistant')}`, '');
       // What it did before answering, in the service's own words.
@@ -263,7 +286,14 @@ export const conversationToMarkdown = (conv, meta, { origin, projectId, projectN
         const cited = namedCitations(d.citations, projectId, projectNamesAt(display, i));
         out.push(plain(replyToMarkdown(d.text, cited, ctx)), '');
       }
-      for (const s of d.searches || []) out.push('```', s.pattern, '```', '');
+      // A search of another project is headed by its name, and followed by
+      // what it found, both as the card says them.
+      for (const s of d.searches || []) {
+        if (s.projectName) out.push(`**${markdownText(plain(s.projectName))}**`, '');
+        out.push('```', s.pattern, '```', '');
+        const found = adapter.searchLine?.(s);
+        if (found) out.push(plain(found), '');
+      }
       // What the turn staged, as the line above the card says it.
       if (d.plan && stagedLine(d.plan)) out.push(`*${stagedLine(d.plan)}*`, '');
       if (d.plan)
@@ -289,7 +319,8 @@ export const markdownFilename = (meta, suffix = 'md') =>
   `${
     (meta?.title || 'conversation')
       .toLowerCase()
-      .replace(/[^\p{L}\p{N}]+/gu, '-')
+      // Vowel signs and tone marks are part of their letters.
+      .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')
       .replace(/^-+|-+$/g, '')
-      .slice(0, 60) || 'conversation'
+      .match(/^.{0,60}/su)[0] || 'conversation'
   }.${suffix}`;

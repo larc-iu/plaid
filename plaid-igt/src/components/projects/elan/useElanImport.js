@@ -1,8 +1,9 @@
 // The ELAN, TextGrid and subtitle import's state in React: the files read,
 // the recordings picked beside them, one setting per tier (by its key,
-// settings.js tierKeys) and who set it, and what they build. Every number the screen shows and every document
-// Import writes come from the same outcomes (import/elan/outcomes.js), each
-// file's kept until a setting of one of its tiers changes.
+// settings.js tierKeys) and who set it, and what they build. Every number the
+// screen shows and every document Import writes come from the same outcomes
+// (import/elan/outcomes.js), each file's kept until a setting of one of its
+// tiers changes.
 
 import { useDeferredValue, useMemo, useRef, useState } from 'react';
 import {
@@ -68,8 +69,7 @@ const writeOf = (files, outcomes, settings, options) => {
  * that fails. The same code the converter's buildFromOutcomes runs.
  */
 export function buildOf(files, settings, options, outcomesOf = null) {
-  const of =
-    outcomesOf ?? ((file, s) => outcomesOfFile(file, s, { glossField: options.glossField }));
+  const of = outcomesOf ?? ((file, s) => outcomesOfFile(file, s, options));
   const lists = files.map((f) => of(f, settings));
   if (lists.some((l) => !l)) return null;
   return writeOf(files, lists.flat(), settings, options);
@@ -120,7 +120,8 @@ export const readingsOf = (files) =>
   });
 
 /**
- * @param options  `{fields, entryFields, glossField}` of the project, read once
+ * @param options  `{fields, entryFields, glossField, entryTies}` of the project,
+ *   read once
  * @param ignoredTokens  the stored ignored-tokens rule of the project
  * @param readRecordings  `(files, {onConvert}) => Promise<File[]>`, the
  *   recordings picked made ready to play (the app's readyRecordings), or
@@ -151,6 +152,7 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
     [files, mediaFiles],
   );
   const glossField = options.glossField || undefined;
+  const { entryTies } = options;
 
   // Each file's outcomes, kept while the settings of its tiers stay.
   const cache = useRef(new WeakMap());
@@ -160,7 +162,7 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
     if (had?.key === key) return had.outcomes;
     let outcomes;
     try {
-      outcomes = outcomesOfFile(file, s, { glossField });
+      outcomes = outcomesOfFile(file, s, { glossField, entryTies });
     } catch (e) {
       console.error('ELAN outcomes failed:', e);
       outcomes = null;
@@ -175,6 +177,7 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
     keepProperties,
     ignoredTokens,
     glossField,
+    entryTies,
   };
 
   // The whole batch, for the rows, the totals, the changes and Import, drawn
@@ -224,10 +227,12 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
         setDecoding(null);
       }
     }
-    // The same picked file given twice is staged once, never two of one
-    // name and size (B-H7).
+    // A recording chosen later takes the place of those of its name chosen
+    // before, as an annotation file does. Two of one name chosen together
+    // both stay (B-H7).
     if (ready.length) {
-      setMediaFiles((prev) => [...prev, ...ready.filter((f) => !prev.includes(f))]);
+      const names = new Set(ready.map((f) => f.name));
+      setMediaFiles((prev) => [...prev.filter((f) => !names.has(f.name)), ...ready]);
     }
     const parsed = [];
     for (const file of eafs) {

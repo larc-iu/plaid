@@ -183,3 +183,26 @@ it('an empty value is marked where its pattern fits it', () => {
     's1 0',
   ]);
 });
+
+// As core's canonical-finder: as stored, in NFC, and for a pattern that names a
+// mark in NFD with the pattern decomposed.
+describe('a mark or a spelling that is canonically equivalent', () => {
+  const high = '\\x{301}';
+  const typed = String.fromCodePoint(0x301);
+  const raw = rawDocument(['ká/N to/V'.normalize('NFC')], {
+    links: [[['ká'.normalize('NFC')], 'ká'.normalize('NFC')]],
+  });
+  const composed = `${'ká'.normalize('NFC')} 0`;
+  it.each([
+    [`w[form=/${high}/]`, [composed]],
+    [`w[form=/${typed}/i]`, [composed]],
+    ['w[form=/\\p{M}/]', [composed]],
+    [`w[form=/a${typed}/]`, [composed]],
+    [`w[form=/${'á'.normalize('NFC')}/]`, [composed]],
+    [`w[entry=/${typed}/]`, [composed]],
+    [`w[form!=/${high}/]`, ['to 0']],
+    // A pattern without a mark never finds the letter under one.
+    ['w[form=/a/]', []],
+    [`w[form=/${high}/] w[form="to"]`, [composed, 'to 1']],
+  ])('%s', (pattern, found) => expect(marked(pattern, raw)).toEqual(found));
+});

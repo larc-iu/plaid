@@ -260,9 +260,9 @@ def _lexicon_renames(ws: Workspace, rep, earlier=()) -> List[Dict[str, Any]]:
             if spelled == old or not spelled.strip():
                 continue
             # Stored as every entry writer stores it (R27, Bulk Edit's
-            # collectLexiconRows): without markers, the type they name where
-            # the entry has none (R38).
-            new, typed = stored_entry_form(spelled, own)
+            # collectLexiconRows): without outer spaces or markers, the type
+            # they name where the entry has none (R38).
+            new, typed = stored_entry_form(spelled.strip(), own)
             extra = {'morph_type': typed} if typed and typed != own else {}
             if new == old and not extra:
                 continue
@@ -1197,6 +1197,7 @@ def t_respell_all(ws: Workspace, pattern: str, replacement: str, regex: bool = F
     shared. Ignoring case, the
     replacement takes each match's capitals ("Ali" → "Äli" for a → ä).
     Staged as one rule."""
+    from .queries import KEEPS_FORMS
     rep = _replacer(pattern, replacement, bool(regex), bool(whole), bool(case_sensitive))
     doc_id = ws.doc(document).id if document else None
     args = rules.normalize({'pattern': pattern, 'replacement': replacement, 'regex': regex, 'whole': whole,
@@ -1215,6 +1216,10 @@ def t_respell_all(ws: Workspace, pattern: str, replacement: str, regex: bool = F
     if kinds and any(rules.is_rule(o) and rules.target(o) == key for o in ws.ops):
         out += (f'\n({kinds.count("respell")} words, {kinds.count("set_morpheme_form")} morpheme forms, '
                 f'{kinds.count("rename_entry")} lexicon headwords.)')
+    held = sum(1 for o in ws.rule_found.get(key, []) if o.get(KEEPS_FORMS))
+    if held:
+        out += (f'\n{held} word{"" if held == 1 else "s"} keep{"s" if held == 1 else ""} the morpheme forms as they '
+                'are, since respelled they would not spell the new word.')
     return out + (_kept_lexicons(ws, rep) if lexicon else '')
 
 

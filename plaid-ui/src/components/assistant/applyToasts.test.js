@@ -75,7 +75,7 @@ describe('applyToasts', () => {
   });
 
   it('still reports lost contact in the docked panel', () => {
-    applyToasts({ error: { pending: true } }, 'x', { docked: true });
+    applyToasts({ error: { pending: true }, lost: true }, 'x', { docked: true });
     expect(notifyWarning).toHaveBeenCalledTimes(1);
   });
 
@@ -96,7 +96,9 @@ describe('changesTheView', () => {
       true,
     );
     expect(changesTheView(apply({ error: { message: 'Stopped partway.' } }))).toBe(true);
-    expect(changesTheView(apply({ error: { message: 'lost', pending: true } }))).toBe(false);
+    expect(changesTheView(apply({ error: { message: 'lost', pending: true }, lost: true }))).toBe(
+      false,
+    );
     expect(changesTheView({ done: true, kind: 'turn' })).toBe(false);
     expect(changesTheView({ done: false, kind: 'apply' })).toBe(false);
   });

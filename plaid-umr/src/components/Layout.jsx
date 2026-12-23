@@ -1,6 +1,7 @@
 import { AppShell } from '@ui/components/shared/AppShell.jsx';
 import { UMR_ASSISTANT } from './assistant/adapter.js';
 import { keys } from '../lib/keymap.js';
+import { RUN_NOTICES } from '../domain/runNotices.js';
 import { msg } from '@ui/lib/i18n.js';
 
 // The app shell, which is plaid-ui's: the header band, the assistant panel and
@@ -18,6 +19,7 @@ export const Layout = () => (
     adapter={UMR_ASSISTANT}
     keymap={keys}
     nav={NAV}
+    runNotices={RUN_NOTICES}
     guideHref="https://larc-iu.github.io/plaid/umr-guide.html"
   />
 );

@@ -2,18 +2,28 @@
 // through the translator every Plaid regex box uses (plaid-ui
 // domain/javaRegex.js).
 
-import { translatePattern } from '../../../plaid-ui/src/domain/javaRegex.js';
+import { regexTester, translatePattern } from '../../../plaid-ui/src/domain/javaRegex.js';
 
-const translate = (v) => translatePattern(v.regex, { caseInsensitive: v.ignoreCase });
+const optionsOf = (v) => ({ caseInsensitive: v.ignoreCase });
+const translate = (v) => translatePattern(v.regex, optionsOf(v));
 
 /** Why the regex cannot be read, or null when it can. */
 export const regexError = (v) => translate(v).error ?? null;
 
-/** Whether a text is the value, or matches it. */
-export const valueMatches = (v, text) =>
-  v.text != null
-    ? text.normalize('NFC') === v.text.normalize('NFC')
-    : new RegExp(translate(v).source, 'u').test(text);
+const nfc = (text) => String(text).normalize('NFC');
+const testerOf = (v) => {
+  if (v.text == null) return regexTester(v.regex, optionsOf(v));
+  const wanted = nfc(v.text);
+  return (text) => nfc(text) === wanted;
+};
+const testers = new WeakMap();
+
+/** Whether a text is the value `v` of a pattern (parser.js Value), or matches
+ * it, as the server decides. */
+export const valueMatches = (v, text) => {
+  if (!testers.has(v)) testers.set(v, testerOf(v));
+  return testers.get(v)(text);
+};
 
 /** The query's constraint for a value: the text itself, or a regex. */
 export const valueSpec = (v) => (v.text != null ? v.text : { regex: translate(v).server });

@@ -17,9 +17,9 @@ const { ADAPTER, chatClient, flush, typeAndSend } = await import('../../test/ass
 const { AssistantTab } = await import('./AssistantTab.jsx');
 const { assistantDraftState } = await import('./conversationParam.js');
 const { DRAFT_ROWS } = await import('./draftRows.js');
-const { jobs, lastOpen, serviceCache } = await import('./jobs.js');
+const { jobs, lastOpen, serviceCache, typed } = await import('./jobs.js');
 
-const mount = (client, state) =>
+const mount = (client, state, adapter = ADAPTER) =>
   renderComponent(
     <MemoryRouter initialEntries={[{ pathname: '/projects/p1', search: '?tab=assistant', state }]}>
       <AssistantTab
@@ -28,7 +28,7 @@ const mount = (client, state) =>
         client={client}
         userId="u1"
         canWrite
-        adapter={ADAPTER}
+        adapter={adapter}
       />
     </MemoryRouter>,
   );
@@ -40,6 +40,7 @@ beforeEach(() => {
   jobs.clear();
   lastOpen.clear();
   serviceCache.clear();
+  typed.clear();
 });
 
 describe('a first message handed to the Assistant tab', () => {
@@ -102,6 +103,32 @@ describe('a first message handed to the Assistant tab', () => {
     const m = await mount(client, null);
     await flush(m, 10);
     expect(box(m).value).toBe('');
+    await m.unmount();
+  });
+});
+
+// A click sent the example with whatever file was attached, and dropped the
+// text already typed.
+describe('an example question', () => {
+  it('is offered only while the box is empty', async () => {
+    const examples = ['How many words are there?'];
+    const m = await mount(chatClient({}), null, { ...ADAPTER, examples });
+    await flush(m, 10);
+    const example = () =>
+      [...m.container.querySelectorAll('button')].find((b) => b.textContent === examples[0]);
+    const type = (value) =>
+      m.step(() => {
+        Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(
+          box(m),
+          value,
+        );
+        box(m).dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    expect(example().disabled).toBe(false);
+    await type('half a question');
+    expect(example().disabled).toBe(true);
+    await type('');
+    expect(example().disabled).toBe(false);
     await m.unmount();
   });
 });

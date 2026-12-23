@@ -26,11 +26,16 @@ vi.mock('@ui/components/ui/select', () => ({
   SelectTrigger: () => null,
   SelectValue: () => null,
 }));
-const applied = vi.hoisted(() => ({ calls: [] }));
+const applied = vi.hoisted(() => ({ calls: [], stopAt: null }));
 vi.mock('./bulkRunner.js', async (orig) => ({
   ...(await orig()),
   applySheet: async (client, plan, opts) => {
     applied.calls.push({ plan, opts });
+    if (applied.stopAt) {
+      plan.rows[0].applied = true;
+      const failed = { docName: 'Doc', error: new Error('HTTP 500') };
+      return { changed: 1, created: 1, docsChanged: 1, skipped: 0, failed };
+    }
     return { changed: plan.rows.length, created: 1, docsChanged: 1, skipped: 0 };
   },
 }));
@@ -122,6 +127,7 @@ const pickField = async (view, header, label) => {
 beforeEach(() => {
   vi.clearAllMocks();
   applied.calls = [];
+  applied.stopAt = null;
 });
 
 describe('SpreadsheetPanel', () => {
@@ -202,6 +208,37 @@ describe('SpreadsheetPanel', () => {
     expect(plan.versions).toEqual({ [DOC]: 2 });
     expect(opts.label).toBe('Update Coding from hits.csv (2 values)');
     expect(notifySuccess.mock.calls[0][0]).toBe('2 values written in 1 document.');
+    await view.unmount();
+  });
+
+  it('after an apply that stopped partway, counts and ticks only what is left', async () => {
+    applied.stopAt = 1;
+    const view = await mount();
+    await choose(view, 'hits.csv', fileText());
+    await pickField(view, 'Coding', 'Coding (word)');
+    const press = (name, last = false) =>
+      view.step(async () => {
+        if (last)
+          [...document.querySelectorAll('button')]
+            .filter((b) => name.test(b.textContent))
+            .at(-1)
+            .click();
+        else buttonNamed(view, name).click();
+        await wait();
+        await wait();
+      });
+    await press(/^Preview$/);
+    expect(view.container.textContent).toContain('2 matches in 1 document, 2 selected');
+    await press(/^Apply 2 changes$/);
+    await press(/^Apply$/, true);
+    expect(view.container.textContent).toContain('2 matches in 1 document, 1 selected');
+    expect(view.container.textContent).toContain('Apply 1 change');
+    // The document's tick, the change written, and the one left.
+    const ticks = [...view.container.querySelectorAll('input[type="checkbox"]')];
+    expect(ticks.slice(-2).map((c) => [c.checked, c.disabled])).toEqual([
+      [false, true],
+      [true, false],
+    ]);
     await view.unmount();
   });
 

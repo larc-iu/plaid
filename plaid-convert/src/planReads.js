@@ -165,7 +165,10 @@ async function uploaded(structure) {
       if (!file.size) throw refused(415, { error: 'The file is empty.' });
       if (file.size > LIMITS.mediaFileBytes) throw refused(413, { error: 'File too large' });
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const type = mediaTypeOf(bytes.subarray(0, 64), file.name, (msg) => new PlanGap(msg));
+      // One whose type this cannot tell is left out, never guessed.
+      const type = mediaTypeOf(bytes.subarray(0, 64), file.name, () =>
+        refused(415, { error: `The type of ${file.name} is not known.` }),
+      );
       recordings.set(m.documentId, { bytes, type });
     } catch (err) {
       if (err instanceof PlanGap) throw err;

@@ -112,7 +112,8 @@ import { t, tc } from '../../lib/i18n.js';
 //   History, given what a tab is given.
 // - `runNotices`, optional: `{[task]: (result) => notice}`, the app's words
 //   for a run's counts by its task, for a run rejoined after a reload. The
-//   same functions the app's run spots pass as `notice`.
+//   same functions the app's run spots pass as `notice`, and the same map the
+//   app's AppShell takes, for a run that ends while its document is not open.
 //
 // `client`, optional, is the one the document is read and written through
 // where the app keeps one per document. The session's otherwise.
@@ -245,7 +246,7 @@ const DocumentEditor = ({ app, documentClient }) => {
   const lockBanner = writeLock.held && !writeLock.held.hidden ? writeLock.held : null;
   // A run this page did not finish, picked back up: the service kept working
   // while the tab was away, and the result is still waiting.
-  useResumedRun(client, doc, writeLock.acquire, app.runNotices);
+  useResumedRun(client, doc, writeLock.acquire, app.runNotices, documentId);
   // A run that writes nothing shows on the banner too, in the same place,
   // and leaves the document editable: it holds no lock (runSlot.js). One
   // store for the shell's life, read only by its banner.
@@ -535,7 +536,8 @@ const DocumentEditor = ({ app, documentClient }) => {
     kind: 'document',
     id: documentId,
     name: doc?.raw?.name,
-    canWrite: canEditProject(project, user) && !pastEntry,
+    canWrite: canEditProject(project, user),
+    viewingPast: !!pastEntry,
     // The document's copy of the project, which it reads again while open, so
     // a change of whose work is reviewed reaches the dock.
     contributor: !!project && !!user && isReviewed(project, user.id, { isAdmin: !!user.isAdmin }),

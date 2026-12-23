@@ -87,7 +87,7 @@ Decide from the examples, the parent tiers and the link types, never from a name
 - \`sentences\` (Sentences): the tier whose annotations are the sentences, usually the transcription. Where each speaker has a tier of their own, set each of them. Where a tier of words lies under it, the sentence keeps its own text where its words are found in it, else its text is made from its words and its own value, if any, is kept as a sentence field. So a tier the words lie under that holds only numbers, or is blank, is still the sentences. A translation of each sentence is never the sentences, also where no tier holds the sentence's own text: it is \`on every sentence\`, and the tier the words lie under is the sentences.
 - \`words\` (Words): divides the sentences into words. \`morphemes\` (Morphemes): divides the words into morphemes.
 - \`glosses\` (Glosses): the gloss of each morpheme, such as "house" (a meaning) or "PL" (a grammatical tag), from which the person may make a vocabulary. Only when the examples line up with the morphemes as glosses.
-- \`once per entry\` (Vocabulary Field): a property of the morpheme's vocabulary entry rather than of each use, such as a part of speech ("n", "v", "pron"), with \`name\` the entry field it fills: one of \`entryFields\` (\`pos\` is the part of speech), else a short new one.
+- \`once per entry\` (Vocabulary Field): a property of the morpheme's vocabulary entry rather than of each use, such as a part of speech ("n", "v", "pron"), with \`name\` the entry field it fills: one of \`entryFields\` (\`pos\` or \`POS\` is the part of speech), else a short new one.
 - \`on every morpheme\`, \`on every word\`, \`on every sentence\` (Morpheme Field, Word Field, Sentence Field): a value on each morpheme, word or sentence, such as a note, the part of speech of each word, or a translation, with \`name\` the field's name: one of the project's \`fields\` at that level, else a short new one.
 - \`spelling\` (Orthography): another spelling of the same word, such as the word in another script.
 - \`morpheme type\` (Morpheme Type): only values such as prefix, suffix, root, stem, proclitic, enclitic. Never a part of speech.
@@ -519,7 +519,12 @@ export function applyTurn(state, reply, request) {
       continue;
     }
     // A setting the tier has already is no change, and leaves it unmarked.
-    if (sameSetting(next, before) && !speaking) continue;
+    // One it has by the files' structure alone is kept from here on: a
+    // later change of the tier above it does not take it away.
+    if (sameSetting(next, before) && !speaking) {
+      if (!chosen.has(key)) chosen.set(key, next);
+      continue;
+    }
     const closed = ONCE.includes(becomes)
       ? closedChoices(request.groups, effective).get(key)?.get(becomes)
       : null;

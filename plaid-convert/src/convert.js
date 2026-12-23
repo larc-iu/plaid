@@ -35,7 +35,7 @@ import { fieldsLeftOut, lossReport, projectFeatures } from './igt/fidelity/lossR
 import { LIMITS } from './served/server.js';
 import { readPlan } from './planReads.js';
 import { unzipSync } from 'fflate';
-import { IMPORTS, messagesOf, readSource, reviewSource } from './importers.js';
+import { IMPORTS, messagesOf, planWarnings, readSource, reviewSource } from './importers.js';
 import { ChoiceError } from './choices.js';
 import { joined } from './messages.js';
 import { baseOf } from './igt/import/elan/settings.js';
@@ -467,11 +467,7 @@ export async function importWithoutServer(
   const { reads, warnings: after } = await readPlan(structure);
   // In the order the run gives them: what reading the files said, the
   // plan's own, then what sending it said.
-  const warnings = [
-    ...(review.warningsBefore || []),
-    ...(structure.warnings || []).map((w) => w.text),
-    ...after,
-  ];
+  const warnings = [...(review.warningsBefore || []), ...planWarnings(structure), ...after];
   return {
     reads,
     projectId: structure.project.id,

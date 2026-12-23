@@ -10,8 +10,8 @@ import { instructionsLength, jobPath } from './jobText.js';
 
 // A link into the app, also where no router is (a conversation's HTML export
 // draws the job card outside the app), as the hash route it is.
-export const AppLink = ({ to, ...rest }) =>
-  useInRouterContext() ? <Link to={to} {...rest} /> : <a href={`#${to}`} {...rest} />;
+export const AppLink = ({ to, state, ...rest }) =>
+  useInRouterContext() ? <Link to={to} state={state} {...rest} /> : <a href={`#${to}`} {...rest} />;
 
 // Said when no worker asked for work lately (`worker` is `readWorker`'s
 // answer, null while it is read).

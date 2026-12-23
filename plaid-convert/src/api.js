@@ -14,7 +14,7 @@
 import { LIMITS } from './served/server.js';
 import { ChoiceError } from './choices.js';
 import { joined } from './messages.js';
-import { readSource, reviewSource } from './importers.js';
+import { planWarnings, readSource, reviewSource } from './importers.js';
 import { exportReads } from './convert.js';
 import { readPlan, readsOfPlan } from './planReads.js';
 import { documentView } from './igt/view/documentView.js';
@@ -63,7 +63,7 @@ export async function read(files, { from, choices = {}, mint } = {}) {
   const plan = review.plan();
   return {
     plan,
-    warnings: [...(review.warningsBefore || []), ...(plan.warnings || []).map((w) => w.text)],
+    warnings: [...(review.warningsBefore || []), ...planWarnings(plan)],
     notes: [...review.notes],
     notRead: [...review.notRead],
   };

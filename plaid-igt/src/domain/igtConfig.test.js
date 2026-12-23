@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { regexTester } from '@ui/domain/javaRegex.js';
 import { ROLES } from '@larc-iu/plaid-client';
 import { ZERO_MORPH } from './zeroMorph.js';
 import {
@@ -649,6 +650,14 @@ describe('wordValueSpec', () => {
       }
     });
   }
+  // The server matches a pattern that names a mark against the text in NFD too.
+  it('matches no listed word with marks, in either spelling', () => {
+    const blacklist = ['ọ̀rẹ́', 'á', 'ɛ́', 'uh'].map((w) => w.normalize('NFC'));
+    const isWord = regexTester(wordValueSpec({ type: 'blacklist', blacklist }).regex);
+    for (const w of blacklist)
+      expect([isWord(w), isWord(w.normalize('NFD'))], w).toEqual([false, false]);
+    for (const w of ['a', 'à', 'ɛ', 'uhá', 'ọ̀rẹ']) expect(isWord(w.normalize('NFC')), w).toBe(true);
+  });
   it('is null when nothing is ignored', () => {
     expect(wordValueSpec(null)).toBe(null);
     expect(wordValueSpec({ type: 'blacklist', blacklist: [] })).toBe(null);

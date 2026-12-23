@@ -292,16 +292,18 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     // Set when the document is left inside the app (its page unmounts). The
     // run then stops after the step in flight (Luke, 2026-11-12): a built-in
     // step at its next checkpoint, a service step left to finish on the
-    // server, its record kept for the page that comes back to rejoin. No
-    // later step starts. Nothing is said on the page the person went to.
+    // server, its record kept for whoever says how it went: the app's shell
+    // on the page the person went to (useAwayRuns), or the document's page if
+    // it is open again by then. No later step starts.
     let left = false;
     const halted = () => stopRef.current || left;
-    // The plan index of the step in flight, and whether its request is out.
+    // The plan index of the step in flight, and whether how it went is still
+    // to be said: its request is out, or its results are being read.
     let current = 0;
     let serviceOut = false;
-    // What the page that comes back says when there is nothing to rejoin
-    // (between steps): the steps from plan index `from` on did not run
-    // (REV-RUN-3). None left, no record.
+    // What is said of a run left between steps, with nothing to rejoin: the
+    // steps from plan index `from` on did not run (REV-RUN-3). None left, no
+    // record.
     const notRunFrom = (from) => {
       const stepsAfter = plan.slice(from).map((p) => p.label);
       if (!stepsAfter.length) return clearRunRecord(doc.id);
@@ -315,8 +317,8 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       onCancel: stopRun,
       onLeave: () => {
         left = true;
-        // A service step's own record is for the page that comes back to
-        // rejoin. Anywhere else, the step in flight is the last that ran.
+        // A service step's own record says how it went. Anywhere else, the
+        // step in flight is the last that ran.
         if (!serviceOut) notRunFrom(current + 1);
         releasePage?.();
       },
@@ -346,15 +348,19 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         stepsAfter: plan.slice(plan.findIndex((p) => p.key === key) + 1).map((p) => p.label),
         startedAt,
       });
-    // A service step's request says nothing once the document has been left:
-    // the page that comes back rejoins it and says how it went (REV-RUN-1).
+    // A service step's request says nothing itself once the document has been
+    // left (REV-RUN-1).
     const quiet = () => left;
     const ask = async (...args) => {
       serviceOut = true;
       try {
-        return await requestService(...args);
-      } finally {
+        const result = await requestService(...args);
+        // A stop is said by the request hook.
+        if (stopped(result)) serviceOut = false;
+        return result;
+      } catch (error) {
         serviceOut = false;
+        throw error;
       }
     };
     const info = doc.layerInfo;
@@ -386,8 +392,8 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     // hook has already said so, hence no toast of our own.
     const stopped = (result) => result?.stopped === true;
     // A stop noticed anywhere else has nobody else to report it: between
-    // steps while a reload was in flight. A run stopped by leaving is said by
-    // the page that comes back.
+    // steps while a reload was in flight. A run stopped by leaving is said
+    // from its record.
     const halt = () => {
       if (left) return;
       notifyInfo(t('Stopped partway. Earlier results are in the document.'), runLabel);
@@ -399,7 +405,9 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       await reloadAfterRun(() => doc.reload());
       // The step is done and collected: nothing left for a reload to rejoin,
       // only the steps after it to name. Left meanwhile, onLeave wrote that.
-      if (!left) notRunFrom(current + 1);
+      if (left) return;
+      serviceOut = false;
+      notRunFrom(current + 1);
     };
     // Each service step: its service, what it is sent (user-controlled args
     // first, the fixed identifiers win), its toasts' titles, the task its
@@ -489,8 +497,8 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
           onProgress,
           ...(step.timeout ? { timeout: step.timeout } : {}),
         });
-        // Left meanwhile: the record stays for the page that comes back, which
-        // reads the document and names the steps that did not run.
+        // Left meanwhile: the record stays, and names the steps that did not
+        // run.
         if (left) return;
         // What ran before the stop is in the document, and the request
         // hook's toast says so: it is read again while the lock is held.
@@ -530,7 +538,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         notifyWarning(t('{steps} did not run.', { steps: listOf(notRun) }), runLabel);
       }
     } finally {
-      // A record a left run keeps is for the page that comes back.
+      // A record a left run keeps is what says how it went.
       if (!stillOut && !left) clearRunRecord(doc.id);
       releasePage();
       lock.release();

@@ -25,6 +25,7 @@ import { ImportantAnnouncement } from '../announcements/ImportantAnnouncement.js
 import { useAnnouncements } from '../announcements/useAnnouncements.js';
 import { useNotifications } from '../notifications/useNotifications.js';
 import { useAssistantScope } from '../assistant/subject.js';
+import { useAwayRuns } from '../../hooks/useAwayRuns.js';
 import { useUserKeymap } from '../../hooks/useUserKeymap.js';
 import { useUnsavedGuard } from '../../hooks/useUnsavedDraft.js';
 import { focusMain, useRouteFocus } from '../../hooks/useRouteFocus.js';
@@ -50,11 +51,23 @@ import { t } from '../../lib/i18n.js';
 //   Admin is in the account menu (UserButton).
 // - `isAssistantRoute(location)`, for an app whose assistant is not a route of
 //   its own (plaid-igt's is a `?tab=`), so the path alone cannot say.
+// - `runNotices`, the app's words for a service run's counts by its task, as
+//   its document screen takes them (DocumentEditorShell): a run whose document
+//   is not open as it ends is announced here (useAwayRuns).
 // - `children`, parts of the app that draw nothing but need the shell's
 //   context (plaid-igt's bridge from the lit island's "Ask").
 // The rest it reads from `configureUi` (its name on screen, and which of its
 // routes a path is).
-const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute, children }) => {
+const Shell = ({
+  adapter,
+  keymap,
+  nav = [],
+  guideHref,
+  adminTo,
+  isAssistantRoute,
+  runNotices,
+  children,
+}) => {
   const { user, logout, getClient } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -72,6 +85,8 @@ const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute
   const notifications = useNotifications(client);
   // The signed-in person's own shortcuts, over the app's table.
   useUserKeymap(keymap);
+  // How a service run went, when its document is not the page open.
+  useAwayRuns(client, runNotices);
 
   const routes = appRoutes();
 

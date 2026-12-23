@@ -597,3 +597,117 @@ it('places a word whose start slot is listed after its end slot', () => {
   );
   expect(['w1', 'w2'].map((id) => r.of(id).unit)).toEqual(['s1', 's1']);
 });
+
+it('fills the project’s field tied to an entry key where a Vocabulary Field names the key', () => {
+  const tiers = [
+    { id: 'S', anns: [['s1', 'cat', 0, 1000]] },
+    { id: 'W', type: 'subdiv', parent: 'S', anns: [['w1', 'cat', 's1']] },
+    { id: 'M', type: 'subdiv', parent: 'W', anns: [['m1', 'ca', 'w1']] },
+    { id: 'P', type: 'assoc', parent: 'M', anns: [['p1', 'n', 'm1']] },
+  ];
+  const { doc } = build(
+    tiers,
+    { S: B.SENTENCES, W: B.WORDS, M: B.MORPHEMES, P: { becomes: B.ENTRY, field: 'pos' } },
+    { options: { entryTies: { pos: 'POS' } } },
+  );
+  expect(doc.words[0].morphemes[0].fields).toEqual({ POS: 'n' });
+});
+
+it('names the file a change is in where two files carry one document name', () => {
+  const named = `<HEADER TIME_UNITS="milliseconds"><PROPERTY NAME="documentName">Story</PROPERTY></HEADER>`;
+  const file = (name, second) =>
+    readEaf(
+      eafXml(
+        [
+          {
+            id: 'tx',
+            anns: [
+              ['s1', 'uno', 0, 1000],
+              ['s2', 'dos', second, 2000],
+            ],
+          },
+        ],
+        TYPES,
+      ).replace('<HEADER TIME_UNITS="milliseconds"/>', named),
+      name,
+    );
+  const files = [file('story.eaf', 500), file('story-v2.eaf', 1000)];
+  const built = buildFromOutcomes(files, settingsOf({ tx: B.SENTENCES }, files), {});
+  expect(built.documents.map((d) => d.name)).toEqual(['Story', 'Story']);
+  const overlapping = importChanges(built).find((c) => c.kind === CHANGE.OVERLAPPING_TIMES);
+  expect(overlapping.items).toEqual([{ names: [], n: 1, files: ['story.eaf'] }]);
+});
+
+it('never sums a count said out of the file’s own recordings, and sums a loss of files with other counts', () => {
+  const media = `<HEADER TIME_UNITS="milliseconds"><MEDIA_DESCRIPTOR MEDIA_URL="file:///a.wav" MIME_TYPE="audio/x-wav"/><MEDIA_DESCRIPTOR MEDIA_URL="file:///b.wav" MIME_TYPE="audio/x-wav"/></HEADER>`;
+  const files = ['1.eaf', '2.eaf', '3.eaf'].map((name, i) =>
+    readEaf(
+      eafXml(
+        [
+          {
+            id: 'tx',
+            anns: [
+              ['s0', 'nada', 0, 500],
+              ...Array.from({ length: i + 1 }, (_, k) => [`u${k}`, 'uno', null, null]),
+            ],
+          },
+        ],
+        TYPES,
+      ).replace('<HEADER TIME_UNITS="milliseconds"/>', media),
+      name,
+    ),
+  );
+  const m = matchMediaFiles(files, [{ name: 'a.wav', size: 1, type: 'audio/wav' }], {
+    shared: true,
+  });
+  const built = buildFromOutcomes(files, settingsOf({ tx: B.SENTENCES }, files), {
+    mediaByFile: m.byFile,
+    mediaTracks: m.tracks,
+  });
+  const kind = (k) => built.losses.filter((l) => l.text.values.change?.kind === k);
+  const [chosen, ...more] = kind(CHANGE.RECORDINGS_NOT_CHOSEN);
+  expect(more).toEqual([]);
+  expect(chosen.text.values).toMatchObject({ n: 1, total: 2, names: 'b.wav' });
+  expect(chosen.text.values.change.n).toBe(3);
+  expect(chosen.files).toEqual(['1.eaf', '2.eaf', '3.eaf']);
+  // One, two and three sentences without a time: one line for the six.
+  const untimed = kind(CHANGE.BAD_TIMES);
+  expect(untimed.map((l) => [l.text.values.n, l.text.values.change.n])).toEqual([[6, 6]]);
+});
+
+it('gives sentences that divide one timed annotation no time, and those of two speakers’ tiers its own', () => {
+  const r = build(
+    [
+      { id: 'par', anns: [['p1', 'all', 0, 10000]] },
+      {
+        id: 's',
+        type: 'subdiv',
+        parent: 'par',
+        anns: [
+          ['s1', 'one two', 'p1'],
+          ['s2', 'three four', 'p1', 's1'],
+          ['s3', 'five six', 'p1', 's2'],
+        ],
+      },
+    ],
+    { par: B.OUT, s: B.SENTENCES },
+  );
+  expect(r.documents[0].sentences).toHaveLength(3);
+  expect(r.documents[0].alignments).toEqual([]);
+  expect(importChanges(r).map((c) => [c.kind, c.n])).toEqual([
+    [CHANGE.LEFT_OUT, 1],
+    [CHANGE.SHARED_TIMES, 3],
+  ]);
+  const two = build(
+    [
+      { id: 'par', anns: [['p1', 'all', 0, 10000]] },
+      { id: 's@Ana', type: 'assoc', parent: 'par', anns: [['a1', 'uno', 'p1']] },
+      { id: 's@Ben', type: 'assoc', parent: 'par', anns: [['b1', 'dos', 'p1']] },
+    ],
+    { par: B.OUT, 's@': B.SENTENCES },
+  );
+  expect(two.documents[0].alignments.map((a) => [a.speaker, a.timeBegin, a.timeEnd])).toEqual([
+    ['Ana', 0, 10],
+    ['Ben', 0, 10],
+  ]);
+});

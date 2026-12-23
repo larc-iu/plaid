@@ -78,6 +78,7 @@ export const prepareExport = (conv, { projectId, readable, stored = new Map() })
   const closedFiles = new Set();
   const left = {
     citations: 0,
+    searches: 0,
     inputs: 0,
     results: 0,
     shortened: 0,
@@ -114,6 +115,10 @@ export const prepareExport = (conv, { projectId, readable, stored = new Map() })
     if (d.citations?.length) {
       out.citations = d.citations.filter((c) => opens(c.projectId));
       left.citations += d.citations.length - out.citations.length;
+    }
+    if (d.searches?.length) {
+      out.searches = d.searches.filter((s) => opens(s.project));
+      left.searches += d.searches.length - out.searches.length;
     }
     const closed = closedAt.has(i);
     if (closed) for (const f of d.files || []) if (f.made) closedFiles.add(f.id);
@@ -240,6 +245,10 @@ export const leftOutLine = (left, notShown) => {
       t('{n, plural, one {# cited example} other {# cited examples}} from other projects', {
         n: left.citations,
       }),
+    );
+  if (left.searches)
+    parts.push(
+      t('{n, plural, one {# search} other {# searches}} of other projects', { n: left.searches }),
     );
   if (left.inputs)
     parts.push(

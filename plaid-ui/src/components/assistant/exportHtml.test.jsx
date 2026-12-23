@@ -466,6 +466,16 @@ describe('its parts', () => {
     expect(parseTable('a\tb\nc\td', 'f.tsv')).toEqual({ header: ['a', 'b'], rows: [['c', 'd']] });
   });
 
+  it('leaves out a search of a project the exporter cannot open, and says so', () => {
+    const at = (project, projectName) => ({ project, projectName, pattern: 'pattern {}', hits: 3 });
+    const { display, left } = prepareExport(
+      { display: [{ kind: 'assistant', text: 'A', searches: [at(HOME), at(CLOSED, 'Secret')] }] },
+      { projectId: HOME, readable: new Set([HOME, OPEN]), stored: STORED },
+    );
+    expect(display[0].searches.map((s) => s.project)).toEqual([HOME]);
+    expect(leftOutLine(left, [])).toBe('Not included: 1 search of other projects.');
+  });
+
   it('leaves a turn that read only open projects whole', () => {
     const { left, results } = prepareExport(conv, {
       projectId: HOME,
@@ -474,6 +484,7 @@ describe('its parts', () => {
     });
     expect(left).toEqual({
       citations: 0,
+      searches: 0,
       inputs: 0,
       results: 0,
       shortened: 1,
