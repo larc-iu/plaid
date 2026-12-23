@@ -98,11 +98,25 @@ def root_rule(found: List[Dict[str, Any]]) -> Optional[str]:
     return None
 
 
+def _replacer(field: str, *args) -> Callable[[str], str]:
+    """What a replacement makes of one value of ``field``. A feature it
+    changes is written as every writer of one writes it, ``Key=Value`` with
+    no space around either half."""
+    rep = replacer(*args)
+    if field != FEATURES:
+        return rep
+
+    def pair(value: str) -> str:
+        new = rep(value)
+        return value if new == value else (normalize_feature(new) or (None, None, new))[2]
+    return pair
+
+
 def spec_of(op: Dict[str, Any]) -> Tuple[Dict[str, Any], Callable[[str], str]]:
     spec = rx(op['pattern'], regex=bool(op.get('regex')), whole=bool(op.get('whole')),
               case_sensitive=bool(op.get('case_sensitive')))
-    rep = replacer(op['pattern'], op.get('replacement') or '', bool(op.get('regex')),
-                   bool(op.get('whole')), bool(op.get('case_sensitive')))
+    rep = _replacer(op['field'], op['pattern'], op.get('replacement') or '', bool(op.get('regex')),
+                    bool(op.get('whole')), bool(op.get('case_sensitive')))
     return spec, rep
 
 
@@ -164,7 +178,7 @@ def t_replace_in_field(ws: Workspace, field: str = None, pattern: str = None, re
     if field == 'deprel' and not (replacement or '').strip():
         raise ToolError('A dependency cannot have an empty label. del_relation removes a head outright.',
                         kind='invalid-argument')
-    rep = replacer(pattern, replacement, bool(regex), bool(whole), bool(case_sensitive))
+    rep = _replacer(field, pattern, replacement, bool(regex), bool(whole), bool(case_sensitive))
     spec = rx(pattern, regex=bool(regex), whole=bool(whole), case_sensitive=bool(case_sensitive))
     document_id = ws.resolve_document_id(document) if document else None
     c = ws.corpus
