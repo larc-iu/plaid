@@ -66,6 +66,14 @@ describe('matchesAt', () => {
   });
 });
 
+describe('matchesAt, Turkic I', () => {
+  it('takes a capital I in the text for the ı or the i of a form', () => {
+    expect(matchesAt('Irmak', 0, 'ırmak')).toBe(5);
+    expect(matchesAt('Irmak', 0, 'irmak')).toBe(5);
+    expect(matchesAt('irmak', 0, 'ırmak')).toBe(false);
+  });
+});
+
 describe('splitAnalyzed / surfaceOf', () => {
   it('splits on both Leipzig joints and remembers which one preceded each piece', () => {
     expect(splitAnalyzed('perro=s')).toEqual([

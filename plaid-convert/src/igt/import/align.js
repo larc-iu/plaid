@@ -56,7 +56,8 @@ export function matchesAt(body, at, form) {
   for (const fc of form) {
     if (i >= body.length) return false;
     const bc = String.fromCodePoint(body.codePointAt(i));
-    if (foldChar(bc) !== foldChar(fc)) return false;
+    // "I" is the capital of "i", and in Turkish and Azerbaijani of "ı".
+    if (foldChar(bc) !== foldChar(fc) && !(bc === 'I' && fc === 'ı')) return false;
     i += bc.length;
   }
   return i;
