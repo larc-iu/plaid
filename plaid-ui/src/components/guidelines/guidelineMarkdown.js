@@ -49,13 +49,47 @@ const taggedMark = (marker, tag) => ({
   },
 });
 
+// There is no box in the editor: a checklist's "[x] done" is text there, and
+// a box to a reader, since it is written without the backslashes other brackets
+// take. The box stands before its text in a list written close, and in its
+// paragraph in a loose one.
+const boxAsText = (tokens = []) =>
+  tokens.map((token) => (token.type === 'checkbox' ? { type: 'text', text: token.raw } : token));
+const itemWithBox = (item) => {
+  const [first, second, ...rest] = item.tokens ?? [];
+  const tokens =
+    first?.type === 'checkbox' && second?.tokens
+      ? [{ ...second, tokens: boxAsText([first, ...second.tokens]) }, ...rest]
+      : (item.tokens ?? []).map((t) =>
+          t.type === 'paragraph' ? { ...t, tokens: boxAsText(t.tokens) } : t,
+        );
+  return { ...item, tokens };
+};
 const OWN = {
   bold: taggedMark('**', 'strong'),
   italic: taggedMark('*', 'em'),
   strike: taggedMark('~~', 'del'),
+  bulletList: {
+    parseMarkdown(token, h) {
+      return this.parent({ ...token, items: token.items?.map(itemWithBox) }, h);
+    },
+  },
+  listItem: {
+    renderMarkdown(node, h, ctx) {
+      return this.parent(node, h, ctx).replace(/^(\S+ )\\(\[[ xX])\\\] /, '$1$2] ');
+    },
+  },
   // Numbered lists are read as marked reads them, which is how a reader sees
-  // them. Tiptap's own reading adds a space to each line of a code block in one.
-  orderedList: { markdownTokenizer: null },
+  // them, and their items as a bulleted list's. Tiptap's own reading adds a
+  // space to each line of a code block in one.
+  orderedList: {
+    markdownTokenizer: null,
+    parseMarkdown: (token, h) => {
+      if (token.type !== 'list' || !token.ordered) return [];
+      const attrs = token.start > 1 ? { start: token.start } : undefined;
+      return h.createNode('orderedList', attrs, h.parseChildren(token.items.map(itemWithBox)));
+    },
+  },
   table: {
     // A "|" in a cell is not the end of it.
     renderMarkdown(node, h) {

@@ -60,8 +60,13 @@ const SAMPLES = {
     '| \\*k   | k     | "hand"  |',
     '| \\*q   | q     | "stone" |',
   ].join('\n'),
+  checklist: '- [ ] todo\n- [x] **done** and more\n  - [ ] inner\n- no box',
+  numberedChecklist: '1. [x] first\n2. [ ] second',
+  looseChecklist: '- [x] first\n\n  more\n- [ ] second',
   numberedCode: '1. a\n   ```\n   kitab-ta\n     book\n   ```\n2. c',
   numberedFrom: '3. three\n4. four\n   1. inner\n   2. inner\n5. five',
+  numberedMarks: '1. **one** and *two*\n2. [x](https://a.org)\n   - `inner` ~~b~~\n     1. deep',
+  numberedTen: '9. a\n10. b\n    - c\n11. d',
   numberedParagraphs: '1. one\n\n   more\n2. two',
   tablePipe: [
     '| Form \\| gloss | Note   |',
@@ -193,6 +198,18 @@ describe('what is typed in the editor', () => {
       });
     }
     expect(written(paragraph(text('kitab-'), text('ta', 'bold')))).toBe('kitab-**ta**');
+  });
+});
+
+describe('a checklist', () => {
+  it('shows its boxes as text in the editor, and as boxes to a reader', () => {
+    const doc = parseMarkdown('- [x] done\n- [ ] *todo*');
+    const [done, todo] = doc.content[0].content;
+    expect(done.content[0].content.map((n) => n.text).join('')).toBe('[x] done');
+    expect(todo.content[0].content.map((n) => n.text)).toEqual(['[ ] ', 'todo']);
+    const html = markdownToSafeHtml(serializeMarkdown(doc));
+    expect(html.match(/type="checkbox"/g)).toHaveLength(2);
+    expect(html).not.toContain('[');
   });
 });
 
