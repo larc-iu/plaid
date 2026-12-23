@@ -590,9 +590,7 @@ describe('a run the server no longer has', () => {
     await run(r, { ...COPY, runName: 'Parse' });
     expect(notify.notifyError).not.toHaveBeenCalled();
     const [said] = notify.notifyWarning.mock.calls[0];
-    expect(said).toBe(
-      `The server no longer has this request. How it ended is not known.${became}`,
-    );
+    expect(said).toBe(`The server no longer has this request. How it ended is not known.${became}`);
     await r.unmount();
   });
 });
