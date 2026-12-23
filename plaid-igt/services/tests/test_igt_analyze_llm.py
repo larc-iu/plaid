@@ -396,6 +396,9 @@ def test_a_gloss_with_a_space_is_written_for_the_model_with_an_underscore_and_st
     assert 'near_past' in service.model.shown and 'near past' not in service.model.shown
     assert _glosses_written(service) == ['house_own', 'to come', 'my_own']
     assert result['words_written'] == 2
+    # A word left as one morpheme, its glosses joined.
+    service, _ = _run(Reply(text='house_own(ev) to_come(geliyor)-PROG()'), vocab=vocab)
+    assert _glosses_written(service) == ['house_own', 'to come-PROG']
 
 
 def test_a_gloss_spelled_with_an_underscore_wins_over_one_spelled_with_a_space():

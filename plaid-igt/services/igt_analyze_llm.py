@@ -542,9 +542,10 @@ class LLMAnalyzeService(BaseService):
                         skipped['unaligned'] += 1
                         continue
                     w = s['words'][i]
-                    analysis = analysis_for(w['surface'], out)
-                    analysis['glosses'] = [spellings.read(g) for g in analysis['glosses']]
-                    plans.append({'word': w, 'analysis': analysis, 'sentence_id': s['id']})
+                    # Before a word that could not be read joins its glosses
+                    # into one, which no longer spells any of them.
+                    out.glosses = [spellings.read(g) for g in out.glosses]
+                    plans.append({'word': w, 'analysis': analysis_for(w['surface'], out), 'sentence_id': s['id']})
                     if w['state'] != 'unanalyzed':
                         replaced += 1
 
