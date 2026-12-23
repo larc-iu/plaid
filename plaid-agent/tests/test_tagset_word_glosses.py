@@ -56,3 +56,15 @@ def test_closing_with_every_part_in_use_stages_nothing_when_most_are_word_glosse
     w3 = _ws()
     assert not call_tool(w3, 'tagsets', {'action': 'edit', 'tagset': 'Leipzig',
                                          'changes': {'add_used': 'all'}}).startswith('Error')
+
+
+def test_a_part_is_read_with_the_rest_of_its_value():
+    """"pfv" alone reads as a word gloss and in "go.3.pfv" as a tag, in the
+    app's cells and in the assistant's check alike."""
+    from plaid_agent.igt.tagsets import _metadata_off, _unlisted
+    t = {'mode': 'mixed', 'delimiters': '.:', 'values': [{'value': v} for v in ('SBJ', '3', 'PST')]}
+    used = [('go.3.pfv', 4), ('3.pfv', 7)]
+    assert _unlisted(used, t) == [('pfv', 4, False)]
+    assert _unlisted(used, {**t, 'mode': 'suggest'}) == [('pfv', 11, False), ('go', 4, True)]
+    assert _metadata_off('go.3.pfv', t) and not _metadata_off('dog', t) and _metadata_off('SBJ..3', t)
+    assert not _metadata_off('go.3.pfv', {**t, 'mode': 'suggest'})

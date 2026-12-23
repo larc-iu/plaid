@@ -434,16 +434,16 @@ describe("a row's question, however the row is left", () => {
   });
 
   it('asks again after a save refused before it showed', async () => {
-    // The row's segment starts before the one whose text comes first: an
-    // edit of it is refused as out of order before anything shows.
+    // A segment with no text lies inside the row's: an edit of the row is
+    // refused as overlapping it before anything shows.
     const raw = RAW();
     raw.textLayers[0].tokenLayers.find((l) => l.id === 'alignL').tokens = [
-      seg('a-1', 0, 12, 4, 5),
-      seg('a-2', 13, 30, 1, 3),
+      seg('a-1', 0, 12, 1, 3),
+      seg('a-2', 13, 30, 4, 5),
+      seg('a-3', 20, 20, 8, 9),
     ];
     const { server, r, drain } = await mount(raw);
-    // Row 1 in time order is "cuatro cinco seis".
-    await retype(r, 1, 'nueve diez once');
+    await retype(r, 2, 'nueve diez once');
     await drain();
     expect(dialog()?.textContent).toContain('Deletes 3 words and 3 annotations.');
     await r.step(async () => {
@@ -452,10 +452,10 @@ describe("a row's question, however the row is left", () => {
     });
     await drain();
     expect(server.body).toBe(BODY);
-    expect(row(r.container, 1).value).toBe('nueve diez once');
-    await r.step(() => row(r.container, 1).focus());
+    expect(row(r.container, 2).value).toBe('nueve diez once');
+    await r.step(() => row(r.container, 2).focus());
     await r.step(async () => {
-      press(row(r.container, 1), 'Enter');
+      press(row(r.container, 2), 'Enter');
       await settle();
     });
     await drain();

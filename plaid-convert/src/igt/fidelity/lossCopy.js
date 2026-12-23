@@ -540,7 +540,7 @@ export const FEATURE_COPY = {
     group: 'fields',
     unit: 'field',
     lost: msg(
-      'This format has no place for the contents of {n, plural, one {# sentence field} other {# sentence fields}} (translation, literal translation, note).',
+      'This format does not record what {n, plural, one {# sentence field holds} other {# sentence fields hold}} (translation, literal translation or note).',
     ),
   },
   'layers.fieldTranslationLanguage': {
@@ -624,7 +624,7 @@ export const FEATURE_COPY = {
     group: 'lexicon',
     unit: 'field',
     lost: msg(
-      'This format has no place for the contents of {n, plural, one {# vocabulary field} other {# vocabulary fields}} (gloss, definition, part of speech, status).',
+      'This format does not record what {n, plural, one {# vocabulary field holds} other {# vocabulary fields hold}} (gloss, definition, part of speech or status).',
     ),
   },
   'vocab.fieldMultilingual': {
@@ -2576,6 +2576,10 @@ export const NOT_READ_COPY = {
   mediaFiles: {
     unit: 'file',
     sentence: msg('{n, plural, one {# media file} other {# media files}} not read.'),
+  },
+  spellings: {
+    unit: 'word',
+    sentence: msg('The spelling in {ws} of {n, plural, one {# word} other {# words}} not read.'),
   },
   flextextUnread: {
     unit: 'occurrence',

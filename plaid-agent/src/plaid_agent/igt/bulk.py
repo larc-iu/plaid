@@ -23,7 +23,7 @@ from .plan import KIND, REFS_READ, REPAIR_OF, SENSES_READ, SCOPES, analysed_morp
 from .project import join_morphemes, word_ref
 from ..core.tools import ADVICE, ToolError, next_step
 from .lexicon import _meta_patch, _refuse_doomed_entry, _refuse_removing_survivor
-from .tools import (parse_analysis, analysis_op, ANALYSIS_OF, confirm_hint, entries_note, take_back, holds_nothing, in_place, in_place_back, in_place_form, plan_retypes, value_op, surface_misfit, stage_equals, no_scope_reaches, refuse_shape_and_analysis,
+from .tools import (back_to_stored, planned_instead, parse_analysis, analysis_op, ANALYSIS_OF, confirm_hint, entries_note, take_back, holds_nothing, in_place, in_place_back, in_place_form, plan_retypes, value_op, surface_misfit, stage_equals, no_scope_reaches, refuse_shape_and_analysis,
                     edit_planned_morpheme, left_for_analysis, _planned_place)
 from .lexview import entry_line
 from .workspace import Workspace, _matcher, op_target
@@ -101,7 +101,7 @@ def t_replace_in_field(ws: Workspace, field: str, pattern: str, replacement: str
                            ('regex', 'whole', 'case_sensitive'))
     args['replacement'] = replacement or ''
     if cond:
-        args['where'] = cond
+        args['where'] = stored_condition(cond)
     shown, still_regex = rules.pattern_words(pattern, bool(regex))
     mode = rules.match_mode(pattern, bool(regex), bool(whole), bool(case_sensitive))
     case = 'case-sensitive' if case_sensitive else 'ignoring case'
@@ -144,6 +144,18 @@ def condition_of(where) -> Optional[Dict[str, str]]:
     return out
 
 
+def stored_condition(cond: Dict[str, str]) -> List[List[str]]:
+    """A condition as a rule's arguments hold it: ``[key, value]`` pairs. Its
+    keys are the user's field names, which the wire would rewrite as the keys
+    of a map ("Morph-Gloss" came back "Morph_Gloss")."""
+    return [[k, v] for k, v in cond.items()]
+
+
+def held_condition(args: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """The condition a rule's arguments hold (:func:`stored_condition`), or None."""
+    return dict(args.get('where') or []) or None
+
+
 def condition_words(cond: Optional[Dict[str, str]]) -> str:
     """A condition as the card and the result say it: ``, where form is "di"``."""
     if not cond:
@@ -182,7 +194,7 @@ def _scoped_replace(ws: Workspace, a: Dict[str, Any], cap: int) -> List[Dict[str
                     bool(a.get('case_sensitive')))
     spec = rx(a['pattern'], regex=bool(a.get('regex')), whole=bool(a.get('whole')),
               case_sensitive=bool(a.get('case_sensitive')))
-    cond = a.get('where') or None
+    cond = held_condition(a)
     if _names_morpheme_forms(ws, a['field']):
         return q_morpheme_forms(ws, rep, spec, cap, cond, getattr(ws, RULES_BEFORE, None) or [])
     f = ws.project.field(a['field'])
@@ -306,7 +318,7 @@ def _scoped_set_for_form(ws: Workspace, a: Dict[str, Any], cap: int) -> List[Dic
     from .queries import q_set_field_for_form
     f = ws.project.field(a['field'])
     value = '' if a.get('value') is None else str(a['value'])
-    return q_set_field_for_form(ws, a['form'], f, value, bool(a.get('only_empty', True)), cap, a.get('where') or None)
+    return q_set_field_for_form(ws, a['form'], f, value, bool(a.get('only_empty', True)), cap, held_condition(a))
 
 
 SCOPED = {'replace_in_field': _scoped_replace, 'respell_all': _scoped_respell,
@@ -519,7 +531,7 @@ def _condition_left_none(ws: Workspace, tool: str, args: Dict[str, Any], what: s
         ws.partial_read = None
     if not n:
         return ''
-    return (f'Nothing to change: {n} {what} match without the condition, none{condition_words(args["where"])}. '
+    return (f'Nothing to change: {n} {what} match without the condition, none{condition_words(held_condition(args))}. '
             'A condition matches a whole value, ignoring case, never as a pattern.')
 
 
@@ -915,7 +927,7 @@ def _replace_restater(ws: Workspace, a: Dict[str, Any]):
     rep = _replacer(a['pattern'], a.get('replacement') or '', bool(a.get('regex')), bool(a.get('whole')),
                     bool(a.get('case_sensitive')))
     doc_id = a.get('document')
-    meets = _planned_meeting(ws, a.get('where') or None, f, f.scope)
+    meets = _planned_meeting(ws, held_condition(a), f, f.scope)
 
     def restate(op, _found):
         # In the document named if one is, on a word that meets the
@@ -938,7 +950,7 @@ def _form_restater(ws: Workspace, a: Dict[str, Any]):
     only_empty = bool(a.get('only_empty', True))
     same = _form_matcher(a['form'])
     doc_id = a.get('document')
-    meets = _planned_meeting(ws, a.get('where') or None, f, f.scope)
+    meets = _planned_meeting(ws, held_condition(a), f, f.scope)
 
     def restate(op, _found):
         # The form is read on the value's own word or morpheme, whatever is
@@ -1249,7 +1261,7 @@ def t_set_field_for_form(ws: Workspace, form: str, field: str, value: str, only_
                             'document': doc_id}, ('only_empty',))
     args['value'] = value
     if cond:
-        args['where'] = cond
+        args['where'] = stored_condition(cond)
     held = condition_words(cond)
     note = _stage_rule(ws, 'set_field_for_form', args, ('value', 'values'),
                        change=f'{f.name} = {qv(value)} on {qv(form)}{held}',
@@ -1322,7 +1334,7 @@ def _analysis_rule(ws: Workspace, op: Dict[str, Any]):
                 return None
             new = rep(cur)
             return new if new != cur else None
-    return f.layer_id, a.get('document'), a.get('where') or None, fn
+    return f.layer_id, a.get('document'), held_condition(a), fn
 
 
 def _analysis_rules(ws: Workspace) -> List[tuple]:
@@ -1740,7 +1752,7 @@ def _ref_repair_ops(ws: Workspace, view, planner, *args) -> List[Dict[str, Any]]
             continue
         ws.patch_item(patch['id'], after)
         ops.append({'kind': 'set_entry_metadata', 'item_id': patch['id'],
-                    'patch': _meta_patch(before, after),
+                    'metadata': _meta_patch(before, after),
                     **labelled(f'entry {view.label(patch["id"])}', _repair_says(before, after, view))})
     return ops
 
@@ -1786,7 +1798,8 @@ def _repair_says(before: dict, after: dict, view) -> str:
     if gained > 0:
         bits.append(f'takes {gained} example{"s" if gained != 1 else ""} from the merged entry')
     if after.get('morphType') and after.get('morphType') != before.get('morphType'):
-        bits.append(f'takes the type {after["morphType"]} from the merged entry')
+        bits.append(f'keeps the type {after["morphType"]}' if before.get('parent') and not after.get('parent')
+                    else f'takes the type {after["morphType"]} from the merged entry')
     return '; '.join(bits) or 'reference updated'
 
 
@@ -1812,6 +1825,9 @@ def t_merge_entries(ws: Workspace, keep_form: Optional[str] = None, remove_form:
     remove = _existing(ws, remove_form, lexicon, remove_id, remove_gloss, 'be merged away')
     if keep['id'] == remove['id']:
         raise ToolError('keep and remove are the same entry', kind='invalid-argument')
+    if (ws.vocab_of_item(keep['id']) or {}).get('id') != (ws.vocab_of_item(remove['id']) or {}).get('id'):
+        raise ToolError('An entry is merged into an entry of the same lexicon; these are in different ones.',
+                        kind='invalid-argument')
     # Merges do not chain: this one's links are the ones the entry holds now,
     # so folding the survivor of an earlier merge into a third entry would
     # leave the links that earlier merge moved on an entry being deleted.
@@ -1855,6 +1871,14 @@ def t_delete_entry(ws: Workspace, entry_form: Optional[str] = None, lexicon: Opt
     stay, just unlinked)."""
     it = _existing(ws, entry_form, lexicon, entry_id, entry_gloss, 'be deleted')
     _refuse_removing_survivor(ws, it, 'be deleted')
+    # The repairs below are of the entries stored. One this plan creates
+    # would be made naming an entry that is gone.
+    fields = item_ref_fields((ws.vocab_of_item(it['id']) or {}).get('fields'))
+    naming = next((e for e in ws.new_entries.values() if any(it['id'] in ref_ids(e, f) for f in fields)), None)
+    if naming is not None:
+        raise ToolError(f'The new entry {qv(naming["form"])} of this plan refers to {ws.entry_name(it)}, so it cannot '
+                        'be deleted.', kind='conflict',
+                        advice='Set that field of the new entry to an empty value first (set_entry_field).')
     links = _links_to(ws, it['id'])
     hidden = _not_shown(ws, it['id'])
     view = ws.view_of_item(it['id'])
@@ -1897,10 +1921,11 @@ def t_rename_entry(ws: Workspace, new_form: str, entry_form: Optional[str] = Non
     it = _existing(ws, entry_form, lexicon, entry_id, entry_gloss, 'be renamed')
     view = ws.view_of_item(it['id'])
     new_form, typed = _renamed_form(new_form, morph_type_of(view.tree, it['id']))
+    op = {'kind': 'rename_entry', 'item_id': it['id'], 'form': new_form, **typed,
+          'label': f'Rename entry {_name(view, it)} → {qv(new_form)}{_typed_label(typed)}'}
     if it.get('form') == new_form and not typed:
-        return ws.planned_note(0)
-    ws.add_op({'kind': 'rename_entry', 'item_id': it['id'], 'form': new_form, **typed,
-               'label': f'Rename entry {_name(view, it)} → {qv(new_form)}{_typed_label(typed)}'})
+        return back_to_stored(ws, planned_instead(ws, op))
+    ws.add_op(op)
     return ws.planned_note(1)
 
 
@@ -1911,7 +1936,7 @@ def t_rename_document(ws: Workspace, document: str, new_name: str) -> str:
         raise ToolError('new_name must not be empty', kind='invalid-argument')
     doc = ws.doc(document)
     if doc.name == new_name:
-        return ws.planned_note(0)
+        return back_to_stored(ws, planned_instead(ws, {'kind': 'rename_document', 'document_id': doc.id}))
     # Core keeps names apart ignoring case (ruling 5): refused here first,
     # naming the name as the other document spells it.
     clash = [d for d in ws.documents() if d['id'] != doc.id and name_fold(d.get('name') or '') == name_fold(new_name)]

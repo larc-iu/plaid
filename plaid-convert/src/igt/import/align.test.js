@@ -7,6 +7,7 @@ import {
   splitAnalyzed,
   surfaceOf,
   alignWords as alignWordsSaid,
+  joinAffixes,
 } from './align.js';
 import { english } from '../../../test/english.js';
 
@@ -63,6 +64,14 @@ describe('matchesAt', () => {
 
   it('folds the Turkish dotted capital I onto i', () => {
     expect(foldChar('İ')).toBe('i');
+  });
+});
+
+describe('matchesAt, Turkic I', () => {
+  it('takes a capital I in the text for the ı or the i of a form', () => {
+    expect(matchesAt('Irmak', 0, 'ırmak')).toBe(5);
+    expect(matchesAt('Irmak', 0, 'irmak')).toBe(5);
+    expect(matchesAt('irmak', 0, 'ırmak')).toBe(false);
   });
 });
 
@@ -189,6 +198,84 @@ describe('alignWords', () => {
     expect(spans.map((s) => body.slice(s.beginU16, s.endU16))).toEqual(['Hola', 'amigo']);
   });
 
+  it('never puts a word that is not in the text on a free-standing punctuation mark', () => {
+    const forms = ['Allah-s', 'yisi-a', 'b-ukad-n'];
+    for (const body of [
+      '– Allahes yisä bukayn.',
+      '« Allahes yisä bukayn »',
+      'Allahes yisä – bukayn.',
+    ]) {
+      const { spans } = align(body, forms);
+      expect(spans.map((s) => body.slice(s.beginU16, s.endU16))).toEqual([
+        'Allahes',
+        'yisä',
+        'bukayn',
+      ]);
+    }
+  });
+
+  const placed = (body, forms) =>
+    align(body, forms).spans.map((s) => s && body.slice(s.beginU16, s.endU16));
+
+  it('leaves a mark in the text to an item that may stand for it, a pause for one', () => {
+    expect(placed('tala / moku (_) sepi.', ['tala', '<p:>', 'moku', '<p:>', 'sep-i'])).toEqual([
+      'tala',
+      '/',
+      'moku',
+      '(_)',
+      'sepi',
+    ]);
+    expect(placed('[ [ tala moku', ['[ [', 'tala', 'moku'])[1]).toBe('tala');
+  });
+
+  it('gives a mark listed as an item the mark after a word spelled another way', () => {
+    expect(placed('talaa, moku.', ['tal-e', ',', 'moku', '.'])).toEqual([
+      'talaa',
+      ',',
+      'moku',
+      '.',
+    ]);
+    expect(placed('talao, moku', ['tal-a', ',', 'moku'])).toEqual(['talao', ',', 'moku']);
+    expect(placed('tala/moku sepi', ['tal-a', '/', 'mok-u', 'sepi'])).toEqual([
+      'tala',
+      '/',
+      'moku',
+      'sepi',
+    ]);
+  });
+
+  it('keeps to its own letters a word whose next one is not in the text', () => {
+    expect(placed('talamokusepi', ['tala', '****', 'moku-sepi'])).toEqual(['tala', null, null]);
+  });
+
+  it('gives a word of several words all of them, and the words after it their own', () => {
+    expect(placed('Tala moku sepi. Rana', ['tala moku', 'sep-e', 'rana'])).toEqual([
+      'Tala moku',
+      'sepi',
+      'Rana',
+    ]);
+    // The last one spelled another way.
+    const { spans, warnings } = align('tala mokiita sepi', ['tala mok-ta', 'sepi']);
+    expect(spans.map((s) => [s.beginU16, s.endU16])).toEqual([
+      [0, 12],
+      [13, 17],
+    ]);
+    expect(warnings).toEqual([]);
+  });
+
+  it('gives a mark that is itself analyzed as a word its own mark, spelled another way or not', () => {
+    const body = 'Allahes – bukayn « fin »';
+    for (const mark of ['–', '--']) {
+      const { spans } = align(body, ['Allah-s', mark, 'b-ukad-n', 'fin']);
+      expect(spans.map((s) => body.slice(s.beginU16, s.endU16))).toEqual([
+        'Allahes',
+        '–',
+        'bukayn',
+        'fin',
+      ]);
+    }
+  });
+
   it('mixes exact matches and positional fallbacks within one sentence', () => {
     // A real Tsez line: "yiła-a" and "ašuni-q" are morphophonemic and appear
     // nowhere in the text, "neła-q" and "harizi" do occur, and the third word
@@ -250,6 +337,13 @@ describe('alignWords', () => {
     expect('yegirxo zown'.slice(spans[0].beginU16, spans[0].endU16)).toBe('yegirxo');
   });
 
+  it('keeps a whole run for such a word also when two words share a later one', () => {
+    const body = 'Yegirxo medio-día.';
+    const { spans, warnings } = align(body, ['y-egir-x', 'medio', 'día']);
+    expect(spans.map((s) => body.slice(s.beginU16, s.endU16))).toEqual(['Yegirxo', 'medio', 'día']);
+    expect(warnings).toEqual([]);
+  });
+
   it('keeps an edge mark the word itself spells', () => {
     const body = "Dio parar∅ 'n. Fin";
     const { spans } = alignWords(body, 0, body.length, ['Dio', 'parar∅', "'n", 'Fin']);
@@ -259,6 +353,13 @@ describe('alignWords', () => {
       "'n",
       'Fin',
     ]);
+  });
+
+  it('leaves a full stop outside the BMP out of the word before it, as any full stop', () => {
+    // Chakma, whose danda is two UTF-16 units.
+    const body = '𑄌𑄋𑄴𑄟𑄳𑄦 𑄌𑄋𑄴𑅁';
+    const { spans } = align(body, ['𑄌𑄋𑄴𑄟𑄳𑄦', '𑄌𑄋𑄴']);
+    expect(spans.map((s) => body.slice(s.beginU16, s.endU16))).toEqual(['𑄌𑄋𑄴𑄟𑄳𑄦', '𑄌𑄋𑄴']);
   });
 
   it('warns when the two sequences are not the same length', () => {
@@ -276,6 +377,31 @@ describe('alignWords', () => {
     const { spans } = alignWords(body, 0, 7, ['uno', 'tres']);
     // "tres" is in the next sentence, so position 2 is "dos", not "tres".
     expect(body.slice(spans[1].beginU16, spans[1].endU16)).toBe('dos');
+  });
+});
+
+describe('joinAffixes', () => {
+  const words = (text, items) =>
+    joinAffixes(text, items).map((group) => group.map((i) => items[i]).join(' '));
+
+  it('leaves alone an affix that the text writes as a word of its own', () => {
+    expect(words('mina koar teba', ['mina', 'ko=', 'ar', '=teba'])).toEqual([
+      'mina',
+      'ko= ar',
+      '=teba',
+    ]);
+  });
+
+  it('joins an affix that another item of the same spelling accounts for in the text', () => {
+    expect(words('sa talasa moku', ['sa', 'tala', '-sa', 'moku'])).toEqual([
+      'sa',
+      'tala -sa',
+      'moku',
+    ]);
+  });
+
+  it('counts an item of several words as its words', () => {
+    expect(words('tala mokuni', ['tala moku', '-ni'])).toEqual(['tala moku -ni']);
   });
 });
 
@@ -299,6 +425,11 @@ describe('cutsAWord', () => {
     expect(cutsAWord('«casa» x', at('«casa» x', 'casa', 'x'))).toBe(false);
     expect(cutsAWord('(tik-in) x', at('(tik-in) x', 'tik-in', 'x'))).toBe(false);
     expect(cutsAWord('"West Bengal", x', at('"West Bengal", x', 'West Bengal', 'x'))).toBe(false);
+  });
+  it('reads punctuation outside the BMP as punctuation, and a letter there as a letter', () => {
+    expect(cutsAWord('𑄌𑄋𑄴𑅁', at('𑄌𑄋𑄴𑅁', '𑄌𑄋𑄴'))).toBe(false);
+    expect(cutsAWord('𑅁𑄌𑄋𑄴', at('𑅁𑄌𑄋𑄴', '𑄌𑄋𑄴'))).toBe(false);
+    expect(cutsAWord('𑄌𑄋𑄴', at('𑄌𑄋𑄴', '𑄌'))).toBe(true);
   });
   it('catches a form that leaves part of a word in no word', () => {
     expect(cutsAWord('yegirxo zown', at('yegirxo zown', 'yegirx', 'zown'))).toBe(true);

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  clampProposalEdge,
   halfProposal,
   mergePlan,
   mergeRegions,
@@ -7,11 +8,11 @@ import {
   proposalId,
   proposalSplitProblem,
   splitRegion,
-  toMs,
   transcriptOrder,
   withRegion,
   withoutRegion,
 } from './proposalReshape.js';
+import { toMs } from '../../../domain/alignmentTimes.js';
 
 // The fixed rules of a proposal's split and merge, on the lists the
 // proposals hook keeps.
@@ -124,7 +125,7 @@ describe('merging with the next row', () => {
   it('passes by a proposal that overlaps a segment, to the next segment', () => {
     const ana = [seg('a1', 0, 5, 'Ana'), seg('a2', 5.5, 8, 'Ana')];
     const ben = prop(3, 6, { speaker: 'Ben' });
-    expect(mergePlan(ana, [ben], 'a1')).toEqual({ kind: 'segments' });
+    expect(mergePlan(ana, [ben], 'a1')).toEqual({ kind: 'segments', nextId: 'a2' });
     // One that does not overlap it, before the next segment, is next.
     const gap = prop(5.1, 5.4, { speaker: 'Ana' });
     expect(mergePlan(ana, [ben, gap], 'a1')).toMatchObject({ kind: 'stretch', proposal: gap });
@@ -148,7 +149,10 @@ describe('merging with the next row', () => {
   });
 
   it('leaves two segments to the document', () => {
-    expect(mergePlan([seg('s0', 1, 2), ...tokens], [], 's0')).toEqual({ kind: 'segments' });
+    expect(mergePlan([seg('s0', 1, 2), ...tokens], [], 's0')).toEqual({
+      kind: 'segments',
+      nextId: 's1',
+    });
   });
 
   it('refuses the last row and a next row that overlaps', () => {
@@ -209,5 +213,17 @@ describe('adding and taking away a kept proposal', () => {
       { timeBegin: 3, timeEnd: 4 },
     ];
     expect(withoutRegion(regions, 'vad-3.000-4.000')).toEqual([{ timeBegin: 1, timeEnd: 2 }]);
+  });
+});
+
+describe('an edge of a proposal dragged against a segment', () => {
+  it('stops at the whole millisecond outside a segment stored between two', () => {
+    const p = prop(4.2, 6);
+    const drag = (handle, time, segments) =>
+      clampProposalEdge([p], p.id, handle, time, { duration: 10, segments });
+    expect(drag('left', 1, [seg('a', 0, 3.84537)])).toBe(3.846);
+    expect(drag('left', 1, [seg('a', 0, 3.845)])).toBe(3.845);
+    expect(drag('right', 9, [seg('a', 7.0006, 8)])).toBe(7);
+    expect(drag('right', 9, [seg('a', 7.001, 8)])).toBe(7.001);
   });
 });

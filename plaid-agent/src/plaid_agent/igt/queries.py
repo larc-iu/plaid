@@ -1317,7 +1317,9 @@ def q_lexicon_usage(ws: Workspace, vocabs: List[dict], items: Dict[str, dict]):
 
 def q_sequence(ws: Workspace, sequence: List[Dict[str, Any]], adjacent: bool, regex: bool, limit: int):
     """[(doc, sentence, [matched word ids])] for the first match in each of
-    the shown sentences, and the number of matching sentences."""
+    the shown sentences, the number of matching sentences, the condition keys
+    a word field and a morpheme field share, and how many documents the shown
+    ones come from when the document budget ended the list, else None."""
     c = ws.corpus
     p = c.p
     n = len(sequence)
@@ -1336,11 +1338,21 @@ def q_sequence(ws: Workspace, sequence: List[Dict[str, Any]], adjacent: bool, re
     # no token (REV8-PUNCT-4).
     skip = ignored_values(c)
     where: List[Any] = []
-    if adjacent:
+    if adjacent and skip:
+        # Each word after the one before it, with no word that is shown
+        # between them, as a Search tab pattern reads adjacency. A `seq` with a
+        # run of punctuation in each gap ran out of the engine's time on two
+        # words of a 50,000-word project.
+        for i, cons in enumerate(token_cons):
+            where.append(c.word(wvars[i], **cons))
+            if i:
+                gap = f'?gap{i}'
+                where += [['precedes*', wvars[i - 1], wvars[i]],
+                          ['not', c.word(gap), ['precedes*', wvars[i - 1], gap], ['precedes*', gap, wvars[i]],
+                           ['not', c.word(gap, value=skip)]]]
+    elif adjacent:
         seq: List[Any] = ['seq', {'layer': c.W}]
         for i, cons in enumerate(token_cons):
-            if i and skip:
-                seq.append(['rep', 0, PUNCT_RUN, ['token', {'value': skip}]])
             seq.append(['token', cons, 'as', wvars[i]])
         where.append(seq)
     else:
@@ -1356,6 +1368,7 @@ def q_sequence(ws: Workspace, sequence: List[Dict[str, Any]], adjacent: bool, re
     order = [['?sent.doc'], ['?sent.begin']] + [[f'{v}.begin'] for v in wvars]
     rows = c.entities(where, ['?sent'] + wvars, limit * 4, order, sample=True)
     out = []
+    stopped = None
     seen = set()
     loaded = set()
     for row in rows:
@@ -1364,6 +1377,7 @@ def q_sequence(ws: Workspace, sequence: List[Dict[str, Any]], adjacent: bool, re
             continue
         seen.add(sent['id'])
         if not c.may_load(sent['document'], loaded):
+            stopped = len({d.id for d, _s, _w in out})
             break
         doc, s, _, _ = c.locate(sent['document'], sent['id'])
         if s is None:
@@ -1371,7 +1385,7 @@ def q_sequence(ws: Workspace, sequence: List[Dict[str, Any]], adjacent: bool, re
         out.append((doc, s, [w['id'] for w in row[1:] if isinstance(w, dict)]))
         if len(out) >= limit:
             break
-    return out, total, list(dict.fromkeys(shared))
+    return out, total, list(dict.fromkeys(shared)), stopped
 
 
 def word_condition(c: Corpus, cond: Dict[str, Any], wvar: str, tag: str, regex: bool = False,

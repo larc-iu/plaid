@@ -21,9 +21,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from plaid_client.constraints import value_parts, value_set_allows
 from plaid_client.workflows.igt.config import read_igt, read_igt_namespace, read_scope, read_vocab_fields
-from plaid_client.workflows.igt.glossing import is_lexical_part
+from plaid_client.workflows.igt.glossing import is_lexical_part, lexical_flags_of
 from plaid_client.workflows.igt.tagsets import (CLOSED, MIXED, MODES, field_constraints, mode_rule, normalize_tagset,
-                                                strip_space, trim)
+                                                refused_parts, scan_value, strip_space, trim)
 
 from ..core.bidi import qv
 from ..core.tools import ADVICE, ToolError, kind_of, next_step
@@ -190,16 +190,23 @@ def _parts(value: str, delimiters: str) -> List[str]:
 
 def _unlisted(attested, t: dict) -> List[Tuple[str, int, bool]]:
     """[(part, count, lexical)] the values use that ``t`` does not list, most
-    frequent first. Under mixed a lexical part is accepted, so it is left out."""
+    frequent first. A part is lexical where the whole value makes it one, as
+    the app's cells read it: "pfv" is a word gloss alone and a tag in
+    "go.3.pfv". Under mixed a lexical part is accepted, so it is left out. A
+    part is called lexical when every value it stands in reads it so."""
     listed = {v['value'] for v in t['values']}
     counts: Dict[str, int] = {}
+    tags = set()
     for value, n in attested:
-        for p in _parts(value, t['delimiters']):
-            if p not in listed:
-                counts[p] = counts.get(p, 0) + n
-    rows = [(p, n, is_lexical_part(p)) for p, n in counts.items()]
-    if t['mode'] == MIXED:
-        rows = [r for r in rows if not r[2]]
+        parts = scan_value(value, t['delimiters'])
+        for (text, _b, _e), lexical in zip(parts, lexical_flags_of(value, parts)):
+            p = trim(text)
+            if not p or p in listed or (lexical and t['mode'] == MIXED):
+                continue
+            counts[p] = counts.get(p, 0) + n
+            if not lexical:
+                tags.add(p)
+    rows = [(p, n, p not in tags) for p, n in counts.items()]
     return sorted(rows, key=lambda r: (-r[1], r[0]))
 
 
@@ -760,14 +767,7 @@ def _metadata_off(value: str, t: Optional[dict]) -> bool:
     empty part and a part it does not list, but under mixed a lexical one."""
     if not t or t.get('mode') not in (CLOSED, MIXED):
         return False
-    listed = {v['value'] for v in t.get('values') or []}
-    for p in value_parts(value, t.get('delimiters') or ''):
-        q = trim(p)
-        if not q:
-            return True
-        if q not in listed and not (t['mode'] == MIXED and is_lexical_part(q)):
-            return True
-    return False
+    return bool(refused_parts(value, t))
 
 
 def _same_list(a: Optional[dict], b: Optional[dict]) -> bool:

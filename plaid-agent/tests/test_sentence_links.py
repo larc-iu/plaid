@@ -271,3 +271,43 @@ def test_a_merge_keeps_both_sentences_links():
     kinds = [k for k, _ in c.calls if k.startswith(('relations.', 'spans.delete', 'tokens.merge'))]
     assert kinds.index('relations.set_source') < kinds.index('tokens.merge')
     assert kinds.index('spans.delete') < kinds.index('tokens.merge')
+
+
+def _links(w, action, a, b, **kw):
+    out = call_tool(w, 'sentence_links', {'action': action, 'document': 'Text 1', 'sentence': a, 'other': b, **kw})
+    assert not out.startswith('Error'), out
+    return out
+
+
+def test_the_stored_label_asked_for_again_takes_the_relabel_out():
+    w = ws()
+    _links(w, 'relabel', 's2', 's1', label=LABELS[0])
+    assert 'Took back' in _links(w, 'relabel', 's2', 's1', label=LABELS[1]) and w.ops == []
+
+
+def test_a_link_this_plan_makes_can_be_relabelled_and_taken_out():
+    w = bare_ws()
+    _links(w, 'link', 's2', 's1', label=LABELS[1])
+    # Named the other way round, it keeps its direction.
+    _links(w, 'relabel', 's1', 's2', label=LABELS[0])
+    [op] = w.ops
+    assert (op['source_id'], op['target_id'], op['value']) == ('s-2', 's-1', LABELS[0])
+    assert '(s2 is ungrammatical form of s1)' in op['label'], op['label']
+    assert 'Took back' in _links(w, 'unlink', 's2', 's1') and w.ops == []
+
+
+def test_a_merge_leaves_out_the_links_the_plan_removes_and_removes_no_link_twice():
+    merge = {'document': 'Text 1', 'ref': 's2'}
+    w = ws()
+    _links(w, 'unlink', 's2', 's1')
+    call_tool(w, 'merge_sentences', merge)
+    assert w.ops[-1]['links'] == {'gone_end': 'e-2', 'kept_end': 'e-1', 'moves': [], 'drops': []}
+    # The merge removes the link itself: a new label for it goes, and none is taken after it.
+    w = ws()
+    _links(w, 'relabel', 's2', 's1', label=LABELS[0])
+    call_tool(w, 'merge_sentences', merge)
+    assert [op['kind'] for op in w.ops] == ['merge_sentences'] and w.ops[0]['links']['drops'] == ['r-1']
+    for action in ('unlink', 'relabel'):
+        out = call_tool(w, 'sentence_links', {'action': action, 'document': 'Text 1', 'sentence': 's2', 'other': 's1',
+                                              'label': LABELS[0]})
+        assert 'already removes the link' in out, out

@@ -49,18 +49,23 @@ describe('the timeline view kept per document', () => {
 
 describe('the playback position kept per document', () => {
   it('gives back where playback was left, and nothing for another document', () => {
-    writePlaybackPosition('d1', 42.5);
-    expect(readPlaybackPosition('d1')).toBe(42.5);
-    expect(readPlaybackPosition('d2')).toBeNull();
+    writePlaybackPosition('d1', 'a', 42.5);
+    expect(readPlaybackPosition('d1', 'a')).toBe(42.5);
+    expect(readPlaybackPosition('d2', 'a')).toBeNull();
+    // Another recording in the same document.
+    expect(readPlaybackPosition('d1', 'b')).toBeNull();
   });
 
   it('reads nothing from a store it cannot parse or a time that makes no sense', () => {
     localStorage.setItem('plaid_igt_playback_position', '{not json');
-    expect(readPlaybackPosition('d1')).toBeNull();
-    localStorage.setItem('plaid_igt_playback_position', JSON.stringify([['d1', -1]]));
-    expect(readPlaybackPosition('d1')).toBeNull();
-    writePlaybackPosition('d1', Number.NaN);
-    expect(readPlaybackPosition('d1')).toBeNull();
+    expect(readPlaybackPosition('d1', 'a')).toBeNull();
+    localStorage.setItem(
+      'plaid_igt_playback_position',
+      JSON.stringify([['d1', { seconds: -1, version: 'a' }]]),
+    );
+    expect(readPlaybackPosition('d1', 'a')).toBeNull();
+    writePlaybackPosition('d1', 'a', Number.NaN);
+    expect(readPlaybackPosition('d1', 'a')).toBeNull();
   });
 
   it('keeps nothing, and throws nothing, when the store refuses', () => {
@@ -68,10 +73,10 @@ describe('the playback position kept per document', () => {
       throw new Error('full');
     });
     try {
-      expect(() => writePlaybackPosition('d1', 3)).not.toThrow();
+      expect(() => writePlaybackPosition('d1', 'a', 3)).not.toThrow();
     } finally {
       refuse.mockRestore();
     }
-    expect(readPlaybackPosition('d1')).toBeNull();
+    expect(readPlaybackPosition('d1', 'a')).toBeNull();
   });
 });
