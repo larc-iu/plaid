@@ -193,7 +193,7 @@ const visible = () => typeof document === 'undefined' || document.visibilityStat
 // The hold on the open conversation, for the chat. `meta` is its sidebar
 // entry as the list has it, `applyMeta` puts a newer one there, `onChanged`
 // is told when the record changed underneath (reread it), `onGone` when it
-// was deleted. Answers `{readOnly, continueHere, taking}`.
+// was deleted. Answers `{tab, readOnly, continueHere, hold}`.
 //
 // A tab takes a free conversation when it opens it (Luke's ruling, 2026-10-09),
 // and never one another tab holds without Continue here.
@@ -213,7 +213,9 @@ export const useHold = ({
   // A holder found closed here, {tab, since, sure}: its lock free since then,
   // and `sure` once that has lasted CLOSED_FOR_MS.
   const [closed, setClosed] = useState(null);
-  const [taking, setTaking] = useState(false);
+  // The conversation a hold is being asked for, so the same one is not asked
+  // for twice. Another one opened meanwhile is.
+  const taking = useRef(null);
   // A take announced by another tab of this browser, before the entry says so.
   const [takenBy, setTakenBy] = useState(null);
   const metaRef = useRef(meta);
@@ -266,16 +268,17 @@ export const useHold = ({
     async (take = false) => {
       if (!service || !convId) return null;
       await state.ready;
-      setTaking(true);
+      taking.current = convId;
       try {
         const result = await ask(store, service, convId, 'hold', take ? { take: true } : {}, {
           tab: state.id,
         });
         const m = metaOf(store, result);
         if (m) cbs.current.applyMeta(m);
-        if (result?.kind === 'refused' && result.why === 'gone') cbs.current.onGone?.();
+        const shown = convIdRef.current === convId;
+        if (shown && result?.kind === 'refused' && result.why === 'gone') cbs.current.onGone?.();
         if (result?.kind === 'done') {
-          setTakenBy(null);
+          if (shown) setTakenBy(null);
           if (take) announce(convId);
         }
         return result;
@@ -283,7 +286,7 @@ export const useHold = ({
         console.warn('[Assistant] could not hold the conversation', e);
         return null;
       } finally {
-        setTaking(false);
+        if (taking.current === convId) taking.current = null;
       }
     },
     [store, service, convId],
@@ -294,7 +297,7 @@ export const useHold = ({
   // counts its lease.
   const free = !!service && saved && !!meta && !mine && !elsewhere;
   useEffect(() => {
-    if (free && !taking) hold(closedTab);
+    if (free && taking.current !== convId) hold(closedTab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [free, convId, closedTab]);
 
@@ -376,7 +379,7 @@ export const useHold = ({
 
   const continueHere = useCallback(() => hold(true), [hold]);
 
-  return { tab, readOnly: elsewhere, continueHere, taking, hold };
+  return { tab, readOnly: elsewhere, continueHere, hold };
 };
 
 const serverNow = (client) => {

@@ -102,3 +102,44 @@ describe('a message typed while a conversation is being opened', () => {
     await m.unmount();
   });
 });
+
+describe('going back to the conversation on screen while another one opens', () => {
+  it('keeps it there when the other one arrives', async () => {
+    const client = chatClient({ conv: CONV, answer: 'Answered.' });
+    client.records.set('igt:assistant:p1:meta:c2', { ...chat.META, id: 'c2' });
+    client.records.set('igt:assistant:p1:conv:c2', {
+      messages: [],
+      display: [{ kind: 'user', text: 'the second one' }],
+    });
+    let release;
+    const slow = new Promise((resolve) => (release = resolve));
+    const get = client.userData.get;
+    client.userData.get = vi.fn(async (userId, key) => {
+      if (key.endsWith(':conv:c2')) await slow;
+      return get(userId, key);
+    });
+    const chatAt = (conversationId) => (
+      <MemoryRouter initialEntries={['/projects/p1']}>
+        <AssistantChat
+          projectId="p1"
+          client={client}
+          userId="u1"
+          canWrite
+          adapter={ADAPTER}
+          conversationId={conversationId}
+        />
+      </MemoryRouter>
+    );
+    const m = await renderComponent(chatAt('c1'));
+    await chat.flush(m, 6);
+    await m.rerender(chatAt('c2'));
+    await chat.flush(m, 6);
+    await m.rerender(chatAt('c1'));
+    release();
+    await chat.flush(m, 6);
+    expect(m.container.textContent).toContain('gloss it');
+    expect(m.container.textContent).not.toContain('the second one');
+    expect(m.container.querySelector('textarea').readOnly).toBe(false);
+    await m.unmount();
+  });
+});

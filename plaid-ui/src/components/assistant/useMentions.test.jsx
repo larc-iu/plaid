@@ -101,6 +101,32 @@ describe('useMentions', () => {
     await m.unmount();
   });
 
+  it('reads them again each time the list opens, showing the last ones meanwhile', async () => {
+    const client = fakeClient([{ name: 'Text 1' }]);
+    const m = await mount(client);
+    await m.type('@');
+    await m.type('');
+    client.projects.listDocumentsPage.mockResolvedValue({ entries: [{ name: 'Story 1' }] });
+    await m.type('@');
+    expect(m.read()).toBe('Story 1');
+    await m.type('');
+    client.projects.listDocumentsPage.mockRejectedValue(new Error('no'));
+    await m.type('@');
+    expect(m.read()).toBe('Story 1');
+    await m.unmount();
+  });
+
+  it('opens again for a new `@` where one was dismissed in an earlier message', async () => {
+    const m = await mount(fakeClient([{ name: 'Text 1' }]));
+    await m.type('@Te');
+    await m.step(() => m.box.mentions.handleKeyDown(key('Escape')));
+    expect(m.read()).toBe('shut');
+    await m.type('');
+    await m.type('@');
+    expect(m.read()).toBe('Text 1');
+    await m.unmount();
+  });
+
   it('still offers the screen’s half when the documents cannot be read', async () => {
     const client = fakeClient([]);
     client.projects.listDocumentsPage.mockRejectedValue(new Error('no'));

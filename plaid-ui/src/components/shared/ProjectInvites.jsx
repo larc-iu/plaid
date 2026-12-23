@@ -20,11 +20,11 @@ import { notifySuccess, notifyError } from '../../lib/notify.js';
 import { humanizeError } from '../../lib/errors.js';
 import { ROW_DELETE_CLASS } from '../../lib/destructive.js';
 import { useLatestCall } from '../../hooks/useLatestCall.js';
-import { GRANT_ROLES, fmtDate, inviteRevocable } from '../../domain/invites.js';
+import { fmtDate, inviteNumbers, inviteRevocable } from '../../domain/invites.js';
+import { GRANT_ROLES, ROLE_LABELS } from '../../domain/projectRoles.js';
 import { TYPE } from '../../lib/typeScale.js';
-import { msg, t, tx } from '../../lib/i18n.js';
+import { t, tx } from '../../lib/i18n.js';
 
-const ROLE_LABELS = { reader: msg('Reader'), writer: msg('Writer'), maintainer: msg('Maintainer') };
 const roleLabel = (role) => (ROLE_LABELS[role] ? t(ROLE_LABELS[role]) : (role ?? ''));
 
 const EMPTY_FORM = { role: 'writer', maxUses: '1', ttlDays: '14', note: '' };
@@ -73,14 +73,9 @@ export const ProjectInvites = ({ projectId, projectName, client, canManage, role
   const handleCreate = async () => {
     // The two numbers are held as typed rather than clamped on every
     // keystroke: clamping means a field that cannot be cleared to retype.
-    const maxUses = parseInt(form.maxUses, 10);
-    const ttlDays = parseInt(form.ttlDays, 10);
-    if (!Number.isInteger(maxUses) || maxUses < 1) {
-      notifyError(t('Number of uses must be at least 1.'));
-      return;
-    }
-    if (!Number.isInteger(ttlDays) || ttlDays < 1) {
-      notifyError(t('Expiry must be at least 1 day.'));
+    const { problem, maxUses, ttlDays } = inviteNumbers(form.maxUses, form.ttlDays);
+    if (problem) {
+      notifyError(t(problem));
       return;
     }
     try {
@@ -253,6 +248,7 @@ export const ProjectInvites = ({ projectId, projectName, client, canManage, role
                   id="invite-ttl"
                   type="number"
                   min="1"
+                  max="365"
                   value={form.ttlDays}
                   onChange={(e) => setForm({ ...form, ttlDays: e.target.value })}
                 />

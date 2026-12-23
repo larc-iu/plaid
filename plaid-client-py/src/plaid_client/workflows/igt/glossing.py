@@ -40,7 +40,7 @@ import re
 import unicodedata
 from typing import FrozenSet, Iterable, List, Optional, Sequence
 
-from ...constraints import _JS_SPACE
+from ...constraints import JS_TRIMMED
 
 #: The zero morph as IGT writes it (``Alt+0`` types U+2205). The digit 0 is a
 #: real form, a numeral, and only looks like one.
@@ -68,7 +68,7 @@ def can_name_word(morph_type, form) -> bool:
     """Whether a morpheme could name its word (``canNameWord``): not an affix
     or a clitic, not the zero morph and not a form emptied by hand."""
     return (not is_bound_type(morph_type) and not is_zero_morph(form)
-            and isinstance(form, str) and bool(form.strip(_JS_SPACE)))
+            and isinstance(form, str) and bool(form.strip(JS_TRIMMED)))
 
 
 #: The abbreviations a gloss part may stand for, upper case: the Leipzig
@@ -90,7 +90,7 @@ PERSON_NUMBER = re.compile(r'^([1-4])(SG|PL|DU|TRI|PAUC|NSG)$', re.IGNORECASE | 
 #: Whitespace as the app's regular expressions read it (JavaScript's ``\s``),
 #: for a character class: Python's ``\s`` also takes U+0085 and U+001C to
 #: U+001F and leaves out U+FEFF.
-_SPACE = re.escape(_JS_SPACE)
+_SPACE = re.escape(JS_TRIMMED)
 
 #: What a gloss is cut into morphemes on (``dog-PL``, ``3SG=go``, ``go out``),
 #: and what one morpheme's gloss is cut into parts on, the Leipzig separators
@@ -162,7 +162,7 @@ def line_flags(glosses: Sequence[str], names: Optional[Sequence[bool]] = None,
     True for all. Those glosses are one unit, read with the fall-back
     (``lexical_flags``), and the rest are read with none (``lenient_flags``)."""
     names = [True] * len(glosses) if names is None else list(names)
-    cut = [gloss_morphemes(str(g if g is not None else '').strip(_JS_SPACE)) for g in glosses]
+    cut = [gloss_morphemes(str(g if g is not None else '').strip(JS_TRIMMED)) for g in glosses]
     unit = lexical_flags([m for c, n in zip(cut, names) if n for m in c], known)
     rest = lenient_flags([m for c, n in zip(cut, names) if not n for m in c], known)
     unit_at, rest_at = iter(unit), iter(rest)
@@ -210,7 +210,7 @@ def lexical_flags_of(value, parts: Sequence[Sequence], bound: bool = False,
         flags = unit[:len(morphemes)]
     out = []
     for text, begin, stop in parts:
-        text = (text if isinstance(text, str) else '').strip(_JS_SPACE)
+        text = (text if isinstance(text, str) else '').strip(JS_TRIMMED)
         if not text or not _is_case_lexical(text, GLOSS_ABBREVIATIONS):
             out.append(False)
             continue

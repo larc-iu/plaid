@@ -9,6 +9,7 @@ import {
   isPermissionError,
   isQueryTimeout,
   isTextChanged,
+  isUnreachable,
   isUnknownOutcome,
   signInError as signInSaid,
   statusOf,
@@ -462,6 +463,32 @@ describe('a request too large for the server', () => {
     expect(humanizeError(err, 'Failed to import.')).toBe(
       'This document is too large to save. Split it into shorter documents.',
     );
+  });
+
+  it('speaks of the recording when that is what was sent', () => {
+    const err = Object.assign(new Error('HTTP 413 Request Entity Too Large at http://x'), {
+      status: 413,
+      method: 'PUT',
+      url: 'http://x/api/v1/documents/d1/media',
+    });
+    expect(humanizeError(err)).toBe('The recording is over the size limit.');
+  });
+});
+
+// clients-parity-r2#1: a proxy answers with a page of HTML, or with nothing.
+// The server (or what stands before it) was reached all the same.
+describe('a refusal with no words of the server', () => {
+  it.each([
+    [413, 'This document is too large to save. Split it into shorter documents.'],
+    [401, 'Your sign-in is no longer valid.'],
+  ])('is read by its status %i, never as a server out of reach', (status, words) => {
+    const err = httpError(status, 'Unable to read error response');
+    expect(isUnreachable(err)).toBe(false);
+    expect(humanizeError(err)).toBe(words);
+  });
+
+  it('is the network for the dev proxy, whose bodyless 500 says nothing of the server', () => {
+    expect(isUnreachable(httpError(500, 'Unable to read error response'))).toBe(true);
   });
 });
 

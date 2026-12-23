@@ -19,6 +19,41 @@ export const SSE_IDLE_TIMEOUT_MS = 60000;
 const lastWarning = new Map();
 
 /**
+ * The events of a streaming response's `body`, as `{ eventType, data }` with
+ * `data` as sent. An event with no type or no data is passed over, and one cut
+ * across reads is put together. `onRead()` is called after each read that
+ * brought something, before it is looked at, and false ends the reading. The
+ * body is not cancelled when a caller leaves the loop.
+ */
+export async function* readEvents(body, onRead) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let eventType = '';
+  let data = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done || onRead() === false) return;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() || '';
+    for (const rawLine of lines) {
+      // Strip a trailing CR so CRLF-delimited streams parse cleanly.
+      const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+      if (line.startsWith('event: ')) {
+        eventType = line.slice(7).trim();
+      } else if (line.startsWith('data: ')) {
+        data = line.slice(6);
+      } else if (line === '' && eventType && data) {
+        yield { eventType, data };
+        eventType = '';
+        data = '';
+      }
+    }
+  }
+}
+
+/**
  * Project a parsed SSE `data:` object onto what a listener callback sees.
  *
  * The envelope is API surface and gets the usual `transformResponse` recasing.
@@ -166,56 +201,30 @@ export function createSSEConnection(client, projectId, onEvent, path) {
       // After a drop the server may have restarted with other limits.
       tell(client, '_noteStreamOpened');
 
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      // Event state persists across read chunks: an event's `event:` and
-      // `data:` lines may land in separate reads, so these are reset only
-      // after an event is dispatched (mirrors the Python client).
-      let eventType = '';
-      let data = '';
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done || isClosed) break;
+      const onRead = () => {
+        if (isClosed) return false;
         armIdleTimer();
+        return true;
+      };
+      for await (const { eventType, data } of readEvents(response.body, onRead)) {
+        try {
+          eventStats[eventType] = (eventStats[eventType] || 0) + 1;
 
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-
-        for (const rawLine of lines) {
-          // Strip a trailing CR so CRLF-delimited streams parse cleanly.
-          const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
-          if (line.startsWith('event: ')) {
-            eventType = line.slice(7).trim();
-          } else if (line.startsWith('data: ')) {
-            data = line.slice(6);
-          } else if (line === '' && eventType && data) {
-            try {
-              eventStats[eventType] = (eventStats[eventType] || 0) + 1;
-
-              if (eventType === 'connected') {
-                const parsedData = JSON.parse(data);
-                clientId = parsedData['client-id'] || parsedData.clientId;
-              } else if (eventType === 'heartbeat') {
-                sendHeartbeatConfirmation();
-              } else {
-                const parsedData = JSON.parse(data);
-                const shouldStop = onEvent(eventType, eventPayload(eventType, parsedData));
-                if (shouldStop === true) {
-                  sseConnection.close();
-                  return;
-                }
-              }
-            } catch (e) {
-              console.warn('Failed to parse SSE event data:', e);
+          if (eventType === 'connected') {
+            const parsedData = JSON.parse(data);
+            clientId = parsedData['client-id'] || parsedData.clientId;
+          } else if (eventType === 'heartbeat') {
+            sendHeartbeatConfirmation();
+          } else {
+            const parsedData = JSON.parse(data);
+            const shouldStop = onEvent(eventType, eventPayload(eventType, parsedData));
+            if (shouldStop === true) {
+              sseConnection.close();
+              return;
             }
-
-            eventType = '';
-            data = '';
           }
+        } catch (e) {
+          console.warn('Failed to parse SSE event data:', e);
         }
       }
       if (!isClosed) {

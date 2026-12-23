@@ -99,6 +99,38 @@ describe('the API token failures', () => {
   });
 });
 
+describe('copying a new token', () => {
+  // core-users-services-r2#1: it said "Copied" with nothing on the clipboard,
+  // and the token is never shown again.
+  it('says Copied only once the clipboard has it', async () => {
+    auth.client = baseClient({
+      create: async () => ({ id: 't1', name: 'svc', token: 'secret-token' }),
+    });
+    const writeText = vi.fn(async () => {
+      throw new Error('denied');
+    });
+    vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } } }));
+    const view = await mount();
+    const input = view.container.querySelector('#token-name');
+    await view.step(() => typeInto(input, 'svc'));
+    await submitAround(view, input);
+    const copy = () =>
+      view.step(async () => {
+        byText(view.container, 'button', 'Copy').click();
+        await vi.waitFor(() => expect(writeText).toHaveBeenCalled());
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    await copy();
+    expect(view.container.textContent).not.toContain('Copied');
+    expect(toast.error).toHaveBeenCalled();
+    writeText.mockResolvedValue(undefined);
+    await copy();
+    expect(view.container.textContent).toContain('Copied');
+    vi.unstubAllGlobals();
+    await view.unmount();
+  });
+});
+
 describe('revoking a token', () => {
   const listed = [{ id: 't1', name: 'Stanza parser', createdAt: '2026-09-01T00:00:00Z' }];
 

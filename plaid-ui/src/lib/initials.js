@@ -14,5 +14,8 @@ export const initials = (name) => {
     .split(/\s+/)
     .filter(Boolean);
   if (!parts.length) return '?';
-  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+  // The first character, not the first UTF-16 unit, which is half of a letter
+  // of a script like Adlam.
+  const first = (word) => [...word][0];
+  return (first(parts[0]) + (parts.length > 1 ? first(parts.at(-1)) : '')).toUpperCase();
 };

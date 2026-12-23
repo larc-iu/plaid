@@ -15,6 +15,7 @@ const { CLIENT, authService } = vi.hoisted(() => {
       redeemInvite: vi.fn(),
       logout: vi.fn(),
       refreshAccount: vi.fn(async () => null),
+      staysThoughLost: vi.fn(() => false),
     },
   };
 });
@@ -43,6 +44,7 @@ describe('AuthProvider', () => {
   beforeEach(() => {
     seen = null;
     vi.clearAllMocks();
+    localStorage.clear();
     authService.getCurrentUser.mockReturnValue(null);
     authService.getClient.mockReturnValue(CLIENT);
     authService.refreshAccount.mockResolvedValue(null);
@@ -135,7 +137,12 @@ describe('AuthProvider', () => {
       displayName: 'Bea',
       isAdmin: true,
     });
-    authService.refreshAccount.mockResolvedValue({ id: 'bea@example.com', isAdmin: false });
+    authService.refreshAccount.mockResolvedValue({
+      id: 'bea@example.com',
+      displayName: 'Bea',
+      isAdmin: false,
+    });
+    localStorage.setItem('userId', 'bea@example.com');
     localStorage.setItem('isAdmin', 'true');
     const { step } = await mount();
     await step(async () => {
@@ -145,6 +152,60 @@ describe('AuthProvider', () => {
     expect(authService.refreshAccount).toHaveBeenCalledWith('bea@example.com');
     expect(seen.user.isAdmin).toBe(false);
     expect(localStorage.getItem('isAdmin')).toBe('false');
+  });
+
+  // A document read again with the sign-in lost signed out over typed text.
+  it('stays signed in on screen for a refused read while the page holds unsent text', async () => {
+    authService.getCurrentUser.mockReturnValue({ id: 'bea@example.com', displayName: 'Bea' });
+    authService.staysThoughLost.mockReturnValue(true);
+    const { step } = await mount();
+    await step(() => seen.logout('expired'));
+    expect(authService.logout).not.toHaveBeenCalled();
+    expect(seen.user.displayName).toBe('Bea');
+    await step(() => seen.logout());
+    expect(authService.logout).toHaveBeenCalledTimes(1);
+    authService.staysThoughLost.mockReturnValue(false);
+  });
+
+  // core-users-services-r4#3
+  it('takes a name and picture changed in another browser on the next load', async () => {
+    const cached = { id: 'bea@example.com', displayName: 'Bea', isAdmin: false, avatarHash: null };
+    authService.getCurrentUser.mockReturnValue(cached);
+    authService.refreshAccount.mockResolvedValue({
+      ...cached,
+      displayName: 'Bea B',
+      avatarHash: 'abc',
+    });
+    localStorage.setItem('userId', 'bea@example.com');
+    localStorage.setItem('displayName', 'Bea');
+    const { step } = await mount();
+    await step(() => new Promise((r) => setTimeout(r, 0)));
+    expect(seen.user).toMatchObject({ displayName: 'Bea B', avatarHash: 'abc' });
+    expect(localStorage.getItem('displayName')).toBe('Bea B');
+    expect(localStorage.getItem('avatarHash')).toBe('abc');
+  });
+
+  // ui-shared-r4#4: the upload's callback was made before the name was saved.
+  it('keeps a name saved while a picture was uploading', async () => {
+    authService.getCurrentUser.mockReturnValue({ id: 'bea@example.com', displayName: 'Bea' });
+    const { step } = await mount();
+    const whenPicked = seen.updateUser;
+    await step(() => seen.updateUser({ displayName: 'Bea B' }));
+    await step(() => whenPicked({ avatarHash: 'abc' }));
+    expect(seen.user).toMatchObject({ displayName: 'Bea B', avatarHash: 'abc' });
+  });
+
+  // x-two-tabs-r5#1: tab 1 is still Ana while Ben has signed in in tab 2.
+  it('leaves what is stored for whoever another tab signed in', async () => {
+    authService.getCurrentUser.mockReturnValue({ id: 'ana@example.com', displayName: 'Ana' });
+    localStorage.setItem('userId', 'ben@example.com');
+    localStorage.setItem('displayName', 'Ben');
+    localStorage.setItem('avatarHash', 'ben-picture');
+    const { step } = await mount();
+    await step(() => seen.updateUser({ displayName: 'Ana A', avatarHash: null }));
+    expect(seen.user.displayName).toBe('Ana A');
+    expect(localStorage.getItem('displayName')).toBe('Ben');
+    expect(localStorage.getItem('avatarHash')).toBe('ben-picture');
   });
 
   it('keeps the cached account and signs no one out when the read answers nothing', async () => {

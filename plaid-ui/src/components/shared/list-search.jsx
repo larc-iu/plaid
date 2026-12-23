@@ -13,6 +13,7 @@ import { Button } from '../ui/button.jsx';
 import { Input } from '../ui/input.jsx';
 import { cn } from '../../lib/utils.js';
 import { plural } from '../../lib/plural.js';
+import { formatNumber } from '../../lib/formatNumber.js';
 import { t } from '../../lib/i18n.js';
 
 // The chrome every browsable list in the app wears: one search box, one count,
@@ -69,7 +70,7 @@ const nounCount = (written, total, noun) =>
 // `more` is set while the server holds rows past the `total` loaded, and the
 // total then reads "200+", as ListPager's range does.
 export const ListCount = ({ shown, total, noun, countLabel, more = false, className }) => {
-  const written = `${total.toLocaleString()}${more ? '+' : ''}`;
+  const written = `${formatNumber(total)}${more ? '+' : ''}`;
   const all = countLabel
     ? countLabel({ n: total, total: written })
     : noun
@@ -77,7 +78,7 @@ export const ListCount = ({ shown, total, noun, countLabel, more = false, classN
       : t('{total} {n, plural, one {item} other {items}}', { n: total, total: written });
   return (
     <span className={cn('whitespace-nowrap text-xs text-muted-foreground', className)}>
-      {shown === total ? all : t('{shown} of {all}', { shown: shown.toLocaleString(), all })}
+      {shown === total ? all : t('{shown} of {all}', { shown: formatNumber(shown), all })}
     </span>
   );
 };
@@ -183,9 +184,9 @@ export const ListPager = ({
       </div>
       <span className="tabular-nums">
         {t('{start}–{end} of {total}', {
-          start: rangeStart.toLocaleString(),
-          end: rangeEnd.toLocaleString(),
-          total: `${total.toLocaleString()}${more ? '+' : ''}`,
+          start: formatNumber(rangeStart),
+          end: formatNumber(rangeEnd),
+          total: `${formatNumber(total)}${more ? '+' : ''}`,
         })}
       </span>
       <div className="flex items-center">

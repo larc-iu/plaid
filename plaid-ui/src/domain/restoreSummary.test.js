@@ -196,6 +196,19 @@ describe('recordingNote', () => {
     });
   });
 
+  // core-audit-history-r6#1
+  it('says nothing of a recording added after the moment and deleted again', () => {
+    const entries = [
+      remove('2026-09-01T12:00:00.000000000Z'),
+      upload('2026-09-01T11:00:00.000000000Z'),
+    ];
+    expect(recordingNote(entries, asOf, false)).toBe(null);
+    // From between the two, it had the recording.
+    expect(recordingNote(entries, '2026-09-01T11:30:00.000000000Z', false)).toEqual({
+      gap: 'The deleted recording cannot come back.',
+    });
+  });
+
   it('says nothing when the recording did not change after the moment', () => {
     expect(
       recordingNote([upload(asOf), upload('2026-09-01T09:00:00.000000000Z')], asOf, true),
@@ -305,9 +318,9 @@ describe('latestState', () => {
 describe('historyMessage', () => {
   it('names the moment, and the entry it follows', () => {
     const at = '2026-09-14T12:00:00.000Z';
-    expect(historyMessage(at, null)).toBe(`Restore to ${new Date(at).toLocaleString()}`);
+    expect(historyMessage(at, null)).toBe('Restore to 2026-09-14 12:00:00 UTC');
     expect(historyMessage(at, 'Tokenize')).toBe(
-      `Restore to ${new Date(at).toLocaleString()} (after “Tokenize”)`,
+      'Restore to 2026-09-14 12:00:00 UTC (after “Tokenize”)',
     );
   });
 });

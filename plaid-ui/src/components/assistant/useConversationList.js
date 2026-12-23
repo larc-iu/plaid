@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { notifyError } from '../../lib/notify.js';
 import { humanizeError } from '../../lib/errors.js';
 import { t } from '../../lib/i18n.js';
-import { ask, deleteConversation, jobFor, metaOf, readMetas, upsert } from './jobs.js';
+import { deleteConversation, jobFor, readMetas, renameConversation, upsert } from './jobs.js';
 
 // The saved conversations behind whichever surface is showing one: the rows,
 // how wide the read reaches, the names of the other projects a row may belong
@@ -31,20 +31,27 @@ export const useConversationList = ({ client, userId, app, projectId, onRemoved 
   const [allProjects, setAllProjects] = useState(false);
   const [projectNames, setProjectNames] = useState(new Map());
 
+  // Answers the rows, or null when they could not be read or another read (of
+  // the next project, or a wider one) was asked for meanwhile: only the latest
+  // one is the list.
+  const readSeq = useRef(0);
   const reload = useCallback(async () => {
     if (!store.userId) return [];
+    const seq = ++readSeq.current;
     setLoading(true);
     try {
       const metas = await readMetas(store, { allProjects });
+      if (seq !== readSeq.current) return null;
       setRows(metas);
       setLoaded(true);
       return metas;
     } catch (e) {
+      if (seq !== readSeq.current) return null;
       console.error('[Assistant] could not load conversations', e);
       notifyError(humanizeError(e, t('Failed to load past conversations.')));
-      return [];
+      return null;
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) setLoading(false);
     }
   }, [store, allProjects]);
 
@@ -101,17 +108,16 @@ export const useConversationList = ({ client, userId, app, projectId, onRemoved 
     [store],
   );
 
-  // A conversation's name, shown at once and asked of `service`. Rows of
-  // another project are renamed under their own project's keys.
+  // A conversation's name, shown at once and asked of an assistant on the
+  // row's own project.
   const rename = useCallback(
-    async (m, title, { service, tab = null } = {}) => {
+    async (m, title, { tab = null } = {}) => {
       const name = (title || '').replace(/\s+/g, ' ').trim();
-      if (!name || name === m.title || !service) return;
-      const own = { ...store, projectId: m.projectId || store.projectId };
+      if (!name || name === m.title) return;
       setRows(upsert({ ...m, title: name }));
       try {
-        const result = await ask(own, service, m.id, 'rename', { title: name }, { tab });
-        const meta = metaOf(own, result);
+        const result = await renameConversation(store, m, name, { tab });
+        const { meta } = result;
         if (result?.kind === 'refused') {
           if (result.why === 'gone') setRows((prev) => prev.filter((row) => row.id !== m.id));
           else setRows(upsert(m));

@@ -25,13 +25,23 @@ describe('citationTitle', () => {
 });
 
 describe('CITE_RE', () => {
-  const matches = (text) => text.match(new RegExp(UMR_ASSISTANT.CITE_RE.source, 'g')) || [];
+  const matches = (text) => text.match(new RegExp(UMR_ASSISTANT.CITE_RE.source, 'gu')) || [];
 
   it('finds a cite tag and a bare node reference', () => {
     expect(matches('see <cite doc="Story" ref="s3"/> and s4.s4p')).toEqual([
       '<cite doc="Story" ref="s3"/>',
       's4.s4p',
     ]);
+  });
+
+  it('finds a node whose variable has a letter past ASCII, as the service does', () => {
+    expect(matches('see s2.s2ł, s1.s1é and s3.s3e- or {{Doc s2.s2ł}}')).toEqual([
+      's2.s2ł',
+      's1.s1é',
+      's3.s3e',
+      '{{Doc s2.s2ł}}',
+    ]);
+    expect(matches('łs3.s3e and éts4.s4p')).toEqual([]);
   });
 
   it('leaves a bare sentence number alone', () => {

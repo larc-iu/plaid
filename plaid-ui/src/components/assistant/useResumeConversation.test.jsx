@@ -194,3 +194,18 @@ describe('useResumeConversation', () => {
     expect(lastOpen.has('here')).toBe(false);
   });
 });
+
+describe('a list that could not be read', () => {
+  it('leaves the conversation a link names open', async () => {
+    const { picked, unmount } = await mount({ rows: null, startAt: '1' });
+    expect(picked).toEqual([]);
+    await unmount();
+  });
+
+  it('still lets go of a conversation carried from another project', async () => {
+    const m = await mount({ rows: [row('1')], startAt: '1' });
+    await m.rerender(<m.Probe pid="there" read={vi.fn().mockResolvedValue(null)} />);
+    expect(m.picked).toEqual([[null, { replace: true }]]);
+    await m.unmount();
+  });
+});

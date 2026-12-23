@@ -13,7 +13,10 @@
 // `seedAuth` come in as arguments.
 
 const headerBand = (page) => page.locator('header');
-export const headerAccount = (page) => headerBand(page).getByRole('button', { name: /a@b\.com/ });
+// By its place, the last menu of the band, and not by the name on it: a load
+// reads the account again, so the name is the server's, not the one seeded.
+export const headerAccount = (page) =>
+  headerBand(page).locator('button[aria-haspopup="menu"]').last();
 
 export const headerBandTests = ({
   test,

@@ -124,3 +124,36 @@ def test_a_connection_lost_on_a_later_request_still_reports_the_requests_before_
     assert error.status == 0
     assert error.committed == 1000
     assert len(error.committed_results) == 1000
+
+
+def test_a_batch_whose_document_lock_is_lost_between_its_requests_sends_no_more():
+    # clients-parity-r4#2: the loss was looked for only as each op was queued.
+    import pytest
+    from plaid_client import DocumentLockLost
+
+    client = PlaidClient('http://x', 'tok')
+    lost = DocumentLockLost('The lock on document d1 lapsed', 'd1')
+    sent = []
+
+    def answer(request):
+        ops = json.loads(request['data'])
+        sent.append(ops)
+        client.document_lock_lost = lost
+        return (200, [{'status': 204, 'headers': {}, 'body': None} for _ in ops])
+
+    client.session = recording_session(answer)
+    b = client.batch()
+    for i in range(MAX_BATCH_OPS + 1):
+        b.tokens.delete(f't{i}')
+    with pytest.raises(DocumentLockLost) as info:
+        b.submit()
+    assert info.value.committed == MAX_BATCH_OPS and len(info.value.committed_results) == MAX_BATCH_OPS
+    assert len(sent) == 1
+    # One lost before the batch is sent sends nothing.
+    client.document_lock_lost = None
+    late = client.batch()
+    late.tokens.delete('t1')
+    client.document_lock_lost = lost
+    with pytest.raises(DocumentLockLost) as info:
+        late.submit()
+    assert info.value.committed == 0 and len(sent) == 1

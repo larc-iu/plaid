@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { UserPlus, Plus, MoreVertical } from 'lucide-react';
 import { Button } from '../ui/button';
 import {
@@ -14,12 +15,15 @@ import { UserSearch } from './UserSearch.jsx';
 import { useUserAdmin } from '../../hooks/useUserAdmin.js';
 import { useUserSearch } from '../../hooks/useUserSearch.js';
 import { canManageProject } from '../../domain/permissions.js';
-import { GRANT_ROLES, aclMemberIds, grantRoleHints } from '../../domain/projectRoles.js';
+import {
+  GRANT_ROLES,
+  ROLE_LABELS,
+  aclMemberIds,
+  grantRoleHints,
+} from '../../domain/projectRoles.js';
 import { setProjectRoleReporting } from './reportRoleChange.js';
 import { TYPE } from '../../lib/typeScale.js';
-import { msg, t } from '../../lib/i18n.js';
-
-const ROLE_LABELS = { reader: msg('Reader'), writer: msg('Writer'), maintainer: msg('Maintainer') };
+import { t } from '../../lib/i18n.js';
 
 /**
  * Who is on a project, what they may do, and how somebody else gets on it: the
@@ -45,10 +49,14 @@ export const ProjectAccessScreen = ({
 
   // Account administration (create, edit, deactivate, reset link) is shared
   // with plaid-igt's admin panel. An account created here joins the project.
+  const [accountsChanged, setAccountsChanged] = useState(0);
   const userAdmin = useUserAdmin({
     client,
     currentUser: user,
-    onChanged: onDataUpdate,
+    onChanged: () => {
+      setAccountsChanged((n) => n + 1);
+      return onDataUpdate();
+    },
     projectId,
     roleHints: grantRoleHints(roleOptions),
   });
@@ -85,6 +93,7 @@ export const ProjectAccessScreen = ({
         currentUser={user}
         onDataUpdate={onDataUpdate}
         roleOptions={roleOptions}
+        accountsChanged={accountsChanged}
         headerAction={
           isAdmin && (
             <Button size="sm" onClick={userAdmin.openCreate}>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DataTable } from './data-table.jsx';
 import { UserAvatar } from './UserAvatar.jsx';
+import { formatNumber } from '../../lib/formatNumber.js';
 import { timeAgo, fullTimestamp } from '../../lib/formatTime.js';
 import { notifyError } from '../../lib/notify.js';
 import { humanizeError } from '../../lib/errors.js';
@@ -88,6 +89,7 @@ export const ActivityPanel = ({
   const sparkDays = range === 'all' ? 30 : Number(range);
   const [tally, setTally] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const begin = useLatestCall();
 
   const load = useCallback(async () => {
@@ -95,6 +97,9 @@ export const ActivityPanel = ({
     // project just left can land after the one just opened.
     const isCurrent = begin();
     setLoading(true);
+    setLoadFailed(false);
+    // What is on screen is the last window's, and would stand under this one.
+    setTally([]);
     try {
       const rows =
         (await client.audit.tally({ projectId, startTime: startFor(range), daily: true })) || [];
@@ -103,6 +108,7 @@ export const ActivityPanel = ({
     } catch (err) {
       if (!isCurrent()) return;
       console.error('Error loading activity:', err);
+      setLoadFailed(true);
       notifyError(humanizeError(err), t('Failed to load the activity'));
     } finally {
       if (isCurrent()) setLoading(false);
@@ -158,7 +164,7 @@ export const ActivityPanel = ({
       sort: (row) => row.changes,
       align: 'right',
       className: 'tabular-nums',
-      render: (row) => row.changes.toLocaleString(),
+      render: (row) => formatNumber(row.changes),
     },
     {
       key: 'share',
@@ -179,7 +185,7 @@ export const ActivityPanel = ({
       sort: (row) => row.delegatedChanges,
       align: 'right',
       className: 'tabular-nums',
-      render: (row) => (row.delegatedChanges ? row.delegatedChanges.toLocaleString() : ''),
+      render: (row) => (row.delegatedChanges ? formatNumber(row.delegatedChanges) : ''),
     },
     {
       key: 'documents',
@@ -187,7 +193,7 @@ export const ActivityPanel = ({
       sort: (row) => row.documents,
       align: 'right',
       className: 'tabular-nums',
-      render: (row) => row.documents.toLocaleString(),
+      render: (row) => formatNumber(row.documents),
     },
     {
       key: 'lastChange',
@@ -272,11 +278,12 @@ export const ActivityPanel = ({
         }}
         countLabel={peopleCount}
         noMatch={t('No people match.')}
-        empty={t('Nothing in this window.')}
+        empty={loadFailed ? t('Not loaded.') : t('Nothing in this window.')}
         loading={loading}
       />
 
-      {quiet.length > 0 && (
+      {/* Who is quiet is known only once the window has been read. */}
+      {!loading && !loadFailed && quiet.length > 0 && (
         <DataTable
           title={t('No changes in this window')}
           rows={quiet}

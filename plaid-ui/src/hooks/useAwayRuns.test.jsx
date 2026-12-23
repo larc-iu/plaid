@@ -172,6 +172,18 @@ describe('a run whose document was left', () => {
     ]);
   });
 
+  it('is not said to have failed when the server forgot it, since it may have finished', async () => {
+    const { server, show, step } = await setUp();
+    await show(false);
+    await step(() => server.fail(Object.assign(new Error('gone'), { requestGone: true })));
+    expect(toasts).toMatchObject([{ kind: 'warning', title: 'Parse' }]);
+    expect(drawn(toasts[0].description).text).toEqual([
+      'The server no longer has this request. How it ended is not known.',
+      'Story 1',
+    ]);
+    expect(readRunRecord('d1')).toBe(null);
+  });
+
   it('keeps a notice that names what failed until it is closed', async () => {
     const { server, show, step } = await setUp();
     await show(false);

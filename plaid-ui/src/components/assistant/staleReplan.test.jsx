@@ -236,6 +236,9 @@ describe('an approval that turns into a new plan', () => {
         display: [
           { kind: 'user', text: 'gloss it', projects: [{ id: 'p2', name: 'Other' }] },
           { kind: 'assistant', plan, status: null },
+          // Asked since, without the other project, and staging nothing.
+          { kind: 'user', text: 'thanks' },
+          { kind: 'assistant', text: 'You are welcome.' },
         ],
       },
       plan,

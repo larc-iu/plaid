@@ -11,6 +11,7 @@ vi.mock('./ConfirmProvider.jsx', () => ({ useConfirm: () => confirm }));
 vi.mock('../../contexts/useAuth.js', () => ({ useAuth: () => ({ user: null }) }));
 
 const { ProjectTabStrip } = await import('./ProjectTabStrip.jsx');
+const { SubjectContext } = await import('../assistant/subject.js');
 const { useUnsavedDraft } = await import('../../hooks/useUnsavedDraft.js');
 
 const PROJECT = { id: 'p1', name: 'Ay', maintainers: ['u'], writers: [], readers: [] };
@@ -167,5 +168,29 @@ describe('ProjectTabStrip and More', () => {
     await flush();
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(path).toBe('/projects/p1/documents');
+  });
+});
+
+// igt-services-jobs-r4#1: a plan approved beside a project tab reached no
+// screen, so the Documents list kept its old names and lacked the new document.
+describe('an assistant plan approved beside a project tab', () => {
+  it('is told to the screen that drew the strip', async () => {
+    const setSubject = vi.fn();
+    const onApplied = vi.fn();
+    view = await renderComponent(
+      <SubjectContext.Provider value={{ setSubject }}>
+        <MemoryRouter initialEntries={['/projects/p1/documents']}>
+          <ProjectTabStrip
+            projectId="p1"
+            project={PROJECT}
+            tabs={tabsFor(true)}
+            onApplied={onApplied}
+          />
+        </MemoryRouter>
+      </SubjectContext.Provider>,
+    );
+    const subject = setSubject.mock.calls.findLast(([s]) => typeof s === 'object')[0];
+    subject.onApplied();
+    expect(onApplied).toHaveBeenCalledTimes(1);
   });
 });

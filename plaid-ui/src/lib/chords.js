@@ -30,6 +30,12 @@
 // character spells, when that is plain ASCII (a layout that keeps `-` on
 // another physical key still has its Alt+-), and the one its physical key
 // spells (`Minus` is `-`, `Digit0` is `0`, `KeyK` is `k`).
+//
+// A LAYOUT WITHOUT LATIN LETTERS (Cyrillic, Arabic, Hebrew) types ы on the S
+// key, so the S shortcut was dead while it was on. A character beyond ASCII
+// typed on one of the 26 letter keys answers to that key's letter too, after
+// the character itself, so a chord bound to ы wins. Only on those keys: a
+// French é sits on `Digit2` and is no 2.
 
 // Physical keys whose unmodified US character names the chord under Alt.
 const CODE_CHARS = {
@@ -104,8 +110,8 @@ export function canonicalChord(chord) {
 const chordCache = new WeakMap();
 
 /**
- * The canonical chords a keydown answers to: usually one, two under Alt (see
- * the note at the top), none for a bare modifier or a key still being composed.
+ * The canonical chords a keydown answers to: usually one, two under Alt or on a
+ * layout without Latin letters (see the note at the top), none for a bare modifier or a key still being composed.
  * The first is the one to RECORD when a person presses a chord to bind it.
  */
 export function chordsOf(e) {
@@ -137,7 +143,9 @@ export function chordsOf(e) {
     // Space by its physical key as well: its `key` is a blank, and under some
     // modifiers a non-breaking one.
     const typed = e.code === 'Space' ? 'Space' : e.key;
-    const physical = mods.alt ? charOfCode(e.code) : null;
+    const beyondAscii = typed.length === 1 && typed > '~';
+    const physical =
+      mods.alt || (beyondAscii && /^Key[A-Z]$/.test(e.code || '')) ? charOfCode(e.code) : null;
     if (mods.alt && typed.length === 1 && !isAsciiPrintable(typed)) {
       out = physical ? [of(physical)] : [];
     } else {

@@ -34,8 +34,23 @@ export const INVITE_STATUS_TITLE = {
 /** Whether a link can still be revoked: one that works, or one that could again. */
 export const inviteRevocable = (status) => status === 'active' || status === 'inactive';
 
-/** The three levels an invite can grant on a project, lowest first. */
-export const GRANT_ROLES = ['reader', 'writer', 'maintainer'];
+/**
+ * The two numbers of a new link, as typed, checked against what the server
+ * takes: `{ maxUses, ttlDays }`, or `{ problem }`, a message. `Number` and not
+ * `parseInt`, which reads 2.5 as 2 and 1e2 as 1.
+ */
+export const inviteNumbers = (uses, days) => {
+  const within = (text, max) => {
+    const n = String(text).trim() === '' ? NaN : Number(text);
+    return Number.isInteger(n) && n >= 1 && n <= max ? n : null;
+  };
+  const maxUses = within(uses, Infinity);
+  if (maxUses === null)
+    return { problem: msg('Number of uses must be a whole number, 1 or more.') };
+  const ttlDays = within(days, 365);
+  if (ttlDays === null) return { problem: msg('Expiry must be a whole number of days, 1 to 365.') };
+  return { maxUses, ttlDays };
+};
 
 /** A date as the reader's locale writes it, or nothing at all: in the
  * interface's language, or in English as the browser writes dates. */
