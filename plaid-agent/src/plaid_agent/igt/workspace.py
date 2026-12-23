@@ -712,18 +712,23 @@ class Workspace(BaseWorkspace):
         # plan and refuse when they differ. A number whose referent has moved
         # within the turn is not a name.
         gone = self.doomed_entries()
-        if suffix is not None and gone:
+        if suffix is not None and (gone or self.item_patches):
             for v in vocabs:
                 names_now = [it['id'] for it in _dict_hits(self.view(v), form, suffix)]
-                named_before = [it['id'] for it in _dict_hits(self.view(v, removed=True), form, suffix)]
+                named_before = [it['id'] for it in _dict_hits(LexView(v, self.lexicon(v)), form, suffix)]
+                # A number no entry had before the plan names one entry only.
+                if not named_before:
+                    continue
                 # It still names only the entry this plan removes. Saying THAT
                 # is more use than saying the numbers moved, so it is left to
                 # the refusal every caller makes about a doomed entry.
                 if names_now == named_before or (not names_now and named_before
                                                  and all(i in gone for i in named_before)):
                     continue
+                removed = names_now != [it['id'] for it in _dict_hits(self.view(v, removed=True), form, suffix)]
+                why = 'deletes or merges away' if removed else 'moves'
                 raise ToolError(
-                    f'"{form}#{suffix}" is not a name any more: this plan deletes or merges away an '
+                    f'"{form}#{suffix}" is not a name any more: this plan {why} an '
                     f'entry spelled "{form}", so the numbers beside the others have moved. '
                     + ADVICE, kind='conflict',
                     code='entry-gone', advice='Pass entry_id, or discard_plan and plan again without that '
@@ -968,7 +973,9 @@ class Workspace(BaseWorkspace):
             return (who + " is a Writer here: in this project's own lexicons they may add entries and change what "
                     'is stored on them, and only a Maintainer of this project renames, merges, deletes or restores '
                     'entries.')
-        return who + " is a Reader here: no change can be planned for them."
+        # A Reader keeps grammar notes of their own (`refuse_reader`), which a job never writes.
+        return who + (" is a Reader here: no change can be planned for them." if self.UNATTENDED else
+                      " is a Reader here: only changes to their own grammar notes can be planned for them.")
 
     def can_manage_vocab(self, v: dict) -> bool:
         """Whether the user the turn acts for may rename, merge or delete
@@ -1571,8 +1578,14 @@ class Workspace(BaseWorkspace):
                 # Reached by rules alone: checked by what they match, not by
                 # the version (see `_pin_unloaded`).
                 plain = [op for op in mine if op.get('matched') is None]
+                seen = self._query_versions.get(did)
                 if not plain:
                     out.append({**entry, 'rule': True})
+                elif seen is not None and seen != doc.version:
+                    # A query of this turn saw it before someone else's edit
+                    # and the turn read it after: pinned to what the query
+                    # saw, so approval refuses the plan.
+                    out.append({**entry, 'version': seen})
                 else:
                     out.append(self.pinned(entry, doc, plain))
         return self.cap_pins(out)

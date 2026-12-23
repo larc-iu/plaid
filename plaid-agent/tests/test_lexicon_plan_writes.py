@@ -141,3 +141,53 @@ def test_a_sense_moved_and_then_put_under_another_entry_comes_last_there(written
     plan(w, 'senses', action='move', entry_id='x', number=1)
     plan(w, 'make_sense_of', entry_id='x', under_form='q')
     assert lexicon_after(written(w), items)['x'] == {'parent': 'q', 'senseOrder': 3}
+
+
+def test_a_number_a_reorder_moved_is_refused():
+    w = lex_ws([item('g1', 'gam', gloss='fish', homograph=1), item('g2', 'gam', gloss='net', homograph=2)])
+    plan(w, 'senses', action='order_homographs', entry_id='g1', order=['2', '1'])
+    held = list(w.ops)
+    out = call_tool(w, 'set_entry_field', {'entry_form': 'gam#1', 'field': 'gloss', 'value': 'X'})
+    assert out.startswith('Error') and 'is not a name any more: this plan moves an entry' in out, out
+    assert w.ops == held
+    # A number nothing had before the plan names the one entry it names now.
+    w = lex_ws(KWATHA)
+    plan(w, 'make_sense_of', entry_id='v-nyumba', under_form='phika')
+    plan(w, 'set_entry_field', entry_form='nyumba#1.1', field='gloss', value='house')
+    assert w.ops[-1]['item_id'] == 'v-nyumba'
+
+
+def test_a_merge_across_lexicons_is_refused():
+    w = lex_ws([item('a', 'ali')], more=[('v-2', 'Names', [item('b', 'ko')])])
+    out = call_tool(w, 'merge_entries', {'keep_form': 'ali', 'remove_form': 'ko'})
+    assert out.startswith('Error') and 'these are in different ones' in out and w.ops == [], out
+
+
+def test_a_freed_sense_keeps_its_type_and_none_is_said_to_be_merged():
+    w = lex_ws(KWATHA)
+    plan(w, 'delete_entry', entry_id='v-kwatha')
+    label = next(op['label'] for op in w.ops if op.get('item_id') == 'v-boil')
+    assert 'becomes a headword of its own; keeps the type stem' in label and 'merged' not in label, label
+
+
+def test_an_entry_a_new_one_refers_to_is_not_deleted():
+    w = lex_ws(KWATHA)
+    plan(w, 'create_entry', form='zed', fields={'variantOf': 'phika'})
+    out = call_tool(w, 'delete_entry', {'entry_form': 'phika'})
+    assert out.startswith('Error') and 'The new entry "zed" of this plan refers to' in out, out
+    plan(w, 'set_entry_field', entry_form='zed', field='variantOf', value='')
+    plan(w, 'delete_entry', entry_form='phika')
+
+
+def test_a_plan_from_a_query_is_pinned_to_what_the_query_saw():
+    w = lex_ws(KWATHA)
+    w._query_versions['d1'] = 6  # the query's reading; the turn then reads version 7
+    plan(w, 'set_field', document='Text 1', refs=['s1.w1'], field='Gloss', value='X')
+    assert [(d['id'], d['version'], 'sentences' in d) for d in w.touched_documents()] == [('d1', 6, False)]
+
+
+def test_values_that_differ_in_a_vowel_sign_a_tone_or_a_symbol_are_not_one_value():
+    from plaid_agent.igt.reads import _norm_value
+    for values in (['का', 'की', 'कि'], ['ɔ́', 'ɔ̀'], ['?', '.', '+', '-']):
+        assert len({_norm_value(v) for v in values}) == len(values), values
+    assert _norm_value('N.PL') == _norm_value('n pl')

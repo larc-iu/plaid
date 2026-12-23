@@ -1798,7 +1798,8 @@ def _repair_says(before: dict, after: dict, view) -> str:
     if gained > 0:
         bits.append(f'takes {gained} example{"s" if gained != 1 else ""} from the merged entry')
     if after.get('morphType') and after.get('morphType') != before.get('morphType'):
-        bits.append(f'takes the type {after["morphType"]} from the merged entry')
+        bits.append(f'keeps the type {after["morphType"]}' if before.get('parent') and not after.get('parent')
+                    else f'takes the type {after["morphType"]} from the merged entry')
     return '; '.join(bits) or 'reference updated'
 
 
@@ -1824,6 +1825,9 @@ def t_merge_entries(ws: Workspace, keep_form: Optional[str] = None, remove_form:
     remove = _existing(ws, remove_form, lexicon, remove_id, remove_gloss, 'be merged away')
     if keep['id'] == remove['id']:
         raise ToolError('keep and remove are the same entry', kind='invalid-argument')
+    if (ws.vocab_of_item(keep['id']) or {}).get('id') != (ws.vocab_of_item(remove['id']) or {}).get('id'):
+        raise ToolError('An entry is merged into an entry of the same lexicon; these are in different ones.',
+                        kind='invalid-argument')
     # Merges do not chain: this one's links are the ones the entry holds now,
     # so folding the survivor of an earlier merge into a third entry would
     # leave the links that earlier merge moved on an entry being deleted.
@@ -1867,6 +1871,14 @@ def t_delete_entry(ws: Workspace, entry_form: Optional[str] = None, lexicon: Opt
     stay, just unlinked)."""
     it = _existing(ws, entry_form, lexicon, entry_id, entry_gloss, 'be deleted')
     _refuse_removing_survivor(ws, it, 'be deleted')
+    # The repairs below are of the entries stored. One this plan creates
+    # would be made naming an entry that is gone.
+    fields = item_ref_fields((ws.vocab_of_item(it['id']) or {}).get('fields'))
+    naming = next((e for e in ws.new_entries.values() if any(it['id'] in ref_ids(e, f) for f in fields)), None)
+    if naming is not None:
+        raise ToolError(f'The new entry {qv(naming["form"])} of this plan refers to {ws.entry_name(it)}, so it cannot '
+                        'be deleted.', kind='conflict',
+                        advice='Set that field of the new entry to an empty value first (set_entry_field).')
     links = _links_to(ws, it['id'])
     hidden = _not_shown(ws, it['id'])
     view = ws.view_of_item(it['id'])
