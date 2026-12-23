@@ -203,3 +203,57 @@ test('the split points of a long word stay inside the page', async ({ page }) =>
     await expect.poll(() => stored(id, 'word')).toEqual([letter.repeat(59), letter]);
   }
 });
+
+// igt-baseline-text-r1#1: the merged word keeps one vocabulary link, and the
+// other went with no question.
+test('merging two linked words asks first, and Cancel changes nothing', async ({ page }) => {
+  const id = await seed('uno dos tres', ['uno', 'dos']);
+  const vocab = (await client.projects.get(projectId)).vocabs.find((v) => v.name === 'IGT Lexicon');
+  const wordTokens = async () =>
+    (await client.documents.get(id, true)).textLayers
+      .find((l) => l.id === layers.text)
+      .tokenLayers.find((l) => l.id === layers.word);
+  const items = [];
+  try {
+    for (const word of (await wordTokens()).tokens) {
+      const item = await client.vocabItems.create(vocab.id, `merge-${Date.now()}`);
+      items.push(item.id);
+      await client.vocabLinks.create(item.id, [word.id]);
+    }
+    const before = (await client.documents.get(id)).version;
+    await open(page, id, 'tokenize');
+    const merge = async () => {
+      await page.locator('.token', { hasText: 'uno' }).hover();
+      await page.mouse.down();
+      await page.locator('.token', { hasText: 'dos' }).hover();
+      await page.mouse.up();
+    };
+    const asked = page.getByRole('alertdialog');
+    await merge();
+    await expect(asked).toContainText('1');
+    await asked.getByRole('button', { name: 'Cancel' }).click();
+    await expect(asked).toBeHidden();
+    await page.waitForLoadState('networkidle');
+    expect((await client.documents.get(id)).version).toBe(before);
+    expect(await stored(id, 'word')).toEqual(['uno', 'dos']);
+
+    await merge();
+    await asked.getByRole('button', { name: /merge/i }).click();
+    await expect.poll(() => stored(id, 'word')).toEqual(['uno dos']);
+  } finally {
+    for (const item of items) await client.vocabItems.delete(item).catch(() => {});
+  }
+});
+
+// On Linux and Windows this is a right-click with Ctrl held. On a Mac it is
+// Ctrl+click.
+test('a right-click with Ctrl held splits the sentence and deletes no word', async ({ page }) => {
+  const id = await seed('uno dos', ['uno', 'dos']);
+  await open(page, id, 'tokenize');
+  await page.locator('.token', { hasText: 'dos' }).click({
+    button: 'right',
+    modifiers: ['Control'],
+  });
+  await expect.poll(() => stored(id, 'sentence')).toEqual(['uno ', 'dos']);
+  expect(await stored(id, 'word')).toEqual(['uno', 'dos']);
+});
