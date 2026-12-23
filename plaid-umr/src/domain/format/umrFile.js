@@ -475,10 +475,12 @@ function parseSentence(chunk, index, warn, error) {
     snt = index;
   }
   // Without a Words line, the tokens are those after the sentence id, as the
-  // official validator reads them.
+  // official validator reads them. The space between them, lined up in
+  // columns in some files, is then no text of the sentence's own.
   let words = ilg.find((line) => line.key === 'words')?.items ?? [];
   if (!words.length && idLineText) {
     words = idLineText.split(/\s+/);
+    if (sentenceLine === null) sentenceText = words.join(' ');
     warn('words-from-sent-id', t('No Words line. The words after the sentence id are used.'));
   } else if (!words.length) warn('missing-words', t('No Words line in the token block.'));
 

@@ -634,3 +634,16 @@ test('words on the sentence id line are read where there is no Words line', () =
     ],
   );
 });
+
+// Tokens lined up in columns there were kept as the sentence's own text, and
+// the export wrote a Sentence line that said the Words over again.
+test('the spacing of the words on the sentence id line is not the text of the sentence', () => {
+  const text = file({ graph: '(s1l / leave-02)', alignment: 's1l: 2-2' })
+    .replace('# :: snt1', '# :: snt1 He   left\t .')
+    .replace(/Index:.*\nWords:.*\n/, '');
+  const plan = planImport(parseUmrFile(text).sentences, []);
+  assert.equal(plan.sentences[0].meta.text, undefined);
+  const doc = new UmrDocument({ raw: rawFromPlan(plan) });
+  assert.equal(doc.sentence(1).text, 'He left .');
+  assert.doesNotMatch(doc.toUmr(), /Sentence:/);
+});
