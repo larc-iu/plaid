@@ -1083,7 +1083,9 @@ def replaces_people(op: Dict[str, Any], doc, project: IgtProject) -> int:
     another value or cleared, one; an analysis replaced or discarded on a
     word holding any piece people wrote (``word_state`` protected), each
     morpheme, value and link of people's in its morphemes; a link people
-    made replaced or taken away, one."""
+    made replaced or taken away, one; the form or the type of a morpheme
+    people made set to another, one (a form that only follows its word's
+    respelling is that text change's, :func:`text_counts`)."""
     from .jobapply import _found, token_of
     kind = op.get('kind')
     if kind in ('link', 'link_phrase', 'unlink'):
@@ -1111,6 +1113,11 @@ def replaces_people(op: Dict[str, Any], doc, project: IgtProject) -> int:
                    and (op.get('value') or '') != sp.value)
     if kind in ('set_analysis', 'discard_analysis'):
         return peoples_in_morphemes(w) if w is not None and word_state(w) == 'protected' else 0
+    if kind in ('set_morpheme_form', 'set_morph_type') and not op.get('respelled'):
+        if m is None or m.virtual:
+            return 0
+        held, to = (m.form, op.get('form')) if kind == 'set_morpheme_form' else (m.morph_type, op.get('morph_type'))
+        return int(peoples(m.metadata, held) and to != held)
     return 0
 
 

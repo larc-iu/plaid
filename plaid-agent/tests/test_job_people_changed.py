@@ -27,8 +27,11 @@ SPEC = [{'words': [('gam', [('gam', 'fish')], 'human'), ('ka', [('ka', 'go')], '
         {'words': ['sa'], 'translation': ('See.', 'human')}]
 
 
-def _write():
-    client = JobClient({'d1': document('d1', 'Story', SPEC)})
+def _write(morph_type=None):
+    raw = document('d1', 'Story', SPEC)
+    if morph_type:
+        raw['text_layers'][0]['token_layers'][2]['tokens'][0]['metadata']['morphType'] = morph_type
+    client = JobClient({'d1': raw})
     project = load_project(client, 'p1')
     doc = parse_document(client.documents.get('d1', include_body=True), project)
     return igt_job.Write('d1', '', Stretch(doc, project, doc.sentences, J), [], [], Counter(), doc)
@@ -61,6 +64,24 @@ def test_an_analysis_replaced_on_peoples_word_counts_and_on_a_blank_word_does_no
     # them (REV-RPF2-1).
     assert _counted([seg]) == (2, 0)
     assert _counted([blank]) == (0, 0)
+
+
+def test_a_morphemes_form_or_type_people_wrote_changed_counts():
+    def form(word, value, **more):
+        return {'kind': 'set_morpheme_form', 'morpheme_id': f'd1-s1w{word}m1', 'form': value, **more}
+
+    def kind(word, value):
+        return {'kind': 'set_morph_type', 'morpheme_id': f'd1-s1w{word}m1', 'morph_type': value}
+    assert _counted([form(1, 'gaam')]) == (1, 0)
+    # The same form, a machine's morpheme, and a form that follows its
+    # word's respelling (counted as a change of the text).
+    assert _counted([form(1, 'gam')]) == _counted([form(2, 'kaa')]) == (0, 0)
+    assert _counted([form(1, 'gaam', respelled=True)]) == (0, 0)
+    write = _write(morph_type='root')
+    assert write.of_people_and_text([kind(1, 'suffix')])['peoples_values_changed'] == 1
+    assert write.of_people_and_text([kind(1, 'root')])['peoples_values_changed'] == 0
+    # A type where there was none replaces nothing.
+    assert _counted([kind(1, 'suffix')]) == (0, 0)
 
 
 def test_a_translation_people_wrote_replaced_counts():
