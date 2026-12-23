@@ -140,10 +140,12 @@ const unquoted = (text) => {
  * Pick the delimiter. A file named .tsv or .tab is tab-separated. Otherwise it
  * is read from the text outside quoted cells: a tab anywhere wins, because
  * spreadsheets paste as TSV and a TSV cell may well contain a comma, except in
- * a file named .csv, which is never tab-separated. Then whichever of
- * semicolon (the separator Excel uses in comma-decimal locales, under a .csv
- * name too) and comma the first line holds, when it holds only one of them,
- * and otherwise the one the text holds more of. Text with no separator at all parses as a single Form column.
+ * a file named .csv, which is never tab-separated. Then semicolon (the
+ * separator Excel uses in comma-decimal locales, under a .csv name too) or
+ * comma, whichever is on more of the lines, and the one there are more of when
+ * they are on as many. Every row of a table holds its separator, while a gloss
+ * like "eat; consume; devour" or a title line holds the other mark on some
+ * lines only. Text with no separator at all parses as a single Form column.
  *
  * @param {string} text
  * @param {string} [name] - the file's name, when the text came from a file
@@ -153,13 +155,11 @@ export const detectDelimiter = (text, name = '') => {
   if (suffix === 'tsv' || suffix === 'tab') return '\t';
   const sample = unquoted(String(text ?? '').slice(0, 64 * 1024));
   if (suffix !== 'csv' && sample.includes('\t')) return '\t';
-  // The first line is the likeliest header, and names no lists of meanings: a
-  // gloss like "eat; consume; devour" outnumbers the commas between columns.
-  const first = sample.split(/\r\n?|\n/).find((line) => line.trim() !== '') ?? '';
-  if (first.includes(';') !== first.includes(',')) return first.includes(';') ? ';' : ',';
+  const lines = sample.split(/\r\n?|\n/);
+  const on = (mark) => lines.filter((line) => line.includes(mark)).length;
   const semis = (sample.match(/;/g) || []).length;
   const commas = (sample.match(/,/g) || []).length;
-  if (semis > commas) return ';';
+  if ((on(';') - on(',') || semis - commas) > 0) return ';';
   if (commas > 0 || suffix === 'csv') return ',';
   return '\t';
 };
@@ -300,13 +300,13 @@ export const rankHeader = (cell, fieldNames, humanize = (n) => n) => {
       return { target: field, rank: ALIAS };
   }
   // Looser readings, only where they name ONE field. A name with a language in
-  // brackets, as our own export heads a field that has one ("POS (eng)"). A plural ("sources" for
-  // Source), or a header whose words include a field's name as whole words
-  // ("English gloss" and "en_gloss" for Gloss, but not "Glossary"). The
-  // aliases take part in the plural only: "english" for Gloss is fine as a
-  // whole header, but "Example sentence in English" is not a gloss. A name
-  // shorter than five Latin letters is never looked for inside a header, since
-  // "pos" and "type" turn up in too much (`longEnough`).
+  // brackets, as our own export heads a field that has one ("POS (eng)"). A
+  // plural ("sources" for Source), or a header whose words include a field's
+  // name as whole words ("English gloss" and "en_gloss" for Gloss, but not
+  // "Glossary"). The aliases take part in the plural only: "english" for Gloss
+  // is fine as a whole header, but "Example sentence in English" is not a
+  // gloss. A name shorter than five Latin letters is never looked for inside a
+  // header, since "pos" and "type" turn up in too much (`longEnough`).
   const unique = (test) => {
     const hits = fieldNames.filter(test);
     return hits.length === 1 ? hits[0] : null;

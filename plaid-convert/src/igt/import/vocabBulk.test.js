@@ -90,7 +90,7 @@ describe('detectDelimiter', () => {
   });
 
   // tabular-r5#2: the marks inside the glosses outnumbered the real separator.
-  it('takes the separator the first line holds when it holds only one', () => {
+  it('takes the separator that is on more of the lines', () => {
     const list = 'form,gloss\nkai,eat; consume; devour\nmoe,sleep; lie down; rest\n';
     expect(detectDelimiter(list, 'words.csv')).toBe(',');
     expect(parseTable(list).rows.map((r) => r.cells)).toEqual([
@@ -100,9 +100,16 @@ describe('detectDelimiter', () => {
     ]);
     expect(detectDelimiter('\nform;gloss\nkai;manger, consommer, avaler\n')).toBe(';');
     expect(detectDelimiter('"form","gloss"\n"kai","eat"; x; y\n')).toBe(',');
-    // A first line with both, or neither, leaves it to the whole text.
     expect(detectDelimiter('kai,eat; consume\nmoe,sleep\nka,I\n')).toBe(',');
     expect(detectDelimiter('Words\nform;gloss\nkai;eat\n')).toBe(';');
+    // A title line, and a header that holds both.
+    expect(detectDelimiter('Lexique kukama, 2024\nforme;glose\nkai;manger\n')).toBe(';');
+    expect(detectDelimiter('Words; a list\nform,gloss\nkai,eat; dine; sup\nmoe,sleep\n')).toBe(',');
+    expect(detectDelimiter('form;notes, sources\nkai;a, b, c, d\nmoe;e\n')).toBe(';');
+    // Quoted cells count for nothing, line breaks in them included.
+    expect(detectDelimiter('form,gloss\nkai,"eat;\nconsume;\ndevour;"\n')).toBe(',');
+    // On as many lines, the one there are more of.
+    expect(detectDelimiter('kai;eat, devour, dine\n')).toBe(',');
   });
 });
 
