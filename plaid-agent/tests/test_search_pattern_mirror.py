@@ -39,7 +39,8 @@ PATTERNS = list(dict.fromkeys(c['pattern'] for p in PROJECTS for c in p['cases']
 LIMITS = {'queryBranches': 24, 'queryClauseDepth': 7}
 
 RULES = [None, {'type': 'unicodePunctuation'}, {'type': 'unicodePunctuation', 'whitelist': ['ʼ', "'", 'ab', '𐐨']},
-         {'type': 'blacklist', 'blacklist': ['.', '***', 'uh-huh']}, {'type': 'blacklist', 'blacklist': []}]
+         {'type': 'blacklist', 'blacklist': ['.', '***', 'uh-huh']}, {'type': 'blacklist', 'blacklist': []},
+         {'type': 'blacklist', 'blacklist': ['ọ̀rẹ́', 'á', 'ɛ́', 'uh']}]
 NAMES = ['Gloss', 'Gloss (en)', 'form', 'Entry', 'a`b\\c', 'глосса', 'x1', '1x', '_a', 'é']
 #: Read with no limits from a server, each of a length on either side of a cap
 #: the compiler keeps itself: ways to combine, tables in a join, conditions one
