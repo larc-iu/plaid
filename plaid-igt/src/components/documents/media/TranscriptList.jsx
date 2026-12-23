@@ -115,7 +115,10 @@ const OVERSCAN = 480;
 const FIRST_VIEW = 1000;
 // The row of the segment or proposal selected (on the timeline, or by moving
 // into the row): a ring, apart from the playback mark, which is its colour.
-const ROW_SELECTED = 'ring-2 ring-ring/70';
+// Drawn inside the row, its border the ring's outer line: the rows' box
+// scrolls, so it cut off a ring drawn outside the row, at the left and at the
+// first row's top.
+const ROW_SELECTED = 'border-ring/70 ring-1 ring-inset ring-ring/70';
 const timeBeginOf = (tok) => tok.metadata?.timeBegin ?? 0;
 const timeEndOf = (tok) => tok.metadata?.timeEnd ?? timeBeginOf(tok);
 const byTime = (a, b) => timeBeginOf(a) - timeBeginOf(b);
