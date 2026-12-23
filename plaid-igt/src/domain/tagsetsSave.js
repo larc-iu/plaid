@@ -206,7 +206,7 @@ export const tagsetsWithValues = (live, tagsetName, parts) => {
   const tagset = tagsets[tagsetName];
   if (!tagset) throw new Error(t('Tagset "{name}" no longer exists', { name: tagsetName }));
   const have = new Set(tagset.values.map((v) => v.value));
-  const fresh = parts.filter((v) => v && !have.has(v)).map((value) => ({ value }));
+  const fresh = [...new Set(parts)].filter((v) => v && !have.has(v)).map((value) => ({ value }));
   const next = { ...tagsets, [tagsetName]: { ...tagset, values: [...tagset.values, ...fresh] } };
   return { fresh, next };
 };

@@ -106,11 +106,25 @@ export const FieldsSettings = ({
   // server (span layers have a display order), so this is a shift of the
   // layer, and the table re-syncs from the refreshed project. The arrows
   // used to reorder only the table and nothing else; a reload undid them.
+  // A shift swaps the layer with the next one stored, listed here or not (the
+  // sentence links' layer is not), so it goes past those before it takes the
+  // listed neighbor's place.
   const handleMoveField = (field, direction) => inTurn(() => moveNow(field, direction));
   const moveNow = async (field, direction) => {
-    const layer = (layersOf(project)?.managed || []).find((l) => layerKey(l) === fieldKey(field));
-    if (!layer) return;
-    await client.spanLayers.shift(layer.id, direction);
+    const layers = layersOf(await client.projects.get(projectId));
+    const layer = (layers?.managed || []).find((l) => layerKey(l) === fieldKey(field));
+    const siblings = [layers?.primary, layers?.sentence, layers?.morpheme]
+      .map((l) => l?.spanLayers || [])
+      .find((l) => l.includes(layer));
+    const step = direction === 'up' ? -1 : 1;
+    const from = siblings ? siblings.indexOf(layer) : -1;
+    let to = from + step;
+    while (siblings?.[to] && !layers.managed.includes(siblings[to])) to += step;
+    if (siblings?.[to]) {
+      await client.batched((b) => {
+        for (let i = from; i !== to; i += step) b.spanLayers.shift(layer.id, direction);
+      });
+    }
     await Promise.resolve(onProjectUpdate?.()).catch((err) =>
       console.error('Failed to reload the project:', err),
     );

@@ -18,11 +18,13 @@ import { isEnter } from '@ui/lib/chords.js';
 import { useUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 
 // A row the user may not change: a vocabulary of this project (`own`, linked
-// for good), or an unlinked vocabulary whose row says so (`canLink: false`,
+// for good), one the project setup is for links already (`linked`, set by the
+// wizard, which only links), or an unlinked vocabulary whose row says so (`canLink: false`,
 // set by the screen that loaded it, with `lockNote` when the reason is not
 // access to its project). A borrowed linked row is always free to unlink, and
 // once unlinked it locks again.
-const isLocked = (vocab) => !!vocab.own || (!vocab.enabled && vocab.canLink === false);
+const isLocked = (vocab) =>
+  !!vocab.own || !!vocab.linked || (!vocab.enabled && vocab.canLink === false);
 
 // Where a server row comes from, under its name: this project, or the project
 // it belongs to (`from`, null when the user cannot read that project). A row
@@ -167,7 +169,7 @@ export const VocabularyManager = ({
 
   const handleVocabToggle = (vocabId, enabled) => {
     const row = vocabularies.find((v) => v.id === vocabId);
-    if (row?.own || (enabled && row && isLocked(row))) return;
+    if (row?.own || row?.linked || (enabled && row && isLocked(row))) return;
     // In settings an unlink asks first.
     if (isSettings && !enabled) {
       const vocab = vocabularies.find((v) => v.id === vocabId);
@@ -214,7 +216,12 @@ export const VocabularyManager = ({
       return;
     }
 
-    if (vocabularies.some((vocab) => sameNameIgnoringCase(vocab.name, trimmedName))) {
+    // Only against the vocabularies the project will have: another project's
+    // may be called the same.
+    const taken = vocabularies.some(
+      (vocab) => vocab.enabled && sameNameIgnoringCase(vocab.name, trimmedName),
+    );
+    if (taken) {
       notifyError(t('A vocabulary with this name already exists'), t('Duplicate vocabulary'));
       return;
     }
@@ -245,40 +252,6 @@ export const VocabularyManager = ({
     if (isEnter(event)) {
       handleAddCustomVocab();
     }
-  };
-
-  const wouldBeDuplicate = () => {
-    const trimmedName = newVocabName.trim();
-    if (!trimmedName) return false;
-    return vocabularies.some((vocab) => sameNameIgnoringCase(vocab.name, trimmedName));
-  };
-
-  // What the arrows order is the LINKED vocabularies among themselves, since
-  // those are the only rows that carry them, so a move swaps a row with the
-  // next linked row wherever that sits rather than with whatever happens to be
-  // next in the whole list. That also makes the arrows independent of the
-  // search and the page: they used to step through the full array, which on
-  // page 2 of a searched list would have moved a row past neighbours nobody
-  // could see.
-  const linkedNeighbour = (vocabId, direction) => {
-    const at = vocabularies.findIndex((v) => v.id === vocabId);
-    if (at === -1) return -1;
-    const step = direction === 'up' ? -1 : 1;
-    for (let i = at + step; i >= 0 && i < vocabularies.length; i += step) {
-      if (vocabularies[i].enabled) return i;
-    }
-    return -1;
-  };
-
-  const handleMoveVocab = async (vocabId, direction) => {
-    const currentIndex = vocabularies.findIndex((vocab) => vocab.id === vocabId);
-    const newIndex = linkedNeighbour(vocabId, direction);
-    if (currentIndex === -1 || newIndex === -1) return;
-
-    const newVocabs = [...vocabularies];
-    [newVocabs[currentIndex], newVocabs[newIndex]] = [newVocabs[newIndex], newVocabs[currentIndex]];
-
-    saveChanges(newVocabs);
   };
 
   // The table's rows, ABOVE the early returns below: `usePagedList` is a hook,
@@ -381,37 +354,31 @@ export const VocabularyManager = ({
                         )}
                         {isLocked(record) && !record.own && (
                           <span className="block text-xs not-italic text-muted-foreground">
-                            {record.lockNote ?? t('Needs access to the project it belongs to.')}
+                            {record.linked
+                              ? t('This project links to it.')
+                              : (record.lockNote ??
+                                t('Needs access to the project it belongs to.'))}
                           </span>
                         )}
                       </span>
-                      {/* Setup orders the linked vocabularies and removes the
-                          ones it made. Settings unlinks. */}
-                      {isSettings ? (
-                        record.enabled &&
-                        !record.own && (
-                          <RowControls
-                            name={record.name}
-                            onRemove={() => handleVocabToggle(record.id, false)}
-                            removeLabel={t('Unlink')}
-                            removeAria={t('Unlink {name}', { name: record.name })}
-                            removeIcon={Unlink}
-                          />
-                        )
-                      ) : (
-                        <RowControls
-                          name={record.name}
-                          {...(record.enabled && {
-                            onUp: () => handleMoveVocab(record.id, 'up'),
-                            onDown: () => handleMoveVocab(record.id, 'down'),
-                            canUp: linkedNeighbour(record.id, 'up') !== -1,
-                            canDown: linkedNeighbour(record.id, 'down') !== -1,
-                          })}
-                          {...(record.isCustom && {
-                            onRemove: () => handleDeleteCustomVocab(record.id),
-                          })}
-                        />
-                      )}
+                      {/* Setup removes the ones it made. Settings unlinks. */}
+                      {isSettings
+                        ? record.enabled &&
+                          !record.own && (
+                            <RowControls
+                              name={record.name}
+                              onRemove={() => handleVocabToggle(record.id, false)}
+                              removeLabel={t('Unlink')}
+                              removeAria={t('Unlink {name}', { name: record.name })}
+                              removeIcon={Unlink}
+                            />
+                          )
+                        : record.isCustom && (
+                            <RowControls
+                              name={record.name}
+                              onRemove={() => handleDeleteCustomVocab(record.id)}
+                            />
+                          )}
                     </div>
                   </td>
                 </tr>
@@ -432,10 +399,7 @@ export const VocabularyManager = ({
                 onKeyDown={handleKeyPress}
                 className="flex-1"
               />
-              <Button
-                onClick={handleAddCustomVocab}
-                disabled={!newVocabName.trim() || wouldBeDuplicate()}
-              >
+              <Button onClick={handleAddCustomVocab} disabled={!newVocabName.trim()}>
                 <Plus className="h-4 w-4" /> {t('Add vocabulary')}
               </Button>
             </div>

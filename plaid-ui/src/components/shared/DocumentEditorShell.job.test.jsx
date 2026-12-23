@@ -273,3 +273,29 @@ describe('the app’s header actions', () => {
     await view.unmount();
   });
 });
+
+describe('reading the document again', () => {
+  it('answers whether it was read', async () => {
+    let reload;
+    let fails = false;
+    const load = app().loadDocument;
+    const config = app({
+      loadDocument: async (args) => ({
+        ...(await load(args)),
+        refreshProject: async () => {},
+        reload: async () => {
+          if (fails) throw new Error('HTTP 502');
+        },
+      }),
+      renderTab: (_tab, context) => {
+        reload = context.reload;
+        return null;
+      },
+    });
+    await mount('d1', config);
+    expect(await reload()).toBe(true);
+    fails = true;
+    expect(await reload()).toBe(false);
+    await view.unmount();
+  });
+});

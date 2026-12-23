@@ -20,6 +20,7 @@ const review = async (orthographies) => {
         setupData={{ basicInfo: { projectName: 'P' }, orthographies: { orthographies } }}
         isNewProject={true}
         client={{}}
+        made={{ projectId: null, mints: {} }}
       />
     </MemoryRouter>,
   );

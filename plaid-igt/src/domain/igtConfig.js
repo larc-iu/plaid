@@ -153,11 +153,13 @@ export const markImportFinished = async (client, projectId) => {
     }
     for (const vocabId of record?.vocabsMade ?? []) {
       // A vocabulary gone since has no mark to take off, as Delete reads it.
+      // Core answers anyone but an admin 403 `unresolved` for one.
       let vocab;
       try {
         vocab = await client.vocabLayers.get(vocabId);
       } catch (err) {
-        if (readStatus(err) === 404) continue;
+        const unresolved = readStatus(err) === 403 && err?.responseData?.unresolved === true;
+        if (readStatus(err) === 404 || unresolved) continue;
         throw err;
       }
       if (vocabImporting(vocab?.config)) {
