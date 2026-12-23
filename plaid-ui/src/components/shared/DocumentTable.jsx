@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { DataTable } from './data-table';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip';
@@ -37,6 +37,9 @@ import { t } from '../../lib/i18n.js';
  * `actions`, optional, are drawn at the end of the row that holds the search
  * box and the count.
  *
+ * Both columns are read again when `documents` is (a new array), and the cells
+ * keep what they show meanwhile, so a caller passes the same array until then.
+ *
  * `nameMark(document)`, optional, is the app's: a small mark drawn after a
  * document's name, or nothing.
  */
@@ -64,6 +67,10 @@ export const DocumentTable = ({
   const [myLastEdits, setMyLastEdits] = useState({});
   const [mineLoading, setMineLoading] = useState(true);
 
+  // What the shown counts and edits were read for. The same again is a reread.
+  const wordsFor = useRef(null);
+  const mineFor = useRef(null);
+
   // By value: the app may build the spec anew each render.
   const wordValueKey = JSON.stringify(wordValue ?? null);
 
@@ -74,7 +81,9 @@ export const DocumentTable = ({
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      setWordsLoading(true);
+      const key = `${projectId} ${wordLayerId} ${seedLayerId} ${wordValueKey}`;
+      if (wordsFor.current !== key) setWordsLoading(true);
+      wordsFor.current = key;
       if (!wordLayerId || !client) {
         if (!cancelled) {
           setHasWordLayer(false);
@@ -111,7 +120,7 @@ export const DocumentTable = ({
     return () => {
       cancelled = true;
     };
-  }, [wordLayerId, seedLayerId, wordValueKey, client]);
+  }, [projectId, wordLayerId, seedLayerId, wordValueKey, client, documents]);
 
   // When this reader last touched each document, from the audit log in one
   // request. A failure here costs a column, not the list, so it warns and
@@ -121,7 +130,8 @@ export const DocumentTable = ({
     if (!client || !projectId) return;
     let cancelled = false;
     (async () => {
-      setMineLoading(true);
+      if (mineFor.current !== projectId) setMineLoading(true);
+      mineFor.current = projectId;
       try {
         const edits = await client.projects.myLastEdits(projectId);
         if (!cancelled) setMyLastEdits(edits || {});
@@ -141,7 +151,7 @@ export const DocumentTable = ({
     return () => {
       cancelled = true;
     };
-  }, [projectId, client]);
+  }, [projectId, client, documents]);
 
   const renderWords = (documentId) => {
     if (wordsLoading) return <PendingCell />;
