@@ -2509,6 +2509,7 @@ Each service id allows one connection per project, and a second one is refused w
 A service id on a project belongs to the account that first connected it, and another account connecting it is refused with 403.
 An administrator can release the id with `releaseService` / `release_service`, and the next account to connect it then holds it.
 Deactivating the account releases every id it holds.
+Taking its administrator status away releases the ids it holds on projects where it has no role.
 
 Both clients reconnect a service whenever its connection drops, so restarting the Plaid server does not mean restarting its services.
 A request in flight when the connection drops is held for 20 seconds.
@@ -2676,6 +2677,8 @@ $ java -jar plaid.jar --config /etc/plaid/config.toml
 # or
 $ PLAID_CONFIG=/etc/plaid/config.toml java -jar plaid.jar
 ----
+
+`--config` is the only argument, and Plaid does not start with any other.
 
 = Deployment
 

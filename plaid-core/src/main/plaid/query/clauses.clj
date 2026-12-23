@@ -504,12 +504,12 @@
 
 (defn- term-label
   "Output column label for an aggregate source / group key: a value var `?b` ->
-  \"b\"; a field path `?t.begin` -> \"t_begin\" (alnum-cleaned, so it's a safe
-  positional-free label)."
+  \"b\"; a field path `?t.begin` -> \"t_begin\", with only the letters (of any
+  script) and digits of each step."
   [t]
   (if (field-ref? t)
     (str/join "_" (cons (subs (name (field-var t)) 1)
-                        (map #(str/replace % #"[^A-Za-z0-9]+" "") (field-path t))))
+                        (map #(str/replace % #"[^\p{L}\p{M}\p{N}]+" "") (field-path t))))
     (subs (name t) 1)))
 
 (defn aggregate-labels

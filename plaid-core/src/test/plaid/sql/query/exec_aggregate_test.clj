@@ -319,3 +319,18 @@
       ;; no word has metadata x, and one morpheme has no form
       (is (= #{[nil nil 8] [nil "a" 1] [nil "b" 1] [nil "cd" 1] [nil "ab" 1] [nil "😀" 1]}
              (run either ["?w.metadata.x" "?m.metadata.form"]))))))
+
+(deftest columns-keep-the-letters-of-a-field-name-in-any-script
+  (let [{:keys [pos]} (build!)
+        q {"where" [["span" "?s" {"layer" pos}]]
+           "return" {"group" ["?s.metadata.Род" "?s.metadata.Число"]
+                     "aggregates" [["max" "?s.metadata.Длина"] ["max" "?s.metadata.Вес"]]}}
+        s (ffirst (:results (qe/run db "admin@example.com"
+                                    {"find" ["?s"] "where" [["span" "?s" {"layer" pos "value" 10}]]})))]
+    (h/update-span-metadata admin-request s {"Род" "м" "Длина" 4 "Вес" 2})
+    (is (= ["s_metadata_Род" "s_metadata_Число" "max_s_metadata_Длина" "max_s_metadata_Вес"]
+           (:columns (qe/run db "admin@example.com" q))))
+    (testing "so each aggregate can be named in :having"
+      (is (= [["м" nil 4 2]]
+             (:results (qe/run db "admin@example.com" (assoc q "having" [[">" "max_s_metadata_Длина" 3]])))))
+      (is (= [] (:results (qe/run db "admin@example.com" (assoc q "having" [[">" "max_s_metadata_Вес" 3]]))))))))

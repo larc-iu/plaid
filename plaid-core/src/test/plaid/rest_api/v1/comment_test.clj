@@ -20,6 +20,7 @@
                                     with-admin with-test-users with-clean-db
                                     admin-request user1-request user2-request
                                     api-call assert-status db rest-handler]]
+            [plaid.server.events :as events]
             [plaid.sql.common :as psc]
             [plaid.test-helpers :refer [create-test-project create-test-document
                                         create-text-layer create-text create-token-layer
@@ -524,3 +525,26 @@
       (is (= "gam" (-> (list-vocab-comments admin-request vocab) :body :entries first :comment/anchor-label)))
       (api-call admin-request {:method :delete :path (str "/api/v1/vocab-layers/" vocab)})
       (is (= 0 (comment-count-rows)) "the owner's deletion takes it"))))
+
+;; ============================================================
+;; 7. Live updates
+;; ============================================================
+
+(deftest a-comment-change-is-announced-as-the-one-who-made-it
+  ;; A client skips the events that name its own user.
+  (let [{:keys [project span]} (setup-corpus "AnnounceProj")
+        _ (add-project-writer admin-request project "user1@example.com")
+        sent (atom [])]
+    (with-redefs [events/publish-message! (fn [_ msg user-id] (swap! sent conj [(:action msg) (:author-id msg) user-id]))]
+      (let [own (-> (post-comment user1-request "span" span "mine") :body :comment/id)
+            other (-> (post-comment user1-request "span" span "mine too") :body :comment/id)
+            path #(str "/api/v1/comments/" %)]
+        (assert-status 200 (api-call user1-request {:method :patch :path (path own) :body {:body "edited"}}))
+        (assert-status 204 (api-call user1-request {:method :delete :path (path own)}))
+        (assert-status 204 (api-call admin-request {:method :delete :path (path other)}))))
+    (is (= [["created" "user1@example.com" "user1@example.com"]
+            ["created" "user1@example.com" "user1@example.com"]
+            ["updated" "user1@example.com" "user1@example.com"]
+            ["deleted" "user1@example.com" "user1@example.com"]
+            ["deleted" "admin@example.com" "admin@example.com"]]
+           @sent))))

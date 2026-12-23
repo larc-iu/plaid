@@ -184,6 +184,17 @@ test('an import refused as too large says so in the words of an import', async (
     importErrorText(err2),
     `${said} The partial document “m” was not deleted. Delete it by hand.`,
   );
+
+  // The name it is stored under, not the good document that holds the file's.
+  client.documents.create = async () => ({ id: 'doc-1', name: 'm (2)' });
+  const err3 = await ConlluDocument.importFromConllu(client, 'p1', 'm', input, info).then(
+    () => null,
+    (e) => e,
+  );
+  assert.equal(
+    importErrorText(err3),
+    `${said} The partial document “m (2)” was not deleted. Delete it by hand.`,
+  );
 });
 
 // H3-5-1: a sentence's comments are one value per name, and a second
@@ -272,4 +283,17 @@ test('an empty FEATS column or an empty entry between bars imports in silence', 
   assert.deepEqual(column.warnings, []);
   const entry = await importOf(['# text = a', '1\ta\t_\tNUM\t_\tA=1||B=2\t0\troot\t_\t_']);
   assert.deepEqual(entry.warnings, []);
+});
+
+test('values on a multi-word token row are dropped aloud', async () => {
+  const { warnings } = await importOf([
+    '# text = dont go',
+    '1-2\tdont\tdont\t_\t_\tTypo=Yes\t_\t_\t_\t_',
+    '1\tdo\tdo\tAUX\t_\t_\t3\taux\t_\t_',
+    '2\tnt\tnot\tPART\t_\t_\t3\tadvmod\t_\t_',
+    '3\tgo\tgo\tVERB\t_\t_\t0\troot\t_\t_',
+  ]);
+  assert.deepEqual(warnings, [
+    'Values in the LEMMA to DEPS columns of 1 multi-word token row dropped: Plaid UD stores them on words only.',
+  ]);
 });

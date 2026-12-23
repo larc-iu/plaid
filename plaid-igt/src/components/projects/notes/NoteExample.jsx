@@ -63,7 +63,8 @@ export const NoteExample = ({
       current = false;
     };
   }, [documents, plan, doc]);
-  const matches = row && found ? found(row.sentence) : undefined;
+  // `found` is of the search before until its effect has run.
+  const matches = search && row && found ? found(row.sentence) : undefined;
 
   return (
     <li className="flex items-start gap-3 py-2" data-example={sentence}>
