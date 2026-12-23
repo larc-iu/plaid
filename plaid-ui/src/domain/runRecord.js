@@ -59,9 +59,19 @@ export function __resetUnloadingForTests() {
 // a built-in step or between steps, whose `stepsAfter` did not run.
 // `task` is the run's task (TASKS), by which a rejoined run finds the app's
 // words for its result's counts (useResumedRun).
+// `startedAt` is when the run began, now unless given: a later step of a run
+// the browser is ordering gives the run's.
 export function writeRunRecord(
   documentId,
-  { requestId, projectId, label, task = null, step = null, stepsAfter = [] },
+  {
+    requestId,
+    projectId,
+    label,
+    task = null,
+    step = null,
+    stepsAfter = [],
+    startedAt = Date.now(),
+  },
 ) {
   if (!documentId) return;
   try {
@@ -74,7 +84,7 @@ export function writeRunRecord(
         task,
         step,
         stepsAfter,
-        startedAt: Date.now(),
+        startedAt,
       }),
     );
   } catch {
