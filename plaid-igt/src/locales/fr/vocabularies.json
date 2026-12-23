@@ -358,5 +358,6 @@
   "“{value}” is a reserved Status value and cannot be renamed or removed": "« {value} » est une valeur de statut réservée et ne peut être ni renommée ni retirée",
   "This vocabulary's fields changed since this page read them, or a change to them is not saved yet. Open the vocabulary again, then add the table.": "Les champs de ce vocabulaire ont changé depuis que cette page les a lus, ou une modification n’est pas encore enregistrée. Rouvrez le vocabulaire, puis ajoutez le tableau.",
   "This table is too large to add at once. Split it into smaller tables and add each.": "Ce tableau est trop grand pour être ajouté en une fois. Divisez-le en tableaux plus petits et ajoutez-les un par un.",
-  "Three-letter ISO 639-3 code, such as eng or tur. Labels the field in exports.": "Code ISO 639-3 à trois lettres, comme eng ou tur. Étiquette du champ dans les exports."
+  "Three-letter ISO 639-3 code, such as eng or tur. Labels the field in exports.": "Code ISO 639-3 à trois lettres, comme eng ou tur. Étiquette du champ dans les exports.",
+  "This example could not be loaded.": "Cet exemple n’a pas pu être chargé."
 }

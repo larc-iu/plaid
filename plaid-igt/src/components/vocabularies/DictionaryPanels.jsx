@@ -597,6 +597,7 @@ export const ExamplesPanel = ({ item, client, linkedTokenIds, canEdit, onRemove 
     .join(',');
   const [resolved, setResolved] = useState(null); // Map "doc/token" -> {row, projectId, docName} | null
   const [refusedDocs, setRefusedDocs] = useState(() => new Set());
+  const [failedDocs, setFailedDocs] = useState(() => new Set());
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -613,6 +614,7 @@ export const ExamplesPanel = ({ item, client, linkedTokenIds, canEdit, onRemove 
     (async () => {
       const out = new Map();
       const refused = new Set();
+      const failed = new Set();
       await Promise.all(
         [...byDoc.entries()].map(async ([docId, n]) => {
           try {
@@ -630,13 +632,18 @@ export const ExamplesPanel = ({ item, client, linkedTokenIds, canEdit, onRemove 
               }
             }
           } catch (err) {
-            // A deleted document leaves its references shown as gone.
-            if (err?.status === 403 && err.responseData?.unresolved !== true) refused.add(docId);
+            // A deleted document leaves its references shown as gone. A read
+            // that failed says nothing about them.
+            const gone =
+              err?.status === 404 || (err?.status === 403 && err.responseData?.unresolved === true);
+            if (gone) return;
+            (err?.status === 403 ? refused : failed).add(docId);
           }
         }),
       );
       if (!alive) return;
       setRefusedDocs(refused);
+      setFailedDocs(failed);
       setResolved(out);
       setLoading(false);
     })();
@@ -688,7 +695,8 @@ export const ExamplesPanel = ({ item, client, linkedTokenIds, canEdit, onRemove 
           // hit is not yet a missing example.
           const pending = loading || resolved == null;
           const refused = !pending && !hit && refusedDocs.has(ex.document);
-          const gone = !pending && !refused && (!hit || unlinked);
+          const failed = !pending && !hit && failedDocs.has(ex.document);
+          const gone = !pending && !refused && !failed && (!hit || unlinked);
           return (
             <li key={i} className="flex items-start gap-2 px-1 py-1">
               <span className="w-6 shrink-0 pt-1.5 text-right text-xs tabular-nums text-muted-foreground">
@@ -699,6 +707,10 @@ export const ExamplesPanel = ({ item, client, linkedTokenIds, canEdit, onRemove 
               ) : refused ? (
                 <div className="min-w-0 flex-1 px-3 py-1.5 text-sm text-muted-foreground">
                   {t('This example is in a document you cannot open.')}
+                </div>
+              ) : failed ? (
+                <div className="min-w-0 flex-1 px-3 py-1.5 text-sm text-muted-foreground">
+                  {t('This example could not be loaded.')}
                 </div>
               ) : gone ? (
                 <div className="min-w-0 flex-1 px-3 py-1.5 text-sm text-muted-foreground">
@@ -717,7 +729,7 @@ export const ExamplesPanel = ({ item, client, linkedTokenIds, canEdit, onRemove 
                   </p>
                 </div>
               )}
-              {canEdit && !refused && (
+              {canEdit && !refused && !failed && (
                 <button
                   type="button"
                   aria-label={t('Remove example')}
