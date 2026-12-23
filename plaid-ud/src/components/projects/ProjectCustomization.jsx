@@ -22,7 +22,6 @@ import { useUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 import { isConfigConflict, sameConfig } from '@ui/domain/configCells.js';
 import { RotateCcw, Trash2 } from 'lucide-react';
 import { TagList } from '../common/TagList.jsx';
-import { MetadataFieldList } from '../common/MetadataFieldList.jsx';
 import { VocabModeSwitch } from '../common/VocabModeSwitch.jsx';
 import { DescriptionList } from '../common/DescriptionList.jsx';
 import { MODES, cleanDescriptions } from '../../utils/udVocabMode.js';
@@ -621,7 +620,7 @@ export const ProjectCustomization = () => {
               { code },
             )}
           </p>
-          <MetadataFieldList
+          <TagList
             value={documentFields}
             onChange={setDocumentFields}
             validate={(name, taken) => metadataFieldError(name, 'document', taken)}
@@ -642,7 +641,7 @@ export const ProjectCustomization = () => {
               { code },
             )}
           </p>
-          <MetadataFieldList
+          <TagList
             value={sentenceFields}
             onChange={setSentenceFields}
             validate={(name, taken) => metadataFieldError(name, 'sentence', taken)}

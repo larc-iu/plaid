@@ -231,4 +231,41 @@ describe('UD customization', () => {
       'Dependency relations: a closed list needs dep, the label a new relation gets.',
     );
   });
+
+  // A field name is refused with its reason, which goes with the next letter.
+  // A tag typed twice is dropped without one.
+  it('says why a field name is refused, and takes no field out on Backspace', async () => {
+    const view = await mount();
+    const press = (input, key) =>
+      input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    const box = view.container.querySelector('input[aria-label="Document fields"]');
+    const list = box.parentElement;
+    const chips = () => list.querySelectorAll('button').length;
+    await view.step(() => type(box, 'genre'));
+    await view.step(() => press(box, 'Enter'));
+    expect(chips()).toBe(1);
+    expect(box.value).toBe('');
+    for (const refused of ['a.b', 'genre']) {
+      await view.step(() => type(box, refused));
+      await view.step(() => press(box, 'Enter'));
+      expect(chips()).toBe(1);
+      expect(box.value).toBe(refused);
+      expect(list.querySelector('p.text-destructive')).not.toBe(null);
+      await view.step(() => type(box, `${refused}x`));
+      expect(list.querySelector('p')).toBe(null);
+      await view.step(() => type(box, ''));
+    }
+    await view.step(() => press(box, 'Backspace'));
+    expect(chips()).toBe(1);
+
+    const upos = view.container.querySelector('input[aria-label="UPOS tags"]');
+    const tags = () => upos.parentElement.querySelectorAll('button').length;
+    await view.step(() => type(upos, 'NOUN'));
+    await view.step(() => press(upos, 'Enter'));
+    expect([tags(), upos.value]).toEqual([2, '']);
+    expect(upos.parentElement.querySelector('p')).toBe(null);
+    await view.step(() => press(upos, 'Backspace'));
+    expect(tags()).toBe(1);
+    await view.unmount();
+  });
 });
