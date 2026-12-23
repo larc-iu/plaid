@@ -36,6 +36,16 @@ def test_a_plan_kept_with_an_empty_reply_leaves_a_message_with_words(monkeypatch
     assert turn.messages[-1]['content'] and turn.messages[-1]['content'] in turn.text
 
 
+@pytest.mark.parametrize('raw', ['"x"', '5', '["np"]', '"{\\"tag\\": \\"np\\"}"'])
+def test_a_call_whose_arguments_are_no_object_is_refused_and_never_run(monkeypatch, raw):
+    _script(monkeypatch, _resp(calls=[_call(1, 'plan_a', raw)]), _resp('Done.'))
+    ws = _Ws()
+    turn = run_turn(ModelConfig(model='fake/m', stream=False), _kit(), ws, 'system',
+                    [{'role': 'user', 'content': 'hi'}])
+    assert not ws.ops
+    assert 'arguments were not a valid JSON object' in turn.messages[1]['content']
+
+
 @pytest.mark.parametrize('raw', ['null', '[]', '"x"', '5'])
 def test_arguments_that_are_no_object_go_back_as_one(monkeypatch, raw):
     sent = _script(monkeypatch, _resp(calls=[_call(1, 'read_a', raw)]), _resp('Done.'))

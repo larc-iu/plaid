@@ -2348,11 +2348,15 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             try:
                 args = json.loads(raw)
                 if not isinstance(args, dict):
-                    # Sent back as an object, as below.
+                    if args:
+                        # Refused, never run without what the model wrote.
+                        raise ValueError('an object of the tool\'s parameters is needed')
+                    # null or an empty list: a call with no arguments. Sent
+                    # back as an object, as below.
                     args = {}
                     c['function']['arguments'] = '{}'
-            except json.JSONDecodeError as e:
-                args, result, failed = {}, refused(f'arguments were not valid JSON ({e})', 'invalid-argument'), True
+            except ValueError as e:
+                args, result, failed = {}, refused(f'arguments were not a valid JSON object ({e})', 'invalid-argument'), True
                 error_kind = result.kind
                 # Sent back as they came, they are the next request's: a
                 # server that reads a call's arguments (llama-server) refuses
