@@ -124,8 +124,23 @@ const registry = (globalThis.__plaidAssistantJobs ??= {
   jobs: new Map(), // conversation id -> job in flight
   jobListeners: new Set(), // mounted components
   lastOpen: new Map(), // project id -> the conversation shown when the tab was last left
+  typed: new Map(), // user and project -> {text, files}, the message being typed there
+  returned: new Map(), // `returnedKey` -> {text, files, notice}, a message not taken
 });
-export const { serviceCache, jobs, jobListeners, lastOpen } = registry;
+export const { serviceCache, jobs, jobListeners, lastOpen, typed } = registry;
+
+// A message the service did not take waits here until its conversation is on
+// screen: the reader may have opened another one meanwhile. A first message
+// has no conversation to go back to, so it waits for the project's next new
+// one.
+const { returned } = registry;
+const newKey = (store) => `new:${store.userId}:${store.projectId}`;
+export const takeReturned = (store, conv) => {
+  const key = conv.draft ? newKey(store) : conv.id;
+  const back = returned.get(key) ?? null;
+  returned.delete(key);
+  return back;
+};
 
 export const jobFor = (id) => (id ? jobs.get(id) || null : null);
 
@@ -483,6 +498,13 @@ const finishJob = async (j, store) => {
   if (j.recorded) j.unsent = null;
   j.done = true;
   j.result = result;
+  if (j.unsent) {
+    returned.set(result.conv.draft ? newKey(store) : j.id, {
+      text: j.unsent,
+      files: j.unsentFiles || [],
+      notice: j.why ? { convId: j.id, text: j.why, gone: !!j.gone } : null,
+    });
+  }
   // A turn this page sent that ended while the page was hidden is signalled
   // (`turnSignal.js`). A rejoined one (`attachJob`) is not: it was sent before
   // this page was open, or from another tab.
@@ -494,6 +516,11 @@ const finishJob = async (j, store) => {
   j.releaseReload?.();
   jobs.delete(j.id);
   notifyJob(j);
+  // A deleted conversation that is not on screen is not shown again.
+  if (j.gone && returned.has(j.id)) {
+    returned.set(newKey(store), { ...returned.get(j.id), notice: null });
+    returned.delete(j.id);
+  }
   return result;
 };
 
