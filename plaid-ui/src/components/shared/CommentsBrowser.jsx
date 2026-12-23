@@ -135,6 +135,7 @@ const ThreadRow = ({
             store={store}
             comments={thread.comments}
             canWrite={canWrite}
+            canPost={canWrite && !thread.outdated}
             canDeleteAny={canDeleteAny}
             entityType={thread.entityType}
             entityId={thread.entityId}

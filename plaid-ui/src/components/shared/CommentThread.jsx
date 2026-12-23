@@ -174,6 +174,9 @@ export const CommentThread = ({
   comments = [],
   canWrite = false,
   canDeleteAny = false,
+  // Whether a comment can be added. The server refuses one on something that
+  // has gone, whose thread can still be read, edited and deleted from.
+  canPost = canWrite,
   entityType,
   entityId,
   anchorLabel = null,
@@ -219,10 +222,10 @@ export const CommentThread = ({
         </ul>
       ) : (
         <p className="px-3 py-2 text-sm text-muted-foreground">
-          {canWrite ? t('No comments yet.') : t('No comments.')}
+          {canPost ? t('No comments yet.') : t('No comments.')}
         </p>
       )}
-      {canWrite && (
+      {canPost && (
         <div className="border-t bg-muted/20 px-3 py-2">
           <Textarea
             rows={2}

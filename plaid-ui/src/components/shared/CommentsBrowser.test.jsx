@@ -29,7 +29,10 @@ const store = () => ({
   threads: () => [{ entityType: 'sentence', entityId: 's1', comments: [comment('c1')] }],
 });
 
-const anchors = new Map([['s1', { label: 'Sentence 1', kind: 'sentence', jumpId: 's1' }]]);
+const anchors = new Map([
+  ['d1', { label: 'Document', kind: 'document', jumpId: null }],
+  ['s1', { label: 'Sentence 1', kind: 'sentence', jumpId: 's1' }],
+]);
 
 const browse = (props) => (
   <MemoryRouter>
@@ -333,6 +336,27 @@ describe('what is typed in a thread', () => {
     await unmount();
     expect(hasUnsavedDraft()).toBe(null);
     expect(real.drafts.unsaved).toBe(0);
+  });
+});
+
+describe('a thread on something deleted', () => {
+  it('has no box to add a comment, and one already there can be edited', async () => {
+    const gone = { ...said, id: 'c3', entityId: 'gone', authorId: 'me@x.com' };
+    const { real } = realStore([said, gone]);
+    await real.load();
+    const { container, step, unmount } = await renderComponent(
+      <ConfirmProvider>{browse({ store: real, canWrite: true })}</ConfirmProvider>,
+    );
+    const open = () =>
+      step(() => container.querySelector('[aria-label="Open this thread"]').click());
+    await open();
+    expect(container.querySelector('textarea')).not.toBeNull();
+    const outdated = [...container.querySelectorAll('[aria-label="Threads"] button')].at(-1);
+    await step(() => outdated.click());
+    await open();
+    expect(container.querySelector('textarea')).toBeNull();
+    expect(container.querySelector('[aria-label="Edit this comment"]')).not.toBeNull();
+    await unmount();
   });
 });
 
