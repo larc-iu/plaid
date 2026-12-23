@@ -120,6 +120,14 @@ export const DependencyTree = forwardRef(
       setRelabeling(null);
       setEditingRelation(null);
     };
+    // Leave the label editor by a press in the tree. The press keeps the focus
+    // where it was, so the editor is left by hand first, and what was typed in
+    // it is saved as on a click anywhere else.
+    const leaveEditor = () => {
+      const focused = document.activeElement;
+      if (svgRef.current?.contains(focused)) focused.blur();
+      closeEditor();
+    };
     const [positionsInitialized, setPositionsInitialized] = useState(false);
     const svgRef = useRef(null);
     // True from the mousedown that starts a drag until something ends it, so a
@@ -197,7 +205,7 @@ export const DependencyTree = forwardRef(
       e.preventDefault();
       if (isReadOnly) return;
       if (editingRelation) {
-        closeEditor();
+        leaveEditor();
         return;
       }
 
@@ -286,7 +294,7 @@ export const DependencyTree = forwardRef(
       e.preventDefault();
       if (isReadOnly) return;
       if (editingRelation) {
-        closeEditor();
+        leaveEditor();
         return;
       }
 

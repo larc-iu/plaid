@@ -1,0 +1,133 @@
+import { createRef } from 'react';
+import { describe, it, expect, vi } from 'vitest';
+import { renderComponent, all } from '@ui/test/renderComponent.jsx';
+import { type } from '../../../test/keyboard.js';
+import { DependencyTree } from './DependencyTree.jsx';
+import { EditorSessionContext } from './editorSession.js';
+import { computeArcLayout } from '../../../utils/arcLayout.js';
+
+// What the tree's mouse gestures write, over words at places the test gives.
+// Nothing is laid out here, so the overlay's own corner is at 0,0 and a
+// pointer's clientX and clientY are the overlay's coordinates.
+
+vi.mock('../../../utils/feedback.jsx', () => ({ notifyWarning: vi.fn() }));
+
+const rel = (id, source, target, value) => ({
+  id,
+  source: `${source}-l`,
+  target: `${target}-l`,
+  value,
+  metadata: {},
+});
+
+const mount = async ({ words, relations, session = {}, onEnterLowerBand }) => {
+  const indexById = new Map(words.map((w, i) => [`${w.id}-l`, i]));
+  const handlers = {
+    onRelationCreate: vi.fn(),
+    onRelationUpdate: vi.fn(),
+    onRelationDelete: vi.fn(),
+    onEnhancedRelationCreate: vi.fn(),
+    onRelationSuppress: vi.fn(),
+  };
+  const treeRef = createRef();
+  const tokens = words.map((w) => ({ id: w.id }));
+  const tokenPositions = words.map((w, index) => ({
+    token: { id: w.id },
+    x: w.x,
+    y: 0,
+    width: w.width ?? 40,
+    height: 20,
+    form: w.id,
+    lemmaSpanId: `${w.id}-l`,
+    index,
+  }));
+  const tree = (rels) => (
+    <EditorSessionContext.Provider
+      value={{ vocab: {}, validators: {}, descriptions: {}, colors: {}, ...handlers, ...session }}
+    >
+      <DependencyTree
+        ref={treeRef}
+        tokens={tokens}
+        relations={rels}
+        enhancedRelations={[]}
+        tokenPositions={tokenPositions}
+        arcLayout={computeArcLayout(rels, indexById)}
+        onEnterLowerBand={onEnterLowerBand}
+      />
+    </EditorSessionContext.Provider>
+  );
+  const view = await renderComponent(tree(relations));
+  // The labels are drawn once the words have been measured, a moment later.
+  await view.step(() => new Promise((resolve) => setTimeout(resolve, 150)));
+  const wordY = computeArcLayout(relations, indexById).treeHeight - 30;
+  const mouse = (target, kind, x, y, init) =>
+    view.step(async () =>
+      target.dispatchEvent(
+        new MouseEvent(kind, {
+          bubbles: true,
+          cancelable: true,
+          clientX: x,
+          clientY: y,
+          buttons: 1,
+          ...init,
+        }),
+      ),
+    );
+  return {
+    ...view,
+    ...handlers,
+    treeRef,
+    wordY,
+    mouse,
+    redraw: (rels) => view.rerender(tree(rels)),
+    word: (i) => all(view.container, '.tree-token-area')[i],
+    rootBar: () => view.container.querySelector('rect[class*="tree-root-rect"]'),
+    label: (i) => all(view.container, 'text.tree-deprel-text')[i],
+    dragging: () => Boolean(view.container.querySelector('.tree-drag-arc')),
+  };
+};
+
+const WORDS = [
+  { id: 'dogs', x: 100 },
+  { id: 'chase', x: 200 },
+  { id: 'cats', x: 300 },
+];
+const RELATIONS = [
+  rel('r0', 'chase', 'chase', 'root'),
+  rel('r1', 'chase', 'dogs', 'nsubj'),
+  rel('r2', 'chase', 'cats', 'obj'),
+];
+
+describe('a label typed and left by a press in the tree', () => {
+  const typed = async (tree, value) => {
+    await tree.mouse(tree.label(1), 'click', 0, 0);
+    const input = tree.container.querySelector('.deprel-edit input');
+    input.focus();
+    if (value) await tree.step(async () => type(input, value));
+  };
+
+  it('is saved when the press is on a word', async () => {
+    const tree = await mount({ words: WORDS, relations: RELATIONS });
+    await typed(tree, 'csubj');
+    await tree.mouse(tree.word(2), 'mousedown', 300, tree.wordY);
+    expect(tree.onRelationUpdate.mock.calls).toEqual([['r1', 'csubj']]);
+    expect(tree.container.querySelector('.deprel-edit')).toBe(null);
+    expect(tree.dragging()).toBe(false);
+  });
+
+  it('is saved when the press is on the ROOT bar', async () => {
+    const tree = await mount({ words: WORDS, relations: RELATIONS });
+    await typed(tree, 'csubj');
+    await tree.mouse(tree.rootBar(), 'mousedown', 300, 30);
+    expect(tree.onRelationUpdate.mock.calls).toEqual([['r1', 'csubj']]);
+    expect(tree.container.querySelector('.deprel-edit')).toBe(null);
+  });
+
+  it('writes nothing when nothing was typed', async () => {
+    const tree = await mount({ words: WORDS, relations: RELATIONS });
+    await typed(tree, null);
+    await tree.mouse(tree.word(2), 'mousedown', 300, tree.wordY);
+    expect(tree.onRelationUpdate).not.toHaveBeenCalled();
+    expect(tree.container.querySelector('.deprel-edit')).toBe(null);
+  });
+});
