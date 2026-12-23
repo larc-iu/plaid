@@ -936,6 +936,31 @@ describe('accepting a marked text as it is', () => {
     await r.unmount();
   });
 
+  it('takes a stored text with a space at its edge as unchanged, and writes no trim of it', async () => {
+    const doc = markedDoc({
+      alignmentTokens: [
+        { id: 'a', begin: 0, end: 4, metadata: { timeBegin: 0, timeEnd: 1, ...machine } },
+        { id: 'b', begin: 4, end: 8, metadata: { timeBegin: 1, timeEnd: 2, ...machine } },
+      ],
+    });
+    const r = await renderComponent(element(doc, makeOps()));
+    expect(text(r.container, 1).value).toBe('the ');
+    await r.step(() => text(r.container, 1).focus());
+    await r.step(() => setValue(text(r.container, 1), 'the x'));
+    await r.step(() => setValue(text(r.container, 1), 'the '));
+    await r.step(async () => {
+      press(text(r.container, 1), 'Enter');
+      await settle();
+    });
+    await r.step(async () => {
+      check(r.container, 'b').click();
+      await settle();
+    });
+    expect(doc.confirmAlignment.mock.calls).toEqual([['a'], ['b']]);
+    expect(doc.editAlignment).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
   it('stays in the row when the accept is refused', async () => {
     const doc = markedDoc({ confirmAlignment: vi.fn(async () => false) });
     const r = await renderComponent(element(doc, makeOps()));

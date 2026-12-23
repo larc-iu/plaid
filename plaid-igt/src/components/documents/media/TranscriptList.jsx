@@ -122,6 +122,8 @@ const ROW_SELECTED = 'border-ring/70 ring-1 ring-inset ring-ring/70';
 // The check's place on a row that has none, so that the text box keeps its
 // width, and its lines their breaks, when a row is accepted.
 const CheckSlot = () => <span aria-hidden="true" className="h-8 w-8 shrink-0" />;
+// Whether a box holds other than the stored value, spaces at its edges aside.
+const differs = (typed, stored) => typed !== stored && typed.trim() !== stored;
 const timeBeginOf = (tok) => tok.metadata?.timeBegin ?? 0;
 const timeEndOf = (tok) => tok.metadata?.timeEnd ?? timeBeginOf(tok);
 const byTime = (a, b) => timeBeginOf(a) - timeBeginOf(b);
@@ -582,6 +584,12 @@ const SegmentRow = memo(function SegmentRow({
     setDirty(false);
   };
 
+  // Whether the row shows other than what is stored. A stored text or speaker
+  // may have a space at its edge (an import's, a Baseline edit's), which left
+  // alone is no change.
+  const changed = () =>
+    differs(draftRef.current, text) || differs(speakerRef.current, storedSpeaker);
+
   // One commit at a time per row, and never the same edit twice. A refused
   // edit put back in the row and taken up by its focus is sent on leaving,
   // typed over the text it was refused on.
@@ -600,7 +608,7 @@ const SegmentRow = memo(function SegmentRow({
         notifyError(t('A segment needs text. Delete it with the bin.'), t('Text not saved'));
         return true;
       }
-      if (nextText === text && nextSpeaker === storedSpeaker) {
+      if (!changed()) {
         setDirty(false);
         return true;
       }
@@ -677,8 +685,6 @@ const SegmentRow = memo(function SegmentRow({
     onStep(segmentId, 1, rowBegin, null, 'back');
   };
 
-  const changed = () =>
-    draftRef.current.trim() !== text || speakerRef.current.trim() !== storedSpeaker;
   // The check on a marked row: accept its text as it stands. A row typed into
   // is saved instead, which settles its mark.
   const pressAccept = () => (changed() ? commit() : onAccept(segmentId));
