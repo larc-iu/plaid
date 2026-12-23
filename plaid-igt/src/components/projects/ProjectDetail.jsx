@@ -337,7 +337,8 @@ const ProjectBody = ({ project, projectId, client, documents, reload }) => {
     );
   } else if (active === 'jobs') {
     body = jobId ? (
-      <JobPage project={project} projectId={projectId} jobId={jobId} client={client} />
+      // Each job's page is its own: what one holds of its job never meets the next.
+      <JobPage key={jobId} project={project} projectId={projectId} jobId={jobId} client={client} />
     ) : (
       <ProjectJobs
         projectId={projectId}

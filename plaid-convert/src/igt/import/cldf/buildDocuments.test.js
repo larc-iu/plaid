@@ -72,6 +72,220 @@ describe('buildCldfDocuments', () => {
     ]);
   });
 
+  it('offers a Source or Comment column bound to a term the import does not read, and keeps it on an entry or a sense', () => {
+    const table = (url, component, columns) => ({
+      url,
+      'dc:conformsTo': `${TERMS}${component}`,
+      tableSchema: { columns },
+    });
+    const ds = dataset(
+      'ID,Primary_Text,Source\r\n1,hola,Smith2000[12]\r\n',
+      [col('ID', 'id'), col('Primary_Text', 'primaryText'), col('Source', 'source')],
+      [
+        table('entries.csv', 'EntryTable', [
+          col('ID', 'id'),
+          col('Headword', 'headword'),
+          col('Comment', 'comment'),
+        ]),
+        table('senses.csv', 'SenseTable', [
+          col('ID', 'id'),
+          col('Entry_ID', 'entryReference'),
+          col('Description', 'description'),
+        ]),
+      ],
+      {
+        'entries.csv': 'ID,Headword,Comment\r\ne1,dog,seen once\r\n',
+        'senses.csv': 'ID,Entry_ID,Description\r\ns1,e1,hound\r\n',
+      },
+    );
+    expect(customColumnChoices(ds).map((c) => c.name)).toEqual(['Source']);
+    expect(deriveImportOptions(ds).customColumns.Source.enabled).toBe(false);
+    const built = buildCldfDocuments(ds, {
+      customColumns: { Source: { scope: 'Sentence', name: 'Source' } },
+    });
+    expect(built.documents[0].sentences[0].fields).toEqual({ Source: 'Smith2000[12]' });
+    expect(built.lexicon[0].metadata).toEqual({ gloss: 'hound', Comment: 'seen once' });
+  });
+
+  it('keeps every gloss and per-word value on its own word past an empty item of Analyzed_Word', () => {
+    const columns = [...BASIC_COLUMNS, col('POS', null, { separator: '\t', null: [] })];
+    const words = (gloss, pos) => {
+      const built = buildCldfDocuments(
+        dataset(
+          `ID,Primary_Text,Analyzed_Word,Gloss,POS\r\n1,a b c,a\t\tb\tc,${gloss},${pos}\r\n`,
+          columns,
+        ),
+        { glossScope: 'Word', customColumns: { POS: { scope: 'Word', name: 'POS' } } },
+      );
+      expect(built.warnings).toEqual([]);
+      return built.documents[0].words.map((w) => [w.fields.Gloss, w.fields.POS]);
+    };
+    const right = [
+      ['A', 'X'],
+      ['B', 'Y'],
+      ['C', 'Z'],
+    ];
+    expect(words('A\t(pause)\tB\tC', 'X\t\tY\tZ')).toEqual(right);
+    // The lists that leave the empty item out too.
+    expect(words('A\tB\tC', 'X\tY\tZ')).toEqual(right);
+  });
+
+  it('says so when the glosses do not line up with the analyzed words', () => {
+    const { warnings } = buildCldfDocuments(
+      dataset(
+        'ID,Primary_Text,Analyzed_Word,Gloss\r\n' +
+          '1,the man saw dogs,the\tman\tsaw\tdog-s,DEF\tsee.PST\tdog-PL\r\n' +
+          '2,the man,the\tman,DEF\tman\tdog\r\n' +
+          '3,the man,the\tman,DEF\tman\r\n' +
+          '4,the man,the\tman,\r\n',
+        BASIC_COLUMNS,
+      ),
+    );
+    expect(warnings).toEqual([
+      '"Gloss" does not line up with the analyzed words on 2 examples. Its values there are read by position and may be shifted or missing.',
+    ]);
+  });
+
+  it('joins affixes given as items of their own to their word, with their glosses and tags', () => {
+    const columns = [...BASIC_COLUMNS, col('POS', null, { separator: '\t', null: [] })];
+    const build = (row, options = {}) =>
+      buildCldfDocuments(
+        dataset(`ID,Primary_Text,Analyzed_Word,Gloss,POS\r\n${row}\r\n`, columns),
+        options,
+      );
+    const built = build(
+      '1,The babies cry loudly.,the\tbaby\t-s\tcry\tloud\t-ly,DEF\tchild\t-PL\tcry\tloud\t-ADV,D\tN\t\tV\tA\t-sfx',
+    );
+    const [doc] = built.documents;
+    const at = (w) => doc.body.slice(w.begin, w.end);
+    expect(doc.words.map((w) => [at(w), w.fields.POS])).toEqual([
+      ['The', 'D'],
+      ['babies', 'N'],
+      ['cry', 'V'],
+      ['loudly', 'A-sfx'],
+    ]);
+    expect(doc.words.map((w) => w.morphemes.map((m) => [m.form, m.fields.Gloss]))).toEqual([
+      [['the', 'DEF']],
+      [
+        ['baby', 'child'],
+        ['s', 'PL'],
+      ],
+      [['cry', 'cry']],
+      [
+        ['loud', 'loud'],
+        ['ly', 'ADV'],
+      ],
+    ]);
+    expect(built.stats.unalignedWords).toBe(0);
+    expect(built.warnings).toEqual([]);
+
+    // A prefix, a clitic, an affix with no gloss, and glosses with no joints.
+    const morphs = (d) => d.words.map((w) => w.morphemes.map((m) => [m.form, m.fields.Gloss]));
+    const [other] = build('1,gemaakt perros,ge-\tmaakt\tperro\t=s,PTCP\tmake\tdog\t,', {
+      glossScope: 'Morpheme',
+    }).documents;
+    expect(morphs(other)).toEqual([
+      [
+        ['ge', 'PTCP'],
+        ['maakt', 'make'],
+      ],
+      [
+        ['perro', 'dog'],
+        ['s', undefined],
+      ],
+    ]);
+
+    // As many items as words in the text: every item is a word.
+    const [even] = build('1,baby -s – cry,baby\t-s\tcry,child\tPL\tcry,').documents;
+    expect(even.words.map((w) => even.body.slice(w.begin, w.end))).toEqual(['baby', '-s', 'cry']);
+  });
+
+  it('puts the values of a Morpheme column on the morphemes only when there is one for each', () => {
+    const build = (plaidId) => {
+      const own = plaidId ? [col('Plaid_ID', null)] : [];
+      return buildCldfDocuments(
+        dataset(
+          `ID,Primary_Text,Analyzed_Word,Gloss,Morpheme_POS${plaidId ? ',Plaid_ID' : ''}\r\n` +
+            `1,fall dogs cats,fall\tdog-s\tcat-s,fall-down\tdog-PL\tcat-PL,v-intr\tn-count-sfx\tn-sfx${plaidId ? ',p1' : ''}\r\n`,
+          [...BASIC_COLUMNS, col('Morpheme_POS', null, { separator: '\t', null: [] }), ...own],
+        ),
+        {
+          glossScope: 'Morpheme',
+          customColumns: { Morpheme_POS: { scope: 'Morpheme', name: 'POS' } },
+        },
+      );
+    };
+    const pos = (b) => b.documents[0].words.map((w) => w.morphemes.map((m) => m.fields.POS));
+    const ours = build(true);
+    expect(pos(ours)).toEqual([['v-intr'], [undefined, undefined], ['n', 'sfx']]);
+    expect(ours.warnings).toEqual([
+      'Values in "Morpheme_POS" that do not come to one per morpheme are not imported (1 word).',
+    ]);
+    const foreign = build(false);
+    expect(pos(foreign)).toEqual([[], [undefined, undefined], ['n', 'sfx']]);
+    expect(foreign.warnings).toEqual([
+      'Values in "Morpheme_POS" that do not come to one per morpheme are not imported (2 words).',
+    ]);
+  });
+
+  it("reads a column's declared null as no value, with a CLDF term or without", () => {
+    const na = { null: ['NA', ''] };
+    const table = (url, component, columns) => ({
+      url,
+      'dc:conformsTo': `${TERMS}${component}`,
+      tableSchema: { columns },
+    });
+    const built = buildCldfDocuments(
+      dataset(
+        'ID,Primary_Text,Analyzed_Word,Gloss,POS,Mood,Contribution_ID\r\n' +
+          '1,a dog,a\tdog,NA\tdog,NA\tN,NA,t1\r\n',
+        [
+          ...BASIC_COLUMNS.filter((c) => c.name !== 'Gloss'),
+          col('Gloss', 'gloss', { separator: '\t', ...na }),
+          col('POS', null, { separator: '\t', ...na }),
+          col('Mood', null, na),
+          col('Contribution_ID', 'contributionReference'),
+        ],
+        [
+          table('contributions.csv', 'ContributionTable', [
+            col('ID', 'id'),
+            col('Genre', null, na),
+          ]),
+          table('entries.csv', 'EntryTable', [
+            col('ID', 'id'),
+            col('Headword', 'headword'),
+            col('Etym', null, na),
+          ]),
+          table('senses.csv', 'SenseTable', [
+            col('ID', 'id'),
+            col('Entry_ID', 'entryReference'),
+            col('Description', 'description'),
+            col('Definition', null, na),
+            col('Sense_Status', null, na),
+          ]),
+        ],
+        {
+          'contributions.csv': 'ID,Genre\r\nt1,NA\r\n',
+          'entries.csv': 'ID,Headword,Etym\r\ne1,dog,NA\r\n',
+          'senses.csv': 'ID,Entry_ID,Description,Definition,Sense_Status\r\ns1,e1,hound,NA,NA\r\n',
+        },
+      ),
+      {
+        glossScope: 'Word',
+        customColumns: {
+          POS: { scope: 'Word', name: 'POS' },
+          Mood: { scope: 'Sentence', name: 'Mood' },
+        },
+      },
+    );
+    const [doc] = built.documents;
+    expect(doc.words.map((w) => w.fields)).toEqual([{}, { POS: 'N', Gloss: 'dog' }]);
+    expect(doc.sentences[0].fields).toEqual({});
+    expect(doc.metadata).toEqual({});
+    expect(built.lexicon[0].metadata).toEqual({ gloss: 'hound' });
+    expect(built.lexicon[0].senses[0].metadata).toEqual({});
+  });
+
   it('builds words with morphemes split on the joints', () => {
     const { documents } = buildCldfDocuments(dataset(csv, BASIC_COLUMNS));
     const [perros, corren] = documents[0].words;
@@ -260,6 +474,113 @@ describe('buildCldfDocuments — grouping and ordering', () => {
     expect(documents[1].metadata).toEqual({ Description: 'A story' });
   });
 
+  it('keeps the lines of each contribution together in one text for everything', () => {
+    const ds = dataset(
+      'ID,Primary_Text,Analyzed_Word,Gloss,Contribution_ID,Position\r\n' +
+        'b2,B two,,,B,2\r\na1,A one,,,A,1\r\nb1,B one,,,B,1\r\na2,A two,,,A,2\r\n',
+      columns,
+      [contribTable],
+      { 'contributions.csv': 'ID,Name,Description\r\nA,Alpha,\r\nB,Beta,\r\n' },
+    );
+    const { documents } = buildCldfDocuments(ds, { groupBy: SINGLE_TEXT });
+    expect(documents.map((d) => d.body)).toEqual(['B one\nB two\nA one\nA two']);
+  });
+
+  it('names a document after a contribution only when the texts are the contributions', () => {
+    const ds = dataset(
+      'ID,Primary_Text,Analyzed_Word,Gloss,Contribution_ID,Position,Chapter\r\n' +
+        '1,uno,,,B,1,A\r\n' +
+        'A,dos,,,B,2,A\r\n',
+      [...columns, col('Chapter')],
+      [contribTable],
+      { 'contributions.csv': 'ID,Name,Description\r\nA,Alpha,A story\r\nB,Beta,\r\n' },
+    );
+    const names = (groupBy) =>
+      buildCldfDocuments(ds, { groupBy }).documents.map((d) => [d.name, d.metadata]);
+    expect(names(PER_EXAMPLE)).toEqual([
+      ['1', {}],
+      ['A', {}],
+    ]);
+    expect(names('Chapter')).toEqual([['A', {}]]);
+    expect(names(BY_CONTRIBUTION)).toEqual([['Beta', {}]]);
+  });
+
+  it('makes no field of the column the texts are grouped by, also when it was switched on before', () => {
+    const ds = dataset(
+      'ID,Primary_Text,Analyzed_Word,Gloss,Genre\r\n1,uno,,,tale\r\n2,dos,,,song\r\n',
+      [...BASIC_COLUMNS, col('Genre')],
+    );
+    const built = buildCldfDocuments(ds, {
+      groupBy: 'Genre',
+      customColumns: { Genre: { scope: 'Sentence', name: 'Genre', enabled: true } },
+    });
+    expect(built.documents.map((d) => d.name)).toEqual(['tale', 'song']);
+    expect(built.schema.fields).toEqual([]);
+  });
+
+  it('leaves out a value of a text that is longer than the server stores, and says so', () => {
+    const ds = (n) =>
+      dataset(
+        'ID,Primary_Text,Analyzed_Word,Gloss,Contribution_ID,Position\r\n1,uno,,,A,1\r\n',
+        columns,
+        [
+          {
+            ...contribTable,
+            tableSchema: { columns: [...contribTable.tableSchema.columns, col('Story')] },
+          },
+        ],
+        {
+          'contributions.csv': `ID,Name,Description,Story\r\nA,Alpha,${'x'.repeat(n)},${'y'.repeat(n)}\r\n`,
+        },
+      );
+    const long = buildCldfDocuments(ds(10241));
+    expect(long.documents[0].metadata).toEqual({});
+    expect(long.warnings).toEqual([
+      '"Description" of the text "Alpha" is longer than 10,240 characters and is not imported.',
+      '"Story" of the text "Alpha" is longer than 10,240 characters and is not imported.',
+    ]);
+    const fits = buildCldfDocuments(ds(10240));
+    expect(Object.keys(fits.documents[0].metadata)).toEqual(['Description', 'Story']);
+    expect(fits.warnings).toEqual([]);
+  });
+
+  it('leaves such a value out of an entry or a sense too', () => {
+    const table = (url, component, cols) => ({
+      url,
+      'dc:conformsTo': `${TERMS}${component}`,
+      tableSchema: { columns: cols },
+    });
+    const { lexicon, warnings } = buildCldfDocuments(
+      dataset(
+        'ID,Primary_Text\r\n1,uno\r\n',
+        BASIC_COLUMNS,
+        [
+          table('entries.csv', 'EntryTable', [
+            col('ID', 'id'),
+            col('Headword', 'headword'),
+            col('Notes'),
+          ]),
+          table('senses.csv', 'SenseTable', [
+            col('ID', 'id'),
+            col('Entry_ID', 'entryReference'),
+            col('Description', 'description'),
+            col('Definition'),
+          ]),
+        ],
+        {
+          'entries.csv': `ID,Headword,Notes\r\ne1,dog,${'x'.repeat(10241)}\r\n`,
+          'senses.csv': `ID,Entry_ID,Description,Definition\r\ns1,e1,hound,${'y'.repeat(10241)}\r\n`,
+        },
+      ),
+    );
+    expect(lexicon[0].metadata).toEqual({ gloss: 'hound' });
+    expect(lexicon[0].senses[0].metadata).toEqual({});
+    expect(warnings).toEqual([
+      '"Notes" of the entry "dog" is longer than 10,240 characters and is not imported.',
+      '"definition" of the entry "dog" is longer than 10,240 characters and is not imported.',
+    ]);
+  });
+
   it('falls back to file order when Position is absent', () => {
     const ds = dataset(
       'ID,Primary_Text,Analyzed_Word,Gloss\r\nb,beta,beta,b\r\na,alpha,alpha,a\r\n',
@@ -370,6 +691,56 @@ describe('buildCldfDocuments — languages and lexicon', () => {
     );
     const { languages } = buildCldfDocuments(ds);
     expect(languages.object).toMatchObject({ name: 'Spanish', glottocode: 'stan1288' });
+  });
+
+  it("keeps every column of someone else's SenseTable", () => {
+    const table = (url, component, cols) => ({
+      url,
+      'dc:conformsTo': `${TERMS}${component}`,
+      tableSchema: { columns: cols },
+    });
+    const { lexicon, warnings } = buildCldfDocuments(
+      dataset(
+        'ID,Primary_Text\r\n1,uno\r\n',
+        BASIC_COLUMNS,
+        [
+          table('entries.csv', 'EntryTable', [
+            col('ID', 'id'),
+            col('Headword', 'headword'),
+            col('Comment', 'comment'),
+            col('Dialect'),
+          ]),
+          table('senses.csv', 'SenseTable', [
+            col('ID', 'id'),
+            col('Entry_ID', 'entryReference'),
+            col('Description', 'description'),
+            col('Semantic_Domain'),
+            col('Gloss_fr'),
+            col('gloss'),
+            col('Comment', 'comment'),
+            col('Sense_Dialect'),
+          ]),
+        ],
+        {
+          'entries.csv': 'ID,Headword,Comment,Dialect\r\ne1,dog,old,north\r\n',
+          'senses.csv':
+            'ID,Entry_ID,Description,Semantic_Domain,Gloss_fr,gloss,Comment,Sense_Dialect\r\n' +
+            's1,e1,hound,animals,chien,dg,rare,south\r\n',
+        },
+      ),
+    );
+    expect(lexicon[0].metadata).toEqual({ gloss: 'hound', Comment: 'old', Dialect: 'north' });
+    expect(lexicon[0].senses[0].metadata).toEqual({
+      Semantic_Domain: 'animals',
+      Gloss_fr: 'chien',
+      'gloss (2)': 'dg',
+      'Comment (2)': 'rare',
+      Dialect: 'south',
+    });
+    expect(warnings).toEqual([
+      'Two fields both arrive as "gloss". The one in the column "gloss" is imported as "gloss (2)".',
+      'Two fields both arrive as "Comment". The one in the column "Comment" is imported as "Comment (2)".',
+    ]);
   });
 
   it('sets no language when the dataset covers several, and warns', () => {
@@ -992,6 +1363,33 @@ describe('buildCldfDocuments — per-example media', () => {
     expect(without.mediaBytes).toBeNull();
   });
 
+  it('takes the recording of an example that lists several media, and says when one is not listed', () => {
+    const build = (audio) =>
+      buildCldfDocuments(
+        dataset(
+          `ID,Primary_Text,Analyzed_Word,Gloss,Audio\r\nex1,hola,hola,hi,${audio}\r\n`,
+          [...BASIC_COLUMNS, col('Audio', 'mediaReference', { separator: ' ; ' })],
+          [mediaTable],
+          {
+            'media.csv':
+              'ID,Media_Type,Download_URL\r\nm1,application/pdf,a.pdf\r\nm2,audio/mpeg,a.mp3\r\n',
+            'a.pdf': '%PDF',
+            'a.mp3': 'ID3fake',
+          },
+        ),
+      );
+    const missing = '1 example names media the dataset does not list.';
+    for (const [audio, name, warnings] of [
+      ['m1 ; m2', 'a.mp3', []],
+      ['m1', 'a.pdf', []],
+      ['m9 ; m2', 'a.mp3', [missing]],
+      ['m9', null, [missing]],
+    ]) {
+      const built = build(audio);
+      expect([built.documents[0].mediaName, built.warnings]).toEqual([name, warnings]);
+    }
+  });
+
   it('finds a file whose relative URL is percent-encoded, and warns of a malformed one (H8-4)', () => {
     const encoded = (url, file) =>
       dataset(
@@ -1099,6 +1497,101 @@ describe('buildCldfDocuments — per-example media', () => {
     const { warnings } = buildCldfDocuments(ds(), { groupBy: null });
     expect(warnings.join(' ')).toMatch(/1 example has their own media file/);
     expect(warnings.join(' ')).toMatch(/one document per example/);
+  });
+
+  describe('lines that all name one recording', () => {
+    const contributions = {
+      url: 'contributions.csv',
+      'dc:conformsTo': `${TERMS}ContributionTable`,
+      tableSchema: { columns: [col('ID', 'id'), col('Name', 'name')] },
+    };
+    const text = (rows) =>
+      dataset(
+        `ID,Primary_Text,Analyzed_Word,Gloss,Audio,Contribution_ID\r\n${rows}`,
+        [
+          ...BASIC_COLUMNS,
+          col('Audio', 'mediaReference'),
+          col('Contribution_ID', 'contributionReference'),
+        ],
+        [mediaTable, contributions],
+        {
+          'contributions.csv': 'ID,Name\r\nc1,Story\r\nc2,Song\r\n',
+          'media.csv':
+            'ID,Media_Type,Download_URL\r\nm1,audio/mpeg,a.mp3\r\nm2,audio/mpeg,b.mp3\r\n',
+          'a.mp3': 'ID3a',
+          'b.mp3': 'ID3b',
+        },
+      );
+
+    it('are one text with that recording', () => {
+      const built = buildCldfDocuments(
+        text('1,uno,,,m1,c1\r\n2,dos,,,m1,c1\r\n3,tres,,,m2,c2\r\n4,seis,,,m2,c2\r\n'),
+      );
+      expect(built.documents.map((d) => [d.name, d.sentences.length, d.mediaName])).toEqual([
+        ['Story', 2, 'a.mp3'],
+        ['Song', 2, 'b.mp3'],
+      ]);
+      expect(built.warnings).toEqual([]);
+    });
+
+    it('are one text also beside a text of one line with a recording', () => {
+      const built = buildCldfDocuments(
+        text('1,uno,,,m1,c1\r\n2,dos,,,m1,c1\r\n3,tres,,,m2,c2\r\n'),
+      );
+      expect(built.documents.map((d) => [d.name, d.mediaName])).toEqual([
+        ['Story', 'a.mp3'],
+        ['Song', 'b.mp3'],
+      ]);
+    });
+
+    it('are a document each where the lines of a text name different ones, or one line names none', () => {
+      for (const rows of [
+        '1,uno,,,m1,c1\r\n2,dos,,,m1,c1\r\n3,tres,,,m1,c2\r\n4,seis,,,m2,c2\r\n',
+        '1,uno,,,m1,c1\r\n2,dos,,,,c1\r\n',
+      ]) {
+        expect(deriveImportOptions(text(rows)).groupBy).toBe(PER_EXAMPLE);
+      }
+    });
+
+    it('count as kept in the warning about the others', () => {
+      const built = buildCldfDocuments(
+        text('1,uno,,,m1,c1\r\n2,dos,,,m1,c1\r\n3,tres,,,m1,c2\r\n4,seis,,,m2,c2\r\n'),
+        { groupBy: BY_CONTRIBUTION },
+      );
+      expect(built.documents.map((d) => d.mediaName)).toEqual(['a.mp3', null]);
+      expect(built.warnings.join(' ')).toMatch(/2 examples have their own media file/);
+    });
+  });
+
+  it("says so when another grouping leaves out the texts' recordings", () => {
+    const ds = dataset(
+      'ID,Primary_Text,Analyzed_Word,Gloss,Contribution_ID\r\n1,uno,,,c1\r\n2,dos,,,c2\r\n',
+      [...BASIC_COLUMNS, col('Contribution_ID', 'contributionReference')],
+      [
+        {
+          ...mediaTable,
+          tableSchema: {
+            columns: [
+              ...mediaTable.tableSchema.columns,
+              col('Contribution_ID', 'contributionReference'),
+            ],
+          },
+        },
+      ],
+      {
+        'media.csv':
+          'ID,Media_Type,Download_URL,Contribution_ID\r\nm1,audio/mpeg,a.mp3,c1\r\nm2,audio/mpeg,b.mp3,c2\r\n',
+        'a.mp3': 'ID3a',
+        'b.mp3': 'ID3b',
+      },
+    );
+    const own = buildCldfDocuments(ds);
+    expect([own.documents.map((d) => d.mediaName), own.warnings]).toEqual([['a.mp3', 'b.mp3'], []]);
+    for (const groupBy of [SINGLE_TEXT, PER_EXAMPLE]) {
+      expect(buildCldfDocuments(ds, { groupBy }).warnings).toEqual([
+        'The media files of 2 texts are not imported. Only the grouping “By the dataset’s own text ids” keeps a text’s media file.',
+      ]);
+    }
   });
 
   it('says nothing when no example carries media', () => {
@@ -1219,6 +1712,77 @@ describe('buildCldfDocuments name collisions and placeholder languages', () => {
     expect(sentenceFields).toContain('Translation');
   });
 
+  // One line, "a dog", with every column that may take a name of another.
+  const build = (header, cells, options) => {
+    const [names, extra] = [header.split(','), []];
+    for (const n of names) extra.push(col(n, null, { separator: '\t', null: [] }));
+    return buildCldfDocuments(
+      dataset(
+        `ID,Primary_Text,Analyzed_Word,Gloss,Translated_Text,Comment,${header}\r\n` +
+          `1,a dog,a\tdog,INDF\thound,The dog.,seen,${cells}\r\n`,
+        [
+          ...BASIC_COLUMNS.filter((c) => c.name !== 'Gloss'),
+          col('Gloss', 'gloss', { separator: '\t', null: [] }),
+          col('Comment', 'comment'),
+          ...extra,
+        ],
+      ),
+      options,
+    );
+  };
+
+  it('numbers a column whose own name is the one taken', () => {
+    const b = build('Translation,Note', 'der Hund,mine', {
+      customColumns: {
+        Translation: { scope: 'Sentence', name: 'Translation' },
+        Note: { scope: 'Sentence', name: 'Note' },
+      },
+    });
+    expect(b.documents[0].sentences[0].fields).toEqual({
+      Translation: 'The dog.',
+      Note: 'seen',
+      'Translation (2)': 'der Hund',
+      'Note (2)': 'mine',
+    });
+    expect(b.warnings).toEqual([
+      'Two fields both arrive as "Translation". The one in the column "Translation" is imported as "Translation (2)".',
+      'Two fields both arrive as "Note". The one in the column "Note" is imported as "Note (2)".',
+    ]);
+  });
+
+  it('keeps the glosses beside a per-word column of their name, at each scope', () => {
+    const at = (glossScope, scope) =>
+      build('Extra', 'x\ty', { glossScope, customColumns: { Extra: { scope, name: 'Gloss' } } });
+    const words = at('Word', 'Word').documents[0].words;
+    expect(words.map((w) => w.fields)).toEqual([
+      { Gloss: 'INDF', Extra: 'x' },
+      { Gloss: 'hound', Extra: 'y' },
+    ]);
+    const morphemes = at('Morpheme', 'Morpheme').documents[0].words.flatMap((w) => w.morphemes);
+    expect(morphemes.map((m) => m.fields)).toEqual([
+      { Gloss: 'INDF', Extra: 'x' },
+      { Gloss: 'hound', Extra: 'y' },
+    ]);
+    const both = at('Morpheme', 'Word');
+    expect(both.documents[0].words[1].fields).toEqual({ Gloss: 'y' });
+    expect(both.documents[0].words[1].morphemes[0].fields).toEqual({ Gloss: 'hound' });
+    expect(both.warnings).toEqual([]);
+  });
+
+  it('keeps the values of two columns given one name', () => {
+    for (const scope of ['Word', 'Orthography']) {
+      const b = build('A,B', 'a1\ta2,b1\tb2', {
+        glossScope: 'Morpheme',
+        customColumns: { A: { scope, name: 'A' }, B: { scope, name: 'A' } },
+      });
+      expect(b.documents[0].words.map((w) => Object.values(w.fields))).toEqual([
+        ['a1', 'b1'],
+        ['a2', 'b2'],
+      ]);
+      if (scope === 'Orthography') expect(b.schema.orthographies).toEqual(['A', 'B']);
+    }
+  });
+
   it('does not adopt the placeholder name our own exporter had to write', () => {
     const languages = [
       {
@@ -1276,6 +1840,52 @@ describe('a dataset translated into several meta languages', () => {
       { name: 'Translation (rus)', scope: 'Sentence', lang: 'rus', sentenceRole: 'translation' },
     ]);
     expect(b.languages.meta.iso639P3).toBe('eng');
+  });
+
+  it('keeps the first translation of a line where another wants the same field, and says so', () => {
+    const run = (rows) => {
+      const ds = dataset(
+        'ID,Language_ID,Primary_Text,Analyzed_Word,Gloss,Translated_Text,Meta_Language_ID,Example_ID\r\n' +
+          rows,
+        columns,
+      );
+      const b = buildCldfDocuments(ds);
+      return [b.documents[0].sentences.map((s) => s.fields.Translation), b.warnings];
+    };
+    expect(
+      run(
+        '1,ddo,a b,a\tb,x\ty,The a b.,eng,\r\n' +
+          '1l,ddo,a b,,,A b (literal).,eng,1\r\n' +
+          '1s,ddo,a b,,,The a b.,eng,1\r\n',
+      ),
+    ).toEqual([
+      ['The a b.'],
+      [
+        '1 alternative translation is not imported: the line already has a translation in the same field.',
+      ],
+    ]);
+    // One in a stated language and one in none share the plain name.
+    expect(run('1,ddo,a b,a\tb,x\ty,The a b.,,\r\n1r,ddo,a b,,,По-русски.,rus,1\r\n')[0]).toEqual([
+      'The a b.',
+    ]);
+    // A line with no translation of its own takes the alternative.
+    expect(run('1,ddo,a b,a\tb,x\ty,,,\r\n1r,ddo,a b,,,По-русски.,rus,1\r\n')).toEqual([
+      ['По-русски.'],
+      [],
+    ]);
+  });
+
+  it('makes a line of a row whose reference leads to no line', () => {
+    const ds = dataset(
+      'ID,Language_ID,Primary_Text,Analyzed_Word,Gloss,Translated_Text,Meta_Language_ID,Example_ID\r\n' +
+        '1,ddo,a b,a\tb,x\ty,The a b.,eng,\r\n' +
+        '2,ddo,c d,,,The c d.,eng,99\r\n' +
+        '3,ddo,e f,,,The e f.,eng,3\r\n' +
+        '4,ddo,g h,,,The g h.,eng,2\r\n',
+      columns,
+    );
+    const [doc] = buildCldfDocuments(ds).documents;
+    expect(doc.body).toBe('a b\nc d\ne f\ng h');
   });
 
   it('keeps the name of a language with no code, and records none', () => {
