@@ -238,9 +238,7 @@ export function deriveImportOptions(dataset) {
   // An example with its own media is a self-contained unit, so it gets its own
   // document. That is the only grouping under which the media survives, since
   // a Plaid document holds one file for the whole text.
-  const hasPerExampleMedia = (examples?.rows || []).some(
-    (r) => cell(examples, r, 'mediaReference') !== '',
-  );
+  const hasPerExampleMedia = rows.some((r) => mediaIdsOf(examples, r).length > 0);
   const groupBy = !examples
     ? SINGLE_TEXT
     : hasPerExampleMedia
@@ -410,7 +408,7 @@ function makeMediaIndex(dataset) {
     const kept = byContribution.get(c);
     if (!kept || (!playable(kept) && playable(row))) byContribution.set(c, row);
   }
-  return { table, byId, byContribution };
+  return { table, byId, byContribution, playable };
 }
 
 // A relative URL decoded, or null when an escape in it is malformed.
@@ -437,10 +435,18 @@ const withoutDotSegments = (p) => {
   return out.join('/');
 };
 
-function resolveMedia(dataset, index, { contributionId, mediaId }, warnings) {
-  const table = index.table;
-  if (!table) return null;
-  const row = mediaId ? index.byId.get(mediaId) : index.byContribution.get(contributionId);
+// The media ids an example names, which may be a list.
+const mediaIdsOf = (examples, row) => list(examples, row, 'mediaReference').filter((id) => id);
+
+// The MediaTable row for ids an example names: the first typed audio or
+// video, else the first there is a row for.
+const mediaRowOf = (index, ids) => {
+  const rows = ids.map((id) => index.byId.get(id)).filter(Boolean);
+  return rows.find(index.playable) ?? rows[0] ?? null;
+};
+
+// The file a MediaTable row names, resolved in the archive.
+function resolveMedia(dataset, { table }, row, warnings) {
   if (!row) return null;
   const url = cell(table, row, 'downloadUrl');
   const inZip = cell(table, row, 'pathInZip');
@@ -961,8 +967,8 @@ export function buildCldfDocuments(dataset, options = {}) {
       dataset,
       mediaIndex,
       o.groupBy === PER_EXAMPLE
-        ? { mediaId: cell(examples, ordered[0], 'mediaReference') }
-        : { contributionId },
+        ? mediaRowOf(mediaIndex, mediaIdsOf(examples, ordered[0]))
+        : mediaIndex.byContribution.get(contributionId),
       docWarnings,
     );
     // Composed as the server stores it with these tokens on it: a line read
@@ -1006,9 +1012,19 @@ export function buildCldfDocuments(dataset, options = {}) {
   // Per-example media (APiCS gives most of its examples an .mp3) has no home:
   // Plaid attaches ONE media file per document, with timing inside it handled
   // by the alignment layer, so a file per sentence cannot be represented.
-  const perExampleMedia = (examples?.rows || []).filter(
-    (r) => cell(examples, r, 'mediaReference') !== '',
-  ).length;
+  const naming = (examples?.rows || [])
+    .map((r) => mediaIdsOf(examples, r))
+    .filter((ids) => ids.length);
+  const unlisted = naming.filter((ids) => ids.some((id) => !mediaIndex.byId.has(id))).length;
+  if (unlisted) {
+    warnings.push(
+      message(
+        '{n, plural, one {# example names} other {# examples name}} media the dataset does not list.',
+        { n: unlisted },
+      ),
+    );
+  }
+  const perExampleMedia = naming.length;
   if (perExampleMedia && o.groupBy !== PER_EXAMPLE) {
     warnings.push(
       message(

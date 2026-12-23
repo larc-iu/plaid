@@ -256,6 +256,7 @@
   "Values in \"{column}\" that do not come to one per morpheme are not imported ({n, plural, one {# word} other {# words}}).": "Les valeurs de « {column} » qui n’en donnent pas une par morphème ne sont pas importées ({n, plural, one {# mot} other {# mots}}).",
   "{n, plural, one {# alternative translation is} other {# alternative translations are}} not imported: the line already has a translation in the same field.": "{n, plural, one {# autre traduction n’est pas importée} other {# autres traductions ne sont pas importées}} : la ligne a déjà une traduction dans le même champ.",
   "Two fields both arrive as \"{wanted}\". The one in the column \"{column}\" is imported as \"{name}\".": "Deux champs arrivent sous le nom « {wanted} ». Celui de la colonne « {column} » est importé sous le nom « {name} ».",
+  "{n, plural, one {# example names} other {# examples name}} media the dataset does not list.": "{n, plural, one {# exemple nomme} other {# exemples nomment}} un média que le jeu de données ne répertorie pas.",
   "Other columns: place for each": "Autres colonnes : place de chacune",
   "Other columns: the field each becomes": "Autres colonnes : le champ que devient chacune",
   "Record each recording’s file name in its document": "Noter le nom de fichier de chaque enregistrement dans son document",

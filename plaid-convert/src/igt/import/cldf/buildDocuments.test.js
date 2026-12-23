@@ -1250,6 +1250,33 @@ describe('buildCldfDocuments — per-example media', () => {
     expect(without.mediaBytes).toBeNull();
   });
 
+  it('takes the recording of an example that lists several media, and says when one is not listed', () => {
+    const build = (audio) =>
+      buildCldfDocuments(
+        dataset(
+          `ID,Primary_Text,Analyzed_Word,Gloss,Audio\r\nex1,hola,hola,hi,${audio}\r\n`,
+          [...BASIC_COLUMNS, col('Audio', 'mediaReference', { separator: ' ; ' })],
+          [mediaTable],
+          {
+            'media.csv':
+              'ID,Media_Type,Download_URL\r\nm1,application/pdf,a.pdf\r\nm2,audio/mpeg,a.mp3\r\n',
+            'a.pdf': '%PDF',
+            'a.mp3': 'ID3fake',
+          },
+        ),
+      );
+    const missing = '1 example names media the dataset does not list.';
+    for (const [audio, name, warnings] of [
+      ['m1 ; m2', 'a.mp3', []],
+      ['m1', 'a.pdf', []],
+      ['m9 ; m2', 'a.mp3', [missing]],
+      ['m9', null, [missing]],
+    ]) {
+      const built = build(audio);
+      expect([built.documents[0].mediaName, built.warnings]).toEqual([name, warnings]);
+    }
+  });
+
   it('finds a file whose relative URL is percent-encoded, and warns of a malformed one (H8-4)', () => {
     const encoded = (url, file) =>
       dataset(
