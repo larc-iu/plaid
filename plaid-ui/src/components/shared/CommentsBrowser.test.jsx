@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { renderComponent } from '../../test/renderComponent.jsx';
 import { CommentsBrowser } from './CommentsBrowser.jsx';
+import { ConfirmProvider } from './ConfirmProvider.jsx';
 import { CommentStore } from '../../domain/CommentStore.js';
 
 // The control that opens what a thread is about is a destination, so it is an
@@ -280,5 +281,43 @@ describe('comments that could not be read', () => {
     await view.step(() => retry.click());
     expect(view.container.textContent).toContain('about c1');
     await view.unmount();
+  });
+});
+
+describe('the first comment on a document', () => {
+  const type = (el, value) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const openEmpty = async (comments) => {
+    const { real } = realStore([], comments);
+    await real.load();
+    const view = await renderComponent(
+      <ConfirmProvider>{browse({ store: real, pinnedId: 'd1', canWrite: true })}</ConfirmProvider>,
+    );
+    const box = () => view.container.querySelector('textarea');
+    await view.step(() => type(box(), 'half typed'));
+    return { ...view, real, box };
+  };
+
+  it('stays in its box when someone else comments first', async () => {
+    const { step, unmount, real, box } = await openEmpty();
+    await step(() => {
+      real._insert(said);
+      real._emit();
+    });
+    expect(box().value).toBe('half typed');
+    await unmount();
+  });
+
+  it('is back in its box when it is refused', async () => {
+    const { container, step, unmount, box } = await openEmpty({
+      create: vi.fn().mockRejectedValue(Object.assign(new Error('HTTP 403'), { status: 403 })),
+    });
+    const post = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Comment');
+    await step(() => post.click());
+    await step(async () => {});
+    expect(box().value).toBe('half typed');
+    await unmount();
   });
 });
