@@ -1,6 +1,6 @@
 """Where igt's built-in tokenizer (plaid-igt ``utils/tokenizationUtils.js``,
 plaid-ui ``igtWordBreaks.js``) breaks a word, the one Python copy, which the
-igt assistant and the ASR transcription read. The words a write's new text
+igt assistant and the ASR transcription read: its characters only. The words a write's new text
 gets ("Tokenize new text") are the server's: a text write names the word layer
 (``tokenize_layer``).
 
@@ -9,7 +9,6 @@ case table and compares.
 """
 
 from bisect import bisect_right
-from typing import List
 
 from .punctuation_classes import WORD_BREAK
 
@@ -61,38 +60,3 @@ def is_js_space(c: str) -> bool:
     """Whitespace as the editor's tokenizer reads it (JavaScript's ``\\s``
     and NEL)."""
     return c in _JS_SPACE
-
-
-def _blank(text: str, b: int, e: int) -> bool:
-    return all(c in _JS_SPACE for c in text[b:e])
-
-
-def split_words(text: str, begin: int, end: int, cfg) -> List[tuple]:
-    """(begin, end) word ranges inside one sentence: whitespace and break
-    characters separate words; break characters are not tokens (they stay in
-    the gap), as in the editor."""
-    out = []
-    i = begin
-    cur = begin
-    while i < end:
-        c = text[i]
-        if c in _JS_SPACE or _is_break_char(c, cfg):
-            if i > cur and not _blank(text, cur, i):
-                out.append(_trimmed(text, cur, i))
-            i += 1
-            while i < end and text[i] in _JS_SPACE:
-                i += 1
-            cur = i
-        else:
-            i += 1
-    if cur < end and not _blank(text, cur, end):
-        out.append(_trimmed(text, cur, end))
-    return out
-
-
-def _trimmed(text, b, e):
-    while b < e and text[b] in _JS_SPACE:
-        b += 1
-    while e > b and text[e - 1] in _JS_SPACE:
-        e -= 1
-    return (b, e)
