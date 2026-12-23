@@ -282,6 +282,13 @@ def t_set_attributes(ws: Workspace, document: str = None, sentence=None, var: st
         raise ToolError('The attribute line could not be read. ' + problems[0], kind='invalid-argument')
     placed = place_attributes(node, attrs)
     if placed_key(node.attrs) == placed_key(placed):
+        wide = next((op for op in ws.ops if op.get('kind') == 'attrs_scope' and op.get('document_id') == doc.id
+                     and any(n.id == node.id for _s, n, _placed in attrs_scope_targets(doc, op))), None)
+        if wide is not None:
+            raise ToolError(f'This plan changes {wide["rel"]} on every node with a concept matching '
+                            f'"{wide["concept"]}", {node.var} among them, so {node.var} would not stay as it is. '
+                            f'To leave it out, discard_plan and give the other nodes their attributes by name.',
+                            kind='conflict')
         if _take_back(ws, {'kind': 'set_attrs', 'span_id': node.id}):
             return (f'Took back the planned change to the attributes of {node.var} in s{s.number}: it stays '
                     f'{node.attr_line() or "without attributes"}.')

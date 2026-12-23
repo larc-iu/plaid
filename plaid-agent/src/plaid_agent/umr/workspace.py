@@ -371,9 +371,12 @@ class Workspace(BaseWorkspace):
             rel = wide.get('rel')
             if [a.get('value') for a in named.get('attrs') or [] if a.get('rel') == rel] != holds(node, rel):
                 continue
+            value = wide.get('value')
+            line = f'with {rel} {value} in it' if value else f'without {rel}'
             raise ToolError(f'One change in this plan sets {rel} on every node with a concept matching '
                             f'"{wide.get("concept")}", {node.var} among them, and another writes all of '
-                            f'{node.var}\'s attributes without it. Plan them in separate turns.', kind='conflict')
+                            f'{node.var}\'s attributes without it. Plan {node.var}\'s line {line}, or plan the '
+                            f'two in separate turns.', kind='conflict')
 
     def _where(self, op: Dict[str, Any]) -> str:
         """A planned change's sentence, as the user would name it."""

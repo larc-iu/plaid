@@ -58,7 +58,32 @@ def test_a_named_change_and_a_concept_wide_one_of_another_attribute_are_not_plan
     out = call_tool(ws, *second)
     assert out.startswith('Error: One change in this plan sets :polarity on every node with a concept matching "dog", '
                           's1d among them'), out
+    assert "Plan s1d's line with :polarity - in it, or plan the two in separate turns." in out, out
     assert len(ws.ops) == 1
+
+
+@pytest.mark.parametrize('named_first', [True, False])
+def test_the_refusal_of_the_pair_names_a_line_that_is_taken(named_first):
+    ws = umr_ws()
+    both = (NAMED[0], {**NAMED[1], 'line': NAMED[1]['line'] + ' :polarity -'})
+    for step in ([NAMED, WIDE, both, WIDE] if named_first else [WIDE, NAMED, both]):
+        out = call_tool(ws, *step)
+    assert out.startswith('Planned'), out
+    assert {op['kind'] for op in ws.ops} == {'set_attrs', 'attrs_scope'}
+
+
+@pytest.mark.parametrize('asked_first', [True, False])
+def test_the_stored_line_under_a_concept_wide_change_is_not_said_to_stay(asked_first):
+    """It answered "Nothing to change", and approval changed the node."""
+    ws = umr_ws()
+    wide = (WIDE[0], {**WIDE[1], 'rel': ':refer-number', 'value': 'plural', 'overwrite': True})
+    call_tool(ws, *wide)
+    if asked_first:
+        call_tool(ws, NAMED[0], {**NAMED[1], 'line': ':refer-number paucal'})
+    before = list(ws.ops)
+    out = call_tool(ws, NAMED[0], {**NAMED[1], 'line': ':refer-number singular'})
+    assert out.startswith('Error: This plan changes :refer-number on every node with a concept matching "dog"'), out
+    assert ws.ops == before
 
 
 def test_a_named_change_of_the_same_attribute_stands_beside_the_concept_wide_one():
