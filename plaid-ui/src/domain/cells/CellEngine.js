@@ -477,7 +477,8 @@ export class CellEngine {
    * another value is stored now that the cell has not shown: that value was
    * read in under the typing. `typed` lost to it, nothing is to be sent, and
    * true is answered. An edit of this cell still on its way is the cell's own
-   * change, and one that was refused has moved the base (`rebase`).
+   * change, and text typed over one that was refused is typed over what was
+   * stored before it (`rebase`).
    */
   lostOnLeave(key, typed, base) {
     if (this.sendingNow(key)) return false;
