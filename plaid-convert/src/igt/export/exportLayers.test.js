@@ -59,6 +59,36 @@ describe('discoverExportLayers', () => {
     });
   });
 
+  it('gives a second language of a core field its role, unless a vocabulary says otherwise', () => {
+    const project = (vocabs) => ({
+      vocabs,
+      textLayers: [
+        {
+          config: role('baseline'),
+          tokenLayers: [
+            {
+              config: role('morpheme'),
+              spanLayers: [
+                scoped('Gloss (en)', 'Morpheme', 'en', { lexiconField: 'gloss' }),
+                scoped('Gloss (es)', 'Morpheme', 'es', { lexiconField: 'gloss (es)' }),
+                scoped('Broad', 'Morpheme', null, { lexiconField: 'gloss (Broad)' }),
+                scoped('Gloss (fr)', 'Morpheme', 'fr'),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(discoverExportLayers(project([])).fieldRoles).toEqual({
+      'Morpheme:Gloss (en)': 'gloss',
+      'Morpheme:Gloss (es)': 'gloss',
+    });
+    const declared = [{ config: { igt: { fields: { 'gloss (es)': {} } } } }];
+    expect(discoverExportLayers(project(declared)).fieldRoles).toEqual({
+      'Morpheme:Gloss (en)': 'gloss',
+    });
+  });
+
   it('returns empty buckets for a project with no IGT layers', () => {
     expect(discoverExportLayers({})).toEqual({
       orthographies: [],

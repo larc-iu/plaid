@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { renderComponent, byText } from '@ui/test/renderComponent.jsx';
+import { reloadHeld } from '@ui/lib/holdReload.js';
 
 const run = { result: null, during: null };
 vi.mock('@/export/runExport', () => ({
@@ -13,6 +14,14 @@ vi.mock('@/export/runExport', () => ({
 }));
 const downloads = [];
 vi.mock('@ui/lib/download.js', () => ({ saveBlob: (blob, name) => downloads.push(name) }));
+
+const toasts = [];
+vi.mock('@/utils/feedback', async (original) => ({
+  ...(await original()),
+  notifySuccess: (...said) => toasts.push(['success', ...said]),
+  notifyWarning: (...said) => toasts.push(['warning', ...said]),
+  notifyError: (error, title) => toasts.push(['error', error.message, title]),
+}));
 
 const { ExportRunner } = await import('./ExportRunner.jsx');
 
@@ -41,6 +50,7 @@ const outcome = (root) => root.querySelector('[data-testid="export-outcome"]');
 describe('ExportRunner', () => {
   beforeEach(() => {
     downloads.length = 0;
+    toasts.length = 0;
     run.during = null;
   });
 
@@ -104,6 +114,74 @@ describe('ExportRunner', () => {
     }
     await view.step(async () => exportButton(view.container).click());
     expect(scope).toEqual({ type: 'documents', ids: ['d1', 'd2', 'd10'] });
+    await view.unmount();
+  });
+
+  it.each([
+    [
+      'a file with warnings',
+      { filename: 'D.zip', blob: new Blob([]), warnings: ['one', 'two'] },
+      ['warning', 'Downloaded D.zip with 2 warnings'],
+    ],
+    ['a failure', new Error('no answer'), ['error', 'no answer', 'Failed to export']],
+  ])('tells of %s in a toast when its panel went away during the run', async (_, result, said) => {
+    run.result = result;
+    let finish;
+    run.during = () => new Promise((resolve) => (finish = resolve));
+    const view = await mount();
+    await view.step(async () => exportButton(view.container).click());
+    expect(reloadHeld()).toBe(true);
+    await view.unmount();
+    expect(reloadHeld()).toBe(true);
+    finish();
+    await vi.waitFor(() => expect(toasts).toEqual([said]));
+    expect(reloadHeld()).toBe(false);
+  });
+
+  const TWO = {
+    ...PROJECT,
+    config: {
+      igt: {
+        export: {
+          presets: [
+            { id: 'x', name: 'Archive', format: 'plaid-igt-json' },
+            { id: 'y', name: 'Tiers', format: 'elan' },
+          ],
+        },
+      },
+    },
+  };
+  const element = (props) => (
+    <MemoryRouter>
+      <ExportRunner client={{}} project={TWO} documents={[]} {...props} />
+    </MemoryRouter>
+  );
+
+  it('starts on the preset a link names, and on the first when there is none', async () => {
+    for (const [initialPresetId, name] of [
+      ['y', 'Tiers'],
+      ['gone', 'Archive'],
+      [null, 'Archive'],
+    ]) {
+      const view = await renderComponent(element({ initialPresetId }));
+      const checked = view.container.querySelector('input[name="export-preset"]:checked');
+      expect(checked.closest('label').textContent).toContain(name);
+      await view.unmount();
+    }
+  });
+
+  it('shows why nothing can be run, and still the run under way and how it ended', async () => {
+    run.result = { filename: 'P.zip', blob: new Blob([]), warnings: ['one'] };
+    let finish;
+    run.during = () => new Promise((resolve) => (finish = resolve));
+    const view = await renderComponent(element({ presetId: 'y' }));
+    await view.step(async () => exportButton(view.container).click());
+    await view.rerender(element({ presetId: 'y', blocked: 'Save first.' }));
+    expect(byText(view.container, 'button', 'Cancel')).toBeTruthy();
+    await view.step(async () => finish());
+    expect(outcome(view.container).textContent).toContain('Downloaded P.zip with 1 warning');
+    expect(view.container.textContent).toContain('Save first.');
+    expect(exportButton(view.container)).toBeFalsy();
     await view.unmount();
   });
 

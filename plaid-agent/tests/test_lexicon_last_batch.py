@@ -10,6 +10,7 @@ to applies, where its own document writes used to meet the version the
 rename had just moved (R1-5)."""
 import copy
 
+import pytest
 from fixtures import VOCAB, lexicon_raw
 from igt_rules_live import base_project, entry, seeded, workspace
 from live import live_client  # noqa: F401
@@ -141,5 +142,35 @@ def test_a_merge_of_a_linked_entry_beside_an_update_in_its_document_applies(live
         _p, h, _ = approve(c, s.project_id, ws)
         assert not h.errors, h.errors
         assert workspace(c, s).doc('Doc A').sentences[0].words[0].link.form == 'gam'
+    finally:
+        s.delete()
+
+
+@pytest.mark.parametrize('first', ['rename_entry', 'merge_entries', 'delete_entry'])
+def test_a_typed_entry_is_deleted_beside_another_lexicon_change_in_one_document(live_client, first):  # noqa: F811
+    """The type the delete leaves on its morphemes was written after the
+    rename, merge or delete before it had moved the document's version, so
+    the plan was refused for an edit nobody made."""
+    c = live_client
+    lex = copy.deepcopy(lexicon_raw())
+    lex['items'].append({'id': 'vi-suf', 'form': 'zz', 'metadata': {'morphType': 'suffix'}})
+    d = _doc_linked('d0', 'Doc A', 'vi-ali')
+    d['text_layers'][0]['token_layers'][2]['vocabs'] = [{'id': VOCAB, 'name': 'Lexicon', 'vocab_links': [
+        {'id': 'd0-l1', 'vocab_item': {'id': 'vi-suf'}, 'tokens': ['d0-m10']}]}]
+    s, _ws = seeded(c, base_project(), [d], lexicon=lex, name=f'lexicon last: {first} and typed delete')
+    try:
+        ws = workspace(c, s)
+        ids = s.ids
+        out = call_tool(ws, first, {'rename_entry': {'entry_id': ids['vi-ali'], 'new_form': 'Aly'},
+                                    'merge_entries': {'keep_id': ids['vi-gam'], 'remove_id': ids['vi-ali']},
+                                    'delete_entry': {'entry_id': ids['vi-ali']}}[first])
+        assert not out.startswith('Error'), out
+        call_tool(ws, 'delete_entry', {'entry_id': ids['vi-suf']})
+        assert ws.ops[-1].get('keep_on') == [ids['d0-m10']], ws.ops[-1]
+        _p, h, _ = approve(c, s.project_id, ws)
+        assert not h.errors, h.errors
+        assert ids['vi-suf'] not in {it['id'] for it in c.vocab_layers.get(ids[VOCAB], include_items=True)['items']}
+        m = workspace(c, s).doc('Doc A').sentences[0].words[1].morphemes[0]
+        assert m.link is None and (m.metadata or {}).get('morphType') == 'suffix', m
     finally:
         s.delete()

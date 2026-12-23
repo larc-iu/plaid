@@ -16,8 +16,26 @@ import {
   readDocumentMetadata,
   readOrthographies,
   morphemesEnabled,
+  readLexiconField,
+  readVocabFields,
 } from '../domain/igtConfig.js';
 import { fieldLangsOf, fieldRolesOf } from '../domain/fieldInventory.js';
+import { isLangTag, parseFieldName } from '../domain/fieldNames.js';
+import { CORE_VOCAB_FIELDS } from '../domain/vocabFields.js';
+
+/**
+ * The core role of a Lexicon field that names a core field in one language,
+ * `gloss (es)`, the key an import gives the glosses of a second language
+ * (entryKey, import/flex/config.js), when no vocabulary declares it. A
+ * .flextext import makes no vocabulary, so nothing else says that such a field
+ * holds glosses too.
+ */
+const coreRoleInLanguage = (key, vocabs) => {
+  const { base, ws } = parseFieldName(key);
+  if (!ws || !isLangTag(ws)) return null;
+  if ((vocabs || []).some((v) => key in (readVocabFields(v?.config) || {}))) return null;
+  return CORE_VOCAB_FIELDS.find((f) => f.name === base)?.role ?? null;
+};
 
 /**
  * @returns {{ orthographies: string[], wordFields: string[],
@@ -28,7 +46,8 @@ import { fieldLangsOf, fieldRolesOf } from '../domain/fieldInventory.js';
  *   fieldLangs is keyed "<scope>:<name>", since one name can be a field at
  *   more than one scope ("Gloss" on words and on morphemes). So is
  *   fieldRoles, each field's stored role (fieldRolesOf): a sentence field's
- *   own, a word or morpheme field's the entry role its Lexicon field holds.
+ *   own, a word or morpheme field's the entry role its Lexicon field holds,
+ *   a core field in a second language included (coreRoleInLanguage).
  */
 export function discoverExportLayers(project) {
   const textLayer = findBaselineTextLayer(project?.textLayers || []);
@@ -49,6 +68,14 @@ export function discoverExportLayers(project) {
   const fieldRoles = {};
   for (const [scope, byName] of Object.entries(fieldRolesOf(project))) {
     for (const [name, role] of Object.entries(byName)) fieldRoles[`${scope}:${name}`] = role;
+  }
+  for (const layer of [wordLayer, morphemeLayer]) {
+    for (const sl of layer?.spanLayers || []) {
+      const scope = readScope(sl.config);
+      if (scope !== 'Word' && scope !== 'Morpheme') continue;
+      const role = coreRoleInLanguage(readLexiconField(sl.config), project?.vocabs);
+      if (role) fieldRoles[`${scope}:${sl.name}`] ??= role;
+    }
   }
 
   return {

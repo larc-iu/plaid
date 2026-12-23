@@ -36,4 +36,46 @@ describe('CldfOptions', () => {
     expect(link.closest('[data-tone]').getAttribute('data-tone')).toBe('info');
     await view.unmount();
   });
+
+  it('offers a tier as a column of its own unless that very tier fills a CLDF column', async () => {
+    const layers = {
+      ...LAYERS,
+      orthographies: ['IPA'],
+      wordFields: ['Gloss', 'IPA'],
+      morphFields: ['Gloss'],
+      sentFields: ['Translation'],
+    };
+    const offered = async (options) => {
+      const view = await renderComponent(
+        <MemoryRouter>
+          <CldfOptions
+            options={options}
+            layers={layers}
+            languages={null}
+            projectId="p1"
+            onChange={() => {}}
+          />
+        </MemoryRouter>,
+      );
+      const rows = [...view.container.querySelectorAll('label')]
+        .filter((l) => l.querySelector('[role="switch"]'))
+        .map((l) => l.textContent.trim());
+      await view.unmount();
+      return rows.filter((r) => /Gloss|IPA|Translation/.test(r));
+    };
+    expect(
+      await offered({
+        glossField: 'Gloss',
+        glossScope: 'word',
+        translationField: 'Translation',
+        primaryText: 'IPA',
+      }),
+    ).toEqual(['IPA (word)', 'Gloss (morpheme)']);
+    expect(await offered({ glossField: 'Gloss', glossScope: 'morpheme' })).toEqual([
+      'Translation (sentence)',
+      'Gloss (word)',
+      'IPA (word)',
+      'IPA (orthography)',
+    ]);
+  });
 });

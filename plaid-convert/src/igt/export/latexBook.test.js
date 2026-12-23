@@ -275,6 +275,16 @@ describe('formatExample', () => {
     expect(tex).not.toContain('\\glft');
   });
 
+  it('writes the morphemes of a sentence with nothing segmented when there is no Words line', () => {
+    const s = sentenceOf([word('perro', [['perro', 'dog']]), word('corre', [['corre', 'run']])]);
+    const tex = formatExample(s, {
+      ...SEL,
+      rows: SEL.rows.filter((r) => r.kind !== 'words'),
+    });
+    expect(lineOf(tex, 'gla')).toEqual(['\\PlaidMorphemes{perro} \\PlaidMorphemes{corre}']);
+    expect(lineOf(tex, 'glb')).toEqual(['\\PlaidMorphemeField{dog} \\PlaidMorphemeField{run}']);
+  });
+
   it('keeps an unglossed word in its column with an empty cell', () => {
     const s = sentenceOf([
       word('ab', [
