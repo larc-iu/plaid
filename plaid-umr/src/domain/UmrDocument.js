@@ -2370,26 +2370,12 @@ export class UmrDocument extends DocumentModel {
     const label = msg('Failed to change the document-level relation');
     if (!this._canWrite(label)) return false;
     const raw = this._layers(this.layerInfo).triples.find((x) => x.id === tri.id);
-    const stampOps = this._valueEditStampOps(raw?.metadata);
-    this._applyRawPatch((next, infoNext) => {
-      const r = this._layers(infoNext).triples.find((x) => x.id === tri.id);
-      if (!r) return;
-      r.value = rel;
-      if (stampOps.length) r.metadata = applyMetadataOps(r.metadata, stampOps);
-    });
-    const ok = await this._queueWrite(
+    const ok = await this._writeValue(
+      'relation',
+      tri.id,
+      rel,
+      this._valueEditStampOps(raw?.metadata),
       label,
-      async () => {
-        const serverId = settledId(tri.id);
-        if (stampOps.length) {
-          await this._client.batched(async (b) => {
-            b.relations.update(serverId, rel);
-            b.relations.patchMetadata(serverId, stampOps);
-          });
-        } else {
-          await this._client.relations.update(serverId, rel);
-        }
-      },
       `Relabel ${tri.rel} ${this._ends(tri)} as ${rel}`,
     );
     if (!ok) onRefused?.();
