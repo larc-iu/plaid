@@ -626,6 +626,9 @@ test('a plan is refused whole when a part of it was edited meanwhile', async ({ 
     await expect(
       page.getByText('The claim was edited since this plan was made. Nothing was written.').first(),
     ).toBeVisible();
+    // The card is settled for it, with why.
+    await expect(page.getByText('Out of date', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Approve/ })).toHaveCount(0);
     await expect(page.getByText('Applied', { exact: true })).toHaveCount(0);
     await expect(text).toHaveValue('Mine now.');
     await expect(page.getByLabel('Title')).toHaveValue(NOTE);
