@@ -621,6 +621,13 @@ const OTHER_APPS_ONLY = [
 // Call sites that write a field's record cell by cell from fieldConfigCells
 // (igtConfig.js). Its keys are checked against CONFIG_KEYS below.
 const FIELD_RECORD = [
+  // The General page's switch card takes its key as a prop. Its two uses pass
+  // TARTAN_KEY and RESEARCH_KEY, which CONFIG_KEYS classifies.
+  {
+    file: 'plaid-ui/src/components/shared/ProjectGeneralPage.jsx',
+    resource: 'projects',
+    key: 'configKey',
+  },
   { file: 'plaid-igt/src/domain/igtConstraints.js', resource: 'spanLayers', key: 'key' },
   {
     file: 'plaid-igt/src/components/projects/setup/executeSetup.js',
