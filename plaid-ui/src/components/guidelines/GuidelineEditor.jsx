@@ -202,6 +202,8 @@ export function GuidelineEditor({
       // The editor mounts in an effect rather than during render, which is what
       // React 19's stricter double-render wants.
       immediatelyRender: false,
+      // The toolbar says what the cursor is in, wherever it moves.
+      shouldRerenderOnTransaction: true,
       editorProps: {
         attributes: {
           class: cn(
@@ -408,6 +410,8 @@ export function GuidelineEditor({
         icon={TableIcon}
         label={t('Table')}
         active={editor?.isActive('table')}
+        // A table inside a cell cannot be written in Markdown.
+        disabled={editor?.isActive('table')}
         onClick={() => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
       />
       <span className="mx-1 h-5 w-px bg-border" />

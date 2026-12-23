@@ -63,3 +63,20 @@ it('links a typed address, and no gloss that ends like one', async () => {
     'Gloss it DEM.SG or DAT.PL, see [https://a.org/x](https://a.org/x) now',
   );
 });
+
+it('offers no table inside a table', async () => {
+  const v = await renderComponent(<GuidelineEditor value="Plain" onChange={() => {}} />);
+  await settled(v);
+  const button = () => v.container.querySelector('button[aria-label="Table"]');
+  expect(button().disabled).toBe(false);
+  await v.step(() => button().click());
+  expect(v.container.querySelectorAll('.guideline-editor__doc table')).toHaveLength(1);
+  expect(button().disabled).toBe(true);
+  // Out of the table again.
+  const { editor } = v.container.querySelector('.guideline-editor__doc');
+  await v.step(() => editor.commands.focus('start'));
+  expect(button().disabled).toBe(editor.isActive('table'));
+  await v.step(() => editor.commands.focus('end'));
+  expect(editor.isActive('table')).toBe(false);
+  expect(button().disabled).toBe(false);
+});
