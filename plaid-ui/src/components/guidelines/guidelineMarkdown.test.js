@@ -202,6 +202,11 @@ describe('what is typed in the editor', () => {
   });
 });
 
+it('writes a heading of two lines as one heading', () => {
+  const content = [text('one', 'bold'), { type: 'hardBreak' }, text('two')];
+  expect(written({ type: 'heading', attrs: { level: 2 }, content })).toBe('## **one** two');
+});
+
 describe('a line that begins like a list, a heading or a rule', () => {
   const lines = (...typed) =>
     paragraph(

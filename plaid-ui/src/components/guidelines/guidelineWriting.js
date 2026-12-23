@@ -110,9 +110,14 @@ const unmerged = (table) => {
   return { ...table, content: table.content.map((row, r) => ({ ...row, content: rows[r] })) };
 };
 
+// A heading is one line in Markdown, so a line break in one is a space.
+const onOneLine = (content) =>
+  content.map((node) => (node.type === 'hardBreak' ? { type: 'text', text: ' ' } : node));
+
 /** The document as `serializeMarkdown` hands it to Tiptap's writer. */
 export const asWritten = (node) => {
   if (!node.content || node.type === 'codeBlock') return node;
-  const { content } = node.type === 'table' ? unmerged(node) : node;
+  let { content } = node.type === 'table' ? unmerged(node) : node;
+  if (node.type === 'heading') content = onOneLine(content);
   return { ...node, content: withTags(withAddresses(content.map(asWritten))) };
 };
