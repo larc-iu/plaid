@@ -814,7 +814,7 @@ export function planImport(parsedSentences, warnings = [], { existing = null } =
     warnings.push(
       t(
         'Sentence {n}: {held, plural, one {# document-level relation is} other {# document-level relations are}} held until {k, plural, one {sentence {list} is} other {sentences {list} are}} mended.',
-        { n: shown(index), held: n, k: which.length, list: listOf(which) },
+        { n: shown(index), held: n, k: which.length, list: listOf(which.map(shown)) },
       ),
     );
   });

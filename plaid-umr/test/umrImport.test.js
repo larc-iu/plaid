@@ -588,3 +588,24 @@ test("a block's relation goes to its own sentence's node when two share a name",
     [['author', '1:s1b']],
   );
 });
+
+// umr-app-r5#2: the warning gave a position where every other gives the
+// file's number.
+test('a held relation is reported under the numbers of the file', () => {
+  const text = file(
+    { graph: '(s5c / come-01 :ARG0 (s5p / "person)' },
+    {
+      graph: '(s6s / sleep-01)',
+      alignment: 's6s: 3-3',
+      doc: '(s6s0 / sentence\n    :coref ((s6s :same-event s5p)))',
+    },
+  )
+    .replace('snt1', 'snt5')
+    .replace('snt2', 'snt6');
+  const warnings = [];
+  planImport(parseUmrFile(text).sentences, warnings);
+  assert.ok(
+    warnings.includes('Sentence 6: 1 document-level relation is held until sentence 5 is mended.'),
+    warnings.join('\n'),
+  );
+});
