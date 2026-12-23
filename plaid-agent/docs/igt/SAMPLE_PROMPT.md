@@ -201,6 +201,7 @@ PLAN: replace a word's morpheme segmentation and morpheme-level fields. Morpheme
 - `document` (string, required): Document id or exact name (see project_overview).
 - `ref` (string, required): The word, sN.wN.
 - `morphemes` (array of object {form: string (required), type: string, equals: boolean, fields: object of string}, required)
+- `replace_typed` (boolean): true only when the user asks to split or respell a word whose whole form a person gave. Such a word is refused otherwise.
 
 ### set_analysis_for_form
 
@@ -210,6 +211,7 @@ PLAN: apply one analysis (same shape as set_analysis's morphemes) to every occur
 - `morphemes` (array of object {form: string (required), type: string, fields: object of string}, required)
 - `document` (string): Document id or exact name (see project_overview).
 - `skip_analyzed` (boolean)
+- `replace_typed` (boolean): true only when the user asks to split or respell a word whose whole form a person gave. Such a word is refused otherwise.
 
 ### analyze_sentence
 
@@ -229,6 +231,7 @@ PLAN: change one morpheme's stored form and/or type in place, keeping the chain 
 - `ref` (string, required): The morpheme, sN.wN.mN.
 - `form` (string)
 - `type` (string)
+- `replace_typed` (boolean): true only when the user asks to split or respell a word whose whole form a person gave. Such a word is refused otherwise.
 
 ### set_orthography
 

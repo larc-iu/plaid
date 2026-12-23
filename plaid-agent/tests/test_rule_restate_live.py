@@ -119,7 +119,7 @@ def test_a_rule_asked_again_that_then_finds_nothing_stays_where_it_was(live_clie
         s.delete()
 
 
-_ANA = {'document': 'Doc A', 'ref': 's1.w2', 'morphemes': [{'form': 'ka'}, {'form': 'n'}]}
+_ANA = {'document': 'Doc A', 'ref': 's1.w2', 'replace_typed': True, 'morphemes': [{'form': 'ka'}, {'form': 'n'}]}
 
 
 def _form(form, value, only_empty=False):

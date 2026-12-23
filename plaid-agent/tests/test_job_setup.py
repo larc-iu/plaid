@@ -568,11 +568,11 @@ def test_everything_a_job_writes_on_a_target_outside_its_setup_is_counted_under_
     from plaid_agent.igt import jobread
     client = _client()
     finished = _piece_also(monkeypatch, client, ROLE_ONLY, {'pieces': 'document', 'fills': [ROLE_NAME]}, [
-        ('set_analysis', {'document': 'Story', 'ref': 's1.w1',
+        ('set_analysis', {'document': 'Story', 'ref': 's1.w1', 'replace_typed': True,
                           'morphemes': [{'form': 'k', 'fields': {'Morph Gloss': 'NEW1'}},
                                         {'form': 'a', 'fields': {'Morph Gloss': 'NEW2'}}]}),
         ('set_field', {'document': 'Story', 'refs': ['s1'], 'field': 'Translation', 'value': 'Nobody asked.'}),
-        ('set_morpheme', {'document': 'Story', 'ref': 's2.w1.m1', 'form': 'saa'})])
+        ('set_morpheme', {'document': 'Story', 'ref': 's2.w1.m1', 'form': 'saa', 'replace_typed': True})])
     assert finished['state'] == 'done', finished.get('reason')
     outside = [{'field': 'Morph Gloss', 'id': MGLOSS, 'values': 2}, {'field': 'Translation', 'id': TRANS, 'values': 1},
                {'field': 'segmentation', 'id': 'segmentation', 'values': 2}]

@@ -127,6 +127,7 @@ from ..core.provenance import Requester
 from plaid_client import PlaidAPIError, metadata_ops
 from plaid_client.provenance import (FORM_PROBS_KEY, is_machine, project_role, retyped_segment_stamps,
                                      same_stored_value, surviving_provenance)
+from plaid_client.workflows.igt.derive import persons_form
 from plaid_client.workflows.igt.interlinear import EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY
 
 from plaid_client.service import requester_message
@@ -1180,12 +1181,13 @@ def _found(ws: 'Workspace', entity_id: str):
 
 def _analysis(morphemes) -> List[str]:
     """The ids of a word's analysis: each morpheme's values and link, and the
-    morphemes themselves where there is a segmentation (more than one). A
-    word's single morpheme is the word itself until someone segments it."""
+    morphemes themselves where there is a segmentation (more than one) or a
+    person gave the one its form. Any other single morpheme is the word
+    itself until someone segments it."""
     morphemes = [m for m in morphemes if m is not None]
     out = [sp.id for m in morphemes for sp in m.fields.values()]
     out += [m.link.id for m in morphemes if m.link]
-    if len(morphemes) > 1:
+    if len(morphemes) > 1 or any(persons_form(m.metadata) for m in morphemes):
         out += [m.id for m in morphemes]
     return out
 
@@ -1226,10 +1228,12 @@ def _replaced_analysis(ws: 'Workspace', op: Dict[str, Any]) -> List[str]:
     found = _morphemes(ws, existing)
     out = _analysis(found)
     # Morphemes a query returned from a document the turn never loaded: a
-    # segmentation is theirs where there is more than one, as above.
+    # segmentation is theirs where there is more than one, or a person's form,
+    # as above.
     known = {m.id for m in found}
-    if len(existing) > 1:
-        out += [i for i in existing if i and i not in known]
+    unread = [i for i in existing if i and i not in known]
+    if len(existing) > 1 or any(persons_form(ws.metadata_of(i)[1]) for i in unread):
+        out += unread
     return out + [sid for m in op.get('existing') or [] for sid in m.get('span_ids') or []]
 
 

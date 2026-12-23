@@ -8,7 +8,7 @@ import copy
 import json
 from typing import Any, Dict, List, Optional, Tuple
 
-from plaid_client.workflows.igt import precedence
+from plaid_client.workflows.igt import persons_form, precedence
 from plaid_client.workflows.igt.senses import morpheme_morph_type
 from plaid_client.workflows.igt.interlinear import choose_type
 
@@ -23,7 +23,7 @@ from .plan import KIND, REFS_READ, REPAIR_OF, SENSES_READ, SCOPES, analysed_morp
 from .project import join_morphemes, word_ref
 from ..core.tools import ADVICE, ToolError, next_step
 from .lexicon import _meta_patch, _refuse_doomed_entry, _refuse_removing_survivor
-from .tools import (back_to_stored, planned_instead, parse_analysis, analysis_op, ANALYSIS_OF, confirm_hint, entries_note, take_back, holds_nothing, in_place, in_place_back, in_place_form, plan_retypes, value_op, surface_misfit, stage_equals, no_scope_reaches, refuse_shape_and_analysis,
+from .tools import (back_to_stored, planned_instead, parse_analysis, analysis_op, ANALYSIS_OF, confirm_hint, entries_note, take_back, holds_nothing, in_place, in_place_back, keep_typed, refuse_split_of_typed, in_place_form, plan_retypes, value_op, surface_misfit, stage_equals, no_scope_reaches, refuse_shape_and_analysis,
                     edit_planned_morpheme, left_for_analysis, _planned_place)
 from .lexview import entry_line
 from .workspace import Workspace, _matcher, op_target
@@ -1570,10 +1570,12 @@ def _kept_link(ws: Workspace, ref: str, m: Dict[str, Any], gloss: str) -> str:
 
 
 def t_set_analysis_for_form(ws: Workspace, form: str, morphemes: list, document: Optional[str] = None,
-                            skip_analyzed: bool = False) -> str:
+                            skip_analyzed: bool = False, replace_typed: bool = False) -> str:
     """PLAN: apply one analysis (segmentation + morpheme fields) to every
     occurrence of a word form (in one document when one is named). With
     skip_analyzed=true, words that already have an analysis are left alone.
+    A word whose whole form a person gave is never split or respelled, unless
+    replace_typed.
     The words and their morpheme chains come by query, then one set_analysis
     op per word."""
     form = (form or '').strip()
@@ -1603,7 +1605,7 @@ def t_set_analysis_for_form(ws: Workspace, form: str, morphemes: list, document:
     stays: List[str] = []
     gloss = ws.project.gloss_field('Morpheme')
     back: List[Dict[str, Any]] = []
-    held, took = 0, 0
+    held, took, typed, untyped = 0, 0, 0, 0
     first_note = ''
     # The refusals t_set_analysis makes. These ops are built by hand, and once
     # made none of them, so a plan already reshaping one of these words, or
@@ -1616,6 +1618,10 @@ def t_set_analysis_for_form(ws: Workspace, form: str, morphemes: list, document:
         refuse_shape_and_analysis(ws, w['id'], ref, analysing=True)
     for w in words:
         chain = sorted(chains.get(w['id']) or [], key=lambda m: (precedence(m), m.get('id')))
+        own = persons_form(chain[0].get('metadata')) if len(chain) == 1 and replace_typed is not True else None
+        if refuse_split_of_typed(own, [m['form'] for m in out]):
+            typed += 1
+            continue
         existing = [{'id': m['id'], 'span_ids': spans.get(m['id']) or []} for m in chain]
         # A morpheme with no stored form beside others is a gap, as the editor shows it.
         seg = join_morphemes([((m.get('metadata') or {}).get('form')
@@ -1640,7 +1646,9 @@ def t_set_analysis_for_form(ws: Workspace, form: str, morphemes: list, document:
                  'link': entries.get(m['id']),
                  'bare': holds_nothing(m.get('metadata'), [v for _sid, v in (values.get(m['id']) or {}).values()],
                                        entries.get(m['id']))} for m in chain]
-        changes = None if plan_retypes(ws, {m['id'] for m in chain}) else in_place(
+        staged_out, no_type = keep_typed(own, kept, staged_out)
+        untyped += bool(no_type)
+        changes = None if not own and plan_retypes(ws, {m['id'] for m in chain}) else in_place(
             kept, staged_out, [m.get('equals') for m in out])
         if changes is not None:
             gone = in_place_back(ws, w['id'], kept, staged_out)
@@ -1680,9 +1688,18 @@ def t_set_analysis_for_form(ws: Workspace, form: str, morphemes: list, document:
     if stays:
         back_said += (f' {len(stays)} occurrence{"s keep" if len(stays) != 1 else " keeps"} a link the new gloss '
                       f'does not fit, e.g.{stays[0]}')
+    if typed:
+        back_said += (f' {typed} occurrence{"s" if typed != 1 else ""} left as {"they are" if typed != 1 else "it is"}: '
+                      'a person gave the whole form. Only when the user asks to split or respell '
+                      f'{"them" if typed != 1 else "it"}, replace_typed: true.')
+    if untyped:
+        back_said += (f' The type is not set on {untyped} occurrence{"s" if untyped != 1 else ""} whose form a person '
+                      'gave. set_morpheme sets it.')
     # After the card's lines, on a line of its own (REV-KM2-4).
     after = (back_said + entries_note(gone_entries)).strip()
     after = '\n' + after if after else ''
+    if typed and not staged and not held:
+        return 'Nothing staged.' + back_said + entries_note(gone_entries)
     if not held:
         return (_bulk_note(ws, staged, f'occurrences of "{form}"') + (' ' + first_note if first_note else '')
                 + after)
