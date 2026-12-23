@@ -945,22 +945,39 @@ def _many(ws: Workspace, documents, field: str, one) -> str:
     ids = _scope_documents(ws, documents, kind, fields)
     planned = 0
     theirs = 0
+    widened = held = False
     per_doc: List[str] = []  # one name per value, for the exact count by document
+
+    def covering(did: str) -> Optional[Dict[str, Any]]:
+        return next((op for op in ws.ops if op.get('kind') == f'{kind}_scope' and op.get('document_id') == did), None)
     with ws.staging():
         for did in ids:
-            before = len(ws.ops)
+            # A second call over a document widens the change already planned
+            # for it in place (``_scope_fields``), so what this call did is
+            # read off that change and not off the length of the plan.
+            before = covering(did)
             one(ws, document=did, field=field)
-            if len(ws.ops) > before:
-                n = ws.ops[-1].get('count') or 0
-                theirs += ws.ops[-1].get('contributed_count') or 0
-                planned += n
-                per_doc += [doc_label(ws, did)] * n
+            op = covering(did)
+            if op is None:
+                continue
+            if before is not None and op.get('per_field') == before.get('per_field'):
+                held = True
+                continue
+            widened = widened or before is not None
+            n = op.get('count') or 0
+            theirs += op.get('contributed_count') or 0
+            planned += n
+            per_doc += [doc_label(ws, did)] * n
     if not per_doc:
+        if held:
+            return (f'Nothing more is waiting for review in the {len(ids)} document(s) named: '
+                    'the plan already covers what is.')
         return f'Nothing is waiting for review in the {len(ids)} document(s) named.'
     verb = 'confirming' if kind == 'confirm' else 'discarding'
     reviewed = (confirm_preview(planned - theirs, theirs) + ' '
                 if kind == 'confirm' and ws.requester_reviewed() else '')
-    return (f'Planned {verb} {planned} value(s), one planned change per document. ' + reviewed
+    return (f'Planned {verb} {planned} value(s), one planned change per document. '
+            + ('That counts what the plan already covered in those documents. ' if widened else '') + reviewed
             + by_document(per_doc))
 
 
