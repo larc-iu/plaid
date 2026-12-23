@@ -1,4 +1,4 @@
-import { AUTO, LTR, RTL } from '../../domain/textDirection.js';
+import { AUTO, LTR, RTL, detectDirection } from '../../domain/textDirection.js';
 import { Label } from '../ui/label.jsx';
 import { t } from '../../lib/i18n.js';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../ui/select.jsx';
@@ -12,11 +12,11 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '.
 // forms are all Latin, or a language-of-wider-communication translation stored
 // as the baseline.
 //
-// `doc` is a DocumentModel. The setting and the resolved value are both its
-// own, so there is no state here and nothing for a caller to hold.
+// `doc` is a DocumentModel. The setting and the text are both its own, so there is no state here and nothing for a caller to hold.
 export function TextDirectionField({ doc, disabled = false, id = 'text-direction' }) {
   const setting = doc.textDirectionSetting;
-  const resolved = doc.textDirection;
+  // What the text says, not what the document is set to.
+  const automatic = detectDirection(doc.body);
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id}>{t('Text direction')}</Label>
@@ -32,7 +32,7 @@ export function TextDirectionField({ doc, disabled = false, id = 'text-direction
           {/* What automatic came out as, because the whole reason to open this
               control is that you are not sure. */}
           <SelectItem value={AUTO}>
-            {resolved === RTL ? t('Automatic (right to left)') : t('Automatic (left to right)')}
+            {automatic === RTL ? t('Automatic (right to left)') : t('Automatic (left to right)')}
           </SelectItem>
           <SelectItem value={LTR}>{t('Left to right')}</SelectItem>
           <SelectItem value={RTL}>{t('Right to left')}</SelectItem>
