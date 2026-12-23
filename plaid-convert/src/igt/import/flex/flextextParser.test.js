@@ -390,6 +390,39 @@ describe('parseFlextextFiles', () => {
   });
 });
 
+describe('texts that declare their vernaculars in different orders', () => {
+  const word = (orth, ipa) =>
+    `<word><item type="txt" lang="ipa">${ipa}</item><item type="txt" lang="orth">${orth}</item></word>`;
+  const text = (langs, words, line = '') => `<document version="2"><interlinear-text>
+    <paragraphs><paragraph><phrases><phrase>${line}<words>${words}</words></phrase></phrases></paragraph></paragraphs>
+    <languages>${langs.map((l) => `<language lang="${l}" vernacular="true"/>`).join('')}</languages>
+  </interlinear-text></document>`;
+  const first = {
+    name: 'a.flextext',
+    xml: text(['orth', 'ipa'], word('ka', 'kɑ') + word('mi', 'mɪ') + word('no', 'nɔ')),
+  };
+
+  it('all read in the one most words are in, the other spelling an orthography', () => {
+    const second = { name: 'b.flextext', xml: text(['ipa', 'orth'], word('chu', 'tʃu')) };
+    const build = buildDocuments(parseFlextextFiles([first, second]));
+    expect(build.baselineWs).toBe('orth');
+    expect(build.orthographyWss).toEqual(['ipa']);
+    const [, b] = build.documents;
+    expect(b.body).toBe('chu');
+    expect(b.words.map((x) => x.forms)).toEqual([{ ipa: 'tʃu', orth: 'chu' }]);
+  });
+
+  it('place the words of a sentence given in the other spelling alone', () => {
+    const line = '<item type="txt" lang="ipa">tʃu kɑ</item>';
+    const words = word('chu', 'tʃu') + word('ka', 'kɑ');
+    const second = { name: 'b.flextext', xml: text(['ipa', 'orth'], words, line) };
+    const [, b] = buildDocuments(parseFlextextFiles([first, second])).documents;
+    expect(b.body).toBe('tʃu kɑ');
+    expect(b.words).toHaveLength(2);
+    expect(b.warnings).toEqual([]);
+  });
+});
+
 describe('a word of punctuation only', () => {
   it('stays text, and an analysis it carried is said to be lost', () => {
     const xml = TEXT.replace(
