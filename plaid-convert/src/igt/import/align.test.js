@@ -7,6 +7,7 @@ import {
   splitAnalyzed,
   surfaceOf,
   alignWords as alignWordsSaid,
+  joinAffixes,
 } from './align.js';
 import { english } from '../../../test/english.js';
 
@@ -213,6 +214,55 @@ describe('alignWords', () => {
     }
   });
 
+  const placed = (body, forms) =>
+    align(body, forms).spans.map((s) => s && body.slice(s.beginU16, s.endU16));
+
+  it('leaves a mark in the text to an item that may stand for it, a pause for one', () => {
+    expect(placed('tala / moku (_) sepi.', ['tala', '<p:>', 'moku', '<p:>', 'sep-i'])).toEqual([
+      'tala',
+      '/',
+      'moku',
+      '(_)',
+      'sepi',
+    ]);
+    expect(placed('[ [ tala moku', ['[ [', 'tala', 'moku'])[1]).toBe('tala');
+  });
+
+  it('gives a mark listed as an item the mark after a word spelled another way', () => {
+    expect(placed('talaa, moku.', ['tal-e', ',', 'moku', '.'])).toEqual([
+      'talaa',
+      ',',
+      'moku',
+      '.',
+    ]);
+    expect(placed('talao, moku', ['tal-a', ',', 'moku'])).toEqual(['talao', ',', 'moku']);
+    expect(placed('tala/moku sepi', ['tal-a', '/', 'mok-u', 'sepi'])).toEqual([
+      'tala',
+      '/',
+      'moku',
+      'sepi',
+    ]);
+  });
+
+  it('keeps to its own letters a word whose next one is not in the text', () => {
+    expect(placed('talamokusepi', ['tala', '****', 'moku-sepi'])).toEqual(['tala', null, null]);
+  });
+
+  it('gives a word of several words all of them, and the words after it their own', () => {
+    expect(placed('Tala moku sepi. Rana', ['tala moku', 'sep-e', 'rana'])).toEqual([
+      'Tala moku',
+      'sepi',
+      'Rana',
+    ]);
+    // The last one spelled another way.
+    const { spans, warnings } = align('tala mokiita sepi', ['tala mok-ta', 'sepi']);
+    expect(spans.map((s) => [s.beginU16, s.endU16])).toEqual([
+      [0, 12],
+      [13, 17],
+    ]);
+    expect(warnings).toEqual([]);
+  });
+
   it('gives a mark that is itself analyzed as a word its own mark, spelled another way or not', () => {
     const body = 'Allahes – bukayn « fin »';
     for (const mark of ['–', '--']) {
@@ -327,6 +377,31 @@ describe('alignWords', () => {
     const { spans } = alignWords(body, 0, 7, ['uno', 'tres']);
     // "tres" is in the next sentence, so position 2 is "dos", not "tres".
     expect(body.slice(spans[1].beginU16, spans[1].endU16)).toBe('dos');
+  });
+});
+
+describe('joinAffixes', () => {
+  const words = (text, items) =>
+    joinAffixes(text, items).map((group) => group.map((i) => items[i]).join(' '));
+
+  it('leaves alone an affix that the text writes as a word of its own', () => {
+    expect(words('mina koar teba', ['mina', 'ko=', 'ar', '=teba'])).toEqual([
+      'mina',
+      'ko= ar',
+      '=teba',
+    ]);
+  });
+
+  it('joins an affix that another item of the same spelling accounts for in the text', () => {
+    expect(words('sa talasa moku', ['sa', 'tala', '-sa', 'moku'])).toEqual([
+      'sa',
+      'tala -sa',
+      'moku',
+    ]);
+  });
+
+  it('counts an item of several words as its words', () => {
+    expect(words('tala mokuni', ['tala moku', '-ni'])).toEqual(['tala moku -ni']);
   });
 });
 
