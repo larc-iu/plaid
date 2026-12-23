@@ -65,11 +65,10 @@ has one item per word of the ref, in order, each "FORMS GLOSS": the word's morph
 gloss holding a space, "-" or "=" cannot be written here: give "_" and use set_analysis. \
 Punctuation on a word is not part of its forms.
 
-A morpheme in several pieces (a circumfix) is written where each piece is said, with "_" on the side where \
-it breaks off: "ge_-sag-_t PTCP-say-PTCP" is "ge_t" around "sag", each with one gloss. A piece beginning with \
-"_" joins the nearest before it ending with "_", of the same gloss first. A "_" with no partner is a character \
-of the form. To join what a word holds as "ge_" and "_t", set_analysis with {"form": "ge_t", "gaps": [1]}, how \
-many pieces stand in each gap.
+A morpheme in several pieces (a circumfix) is written where each piece is said, with "_" where it breaks \
+off: "ge_-sag-_t PTCP-say-PTCP" is "ge_t" around "sag", with one gloss. "_t" joins the nearest open piece \
+before it, of the same gloss first. A "_" with no partner is a character. To join a stored "ge_" and "_t": \
+set_analysis with {"form": "ge_t", "gaps": [1]}, the pieces in each gap.
 
 Other morpheme fields: columns names an item's columns, e.g. "columns": ["forms", "gloss", "POS"] and \
 items like "na-ku-ja PRS-INF-come v-asp-v".
