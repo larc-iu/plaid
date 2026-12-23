@@ -188,6 +188,15 @@ const playingOf = (range) => ({
   ...(range.id != null ? { id: range.id } : {}),
 });
 
+// A row's stretch, `range` with an id, at the times the row has now.
+const liveRange = (range, tokens, proposals) => {
+  if (range?.id == null) return range;
+  const row =
+    resolveSelection({ ...range, kind: 'segment' }, tokens) ??
+    resolveSelection({ ...range, kind: 'proposal' }, tokens, proposals);
+  return row ? { ...range, start: row.start, end: row.end } : range;
+};
+
 // A Transcribe request let go because it was stopped before the server took it.
 const LET_GO = Symbol('let go');
 
@@ -1062,7 +1071,9 @@ export const useMediaOperations = () => {
   const docIdRef = useRef(doc.id);
   docIdRef.current = doc.id;
   const playingSelectionRef = useRef(playingSelection);
-  playingSelectionRef.current = playingSelection;
+  // A row's stretch at the row's times now: an edge moved while it plays is
+  // where it ends or loops back to. Gone, the times it was played at.
+  playingSelectionRef.current = liveRange(playingSelection, alignmentTokens, vad.proposals);
   // The last stretch played to its end, and where: `{ at, range }` (playFrom.js).
   const endedRef = useRef(null);
   const loopSegmentRef = useRef(loopSegment);

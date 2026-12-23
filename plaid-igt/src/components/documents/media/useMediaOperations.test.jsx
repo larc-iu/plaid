@@ -1042,6 +1042,29 @@ describe('useMediaOperations: playing one stretch', () => {
     expect(raf.pending).toBe(0);
   });
 
+  it("a segment's edge moved while it plays is where it ends and loops", async () => {
+    const raf = fakeRaf().install();
+    const seg = (timeBegin, timeEnd) => [
+      { id: 's1', begin: 0, end: 3, metadata: { timeBegin, timeEnd } },
+    ];
+    const media = '/api/v1/documents/doc-1/media?v=a';
+    const h = await mountMedia({ doc: withMedia(media, { alignmentTokens: seg(1, 5) }) });
+    const el = fakeMediaElement([]);
+    await loadRecording(h, el);
+    await h.step(() => h.api.setLoopSegment(true));
+    await h.step(() => h.api.playRange({ start: 1, end: 5, id: 's1' }));
+    await h.step(() => h.api.handlePlayingChange(true));
+    h.doc.alignmentTokens = seg(2, 4);
+    await h.setInputs({ doc: h.doc });
+    el.currentTime = 3.9;
+    await h.step(() => raf.pump());
+    expect(el.currentTime).toBe(3.9);
+    el.currentTime = 4.01;
+    await h.step(() => raf.pump());
+    expect(el.currentTime).toBe(2);
+    await h.unmount();
+  });
+
   it('one that reaches past the end of the recording loops, and ends with it when not looping', async () => {
     fakeRaf().install();
     const h = await mountMedia();
