@@ -640,13 +640,18 @@ def t_delete_triple(ws: Workspace, document: str = None, a: str = None, rel: str
     planned = [op for op in ws.ops if op.get('kind') == 'create_triple' and op.get('document_id') == doc.id
                and (op.get('source_var'), op.get('target_var')) == (source['var'], target['var'])
                and (not rel or op.get('rel') == rel)]
+    stored = [t for t in source['node'].doc_out if t.target == target['node'].id] \
+        if source['node'] is not None and target['node'] is not None else []
+    several = sorted({t.rel for t in stored} | {op['rel'] for op in planned})
+    if not rel and len(several) > 1:
+        raise ToolError(f'({source["var"]} … {target["var"]}) is more than one relation: ' + ', '.join(several)
+                        + '. Give rel: which one to remove. Nothing was planned.', kind='invalid-argument')
     if len(planned) == 1:
         _untriple(ws, planned[0])
         return f'Took back the planned document-level relation {planned[0]["label"]}.'
     if source['node'] is None or target['node'] is None:
         raise ToolError('Both ends of the triple have to exist. document_graph lists what is there.', kind='not-found')
-    joins = [t for t in source['node'].doc_out if t.target == target['node'].id and (not rel or t.rel == rel)]
-    found = joins[0] if joins else None
+    found = next((t for t in stored if not rel or t.rel == rel), None)
     if found is None:
         raise ToolError(f'No triple ({source["var"]} {rel or "…"} {target["var"]}) in '
                         f'{plain_quote(doc.name)}. document_graph lists what is there.', kind='not-found')
