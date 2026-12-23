@@ -918,13 +918,19 @@ export const startApply = ({
         },
         undefined,
         // Approving is its own action, applied as one assistant-plan
-        // operation the service opens. The projects the conversation reads
-        // are in the token too, as a retry's are: a plan found out of date
-        // has the assistant plan again in this request (`replan`), reading
-        // what the question read. It writes only in this project.
+        // operation the service opens. The projects the plan's own question
+        // reads (the last one before it, as the service takes it) are in the
+        // token too: a plan found out of date has the assistant plan again in
+        // this request (`replan`), reading what that question read. It writes
+        // only in this project.
         {
           requestId,
-          projectIds: lastProjects(conv.display).map((p) => p.id),
+          projectIds: lastProjects(
+            conv.display.slice(
+              0,
+              conv.display.findIndex((d) => d.plan?.id === plan.id),
+            ),
+          ).map((p) => p.id),
           noOperation: true,
         },
       );
