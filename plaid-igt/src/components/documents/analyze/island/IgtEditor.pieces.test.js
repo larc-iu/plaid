@@ -306,9 +306,9 @@ describe('the popover of a morpheme', () => {
     await settle(6);
     expect(stored(doc)).toEqual(['ge', 'sag', 't']);
     expect(host.querySelector('.igt-vocab-pop__pieces--asked').textContent).toContain(
-      '“t” has a link or values of its own. Joining deletes them.',
+      'Joining deletes the link or values of “t”.',
     );
-    button('Join “t”').click();
+    button('Join').click();
     await settle(6);
     expect(stored(doc)).toEqual(['ge_t[1]', 'sag']);
   });

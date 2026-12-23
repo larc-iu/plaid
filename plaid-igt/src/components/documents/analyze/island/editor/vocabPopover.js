@@ -21,7 +21,7 @@ import { sameFormUnlinked } from '@/domain/linkEverywhere.js';
 import { numHtml, tlit } from './shared.js';
 import { keys } from '@/lib/keymap.js';
 import { isEnter, isImeKey } from '@ui/lib/chords.js';
-import { t, listOf } from '@ui/lib/i18n.js';
+import { t, tc, listOf } from '@ui/lib/i18n.js';
 
 // Lines short enough to keep their element on one line, so it holds the
 // sentence and no whitespace around it.
@@ -1173,12 +1173,12 @@ export const vocabPopover = {
     ${asked
       ? html`<div class="igt-vocab-pop__pieces igt-vocab-pop__pieces--asked" role="alert">
           <span
-            >${t('“{form}” has a link or values of its own. Joining deletes them.', {
+            >${t('Joining deletes the link or values of “{form}”.', {
               form: asked.text,
             })}</span
           >
           <button type="button" class="igt-vocab-pop__piece" @click=${() => join(asked.id)}>
-            ${t('Join “{form}”', { form: asked.text })}
+            ${tc('morpheme', 'Join')}
           </button>
         </div>`
       : nothing}

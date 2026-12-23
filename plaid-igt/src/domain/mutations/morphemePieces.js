@@ -111,8 +111,8 @@ export const pieceMutations = {
       const kept = later.find((i) => this.morphemeHoldsWork(pieces[i].row.id));
       if (kept !== undefined) {
         this.refuse(
-          t('“{form}” has a link or values of its own. “Continues at” joins it.', {
-            form: pieces[kept].text,
+          t('“{form}” has a link or values. Use “Continues at” to join it.', {
+            form: pieces[kept].text.replaceAll(PIECE_SEPARATOR, ''),
           }),
         );
         return null;
@@ -255,7 +255,8 @@ export const pieceMutations = {
     if (!word || word.at < 0) return this.refuse(t('Morpheme not found'));
     const { row, at } = word;
     const [first, ...rest] = segments;
-    const own = several(word.pieces, row) ? first.replaceAll(PIECE_SEPARATOR, '') : first;
+    const own = this._ownText(word, first);
+    if (own === null) return false;
     const typed = [
       ...(own === word.pieces[at].text ? [] : [at]),
       ...rest.map((_, i) => at + 1 + i),
@@ -272,6 +273,23 @@ export const pieceMutations = {
     );
     const closed = this._closeTyped(pieces, typed);
     return closed ? this._writePieces(label, word, closed, [row]) : false;
+  },
+
+  // `typed` as the text of the piece at `word.at`, or null when it is refused.
+  // A "_" typed on the side of the morpheme's own gap ("_t" for the t of ge_t)
+  // says what is there already. Any other would be one more piece.
+  _ownText({ pieces, row, at }, typed) {
+    if (!several(pieces, row)) return typed;
+    let text = typed;
+    if (text.startsWith(PIECE_SEPARATOR) && pieces.slice(0, at).some((p) => p.row === row)) {
+      text = text.slice(1);
+    }
+    if (text.endsWith(PIECE_SEPARATOR) && pieces.slice(at + 1).some((p) => p.row === row)) {
+      text = text.slice(0, -1);
+    }
+    if (!separatorsIn(text)) return text;
+    this.refuse(t('A piece of “{form}” cannot hold “_”', { form: row.form }));
+    return null;
   },
 
   // mergeMorphemes over the word's pieces: a morpheme's text joins the piece
@@ -331,17 +349,17 @@ export const pieceMutations = {
   },
 
   /**
-   * Store the text of one piece, in the whole form. A piece holds no "_" of
-   * its own, so one typed into it goes. Answers `{ form }` for the caller to
-   * write when only the form changes, or `{ result }` of the write that
-   * closed a typed pair.
+   * Store the text of one piece, in the whole form. Answers `{ form }` for
+   * the caller to write when only the form changes, or `{ result }` of the
+   * write that closed a typed pair.
    */
   _pieceTyped(label, morphemeId, typed, piece) {
     const word = this._wordPieces(morphemeId, piece);
     if (!word) return { form: typed };
     if (word.at < 0) return { result: this.refuse(t('Morpheme not found')) };
     const { row, at } = word;
-    const text = several(word.pieces, row) ? typed.replaceAll(PIECE_SEPARATOR, '') : typed;
+    const text = this._ownText(word, typed);
+    if (text === null) return { result: false };
     const pieces = word.pieces.map((p, i) => (i === at ? { ...p, text } : p));
     const closed = text === word.pieces[at].text ? pieces : this._closeTyped(pieces, [at]);
     if (!closed) return { result: false };

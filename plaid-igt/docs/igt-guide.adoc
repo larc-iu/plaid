@@ -604,7 +604,7 @@ There are three ways to make one:
 
 Each piece is edited in its own cell.
 `-` at the end of the last piece adds a morpheme after the whole, and at the end of an earlier piece, one between the pieces.
-A piece cannot be split, or merged into the morpheme before it.
+A piece cannot be split, merged into the morpheme before it, or given an underscore of its own.
 **Separate** in the popover makes one morpheme of each piece, and the first keeps the link and the values.
 
 == Respelling a word

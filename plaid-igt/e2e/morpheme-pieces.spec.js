@@ -213,6 +213,14 @@ test('a refused edit says why and leaves the word as it was', async ({ page }) =
   await page.keyboard.press('ArrowRight');
   await page.keyboard.type('-');
   await expect(page.getByText('A piece of “ke_an” cannot be split')).toBeVisible();
+  // A “_” that would make one more piece is refused, and stays in the cell.
+  await later.fill('a_n');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('A piece of “ke_an” cannot hold “_”')).toBeVisible();
+  await expect(later).toHaveValue('a_n');
+  await holds(1, ['ke_an[1]', 'besar']);
+  await later.click();
+  await page.keyboard.press('Escape');
   expect(await pieces(page, 1)).toEqual(['ke', 'besar', 'an']);
   await holds(1, ['ke_an[1]', 'besar']);
 });
@@ -338,11 +346,11 @@ test('the popover offers the later morphemes, and says what joining one deletes'
   const group = page.getByRole('group', { name: 'Continues at' });
   await group.getByRole('button', { name: 't', exact: true }).click();
   await expect(
-    page.getByText('“t” has a link or values of its own. Joining deletes them.'),
+    page.getByText('Joining deletes the link or values of “t”.'),
   ).toBeVisible();
   expect(await pieces(page, 0)).toEqual(['ge', 'sag', 't']);
   if (SHOTS) await page.locator('.igt-vocab-pop').screenshot({ path: `${SHOTS}/popover.png` });
-  await page.getByRole('button', { name: 'Join “t”' }).click();
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
   await expect.poll(async () => page.locator('.igt-tie').count()).toBe(3);
 });
 
