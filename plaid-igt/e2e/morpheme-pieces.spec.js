@@ -345,3 +345,17 @@ test('the popover offers the later morphemes, and says what joining one deletes'
   await page.getByRole('button', { name: 'Join “t”' }).click();
   await expect.poll(async () => page.locator('.igt-tie').count()).toBe(3);
 });
+
+test('a minimized Morphemes row stays 6px high in every column', async ({ page }) => {
+  await page.addInitScript(
+    (key) => localStorage.setItem(key, JSON.stringify(['morphform'])),
+    `plaid_igt_collapsed_rows:${projectId}`,
+  );
+  const id = await docWith('pieces-minimized', 'gesagt', [
+    [{ form: 'ge_t', pieceGaps: [1] }, { form: 'sag' }],
+  ]);
+  await openDoc(page, id);
+  const height = (locator) => locator.evaluateAll((els) => els.map((el) => el.offsetHeight));
+  expect(await height(page.locator('[data-row="morphform"]'))).toEqual([6, 6, 6, 6]);
+  await expect(page.locator('.igt-tie').first()).toBeHidden();
+});
