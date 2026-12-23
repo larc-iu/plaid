@@ -805,6 +805,8 @@ export const AssistantChat = ({
       // sending this message into a different thread would point it at them.
       if (activeRef.current?.id !== base.id) return;
     }
+    // Let go of here too: with the panel hidden meanwhile, no effect does.
+    typed.delete(typedKey);
     setInput('');
     setTall(null);
     setAttachments([]);

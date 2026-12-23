@@ -125,6 +125,36 @@ describe('a message being typed', () => {
     await m.unmount();
   });
 
+  it('is gone once sent, though the panel was hidden while its file was stored', async () => {
+    const client = chatClient({ conv: CONV, answer: 'Yes.' });
+    const real = client.messages.requestService.getMockImplementation();
+    let stored;
+    client.messages.requestService.mockImplementation((p, s, data, ...rest) =>
+      data.op === 'attach'
+        ? new Promise((resolve) => {
+            stored = () => resolve(real(p, s, data, ...rest));
+          })
+        : real(p, s, data, ...rest),
+    );
+    let m = await mountChat(client);
+    await flush(m);
+    await attach(m);
+    await flush(m);
+    await typeAndSend(m, 'read this');
+    await flush(m);
+    await m.unmount();
+    stored();
+    m = await renderComponent(<div />);
+    await flush(m);
+    await m.unmount();
+    expect(sends(client)).toHaveLength(1);
+    m = await mountChat(client);
+    await flush(m);
+    expect(box(m).value).toBe('');
+    expect(m.container.textContent).not.toContain('Remove notes.txt');
+    await m.unmount();
+  });
+
   it('stays with its project', async () => {
     const client = chatClient({ conv: CONV, where: { p2: [chat.SERVICE] } });
     const m = await renderComponent(<Surface client={client} />);
