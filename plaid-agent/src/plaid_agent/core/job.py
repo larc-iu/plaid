@@ -527,6 +527,9 @@ class Job:
         self.shared_at: Optional[float] = None
         self.lost: Optional[str] = None
         self.reason: Optional[str] = None
+        #: the job is stopped and its report is being written (:func:`_finish`):
+        #: its reads wait for a busy core as any call does, the stop heard
+        self.ending = False
         #: seconds the job took turns with people on the model, waited for
         #: people to finish editing a document (an app's ``edits``, RPF3-D1)
         #: and waited for a model not answering
@@ -675,7 +678,7 @@ class Job:
         between steps, never inside a write."""
         if self.lost:
             raise JobStopped(self.lost)
-        if self.state == 'stopping':
+        if self.state == 'stopping' and not self.ending:
             raise JobStopped('cancelled')
 
     def cancelled(self) -> bool:
@@ -1002,6 +1005,10 @@ def _finish(job: Job, state: str, runner, harmonize, entries, reason: Optional[s
     end's own sentence (a check that failed, the error met). Otherwise the
     last progress line ("Writing the report.") is cleared, so the app words
     the end by its state and reason."""
+    if state != 'done':
+        # What landed is still asked of core: a stop heard already never
+        # leaves the report saying that nothing was written.
+        job.ending = True
     if not said:
         job.set(message=None)
     if state != 'done':
