@@ -2011,3 +2011,16 @@ def test_a_plan_from_a_query_is_pinned_to_the_version_the_query_saw(ws):
     assert ws.ops, out
     [entry] = ws.touched_documents()
     assert entry['version'] == -1 and 'sentences' not in entry
+
+
+@pytest.mark.parametrize('source, target', [('sp-l1', 'sp-l4'), ('sp-l4', 'sp-l1')])
+def test_a_discard_leaves_a_machine_lemma_that_a_persons_enhanced_edge_hangs_on(source, target):
+    """As the editor's Discard predictions leaves it: it walks both graphs."""
+    from ud_fixtures import FakeClient, project_raw
+    raw = _parsed_raw([{'id': 'e-1', 'source': source, 'target': target, 'value': 'conj'}])
+    lemma = raw['text_layers'][0]['token_layers'][2]['span_layers'][1]
+    lemma['relation_layers'][1]['relations'][0]['metadata'] = {}
+    client = FakeClient(project=project_raw(), documents={'ud1': raw})
+    ws = Workspace(client, load_project(client, PID))
+    out = run(ws, 'discard_predictions', document='Viaje', field='lemma')
+    assert 'Planned discarding 3 ' in out and 'Left 2 machine lemma(s)' in out, out

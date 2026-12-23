@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from plaid_client import ROLES, find_by_role
 from plaid_client.constraints import value_set_allows
+from plaid_client.provenance import PROVENANCE_KEYS, prov_state
 from plaid_client.workflows.igt.derive import precedence
 from plaid_client.workflows.messages import setup_incomplete
 
@@ -361,6 +362,9 @@ class Word:
     #: a suppressor it is an arc. ``enhanced`` is what a reader prints, this is
     #: what a writer names.
     extra_edges: List[Tuple[int, str]] = dc_field(default_factory=list)
+    #: Whether an extra edge of the enhanced graph that is not a machine's
+    #: guess has this word at either end: somebody read its lemma to draw it.
+    vouched_extra: bool = False
     #: A stand-in for a surface token that has no UD word yet (another app
     #: made it): the one word the first write on it makes, with no annotation
     #: and an id that is no token's, as plaid-ud's sentenceRows.js shows it.
@@ -697,6 +701,10 @@ def _read_enhanced(word_layer, project: UdProject, basic: List[dict],
         touched.add(target.id)
         if _suppresses(row):
             continue
+        if prov_state(row.get('metadata')) != 'machine':
+            target.vouched_extra = True
+            if source is not None:
+                source.vouched_extra = True
         head = 0 if source is target else (source.index if source else None)
         if head is None:
             continue
