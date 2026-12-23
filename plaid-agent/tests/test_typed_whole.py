@@ -5,6 +5,8 @@ person asks for that (replace_typed) (Luke, 2026-12-23). The rule itself is
 services."""
 
 import copy
+import json
+from pathlib import Path
 
 import pytest
 
@@ -15,6 +17,8 @@ from plaid_agent.igt import job, targets, toolkit
 from plaid_agent.igt.plan import execute_plan
 from plaid_agent.igt.project import load_project
 from plaid_agent.igt.toolkit import call_tool
+from plaid_agent.igt.tools import fits_whole
+from plaid_client.workflows.igt import persons_form
 
 SPLIT = [{'form': 'Ali', 'fields': {'Morph Gloss': 'Ali'}}, {'form': 'di', 'fields': {'Morph Gloss': 'ERG'}}]
 
@@ -160,3 +164,14 @@ def test_a_job_never_splits_or_respells_a_typed_whole_word():
     out = toolkit.job_piece_call(w, 'set_analysis', {
         'document': 'd1', 'ref': 's1.w1', 'morphemes': [{'form': 'Ali-di', 'fields': {'Morph Gloss': 'by.Ali'}}]})
     assert [o['kind'] for o in w.ops] == ['set_span'], out
+
+
+def test_the_assistant_keeps_a_whole_form_as_the_services_and_the_app_do():
+    """The cases plaid-client-py's fits_typed and plaid-igt's analysisFor are
+    held to, but the dotted capital I: the assistant reads a form by its one
+    key for forms, which keeps the dot, so it asks for the spelling given."""
+    cases = json.loads((Path(__file__).parents[2] / 'plaid-client-py/tests/persons_form_cases.json')
+                       .read_text(encoding='utf-8'))
+    got = {c['name']: fits_whole(persons_form(c['metadata']), c['pieces']) for c in cases}
+    want = {c['name']: c['fits'] for c in cases}
+    assert {k for k in got if got[k] != want[k]} == {'a dotted capital I is a small i'}
