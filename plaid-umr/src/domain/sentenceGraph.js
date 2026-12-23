@@ -822,10 +822,8 @@ function sentenceInputs(s, number, { token, words, morphemes, edgesIn, triplesAt
   return out;
 }
 
-// The coreference relations, whichever way they point, join nodes into chains.
-const COREF_RELATIONS = new Set([':same-entity', ':same-event', ':subset-of', ':subset']);
-
-// Chains as connected components over the coreference triples, numbered in
+// Chains as connected components over the coreference triples, whichever way
+// they point, numbered in
 // order of first mention, and each node told its chain.
 function corefChains(docRelations, nodesById) {
   const parent = new Map();
@@ -847,8 +845,7 @@ function corefChains(docRelations, nodesById) {
     // The stored group first: `:contains` is temporal in one group and
     // coreference in the other, and the import records which.
     const group = umrMeta(rel).group;
-    const isCoref = group ? group === 'coref' : COREF_RELATIONS.has(rel.value);
-    if (!isCoref) return;
+    if ((group || groupOf(rel.value)) !== 'coref') return;
     if (nodesById.has(rel.source) && nodesById.has(rel.target)) union(rel.source, rel.target);
   });
   const members = new Map();
