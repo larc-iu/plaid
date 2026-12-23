@@ -3,7 +3,7 @@ import { Label } from '@ui/components/ui/label';
 import { Switch } from '@ui/components/ui/switch';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { resolveFieldLang, writingSystemTag } from '@/domain/fieldNames';
-import { listOf, msg, t, tx } from '@ui/lib/i18n.js';
+import { listOf, msg, t, tc, tx } from '@ui/lib/i18n.js';
 import {
   Select,
   SelectTrigger,
@@ -282,7 +282,7 @@ export const FlextextOptions = ({ options, layers, onChange }) => {
             id={`ft-lang-orth-${name}`}
             label={t('Orthography: {name}', { name })}
             value={langs.orthographies?.[name] ?? ''}
-            placeholder={t('Not exported')}
+            placeholder={tc('orthography', 'Not exported')}
             onChange={(v) => setLangs({ orthographies: { ...langs.orthographies, [name]: v } })}
           />
         ))}
