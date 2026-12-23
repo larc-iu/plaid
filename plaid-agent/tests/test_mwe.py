@@ -117,7 +117,7 @@ def test_entry_tools_move_and_delete_the_whole_expression_once():
     # The merge's own op. The untyped survivor does not take the phrase's
     # type (parent call 2026-11-01): its own morpheme links would go by it.
     [merge] = [op for op in w.ops if op['kind'] == 'merge_entries']
-    assert not any('morphType' in (op.get('patch') or {}) for op in w.ops)
+    assert not any('morphType' in (op.get('metadata') or {}) for op in w.ops)
     assert merge['links'] == [{'link_id': MWE_LINK, 'token_ids': ['w-2', 'w-3']}]
     assert 'move 1 link' in merge['label']
     # Deleting the entry that same merge removes is refused: both ops end in

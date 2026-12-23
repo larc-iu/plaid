@@ -257,7 +257,7 @@ def _meta_op(ws: Workspace, item_id: str, before: dict, after: dict, label: str,
     reading a tree the plan does not build.
     """
     ws.patch_item(item_id, after)
-    return {'kind': 'set_entry_metadata', 'item_id': item_id, 'patch': _meta_patch(before, after),
+    return {'kind': 'set_entry_metadata', 'item_id': item_id, 'metadata': _meta_patch(before, after),
             **labelled(place, label)}
 
 

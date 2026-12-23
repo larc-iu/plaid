@@ -101,7 +101,7 @@ def t_replace_in_field(ws: Workspace, field: str, pattern: str, replacement: str
                            ('regex', 'whole', 'case_sensitive'))
     args['replacement'] = replacement or ''
     if cond:
-        args['where'] = cond
+        args['where'] = stored_condition(cond)
     shown, still_regex = rules.pattern_words(pattern, bool(regex))
     mode = rules.match_mode(pattern, bool(regex), bool(whole), bool(case_sensitive))
     case = 'case-sensitive' if case_sensitive else 'ignoring case'
@@ -144,6 +144,18 @@ def condition_of(where) -> Optional[Dict[str, str]]:
     return out
 
 
+def stored_condition(cond: Dict[str, str]) -> List[List[str]]:
+    """A condition as a rule's arguments hold it: ``[key, value]`` pairs. Its
+    keys are the user's field names, which the wire would rewrite as the keys
+    of a map ("Morph-Gloss" came back "Morph_Gloss")."""
+    return [[k, v] for k, v in cond.items()]
+
+
+def held_condition(args: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """The condition a rule's arguments hold (:func:`stored_condition`), or None."""
+    return dict(args.get('where') or []) or None
+
+
 def condition_words(cond: Optional[Dict[str, str]]) -> str:
     """A condition as the card and the result say it: ``, where form is "di"``."""
     if not cond:
@@ -182,7 +194,7 @@ def _scoped_replace(ws: Workspace, a: Dict[str, Any], cap: int) -> List[Dict[str
                     bool(a.get('case_sensitive')))
     spec = rx(a['pattern'], regex=bool(a.get('regex')), whole=bool(a.get('whole')),
               case_sensitive=bool(a.get('case_sensitive')))
-    cond = a.get('where') or None
+    cond = held_condition(a)
     if _names_morpheme_forms(ws, a['field']):
         return q_morpheme_forms(ws, rep, spec, cap, cond, getattr(ws, RULES_BEFORE, None) or [])
     f = ws.project.field(a['field'])
@@ -306,7 +318,7 @@ def _scoped_set_for_form(ws: Workspace, a: Dict[str, Any], cap: int) -> List[Dic
     from .queries import q_set_field_for_form
     f = ws.project.field(a['field'])
     value = '' if a.get('value') is None else str(a['value'])
-    return q_set_field_for_form(ws, a['form'], f, value, bool(a.get('only_empty', True)), cap, a.get('where') or None)
+    return q_set_field_for_form(ws, a['form'], f, value, bool(a.get('only_empty', True)), cap, held_condition(a))
 
 
 SCOPED = {'replace_in_field': _scoped_replace, 'respell_all': _scoped_respell,
@@ -519,7 +531,7 @@ def _condition_left_none(ws: Workspace, tool: str, args: Dict[str, Any], what: s
         ws.partial_read = None
     if not n:
         return ''
-    return (f'Nothing to change: {n} {what} match without the condition, none{condition_words(args["where"])}. '
+    return (f'Nothing to change: {n} {what} match without the condition, none{condition_words(held_condition(args))}. '
             'A condition matches a whole value, ignoring case, never as a pattern.')
 
 
@@ -915,7 +927,7 @@ def _replace_restater(ws: Workspace, a: Dict[str, Any]):
     rep = _replacer(a['pattern'], a.get('replacement') or '', bool(a.get('regex')), bool(a.get('whole')),
                     bool(a.get('case_sensitive')))
     doc_id = a.get('document')
-    meets = _planned_meeting(ws, a.get('where') or None, f, f.scope)
+    meets = _planned_meeting(ws, held_condition(a), f, f.scope)
 
     def restate(op, _found):
         # In the document named if one is, on a word that meets the
@@ -938,7 +950,7 @@ def _form_restater(ws: Workspace, a: Dict[str, Any]):
     only_empty = bool(a.get('only_empty', True))
     same = _form_matcher(a['form'])
     doc_id = a.get('document')
-    meets = _planned_meeting(ws, a.get('where') or None, f, f.scope)
+    meets = _planned_meeting(ws, held_condition(a), f, f.scope)
 
     def restate(op, _found):
         # The form is read on the value's own word or morpheme, whatever is
@@ -1249,7 +1261,7 @@ def t_set_field_for_form(ws: Workspace, form: str, field: str, value: str, only_
                             'document': doc_id}, ('only_empty',))
     args['value'] = value
     if cond:
-        args['where'] = cond
+        args['where'] = stored_condition(cond)
     held = condition_words(cond)
     note = _stage_rule(ws, 'set_field_for_form', args, ('value', 'values'),
                        change=f'{f.name} = {qv(value)} on {qv(form)}{held}',
@@ -1322,7 +1334,7 @@ def _analysis_rule(ws: Workspace, op: Dict[str, Any]):
                 return None
             new = rep(cur)
             return new if new != cur else None
-    return f.layer_id, a.get('document'), a.get('where') or None, fn
+    return f.layer_id, a.get('document'), held_condition(a), fn
 
 
 def _analysis_rules(ws: Workspace) -> List[tuple]:
@@ -1740,7 +1752,7 @@ def _ref_repair_ops(ws: Workspace, view, planner, *args) -> List[Dict[str, Any]]
             continue
         ws.patch_item(patch['id'], after)
         ops.append({'kind': 'set_entry_metadata', 'item_id': patch['id'],
-                    'patch': _meta_patch(before, after),
+                    'metadata': _meta_patch(before, after),
                     **labelled(f'entry {view.label(patch["id"])}', _repair_says(before, after, view))})
     return ops
 

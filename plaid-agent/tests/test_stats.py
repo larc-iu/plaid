@@ -180,7 +180,7 @@ def test_lexicon_and_document_ops():
                          'links': [{'link_id': 'l-2', 'token_ids': ['m-1b']}],
                          'label': 'Merge entry "-di" (ERG) into "Ali" (Ali): move 1 link, delete the former'}
     [typed] = [op for op in w.ops if op['kind'] == 'set_entry_metadata']
-    assert typed['item_id'] == 'vi-ali' and typed['patch'] == {'morphType': 'suffix'}
+    assert typed['item_id'] == 'vi-ali' and typed['metadata'] == {'morphType': 'suffix'}
     assert 'same entry' in call_tool(w, 'merge_entries', {'keep_id': 'vi-ali', 'remove_id': 'vi-ali'})
     # Ali is what the merge above keeps, so deleting it in the same plan is
     # refused: the merge moves a link onto an entry the delete then takes away.

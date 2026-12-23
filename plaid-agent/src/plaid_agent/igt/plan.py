@@ -683,7 +683,7 @@ def _apply_set_entry_metadata(ctx: Context, op) -> int:
 def _write_entry_metadata(ctx: Context, op) -> None:
     # A patch, so a null clears that key and the rest of the entry's metadata
     # is left alone.
-    ctx.b.add(lambda batch, o=op: batch.vocab_items.patch_metadata(o['item_id'], metadata_ops(o['patch'])))
+    ctx.b.add(lambda batch, o=op: batch.vocab_items.patch_metadata(o['item_id'], metadata_ops(o['metadata'])))
 
 
 def _apply_set_doc_metadata(ctx: Context, op) -> int:
@@ -1062,7 +1062,7 @@ def _create_entry_writes(op):
 def _sense_moved_under(op):
     """The entry a structure change puts a sense under, named inside the
     patch it writes."""
-    return [parent_of({'metadata': op.get('patch') or {}})]
+    return [parent_of({'metadata': op.get('metadata') or {}})]
 
 
 def _confirm_writes(op):
@@ -1343,13 +1343,13 @@ KIND = ok.registry([
            target=lambda op: ('entry_field', op.get('item_id'), op.get('field')),
            extra={'names_entry': ('item_id',), 'pins_entry': 'item_id', 'lexicon_right': LEXICON_WRITER}),
     OpKind('set_entry_metadata', ('entry structure change', 'entry structure changes'), replaces=None,
-           required=('item_id', 'patch'), apply=_apply_set_entry_metadata, at=('item_id',), at_kind=ENTRY,
+           required=('item_id', 'metadata'), apply=_apply_set_entry_metadata, at=('item_id',), at_kind=ENTRY,
            token_keys=('item_id',), extra={'names_entry': ('item_id',), 'hangs_off': _sense_moved_under,
                                             'pins_entry': 'item_id', 'lexicon_right': LEXICON_WRITER},
            # Keyed by the keys it writes, so renumbering a sense and promoting
            # an example on one entry are two changes rather than one replacing
            # the other.
-           target=lambda op: ('entry_meta', op.get('item_id'), tuple(sorted((op.get('patch') or {}).keys())))),
+           target=lambda op: ('entry_meta', op.get('item_id'), tuple(sorted((op.get('metadata') or {}).keys())))),
     OpKind('set_doc_metadata', ('document metadata value', 'document metadata values'), replaces=None,
            required=('document_id', 'field'), apply=_apply_set_doc_metadata,
            target=lambda op: ('doc_meta', op.get('document_id'), op.get('field')), stamped=False),
