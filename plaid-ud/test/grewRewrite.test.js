@@ -338,6 +338,19 @@ test('strategies: default Onf(Alt), main strat, Seq, Alt, Try, Empty, Iter', () 
       ['d', 'q'],
     );
   });
+
+  // ud-grew-rewrite-r5#1: the list was dropped, so the rule matched less, or a
+  // `without` protected nothing.
+  test('a lexicon field inside a list of values is refused', () => {
+    const lines = ['commands { X.Done = Yes }', '#BEGIN lex', 'w', 'dog', '#END'];
+    for (const pattern of [
+      'pattern { X [lemma=lex.w|"cat"] }',
+      'pattern { X [upos=NOUN] } without { X [lemma=lex.w|"cat"] }',
+    ]) {
+      const { rules } = parseGrs([pattern, ...lines].join('\n'));
+      assert.throws(() => rules.forEach(checkRule), /one of several values/, pattern);
+    }
+  });
 });
 
 test('an inline lexicon narrows the match and supplies command values', () => {

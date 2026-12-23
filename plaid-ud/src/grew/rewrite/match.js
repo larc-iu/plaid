@@ -97,6 +97,12 @@ function refuseDominates({ left, right, label }) {
 function lexConstraintsOf(items) {
   const out = [];
   const add = (node, feat, op, value) => {
+    if (value?.type === 'disj' && mentionsLex(value)) {
+      throw new GrewUnsupportedError(
+        'lexicon-disj',
+        t('A lexicon field cannot be one of several values (lex.field|dog).'),
+      );
+    }
     if (!value || value.type !== 'lexref') return;
     if (isFeatsWhole(feat)) {
       throw new GrewUnsupportedError(

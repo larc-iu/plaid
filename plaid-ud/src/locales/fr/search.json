@@ -14,6 +14,7 @@
   "A lexicon belongs inside a rule": "Un lexique se place dans une règle",
   "A lexicon field can only be matched with `=`.": "Un champ de lexique ne se compare qu’avec `=`.",
   "A lexicon field cannot be matched against FEATS. Match one feature (X [Number=lex.field]).": "Un champ de lexique ne peut pas être comparé à FEATS. Comparez un seul trait (X [Number=lex.field]).",
+  "A lexicon field cannot be one of several values (lex.field|dog).": "Un champ de lexique ne peut pas être une valeur parmi plusieurs (lex.field|dog).",
   "A lexicon field cannot be used inside a feature-structure disjunction.": "Un champ de lexique ne peut pas servir dans une disjonction de structures de traits.",
   "A pattern with a {commands} block is a <a>Grew rewriting rule</a>. Each sentence is rewritten until no rule matches, one match at a time, and the result is previewed before anything is applied.": "Un motif suivi d’un bloc {commands} est une <a>règle de réécriture Grew</a>. Chaque phrase est réécrite jusqu’à ce qu’aucune règle ne s’applique, une correspondance à la fois, et le résultat est présenté en aperçu avant toute application.",
   "A rule cannot be named 'rule'": "Une règle ne peut pas s’appeler « rule »",
