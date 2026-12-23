@@ -517,6 +517,22 @@ describe('buildLiftLexicon', () => {
     );
   });
 
+  it('writes a derivational affix as the category it makes and the one it is made from', () => {
+    const { ranges, lift } = build([
+      { id: 'v1', items: [item('i1', 'er', { pos: 'v>n', gloss: 'NMLZ' })] },
+    ]);
+    const info = parse(lift).querySelector('grammatical-info');
+    expect(info.getAttribute('value')).toBe('n');
+    expect(
+      [...info.children].map((t) => [t.getAttribute('name'), t.getAttribute('value')]),
+    ).toEqual([
+      ['type', 'derivAffix'],
+      ['from-part-of-speech', 'v'],
+    ]);
+    const made = [...parse(ranges).querySelectorAll('range-element')];
+    expect(made.map((e) => e.getAttribute('id'))).toEqual(['n', 'v']);
+  });
+
   it('omits the ranges entirely when nothing has a category', () => {
     const { ranges, lift } = build([{ id: 'v1', items: [item('i1', 'a', { gloss: 'g' })] }]);
     expect(ranges).toBeNull();
