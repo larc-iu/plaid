@@ -69,7 +69,7 @@ export const useServiceRun = ({
       });
       if (!lock) return;
       lock.report({ message: t('Starting the service…') });
-      let stillOut = false; // the request survived our giving up on it
+      let said = false; // how it went was said on this page
       try {
         await requestService(
           projectId,
@@ -93,6 +93,7 @@ export const useServiceRun = ({
           },
         );
         if (left) return;
+        said = true;
         // Re-reading a large document is seconds of work, so it is named rather
         // than left as dead air.
         lock.report({ percent: null, message: t('Loading results…') });
@@ -101,7 +102,9 @@ export const useServiceRun = ({
         // requestService has already said it out loud; log so a failed run does
         // not toast twice.
         console.error(`${label} failed:`, error);
-        stillOut = error?.pending === true;
+        // The request survived our giving up on it.
+        const stillOut = error?.pending === true;
+        said = said || (!stillOut && !left);
         // A run that failed may still have written (its answer lost, or
         // stopped partway), so the document is read again. Not while it is
         // still out: its results are read when it finishes.
@@ -111,7 +114,7 @@ export const useServiceRun = ({
             .catch((err) => console.error(`Reload after the failed ${label} failed:`, err));
         }
       } finally {
-        if (!stillOut && !left) clearRunRecord(doc.id);
+        if (said) clearRunRecord(doc.id);
         lock.release();
       }
     },

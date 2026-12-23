@@ -173,6 +173,29 @@ describe('a run of one integration spot', () => {
     await view.unmount();
   });
 
+  it('keeps no record of a run it announced before the document was left', async () => {
+    const requestService = vi.fn(async (...args) => {
+      args[4].onRequestId('r1');
+      return {};
+    });
+    const acquireWriteLock = vi.fn(() => lock());
+    const { view, run } = await mount({
+      request: {
+        availableServices: [SERVICE],
+        requestService,
+        cancelRequest: vi.fn(),
+        progressPercent: null,
+        progressMessage: '',
+      },
+      acquireWriteLock,
+      // Left while the results load.
+      doc: { id: 'd1', reload: async () => acquireWriteLock.mock.calls[0][1].onLeave() },
+    });
+    await view.step(() => run().start());
+    expect(readRunRecord('d1')).toBeNull();
+    await view.unmount();
+  });
+
   // A spot whose chosen method is one of the app's own built-ins runs in the
   // browser, through the call site's own code. This hook takes no lock for it.
   it('takes no write lock when the chosen method is not a service', async () => {
