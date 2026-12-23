@@ -333,7 +333,9 @@ export const vocabPopover = {
       const type = kind === 'morpheme' ? this._newEntryType(tokenId, form, currentItem) : null;
       return type ? { ...createMeta, morphType: type } : createMeta;
     };
-    const effectiveForm = editingCreate ? this._popoverCreateEdit.trim() : createForm;
+    const effectiveForm = (editingCreate ? this._popoverCreateEdit.trim() : createForm).normalize(
+      'NFC',
+    );
     // If the form already exists in the active vocab, the new entry would be
     // spelled like an existing one. Preview the number it would get (existing
     // count + 1) and say so, since a duplicate is usually a mis-click on the

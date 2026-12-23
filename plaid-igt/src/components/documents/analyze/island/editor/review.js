@@ -7,6 +7,7 @@ import { violationText } from '@/domain/tagsetText.js';
 import {
   ADVANCE_BEAT_MS,
   cellByKey,
+  isDrawn,
   PULSE_CLASS,
   PULSE_MS,
   reviewSelector,
@@ -132,7 +133,7 @@ export const review = {
     // changes what the word holds.
     // Hidden morphemes are neither confirmed nor written: the accept vouches
     // for what the column shows.
-    const shown = { morphemes: this._morphemesShown() };
+    const shown = this._wordKeyScope(wordId);
     const taken = this.doc.wordAdoptionsWritten(wordId, adoptions, shown);
     const linked = links.map((l) => ({
       targetId: l.targetId,
@@ -157,17 +158,12 @@ export const review = {
         !(from.isConnected && this._navAcrossPage(from, this._tierOf(from), 'next'))
       ) {
         // Last word of the document: commit (blur) but keep the caret here rather
-        // than dropping focus to <body> (E2). Re-affirmed after the re-render.
+        // than dropping focus to <body> (E2). The accept was drawn before the
+        // beat, so no focus target is left for a later redraw to act on.
         const key = from.dataset.cellKey;
         from.blur();
-        this._pendingFocus = { cellKey: key };
         const same = key ? cellByKey(this.container, key) : null;
         if (same) same.focus();
-      } else if (adoptions.length || links.length) {
-        // Adopting reloads the document (new spans), which re-renders the grid
-        // out from under the hop target: re-affirm it the way discard does.
-        const key = document.activeElement?.dataset?.cellKey;
-        if (key) this._pendingFocus = { cellKey: key };
       }
     });
     return true;
@@ -239,7 +235,7 @@ export const review = {
     if (!col) return [];
     const out = [];
     for (const el of col.querySelectorAll('.igt-field[data-guess-value]')) {
-      if (el.disabled || el.value !== '') continue;
+      if (el.disabled || el.value !== '' || !isDrawn(el)) continue;
       const targetId = el.dataset.guessTarget;
       const field = el.dataset.guessField;
       const value = el.dataset.guessValue;
@@ -259,7 +255,22 @@ export const review = {
   // The cells of this word's column that the accept would confirm.
   _wordReviewCells(wordId) {
     const col = this.container.querySelector(`[data-word-col="${wordId}"]`);
-    return col ? [...col.querySelectorAll(this._reviewColSelector())] : [];
+    return col ? [...col.querySelectorAll(this._reviewColSelector())].filter(isDrawn) : [];
+  },
+
+  // What the word's keys act on: the morphemes only where they are shown, and
+  // nothing a minimized row holds (`leave`: the ids of its values and
+  // morphemes, and of the tokens whose links it holds).
+  _wordKeyScope(wordId) {
+    const col = this.container.querySelector(`[data-word-col="${wordId}"]`);
+    const leave = new Set();
+    for (const el of col?.querySelectorAll(this._reviewColSelector()) ?? []) {
+      if (isDrawn(el)) continue;
+      const id = el.igtEntityIds?.[0];
+      if (id) leave.add(id);
+      if (el.dataset.vocabOpener) leave.add(`link:${el.dataset.vocabOpener}`);
+    }
+    return { morphemes: this._morphemesShown(), ...(leave.size ? { leave } : {}) };
   },
 
   // Before an accept (a word's Ctrl+Enter or a sentence field's): the first
@@ -306,14 +317,13 @@ export const review = {
   // Whether this word column holds any material this writer reviews — the
   // same selector the review sweep uses to find its next stop.
   _wordHasUnverified(wordId) {
-    const col = this.container.querySelector(`[data-word-col="${wordId}"]`);
-    return !!col?.querySelector(this._reviewColSelector());
+    return this._wordReviewCells(wordId).length > 0;
   },
 
   // Says so when a discard would change nothing on this word. Marks can still
   // show there: a machine morpheme with a person's gloss stays.
   _refuseEmptyDiscard(wordId) {
-    if (this.doc.canDiscardWord(wordId, { morphemes: this._morphemesShown() })) return false;
+    if (this.doc.canDiscardWord(wordId, this._wordKeyScope(wordId))) return false;
     notifyInfo(
       t(
         'Only unverified proposals can be discarded this way. Morphemes with a person’s gloss or link are not discarded.',
@@ -348,7 +358,7 @@ export const review = {
     // The hop comes first: the discard shows at once and can remove this very
     // cell (a discarded machine morpheme takes its cells with it), and a cell
     // no longer drawn has no next word.
-    const shown = { morphemes: this._morphemesShown() };
+    const shown = this._wordKeyScope(wordId);
     const moved =
       this._advanceToNextWord(e.target, wordId) ||
       this._navAcrossPage(e.target, this._tierOf(e.target), 'next');
@@ -371,7 +381,8 @@ export const review = {
     const anchors = [];
     const seen = new Set();
     const contributor = this.doc.isContributor;
-    const els = this.container.querySelectorAll(this._reviewColSelector());
+    const els = [...this.container.querySelectorAll(this._reviewColSelector())].filter(isDrawn);
+    const firstDrawn = (col, selector) => [...col.querySelectorAll(selector)].find(isDrawn);
     for (const el of els) {
       const col = el.closest('[data-word-col]');
       const wordId = col?.dataset.wordCol;
@@ -383,13 +394,14 @@ export const review = {
       // A column whose only marked material is an expression's line lands
       // on the word's first cell, where the word keys act on it.
       const target =
-        col.querySelector(reviewSelector(['.igt-field'], contributor)) ||
+        firstDrawn(col, reviewSelector(['.igt-field'], contributor)) ||
         (el.matches('input, button')
           ? el
-          : col.querySelector(
+          : firstDrawn(
+              col,
               reviewSelector([(s) => `button.igt-vocab__hint--${s}`], contributor),
             )) ||
-        col.querySelector('.igt-field[data-confirm-word]');
+        firstDrawn(col, '.igt-field[data-confirm-word]');
       if (target) anchors.push({ wordId, el: target });
     }
     // Proposed sentence values (a translation) are stops too, keyed by their
@@ -397,7 +409,7 @@ export const review = {
     for (const el of this.container.querySelectorAll(
       reviewSelector([(s) => `textarea.igt-field--sentence.igt-field--${s}`], contributor),
     )) {
-      anchors.push({ wordId: `sentence:${el.dataset.cellKey}`, el });
+      if (isDrawn(el)) anchors.push({ wordId: `sentence:${el.dataset.cellKey}`, el });
     }
     anchors.sort((a, b) =>
       a.el === b.el
@@ -545,7 +557,7 @@ export const review = {
           this.doc.isContributor,
         ),
       ),
-    ];
+    ].filter(isDrawn);
   },
 
   // The inferred chip after ('next') / before ('prev') the current focus, or
@@ -666,7 +678,7 @@ export const review = {
       if (!wordId) return;
       e.preventDefault();
       if (this._refuseEmptyDiscard(wordId)) return;
-      this.doc.discardWordAnalysis(wordId, { morphemes: this._morphemesShown() });
+      this.doc.discardWordAnalysis(wordId, this._wordKeyScope(wordId));
       return;
     }
     if (isEnter(e)) {

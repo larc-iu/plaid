@@ -65,3 +65,48 @@ test('a multi-word link is no precedent for its words, a single-word link still 
     expect(results.map((r) => [r[1], r[3], r[7]])).toEqual([['met', 'word', 1]]);
   }
 });
+
+test('a gloss on an unsegmented word counts under the word, one on an emptied form under nothing', async ({
+  page,
+}) => {
+  const c = client();
+  const raw = await c.documents.get(documentId, true);
+  const text = raw.textLayers[0].text;
+  const words = [...byRole(raw, 'word').tokens].sort((a, b) => a.begin - b.begin);
+  const morphL = byRole(raw, 'morpheme');
+  const glossL = morphL.spanLayers.find((l) => l.name === 'Gloss');
+  const made = async (w, precedence, metadata, value) => {
+    const m = await c.tokens.create(morphL.id, text.id, w.begin, w.end, precedence, metadata);
+    await c.spans.create(glossL.id, [m.id], value);
+    return m;
+  };
+  await made(words[0], 1, undefined, '1PL');
+  await made(words[1], 1, { form: 'meet' }, 'MEET');
+  const empty = await made(words[3], 1, { form: '' }, 'NONE');
+  const entry = await c.vocabItems.create(vocabId, 'zz', { morphType: 'suffix' });
+  await c.vocabLinks.create(entry.id, [empty.id]);
+  await page.goto('/');
+  const { links, values } = await page.evaluate(
+    async ({ vocabId, projectId, morphLayer, glossId }) => {
+      const p = await import('/src/domain/precedent.js');
+      return {
+        links: p.linkPrecedentQueries([vocabId], { projectId }),
+        values: p.valuePrecedentQueries({
+          morphemeTokenLayer: { id: morphLayer },
+          spanLayers: { morpheme: [{ id: glossId, name: 'Gloss' }] },
+        }),
+      };
+    },
+    { vocabId, projectId, morphLayer: morphL.id, glossId: glossL.id },
+  );
+  const { results } = await c.query(values[0].query);
+  // [form, value, prov, provConfirmed, wordText, count]
+  expect(results.map((r) => [r[0], r[1], r[4], r[5]]).sort()).toEqual(
+    [
+      [null, '1PL', 'we', 1],
+      ['meet', 'MEET', null, 1],
+    ].sort(),
+  );
+  const linked = (await c.query(links[0])).results;
+  expect(linked.map((r) => r[0])).not.toContain(entry.id);
+});

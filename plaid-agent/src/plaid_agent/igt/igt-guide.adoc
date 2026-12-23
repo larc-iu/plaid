@@ -1065,6 +1065,7 @@ A word may show a **suggested analysis**, which reuses your own work in the mann
 It shows in faint gray in the word's own cells, and it is not in the document until you accept it.
 Only an **unanalyzed** word shows one: still a single morpheme identical to the word, with no annotation values and no lexicon link.
 A word you have segmented, glossed, or linked, even partly, shows none.
+A word whose morpheme form you typed as the whole word shows only an analysis that leaves it in one piece.
 
 Plaid IGT looks at the other occurrences of the same form, in the document and in other documents of the project.
 It suggests the analysis given most often, when no other analysis was given as often.

@@ -848,7 +848,8 @@ describe('Alt+Down then Enter on a value list', () => {
   ]) {
     it(`leaves ${name} as it is`, async () => {
       const { written, value } = await altDownEnter(tagset, g0, g1);
-      expect(value).toBe(g0);
+      // Held composed, as core stores it.
+      expect(value).toBe(g0.normalize('NFC'));
       expect(written.filter((v) => v !== g0)).toEqual([]);
     });
   }
