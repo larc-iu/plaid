@@ -1,10 +1,24 @@
+// By its real path: the `node --test` suite has no `@ui` alias.
+import { msg } from '../../../plaid-ui/src/lib/i18n.js';
+
 // This app's own half of the service-defaults story. Everything shared with
 // plaid-igt lives in `@ui/domain/serviceDefaults`: the selection encoding, the
 // project-config reads, and the resolution order a spot starts from.
 
 // The names of this app's built-in implementations, the `<name>` half of a
 // `builtin:<name>` selection.
-export const BUILTIN_TOKENIZE_SEGMENTER = 'unicode-segmentation';
+const BUILTIN_TOKENIZE_SEGMENTER = 'unicode-segmentation';
+
+// The browser's own segmenter, always available. It reads the project's
+// tokenizer locale and declares no options of its own. Its label and
+// description are messages, put in the page's language where they are drawn.
+export const TOKENIZE_BUILTINS = [
+  {
+    name: BUILTIN_TOKENIZE_SEGMENTER,
+    label: msg('Unicode segmentation (this browser)'),
+    description: msg("Sentences by line, tokens and words by the project's tokenizer locale"),
+  },
+];
 
 // The project's language, as a seed for a service argument literally named
 // `language` (the parse spot's, today). A service declares its own argument

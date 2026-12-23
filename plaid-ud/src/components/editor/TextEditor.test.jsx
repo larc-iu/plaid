@@ -60,6 +60,7 @@ describe('the Text Editor', () => {
     setup('');
     const view = await mount();
     expect(document.activeElement).toBe(view.container.querySelector('textarea'));
+    expect(document.activeElement.placeholder).toContain('Type or paste the text.');
     await view.unmount();
   });
 
@@ -176,6 +177,7 @@ describe('the Text Editor in a project not set up for UD', () => {
     setup('The saved text.', { isConfigured: false });
     const view = await mount();
     expect(view.container.querySelector('textarea').readOnly).toBe(true);
+    expect(view.container.querySelector('textarea').placeholder).toBe('');
     expect(buttons(view.container)).not.toContain('Save');
     expect(buttons(view.container)).not.toContain('Clear tokens');
     expect(view.container.textContent).toContain(

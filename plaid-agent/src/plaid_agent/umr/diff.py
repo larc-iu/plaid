@@ -191,7 +191,7 @@ class GraphDiff:
         self.errors = errors
         self.order_kept = order_kept or []
         #: Why a text that reads is refused all the same (a new edge that
-        #: would close a cycle), with no ops.
+        #: would close a cycle, a relation written twice), with no ops.
         self.refused = refused
 
     @property
@@ -422,6 +422,19 @@ def plan_penman(doc: UmrDoc, sentence: Sentence, text: str, project: UmrProject,
     for var, node in parsed.nodes.items():
         attrs, edges = _children(node)
         old = old_by_var.get(var)
+        old_edges = sorted(((e, f'{e.role} {name_of(doc.nodes_by_id[e.target])}')
+                            for e in (old.out if old is not None else ())
+                            if doc.nodes_by_id.get(e.target) is not None
+                            and doc.nodes_by_id[e.target].sentence == sentence.index),
+                           key=lambda pair: pair[0].order or 0)
+        # The same relation twice is refused, as Text mode refuses it, save as
+        # often as it is stored already: an imported file may bring two alike.
+        lines: Dict[str, List[Dict[str, Any]]] = {}
+        for e in edges:
+            lines.setdefault(f'{e["role"]} {e["target"]}', []).append(e)
+        for key, same in lines.items():
+            if len(same) > max(1, sum(k == key for _e, k in old_edges)):
+                return GraphDiff([], [], refused=f'The text writes {var} {key} more than once.')
         if old is None:
             create = {
                 'kind': 'create_node', 'document_id': did, 'ref': f's{sentence.number}.{var}',
@@ -446,10 +459,6 @@ def plan_penman(doc: UmrDoc, sentence: Sentence, text: str, project: UmrProject,
                     'label': f'{var} {e["role"]} {e["target"]}'})
             continue
 
-        old_edges = [(e, f'{e.role} {name_of(doc.nodes_by_id[e.target])}')
-                     for e in old.out
-                     if doc.nodes_by_id.get(e.target) is not None
-                     and doc.nodes_by_id[e.target].sentence == sentence.index]
         next_by_key = {f'{e["role"]} {e["target"]}': e for e in edges}
         # The children whose relation the text drops, by variable: one the
         # text relates again by another role keeps its place.
@@ -496,8 +505,9 @@ def plan_penman(doc: UmrDoc, sentence: Sentence, text: str, project: UmrProject,
                 change['renumber'] = True
             updates.append(change)
 
+        # Each stored edge is one line of the text, so of two alike one can go.
         for edge, key in old_edges:
-            wanted = next_by_key.get(key)
+            wanted = lines[key].pop(0) if lines.get(key) else None
             if wanted is None:
                 if edge.role not in CYCLE_ROLES:
                     pair = (var, name_of(doc.nodes_by_id[edge.target]))

@@ -154,7 +154,8 @@ const useProjectTab = (projectId, project) => {
 const ProjectTabs = ({ projectId, project }) => {
   const { client } = useAuth();
   const { active, tabHref, canManage, hasModels } = useProjectTab(projectId, project);
-  // A job's page tells the assistant panel about the job itself (JobPage).
+  // A job's page tells the assistant panel about the job itself (JobPage), and
+  // the grammar notes hear from it of a plan applied (ProjectNotes).
   const { onJob } = usePlace(projectId);
   const assistantAvailable = useAssistantAvailable(client, projectId, IGT_ASSISTANT.app);
   const at = `/projects/${projectId}`;
@@ -216,7 +217,7 @@ const ProjectTabs = ({ projectId, project }) => {
       project={project}
       tabs={tabs}
       active={active}
-      screenSubject={onJob}
+      screenSubject={onJob || active === 'notes'}
     />
   );
 };
@@ -429,6 +430,8 @@ const ProjectBody = ({ project, projectId, client, documents, reload }) => {
         projectId={projectId}
         client={client}
         userId={user?.id}
+        canWrite={canWrite}
+        contributor={!!user && isReviewed(project, user.id, { isAdmin: !!user.isAdmin })}
       />
     );
   } else if (active === 'export') {

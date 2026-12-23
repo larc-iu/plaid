@@ -62,13 +62,106 @@ const UNFINISHED_KEY = 'setupUnfinished';
 /** Whether the last set-up for UD stopped before it had made every word. */
 export const setupUnfinished = (project) => hasUdFlag(project?.config, UNFINISHED_KEY);
 
-export const SPAN_LAYER_SPECS = [
+const SPAN_LAYER_SPECS = [
   ['Form', UD_SPAN_CONFIG_KEYS.form],
   ['Lemma', UD_SPAN_CONFIG_KEYS.lemma],
   ['UPOS', UD_SPAN_CONFIG_KEYS.upos],
   ['XPOS', UD_SPAN_CONFIG_KEYS.xpos],
   ['Features', UD_SPAN_CONFIG_KEYS.features],
 ];
+
+// Queue on batch `b` every layer UD needs that the project lacks, with its
+// config and UD's layer rules. `existingTextLayer` is the project's text layer
+// as read, or null for a project with none. Each layer is made under an id
+// minted here, so a later op in the batch names it directly. Answers the ids of
+// the word layer UD annotates and of its Lemma layer, new or not.
+const queueUdLayers = (b, projectId, existingTextLayer) => {
+  // The layers this batch makes, by getUdLayerInfo's key: they are empty,
+  // so their rules go in this batch and cannot be refused.
+  const made = {};
+  let textLayerId = existingTextLayer?.id;
+  if (!textLayerId) {
+    textLayerId = uuidv7();
+    b.textLayers.create(projectId, 'Text', undefined, { id: textLayerId });
+  }
+  if (readRole(existingTextLayer?.config) !== ROLES.BASELINE) {
+    b.textLayers.setConfig(textLayerId, PLAID_NAMESPACE, ROLE_KEY, ROLES.BASELINE);
+  }
+
+  // Sentences > Tokens > Words, bound by shared role. UD's "Words" layer
+  // holds SYNTACTIC WORDS (CoNLL-U words / MWT splits), so its role is
+  // `syntactic-word`: a sibling of IGT's `morpheme` layer under the shared
+  // word layer, never the same layer.
+  const ensureTokenLayer = (role, name, overlapMode, parentId) => {
+    const existing = findByRole(existingTextLayer?.tokenLayers, role);
+    if (existing) return existing.id;
+    const id = uuidv7();
+    b.tokenLayers.create(textLayerId, name, overlapMode, parentId, undefined, { id });
+    b.tokenLayers.setConfig(id, PLAID_NAMESPACE, ROLE_KEY, role);
+    declarePreserveOnSplit(b, id);
+    return id;
+  };
+  const sentenceLayerId = ensureTokenLayer(ROLES.SENTENCE, 'Sentences', 'partitioning');
+  const wordLayerId = ensureTokenLayer(ROLES.WORD, 'Tokens', 'non-overlapping', sentenceLayerId);
+  // On a project another app made, the word layer is shared, and a space
+  // typed inside one of its words then splits it for both.
+  const wordLayer = findByRole(existingTextLayer?.tokenLayers, ROLES.WORD);
+  if (!splitsOnSpace(wordLayer)) {
+    declareSplitOnSpace(b, wordLayerId);
+  }
+  const morphemeLayerId = ensureTokenLayer(ROLES.SYNTACTIC_WORD, 'Words', 'any', wordLayerId);
+  if (!findByRole(existingTextLayer?.tokenLayers, ROLES.SYNTACTIC_WORD)) {
+    made.morphemeTokenLayer = { id: morphemeLayerId };
+  }
+
+  // Annotation layers are UD's own, found by UD's flags under the layer UD
+  // annotates: the one that was already there, or none when this call
+  // makes it.
+  const existingMorphemeLayer = findByRole(existingTextLayer?.tokenLayers, ROLES.SYNTACTIC_WORD);
+  const findFlagged = (layers, key) =>
+    (layers || []).find((layer) => hasUdFlag(layer.config, key)) || null;
+
+  let lemmaLayer = null;
+  let lemmaLayerId = null;
+  for (const [name, configKey] of SPAN_LAYER_SPECS) {
+    const existing = findFlagged(existingMorphemeLayer?.spanLayers, configKey);
+    let id = existing?.id;
+    if (!id) {
+      id = uuidv7();
+      b.spanLayers.create(morphemeLayerId, name, undefined, { id });
+      b.spanLayers.setConfig(id, UD_NAMESPACE, configKey, true);
+      made[`${configKey}Layer`] = { id };
+    }
+    if (configKey === UD_SPAN_CONFIG_KEYS.lemma) {
+      lemmaLayer = existing;
+      lemmaLayerId = id;
+    }
+  }
+
+  // The dependency tree, and the enhanced graph beside it. `lemmaLayer` is
+  // the project's own layer where it had one, relation layers and all, and
+  // null where this call makes it, which has none to find.
+  if (!findFlagged(lemmaLayer?.relationLayers, UD_RELATION_CONFIG_KEY)) {
+    const id = uuidv7();
+    b.relationLayers.create(lemmaLayerId, 'Dependency Relations', undefined, { id }); // i18n-ignore: a layer name, stored
+    b.relationLayers.setConfig(id, UD_NAMESPACE, UD_RELATION_CONFIG_KEY, true);
+    made.relationLayer = { id };
+  }
+  if (!findFlagged(lemmaLayer?.relationLayers, UD_ENHANCED_RELATION_CONFIG_KEY)) {
+    made.enhancedRelationLayer = { id: queueEnhancedRelationLayer(b, lemmaLayerId) };
+  }
+  // UD's layer rules on the layers made here (utils/udConstraints.js), in
+  // the batch that makes them, so no failure after it leaves them bare.
+  queueDeclarations(
+    b,
+    wantedConstraints({
+      ...made,
+      sentenceTokenLayer: { id: sentenceLayerId },
+      wordTokenLayer: { id: wordLayerId },
+    }),
+  );
+  return { morphemeLayerId, lemmaLayerId };
+};
 
 // Bootstrap: the project, then every layer, its config and UD's layer rules
 // in ONE atomic batch. Each layer is made under an id minted here, so a later
@@ -88,79 +181,8 @@ const bootstrap = async (client, projectName, mint) => {
     );
     projectId = project.id;
     created = true;
-    const textLayerId = uuidv7();
-    const sentenceLayerId = uuidv7();
-    const wordLayerId = uuidv7();
-    const morphemeLayerId = uuidv7();
-    const spanLayerIds = SPAN_LAYER_SPECS.map(() => uuidv7());
-    const relationLayerId = uuidv7();
-    const enhancedLayerId = uuidv7();
-    const lemmaLayerId =
-      spanLayerIds[SPAN_LAYER_SPECS.findIndex(([, key]) => key === UD_SPAN_CONFIG_KEYS.lemma)];
-    const spanId = (key) => ({
-      id: spanLayerIds[SPAN_LAYER_SPECS.findIndex(([, k]) => k === key)],
-    });
-    // UD's layer rules (see utils/udConstraints.js), in force before anything
-    // is written.
-    const rules = wantedConstraints({
-      sentenceTokenLayer: { id: sentenceLayerId },
-      wordTokenLayer: { id: wordLayerId },
-      morphemeTokenLayer: { id: morphemeLayerId },
-      formLayer: spanId(UD_SPAN_CONFIG_KEYS.form),
-      lemmaLayer: spanId(UD_SPAN_CONFIG_KEYS.lemma),
-      uposLayer: spanId(UD_SPAN_CONFIG_KEYS.upos),
-      xposLayer: spanId(UD_SPAN_CONFIG_KEYS.xpos),
-      relationLayer: { id: relationLayerId },
-      enhancedRelationLayer: { id: enhancedLayerId },
-    });
     await client.batched(async (b) => {
-      b.textLayers.create(projectId, 'Text', undefined, { id: textLayerId });
-      b.textLayers.setConfig(textLayerId, PLAID_NAMESPACE, ROLE_KEY, ROLES.BASELINE);
-
-      b.tokenLayers.create(textLayerId, 'Sentences', 'partitioning', undefined, undefined, {
-        id: sentenceLayerId,
-      });
-      b.tokenLayers.setConfig(sentenceLayerId, PLAID_NAMESPACE, ROLE_KEY, ROLES.SENTENCE);
-      declarePreserveOnSplit(b, sentenceLayerId);
-
-      b.tokenLayers.create(textLayerId, 'Tokens', 'non-overlapping', sentenceLayerId, undefined, {
-        id: wordLayerId,
-      });
-      b.tokenLayers.setConfig(wordLayerId, PLAID_NAMESPACE, ROLE_KEY, ROLES.WORD);
-      declarePreserveOnSplit(b, wordLayerId);
-      declareSplitOnSpace(b, wordLayerId);
-
-      // UD's "Words" layer holds SYNTACTIC WORDS (MWT splits), so its role is
-      // `syntactic-word`, NOT `morpheme`. IGT's true-morpheme layer is a
-      // sibling under the shared word layer. Getting this wrong corrupts
-      // segmentation.
-      b.tokenLayers.create(textLayerId, 'Words', 'any', wordLayerId, undefined, {
-        id: morphemeLayerId,
-      });
-      b.tokenLayers.setConfig(morphemeLayerId, PLAID_NAMESPACE, ROLE_KEY, ROLES.SYNTACTIC_WORD);
-      declarePreserveOnSplit(b, morphemeLayerId);
-
-      SPAN_LAYER_SPECS.forEach(([name, configKey], i) => {
-        b.spanLayers.create(morphemeLayerId, name, undefined, { id: spanLayerIds[i] });
-        b.spanLayers.setConfig(spanLayerIds[i], UD_NAMESPACE, configKey, true);
-      });
-
-      // i18n-ignore: a layer name, stored
-      b.relationLayers.create(lemmaLayerId, 'Dependency Relations', undefined, {
-        id: relationLayerId,
-      });
-      b.relationLayers.setConfig(relationLayerId, UD_NAMESPACE, UD_RELATION_CONFIG_KEY, true);
-      // i18n-ignore: a layer name, stored
-      b.relationLayers.create(lemmaLayerId, 'Enhanced Dependencies', undefined, {
-        id: enhancedLayerId,
-      });
-      b.relationLayers.setConfig(
-        enhancedLayerId,
-        UD_NAMESPACE,
-        UD_ENHANCED_RELATION_CONFIG_KEY,
-        true,
-      );
-      queueDeclarations(b, rules);
+      queueUdLayers(b, projectId, null);
     });
 
     return project;
@@ -256,97 +278,7 @@ export const adoptSubstrate = (client, page) =>
     let morphemeLayerId = null;
     let lemmaLayerId = null;
     await client.batched(async (b) => {
-      // The layers this batch makes, by getUdLayerInfo's key: they are empty,
-      // so their rules go in this batch and cannot be refused.
-      const made = {};
-      let textLayerId = existingTextLayer?.id;
-      if (!textLayerId) {
-        textLayerId = uuidv7();
-        b.textLayers.create(project.id, 'Text', undefined, { id: textLayerId });
-      }
-      if (readRole(existingTextLayer?.config) !== ROLES.BASELINE) {
-        b.textLayers.setConfig(textLayerId, PLAID_NAMESPACE, ROLE_KEY, ROLES.BASELINE);
-      }
-
-      // Sentences > Tokens > Words, bound by shared role. UD's "Words" layer
-      // holds SYNTACTIC WORDS (CoNLL-U words / MWT splits), so its role is
-      // `syntactic-word`: a sibling of IGT's `morpheme` layer under the shared
-      // word layer, never the same layer.
-      const ensureTokenLayer = (role, name, overlapMode, parentId) => {
-        const existing = findByRole(existingTextLayer?.tokenLayers, role);
-        if (existing) return existing.id;
-        const id = uuidv7();
-        b.tokenLayers.create(textLayerId, name, overlapMode, parentId, undefined, { id });
-        b.tokenLayers.setConfig(id, PLAID_NAMESPACE, ROLE_KEY, role);
-        declarePreserveOnSplit(b, id);
-        return id;
-      };
-      const sentenceLayerId = ensureTokenLayer(ROLES.SENTENCE, 'Sentences', 'partitioning');
-      const wordLayerId = ensureTokenLayer(
-        ROLES.WORD,
-        'Tokens',
-        'non-overlapping',
-        sentenceLayerId,
-      );
-      // On a project another app made, the word layer is shared, and a space
-      // typed inside one of its words then splits it for both.
-      const wordLayer = findByRole(existingTextLayer?.tokenLayers, ROLES.WORD);
-      if (!splitsOnSpace(wordLayer)) {
-        declareSplitOnSpace(b, wordLayerId);
-      }
-      morphemeLayerId = ensureTokenLayer(ROLES.SYNTACTIC_WORD, 'Words', 'any', wordLayerId);
-      if (!findByRole(existingTextLayer?.tokenLayers, ROLES.SYNTACTIC_WORD)) {
-        made.morphemeTokenLayer = { id: morphemeLayerId };
-      }
-
-      // Annotation layers are UD's own, found by UD's flags under the layer UD
-      // annotates: the one that was already there, or none when this call
-      // makes it.
-      const existingMorphemeLayer = findByRole(
-        existingTextLayer?.tokenLayers,
-        ROLES.SYNTACTIC_WORD,
-      );
-      const findFlagged = (layers, key) =>
-        (layers || []).find((layer) => hasUdFlag(layer.config, key)) || null;
-
-      let lemmaLayer = null;
-      for (const [name, configKey] of SPAN_LAYER_SPECS) {
-        const existing = findFlagged(existingMorphemeLayer?.spanLayers, configKey);
-        let id = existing?.id;
-        if (!id) {
-          id = uuidv7();
-          b.spanLayers.create(morphemeLayerId, name, undefined, { id });
-          b.spanLayers.setConfig(id, UD_NAMESPACE, configKey, true);
-          made[`${configKey}Layer`] = { id };
-        }
-        if (configKey === UD_SPAN_CONFIG_KEYS.lemma) {
-          lemmaLayer = existing;
-          lemmaLayerId = id;
-        }
-      }
-
-      // The dependency tree, and the enhanced graph beside it. `lemmaLayer` is
-      // the project's own layer where it had one, relation layers and all, and
-      // null where this call makes it, which has none to find.
-      if (!findFlagged(lemmaLayer?.relationLayers, UD_RELATION_CONFIG_KEY)) {
-        const id = uuidv7();
-        b.relationLayers.create(lemmaLayerId, 'Dependency Relations', undefined, { id }); // i18n-ignore: a layer name, stored
-        b.relationLayers.setConfig(id, UD_NAMESPACE, UD_RELATION_CONFIG_KEY, true);
-        made.relationLayer = { id };
-      }
-      if (!findFlagged(lemmaLayer?.relationLayers, UD_ENHANCED_RELATION_CONFIG_KEY)) {
-        made.enhancedRelationLayer = { id: queueEnhancedRelationLayer(b, lemmaLayerId) };
-      }
-      // UD's layer rules on the layers made here (utils/udConstraints.js), in
-      // the batch that makes them, so no failure after it leaves them bare.
-      queueDeclarations(
-        b,
-        wantedConstraints({
-          ...made,
-          sentenceTokenLayer: { id: sentenceLayerId },
-          wordTokenLayer: { id: wordLayerId },
-        }),
-      );
+      ({ morphemeLayerId, lemmaLayerId } = queueUdLayers(b, project.id, existingTextLayer));
       if (lacking.length) b.projects.setConfig(project.id, UD_NAMESPACE, UNFINISHED_KEY, true);
     });
 

@@ -390,6 +390,12 @@ def _lower_first(message: str) -> str:
     return re.sub(r'^[A-Z](?=[a-z])', lambda m: m.group(0).lower(), message)
 
 
+def _layered(name: str) -> str:
+    """UD's layered feature ``Number[psor]`` is written ``Number__psor`` in
+    Grew, since a name holds no brackets."""
+    return re.sub(r'^(.+?)__(.+)$', r'\1[\2]', name)
+
+
 class _Parser:
     def __init__(self, src: str):
         self.src = src
@@ -446,7 +452,7 @@ class _Parser:
         items = []
         marked, self.non_injective = self.non_injective, {}
         while not self.at('RBRACE') and not self.at(EOF):
-            items.append(self.global_item() if kw['value'] == 'global' else self.clause())
+            items.append(self.global_item() if kw['value'] == 'global' else self.clause(kw['value']))
             while self.at('SEMI'):
                 self.next()
         self.expect('RBRACE', "'}'")
@@ -455,7 +461,7 @@ class _Parser:
 
     # --- pattern, with and without clauses ---
 
-    def clause(self) -> Dict[str, Any]:
+    def clause(self, block: str) -> Dict[str, Any]:
         if self.at(IDENT) and self.peek()['value'] in ('delta', 'length') and self.at('LPAREN', 1):
             return self.dist()
         if self.at('STAR'):
@@ -464,6 +470,12 @@ class _Parser:
 
         id_tok = self.expect(IDENT, 'a node/edge identifier')
         ident = id_tok['value']
+        # Read as a feature, `meta.genre` asked for a word nobody named.
+        if ident in ('meta', 'global') and self.at('DOT'):
+            key = self.peek(1)['value'] if self.at(IDENT, 1) else 'key'
+            op = '<>' if block == 'without' else '='
+            self.fail(f'`{ident}.{key}` is asked in a block of its own: '
+                      f'global {{ {key} {op} "…" }}', id_tok)
         if self.at('COLON'):
             self.next()
             return self.edge_rest(ident, self.ref())
@@ -482,7 +494,7 @@ class _Parser:
         if t == 'DOT':
             return self.node_dot(ident, id_tok['line'])
         if t in ('LT', 'LTLT', 'GT', 'GTGT'):
-            return self.order(ident)
+            return self.order(ident, id_tok['line'])
         if t in ('ARROW', 'DOMINATES', 'EDGE_OPEN'):
             return self.edge_rest(None, {'wild': False, 'id': ident})
         if t == 'CROSS':
@@ -523,9 +535,9 @@ class _Parser:
     def feat_item(self) -> Dict[str, Any]:
         if self.at('BANG'):
             self.next()
-            name = self.expect(IDENT, 'a feature name')['value']
+            name = _layered(self.expect(IDENT, 'a feature name')['value'])
             return {'name': name, 'op': 'undefined', 'value': None}
-        name = self.expect(IDENT, 'a feature name')['value']
+        name = _layered(self.expect(IDENT, 'a feature name')['value'])
         if self.at('EQ'):
             self.next()
             return {'name': name, 'op': '=', 'value': self.value_expr()}
@@ -548,6 +560,9 @@ class _Parser:
         # is what is read, and its error carries the label's caret.
         tok = self.peek()
         value = self.regex()
+        # One prefix is cut from the front, so a second would match nothing.
+        if re.search(r'(?<![A-Za-z0-9_])E:', re.sub(r'^\^?E:', '', value['pattern'])):
+            self.fail('`E:` goes once, at the start of the regex: re"E:(nsubj|obj)"', tok)
         enhanced = split_label(value)['enhanced']
         if enhanced and enhanced is not value:
             error = regex_error(enhanced)
@@ -582,7 +597,7 @@ class _Parser:
 
     def node_dot(self, ident: str, line: int) -> Dict[str, Any]:
         self.expect('DOT', "'.'")
-        feat = self.expect(IDENT, 'a feature name')['value']
+        feat = _layered(self.expect(IDENT, 'a feature name')['value'])
         if self.at('NEQ'):
             op = '<>'
             self.next()
@@ -592,20 +607,20 @@ class _Parser:
         if self.at(IDENT) and self.at('DOT', 1):
             rnode = self.next()['value']
             self.next()
-            rfeat = self.expect(IDENT, 'a feature name')['value']
+            rfeat = _layered(self.expect(IDENT, 'a feature name')['value'])
             return {'kind': 'featcmp', 'left': {'node': ident, 'feat': feat}, 'op': op,
                     'right': {'node': rnode, 'feat': rfeat}, 'line': line}
         return {'kind': 'nodefeat', 'node': ident, 'feat': feat, 'op': op,
                 'value': self.value_expr(), 'line': line}
 
-    def order(self, ident: str) -> Dict[str, Any]:
+    def order(self, ident: str, line: int) -> Dict[str, Any]:
         # `X > Y` and `X >> Y` are `Y < X` and `Y << X`.
         tok = self.next()
         op = '<<' if tok['type'] in ('LTLT', 'GTGT') else '<'
         other = self.expect(IDENT, 'a node identifier')['value']
         if tok['type'] in ('GT', 'GTGT'):
-            return {'kind': 'order', 'op': op, 'left': other, 'right': ident}
-        return {'kind': 'order', 'op': op, 'left': ident, 'right': other}
+            return {'kind': 'order', 'op': op, 'left': other, 'right': ident, 'line': line}
+        return {'kind': 'order', 'op': op, 'left': ident, 'right': other, 'line': line}
 
     def edge_rest(self, edge_id: Optional[str], src: Dict[str, Any]) -> Dict[str, Any]:
         label = {'type': 'any'}
@@ -709,6 +724,31 @@ class _Parser:
                 'value': self.value_expr(), 'line': id_tok['line']}
 
 
+def nodes_of(items: List[Dict[str, Any]]) -> List[str]:
+    """The nodes a list of clauses names, in order of first mention."""
+    out: Dict[str, None] = {}
+    for item in items:
+        kind = item['kind']
+        if kind == 'node':
+            ids = [item['id']]
+        elif kind == 'nodefeat':
+            ids = [item['node']]
+        elif kind == 'featcmp':
+            ids = [item['left']['node'], item['right']['node']]
+        elif kind == 'order':
+            ids = [item['left'], item['right']]
+        elif kind == 'dist':
+            ids = [item['a'], item['b']]
+        elif kind == 'edge':
+            ids = [item['src'].get('id'), item['tgt'].get('id')]
+        elif kind == 'dominates':
+            ids = [item['left'].get('id'), item['right'].get('id')]
+        else:
+            ids = []  # a crossing names edges, whose own clauses name their ends
+        out.update((ident, None) for ident in ids if ident)
+    return list(out)
+
+
 def _refuse_edge_constraints(blocks: List[Dict[str, Any]]) -> None:
     """``e.label = nsubj`` on a named edge reads as a feature of a node called
     e, which matched nothing and said nothing. A pattern names an edge's label
@@ -728,6 +768,13 @@ def _refuse_edge_constraints(blocks: List[Dict[str, Any]]) -> None:
                     'edge-constraint',
                     f"`{side['node']}.{side['feat']}` is not supported in a pattern. "
                     'Name the label in the edge: e: X -[nsubj]-> Y.', it['line'])
+            # `X << e` bound e to a word of its own.
+            name = next((x for x in nodes_of([it]) if x in edges), None)
+            if name:
+                raise GrewUnsupportedError(
+                    'edge-as-node',
+                    f'`{name}` names an edge, and this clause takes a word. '
+                    'Name a word of the edge.', it.get('line'))
 
 
 def parse(src: str) -> Dict[str, Any]:

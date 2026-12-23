@@ -12,6 +12,7 @@
 // where Grew's is arbitrary.
 
 import { GrewUnsupportedError } from '../errors.js';
+import { textRegex } from '../regex.js';
 import { getFeats, liveNodes, structureEdges, sortedEdges } from './graph.js';
 import { splitLabel, isEnhancedLabel, bareLabel } from '../edgeLabel.js';
 import { localMatches } from '../userRegex.js';
@@ -97,6 +98,12 @@ function refuseDominates({ left, right, label }) {
 function lexConstraintsOf(items) {
   const out = [];
   const add = (node, feat, op, value) => {
+    if (value?.type === 'disj' && mentionsLex(value)) {
+      throw new GrewUnsupportedError(
+        'lexicon-disj',
+        t('A lexicon field cannot be one of several values (lex.field|dog).'),
+      );
+    }
     if (!value || value.type !== 'lexref') return;
     if (isFeatsWhole(feat)) {
       throw new GrewUnsupportedError(
@@ -342,7 +349,9 @@ function checkClause(ctx, item, nodes) {
       return item.op === '<' ? isNextLive(g, item.left, item.right, nodes) : a < b;
     }
     case 'dist': {
-      const d = node(item.b).pos - node(item.a).pos;
+      // Counted over the words still there, as `<` and the search count.
+      const live = liveNodes(g);
+      const d = live.indexOf(node(item.b)) - live.indexOf(node(item.a));
       const x = item.fn === 'delta' ? d : Math.abs(d);
       return compare(x, item.op, item.n);
     }
@@ -372,8 +381,9 @@ const compare = (x, op, n) =>
 const isFeatsWhole = (name) => String(name).toLowerCase() === 'feats';
 
 function checkFeatsWhole(node, fi) {
-  const pairs = [...node.feats.keys()].flatMap((key) =>
-    getFeats(node, key).map((value) => `${key}=${value}`),
+  // Read as FEATS and not by name: a feature called `Form` is not the form.
+  const pairs = [...node.feats].flatMap(([key, value]) =>
+    [value, ...(node.moreFeats.get(key) || []).map((m) => m.value)].map((v) => `${key}=${v}`),
   );
   switch (fi.op) {
     case 'defined':
@@ -591,6 +601,8 @@ function checkMeta(item, g) {
 // sentence, which a literal does not hold (compile.js emitGlobalMeta).
 function matchText(text, value) {
   if (value.type === 'disj') return value.items.some((it) => matchText(text, it));
+  if (value.type === 'regex')
+    return matchValue(text, { ...value, pattern: textRegex(value.pattern) });
   if (value.type !== 'lit') return matchValue(text, value);
   return matchValue(text.trimEnd(), { ...value, value: String(value.value).trimEnd() });
 }

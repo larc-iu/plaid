@@ -55,6 +55,8 @@ export class NoteBook {
     this._due = new Set();
     this._refused = new Map();
     this._timer = null;
+    // How many files are being sent.
+    this._attaching = 0;
     this._edits = 0;
     this._version = 0;
     this._listeners = new Set();
@@ -67,7 +69,7 @@ export class NoteBook {
   };
   getSnapshot = () => this._version;
   get isSaving() {
-    return this._timer !== null || this._queue.isSaving;
+    return this._timer !== null || this._queue.isSaving || this._attaching > 0;
   }
   get isOffline() {
     return this._queue.isOffline;
@@ -270,6 +272,8 @@ export class NoteBook {
         // goes again: the store knows its own write by that.
         note ??= this._unsaved.get(id);
         if (!note || !this._unsaved.has(id) || this.problemOf(id)?.stale) return;
+        // A list read before this lands is read again (`load`).
+        this._edits += 1;
         const version = await this._store.save(note, this._stored.get(id)?.version ?? 0);
         this._stored.set(id, { version, from: this.openedAt(id) });
         this._setProblem(id, null);
@@ -297,9 +301,16 @@ export class NoteBook {
 
   /** Keep a file with a note: its text first, then its place in the note. */
   async attach(id, { parts, ...file }) {
-    await this._store.saveFile(id, { id: file.id, parts });
-    if (this.note(id)) this.change(id, (n) => addFile(n, { ...file, chunks: parts.length }));
-    else await this._store.removeFile(id, file.id);
+    this._attaching += 1;
+    this._changed();
+    try {
+      await this._store.saveFile(id, { id: file.id, parts });
+      if (this.note(id)) this.change(id, (n) => addFile(n, { ...file, chunks: parts.length }));
+      else await this._store.removeFile(id, file.id);
+    } finally {
+      this._attaching -= 1;
+      this._changed();
+    }
   }
 
   /** The text of a file of a note. */

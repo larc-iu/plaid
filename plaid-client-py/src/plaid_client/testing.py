@@ -2017,7 +2017,8 @@ _JOB_DECISIONS_PER_CALL = 1000
 _JOB_PIECE_FORM = ' piece'
 _JOB_SKIPPED_PER_DOCUMENT = 500
 _JOB_COUNT_KEYS = ('translations', 'refreshed', 'words', 'links', 'entries', 'changed', 'proposed', 'changes',
-                   'deletions', 'repeated', 'skipped_more', 'analyzed', 'peoples_values_changed', 'text_changes')
+                   'deletions', 'repeated', 'skipped_more', 'analyzed', 'peoples_values_changed', 'text_changes',
+                   'peoples_outside', 'words_added', 'tokens_changed', 'too_long_more')
 
 
 class _FakeJobs:
@@ -2133,7 +2134,13 @@ class _FakeJobs:
 
     def _report_from_rows(self, job, stopped):
         """The report core writes itself, from the document rows."""
-        rows = job['documents']
+        rows = [copy.deepcopy(r) for r in job['documents']]
+        for r in rows:
+            if r['state'] != 'done' or (r['counts'] or {}).get('matched') == 0:
+                # The checks list a document's sentences too long before any
+                # work: none counts where the job did not get to it.
+                r['skipped'] = [s for s in r['skipped'] if s.get('reason') != 'too-long']
+                r['counts'] = {k: v for k, v in (r['counts'] or {}).items() if k != 'too_long_more'}
         sums = {k: sum((r['counts'] or {}).get(k, 0) for r in rows) for k in _JOB_COUNT_KEYS}
         skipped = [s for r in rows for s in r['skipped']]
 
@@ -2159,7 +2166,9 @@ class _FakeJobs:
                 'skipped_no_answer': skips('no-answer'),
                 'skipped_more': sums['skipped_more'], 'changed': sums['changed'], 'proposed': sums['proposed'],
                 'changes': sums['changes'], 'deletions': sums['deletions'], 'repeated': sums['repeated'],
-                'peoples_values_changed': sums['peoples_values_changed'], 'text_changes': sums['text_changes']},
+                'peoples_values_changed': sums['peoples_values_changed'] + sums['peoples_outside'],
+                'text_changes': sums['text_changes'],
+                **{k: sums[k] for k in ('peoples_outside', 'words_added', 'tokens_changed', 'too_long_more')}},
             'documents': [{k: copy.deepcopy(r[k]) for k in
                            ('document_id', 'state', 'sentences', 'targets', 'done', 'counts',
                             'skipped', 'gloss_group', 'harmonize_group')} for r in rows],

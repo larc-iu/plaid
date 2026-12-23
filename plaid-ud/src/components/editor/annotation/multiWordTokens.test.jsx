@@ -165,3 +165,32 @@ describe('the bracket in the grid', () => {
     await unmount();
   });
 });
+
+// The characters of these scripts are drawn about twice as wide as a Latin
+// letter, and a column as narrow as three letters cut their lemmas off.
+describe('columns of Chinese, Japanese and Korean words', () => {
+  it('are as wide as Latin ones of twice as many letters', async () => {
+    const width = async (form) => {
+      const view = await renderComponent(
+        <EditorSessionContext.Provider value={SESSION}>
+          <SentenceRow
+            sentenceData={{ id: 's', tokens: [row('t1', form)], relations: [], lemmaSpans: [] }}
+            totalTokensBefore={0}
+            sentenceIndex={0}
+          />
+        </EditorSessionContext.Provider>,
+      );
+      const { width: drawn } = view.container.querySelector('#t1-lemma').style;
+      await view.unmount();
+      return drawn;
+    };
+    expect(await width('食べる')).toBe('64px');
+    expect(await width('食べる')).toBe(await width('taberu'));
+  });
+
+  it('are widened for the written form of a multi-word token', () => {
+    const wide = widenForLabels([40, 40], [{ start: 0, size: 2, form: '食べさせられる' }], 8);
+    const latin = widenForLabels([40, 40], [{ start: 0, size: 2, form: 'tabesaserareru' }], 8);
+    expect(wide).toEqual(latin);
+  });
+});

@@ -104,6 +104,18 @@ describe('a guideline survives being opened and saved', () => {
   });
 });
 
+describe('an item of a list with nothing in it', () => {
+  it.each(['1. ', '1. a\n2. ', '1. a\n2. \n3. b', '> 1. ', '- '])(
+    'opens and is kept: %j',
+    (typed) => {
+      const doc = parseMarkdown(typed);
+      const items = JSON.stringify(doc).match(/"listItem"/g);
+      expect(JSON.stringify(doc)).not.toContain('"type":"listItem","content":[]');
+      expect(JSON.stringify(parseMarkdown(roundTrip(typed))).match(/"listItem"/g)).toEqual(items);
+    },
+  );
+});
+
 describe('the editor and the renderer describe one dialect', () => {
   // Every mark and node the configured schema can produce. Read off the
   // extensions rather than listed by hand, so adding one to

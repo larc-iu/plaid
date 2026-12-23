@@ -26,13 +26,21 @@ vi.mock('../../utils/udLayerUtils.js', async (orig) => ({
 const { ProjectCustomization } = await import('./ProjectCustomization.jsx');
 const { notifyError } = await import('../../utils/feedback.jsx');
 
+const DEPRELS = ['dep', 'nsubj', 'root'];
+const INVENTORY = [{ key: 'Number', values: ['Sing'] }];
+
 const infoWith = (uposColors) => ({
   isConfigured: true,
   uposLayer: layer('upos', { vocab: ['NOUN', 'VERB'], colors: uposColors }),
   xposLayer: layer('xpos', {}),
-  featuresLayer: layer('feats', {}),
-  relationLayer: layer('deprel', { vocab: ['nsubj'] }),
-  vocab: { upos: ['NOUN', 'VERB'], xpos: [], deprel: ['nsubj'], featureInventory: { list: [] } },
+  featuresLayer: layer('feats', { inventory: INVENTORY }),
+  relationLayer: layer('deprel', { vocab: DEPRELS }),
+  vocab: {
+    upos: ['NOUN', 'VERB'],
+    xpos: [],
+    deprel: DEPRELS,
+    featureInventory: { list: INVENTORY },
+  },
   colors: { upos: uposColors, deprel: {} },
   modes: {},
   descriptions: { upos: {}, xpos: {}, deprel: {}, feats: {} },
@@ -157,5 +165,25 @@ describe('UD settings Save refused by a save elsewhere', () => {
     expect(title).toBe('UD settings not saved');
     expect(message).not.toMatch(/UPOS colors/);
     await view.unmount();
+  });
+});
+
+// x-two-tabs-r4#2: the read after a Save took every setting just saved as one
+// changed elsewhere, and put back what was typed in it meanwhile.
+describe('UD settings typed into while a Save is on its way', () => {
+  it('keep what was typed', async () => {
+    view = await renderComponent(el());
+    let land;
+    client.current = { batched: () => new Promise((resolve) => (land = resolve)) };
+    await view.step(() => typeInto(hex('NOUN'), '#abcdef'));
+    await save();
+    await view.step(() => typeInto(hex('NOUN'), '#abcd00'));
+    await view.step(async () => {
+      info.current = infoWith({ NOUN: '#abcdef' });
+      land([]);
+      for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(managed.current.fetchProject).toHaveBeenCalled();
+    expect(hex('NOUN').value).toBe('#abcd00');
   });
 });

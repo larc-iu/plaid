@@ -13,7 +13,7 @@
 //   upos is "NOUN"        ->  pattern { W [upos="NOUN"] }
 //   feats regex "Number"  ->  pattern { W [Number=re"..."] }
 
-import { BARE_LABEL, exactRegex, literalRegex, quote, regexLiteral } from './literals.js';
+import { BARE_LABEL, literalRegex, quote, regexLiteral } from './literals.js';
 import { msg } from '../../../plaid-ui/src/lib/i18n.js';
 
 /** The fields a quick search can look in, in the order the picker shows them.
@@ -35,8 +35,7 @@ export const MATCH_TYPES = Object.freeze([
 
 // The escaping rules live in one place, because three callers need them and
 // two of the positions they write into cannot be quoted at all. An arc label
-// is one of those: a label that is not bare-safe goes through the anchored
-// regex form instead, which means the same thing and parses. Typing two words
+// is one of those: a label that is not bare-safe is quoted. Typing two words
 // here used to emit `-[a b]->` and answer with a Grew syntax error about a
 // pattern the reader never wrote.
 
@@ -70,11 +69,17 @@ export function quickPattern(field, match, text) {
     // nothing, because H and W are bound injectively. `*` binds the dependent
     // alone, which is the word this search is for, and finds roots beside
     // everything else.
+    //
+    // A relation is looked for in both graphs. A label regex opening with `^`
+    // is about the tree alone (edgeLabel.js), which nobody typing one here
+    // asked for, so it goes in a group. One opening with `^E:` or `E:` names
+    // the enhanced graph itself.
+    if (match === 'regex' && /^\^(?!E:)/.test(needle))
+      return `pattern { * -[${regexLiteral(`(?:${needle})`)}]-> W }`;
     if (match !== 'exact') return `pattern { * -[${value}]-> W }`;
-    // A relation is looked for in both graphs, as `contains` and `matches`
-    // look: `E:` names the same label among the enhanced graph's own edges.
+    // `E:` names the same label among the enhanced graph's own edges.
     if (BARE_LABEL.test(needle)) return `pattern { * -[${needle}|E:${needle}]-> W }`;
-    return `pattern { * -[${exactRegex(needle)}]-> W }`;
+    return `pattern { * -[${value}|${quote(`E:${needle}`)}]-> W }`;
   }
 
   if (field === 'feats') {

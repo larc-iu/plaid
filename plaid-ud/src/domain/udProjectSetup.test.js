@@ -8,28 +8,48 @@
 // into. It runs under vitest rather than `node --test` because the shared
 // package's own imports resolve through vite's aliases.
 import { describe, expect, it } from 'vitest';
-import { ROLES } from '@larc-iu/plaid-client';
 import { isUdProject } from '@ui/domain/udProject';
-import { SPAN_LAYER_SPECS } from './udProjectSetup.js';
+import { createUdProject } from './udProjectSetup.js';
+
+// The project createUdProject's batch makes, from its create and setConfig
+// calls: a layer's parent is the first argument of its create.
+async function builtProject() {
+  const project = {};
+  const byId = new Map();
+  const LISTS = ['textLayers', 'tokenLayers', 'spanLayers', 'relationLayers'];
+  const bundle = (list) => ({
+    create: (parentId, name, ...rest) => {
+      const layer = { id: rest.at(-1).id, name, config: {} };
+      byId.set(layer.id, layer);
+      (byId.get(parentId)[list] ??= []).push(layer);
+    },
+    setConfig: (id, namespace, key, value) => {
+      (byId.get(id).config[namespace] ??= {})[key] = value;
+    },
+    setConstraints: () => {},
+  });
+  await createUdProject(
+    {
+      withOperation: (_label, fn) => fn(),
+      projects: {
+        create: async (_name, _audit, { id }) => {
+          byId.set(id, Object.assign(project, { id }));
+          return project;
+        },
+      },
+      batched: async (fn) => fn(Object.fromEntries(LISTS.map((list) => [list, bundle(list)]))),
+    },
+    'New',
+  );
+  return project;
+}
 
 describe('createUdProject and isUdProject', () => {
-  it('builds a project the predicate recognises', () => {
-    const spanLayers = SPAN_LAYER_SPECS.map(([name, key]) => ({
-      name,
-      config: { ud: { [key]: true } },
-    }));
-    expect(
-      isUdProject({
-        textLayers: [
-          {
-            tokenLayers: [
-              { config: { plaid: { role: ROLES.SENTENCE } } },
-              { config: { plaid: { role: ROLES.WORD } } },
-              { config: { plaid: { role: ROLES.SYNTACTIC_WORD } }, spanLayers },
-            ],
-          },
-        ],
-      }),
-    ).toBe(true);
+  it('builds a project the predicate recognises', async () => {
+    const project = await builtProject();
+    expect(isUdProject(project)).toBe(true);
+    const words = project.textLayers[0].tokenLayers.at(-1);
+    words.spanLayers = [];
+    expect(isUdProject(project)).toBe(false);
   });
 });

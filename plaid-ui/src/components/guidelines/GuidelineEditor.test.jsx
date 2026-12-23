@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import { renderComponent } from '../../test/renderComponent.jsx';
 import { GuidelineEditor } from './GuidelineEditor.jsx';
@@ -11,6 +12,7 @@ it.each([
   '## Last',
   '| a | b |\n| - | - |\n| 1 | 22 |',
   '> quoted\n\n1. one',
+  '1. one\n2. ',
   '```\ncode\n```',
 ])('opening %j is no edit', async (value) => {
   const onChange = vi.fn();
@@ -105,4 +107,31 @@ it.each([
   );
   expect(onChange.mock.lastCall[0].trim()).toBe(`[rules](${href})`);
   await v.unmount();
+});
+
+it('tells a list without the empty line that stands after it', async () => {
+  const onChange = vi.fn();
+  const v = await renderComponent(<GuidelineEditor value="- a" onChange={onChange} />);
+  await settled(v);
+  const doc = v.container.querySelector('.guideline-editor__doc');
+  await v.step(() => doc.editor.commands.insertContentAt(3, 'x'));
+  expect(onChange).toHaveBeenLastCalledWith('- xa');
+});
+
+it('gives the keyboard to the view switched to, at its end', async () => {
+  const Body = () => {
+    const [value, setValue] = useState('Plain');
+    return <GuidelineEditor value={value} onChange={setValue} />;
+  };
+  const v = await renderComponent(<Body />);
+  await settled(v);
+  const button = (name) =>
+    [...v.container.querySelectorAll('button')].find((b) => b.textContent.trim() === name);
+  await v.step(() => button('Markdown').click());
+  const box = v.container.querySelector('textarea');
+  expect(document.activeElement).toBe(box);
+  expect(box.selectionStart).toBe('Plain'.length);
+  await v.step(() => button('Rich text').click());
+  await settled(v);
+  expect(document.activeElement.className).toContain('guideline-editor__doc');
 });

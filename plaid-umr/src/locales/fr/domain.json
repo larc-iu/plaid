@@ -112,6 +112,7 @@
   "Modal": "Modal",
   "More than one sentence id in the token block.": "Plus d’un identifiant de phrase dans le bloc des tokens.",
   "Moving {rel} under {source} would close a cycle.": "Déplacer {rel} sous {source} fermerait un cycle.",
+  "No Words line. The words after the sentence id are used.": "Aucune ligne Words. Les mots qui suivent l’identifiant de la phrase sont utilisés.",
   "No Words line in the token block.": "Aucune ligne Words dans le bloc des tokens.",
   "No content to import": "Aucun contenu à importer",
   "No graph. {n, plural, one {{n} word is} other {{n} words are}} not aligned to any node.": "Aucun graphe. {n, plural, one {{n} mot n’est aligné} other {{n} mots ne sont alignés}} sur aucun nœud.",

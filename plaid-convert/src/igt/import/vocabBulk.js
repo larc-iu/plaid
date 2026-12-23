@@ -28,6 +28,7 @@
 import { entryForm } from '../../client/entryForms.js';
 import { FLEX_MORPH_TYPES } from '../domain/affixMarkers.js';
 import { entryTagsetFor, isValueAllowed, tagsetEnforces } from '../domain/tagsets.js';
+import { fieldBaseName } from '../domain/vocabFields.js';
 import { buildItemNumbers, buildSenseTree, morphTypeOf } from '../domain/vocabDictionary.js';
 import { parseDelimited } from '../../ui/lib/delimited.js';
 import { formatMessage, message } from '../../messages.js';
@@ -140,8 +141,11 @@ const unquoted = (text) => {
  * is read from the text outside quoted cells: a tab anywhere wins, because
  * spreadsheets paste as TSV and a TSV cell may well contain a comma, except in
  * a file named .csv, which is never tab-separated. Then semicolon (the
- * separator Excel uses in comma-decimal locales, under a .csv name too), then
- * comma. Text with no separator at all parses as a single Form column.
+ * separator Excel uses in comma-decimal locales, under a .csv name too) or
+ * comma, whichever is on more of the lines, and the one there are more of when
+ * they are on as many. Every row of a table holds its separator, while a gloss
+ * like "eat; consume; devour" or a title line holds the other mark on some
+ * lines only. Text with no separator at all parses as a single Form column.
  *
  * @param {string} text
  * @param {string} [name] - the file's name, when the text came from a file
@@ -151,9 +155,11 @@ export const detectDelimiter = (text, name = '') => {
   if (suffix === 'tsv' || suffix === 'tab') return '\t';
   const sample = unquoted(String(text ?? '').slice(0, 64 * 1024));
   if (suffix !== 'csv' && sample.includes('\t')) return '\t';
+  const lines = sample.split(/\r\n?|\n/);
+  const on = (mark) => lines.filter((line) => line.includes(mark)).length;
   const semis = (sample.match(/;/g) || []).length;
   const commas = (sample.match(/,/g) || []).length;
-  if (semis > commas) return ';';
+  if ((on(';') - on(',') || semis - commas) > 0) return ';';
   if (commas > 0 || suffix === 'csv') return ',';
   return '\t';
 };
@@ -272,6 +278,7 @@ const CONTAINS = 3;
 export const rankHeader = (cell, fieldNames, humanize = (n) => n) => {
   const n = normalizeHeader(cell);
   if (!n) return null;
+  const words = headerWords(cell);
   // A field the vocabulary actually declares comes first: "lexemeForm" is a
   // field here AND a spelling of "this column holds the entry's form", and the
   // column our own export writes under that name is the field's. Before the
@@ -284,20 +291,31 @@ export const rankHeader = (cell, fieldNames, humanize = (n) => n) => {
   if (EXPORT_ONLY.has(n)) return { target: IGNORE, rank: ALIAS };
   if (FORM_ALIASES.has(n)) return { target: FORM, rank: ALIAS };
   for (const field of fieldNames) {
-    if ((FIELD_ALIASES[field] || []).some((a) => normalizeHeader(a) === n))
+    // No more words than the alias has: "Gloss (es)" is not "glosses".
+    if (
+      (FIELD_ALIASES[field] || []).some(
+        (a) => normalizeHeader(a) === n && words.length <= headerWords(a).length,
+      )
+    )
       return { target: field, rank: ALIAS };
   }
-  // Looser readings, only where they name ONE field. A plural ("sources" for
-  // Source), or a header whose words include a field's name as whole words
-  // ("English gloss" and "en_gloss" for Gloss, but not "Glossary"). The
-  // aliases take part in the plural only: "english" for Gloss is fine as a
-  // whole header, but "Example sentence in English" is not a gloss. A name
-  // shorter than five Latin letters is never looked for inside a header, since
-  // "pos" and "type" turn up in too much (`longEnough`).
+  // Looser readings, only where they name ONE field. A name with a language in
+  // brackets, as our own export heads a field that has one ("POS (eng)"). A
+  // plural ("sources" for Source), or a header whose words include a field's
+  // name as whole words ("English gloss" and "en_gloss" for Gloss, but not
+  // "Glossary"). The aliases take part in the plural only: "english" for Gloss
+  // is fine as a whole header, but "Example sentence in English" is not a
+  // gloss. A name shorter than five Latin letters is never looked for inside a
+  // header, since "pos" and "type" turn up in too much (`longEnough`).
   const unique = (test) => {
     const hits = fieldNames.filter(test);
     return hits.length === 1 ? hits[0] : null;
   };
+  const base = fieldBaseName(String(cell ?? '').trim());
+  const based =
+    base !== String(cell ?? '').trim() &&
+    unique((f) => [f, humanize(f)].some((name) => normalizeHeader(name) === normalizeHeader(base)));
+  if (based) return { target: based, rank: CONTAINS };
   const singular = n.endsWith('s') ? n.slice(0, -1) : null;
   const plural =
     singular &&
@@ -306,7 +324,6 @@ export const rankHeader = (cell, fieldNames, humanize = (n) => n) => {
     );
   if (plural) return { target: plural, rank: PLURAL };
   if (singular && FORM_ALIASES.has(singular)) return { target: FORM, rank: PLURAL };
-  const words = headerWords(cell);
   const contained = unique((f) =>
     [f, humanize(f)].some((name) => {
       const run = headerWords(name);

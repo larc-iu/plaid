@@ -161,7 +161,13 @@ export const conceptOptions = (words = [], frames = null, typed = '', vocab = nu
         ...(typed ? entriesStartingWith(vocab.lexicon || EMPTY_LEXICON, typed) : []),
       ]).filter((e) => !conceptProblem(e.concept))
     : [];
-  const entryItem = (e) => ({ value: e.concept, label: entryLabel(e), entryId: e.id });
+  const linkedIds = new Set((vocab?.linked || []).map((e) => e.id));
+  const entryItem = (e) => ({
+    value: e.concept,
+    label: entryLabel(e),
+    entryId: e.id,
+    linked: linkedIds.has(e.id),
+  });
   return [
     ...(senses.length ? [{ group: t('Senses'), items: senses.map(senseItem) }] : []),
     ...(entries.length ? [{ group: t('Vocabulary'), items: entries.map(entryItem) }] : []),

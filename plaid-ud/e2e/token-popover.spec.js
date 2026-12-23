@@ -131,3 +131,25 @@ test('clicking a token toggles its sentence boundary', async ({ page }) => {
   await expect.poll(sentenceCount, { timeout: 8000 }).toBe(1);
   await expect(page.locator('[data-sent-start="true"]')).toHaveCount(1, { timeout: 8000 });
 });
+
+// ud-editor-r1#2: the release after a selection is a click to the browser.
+test('selecting some letters of a token leaves the sentence as it is', async ({ page }) => {
+  const sentences = async () => {
+    const doc = await S.client.documents.get(S.documentId, true);
+    return doc.textLayers
+      .flatMap((l) => l.tokenLayers || [])
+      .find((l) => l.name === 'Sentences')
+      .tokens.map((s) => [s.begin, s.end]);
+  };
+  await openEditor(page);
+  const before = await sentences();
+  const box = await badges(page).nth(1).boundingBox(); // "dog"
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 2, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 3, y, { steps: 6 });
+  expect(await page.evaluate(() => String(window.getSelection()).length)).toBeGreaterThan(0);
+  await page.mouse.up();
+  await page.waitForTimeout(1200);
+  expect(await sentences()).toEqual(before);
+});

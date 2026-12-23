@@ -125,8 +125,10 @@ describe('the rules that go with a label', () => {
     expect(arcColor(RELATION, false, { nsubj: '#123456' })).toBe('#123456');
   });
 
-  it('writes a changed label, and an unchanged one only when it confirms a guess', () => {
-    expect(commitsLabel(RELATION, 'obj', false)).toBe(true);
+  it('writes a typed label that changes the relation or confirms a guess, and no other', () => {
+    expect(commitsLabel(RELATION, 'obj', true)).toBe(true);
+    // Changed by someone else while the editor was open on the old label.
+    expect(commitsLabel(RELATION, 'obj', false)).toBe(false);
     expect(commitsLabel(RELATION, 'nsubj', true)).toBe(false);
     expect(commitsLabel(MACHINE, 'obl', true)).toBe(true);
     expect(commitsLabel(MACHINE, 'obl', false)).toBe(false);

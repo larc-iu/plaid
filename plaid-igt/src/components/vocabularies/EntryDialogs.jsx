@@ -39,6 +39,8 @@ export const EntryDialogs = ({
   // Some of its links are in projects this person cannot write, where a
   // morpheme that took its type from the entry is left with none.
   deleteTypesLost = false,
+  // Delete was pressed and is still reading what it would touch.
+  deleting = false,
   onConfirmDelete,
   // Where focus goes on close when what opened the dialog is gone (a delete
   // closes the entry under it). Returns whether it found a place.
@@ -156,6 +158,7 @@ export const EntryDialogs = ({
             </AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleting}
               onClick={onConfirmDelete}
             >
               <Trash2 className="h-4 w-4" /> {t('Delete entry')}

@@ -558,6 +558,44 @@ test('plan: a rule that applies and leaves nothing to write yields no row', asyn
 const LEMMA_AND_DELETE = `pattern { V [upos=VERB]; A [upos=ADV]; D [form="the"] }
   commands { add_edge V -[advmod]-> A; del_node D } strat main { rule }`;
 
+// ud-grew-rewrite-r1#1: the word went first, its relations with it, and the
+// move after it was a 404 that refused the document.
+test('apply: a word is deleted after the relations moved off it', async () => {
+  const { client, project, layerInfo } = setup();
+  const grs = parseGrs(`pattern { X [form="cat"]; C [form="dog"]; e: C -> X }
+    commands { del_edge e; shift X ==> C; del_node X } strat main { rule }`);
+  const plan = await planRewrite(client, { project, user: null, layerInfo, grs });
+  const out = await applyRewrite(client, { rows: plan.rows, docs: plan.docs, label: 'Rewrite' });
+  assert.equal(out.failed, null);
+  const ops = client.batches[0].filter((op) => /setSource|tokens/.test(op));
+  assert.deepEqual(ops, ['relations.setSource', 'tokens.delete']);
+});
+
+// ud-grew-rewrite-r4#1
+test('plan: a preview that fails asks for no more documents and says nothing more', async () => {
+  const { client, project, layerInfo, raw } = setup();
+  const ids = Array.from({ length: 12 }, (_, i) => `d${i}`);
+  client.query = async () => ({ results: ids.map((id) => [id, 1]) });
+  let gets = 0;
+  client.documents.get = async (id) => {
+    gets += 1;
+    await new Promise((r) => setTimeout(r, 1));
+    if (id === 'd2') throw Object.assign(new Error('gone'), { status: 404 });
+    return { version: 7, ...structuredClone(raw), id };
+  };
+  const said = [];
+  const grs = parseGrs('pattern { X [upos=DET] } commands { X.upos = PRON }');
+  await assert.rejects(
+    planRewrite(client, { project, user: null, layerInfo, grs }, (m) => said.push(m)),
+    /gone/,
+  );
+  const [atFailure, saidByThen] = [gets, said.length];
+  await new Promise((r) => setTimeout(r, 40));
+  assert.ok(atFailure < 12);
+  assert.equal(gets, atFailure);
+  assert.equal(said.length, saidByThen);
+});
+
 test('apply: a document with no lemma to create is one batch, with no lock', async () => {
   const { client, project, layerInfo } = setup();
   const grs = parseGrs(`pattern { D [form="the"]; X [upos=DET, form="a"] }
@@ -721,6 +759,23 @@ for (const [what, refusal, partial, unsure] of [
     assert.equal(out.failed.unsure, unsure);
   });
 }
+
+// clients-parity-r4#2: `locked` throws the loss once the block is done. Every
+// change had landed, and the summary said "doc1 is unchanged".
+test('apply past the batch limit: a lock lost once everything landed is no failure', async () => {
+  const { client, project, layerInfo } = bigSetup({});
+  client.refuse = null;
+  client.documents.locked = async (id, fn) => {
+    await fn();
+    throw Object.assign(new Error('The lock lapsed'), { name: 'DocumentLockLost', status: 423 });
+  };
+  const grs = parseGrs('pattern { X [upos=DET] } commands { X.upos = PRON }');
+  const plan = await planRewrite(client, { project, user: null, layerInfo, grs });
+  const out = await applyRewrite(client, { rows: plan.rows, docs: plan.docs, label: 'Rewrite' });
+  assert.equal(client.batches.flat().length, 1100);
+  assert.equal(out.failed, null);
+  assert.equal(out.docsChanged, 1);
+});
 
 // A moved head makes the relation the person's, as a re-point in the editor
 // does: a parser's arc a rule re-attaches is no longer the parser's to

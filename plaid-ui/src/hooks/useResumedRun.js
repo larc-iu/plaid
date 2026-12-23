@@ -97,8 +97,13 @@ export function useResumedRun(client, doc, acquireWriteLock, notices = {}) {
       // The record's start, so the banner's clock counts the whole run and not
       // just the time since the reload. What it knows is one step, the one in
       // flight, with its percent and message as the request reports them.
+      let left = false;
       const lock = acquireWriteLock(record.label || t('A service'), {
         onCancel: cancelRequest,
+        // Left again: the page that comes back rejoins it and says how it went.
+        onLeave: () => {
+          left = true;
+        },
         startedAt: record.startedAt,
       });
       if (!lock) return; // something already holds it; this page did not reload
@@ -114,6 +119,7 @@ export function useResumedRun(client, doc, acquireWriteLock, notices = {}) {
           answered = true;
           lock.report({ percent: null, message: t('Loading results…') });
           await reloadAfterRun(() => doc._reload());
+          if (left) return;
           if (result?.stopped === true) {
             // Someone stopped it — from this page's banner, or another of their
             // tabs. Not a finish, and not a failure.
@@ -137,6 +143,7 @@ export function useResumedRun(client, doc, acquireWriteLock, notices = {}) {
             else notifySuccess(t('{name} finished.', { name: record.label }), record.label);
           }
         } catch (error) {
+          if (left) return;
           if (error?.status === 404) {
             // Gone: it expired, or it finished and its result was collected by
             // the page that made it. Reload so anything it wrote is on screen.
@@ -176,7 +183,7 @@ export function useResumedRun(client, doc, acquireWriteLock, notices = {}) {
             notifyWarning(t('Failed to rejoin the run.'), record.label);
           }
         } finally {
-          if (!stillOut) clearRunRecord(documentId);
+          if (!stillOut && !left) clearRunRecord(documentId);
           lock.release();
         }
       })();

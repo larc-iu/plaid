@@ -63,6 +63,18 @@ describe('analyzeNotice', () => {
   });
 });
 
+describe('words Accept suggestions analyzed', () => {
+  it('are said as left alone, apart from a person’s own', () => {
+    expect(analyzeParts({ skipped: { protected: 1, precedent: 2 } }, 'Replace').parts).toEqual([
+      'left 1 word with a person’s morphemes or morpheme glosses alone (“Replace” replaces them)',
+      'left 2 words with a copied analysis alone (“Replace” replaces them)',
+    ]);
+    expect(analyzeNotice({ skipped: { precedent: 1 } }).message).toBe(
+      'Left 1 word with a copied analysis alone.',
+    );
+  });
+});
+
 describe('translateNotice', () => {
   it('words a translate step from its counts', () => {
     expect(translateNotice({ sentencesWritten: 1 }).message).toBe(
@@ -74,6 +86,16 @@ describe('translateNotice', () => {
         'read no glosses (no morpheme field “Gloss”)',
       ],
     );
+  });
+
+  it('says the sentences left with a person’s translation, and the switch that replaces them', () => {
+    const result = { sentencesWritten: 3, skipped: { protected: 7, empty: 0 } };
+    expect(translateNotice(result).message).toBe(
+      'Proposed translations for 3 sentences, left 7 sentences with a person’s translation alone.',
+    );
+    expect(translateParts({ skipped: { protected: 1 } }, 'Replace').parts).toEqual([
+      'left 1 sentence with a person’s translation alone (“Replace” replaces them)',
+    ]);
   });
 
   it('says nothing new when a run had nothing to report', () => {

@@ -169,9 +169,14 @@ test('a node made, re-anchored and deleted on the canvas has its hold made and t
   const after = holdsOf(core.raw, made.nodeId);
   assert.equal(after.length, 1);
   assert.deepEqual([after[0].begin, after[0].end], [s2.words[0].begin, s2.end]);
-  // Made unaligned, it has none.
+  // Made unaligned, it has one too, from where its text began.
   assert.ok(await page.doc.setAnchor(made.nodeId, []));
-  assert.deepEqual(holdsOf(core.raw, made.nodeId), []);
+  const unaligned = holdsOf(core.raw, made.nodeId);
+  assert.deepEqual(
+    unaligned.map((h) => [h.begin, h.end]),
+    [[s2.words[0].begin, s2.end]],
+  );
+  assert.equal(page.doc.node(made.nodeId).aligned, false);
   // A node deleted leaves no token behind.
   const tokens = () => layersOf(core.raw).nodes.tokens.length;
   const s2d = byVar(page.doc, 's2d');
@@ -203,5 +208,28 @@ test("a node the canvas made keeps itself when its word's text is deleted", asyn
   assert.ok(byVar(doc, 's2d'), 'the imported node is kept');
   assert.ok(edgesOf(doc).includes('s2d :part-of s2p'));
   await openInUmr(raw);
+  assert.ok(await openWritesNothing(raw));
+});
+
+// umr-app-r4#1: a node made unaligned on the canvas stood on one token over
+// its old word's text alone, so that text deleted took the node, its edges
+// and its document-level relations, where the node left aligned lost none.
+test("a node made unaligned on the canvas outlives its old word's text", async () => {
+  const core = twoWriterCore(load());
+  const page = await core.open('a');
+  const before = page.doc.toUmr().replace('s1c: 2-2', 's1c: 0-0');
+  assert.ok(await page.doc.setAnchor(byVar(page.doc, 's1c').id, []));
+  assert.equal(page.doc.toUmr(), before);
+  page.release();
+  const raw = core.raw;
+  assert.ok(await openWritesNothing(raw));
+  const [edges, triples] = [edgesOf(read(raw)), triplesOf(read(raw))];
+  deleteWordText(raw, 'cat');
+  await openInUmr(raw);
+  const doc = read(raw);
+  assert.ok(byVar(doc, 's1c'), 'the node is kept');
+  assert.equal(byVar(doc, 's1c').aligned, false);
+  assert.deepEqual(edgesOf(doc), edges);
+  assert.deepEqual(triplesOf(doc), triples);
   assert.ok(await openWritesNothing(raw));
 });

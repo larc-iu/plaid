@@ -566,3 +566,27 @@ def test_a_word_the_job_could_not_vouch_for_that_a_person_changed_reads_unvouche
     after_person = {'form': 'ka', 'morphs': [('ka', 'walk')], 'who': {'token': J, 'span': 'human', 'link': J}}
     client, job, out, tags = _run({'d1': [{'words': [w('ka', 'go'), w('ka', 'go'), after_person]}]})
     assert {'form': 'ka', 'reason': 'unvouched', 'analyses': [{'analysis': 'ka ‘walk’', 'count': 1}]} in out['left']
+
+
+def test_a_server_error_at_one_document_s_rewrite_takes_that_rewrite_again_and_not_the_pass(monkeypatch):
+    """A's word is rewritten to the person's analysis, and the rewrite of B
+    meets a 502: B's is made again, and A's word is not called changed."""
+    from plaid_agent.igt import job as igt_job
+    from plaid_client import PlaidAPIError
+    monkeypatch.setattr('plaid_agent.core.job.Job.sleep', lambda self, s: None)
+    real, met = igt_job.IgtRunner.rewrite, []
+
+    def rewrite(self, project, d, words, recorded):
+        if d == 'd2' and not met:
+            met.append(d)
+            raise PlaidAPIError('HTTP 502', status=502, method='GET')
+        return real(self, project, d, words, recorded)
+    monkeypatch.setattr(igt_job.IgtRunner, 'rewrite', rewrite)
+    client, job, out, tags = _run({
+        'd1': [{'words': [w('ka', 'come')]}],
+        'd2': [{'words': [w('ka', 'run')]}],
+        'd3': [{'words': [w('ka', 'go', who='human')]}],
+    })
+    assert met == ['d2'] and out['left'] == []
+    assert [(f['analysis'], f['documents']) for f in out['changed'][0]['from']] == [('ka ‘come’', ['d1']),
+                                                                                    ('ka ‘run’', ['d2'])]

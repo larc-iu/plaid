@@ -855,3 +855,41 @@ def test_an_in_order_file_whose_first_sentence_was_deleted_is_numbered_by_positi
     marked = [Sentence(id=f's{i}', index=i, begin=0, end=0, text='', snt=str(i + 4), file_numbered=True)
               for i in (1, 2)]
     assert file_numbers(marked) == ['5', '6']
+
+
+def test_a_files_own_text_gives_way_to_the_words_once_one_is_edited():
+    """umr-app-r1#2, as sentenceGraph.js reads it: the text an import kept
+    beside the words stands only while the words are the ones it came with."""
+    raw = _document()
+    node_layer = next(l for l in raw['text_layers'][0]['token_layers'] if l['id'] == 'node')
+    record = next(t for t in node_layer['tokens'] if t['id'] == 'r1')
+    record['metadata']['umr'].update(text='The dog barked.', textWords='The dog barked .')
+    assert _read(raw).sentences[0].text == 'The dog barked.'
+    raw['text_layers'][0]['text']['body'] = BODY.replace('dog', 'cat')
+    assert _read(raw).sentences[0].text == 'The cat barked .'
+
+
+def test_a_file_numbered_from_0_keeps_its_first_number():
+    """umr-app-r3#4: a stored number 0 read as none, and the sentence went by
+    one past the file's last."""
+    raw = _document()
+    node_layer = next(l for l in raw['text_layers'][0]['token_layers'] if l['id'] == 'node')
+    record = next(t for t in node_layer['tokens'] if t['id'] == 'r1')
+    record['metadata']['umr'].update(snt=0, numbering='file')
+    node_layer['tokens'].append({'id': 'r2', 'begin': 17, 'end': 31,
+                                 'metadata': {'umr': {'snt': 1, 'numbering': 'file'}}})
+    assert [s.number for s in _read(raw).sentences] == [0, 1]
+
+
+def test_a_marked_root_an_earlier_marked_root_reaches_is_no_root():
+    """umr-app-r2#2: a second marked root connected under the first was still
+    a root, and the export said it left the node out."""
+    raw = _document()
+    concepts = raw['text_layers'][0]['token_layers'][2]['span_layers'][0]
+    dog = next(s for s in concepts['spans'] if s['id'] == 'c-d')
+    dog['metadata']['umr']['root'] = True
+    # The dog stands first, and does not reach the bark: both are roots.
+    assert [r.var for r in _read(raw).sentences[0].roots] == ['s1d', 's1b']
+    relation = concepts['relation_layers'][0]['relations'][0]
+    relation['source'], relation['target'] = 'c-d', 'c-b'
+    assert [r.var for r in _read(raw).sentences[0].roots] == ['s1d']
