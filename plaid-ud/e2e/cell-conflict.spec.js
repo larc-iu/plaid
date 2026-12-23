@@ -116,6 +116,47 @@ for (const [field, mine, theirs, word] of [
   });
 }
 
+// Luke, 2026-12-23: text typed on in the cell while its first save is out is a
+// conflict on leaving when that save lost to someone else's value, as text
+// typed with no save out is, and is not stored over it.
+test('a lemma typed on while its save was lost shows the stored value, and yours under it', async ({
+  browser,
+}) => {
+  const A = await openTab(browser);
+  const B = await openTab(browser);
+  const morphId = S.morphIds[1];
+  try {
+    const cell = cellOf(B.page, morphId, 'lemma');
+    const release = B.hold();
+    await typeInto(B.page, morphId, 'lemma', 'mi');
+    await cell.click();
+    await B.page.keyboard.press('End');
+    await B.page.keyboard.type('ne');
+    await expect(cell).toHaveValue('mine');
+    await typeInto(A.page, morphId, 'lemma', 'theirs');
+    await expect.poll(() => stored(morphId, 'lemma')).toBe('theirs');
+    const answered = B.page.waitForResponse((r) => r.status() === 409);
+    release();
+    await answered;
+    await B.page.waitForLoadState('networkidle');
+    await expect(cell).toHaveValue('mine');
+    const writes = B.writes;
+    await B.page.keyboard.press('Tab');
+    await expect(cell).toHaveValue('theirs');
+    const note = B.page.locator(`[id="${morphId}-lemma-conflict"]`);
+    await expect(note).toHaveText('Yours: mine · Enter to keep yours');
+    await B.page.waitForTimeout(500);
+    expect(B.writes).toBe(writes);
+    expect(await stored(morphId, 'lemma')).toBe('theirs');
+    await cell.click();
+    await B.page.keyboard.press('Enter');
+    await expect.poll(() => stored(morphId, 'lemma')).toBe('mine');
+  } finally {
+    await A.ctx.close();
+    await B.ctx.close();
+  }
+});
+
 test('Escape lets a lost lemma go, and the stored value stays', async ({ browser }) => {
   const A = await openTab(browser);
   const B = await openTab(browser);
