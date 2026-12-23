@@ -23,6 +23,7 @@ import { getUdLayerInfo, containsToken, dependencyRelationLayers } from '../util
 import { readTokenizerLocale } from './udConfig.js';
 import {
   SUPPRESS_KEY,
+  extraEdges,
   isSuppressor,
   relabelRowsOver,
   suppressorFor,
@@ -2441,7 +2442,17 @@ export class ConlluDocument extends DocumentModel {
     const discardedBasic = (info.relationLayer?.relations || []).filter((rel) =>
       relIds.has(rel.id),
     );
-    for (const id of this._suppressorIdsOver(info, discardedBasic)) relIds.add(id);
+    // And the one over a pair whose every extra goes, as `deleteRelation`
+    // does: the tree's relation comes back into the enhanced graph.
+    const extras = extraEdges(info.enhancedRelationLayer?.relations);
+    const freed = extras.filter(
+      (rel) =>
+        relIds.has(rel.id) &&
+        !extras.some(
+          (r) => !relIds.has(r.id) && r.source === rel.source && r.target === rel.target,
+        ),
+    );
+    for (const id of this._suppressorIdsOver(info, [...discardedBasic, ...freed])) relIds.add(id);
 
     // Optimistic: a delete, so the grid empties now and the queue
     // reloads on failure.
