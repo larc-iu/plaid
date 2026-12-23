@@ -968,14 +968,16 @@ export const AssistantChat = ({
   // Stop a turn: the service is asked to stop, and does so between steps.
   // Only turns can be stopped: an apply's writes are already under way, and
   // abandoning one would hide what landed.
-  const stopTurn = () => {
+  const stopTurn = async () => {
     // A turn another tab asked is that tab's to stop.
-    if (readOnly) return undefined;
+    if (readOnly) return;
     // Remember that the silence after this was asked for. Without it the retry
     // banner below tells the user "No answer came back for this message", which
     // blames the model for the user's own click.
-    setStopped({ convId: activeRef.current?.id ?? null });
-    return stopJob(client, projectId, jobFor(activeRef.current?.id));
+    const asked = { convId: activeRef.current?.id ?? null };
+    setStopped(asked);
+    const stopped = await stopJob(client, projectId, jobFor(asked.convId));
+    if (stopped === false) setStopped((now) => (now === asked ? null : now));
   };
 
   const approve = (plan, { asHuman = false, asUnverified = false } = {}, proposer = null) => {

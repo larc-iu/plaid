@@ -984,7 +984,8 @@ export const attachJob = ({ store, conv, meta, docked = false, tab = null }) => 
 };
 
 // Ask the service to stop a turn. It stops between steps and records it; if
-// the request is already gone, end our side.
+// the request is already gone, end our side. Answers false when it could not
+// be asked.
 export const stopJob = async (client, projectId, j) => {
   if (!j || j.kind !== 'turn' || j.stopping || j.done) return;
   j.stopping = true;
@@ -994,8 +995,17 @@ export const stopJob = async (client, projectId, j) => {
     await client.messages.cancelServiceRequest(projectId, j.requestId);
   } catch (e) {
     if (e?.status === 404) j.controller.abort();
+    else if (e?.status !== 409 && !j.done) {
+      // Not asked: it runs on, and Stop can be pressed again.
+      j.stopping = false;
+      j.progress = t('Thinking…');
+      notifyJob(j);
+      notifyError(humanizeError(e, t('Failed to stop the turn.')));
+      return false;
+    }
     // 409: it just finished; the stream delivers the result.
   }
+  return true;
 };
 
 // A conversation that has not been sent yet. It gets its id up front so it can
