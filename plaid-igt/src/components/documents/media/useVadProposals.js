@@ -495,7 +495,10 @@ export function useVadProposals({
   const regionsRef = useRef(null);
   const soonRef = useRef(false);
   const reshape = useCallback((edit) => {
-    const next = edit(regionsRef.current ?? []);
+    const was = regionsRef.current ?? [];
+    const next = edit(was);
+    // The same list back: nothing to change, so nothing is kept anew.
+    if (next === was) return;
     soonRef.current = true;
     setAnalysis(null);
     setServiceRegions(next.length ? next : null);

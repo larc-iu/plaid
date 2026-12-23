@@ -1874,6 +1874,31 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
     await h.unmount();
   });
 
+  it("a channel's new speaker is on the proposals of that channel too", async () => {
+    const client = ANA_ONLY({});
+    client.messages.requestService = vi.fn(async (...args) => ({
+      segments: args[2].channel === 0 ? FOUND : [{ timeBegin: 2, timeEnd: 5, speaker: 'Zoe' }],
+    }));
+    const doc = withMedia('/api/v1/documents/doc-1/media?v=a', {
+      storedMetadata: { channelSpeakers: ['Ana', 'Ben'] },
+    });
+    const h = await mountMedia({ client, doc });
+    await detect(h, BOTH);
+    const speakers = () => h.api.vad.proposals.map((p) => [p.timeBegin, p.channel, p.speaker]);
+    expect(speakers()).toEqual([
+      [1, 0, 'Ana'],
+      [2, 1, 'Zoe'],
+      [4, 0, 'Ana'],
+    ]);
+    await h.step(() => h.api.setChannelSpeaker(0, 'Anna'));
+    expect(speakers()).toEqual([
+      [1, 0, 'Anna'],
+      [2, 1, 'Zoe'],
+      [4, 0, 'Anna'],
+    ]);
+    await h.unmount();
+  });
+
   it('is not asked about a channel it has no proposals for, nor at all with none', async () => {
     const client = labelling(FOUND);
     const h = await mountMedia({ client });

@@ -849,21 +849,6 @@ export const useMediaOperations = () => {
   };
   const toggleChannelMute = useCallback((i) => setChannelMix((m) => toggledIn(m, 'muted', i)), []);
   const toggleChannelSolo = useCallback((i) => setChannelMix((m) => toggledIn(m, 'solo', i)), []);
-  // The speaker on a channel, written to the document and shown at once.
-  const setChannelSpeaker = useCallback(
-    (i, name) => {
-      const next = withChannelSpeaker(
-        channelSpeakersRef.current,
-        i,
-        name,
-        channelCountRef.current ?? 0,
-      );
-      doc.setMetadataKeys({ [CHANNEL_SPEAKERS_KEY]: next }).catch((err) => {
-        console.error('Could not save the channel speaker:', err);
-      });
-    },
-    [doc],
-  );
   // The channels are not speakers after all: the recording then plays and
   // shows as any other. It asks first, as nothing puts the speakers back.
   const removeChannelSpeakers = useCallback(async () => {
@@ -973,6 +958,31 @@ export const useMediaOperations = () => {
     saved: doc.storedMetadata[VAD_METADATA_KEY] ?? null,
     onPersist: canWrite ? persistCuts : null,
   });
+  // The speaker on a channel, written to the document and shown at once. The
+  // channel's proposals in its name, or in none, are the new one's: typed
+  // into, they would bring the old name back.
+  const { reshape: reshapeProposals } = vad;
+  const setChannelSpeaker = useCallback(
+    (i, name) => {
+      const was = channelSpeakersRef.current?.[i] ?? '';
+      const next = withChannelSpeaker(
+        channelSpeakersRef.current,
+        i,
+        name,
+        channelCountRef.current ?? 0,
+      );
+      doc.setMetadataKeys({ [CHANNEL_SPEAKERS_KEY]: next }).catch((err) => {
+        console.error('Could not save the channel speaker:', err);
+      });
+      const speaker = next[i] || undefined;
+      const theirs = (r) =>
+        r.channel === i && (!r.speaker || r.speaker === was) && r.speaker !== speaker;
+      reshapeProposals((regions) =>
+        regions.some(theirs) ? regions.map((r) => (theirs(r) ? { ...r, speaker } : r)) : regions,
+      );
+    },
+    [doc, reshapeProposals],
+  );
   // Proposals kept on the document are shown at once, and dropped if the
   // recording's print, when it lands, says they are another recording's.
   // Proposals to keep (a service's, a split's other half) are kept once the
