@@ -227,4 +227,21 @@ describe('the ?sent= deep link', () => {
     expect(flashOf(view)).toBe('');
     await view.unmount();
   });
+  it('leaves the reader where they turn to while the outline still shows', async () => {
+    const setPage = vi.fn();
+    const props = { ...base, sentParam: 's2', setPage };
+    const row = putRow('s2');
+    const view = await renderComponent(<Probe {...props} />);
+    await runFrame(view);
+    await view.rerender(<Probe {...props} page={1} />);
+    await runFrame(view);
+    expect(setPage).not.toHaveBeenCalled();
+    // Nor does an edit, which reads the rows again, scroll back to it.
+    await view.rerender(<Probe {...props} indexById={indexOf(60)} />);
+    await runFrame(view);
+    expect(row.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(flashOf(view)).toBe('s2');
+    await view.step(() => vi.advanceTimersByTime(2000));
+    expect(flashOf(view)).toBe('');
+  });
 });
