@@ -44,11 +44,14 @@ def _spread(docs: List[tuple], limit: int):
 
 
 def _hits_in(doc: UdDoc, field: str, matches) -> List[tuple]:
-    """[(sentence, word)] in one document whose ``field`` matches."""
+    """[(sentence, word)] in one document whose ``field`` matches. A word's
+    features are matched one ``Key=Value`` at a time, as each is stored and as
+    the engine reads them, and not on the bundle they print as."""
     out = []
     for s in doc.sentences:
         for w in s.words:
-            if matches(_value(w, field)):
+            values = [str(sp.value or '') for sp in w.spans(field)] if field == FEATURES else [_value(w, field)]
+            if any(map(matches, values or [''])):
                 out.append((s, w))
     return out
 
