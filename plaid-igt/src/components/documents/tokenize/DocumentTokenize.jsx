@@ -279,9 +279,13 @@ export function DocumentTokenize() {
           <div className="sentence-container">
             {/* No text is an empty document, said in one muted line as every
                 empty state is. Text without sentences is a fault, so a warning. */}
-            {!hasSentencePartition && !readOnly && !text?.body && (
+            {!hasSentencePartition && (readOnly || !text?.body) && (
               <p className="px-4 py-10 text-center font-sans text-sm text-muted-foreground">
-                {t('No text. Add it on the Baseline tab.')}
+                {!readOnly
+                  ? t('No text. Add it on the Baseline tab.')
+                  : text?.body
+                    ? t('No sentences.')
+                    : t('No text.')}
               </p>
             )}
             {!hasSentencePartition && !readOnly && text?.body && (
@@ -703,24 +707,24 @@ export function TokenComponent({
     setDrag({ ...d, selectedTokenIds: newSelectedIds });
   };
 
-  const handleRightClick = async (e) => {
-    e.preventDefault();
-    if (readOnly) return;
-    await ops.deleteToken(piece.id);
-  };
   const splitHere = async () => {
     const at = sentenceStartAt(sentence.pieces, pieceIndex);
     if (at !== null) await ops.splitSentence(at);
   };
 
-
-  if (isSplitting && !readOnly) {
-    return <TokenSplitter ops={ops} token={piece} close={() => setIsSplitting(false)} />;
+  const handleRightClick = async (e) => {
+    e.preventDefault();
+    if (readOnly) return;
     // A Mac sends Ctrl+click as this event, and no click.
     if (e.ctrlKey) {
       await splitHere();
       return;
     }
+    await ops.deleteToken(piece.id);
+  };
+
+  if (isSplitting && !readOnly) {
+    return <TokenSplitter ops={ops} token={piece} close={() => setIsSplitting(false)} />;
   }
 
   return (
