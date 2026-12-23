@@ -152,7 +152,7 @@ def test_the_sentence_in_hand_is_never_its_own_example(monkeypatch):
         return [{'words': [{'surface': w} for w in t.split()], 'translation': ''} for t in texts[doc['id']]], 'G'
     monkeypatch.setattr(llm, 'derive', derive)
     monkeypatch.setattr(llm, 'word_state', lambda w: 'protected')
-    monkeypatch.setattr(llm, 'render_sentence', lambda s, g, e=None: ' '.join(w['surface'] for w in s['words']))
+    monkeypatch.setattr(llm, 'render_sentence', lambda s, g, *_: ' '.join(w['surface'] for w in s['words']))
     pool = llm.load_examples(Client, 'p', (), 'Gloss', None, exclude_doc_id='d1')
     assert Client.documents.read == ['d2', 'd3']
     assert ranked(pool, ['gamda', 'na'], 3) == ['gamdi ka', 'lili mumu', 'zozo tete']
@@ -311,6 +311,7 @@ class _ReplyModel:
         self.reply = reply
 
     def complete(self, system, user, should_stop=None, on_busy=None):
+        self.shown = system + user
         return self.reply
 
     def describe(self):
@@ -320,9 +321,10 @@ class _ReplyModel:
         return 'fake/m'
 
 
-def _run(reply):
+def _run(reply, vocab=None, project_config=None, gloss_config=None):
     """One run over the sentence 'ev geliyor', nothing analyzed, with the
-    model answering ``reply``. -> (service, result)"""
+    model answering ``reply``. ``vocab`` is a linked vocabulary with its
+    items. -> (service, result)"""
     from plaid_client import testing as servicetest
     doc = {'id': 'd1', 'version': 3, 'text_layers': [{
         'id': 'textL', 'text': {'id': 't', 'body': 'ev geliyor'},
@@ -342,7 +344,11 @@ def _run(reply):
     service = llm.LLMAnalyzeService()
     service.model = _ReplyModel(reply)
     service.REQUEST_SECRETS = ()
-    service.client = servicetest.FakeClient([doc], project={'id': 'p1', 'config': {}, 'vocabs': []})
+    layers = [{'token_layers': [{'span_layers': [{'id': 'glossL', 'config': {'igt': gloss_config or {}}}]}]}]
+    service.client = servicetest.FakeClient([doc], project={
+        'id': 'p1', 'config': project_config or {}, 'text_layers': layers, 'vocabs': [vocab] if vocab else []})
+    if vocab:
+        service.client.vocab_layers.get = lambda vid, include_items=False: vocab
     helper = servicetest.run(service, {
         'document_id': 'd1', 'project_id': 'p1', 'word_token_layer_id': 'wordL',
         'morpheme_token_layer_id': 'morphL', 'sentence_token_layer_id': 'sentL',
@@ -375,3 +381,25 @@ def test_a_cut_off_reply_with_no_glossed_line_is_one_failure():
     assert _glosses_written(service) == []
     service, result = _run(Reply(text='I cannot gloss this.'))
     assert result['sentences_failed'] == [{'sentence_id': 's1', 'reason': 'no glossed line in the reply'}]
+
+
+def test_a_gloss_with_a_space_is_written_for_the_model_with_an_underscore_and_stored_as_it_is():
+    # igt-services-jobs-r2#2: "to come(gel)" was read as two words.
+    from plaid_client.workflows.llm import Reply
+    vocab = {'id': 'v1', 'name': 'Lexicon', 'config': {'igt': {'fields': {'gloss': {'role': 'gloss'}}}}, 'items': [
+        {'id': 'i1', 'form': 'gel', 'metadata': {'gloss': 'to come'}},
+        {'id': 'i2', 'form': 'ev', 'metadata': {'gloss': 'house_own'}}]}
+    service, result = _run(
+        Reply(text='house_own(ev) to_come(gel)-my_own(iyor)'), vocab=vocab, gloss_config={'tagset': 'Tags'},
+        project_config={'igt': {'tagsets': {'Tags': {'mode': 'suggest', 'values': [{'value': 'near past'}]}}}})
+    assert 'gel: to_come' in service.model.shown and 'ev: house_own' in service.model.shown
+    assert 'near_past' in service.model.shown and 'near past' not in service.model.shown
+    assert _glosses_written(service) == ['house_own', 'to come', 'my_own']
+    assert result['words_written'] == 2
+
+
+def test_a_gloss_spelled_with_an_underscore_wins_over_one_spelled_with_a_space():
+    for order in (['to go', 'to_go'], ['to_go', 'to go']):
+        glosses = llm.GlossSpellings()
+        assert [glosses.write(g) for g in order] == ['to_go', 'to_go']
+        assert glosses.read('to_go') == 'to_go'

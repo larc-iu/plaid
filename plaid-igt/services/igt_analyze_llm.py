@@ -137,6 +137,27 @@ def first_gloss_line(text: str) -> str:
     return ''
 
 
+class GlossSpellings:
+    """How the run writes glosses for the model. A space ends a word in the
+    format, so a gloss that holds one is written with "_" ("to_go"), and read
+    back as the project spells it. A gloss that has a "_" of its own is
+    itself."""
+
+    def __init__(self):
+        self._stored = {}
+
+    def write(self, gloss):
+        written = '_'.join((gloss or '').split())
+        if '_' in (gloss or ''):
+            self._stored[written] = gloss
+        elif written != gloss:
+            self._stored.setdefault(written, gloss)
+        return written
+
+    def read(self, written):
+        return self._stored.get(written, written)
+
+
 # --- retrieval: the lexicon -----------------------------------------------------
 
 def _field(meta, key):
@@ -272,11 +293,12 @@ def _joiner(morph_type):
     return '=' if 'clitic' in t else '-'
 
 
-def render_sentence(sentence, gloss_layer_id, entry_types=None) -> Optional[str]:
+def render_sentence(sentence, gloss_layer_id, entry_types=None, write=str) -> Optional[str]:
     """A derived sentence as one interleaved line, or None when any word lacks
     a gloss (an example must be complete to teach anything). `entry_types`
     maps an entry id to the morph type it goes by: a linked morpheme goes by
-    its entry's and stores no copy of it."""
+    its entry's and stores no copy of it. `write` spells a gloss
+    (:class:`GlossSpellings`)."""
     items = []
     for w in sentence['words']:
         pieces = []
@@ -285,7 +307,7 @@ def render_sentence(sentence, gloss_layer_id, entry_types=None) -> Optional[str]
             if not gloss:
                 return None
             seg = (m.get('metadata') or {}).get('form') or w['surface']
-            pieces.append((gloss, seg, morph_type(w, m, entry_types)))
+            pieces.append((write(gloss), seg, morph_type(w, m, entry_types)))
         if not pieces:
             return None
         s = ''
@@ -300,10 +322,10 @@ def render_sentence(sentence, gloss_layer_id, entry_types=None) -> Optional[str]
 
 def load_examples(client, project_id, layers, gloss_field, translation_field,
                   exclude_doc_id, on_progress=None,
-                  entry_types=None) -> List[dict]:
+                  entry_types=None, write=str) -> List[dict]:
     """Fully person-analyzed (or verified) sentences from other documents of
-    the project: [{text, translation, line, feats}]. `entry_types` is as
-    render_sentence takes it."""
+    the project: [{text, translation, line, feats}]. `entry_types` and
+    `write` are as render_sentence takes them."""
     pool = []
     docs = [d for d in (client.projects.list_documents(project_id) or []) if d['id'] != exclude_doc_id]
     for n, d in enumerate(docs):
@@ -319,7 +341,7 @@ def load_examples(client, project_id, layers, gloss_field, translation_field,
         for s in sentences:
             if not s['words'] or any(word_state(w) != 'protected' for w in s['words']):
                 continue
-            line = render_sentence(s, gloss_layer_id, entry_types)
+            line = render_sentence(s, gloss_layer_id, entry_types, write)
             if not line:
                 continue
             pool.append({'text': ' '.join(w['surface'] for w in s['words']),
@@ -435,6 +457,10 @@ class LLMAnalyzeService(BaseService):
             response_helper.progress(5, 'Reading the lexicon…')
             project = self.client.projects.get(project_id)
             tagset = tagset_for(project, gloss_layer_id)
+            spellings = GlossSpellings()
+            if tagset:
+                tagset = {**tagset, 'values': [{**v, 'value': spellings.write(v['value'])}
+                                               for v in tagset.get('values') or []]}
             system = SYSTEM_PROMPT + ('\n\n' + tagset_paragraph(tagset) if tagset else '')
             entry_types = {}
             lexicon = load_lexicon(
@@ -442,10 +468,13 @@ class LLMAnalyzeService(BaseService):
                 entry_types=entry_types,
                 on_progress=lambda n, total: progress.count(
                     AnalyzeProgress.LEXICON, n, total, f'Reading the lexicon ({n + 1}/{total})…'))
+            for e in lexicon:
+                e['gloss'] = e['gloss'] and spellings.write(e['gloss'])
             pool = load_examples(
                 self.client, project_id, request.layers, gloss_field, translation_field,
                 exclude_doc_id=document_id,
                 entry_types=entry_types,
+                write=spellings.write,
                 on_progress=lambda n, total: progress.count(
                     AnalyzeProgress.EXAMPLES, n, total, f'Collecting analyzed sentences ({n}/{total} documents)…'),
             ) if n_examples else []
@@ -513,7 +542,9 @@ class LLMAnalyzeService(BaseService):
                         skipped['unaligned'] += 1
                         continue
                     w = s['words'][i]
-                    plans.append({'word': w, 'analysis': analysis_for(w['surface'], out), 'sentence_id': s['id']})
+                    analysis = analysis_for(w['surface'], out)
+                    analysis['glosses'] = [spellings.read(g) for g in analysis['glosses']]
+                    plans.append({'word': w, 'analysis': analysis, 'sentence_id': s['id']})
                     if w['state'] != 'unanalyzed':
                         replaced += 1
 
