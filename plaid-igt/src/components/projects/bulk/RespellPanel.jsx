@@ -185,19 +185,18 @@ export const RespellPanel = ({ project, projectId, client, layerInfo }) => {
 
   const plan = r.plan;
   // A row that would empty a word, a form or an entry, or an entry of a
-  // vocabulary this person does not maintain, cannot be ticked.
+  // vocabulary this person does not maintain, cannot be ticked, nor can one a
+  // stopped Apply has already sent or skipped (`applied`).
   const selectableRow = (x) =>
-    x.kind === 'lexicon' ? !x.locked && !x.invalid : !respellBarred(x, includeMorphemes);
-  // What an Apply sends: the selected rows a stopped Apply has not already
-  // sent or skipped (`applied`), so the count and the confirm say what is left.
-  // A barred row is never sent, even when ticked by hand.
+    !x.applied &&
+    (x.kind === 'lexicon' ? !x.locked && !x.invalid : !respellBarred(x, includeMorphemes));
+  // What an Apply sends, so the count and the confirm say what is left. A
+  // barred row is never sent, even when ticked by hand.
   const selectedRows = plan
-    ? plan.rows.filter(
-        (x) => r.selected.has(x.id) && !x.applied && !respellBarred(x, includeMorphemes),
-      )
+    ? plan.rows.filter((x) => r.selected.has(x.id) && selectableRow(x))
     : [];
-  const openLex = plan ? plan.lexiconRows.filter((x) => !x.locked && !x.invalid) : [];
-  const selectedLex = openLex.filter((x) => r.selected.has(x.id) && !x.applied);
+  const openLex = plan ? plan.lexiconRows.filter(selectableRow) : [];
+  const selectedLex = openLex.filter((x) => r.selected.has(x.id));
   const morphCount = includeMorphemes
     ? selectedRows.reduce((a, x) => a + x.morphemes.length, 0)
     : 0;
@@ -333,9 +332,9 @@ export const RespellPanel = ({ project, projectId, client, layerInfo }) => {
                 {plan.lexiconRows.map((x) => (
                   <div key={x.id} className="flex items-center gap-3 px-3 py-2">
                     <Checkbox
-                      checked={!x.locked && !x.invalid && r.selected.has(x.id)}
+                      checked={selectableRow(x) && r.selected.has(x.id)}
                       onChange={(v) => r.toggle(x.id, v)}
-                      disabled={!includeLexicon || x.locked || !!x.invalid}
+                      disabled={!includeLexicon || !selectableRow(x)}
                     />
                     <Change from={x.old} to={x.new} />
                     <span className="text-xs text-muted-foreground">
