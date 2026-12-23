@@ -1145,6 +1145,7 @@ test('a new note has only its title and what adds a claim or a text', async ({ p
   const more = page.getByRole('button', { name: 'Note actions' });
   await more.click();
   await expect(page.getByRole('menuitem', { name: 'Plain text' })).toBeDisabled();
+  await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
   await view(page, 'A2-note-menu');
   await page.keyboard.press('Escape');
 
