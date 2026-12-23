@@ -332,6 +332,10 @@ export const TextEditor = () => {
   const handleTokenize = async (text) => {
     if (!doc) return;
     const service = !!services.tokenize.spot.service;
+    // What is counted, and the version it is counted on, are the stored
+    // document's, with every edit made here in it.
+    if (service) await doc.whenSaved();
+    const version = doc.storedVersion;
     const loss = lossPhrase(service ? doc.serviceTokenizeLoss() : doc.tokenizeLoss(text));
     if (loss) {
       const ok = await confirm({
@@ -347,7 +351,7 @@ export const TextEditor = () => {
     // The leave is for what was counted, at the version it was counted on: a
     // service run refuses when the document changed since.
     return service && loss
-      ? services.tokenize.start(text, { overwrite: true, version: doc.version })
+      ? services.tokenize.start(text, { overwrite: true, version })
       : services.tokenize.start(text);
   };
 

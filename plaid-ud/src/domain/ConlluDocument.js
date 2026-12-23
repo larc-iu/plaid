@@ -134,6 +134,14 @@ export class ConlluDocument extends DocumentModel {
     return importConlluDocument(client, projectId, name, conlluText, precomputedLayerInfo, options);
   }
 
+  /**
+   * The version the server holds of the document on screen, moved on by this
+   * page's own writes. `version` counts the page's redraws.
+   */
+  get storedVersion() {
+    return this._shownVersion;
+  }
+
   // ----- layer info (cached per data version) -----
   get layerInfo() {
     return this._derived('layerInfo', () => getUdLayerInfo(this._raw));
