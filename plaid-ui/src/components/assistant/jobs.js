@@ -384,6 +384,17 @@ const withUnsavedAnswer = (conv, outcome) => {
   };
 };
 
+// Whether the message a turn's request carried is in the record read after it:
+// where the page showed it or later, or, for a retry, anything new at the end.
+const inRecord = (j, conv) => {
+  if (j.recorded) return true;
+  const shown = j.conv.display;
+  if (!j.asked) return conv.display.at(-1)?.createdAt !== shown.at(-1)?.createdAt;
+  return conv.display
+    .slice(shown.length - 1)
+    .some((d) => d.kind === 'user' && d.text === j.asked.text);
+};
+
 // However a job's stream ended, the record is the outcome: read it back. A
 // conversation deleted meanwhile reads as gone. A refusal is said above the
 // composer (`why`), and a message the record never took goes back to it
@@ -395,9 +406,8 @@ const finishJob = async (j, store) => {
     j.why = refused.message;
     j.gone = refused.why === 'gone';
   }
-  if (j.error?.pending === true && j.kind === 'turn')
-    notifyWarning(t(LOST_CONTACT), t('Assistant'));
   let result;
+  let unread = false;
   try {
     result = await readConv(store, j.id);
   } catch (e) {
@@ -419,7 +429,12 @@ const finishJob = async (j, store) => {
             : shown,
         meta: null,
       };
+    } else if (j.create && !j.recorded) {
+      // Not known, and nothing said the service took it: a new one again too,
+      // or it would read as a conversation deleted.
+      result = { conv: { id: j.id, messages: [], display: [], draft: true }, meta: null };
     } else {
+      unread = true;
       result = { conv: j.conv, meta: null };
     }
   }
@@ -450,6 +465,19 @@ const finishJob = async (j, store) => {
   }
   if (j.kind === 'turn' && j.outcome?.kind === 'turn' && j.outcome.item && j.outcome.warning) {
     result = { ...result, conv: withUnsavedAnswer(result.conv, j.outcome) };
+  }
+  if (j.error?.pending) {
+    // Contact was lost, which alone does not say whether the request ever
+    // reached the server. The record does: it names the request while the work
+    // is under way.
+    const p = result.meta?.pending;
+    j.lost =
+      unread || p?.requestId === j.requestId || (!!j.planId && p?.planId === j.planId) || false;
+    if (j.kind === 'turn') {
+      if (j.lost) notifyWarning(t(LOST_CONTACT), t('Assistant'));
+      else if (inRecord(j, result.conv)) j.recorded = true;
+      else if (!j.gone) notifyError(t('The message was not sent.'));
+    }
   }
   // A send the record never took: the text goes back to the composer.
   if (j.recorded) j.unsent = null;
@@ -677,13 +705,13 @@ export const applyToasts = (j, summary, { docked = false } = {}) => {
   if (j.outcome?.kind === 'stale' || j.outcome?.kind === 'turn' || j.replanned) return;
   // The app wrote its part (settings) and the approval that records it did
   // not go through: what stands is written, and approving again records it.
-  if (j.wroteFirst && (j.error || j.outcome?.kind === 'refused') && !j.error?.pending) {
+  if (j.wroteFirst && (j.error || j.outcome?.kind === 'refused') && !j.lost) {
     notifyError(t(WROTE_FIRST), t('Not recorded'), { duration: Infinity });
     return;
   }
   // We stopped waiting, the service did not stop working. Nothing has failed
   // and nothing needs approving again, so say what actually happened.
-  if (j.error?.pending) {
+  if (j.lost) {
     notifyWarning(t(LOST_CONTACT), t('Assistant'));
   } else if (j.outcome?.kind === 'refused') {
     notifyWarning(j.outcome.message, t('Not applied'));
@@ -725,10 +753,25 @@ export const applyToasts = (j, summary, { docked = false } = {}) => {
 export const changesTheView = (j) =>
   !!j.done &&
   j.kind === 'apply' &&
-  !j.error?.pending &&
+  !j.lost &&
   j.outcome?.kind !== 'refused' &&
   j.outcome?.kind !== 'stale' &&
   j.outcome?.kind !== 'turn';
+
+// End an approval and say how it went (`say`). One the page lost contact with
+// is said only after the record is read (`j.lost`), and not at all when the
+// record settled the plan: its card says how.
+const finishApply = async (j, store, say) => {
+  const lostTouch = !!j.error?.pending;
+  const result = lostTouch ? await finishJob(j, store) : null;
+  const settled =
+    lostTouch && verdictOf(result.conv.display.find((d) => d.plan?.id === j.planId)) != null;
+  const gone = j.gone || (j.outcome?.kind === 'refused' && j.outcome.why === 'gone');
+  // Deleted between the page's write and its approval: what it wrote stands.
+  if (gone && j.wroteFirst) notifyWarning(t(WROTE_GONE), t('Not recorded'));
+  else if (!gone && !settled) say();
+  return result ?? finishJob(j, store);
+};
 
 // Apply `plan`. What a plan writes is recorded as the button pressed says:
 // as unverified (`asUnverified`, the assistant's proposals) or as verified
@@ -859,13 +902,7 @@ export const startApply = ({
         },
       );
     });
-    if (j.outcome?.kind !== 'refused' || j.outcome.why !== 'gone') {
-      applyToasts(j, plan.summary, { docked });
-    } else if (j.wroteFirst) {
-      // Deleted between the page's write and its approval: what it wrote stands.
-      notifyWarning(t(WROTE_GONE), t('Not recorded'));
-    }
-    return finishJob(j, store);
+    return finishApply(j, store, () => applyToasts(j, plan.summary, { docked }));
   })();
   return j;
 };
@@ -912,7 +949,7 @@ export const attachJob = ({ store, conv, meta, docked = false, tab = null }) => 
     // its stale request after a reload raises nothing.
     const item = conv.display.find((d) => d.plan?.id === j.planId);
     if (j.kind === 'apply' && j.error?.status !== 404 && verdictOf(item) == null) {
-      applyToasts(j, item?.plan?.summary || null, { docked });
+      return finishApply(j, store, () => applyToasts(j, item?.plan?.summary || null, { docked }));
     }
     return finishJob(j, store);
   })();
