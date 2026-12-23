@@ -353,7 +353,8 @@ class Workspace(BaseWorkspace):
         """A planned change's sentence, as the user would name it."""
         doc = self._docs.get(op.get('document_id'))
         name = f' in {plain_quote(doc.name)}' if doc is not None else ''
-        return f's{op.get("sentence")}{name}'
+        n = op.get('sentence')
+        return f's{doc.number_of(n) if doc is not None and n else n}{name}'
 
     def describe_changes(self, ops: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         # A rule's card row was built when it was staged and goes in

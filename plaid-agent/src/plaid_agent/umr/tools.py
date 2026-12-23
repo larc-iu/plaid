@@ -664,7 +664,7 @@ def t_delete_triple(ws: Workspace, document: str = None, a: str = None, rel: str
     if anchor is not None and anchor.sentence:
         op['sentence'] = anchor.sentence
         op['sentence_id'] = doc.sentences[anchor.sentence - 1].id
-        op['ref'] = f's{anchor.sentence}.{anchor.var}'
+        op['ref'] = f's{doc.number_of(anchor.sentence)}.{anchor.var}'
     ws.add_ops(_staged([op]))
     return (f'Planned removing ({source["var"]} {found.rel} {target["var"]}) from {plain_quote(doc.name)}.'
            )

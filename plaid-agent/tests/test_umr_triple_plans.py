@@ -36,3 +36,13 @@ def test_a_removal_that_names_no_relation_asks_which_of_several():
 def test_a_removal_that_names_no_relation_takes_the_only_one(ws):
     run(ws, 'delete_triple', a='s2t', b='s1d')
     assert [op['relation_id'] for op in ws.ops] == ['md-1']
+
+
+def test_a_document_numbered_by_its_file_is_named_by_those_numbers():
+    ws = umr_ws(umr_client(documents={'umr1': excerpt_raw()}))
+    run(ws, 'delete_triple', a='s6t', rel=':same-entity', b='s5d')
+    assert ws.ops[0]['ref'] == 's6.s6t'
+    assert '(s6.s6t)' in call_tool(ws, 'plan_status', {})
+    run(ws, 'set_attributes', sentence=5, var='s5d', line=':refer-number plural')
+    out = run(ws, 'apply_penman', sentence=5, penman='(s5b / bark-01 :aspect state)')
+    assert 'This plan already changes s5 in "Story"' in out, out
