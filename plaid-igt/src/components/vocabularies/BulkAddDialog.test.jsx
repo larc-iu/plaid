@@ -431,7 +431,12 @@ describe('Bulk Add', () => {
     const input = document.querySelector('input[type="file"]');
     let value = 'C:\\fakepath\\list.xlsx';
     Object.defineProperty(input, 'files', { value: [new File(['PK'], 'list.xlsx')] });
-    Object.defineProperty(input, 'value', { get: () => value, set: (v) => void (value = v) });
+    Object.defineProperty(input, 'value', {
+      get: () => value,
+      set: (v) => {
+        value = v;
+      },
+    });
     await view.step(() => input.dispatchEvent(new Event('change', { bubbles: true })));
     expect(value).toBe('');
   });
