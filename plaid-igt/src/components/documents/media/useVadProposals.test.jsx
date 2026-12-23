@@ -130,6 +130,24 @@ describe('useVadProposals persistence', () => {
     await r.unmount();
   });
 
+  // The audit log's name for a write is what was done since the write before.
+  it('a run that finds what is kept already writes nothing, and names no later write', async () => {
+    vi.useFakeTimers();
+    const onPersist = vi.fn();
+    let api = null;
+    const r = await renderComponent(
+      <Probe saved={kept(REGIONS)} onPersist={onPersist} onReady={(v) => (api = v)} />,
+    );
+    await r.step(() => api.acceptServiceRegions(REGIONS));
+    await r.step(() => vi.advanceTimersByTime(2000));
+    expect(onPersist).not.toHaveBeenCalled();
+    await r.step(() => api.dismiss('vad-0.420-3.100'));
+    await r.step(() => api.dismiss('vad-3.800-7.550'));
+    await r.step(() => vi.advanceTimersByTime(2000));
+    expect(onPersist.mock.calls.map((c) => c[1])).toEqual(['Discard 2 proposed segments']);
+    await r.unmount();
+  });
+
   it('does not write back what it just restored', async () => {
     vi.useFakeTimers();
     const onPersist = vi.fn();
@@ -149,12 +167,15 @@ describe('useVadProposals persistence', () => {
     await r.step(() => api.dismiss('vad-0.420-3.100'));
     expect(shown(r)).toBe('vad-3.800-7.550');
     await r.step(() => vi.advanceTimersByTime(2000));
-    expect(onPersist).toHaveBeenCalledWith(kept(REGIONS, ['vad-0.420-3.100']));
+    expect(onPersist).toHaveBeenCalledWith(
+      kept(REGIONS, ['vad-0.420-3.100']),
+      'Discard proposed segment',
+    );
 
     onPersist.mockClear();
     await r.step(() => api.clear());
     await r.step(() => vi.advanceTimersByTime(2000));
-    expect(onPersist).toHaveBeenCalledWith(null);
+    expect(onPersist).toHaveBeenCalledWith(null, 'Discard proposed segments');
     await r.unmount();
   });
 
@@ -189,7 +210,10 @@ describe('useVadProposals persistence', () => {
     expect(shown(r)).toBe('vad-0-0.420-3.100 vad-1-3.800-7.550');
     await r.step(() => api.dismiss('vad-0-0.420-3.100'));
     await r.step(() => vi.advanceTimersByTime(2000));
-    expect(onPersist).toHaveBeenCalledWith(perChannel(['vad-0-0.420-3.100']));
+    expect(onPersist).toHaveBeenCalledWith(
+      perChannel(['vad-0-0.420-3.100']),
+      'Discard proposed segment',
+    );
     await r.unmount();
     // Back after a reload, the discarded one stays discarded.
     const again = await renderComponent(<Probe saved={perChannel(['vad-0-0.420-3.100'])} />);
@@ -231,7 +255,10 @@ describe('useVadProposals persistence', () => {
     await r.step(() => vi.advanceTimersByTime(100));
     expect(onPersist).not.toHaveBeenCalled();
     await r.unmount();
-    expect(onPersist).toHaveBeenCalledWith(kept(REGIONS, ['vad-3.800-7.550']));
+    expect(onPersist).toHaveBeenCalledWith(
+      kept(REGIONS, ['vad-3.800-7.550']),
+      'Discard proposed segment',
+    );
   });
 
   // A History version holds its own cuts, and leaving it for the document now
@@ -349,7 +376,7 @@ describe('useVadProposals: a service run that produced nothing', () => {
     await r.step(() => api.acceptServiceRegions([]));
     expect(shown(r)).toBe('');
     await r.step(() => vi.advanceTimersByTime(5000));
-    expect(onPersist).toHaveBeenCalledWith(null);
+    expect(onPersist).toHaveBeenCalledWith(null, 'Detect speech (no speech found)');
     await r.unmount();
   });
 });
@@ -438,7 +465,7 @@ describe('useVadProposals: kept proposals under another method', () => {
     expect(onPersist).not.toHaveBeenCalled();
     await r.step(() => api.dismiss('vad-0.420-3.100'));
     await r.step(() => vi.advanceTimersByTime(2000));
-    expect(onPersist).toHaveBeenCalledWith(bySvc(['vad-0.420-3.100']));
+    expect(onPersist).toHaveBeenCalledWith(bySvc(['vad-0.420-3.100']), 'Discard proposed segment');
     await r.unmount();
   });
 
@@ -466,13 +493,16 @@ describe('useVadProposals: kept proposals under another method', () => {
     expect(shown(r)).toBe('vad-9.000-10.000');
     expect(api.madeBy).toEqual({ key: 'service:other', name: 'Other detector' });
     await r.step(() => vi.advanceTimersByTime(2000));
-    expect(onPersist).toHaveBeenCalledWith({
-      media: 'print:take-1',
-      method: 'service:other',
-      methodName: 'Other detector',
-      regions: [9, 10],
-      dismissed: [],
-    });
+    expect(onPersist).toHaveBeenCalledWith(
+      {
+        media: 'print:take-1',
+        method: 'service:other',
+        methodName: 'Other detector',
+        regions: [9, 10],
+        dismissed: [],
+      },
+      'Detect speech (1 proposed segment)',
+    );
     await r.unmount();
   });
 });
@@ -539,7 +569,10 @@ describe('useVadProposals before the file', () => {
     expect(shown(r)).toBe('vad-3.800-7.550');
     await r.step(() => vi.advanceTimersByTime(2000));
     expect(onPersist).toHaveBeenCalledTimes(1);
-    expect(onPersist).toHaveBeenLastCalledWith(kept(REGIONS, ['vad-0.420-3.100']));
+    expect(onPersist).toHaveBeenLastCalledWith(
+      kept(REGIONS, ['vad-0.420-3.100']),
+      'Discard proposed segment',
+    );
     await r.unmount();
   });
 
@@ -568,7 +601,10 @@ describe('useVadProposals before the file', () => {
     await r.rerender(<Probe {...props} blob={BLOB} />);
     expect(shown(r)).toBe('vad-3.800-7.550');
     await r.step(() => vi.advanceTimersByTime(2000));
-    expect(onPersist).toHaveBeenLastCalledWith(kept(REGIONS, ['vad-0.420-3.100']));
+    expect(onPersist).toHaveBeenLastCalledWith(
+      kept(REGIONS, ['vad-0.420-3.100']),
+      'Discard proposed segment',
+    );
     await r.unmount();
   });
 });

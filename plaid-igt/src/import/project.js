@@ -291,6 +291,7 @@ export async function uploadRecording(client, documentId, name, { file, speakers
     await client.documents.patchMetadata(
       documentId,
       metadataOps({ [CHANNEL_SPEAKERS_KEY]: speakers }),
+      `Import speakers per channel for ${name}`, // i18n-ignore: an audit message, stored on the server
     );
   }
 }

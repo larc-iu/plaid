@@ -33,7 +33,6 @@ import {
   mergePlan,
   mergeRegions,
   previousRowId,
-  proposalId,
   proposalSplitProblem,
   splitRegion,
   transcriptOrder,
@@ -41,6 +40,7 @@ import {
   withoutRegion,
 } from './proposalReshape.js';
 import { mayOverlap, toMs } from '../../../domain/alignmentTimes.js';
+import { proposalId } from '../../../domain/media/keptProposals.js';
 import { segmentTimeIndex } from './segmentTimeIndex.js';
 import { useVadProposals, VAD_METADATA_KEY } from './useVadProposals.js';
 import {
@@ -864,7 +864,7 @@ export const useMediaOperations = () => {
       return;
     }
     doc
-      .setMetadataKeys({ [CHANNEL_SPEAKERS_KEY]: null })
+      .setMetadataKeys({ [CHANNEL_SPEAKERS_KEY]: null }, 'Remove speakers per channel') // i18n-ignore: an audit label
       .catch((err) => console.error('Could not remove the channel speakers:', err));
   }, [doc, confirm]);
 
@@ -936,8 +936,8 @@ export const useMediaOperations = () => {
   // write them, and a failed write is not worth interrupting anyone over: the
   // proposals are still on screen either way.
   const persistCuts = useCallback(
-    (payload) => {
-      doc.setMetadataKeys({ [VAD_METADATA_KEY]: payload ?? null }).catch((err) => {
+    (payload, operation) => {
+      doc.setMetadataKeys({ [VAD_METADATA_KEY]: payload ?? null }, operation).catch((err) => {
         console.error('Could not keep the detected cuts:', err);
       });
     },
@@ -973,7 +973,8 @@ export const useMediaOperations = () => {
         name,
         channelCountRef.current ?? 0,
       );
-      doc.setMetadataKeys({ [CHANNEL_SPEAKERS_KEY]: next }).catch((err) => {
+      const operation = `${next[i] ? 'Set' : 'Clear'} speaker of channel ${i + 1}`; // i18n-ignore: an audit label
+      doc.setMetadataKeys({ [CHANNEL_SPEAKERS_KEY]: next }, operation).catch((err) => {
         console.error('Could not save the channel speaker:', err);
       });
       const speaker = next[i] || undefined;
@@ -986,8 +987,10 @@ export const useMediaOperations = () => {
         );
       const theirs = (r) =>
         r.channel === i && (!r.speaker || r.speaker === was) && r.speaker !== speaker && !hidden(r);
-      reshapeProposals((regions) =>
-        regions.some(theirs) ? regions.map((r) => (theirs(r) ? { ...r, speaker } : r)) : regions,
+      reshapeProposals(
+        (regions) =>
+          regions.some(theirs) ? regions.map((r) => (theirs(r) ? { ...r, speaker } : r)) : regions,
+        'speaker',
       );
     },
     [doc, reshapeProposals],
@@ -2387,7 +2390,7 @@ export const useMediaOperations = () => {
           return false;
         }
         stopPlayingAt(proposal, time);
-        vad.reshape((regions) => splitRegion(regions, target, time));
+        vad.reshape((regions) => splitRegion(regions, target, time), 'split');
         const left = { ...proposal, timeEnd: time };
         const leftId = proposalId(left);
         playedAs(target, leftId);
@@ -2431,7 +2434,7 @@ export const useMediaOperations = () => {
       // recording's print is known (read now if it was not).
       if (plan.proposal) {
         const half = halfProposal(plan.proposal, plan.segment.metadata?.speaker, channelSpeakers);
-        vad.reshape((regions) => withRegion(regions, half));
+        vad.reshape((regions) => withRegion(regions, half), 'add');
       }
       setSelection({ start: begin, end: time, kind: 'segment', id: target });
       return ok;
@@ -2472,7 +2475,7 @@ export const useMediaOperations = () => {
       if (reshaped.kind === 'proposals') {
         const { first, next, merged } = reshaped;
         const id = proposalId(merged);
-        vad.reshape((regions) => mergeRegions(regions, first.id, next.id, merged));
+        vad.reshape((regions) => mergeRegions(regions, first.id, next.id, merged), 'merge');
         playedAs(first.id, id);
         playedAs(next.id, id);
         setSelection(proposalSelection({ ...merged, id }));
@@ -2490,7 +2493,10 @@ export const useMediaOperations = () => {
         }
         const ok = await shownOrRefused(doc, () => doc.updateAlignmentBounds(segment.id, times));
         if (ok) {
-          vad.reshape((regions) => withoutRegion(regions, reshaped.proposal.id));
+          vad.reshape(
+            (regions) => withoutRegion(regions, reshaped.proposal.id),
+            'mergeIntoSegment',
+          );
           playedAs(reshaped.proposal.id, segment.id);
           setSelection({
             start: times.timeBegin,

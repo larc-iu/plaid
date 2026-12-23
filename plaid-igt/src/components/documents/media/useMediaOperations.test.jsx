@@ -3053,6 +3053,9 @@ describe('useMediaOperations: split and merge of proposals', () => {
     return calls.at(-1)?.[0]?.speechDetection?.regions ?? null;
   };
 
+  // The audit log's name for the last of those writes.
+  const keptAs = (h) => h.doc.setMetadataKeys.mock.calls.at(-1)?.[1];
+
   it('Alt+Enter splits the proposal playback is in, at the clock, and keeps it', async () => {
     const h = await mountWith();
     expect(ids(h)).toEqual(['vad-1.000-3.000', 'vad-3.000-5.000', 'vad-8.000-9.000']);
@@ -3068,6 +3071,7 @@ describe('useMediaOperations: split and merge of proposals', () => {
     ]);
     expect(h.api.selection).toEqual({ start: 1, end: 2, kind: 'proposal', id: 'vad-1.000-2.000' });
     expect(await keptTimes(h)).toEqual([1, 2, 2, 3, 3, 5, 8, 9]);
+    expect(keptAs(h)).toBe('Split proposed segment');
     await h.unmount();
   });
 
@@ -3144,6 +3148,7 @@ describe('useMediaOperations: split and merge of proposals', () => {
     expect(ids(h)).toEqual(['vad-1.000-5.000', 'vad-8.000-9.000']);
     expect(h.api.selection).toEqual({ start: 1, end: 5, kind: 'proposal', id: 'vad-1.000-5.000' });
     expect(await keptTimes(h)).toEqual([1, 5, 8, 9]);
+    expect(keptAs(h)).toBe('Merge proposed segments');
     await h.unmount();
   });
 
@@ -3158,6 +3163,7 @@ describe('useMediaOperations: split and merge of proposals', () => {
     expect(h.api.selection).toMatchObject({ kind: 'segment', id: 's1' });
     // The proposal the segment took over is no longer kept (REV S1).
     expect(await keptTimes(h)).toEqual([1, 3, 8, 9]);
+    expect(keptAs(h)).toBe('Merge proposed segment into segment');
     await h.unmount();
   });
 
@@ -3196,6 +3202,7 @@ describe('useMediaOperations: split and merge of proposals', () => {
         await h.api.handleSplitSegment('s1');
       });
       expect(await keptTimes(h), `split ${round}`).toEqual([1, 3, 3, 5, 6, 7, 8, 9]);
+      expect(keptAs(h)).toBe('Add proposed segment');
       await h.step(async () => {
         await h.api.handleMergeSegment('s1');
       });

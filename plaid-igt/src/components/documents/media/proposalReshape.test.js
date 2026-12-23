@@ -5,7 +5,6 @@ import {
   mergePlan,
   mergeRegions,
   previousRowId,
-  proposalId,
   proposalSplitProblem,
   splitRegion,
   transcriptOrder,
@@ -13,6 +12,7 @@ import {
   withoutRegion,
 } from './proposalReshape.js';
 import { toMs } from '../../../domain/alignmentTimes.js';
+import { proposalId } from '../../../domain/media/keptProposals.js';
 
 // The fixed rules of a proposal's split and merge, on the lists the
 // proposals hook keeps.

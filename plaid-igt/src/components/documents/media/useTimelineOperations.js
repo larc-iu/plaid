@@ -2,7 +2,8 @@ import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react
 import { clampResize, MIN_SEGMENT, toMs } from '../../../domain/alignmentTimes.js';
 import { mediaVersionOf } from './serverEnvelope.js';
 import { readPlaybackPosition, readTimelineView, writeTimelineView } from './timelineView.js';
-import { clampProposalEdge, proposalId, retimeRegion } from './proposalReshape.js';
+import { clampProposalEdge, retimeRegion } from './proposalReshape.js';
+import { proposalId } from '../../../domain/media/keptProposals.js';
 import { proposalSelection } from './selectionRow.js';
 
 // Constants
@@ -486,7 +487,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
             : sel,
         );
         mediaOps.playedAs(id, now);
-        mediaOps.vad.reshape((regions) => retimeRegion(regions, id, times));
+        mediaOps.vad.reshape((regions) => retimeRegion(regions, id, times), 'retime');
         return;
       }
       // A selected segment stays selected at its new times, by its id.

@@ -101,7 +101,12 @@ describe('useMediaOperations channels', () => {
   it('a speaker set on a channel is written sized to the recording', async () => {
     const { h, doc } = await mount();
     await h.step(() => h.api.setChannelSpeaker(1, ' Ben '));
-    expect(doc.setMetadataKeys).toHaveBeenCalledWith({ channelSpeakers: ['', 'Ben', ''] });
+    expect(doc.setMetadataKeys).toHaveBeenCalledWith(
+      { channelSpeakers: ['', 'Ben', ''] },
+      'Set speaker of channel 2',
+    );
+    await h.step(() => h.api.setChannelSpeaker(1, ''));
+    expect(doc.setMetadataKeys.mock.calls.at(-1)[1]).toBe('Clear speaker of channel 2');
     await h.unmount();
   });
 
@@ -181,7 +186,10 @@ describe('useMediaOperations channels', () => {
 
     await h.step(() => void h.api.removeChannelSpeakers());
     await answer('Remove');
-    expect(doc.setMetadataKeys).toHaveBeenCalledWith({ channelSpeakers: null });
+    expect(doc.setMetadataKeys).toHaveBeenCalledWith(
+      { channelSpeakers: null },
+      'Remove speakers per channel',
+    );
     await h.unmount();
   });
 });
