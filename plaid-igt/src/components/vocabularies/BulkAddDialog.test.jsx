@@ -435,4 +435,27 @@ describe('Bulk Add', () => {
     await view.step(() => input.dispatchEvent(new Event('change', { bubbles: true })));
     expect(value).toBe('');
   });
+
+  // lexicon-r2#7
+  it('closes on its X once the import has stopped, and not while it runs', async () => {
+    let refuse;
+    const onOpenChange = vi.fn();
+    const ingest = () => new Promise((_, reject) => (refuse = reject));
+    const { view } = await open({ ingest, onOpenChange });
+    mounted = view;
+    await paste(view, 'form\tgloss\nperro\tdog');
+    await view.step(() => button('Next: review').click());
+    await view.step(async () => {
+      button('Add 1').click();
+      await settle(5);
+    });
+    await view.step(() => button('Close import').click());
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await view.step(async () => {
+      refuse(new Error('The server went away.'));
+      await settle(5);
+    });
+    await view.step(() => button('Close import').click());
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
 });

@@ -1296,7 +1296,7 @@ export const BulkAddDialog = ({
     <Dialog
       open={open}
       onOpenChange={(o) => {
-        if (!o && step !== 'running') close();
+        if (!o && !inFlight) close();
       }}
     >
       {/* The review step carries a column per field and earns the extra width. */}
