@@ -229,9 +229,9 @@ export const documentMutations = {
       ...makeTextPlan({ base, digest, gaps }),
       seed: false,
       landed: false,
-      // The sole morphemes spelled as their word before the edit
-      // (`_followSoleForms`), read at the first send.
-      forms: null,
+      // The document before the edit, for the steps after it
+      // (`_planBaselineEdit`).
+      before: null,
     };
     Object.assign(outcome, { landed: false, conflict: false });
     this._baselineSaves = (this._baselineSaves || 0) + 1;
@@ -255,17 +255,12 @@ export const documentMutations = {
 
   // The send of `editBaselineText`.
   async _saveBaselineEdit(textId, plan) {
-    plan.forms ??= soleForms(this.layerInfo, this.body);
-    plan.segments ??= segmentTexts(this.layerInfo, this.body);
-    plan.sentences ??= new Set((this.layerInfo.sentenceTokenLayer?.tokens || []).map((s) => s.id));
-    // A text of whitespace only, before the edit (H1-3): its one sentence is
-    // cut per line as a new text's is, as the Baseline tab's hint says.
-    plan.blank ??= !/[^\s\u0085]/u.test(this.body);
     // The steps after the edit go by the document as stored. The edit is stored
     // whether or not it can be read, so without it they are left out.
     if ((await this._sendBaselineEdit(textId, plan)) && !(await this._reloadLanded())) return;
-    await this._followSoleForms(plan.forms);
-    await this._stampRetypedSegments(plan.segments);
+    const { before } = plan;
+    await this._followSoleForms(before.forms);
+    await this._stampRetypedSegments(before.segments);
     const body = this.body;
     const sentenceLayer = this.layerInfo.sentenceTokenLayer;
     const sentencesAfter = sentenceLayer?.tokens || [];
@@ -276,7 +271,7 @@ export const documentMutations = {
       );
     } else if (
       sentencesAfter.length === 1 &&
-      (plan.blank || !plan.sentences.has(sentencesAfter[0].id))
+      (before.blank || !before.sentences.has(sentencesAfter[0].id))
     ) {
       // An edit that left the text none of its sentences (it took them all,
       // or they were never made and the edit made words) leaves the one the
@@ -521,6 +516,12 @@ export const documentMutations = {
   async setMetadataKeys(partial) {
     return this.patchMetadata(metadataOps(partial));
   },
+  //
+  // What the steps after the edit compare with (`plan.before`) is read here,
+  // from the document the plan is made on, and again whenever it is made
+  // again: what someone else changed before that is not this save's edit. A
+  // send run again under the same keys keeps it, since the document read by
+  // then may hold the edit.
 
   // Combined save for the Details tab: the name, and the fields whose value
   // the form changed, in one queued write. The name is written as `rename`
@@ -528,6 +529,15 @@ export const documentMutations = {
   // was is not written, so a value someone else saved to it meanwhile stays.
   async saveNameAndMetadata(name, metadataPartial) {
     const label = msg('Failed to save document');
+    plan.before = {
+      // The sole morphemes spelled as their word (`_followSoleForms`).
+      forms: soleForms(this.layerInfo, this.body),
+      segments: segmentTexts(this.layerInfo, this.body),
+      sentences: new Set((this.layerInfo.sentenceTokenLayer?.tokens || []).map((s) => s.id)),
+      // A text of whitespace only (H1-3): its one sentence is cut per line as
+      // a new text's is, as the Baseline tab's hint says.
+      blank: !/[^\s\u0085]/u.test(this.body),
+    };
     if (!this._canWrite(label)) return false;
     const current = this._raw?.metadata || {};
     // `plaid` and the provenance keys are Plaid's own, never a field's value.
