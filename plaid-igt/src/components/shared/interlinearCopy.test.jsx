@@ -44,17 +44,20 @@ const mount = async ({ links = {}, lexicons } = {}) => {
   for (const m of sentence.tokens[0].morphemes) if (links[m.id]) m.vocabItem = links[m.id];
   const fields = interlinearFields(doc.layerInfo);
   view = await renderComponent(
-    <div onCopy={copyInterlinear}>
-      <p>Before</p>
-      {[1, 2].map((n) => (
-        <InterlinearSentence
-          key={n}
-          sentence={sentence}
-          fields={fields}
-          dir="ltr"
-          lexicons={lexicons}
-        />
-      ))}
+    <div>
+      <div onCopy={copyInterlinear}>
+        <p>Before</p>
+        {[1, 2].map((n) => (
+          <InterlinearSentence
+            key={n}
+            sentence={sentence}
+            fields={fields}
+            dir="ltr"
+            lexicons={lexicons}
+          />
+        ))}
+      </div>
+      <p>After</p>
     </div>,
   );
   return view.container.firstElementChild;
@@ -111,5 +114,10 @@ describe('copying interlinear text', () => {
     expect(await copied(field, field)).toBe(null);
     const before = root.querySelector('p');
     expect(await copied(before, before)).toBe(null);
+  });
+
+  it('leaves a selection that goes on past the sentences to the browser, all of it', async () => {
+    const root = await mount();
+    expect(await copied(root.querySelector('[data-word]'), root.lastElementChild)).toBe(null);
   });
 });

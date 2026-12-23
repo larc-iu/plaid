@@ -54,7 +54,7 @@ const PURIFY_CONFIG = {
   // `dir` is allowed because the hook below writes it. A source that writes one
   // by hand keeps it, which is the escape hatch for the paragraph the
   // first-strong rule gets wrong.
-  ALLOWED_ATTR: ['href', 'type', 'checked', 'disabled', 'align', 'dir'],
+  ALLOWED_ATTR: ['href', 'type', 'checked', 'disabled', 'align', 'dir', 'start'],
 };
 
 // Blocks that get `dir="auto"`, so each one picks its own direction from its
