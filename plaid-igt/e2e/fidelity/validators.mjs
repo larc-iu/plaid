@@ -27,6 +27,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { unzipSync } from 'fflate';
+import { srtFaults, textGridFaults, vttFaults } from './timedText.mjs';
 
 const run = promisify(execFile);
 
@@ -66,7 +67,31 @@ function filesOf(bytes, filename) {
     .map(([path, data]) => ({ path, bytes: data }));
 }
 
-/** The validator for one file, or null when nothing outside plaid checks it. */
+/**
+ * The text formats checked here, by their own rules: the timed ones, which no
+ * installed program validates (./timedText.mjs), and plain text, whose one
+ * rule is that it is UTF-8.
+ */
+const TEXT_CHECKS = {
+  textgrid: textGridFaults,
+  srt: srtFaults,
+  vtt: vttFaults,
+  txt: () => [],
+};
+
+function validateText(at, extension, bytes) {
+  let faults;
+  try {
+    faults = TEXT_CHECKS[extension](new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    faults = ['is not UTF-8'];
+  }
+  return faults.length
+    ? { label: at, state: 'fail', detail: clip(faults.join('\n')) }
+    : { label: at, state: 'ok', detail: '' };
+}
+
+/** The schema for one file, or null when none checks it. */
 const validatorFor = (path) => {
   if (/\.eaf$/i.test(path)) return { name: 'EAF 2.8', schema: 'EAFv2.8.xsd', flag: '--schema' };
   if (/\.flextext$/i.test(path)) {
@@ -81,7 +106,9 @@ const validatorFor = (path) => {
 const clip = (output) => output.split('\n').slice(0, 8).join('\n        ');
 
 /**
- * Validate one export. `dir` is scratch space the files are written into.
+ * Validate one export. `dir` is scratch space the files are written into. An
+ * export none of whose files has a check is a failure: a new format needs one
+ * here before the gate can say anything about it.
  *
  * @returns {Promise<Array<{label, state: 'ok'|'fail'|'skip', detail}>>}
  */
@@ -99,7 +126,8 @@ export async function validateExport(dir, label, format, exported) {
     const one = await validateFile(scratch, label, file);
     if (one) out.push(one);
   }
-  return out.filter(Boolean);
+  if (!out.length) out.push({ label, state: 'fail', detail: `nothing here checks ${format}` });
+  return out;
 }
 
 async function validateFile(dir, label, file) {
@@ -113,6 +141,8 @@ async function validateFile(dir, label, file) {
       return { label: `${label} ${file.path}`, state: 'fail', detail: err.message };
     }
   }
+  const extension = file.path.split('.').pop().toLowerCase();
+  if (TEXT_CHECKS[extension]) return validateText(`${label} ${file.path}`, extension, file.bytes);
   const v = validatorFor(file.path);
   if (!v) return null;
   const schema = schemaPath(v.schema);

@@ -2,12 +2,13 @@
 // sink run through the format's OWN validator, not ours.
 //
 //   node --import ./e2e/live/aliases.mjs e2e/fidelity/validate.mjs \
-//     [--format plaintext,flextext,cldf,elan,latex,plaid-igt-json] [--keep] [--out <dir>]
+//     [--format elan,cldf] [--keep] [--out <dir>]
 //
 // The round trip asks whether we can read back what we wrote. This asks the
 // other question: would ELAN open it, would FieldWorks import it, would pycldf
 // call it a dataset. A file we read perfectly and nobody else accepts is still
-// a broken export. Which validator covers which file, and where the schemas
+// a broken export. A format with no validator of its own is held to its rules
+// by ours, and one with no check at all is a failure. Which validator covers which file, and where the schemas
 // come from, is ./validators.mjs.
 //
 // Every project but the bare one is validated in every format. A project's
@@ -21,6 +22,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { EXPORT_FORMATS } from '../../src/export/presets.js';
 import { coreForRun } from './core.mjs';
 import { exportProject, formatIdOf } from './drivers.mjs';
 import { buildKitchenSink } from './kitchenSink.mjs';
@@ -31,7 +33,8 @@ const arg = (name, fallback = null) => {
   const i = process.argv.indexOf(name);
   return i === -1 ? fallback : process.argv[i + 1];
 };
-const formats = (arg('--format') ?? 'plaintext,flextext,cldf,elan,latex,plaid-igt-json').split(',');
+// Every format the app exports, unless some are named.
+const formats = arg('--format')?.split(',') ?? EXPORT_FORMATS.map((f) => f.id);
 const keep = process.argv.includes('--keep');
 const outDir = arg('--out');
 
