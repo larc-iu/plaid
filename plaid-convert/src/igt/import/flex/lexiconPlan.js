@@ -81,6 +81,8 @@ export function headwordOf(entry, baselineWs) {
  *   `flexSense` is reused, not made again,
  * - multilingual values go per analysis writing system (`entryKey`), only
  *   those of `analysisWss` (null: all),
+ * - an entry that had one sense when it was imported and has more now gets its
+ *   new senses under the item it is there, and no second headword,
  * - a sense the import makes under an entry with several senses carries
  *   `parent` and `senseOrder`, and with `variants` an entry the import makes
  *   carries its `variantOf`/`components` and their types, written into its
@@ -148,6 +150,20 @@ export function planFlexLexicon(
     return out;
   };
 
+  // An entry with several senses whose headword is not in the lexicon, though a
+  // sense of it is (it had one sense when it was imported, which was the entry
+  // then): that sense's item, or the one it was put under, is its headword.
+  const held = new Map((existing?.items ?? []).map((it) => [it.id, it]));
+  const rootOf = new Map();
+  for (const { guid, senses } of lexicon) {
+    if (senses.length < 2 || senseToItem.has(guid)) continue;
+    const here = senses.filter((s) => senseToItem.has(s.guid));
+    const sense = here.find((s) => !s.parentSense) ?? here[0];
+    if (!sense) continue;
+    const id = senseToItem.get(sense.guid);
+    rootOf.set(guid, held.get(id)?.metadata?.parent ?? id);
+  }
+
   const pending = [];
   // Every metadata key written, in first-seen order, for the field schema.
   // The settled core fields come first even when no item fills them.
@@ -178,7 +194,7 @@ export function planFlexLexicon(
     // An entry with more than one sense is a CONTAINER (its form and
     // entry-level fields, no gloss) with every FLEx sense under it, numbered
     // as FLEx numbered them. With one sense, the sense is the entry.
-    if (entry.senses.length > 1) {
+    if (entry.senses.length > 1 && !rootOf.has(entry.guid)) {
       const metadata = entryMeta(null);
       note(metadata);
       pending.push({ key: entry.guid, form, metadata });
@@ -263,7 +279,7 @@ export function planFlexLexicon(
   };
   for (const entry of lexicon) {
     if (entry.senses.length < 2) continue;
-    const root = senseToItem.get(entry.guid);
+    const root = senseToItem.get(entry.guid) ?? rootOf.get(entry.guid);
     if (!root) continue;
     for (const s of entry.senses) {
       const id = senseToItem.get(s.guid);
@@ -274,14 +290,18 @@ export function planFlexLexicon(
     }
   }
 
-  if (variants) planVariants(lexicon, { senseToItem, created, existing, fields, place });
-
-  // The item that IS an entry, where one is: its headword, or its only sense.
-  // An entry with several senses is none of them.
+  // The item that IS an entry: its headword, or its only sense.
   const entryToItem = new Map();
   for (const { guid, senses } of lexicon) {
-    const id = senseToItem.get(guid) ?? (senses.length === 1 && senseToItem.get(senses[0].guid));
+    const id =
+      senseToItem.get(guid) ??
+      rootOf.get(guid) ??
+      (senses.length === 1 ? senseToItem.get(senses[0].guid) : undefined);
     if (id) entryToItem.set(guid, id);
+  }
+
+  if (variants) {
+    planVariants(lexicon, { senseToItem, entryToItem, created, existing, fields, place });
   }
   return { items, fields, fieldsBefore, senseToItem, entryToItem, created };
 }
@@ -293,26 +313,15 @@ export function planFlexLexicon(
  * references, and the four fields are declared (appended to `fields`) only
  * if something landed in them.
  */
-function planVariants(lexicon, { senseToItem, created, existing, fields, place }) {
-  // The item that IS an entry: the container of a multi-sense entry, or a
-  // senseless entry's own item, else the item its first sense became.
-  const headOf = (entry) =>
-    senseToItem.get(entry.guid) ??
-    (entry.senses.length ? senseToItem.get(entry.senses[0].guid) : undefined);
-  const byGuid = new Map(lexicon.map((e) => [e.guid, e]));
+function planVariants(lexicon, { senseToItem, entryToItem, created, existing, fields, place }) {
   // A component is a LexEntry or a LexSense, and either way one of our items.
-  const itemFor = (guid) => {
-    const direct = senseToItem.get(guid);
-    if (direct) return direct;
-    const entry = byGuid.get(guid);
-    return entry ? headOf(entry) : undefined;
-  };
+  const itemFor = (guid) => senseToItem.get(guid) ?? entryToItem.get(guid);
   // A reference the entry already carries is somebody's edit and stays.
   const existingMeta = new Map((existing?.items || []).map((it) => [it.id, it.metadata || {}]));
   const patches = new Map();
   for (const entry of lexicon) {
     if (!entry.entryRefs?.length) continue;
-    const id = headOf(entry);
+    const id = entryToItem.get(entry.guid);
     if (!id || !created.has(id)) continue;
     const patch = patches.get(id) ?? {};
     for (const ref of entry.entryRefs) {

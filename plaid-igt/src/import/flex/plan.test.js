@@ -324,6 +324,26 @@ describe('planFlexLexicon', () => {
     expect(senseToItem.get('s3a')).toBe('old-s3a');
   });
 
+  it('puts the new senses of an entry that had one under that one, with no second headword', () => {
+    const existing = (metadata = {}) => ({
+      config: {},
+      items: [
+        { id: 'old', form: 'махъ', metadata: { flexSense: 's2', flexEntry: 'e2', ...metadata } },
+      ],
+    });
+    const { items, senseToItem: map, entryToItem } = lex({ existing: existing() }, [lexicon[1]]);
+    expect(
+      items.map((i) => [i.metadata.flexSense, i.metadata.parent, i.metadata.senseOrder]),
+    ).toEqual([
+      ['s3', 'old', 2],
+      ['s3a', map.get('s3'), 1],
+    ]);
+    expect(entryToItem.get('e2')).toBe('old');
+    // One a person has put under another headword since: beside it.
+    const moved = lex({ existing: existing({ parent: 'head' }) }, [lexicon[1]]);
+    expect(moved.items[0].metadata).toMatchObject({ flexSense: 's3', parent: 'head' });
+  });
+
   it('creates one item per sense with flex guids and skips existing', () => {
     const { items, senseToItem: map } = lex({
       existing: { config: {}, items: [{ id: 'old1', form: 'за', metadata: { flexSense: 's1' } }] },
