@@ -1918,7 +1918,7 @@ A job writes every change it plans in its documents and in the project's lexicon
 That covers values, analyses, links, comments, lexicon entries, and deletions.
 Three things about its writing matter most:
 
-* **It can change and delete what people wrote or confirmed.** The report counts such changes under **People's work**.
+* **It can change and delete what people wrote or confirmed.** The report counts such changes under **People's work**. The one exception is a word whose morpheme form a person typed as the whole word: a job glosses it and never splits or respells it.
 * **Everything it writes is machine-made and unverified** (see <<_provenance>>), also where it replaces a person's value. It shows in violet italic until a person confirms or edits it.
 * **It edits the text only when its plan says the instructions ask for that.** The plan on its page then ends **Text may be edited.**
 
