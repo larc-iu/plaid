@@ -930,11 +930,21 @@ export class UmrDocument extends DocumentModel {
     const op = b.ref().$ref;
     return {
       refs: tokens.map((_, k) => b.ref(op, k)),
-      read: (results, ids) => {
-        const made = createdIds(results[op]);
-        tokens.forEach((t, k) => ids.set(t.id, made[k]));
-      },
+      read: (results, ids) => this._adopt(ids, results[op], tokens, 'anchor'),
     };
+  }
+
+  // Record in `ids` the server's ids for `list`, the rows the bulk create
+  // answered with `result` made. `what` names a row in the error.
+  _adopt(ids, result, list, what) {
+    const made = createdIds(result);
+    if (made.length !== list.length) {
+      throw new Error(
+        // i18n-ignore: an invariant error, for developers
+        `The server returned ${made.length} ${what} ids for ${list.length} ${what}s.`,
+      );
+    }
+    list.forEach((x, i) => ids.set(x.id, made[i]));
   }
 
   // Whether `sentence`, as an edit saw it, and its words `wordIds` stand in
@@ -2989,11 +2999,7 @@ export class UmrDocument extends DocumentModel {
     this._applyRawPatch((next, infoNext) => {
       const layers = this._layers(infoNext);
       heldTriples.forEach((t) => layers.triples.push({ ...t }));
-      const recordTokens = infoNext.nodeTokenLayer?.tokens || [];
-      recordOps.forEach(([id, ops]) => {
-        const token = recordTokens.find((x) => x.id === id);
-        if (token) token.metadata = applyMetadataOps(token.metadata, ops);
-      });
+      this._patchRecords(infoNext, recordOps);
       spanOps.forEach(([id, ops]) => {
         const span = layers.spans.find((x) => x.id === id);
         if (span) span.metadata = applyMetadataOps(span.metadata, ops);
@@ -3045,29 +3051,19 @@ export class UmrDocument extends DocumentModel {
         // The new nodes' anchors, then the nodes on them by ref, always in
         // one request: no anchor is ever stored without its node.
         const queueNodes = (b) => {
-          if (!newNodes.length) return { pieceOp: null, nodeOp: null };
-          b.tokens.bulkCreate(
-            pieces.map((p) => ({
-              id: p.id,
-              tokenLayerId: info.nodeTokenLayer.id,
-              text: info.textLayer.text.id,
-              begin: p.begin,
-              end: p.end,
-              ...(p.metadata ? { metadata: p.metadata } : {}),
-            })),
-          );
-          const pieceOp = b.ref().$ref;
+          if (!newNodes.length) return { readPieces: () => {}, nodeOp: null };
+          const anchors = this._queuePieces(b, pieces);
           let k = 0;
           b.spans.bulkCreate(
             newNodes.map((n) => ({
               id: n.id,
               spanLayerId: info.conceptLayer.id,
-              tokens: n.pieces.map(() => b.ref(pieceOp, k++)),
+              tokens: n.pieces.map(() => anchors.refs[k++]),
               value: n.value,
               metadata: n.metadata,
             })),
           );
-          return { pieceOp, nodeOp: b.ref().$ref };
+          return { readPieces: anchors.read, nodeOp: b.ref().$ref };
         };
         // The new edges, the held relations made real, and the sentences
         // that held them, together: a held relation leaves its sentence only
@@ -3095,15 +3091,7 @@ export class UmrDocument extends DocumentModel {
         };
         // The server's ids for `list`, the rows op `at` of `results` made.
         const adopt = (results, at, list, what) => {
-          if (at == null) return;
-          const made = createdIds(results[at]);
-          if (made.length !== list.length) {
-            throw new Error(
-              // i18n-ignore: an invariant error, for developers
-              `The server returned ${made.length} ${what} ids for ${list.length} ${what}s.`,
-            );
-          }
-          list.forEach((x, i) => ids.set(x.id, made[i]));
+          if (at != null) this._adopt(ids, results[at], list, what);
         };
         const adoptEdges = (results, at) => {
           adopt(results, at.edges, newEdges, 'edge');
@@ -3136,7 +3124,7 @@ export class UmrDocument extends DocumentModel {
               ),
             };
           });
-          adopt(results, at.pieceOp, pieces, 'anchor');
+          at.readPieces(results, ids);
           adopt(results, at.nodeOp, newNodes, 'node');
           adoptEdges(results, at);
           this._settle(ids);
@@ -3157,7 +3145,7 @@ export class UmrDocument extends DocumentModel {
             const secondPass = await client.batched((b) => {
               made = queueNodes(b);
             });
-            adopt(secondPass, made.pieceOp, pieces, 'anchor');
+            made.readPieces(secondPass, ids);
             adopt(secondPass, made.nodeOp, newNodes, 'node');
           }
           stage = 'edges';
