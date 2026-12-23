@@ -807,6 +807,9 @@ class BaseService(ABC):
         try:
             projects = self.client.projects.list()
         except Exception as e:
+            # Revoked while the service ran: it can never be served again.
+            if getattr(e, 'status', None) == 401:
+                self._stop_on_rejected_token(e)
             if not self._server_unreachable:
                 self._server_unreachable = True
                 print(f"  Cannot reach the Plaid server ({short_error(e)}). Waiting for "
@@ -962,6 +965,13 @@ class BaseService(ABC):
         registration."""
         pass
 
+    @staticmethod
+    def _stop_on_rejected_token(e: Exception) -> None:
+        print(f"Plaid rejected this service's token: {e}")
+        print("Create an API token in the web UI (Profile → API Tokens) and put "
+              "it in .token, or delete .token to be prompted for a new one.")
+        raise SystemExit(1)
+
     def _check_credentials(self) -> None:
         """One cheap call before any expensive :meth:`setup`, to separate the
         two ways a server can refuse us.
@@ -974,10 +984,7 @@ class BaseService(ABC):
             self.client.projects.list_page(limit=1)
         except PlaidAPIError as e:
             if e.status in (401, 403):
-                print(f"Plaid rejected this service's token: {e}")
-                print("Create an API token in the web UI (Profile → API Tokens) and put "
-                      "it in .token, or delete .token to be prompted for a new one.")
-                raise SystemExit(1)
+                self._stop_on_rejected_token(e)
             self._server_unreachable = True
             print(f"  Plaid is not reachable yet ({short_error(e)}); starting anyway "
                   f"and registering as soon as it answers.")

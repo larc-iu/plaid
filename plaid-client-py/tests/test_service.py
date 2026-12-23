@@ -2031,3 +2031,21 @@ def test_a_project_refused_for_good_is_asked_again_once_a_minute(monkeypatch):
     assert (asked.count('refused'), asked.count('down')) == (1, 12)
     svc._sync_served_projects()
     assert asked.count('refused') == 2
+
+
+def test_a_running_service_whose_token_is_revoked_says_so_and_stops(capsys):
+    # core-users-services-r6#2: it said the server could not be reached, and
+    # waited for it forever.
+    svc = _make_sync_service()
+    svc.client.projects.current = [{'id': 'p1', 'name': 'One'}]
+    svc._sync_served_projects()
+    [registration] = svc.service_registrations
+    svc.client.projects.fail = True
+    svc.client.projects.error = PlaidAPIError('HTTP 401 Unauthorized', status=401)
+    svc.PROJECT_SYNC_INTERVAL_S = 0.01
+    with pytest.raises(SystemExit) as stopped:
+        svc.run_service_loop()
+    assert stopped.value.code == 1 and registration.stopped
+    out = capsys.readouterr().out
+    assert "Plaid rejected this service's token" in out
+    assert 'Cannot reach the Plaid server' not in out
