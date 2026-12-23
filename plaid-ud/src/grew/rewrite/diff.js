@@ -430,7 +430,9 @@ export function diffGraphs(before, rewritten, layerInfo) {
       } else drop(p, msg('{src} → {tgt}: {label} removed, the graph already has it'));
     }
     const basics = basicLabels.get(pair);
-    const relabels = kept.some((p) => !basics?.has(bareLabel(p.a.label)));
+    // Read over every extra, for one dropped as a second copy leaves its label
+    // here all the same.
+    const relabels = extras.some((p) => !basics?.has(bareLabel(p.a.label)));
     // A relabel that moved here with its tree edge brings its suppressor,
     // whatever other extra the pair held.
     const suppress =
@@ -455,7 +457,7 @@ export function diffGraphs(before, rewritten, layerInfo) {
       if (p.create) writeCreate(p.a, p.layerId);
     }
     if (suppress) {
-      const { a, layerId } = kept[0];
+      const { a, layerId } = extras[0];
       changes.push({
         kind: 'edge',
         ...line(msg('{src} → {tgt}: {labels} left out of the enhanced graph'), {
