@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { TASKS } from '@larc-iu/plaid-client';
 import { renderComponent } from '../test/renderComponent.jsx';
+import { readRunRecord } from '../domain/runRecord.js';
 import { useServiceRun } from './useServiceRun.js';
 
 vi.mock('../lib/notify.js', () => ({ notifyError: vi.fn(), notifySuccess: vi.fn() }));
@@ -134,6 +135,41 @@ describe('a run of one integration spot', () => {
     });
     await view.step(() => run().start());
     expect(doc.reload).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
+  // The page that comes back rejoins the request by its record and says how it
+  // went: said by both pages, the result was announced twice.
+  it('says nothing and keeps its record once the document is left', async () => {
+    let finish;
+    const requestService = vi.fn((...args) => {
+      args[4].onRequestId('r1');
+      return new Promise((done) => (finish = done));
+    });
+    const { view, run, doc, acquireWriteLock } = await mount({
+      request: {
+        availableServices: [SERVICE],
+        requestService,
+        cancelRequest: vi.fn(),
+        progressPercent: null,
+        progressMessage: '',
+      },
+    });
+    let ended;
+    await view.step(() => {
+      ended = run().start();
+    });
+    const { quiet } = requestService.mock.calls[0][4];
+    expect(quiet()).toBe(false);
+    acquireWriteLock.mock.calls[0][1].onLeave();
+    expect(quiet()).toBe(true);
+    await view.step(async () => {
+      finish({});
+      await ended;
+    });
+    expect(doc.reload).not.toHaveBeenCalled();
+    expect(readRunRecord('d1').requestId).toBe('r1');
+    expect(acquireWriteLock.mock.results[0].value.release).toHaveBeenCalled();
     await view.unmount();
   });
 

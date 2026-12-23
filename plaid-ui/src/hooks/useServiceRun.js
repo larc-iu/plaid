@@ -57,7 +57,16 @@ export const useServiceRun = ({
         return;
       }
       if (!spot.service) return;
-      const lock = acquireWriteLock(label, { onCancel: cancelRequest });
+      // Set when the document is left inside the app. The service goes on, and
+      // the record stays for the page that comes back, which rejoins the run
+      // and is the one that says how it went.
+      let left = false;
+      const lock = acquireWriteLock(label, {
+        onCancel: cancelRequest,
+        onLeave: () => {
+          left = true;
+        },
+      });
       if (!lock) return;
       lock.report({ message: t('Starting the service…') });
       let stillOut = false; // the request survived our giving up on it
@@ -74,6 +83,7 @@ export const useServiceRun = ({
             ...copy,
             // A stopped or failed run says whether the document changed.
             runName: label,
+            quiet: () => left,
             // The banner shows the run, and it outlives the tab that started it.
             onProgress: lock.onProgress,
             // Written down before the request is submitted, so a reload in that
@@ -82,6 +92,7 @@ export const useServiceRun = ({
               writeRunRecord(doc.id, { requestId, projectId, label, task }),
           },
         );
+        if (left) return;
         // Re-reading a large document is seconds of work, so it is named rather
         // than left as dead air.
         lock.report({ percent: null, message: t('Loading results…') });
@@ -94,13 +105,13 @@ export const useServiceRun = ({
         // A run that failed may still have written (its answer lost, or
         // stopped partway), so the document is read again. Not while it is
         // still out: its results are read when it finishes.
-        if (!stillOut) {
+        if (!stillOut && !left) {
           await doc
             .reload()
             .catch((err) => console.error(`Reload after the failed ${label} failed:`, err));
         }
       } finally {
-        if (!stillOut) clearRunRecord(doc.id);
+        if (!stillOut && !left) clearRunRecord(doc.id);
         lock.release();
       }
     },
