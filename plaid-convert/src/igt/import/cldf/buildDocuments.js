@@ -38,6 +38,7 @@ import {
 } from '../align.js';
 import { sameName } from '../../../ui/lib/nameKey.js';
 import { entryForm } from '../../../client/entryForms.js';
+import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 import { cell, columnCell, columnList, list, customColumnsOf } from './readDataset.js';
 import { isReservedFieldName } from '../../domain/vocabFields.js';
 import {
@@ -616,6 +617,18 @@ export function buildCldfDocuments(dataset, options = {}) {
     });
   }
 
+  // `metadata` without the values longer than the server stores, which refuses
+  // the whole document or entry. `said(field)` is the warning for one.
+  const storable = (metadata, said) =>
+    Object.fromEntries(
+      Object.entries(metadata).filter(([field, value]) => {
+        const fits = String(value).length <= METADATA_STRING_LENGTH;
+        if (!fits) warnings.push(said(field));
+        return fits;
+      }),
+    );
+  const max = METADATA_STRING_LENGTH;
+
   // --- contributions (document identity) ---
   const contributionById = new Map();
   const ownContributions = isOwnExport(contributions);
@@ -1015,14 +1028,20 @@ export function buildCldfDocuments(dataset, options = {}) {
       [...sentences, ...words].flatMap((t) => [t.begin, t.end]),
     );
     const moved = (t) => ({ ...t, begin: composed.at(t.begin), end: composed.at(t.end) });
+    // A ContributionTable names the text; a grouping column's value is the
+    // next best name, since it is what the dataset itself calls the text.
+    const name = contribution?.name || (o.groupBy && key) || dataset.title || 'Imported text'; // i18n-ignore: a document name, stored
     documents.push({
       id: key || 'cldf',
-      // A ContributionTable names the text; a grouping column's value is the
-      // next best name, since it is what the dataset itself calls the text.
-      name: contribution?.name || (o.groupBy && key) || dataset.title || 'Imported text', // i18n-ignore: a document name, stored
+      name,
       // Only meaningful in PER_EXAMPLE mode, where a document IS one example.
       exampleId: o.groupBy === PER_EXAMPLE ? key : null,
-      metadata: contribution?.metadata || {},
+      metadata: storable(contribution?.metadata || {}, (field) =>
+        message(
+          '"{field}" of the text "{name}" is longer than {max, number} characters and is not imported.',
+          { field, name, max },
+        ),
+      ),
       body: composed.body,
       tokenEdges: composed.tokenEdges,
       sentences: sentences.map(moved),
@@ -1222,11 +1241,18 @@ export function buildCldfDocuments(dataset, options = {}) {
     // that name a type set it: a headword "-s" is the suffix "s".
     const read = entryForm(metadata.morphType ?? null, form);
     if (read.morphType) metadata.morphType = read.morphType;
+    const kept = (values) =>
+      storable(values, (field) =>
+        message(
+          '"{field}" of the entry "{name}" is longer than {max, number} characters and is not imported.',
+          { field, name: read.form, max },
+        ),
+      );
     lexicon.push({
       id,
       form: read.form,
-      metadata,
-      senses: entrySenses,
+      metadata: kept(metadata),
+      senses: entrySenses.map((sense) => ({ ...sense, metadata: kept(sense.metadata) })),
       vocabulary,
       // Each of its senses is a sense item under it, and it keeps its own
       // values (see planLexiconItems, cldf/plan.js).

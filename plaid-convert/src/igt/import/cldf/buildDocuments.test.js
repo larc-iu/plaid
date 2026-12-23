@@ -518,6 +518,69 @@ describe('buildCldfDocuments — grouping and ordering', () => {
     expect(built.schema.fields).toEqual([]);
   });
 
+  it('leaves out a value of a text that is longer than the server stores, and says so', () => {
+    const ds = (n) =>
+      dataset(
+        'ID,Primary_Text,Analyzed_Word,Gloss,Contribution_ID,Position\r\n1,uno,,,A,1\r\n',
+        columns,
+        [
+          {
+            ...contribTable,
+            tableSchema: { columns: [...contribTable.tableSchema.columns, col('Story')] },
+          },
+        ],
+        {
+          'contributions.csv': `ID,Name,Description,Story\r\nA,Alpha,${'x'.repeat(n)},${'y'.repeat(n)}\r\n`,
+        },
+      );
+    const long = buildCldfDocuments(ds(10241));
+    expect(long.documents[0].metadata).toEqual({});
+    expect(long.warnings).toEqual([
+      '"Description" of the text "Alpha" is longer than 10,240 characters and is not imported.',
+      '"Story" of the text "Alpha" is longer than 10,240 characters and is not imported.',
+    ]);
+    const fits = buildCldfDocuments(ds(10240));
+    expect(Object.keys(fits.documents[0].metadata)).toEqual(['Description', 'Story']);
+    expect(fits.warnings).toEqual([]);
+  });
+
+  it('leaves such a value out of an entry or a sense too', () => {
+    const table = (url, component, cols) => ({
+      url,
+      'dc:conformsTo': `${TERMS}${component}`,
+      tableSchema: { columns: cols },
+    });
+    const { lexicon, warnings } = buildCldfDocuments(
+      dataset(
+        'ID,Primary_Text\r\n1,uno\r\n',
+        BASIC_COLUMNS,
+        [
+          table('entries.csv', 'EntryTable', [
+            col('ID', 'id'),
+            col('Headword', 'headword'),
+            col('Notes'),
+          ]),
+          table('senses.csv', 'SenseTable', [
+            col('ID', 'id'),
+            col('Entry_ID', 'entryReference'),
+            col('Description', 'description'),
+            col('Definition'),
+          ]),
+        ],
+        {
+          'entries.csv': `ID,Headword,Notes\r\ne1,dog,${'x'.repeat(10241)}\r\n`,
+          'senses.csv': `ID,Entry_ID,Description,Definition\r\ns1,e1,hound,${'y'.repeat(10241)}\r\n`,
+        },
+      ),
+    );
+    expect(lexicon[0].metadata).toEqual({ gloss: 'hound' });
+    expect(lexicon[0].senses[0].metadata).toEqual({});
+    expect(warnings).toEqual([
+      '"Notes" of the entry "dog" is longer than 10,240 characters and is not imported.',
+      '"definition" of the entry "dog" is longer than 10,240 characters and is not imported.',
+    ]);
+  });
+
   it('falls back to file order when Position is absent', () => {
     const ds = dataset(
       'ID,Primary_Text,Analyzed_Word,Gloss\r\nb,beta,beta,b\r\na,alpha,alpha,a\r\n',
