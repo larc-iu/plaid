@@ -253,6 +253,41 @@ describe('a typed pair', () => {
   });
 });
 
+// joinTypedPieces knows only the forms it is given, so the list a word has
+// already must come out of the pieces as they stand after the join.
+describe('a second circumfix typed into a word that has one', () => {
+  it('around it: both have their gaps', async () => {
+    const { doc } = setup([
+      morph('m-b', 1, 'be_'),
+      morph('m-ge', 2, 'ge_t', [1]),
+      morph('m-sag', 3, 'sag'),
+      morph('m-n', 4, 'n'),
+    ]);
+    await doc.updateMorphemeForm('m-n', '_n');
+    expect(stored(doc)).toEqual(['be_n[3]', 'ge_t[1]', 'sag']);
+    expect(said(doc)).toEqual(['be', 'ge', 'sag', 't', 'n']);
+  });
+
+  it('inside its gap, typed or pasted: the outer gap is measured again', async () => {
+    const { doc } = setup(GESAGT());
+    await doc.splitMorphemeMulti('m-sag', ['a_', 'sag', '_b']);
+    expect(stored(doc)).toEqual(['ge_t[3]', 'a_b[1]', 'sag']);
+    expect(said(doc)).toEqual(['ge', 'a', 'sag', 'b', 't']);
+  });
+
+  it('across its edge: neither list is lost', async () => {
+    const { doc } = setup([
+      morph('m-b', 1, 'be_'),
+      morph('m-ge', 2, 'ge_t', [2]),
+      morph('m-sag', 3, 'sag'),
+      morph('m-n', 4, 'n'),
+    ]);
+    await doc.updateMorphemeForm('m-n', '_n');
+    expect(stored(doc)).toEqual(['be_n[2]', 'ge_t[2]', 'sag']);
+    expect(said(doc)).toEqual(['be', 'ge', 'sag', 'n', 't']);
+  });
+});
+
 describe('Continues at and Separate', () => {
   it('joins two morphemes, and a third', async () => {
     const { doc } = setup(
