@@ -5,9 +5,11 @@ import assert from 'node:assert/strict';
 import { parse } from '../src/grew/parser.js';
 import { clauseFor, refinePattern } from '../src/components/search/refine.js';
 
-test('a clause names the field, and a FEATS count names its key', () => {
+test('a clause names the field, and a FEATS count the whole pair', () => {
   assert.equal(clauseFor('V', 'upos', 'VERB'), 'V [upos="VERB"]');
-  assert.equal(clauseFor('V', 'FEATS', 'Case=Nom'), 'V [Case="Nom"]');
+  assert.equal(clauseFor('V', 'FEATS', 'Case=Nom'), 'V [FEATS="Case=Nom"]');
+  // Not the word's form (ud-grew-search-r1#3).
+  assert.equal(clauseFor('V', 'FEATS', 'Form=Len'), 'V [FEATS="Form=Len"]');
   // Nothing to key on.
   assert.equal(clauseFor('V', 'FEATS', 'Case'), null);
   assert.equal(clauseFor('', 'upos', 'VERB'), null);
@@ -69,14 +71,9 @@ test('a feature key that cannot be written bare falls back to the whole FEATS st
   for (const pair of ['odd key=x', 'a]=x', 'a"b=x', 'a.b=x']) {
     const out = refinePattern('pattern { V [upos=VERB] }', 'V', 'FEATS', pair);
     assert.ok(out, `declined: ${pair}`);
-    assert.match(out, /FEATS=re"/, `key leaked into the syntax: ${out}`);
+    assert.match(out, /FEATS="/, `key leaked into the syntax: ${out}`);
     parse(out);
   }
-  // A well-formed key still gets the clause a reader would write by hand.
-  assert.equal(
-    refinePattern('pattern { V [upos=VERB] }', 'V', 'FEATS', 'Number=Sing'),
-    'pattern { V [upos=VERB]; V [Number="Sing"] }',
-  );
 });
 
 test('a node or field name that is not bare-safe is declined, not interpolated', () => {
