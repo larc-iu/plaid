@@ -261,6 +261,8 @@ export const useBaselineOperations = () => {
       setSaving(false);
       if (!ok) return;
       notifySuccess(t('Baseline text saved'));
+      // Typed while they were being made: the box stays open with it.
+      if (editLog.gaps().length > 0) return;
     }
     handleCancel();
   };

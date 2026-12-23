@@ -23,7 +23,8 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-// "dog " deleted from the box, and Save pressed.
+// "dog " deleted from the box, and Save pressed. The tab is a child of the
+// page, so leaving it leaves the page's confirm dialog standing, as in the app.
 const deleting = async (reload) => {
   const doc = fakeDocument({
     body: 'The dog ran.',
@@ -33,7 +34,23 @@ const deleting = async (reload) => {
       primaryTokenLayer: { id: 'w', tokens: [{ id: 'w2', begin: 4, end: 7 }] },
     },
   });
-  const h = await mountDocumentHook(useBaselineOperations, { doc });
+  let api = null;
+  let there = true;
+  function Tab() {
+    api = useBaselineOperations();
+    return null;
+  }
+  const page = await mountDocumentHook(() => null, { doc, render: () => (there ? <Tab /> : null) });
+  const h = {
+    get api() {
+      return api;
+    },
+    async leave() {
+      there = false;
+      await page.setInputs({});
+    },
+    unmount: page.unmount,
+  };
   await act(async () => h.api.handleEdit());
   await act(async () =>
     h.api.editLogHandlers.onKeyDown({ target: { selectionStart: 4, selectionEnd: 8 } }),
@@ -52,29 +69,33 @@ describe('leaving the Baseline tab while a save reads or asks', () => {
   it('saves nothing and asks nothing', async () => {
     let release = null;
     const { doc, h } = await deleting(() => new Promise((r) => (release = r)));
-    await h.unmount();
+    await h.leave();
     release();
     await settle();
     expect(asks()).toBe(false);
     expect(doc.editBaselineText).not.toHaveBeenCalled();
+    await h.unmount();
   });
 
   it('says nothing of a read that failed', async () => {
     let fail = null;
     const { doc, h } = await deleting(() => new Promise((_, r) => (fail = r)));
-    await h.unmount();
+    await h.leave();
     fail(new Error('offline'));
     await settle();
     expect(notes.error).not.toHaveBeenCalled();
     expect(doc.editBaselineText).not.toHaveBeenCalled();
+    await h.unmount();
   });
 
   it('takes the question down with the tab', async () => {
     const { doc, h } = await deleting(async () => {});
     expect(asks()).toBe(true);
-    await h.unmount();
+    await h.leave();
     await settle();
+    expect(asks()).toBe(false);
     expect(doc.editBaselineText).not.toHaveBeenCalled();
+    await h.unmount();
   });
 });
 
@@ -101,6 +122,32 @@ describe('a save with nothing typed', () => {
     expect(doc.makeSentences).toHaveBeenCalledTimes(1);
     expect(notes.success).toHaveBeenCalledWith('Baseline text saved');
     expect(h.api.isEditing).toBe(false);
+    expect(h.api.saving).toBe(false);
+    await h.unmount();
+  });
+
+  it('keeps what is typed while they are being made, with the box open', async () => {
+    let made = null;
+    const doc = fakeDocument({
+      body: 'one',
+      makeSentences: vi.fn(() => new Promise((r) => (made = r))),
+      layerInfo: {
+        primaryTextLayer: { id: 'tl-1', text: { id: 't-1', digest: 'd0' } },
+        sentenceTokenLayer: { id: 'sentL', tokens: [] },
+      },
+    });
+    const h = await mountDocumentHook(useBaselineOperations, { doc });
+    await act(async () => h.api.handleEdit());
+    await act(async () => {
+      h.api.handleSave();
+    });
+    await act(async () =>
+      h.api.editLogHandlers.onKeyDown({ target: { selectionStart: 3, selectionEnd: 3 } }),
+    );
+    await act(async () => h.api.handleTextChange(typed('one two', 7)));
+    await act(async () => made(true));
+    expect(h.api.isEditing).toBe(true);
+    expect(h.api.editedText).toBe('one two');
     expect(h.api.saving).toBe(false);
     await h.unmount();
   });
