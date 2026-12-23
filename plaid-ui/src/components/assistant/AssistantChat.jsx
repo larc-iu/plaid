@@ -1064,20 +1064,29 @@ export const AssistantChat = ({
   // or the user discarded the card): shown at once, then asked of the
   // service, which records it and tells the model, and the record is shown
   // as it is.
-  const settleJob = async (index, { outcome, brief = null, reason = null, activeJob = null }) => {
+  // `convId` and `card` are those the button was drawn for: the card asks core
+  // first, and the reader may have opened another conversation by the time it
+  // answers.
+  const settleJob = async (
+    convId,
+    card,
+    { outcome, brief = null, reason = null, activeJob = null },
+  ) => {
+    if (!service || readOnly) return;
     const conv = activeRef.current;
-    const card = conv?.display[index]?.job;
-    if (!conv || !card || !service || readOnly) return;
-    const shown = shownJobEnded(conv, index, { outcome, brief, reason, activeJob });
-    activeRef.current = shown;
-    setActive(shown);
-    setNotice(null);
+    const index = conv?.id === convId ? conv.display.findIndex((d) => d.job?.id === card.id) : -1;
+    if (index >= 0) {
+      const shown = shownJobEnded(conv, index, { outcome, brief, reason, activeJob });
+      activeRef.current = shown;
+      setActive(shown);
+      setNotice(null);
+    }
     let result;
     try {
       result = await ask(
         store,
         service,
-        conv.id,
+        convId,
         'job',
         { cardId: card.id, outcome, reason, activeJob },
         { tab: held.tab },
@@ -1090,8 +1099,8 @@ export const AssistantChat = ({
     if (m) applyMeta(m);
     if (result?.kind === 'refused') notifyWarning(result.message, t('Not recorded'));
     try {
-      const read = await readConv(store, conv.id);
-      if (activeRef.current?.id !== conv.id) return;
+      const read = await readConv(store, convId);
+      if (activeRef.current?.id !== convId) return;
       activeRef.current = read.conv;
       setActive(read.conv);
       if (read.meta) applyMeta(read.meta);
@@ -1339,7 +1348,7 @@ export const AssistantChat = ({
                   onDiscard={() => discard(i)}
                   client={client}
                   conversationId={active?.id ?? null}
-                  onSettleJob={d.job ? (ended) => settleJob(i, ended) : null}
+                  onSettleJob={d.job ? (ended) => settleJob(active.id, d.job, ended) : null}
                   onOpenPlan={() =>
                     client.events?.record?.('plan.opened', {
                       projectId,

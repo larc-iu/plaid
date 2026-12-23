@@ -13,7 +13,9 @@ vi.mock('../../lib/notify.js', () => ({
   notifyWarning: vi.fn(),
 }));
 
-const { all } = await import('../../test/renderComponent.jsx');
+const { MemoryRouter } = await import('react-router-dom');
+const { all, renderComponent } = await import('../../test/renderComponent.jsx');
+const { AssistantChat } = await import('./AssistantChat.jsx');
 const { jobs, serviceCache } = await import('./jobs.js');
 const chat = await import('../../test/assistantChat.jsx');
 const { conversationToMarkdown } = await import('./exportMarkdown.js');
@@ -83,6 +85,42 @@ describe('a card while no assistant is online', () => {
     await m.step(() => window.dispatchEvent(new Event('focus')));
     await flush(m);
     expect(seen.at(-1).busy).toBe(false);
+    await m.unmount();
+  });
+});
+
+// Core answers the start after the reader has opened another conversation.
+describe('a job started from a card no longer on screen', () => {
+  it('is recorded on its own card, and never on the one shown', async () => {
+    const client = fakeClient();
+    const other = structuredClone(CONV);
+    other.display[1].job.id = 'card-2';
+    client.records.set('igt:assistant:p1:meta:c2', { ...META, id: 'c2' });
+    client.records.set('igt:assistant:p1:conv:c2', other);
+    const chatOn = (conversationId) => (
+      <MemoryRouter initialEntries={['/projects/p1']}>
+        <AssistantChat
+          projectId="p1"
+          client={client}
+          userId="u1"
+          canWrite
+          adapter={{ ...ADAPTER, JobCard }}
+          conversationId={conversationId}
+        />
+      </MemoryRouter>
+    );
+    const m = await renderComponent(chatOn('c1'));
+    await flush(m);
+    const { onSettle } = seen.at(-1);
+    await m.rerender(chatOn('c2'));
+    await flush(m);
+    expect(seen.at(-1).card.id).toBe('card-2');
+    await m.step(() => onSettle({ outcome: 'failed', reason: 'No.' }));
+    await flush(m);
+    const status = (id) => client.records.get(`igt:assistant:p1:conv:${id}`).display[1].job.status;
+    expect(status('c1')).toBe('failed');
+    expect(status('c2')).toBe(null);
+    expect(cardText(m)).toContain('waiting');
     await m.unmount();
   });
 });
