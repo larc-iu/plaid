@@ -205,11 +205,15 @@ export function deriveImportConfig(ir, build, opts = {}) {
   // it: an empty "Abbreviation (nl)" beside a filled "Abbreviation (en)" reads
   // as a mistake, and the notebook fields exist only for a text given a record.
   const filled = new Set(build.documents.flatMap((d) => Object.keys(documentMetadataOf(d))));
+  const taggedOf = (base) =>
+    [...filled].filter((name) => name.startsWith(`${base} (`)).map((name) => ({ name }));
   const documentMetadata = [
     ...[...titleWss].map((ws) => ({ name: withLangSuffix('Title', ws) })),
     ...[...abbrWss].map((ws) => ({ name: withLangSuffix('Abbreviation', ws) })),
     { name: 'Source' },
+    ...taggedOf('Source'),
     { name: 'Description' },
+    ...taggedOf('Description'),
     { name: 'Genre' },
     ...NOTEBOOK_FIELDS.filter((name) => filled.has(name)).map((name) => ({ name })),
   ];
@@ -262,6 +266,23 @@ const abbreviationsOf = (doc) => {
   });
 };
 
+/**
+ * A text's Source or Description: the bare field, and one for each other
+ * writing system that says something else ("Source (pt)").
+ */
+const inEachWs = (name, texts) => {
+  if (!texts) return {};
+  const main = pickEn(texts);
+  const out = { [name]: main };
+  const seen = new Set([main]);
+  for (const [ws, text] of Object.entries(texts)) {
+    if (seen.has(text)) continue;
+    seen.add(text);
+    out[withLangSuffix(name, ws)] = text;
+  }
+  return out;
+};
+
 /** Flatten a document's FLEx metadata onto the configured metadata fields. */
 export function documentMetadataOf(doc) {
   const md = {};
@@ -269,8 +290,7 @@ export function documentMetadataOf(doc) {
     if (title !== doc.name) md[withLangSuffix('Title', ws)] = title;
   }
   for (const [ws, abbr] of abbreviationsOf(doc)) md[withLangSuffix('Abbreviation', ws)] = abbr;
-  if (doc.source) md.Source = pickEn(doc.source);
-  if (doc.description) md.Description = pickEn(doc.description);
+  Object.assign(md, inEachWs('Source', doc.source), inEachWs('Description', doc.description));
   if (doc.genres?.length) md.Genre = doc.genres.join(', ');
   const nb = doc.notebook;
   if (nb) {

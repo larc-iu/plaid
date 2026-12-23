@@ -108,8 +108,8 @@ function textFacts(t) {
   return (
     distinct(t.names) +
     distinct(t.abbreviations) +
-    (strings(t.source).length ? 1 : 0) +
-    (strings(t.description).length ? 1 : 0) +
+    distinct(t.source) +
+    distinct(t.description) +
     (t.genres?.length ? 1 : 0) +
     (nb
       ? ['researchers', 'sources', 'participants', 'locations', 'anthroCodes'].filter(

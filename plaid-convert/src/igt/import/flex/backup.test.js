@@ -328,3 +328,20 @@ describe('the headword of an entry', () => {
     ]);
   });
 });
+
+describe('the Source and Description of a text', () => {
+  it('are kept in each language that says something else, each a document field', () => {
+    const { document, plan } = planned(
+      backup({
+        words: [{ form: 'kai' }],
+        text: `<Source>${str({ pt: 'Anderson 1897', en: 'Anderson' })}</Source><Description>${str({ en: 'A tale', pt: 'A tale' })}</Description>`,
+      }),
+    );
+    expect(document.metadata).toEqual({
+      Source: 'Anderson',
+      'Source (pt)': 'Anderson 1897',
+      Description: 'A tale',
+    });
+    expect(JSON.stringify(plan.project.config)).toContain('"Source (pt)"');
+  });
+});
