@@ -8,7 +8,8 @@ import { fakeUserData } from '@/test/fakeUserData.js';
 import { configureUi } from '@ui/lib/uiConfig.js';
 import { analyzeFocus } from '@/components/documents/hooks/focusHandoff.js';
 import { ProjectSearch } from './ProjectSearch.jsx';
-import { downloadPattern, runPattern } from './patternRunner.js';
+import { OPEN } from './searchTotals.js';
+import { TooManyToCountError, downloadPattern, runPattern } from './patternRunner.js';
 
 vi.mock('@/utils/feedback', async () => {
   const { humanizeError } = await import('@ui/lib/errors.js');
@@ -30,6 +31,7 @@ vi.mock('./patternRunner.js', () => ({
   runPattern: vi.fn(),
   downloadPattern: vi.fn(),
   TooManyHitsError: class extends Error {},
+  TooManyToCountError: class extends Error {},
 }));
 vi.mock('@ui/lib/download.js', async (orig) => ({ ...(await orig()), saveBlob: vi.fn() }));
 
@@ -293,6 +295,23 @@ describe('the form of several rows', () => {
     await view.unmount();
   });
 
+  it('has no error left over once a row says something else, in advanced search too', async () => {
+    const view = await mount();
+    runPattern.mockRejectedValueOnce(
+      new SearchPatternError('Unclosed', { line: 1, col: 8, sourceLine: 'w[form=/ka(/i]' }),
+    );
+    await type(view, field(view), 'ka(');
+    await enter(view, field(view));
+    const alert = () => view.container.querySelector('[role="alert"]');
+    expect(alert()).not.toBeNull();
+    await type(view, field(view), 'ka');
+    expect(alert()).toBeNull();
+    await advanced(view);
+    expect(box(view).value).toBe('w[form=/ka/i]');
+    expect(alert()).toBeNull();
+    await view.unmount();
+  });
+
   it('leaves the keyboard where it is when a longer search is opened after Add row', async () => {
     const view = await mount();
     await add(view);
@@ -414,6 +433,22 @@ describe('the form of several rows', () => {
     );
     await settle(view);
     expect(box(view).value).toBe('w[form="ka"]');
+    await view.unmount();
+  });
+
+  // The third row's field was deleted.
+  it('opens in advanced search from an address with a third row in no place', async () => {
+    const q = 'w[form="a"] w[form="b"] w[form="c"]';
+    const rows = ['words', 'words', 'span:gone'].flatMap((place, i) => [
+      ['text', 'abc'[i]],
+      ['match', 'exact'],
+      ['in', place],
+      ...(i ? [['join', 'next']] : []),
+    ]);
+    const view = await mount(`/?${new URLSearchParams([['q', q], ...rows])}`);
+    await settle(view);
+    expect(box(view).value).toBe(q);
+    expect(lastRun()).toBe(q);
     await view.unmount();
   });
 
@@ -566,6 +601,28 @@ describe('simple and advanced search', () => {
     await next.unmount();
   });
 
+  it('gives a value of a repeated unit no button, since no pattern asks for its first copy', async () => {
+    runPattern.mockResolvedValue({
+      ...values([counted(2, 'ka')]),
+      pattern: 'w[]{2}@a count by a.form',
+    });
+    const view = await mount('/?q=w%5B%5D%7B2%7D%40a%20count%20by%20a.form');
+    await settle(view);
+    expect(view.container.querySelector('table').textContent).toContain('ka');
+    expect(view.container.querySelector('[title="Narrow the search to this value"]')).toBeNull();
+    await view.unmount();
+  });
+
+  it('says that there is too much to count, in place of counts too low', async () => {
+    runPattern.mockRejectedValue(new TooManyToCountError('Too many matches to count.'));
+    const view = await mount('/?q=w%5B%5D%40a%20count%20by%20a.form');
+    await settle(view);
+    expect(view.container.querySelector('[role="alert"]').textContent).toContain(
+      'Too many matches to count.',
+    );
+    await view.unmount();
+  });
+
   it('gives a value that cannot be seen a button that can', async () => {
     runPattern.mockResolvedValue(values([counted(2, '\u200D')]));
     const view = await mount('/?q=w%5B%5D%40a%20count%20by%20a.form');
@@ -642,6 +699,39 @@ describe('a search left and come back to', () => {
     await simple(back);
     expect(field(back).value).toBe('');
     await back.unmount();
+  });
+});
+
+// The assistant's panel stays beside the tab, so its links open here.
+describe('a link to a search from beside the tab', () => {
+  const go = (view, to, options) =>
+    view.step(async () => {
+      seen.go(to, options);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  const card = '/?tab=search&q=w%5B%5D';
+
+  it('is put away by Back, to the address without it', async () => {
+    const view = await mount('/?tab=search');
+    await go(view, card, { state: OPEN });
+    expect(box(view).value).toBe('w[]');
+    expect(view.container.textContent).toContain('Story');
+    await go(view, -1);
+    expect(seen.url).toEqual({ tab: 'search' });
+    expect(view.container.textContent).not.toContain('Story');
+    expect(field(view).value).toBe('');
+    await view.unmount();
+  });
+
+  it('opens its search again after the box was changed, and once a click', async () => {
+    const view = await mount('/?tab=search');
+    await go(view, card, { state: OPEN });
+    expect(runPattern).toHaveBeenCalledTimes(1);
+    await type(view, box(view), 'w[form="x"]');
+    await go(view, card, { state: OPEN, replace: true });
+    expect(box(view).value).toBe('w[]');
+    expect(runPattern).toHaveBeenCalledTimes(2);
+    await view.unmount();
   });
 });
 
@@ -989,6 +1079,31 @@ describe('Download CSV', () => {
     const [blob, name] = saveBlob.mock.calls[0];
     expect(name).toBe('frequencies w[form]@a count by a.form.csv');
     expect((await blob.text()).slice(1)).toBe('Value,Count\r\ngato,3\r\ngata,2\r\n');
+    await view.unmount();
+  });
+
+  it('names the columns of a table of the form as the form does', async () => {
+    runPattern.mockResolvedValue(
+      values([counted(1, 'a', 'PL')], [{ label: 'a.form' }, { label: 'b.gloss' }]),
+    );
+    const q = 'm[form="a"]@a .. m[`Gloss (en)`="PL"]@b count by a.form, b.`Gloss (en)`';
+    const rows = [
+      ['text', 'a'],
+      ['match', 'exact'],
+      ['in', 'morphemes'],
+      ['text', 'PL'],
+      ['match', 'exact'],
+      ['in', 'span:gloss'],
+      ['join', 'later'],
+    ];
+    const view = await mount(`/?${new URLSearchParams([['q', q], ...rows])}`);
+    await settle(view);
+    expect(field(view)).not.toBeNull();
+    await view.step(() => download(view).click());
+    const [blob] = saveBlob.mock.calls[0];
+    expect((await blob.text()).slice(1)).toBe(
+      'Morphemes,Gloss (en) (morpheme),Count\r\na,PL,1\r\n',
+    );
     await view.unmount();
   });
 
