@@ -31,7 +31,12 @@ export const ProjectNotes = ({ project, projectId, client, userId, canWrite, con
   useSavingGuard(book);
   const [failed, setFailed] = useState(false);
   const [reading, setReading] = useState(false);
-  const [noteId, setNoteId, noteTo] = useDetailParam('note', { companions: COMPANIONS });
+  const [addressed, setNoteId, noteTo] = useDetailParam('note', { companions: COMPANIONS });
+  // A note just made, shown until the address names it. The router takes some
+  // moments to, and what is typed meanwhile goes in the title.
+  const [made, setMade] = useState(null);
+  if (made && addressed) setMade(null);
+  const noteId = addressed ?? made;
   const [params] = useSearchParams();
 
   // Counts and sentences are read again once the assistant's plan has changed
@@ -75,7 +80,11 @@ export const ProjectNotes = ({ project, projectId, client, userId, canWrite, con
   useEffect(() => book.retry(), [book, signIn]);
 
   const { notes } = book;
-  const start = () => setNoteId(book.create());
+  const start = () => {
+    const id = book.create();
+    setMade(id);
+    setNoteId(id);
+  };
   const newButton = (
     <Button size="sm" onClick={start}>
       <Plus className="h-4 w-4" />
