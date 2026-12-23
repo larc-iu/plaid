@@ -300,6 +300,22 @@ describe('an edit or a delete whose answer was lost', () => {
 });
 
 describe('opening the live stream', () => {
+  it('reads again, once shown, the comments whose first read failed', async () => {
+    const client = fakeClient();
+    client.state.rows.push(row({ id: 'c1' }));
+    const { list } = client.comments;
+    client.comments.list = vi.fn().mockRejectedValueOnce(new Error('HTTP 500'));
+    client.messages = { listen: () => ({ readyState: 1, close: () => {} }) };
+    const { store } = open(client);
+    await store.load();
+    expect(store.loadError).not.toBe(null);
+    client.comments.list.mockImplementation(list);
+    const release = store.watchLive();
+    await vi.waitFor(() => expect(store.count).toBe(1));
+    expect(store.loadError).toBe(null);
+    release();
+  });
+
   it('reads in what was said while no stream was open', async () => {
     const client = fakeClient();
     const { store } = open(client);

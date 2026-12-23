@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { renderComponent } from '../../test/renderComponent.jsx';
 import { CommentsBrowser } from './CommentsBrowser.jsx';
+import { CommentStore } from '../../domain/CommentStore.js';
 
 // The control that opens what a thread is about is a destination, so it is an
 // anchor: middle-click, cmd-click and the right-click menu are how people open
@@ -17,6 +18,7 @@ const comment = (id) => ({
 
 // The smallest store the browser reads.
 const store = () => ({
+  isLoaded: true,
   getSnapshot: () => 1,
   subscribe: () => () => {},
   authorName: () => 'u',
@@ -243,6 +245,40 @@ describe('a thread header', () => {
     expect(detail.textContent).toBe('Sentence 1');
     expect(detail.getAttribute('dir')).toBe('auto');
     expect(detail.querySelector('bdi')).toBe(null);
+    await view.unmount();
+  });
+});
+
+// A real store, over a client that answers from `rows`.
+const realStore = (rows, comments = {}) => {
+  const client = {
+    comments: { list: vi.fn(async () => rows), ...comments },
+    users: { get: async (id) => ({ id, displayName: id }) },
+  };
+  const real = new CommentStore({
+    client,
+    projectId: 'p',
+    documentId: 'd1',
+    currentUserId: 'me@x.com',
+  });
+  real.onError = () => {};
+  return { real, client };
+};
+const said = { ...comment('c1'), entityType: 'sentence', entityId: 's1' };
+
+describe('comments that could not be read', () => {
+  it('are said to be, not to be none, and Retry reads them', async () => {
+    const { real, client } = realStore([said]);
+    client.comments.list.mockRejectedValueOnce(new Error('HTTP 500'));
+    await real.load();
+    const view = await renderComponent(browse({ store: real, pinnedId: 'd1' }));
+    expect(view.container.textContent).not.toContain('0 threads');
+    expect(view.container.querySelector('[role="alert"]')).not.toBeNull();
+    const retry = [...view.container.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Retry',
+    );
+    await view.step(() => retry.click());
+    expect(view.container.textContent).toContain('about c1');
     await view.unmount();
   });
 });

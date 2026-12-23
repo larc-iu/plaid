@@ -8,6 +8,9 @@ import { useCommentStore } from '../../domain/useCommentStore.js';
 import { threadList, plainText } from '../../domain/commentThreads.js';
 import { detectDirection } from '../../domain/textDirection.js';
 import { CommentThread } from './CommentThread.jsx';
+import { LoadError } from './LoadError.jsx';
+import { Loading } from './Loading.jsx';
+import { humanizeError } from '../../lib/errors.js';
 import { SegmentedControl } from './SegmentedControl.jsx';
 import { t } from '../../lib/i18n.js';
 
@@ -204,6 +207,15 @@ export const CommentsBrowser = ({
   });
 
   if (!store) return null;
+  // Until they are read, nothing says how many there are.
+  if (store.loadError) {
+    return (
+      <LoadError onRetry={() => store.load()}>
+        {humanizeError(store.loadError, t('Failed to load comments'))}
+      </LoadError>
+    );
+  }
+  if (!store.isLoaded) return <Loading />;
 
   // The document's own thread is pinned to the TOP OF THE LIST, which is page
   // one: prepending it to every page put it above rows it has nothing to do
