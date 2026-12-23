@@ -13,6 +13,7 @@ import { SentenceLine } from './SentenceLine.jsx';
 
 /** The sentences a search finds, a page at a time, each with the menu that links it or a piece
  * of it in the note's prose, and a Pin button.
+ * While a text is `writing`, a word or morpheme clicked is linked too.
  * `count` is the search's, `held(sentenceId)` whether it is pinned already. */
 export const SearchResults = ({
   client,
@@ -23,6 +24,7 @@ export const SearchResults = ({
   held,
   onPin,
   onLink,
+  writing,
 }) => {
   const source = useMemo(() => hitSentences(client, documents, count), [client, documents, count]);
   const marking = useMemo(() => markingOf(count.plan.elements), [count]);
@@ -77,6 +79,7 @@ export const SearchResults = ({
               matched={row.matched}
               marking={marking}
               entries={count.plan.entries}
+              onLink={writing ? onLink : null}
             />
             <LinkMenu row={row} fields={fields} onLink={onLink} />
             <Button

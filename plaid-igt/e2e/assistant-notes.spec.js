@@ -146,6 +146,31 @@ test('a claim the assistant adds is machine-made in the note until it is checked
   }
 });
 
+test('an empty note asks the assistant with a request that is not sent', async ({ page }) => {
+  skipUnlessAgent(test);
+  await page.setViewportSize({ width: 1500, height: 1000 });
+  await seedAuth(page);
+  const service = await start();
+  try {
+    await page.goto(`/#/projects/${corpus.projectId}?tab=notes`);
+    await page.getByRole('button', { name: 'New note' }).first().click();
+    await page.getByLabel('Title').fill('Word order');
+    const ask = page.getByRole('button', { name: 'Ask assistant' });
+    await ask.click();
+    const box = page.getByRole('textbox', { name: 'Message' });
+    await expect(box).toHaveValue(
+      'Add claims with searches and examples to my grammar note “Word order”.',
+    );
+    await expect(box).toBeFocused();
+    if (process.env.NOTES_SHOTS)
+      await page.screenshot({ path: `${process.env.NOTES_SHOTS}/2-ask-assistant.png` });
+    await page.getByRole('button', { name: 'Delete', exact: true }).first().click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  } finally {
+    await service.stop();
+  }
+});
+
 test('a refused write adds nothing, and what is added to a checked claim is not checked', async ({
   page,
 }) => {

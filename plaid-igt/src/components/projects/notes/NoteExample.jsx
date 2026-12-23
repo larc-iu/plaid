@@ -25,6 +25,7 @@ export const NoteExample = ({
   onAccept,
   onUnpin,
   onLink,
+  writing,
   onMoveBy,
   onMove,
   first,
@@ -74,6 +75,7 @@ export const NoteExample = ({
           matched={matches?.matched}
           marking={marking}
           entries={plan?.entries}
+          onLink={writing ? onLink : null}
         >
           {matches === null && (
             <span>{t('No longer found by {handle}', { handle: search.handle })}</span>

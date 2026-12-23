@@ -574,7 +574,7 @@ export const AssistantChat = ({
     startNew();
     if (typeof fresh.draft === 'string') {
       setInput(fresh.draft);
-      setTall(draftRows(fresh.draft));
+      setTall(draftRows(fresh.draft, compact));
     }
     onFreshTaken?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps

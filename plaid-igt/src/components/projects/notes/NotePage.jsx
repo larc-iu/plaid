@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Plus } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
@@ -6,6 +6,7 @@ import { Input } from '@ui/components/ui/input';
 import { SaveStatus } from '@ui/components/shared/SaveStatus.jsx';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { useUnsavedGuard } from '@ui/hooks/useUnsavedDraft.js';
+import { uuidv7 } from '@larc-iu/plaid-client';
 import { copyText } from '@ui/lib/download.js';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { cn } from '@ui/lib/utils';
@@ -14,6 +15,7 @@ import { copyInterlinear } from '@/components/shared/interlinearCopy.js';
 import { interlinearFields } from '@/domain/interlinearFields.js';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
 import { t } from '@ui/lib/i18n.js';
+import { AskAssistant } from './AskAssistant.jsx';
 import { ClaimCard } from './ClaimCard.jsx';
 import { CopyMenu } from './CopyMenu.jsx';
 import { Evidence } from './Evidence.jsx';
@@ -22,6 +24,7 @@ import { NoteText } from './NoteText.jsx';
 import { NoteProblem } from './NoteProblem.jsx';
 import { MoveDialog } from './MoveDialog.jsx';
 import { addSearchId, openerOf } from './noteFocus.js';
+import { InsertPoint } from './InsertPoint.jsx';
 import { MachineMark } from './MachineMark.jsx';
 import { machineMade } from './noteMarks.js';
 import {
@@ -32,6 +35,7 @@ import {
   addText,
   bodyOf,
   changeTitle,
+  dropEmptyText,
   moveExample,
   moveSearch,
   searchesOf,
@@ -58,7 +62,17 @@ const NO_LINKS = [];
 const proseOf = (body) => body.map(({ claim, block }) => (claim ? claim.argument : block.text));
 
 /** One grammar note, written in place: every change is kept as it is made. */
-export const NotePage = ({ note, book, client, project, projectId, userId, backTo, onDelete }) => {
+export const NotePage = ({
+  note,
+  atClaim,
+  book,
+  client,
+  project,
+  projectId,
+  userId,
+  backTo,
+  onDelete,
+}) => {
   const layerInfo = useMemo(() => getIgtLayerInfo(project), [project]);
   const fields = useMemo(() => interlinearFields(layerInfo), [layerInfo]);
   const documents = useMemo(() => noteDocuments(client, project), [client, project]);
@@ -80,19 +94,28 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
     [client, project, layerInfo],
   );
   // Opening another part to write leaves the one open now. Closing one goes
-  // back to the button that opened it.
+  // back to the button that opened it. A text block left empty is deleted.
   const opener = useRef(null);
   const edit = useCallback(
     async (next) => {
       if (next && editing && !(await guard())) return;
       opener.current = !next && editing ? openerOf(editing) : null;
+      change((n) => dropEmptyText(n, editing?.at));
       setEditing(next);
     },
-    [editing, guard],
+    [editing, guard, change],
   );
   useEffect(() => {
     if (!editing && opener.current) document.getElementById(opener.current)?.focus();
   }, [editing]);
+
+  // A link to a claim opens the note there.
+  useEffect(() => {
+    const card = atClaim && document.querySelector(`[data-claim="${CSS.escape(atClaim)}"]`);
+    if (!card) return;
+    card.scrollIntoView({ block: 'start' });
+    card.focus({ preventScroll: true });
+  }, [atClaim]);
 
   const { countFor } = counts;
   const links = note.links ?? NO_LINKS;
@@ -168,17 +191,24 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
     [readHandle, confirm, documents, fields],
   );
 
-  // A new text block opens to be written.
+  // A new text block opens to be written, and a new claim takes the keyboard.
   const newText = useCallback(
     async (above) => {
       if (editing && !(await guard())) return;
-      const next = addText(book.note(note.id), above);
-      const had = new Set((book.note(note.id).texts ?? []).map((b) => b.id));
-      change(() => next);
+      const id = uuidv7();
+      change((n) => dropEmptyText(addText(n, above, id), editing?.at));
       opener.current = null;
-      setEditing({ at: next.texts.find((b) => !had.has(b.id)).id, argument: true });
+      setEditing({ at: id, argument: true });
     },
-    [book, note.id, change, editing, guard],
+    [change, editing, guard],
+  );
+  const claimAbove = useCallback(
+    (above) => {
+      const id = uuidv7();
+      setNewClaim(id);
+      change((n) => addClaim(n, above, id));
+    },
+    [change],
   );
 
   const reload = async () => {
@@ -299,26 +329,44 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
 
       {body.map(({ claim, block }, i) => {
         const place = { first: i === 0, last: i === body.length - 1, page };
-        if (block) return <NoteText key={block.id} block={block} {...place} />;
-        number += 1;
-        return <ClaimCard key={claim.id} claim={claim} number={number} {...place} />;
+        const { id } = claim ?? block;
+        if (claim) number += 1;
+        return (
+          <Fragment key={id}>
+            <InsertPoint onClaim={() => claimAbove(id)} onText={() => newText(id)} />
+            {claim ? (
+              <ClaimCard claim={claim} number={number} {...place} />
+            ) : (
+              <NoteText block={block} {...place} />
+            )}
+          </Fragment>
+        );
       })}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          onClick={() => {
-            const next = addClaim(note);
-            setNewClaim(next.claims.at(-1).id);
-            change(() => next);
-          }}
-        >
-          <Plus className="h-4 w-4" />
-          {t('Add claim')}
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => newText(null)}>
-          <Plus className="h-4 w-4" />
-          {t('Add text')}
-        </Button>
+      <div
+        className={cn(
+          'flex flex-col gap-3',
+          !body.length && 'items-center rounded-lg border bg-card px-4 py-10 text-center',
+        )}
+        data-empty={!body.length || undefined}
+      >
+        {!body.length && (
+          <p className="text-sm text-muted-foreground">
+            {t('Claims, each with searches and example sentences, and text between them.')}
+          </p>
+        )}
+        <div className={cn('flex flex-wrap gap-2', !body.length && 'justify-center')}>
+          <Button size="sm" onClick={() => claimAbove(null)}>
+            <Plus className="h-4 w-4" />
+            {t('Add claim')}
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => newText(null)}>
+            <Plus className="h-4 w-4" />
+            {t('Add text')}
+          </Button>
+          {!body.length && (
+            <AskAssistant client={client} projectId={projectId} title={note.title} />
+          )}
+        </div>
       </div>
 
       <section className="mt-2 flex flex-col gap-3 rounded-lg border p-4" data-loose>

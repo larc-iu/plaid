@@ -63,7 +63,11 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
   };
 
   return (
-    <article className="flex flex-col gap-3 rounded-lg border bg-card p-4" data-claim={id}>
+    <article
+      className="flex scroll-mt-24 flex-col gap-3 rounded-lg border bg-card p-4 outline-none"
+      tabIndex={-1}
+      data-claim={id}
+    >
       <div className="flex items-start gap-2">
         <span className="pt-1.5 text-sm tabular-nums text-muted-foreground">{number}</span>
         <Textarea

@@ -1,7 +1,9 @@
 // A handle named in an argument or a text block: "{q3}" ("{ Q3 }" too) stands
 // for the count of that search, and "{r1}" for a link (noteLinks.js).
 
-const HANDLE = /\{\s*([qr]\d+)\s*\}/gi;
+/** The pattern of one, for the editor. */
+export const HANDLE_PATTERN = '\\{\\s*([qr]\\d+)\\s*\\}';
+const HANDLE = new RegExp(HANDLE_PATTERN, 'gi');
 
 /**
  * What each handle of a note's `searches` stands for: a function from "q3" to

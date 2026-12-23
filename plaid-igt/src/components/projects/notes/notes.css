@@ -1,0 +1,15 @@
+/* The words and morphemes of a sentence while a text of the note is written: a
+ * click links one. A word of one morpheme is linked as the word. */
+.note-linkable [data-word]:not([data-word='true']) {
+  cursor: pointer;
+  border-radius: 0.25rem;
+}
+.note-linkable [data-morpheme]:not(:only-child) {
+  border-radius: 0.25rem;
+}
+.note-linkable [data-morpheme]:not(:only-child):hover,
+.note-linkable
+  [data-word]:not([data-word='true']):hover:not(:has([data-morpheme]:not(:only-child):hover)) {
+  background: hsl(var(--accent));
+  box-shadow: 0 0 0 2px hsl(var(--accent));
+}

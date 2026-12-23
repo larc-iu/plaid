@@ -219,6 +219,7 @@
   "{n, plural, one {# document skipped} other {# documents skipped}}": "{n, plural, one {# document ignoré} other {# documents ignorés}}",
   "{n, plural, one {# file queued} other {# files queued}}": "{n, plural, one {# fichier en attente} other {# fichiers en attente}}",
   "{name} project role": "Rôle de {name} dans le projet",
+  "Suggestions": "Suggestions",
   "{total} {n, plural, one {link} other {links}}": "{total} {n, plural, one {lien} other {liens}}",
   "{total} {n, plural, one {member} other {members}}": "{total} {n, plural, one {membre} other {membres}}",
   "{total} {n, plural, one {project} other {projects}}": "{total} {n, plural, one {projet} other {projets}}",

@@ -1451,6 +1451,9 @@ Notes are private: each person sees only their own, and nothing of them is writt
 Anyone who can open the project can keep notes.
 
 A note has a title, any number of claims, and text blocks between them.
+**Add claim** and **Add text** put a piece at the end of the note.
+Between two pieces, and above the first, a plus button shows under the pointer or on reaching it with the keyboard, and adds a claim or a text block there.
+Where an assistant is running, an empty note and an empty list of notes also have **Ask assistant**, which opens it with a request to finish and send.
 Changes are saved as they are made.
 A note the server could not save says **Not saved** and why, until **Try again** or the next change saves it.
 A note that was changed or deleted in another tab or browser is not saved over: the text typed here stays on screen to copy, and **Reload** replaces it with the newer note.
@@ -1474,6 +1477,15 @@ In a search for several things, the highlights have the colours of the Search ta
 
 A pattern the project can no longer read, for instance because a field was renamed, shows its error in place of the count.
 
+== Adding from the Search tab
+
+**Add to note**, on the line that counts the results of a search, puts the search in a note, with an optional label.
+It goes under a claim of the note, under a new claim, or in a new note.
+The pattern added is the one that was searched, from **Simple** and **Advanced** alike.
+The pin beside a hit puts its sentence in a note the same way, as an example.
+The note and claim last added to are chosen the next time.
+The message after adding links to the note at that claim.
+
 == Examples
 
 **Pin** keeps a sentence as an example of the claim.
@@ -1485,6 +1497,9 @@ It says so when its search no longer finds it, and when the sentence no longer e
 **Add argument** opens the editor guidelines are written in.
 A handle in braces, `+{q1}+`, stands for the count of that search, and is replaced by the number while reading and in a copy.
 Any search of the note can be named.
+Typing `{` lists the searches and links of the note: the arrow keys choose one and **Enter** puts it in.
+The count shows in its place while writing too, and is deleted as one character.
+**Markdown** shows the handle.
 A handle whose search was deleted or has no count stays as typed, in red, and is listed before a copy.
 
 == Links to the data
@@ -1492,6 +1507,7 @@ A handle whose search was deleted or has no count stays as typed, in red, and is
 An argument or a text block can link to one sentence, word or morpheme.
 **Link**, beside a sentence found by a search, and the link button of a pinned example list the whole sentence and each word and morpheme in it.
 The link goes in at the cursor of the argument or text block being edited.
+While one is edited, clicking a word or morpheme in the results or the examples of the note links it too.
 When none is being edited, its handle, such as `+{r1}+`, is copied to paste.
 
 While reading, a link shows the form with its gloss, or the number and first words of a sentence.
@@ -1508,10 +1524,10 @@ A link stays in the note until then.
 
 == Text blocks
 
-**Add text** puts a text block at the end of the note, and **Add text above**, in the menu of a claim or a text block, puts one before it.
+**Add text above**, in the menu of a claim or a text block, puts a text block before it, as the plus button between two pieces does.
 A text block is written in the same editor as an argument, and can name searches and hold links in the same way.
 **Move up** and **Move down** move claims and text blocks past one another.
-A text block closed with nothing in it is deleted.
+A text block left with nothing in it is deleted.
 A copy of the note has each text block in its place.
 
 == Checked claims

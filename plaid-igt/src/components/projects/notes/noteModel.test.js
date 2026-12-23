@@ -6,8 +6,10 @@ import {
   addSearch,
   addText,
   bodyOf,
+  changeClaim,
   changeText,
   changeSearch,
+  dropEmptyText,
   hasUnexpectedHits,
   moveItem,
   moveExample,
@@ -148,6 +150,29 @@ describe('a grammar note', () => {
     const second = addLink(first.note, { doc: 'd', sentence: 's', was: {} });
     expect(second.handle).toBe('r2');
     expect(addLink(removeLink(second.note, 'r2'), { ...word, token: 'm' }).handle).toBe('r3');
+  });
+
+  it('gives a new link no handle a text names already', () => {
+    const word = { doc: 'd', sentence: 's', token: 'w', was: {} };
+    const claimed = addClaim(newNote());
+    const typed = changeClaim(claimed, claimed.claims[0].id, { argument: 'As in { R1 }.' });
+    expect(addLink(typed, word).handle).toBe('r2');
+    const note = addText(newNote());
+    expect(addLink(changeText(note, note.texts[0].id, '{r1} {r2}'), word).handle).toBe('r3');
+  });
+
+  it('puts a claim above another piece, and deletes a text block left empty', () => {
+    const one = addClaim(newNote(), null, 'one');
+    const two = addClaim(addText(one, 'one', 'text'), 'text', 'two');
+    expect(bodyOf(two).map(({ claim, block }) => (claim ?? block).id)).toEqual([
+      'two',
+      'text',
+      'one',
+    ]);
+    expect(dropEmptyText(changeText(two, 'text', 'x'), 'text').texts).toHaveLength(1);
+    expect(dropEmptyText(changeText(two, 'text', ' \n'), 'text').texts).toEqual([]);
+    expect(dropEmptyText(two, 'one')).toBe(two);
+    expect(dropEmptyText(two, undefined)).toBe(two);
   });
 
   it('opens a note stored without text blocks, and makes one the person edits theirs', () => {

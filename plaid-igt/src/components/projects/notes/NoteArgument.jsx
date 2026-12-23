@@ -8,8 +8,9 @@ import { t, tx } from '@ui/lib/i18n.js';
 import { IconButton } from './NoteSearch.jsx';
 import { LinkCard } from './LinkCard.jsx';
 import { LinkList } from './LinkList.jsx';
-import { linkPart } from './linkPart.js';
-import { handleParts } from './noteHandles.js';
+import { linkPart, openingOf } from './linkPart.js';
+import { HANDLE_PATTERN, handleParts } from './noteHandles.js';
+import { hasEvidence, searchesOf } from './noteModel.js';
 
 // The guideline editor, and so its Markdown. It is the only thing here that
 // loads Tiptap, so it waits until someone writes.
@@ -34,6 +35,23 @@ const handleTitle = (state, handle) =>
       : t('No search {handle}', { handle }),
     error: t('No count'),
   })[state];
+
+/** The searches and the links of a note, as "{" offers them. */
+const optionsOf = (note, read) => [
+  ...searchesOf(note).map(({ handle, label, pattern }) => ({
+    text: `{${handle}}`,
+    label: label || pattern,
+    hint: read(handle).text,
+  })),
+  ...(note.links ?? []).map((link) => {
+    const { text, gloss } = read(link.handle).link?.reads ?? link.was;
+    return {
+      text: `{${link.handle}}`,
+      label: link.token ? text : openingOf(text),
+      hint: gloss && `‘${gloss}’`,
+    };
+  }),
+];
 
 /** A claim's argument or a text block, read or written. Typing is kept as it is
  * made. `id` is the edit button's, and `page` what NotePage hands all its parts. */
@@ -62,6 +80,7 @@ export const NoteArgument = ({ id, value, writing, page, onWrite, onChange }) =>
     onChange(next);
   };
   if (writing) {
+    const note = page.noteNow();
     return (
       <div className="flex flex-col gap-2">
         <Suspended>
@@ -70,6 +89,7 @@ export const NoteArgument = ({ id, value, writing, page, onWrite, onChange }) =>
             value={value}
             onChange={type}
             insertRef={page.insert}
+            atoms={{ pattern: HANDLE_PATTERN, mark: markText, options: optionsOf(note, read) }}
             compact
             autoFocus
           />
@@ -79,9 +99,13 @@ export const NoteArgument = ({ id, value, writing, page, onWrite, onChange }) =>
           <Button size="sm" onClick={() => onWrite(false)}>
             {t('Done')}
           </Button>
-          <span className="text-xs text-muted-foreground">
-            {tx('{handle}: count of q1', { handle: <code>{'{q1}'}</code> })}
-          </span>
+          {hasEvidence(note) && (
+            <span className="text-xs text-muted-foreground">
+              {tx('Click a word or morpheme to link it, or type {brace} for a search or link.', {
+                brace: <code>{'{'}</code>,
+              })}
+            </span>
+          )}
         </div>
       </div>
     );
