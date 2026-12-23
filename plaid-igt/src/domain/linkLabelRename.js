@@ -56,7 +56,11 @@ export async function renameLinkLabel(client, linksLayer, from, to) {
   if (name === from) return { renamed: 0 };
   const res = await client.query({
     find: ['?r', '?d'],
-    where: [['relation', '?r', { layer: linksLayer.id, value: from, doc: '?d' }]],
+    where: [
+      ['relation', '?r', { layer: linksLayer.id, value: from }],
+      ['document', '?d', {}],
+      ['=', '?r.doc', '?d'],
+    ],
     limit: MAX_LINKS,
   });
   if (res?.truncated) return { refused: RENAME_REFUSALS.tooMany };
