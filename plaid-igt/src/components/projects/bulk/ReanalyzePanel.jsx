@@ -254,6 +254,8 @@ export const ReanalyzePanel = ({ project, projectId, client, layerInfo }) => {
               selected={r.selected}
               toggle={r.toggle}
               toggleMany={r.toggleMany}
+              // One that has the analysis already is never sent.
+              selectable={(row) => row.signature !== targetSig}
               dim={(row) => row.signature === targetSig}
               renderRow={(row) =>
                 row.signature === targetSig ? (

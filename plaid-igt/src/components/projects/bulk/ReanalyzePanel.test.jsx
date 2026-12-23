@@ -85,6 +85,18 @@ describe('ReanalyzePanel', () => {
     await view.unmount();
   });
 
+  it('lets no occurrence that has the chosen analysis be ticked', async () => {
+    const view = await open([['cat', {}], ['cat', {}], ['dog', {}], null]);
+    const ticks = all(view.container, 'input[type="checkbox"]');
+    // The document's own tick, then the four occurrences.
+    expect(ticks.map((c) => c.disabled)).toEqual([false, true, true, false, false]);
+    await act(async () => ticks[0].click());
+    await act(async () => ticks[0].click());
+    expect(view.container.textContent).toContain('2 of 4 matches selected');
+    expect(view.container.textContent).toContain('Apply 2 changes');
+    await view.unmount();
+  });
+
   it('says so when every analysis is unconfirmed machine work', async () => {
     const machine = await open([['feline', MACHINE], null]);
     expect(machine.container.textContent).toContain(
