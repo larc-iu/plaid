@@ -530,7 +530,8 @@ const DocumentEditor = ({ app, documentClient }) => {
     kind: 'document',
     id: documentId,
     name: doc?.raw?.name,
-    canWrite: canEditProject(project, user) && !pastEntry,
+    canWrite: canEditProject(project, user),
+    viewingPast: !!pastEntry,
     // The document's copy of the project, which it reads again while open, so
     // a change of whose work is reviewed reaches the dock.
     contributor: !!project && !!user && isReviewed(project, user.id, { isAdmin: !!user.isAdmin }),

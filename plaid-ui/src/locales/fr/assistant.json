@@ -24,6 +24,7 @@
   "Applied {summary}.": "Appliqué : {summary}.",
   "Applied.": "Appliqué.",
   "Applying changes…": "Application des modifications…",
+  "Applying needs the current version of the document.": "Appliquer demande la version actuelle du document.",
   "Applying needs write access.": "Appliquer demande un accès en écriture.",
   "Applying…": "Application…",
   "Approve": "Approuver",

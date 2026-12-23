@@ -535,3 +535,31 @@ describe('a conversation opened while the last one is still being taken', () => 
     await m.unmount();
   });
 });
+
+describe('a plan beside a past version of the document', () => {
+  const plan = { id: 'plan-1', summary: '1 change', labels: ['Set a gloss'] };
+  const conv = {
+    ...CONV,
+    display: [...CONV.display, { kind: 'assistant', text: 'A plan.', plan, status: null }],
+  };
+  it('is not approved there, and says it needs the current version', async () => {
+    const m = await mountChat(fakeClient({ conv }), { subject: { viewingPast: true } });
+    await flush(m, 10);
+    expect(button(m, 'Approve as verified')).toBeUndefined();
+    expect(m.container.textContent).toContain(
+      'Applying needs the current version of the document.',
+    );
+    expect(m.container.textContent).not.toContain('write access');
+    await m.unmount();
+  });
+
+  it('names the access to a reader without it, whatever version is open', async () => {
+    const m = await mountChat(fakeClient({ conv }), {
+      canWrite: false,
+      subject: { viewingPast: true },
+    });
+    await flush(m, 10);
+    expect(m.container.textContent).toContain('Applying needs write access.');
+    await m.unmount();
+  });
+});

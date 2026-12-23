@@ -1350,6 +1350,7 @@ export const AssistantChat = ({
                   {...turnContext(display, i)}
                   homeName={projectName}
                   canWrite={canWrite && !readOnly}
+                  viewingPast={!!subject?.viewingPast}
                   readOnly={readOnly}
                   contributor={contributor}
                   busy={cardsWait || applyingHere(d)}
