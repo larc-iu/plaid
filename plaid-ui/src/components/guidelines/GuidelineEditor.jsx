@@ -60,6 +60,13 @@ const ToolButton = ({ icon: Icon, label, active, disabled, onClick }) => (
   </Button>
 );
 
+// An address typed without its beginning is one on the web, or an email's, and
+// not a page of Plaid's own server. "/" and "#" are how those are written.
+const fullAddress = (typed) => {
+  if (!typed || /^([a-z][a-z\d+.-]*:\/\/|mailto:|tel:|[/#])/i.test(typed)) return typed;
+  return `${/^[^\s/@]+@[^\s/@]+$/.test(typed) ? 'mailto:' : 'https://'}${typed}`;
+};
+
 /** The link control: a popover holding the URL, since a browser prompt blocks the page. */
 const LinkButton = ({ editor }) => {
   const [open, setOpen] = useState(false);
@@ -67,7 +74,7 @@ const LinkButton = ({ editor }) => {
   const linked = editor?.isActive('link');
 
   const apply = () => {
-    const url = href.trim();
+    const url = fullAddress(href.trim());
     if (!url) return;
     editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
     setOpen(false);

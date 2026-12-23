@@ -80,3 +80,29 @@ it('offers no table inside a table', async () => {
   expect(editor.isActive('table')).toBe(false);
   expect(button().disabled).toBe(false);
 });
+
+it.each([
+  ['www.eva.mpg.de/lingua', 'https://www.eva.mpg.de/lingua'],
+  ['x.org:8080/a', 'https://x.org:8080/a'],
+  ['a@x.org', 'mailto:a@x.org'],
+  ['http://x.org', 'http://x.org'],
+  ['#/projects', '#/projects'],
+])('links %s to %s', async (typed, href) => {
+  const onChange = vi.fn();
+  const v = await renderComponent(<GuidelineEditor value="rules" onChange={onChange} />);
+  await settled(v);
+  await v.step(() =>
+    v.container.querySelector('.guideline-editor__doc').editor.commands.selectAll(),
+  );
+  await v.step(() => v.container.querySelector('button[aria-label="Link"]').click());
+  const box = document.querySelector('input[aria-label="Address"]');
+  await v.step(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, typed);
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await v.step(() =>
+    [...document.querySelectorAll('button')].find((b) => b.textContent === 'Apply').click(),
+  );
+  expect(onChange.mock.lastCall[0].trim()).toBe(`[rules](${href})`);
+  await v.unmount();
+});
