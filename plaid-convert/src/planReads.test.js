@@ -676,9 +676,11 @@ describe('a recording', () => {
     }
   });
 
-  it('whose type the reader cannot tell is a PlanGap, never a guess', async () => {
-    await expect(readingPlan(withRecording(new Uint8Array(64), 'talk.xyz'))).rejects.toThrow(
-      /media type of talk.xyz is not modelled/,
-    );
+  it('whose type the reader cannot tell is left out with a warning, never a guess', async () => {
+    const { reads, warnings } = await readingPlan(withRecording(new Uint8Array(64), 'talk.wma'));
+    expect(reads.media.has('d1')).toBe(false);
+    expect(warnings.map((w) => formatMessage(w))).toEqual([
+      expect.stringContaining('"One": media upload failed. The type of talk.wma is not known.'),
+    ]);
   });
 });

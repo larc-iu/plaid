@@ -146,10 +146,15 @@ export const ElanFiles = ({
     (m) => maxBytes != null && m.bytes && m.bytes[mixQuality] > maxBytes,
   );
 
-  const needOf = (file) => conversionNeed(file.size, maxBytes);
-  const toConvert = (mediaFiles || []).filter(
-    (f) => matched.has(f) && !notUsed.has(f) && needOf(f),
+  // A recording that goes up as itself, for a file that mixes none: one only
+  // mixed never goes up, the mix does.
+  const alone = new Set(
+    (files || [])
+      .filter((eaf) => !mixesTracks(chosenOf(eaf)))
+      .map((eaf) => media.byFile.get(eaf.fileName)),
   );
+  const needOf = (file) => conversionNeed(file.size, maxBytes);
+  const toConvert = (mediaFiles || []).filter((f) => alone.has(f) && needOf(f));
   const required = toConvert.filter((f) => needOf(f) === 'required');
   const anyVideo = toConvert.some((f) => f.type?.startsWith('video/'));
   // A total only means anything once every duration is known.

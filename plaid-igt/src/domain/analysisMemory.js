@@ -110,7 +110,10 @@ export const takesAnalysis = (token, analysis, ignoredCfg = null) =>
 // (rule above). Words with no links/spans at all (segmentation-only) fall
 // back to the morpheme tokens' own metadata state, so a hand-segmented word
 // still counts while an unverified copied segmentation doesn't.
-export function extractAnalysis(token) {
+//
+// `machine: true` takes pure-machine content too, for a screen that shows what
+// a word carries rather than what may be copied from it.
+export function extractAnalysis(token, { machine = false } = {}) {
   const ms = token.morphemes || [];
   if (!ms.length) return null;
 
@@ -171,7 +174,7 @@ export function extractAnalysis(token) {
   if (!contentful) return null;
 
   const voters = votes.length ? votes : segVotes;
-  if (!voters.some((s) => s !== PROV_STATES.MACHINE)) return null;
+  if (!machine && !voters.some((s) => s !== PROV_STATES.MACHINE)) return null;
 
   return { word, morphemes };
 }

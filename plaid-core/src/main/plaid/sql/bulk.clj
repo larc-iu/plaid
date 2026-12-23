@@ -118,7 +118,7 @@
   "Delete the rows `eids` (distinct) of `table` in one operation of type
   `op-type`. The rows are read before the transaction to name the
   operation's project (`(project-of db row)` of the first row) and document,
-  and `(description eids rows)` describes it. Inside the transaction they
+  and `(description rows)` describes it, by the rows there are. Inside the transaction they
   are read again: an id with no row is dropped, and never reaches
   `delete!`, which would otherwise audit a phantom :delete. The rest must
   lie in one document (`psc/one-document!`, refused with `message`), and
@@ -131,7 +131,7 @@
      [tx db {:type op-type
              :project (when first-row (project-of db first-row))
              :document (:document_id first-row)
-             :description (description eids rows)
+             :description (description rows)
              :user user-id}]
      (let [rows-tx (psc/fetch-ids tx table eids)
            existing-ids (->> rows-tx (keep :id) vec)]

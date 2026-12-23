@@ -24,6 +24,8 @@
 //   a gloss field           → <gloss lang=…>                    (sense)
 //   a definition field      → <definition><form lang=…>         (sense)
 //   a part-of-speech field  → <grammatical-info value=…>        (sense)
+//                             A derivational "v>n" is written as its two
+//                             categories.
 //                             Each by the role its field holds, in the
 //                             language the field records (else the preset's
 //                             analysis tag), never by its name.
@@ -426,8 +428,22 @@ function senseXml(indent, item, ctx, index, tag = 'sense', children = []) {
   const id = senseIdOf(item, ctx.entryId, index);
   const inner = [];
   if (pos != null) {
-    inner.push(`${indent}  <grammatical-info value="${xmlEscape(pos)}"/>`);
-    ctx.posValues.add(pos);
+    // A derivational affix ("v>n", FLEx's own label for one) names two
+    // categories, which FLEx writes apart. As one value FLEx would make a
+    // category "v>n".
+    const [, from, to] = /^([^>]+)>([^>]+)$/.exec(pos) ?? [null, null, pos];
+    ctx.posValues.add(to);
+    if (from === null) {
+      inner.push(`${indent}  <grammatical-info value="${xmlEscape(to)}"/>`);
+    } else {
+      ctx.posValues.add(from);
+      inner.push(
+        `${indent}  <grammatical-info value="${xmlEscape(to)}">`,
+        `${indent}    <trait name="type" value="derivAffix"/>`,
+        `${indent}    <trait name="from-part-of-speech" value="${xmlEscape(from)}"/>`,
+        `${indent}  </grammatical-info>`,
+      );
+    }
   }
   const seenGlossLangs = new Set();
   for (const [given, text] of glosses) {

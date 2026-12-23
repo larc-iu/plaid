@@ -9,12 +9,14 @@
 // second — the alternative, learning the id from the server's `accepted` event,
 // loses exactly the window a reload is most likely to fall in.
 //
-// Per user, per browser, because that is who reloaded the tab. It is a
+// Per user, per browser, because that is who reloaded the tab: a record names
+// whose it is, and is nobody else's who signs in here after them. It is a
 // pointer, not data: losing it costs the progress display, never the work.
 
 import { appPrefix } from '../lib/uiConfig.js';
 
 const key = (documentId) => `${appPrefix()}_run_${documentId}`;
+const signedIn = () => localStorage.getItem('userId');
 
 // A page that is going away must NOT delete the pointer to a run that is still
 // going: the next page finding it is the entire point.
@@ -51,6 +53,112 @@ export function __resetUnloadingForTests() {
   unloading = false;
 }
 
+// ---- Who says how a run ended ---------------------------------------------
+//
+// A run's result is said once, on whatever page of the app its tab shows as it
+// ends (Luke, 2026-12-23). The document's own page says it while it is open
+// (useServiceRun, useResumedRun), and the app's shell anywhere else
+// (useAwayRuns). The record is what says it is still to be said: whoever says
+// it takes the record first (`claimRun`). A run that ended while no page was
+// there to see it keeps its record, and is said when the document is next
+// opened.
+
+// The requests this load of the page has made or rejoined, by id: the promise
+// of the answer, null once contact was lost.
+const requests = new Map();
+
+/** A request made here or being rejoined (lib/attachRun.js). */
+export function seeRun(requestId) {
+  if (runAnswer(requestId)) return requests.get(requestId);
+  const entry = {};
+  entry.answer = new Promise((resolve, reject) => {
+    entry.resolve = resolve;
+    entry.reject = (error) => {
+      if (error?.pending) entry.answer = null;
+      reject(error);
+    };
+  });
+  entry.answer.catch(() => {}); // whoever wants it asks for it
+  requests.set(requestId, entry);
+  return entry;
+}
+/** The promise of the answer of a request this page waits on, or null. */
+export const runAnswer = (requestId) => requests.get(requestId)?.answer ?? null;
+export const forgetRun = (requestId) => requests.delete(requestId);
+
+// The documents open in this tab, and who wants to know that a run may be the
+// shell's to follow: a document was left, or a run went on to another request.
+const openDocuments = new Map(); // document id -> pages open on it
+const listeners = new Set();
+const tellListeners = () => {
+  for (const listener of [...listeners]) listener();
+};
+export function onRunsChanged(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/**
+ * A document's page opened. Returns its closing, which counts a tick later:
+ * StrictMode closes and opens a page at once, and the write lock's own leave
+ * (useWriteLock), which settles the record, waits the same tick.
+ */
+export function documentOpened(documentId) {
+  openDocuments.set(documentId, (openDocuments.get(documentId) ?? 0) + 1);
+  return () =>
+    setTimeout(() => {
+      const left = openDocuments.get(documentId) - 1;
+      if (left) openDocuments.set(documentId, left);
+      else {
+        openDocuments.delete(documentId);
+        tellListeners();
+      }
+    }, 0);
+}
+export const isDocumentOpen = (documentId) => openDocuments.has(documentId);
+
+// The documents whose runs this TAB follows, which a reload keeps: the record
+// is every tab's, and the result is said in the tab the person ran it in.
+const followed = (documentId) => `${appPrefix()}_follows_${documentId}`;
+export function followInTab(documentId) {
+  try {
+    sessionStorage.setItem(followed(documentId), '1');
+  } catch {
+    /* a blocked store only costs the message after a reload */
+  }
+}
+const leaveToOthers = (documentId) => {
+  try {
+    sessionStorage.removeItem(followed(documentId));
+  } catch {
+    /* nothing to undo */
+  }
+};
+export function documentsFollowed() {
+  try {
+    const prefix = followed('');
+    return Object.keys(sessionStorage)
+      .filter((name) => name.startsWith(prefix))
+      .map((name) => name.slice(prefix.length));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Take the saying of how the run ended. False when another page has said it,
+ * or this page is going away. A run that has gone on to another request keeps
+ * its record, which names that one.
+ */
+export function claimRun(documentId, requestId) {
+  if (unloading) return false;
+  const record = readRunRecord(documentId);
+  if (!record) return false;
+  if (record.requestId === requestId) clearRunRecord(documentId);
+  else forgetRun(requestId);
+  return true;
+}
+
 // `stepsAfter` names the steps after this one of a run the browser was
 // ordering (Auto-analyze): rejoining reaches the step that was in flight and
 // NOT the steps after it, which the resume names as not run.
@@ -59,6 +167,8 @@ export function __resetUnloadingForTests() {
 // a built-in step or between steps, whose `stepsAfter` did not run.
 // `task` is the run's task (TASKS), by which a rejoined run finds the app's
 // words for its result's counts (useResumedRun).
+// `part` names what this request of a run of several is about (a channel's
+// speaker), for its message to begin with.
 // `startedAt` is when the run began, now unless given: a later step of a run
 // the browser is ordering gives the run's.
 export function writeRunRecord(
@@ -70,6 +180,7 @@ export function writeRunRecord(
     task = null,
     step = null,
     stepsAfter = [],
+    part = null,
     startedAt = Date.now(),
   },
 ) {
@@ -84,12 +195,16 @@ export function writeRunRecord(
         task,
         step,
         stepsAfter,
+        part,
         startedAt,
+        user: signedIn(),
       }),
     );
   } catch {
     /* a blocked store only costs the resume */
   }
+  followInTab(documentId);
+  tellListeners();
 }
 
 // The page that orders a run's steps (Auto-analyze) holds a Web Lock for as
@@ -123,7 +238,7 @@ export function readRunRecord(documentId) {
     const raw = localStorage.getItem(key(documentId));
     if (!raw) return null;
     const rec = JSON.parse(raw);
-    if (!rec?.projectId) return null;
+    if (!rec?.projectId || (rec.user ?? null) !== signedIn()) return null;
     return rec;
   } catch {
     return null;
@@ -132,6 +247,8 @@ export function readRunRecord(documentId) {
 
 export function clearRunRecord(documentId) {
   if (!documentId || unloading) return;
+  forgetRun(readRunRecord(documentId)?.requestId);
+  leaveToOthers(documentId);
   try {
     localStorage.removeItem(key(documentId));
   } catch {

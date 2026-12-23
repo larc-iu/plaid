@@ -124,6 +124,42 @@ describe('ElanFiles with several recordings on one file', () => {
     expect(view.container.textContent).toContain('Smaller (16 kHz)· 640 KB');
   });
 
+  it('offers no conversion of a recording that is only mixed, and one of a recording another file uses alone', async () => {
+    const big = 60 * 1024 * 1024;
+    const [a, b] = [
+      { ...ana, size: big },
+      { ...ben, size: big },
+    ];
+    const tracks = props.media.tracks.get('talk.eaf').map((tr) => ({
+      ...tr,
+      file: tr.file === ana ? a : tr.file === ben ? b : null,
+    }));
+    const mixed = {
+      ...props,
+      mediaFiles: [a, b],
+      media: { byFile: new Map([['talk.eaf', a]]), tracks: new Map([['talk.eaf', tracks]]) },
+      onConvert: () => {},
+    };
+    view = await renderComponent(
+      <MemoryRouter>
+        <ElanFiles {...mixed} />
+      </MemoryRouter>,
+    );
+    expect(view.container.textContent).not.toContain('to MP3');
+    await view.unmount();
+    const solo = { fileName: 'ana.eaf', tiers: [1], media: [{ url: 'ana.wav' }] };
+    view = await renderComponent(
+      <MemoryRouter>
+        <ElanFiles
+          {...mixed}
+          files={[twoFile, solo]}
+          media={{ ...mixed.media, byFile: new Map([...mixed.media.byFile, ['ana.eaf', a]]) }}
+        />
+      </MemoryRouter>,
+    );
+    expect(view.container.textContent).toContain('Convert to MP3');
+  });
+
   it('with a video chosen, names the one used and the rest as not used', async () => {
     const cam = { name: 'cam.mp4', size: 1000, type: 'video/mp4' };
     view = await renderComponent(

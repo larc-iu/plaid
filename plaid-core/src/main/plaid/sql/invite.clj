@@ -473,6 +473,39 @@
         (:project_id row)     (assoc :project-role (:project_role row)
                                      :project-name (:name project))))))
 
+(defn- spend-use!
+  "Count one use of the invite `row`, as read in this transaction."
+  [tx row]
+  (let [post (update row :uses inc)]
+    (psc/execute! tx {:update :invites
+                      :set {:uses (:uses post)}
+                      :where [:= :id (:id row)]})
+    (audit-invite-row! tx (:id row) :update row post)))
+
+(defn- preflight
+  "The invite `code` names, as `{:ok row}`, once it is redeemable and
+  `extra-check` (given the row) throws nothing, else the refusal as
+  `{:failure result}`. It runs OUTSIDE the operation, so a bogus or spent
+  code is turned away without opening a write transaction: that is the path
+  an attacker hammers, and it should stay cheap. The catch is what makes it
+  safe there: an ExceptionInfo thrown outside `submit-operation!` is NOT
+  projected to a structured result by the macro, and would reach the client
+  as a 500 instead of the 404 or 410 that says what went wrong. The write
+  re-runs the check inside its transaction, so this is purely an early out
+  and never the last word."
+  [db code extra-check]
+  (try
+    (let [row (find-by-code db code)]
+      (assert-redeemable! db row)
+      (extra-check row)
+      {:ok row})
+    (catch clojure.lang.ExceptionInfo e
+      {:failure (cond-> {:success false
+                         :code (or (:code (ex-data e)) 500)
+                         :error (ex-message e)}
+                  (:plaid/body (ex-data e))
+                  (assoc :error-body (:plaid/body (ex-data e))))})))
+
 (defn- redeem-checked!
   "The redemption transaction itself. `row` is the invite that already passed
   the cheap pre-flight in `redeem!`; everything here re-derives from a fresh
@@ -506,18 +539,14 @@
                        ;; part of the status, so a link that outlived it dies.
                        ;; So is a reset's target, which could have been
                        ;; deactivated since the link was made.
-                       (let [row (psc/fetch-by-id tx :invites (:id invite-row))
-                             post (update row :uses inc)]
+                       (let [row (psc/fetch-by-id tx :invites (:id invite-row))]
                          (assert-redeemable! tx row)
                          (when (and reset? (nil? (user/get-internal tx (:target_user_id row))))
                            (throw (ex-info "That account no longer exists."
                                            {:code 410})))
                          ;; Before the password: setting one revokes the
                          ;; account's unused reset links, and this one is used.
-                         (psc/execute! tx {:update :invites
-                                           :set {:uses (:uses post)}
-                                           :where [:= :id (:id row)]})
-                         (audit-invite-row! tx (:id row) :update row post)
+                         (spend-use! tx row)
                          (let [user-id
                                (if reset?
                                  (user/set-password-in-tx! tx (:target_user_id row) password)
@@ -548,29 +577,9 @@
   rather than being handed straight back to a login form with credentials
   they typed fifteen seconds ago."
   [db code {:keys [email password display-name]}]
-  ;; Pre-flight OUTSIDE the operation, so a bogus or spent code is turned away
-  ;; without opening a write transaction — that is the path an attacker
-  ;; hammers, and it should stay cheap. The catch is what makes doing it here
-  ;; safe: an ExceptionInfo thrown outside `submit-operation!` is NOT projected
-  ;; to a structured result by the macro, so without this it would escape
-  ;; `redeem!` entirely and reach the client as a 500 instead of the 404/410
-  ;; that actually tells the redeemer what went wrong. `redeem-checked!`
-  ;; re-runs the same assertion inside the tx, where it IS projected, so this
-  ;; one is purely an early out and never the last word.
-  (let [pre (try
-              (let [row (find-by-code db code)]
-                (assert-redeemable! db row)
-                {:ok row})
-              (catch clojure.lang.ExceptionInfo e
-                {:failure (cond-> {:success false
-                                   :code (or (:code (ex-data e)) 500)
-                                   :error (ex-message e)}
-                            (:plaid/body (ex-data e))
-                            (assoc :error-body (:plaid/body (ex-data e))))}))]
+  (let [pre (preflight db code (constantly nil))]
     (or (:failure pre)
         (redeem-checked! db (:ok pre) email password display-name))))
-
-(def ^:private role-rank {"reader" 1 "writer" 2 "maintainer" 3})
 
 (defn- held-role
   "The role `user-id` holds on `project-id` as a role name, or nil."
@@ -601,14 +610,10 @@
                              held (held-role tx project-id user-id)]
                          ;; A link never lowers a role, and one that would give
                          ;; nothing new is not spent.
-                         (if (and held (>= (long (role-rank held)) (long (role-rank role))))
+                         (if (and held (>= (long (prj/role-rank held)) (long (prj/role-rank role))))
                            {:project-id project-id :project-role held :joined false}
                            (do (prj/add-role! tx project-id user-id role)
-                               (let [post (update row :uses inc)]
-                                 (psc/execute! tx {:update :invites
-                                                   :set {:uses (:uses post)}
-                                                   :where [:= :id (:id row)]})
-                                 (audit-invite-row! tx (:id row) :update row post))
+                               (spend-use! tx row)
                                {:project-id project-id :project-role role :joined true}))))))
 
 (defn accept!
@@ -622,17 +627,9 @@
   `:joined` is false when the account already held that role or a stronger
   one, which is left as it is, and then the link is not spent."
   [db code user-id]
-  (let [pre (try
-              (let [row (find-by-code db code)]
-                (assert-redeemable! db row)
-                (when (or (:target_user_id row) (->bool (:grant_admin row)) (nil? (:project_id row)))
-                  (throw (ex-info "This link is for a new account." {:code 400})))
-                {:ok row})
-              (catch clojure.lang.ExceptionInfo e
-                {:failure (cond-> {:success false
-                                   :code (or (:code (ex-data e)) 500)
-                                   :error (ex-message e)}
-                            (:plaid/body (ex-data e))
-                            (assoc :error-body (:plaid/body (ex-data e))))}))]
+  (let [pre (preflight db code
+                       (fn [row]
+                         (when (or (:target_user_id row) (->bool (:grant_admin row)) (nil? (:project_id row)))
+                           (throw (ex-info "This link is for a new account." {:code 400})))))]
     (or (:failure pre)
         (accept-checked! db (:ok pre) user-id))))

@@ -70,7 +70,8 @@
                               (prm/op-error result {:extras? true}))))}}]
 
    (bulk/bulk-routes
-    {:create-summary (str "Create multiple spans in a single operation. Provide an array of objects whose keys "
+    {:noun "Span"
+     :create-summary (str "Create multiple spans in a single operation. Provide an array of objects whose keys "
                           "are:\n"
                           "<body>span-layer-id</body>, the span's layer\n"
                           "<body>tokens</body>, the IDs of the span's constituent tokens\n"

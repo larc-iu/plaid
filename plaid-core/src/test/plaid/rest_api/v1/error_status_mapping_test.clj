@@ -22,6 +22,7 @@
                                             with-clean-db]]
             [plaid.rest-api.v1.middleware :as mw]
             [plaid.sql.datasource :as psd]
+            [plaid.test-helpers :as th]
             [ring.mock.request :as mock])
   (:import (java.sql SQLException)))
 
@@ -134,3 +135,16 @@
       (finally
         (with-open [st (.createStatement holder)]
           (.execute st "ROLLBACK"))))))
+
+(deftest a-busy-write-answers-its-code-on-every-route
+  ;; the clients wait and send again on `code`, which these two routes left out
+  (let [busy (constantly {:success false :code 503 :error (:error psd/busy-body) :error-body psd/busy-body})]
+    (with-redefs [plaid.sql.vocab-item/delete busy
+                  plaid.sql.invite/create! busy]
+      (let [vocab (-> (th/create-vocab-layer fix/admin-request (th/create-test-project fix/admin-request "Busy") "Lex") :body :id)
+            item (-> (th/create-vocab-item fix/admin-request vocab "kai") :body :id)]
+        (doseq [req [{:method :delete :path (str "/api/v1/vocab-items/" item)}
+                     {:method :post :path "/api/v1/invites" :body {}}]
+                :let [res (fix/api-call fix/admin-request req)]]
+          (is (= 503 (:status res)))
+          (is (= "database-busy" (-> res :body :code)) (pr-str req)))))))

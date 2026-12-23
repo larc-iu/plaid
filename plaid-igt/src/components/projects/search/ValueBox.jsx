@@ -35,7 +35,10 @@ export const ValueBox = ({
   const accepting = useRef(false);
   const regex = row.matchType === 'regex';
   const completionFor = (text) =>
-    regex || !row.domain ? null : { typed: text, values: placeFields(row.domain), resting: true };
+    regex || !row.domain
+      ? null
+      : // The box is one line, which holds no line break.
+        { typed: text, values: placeFields(row.domain), resting: true, oneLine: true };
   const completion = useMemo(
     () => (listing ? completionFor(row.text) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -48,6 +51,9 @@ export const ValueBox = ({
     typeOver(box.current, 0, row.text.length, option.text);
     accepting.current = false;
     if (option.entry) onPick(option.entry);
+    // The same text again is no change to the box, but it is to a row that was
+    // for one entry.
+    else onChange(option.text);
     close();
   };
   const { list, opening, onKeyDown, boxProps } = useCompletionList({

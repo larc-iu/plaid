@@ -326,6 +326,18 @@ describe('a project import that stops', () => {
     await view.unmount();
   });
 
+  it('leaves the error of one file behind when another is read', async () => {
+    const run = async () => {
+      throw new Error('refused');
+    };
+    const { view, read } = await mount(serverClient(), run);
+    await view.step(async () => buttons('Go')[0].click());
+    expect(read().runError).toBeTruthy();
+    await view.step(async () => read().setStage('parsing'));
+    expect([read().stage, read().runError, read().stopped]).toEqual(['parsing', null, false]);
+    await view.unmount();
+  });
+
   it('makes a new project when it runs again, and clears the record once the whole run is in', async () => {
     const client = serverClient();
     let stop = true;

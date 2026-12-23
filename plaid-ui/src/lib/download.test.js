@@ -20,8 +20,11 @@ describe('sanitizeFilename', () => {
   });
   it('caps length by code points, never stranding a surrogate half', () => {
     expect(sanitizeFilename('x'.repeat(300)).length).toBe(120);
+  });
+  it('caps length by bytes too, so a name of 90 Devanagari letters unpacks on Linux', () => {
+    expect(sanitizeFilename('क'.repeat(90))).toBe('क'.repeat(66));
     const astral = sanitizeFilename('𝕒'.repeat(130));
-    expect([...astral].length).toBe(120);
+    expect([...astral].length).toBe(50);
     expect(astral.isWellFormed()).toBe(true);
   });
 });

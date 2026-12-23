@@ -13,18 +13,15 @@
 // with a message. It is imported by a relative path, so the node test suite
 // can load it.
 
-import {
-  decomposePattern,
-  namesMark,
-  translatePattern,
-} from '../../../plaid-ui/src/domain/javaRegex.js';
+import { regexTester, translatePattern } from '../../../plaid-ui/src/domain/javaRegex.js';
 import { GrewUnsupportedError } from './errors.js';
 import { normalizeFlags } from './regex.js';
 
 const translations = new Map();
-const compiled = new Map();
+const testers = new Map();
 
 const keyOf = (v) => `${normalizeFlags(v.flags)}/${v.pattern}`;
+const optionsOf = (v) => ({ caseInsensitive: normalizeFlags(v.flags) === 'i' });
 
 // { server, source, error } for a regex AST value. A user regex is a search
 // anywhere in the value (Grew matches whole, a deliberate divergence).
@@ -32,9 +29,7 @@ const translate = (v) => {
   const key = keyOf(v);
   let t = translations.get(key);
   if (!t) {
-    t = translatePattern(String(v.pattern), {
-      caseInsensitive: normalizeFlags(v.flags) === 'i',
-    });
+    t = translatePattern(String(v.pattern), optionsOf(v));
     translations.set(key, t);
   }
   return t;
@@ -53,67 +48,15 @@ const readable = (v) => {
  * goes with no flags. */
 export const serverRegex = (v) => readable(v).server;
 
-/** The same pattern as a RegExp for the local matcher. */
-const localRegExp = (v) => {
-  const key = keyOf(v);
-  let re = compiled.get(key);
-  if (!re) {
-    re = new RegExp(readable(v).source, 'u');
-    compiled.set(key, re);
-  }
-  return re;
-};
-
-const composedRegExps = new Map();
-
-// The pattern in NFC as a RegExp, or null when it already is NFC or cannot
-// be read once composed (the pattern as typed then says it all).
-const composedRegExp = (v) => {
-  const key = keyOf(v);
-  if (!composedRegExps.has(key)) {
-    const pattern = String(v.pattern);
-    const composed = pattern.normalize('NFC');
-    const t =
-      composed === pattern
-        ? null
-        : translatePattern(composed, { caseInsensitive: normalizeFlags(v.flags) === 'i' });
-    composedRegExps.set(key, t && !t.error ? new RegExp(t.source, 'u') : null);
-  }
-  return composedRegExps.get(key);
-};
-
-const decomposedRegExps = new Map();
-
-// The pattern decomposed (decomposePattern: in NFD outside its classes) as a
-// RegExp when the pattern sent to the server names a combining mark
-// (namesMark: typed, by escape or by \p{M}), else null (and null when it
-// cannot be read once decomposed).
-const decomposedRegExp = (v) => {
-  const key = keyOf(v);
-  if (!decomposedRegExps.has(key)) {
-    const pattern = String(v.pattern);
-    const t = namesMark(readable(v).server)
-      ? translatePattern(decomposePattern(pattern), {
-          caseInsensitive: normalizeFlags(v.flags) === 'i',
-        })
-      : null;
-    decomposedRegExps.set(key, t && !t.error ? new RegExp(t.source, 'u') : null);
-  }
-  return decomposedRegExps.get(key);
-};
-
 /** Whether the local matcher finds the pattern in `actual`, as the server's
- * REGEXP decides: in the value as stored, or in its NFC form with the pattern
- * in NFC, or, for a pattern naming a combining mark, in its NFD form with
- * the pattern decomposed. So a pattern typed composed finds a form stored
- * decomposed, and a mark searched for on its own finds it stored as a mark
- * and inside a composed letter. */
+ * REGEXP decides (plaid-ui's regexTester). */
 export const localMatches = (v, actual) => {
-  const s = String(actual);
-  if (localRegExp(v).test(s)) return true;
-  const n = s.normalize('NFC');
-  const composed = composedRegExp(v);
-  if (composed ? composed.test(n) : n !== s && localRegExp(v).test(n)) return true;
-  const decomposed = decomposedRegExp(v);
-  return Boolean(decomposed && decomposed.test(s.normalize('NFD')));
+  const key = keyOf(v);
+  let test = testers.get(key);
+  if (!test) {
+    readable(v);
+    test = regexTester(String(v.pattern), optionsOf(v));
+    testers.set(key, test);
+  }
+  return test(String(actual));
 };

@@ -5,9 +5,7 @@ import { ConlluDocument } from '../../domain/ConlluDocument.js';
 import { useEditorServices } from './hooks/useEditorServices.js';
 import { UD_ASSISTANT } from '../assistant/adapter.js';
 import { TOKEN_ROLE_WORDS } from '../../domain/restoreSummary.js';
-import { TASKS } from '@larc-iu/plaid-client';
-import { parseNotice } from '../../domain/parseNotice.js';
-import { tokenizeNotice } from '../../domain/tokenizeNotice.js';
+import { RUN_NOTICES } from '../../domain/runNotices.js';
 import { msg } from '@ui/lib/i18n.js';
 
 // Parent route of the document tabs (/edit, /annotate, /comments, /export,
@@ -22,7 +20,7 @@ const UD_SHELL = {
     ConlluDocument.load(client, { projectId, documentId, project, user }),
   useServices: useEditorServices,
   // A Parse or Tokenize rejoined after a reload words its counts as its spot does.
-  runNotices: { [TASKS.PARSE]: parseNotice, [TASKS.TOKENIZE]: tokenizeNotice },
+  runNotices: RUN_NOTICES,
   assistantApp: UD_ASSISTANT.app,
   documentPath: (projectId, documentId) => `/projects/${projectId}/documents/${documentId}`,
   // The order is every app's: the work tabs, then Comments, Export, Details.

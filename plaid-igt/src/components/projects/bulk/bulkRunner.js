@@ -18,12 +18,13 @@ import { readLayerIds } from '@/domain/documentReads';
 import { readAll, readInOrder } from '@ui/lib/documentReads.js';
 import { shareVocabularies } from '@/domain/vocabLookup';
 import { readIgnoredTokens } from '@/domain/igtConfig';
+import { MODES } from '@/domain/tagsets';
 import { chunk, withMintedIds } from '@/domain/bulk';
 import { planSheetDoc, repeatedIds, valuesNow, wouldWrite } from './sheetPlan.js';
 import { dropPrecedent } from '@/domain/precedentCache';
 import { readVocabulary } from '@/domain/vocabCache';
 import { extractAnalysis, analysisSignature } from '@/domain/analysisMemory';
-import { isChangedElsewhere, statusOf } from '@ui/lib/errors.js';
+import { humanizeError, isChangedElsewhere, statusOf } from '@ui/lib/errors.js';
 import { atVersion } from '@ui/domain/atVersion.js';
 import { t } from '@ui/lib/i18n.js';
 import {
@@ -97,6 +98,20 @@ async function loadDocs(client, project, docEntries, vocabularies, onProgress, l
         projectId: project.id,
       }),
   );
+}
+
+// The project's vocabularies, all of them or an error: a preview planned
+// without one would miss its entries, or write an analysis without its links.
+async function readVocabularies(client, project) {
+  const { vocabularies, failedCount } = await loadProjectVocabularies(client, project);
+  if (failedCount)
+    throw new Error(
+      t(
+        '{n, plural, one {# vocabulary} other {# vocabularies}} could not be read. Preview again.',
+        { n: failedCount },
+      ),
+    );
+  return vocabularies;
 }
 
 // The version each document had when the preview read it: { [docId]: version }.
@@ -178,19 +193,21 @@ export async function planRespell(
   onProgress,
 ) {
   const domain = { kind: 'token', layerId: layerInfo.primaryTokenLayer.id };
-  const [docEntries, { vocabularies }] = await Promise.all([
+  const [docEntries, vocabularies] = await Promise.all([
     findDocs(client, domain, buildMatchSpec(find, matchType)),
-    loadProjectVocabularies(client, project),
+    readVocabularies(client, project),
   ]);
-  // The text, the words and the morphemes: no annotation field.
+  // The text, the words and the morphemes: no annotation field. The entries give
+  // a linked morpheme the type that draws its joiner.
+  shareVocabularies(vocabularies);
   const layers = readLayerIds(project, { spans: [] });
-  const docs = await loadDocs(client, project, docEntries, {}, onProgress, layers);
+  const docs = await loadDocs(client, project, docEntries, vocabularies, onProgress, layers);
   const rows = docs.flatMap((doc) => collectRespellRows(doc, apply));
   const lexiconRows = collectLexiconRows(vocabularies, apply, canRespellIn);
   // One document read again and planned with the same substitution, for a
   // document that changed between Preview and Apply.
   const replan = async (docId) => {
-    const [doc] = await loadDocs(client, project, [[docId]], {}, undefined, layers);
+    const [doc] = await loadDocs(client, project, [[docId]], vocabularies, undefined, layers);
     return {
       version: doc.raw?.version,
       rows: collectRespellRows(doc, apply),
@@ -220,7 +237,9 @@ const landedRespell = (includeMorphemes) => (row, now) =>
     ));
 
 // The selected lexicon rows whose entry still has the form the preview read,
-// read again from each vocabulary. A renamed or deleted entry is left out.
+// read again from each vocabulary (`kept`), and the ones that already have the
+// new form (`landed`), which is this run's own write from an attempt whose
+// answer was lost. Any other renamed or deleted entry is in neither.
 async function unchangedEntries(client, lexiconRows) {
   const byVocab = new Map();
   for (const r of lexiconRows) {
@@ -228,12 +247,16 @@ async function unchangedEntries(client, lexiconRows) {
     byVocab.get(r.vocabId).push(r);
   }
   const kept = [];
+  const landed = [];
   for (const [vocabId, vocabRows] of byVocab) {
     const vocab = await readVocabulary(client, vocabId);
     const formOf = new Map((vocab?.items || []).map((it) => [it.id, it.form]));
-    for (const r of vocabRows) if (formOf.get(r.id) === r.old) kept.push(r);
+    for (const r of vocabRows) {
+      if (formOf.get(r.id) === r.old) kept.push(r);
+      else if (formOf.get(r.id) === r.new) landed.push(r);
+    }
   }
-  return kept;
+  return { kept, landed };
 }
 
 // Apply selected respell rows. Per document: one text update carrying every
@@ -337,10 +360,12 @@ export async function applyRespell(
       try {
         const open = lexiconRows.filter((r) => !r.applied && !r.locked && !r.invalid);
         if (open.length) onProgress?.(t('Respelling lexicon entries…'));
-        const kept = await unchangedEntries(client, open);
+        const { kept, landed } = await unchangedEntries(client, open);
+        landed.forEach((r) => (r.applied = true));
+        out.entriesChanged += landed.length;
         const keptSet = new Set(kept);
         for (const r of open) {
-          if (keptSet.has(r)) continue;
+          if (keptSet.has(r) || r.applied) continue;
           r.applied = true;
           out.entriesSkipped += 1;
         }
@@ -442,8 +467,7 @@ export async function planField(
   );
   const { byDoc, truncated } = await findTargets(client, search);
   if (truncated) throw new TooManyMatchesError();
-  const vocabularies =
-    entryTypes && byDoc.size ? (await loadProjectVocabularies(client, project)).vocabularies : {};
+  const vocabularies = entryTypes && byDoc.size ? await readVocabularies(client, project) : {};
   // The field changed and the fields the pattern reads.
   const spans = new Set(search.reads.layers);
   if (target.kind === 'span') spans.add(target.layerId);
@@ -654,8 +678,20 @@ export async function planSheet(client, project, sheet, targets, onProgress) {
   }
   const layers = readLayerIds(project);
   const read = (docId) => client.documents.get(docId, true, undefined, layers ?? undefined);
+  // Under mixed, a gloss is read by its morpheme's type, which the lexicon can
+  // give.
+  const vocabularies = targets.some((x) => x.scope === 'morpheme' && x.tagset?.mode === MODES.MIXED)
+    ? await readVocabularies(client, project)
+    : {};
+  shareVocabularies(vocabularies);
   const docOf = (raw) =>
-    new IgtDocument({ raw, project, vocabularies: {}, client, projectId: project.id });
+    new IgtDocument({
+      raw,
+      project,
+      vocabularies: rebaseVocabLinks(vocabularies),
+      client,
+      projectId: project.id,
+    });
   const rows = [];
   const docs = [];
   let unchanged = 0;
@@ -800,9 +836,9 @@ export async function applySheet(
 
 export async function planReanalyze(client, project, layerInfo, form, onProgress) {
   const domain = { kind: 'token', layerId: layerInfo.primaryTokenLayer.id };
-  const [docEntries, { vocabularies }] = await Promise.all([
+  const [docEntries, vocabularies] = await Promise.all([
     findDocs(client, domain, form),
-    loadProjectVocabularies(client, project),
+    readVocabularies(client, project),
   ]);
   // These documents will be MUTATED (bulkReplaceAnalyses), so they need the
   // real item tables to resolve the analysis's vocab links, and every field
@@ -820,12 +856,17 @@ export async function planReanalyze(client, project, layerInfo, form, onProgress
   return { rows, docs, itemFormById };
 }
 
-// The signature of the analysis a word carries in `doc` now, null when it
-// carries none (or is gone), as collectOccurrenceRows computes it.
-const signatureNow = (doc, wordId) => {
-  const token = doc.tokenLookup?.get(wordId);
-  const analysis = token ? extractAnalysis(token) : null;
-  return analysis ? analysisSignature(analysis) : null;
+// Whether a word is in `doc` as the preview's row had it: the analysis it
+// carries, machine work included (collectOccurrenceRows' `shownSignature`), and
+// the one it can lend (`signature`), which a machine analysis has once somebody
+// accepted it, unchanged in what it says.
+const asPreviewed = (doc, r) => {
+  const token = doc.tokenLookup?.get(r.id);
+  const now = (options) => {
+    const analysis = extractAnalysis(token, options);
+    return analysis ? analysisSignature(analysis) : null;
+  };
+  return !!token && now({ machine: true }) === r.shownSignature && now() === r.signature;
 };
 
 // Apply one analysis to the selected occurrences, document by document, all
@@ -871,27 +912,40 @@ export async function applyReanalyze(
         atVersion(client, docId, doc.raw?.version, () =>
           doc.bulkReplaceAnalyses(targets.map((r) => ({ wordTokenId: r.id, analysis }))),
         );
+      // A read that failed after an earlier document landed stops the run and
+      // says so. With nothing written, its error is thrown.
+      const stopAt = (e) => {
+        if (!changed) throw e;
+        onError?.(humanizeError(e), e);
+        failedDoc = doc.document?.name || docId;
+      };
       let targets = docRows;
       let n;
       let head;
       try {
         head = await client.documents.get(docId);
       } catch (e) {
-        if (!unreadable(e)) throw e;
-        skipped += docRows.length;
-        continue;
+        if (unreadable(e)) {
+          skipped += docRows.length;
+          continue;
+        }
+        stopAt(e);
+        break;
       }
       if (head?.version !== doc.raw?.version) {
-        await doc.reload();
+        try {
+          await doc.reload();
+        } catch (e) {
+          stopAt(e);
+          break;
+        }
         refused = true;
         n = false;
       } else {
         n = await replace(targets);
       }
       if (n === false && refused) {
-        targets = docRows.filter(
-          (r) => doc.tokenLookup?.has(r.id) && signatureNow(doc, r.id) === r.signature,
-        );
+        targets = docRows.filter((r) => asPreviewed(doc, r));
         skipped += docRows.length - targets.length;
         refused = false;
         n = targets.length ? await replace(targets) : 0;

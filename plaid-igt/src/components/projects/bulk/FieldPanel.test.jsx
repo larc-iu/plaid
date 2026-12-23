@@ -266,6 +266,25 @@ describe('Replace in a field', () => {
     await unmount();
   });
 
+  it('shows no error of a pattern edited while it ran', async () => {
+    const at = setUp({ results: [['doc-1', 'w-1']], truncated: true });
+    let answer;
+    const { query } = at.client;
+    at.client.query = async (q) => {
+      await new Promise((resolve) => (answer = resolve));
+      return query(q);
+    };
+    const { container, unmount } = await mount(at, { q: 'w[]' });
+    await choose(container, 'Clear the value');
+    await click(previewButton(container));
+    await vi.waitFor(() => expect(answer).toBeTruthy());
+    await type(box(container), 'w[POS="DET"]');
+    await act(async () => answer());
+    await vi.waitFor(() => expect(container.textContent).toContain(STALE));
+    expect(container.textContent).not.toContain('Over 100,000 matches');
+    await unmount();
+  });
+
   it('shows a field the project lacks as an error in the pattern', async () => {
     const at = setUp();
     const { container, unmount } = await mount(at, { q: 'm[Case="the"]', in: 'span:msl-0' });

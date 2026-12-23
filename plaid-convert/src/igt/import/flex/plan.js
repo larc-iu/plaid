@@ -15,11 +15,18 @@
 import { confirmedInferred, stampInferred } from '../../../client/provenance.js';
 import { requireMint } from '../mint.js';
 import { sameConfig } from '../../../ui/domain/configCells.js';
-import { IGT_NAMESPACE, orthographyKey } from '../../domain/igtConfig.js';
+import { IGT_NAMESPACE, orthographyKey, readVocabFields } from '../../domain/igtConfig.js';
 import { languagesToRecord } from '../projectLanguages.js';
 import { resolveIgtTargets } from '../projectSetup.js';
 import { planNewProject } from '../projectPlan.js';
-import { FLEX_FORMATS, flexDefaults, flexSetupData, runConfig, selectedBuild } from './choices.js';
+import {
+  FLEX_FORMATS,
+  buildFlexDocuments,
+  flexDefaults,
+  flexSetupData,
+  runConfig,
+  selectedBuild,
+} from './choices.js';
 import {
   deriveImportConfig,
   documentMetadataOf,
@@ -28,7 +35,9 @@ import {
   unapprovedStamp,
 } from './config.js';
 import { planFlexLexicon, seededVocabConfig } from './lexiconPlan.js';
-import { pickEn } from './fwdataParser.js';
+import { readAffixMarkers } from '../../domain/affixMarkers.js';
+import { pickEn, posName } from './fwdataParser.js';
+import { FormatError, message } from '../../../messages.js';
 
 /** The audit label and reference a FLEx import of `format` is filed under. */
 export const flexOperation = (format) => ({
@@ -39,12 +48,13 @@ export const flexOperation = (format) => ({
 
 /**
  * The answers a plan is made from, with the screen's defaults (flexDefaults)
- * for any left out: `{projectName, texts, analysisWss, posWs, lexiconFields,
- * orthographyNames, variants, recordings, lexicon}`. `texts` are guids,
+ * for any left out: `{projectName, baselineWs, texts, analysisWss, posWs,
+ * lexiconFields, orthographyNames, variants, recordings, lexicon}`. `texts` are guids,
  * `recordings` what matchRecordings answers (null: none chosen), and
  * `lexicon` where a backup's lexicon goes: `{name}` for a new one, or
  * `{existing}` with the vocabulary as `vocabLayers.get(id, true)` reads it.
- * A .flextext has no lexicon.
+ * A .flextext has no lexicon. `baselineWs` is the main writing system, which
+ * has no default for texts whose paragraphs are in several (mainWsChoices).
  */
 export function flexAnswers(source, choices = {}) {
   const defaults = flexDefaults(source.ir, source.build);
@@ -61,6 +71,23 @@ export function flexAnswers(source, choices = {}) {
   };
 }
 
+// The source with its documents built in the main writing system the choices
+// name, where it was read in another or in none.
+function inMainWs(source, baselineWs) {
+  if (baselineWs != null && baselineWs !== source.build.baselineWs) {
+    const build = buildFlexDocuments(source.format, source.ir, baselineWs);
+    return { ...source, ir: build.ir, build };
+  }
+  if (source.build.baselineWs !== null) return source;
+  throw new FormatError(
+    message('Paragraphs are in {wss}. Choose the main writing system.', {
+      wss: flexDefaults(source.ir, source.build)
+        .mainWss.map(({ ws }) => ws)
+        .join(', '),
+    }),
+  );
+}
+
 /**
  * The build narrowed to the chosen texts with their recordings, and the
  * config the import runs with (deriveImportConfig with the orthographies'
@@ -73,6 +100,7 @@ export function flexRunConfig(source, answers) {
     analysisWss: answers.analysisWss,
     posWs: answers.posWs,
     lexiconFields: answers.lexiconFields,
+    lexiconGlossWs: readVocabFields(answers.lexicon?.existing?.config)?.gloss?.lang,
   });
   return { build, config: runConfig(live, answers.orthographyNames, answers.variants) };
 }
@@ -85,8 +113,9 @@ export function flexRunConfig(source, answers) {
  * `results` (`{imported, entriesAdded}`) and `rulesAfter`. `sentenceLinks`
  * is planNewProject's.
  */
-export function planFlexProject(source, choices = {}, { mint, sentenceLinks } = {}) {
+export function planFlexProject(given, choices = {}, { mint, sentenceLinks } = {}) {
   requireMint(mint, 'planFlexProject');
+  const source = inMainWs(given, choices.baselineWs);
   const answers = flexAnswers(source, choices);
   const { build, config } = flexRunConfig(source, answers);
   const { ir } = source;
@@ -106,7 +135,7 @@ export function planFlexProject(source, choices = {}, { mint, sentenceLinks } = 
   if (languages) project.config[IGT_NAMESPACE].languages = languages;
 
   const results = { imported: 0, entriesAdded: {} };
-  let senseToItem = new Map();
+  let itemOf = () => undefined;
   if (lexiconChoice) {
     const existing = lexiconChoice.existing ?? null;
     const vocabId = existing ? existing.id : mint();
@@ -116,12 +145,17 @@ export function planFlexProject(source, choices = {}, { mint, sentenceLinks } = 
       primaryAnalysisWs: config.primaryAnalysisWs,
       posWs: config.posWs,
       customFieldWs: config.customFieldWs ?? {},
-      analysisWss: config.analysisWss ?? null,
+      leftOutWss: flexDefaults(ir, source.build).analysisWss.filter(
+        (ws) => !answers.analysisWss.includes(ws),
+      ),
       lexiconFields: config.lexiconFields ?? [],
       variants: config.variants === true,
       mint,
     });
-    senseToItem = lexicon.senseToItem;
+    // The entry a morpheme names: by its sense, or, where FLEx names no
+    // sense, by the entry its allomorph is of.
+    itemOf = ({ senseGuid, entryGuid }) =>
+      lexicon.senseToItem.get(senseGuid) ?? lexicon.entryToItem.get(entryGuid);
     if (existing) {
       // Planned from the lexicon as read: one changed since refuses the
       // import, as an addition to a project does, rather than merging.
@@ -179,7 +213,7 @@ export function planFlexProject(source, choices = {}, { mint, sentenceLinks } = 
     targets,
     fieldLayers,
     orthographyNames,
-    senseToItem,
+    itemOf,
     senseTypes: senseMorphTypes(ir.lexicon),
     vocabId,
     mint,
@@ -235,8 +269,7 @@ const withMetadata = (row, metadata) =>
  * whatever setup had made, warned when they had none).
  */
 function planFlexDocument(doc, ctx) {
-  const { config, targets, fieldLayers, orthographyNames, senseToItem, senseTypes, vocabId, mint } =
-    ctx;
+  const { config, targets, fieldLayers, orthographyNames, itemOf, senseTypes, vocabId, mint } = ctx;
   const documentId = mint();
   const document = {
     id: documentId,
@@ -274,14 +307,21 @@ function planFlexDocument(doc, ctx) {
   );
   morphemeLayer.tokens = morphemes.map(({ w, m, mi }) => {
     const metadata = { ...unapprovedStamp(w) };
-    const form = m.forms?.[config.baselineWs] ?? pickEn(m.forms);
+    // Stored without affix or clitic markers, as an entry's form is. A marker
+    // gives the type where FLEx names none.
+    const { form, morphType } = readAffixMarkers(
+      m.morphType,
+      m.forms?.[config.baselineWs] ?? pickEn(m.forms),
+    );
     if (form != null) metadata.form = form;
     // A morpheme linked to a typed entry goes by the entry's type and
     // stores none. The interlinear's own type is kept for a morpheme whose
     // entry has none, and for one linked to no entry.
-    const linked = m.senseGuid && senseToItem.get(m.senseGuid);
-    const entryType = linked ? senseTypes?.get(m.senseGuid) : null;
-    if (!entryType && m.morphType != null) metadata.morphType = m.morphType;
+    const entryType = itemOf(m)
+      ? (senseTypes?.get(m.senseGuid) ?? senseTypes?.get(m.entryGuid))
+      : null;
+    const type = m.morphType ?? morphType;
+    if (!entryType && type != null) metadata.morphType = type;
     return withMetadata({ id: mint(), begin: w.begin, end: w.end, precedence: mi + 1 }, metadata);
   });
   const morphemeIdOf = new Map();
@@ -293,7 +333,7 @@ function planFlexDocument(doc, ctx) {
     value == null ? [] : [{ layerId: fieldLayers.get(f), value, metadata: unapprovedStamp(word) }];
   const spansOf = (prefix, unit, word) => [
     ...fieldsBy(`${prefix}Gloss`).flatMap((f) => span(f, unit.gloss?.[f.ws], word)),
-    ...fieldsBy(`${prefix}Pos`).flatMap((f) => span(f, unit.pos?.[f.ws], word)),
+    ...fieldsBy(`${prefix}Pos`).flatMap((f) => span(f, posName(unit.pos, f.ws), word)),
   ];
   const byLayer = new Map();
   const add = (owner, tokenId, spans) => {
@@ -329,7 +369,7 @@ function planFlexDocument(doc, ctx) {
   if (vocabId) {
     doc.words.forEach((w, wi) =>
       (w.morphemes || []).forEach((m, mi) => {
-        const itemId = m.senseGuid && senseToItem.get(m.senseGuid);
+        const itemId = itemOf(m);
         const tokenId = morphemeIdOf.get(`${wi}:${mi}`);
         if (!itemId || !tokenId) return;
         vocabLinks.push({

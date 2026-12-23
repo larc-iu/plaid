@@ -8,7 +8,7 @@ import { handleParts } from '../notes/noteHandles.js';
 import { WarningMark } from '../notes/WarningMark.jsx';
 import { PatternEntries } from '../search/PatternEntries.jsx';
 import { PatternText } from '../search/PatternText.jsx';
-import { hitsLine, searchPath } from '../search/searchTotals.js';
+import { OPEN, hitsLine, searchPath } from '../search/searchTotals.js';
 import { changedMiddle } from './changedMiddle.js';
 
 const Part = ({ label, children, ...rest }) => (
@@ -87,6 +87,7 @@ const Pattern = ({ pattern, expectNone, found, projectId, removed = false }) => 
         {expectNone && <Expected found={found} />}
         <AppLink
           to={searchPath(projectId, pattern)}
+          state={OPEN}
           className="inline-flex items-center gap-1 hover:text-foreground hover:underline"
         >
           <Search className="h-3 w-3" />

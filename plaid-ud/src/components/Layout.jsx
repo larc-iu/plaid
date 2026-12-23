@@ -1,5 +1,6 @@
 import { AppShell } from '@ui/components/shared/AppShell.jsx';
 import { UD_ASSISTANT } from './assistant/adapter.js';
+import { RUN_NOTICES } from '../domain/runNotices.js';
 import { msg } from '@ui/lib/i18n.js';
 
 // The app shell, which is plaid-ui's: the header band, the assistant panel and
@@ -19,6 +20,7 @@ export const Layout = () => (
     adapter={UD_ASSISTANT}
     keymap={null}
     nav={NAV}
+    runNotices={RUN_NOTICES}
     guideHref="https://larc-iu.github.io/plaid/ud-guide.html"
   />
 );

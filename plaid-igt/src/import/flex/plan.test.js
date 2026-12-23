@@ -101,7 +101,7 @@ const doc = {
       morphemes: [
         {
           forms: { [BASE_WS]: 'мах' },
-          gloss: { en: 'tale?' },
+          gloss: { en: 'tale?', ru: 'сказка?' },
           pos: null,
           morphType: 'root',
           senseGuid: 's2',
@@ -324,6 +324,26 @@ describe('planFlexLexicon', () => {
     expect(senseToItem.get('s3a')).toBe('old-s3a');
   });
 
+  it('puts the new senses of an entry that had one under that one, with no second headword', () => {
+    const existing = (metadata = {}) => ({
+      config: {},
+      items: [
+        { id: 'old', form: 'махъ', metadata: { flexSense: 's2', flexEntry: 'e2', ...metadata } },
+      ],
+    });
+    const { items, senseToItem: map, entryToItem } = lex({ existing: existing() }, [lexicon[1]]);
+    expect(
+      items.map((i) => [i.metadata.flexSense, i.metadata.parent, i.metadata.senseOrder]),
+    ).toEqual([
+      ['s3', 'old', 2],
+      ['s3a', map.get('s3'), 1],
+    ]);
+    expect(entryToItem.get('e2')).toBe('old');
+    // One a person has put under another headword since: beside it.
+    const moved = lex({ existing: existing({ parent: 'head' }) }, [lexicon[1]]);
+    expect(moved.items[0].metadata).toMatchObject({ flexSense: 's3', parent: 'head' });
+  });
+
   it('creates one item per sense with flex guids and skips existing', () => {
     const { items, senseToItem: map } = lex({
       existing: { config: {}, items: [{ id: 'old1', form: 'за', metadata: { flexSense: 's1' } }] },
@@ -439,7 +459,7 @@ describe('planFlexLexicon', () => {
     expect(bySense(items, 's2').metadata).toMatchObject({ gloss: 'tale', 'gloss (ru)': 'сказка' });
     expect(Object.keys(bySense(items, 's2').metadata)[0]).toBe('gloss');
     let fields;
-    ({ items, fields } = lex({ analysisWss: ['en'] }));
+    ({ items, fields } = lex({ leftOutWss: ['ru'] }));
     expect(bySense(items, 's2').metadata).not.toHaveProperty('gloss (ru)');
     expect(fields).not.toHaveProperty('gloss (ru)');
     ({ items } = lex({ primaryAnalysisWs: 'ru' }));
@@ -557,7 +577,7 @@ describe('planFlexProject', () => {
         build: { ...build, documents: [{ ...doc, words: [word] }] },
       }),
     );
-    expect(spansOf(p.documents[0], layerNamed(p, 'Gloss (en)', 'Word').id)[0]).toMatchObject({
+    expect(spansOf(p.documents[0], layerNamed(p, 'Gloss', 'Word').id)[0]).toMatchObject({
       value: 'I',
       metadata: { prov: 'inferred', provSource: 'flex-import:guess' },
     });
@@ -615,7 +635,7 @@ describe('planFlexProject', () => {
     expect(layer('POS', 'Morpheme')[0].value).toBe('pers');
     expect(layer('Translation (en)', 'Sentence')[0].value).toBe('I, a tale.');
     expect(layer('Note (en)', 'Sentence')[0].value).toBe('a note');
-    expect(layer('Gloss (ru)', 'Morpheme')).toEqual([]);
+    expect(layer('Gloss (ru)', 'Morpheme').map((s) => s.value)).toEqual(['сказка?']);
     // Each span is on a token of its own layer's parent.
     expect(layer('Gloss (en)', 'Word')[0].tokens).toEqual([words[0].id]);
     expect(layer('Gloss (en)', 'Morpheme')[1].tokens).toEqual([morphemes[1].id]);

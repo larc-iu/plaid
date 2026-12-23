@@ -92,4 +92,20 @@ describe('narrowing a search to a row of its counts', () => {
     expect(refinePattern('w[', ['x'])).toBeNull();
     expect(refinePattern('w@a count by a.form', [''])).toBeNull();
   });
+
+  it('leaves a value of a repeated unit, whose name is the first copy', () => {
+    expect(refinePattern('w[]{2}@a count by a.form', ['ka'])).toBeNull();
+    expect(refinePattern('m[gloss="PL"]+@a m[]@b count by a.form, b.form', ['x', 'y'])).toBeNull();
+    expect(
+      refinePattern('m[entry="ka"]{2}@a count by a.entry', [{ form: 'ka', id: 'E1' }]),
+    ).toBeNull();
+    // What needs no test of it is narrowed.
+    expect(refinePattern('w[form="ka"]{2}@a count by a.form, doc', ['ka', 'A'])).toBe(
+      'w[form="ka"]{2}@a where doc = "A"',
+    );
+    expect(refinePattern('m[gloss="PL"]+@a m[]@b count by b.form', ['y'])).toBe(
+      'm[gloss="PL"]+@a m[form="y"]@b',
+    );
+    expect(refinePattern('w[]{1}@a count by a.form', ['ka'])).toBe('w[form="ka"]{1}@a');
+  });
 });

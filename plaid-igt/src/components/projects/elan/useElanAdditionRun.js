@@ -3,16 +3,20 @@
 // becomes a new document, also one imported before (the owner's ruling of
 // 2026-12-20).
 //
-// The run is planned against the project as the screen read it
+// Each run is planned against the project read as it starts
 // (import/elan/plan.js planElanAddition), then sent in one request, or a few
 // past the server's request size. A request that fails writes nothing, and
-// a run that fails says which documents its requests wrote. No unfinished
+// a run that fails says which documents its requests wrote. Whether one was
+// written is asked of the project, never of the answers alone: an answer can
+// be lost on the way back. No unfinished
 // import record is written: a project with a year of work in it must keep
 // opening.
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { holdReload } from '@ui/lib/holdReload.js';
+import { holdRun } from '@ui/hooks/useSavingGuard.js';
 import { notifyError, notifySuccess, humanizeError } from '@/utils/feedback';
+import { ownVocabularies } from '@/import/analysisVocabulary';
 import { doneForRetry, ELAN_OPERATION, planElanAddition } from '../../../import/elan/plan';
 import { ingestLimitsFor, ingestStructure, splitForIngest } from '../../../import/ingest';
 import { ImportCancelled } from '../../../import/stamps';
@@ -21,13 +25,30 @@ import { mixFiles } from '@/domain/media/mixRecordings';
 import { t } from '@ui/lib/i18n.js';
 
 /**
+ * The vocabulary of `project` the entries go into: the one the card showed
+ * (`shown`, null for a new one), or the one a run here made since
+ * (`ours`, the ids those runs planned). Refused where the project has it no
+ * more, or has one the card did not show.
+ */
+function vocabularyInto(project, shown, ours) {
+  const own = ownVocabularies(project);
+  if (shown === null && !own.length) return null;
+  const into = own.find((v) => (shown === null ? ours.has(v.id) : v.id === shown));
+  if (!into) {
+    throw new Error(
+      t('The project’s vocabularies have changed. The Import card shows them as they are now.'),
+    );
+  }
+  return into.id;
+}
+
+/**
  * @param client     the run's own client (useClientApart)
  * @param projectId  the project the documents go into
- * @param project    the project as the screen read it, null until it is
- * @param onProject  given the project as the run left it
+ * @param onProject  given the project as each run reads it and as it left it
  * @param limits     the server's limits (useServerLimits)
  */
-export function useElanAdditionRun({ client, projectId, project, onProject, limits }) {
+export function useElanAdditionRun({ client, projectId, onProject, limits }) {
   // idle | running | done
   const [status, setStatus] = useState('idle');
   const [progress, setProgress] = useState(null);
@@ -37,17 +58,17 @@ export function useElanAdditionRun({ client, projectId, project, onProject, limi
   // The project could not be read again after the run: said quietly, the
   // import itself done.
   const [stale, setStale] = useState(false);
-  // The files a failed run here finished, with the whole input of the build
-  // it ran: a retry of the same input does not write them twice
-  // (doneForRetry, B-H1).
-  const [finished, setFinished] = useState(null);
+  // The documents the failed runs here sent, `{mapping, documents}`, with
+  // the whole input of the build they ran: a retry of the same input does
+  // not write those the project has twice (doneForRetry, B-H1).
+  const sent = useRef(null);
+  // The ids of the vocabularies the runs here planned.
+  const ours = useRef(new Set());
   // The documents the runs of this screen made, `{id, name}` with the name
   // core stored, a failed run's included.
   const made = useRef([]);
   const stopRef = useRef(false);
-  // The new-version dialog waits while the run goes.
   const running = status === 'running';
-  useEffect(() => (running ? holdReload() : undefined), [running]);
 
   /**
    * Run the import of `build`. `mapping` is the whole input of the build
@@ -58,9 +79,21 @@ export function useElanAdditionRun({ client, projectId, project, onProject, limi
    * vocabulary the screen showed (null for a new one). `vocabularyRead` is
    * that vocabulary as the screen read it for its counts and list (read
    * again after a failed run): the run plans from it, so it writes what was
-   * shown or, when the vocabulary changed since, nothing.
+   * shown or, when the vocabulary changed since, nothing. Where the screen
+   * could not read it, the run reads it, and stops where it cannot.
    */
-  const start = async ({
+  const start = async (input) => {
+    // The new-version dialog waits while the run goes, and a reload or a
+    // closed tab asks first, also once the page was left.
+    const releases = [holdReload(), holdRun()];
+    try {
+      await runImport(input);
+    } finally {
+      releases.forEach((release) => release());
+    }
+  };
+
+  const runImport = async ({
     build,
     mapping,
     mixQuality,
@@ -68,22 +101,23 @@ export function useElanAdditionRun({ client, projectId, project, onProject, limi
     vocabulary = null,
     vocabularyRead = null,
   }) => {
-    // A retry reads the project afresh.
-    const retrying = !!runError;
     setStatus('running');
     setRunError(null);
     setStale(false);
     setLog([]);
     stopRef.current = false;
-    // The documents of the requests that landed, by source id and name.
+    // The names of the documents of the requests that landed.
     const landed = [];
+    // The ids of the documents this run sends, once it sends any.
+    let sending = null;
     let res;
     try {
-      const snapshot = {
-        project: retrying ? await client.projects.get(projectId) : project,
-      };
+      const snapshot = { project: await client.projects.get(projectId) };
+      onProject(snapshot.project);
       // The vocabulary the entries go into, with its entries.
-      const target = vocabulary?.target ?? null;
+      const target = vocabulary
+        ? vocabularyInto(snapshot.project, vocabulary.target, ours.current)
+        : null;
       if (target) {
         snapshot.vocabularies = [
           vocabularyRead?.id === target
@@ -91,25 +125,42 @@ export function useElanAdditionRun({ client, projectId, project, onProject, limi
             : await client.vocabLayers.get(target, true),
         ];
       }
+      const before = doneForRetry(sent.current, mapping);
+      const there = new Map(
+        before.length ? (await client.projects.listDocuments(projectId)).map((d) => [d.id, d]) : [],
+      );
+      const done = before.filter((d) => there.has(d.id));
+      for (const { id } of done) {
+        if (!made.current.some((m) => m.id === id)) made.current.push(there.get(id));
+      }
       const structure = planElanAddition(build, snapshot, {
-        done: doneForRetry(finished, mapping),
+        done,
         proposeServiceDefaults,
-        vocabulary,
+        vocabulary: vocabulary && { ...vocabulary, target },
       });
       const onWarning = (text, { document, failed = false }) =>
         setLog((l) => [...l, { text, document, failed }]);
       for (const w of structure.warnings) onWarning(w.text, w);
-      const sourceOf = new Map(structure.documents.map((d, i) => [d.id, structure.sources[i]]));
+      const parts = splitForIngest(structure, ingestLimitsFor(limits));
+      for (const v of structure.project.vocabs ?? []) ours.current.add(v.id);
+      sending = new Set(structure.documents.map((d) => d.id));
+      sent.current = {
+        mapping,
+        documents: [
+          ...before,
+          ...structure.documents.map((d, i) => ({ source: structure.sources[i], id: d.id })),
+        ],
+      };
       const ingested = await ingestStructure(client, structure, {
         operation: ELAN_OPERATION,
-        parts: splitForIngest(structure, ingestLimitsFor(limits)),
+        parts,
         mix: mixFiles,
         mixQuality,
         shouldStop: () => stopRef.current,
         onWarning,
         onPart: (i, answer) => {
           for (const d of answer.documents || []) {
-            landed.push({ source: sourceOf.get(d.id), name: d.name });
+            landed.push(d.name);
             if (!made.current.some((m) => m.id === d.id)) made.current.push(d);
           }
         },
@@ -151,26 +202,30 @@ export function useElanAdditionRun({ client, projectId, project, onProject, limi
     } catch (e) {
       console.error('ELAN import failed:', e);
       setRunError({
+        cause: e,
         message: humanizeError(e),
-        // Every document the run wrote before it failed, by name.
-        written: landed.map((x) => x.name),
+        // Every document the run wrote before it failed, by name, null
+        // where that is not known.
+        written: landed,
         // Stopped by the person, not broken.
         stopped: e instanceof ImportCancelled,
       });
-      if (landed.length) {
-        const before = doneForRetry(finished, mapping);
-        setFinished({ mapping, sources: [...before, ...landed.map((x) => x.source)] });
-      }
       setStatus('idle');
       if (!(e instanceof ImportCancelled)) notifyError(humanizeError(e), t('Import failed'));
-      // The project as the requests that landed left it, such as with the
-      // vocabulary they made, which a retry adds to.
-      if (landed.length) {
-        try {
-          onProject(await client.projects.get(projectId));
-        } catch (err) {
-          console.error('Could not read the project after the failed import:', err);
+      // What the run left: the project, such as with the vocabulary it made,
+      // which a retry adds to, and the documents it wrote, one whose answer
+      // was lost among them.
+      const written = (names) =>
+        setRunError((now) => (now?.cause === e ? { ...now, written: names } : now));
+      try {
+        onProject(await client.projects.get(projectId));
+        if (sending) {
+          const documents = await client.projects.listDocuments(projectId);
+          written(documents.filter((d) => sending.has(d.id)).map((d) => d.name));
         }
+      } catch (err) {
+        console.error('Could not read the project after the failed import:', err);
+        if (sending && !landed.length && !(e instanceof ImportCancelled)) written(null);
       }
       return;
     }

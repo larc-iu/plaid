@@ -3,6 +3,7 @@ import { markedTypeOf, readMorphForm } from './elan/buildDocuments.js';
 import {
   analysisCounts,
   entryFieldNames,
+  entryFieldTies,
   entryKey,
   glossFieldOf,
   groupAnalysis,
@@ -317,6 +318,31 @@ describe('the entry fields a tier kept once per entry may fill', () => {
       vocab('a', 'p', { meaning: { role: 'gloss' }, cat: { role: 'pos' }, morphType: {} }),
     ]);
     expect(entryFieldNames(p)).toEqual(['cat']);
+  });
+
+  it('are named by the project’s morpheme field tied to them, which fills the same key', () => {
+    const v = vocab('a', 'p', { gloss: { role: 'gloss' }, pos: { role: 'pos' }, def: {} });
+    const tied = project(
+      [v],
+      [
+        ['Gloss', 'gloss'],
+        ['POS', 'pos'],
+      ],
+    );
+    expect(entryFieldNames(tied)).toEqual(['POS', 'def']);
+    expect(entryFieldTies(tied)).toEqual({ pos: 'POS' });
+    expect(
+      vocabularyFields(tied, v, { glossFields: ['Gloss'], entryFields: ['POS'] }).entryFields,
+    ).toEqual([{ name: 'POS', key: 'pos' }]);
+    // A morpheme field of the key's own name keeps it.
+    const own = project(
+      [v],
+      [
+        ['POS', 'pos'],
+        ['pos', null],
+      ],
+    );
+    expect(entryFieldTies(own)).toEqual({});
   });
 
   it('leave out a field of a closed list, and keep one of a list open to more', () => {

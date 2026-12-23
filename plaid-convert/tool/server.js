@@ -33,7 +33,13 @@ import { ELAN_IMPORT_KIND } from '../../plaid-igt/src/import/elan/session.js';
 import { ELAN_OPERATION } from '../../plaid-igt/src/import/elan/plan.js';
 import { ingestLimitsFor } from '../../plaid-igt/src/import/ingestParts.js';
 import { EXPORTS, presetFor, unknownFormat } from '../src/convert.js';
-import { lexiconSetup, messagesOf, readSource, reviewSource } from '../src/importers.js';
+import {
+  lexiconSetup,
+  messagesOf,
+  planWarnings,
+  readSource,
+  reviewSource,
+} from '../src/importers.js';
 import { ChoiceError } from '../src/choices.js';
 import { joined } from '../src/messages.js';
 import { clock, noExportedAt, shown } from './shown.js';
@@ -86,46 +92,52 @@ const withNewLexicon = (client, projectName, vocabName, fill, onProgress) =>
     run: async ({ vocabId }) => fill(await client.vocabLayers.get(vocabId, true)),
   });
 
+// What a run of `structure` said: its plan's warnings, which `result` opens
+// with, as the converter says them (planWarnings), then the run's own.
+const runWarnings = (structure, result) => {
+  const planned = planWarnings(structure);
+  return [...planned, ...(result?.warnings ?? []).slice(planned.length)];
+};
+
 // Each review's `send` (importers.js) run on `client` as its screen runs it.
 const SENDS = {
   flex: async (client, { source, plan }, { onProgress }) => {
+    const structure = plan();
     const { projectId, result } = await runFlexImport({
       client,
       source,
-      plan: plan(),
+      plan: structure,
       sourceName: source.sourceName,
       onProgress,
     });
-    const warnings = result?.warnings ?? [];
+    const warnings = runWarnings(structure, result);
     return { projectId, warnings, notRead: messagesOf(warnings) };
   },
   cldf: async (client, { dataset, build, name }, { onProgress }) => {
+    const structure = planCldfProject(build, name);
     const { projectId, result } = await runPlannedImport({
       client,
       kind: CLDF_IMPORT_KIND,
       source: cldfSource(dataset),
-      structure: planCldfProject(build, name),
+      structure,
       operation: CLDF_OPERATION,
       limits: ingestLimitsFor(await client.server.limits()),
       onProgress,
     });
-    const warnings = [
-      ...(dataset.warnings || []),
-      ...(build.warnings || []),
-      ...(result?.warnings ?? []),
-    ];
+    const warnings = [...(dataset.warnings || []), ...runWarnings(structure, result)];
     return { projectId, warnings, notRead: messagesOf(warnings) };
   },
   elan: async (client, { plan }, { onProgress }) => {
+    const structure = plan();
     const { projectId, result } = await runPlannedImport({
       client,
       kind: ELAN_IMPORT_KIND,
-      structure: plan(),
+      structure,
       operation: ELAN_OPERATION,
       limits: ingestLimitsFor(await client.server.limits()),
       onProgress,
     });
-    const warnings = result?.warnings ?? [];
+    const warnings = runWarnings(structure, result);
     return { projectId, warnings, notRead: messagesOf(warnings) };
   },
   native: async (client, { archive, name }, { onProgress }) => {

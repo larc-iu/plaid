@@ -24,9 +24,10 @@ const rowsOf = (kept, domains) => {
     join: i ? join : null,
     ...(entry ? { entry } : {}),
   }));
-  const whole = rows.every(
-    (row, i) => row.matchType && row.domain && (!i || joinsFor(rows, i).includes(row.join)),
-  );
+  // The joins are read off every row's place, so each has to have one.
+  const whole =
+    rows.every((row) => row.matchType && row.domain) &&
+    rows.every((row, i) => !i || joinsFor(rows, i).includes(row.join));
   return whole ? rows : [];
 };
 

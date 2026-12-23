@@ -91,8 +91,12 @@ const call = (op, files, options) => {
     : lib.convert(files, { ...options, ...fixedIds, ...(fixed ? { now: fixed } : {}) });
 };
 
-/** The choices a conversion takes: the form's, and the screen's while it is up. */
-const choicesGiven = () => (unmountScreen ? { ...answers, ...onScreen.choices } : answers);
+/** The answers given, those not yet tried again (`waiting`) among them. */
+const allAnswers = () => ({ ...answers, ...Object.fromEntries(waiting) });
+
+/** The choices a conversion takes: `given`, the form's, and the screen's while it is up. */
+const choicesGiven = (given = allAnswers()) =>
+  unmountScreen ? { ...given, ...onScreen.choices } : given;
 
 // What the page holds: the files, the format they are read as, the answers
 // the person changed (the rest are the package's suggestions), and the last
@@ -101,6 +105,9 @@ const choicesGiven = () => (unmountScreen ? { ...answers, ...onScreen.choices } 
 let files = [];
 let from = null;
 let answers = {};
+// The answers an earlier one may have made void, `[id, {value}]` in the
+// form's order, until the files are described with those before them.
+let waiting = [];
 let described = null;
 let run = 0;
 let urls = [];
@@ -108,8 +115,8 @@ let urls = [];
 // every tier is set, the choices that give its settings and the settings.
 let unmountScreen = null;
 let onScreen = { ready: false, choices: {} };
-// What a file taken out leaves for the files that stay, until they are
-// described: the answers, and the screen's settings for its next screen.
+// The screen's settings, which a file taken out leaves for the files that
+// stay, until their screen has them.
 let kept = null;
 
 // A file changed on disk after it was chosen can no longer be read: the
@@ -151,6 +158,7 @@ const runnable = () => {
  * output formats they can go to (a subtitle file needs times).
  */
 const screenSaid = (state) => {
+  kept = null;
   const changed = JSON.stringify(state.choices) !== JSON.stringify(onScreen.choices);
   const readyNow = state.ready && !onScreen.ready;
   onScreen = state;
@@ -177,9 +185,8 @@ const openScreen = () => {
     slot: $('action'),
     home: $('setup'),
     onState: screenSaid,
-    start: kept?.settings ?? null,
+    start: kept,
   });
-  kept = null;
   runnable();
 };
 
@@ -187,6 +194,7 @@ const openScreen = () => {
 function reset() {
   closeScreen();
   answers = {};
+  waiting = [];
   kept = null;
   described = null;
   run += 1;
@@ -227,11 +235,21 @@ const removeButton = (file) => {
     title: `Remove ${file.name}`,
   });
   button.setAttribute('aria-label', `Remove ${file.name}`);
-  // What was set stays for the files that stay.
+  // What was set stays for the files that stay, also where they are not
+  // described yet since the last one was taken out, and so does the format
+  // picked where they still fit it.
   button.addEventListener('click', () => {
-    const was = { from, answers, settings: onScreen.settings ?? null };
+    const was = { from, answers: allAnswers(), settings: onScreen.settings ?? kept };
     takeFiles(files.filter((f) => f !== file));
-    if (from === was.from) kept = was;
+    if (!from && formatsFor(files).some(([id]) => id === was.from)) {
+      from = was.from;
+      $('from').value = from;
+      showAbout();
+      describeFiles();
+    }
+    if (from !== was.from) return;
+    waiting = Object.entries(was.answers);
+    kept = was.settings;
   });
   return button;
 };
@@ -265,18 +283,8 @@ async function describeFiles() {
   await status('Reading…');
   if (mine !== run) return;
   try {
-    const d = await call('describe', files, { from, choices: choicesGiven() });
-    if (mine !== run) return;
-    if (kept?.answers) {
-      // The answers kept that the files still offer, and the files described
-      // again with them.
-      answers = stillOffered(kept.answers, d.choices);
-      kept = { settings: kept.settings };
-      if (Object.keys(answers).length) {
-        describeFiles();
-        return;
-      }
-    }
+    const d = await describedWithAnswers(mine);
+    if (!d) return;
     described = d;
     showError(null);
     render();
@@ -288,7 +296,54 @@ async function describeFiles() {
   }
 }
 
+/**
+ * The files described with every answer given, or null where another call
+ * has begun. The package refuses an answer the ones before it made void
+ * (a name for a column no longer imported). Then those `waiting` are tried
+ * again one at a time, in the form's order, each against the files described
+ * with those before it, and one no longer on offer is dropped.
+ */
+async function describedWithAnswers(mine) {
+  const describeWith = async (given) => {
+    const d = await call('describe', files, { from, choices: choicesGiven(given) });
+    return mine === run ? d : null;
+  };
+  if (waiting.length) {
+    try {
+      const d = await describeWith(allAnswers());
+      if (!d) return null;
+      answers = allAnswers();
+      waiting = [];
+      return d;
+    } catch {
+      if (mine !== run) return null;
+    }
+  }
+  let d = await describeWith(answers);
+  while (d && waiting.length) {
+    const [[id, given], ...rest] = waiting;
+    const offered = stillOffered({ [id]: given }, d.choices);
+    let next = d;
+    if (offered[id]) {
+      try {
+        next = await describeWith({ ...answers, ...offered });
+      } catch {
+        delete offered[id];
+      }
+      if (mine !== run) return null;
+    }
+    answers = { ...answers, ...offered };
+    waiting = rest;
+    d = next;
+  }
+  return d;
+}
+
 // ---- the choices, as describe gives them --------------------------------------
+
+// The contents of a word list's column that holds the forms, the package's
+// own value for it (src/igt/import/vocabBulk.js).
+const FORM = '__form__';
 
 const isOption = (list, value) => list.some((o) => o.value === value);
 
@@ -316,7 +371,15 @@ const stillOffered = (given, choices) =>
 
 /** Record a changed answer and describe again, since one answer can change the suggestions after it. */
 const answer = (id, value) => {
-  answers = { ...answers, [id]: { value } };
+  // The answers to the choices after it are tried again (describeFiles).
+  const given = allAnswers();
+  const order = Object.keys(described.choices);
+  const after = new Set(order.slice(order.indexOf(id) + 1));
+  answers = {
+    ...Object.fromEntries(Object.entries(given).filter(([k]) => !after.has(k))),
+    [id]: { value },
+  };
+  waiting = order.filter((k) => after.has(k) && given[k]).map((k) => [k, given[k]]);
   clearResult();
   describeFiles();
 };
@@ -390,7 +453,13 @@ const control = (id, c) => {
       if (!c.items.length) return null;
       const rows = c.items.map((item, i) => {
         const at = `${key}-${i}`;
-        const given = (v) => answer(id, { ...answers[id]?.value, [item.key]: v });
+        const given = (v) => {
+          const others = Object.entries(allAnswers()[id]?.value ?? {}).filter(
+            // One column of a word list is the form: the last one given it.
+            ([, was]) => !(from === 'lexicon' && id === 'columns' && v === FORM && was === FORM),
+          );
+          answer(id, { ...Object.fromEntries(others), [item.key]: v });
+        };
         let input;
         if (item.options) {
           input = el('select', { id: at }, ...options(item.options, c.value[item.key]));
@@ -480,10 +549,11 @@ async function convert() {
   try {
     const out = await call('convert', files, { from, to, choices: choicesGiven() });
     await filled;
-    if (mine !== run) return;
+    // Another output format chosen meanwhile: this result is not its.
+    if (mine !== run || $('to').value !== to) return;
     showResult(out);
   } catch (e) {
-    if (mine !== run) return;
+    if (mine !== run || $('to').value !== to) return;
     showError(e);
   } finally {
     button.classList.remove('working');
