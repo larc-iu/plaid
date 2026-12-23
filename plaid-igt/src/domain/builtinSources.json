@@ -32,6 +32,7 @@
     "plaid-igt/src/domain/lowerForm.js",
     "plaid-igt/src/domain/mutations/analysisCopy.js",
     "plaid-igt/src/domain/mutations/equalsRule.js",
+    "plaid-igt/src/domain/mutations/morphemeRows.js",
     "plaid-igt/src/domain/mwe.js",
     "plaid-igt/src/domain/precedent.js",
     "plaid-igt/src/domain/virtualMorpheme.js",
@@ -42,6 +43,7 @@
     "plaid-ui/src/domain/collation.js",
     "plaid-ui/src/domain/morphemes.js",
     "plaid-ui/src/domain/pendingIds.js",
+    "plaid-ui/src/domain/pieces.js",
     "plaid-ui/src/domain/setupGuard.js",
     "plaid-ui/src/lib/i18n.js",
     "plaid-ui/src/lib/i18nMarkup.js"
@@ -81,6 +83,7 @@
     "plaid-igt/src/domain/lowerForm.js",
     "plaid-igt/src/domain/mutations/analysisCopy.js",
     "plaid-igt/src/domain/mutations/equalsRule.js",
+    "plaid-igt/src/domain/mutations/morphemeRows.js",
     "plaid-igt/src/domain/mutations/spans.js",
     "plaid-igt/src/domain/mutations/vocab.js",
     "plaid-igt/src/domain/mwe.js",
@@ -94,6 +97,7 @@
     "plaid-ui/src/domain/collation.js",
     "plaid-ui/src/domain/morphemes.js",
     "plaid-ui/src/domain/pendingIds.js",
+    "plaid-ui/src/domain/pieces.js",
     "plaid-ui/src/domain/setupGuard.js",
     "plaid-ui/src/lib/i18n.js",
     "plaid-ui/src/lib/i18nMarkup.js"

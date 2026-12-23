@@ -29,6 +29,7 @@ import { documentMutations } from './mutations/document.js';
 import { alignmentMutations } from './mutations/alignment.js';
 import { analysisCopyMutations } from './mutations/analysisCopy.js';
 import { pendingMutations } from './mutations/pending.js';
+import { pieceMutations, pieceReaders } from './mutations/morphemePieces.js';
 import { sentenceLinkMutations } from './mutations/sentenceLinks.js';
 import { sentenceLinksOf } from './sentenceLinks.js';
 import { linkFootprint, linksUntouched, tokenIdsOf } from './linkRebase.js';
@@ -38,12 +39,14 @@ import { t } from '@ui/lib/i18n.js';
 import { operationOf, shownLabel } from './writeLabel.js';
 
 // The mutation mixins whose public methods are the writes (WRITES).
-// pendingMutations holds only the pending-id helpers and is not among them.
+// pendingMutations holds only the pending-id helpers, and pieceReaders only
+// reads, so neither is among them.
 const MIXINS = [
   spanMutations,
   tokenMutations,
   sentenceMutations,
   morphemeMutations,
+  pieceMutations,
   vocabMutations,
   documentMutations,
   alignmentMutations,
@@ -791,7 +794,7 @@ export const rebaseVocabLinks = withoutLinks;
 // plain objects of methods; Object.assign-ing them onto the prototype lets
 // every method see `this` as the IgtDocument instance and call the shared
 // helpers (_queueWrite, _applyRawPatch, _reload, layerInfo, etc.).
-Object.assign(IgtDocument.prototype, pendingMutations, ...MIXINS);
+Object.assign(IgtDocument.prototype, pendingMutations, pieceReaders, ...MIXINS);
 
 // The editor keeps ids on its cells and in its state, and a row it created a
 // moment ago is known by a pending id until the server answers (see

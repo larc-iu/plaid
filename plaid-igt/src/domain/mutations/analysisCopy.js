@@ -28,6 +28,8 @@ import { analysisFor, personsForm, extractAnalysis, analysisSignature } from '..
 import { isVirtualMorphemeId } from '../virtualMorpheme.js';
 import { shownWordLink } from '../wordLink.js';
 import { EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY } from './equalsRule.js';
+import { PIECE_GAPS_KEY, pieceGapsOf } from '@ui/domain/pieces.js';
+import { gapChangesOf } from './morphemeRows.js';
 import { entryMorphTypesOf } from '../vocabLookup.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
@@ -52,10 +54,14 @@ const equalsWritten = (slot) => {
   };
 };
 
+// The gap list a slot in several pieces writes with its form.
+const gapsWritten = (slot) => (slot.gaps ? { [PIECE_GAPS_KEY]: slot.gaps } : {});
+
 // The metadata ops that return a surviving default morpheme to a bare slot:
-// no form, no type, no provenance.
+// no form, no gap list, no type, no provenance.
 const RESET_MORPHEME_OPS = [
   'form',
+  PIECE_GAPS_KEY,
   'morphType',
   EQUALS_TYPE_KEY,
   EQUALS_BEFORE_KEY,
@@ -572,6 +578,10 @@ export const analysisCopyMutations = {
         // let the next machine respell the form. A person's stamps it as a
         // type set by hand does (setMorphemeType).
         const typed = !!personsForm(p.m0.metadata);
+        if (!typed) {
+          if (s0.gaps) Object.assign(patch, gapsWritten(s0));
+          else if (pieceGapsOf(p.m0.metadata)) patch[PIECE_GAPS_KEY] = null;
+        }
         if (!typed || !isMachine(stamp)) {
           if (s0.morphType != null) patch.morphType = s0.morphType;
           Object.assign(patch, equalsWritten(s0));
@@ -605,6 +615,7 @@ export const analysisCopyMutations = {
             precedence: j + 2,
             metadata: {
               ...(slot.form != null ? { form: slot.form } : {}),
+              ...gapsWritten(slot),
               ...(slot.morphType != null ? { morphType: slot.morphType } : {}),
               ...equalsWritten(slot),
               ...stampForm(slot.form),
@@ -907,6 +918,12 @@ export const analysisCopyMutations = {
       .filter(({ id, precedence }) => !isVirtualMorphemeId(id) && stored(id) !== precedence);
 
     if (!linkIds.length && !spanIds.length && !morphIds.length && !resetFirst) return null;
+    // A gap one of the deleted stood in is that much smaller.
+    const gone = new Set(morphIds);
+    const gaps = gapChangesOf(
+      morphs.map((m) => ({ id: m.id, form: m.metadata?.form ?? '', metadata: m.metadata })),
+      (id, piece) => !gone.has(id) && !(id === resetFirst && piece > 0),
+    ).filter(({ id }) => id !== resetFirst);
     // A morpheme that stays keeps the type its entry gave it, as unlinking it
     // alone does (ruling Q1).
     const goneLinks = new Set(linkIds);
@@ -920,7 +937,7 @@ export const analysisCopyMutations = {
       )
       .map((m) => ({ id: m.id, type: this._morphemeEntryType(m) }))
       .filter((k) => k.type);
-    return { linkIds, spanIds, morphIds, resetFirst, renumber, keepTypes };
+    return { linkIds, spanIds, morphIds, resetFirst, renumber, keepTypes, gaps };
   },
 
   // Discard every machine-unverified piece of one word's analysis at once —
@@ -951,7 +968,7 @@ export const analysisCopyMutations = {
     }
     const plan = this._discardPlan(token, { morphemes, leave });
     if (!plan) return true;
-    const { linkIds, spanIds, morphIds, resetFirst, renumber, keepTypes } = plan;
+    const { linkIds, spanIds, morphIds, resetFirst, renumber, keepTypes, gaps } = plan;
     const label = msg('Failed to discard word analysis');
     if (!this._canWrite(label)) return false;
 
@@ -962,6 +979,7 @@ export const analysisCopyMutations = {
     const goneLinks = new Set(linkIds);
     const precedenceOf = new Map(renumber.map((r) => [r.id, r.precedence]));
     const typeOf = new Map(keepTypes.map((k) => [k.id, k.type]));
+    const gapsOf = new Map(gaps.map((g) => [g.id, g.change]));
     this._applyRawPatch((next, info, vocabs) => {
       const layer = info.morphemeTokenLayer;
       if (layer && Array.isArray(layer.tokens)) {
@@ -971,6 +989,7 @@ export const analysisCopyMutations = {
             m.metadata = applyMetadataOps(m.metadata || {}, RESET_MORPHEME_OPS);
           if (precedenceOf.has(m.id)) m.precedence = precedenceOf.get(m.id);
           if (typeOf.has(m.id)) m.metadata = { ...(m.metadata || {}), morphType: typeOf.get(m.id) };
+          if (gapsOf.has(m.id)) m.metadata = mergeMetadata(m.metadata, gapsOf.get(m.id));
         });
       }
       for (const scope of ['word', 'morpheme']) {
@@ -999,6 +1018,9 @@ export const analysisCopyMutations = {
         }
         keepTypes.forEach(({ id, type }) =>
           b.tokens.patchMetadata(settledId(id), [{ op: 'set', path: ['morphType'], value: type }]),
+        );
+        gaps.forEach(({ id, change }) =>
+          b.tokens.patchMetadata(settledId(id), metadataOps(change)),
         );
         renumber.forEach(({ id, precedence }) =>
           b.tokens.update(settledId(id), undefined, undefined, precedence),

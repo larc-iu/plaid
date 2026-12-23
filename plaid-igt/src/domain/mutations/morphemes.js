@@ -12,14 +12,7 @@
 // invalid input. `throw` inside `_queueWrite` is reserved for unexpected
 // failure paths the server is reporting.
 
-import {
-  cpSlice,
-  mergeMetadata,
-  metadataOps,
-  createdId,
-  sameStoredValue,
-  FORM_PROBS_KEY,
-} from '@larc-iu/plaid-client';
+import { mergeMetadata, metadataOps, createdId } from '@larc-iu/plaid-client';
 import { isClitic, isValidMorphType } from '../affixMarkers.js';
 import { blankAsEmpty } from '../blankValue.js';
 import { EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY, rereadEquals, equalsOfClitic } from './equalsRule.js';
@@ -28,70 +21,20 @@ import { removeTokensLocally } from '../textEdits.js';
 import { entryMorphTypesOf } from '../vocabLookup.js';
 import { morphemeMorphType } from '@ui/domain/morphemes.js';
 import { pendingId, settledId } from '@ui/domain/pendingIds.js';
-import {
-  isVirtualMorphemeId,
-  virtualMorphemeId,
-  virtualMorphemeWordId,
-} from '../virtualMorpheme.js';
+import { isVirtualMorphemeId, virtualMorphemeId } from '../virtualMorpheme.js';
 import { recordMade } from '../madeMorphemes.js';
+import { PIECE_SEPARATOR } from '@ui/domain/pieces.js';
+import {
+  created,
+  formOf,
+  formStamped,
+  morphemesInWord,
+  resolveMorpheme,
+  setsOnly,
+  sortByPrecedence,
+} from './morphemeRows.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
-
-// A person's edit of a morpheme's form carries the writer's value edit stamp
-// (provenance write-contract rule 3): a verifier's new form makes a
-// machine-made or contributed morpheme theirs, every provenance key gone,
-// and a form left as it was confirms it. A contributor's marks it
-// contributed, and their new form takes the producer's probability for it
-// when it weighed one (provDetail.formProbs), and none when it did not (the
-// writer's valueEditStamp). Merged into the same metadata patch; null-safe
-// for a verifier's own morphemes. A new morpheme a person makes carries the
-// create stamp likewise.
-const formStamped = (doc, morpheme, form) => ({
-  form,
-  ...(doc.valueEditStamp(morpheme?.metadata, {
-    changes: !sameStoredValue(morpheme?.metadata?.form ?? null, form),
-    value: form,
-    probsKey: FORM_PROBS_KEY,
-  }) || {}),
-});
-const created = (doc, meta) => {
-  const stamp = doc.createStamp;
-  if (!stamp) return meta;
-  return { ...(meta || {}), ...stamp };
-};
-
-const morphemesInWord = (morphemeTokens, word) =>
-  (morphemeTokens || []).filter((m) => m.begin === word.begin && m.end === word.end);
-
-// Resolve a morpheme id to what it names, for the "couldn't resolve this id"
-// guard every morpheme mutation opens with. A real id names a token. A virtual
-// one (`derive`'s morpheme for an unanalyzed word) has no token yet, so it
-// names the WORD, whose morpheme the mutation makes along with its edit; one
-// an earlier edit has made already names that token. Null when neither
-// resolves, or when the project has no morpheme layer to write into.
-const resolveMorpheme = (doc, morphemeId) => {
-  const info = doc.layerInfo;
-  if (!info.morphemeTokenLayer?.id || !info.primaryTextLayer?.text?.id) return null;
-  const id = doc._currentMorphemeId(morphemeId);
-  if (id) {
-    const token = (info.morphemeTokenLayer.tokens || []).find((m) => m.id === id);
-    return token ? { virtual: false, token } : null;
-  }
-  if (!isVirtualMorphemeId(morphemeId)) return null;
-  const wordId = settledId(virtualMorphemeWordId(morphemeId));
-  const word = (info.primaryTokenLayer?.tokens || []).find((tok) => tok.id === wordId);
-  return word ? { virtual: true, word } : null;
-};
-
-// The server's chain order: precedence, a morpheme storing none after the
-// rest (R4-1-2), then id.
-const sortByPrecedence = (ms) =>
-  [...ms].sort(
-    (a, b) =>
-      (a.precedence == null) - (b.precedence == null) ||
-      (a.precedence ?? 0) - (b.precedence ?? 0) ||
-      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-  );
 
 // One past the highest precedence stored among `siblings` (read in chain
 // order), and a slot for each sibling storing none, numbered from there in
@@ -115,17 +58,6 @@ const applyChanges = (layer, pairs) =>
   });
 const sendChanges = (b, pairs) =>
   pairs.forEach(([m, change]) => b.tokens.patchMetadata(settledId(m.id), metadataOps(change)));
-
-// A change the "=" rule wants as a create body: its null values (a type taken
-// away) have nothing to take away from on a new morpheme.
-const setsOnly = (change) =>
-  Object.fromEntries(Object.entries(change || {}).filter(([, v]) => v != null));
-
-const formOf = (morpheme, body) => {
-  const meta = morpheme?.metadata;
-  if (meta && Object.prototype.hasOwnProperty.call(meta, 'form')) return meta.form ?? '';
-  return cpSlice(body, morpheme.begin, morpheme.end);
-};
 
 export const morphemeMutations = {
   // Append a new morpheme to a word, past every morpheme it holds.
@@ -154,6 +86,8 @@ export const morphemeMutations = {
     const label =
       forms.length === 1 ? msg('Failed to create morpheme') : msg('Failed to create morphemes');
     if (!this._canWrite(label)) return false;
+    const [own] = morphemesInWord(morphemeLayer.tokens, word);
+    if (own && this._inPieces(own.id)) return this._appendPieces(label, own.id, forms);
     const { next: base, slots } = nullSlots(
       sortByPrecedence(morphemesInWord(morphemeLayer.tokens, word)),
     );
@@ -244,7 +178,11 @@ export const morphemeMutations = {
   // and the "=" rule is read again over the whole word (R47, rereadEquals):
   // it sets, moves or clears only a type "=" set, never one a person chose,
   // an import gave or the linked entry carries.
-  async splitMorphemeMulti(morphemeId, segments, { joiners = [] } = {}) {
+  //
+  // `piece`: which piece of a morpheme in several the segments are typed in.
+  // The new morphemes are said right after it. Segments that hold "_" at an
+  // edge may close a typed pair ("ge_-sag-_t"). Both are _splitPieces's.
+  async splitMorphemeMulti(morphemeId, segments, { joiners = [], piece = 0 } = {}) {
     if (!Array.isArray(segments) || segments.length < 2) {
       console.error('splitMorphemeMulti needs at least two segments', segments);
       this.refuse(t('Could not split the morpheme.'));
@@ -276,7 +214,11 @@ export const morphemeMutations = {
           metadata: {},
         }
       : resolved.token;
-    const [firstForm, ...restForms] = segments.map((s) => blankAsEmpty(s).normalize('NFC'));
+    const forms = segments.map((s) => blankAsEmpty(s).normalize('NFC'));
+    if (forms.some((f) => f.includes(PIECE_SEPARATOR)) || this._inPieces(morphemeId)) {
+      return this._splitPieces(label, morphemeId, forms, joiners, piece);
+    }
+    const [firstForm, ...restForms] = forms;
     if (resolved.virtual) recordMade(target.id, virtualMorphemeId(resolved.word.id));
     const siblings = resolved.virtual
       ? [target]
@@ -443,6 +385,7 @@ export const morphemeMutations = {
     const previous = siblings[idx - 1];
     const label = msg('Failed to merge morphemes');
     if (!this._canWrite(label)) return false;
+    if (this._inPieces(morphemeId)) return this._mergePieces(label, morphemeId, typed);
 
     const body = this.body;
     const previousForm = formOf(previous, body);
@@ -532,6 +475,7 @@ export const morphemeMutations = {
     }
     const label = msg('Failed to delete morpheme');
     if (!this._canWrite(label)) return false;
+    if (this._inPieces(morphemeId)) return this._deletePieces(label, morphemeId);
     // A sibling storing a precedence past the target's moves down one. One
     // storing none reads last, so deleting it moves nothing.
     const tp = target.precedence;
@@ -573,16 +517,25 @@ export const morphemeMutations = {
   // Update a morpheme's form (single metadata patch; other keys survive).
   // Typing into an unanalyzed word's cell arrives here, and the morpheme it
   // names is created carrying the typed form: one write, not a create and a
-  // patch.
-  async updateMorphemeForm(morphemeId, typed) {
+  // patch. `piece`: which piece of a morpheme in several was typed, which is
+  // stored in the whole form. A "_" typed at an edge may close a pair, which
+  // makes one morpheme of the two (_pieceTyped).
+  async updateMorphemeForm(morphemeId, typed, { piece = 0 } = {}) {
     // Composed, as core stores it.
-    const form = blankAsEmpty(typed).normalize('NFC');
+    let form = blankAsEmpty(typed).normalize('NFC');
     const resolved = resolveMorpheme(this, morphemeId);
     if (!resolved) {
       this.refuse(t('Morpheme not found'));
       return false;
     }
-    return this._writeMorphemeMeta(resolved, msg('Failed to update morpheme form'), (target) => ({
+    const label = msg('Failed to update morpheme form');
+    if (form.includes(PIECE_SEPARATOR) || this._inPieces(morphemeId)) {
+      if (!this._canWrite(label)) return false;
+      const typedPiece = this._pieceTyped(label, morphemeId, form, piece);
+      if ('result' in typedPiece) return typedPiece.result;
+      form = typedPiece.form;
+    }
+    return this._writeMorphemeMeta(resolved, label, (target) => ({
       patch: formStamped(this, target, form),
       created: { form },
     }));
