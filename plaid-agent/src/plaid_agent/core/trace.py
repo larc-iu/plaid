@@ -157,6 +157,8 @@ UNITS = {
     'word': ('word', 'words'),
     'node': ('node', 'nodes'),
     'comment': ('comment', 'comments'),
+    'note': ('note', 'notes'),
+    'claim': ('claim', 'claims'),
     'change': ('change', 'changes'),
     'query': ('query', 'queries'),
     'line': ('line', 'lines'),

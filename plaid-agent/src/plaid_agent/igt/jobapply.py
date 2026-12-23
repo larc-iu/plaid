@@ -34,6 +34,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from ..core.opkind import EXCLUSIVE, shaped
 from .plan import (KIND, LEXICON_MAINTAINER, RESHAPES, SENTENCE_SHAPE, TEXT_SHAPE, WORD_SHAPE, analysed_morphemes,
                    lexicon_need)
+from .notes import NOTE_KINDS
 from .project import IgtProject, is_virtual
 from .vocab import ROLE_STATUS
 
@@ -49,7 +50,9 @@ SETUP_KINDS = frozenset({'add_guideline', 'revise_guideline', 'rewrite_guideline
 UNAPPLIED_KINDS = frozenset({'bulk_scope', 'confirm', 'restore_document',
                              # A link between sentences is a person's: a job is never offered the
                              # tool (toolkit.JOB_LEFT_OUT), and one a job holds is listed, never made.
-                             'link_sentences', 'relabel_sentence_link', 'unlink_sentences'})
+                             'link_sentences', 'relabel_sentence_link', 'unlink_sentences',
+                             # So is a grammar note, which only the app writes.
+                             *NOTE_KINDS})
 PROPOSED_KINDS = SETUP_KINDS | UNAPPLIED_KINDS
 #: Kinds that write nothing of their own: a value kept out of a rule, which
 #: means nothing once the rule itself is a proposed change.
