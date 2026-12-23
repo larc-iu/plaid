@@ -122,8 +122,8 @@ function textFacts(t) {
 /**
  * What a list of words holds: the words, their glosses and categories, and
  * their morphemes with theirs. A morph bundle links to the lexicon when it
- * names a sense the lexicon holds. One that names a sense the file does not
- * have cannot be linked by anything, so it is not counted as a link that went
+ * names a sense or an entry the lexicon holds. One that names neither
+ * cannot be linked by anything, so it is not counted as a link that went
  * missing. The file, the plan and what the builder left out are all counted
  * by this one reading.
  */
@@ -133,7 +133,8 @@ function wordCounts(words, ir) {
   );
   const morphemes = words.flatMap((w) => w.morphemes || []);
   return {
-    links: morphemes.filter((m) => m.senseGuid && senseGuids.has(m.senseGuid)).length,
+    links: morphemes.filter((m) => senseGuids.has(m.senseGuid) || senseGuids.has(m.entryGuid))
+      .length,
     words: words.length,
     morphemes: morphemes.length,
     wordGlosses: sum(words, (w) => strings(w.gloss).length),

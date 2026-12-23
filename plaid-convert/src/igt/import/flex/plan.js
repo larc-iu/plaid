@@ -134,7 +134,7 @@ export function planFlexProject(given, choices = {}, { mint, sentenceLinks } = {
   if (languages) project.config[IGT_NAMESPACE].languages = languages;
 
   const results = { imported: 0, entriesAdded: {} };
-  let senseToItem = new Map();
+  let itemOf = () => undefined;
   if (lexiconChoice) {
     const existing = lexiconChoice.existing ?? null;
     const vocabId = existing ? existing.id : mint();
@@ -149,7 +149,10 @@ export function planFlexProject(given, choices = {}, { mint, sentenceLinks } = {
       variants: config.variants === true,
       mint,
     });
-    senseToItem = lexicon.senseToItem;
+    // The entry a morpheme names: by its sense, or, where FLEx names no
+    // sense, by the entry its allomorph is of.
+    itemOf = ({ senseGuid, entryGuid }) =>
+      lexicon.senseToItem.get(senseGuid) ?? lexicon.entryToItem.get(entryGuid);
     if (existing) {
       // Planned from the lexicon as read: one changed since refuses the
       // import, as an addition to a project does, rather than merging.
@@ -207,7 +210,7 @@ export function planFlexProject(given, choices = {}, { mint, sentenceLinks } = {
     targets,
     fieldLayers,
     orthographyNames,
-    senseToItem,
+    itemOf,
     senseTypes: senseMorphTypes(ir.lexicon),
     vocabId,
     mint,
@@ -263,8 +266,7 @@ const withMetadata = (row, metadata) =>
  * whatever setup had made, warned when they had none).
  */
 function planFlexDocument(doc, ctx) {
-  const { config, targets, fieldLayers, orthographyNames, senseToItem, senseTypes, vocabId, mint } =
-    ctx;
+  const { config, targets, fieldLayers, orthographyNames, itemOf, senseTypes, vocabId, mint } = ctx;
   const documentId = mint();
   const document = {
     id: documentId,
@@ -312,8 +314,9 @@ function planFlexDocument(doc, ctx) {
     // A morpheme linked to a typed entry goes by the entry's type and
     // stores none. The interlinear's own type is kept for a morpheme whose
     // entry has none, and for one linked to no entry.
-    const linked = m.senseGuid && senseToItem.get(m.senseGuid);
-    const entryType = linked ? senseTypes?.get(m.senseGuid) : null;
+    const entryType = itemOf(m)
+      ? (senseTypes?.get(m.senseGuid) ?? senseTypes?.get(m.entryGuid))
+      : null;
     const type = m.morphType ?? morphType;
     if (!entryType && type != null) metadata.morphType = type;
     return withMetadata({ id: mint(), begin: w.begin, end: w.end, precedence: mi + 1 }, metadata);
@@ -363,7 +366,7 @@ function planFlexDocument(doc, ctx) {
   if (vocabId) {
     doc.words.forEach((w, wi) =>
       (w.morphemes || []).forEach((m, mi) => {
-        const itemId = m.senseGuid && senseToItem.get(m.senseGuid);
+        const itemId = itemOf(m);
         const tokenId = morphemeIdOf.get(`${wi}:${mi}`);
         if (!itemId || !tokenId) return;
         vocabLinks.push({

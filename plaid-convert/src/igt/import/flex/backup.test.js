@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { backup, planned, str } from '../../../../test/flexBackup.js';
+import { backup, entry, planned, ref, str, uni } from '../../../../test/flexBackup.js';
 
 // What the import stores of a FLEx backup, from the backup's own objects to
 // the plan.
@@ -17,5 +17,26 @@ describe('the morphemes of a backup', () => {
       { form: 's', morphType: 'suffix' },
       { form: 'ni', morphType: 'enclitic' },
     ]);
+  });
+});
+
+describe('a morpheme that names an entry and no sense', () => {
+  const gloss = (text) => `<Gloss>${uni({ en: text })}</Gloss>`;
+  const bundle = (entryGuid) => `<Morph>${ref(`${entryGuid}-form`)}</Morph>`;
+
+  it('links to the entry: its one sense, or its headword when it has several', () => {
+    const { items, linked, morphemes } = planned(
+      backup({
+        words: [{ form: 'kaimo', bundles: [bundle('kai'), bundle('mo')] }],
+        rts: [
+          entry('kai', { qaa: 'kai' }, { k1: gloss('eat') }, { type: 'stem' }),
+          entry('mo', { qaa: 'mo' }, { m1: gloss('go'), m2: gloss('walk') }, { type: 'stem' }),
+        ],
+      }),
+    );
+    const sense = (id) => items.find((i) => i.id === id).metadata.flexSense;
+    expect(linked.map(sense)).toEqual(['k1', 'mo']);
+    // The entries give their type.
+    expect(morphemes).toEqual([{ form: 'kai' }, { form: 'mo' }]);
   });
 });

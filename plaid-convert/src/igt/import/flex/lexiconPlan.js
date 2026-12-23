@@ -8,7 +8,8 @@
 // vocabulary had) is decided here over that read and the ids minted for the
 // new items.
 //
-//   planFlexLexicon(lexicon, opts) -> {items, fields, fieldsBefore, senseToItem, created}
+//   planFlexLexicon(lexicon, opts)
+//     -> {items, fields, fieldsBefore, senseToItem, entryToItem, created}
 
 import { entryForm } from '../../../client/entryForms.js';
 import { requireMint } from '../mint.js';
@@ -90,10 +91,11 @@ export function headwordOf(entry, baselineWs) {
  * `existing` is the vocabulary as read, `{config, items}`, or null for one
  * this import makes. `mint` makes each new item's id, in creation order.
  *
- * Answers `{items, fields, fieldsBefore, senseToItem, created}`: the items to
- * make, in order, `{id, form, metadata}`, the field schema after, the one
- * before (null for a new vocabulary), the item of each sense or entry guid
- * (made or reused), and the ids made.
+ * Answers `{items, fields, fieldsBefore, senseToItem, entryToItem, created}`:
+ * the items to make, in order, `{id, form, metadata}`, the field schema after,
+ * the one before (null for a new vocabulary), the item of each sense guid
+ * (made or reused), the one that is each entry by its guid (the headword, or
+ * the one sense), and the ids made.
  */
 export function planFlexLexicon(
   lexicon,
@@ -274,7 +276,14 @@ export function planFlexLexicon(
 
   if (variants) planVariants(lexicon, { senseToItem, created, existing, fields, place });
 
-  return { items, fields, fieldsBefore, senseToItem, created };
+  // The item that IS an entry, where one is: its headword, or its only sense.
+  // An entry with several senses is none of them.
+  const entryToItem = new Map();
+  for (const { guid, senses } of lexicon) {
+    const id = senseToItem.get(guid) ?? (senses.length === 1 && senseToItem.get(senses[0].guid));
+    if (id) entryToItem.set(guid, id);
+  }
+  return { items, fields, fieldsBefore, senseToItem, entryToItem, created };
 }
 
 /**
