@@ -439,7 +439,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     [getTimeFromPosition, mediaOps.duration, mediaOps.vad, doc, setTempTokenBoundsInFrame],
   );
 
-  const handleResizeEnd = useCallback(async () => {
+  const handleResizeEnd = useCallback(() => {
     const { id, bounds, from, proposal: isProposal, at } = resizeRef.current;
     if (!id || !bounds) return;
     // Taken out of the ref before the write, so a second release during it is
@@ -487,8 +487,11 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
         return;
       }
       // A selected segment stays selected at its new times, by its id.
-      // The domain method does the optimistic patch + reload-on-error.
-      await doc.updateAlignmentBounds(id, {
+      // The new times show at once, and a refusal reloads the document and
+      // says why. Not waited for: until the server answers, the drag would
+      // go on holding the timeline's presses and Esc, and its end would cut
+      // short the drag of another edge.
+      doc.updateAlignmentBounds(id, {
         timeBegin: bounds.start,
         timeEnd: bounds.end,
       });

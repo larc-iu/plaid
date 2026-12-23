@@ -580,6 +580,38 @@ describe('useTimelineOperations: resizing a segment', () => {
     await h.unmount();
   });
 
+  it('while an edge saves, the track takes a press and another edge is dragged and saved', async () => {
+    const doc = resizable();
+    const answers = [];
+    doc.updateAlignmentBounds = vi.fn((id, times) => {
+      // Shown at once, as the document's own does, and answered much later.
+      doc.alignmentTokens = [{ id, metadata: times }];
+      return new Promise((resolve) => answers.push(resolve));
+    });
+    const ops = makeOps({ doc });
+    const h = await mount(ops);
+    await h.step(() => h.api.handleResizeStart(grab(20), 'a-1', 'right'));
+    await h.step(() => move(300));
+    await h.step(() => release());
+    expect(h.api.isResizing).toBe(false);
+    await mouse(h, 'mousedown', 400);
+    await mouse(h, 'mouseup', 400);
+    expect(ops.mediaElement.currentTime).toBe(40);
+
+    await h.step(() => h.api.handleResizeStart(grab(10), 'a-1', 'left'));
+    await h.step(() => move(50));
+    // The first save lands in mid-drag, and the drag goes on.
+    await h.step(async () => answers[0](true));
+    expect(h.api.isResizing).toBe(true);
+    await h.step(() => move(80));
+    await h.step(() => release());
+    expect(doc.updateAlignmentBounds).toHaveBeenLastCalledWith('a-1', {
+      timeBegin: 8,
+      timeEnd: 30,
+    });
+    await h.unmount();
+  });
+
   it('commits the last move even when the release lands in the same commit', async () => {
     const doc = resizable();
     const h = await mount(makeOps({ doc }));
