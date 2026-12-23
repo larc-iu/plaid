@@ -20,7 +20,7 @@ from plaid_client.workflows.igt.glossing import is_zero_morph
 from plaid_client.workflows.igt.ignored import is_ignorable_char
 from plaid_client.workflows.igt.derive import persons_form
 from plaid_client.workflows.igt.interlinear import EQUALS_TYPE_KEY, choose_type, clitic_types
-from plaid_client.workflows.igt.pieces import gaps_of_display, join_typed_pieces, layout_pieces, separators_in
+from plaid_client.workflows.igt.pieces import gaps_of_display, join_typed_pieces, layout_pieces, pieces_of_form, separators_in
 
 from ..core import history, keep, opkind
 from ..core.args import read_bool
@@ -775,8 +775,9 @@ def parse_analysis(ws: Workspace, morphemes: list) -> List[Dict[str, Any]]:
         form = m['form'].strip()
         gaps = m.get('gaps')
         if gaps and (not isinstance(gaps, list) or any(isinstance(g, bool) or not isinstance(g, int) or g < 0
-                                                       for g in gaps) or len(gaps) != separators_in(form)):
-            raise ToolError(f'{qv(form)}: gaps is one number for each "_" of the form, how many pieces of other '
+                                                       for g in gaps) or len(gaps) != separators_in(form)
+                     or '' in pieces_of_form(form, gaps)):
+            raise ToolError(f'{qv(form)}: gaps is one number for each "_" between two pieces of the form, how many pieces of other '
                             'morphemes stand there ("ge_t" around "sag": [1]).', kind='invalid-argument')
         out.append({'form': form, 'morph_type': m.get('type') or None, 'fields': fvals,
                     **({'gaps': list(gaps)} if gaps else {}),
@@ -1520,8 +1521,8 @@ def edit_planned_morpheme(ws: Workspace, doc: IgtDoc, ref: str, place: _Place, *
 
 def same_pieces(ref: str, form: str, gaps, new: str) -> None:
     """Refuse a new form of a morpheme in several pieces that would have
-    more or fewer of them, as the grid and Bulk Edit do."""
-    if gaps and separators_in(new) != separators_in(form):
+    more or fewer of them, or an empty one, as the grid and Bulk Edit do."""
+    if gaps and (separators_in(new) != separators_in(form) or '' in pieces_of_form(new, gaps)):
         raise ToolError(f'{ref} is one morpheme in {len(gaps) + 1} pieces, {qv(form)}: give its whole form with as many '
                         '"_". set_analysis changes its pieces.', kind='invalid-argument')
 

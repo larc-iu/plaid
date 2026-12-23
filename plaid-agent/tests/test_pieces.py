@@ -202,7 +202,8 @@ def test_a_new_segmentation_measures_the_gaps_anew_and_drops_the_old_list():
     w = ws(w1=[])
     analyse(w, [{'form': 'ge_t', 'gaps': [4]}, {'form': 'sag'}])
     assert planned(w)[0][1] == [1]
-    assert 'gaps is one number' in analyse(w, [{'form': 'ge_t', 'gaps': [1, 1]}, {'form': 'sag'}])
+    for bad in ({'form': 'ge_t', 'gaps': [1, 1]}, {'form': 'ge_', 'gaps': [1]}):
+        assert 'gaps is one number' in analyse(w, [bad, {'form': 'sag'}])
 
 
 @pytest.mark.parametrize('given', [TYPED, morphs(('ge_t', 'ERG'), ('sag', 'tell'))])
@@ -270,8 +271,9 @@ def test_a_machines_is_replaced():
 
 def test_a_respelling_keeps_the_number_of_pieces():
     w = ws(metadata=MACHINE)
-    out = call_tool(w, 'set_morpheme', {'document': 'd1', 'ref': 's1.w1.m1', 'form': 'get'})
-    assert out.startswith('Error') and 'one morpheme in 2 pieces' in out
+    for form in ('get', 'ge_'):
+        out = call_tool(w, 'set_morpheme', {'document': 'd1', 'ref': 's1.w1.m1', 'form': form})
+        assert out.startswith('Error') and 'one morpheme in 2 pieces' in out
     call_tool(w, 'set_morpheme', {'document': 'd1', 'ref': 's1.w1.m1', 'form': 'ge_d'})
     assert w.ops[0]['form'] == 'ge_d'
     w = ws(w1=[])
