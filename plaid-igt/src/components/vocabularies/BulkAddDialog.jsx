@@ -776,7 +776,11 @@ export const BulkAddDialog = ({
             type="file"
             accept=".tsv,.csv,.txt,text/plain,text/csv,text/tab-separated-values"
             className="hidden"
-            onChange={(e) => handleFile(e.target.files?.[0])}
+            onChange={(e) => {
+              handleFile(e.target.files?.[0]);
+              // The same file can be picked again, once it is mended.
+              e.target.value = '';
+            }}
           />
         </div>
       )}

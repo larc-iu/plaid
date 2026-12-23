@@ -423,4 +423,16 @@ describe('Bulk Add', () => {
     await view.step(() => button('Next: review').click());
     expect(answers().map((x) => x.value)).toEqual(['skip', 'skip']);
   });
+
+  // lexicon-r2#6
+  it('can be given the same file again after refusing it', async () => {
+    const { view } = await open();
+    mounted = view;
+    const input = document.querySelector('input[type="file"]');
+    let value = 'C:\\fakepath\\list.xlsx';
+    Object.defineProperty(input, 'files', { value: [new File(['PK'], 'list.xlsx')] });
+    Object.defineProperty(input, 'value', { get: () => value, set: (v) => void (value = v) });
+    await view.step(() => input.dispatchEvent(new Event('change', { bubbles: true })));
+    expect(value).toBe('');
+  });
 });
