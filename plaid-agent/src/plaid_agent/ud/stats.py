@@ -16,6 +16,7 @@ from .project import FEATURES, Sentence, UdDoc, Word, feats_order, kwic, word_re
 from ..core.corpus import spread
 from ..core.java_regex import matcher
 from ..core.tools import ToolError, truncate
+from .review import REVIEW_FIELDS
 from .tools import FIELDS, Workspace
 from ..core.args import clamp_limit, read_int
 from ..core.limits import GROUP_LIMIT, NGRAM_MAX, READ_LIMITS
@@ -544,10 +545,16 @@ def _worklist(ws: Workspace, kind: str, field: Optional[str], document: Optional
     # every read that branch made.
     # deprel is the tree: the column the parser is least reliable on, and the
     # one this tool could not see until it was added here.
-    fields = [field] if field else list(FIELDS) + ['deprel']
+    # A word without a Form value reads as its token's text, so none is
+    # missing one.
+    offered = FIELDS + ('deprel',) if kind == 'missing' else REVIEW_FIELDS
+    if field == 'form' and kind == 'missing':
+        raise ToolError('No word is missing a form: one without its own reads as its token\'s text. Give another '
+                        'field.', kind='invalid-argument')
+    fields = [field] if field else list(offered)
     for f in fields:
-        if f not in FIELDS + ('deprel',):
-            raise ToolError(f'Unknown field "{f}". One of: ' + ', '.join(FIELDS + ('deprel',)), kind='invalid-argument')
+        if f not in offered:
+            raise ToolError(f'Unknown field "{f}". One of: ' + ', '.join(offered), kind='invalid-argument')
     out: List[str] = []
 
     if kind == 'missing':

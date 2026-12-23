@@ -507,7 +507,7 @@ def test_confirming_a_whole_document_is_one_scope_op_resolved_at_approval(ws):
     [op] = ws.ops
     assert {k: v for k, v in op.items() if k not in ('matched', 'change', 'card', 'unit')} == {
         'kind': 'confirm_scope', 'document_id': 'ud1',
-        'fields': ['lemma', 'upos', 'xpos', 'features', 'deprel'],
+        'fields': ['form', 'lemma', 'upos', 'xpos', 'features', 'deprel'],
         'count': 1, 'per_field': {'upos': 1}, 'ref': None,
         'label': 'confirm 1 values in "Viaje" (upos 1)'}
     # A rule (core/rules.py): what it matched, its change in words, its card.

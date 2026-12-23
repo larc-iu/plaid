@@ -29,7 +29,7 @@ from plaid_client import testing as servicetest
 from plaid_client.provenance import is_machine
 from test_enhanced_mirror import _node
 from test_ud_tools import _parsed_raw
-from ud_fixtures import FORM, LEMMA, SENT_LAYER, WORD_LAYER, project_raw
+from ud_fixtures import LEMMA, SENT_LAYER, WORD_LAYER, project_raw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUNNER = os.path.join(HERE, 'ud_review_mirror.mjs')
@@ -66,11 +66,9 @@ def seed_ud(live_client, documents, name):
 @pytest.fixture
 def parsed(live_client):
     """The fixture project with sentence 1 of "Viaje" all the parser's, every
-    span and arc stamped machine, as a fresh Parse leaves it. "al" has no
-    form spans: human ones would make Parse refuse the sentence before any
-    discard."""
+    span and arc stamped machine, the forms of "al" among them, as a fresh
+    Parse leaves it."""
     doc = _parsed_raw()
-    next(sl for sl in doc['text_layers'][0]['token_layers'][2]['span_layers'] if sl['id'] == FORM)['spans'] = []
     s = seed_ud(live_client, {'ud1': doc}, 'ud-agent discard live test')
     yield s
     s.delete()

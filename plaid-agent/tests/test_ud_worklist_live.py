@@ -9,7 +9,7 @@ from plaid_agent.ud.project import load_project
 from plaid_agent.ud.toolkit import call_tool
 from plaid_agent.ud.tools import Workspace
 from test_ud_discard_live import seed_ud
-from ud_fixtures import LEMMA, WORD_LAYER, document_raw
+from ud_fixtures import FORM, LEMMA, WORD_LAYER, document_raw
 
 
 def _layer(raw, lid):
@@ -18,11 +18,13 @@ def _layer(raw, lid):
 
 @pytest.fixture
 def ws(live_client):  # noqa: F811
-    """Vamos' lemma emptied, its span and stamp the machine's, and "Corre"
-    left with no UD word."""
+    """Vamos' lemma emptied, its span and stamp the machine's, the forms of
+    "al" the parser's, and "Corre" left with no UD word."""
     raw = document_raw()
     vamos = next(sp for sp in _layer(raw, LEMMA)['spans'] if sp['id'] == 'sp-l1')
     vamos.update(value=None, metadata={'prov': 'inferred', 'provSource': 'service:ud:parse'})
+    for sp in _layer(raw, FORM)['spans']:
+        sp['metadata'] = {'prov': 'inferred', 'provSource': 'service:ud:parse'}
     words = raw['text_layers'][0]['token_layers'][2]
     assert words['id'] == WORD_LAYER
     words['tokens'] = [t for t in words['tokens'] if t['id'] != 'uw-5']
@@ -48,3 +50,19 @@ def test_an_empty_machine_lemma_waits_nowhere(ws):
     assert call_tool(ws, 'confirm', {'documents': ['all'], 'field': 'lemma'}).startswith(
         'Error: Nothing is waiting for review anywhere')
     assert 'upos: 1 unconfirmed machine value(s)' in call_tool(ws, 'worklist', {'field': 'upos'})
+
+
+def test_the_forms_a_parser_wrote_wait_for_review(ws):
+    """The grid's review stops on them, and every answer here said nothing
+    waited."""
+    out = call_tool(ws, 'worklist', {})
+    assert 'form: 2 unconfirmed machine value(s), in 1 document(s)' in out, out
+    out = call_tool(ws, 'worklist', {'document': 'Viaje', 'field': 'form'})
+    assert 'form: 2 unconfirmed machine value(s) in "Viaje"' in out and 's1.w2' in out and 's1.w3' in out, out
+    out = call_tool(ws, 'worklist', {'kind': 'missing', 'field': 'form'})
+    assert out.startswith('Error: No word is missing a form'), out
+    assert 'form:' not in call_tool(ws, 'worklist', {'kind': 'missing'})
+    out = call_tool(ws, 'confirm', {'documents': ['all'], 'field': 'form'})
+    assert out.startswith('Planned confirming 2 value(s)'), out
+    assert ws.ops[0]['label'] == 'confirm 2 values in "Viaje" (form 2)'
+    call_tool(ws, 'discard_plan', {})

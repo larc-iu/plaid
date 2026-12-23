@@ -28,6 +28,7 @@ from .stats import (COUNTABLE, CONSISTENCY, SEARCHABLE, WORKLIST_KINDS, t_check_
                     t_frequency_list, t_search, t_worklist)
 from ..core.plan import discard_plan as t_discard_plan, plan_status as t_plan_status
 from ..core.tools import list_documents as t_list_documents, read_document as t_read_document
+from .review import REVIEW_FIELDS
 from .tools import (FIELDS, t_confirm, t_del_relation,
                     t_discard_predictions, t_project_overview, t_run_parse,
                     t_set_feature, t_set_field, t_set_head)
@@ -119,13 +120,13 @@ TOOLS = [
     _fn('confirm',
         'PLAN: mark values as reviewed and correct, which is what clears the ~ and ^ marks. With refs, '
         'only those words; without, everything in the document that is waiting, as ONE planned change '
-        'for the whole document. With field, only that column (deprel is allowed here too); without, '
+        'for the whole document. With field, only that column (form and deprel are allowed here too); without, '
         'all of them. Give `documents` instead of `document` to cover several at once: a list of '
         f'names, or "all" for every document with something waiting (up to {MAX_SCOPE_DOCS}).',
         {'document': _DOC, 'refs': _REFS,
          'documents': {'type': 'array', 'items': {'type': 'string'},
                        'description': 'Several documents, by id or name; or ["all"].'},
-         'field': {'type': 'string', 'enum': list(FIELDS) + ['deprel']}},
+         'field': {'type': 'string', 'enum': list(REVIEW_FIELDS)}},
         []),
     _fn('discard_predictions',
         'PLAN: throw away machine values nobody has confirmed, so the columns go back to empty. A '
@@ -134,7 +135,7 @@ TOOLS = [
         {'document': _DOC, 'refs': _REFS,
          'documents': {'type': 'array', 'items': {'type': 'string'},
                        'description': 'Several documents, by id or name; or ["all"].'},
-         'field': {'type': 'string', 'enum': list(FIELDS) + ['deprel']}},
+         'field': {'type': 'string', 'enum': list(REVIEW_FIELDS)}},
         []),
     _fn('replace_in_field',
         'PLAN: substitute inside every value of one column that matches a pattern, across the whole '
@@ -278,8 +279,9 @@ TOOLS += [
         'ask for: that is the list to plan from, and it saves reading or searching the document '
         'to find them.',
         {'kind': {'type': 'string', 'enum': list(WORKLIST_KINDS)},
-         'field': {'type': 'string', 'enum': list(FIELDS) + ['deprel'],
-                   'description': 'One column; without it, all five including the tree (deprel).'},
+         'field': {'type': 'string', 'enum': list(REVIEW_FIELDS),
+                   'description': 'One column; without it, all of them including the tree (deprel). '
+                                  'No word is missing a form.'},
          'document': _DOC, 'documents': _DOCS,
          'limit': limit_arg('worklist', 'How many rows per column')}, []),
     _SHARED['recent_changes'],

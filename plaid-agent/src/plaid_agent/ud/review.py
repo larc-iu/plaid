@@ -17,7 +17,10 @@ from plaid_client.provenance import prov_state
 from .project import Sentence, UdDoc, Word
 
 FIELDS = ('lemma', 'upos', 'xpos', 'features')
-REVIEW_FIELDS = FIELDS + ('deprel',)
+# What the grid holds up for review: a parser writes the forms of a multi-word
+# token's words too. They are reviewed here and written by set_words alone, so
+# no write tool offers the column.
+REVIEW_FIELDS = ('form',) + FIELDS + ('deprel',)
 WAITING = ('machine', 'contributed')
 
 
