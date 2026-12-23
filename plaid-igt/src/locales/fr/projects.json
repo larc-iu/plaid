@@ -62,6 +62,7 @@
   "General": "Général",
   "Glosses and translations exist in these languages. Each selected one gets its own annotation fields.": "Des gloses et des traductions existent dans ces langues. Chaque langue sélectionnée reçoit ses propres champs d’annotation.",
   "Grouping of examples into texts": "Répartition des exemples en textes",
+  "Every imported column needs a field name.": "Chaque colonne importée doit avoir un nom de champ.",
   "Gloss scope": "Portée des gloses",
   "Import CLDF": "Importer depuis CLDF",
   "Import FLEx project": "Importer un projet FLEx",
