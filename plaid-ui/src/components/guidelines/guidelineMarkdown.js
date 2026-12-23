@@ -53,6 +53,13 @@ const OWN = {
   bold: taggedMark('**', 'strong'),
   italic: taggedMark('*', 'em'),
   strike: taggedMark('~~', 'del'),
+  table: {
+    // A "|" in a cell is not the end of it.
+    renderMarkdown(node, h) {
+      const renderChildren = (...args) => h.renderChildren(...args).replaceAll('|', '\\|');
+      return this.parent(node, { ...h, renderChildren });
+    },
+  },
 };
 
 const own = (kit) =>
@@ -71,7 +78,7 @@ export const GUIDELINE_EXTENSIONS = [
     // DEM.SG and DAT.PL end in a real top-level domain and are glosses.
     link: { openOnClick: false, shouldAutoLink: (text) => /^(https?:\/\/|www\.)|@/i.test(text) },
   }),
-  TableKit,
+  own(TableKit),
   Markdown,
 ];
 

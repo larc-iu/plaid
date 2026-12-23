@@ -60,6 +60,12 @@ const SAMPLES = {
     '| \\*k   | k     | "hand"  |',
     '| \\*q   | q     | "stone" |',
   ].join('\n'),
+  tablePipe: [
+    '| Form \\| gloss | Note   |',
+    '| ------------- | ------ |',
+    '| ka\\|ta        | book   |',
+    '| `x\\|y`        | \\\\\\| z |',
+  ].join('\n'),
   mixed: [
     '## Translations',
     '',
@@ -184,6 +190,37 @@ describe('what is typed in the editor', () => {
       });
     }
     expect(written(paragraph(text('kitab-'), text('ta', 'bold')))).toBe('kitab-**ta**');
+  });
+});
+
+const cell = (type, ...content) => ({ type, content: [paragraph(...content)] });
+const table = (header, ...rows) => ({
+  type: 'table',
+  content: [
+    { type: 'tableRow', content: header.map((w) => cell('tableHeader', text(w))) },
+    ...rows.map((row) => ({
+      type: 'tableRow',
+      content: row.map((w) => cell('tableCell', text(w))),
+    })),
+  ],
+});
+// The words of each cell as a reader sees them, row by row.
+const rowsRead = (markdown) => {
+  const box = document.createElement('div');
+  box.innerHTML = markdownToSafeHtml(markdown);
+  return [...box.querySelectorAll('tr')].map((tr) => [...tr.children].map((c) => c.textContent));
+};
+
+describe('a table typed in the editor', () => {
+  it('keeps a cell with a "|" in it whole', () => {
+    const rows = [
+      ['Form|s', 'Gloss'],
+      ['ka|ta', 'book'],
+      ['a\\|b', 'c'],
+    ];
+    const markdown = written(table(...rows));
+    expect(rowsRead(markdown)).toEqual(rows);
+    expect(roundTrip(markdown).trim()).toBe(markdown);
   });
 });
 
