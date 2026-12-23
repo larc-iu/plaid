@@ -2340,7 +2340,9 @@ export const useMediaOperations = () => {
         stopPlayingAt(proposal, time);
         vad.reshape((regions) => splitRegion(regions, target, time));
         const left = { ...proposal, timeEnd: time };
-        setSelection(proposalSelection({ ...left, id: proposalId(left) }));
+        const leftId = proposalId(left);
+        playedAs(target, leftId);
+        setSelection(proposalSelection({ ...left, id: leftId }));
         return true;
       }
       const token = (doc.alignmentTokens || []).find((tok) => tok.id === target);
@@ -2393,6 +2395,7 @@ export const useMediaOperations = () => {
       underPlayback,
       proposalOf,
       stopPlayingAt,
+      playedAs,
       getCurrentTime,
       clock,
       channelSpeakers,

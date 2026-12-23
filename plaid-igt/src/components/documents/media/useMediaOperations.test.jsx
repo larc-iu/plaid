@@ -2908,6 +2908,27 @@ describe('useMediaOperations: split and merge of proposals', () => {
     await h.unmount();
   });
 
+  it('a proposal split while it plays is its left half playing, up to the split', async () => {
+    const raf = fakeRaf().install();
+    const h = await mountWith();
+    const el = h.api.mediaElement;
+    // The whole file has gone to the element by now.
+    await h.step(() => h.api.handleMediaLoaded(h.api.authenticatedMediaUrl));
+    await h.step(() => h.api.playRange({ start: 1, end: 3, id: 'vad-1.000-3.000' }));
+    el.paused = false;
+    await h.step(() => h.api.handlePlayingChange(true));
+    el.currentTime = 2;
+    await h.step(async () => {
+      await h.api.handleSplitSegment('vad-1.000-3.000');
+    });
+    expect(h.api.playingSelection).toEqual({ start: 1, end: 2, id: 'vad-1.000-2.000' });
+    el.currentTime = 2.01;
+    await h.step(() => raf.pump());
+    expect(el.pause).toHaveBeenCalled();
+    expect(el.currentTime).toBe(2);
+    await h.unmount();
+  });
+
   it('refuses a split of a proposal at its edge as a segment is refused', async () => {
     notifyError.mockClear();
     const h = await mountWith({}, 1.005);
