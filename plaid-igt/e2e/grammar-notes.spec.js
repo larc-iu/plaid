@@ -403,12 +403,12 @@ test('an argument links to a morpheme, which opens in Analyze and says when it i
     await search(page, 'q1').getByRole('button', { name: 'Link in text' }).first().click();
     await shot(page.locator('body'), '2-link-menu');
     await page.getByRole('menuitem', { name: 'me NEG', exact: true }).click();
-    await expect(writing).toHaveText('Here {r1} begins it.');
+    await expect(writing).toHaveText('Here me ‘NEG’ begins it.');
     await expect(writing).toBeFocused();
     await page.keyboard.press('End');
     await page.keyboard.type(' See ');
     await linkTo(examples(page).first(), 'Whole sentence');
-    await expect(writing).toHaveText('Here {r1} begins it. See {r2}');
+    await expect(writing).toHaveText('Here me ‘NEG’ begins it. See #1 karu metola');
     await expect(page.locator('[data-link]')).toHaveCount(2);
     await shot(page.locator('body'), '3-links-while-writing');
     await page.getByRole('button', { name: 'Done' }).click();
@@ -475,6 +475,128 @@ test('an argument links to a morpheme, which opens in Analyze and says when it i
   } finally {
     await client.projects.delete(own.projectId);
   }
+});
+
+test('an argument is written with chips, picked at a brace or clicked in a hit', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await seedAuth(page);
+  await newNote(page, 'Chips', 'Negation is a prefix.');
+  const claim = claimAt(page);
+  await addSearch(page, claim, NEGATED, { label: 'Prefix first in its word' });
+  await pinFirst(page, 'q1');
+  const words = examples(page).first().locator('[data-word]');
+  // Nothing is clickable while nothing is written.
+  await words.nth(1).locator('[data-morpheme]').first().click();
+  await expect(page.getByText('Copied {r1}')).toHaveCount(0);
+
+  await claim.getByRole('button', { name: 'Add argument' }).click();
+  const writing = page.locator('.guideline-editor__doc');
+  await expect(writing).toBeFocused();
+  await page.keyboard.type('In all {');
+  const offered = page.locator('[data-atom-list]').getByRole('option');
+  await expect(offered).toHaveText(['{q1}Prefix first in its word3']);
+  await page.keyboard.press('Enter');
+  await expect(offered).toHaveCount(0);
+  await page.keyboard.type(' words, as in ');
+  await words.nth(1).locator('[data-morpheme]').first().hover();
+  await expect(page.getByText(/^Click a word or morpheme to link it/)).toBeVisible();
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(writing).toHaveText('In all 3 words, as in me ‘NEG’');
+  await expect(writing).toBeFocused();
+  await page.keyboard.type(' and ');
+  await words.nth(0).locator('[data-morpheme]').first().click();
+  await expect(writing).toHaveText('In all 3 words, as in me ‘NEG’ and karu ‘heron’');
+  await page.keyboard.type(' or {r');
+  await expect(offered).toHaveText([
+    '{r1}me‘NEG’',
+    '{r2}karu‘heron’',
+    '{q1}Prefix first in its word3',
+  ]);
+  await shot(page.locator('body'), '4-chips-while-writing');
+  await page.keyboard.press('Escape');
+  await expect(offered).toHaveCount(0);
+  for (let i = 0; i < ' or {r'.length; i += 1) await page.keyboard.press('Backspace');
+  // One press takes a chip whole, and an arrow steps over one.
+  await page.keyboard.press('Backspace');
+  await expect(writing).toHaveText('In all 3 words, as in me ‘NEG’ and ');
+  for (let i = 0; i < ' and '.length + 1; i += 1) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('the prefix ');
+  await expect(writing).toHaveText('In all 3 words, as in the prefix me ‘NEG’ and ');
+  await words.nth(1).locator('[data-morpheme]').nth(1).hover();
+  await shot(page.locator('body'), '5-click-to-link');
+
+  // The text underneath holds the handles.
+  await page.getByRole('button', { name: 'Markdown' }).click();
+  await expect(page.getByLabel('Markdown')).toHaveValue(
+    /^In all \{q1\} words, as in the prefix \{r1\} and/,
+  );
+  await page.getByRole('button', { name: 'Rich text' }).click();
+  await expect(writing.locator('[data-atom]')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(claim.locator('.md-body')).toHaveText(
+    'In all 3 words, as in the prefix me ‘NEG’ and',
+  );
+  await saved(page);
+  await page.reload();
+  await expect(claim.locator('[data-part="r1"]')).toHaveText('me ‘NEG’');
+});
+
+test('a new note says what it holds, and pieces go in between others', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await seedAuth(page);
+  await page.goto(tab());
+  await page.getByRole('button', { name: 'New note' }).click();
+  const empty = page.locator('[data-empty]');
+  await expect(empty).toContainText('Claims, each with searches and example sentences');
+  await shot(page.locator('body'), '2-empty-note');
+  await page.getByLabel('Title').fill('Between');
+  await empty.getByRole('button', { name: 'Add claim' }).click();
+  await page.keyboard.type('First claim.');
+  await expect(empty).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add claim' }).click();
+  await page.keyboard.type('Third claim.');
+
+  const gaps = page.locator('[data-insert]');
+  await expect(gaps).toHaveCount(2);
+  await expect(gaps.nth(1)).toHaveCSS('opacity', '0');
+  await gaps.nth(1).hover();
+  await expect(gaps.nth(1)).toHaveCSS('opacity', '1');
+  await shot(page.locator('body'), '3-insert-hover');
+  await gaps.nth(1).click();
+  await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
+  await shot(page.locator('body'), '3-insert-menu');
+  await page.getByRole('menuitem', { name: 'Add text' }).click();
+  await expect(page.locator('.guideline-editor__doc')).toBeFocused();
+  await page.keyboard.type('Between the two.');
+  await page.getByRole('button', { name: 'Done' }).click();
+  // By the keyboard, before the first.
+  await claimAt(page).getByLabel('Claim', { exact: true }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(gaps.first()).toBeFocused();
+  await expect(gaps.first()).toHaveCSS('opacity', '1');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(claimAt(page).getByLabel('Claim', { exact: true })).toBeFocused();
+  await expect(claimAt(page).getByLabel('Claim', { exact: true })).toHaveValue('');
+  await page.keyboard.type('Zeroth claim.');
+  const order = () =>
+    page
+      .locator('[data-claim] textarea, [data-text] .md-body')
+      .evaluateAll((all) => all.map((el) => el.value ?? el.textContent.trim()));
+  const all = ['Zeroth claim.', 'First claim.', 'Between the two.', 'Third claim.'];
+  await expect.poll(order).toEqual(all);
+  // A text left empty for another part to write is not kept.
+  await page.getByRole('button', { name: 'Add text', exact: true }).click();
+  await expect(page.locator('[data-text]')).toHaveCount(2);
+  await claimAt(page).getByRole('button', { name: 'Add search' }).click();
+  await expect(page.locator('[data-text]')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await saved(page);
+  await page.reload();
+  await expect.poll(order).toEqual(all);
 });
 
 test('text blocks stand between the claims, and move past them', async ({ page, context }) => {
