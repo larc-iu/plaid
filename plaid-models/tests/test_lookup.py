@@ -31,6 +31,11 @@ def test_the_exact_spelling_answers_first_and_then_any_letter_case(tmp_path):
     assert lookup.answer_for(model, 'cats')[0]['segments'] == ['cats']
     assert lookup.answer_for(model, 'CATS')[0]['segments'] == ['CATS']
     assert lookup.answer_for(model, 'birds') is None
+    # What people typed for this spelling is theirs, and is written so.
+    model = learned(tmp_path, word('Der', ['der'], ['the']))
+    a, _ = lookup.answer_for(model, 'Der')
+    assert (a['segments'], a['as_typed']) == (['der'], True)
+    assert 'as_typed' not in lookup.answer_for(model, 'DER')[0]
 
 
 def test_a_word_in_pieces_is_learned_whole_and_scored_piece_by_piece(tmp_path):

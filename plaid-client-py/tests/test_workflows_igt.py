@@ -1016,3 +1016,19 @@ def test_a_whole_word_keeps_its_own_letter_case(given, stored):
                  _word('Cats', [{'id': 'm0', 'metadata': {'form': 'cat', **MACHINE}}])):
         assert _written(word, f'CAT({given})')[0] == [(stored, None, ['CAT'])]
         assert [m[0] for m in _written(word, 'cat(cat)-PL(s)')[0]] == ['cat', 's']
+
+
+def test_a_form_people_typed_for_the_word_is_stored_as_they_typed_it():
+    """The app suggests "der" for "Der" where people analyzed "Der" so."""
+    word = {**_word('Der', [virtual_morpheme({'id': 'w1', 'begin': 0, 'end': 3})]), 'text_id': 't1',
+            'token': {'id': 'w1', 'begin': 0, 'end': 3}}
+    analysis = analysis_for('Der', ParsedWord('the(der)'))
+
+    def stored():
+        client = testing.FakeClient([])
+        write_analyses(client, [{'word': word, 'analysis': analysis}], 'glossL', 'morphL', 'service:x', {})
+        [made] = [c for b in _batch_log(client) for c in b if c[:2] == ('tokens', 'create')]
+        return made[3]['metadata']['form']
+    assert stored() == 'Der'
+    analysis['as_typed'] = True
+    assert stored() == 'der'

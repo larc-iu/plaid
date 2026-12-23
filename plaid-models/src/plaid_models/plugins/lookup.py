@@ -125,11 +125,11 @@ class Learned(NamedTuple):
 
 def answer_for(model: Learned, form: str) -> Optional[Tuple[dict, float]]:
     """The analysis learned for ``form`` and its share, or None: its exact
-    spelling first, then any letter case (plaid-igt's
-    ``resolveAnalysisForForm``)."""
+    spelling first, as people typed it (``as_typed``), then any letter case
+    (plaid-igt's ``resolveAnalysisForForm``)."""
     if form in model.exact:
         key, share = model.exact[form]
-        return of_key(key), share
+        return {**of_key(key), 'as_typed': True}, share
     if lower_form(form) in model.folded:
         key, share = model.folded[lower_form(form)]
         return of_key(in_own_case(key, form)), share
@@ -246,7 +246,7 @@ class LookupPlugin:
                     a, prob = got
                     plans.append({'word': w, 'sentence_id': s['id'], 'analysis': {
                         'segments': list(a['segments']), 'glosses': list(a['glosses']),
-                        'joiners': list(a['joiners']), 'gaps': a.get('gaps'),
+                        'joiners': list(a['joiners']), 'gaps': a.get('gaps'), 'as_typed': a.get('as_typed'),
                         'types': clitic_types(a['joiners'], a['segments'], a.get('gaps')),
                         'types_from_equals': True, 'probs': [prob] * len(a['segments']),
                         'surface_mismatch': False, 'degraded': False}})

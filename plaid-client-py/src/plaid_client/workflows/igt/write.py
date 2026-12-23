@@ -42,7 +42,8 @@ gloss and one link like any other. The lists of an old analysis go with it.
 A word given as one whole segment that differs from it in letter case alone
 is stored in the word's own spelling, as the app's own suggestion is
 (analysisMemory.js ``resolveAnalysisForForm``), and ``provDetail.form`` keeps
-what the model gave. An analysis may carry
+what the model gave. An analysis with ``as_typed`` is one people gave this very
+spelling, and is stored as they typed it. An analysis may carry
 ``gloss_details``, one dict or None per segment, merged into
 the gloss span's ``provDetail`` (``valueProbs``, the alternatives a model
 weighed, which igt lists under Alt+Down). Callers are expected to
@@ -76,8 +77,11 @@ def writable_plans(plans, overwrite=False):
 
 def _forms_of(w, a):
     """The form each segment of analysis ``a`` is stored in: as given, and a
-    whole word in the word's own letter case."""
+    whole word in the word's own letter case, unless people typed it
+    (``as_typed``)."""
     segments = a['segments']
+    if a.get('as_typed'):
+        return segments
     whole = len(segments) == 1 and not (a.get('gaps') or [None])[0]
     return [w['surface']] if whole and lower_form(segments[0]) == lower_form(w['surface']) else segments
 
