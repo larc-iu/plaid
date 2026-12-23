@@ -211,71 +211,26 @@ const LanguageCard = ({ project, onSaved, namespace, saved, description, note })
   );
 };
 
-// The project's tartan switch, as the research switch below: a checkbox that
-// saves on its own, shown at once and put back if the save fails. Off is
-// stored as false, and on as true, since absent already means on.
-const TartanCard = ({ project, onSaved }) => {
+// One switch of the project's (`config.plaid.<configKey>`), in a card of its
+// own: a checkbox that saves on its own, shown at once and put back if the
+// save fails. `stored(next)` is what is written, `auditLabel(next)` what
+// History calls it, `afterSave(client, next)` runs before the page refreshes,
+// and `icon(on)` stands before the switch's words.
+const ConfigSwitchCard = ({
+  project,
+  onSaved,
+  saved,
+  configKey,
+  stored = (next) => next,
+  auditLabel,
+  afterSave = null,
+  icon = null,
+  heading,
+  words,
+  description,
+  failure,
+}) => {
   const { getClient } = useAuth();
-  const saved = showsTartan(project);
-  const [on, setOn] = useState(saved);
-  const [saving, setSaving] = useState(false);
-  useEffect(() => setOn(saved), [saved]);
-
-  const toggle = async (next) => {
-    setOn(next);
-    setSaving(true);
-    try {
-      await getClient().projects.setConfig(
-        project.id,
-        PLAID_NAMESPACE,
-        TARTAN_KEY,
-        next,
-        next ? 'Turn on “Project plaid”' : 'Turn off “Project plaid”',
-        expectStored(project, PLAID_NAMESPACE, TARTAN_KEY),
-      );
-      await onSaved?.();
-    } catch (err) {
-      console.error('Failed to save the project plaid setting:', err);
-      setOn(!next);
-      notifyError(humanizeError(err, t('Failed to save the project plaid setting.')));
-      if (isConfigConflict(err)) onSaved?.();
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t('Project plaid')}</CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        <label className="flex cursor-pointer items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="h-4 w-4 cursor-pointer accent-primary disabled:cursor-not-allowed"
-            checked={on}
-            disabled={saving}
-            onChange={(e) => toggle(e.target.checked)}
-          />
-          {on && <ProjectTartan project={{ id: project.id }} size={16} className="shrink-0" />}
-          {t("Show the project's plaid")}
-        </label>
-        <p className="text-sm text-muted-foreground">
-          {t("Beside the project's name and in the browser tab.")}
-        </p>
-      </CardContent>
-    </Card>
-  );
-};
-
-// The project's research-telemetry switch. A checkbox that saves on its own,
-// shown at once and put back if the save fails. The recorder in this tab is
-// told straight away, so the editors in it start or stop at once rather than
-// when they next read the project.
-const ResearchCard = ({ project, onSaved }) => {
-  const { getClient } = useAuth();
-  const saved = readResearchTelemetry(project.config);
   const [on, setOn] = useState(saved);
   const [saving, setSaving] = useState(false);
   useEffect(() => setOn(saved), [saved]);
@@ -288,19 +243,17 @@ const ResearchCard = ({ project, onSaved }) => {
       await client.projects.setConfig(
         project.id,
         PLAID_NAMESPACE,
-        RESEARCH_KEY,
-        { telemetry: next },
-        next
-          ? 'Turn on “Record responses to suggestions”'
-          : 'Turn off “Record responses to suggestions”',
-        expectStored(project, PLAID_NAMESPACE, RESEARCH_KEY),
+        configKey,
+        stored(next),
+        auditLabel(next),
+        expectStored(project, PLAID_NAMESPACE, configKey),
       );
-      client.events?.setEnabled?.(project.id, next);
+      afterSave?.(client, next);
       await onSaved?.();
     } catch (err) {
-      console.error('Failed to save research telemetry:', err);
+      console.error(`Failed to save the ${configKey} setting:`, err);
       setOn(!next);
-      notifyError(humanizeError(err, t('Failed to save the research setting.')));
+      notifyError(humanizeError(err, failure));
       if (isConfigConflict(err)) onSaved?.();
     } finally {
       setSaving(false);
@@ -310,7 +263,7 @@ const ResearchCard = ({ project, onSaved }) => {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{t('Research')}</CardTitle>
+        <CardTitle>{heading}</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
         <label className="flex cursor-pointer items-center gap-2 text-sm">
@@ -321,14 +274,55 @@ const ResearchCard = ({ project, onSaved }) => {
             disabled={saving}
             onChange={(e) => toggle(e.target.checked)}
           />
-          {t('Record responses to suggestions')}
+          {icon?.(on)}
+          {words}
         </label>
-        <p className="text-sm text-muted-foreground">
-          {t(
-            'Records each suggestion shown to a member, accepted or replaced, and each assistant plan expanded.',
-          )}
-        </p>
+        <p className="text-sm text-muted-foreground">{description}</p>
       </CardContent>
     </Card>
   );
 };
+
+// The project's tartan switch. Off is stored as false, and on as true, since
+// absent already means on.
+const TartanCard = ({ project, onSaved }) => (
+  <ConfigSwitchCard
+    project={project}
+    onSaved={onSaved}
+    saved={showsTartan(project)}
+    configKey={TARTAN_KEY}
+    auditLabel={(next) => (next ? 'Turn on “Project plaid”' : 'Turn off “Project plaid”')}
+    icon={(on) =>
+      on && <ProjectTartan project={{ id: project.id }} size={16} className="shrink-0" />
+    }
+    heading={t('Project plaid')}
+    words={t("Show the project's plaid")}
+    description={t("Beside the project's name and in the browser tab.")}
+    failure={t('Failed to save the project plaid setting.')}
+  />
+);
+
+// The project's research-telemetry switch. The recorder in this tab is told
+// straight away, so the editors in it start or stop at once rather than when
+// they next read the project.
+const ResearchCard = ({ project, onSaved }) => (
+  <ConfigSwitchCard
+    project={project}
+    onSaved={onSaved}
+    saved={readResearchTelemetry(project.config)}
+    configKey={RESEARCH_KEY}
+    stored={(next) => ({ telemetry: next })}
+    auditLabel={(next) =>
+      next
+        ? 'Turn on “Record responses to suggestions”'
+        : 'Turn off “Record responses to suggestions”'
+    }
+    afterSave={(client, next) => client.events?.setEnabled?.(project.id, next)}
+    heading={t('Research')}
+    words={t('Record responses to suggestions')}
+    description={t(
+      'Records each suggestion shown to a member, accepted or replaced, and each assistant plan expanded.',
+    )}
+    failure={t('Failed to save the research setting.')}
+  />
+);
