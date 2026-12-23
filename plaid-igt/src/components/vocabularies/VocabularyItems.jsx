@@ -195,6 +195,7 @@ export const VocabularyItems = ({
     settleEntries,
     unseedUnlessTyped,
     sendInTurn,
+    refuseMoved,
     sendPlanned,
     commitMetadata,
     foldPatches,
@@ -968,12 +969,28 @@ export const VocabularyItems = ({
       confirm,
       dispatch,
     });
+  // The examples are one list, written whole, so the write is refused when
+  // someone else changed them since they were read here.
+  const saveExamples = (item, metadata, label, failure) => {
+    const { id, form } = item;
+    return commitMetadata(id, metadata, label, failure, () =>
+      refuseMoved(
+        id,
+        (now) =>
+          !!changedUnderSave(
+            followIds({ form, metadata: item.metadata }),
+            followIds({ form, metadata }),
+            now,
+          ),
+      ),
+    );
+  };
   const handleAddExample = async (docId, tokenId) => {
     if (!selectedItem) return;
     const next = withExampleAdded(selectedItem.metadata, { document: docId, token: tokenId });
     if (next === selectedItem.metadata) return;
-    commitMetadata(
-      selectedItem.id,
+    saveExamples(
+      selectedItem,
       next,
       `Add an example to "${selectedItem.form}"`,
       t('Failed to add the example'),
@@ -981,8 +998,8 @@ export const VocabularyItems = ({
   };
   const handleRemoveExample = async (index) => {
     if (!selectedItem) return;
-    commitMetadata(
-      selectedItem.id,
+    saveExamples(
+      selectedItem,
       withExampleRemoved(selectedItem.metadata, index),
       `Remove an example from "${selectedItem.form}"`,
       t('Failed to remove the example'),

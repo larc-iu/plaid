@@ -1123,6 +1123,32 @@ describe('a refused entry write', () => {
 
 // The usage query names this vocabulary in the projects that link it, and
 // with none it is refused. Nothing is asked, and nothing is shown.
+describe('the examples of an entry', () => {
+  it('are not written over when someone else changed them since they were read (two-tabs-r1#2)', async () => {
+    const [a, b] = [{ text: 'uno kai' }, { text: 'dos kai' }];
+    const { client, calls, items } = stub([
+      { id: 'one', form: 'uno', metadata: { examples: [a, b] } },
+    ]);
+    const view = await mount(client, '/vocabularies/v1?item=one');
+    const remove = () => document.querySelector('[aria-label="Remove example"]').click();
+    items[0].metadata.examples = [a, b, { text: 'tres kai' }];
+    feedback.notifyError.mockClear();
+    await view.step(remove);
+    await view.step(settle);
+    expect(calls).toEqual([]);
+    expect(feedback.notifyError).toHaveBeenCalledWith(
+      'Changed elsewhere. Now showing the latest version. Redo your edit.',
+      'Failed to remove the example',
+    );
+    // The list as stored is on screen, and removing from it goes through.
+    expect(document.body.textContent).toContain('tres kai');
+    await view.step(remove);
+    await view.step(settle);
+    expect(items[0].metadata.examples).toEqual([b, { text: 'tres kai' }]);
+    await view.unmount();
+  });
+});
+
 describe('usage counts', () => {
   const usageQueries = (client) =>
     client.query.mock.calls.filter(([q]) => q.return?.group?.includes('?tl.config.plaid.role'));

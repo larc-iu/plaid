@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { notifyError, notifyWarning, isPermissionError } from '@/utils/feedback';
+import { statusOf } from '@ui/lib/errors.js';
 import { metadataUpdates } from '@/domain/metadataPatch';
 import { useSavingGuard } from '@ui/hooks/useSavingGuard.js';
 import { followIds, recordSettled, settledId } from '@ui/domain/pendingIds.js';
@@ -236,11 +237,26 @@ export function useVocabEntries({
       minted,
       refused: async (err) => {
         console.error(`${label}:`, err);
-        if (!answered?.(err)) notifyError(err, failure);
+        if (!answered?.(err)) notifyError(err?.entryMoved ? err.message : err, failure);
         await (refused || unseedUnlessTyped)(err);
       },
       resync: reread,
     });
+
+  // In a write's turn: reads the entry `id` again and refuses the write when
+  // `moved(now)` says someone else changed what it was made from. An entry
+  // that is gone is left to the write to refuse.
+  const refuseMoved = async (id, moved) => {
+    const now = await client.vocabItems.get(settledId(id)).catch((err) => {
+      if ([403, 404].includes(statusOf(err))) return null;
+      throw err;
+    });
+    if (!now || !moved(now)) return;
+    throw Object.assign(
+      new Error(t('Changed elsewhere. Now showing the latest version. Redo your edit.')),
+      { status: 409, entryMoved: true },
+    );
+  };
 
   // Bulk Add and Replace: a run of writes planned against the entries as
   // the server holds them in the run's turn, which comes behind any save
@@ -269,14 +285,22 @@ export function useVocabEntries({
 
   // Each of these writes the entry's stored metadata, not the draft: the
   // draft is re-seeded from the result unless the user has unsaved edits,
-  // which stay theirs.
-  const commitPatches = (patches, label, failure) => {
+  // which stay theirs. `check()` runs in the write's turn, ahead of it, and
+  // throws to refuse it (refuseMoved).
+  const commitPatches = (patches, label, failure, check = null) => {
     const before = metadataNow(items);
     foldPatches(patches);
-    return sendInTurn(label, () => bulkRepoint(patches, before), failure);
+    return sendInTurn(
+      label,
+      async () => {
+        await check?.();
+        await bulkRepoint(patches, before);
+      },
+      failure,
+    );
   };
-  const commitMetadata = (id, metadata, label, failure) =>
-    commitPatches([{ id, metadata }], label, failure);
+  const commitMetadata = (id, metadata, label, failure, check) =>
+    commitPatches([{ id, metadata }], label, failure, check);
 
   useEffect(() => {
     if (vocabularyId && vocabularyId !== 'new') {
@@ -310,6 +334,7 @@ export function useVocabEntries({
     settleEntries,
     unseedUnlessTyped,
     sendInTurn,
+    refuseMoved,
     sendPlanned,
     commitPatches,
     commitMetadata,
