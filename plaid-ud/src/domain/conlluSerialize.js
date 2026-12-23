@@ -155,10 +155,17 @@ export function conlluLosses({ sentences, sentenceTokens, body = '' } = {}) {
 }
 
 // What `buildConllu` returns, in place of a file, for a document it cannot
-// write. The export screen lists a document skipped for one of these, with the
-// text after the `#` as the reason.
-export const NOT_SET_UP_FILE = '# This project is not fully set up for UD.'; // i18n-ignore: file content, compared by the export screen
-export const NOT_TOKENIZED_FILE = '# No tokens.'; // i18n-ignore: file content, compared by the export screen
+// write.
+const NOT_SET_UP_FILE = '# This project is not fully set up for UD.'; // i18n-ignore: file content, compared below
+const NOT_TOKENIZED_FILE = '# No tokens.'; // i18n-ignore: file content, compared below
+
+// Why `text`, what `buildConllu` returned, is no file, or null when it is one.
+// Both export screens say this in place of the file.
+export const conlluRefusal = (text) => {
+  if (text === NOT_SET_UP_FILE) return t('This project is not fully set up for UD.');
+  if (text === NOT_TOKENIZED_FILE) return t('No tokens.');
+  return null;
+};
 
 export function buildConllu({ name, layerInfo: info, sentences: sentenceData }) {
   if (!info.isConfigured) return NOT_SET_UP_FILE;

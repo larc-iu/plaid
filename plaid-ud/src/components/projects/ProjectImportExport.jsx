@@ -4,7 +4,7 @@ import { importErrorText } from '../../domain/conlluImport.js';
 import { splitConlluByNewdoc } from '../../utils/conlluParser.js';
 import { getUdLayerInfo } from '../../utils/udLayerUtils.js';
 import { humanizeError } from '../../utils/feedback.jsx';
-import { NOT_SET_UP_FILE, NOT_TOKENIZED_FILE } from '../../domain/conlluSerialize.js';
+import { conlluRefusal } from '../../domain/conlluSerialize.js';
 import { ProjectImportExportPage } from '@ui/components/shared/ProjectImportExportPage.jsx';
 import { zip, unzip } from '@ui/lib/zip.js';
 import { readInOrder } from '@ui/lib/documentReads.js';
@@ -12,11 +12,6 @@ import { ProjectTabs } from './ProjectTabs.jsx';
 import { t, tx } from '@ui/lib/i18n.js';
 
 const code = (c) => <code className="rounded bg-muted px-1 py-0.5 font-mono">{c}</code>;
-
-// `toConllu()` returns a `#`-prefixed sentinel (not a throw) for documents that
-// can't be serialized (project unconfigured or no tokenized content). A real
-// export begins with `# newdoc id = …`.
-const isExportError = (text) => text === NOT_SET_UP_FILE || text === NOT_TOKENIZED_FILE;
 
 // Per document of a file, the id its new document is created under, kept
 // while the page is open across every import of that file (the same name,
@@ -94,12 +89,8 @@ const exportDocuments = async ({ client, projectId, onProgress }) => {
     try {
       if (error) throw error;
       const text = doc.toConllu();
-      if (isExportError(text)) {
-        // The sentinel's own words, as a message.
-        const reason =
-          text === NOT_SET_UP_FILE
-            ? t('This project is not fully set up for UD.')
-            : t('No tokens.');
+      const reason = conlluRefusal(text);
+      if (reason) {
         skipped.push({ name: d.name, reason });
       } else {
         entries.push({ name: d.name, text });

@@ -3,6 +3,7 @@ import { Notice } from '@ui/components/shared/Notice.jsx';
 import { DocumentFileExport } from '@ui/components/shared/DocumentFileExport.jsx';
 import { useDocumentEditor } from '@ui/hooks/useDocumentEditor.js';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
+import { conlluRefusal } from '../../domain/conlluSerialize.js';
 import { ConlluPreview } from './ConlluPreview.jsx';
 import { t, tc } from '@ui/lib/i18n.js';
 
@@ -19,9 +20,11 @@ export const ExportEditor = () => {
   }, []);
 
   const conlluContent = doc.toConllu();
+  // Why there is no file to take, a document with no tokens say.
+  const refusal = conlluRefusal(conlluContent);
   // What the notation cannot carry, said where the file is taken rather than
   // discovered when it is read back.
-  const losses = doc.conlluLosses();
+  const losses = refusal ? [] : doc.conlluLosses();
 
   return (
     <DocumentFileExport
@@ -29,16 +32,23 @@ export const ExportEditor = () => {
       extension=".conllu"
       name={doc?.name}
       content={conlluContent}
+      refused={Boolean(refusal)}
       notice={
-        losses.length > 0 && (
-          <Notice tone="warning">
-            <p className="font-medium">{t('This file cannot say everything the document does.')}</p>
-            <ul className="mt-1 list-disc ps-5">
-              {losses.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          </Notice>
+        refusal ? (
+          <Notice>{refusal}</Notice>
+        ) : (
+          losses.length > 0 && (
+            <Notice tone="warning">
+              <p className="font-medium">
+                {t('This file cannot say everything the document does.')}
+              </p>
+              <ul className="mt-1 list-disc ps-5">
+                {losses.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </Notice>
+          )
         )
       }
     >
