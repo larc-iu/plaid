@@ -19,6 +19,7 @@
 // text (punctuation) gets its own column with empty gloss cells.
 
 import { canNameWord, equalsBefore, joinMorphemes } from './affixMarkers.js';
+import { layoutPieces, pieceGapsOf } from '../../ui/domain/pieces.js';
 import { boundByPieces, glossSmallCaps } from './tagsets.js';
 import { isTexSpecial, texEscape, texLine } from './tex.js';
 import { displayWidth, padToWidth } from '../../ui/lib/displayWidth.js';
@@ -48,35 +49,51 @@ export const morphFormOf = (m) => {
   return m?.content ?? '';
 };
 
-/** Join per-morpheme strings with -/= joints from the morphemes' morphTypes
- * (texts and morphemes are parallel arrays). Shared with src/export/.
- * When EVERY piece is blank (e.g. an unglossed multi-morpheme word) the result
- * is empty rather than a bare run of joints ("-"/"--"), which read as a stray
- * gloss in exports/copy. */
+/**
+ * A word's pieces in the order they are said (layoutPieces), one a morpheme
+ * for every morpheme in one piece. `morphemes` are the word's as derived, and
+ * each piece is `{ m, morpheme, piece, text, gapBefore, gapAfter, morphType,
+ * equalsBefore }`: the morpheme it is of, that one's index, and what
+ * joinerBetween reads.
+ */
+export const piecesInOrder = (morphemes) =>
+  layoutPieces(
+    morphemes.map((m) => ({ form: morphFormOf(m), gaps: pieceGapsOf(m?.metadata) })),
+  ).map((p) => {
+    const m = morphemes[p.morpheme];
+    return {
+      ...p,
+      m,
+      morphType: m?.morphType ?? null,
+      equalsBefore: equalsBefore(m?.metadata),
+    };
+  });
+
+// When EVERY piece is blank (e.g. an unglossed multi-morpheme word) the result
+// is empty rather than a bare run of joints ("-"/"--"), which read as a stray
+// gloss in exports/copy.
+const joinPieces = (pieces) =>
+  pieces.some(({ text }) => (text ?? '').trim() !== '') ? joinMorphemes(pieces) : '';
+
+/** A word's segmented form, its pieces joined with -/= from the morphemes'
+ * morphTypes: "ge-sag-t". Shared with src/export/. */
+export const joinMorphemeForms = (morphemes) => joinPieces(piecesInOrder(morphemes));
+
+/** One value a morpheme (`texts` and `morphemes` are parallel arrays), joined
+ * as the forms are, a morpheme's value under each of its pieces:
+ * "PTCP-say-PTCP". */
 export const joinMorphemeTexts = (morphemes, texts) =>
-  texts.some((tok) => (tok ?? '').trim() !== '')
-    ? joinMorphemes(
-        texts.map((tok, i) => ({
-          text: tok,
-          morphType: morphemes[i]?.morphType,
-          equalsBefore: i > 0 && equalsBefore(morphemes[i]?.metadata),
-        })),
-      )
-    : '';
+  joinPieces(piecesInOrder(morphemes).map((p) => ({ ...p, text: texts[p.morpheme] })));
 
 // Per-word cells: surface and segmented form + one value per orthography +
-// one joined-gloss string per morph field + one value per word field. morphPieces holds, per morph field, each
-// morpheme's gloss and whether it can never name the word, which is how the
-// LaTeX small caps read the joined gloss (texGloss).
+// one joined-gloss string per morph field + one value per word field. morphPieces holds, per morph field, the
+// gloss under each piece and whether it can never name the word, which is how
+// the LaTeX small caps read the joined gloss (texGloss).
 export function wordCells(token, { morphFields, wordFields, orthographies = [] }) {
   const morphemes = token.morphemes || [];
   const bound = morphemes.map((m) => !canNameWord(m.morphType, morphFormOf(m)));
-  const segmented = morphemes.length
-    ? joinMorphemeTexts(
-        morphemes,
-        morphemes.map((m) => morphFormOf(m)),
-      )
-    : (token.content ?? '');
+  const said = piecesInOrder(morphemes);
+  const segmented = morphemes.length ? joinMorphemeForms(morphemes) : (token.content ?? '');
   const morphLines = morphFields.map((f) =>
     morphemes.length
       ? joinMorphemeTexts(
@@ -86,7 +103,10 @@ export function wordCells(token, { morphFields, wordFields, orthographies = [] }
       : '',
   );
   const morphPieces = morphFields.map((f) =>
-    morphemes.map((m, i) => ({ text: m.annotations?.[f]?.value ?? '', bound: bound[i] })),
+    said.map(({ m, morpheme }) => ({
+      text: m.annotations?.[f]?.value ?? '',
+      bound: bound[morpheme],
+    })),
   );
   const wordLines = wordFields.map((f) => token.annotations?.[f]?.value ?? '');
   const orthLines = orthographies.map((name) => token.orthographies?.[name] ?? '');

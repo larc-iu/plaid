@@ -27,7 +27,7 @@
 // Nothing here touches the DOM or the client: `buildCldfDataset` takes loaded
 // documents and returns file contents.
 
-import { morphFormOf, joinMorphemeTexts } from '../domain/igtExport.js';
+import { joinMorphemeForms, joinMorphemeTexts } from '../domain/igtExport.js';
 import { splitAnalyzed } from '../import/align.js';
 import {
   buildHomographNumbers,
@@ -186,8 +186,7 @@ const foreignKey = (columnReference, resource) => ({
 /** A word token's morpheme-segmented surface form, falling back to the token. */
 const analyzedWordOf = (token) => {
   const morphemes = token.morphemes || [];
-  const joined = morphemes.length ? joinMorphemeTexts(morphemes, morphemes.map(morphFormOf)) : '';
-  return listItem(joined || token.content || '');
+  return listItem(joinMorphemeForms(morphemes) || token.content || '');
 };
 
 /** The gloss aligned to that word, built from the same morpheme array. */

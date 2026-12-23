@@ -29,11 +29,10 @@
 //
 // Pure functions: no DOM, no client.
 
-import { morphFormOf, texCell, texGloss, texWord, wordCells } from '../domain/igtExport.js';
+import { piecesInOrder, texCell, texGloss, texWord, wordCells } from '../domain/igtExport.js';
 import {
   canNameWord,
   decorateWithAffixMarkers,
-  equalsBefore,
   joinerBetween,
   morphTypeLabel,
 } from '../domain/affixMarkers.js';
@@ -338,23 +337,18 @@ const linkedWordCell = (macro, docDir, entries) => (text, id) =>
     macro,
   );
 
-// A segmented word with each morpheme linked to its entry, the morphemes
-// joined as the plain line joins them (joinerBetween on the bare forms).
-// Null when the pieces do not spell `text`, so the cell is never other than
-// the plain one.
+// A segmented word with each morpheme linked to its entry, every piece of one
+// in several pieces to the same, joined as the plain line joins them
+// (joinerBetween on the bare forms). Null when the pieces do not spell `text`,
+// so the cell is never other than the plain one.
 const linkedMorphemes = (text, morphemes, entries) => {
-  const forms = morphemes.map((m) => texLine(morphFormOf(m)));
-  const piece = (i) => ({
-    text: forms[i],
-    morphType: morphemes[i].morphType ?? null,
-    equalsBefore: equalsBefore(morphemes[i].metadata),
-  });
-  const joints = forms.map((_, i) => (i === 0 ? '' : joinerBetween(piece(i - 1), piece(i))));
-  if (forms.map((f, i) => joints[i] + f).join('') !== text) return null;
-  const links = forms
+  const pieces = piecesInOrder(morphemes).map((p) => ({ ...p, text: texLine(p.text) }));
+  const joints = pieces.map((p, i) => (i === 0 ? '' : joinerBetween(pieces[i - 1], p)));
+  if (pieces.map((p, i) => joints[i] + p.text).join('') !== text) return null;
+  const links = pieces
     .map(
-      (form, i) =>
-        `${joints[i] === '' ? '' : `\\phantom{${texEscape(joints[i])}}`}${form === '' ? '' : linkOver(entries, morphemes[i].vocabItem?.id, texEscape(form))}`,
+      (p, i) =>
+        `${joints[i] === '' ? '' : `\\phantom{${texEscape(joints[i])}}`}${p.text === '' ? '' : linkOver(entries, p.m.vocabItem?.id, texEscape(p.text))}`,
     )
     .join('');
   return linked(texEscape(text), links);

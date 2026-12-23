@@ -68,9 +68,9 @@
 //
 // Pure functions: no DOM, no client, no Date (timestamps passed in).
 
-import { morphFormOf } from '../domain/igtExport.js';
+import { piecesInOrder } from '../domain/igtExport.js';
 import { MEDIA_FILE_FIELD } from '../domain/igtConfig.js';
-import { equalsBefore, joinerBetween } from '../domain/affixMarkers.js';
+import { joinerBetween } from '../domain/affixMarkers.js';
 import { xmlEscape } from './xml.js';
 import { containedIn, sentenceSpeaker, sentenceTiming } from '../domain/sentenceSegments.js';
 import { hasValidTimes } from '../domain/alignmentTimes.js';
@@ -167,25 +167,23 @@ const withoutAt = (name) =>
 // importer reads "s=" back as a proclitic and "=lo" as an enclitic
 // (import/elan buildDocuments.js readMorphForm), so a round trip keeps the
 // forms, the joints and the clitics' kinds. Markers are display-only and
-// never stored (see domain/affixMarkers.js).
+// never stored (see domain/affixMarkers.js). `pieces` are the word's in the
+// order they are said (piecesInOrder), and a piece with more of its morpheme
+// after it is written as a prefix is ("ge-", "sag", "-t").
 // The joint each type writes after itself.
 const AFTER = { proclitic: '=', prefix: '-' };
-const morphText = (morphemes, i, withMarkers) => {
-  const form = morphFormOf(morphemes[i]);
-  if (!withMarkers) return form;
-  const piece = (j) => ({
-    text: morphFormOf(morphemes[j]),
-    morphType: morphemes[j]?.morphType ?? null,
-    equalsBefore: equalsBefore(morphemes[j]?.metadata),
-  });
+const morphText = (pieces, i, withMarkers) => {
+  const { text } = pieces[i];
+  if (!withMarkers) return text;
   // The joint between j and j + 1, and whether it is written after j.
   const joint = (j) => {
-    const joiner = joinerBetween(piece(j), piece(j + 1));
-    return { joiner, after: !!joiner && AFTER[piece(j).morphType] === joiner };
+    const joiner = joinerBetween(pieces[j], pieces[j + 1]);
+    const own = pieces[j].gapAfter ? '-' : AFTER[pieces[j].morphType];
+    return { joiner, after: !!joiner && own === joiner };
   };
   const before = i > 0 ? joint(i - 1) : null;
-  const after = i < morphemes.length - 1 ? joint(i) : null;
-  return (before && !before.after ? before.joiner : '') + form + (after?.after ? after.joiner : '');
+  const after = i < pieces.length - 1 ? joint(i) : null;
+  return (before && !before.after ? before.joiner : '') + text + (after?.after ? after.joiner : '');
 };
 
 // MIME_TYPE is required on MEDIA_DESCRIPTOR. When the caller has the served
@@ -350,15 +348,16 @@ function buildModel(igtDoc, options, nextAnn) {
     const endSlot = nextSlot(timing ? timing.endMs : null);
 
     const words = (sentence.tokens || []).map((token) => {
-      const morphemes = wantMorphs ? token.morphemes || [] : [];
+      const pieces = piecesInOrder(wantMorphs ? token.morphemes || [] : []);
       return {
         annId: nextAnn(),
         value: token.content ?? '',
         orthographies: token.orthographies || {},
         annotations: token.annotations || {},
-        morphs: morphemes.map((m, i) => ({
+        // One annotation a piece, each with its morpheme's values.
+        morphs: pieces.map(({ m }, i) => ({
           annId: nextAnn(),
-          value: morphText(morphemes, i, withMarkers),
+          value: morphText(pieces, i, withMarkers),
           annotations: m.annotations || {},
         })),
       };

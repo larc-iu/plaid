@@ -31,6 +31,11 @@
 // Missing/empty values omit the <item> entirely; odd configs must degrade,
 // not throw.
 //
+// A morpheme in several pieces (ui/domain/pieces.js) is one <morph> a piece,
+// in the order they are said, as FieldWorks writes a circumfix: "ge-" typed
+// prefix and "-t" typed suffix, each with the morpheme's gloss and the one
+// entry's citation form, which our own import joins them by.
+//
 // options (from the export preset):
 //   langs: { baseline, analysis, orthographies: {name→tag}, fieldOverrides: {field→tag} }
 //   fieldLangs: {"<scope>:<field>"→tag} — what each field RECORDS, read from
@@ -41,13 +46,10 @@
 //               morpheme: {field→'gls'|'msa'} }   (unmapped fields are omitted)
 //   citationForms: bool   — emit <item type="cf"> (and "hn") for a linked morpheme
 
-import {
-  FLEX_MORPH_TYPES,
-  decorateWithAffixMarkers,
-  equalsBefore,
-  isClitic,
-} from '../domain/affixMarkers.js';
-import { morphFormOf } from '../domain/igtExport.js';
+import { FLEX_MORPH_TYPES, decorateWithAffixMarkers, isClitic } from '../domain/affixMarkers.js';
+import { piecesInOrder } from '../domain/igtExport.js';
+import { flexTypeOfPiece, formForFlex } from '../domain/flexPieces.js';
+import { pieceGapsOf } from '../../ui/domain/pieces.js';
 import { hasValidTimes } from '../domain/alignmentTimes.js';
 import { lexiconViewOf } from '../domain/vocabLookup.js';
 import { buildHomographNumbers } from '../domain/vocabDictionary.js';
@@ -192,10 +194,22 @@ function morphemesStatus(morphemes, options) {
   return guessStatus(states);
 }
 
+// The morphs of a word: its pieces in the order they are said, each with the
+// type FLEx gives it, which is the morpheme's own for one in one piece.
+const morphsOf = (morphemes) => {
+  const said = piecesInOrder(morphemes);
+  const count = (i) => said.filter((p) => p.morpheme === i).length;
+  return said.map((p) => ({
+    ...p,
+    morphType:
+      p.gapBefore || p.gapAfter ? flexTypeOfPiece(p.piece, count(p.morpheme)) : p.morphType,
+  }));
+};
+
 // A morph's txt as FLEx writes it, with the "=" typed before it
 // (`typedBefore`) as its leading marker.
-const morphTxt = (m, typedBefore) =>
-  decorateWithAffixMarkers(m?.morphType ?? null, morphFormOf(m), { equalsBefore: typedBefore });
+const morphTxt = (morph, typedBefore) =>
+  decorateWithAffixMarkers(morph.morphType, morph.text, { equalsBefore: typedBefore });
 
 // Whether a "=" typed before each morph of a word is written in front of it:
 // not before the first, not where the morph before already ends in "=" (a
@@ -203,42 +217,42 @@ const morphTxt = (m, typedBefore) =>
 // a morph with no type or a clitic's. A morph FLEx types as no clitic keeps
 // its own markers and loses the "=", which FLEx cannot say (CL-14, a loss the
 // round-trip parity ruling accepts).
-const typedBeforeEach = (morphemes) => {
+const typedBeforeEach = (morphs) => {
   let prev = '';
-  return morphemes.map((m, i) => {
-    const type = m?.morphType ?? null;
+  return morphs.map((morph, i) => {
+    const type = morph.morphType;
     const typed =
       i > 0 &&
-      equalsBefore(m?.metadata) &&
+      morph.equalsBefore &&
       (type == null || isClitic(type)) &&
       !String(prev ?? '').endsWith('=');
-    prev = morphTxt(m, typed);
+    prev = morphTxt(morph, typed);
     return typed;
   });
 };
 
 // The morphemes with no type in words of two or more: a "-" records nothing,
 // and FLEx reads a morph with no type as a stem. The export says how many
-// (H5-7).
+// (H5-7). One in several pieces goes out typed by its pieces.
 export const untypedInLongerWords = (doc) => {
   let n = 0;
   for (const s of doc?.sentences || []) {
     for (const w of s.tokens || []) {
       const ms = (w.morphemes || []).filter((m) => !m.virtual);
       if (ms.length < 2) continue;
-      for (const m of ms) if (!m.morphType) n++;
+      for (const m of ms) if (!m.morphType && !pieceGapsOf(m.metadata)) n++;
     }
   }
   return n;
 };
 
-function morphXml(indent, m, options, lex, typedBefore) {
-  const morphType = m?.morphType ?? null;
+function morphXml(indent, morph, options, lex, typedBefore) {
+  const { m, morphType } = morph;
   const typeAttr = FLEX_MORPH_TYPES.includes(morphType) ? ` type="${xmlEscape(morphType)}"` : '';
   const lines = [`${indent}<morph${typeAttr}>`];
   // Decorated, because that is what FLEx writes in its own export and what its
   // allomorph lookup compares against.
-  lines.push(...item(`${indent}  `, 'txt', baselineLang(options), morphTxt(m, typedBefore)));
+  lines.push(...item(`${indent}  `, 'txt', baselineLang(options), morphTxt(morph, typedBefore)));
   if (options?.citationForms && m?.vocabItem) {
     // FLEx matches <item type="cf"> against the entry's LEXEME form, decorated
     // with its affix markers. BIRDInterlinearImporter.cs is explicit about it:
@@ -257,13 +271,14 @@ function morphXml(indent, m, options, lex, typedBefore) {
     const meta = m.vocabItem.metadata ?? {};
     const rootMeta = entry.root?.metadata ?? {};
     const lexeme = meta.lexemeForm ?? rootMeta.lexemeForm ?? entry.root?.form ?? m.vocabItem.form;
+    const lexemeType = entry.morphType ?? meta.morphType ?? m.morphType ?? null;
     lines.push(
       ...item(
         `${indent}  `,
         'cf',
         baselineLang(options),
         // With the typed "=" txt writes, so the two agree.
-        decorateWithAffixMarkers(entry.morphType ?? meta.morphType ?? morphType, lexeme, {
+        decorateWithAffixMarkers(lexemeType, formForFlex(lexemeType, lexeme), {
           equalsBefore: typedBefore,
         }),
       ),
@@ -314,9 +329,10 @@ function wordXml(indent, token, options, lex) {
   if (morphemes.length) {
     const status = morphemesStatus(morphemes, options);
     lines.push(`${indent}  <morphemes${status ? ` analysisStatus="${status}"` : ''}>`);
-    const typed = typedBeforeEach(morphemes);
-    morphemes.forEach((m, i) =>
-      lines.push(...morphXml(`${indent}    `, m, options, lex, typed[i])),
+    const morphs = morphsOf(morphemes);
+    const typed = typedBeforeEach(morphs);
+    morphs.forEach((morph, i) =>
+      lines.push(...morphXml(`${indent}    `, morph, options, lex, typed[i])),
     );
     lines.push(`${indent}  </morphemes>`);
   }
