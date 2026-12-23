@@ -19,6 +19,7 @@
 
 import { conflictingPairs } from './alignmentTimes.js';
 import { collectMweLinks } from './mwe.js';
+import { pieceGapsOf, separatorsIn } from '@ui/domain/pieces.js';
 import { t } from '@ui/lib/i18n.js';
 
 const SEVERITY = { ERROR: 'error', WARNING: 'warning' };
@@ -77,6 +78,27 @@ export function validateIgtDocument(
       t('Multi-word expression check threw: {error}', { error: String(err?.message || err) }),
     );
   }
+
+  // A morpheme in several pieces has a "_" in its form for each gap in its
+  // list. Everything reads the shorter of the two, and which one is wrong is a
+  // person's to say.
+  (sentences || []).forEach((s, i) => {
+    for (const word of s.tokens || []) {
+      for (const m of word.morphemes || []) {
+        const gaps = pieceGapsOf(m.metadata);
+        if (!gaps || gaps.length === separatorsIn(m.metadata.form)) continue;
+        add(
+          SEVERITY.WARNING,
+          'pieces-mismatch',
+          t(
+            'The morpheme "{form}" in sentence {n} is in several pieces, and its form does not have one "_" for each gap between them.',
+            { form: m.metadata.form ?? '', n: i + 1 },
+          ),
+          { id: m.id, sentenceId: s.id, gaps },
+        );
+      }
+    }
+  });
 
   conflictingPairs(alignmentTokens || []).forEach(([a, b]) => {
     add(
