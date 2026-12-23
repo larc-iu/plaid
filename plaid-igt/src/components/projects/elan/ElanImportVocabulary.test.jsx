@@ -9,13 +9,18 @@ import { serviceCache } from '@ui/components/assistant/jobs.js';
 // read the counts and the run plan from. Nothing is imported: the plan stops
 // the run.
 
-const project = vi.hoisted(() => ({ vocabs: [], documents: [] }));
+const project = vi.hoisted(() => ({ vocabs: [], documents: [], textLayers: undefined }));
 const vocabularies = vi.hoisted(() => ({ byId: {}, reads: [], down: false }));
 const auth = vi.hoisted(() => ({
   client: {
     server: { limits: async () => null },
     projects: {
-      get: async () => ({ id: 'p1', name: 'Corpus', vocabs: project.vocabs }),
+      get: async () => ({
+        id: 'p1',
+        name: 'Corpus',
+        vocabs: project.vocabs,
+        textLayers: project.textLayers,
+      }),
       listDocuments: async () => project.documents,
     },
     vocabLayers: {
@@ -136,6 +141,7 @@ beforeEach(() => {
   partial.made = null;
   vocabularies.down = false;
   project.documents = [];
+  project.textLayers = undefined;
   vocabularies.reads = [];
   vocabularies.byId = { v1: LEXICON, v2: OTHER };
   project.vocabs = [listed(LEXICON), listed(OTHER)];
@@ -260,6 +266,50 @@ describe('the vocabulary line of the Import card', () => {
       [...document.getElementById(box.getAttribute('list')).options].map((o) => o.value);
     expect(offered()).toContain('pos');
     expect(offered()).not.toContain('register');
+  });
+
+  it('shows the project’s own field where a Vocabulary Field is given the entry field it is tied to', async () => {
+    const withPos = {
+      ...LEXICON,
+      config: { igt: { fields: { gloss: { inline: true, role: 'gloss' }, pos: { role: 'pos' } } } },
+    };
+    vocabularies.byId = { v1: withPos };
+    project.vocabs = [listed(withPos)];
+    project.textLayers = [
+      {
+        id: 't',
+        name: 'Text',
+        config: { plaid: { role: 'baseline' } },
+        tokenLayers: [
+          {
+            id: 'm',
+            name: 'Morphemes',
+            config: { plaid: { role: 'morpheme' } },
+            spanLayers: [
+              { id: 's', name: 'POS', config: { igt: { scope: 'Morpheme', lexiconField: 'pos' } } },
+            ],
+          },
+        ],
+      },
+    ];
+    await open();
+    await onSelect(becomes('ge'), 'entry');
+    const box = view.container.querySelector(
+      '[data-row-name="ge"] input[aria-label^="Field name for"]',
+    );
+    expect(box.value).toBe('ge');
+    const type = async (typed) => {
+      await view.step(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, typed);
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await view.step(async () => box.dispatchEvent(new Event('focusout', { bubbles: true })));
+    };
+    await type('pos');
+    expect(box.value).toBe('POS');
+    // Another name is that name's, also after it.
+    await type('class');
+    expect(box.value).toBe('class');
   });
 
   it('shows no menu with one vocabulary of the project’s own, or none', async () => {

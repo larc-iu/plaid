@@ -183,7 +183,8 @@ const closedWhy = ({ other, under, loose }, becomes, labelOf) =>
 /**
  * A tier's setting: its menu with every setting, who set it, and the field
  * name box where the setting has one, named by the tier's `label`
- * (tierLabels.js). `onSet(tierKey, {becomes, field})`. `speaker`, the
+ * (tierLabels.js), the box holding `filled`, the field its values fill
+ * (becomesLabels.js fieldShown). `onSet(tierKey, {becomes, field})`. `speaker`, the
  * tier line's SpeakerBox, sits after them. A tier set to Sentences some of
  * whose sentences are rebuilt from their words (`keepsLine`) has the box
  * too, for the sentence field the typed lines are kept in, `lineField` its
@@ -199,6 +200,7 @@ export const SettingControl = ({
   label,
   setting,
   by,
+  filled = '',
   fields,
   disabled,
   onSet,
@@ -210,7 +212,7 @@ export const SettingControl = ({
   const open = !setting;
   const lineBox = setting?.becomes === BECOMES.SENTENCES && keepsLine;
   const named = setting && (NAMED.has(setting.becomes) || lineBox);
-  const field = setting?.field || (lineBox ? lineField : '');
+  const field = filled || (lineBox ? lineField : '');
   const box = useDraft(field, (typed) =>
     onSet(tierKey, { becomes: setting.becomes, field: typed.normalize('NFC').trim() }),
   );

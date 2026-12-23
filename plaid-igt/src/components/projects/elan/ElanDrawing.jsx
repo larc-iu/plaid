@@ -36,7 +36,7 @@ import {
 } from '@/import/elan/settings';
 import { LOST } from '@/import/elan/outcomes';
 import { byCodePoint } from '@/view/order';
-import { fieldsFor } from './becomesLabels.js';
+import { fieldShown, fieldsFor } from './becomesLabels.js';
 import { clock } from './drawnFile.js';
 import { SettingControl, SettingLine, SpeakerBox } from './ElanSetting.jsx';
 import { shortValue, valueTip } from './importSentences.js';
@@ -489,6 +489,7 @@ export const ElanDrawing = ({
                           label={labels.get(key) ?? key}
                           setting={s}
                           by={by.get(key)}
+                          filled={fieldShown(s, options) ?? ''}
                           fields={fieldsFor(s, options)}
                           disabled={disabled}
                           onSet={onSet}
@@ -515,6 +516,7 @@ export const ElanDrawing = ({
                         label={labels.get(key) ?? key}
                         setting={s}
                         by={by.get(key)}
+                        filled={fieldShown(s, options) ?? ''}
                         fields={fieldsFor(s, options)}
                         disabled={disabled}
                         onSet={onSet}
