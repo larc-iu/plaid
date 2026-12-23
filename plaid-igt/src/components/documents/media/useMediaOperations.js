@@ -2656,8 +2656,10 @@ export const useMediaOperations = () => {
       const step = keys.is('media.nextRow', e) ? 1 : keys.is('media.prevRow', e) ? -1 : 0;
       if (step && !inDialog) {
         e.preventDefault();
-        const rows = rowsNow();
-        const base = selectedRow() ?? underPlayback()[0] ?? null;
+        // The transcript lists no proposals for a reader.
+        const listed = (row) => !!row && (!readOnly || row.kind === 'segment');
+        const rows = rowsNow().filter(listed);
+        const base = [selectedRow(), ...underPlayback()].find(listed) ?? null;
         const i = base ? rows.findIndex((r) => r.id === base.id) : -1;
         const at = getCurrentTime() ?? clock.get();
         const target =

@@ -171,7 +171,7 @@ const mountMedia = async (opts = {}) => {
   doc.client = client;
   const h = await mountDocumentHook(useMediaOperations, {
     doc,
-    ctx: { client, acquireWriteLock: locks.acquire, runSlot, canWrite: true },
+    ctx: { client, acquireWriteLock: locks.acquire, runSlot, canWrite: true, ...opts.ctx },
     track,
     ...opts.extra,
   });
@@ -2926,6 +2926,36 @@ describe('useMediaOperations: split and merge of proposals', () => {
     await h.step(() => raf.pump());
     expect(el.pause).toHaveBeenCalled();
     expect(el.currentTime).toBe(2);
+    await h.unmount();
+  });
+
+  it('Alt+Down and Alt+Up step over the proposals for a reader, who has no rows for them', async () => {
+    const h = await mountMedia({
+      doc: withMedia('/api/v1/documents/doc-1/media?v=a', {
+        alignmentTokens: [S1],
+        storedMetadata: kept([1, 3, 3, 5, 8, 9]),
+      }),
+      ctx: { readOnly: true, canWrite: false },
+    });
+    await loadRecording(h, fakeMediaElement([], { currentTime: 2 }));
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+      await settle();
+      await settle();
+    });
+    expect(ids(h)).toHaveLength(3);
+    // The whole file has gone to the element by now.
+    await h.step(() => h.api.handleMediaLoaded(h.api.authenticatedMediaUrl));
+    const go = (key) => h.step(() => press({ key, code: key, altKey: true }));
+    await go('ArrowDown');
+    expect(h.api.segmentFocusRequest.id).toBe('s1');
+    // From a proposal picked on the timeline after it, back to it.
+    await h.step(() => h.api.setSelection({ start: 8, end: 9, kind: 'proposal', id: ids(h)[2] }));
+    h.api.mediaElement.currentTime = 8;
+    await h.step(() => h.api.requestSegmentFocus('none'));
+    await go('ArrowUp');
+    expect(h.api.segmentFocusRequest.id).toBe('s1');
     await h.unmount();
   });
 
