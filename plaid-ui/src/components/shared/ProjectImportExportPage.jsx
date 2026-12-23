@@ -6,6 +6,7 @@ import { canEditProject, canManageProject } from '../../domain/permissions.js';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle.js';
 import { useProject } from '../../hooks/useProject.js';
 import { holdRun } from '../../hooks/useSavingGuard.js';
+import { useUnsavedDraft } from '../../hooks/useUnsavedDraft.js';
 import { holdReload } from '../../lib/holdReload.js';
 import { humanizeError } from '../../lib/errors.js';
 import { notifyError, notifySuccess, notifyWarning } from '../../lib/notify.js';
@@ -157,10 +158,11 @@ export const ProjectImportExportPage = ({ tabs: Tabs, setupHref, format }) => {
   const [skipped, setSkipped] = useState([]);
   const [exportFailure, setExportFailure] = useState(null);
 
-  // While an import is running, guard against losing it midway: the app's one
-  // leave guard asks on tab close or reload, and the new-version dialog waits
-  // for it to end (the blocking dialog below prevents clicking away in-app).
-  useEffect(() => (importing ? holdRun() : undefined), [importing]);
+  // The blocking dialog below prevents clicking away in-app. Back is asked
+  // about here, since leaving loses the list of what was refused and dropped.
+  useUnsavedDraft(importing ? 'The import' : null, null, {
+    one: t('The import is still running. Leaving loses its list of refused files and warnings.'),
+  });
   // And the new-version dialog waits while an export is written.
   useEffect(() => (exporting ? holdReload() : undefined), [exporting]);
 
@@ -168,9 +170,22 @@ export const ProjectImportExportPage = ({ tabs: Tabs, setupHref, format }) => {
   const canManage = canManageProject(project, user);
   const configured = format.layerInfo(project).isConfigured;
 
+  // The run is held for as long as it goes, not for as long as this page
+  // stands: the app's one leave guard asks on tab close or reload, and the
+  // new-version dialog waits for it to end.
   const runImport = async () => {
     if (!files.length) return;
+    const release = holdRun();
     setImporting(true);
+    try {
+      await importFiles();
+    } finally {
+      release();
+      setImporting(false);
+    }
+  };
+
+  const importFiles = async () => {
     setResults([]);
     const client = getClient();
     const acc = [];
@@ -185,7 +200,6 @@ export const ProjectImportExportPage = ({ tabs: Tabs, setupHref, format }) => {
     } catch (err) {
       console.error('Import failed:', err);
       notifyError(humanizeError(err, t('Failed to import.')));
-      setImporting(false);
       return;
     }
 
@@ -240,7 +254,6 @@ export const ProjectImportExportPage = ({ tabs: Tabs, setupHref, format }) => {
     }
 
     setImportProgress({ done: queue.length, total: queue.length, current: '', part: null });
-    setImporting(false);
     setFiles([]);
     const imported = acc.filter((r) => r.status === 'imported').length;
     const rejected = acc.length - imported;
