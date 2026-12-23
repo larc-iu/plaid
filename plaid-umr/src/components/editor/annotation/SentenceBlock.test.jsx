@@ -1763,6 +1763,48 @@ describe('SentenceBlock mode targets from the keyboard', () => {
     expect(setAnchor).toHaveBeenCalledTimes(2);
     await r.unmount();
   });
+
+  // umr-app-r5#3: the document refused it once the editor had closed, and
+  // what was typed was gone.
+  it('says in the editor that a relation takes a value and not a node', async () => {
+    const doc = docStub({ createEdge: vi.fn() });
+    const { r } = await mount(doc);
+    const person = nodeByVar(r.container, 's1p');
+    await r.step(() => person.focus());
+    await r.step(() => press(person, 'r'));
+    await type(r, input(r.container), 's1e');
+    await r.step(() => press(input(r.container), 'Enter'));
+    await type(r, input(r.container), ':aspect');
+    await r.step(() => press(input(r.container), 'Enter'));
+    expect(r.container.querySelector('.umr-inline-editor').textContent).toContain(
+      "':aspect' takes a value, not a node.",
+    );
+    expect(doc.createEdge).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  // umr-app-r5#4: a name no node has closed the editor with nothing said.
+  it('says when no node has the name typed for a coreference', async () => {
+    const { r } = await mount(docStub({ graph: { sentences: [fixture().sentence] } }));
+    const person = nodeByVar(r.container, 's1p');
+    await r.step(() => person.focus());
+    await r.step(() => press(person, 'c'));
+    await type(r, input(r.container), 's9q');
+    await r.step(() => press(input(r.container), 'Enter'));
+    expect(r.container.querySelector('.umr-inline-editor').textContent).toContain(
+      'No node is named s9q.',
+    );
+    await r.step(() => {
+      const el = input(r.container);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, 's1p');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await r.step(() => press(input(r.container), 'Enter'));
+    expect(r.container.querySelector('.umr-inline-editor').textContent).toContain(
+      's1p cannot be picked here.',
+    );
+    await r.unmount();
+  });
 });
 
 // The owner's ruling on leaving a sentence: Escape then Tab goes on to the

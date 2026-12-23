@@ -23,6 +23,7 @@ import { linkedEntries } from '../../../domain/vocabLexicon.js';
 import { docTagsOf } from '../../../domain/sentenceGraph.js';
 import { PenmanEditor } from './PenmanEditor.jsx';
 import { conceptProblem } from '../../../domain/format/penman.js';
+import { nodeUnderAttributeProblem } from '../../../domain/format/validate.js';
 import {
   roleOptions,
   normalizeRole,
@@ -1370,6 +1371,30 @@ export const SentenceBlock = React.memo(function SentenceBlock({
       ? t('{name} cannot be picked here.', { name })
       : t('Sentence {n} has no node {name}.', { n: sentence.number ?? sentence.index, name });
   };
+  // Why a name typed for the other end of a document relation cannot be
+  // taken. Several nodes under one name are said when it is taken, since a
+  // pick from the list names its node.
+  const pickProblem = (ed, text) => {
+    const name = String(text).trim().split(/\s+/)[0];
+    if (DOC_CONSTANTS.includes(name)) return null;
+    const named = [...nodesById.values()].filter((n) => n.var === name && !n.constant);
+    if (named.some((n) => n.id !== ed.nodeId)) return null;
+    return named.length
+      ? t('{name} cannot be picked here.', { name })
+      : t('No node is named {name}.', { name });
+  };
+  // Why a relation cannot be taken for the edge being made or relabelled,
+  // as the document refuses it.
+  const roleProblem = (pending, text) => {
+    const role = normalizeRole(text);
+    const { edgeId } = pending;
+    return (
+      doc.relationProblem(text, { edgeId }) ||
+      (edgeId && doc.edge(edgeId)?.role === role
+        ? null
+        : nodeUnderAttributeProblem(role, parentOf(pending)?.concept))
+    );
+  };
   const pickTarget = (kind, nodeId, targetId) => {
     setMode(null);
     setEditor(null);
@@ -2323,7 +2348,7 @@ export const SentenceBlock = React.memo(function SentenceBlock({
                         : editor.kind === 'concept'
                           ? conceptProblem
                           : editor.kind === 'role'
-                            ? (text) => doc.relationProblem(text, { edgeId: editor.pending.edgeId })
+                            ? (text) => roleProblem(editor.pending, text)
                             : editor.kind === 'docRole'
                               ? (text) =>
                                   doc.relationProblem(
@@ -2332,7 +2357,9 @@ export const SentenceBlock = React.memo(function SentenceBlock({
                                       ? { tripleId: editor.pending.tripleId }
                                       : { group: editor.pending.triple.group },
                                   )
-                              : undefined
+                              : editor.kind === 'pick'
+                                ? (text) => pickProblem(editor, text)
+                                : undefined
                 }
               />
             )}
