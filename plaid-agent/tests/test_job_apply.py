@@ -56,9 +56,9 @@ def _story():
 class _Setup:
     """A piece's workspace over the story, and the runner that applies."""
 
-    def __init__(self, sentences=None, maintains=True):
+    def __init__(self, sentences=None, maintains=True, **client):
         self.client = JobClient({'d1': document('d1', 'Story', sentences or _story()),
-                                 'd2': document('d2', 'Other', [{'words': ['other']}])})
+                                 'd2': document('d2', 'Other', [{'words': ['other']}])}, **client)
         self.job = start(self.client, id=J)
         self.runner = runner(self.job)
         self.runner.starter_maintains = lambda ws, project: maintains
@@ -238,6 +238,29 @@ def test_a_change_core_refuses_to_the_starter_is_proposed(name, args, applied):
     s.stage(name, args, document=None)
     kept, proposed = s.decide()
     assert bool(kept) == applied and bool(proposed) != applied, (kept, proposed)
+
+
+@pytest.mark.parametrize('name,args', [
+    ('delete_entry', {'entry_id': 'vi-gam2'}),
+    ('merge_entries', {'keep_id': 'vi-gam', 'remove_id': 'vi-gam2'}),
+])
+@pytest.mark.parametrize('maintains', [True, False])
+def test_what_a_delete_or_a_merge_repairs_goes_with_it_or_not_at_all(name, args, maintains):
+    """Ali's See also names gam2, which has a sense. A writer's job lists the
+    delete or the merge, and leaves the reference and the sense alone."""
+    from fixtures import lexicon_raw
+    project = job_project()
+    project['vocabs'][0]['config']['igt']['fields']['seeAlso'] = {'inline': False, 'type': 'item', 'many': True}
+    lex = lexicon_raw()
+    next(i for i in lex['items'] if i['id'] == 'vi-ali')['metadata']['seeAlso'] = ['vi-gam2']
+    lex['items'].append({'id': 'vi-gam2-s1', 'form': 'gam', 'metadata': {'gloss': 'fishing net', 'parent': 'vi-gam2'}})
+    s = _Setup(maintains=maintains, lexicon=lex, project=project)
+    s.stage(name, args, document=None)
+    staged = sorted(o['kind'] for o in s.ws.ops)
+    assert staged.count('set_entry_metadata') == 2, staged
+    kept, proposed = s.decide()
+    assert sorted(o['kind'] for o in kept) == (staged if maintains else [])
+    assert sorted(c['kind'] for c in proposed) == ([] if maintains else staged)
 
 
 def test_whether_the_starter_maintains_is_their_role_or_administration():
@@ -489,6 +512,29 @@ def _machine(md):
             and ('provConfirmed',) in dels
     return md.get('prov') == 'inferred' and (md.get('provDetail') or {}).get('job') == J \
         and not md.get('provConfirmed')
+
+
+@pytest.mark.parametrize('name,args', [
+    ('delete_entry', {'entry_id': 'vi-gam2'}),
+    ('merge_entries', {'keep_id': 'vi-gam', 'remove_id': 'vi-gam2'}),
+])
+@pytest.mark.parametrize('maintains', [True, False])
+def test_what_a_delete_or_a_merge_repairs_goes_with_it_or_not_at_all(name, args, maintains):
+    """Ali's See also names gam2, which has a sense. A writer's job lists the
+    delete or the merge, and leaves the reference and the sense alone."""
+    from fixtures import lexicon_raw
+    project = job_project()
+    project['vocabs'][0]['config']['igt']['fields']['seeAlso'] = {'inline': False, 'type': 'item', 'many': True}
+    lex = lexicon_raw()
+    next(i for i in lex['items'] if i['id'] == 'vi-ali')['metadata']['seeAlso'] = ['vi-gam2']
+    lex['items'].append({'id': 'vi-gam2-s1', 'form': 'gam', 'metadata': {'gloss': 'fishing net', 'parent': 'vi-gam2'}})
+    s = _Setup(maintains=maintains, lexicon=lex, project=project)
+    s.stage(name, args, document=None)
+    staged = sorted(o['kind'] for o in s.ws.ops)
+    assert staged.count('set_entry_metadata') == 2, staged
+    kept, proposed = s.decide()
+    assert sorted(o['kind'] for o in kept) == (staged if maintains else [])
+    assert sorted(c['kind'] for c in proposed) == ([] if maintains else staged)
 
 
 def test_whether_the_starter_maintains_is_asked_once_in_a_write():
