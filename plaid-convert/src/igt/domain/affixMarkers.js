@@ -105,6 +105,12 @@ export const splitChainText = (text) => {
 const startsWithMarker = (text) => /^[-=]/.test(text ?? '');
 const endsWithMarker = (text) => /[-=]$/.test(text ?? '');
 
+// The type that decides the joint on one side of a piece. A side that faces a
+// gap of its own morpheme (ui/domain/pieces.js) is inside the morpheme, where
+// its type says nothing, and a "=" typed before it stands before its first
+// piece alone.
+const typeOnSide = (item, facesGap) => (facesGap ? null : item?.morphType);
+
 /**
  * The joint to write between two adjacent pieces of a word: nothing when
  * either side already carries a marker on the edge that would meet it, else
@@ -116,11 +122,17 @@ const endsWithMarker = (text) => /[-=]$/.test(text ?? '');
 export const joinerBetween = (prev, next) =>
   endsWithMarker(prev?.text) || startsWithMarker(next?.text)
     ? ''
-    : morphemeJoiner(prev?.morphType, next?.morphType, next?.equalsBefore === true);
+    : morphemeJoiner(
+        typeOnSide(prev, prev?.gapAfter),
+        typeOnSide(next, next?.gapBefore),
+        next?.equalsBefore === true && !next.gapBefore,
+      );
 
 /**
  * Join morpheme strings with per-pair joints. items: [{text, morphType,
- * equalsBefore}], `equalsBefore` true where a "=" was typed before the piece.
+ * equalsBefore, gapBefore, gapAfter}] in the order they are said,
+ * `equalsBefore` true where a "=" was typed before the morpheme, the last two
+ * as layoutPieces answers them (absent on a morpheme in one piece).
  */
 export const joinMorphemes = (items) =>
   items.map((m, i) => (i === 0 ? m.text : joinerBetween(items[i - 1], m) + m.text)).join('');

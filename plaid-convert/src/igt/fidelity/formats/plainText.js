@@ -329,6 +329,11 @@ export default {
       carried: true,
       where: 'the segmented word line, the proclitic joined to the morpheme after it with =',
     },
+    'token.morphemeInPieces': {
+      carried: true,
+      where:
+        'the segmented word line and the lines of its values, each piece in its place with the value under it',
+    },
     'token.equalsTyped': {
       carried: true,
       where: 'the segmented word line, = between the two morphemes',

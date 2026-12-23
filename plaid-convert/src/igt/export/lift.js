@@ -15,6 +15,9 @@
 //   item.form               → <citation> when a lexemeForm differs, else <lexical-unit>
 //   metadata.lexemeForm     → <lexical-unit>
 //   metadata.morphType      → <trait name="morph-type">        (entry)
+//   a circumfix's pieces    → its forms spelled as FLEx does ("ge_t" is
+//                             "ge-...-t") and a <variant> a piece, the
+//                             allomorphs FLEx keeps for one
 //   the number the app shows → entry @order, for a headword spelled like
 //                             another (buildHomographNumbers; a stored
 //                             metadata.homograph only orders the group)
@@ -55,7 +58,8 @@ import {
   FIELD_TYPES,
   RESERVED_ITEM_KEYS,
 } from '../domain/vocabFields.js';
-import { FLEX_MORPH_TYPES } from '../domain/affixMarkers.js';
+import { FLEX_MORPH_TYPES, decorateWithAffixMarkers } from '../domain/affixMarkers.js';
+import { flexTypeOfPiece, formForFlex, formFromFlex, piecesOfEntry } from '../domain/flexPieces.js';
 import { isLangTag, parseFieldName, writingSystemTag } from '../domain/fieldNames.js';
 import { message } from '../../messages.js';
 
@@ -543,6 +547,10 @@ function entryXml(indent, group, ctx) {
   const headword = lexemeForm ?? citation;
   const entryId = entryIdOf(group);
   const homograph = ctx.homographs.get(first.id);
+  const morphType = scalar(meta.morphType);
+  // The lexeme form as Plaid writes one, which for a circumfix is not how
+  // FLEx spells it: only a citation form that says something else is one.
+  const ownLexeme = formFromFlex(morphType, headword);
 
   const attrs = [
     `id="${xmlEscape(entryId)}"`,
@@ -551,15 +559,32 @@ function entryXml(indent, group, ctx) {
   ];
 
   const inner = [
-    ...wrap(`${indent}  `, 'lexical-unit', multitext(`${indent}    `, [[ctx.vern, headword]])),
-    ...(lexemeForm != null && citation !== '' && citation !== lexemeForm
-      ? wrap(`${indent}  `, 'citation', multitext(`${indent}    `, [[ctx.vern, citation]]))
+    ...wrap(
+      `${indent}  `,
+      'lexical-unit',
+      multitext(`${indent}    `, [[ctx.vern, formForFlex(morphType, headword)]]),
+    ),
+    ...(lexemeForm != null && citation !== '' && citation !== ownLexeme && citation !== lexemeForm
+      ? wrap(
+          `${indent}  `,
+          'citation',
+          multitext(`${indent}    `, [[ctx.vern, formForFlex(morphType, citation)]]),
+        )
       : []),
   ];
-  const morphType = scalar(meta.morphType);
   if (morphType && FLEX_MORPH_TYPES.includes(morphType)) {
     inner.push(trait(`${indent}  `, 'morph-type', morphType));
   }
+  (piecesOfEntry(morphType, ownLexeme) ?? []).forEach((piece, i, all) => {
+    const type = flexTypeOfPiece(i, all.length);
+    const form = decorateWithAffixMarkers(type, piece);
+    inner.push(
+      `${indent}  <variant>`,
+      ...multitext(`${indent}    `, [[ctx.vern, form]]),
+      trait(`${indent}    `, 'morph-type', type),
+      `${indent}  </variant>`,
+    );
+  });
   // Headword-only references are the entry's, wherever in the group they sit.
   inner.push(
     ...relationsXml(

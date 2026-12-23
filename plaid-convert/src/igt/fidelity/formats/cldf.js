@@ -547,6 +547,11 @@ export default {
       ruling: 'user, 2026-09-17: metadata no field declares is exported by the native archive only',
     },
     'token.morphemeProvenance': PROVENANCE_RULED,
+    'token.morphemeInPieces': {
+      carried: false,
+      kind: 'inherent',
+      why: 'Analyzed_Word and Gloss hold each piece in its place with the morpheme’s gloss under it, and CLDF has nothing that says two of them are one morpheme, so each piece comes back a morpheme of its own.',
+    },
     'token.equalsTyped': {
       carried: true,
       where: 'the = joint in Analyzed_Word and Gloss, read back as the same record',

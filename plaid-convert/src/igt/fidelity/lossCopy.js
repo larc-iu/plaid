@@ -1744,6 +1744,19 @@ export const FEATURE_COPY = {
       'This format may not keep all of {n, plural, one {# word with a proclitic before another morpheme} other {# words with a proclitic before another morpheme}}.',
     ),
   },
+  'token.morphemeInPieces': {
+    group: 'words',
+    unit: 'morpheme',
+    lost: msg(
+      'This format does not keep {n, plural, one {# morpheme in several pieces} other {# morphemes in several pieces}} as one morpheme each.',
+    ),
+    partly: msg(
+      'This format keeps only {kept, number} of {n, plural, one {# morpheme in several pieces} other {# morphemes in several pieces}}.',
+    ),
+    maybe: msg(
+      'This format may not keep all of {n, plural, one {# morpheme in several pieces} other {# morphemes in several pieces}}.',
+    ),
+  },
   'token.equalsTyped': {
     group: 'words',
     unit: 'morpheme',

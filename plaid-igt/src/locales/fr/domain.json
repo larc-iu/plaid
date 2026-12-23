@@ -284,6 +284,7 @@
   "Merge the selected segment or proposal with the next": "Fusionner le segment ou la proposition sélectionnés avec le suivant",
   "Merge the selected segment or proposal with the previous": "Fusionner le segment ou la proposition sélectionnés avec le précédent",
   "Failed to accept suggestions": "Échec de l’acceptation des suggestions",
+  "The morpheme \"{form}\" in sentence {n} is in several pieces, and its form does not have one \"_\" for each gap between them.": "Le morphème « {form} » de la phrase {n} est en plusieurs morceaux, et sa forme n’a pas un « _ » pour chaque intervalle entre eux.",
   "A segment ends ({end}) before it starts ({begin}).": "Un segment se termine ({end}) avant de commencer ({begin}).",
   "Failed to create segment": "Échec de la création du segment",
   "Failed to create segment from existing text": "Échec de la création du segment à partir du texte existant",

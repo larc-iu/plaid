@@ -234,6 +234,7 @@ describe('parseFlextext', () => {
         morphType: 'stem',
         senseGuid: null,
         entryGuid: null,
+        citation: { form: 'kic', homograph: '' },
       },
       {
         forms: { xx: 'i' },

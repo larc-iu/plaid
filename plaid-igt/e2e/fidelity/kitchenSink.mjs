@@ -511,6 +511,26 @@ async function buildStory(ctx) {
   doc = await reload(client, projectId, docId);
   await must(doc, 'link zero', doc.linkVocab(word(doc, 'parar∅').morphemes[1].id, e.zero));
 
+  // A morpheme in two pieces around another (token.morphemeInPieces): D_o
+  // around i, each glossed.
+  await must(doc, 'segment Dio', doc.createMorphemes(word(doc, 'Dio').id, ['D_o', 'i']));
+  doc = await reload(client, projectId, docId);
+  await client.tokens.patchMetadata(
+    word(doc, 'Dio').morphemes[0].id,
+    metadataOps({ pieceGaps: [1] }),
+  );
+  await must(
+    doc,
+    'gloss D_o',
+    doc.updateMorphemeSpan(word(doc, 'Dio').morphemes[0].id, 'Gloss', 'give'),
+  );
+  await must(
+    doc,
+    'gloss i',
+    doc.updateMorphemeSpan(word(doc, 'Dio').morphemes[1].id, 'Gloss', 'PST'),
+  );
+  doc = await reload(client, projectId, docId);
+
   // An unanalyzed word's derived morpheme, glossed: it is stored with no form.
   await must(
     doc,

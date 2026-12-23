@@ -455,6 +455,11 @@ export default {
       carried: true,
       where: 'the morpheme line, the proclitic joined to the morpheme after it with =',
     },
+    'token.morphemeInPieces': {
+      carried: true,
+      where:
+        'the morpheme line and the gloss lines, each piece in its place with the gloss under it',
+    },
     'token.equalsTyped': {
       carried: true,
       where: 'the morpheme line, = between the two morphemes',

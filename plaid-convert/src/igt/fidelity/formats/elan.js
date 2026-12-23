@@ -486,6 +486,11 @@ export default {
     'token.wordEdgePunctuation': carried,
     'token.sentenceExtraMetadata': NO_ANNOTATION_METADATA,
     'token.morphemeProvenance': TOKEN_PROV_LOST,
+    'token.morphemeInPieces': {
+      carried: false,
+      kind: 'inherent',
+      why: 'Each piece is an annotation of its own in its place, with the morpheme’s values under it, and an .eaf has nothing that says two of them are one morpheme, so each piece comes back a morpheme of its own.',
+    },
     'token.equalsTyped': {
       carried: false,
       kind: 'ruled',

@@ -24,17 +24,23 @@
 // change (a split, a merge, a delete, a "=" typed), so the outcome depends
 // only on the chain, never on the order it was typed in. PolyGloss's writer
 // in the Python client (workflows/igt/interlinear.py) applies the same rule.
+//
+// Position is where a piece is said: in ge-sag=ni-t, ni is the last morpheme
+// stored and does not end the word. A morpheme in several pieces
+// (ui/domain/pieces.js) is never the clitic, whichever of its pieces stands
+// beside the "=".
 
 // The key on the morpheme after a typed "=", and its reading, are plaid-ui's:
 // every app's joiner reads them (morphemeJoiner). By relative path, so this
 // file still loads under plain node.
 import { EQUALS_BEFORE_KEY, equalsBefore } from '../../../ui/domain/morphemes.js';
+import { layoutPieces, pieceGapsOf } from '../../../ui/domain/pieces.js';
 
 export { EQUALS_BEFORE_KEY };
 
 /**
- * Which side of the "=" boundary after morpheme `leftIdx` (0-based, in a word
- * of `count` morphemes) is the clitic: 'left' | 'right' | null.
+ * Which side of the "=" boundary after piece `leftIdx` (0-based, in a word of
+ * `count` pieces) is the clitic: 'left' | 'right' | null.
  */
 export const cliticSideOfBoundary = ({ leftIdx, count }) => {
   const leftIsFirst = leftIdx === 0;
@@ -75,10 +81,23 @@ export const equalsBoundaries = (pieces) => {
   return out;
 };
 
-/** The piece the rule types for boundary `b` of a `count`-piece word, or null. */
-const cliticOfBoundary = (b, count) => {
-  const side = cliticSideOfBoundary({ leftIdx: b, count });
-  return side === 'left' ? b : side === 'right' ? b + 1 : null;
+/**
+ * A reader of a word's boundaries: for boundary `b`, `{ k, side }`, the
+ * morpheme the rule types and the side of the "=" it is on, or null. The
+ * boundary is in front of the first piece of morpheme `b + 1`, after whatever
+ * is said before it.
+ */
+const cliticReader = (pieces) => {
+  const said = layoutPieces(
+    pieces.map(({ metadata }) => ({ form: metadata?.form, gaps: pieceGapsOf(metadata) })),
+  );
+  const several = (p) => p.gapBefore || p.gapAfter;
+  return (b) => {
+    const right = said.findIndex((p) => p.morpheme === b + 1);
+    const side = cliticSideOfBoundary({ leftIdx: right - 1, count: said.length });
+    const clitic = side && said[side === 'left' ? right - 1 : right];
+    return clitic && !several(clitic) ? { k: clitic.morpheme, side } : null;
+  };
 };
 
 /**
@@ -90,9 +109,10 @@ const cliticOfBoundary = (b, count) => {
  */
 export const rereadEquals = (pieces) => {
   const want = pieces.map(() => null);
+  const cliticOf = cliticReader(pieces);
   equalsBoundaries(pieces).forEach((b) => {
-    const k = cliticOfBoundary(b, pieces.length);
-    if (k != null) want[k] = CLITIC_TYPE_BY_SIDE[k === b ? 'left' : 'right'];
+    const clitic = cliticOf(b);
+    if (clitic) want[clitic.k] = CLITIC_TYPE_BY_SIDE[clitic.side];
   });
   return pieces.map((p, k) => {
     const change = k === 0 && equalsBefore(p.metadata) ? { [EQUALS_BEFORE_KEY]: null } : {};
@@ -116,10 +136,10 @@ export const rereadEquals = (pieces) => {
  * that record them: `[pieceIndex]` of each morpheme to take the key from.
  * Clearing a clitic's type takes back the "=" that typed it.
  */
-export const equalsOfClitic = (pieces, k) =>
-  [...equalsBoundaries(pieces)]
-    .filter((b) => cliticOfBoundary(b, pieces.length) === k)
-    .map((b) => b + 1);
+export const equalsOfClitic = (pieces, k) => {
+  const cliticOf = cliticReader(pieces);
+  return [...equalsBoundaries(pieces)].filter((b) => cliticOf(b)?.k === k).map((b) => b + 1);
+};
 
 /**
  * The records an analysis copy carries with a morpheme's type: the key before

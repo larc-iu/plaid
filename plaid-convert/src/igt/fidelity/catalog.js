@@ -32,6 +32,7 @@ import { sanitizeFilename } from '../../ui/lib/filename.js';
 import { fieldNameLang } from '../domain/fieldNames.js';
 import { containedIn } from '../domain/sentenceSegments.js';
 import { byFolded } from '../view/order.js';
+import { pieceGapsOf } from '../../ui/domain/pieces.js';
 import {
   hasLanguageIdentity,
   isOrthographyKey,
@@ -1160,6 +1161,12 @@ export const FEATURES = [
     what: 'a "=" typed between two morphemes with no clitic beside it (metadata.equalsBefore)',
     detect: (s) =>
       sum(s, (d) => count(tokensIn(d, 'morpheme'), (m) => m.metadata.equalsBefore === true)),
+  },
+  {
+    key: 'token.morphemeInPieces',
+    what: 'a morpheme said in several pieces (metadata.pieceGaps)',
+    detect: (s) =>
+      sum(s, (d) => count(tokensIn(d, 'morpheme'), (m) => pieceGapsOf(m.metadata) !== null)),
   },
   {
     key: 'alignment.provenance',

@@ -17,6 +17,7 @@ import { DEFAULT_IGNORED_TOKENS, isTokenIgnored } from '../../domain/igtConfig.j
 import { message } from '../../../messages.js';
 import { keepTimeRule } from '../../domain/alignmentTimes.js';
 import { matchesAt, makeCpIndexer, composeOnEdges, cutsAWord } from '../align.js';
+import { circumfixesOf, joinCircumfixes } from './joinPieces.js';
 
 /**
  * Align one segment's ordered analyses against body[begin, end), each form
@@ -177,6 +178,8 @@ export function buildDocuments(ir, opts = {}) {
           (ws) => ws !== baselineWs && ir.wsUsage.wordForms.includes(ws),
         );
 
+  const circumfixes = circumfixesOf(ir.lexicon, baselineWs);
+
   const leftOutByWs = new Map();
 
   const documents = [];
@@ -333,6 +336,7 @@ export function buildDocuments(ir, opts = {}) {
     }
     const cpWords = words.map(({ beginU16, endU16, kind: _kind, surface: _surface, ...w }) => ({
       ...w,
+      ...(w.morphemes && { morphemes: joinCircumfixes(w.morphemes, circumfixes, baselineWs) }),
       begin: toCp(beginU16),
       end: toCp(endU16),
     }));

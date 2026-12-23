@@ -102,3 +102,35 @@ describe('multi-word expressions', () => {
     );
   });
 });
+
+describe('a morpheme in several pieces', () => {
+  const codesOf = (...metadata) =>
+    validateIgtDocument(getIgtLayerInfo(buildRawDoc()), [], {
+      sentences: [
+        {
+          id: 's-1',
+          tokens: [{ morphemes: metadata.map((md, i) => ({ id: `m-${i}`, metadata: md })) }],
+        },
+      ],
+    }).map((f) => [f.code, f.severity, f.context.id]);
+
+  it('is warned about when its form has more or fewer "_" than its list has gaps', () => {
+    expect(
+      codesOf(
+        { form: 'ge_t', pieceGaps: [1, 1] },
+        { form: 'a_b_c', pieceGaps: [1] },
+        { form: 'get', pieceGaps: [1] },
+      ),
+    ).toEqual([
+      ['pieces-mismatch', 'warning', 'm-0'],
+      ['pieces-mismatch', 'warning', 'm-1'],
+      ['pieces-mismatch', 'warning', 'm-2'],
+    ]);
+  });
+
+  it('is fine with a gap of 0, and so is a "_" with no gap list', () => {
+    expect(codesOf({ form: 'ge_t', pieceGaps: [0] }, { form: 'ge_t' }, { form: 'sag' })).toEqual(
+      [],
+    );
+  });
+});

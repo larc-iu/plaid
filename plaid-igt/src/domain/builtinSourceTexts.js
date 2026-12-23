@@ -53,6 +53,7 @@ import s46 from '../../../plaid-ui/src/lib/i18nMarkup.js?raw';
 import s47 from '../../../plaid-convert/src/igt/domain/iso639.js?raw';
 import s48 from './blankValue.js?raw';
 import s49 from './lowerForm.js?raw';
+import s50 from '../../../plaid-convert/src/ui/domain/pieces.js?raw';
 
 export const SOURCE_TEXTS = {
   'plaid-client-js/src/ids.js': s0,
@@ -78,6 +79,7 @@ export const SOURCE_TEXTS = {
   'plaid-convert/src/ui/domain/glossCase.js': s19,
   'plaid-convert/src/ui/domain/igtWordBreaks.js': s20,
   'plaid-convert/src/ui/domain/morphemes.js': s21,
+  'plaid-convert/src/ui/domain/pieces.js': s50,
   'plaid-convert/src/ui/domain/punctuationClasses.js': s22,
   'plaid-convert/src/ui/lib/unicodeRanges.js': s23,
   'plaid-igt/src/domain/affixMarkers.js': s24,

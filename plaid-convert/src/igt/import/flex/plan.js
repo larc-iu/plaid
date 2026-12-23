@@ -36,6 +36,7 @@ import {
 } from './config.js';
 import { planFlexLexicon, seededVocabConfig } from './lexiconPlan.js';
 import { readAffixMarkers } from '../../domain/affixMarkers.js';
+import { PIECE_GAPS_KEY } from '../../../ui/domain/pieces.js';
 import { pickEn, posName } from './fwdataParser.js';
 import { FormatError, message } from '../../../messages.js';
 
@@ -314,6 +315,7 @@ function planFlexDocument(doc, ctx) {
       m.forms?.[config.baselineWs] ?? pickEn(m.forms),
     );
     if (form != null) metadata.form = form;
+    if (m.pieceGaps) metadata[PIECE_GAPS_KEY] = m.pieceGaps;
     // A morpheme linked to a typed entry goes by the entry's type and
     // stores none. The interlinear's own type is kept for a morpheme whose
     // entry has none, and for one linked to no entry.

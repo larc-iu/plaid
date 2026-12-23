@@ -131,7 +131,11 @@ function wordCounts(words, ir) {
   const senseGuids = new Set(
     ir.lexicon.flatMap((e) => [e.guid, ...(e.senses || []).map((sn) => sn.guid)]),
   );
-  const morphemes = words.flatMap((w) => w.morphemes || []);
+  // A circumfix the import joined is as many morphs in the file as it has
+  // pieces, each with the gloss, category and link.
+  const morphemes = words
+    .flatMap((w) => w.morphemes || [])
+    .flatMap((m) => Array(1 + (m.pieceGaps?.length ?? 0)).fill(m));
   return {
     links: morphemes.filter((m) => senseGuids.has(m.senseGuid) || senseGuids.has(m.entryGuid))
       .length,
@@ -232,6 +236,21 @@ function countProject(snapshot, build) {
       return l.name === base || l.name.startsWith(`${base} (`);
     });
   const named = (scope, base) => namedSpans(scope, base).length;
+  // A circumfix counts once a piece, with its gloss, category and link, as
+  // wordCounts counts it in the file.
+  const pieces = new Map(
+    docs.flatMap((d) =>
+      d.tokens.map((t) => [`${d.key}|${t.key}`, 1 + (t.metadata?.pieceGaps?.length ?? 0)]),
+    ),
+  );
+  const inPieces = (rows, has) =>
+    sum(docs, (d) =>
+      sum(d[rows] || [], (r) => (has(r) ? (pieces.get(`${d.key}|${r.tokens[0]}`) ?? 1) : 0)),
+    );
+  const spansNamed = (scope, name) => {
+    const mine = new Set(namedSpans(scope, name));
+    return inPieces('spans', (sp) => mine.has(sp));
+  };
   // Each Note span's text is used up by one planned join at most.
   const noteTexts = new Map();
   for (const sp of namedSpans('Sentence', 'Note')) {
@@ -270,7 +289,7 @@ function countProject(snapshot, build) {
     // One of the text's titles became the document's name rather than a
     // metadata value, so it is counted back in.
     textFacts: sum(docs, (d) => Object.keys(d.metadata || {}).length + 1),
-    links: docs.flatMap((d) => d.links || []).length,
+    links: inPieces('links', () => true),
     examples: sum(items, (it) =>
       Array.isArray(it.metadata?.examples) ? it.metadata.examples.length : 0,
     ),
@@ -281,11 +300,11 @@ function countProject(snapshot, build) {
     documents: docs.length,
     sentences: tokens('sentence').length,
     words: tokens('word').length,
-    morphemes: tokens('morpheme').length,
+    morphemes: sum(tokens('morpheme'), (t) => 1 + (t.metadata?.pieceGaps?.length ?? 0)),
     wordGlosses: named('Word', 'Gloss'),
     wordPos: named('Word', 'POS'),
-    morphGlosses: named('Morpheme', 'Gloss'),
-    morphPos: named('Morpheme', 'POS'),
+    morphGlosses: spansNamed('Morpheme', 'Gloss'),
+    morphPos: spansNamed('Morpheme', 'POS'),
     translations: named('Sentence', 'Translation'),
     literalTranslations: named('Sentence', 'Literal Translation'),
     notes: notesHeld,

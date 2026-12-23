@@ -71,6 +71,14 @@ describe('serializeDocumentNative', () => {
     expect('morphType' in m3).toBe(false);
   });
 
+  it('carries the gaps of a morpheme in several pieces', () => {
+    const raw = buildRaw();
+    const layer = raw.textLayers[0].tokenLayers.find((l) => l.id === 'ml');
+    layer.tokens[0].metadata = { form: 'pe_o', pieceGaps: [1] };
+    const [m] = serializeDocumentNative(makeDoc(raw)).sentences[0].words[0].morphemes;
+    expect(m).toMatchObject({ form: 'pe_o', metadata: { pieceGaps: [1] } });
+  });
+
   it('writes no morpheme for a word that has none stored', async () => {
     // The archive records what is STORED. A word nobody has segmented shows a
     // morpheme that derive synthesizes (domain/virtualMorpheme.js): serializing
