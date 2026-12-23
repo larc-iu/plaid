@@ -178,3 +178,34 @@ test("a connection lost on a later request still reports the requests before it"
   assert.equal(error.committed, 1000);
   assert.equal(error.committedResults.length, 1000);
 });
+
+// clients-parity-r4#2: the loss was looked for only as each op was queued.
+test("a batch whose document lock is lost between its requests sends no more, and says what was saved", async () => {
+  const client = new PlaidClient("http://x", "tok");
+  const realFetch = globalThis.fetch;
+  const requests = stubBatchServer(1);
+  const answer = globalThis.fetch;
+  const lost = new Error("The lock on document d1 lapsed");
+  globalThis.fetch = async (...args) => {
+    client.documentLockLost = lost;
+    return answer(...args);
+  };
+  try {
+    const b = client.batch();
+    for (let i = 0; i < MAX_BATCH_OPS + 1; i += 1) b.tokens.delete(`t${i}`);
+    await assert.rejects(
+      b.submit(),
+      (e) => e === lost && e.committed === MAX_BATCH_OPS && e.committedResults.length === MAX_BATCH_OPS,
+    );
+    assert.equal(requests.length, 1);
+    // One lost before the batch is sent sends nothing.
+    client.documentLockLost = null;
+    const late = client.batch();
+    late.tokens.delete("t1");
+    client.documentLockLost = lost;
+    await assert.rejects(late.submit(), (e) => e === lost && e.committed === 0);
+    assert.equal(requests.length, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

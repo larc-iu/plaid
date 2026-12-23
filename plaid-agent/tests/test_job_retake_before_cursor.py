@@ -49,9 +49,9 @@ def test_a_sentence_changed_twice_past_the_lists_cap_is_counted_not_listed(monke
     """complexity-6: record()'s "changed" skip keeps core's cap of the list,
     as every other skip does: past it the sentence is counted, and core never
     refuses the row (which ended the job worker-error)."""
-    from plaid_client import testing
+    from plaid_client import _fake_jobs
     monkeypatch.setattr(igt_job, 'JOB_SKIPPED_PER_DOCUMENT', 0)
-    monkeypatch.setattr(testing, '_JOB_SKIPPED_PER_DOCUMENT', 0)
+    monkeypatch.setattr(_fake_jobs, '_JOB_SKIPPED_PER_DOCUMENT', 0)
     client = JobClient({'d1': _doc(set())})
     job = start(client, id=J, plan='selection')
     _applying(monkeypatch, client)

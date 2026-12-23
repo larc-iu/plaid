@@ -9,8 +9,10 @@
  * server relays to the one waiting requester.
  */
 import { apiPath } from './path.js';
+import { readEvents } from './sse.js';
 import { transformRequest, transformResponse } from './transforms.js';
 import { uuidv4 } from './ids.js';
+import { retryUnknown } from './http.js';
 
 /**
  * This page or process, as its service channels name it to the server
@@ -128,8 +130,8 @@ export function requesterMessage(error, secrets = []) {
  *
  * Every path that reports a failed request goes through here, so a raw message
  * cannot reach a requester from one of them. (Python's twin additionally lets a
- * `ValueError` through unprefixed, as an authored refusal; JS has no
- * distinguished refusal type, so every failure is named by the service.)
+ * `Refusal` through unprefixed. A JS service sends a refusal in its own words
+ * with `helper.error(message, code)`.)
  *
  * @param {any} error
  * @param {string} [serviceName]
@@ -328,9 +330,16 @@ export function serve(client, projectId, serviceInfo, onServiceRequest, extras =
     report('disconnected');
   };
 
-  const reportEvent = (requestId, body) =>
-    reportRequestEvent(client, projectId, requestId, body).catch((error) => {
-      // 404 just means the requester already went away; nothing to do.
+  // A request's last word, sent again while its answer goes missing: the
+  // requester would otherwise wait out its whole silence timeout on work that
+  // ended. One that landed the first time is answered 404 the second, which
+  // like any other 404 says nobody waits for it.
+  const reportLast = (requestId, body) =>
+    retryUnknown(() => reportRequestEvent(client, projectId, requestId, body), {
+      delaysMs: client.retryDelaysMs,
+      onRetry: (info) => client._noteRetry?.(info),
+    }).catch((error) => {
+      if (error?.status === 404) return;
       console.warn('Failed to report request event:', error.message || error);
     });
 
@@ -392,7 +401,7 @@ export function serve(client, projectId, serviceInfo, onServiceRequest, extras =
         gone.delete(requestId);
         return Promise.resolve();
       }
-      return reportEvent(requestId, body);
+      return reportLast(requestId, body);
     };
 
     // Every service is told who asked (`requesterId`), beside the payload
@@ -447,12 +456,14 @@ export function serve(client, projectId, serviceInfo, onServiceRequest, extras =
       //
       // A request the server answers 404 for is one it no longer knows (it
       // ended, or the server restarted and forgot it), so nobody is waiting
-      // for the work: the next checkpoint throws ServiceRequestGone, a
-      // ServiceCancelled that says nobody asked for the stop (`gone`). Any
-      // other failure to send is only logged.
+      // for the work: the promise rejects with ServiceRequestGone, a
+      // ServiceCancelled that says nobody asked for the stop (`gone`), and so
+      // does the next checkpoint when nobody awaits it. Inside `critical()`,
+      // the first checkpoint after it throws. Any other failure to send is
+      // only logged.
       progress: (percent, msg, extra) => {
         scope.raiseIfCancelled();
-        return reportRequestEvent(client, projectId, requestId, {
+        const sent = reportRequestEvent(client, projectId, requestId, {
           status: 'progress',
           progress: { percent, message: msg, ...extra },
         }).catch((error) => {
@@ -461,10 +472,15 @@ export function serve(client, projectId, serviceInfo, onServiceRequest, extras =
               console.warn(`The server no longer knows request ${requestId}, so its work ends`);
               gone.add(requestId);
             }
+            // Now, not at the next checkpoint: the writes may come first, and
+            // the requester was told the run is lost.
+            if (gone.has(requestId)) scope.raiseIfCancelled();
             return;
           }
           console.warn('Failed to report request event:', error.message || error);
         });
+        sent.catch(() => {}); // a handler need not await it
+        return sent;
       },
       complete: (data) => sendLast({ status: 'completed', data }),
       // Asked to stop, and it did. Reported as a result carrying
@@ -576,7 +592,10 @@ export function serve(client, projectId, serviceInfo, onServiceRequest, extras =
  * stop, a dropped connection, a proxy's 502 or 504. An error without it is
  * the end of the request. With `opts.requestId`, a request whose answer went
  * missing (a dropped connection, a 502 or 504) is rejoined by that id a few
- * times before the error is given.
+ * times before the error is given. One the server answers it does not have is
+ * over: an error with `requestGone: true` when it had taken it (it restarted,
+ * or the run ended over fifteen minutes ago), which does not say how the run
+ * ended, otherwise the first error, without `pending`.
  *
  * @param {Object} client - PlaidClient instance
  * @param {string} projectId - Project UUID
@@ -628,6 +647,12 @@ export function requestService(client, projectId, serviceId, data, timeout = 100
   if (opts.requestId) query.set('request-id', opts.requestId);
   if (opts.projectIds?.length) query.set('project-ids', opts.projectIds.join(','));
   const qs = String(query) ? `?${query}` : '';
+  // Whether the server is known to have taken the request.
+  let taken = false;
+  const accepted = (id) => {
+    taken = true;
+    opts.onAccepted?.(id);
+  };
   const submit = () => streamServiceRequest(
     client,
     {
@@ -648,7 +673,7 @@ export function requestService(client, projectId, serviceId, data, timeout = 100
     timeout,
     onProgress,
     signal,
-    opts.onAccepted,
+    accepted,
   );
   // A request whose id is known is rejoined when its answer goes missing, so
   // a run the service took and finished is not reported failed.
@@ -660,9 +685,10 @@ export function requestService(client, projectId, serviceId, data, timeout = 100
     submit,
     () =>
       attachStream(client, projectId, opts.requestId, timeout, onProgress, signal, () =>
-        opts.onAccepted?.(opts.requestId),
+        accepted(opts.requestId),
       ),
     signal,
+    () => taken,
   );
 }
 
@@ -836,12 +862,16 @@ const delay = (ms, signal) =>
 
 /**
  * `submit()` again, by attaching to the request `requestId` names, while its
- * answer is the one that went missing. The request was taken, or never
- * reached the server: attaching follows a taken one to its end, and a 404
- * says the server never had it, so the first error stands. Each attempt
- * whose answer goes missing too waits a little longer before the next.
+ * answer is the one that went missing. Each attempt whose answer goes missing
+ * too waits a little longer before the next. Attaching follows a request the
+ * server took to its end.
+ *
+ * A 404 says the server does not have it. Once `isTaken()`, the server has
+ * forgotten it (a restart, or a result kept its fifteen minutes): it is over. Before then it may still be on its
+ * way in, so the remaining attempts are made, and one never found never
+ * reached the server: the first error stands, and is the end of it.
  */
-async function rejoinLost(submit, attach, signal) {
+async function rejoinLost(submit, attach, signal, isTaken) {
   let first;
   try {
     return await submit();
@@ -850,18 +880,27 @@ async function rejoinLost(submit, attach, signal) {
     first = err;
   }
   let last = first;
+  let missing = false;
   for (const ms of REJOIN_DELAYS_MS) {
     await delay(ms, signal);
     if (signal?.aborted) throw last;
     try {
       return await attach();
     } catch (err) {
-      if (err?.status === 404) throw first;
-      if (!err?.lostAnswer) throw err;
-      last = err;
+      missing = err?.status === 404;
+      if (missing && isTaken()) {
+        throw Object.assign(new Error('The server no longer has this request.', { cause: first }), {
+          requestGone: true,
+        });
+      }
+      if (!missing && !err?.lostAnswer) throw err;
+      if (!missing) last = err;
     }
   }
-  throw last;
+  if (!missing) throw last;
+  delete first.pending;
+  delete first.lostAnswer;
+  throw first;
 }
 
 /**
@@ -961,45 +1000,23 @@ function streamServiceRequest(client, { url, method, body, onStatus, what, onOpe
       }
 
       if (onOpened) { try { onOpened(); } catch (_) { /* ignore */ } }
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let eventType = '';
-      let dataLine = '';
-
       try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done || settled) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() || '';
-          for (const rawLine of lines) {
-            const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
-            if (line.startsWith('event: ')) {
-              eventType = line.slice(7).trim();
-            } else if (line.startsWith('data: ')) {
-              dataLine = line.slice(6);
-            } else if (line === '' && eventType && dataLine) {
-              const payload = transformResponse(JSON.parse(dataLine));
-              waitAgain(); // it spoke, so it is not hung
-              if (eventType === 'accepted') {
-                if (onAccepted) { try { onAccepted(payload.requestId); } catch (_) { /* ignore */ } }
-              } else if (eventType === 'progress') {
-                if (onProgress) { try { onProgress(payload.progress); } catch (_) { /* ignore */ } }
-              } else if (eventType === 'result') {
-                finish(resolve, payload.data);
-                return;
-              } else if (eventType === 'error') {
-                const err = new Error(payload?.error || `${what} failed`);
-                // A refusal's code, when the service sent one beside its sentence.
-                if (typeof payload?.code === 'string') err.code = payload.code;
-                finish(reject, err);
-                return;
-              }
-              eventType = '';
-              dataLine = '';
-            }
+        for await (const { eventType, data } of readEvents(response.body, () => !settled)) {
+          const payload = transformResponse(JSON.parse(data));
+          waitAgain(); // it spoke, so it is not hung
+          if (eventType === 'accepted') {
+            if (onAccepted) { try { onAccepted(payload.requestId); } catch (_) { /* ignore */ } }
+          } else if (eventType === 'progress') {
+            if (onProgress) { try { onProgress(payload.progress); } catch (_) { /* ignore */ } }
+          } else if (eventType === 'result') {
+            finish(resolve, payload.data);
+            return;
+          } else if (eventType === 'error') {
+            const err = new Error(payload?.error || `${what} failed`);
+            // A refusal's code, when the service sent one beside its sentence.
+            if (typeof payload?.code === 'string') err.code = payload.code;
+            finish(reject, err);
+            return;
           }
         }
         finish(reject, lostAnswer(new Error('Service closed the connection without a result')));

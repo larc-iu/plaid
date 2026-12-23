@@ -106,6 +106,25 @@ def _log_connection_error(e, url=None):
         logger.warning(msg)
 
 
+def read_events(response, stopped):
+    """The events of a streaming response, as ``(event_type, data)`` with
+    ``data`` as sent. An event with no type or no data is passed over.
+    ``stopped()`` is asked at each line, and ends the reading."""
+    event_type = data = ''
+    for line in response.iter_lines(decode_unicode=True):
+        if stopped():
+            return
+        if line is None:
+            continue
+        if line.startswith('event: '):
+            event_type = line[7:].strip()
+        elif line.startswith('data: '):
+            data = line[6:]
+        elif line == '' and event_type and data:
+            yield event_type, data
+            event_type = data = ''
+
+
 class StreamClosed(ConnectionError):
     """What :attr:`SSEConnection.error` holds when the server ended the stream
     (for instance because its opener lost the right to it), as opposed to a
@@ -267,40 +286,23 @@ class SSEConnection:
             # After a drop the server may have restarted with other limits.
             _tell(self._client, '_note_stream_opened')
 
-            event_type = ''
-            data = ''
+            for event_type, data in read_events(self._response, self._stop_event.is_set):
+                try:
+                    self._event_stats[event_type] = self._event_stats.get(event_type, 0) + 1
 
-            for line in self._response.iter_lines(decode_unicode=True):
-                if self._stop_event.is_set():
-                    break
-
-                if line is None:
-                    continue
-
-                if line.startswith('event: '):
-                    event_type = line[7:].strip()
-                elif line.startswith('data: '):
-                    data = line[6:]
-                elif line == '' and event_type and data:
-                    try:
-                        self._event_stats[event_type] = self._event_stats.get(event_type, 0) + 1
-
-                        if event_type == 'connected':
-                            parsed = json.loads(data)
-                            self._client_id = parsed.get('client-id') or parsed.get('clientId')
-                        elif event_type == 'heartbeat':
-                            threading.Thread(target=self._send_heartbeat, daemon=True).start()
-                        else:
-                            parsed = json.loads(data)
-                            should_stop = self._on_event(event_type, event_payload(event_type, parsed))
-                            if should_stop is True:
-                                self.close()
-                                return
-                    except Exception as e:
-                        logger.warning('Failed to parse SSE event data: %s', e)
-
-                    event_type = ''
-                    data = ''
+                    if event_type == 'connected':
+                        parsed = json.loads(data)
+                        self._client_id = parsed.get('client-id') or parsed.get('clientId')
+                    elif event_type == 'heartbeat':
+                        threading.Thread(target=self._send_heartbeat, daemon=True).start()
+                    else:
+                        parsed = json.loads(data)
+                        should_stop = self._on_event(event_type, event_payload(event_type, parsed))
+                        if should_stop is True:
+                            self.close()
+                            return
+                except Exception as e:
+                    logger.warning('Failed to parse SSE event data: %s', e)
 
             if not self._is_closed and not self._stop_event.is_set():
                 # The server ended the stream. Say so, so a caller can tell it

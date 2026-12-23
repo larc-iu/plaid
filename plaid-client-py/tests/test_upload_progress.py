@@ -1,13 +1,16 @@
 """A media upload can report its progress, as in the JS client.
 
 ``requests`` cannot say how many bytes of a ``files=`` upload have gone up,
-so with ``on_progress`` the multipart body is encoded up front (by requests'
-own encoder, so it is the same body) and streamed from memory through a
+so the multipart body is encoded up front (by requests' own encoder, so it is
+the same body), and with ``on_progress`` streamed from memory through a
 file-like object that reports every read. Everything after the wire is the
 same as for the plain path.
 """
 
 import io
+
+import pytest
+import requests
 
 from plaid_client.client import PlaidClient
 
@@ -79,13 +82,50 @@ def test_upload_with_on_progress_streams_the_same_multipart_body_and_reports_byt
     assert len(seen) > 1, 'reported per block, not once at the end'
 
 
-def test_upload_without_on_progress_still_uses_requests_files():
+def test_an_upload_without_on_progress_sends_the_encoded_body():
     client = make_client()
     client.documents.upload_media('doc-1', ('talk.wav', io.BytesIO(b'x'), 'audio/wav'))
     kwargs = client.session.calls[0]['kwargs']
-    assert kwargs['files'] == {'file': ('talk.wav', kwargs['files']['file'][1], 'audio/wav')}
-    assert 'data' not in kwargs
-    assert 'Content-Type' not in kwargs['headers']
+    assert isinstance(kwargs['data'], bytes) and b'filename="talk.wav"' in kwargs['data']
+    assert 'files' not in kwargs
+    assert kwargs['headers']['Content-Type'].startswith('multipart/form-data; boundary=')
+
+
+@pytest.mark.parametrize('upload', [
+    lambda c, f: c.documents.upload_media('doc-1', f),
+    lambda c, f: c.documents.upload_media('doc-1', ('talk.wav', f, 'audio/wav')),
+    lambda c, f: c.users.set_avatar('a@b.c', f),
+], ids=['media', 'media tuple', 'avatar'])
+def test_an_open_file_retried_after_a_busy_answer_is_sent_whole_again(monkeypatch, tmp_path, upload):
+    # clients-parity-r1#1: the first send reads the file to its end.
+    import plaid_client.http as http
+    monkeypatch.setattr(http.time, 'sleep', lambda s: None)
+    path = tmp_path / 'talk.wav'
+    path.write_bytes(b'RIFF' * 100)
+    bodies = []
+
+    class Adapter(requests.adapters.BaseAdapter):
+        def send(self, request, **kwargs):
+            body = request.body
+            bodies.append(body if isinstance(body, bytes) else body.read())
+            resp = requests.Response()
+            resp.status_code = 503 if len(bodies) == 1 else 201
+            resp.headers['content-type'] = 'application/json'
+            resp._content = b'{"error": "Database busy"}' if len(bodies) == 1 else b'{}'
+            resp.request, resp.url = request, request.url
+            return resp
+
+        def close(self):
+            pass
+
+    client = make_client()
+    client.session = requests.Session()
+    client.session.mount('http://', Adapter())
+    with open(path, 'rb') as f:
+        upload(client, f)
+    assert len(bodies) == 2
+    assert b'RIFF' * 100 in bodies[0]
+    assert bodies[0] == bodies[1]
 
 
 def test_a_retried_upload_starts_the_body_over(monkeypatch):

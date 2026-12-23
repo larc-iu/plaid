@@ -11,7 +11,7 @@ import json
 import urllib.parse
 from typing import TYPE_CHECKING, Any
 
-from plaid_client.document_lock import writes_landed, writes_started
+from plaid_client.document_lock import DocumentLockLost, writes_landed, writes_started
 from plaid_client.http import (
     _UNSET, IDEMPOTENCY_HEADER, NO_PIN, REPLAYED_HEADER, TRANSPORT_ERRORS, PlaidAPIError, build_api_error,
     extract_document_versions, is_replayed, json_body, network_error, next_idempotency_key, note_server_clock,
@@ -317,6 +317,10 @@ def send_chunks(client, ops: list[dict], stamped_documents: list | None, stamped
             json_body(body, _unsendable)
         groups = stamped_groups or [None] * len(ops)
         for start, body in zip(range(0, len(ops), MAX_BATCH_OPS), chunks):
+            # A lock lost since the ops were queued stops the rest, as it
+            # stops any other write (prepare_request).
+            if getattr(client, 'document_lock_lost', None) is not None:
+                raise client.document_lock_lost
             chunk_stamps = stamps[start:start + MAX_BATCH_OPS]
             # One Idempotency-Key per request, minted as the request is
             # formed. Inside an operation opened with keys, a request
@@ -355,7 +359,7 @@ def send_chunks(client, ops: list[dict], stamped_documents: list | None, stamped
             if replayed and not was_replayed(results_out):
                 results_out = mark_replayed(results_out)
         return results_out
-    except PlaidAPIError as e:
+    except (PlaidAPIError, DocumentLockLost) as e:
         e.committed = len(results_out)
         e.committed_results = results_out
         raise

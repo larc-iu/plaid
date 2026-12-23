@@ -550,3 +550,20 @@ test('an unknown kind throws before anything is written', async () => {
   assert.throws(() => client.beginOperation('inner', { kind: 'nope' }), /Unknown operation kind/);
   assert.strictEqual(client.operationGroup.depth, 1);
 });
+
+// clients-parity-r6#1: the batch is a view of the client, and kept its own
+// copy of what was set through it.
+test("strict mode and an operation entered through a batch hold for the client, and end on it", async () => {
+  const client = new PlaidClient("http://x", "tok");
+  const b = client.batch();
+  b.enterStrictMode("d1");
+  assert.equal(client.strictModeDocumentId, "d1");
+  client.exitStrictMode();
+  assert.equal(b.strictModeDocumentId, null);
+
+  await b.withOperation("Label", async () => {
+    assert.ok(client.operationGroup);
+    assert.equal(client.operationGroup, b.operationGroup);
+  });
+  assert.equal(client.operationGroup, null);
+});

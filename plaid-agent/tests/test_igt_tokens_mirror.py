@@ -1,8 +1,8 @@
-"""The Python copies of plaid-igt's ignored-token rule and word splitter
+"""The Python copies of plaid-igt's ignored-token rule and word-break class
 against the app's own.
 
 Word references (``s3.w2``) count words past the tokens the ignored-token rule
-leaves out, and the agent cuts text into words as the editor does. Both
+leaves out, and the retype card reads which characters break a word. Both
 are copies of plaid-igt's JavaScript, and a copy drifts silently: the Python
 ones read the zero morph as punctuation and compared whole tokens to the
 letter-like list long after the app stopped (R1-DEBT-CORE-2), so a document
@@ -18,8 +18,6 @@ import subprocess
 import pytest
 
 from node_exe import node_or_skip
-from plaid_agent.igt.project import split_words
-from plaid_client.workflows.igt.word_breaks import split_words as client_split_words
 from plaid_client.workflows.igt import is_token_ignored
 from plaid_client.workflows.igt.punctuation_classes import LETTER_SYMBOLS, PICTOGRAPHIC, PUNCT_OR_SYMBOL
 
@@ -102,7 +100,7 @@ def test_trim_ignored_edges_answers_as_the_app_does(app):
 
 
 def test_the_word_break_class_is_the_editors_on_every_code_point(app):
-    """The splitter's punctuation class is a hand copy of the editor's: it
+    """The punctuation class is a hand copy of the editor's: it
     once kept two Sharada code points the editor had dropped."""
     from plaid_client.workflows.igt.word_breaks import is_unicode_punctuation
     out = []
@@ -116,16 +114,6 @@ def test_the_word_break_class_is_the_editors_on_every_code_point(app):
         else:
             out.append([cp, cp])
     assert out == app['tables']['breaks']
-
-
-def test_the_agent_splits_with_the_clients_splitter():
-    assert split_words is client_split_words
-
-
-def test_split_words_cuts_text_as_the_editor_does(app):
-    for cfg, answers in zip(CONFIGS, app['words']):
-        for text, expected in zip(TEXTS, answers):
-            assert [list(r) for r in split_words(text, 0, len(text), cfg)] == expected, (text, cfg)
 
 
 def test_what_a_word_keeps_out_is_the_tokenizer_break_under_a_rule():

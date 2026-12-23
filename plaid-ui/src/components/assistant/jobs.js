@@ -754,6 +754,9 @@ export const applyToasts = (j, summary, { docked = false } = {}) => {
     notifyWarning(j.outcome.message, t('Not applied'));
   } else if (j.error?.notLive) {
     notifyError(t('The assistant went offline. Nothing was written.'), t('Not applied'));
+  } else if (j.error?.requestGone) {
+    // How it ended is in the record, if anywhere.
+    notifyWarning(humanizeError(j.error), t('Assistant'));
   } else if (j.error && j.error.status !== 404) {
     // The reason says what to do next (apply again in a minute, ask for a new
     // plan), so it stays until the reader closes it.

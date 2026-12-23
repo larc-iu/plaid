@@ -31,7 +31,7 @@ A tagset's ``mode`` is one of three, from advice to rule:
 
 from typing import Dict, Iterator, List, Optional
 
-from ...constraints import _JS_SPACE
+from ...constraints import JS_TRIMMED
 from .config import read_igt, read_scope, read_vocab_fields
 from .glossing import can_name_word, is_bound_type, lexical_flags_of
 
@@ -48,7 +48,7 @@ def trim(s: str) -> str:
     (JavaScript's ``trim``). Python's ``str.strip`` also strips NEL and the
     four information separators, which the app keeps, and keeps the byte
     order mark, which the app strips."""
-    return s.strip(_JS_SPACE)
+    return s.strip(JS_TRIMMED)
 
 
 def strip_space(s: str) -> str:
@@ -57,7 +57,7 @@ def strip_space(s: str) -> str:
     return s.translate(_NO_SPACE)
 
 
-_NO_SPACE = dict.fromkeys(map(ord, _JS_SPACE))
+_NO_SPACE = dict.fromkeys(map(ord, JS_TRIMMED))
 
 
 def normalize_tagset(raw, name: Optional[str] = None) -> dict:
@@ -299,10 +299,3 @@ def refused_parts(value, tagset, reading: Optional[dict] = None) -> List[str]:
         elif mode != SUGGEST and part not in listed and not (mode == MIXED and lex):
             out.append(part)
     return out
-
-
-def value_allowed(value, tagset, reading: Optional[dict] = None) -> bool:
-    """Whether a value may be written to a field ``tagset`` governs, as the
-    app's write paths decide it: a tagset that only suggests takes anything,
-    and an enforcing one takes a value with no refused part."""
-    return not tagset_enforces(tagset) or not refused_parts(value, tagset, reading)

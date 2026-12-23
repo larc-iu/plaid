@@ -1,10 +1,10 @@
-// plaid-igt's ignored-token rule and its word splitter, run over the cases
+// plaid-igt's ignored-token rule and its word-break class, run over the cases
 // test_igt_tokens_mirror.py writes, so the Python copies can be compared with
 // them answer by answer: `is_token_ignored` (plaid_client.workflows.igt.ignored)
-// against igtConfig.js's `isTokenIgnored`, and `split_words`
+// against igtConfig.js's `isTokenIgnored`, `is_unicode_punctuation`
 // (plaid_client.workflows.igt.word_breaks) against tokenizationUtils.js's
-// `tokenizeText`, and `trim_ignored_edges` (plaid_agent.igt.tools) against
-// igtConfig.js's `trimIgnoredEdges`.
+// `isUnicodePunctuation`, and `trim_ignored_edges` (plaid_agent.igt.tools)
+// against igtConfig.js's `trimIgnoredEdges`.
 //
 // The rules read generated tables of character classes
 // (plaid-igt/tools/punctuationClasses.mjs), so the
@@ -54,7 +54,6 @@ const rangesOf = (holds) => {
 };
 
 const cases = JSON.parse(readFileSync(process.argv[2], "utf8"));
-const len = (text) => Array.from(text).length;
 process.stdout.write(
   JSON.stringify({
     tables: {
@@ -70,13 +69,6 @@ process.stdout.write(
       cases.tokens
         .concat(cases.texts)
         .map((t) => config.trimIgnoredEdges(t, cfg)),
-    ),
-    words: cases.configs.map((cfg) =>
-      cases.texts.map((text) =>
-        tokenization
-          .tokenizeText(text, cfg, [{ start: 0, end: len(text) }])
-          .map((t) => [t.begin, t.end]),
-      ),
     ),
   }),
 );

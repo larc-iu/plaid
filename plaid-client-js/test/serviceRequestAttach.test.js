@@ -192,7 +192,7 @@ test('a request the server no longer knows is stopped, and other failures are no
   try {
     onEvent('service_request', { requestId: 'r1', data: {} });
     onEvent('service_request', { requestId: 'r2', data: {} });
-    await seen.r1.progress(10, 'Writing');
+    await assert.rejects(async () => seen.r1.progress(10, 'Writing'), ServiceCancelled);
     await seen.r2.progress(10, 'Writing');
     assert.equal(seen.r1.cancelled, true);
     assert.equal(seen.r2.cancelled, false);
