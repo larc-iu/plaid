@@ -342,7 +342,9 @@ function checkClause(ctx, item, nodes) {
       return item.op === '<' ? isNextLive(g, item.left, item.right, nodes) : a < b;
     }
     case 'dist': {
-      const d = node(item.b).pos - node(item.a).pos;
+      // Counted over the words still there, as `<` and the search count.
+      const live = liveNodes(g);
+      const d = live.indexOf(node(item.b)) - live.indexOf(node(item.a));
       const x = item.fn === 'delta' ? d : Math.abs(d);
       return compare(x, item.op, item.n);
     }

@@ -326,6 +326,18 @@ test('strategies: default Onf(Alt), main strat, Seq, Alt, Try, Empty, Iter', () 
     assert.throws(() => checkStrats(grs('Seq(a, Onf(b))')), /Unknown rule or strategy 'b'/);
     checkStrats(grs('Seq(a, Onf(s))'));
   });
+
+  // ud-grew-rewrite-r1#3
+  test('delta and length count the words an earlier rule left', () => {
+    const { applications } = rewrite(`
+    rule d { pattern { X [form="dog"] } commands { del_node X } }
+    rule q { pattern { X [form="the"]; Y [form="saw"]; delta(X,Y) = 1; length(X,Y) = 1 } commands { X.upos = Q } }
+    strat main { Seq(d, q) }`);
+    assert.deepEqual(
+      applications.map((a) => a.rule),
+      ['d', 'q'],
+    );
+  });
 });
 
 test('an inline lexicon narrows the match and supplies command values', () => {
