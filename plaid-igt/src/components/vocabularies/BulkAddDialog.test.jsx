@@ -349,4 +349,54 @@ describe('Bulk Add', () => {
       'Failed to read the file',
     );
   });
+
+  const answers = () => all(document.body, 'select').filter((x) => x.closest('.w-40'));
+  const pick = (view, el, value) =>
+    view.step(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, value);
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+  // lexicon-r2#1
+  it('shows the answer a row gets when its headword has senses, and Skip can be picked', async () => {
+    const { view } = await open({
+      existingItems: [
+        { id: 'h', form: 'kai', metadata: {} },
+        { id: 's1', form: 'kai', metadata: { gloss: 'eat', parent: 'h' } },
+        { id: 's2', form: 'kai', metadata: { gloss: 'food', parent: 'h' } },
+      ],
+    });
+    mounted = view;
+    await paste(view, 'form\tsource\nkai\tN');
+    await view.step(() => button('Next: review').click());
+    const shown = () => answers()[0].selectedOptions[0].textContent;
+    expect(document.body.textContent).toContain('will be expanded');
+    expect(shown()).toBe('Expand');
+    // Every row, so the skipped one stays in the list.
+    const filter = all(document.body, 'select').find((x) => x.textContent.includes('Every row'));
+    await pick(view, filter, 'all');
+    await pick(view, answers()[0], 'skip');
+    expect(shown()).toBe('Skip');
+    expect(button('Reset 1 choice')).toBeTruthy();
+  });
+
+  // The same box after "Set all", on a row that disagrees with two entries.
+  it('shows Replace existing on a row that Set all gave it', async () => {
+    const { view } = await open({
+      existingItems: [
+        { id: 'a', form: 'kat', metadata: { gloss: 'cat' } },
+        { id: 'b', form: 'kat', metadata: { gloss: 'whip' } },
+        { id: 'c', form: 'run', metadata: { gloss: 'run' } },
+      ],
+    });
+    mounted = view;
+    await paste(view, 'form\tgloss\nkat\tfeline\nrun\tjog');
+    await view.step(() => button('Next: review').click());
+    const all2 = all(document.body, 'select').find((x) => x.textContent.includes('Set all'));
+    await pick(view, all2, 'overwrite');
+    expect(answers().map((x) => x.selectedOptions[0].textContent)).toEqual([
+      'Replace existing',
+      'Replace existing',
+    ]);
+  });
 });
