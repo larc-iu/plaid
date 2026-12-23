@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from plaid_client import ROLES, find_by_role
 from plaid_client.constraints import value_set_allows
+from plaid_client.provenance import PROVENANCE_KEYS, prov_state
 from plaid_client.workflows.igt.derive import precedence
 from plaid_client.workflows.messages import setup_incomplete
 
@@ -361,6 +362,9 @@ class Word:
     #: a suppressor it is an arc. ``enhanced`` is what a reader prints, this is
     #: what a writer names.
     extra_edges: List[Tuple[int, str]] = dc_field(default_factory=list)
+    #: Whether an extra edge of the enhanced graph that is not a machine's
+    #: guess has this word at either end: somebody read its lemma to draw it.
+    vouched_extra: bool = False
     #: A stand-in for a surface token that has no UD word yet (another app
     #: made it): the one word the first write on it makes, with no annotation
     #: and an id that is no token's, as plaid-ud's sentenceRows.js shows it.
@@ -697,6 +701,10 @@ def _read_enhanced(word_layer, project: UdProject, basic: List[dict],
         touched.add(target.id)
         if _suppresses(row):
             continue
+        if prov_state(row.get('metadata')) != 'machine':
+            target.vouched_extra = True
+            if source is not None:
+                source.vouched_extra = True
         head = 0 if source is target else (source.index if source else None)
         if head is None:
             continue
@@ -926,6 +934,21 @@ def by_stored_sent_id(doc: 'UdDoc', item: Any) -> Optional[int]:
                        f'"# {STORED_SENT_ID} = ...", beside the ref (s3) that every tool takes.', kind='not-found')
 
 
+def _comment_lines(metadata: Dict[str, Any], less: Tuple[str, ...] = ()) -> List[str]:
+    """Metadata as CoNLL-U comments: ``# key = value``, and ``# key`` alone
+    (``# newpar``) for one the import stored as true."""
+    out = []
+    for k in sorted(metadata):
+        v = metadata[k]
+        if k in less or k in PROVENANCE_KEYS:
+            continue
+        if v is True:
+            out.append(f'# {visible(k)}')
+        elif isinstance(v, str) and v:
+            out.append(f'# {visible(k)} = {visible(v)}')
+    return out
+
+
 def render_sentence(s: Sentence, *, header: bool = True) -> str:
     """One sentence as CoNLL-U rows, tab-separated as CoNLL-U itself is (an
     aligned layout cost nearly twice the characters, and a read is paid for
@@ -942,9 +965,7 @@ def render_sentence(s: Sentence, *, header: bool = True) -> str:
         if isinstance(stored, str) and stored.strip():
             out.append(f'# {STORED_SENT_ID} = {visible(stored.strip())}')
         out.append(f'# text = {visible(s.text)}')
-        for k in sorted(s.metadata):
-            if k not in ('sent_id', 'text') and isinstance(s.metadata[k], str) and s.metadata[k]:
-                out.append(f'# {visible(k)} = {visible(s.metadata[k])}')
+        out += _comment_lines(s.metadata, ('sent_id', 'text'))
     out.append('\t'.join(columns_of(s)))
     for r in rows:
         out.append('\t'.join(r))
@@ -972,9 +993,7 @@ def render_document(doc: UdDoc, *, from_sentence: int = None, to_sentence: int =
     sentences = doc.sentences
     head = label or doc.quoted
     out = [f'Document {head} ({len(sentences)} sentences, {doc.word_count} words)']
-    for k in sorted(doc.metadata):
-        if isinstance(doc.metadata[k], str) and doc.metadata[k]:
-            out.append(f'# {visible(k)} = {visible(doc.metadata[k])}')
+    out += _comment_lines(doc.metadata)
     if not sentences:
         out.append('The document has no sentences yet: it has not been tokenized.')
         return '\n'.join(out)

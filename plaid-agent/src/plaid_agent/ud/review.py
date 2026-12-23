@@ -17,7 +17,10 @@ from plaid_client.provenance import prov_state
 from .project import Sentence, UdDoc, Word
 
 FIELDS = ('lemma', 'upos', 'xpos', 'features')
-REVIEW_FIELDS = FIELDS + ('deprel',)
+# What the grid holds up for review: a parser writes the forms of a multi-word
+# token's words too. They are reviewed here and written by set_words alone, so
+# no write tool offers the column.
+REVIEW_FIELDS = ('form',) + FIELDS + ('deprel',)
 WAITING = ('machine', 'contributed')
 
 
@@ -42,7 +45,10 @@ def relation_waiting(w: Word) -> Optional[str]:
 
 def vouched_arc_hangs_on(sentence: Sentence, w: Word) -> bool:
     """True when a relation nobody has to re-check anchors on this word's lemma
-    span, either as the dependent's end or as the head's."""
+    span, either as the dependent's end or as the head's, in the tree or in
+    the enhanced graph."""
+    if w.vouched_extra:
+        return True
     if w.relation_id and prov_state(w.relation_metadata) != 'machine':
         return True
     return any(o.relation_id and o.head == w.index

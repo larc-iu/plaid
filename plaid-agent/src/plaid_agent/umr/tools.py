@@ -24,7 +24,7 @@ from plaid_client.workflows.umr.inventory import ATTRIBUTE_RELATIONS, ATTRIBUTE_
 from ..core.limits import SAMPLE_LINES
 from ..core.tools import ToolError, overview_documents, truncate
 from .diff import plan_penman
-from .plan import KIND, attr_line, attrs_scope_held, attrs_scope_targets, holds, replacing_phrase
+from .plan import KIND, attr_line, attrs_scope_held, attrs_scope_targets, holds, placed_key, replacing_phrase
 from .project import (DOC_CONSTANTS, GNode, GROUPS, Sentence, UmrDoc, attrs_change,
                       gloss_headers, group_of, node_ref, place_attributes,
                       numbering, render_document_graph)
@@ -281,7 +281,17 @@ def t_set_attributes(ws: Workspace, document: str = None, sentence=None, var: st
     if problems:
         raise ToolError('The attribute line could not be read. ' + problems[0], kind='invalid-argument')
     placed = place_attributes(node, attrs)
-    if [(a.get('rel'), a.get('value')) for a in node.attrs] == [(a['rel'], a['value']) for a in placed]:
+    if placed_key(node.attrs) == placed_key(placed):
+        wide = next((op for op in ws.ops if op.get('kind') == 'attrs_scope' and op.get('document_id') == doc.id
+                     and any(n.id == node.id for _s, n, _placed in attrs_scope_targets(doc, op))), None)
+        if wide is not None:
+            raise ToolError(f'This plan changes {wide["rel"]} on every node with a concept matching '
+                            f'"{wide["concept"]}", {node.var} among them, so {node.var} would not stay as it is. '
+                            f'To leave it out, discard_plan and give the other nodes their attributes by name.',
+                            kind='conflict')
+        if _take_back(ws, {'kind': 'set_attrs', 'span_id': node.id}):
+            return (f'Took back the planned change to the attributes of {node.var} in s{s.number}: it stays '
+                    f'{node.attr_line() or "without attributes"}.')
         return f'Nothing to change: {node.var} already has those attributes.'
     shown = ' '.join(f'{a["rel"]} {a["value"]}' for a in placed) or '(none)'
     # The one key that changes, never the composed namespace: a second op on
@@ -296,6 +306,17 @@ def t_set_attributes(ws: Workspace, document: str = None, sentence=None, var: st
     # model did not write says so.
     return (f'Planned the attributes of {node.var} in s{s.number}: {shown} '
             f'({attrs_change(node.attrs, placed)}).' + ws.warned(_dropped(node.attrs, placed)))
+
+
+def _take_back(ws: Workspace, op: Dict[str, Any]) -> bool:
+    """Take the planned change ``op`` would have replaced out of the plan:
+    asked for what is stored, the earlier change goes instead of standing
+    under an answer that says nothing changes."""
+    at = ws.replacing(op)
+    if at is None:
+        return False
+    ws.take_back([ws.ops[at]])
+    return True
 
 
 def _dropped(before: List[Dict[str, Any]], after: List[Dict[str, Any]]) -> str:
@@ -366,6 +387,11 @@ def t_set_attribute_for_concept(ws: Workspace, document: str = None, concept: st
                      + (', …' if len(kept) > SAMPLE_LINES else '')
                      + '). Pass overwrite=true only if the user asked to replace existing values.')
     if not targets:
+        # The earlier change of this attribute over the same concept, which
+        # this one would have replaced.
+        if _take_back(ws, op):
+            return (f'Took back the planned {rel} change on concept "{concept}" in {plain_quote(doc.name)}: with '
+                    f'{what}, no node there would end up different.' + (f' {kept_note}' if kept_note else ''))
         return (f'Nothing to change: no node in {plain_quote(doc.name)} with a concept matching "{concept}" '
                 f'would end up different ({what}).' + (f' {kept_note}' if kept_note else ''))
     replacing = replacing_phrase(targets, rel) if value else ''
@@ -433,6 +459,14 @@ def _end(ws: Workspace, doc: UmrDoc, name: str, side: str) -> Dict[str, Any]:
         return {'var': name, 'span_id': node.id, 'node': node, 'constant': constant}
     if constant:
         return {'var': name, 'span_id': None, 'node': None, 'constant': True}
+    planned = next((op for op in ws.ops if op.get('kind') in ('create_node', 'rename_node')
+                    and op.get('document_id') == doc.id and op.get('var') == name), None)
+    if planned is not None:
+        if planned['kind'] == 'rename_node':
+            raise ToolError(f'"{name}" is the name this plan gives {planned.get("from_var")}, which it has once the '
+                            f'user approves the plan. Name it {planned.get("from_var")} here.', kind='conflict')
+        raise ToolError(f'"{name}" is a node this plan adds, and it is not in {plain_quote(doc.name)} until the '
+                        'user approves the plan. Plan its document-level relations after that.', kind='conflict')
     raise ToolError(f'No node "{name}" in {plain_quote(doc.name)}, and it is not one of the constants '
                     + ', '.join(DOC_CONSTANTS) + '.', kind='not-found')
 
@@ -451,8 +485,9 @@ _PARENT_ONLY = tuple(c for c in DOC_CONSTANTS if c != 'have-condition-91')
 
 
 def _reversed_triple_problem(ws: Workspace, doc: UmrDoc, source: Dict[str, Any], target: Dict[str, Any],
-                             rel: str, group: str) -> Optional[str]:
-    """Why (a rel b) has its ends the wrong way round, or None.
+                             rel: str, group: str, instead: Optional[Dict[str, Any]] = None) -> Optional[str]:
+    """Why (a rel b) has its ends the wrong way round, or None. ``instead`` is
+    a planned relation this one would take the place of, so it does not count.
 
     A document-level triple puts the reference (the parent) first. Models
     write the English order instead, (s6r :before document-creation-time) for
@@ -481,7 +516,7 @@ def _reversed_triple_problem(ws: Workspace, doc: UmrDoc, source: Dict[str, Any],
                 down.setdefault(var_of[t.source], set()).add(var_of[t.target])
     for op in ws.ops:
         if (op.get('kind') == 'create_triple' and op.get('document_id') == doc.id
-                and op.get('group') == group):
+                and op.get('group') == group and op is not instead):
             down.setdefault(op['source_var'], set()).add(op['target_var'])
     seen, todo = set(), [b]
     while todo:
@@ -517,7 +552,12 @@ def t_add_triple(ws: Workspace, document: str = None, a: str = None, rel: str = 
     target = _end(ws, doc, b, 'target')
     if source['var'] == target['var']:
         raise ToolError('A triple joins two different nodes.', kind='invalid-argument')
-    why = _reversed_triple_problem(ws, doc, source, target, rel, group)
+    # The same time relation planned the other way round is the one being
+    # corrected (the answer to it says how), so this one takes its place.
+    opposite = next((op for op in ws.ops if op.get('kind') == 'create_triple' and op.get('document_id') == doc.id
+                     and op.get('rel') == rel and op.get('source_var') == target['var']
+                     and op.get('target_var') == source['var']), None) if group == 'temporal' else None
+    why = _reversed_triple_problem(ws, doc, source, target, rel, group, instead=opposite)
     if why:
         raise ToolError(why, kind='invalid-argument')
     # Already there, in this direction, or in either for a coreference, as
@@ -528,7 +568,13 @@ def t_add_triple(ws: Workspace, document: str = None, a: str = None, rel: str = 
         if group == 'coref':
             there.append((t_node, s_node, target, source))
         for a_node, b_node, a_end, b_end in there:
-            if any(t.target == b_node.id and t.rel == rel for t in a_node.doc_out):
+            stored = {t.id for t in a_node.doc_out if t.target == b_node.id and t.rel == rel}
+            if stored:
+                gone = [op for op in ws.ops if op.get('kind') == 'delete_triple' and op.get('relation_id') in stored]
+                if gone:
+                    ws.take_back(gone)
+                    return (f'Took back the planned removal of ({a_end["var"]} {rel} {b_end["var"]}): it stays in '
+                            'the document graph.')
                 return (f'Nothing to change: ({a_end["var"]} {rel} {b_end["var"]}) is already '
                         f'in the document graph.')
     # And the other way round in this plan: the same direction staged again
@@ -542,7 +588,11 @@ def t_add_triple(ws: Workspace, document: str = None, a: str = None, rel: str = 
 
     staged: List[Dict[str, Any]] = []
     for end in (source, target):
-        if end.get('constant') and not end['span_id']:
+        # One the plan makes already is named by its variable, as every new
+        # node is, and is not planned again.
+        if end.get('constant') and not end['span_id'] and not any(
+                op.get('kind') == 'create_node' and op.get('constant') and op.get('document_id') == doc.id
+                and op.get('var') == end['var'] for op in ws.ops):
             staged.append({
                 'kind': 'create_node', 'document_id': doc.id, 'var': end['var'],
                 'concept': end['var'], 'attrs': [], 'constant': True,
@@ -585,7 +635,10 @@ def t_add_triple(ws: Workspace, document: str = None, a: str = None, rel: str = 
             op['sentence_id'] = doc.sentences[anchor.sentence - 1].id
             op['ref'] = f's{doc.number_of(anchor.sentence)}.{anchor.var}'
     staged.append(op)
-    ws.add_ops(_staged(staged))
+    with ws.staging():
+        if opposite is not None:
+            ws.take_back([opposite])
+        ws.add_ops(_staged(staged))
     # Said in words, so a triple written in the English order reads back
     # wrong to the model that wrote it.
     reading = ''
@@ -593,7 +646,18 @@ def t_add_triple(ws: Workspace, document: str = None, a: str = None, rel: str = 
         reading = (f' It says {target["var"]} happened {rel[1:]} {source["var"]}. If the user meant '
                    f'the opposite, write ({target["var"]} {rel} {source["var"]}) instead.')
     return (f'Planned the document-level relation ({source["var"]} {rel} {target["var"]}) '
-            f'[{group}] in {plain_quote(doc.name)}.' + reading)
+            f'[{group}] in {plain_quote(doc.name)}'
+            + (f', in place of the planned {opposite["label"]}' if opposite is not None else '') + '.' + reading)
+
+
+def _untriple(ws: Workspace, op: Dict[str, Any]) -> None:
+    """Take a planned relation out of the plan, and with it a constant the
+    plan makes for it alone."""
+    ends = {op.get('source_var'), op.get('target_var')}
+    used = {v for o in ws.ops if o is not op and o.get('kind') == 'create_triple'
+            and o.get('document_id') == op.get('document_id') for v in (o.get('source_var'), o.get('target_var'))}
+    ws.take_back([op] + [o for o in ws.ops if o.get('kind') == 'create_node' and o.get('constant')
+                         and o.get('document_id') == op.get('document_id') and o.get('var') in ends - used])
 
 
 def t_delete_triple(ws: Workspace, document: str = None, a: str = None, rel: str = None,
@@ -602,10 +666,21 @@ def t_delete_triple(ws: Workspace, document: str = None, a: str = None, rel: str
     rel = (rel or '').strip()
     source = _end(ws, doc, a, 'source')
     target = _end(ws, doc, b, 'target')
+    planned = [op for op in ws.ops if op.get('kind') == 'create_triple' and op.get('document_id') == doc.id
+               and (op.get('source_var'), op.get('target_var')) == (source['var'], target['var'])
+               and (not rel or op.get('rel') == rel)]
+    stored = [t for t in source['node'].doc_out if t.target == target['node'].id] \
+        if source['node'] is not None and target['node'] is not None else []
+    several = sorted({t.rel for t in stored} | {op['rel'] for op in planned})
+    if not rel and len(several) > 1:
+        raise ToolError(f'({source["var"]} … {target["var"]}) is more than one relation: ' + ', '.join(several)
+                        + '. Give rel: which one to remove. Nothing was planned.', kind='invalid-argument')
+    if len(planned) == 1:
+        _untriple(ws, planned[0])
+        return f'Took back the planned document-level relation {planned[0]["label"]}.'
     if source['node'] is None or target['node'] is None:
         raise ToolError('Both ends of the triple have to exist. document_graph lists what is there.', kind='not-found')
-    found = next((t for t in source['node'].doc_out
-                  if t.target == target['node'].id and (not rel or t.rel == rel)), None)
+    found = next((t for t in stored if not rel or t.rel == rel), None)
     if found is None:
         raise ToolError(f'No triple ({source["var"]} {rel or "…"} {target["var"]}) in '
                         f'{plain_quote(doc.name)}. document_graph lists what is there.', kind='not-found')
@@ -618,7 +693,7 @@ def t_delete_triple(ws: Workspace, document: str = None, a: str = None, rel: str
     if anchor is not None and anchor.sentence:
         op['sentence'] = anchor.sentence
         op['sentence_id'] = doc.sentences[anchor.sentence - 1].id
-        op['ref'] = f's{anchor.sentence}.{anchor.var}'
+        op['ref'] = f's{doc.number_of(anchor.sentence)}.{anchor.var}'
     ws.add_ops(_staged([op]))
     return (f'Planned removing ({source["var"]} {found.rel} {target["var"]}) from {plain_quote(doc.name)}.'
            )

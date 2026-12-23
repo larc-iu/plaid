@@ -381,10 +381,14 @@ def test_a_plan_never_confirms_what_it_deletes(ws):
     A change made by name beats one a whole-document review finds, so the
     confirmation of that span is never staged at all: the review is a
     predicate, resolved against the document when the plan is applied. The
-    card counted that confirmation, so the applied message says it went and
-    why."""
-    assert 'cleared' in run(ws, 'set_field', document='Viaje', refs=['s1.w4'], field='upos', value='')
+    card counts without it, and the applied message says it went and why."""
+    clear = {'document': 'Viaje', 'refs': ['s1.w4'], 'field': 'upos', 'value': ''}
+    assert 'cleared' in run(ws, 'set_field', **clear)
+    assert 'Nothing more to confirm' in run(ws, 'confirm', document='Viaje')
+    ws.ops.clear()
     assert 'confirming 1' in run(ws, 'confirm', document='Viaje')
+    assert 'cleared' in run(ws, 'set_field', **clear)
+    assert [op['count'] for op in ws.plan_view() if op['kind'] == 'confirm_scope'] == [0]
     counts = execute_plan(ws.client, ws.ops, source='s', label='l', project=ws.project)
     assert ws.client.batches[0] == [('spans.delete', 'sp-u3')]
     assert 'the plan deletes what it confirms' in ' '.join(counts.get('notes') or [])
@@ -507,7 +511,7 @@ def test_confirming_a_whole_document_is_one_scope_op_resolved_at_approval(ws):
     [op] = ws.ops
     assert {k: v for k, v in op.items() if k not in ('matched', 'change', 'card', 'unit')} == {
         'kind': 'confirm_scope', 'document_id': 'ud1',
-        'fields': ['lemma', 'upos', 'xpos', 'features', 'deprel'],
+        'fields': ['form', 'lemma', 'upos', 'xpos', 'features', 'deprel'],
         'count': 1, 'per_field': {'upos': 1}, 'ref': None,
         'label': 'confirm 1 values in "Viaje" (upos 1)'}
     # A rule (core/rules.py): what it matched, its change in words, its card.
@@ -2011,3 +2015,28 @@ def test_a_plan_from_a_query_is_pinned_to_the_version_the_query_saw(ws):
     assert ws.ops, out
     [entry] = ws.touched_documents()
     assert entry['version'] == -1 and 'sentences' not in entry
+
+
+@pytest.mark.parametrize('source, target', [('sp-l1', 'sp-l4'), ('sp-l4', 'sp-l1')])
+def test_a_discard_leaves_a_machine_lemma_that_a_persons_enhanced_edge_hangs_on(source, target):
+    """As the editor's Discard predictions leaves it: it walks both graphs."""
+    from ud_fixtures import FakeClient, project_raw
+    raw = _parsed_raw([{'id': 'e-1', 'source': source, 'target': target, 'value': 'conj'}])
+    lemma = raw['text_layers'][0]['token_layers'][2]['span_layers'][1]
+    lemma['relation_layers'][1]['relations'][0]['metadata'] = {}
+    client = FakeClient(project=project_raw(), documents={'ud1': raw})
+    ws = Workspace(client, load_project(client, PID))
+    out = run(ws, 'discard_predictions', document='Viaje', field='lemma')
+    assert 'Planned discarding 3 ' in out and 'Left 2 machine lemma(s)' in out, out
+
+
+def test_a_read_shows_a_comment_that_has_no_value():
+    from ud_fixtures import FakeClient, document_raw, project_raw
+    raw = document_raw()
+    raw['metadata']['checked'] = True
+    sentence = raw['text_layers'][0]['token_layers'][0]['tokens'][0]
+    sentence['metadata'].update({'newpar': True, 'newpar id': 'p1', 'provConfirmed': True})
+    client = FakeClient(project=project_raw(), documents={'ud1': raw})
+    lines = run(Workspace(client, load_project(client, PID)), 'read_document', document='Viaje').splitlines()
+    assert '# newpar' in lines and '# newpar id = p1' in lines and '# checked' in lines, lines
+    assert not any('prov' in line for line in lines), lines

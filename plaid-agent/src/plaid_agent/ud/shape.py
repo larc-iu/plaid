@@ -23,13 +23,15 @@ multi-word token that a later read cannot tell apart.
 """
 
 import unicodedata
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from plaid_client import metadata_ops
 
+from ..core import keep as kept_out
 from ..core.bidi import qv
 from ..core.plan import held_of
 from ..core.refs import clip
+from .plan import RESHAPES_TOKEN, scope_taking
 from .project import LEMMA_FROM_FORM, Token, UdDoc, Word, is_virtual, visible, word_ref
 from .tools import ToolError, Workspace, resolve_in
 
@@ -57,6 +59,24 @@ def t_set_words(ws: Workspace, document: str = None, ref: str = None, forms=None
                         kind='invalid-argument')
     sentence = next(s for s in doc.sentences if any(t is token for t in s.tokens))
     if clean == [w.form for w in token.words]:
+        # Asked for the words it holds, what the plan does to them goes.
+        ids = {w.id for w in token.words}
+        mine = [op for op in ws.ops
+                if (op.get('kind') in RESHAPES_TOKEN and op.get('token_id') == token.id)
+                or (op.get('kind') == 'set_span' and op.get('field') == 'form' and op.get('token_id') in ids)]
+        kept = [k for w in token.words if (k := _form_kept(ws, doc, sentence, w))]
+        if kept:
+            with ws.staging():
+                ws.take_back(mine)
+                ws.add_ops(kept)
+            ws.step_label = f'Kept {qv(token.surface)} in s{sentence.index} as it is'
+            return (f'Kept {qv(token.surface)} in s{sentence.index} as ' + ' + '.join(qv(f) for f in clean)
+                    + ': the corpus-wide change in the plan leaves its forms out, and approval writes nothing to them.')
+        if mine:
+            ws.take_back(mine)
+            ws.step_label = f'Took back what the plan does to {qv(token.surface)} in s{sentence.index}'
+            return (f'Took back what this plan does to {qv(token.surface)} in s{sentence.index}: it stays '
+                    + ' + '.join(qv(f) for f in clean) + '.')
         raise ToolError(f'Nothing to change: "{token.surface}" in s{sentence.index} already holds '
                         + ' + '.join(f'"{f}"' for f in clean) + '.', kind='conflict')
     # A stand-in (no UD word yet) holds nothing, so its token's words are
@@ -144,6 +164,17 @@ def _form_ops(op: Dict[str, Any], value: str = None) -> List[Dict[str, Any]]:
     return [first] + ([{'op': 'delete', 'path': ['formText']}] if op.get('form_text') else [])
 
 
+def _form_kept(ws: Workspace, doc: UdDoc, sentence, w) -> Optional[Dict[str, Any]]:
+    """The keep that leaves word ``w``'s stored form out of a corpus-wide
+    change of the plan (a discard of the document's predictions), or None
+    where nothing in the plan would take it."""
+    sp = w.fields.get('form')
+    if sp is None or not sp.value or not scope_taking(ws.ops, doc.id, sentence, w, 'form', sp):
+        return None
+    return kept_out.op(('span', ws.project.layer('form'), w.id, None), f'form stays {qv(sp.value)}',
+                   document_id=doc.id, ref=word_ref(sentence, w), field='form')
+
+
 def _respell(ws: Workspace, doc: UdDoc, sentence, token: Token, forms: List[str]) -> str:
     """As many forms as the token has words respells them in place, as the
     editor's ``_respellWords`` does: each word keeps its token and everything
@@ -152,12 +183,19 @@ def _respell(ws: Workspace, doc: UdDoc, sentence, token: Token, forms: List[str]
     Form span."""
     is_mwt = len(forms) > 1
     layer = ws.project.layer('form')
-    staged = []
+    staged, dropped = [], []
     for w, form in zip(token.words, forms):
         want = form if (is_mwt or form != token.surface) else ''
         sp = w.fields.get('form')
         have = sp.value if sp and sp.value else ''
         if have == want:
+            stays = _form_kept(ws, doc, sentence, w)
+            if stays is not None:
+                staged.append(stays)
+                continue
+            # Back to its stored form: an earlier respelling of it goes.
+            dropped += [op for op in ws.ops if op.get('kind') == 'set_span' and op.get('field') == 'form'
+                        and op.get('token_id') == w.id]
             continue
         ref = word_ref(sentence, w)
         staged.append({'kind': 'set_span', 'layer_id': layer, 'token_id': w.id,
@@ -165,6 +203,7 @@ def _respell(ws: Workspace, doc: UdDoc, sentence, token: Token, forms: List[str]
                        'document_id': doc.id, 'ref': ref,
                        'label': f'form {qv(w.form)} → {qv(form)}'})
     ws.add_ops(staged)
+    ws.take_back(dropped)
     return (f'Planned respelling "{token.surface}" in s{sentence.index} as '
             + ' + '.join(f'"{f}"' for f in forms)
             + '. Its words keep their annotation and dependencies: only their forms change.')

@@ -889,8 +889,46 @@ def validate_ops(ops: List[Dict[str, Any]]) -> None:
                                + ', and a parse would throw the edits away', kind='conflict')
 
 
+def confirmed_id(op: Dict[str, Any]) -> Optional[str]:
+    """The span or relation a ``confirm`` op confirms."""
+    return op.get('span_id') or op.get('relation_id')
+
+
+def rewritten_id(op: Dict[str, Any]) -> Optional[str]:
+    """The stored span or relation whose value an op replaces with its own,
+    or None. The value a confirmation of it counted is gone then, and the new
+    one is the assistant's, which nobody has reviewed."""
+    kind = op.get('kind')
+    if kind == 'set_span' and (op.get('value') or '') != '':
+        return op.get('span_id')
+    if kind == 'set_deprel' or (kind == 'set_head' and op.get('relabel')):
+        return op.get('relation_id')
+    return None
+
+
+def _less_confirms(ops: List[Dict[str, Any]], notes: List[str]) -> List[Dict[str, Any]]:
+    """``ops`` with one confirmation per value, and none of a value the plan
+    writes itself, whichever came first (noted: a card could have counted it)."""
+    written = {rewritten_id(op) for op in ops} - {None}
+    out, seen, moot = [], set(), 0
+    for op in ops:
+        if op.get('kind') == 'confirm':
+            on = confirmed_id(op)
+            if on in written:
+                moot += 1
+                continue
+            if on in seen:
+                continue
+            seen.add(on)
+        out.append(op)
+    if moot:
+        notes.append(f'{moot} confirmation(s) left out, since the plan writes its own value there')
+    return out
+
+
 def normalize_ops(ops: List[Dict[str, Any]]):
-    """Drop ops a later op supersedes, and say so. Returns (ops, notes)."""
+    """Drop ops a later op supersedes and confirmations with nothing left to
+    confirm, and say so. Returns (ops, notes)."""
     for op, doomed in zip(ops, ok.doomed_writes(KIND, ops)):
         kind = op.get('kind')
         # A change to something the OTHER ops of this plan delete. A patch of
@@ -907,7 +945,8 @@ def normalize_ops(ops: List[Dict[str, Any]]):
     # the workspace supersedes by while the plan is built. Written here as
     # well, the two drifted: a kind declared with a target was deduped while
     # staging and not here.
-    return ok.supersede(KIND, ops)
+    ops, notes = ok.supersede(KIND, ops)
+    return _less_confirms(ops, notes), notes
 
 
 def execute_plan(client, ops: List[Dict[str, Any]], *, source: str, label: str, project=None,

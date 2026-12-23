@@ -57,6 +57,12 @@ class Corpus(BaseCorpus):
         """A graph node: a span in the concept layer."""
         return ['span', var, {'layer': self.p.concept_layer_id, **c}]
 
+    def graph_node(self, var: str = '?n', **c) -> List[list]:
+        """A node of a sentence's graph: the clauses of :meth:`node`, less the
+        document graph's constants (author, document-creation-time), which are
+        spans in the same layer and belong to no sentence."""
+        return [self.node(var, **c), ['not', ['=', f'{var}.metadata.umr.constant', True]]]
+
     def edge(self, var: str = '?r', **c) -> list:
         """A sentence-level relation between two nodes."""
         return ['relation', var, {'layer': self.p.relation_layer_id, **c}]
@@ -74,7 +80,7 @@ class Corpus(BaseCorpus):
         """How much corpus there is."""
         return {
             'sentences': self.count([['token', '?s', {'layer': self.p.sentence_layer_id}]], ['?s']),
-            'nodes': self.count([self.node('?n')], ['?n']),
+            'nodes': self.count(self.graph_node('?n'), ['?n']),
             'relations': self.count([self.edge('?r')], ['?r']),
         }
 
@@ -89,12 +95,12 @@ def t_find_nodes(ws: Workspace, concept: str = None, role: str = None, attribute
                  document: str = None, regex: bool = False, whole: bool = False,
                  case_sensitive: bool = False, limit: int = None) -> str:
     """Nodes by their concept, by a relation they carry, or by an attribute."""
-    if not any((concept, role, attribute)):
-        raise ToolError('Give concept, role or attribute: what to look for.', kind='invalid-argument')
+    if sum(map(bool, (concept, role, attribute))) != 1:
+        raise ToolError('Give one of concept, role and attribute: what to look for.', kind='invalid-argument')
     limit = clamp_limit(limit, *READ_LIMITS['search'])
     corpus = ws.corpus
     if concept:
-        where = [corpus.node('?n', value=_spec(concept, regex, whole, case_sensitive))]
+        where = corpus.graph_node('?n', value=_spec(concept, regex, whole, case_sensitive))
         var = '?n'
     elif role:
         where = [corpus.edge('?r', value=_spec(role, regex, whole, case_sensitive))]
@@ -102,7 +108,7 @@ def t_find_nodes(ws: Workspace, concept: str = None, role: str = None, attribute
     else:
         # Attributes are metadata, which the engine does not index by value, so
         # the read is narrowed by the document and scanned here.
-        where = [corpus.node('?n')]
+        where = corpus.graph_node('?n')
         var = '?n'
 
     if document:
@@ -173,14 +179,20 @@ def t_find_nodes(ws: Workspace, concept: str = None, role: str = None, attribute
                 line = f'{plain_quote(doc.name)} s{s.number}.{node.var}  ({node.concept}){extra}'
                 shown.append((not is_it[node.id], line))
     shown = [line for _later, line in sorted(shown, key=lambda x: x[0])]
+    # An attribute is matched in the documents read alone: the engine counted
+    # every node of them, not the ones that match.
+    partly = (f'Read {len(doc_ids)} of {len(totals)} documents. Name a document for a complete answer.'
+              if attribute and len(totals) > len(doc_ids) else '')
+    if attribute:
+        totals = {}
     total = sum(totals.values()) if totals else found
     ws.note_read(len(shown), 'node', of=max(total, found))
     if not shown:
-        return 'No node matched.'
+        return '\n'.join(filter(None, ('No node matched.', partly)))
     head = f'{found} node(s) shown from {len(doc_ids)} document(s)'
     if totals and len(totals) > len(doc_ids):
         head += f'; the corpus has {total} hit(s) in {len(totals)} documents'
-    out = [head + ':']
+    out = [head + ':', partly]
     if plain and 0 < itself < found:
         what = concept or role
         out.append(f'{itself} of the {found} are "{what}" itself, shown first, and {found - itself} only '
@@ -217,9 +229,9 @@ def t_search(ws: Workspace, pattern: str = None, where: str = 'words', document:
         totals = {}
     else:
         spec = _spec(pattern, regex, whole, case_sensitive)
-        clause = (corpus.word('?w', value=spec) if where == 'words'
-                  else corpus.node('?n', value=spec))
-        rows = corpus.documents_with([clause], '?w' if where == 'words' else '?n')
+        clauses = ([corpus.word('?w', value=spec)] if where == 'words'
+                   else corpus.graph_node('?n', value=spec))
+        rows = corpus.documents_with(clauses, '?w' if where == 'words' else '?n')
         totals = dict(rows)
         # A few from each of several documents, not every hit from the one
         # with the most (which is the largest document).
@@ -350,12 +362,9 @@ def t_frequency_list(ws: Workspace, what: str = 'concept', document: str = None,
     corpus = ws.corpus
     if what == 'attribute':
         return _attribute_counts(ws, document, limit)
-    clause = {'concept': corpus.node, 'role': corpus.edge,
-              'document-relation': corpus.triple}[what]
-    where = [clause('?x')]
-    if document:
-        did = ws.resolve_document_id(document)
-        where = [clause('?x', doc=did)]
+    here = {'doc': ws.resolve_document_id(document)} if document else {}
+    where = (corpus.graph_node('?x', **here) if what == 'concept'
+             else [(corpus.edge if what == 'role' else corpus.triple)('?x', **here)])
     rows = corpus.group(where, ['?x.value'])
     rows = [r for r in rows if r[0]]
     ws.note_read(min(len(rows), limit), 'row', of=len(rows))
@@ -382,7 +391,7 @@ def _attribute_counts(ws: Workspace, document: str, limit: int) -> str:
         # Spread down the ranked list rather than the top of it: the documents
         # with the most nodes are the largest, and their attributes are one
         # kind of text's.
-        doc_ids = spread(corpus.documents_with([corpus.node('?n')], '?n'),
+        doc_ids = spread(corpus.documents_with(corpus.graph_node('?n'), '?n'),
                          limit, RENDER_DOC_BUDGET).ids
     if not doc_ids:
         ws.note_read(0, 'row')
