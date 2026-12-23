@@ -277,10 +277,18 @@ def test_a_plan_its_page_found_out_of_date_is_settled_so_and_the_model_is_told(p
     store = _seed(proj, plan)
     assert _ready(_ask(proj, plan, preflight=True))
     said = 'The title was edited since this plan was made.'
-    assert _ask(proj, plan, op='unmark', request_id='r10', reason=said).done[0]['kind'] == 'done'
+    shown = {'message': said, 'values': {}}
+    assert _ask(proj, plan, op='unmark', request_id='r10', reason=said,
+                reason_message=shown).done[0]['kind'] == 'done'
+    # Sent again (its answer was lost), it settles nothing twice.
+    assert _ask(proj, plan, op='unmark', request_id='r11', reason=said,
+                reason_message=shown).done[0]['kind'] == 'done'
     conv, _ = store.load('c1')
     item = conv['display'][1]
     assert item['status'] == 'stale' and item['reason'] == said, item
+    # The page's message, which the card shows in the reader's language.
+    assert item['reason_message'] == shown
+    assert sum('was not applied' in str(m['content']) for m in conv['messages']) == 1
     assert conv['messages'][-1] == {
         'role': 'user', 'content': f'(note) The plan was not applied: {said} Nothing was written.'}
 

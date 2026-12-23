@@ -5,6 +5,7 @@ import { Turn } from './Turn.jsx';
 import { applyToasts, changesTheView } from './jobs.js';
 import { conversationToMarkdown } from './exportMarkdown.js';
 import { RECORD_PROTOCOL } from './useAssistantAvailable.js';
+import { __test as i18n } from '../../lib/i18n.js';
 import { notifyError, notifySuccess, notifyWarning, notifyInfo } from '../../lib/notify.js';
 
 vi.mock('../../lib/notify.js', () => ({
@@ -73,6 +74,37 @@ describe('an out-of-date plan', () => {
     expect(buttons(view.container).some((b) => b.includes('Approve'))).toBe(false);
     expect(buttons(view.container).some((b) => b.includes('Discard'))).toBe(true);
     await view.unmount();
+  });
+
+  // Luke, 2026-12-23: a note or a tagset the page itself found changed. The
+  // assistant is told why in English, and the card and the export say it in
+  // the language of whoever reads them.
+  it('says why in the reader’s language when the page found it out of date', async () => {
+    const text = 'Search {handle} was edited since this plan was made.';
+    const item = {
+      kind: 'assistant',
+      text: 'Planned.',
+      plan,
+      status: 'stale',
+      reason: 'Search q1 was edited since this plan was made.',
+      reasonMessage: { message: text, values: { handle: 'q1' } },
+    };
+    await i18n.switchLanguage('fr', { [text]: 'La recherche {handle} a été modifiée.' });
+    try {
+      const view = await renderComponent(<Turn item={item} canWrite adapter={adapter} />);
+      const said = view.container.querySelector('[data-testid=stale-reason]').textContent;
+      expect(said).toContain('La recherche q1 a été modifiée.');
+      expect(said).not.toContain(item.reason);
+      await view.unmount();
+      const md = conversationToMarkdown(
+        { display: [item] },
+        { title: 'T' },
+        { adapter, projectId: 'pr1' },
+      );
+      expect(md).toContain('La recherche q1 a été modifiée.');
+    } finally {
+      await i18n.switchLanguage('en');
+    }
   });
 
   it('says a new plan is being made while that turn runs, and offers nothing', async () => {

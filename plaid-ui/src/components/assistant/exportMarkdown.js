@@ -16,6 +16,7 @@ import {
   ruleTransitions,
   transitionLine,
   staleLine,
+  staleReason,
   stagedLine,
   NEW_PLAN_ASKED,
 } from './planChanges.js';
@@ -299,7 +300,14 @@ export const conversationToMarkdown = (conv, meta, { origin, projectId, projectN
       if (d.plan)
         out.push(
           plain(
-            planToMarkdown(d.plan, d.status, d.outcome, planProjectAt(display, i), d.reason, d),
+            planToMarkdown(
+              d.plan,
+              d.status,
+              d.outcome,
+              planProjectAt(display, i),
+              staleReason(d),
+              d,
+            ),
           ),
           '',
         );

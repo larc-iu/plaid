@@ -14,7 +14,7 @@ import { AssistantMarkdown } from './AssistantMarkdown.jsx';
 import { fencedLines, linkifyCitations } from './citations.js';
 import { AttachmentChip } from './AttachmentChip.jsx';
 import { PlanCard } from './PlanCard.jsx';
-import { NEW_PLAN_ASKED, stagedLine } from './planChanges.js';
+import { NEW_PLAN_ASKED, stagedLine, staleReason } from './planChanges.js';
 import { homeOnly, namedCitations } from './projectReach.js';
 import { AssistantMark } from './PlaidMarks.jsx';
 import { useExport } from './exportContext.js';
@@ -534,7 +534,7 @@ export const Turn = ({
             notes={item.applyNotes}
             unwritten={item.unwritten}
             unknown={!!item.unknown}
-            reason={item.reason || null}
+            reason={staleReason(item)}
             advice={item.advice || null}
             replanned={!!item.replanned}
             replanning={replanning}

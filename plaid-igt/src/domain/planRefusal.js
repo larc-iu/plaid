@@ -4,15 +4,14 @@
 // assistant/jobs.js), so it needs to be told which failures are that.
 
 import { t } from '@ui/lib/i18n.js';
-import { formatMessage } from '../../../plaid-convert/src/messages.js';
 
 /**
  * The error of a plan out of date. `reason` is a message (`message()`), one or
  * more whole sentences. The error reads in the person's language, and its
- * `outOfDate` is the reason in English: the record keeps it and the assistant
- * is told it.
+ * `outOfDate` is the reason itself: the assistant is told it in English, and
+ * the card shows it in the reader's language (assistant/jobs.js).
  */
 export const outOfDate = (reason) =>
   Object.assign(new Error(t('{reason} Nothing was written.', { reason })), {
-    outOfDate: formatMessage(reason),
+    outOfDate: reason,
   });

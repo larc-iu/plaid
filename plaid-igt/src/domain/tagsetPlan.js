@@ -31,7 +31,8 @@ import { CORE_VOCAB_FIELDS } from './vocabFields.js';
 import { dropsReservedStatus } from './vocabDictionary.js';
 import { refusedMetadataBySave } from './refusedMetadata.js';
 import { refusedValuesText } from './refusedValues.js';
-import { t } from '@ui/lib/i18n.js';
+import { msg, t } from '@ui/lib/i18n.js';
+import { message } from '../../../plaid-convert/src/messages.js';
 
 const SETTINGS_KINDS = Object.freeze(['set_tagset', 'assign_tagset']);
 const PROJECT = 'project';
@@ -323,7 +324,11 @@ export const writeTagsetPlan = async (
         ),
       ),
       // As planRefusal.js says it, for the record and the assistant.
-      { outOfDate: 'The tagset settings this plan changes were changed since it was made.' },
+      {
+        outOfDate: message(
+          msg('The tagset settings this plan changes were changed since it was made.'),
+        ),
+      },
     );
   }
   if (states.every((s) => s === 'after')) return false;

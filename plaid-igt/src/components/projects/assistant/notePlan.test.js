@@ -93,8 +93,8 @@ describe('additions of the assistant to a note', () => {
     const edited = changeClaim(note, id, { argument: 'Mine' });
     expect(() => withPlan(edited, [op], MARK)).toThrow('edited since');
     expect(() => withPlan(newNote(), [op], MARK)).toThrow('no longer exists');
-    // The reason alone, in English whatever the page is in: the record keeps
-    // it and the assistant is told it.
+    // The reason alone, as a message: the assistant is told it in English, and
+    // the card shows it in the reader's language.
     let error;
     try {
       withPlan(edited, [op], MARK);
@@ -103,7 +103,7 @@ describe('additions of the assistant to a note', () => {
     }
     expect(error).toMatchObject({
       message: 'The argument was edited since this plan was made. Nothing was written.',
-      outOfDate: 'The argument was edited since this plan was made.',
+      outOfDate: { message: 'The argument was edited since this plan was made.', values: {} },
     });
   });
 
@@ -404,7 +404,7 @@ describe('writing a note now', () => {
     expect(book.holdsUnsaved).toBe(false);
     await expect(book.writeNow('gone', (n) => n)).rejects.toMatchObject({
       message: 'The note no longer exists. Nothing was written.',
-      outOfDate: 'The note no longer exists.',
+      outOfDate: { message: 'The note no longer exists.', values: {} },
     });
   });
 });

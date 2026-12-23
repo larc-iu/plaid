@@ -3,6 +3,7 @@ delegated token may not write (`BaseAssistantService.page_wrote`): the
 preflight that lets the page write, the mark it leaves on the plan, and how
 such a plan is settled once its changes read as planned."""
 
+import json
 import traceback
 from datetime import timedelta
 from typing import Any, Dict, Optional
@@ -110,6 +111,8 @@ class PageWrites:
         still records the plan applied). With a ``reason``, the page found
         what the plan changes changed since it was made, so the plan is
         settled as out of date, as an approval settles one (`out_of_date`).
+        ``reason_message`` is the reason as the page's message (its English
+        text and values), kept for the card to show in the reader's language.
         Answers done either way."""
         plan_id = ctx.data.get('plan_id')
         reason = str(ctx.data.get('reason') or '').strip()[:REFUSED_MAX]
@@ -124,9 +127,12 @@ class PageWrites:
                 self._set_mark(ctx, plan_id, None)
                 if reason:
                     said = _sentence(reason)
+                    shown = ctx.data.get('reason_message')
+                    kept = {'reason_message': shown} if (
+                        isinstance(shown, dict) and len(json.dumps(shown)) <= REFUSED_MAX) else {}
                     self._write(ctx.store, ctx.conv_id,
                                 plan_settling(plan_id, 'stale', f'(note) The plan was not applied: {said} '
-                                                                'Nothing was written.', reason=said), None)
+                                                                'Nothing was written.', reason=said, **kept), None)
             self._done(ctx, ctx.store.meta(ctx.conv_id) or meta)
 
     def _reviewed_now(self, ctx, item) -> bool:

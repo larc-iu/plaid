@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import PlaidClient from '@larc-iu/plaid-client';
+import { message } from '../../../../plaid-convert/src/messages.js';
 
 // A plan the service may not write with its delegated token (igt's tagset
 // settings) is written by the app with the user's session first, and the
@@ -114,15 +115,21 @@ describe('an approval the app writes first', () => {
   it('sends why with the unmark when the app finds the plan out of date', async () => {
     const { client, sent } = setup();
     const j = approve(client, async () => {
-      throw Object.assign(new Error('Le titre a été modifié. Rien n’a été écrit.'), {
-        outOfDate: 'The title was edited since this plan was made.',
+      throw Object.assign(new Error('La recherche q1 a été modifiée. Rien n’a été écrit.'), {
+        outOfDate: message('Search {handle} was edited since this plan was made.', {
+          handle: 'q1',
+        }),
       });
     });
     await j.promise;
     expect(sent[1]).toMatchObject({
       op: 'unmark',
       planId: 'plan1',
-      reason: 'The title was edited since this plan was made.',
+      reason: 'Search q1 was edited since this plan was made.',
+      reasonMessage: {
+        message: 'Search {handle} was edited since this plan was made.',
+        values: { handle: 'q1' },
+      },
     });
   });
 
