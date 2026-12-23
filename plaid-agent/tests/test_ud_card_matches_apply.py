@@ -77,3 +77,12 @@ def test_a_confirmation_over_documents_of_only_what_the_plan_writes_says_so():
     out = call_tool(ws, 'confirm', {'documents': ['Viaje'], 'field': 'upos'})
     assert out.startswith('Nothing more to confirm'), out
     assert [op['kind'] for op in ws.ops] == ['set_span'] * 5
+
+
+def test_a_documents_worklist_counts_values_as_its_confirmation_does():
+    """It counted the words with a feature waiting as the values, so 1,898
+    values read as 645."""
+    ws = _parsed_ws()
+    out = run(ws, 'worklist', field='features')
+    assert out.startswith('features: 2 unconfirmed machine value(s) on 1 word(s) in "Viaje"'), out
+    assert run(ws, 'confirm', field='features').startswith('Planned confirming 2 value(s)')

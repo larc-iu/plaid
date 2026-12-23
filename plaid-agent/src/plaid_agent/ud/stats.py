@@ -606,6 +606,7 @@ def _worklist(ws: Workspace, kind: str, field: Optional[str], document: Optional
     if document:
         doc = ws.doc(document)
         state = 'contributed' if kind == 'contributed' else 'machine'
+        from plaid_client.provenance import prov_state
         for f in fields:
             hits = _awaiting_in(doc, f, state)
             if not hits:
@@ -613,13 +614,19 @@ def _worklist(ws: Workspace, kind: str, field: Optional[str], document: Optional
                 # reachable. Appending "none waiting" per field made it dead,
                 # and a clean document was told to go and confirm things.
                 continue
-            out.append(f'{f}: {len(hits)} {word} value(s) in {_named(ws, doc.id)}')
+            # A word has one feature value per key, so the values the
+            # project-wide count and a confirmation give can be more than the
+            # words listed here.
+            n = len(hits) if f == 'deprel' else sum(1 for _s, w in hits for sp in w.spans(f)
+                                                    if prov_state(sp.metadata) == state)
+            out.append(f'{f}: {n} {word} value(s)' + (f' on {len(hits)} word(s)' if n != len(hits) else '')
+                       + f' in {_named(ws, doc.id)}')
             listed[0] += min(len(hits), limit)
             listed[1] += len(hits)
             for sent, w in hits[:limit]:
                 out.append(_hit_line(doc, sent, w, _value(w, f)))
             if len(hits) > limit:
-                out.append(f'  … and {len(hits) - limit} more (raise limit)')
+                out.append(f'  … and {len(hits) - limit} more ' + ('words ' if n != len(hits) else '') + '(raise limit)')
         if not out:
             return f'Nothing is waiting for review in {_named(ws, doc.id)} ({kind}).'
         out.append('')
