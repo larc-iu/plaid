@@ -163,10 +163,39 @@ async function readFlex(format, files) {
 }
 
 function reviewFlex(source, answers, { limits, mint }) {
-  const { format, ir, build } = source;
+  const { format } = source;
   const flextext = format === 'flextext';
-  const defaults = flexDefaults(ir, build);
   const name = answers.take('name', nameChoice(source.projectName));
+  // Texts whose paragraphs are in several writing systems: which is the main
+  // one has no suggestion, and nothing is converted until it is given.
+  const { mainWss } = flexDefaults(source.ir, source.build);
+  const baselineWs = !mainWss.length
+    ? null
+    : answers.take('baselineWs', {
+        type: 'one',
+        label: message('Main writing system'),
+        options: [
+          { value: null, label: message('Not chosen') },
+          ...mainWss.map(({ ws, paragraphs, sentence, headword }) => ({
+            value: ws,
+            label:
+              headword == null
+                ? message(
+                    '{ws}, {n, plural, one {# paragraph} other {# paragraphs}}: “{sentence}”',
+                    { ws, n: paragraphs, sentence },
+                  )
+                : message(
+                    '{ws}, {n, plural, one {# paragraph} other {# paragraphs}}: “{sentence}”, headword “{headword}”',
+                    { ws, n: paragraphs, sentence, headword },
+                  ),
+          })),
+        ],
+        value: null,
+      });
+  const build =
+    baselineWs === null ? source.build : buildFlexDocuments(format, source.ir, baselineWs);
+  const { ir } = build;
+  const defaults = flexDefaults(ir, build);
   const texts = answers.take('texts', {
     type: 'some',
     label: message('Texts'),
@@ -247,7 +276,7 @@ function reviewFlex(source, answers, { limits, mint }) {
   // warnings opened by what reading the files said.
   const planned = () =>
     planFlexProject(
-      source,
+      { ...source, ir, build },
       {
         projectName: name,
         texts,
@@ -301,7 +330,12 @@ function reviewFlex(source, answers, { limits, mint }) {
     timed: chosen.documents.some((d) => d.alignments?.length),
     notes,
     notRead,
-    problems: [],
+    problems:
+      mainWss.length && baselineWs === null
+        ? [
+            `Paragraphs are in ${mainWss.map(({ ws }) => ws).join(', ')}. Choose the main writing system (choice "baselineWs").`,
+          ]
+        : [],
     // What the import makes, with nothing written: the converter reads it
     // as the project it would make, and `send` is what sends it to a server
     // (sendReview in tool/server.js).

@@ -205,5 +205,17 @@
   "{n, plural, one {# new entry} other {# new entries}}, {m, plural, one {# morpheme linked to an existing entry} other {# morphemes linked to existing entries}}": "{n, plural, one {# nouvelle entrée} other {# nouvelles entrées}}, {m, plural, one {# morphème lié à une entrée existante} other {# morphèmes liés à des entrées existantes}}",
   "Drop all your annotation files (.eaf, .TextGrid, .srt, .vtt) and their recordings here.": "Déposez ici tous vos fichiers d’annotation (.eaf, .TextGrid, .srt, .vtt) et leurs enregistrements.",
   "Converting {name} to PCM WAV.": "Conversion de {name} en WAV PCM.",
-  "Imported with {n, plural, one {# failure} other {# failures}}.": "Importé avec {n, plural, one {# échec} other {# échecs}}."
+  "Imported with {n, plural, one {# failure} other {# failures}}.": "Importé avec {n, plural, one {# échec} other {# échecs}}.",
+  "Main writing system": "Système d’écriture principal",
+  "Not chosen": "Non choisi",
+  "Choose one to import.": "Choisissez-en un pour importer.",
+  "{ws}, {n, plural, one {# paragraph} other {# paragraphs}}: “{sentence}”": "{ws}, {n, plural, one {# paragraphe} other {# paragraphes}} : « {sentence} »",
+  "{ws}, {n, plural, one {# paragraph} other {# paragraphs}}: “{sentence}”, headword “{headword}”": "{ws}, {n, plural, one {# paragraphe} other {# paragraphes}} : « {sentence} », vedette « {headword} »",
+  "{n, plural, one {# paragraph} other {# paragraphs}}": "{n, plural, one {# paragraphe} other {# paragraphes}}",
+  "Sentence: <v>{sentence}</v>": "Phrase : <v>{sentence}</v>",
+  "Headword: <v>{headword}</v>": "Vedette : <v>{headword}</v>",
+  "No paragraph is in {ws}. Paragraphs are in {wss}.": "Aucun paragraphe n’est en {ws}. Les paragraphes sont en {wss}.",
+  "Paragraphs are in {wss}. Choose the main writing system.": "Les paragraphes sont en {wss}. Choisissez le système d’écriture principal.",
+  "Paragraphs are in {n} writing systems. Words are read in the main one where they are spelled in it, and their other spellings become orthographies.": "Les paragraphes sont dans {n} systèmes d’écriture. Les mots sont lus dans le principal lorsqu’ils y sont écrits, et leurs autres graphies deviennent des orthographes.",
+  "Paragraphs are in {n} writing systems and stay as written. Headwords, morphemes and text names are read in the main one, and other spellings of words become orthographies.": "Les paragraphes sont dans {n} systèmes d’écriture et restent tels quels. Les vedettes, les morphèmes et les noms des textes sont lus dans le principal, et les autres graphies des mots deviennent des orthographes."
 }

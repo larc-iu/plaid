@@ -5,6 +5,7 @@ import {
   parseFlextextFiles as parseFlextextFilesSaid,
 } from './flextextParser.js';
 import { buildDocuments as buildDocumentsSaid } from './buildDocuments.js';
+import { buildFlexDocuments, mainWsChoices } from './choices.js';
 import { deriveImportConfig } from './config.js';
 import { buildFlextextDocument } from '../../export/flextext.js';
 import { makeFixtureDoc, FLEXTEXT_OPTIONS } from '../../export/testFixtures.js';
@@ -402,9 +403,32 @@ describe('texts that declare their vernaculars in different orders', () => {
     xml: text(['orth', 'ipa'], word('ka', 'kɑ') + word('mi', 'mɪ') + word('no', 'nɔ')),
   };
 
-  it('all read in the one most words are in, the other spelling an orthography', () => {
-    const second = { name: 'b.flextext', xml: text(['ipa', 'orth'], word('chu', 'tʃu')) };
-    const build = buildDocuments(parseFlextextFiles([first, second]));
+  const second = { name: 'b.flextext', xml: text(['ipa', 'orth'], word('chu', 'tʃu')) };
+
+  it('have no baseline until one is chosen, however many words are in each', () => {
+    const ir = parseFlextextFiles([first, second]);
+    expect(buildDocuments(ir).baselineWs).toBeNull();
+    expect(mainWsChoices(ir)).toEqual([
+      { ws: 'orth', paragraphs: 1, sentence: 'ka mi no', headword: null },
+      { ws: 'ipa', paragraphs: 1, sentence: 'tʃu', headword: null },
+    ]);
+    const build = buildFlexDocuments('flextext', ir, 'ipa');
+    expect(build.documents.map((d) => d.body)).toEqual(['kɑ mɪ nɔ', 'tʃu']);
+    expect(build.orthographyWss).toEqual(['orth']);
+  });
+
+  it('ask nothing when every paragraph reads in one of them', () => {
+    const only = {
+      name: 'b.flextext',
+      xml: text(['ipa', 'orth'], '<word><item type="txt" lang="orth">chu</item></word>'),
+    };
+    const ir = parseFlextextFiles([first, only]);
+    expect(mainWsChoices(ir)).toEqual([]);
+    expect(buildDocuments(ir)).toMatchObject({ baselineWs: 'orth', orthographyWss: ['ipa'] });
+  });
+
+  it('all read in the one chosen, the other spelling an orthography', () => {
+    const build = buildFlexDocuments('flextext', parseFlextextFiles([first, second]), 'orth');
     expect(build.baselineWs).toBe('orth');
     expect(build.orthographyWss).toEqual(['ipa']);
     const [, b] = build.documents;
@@ -415,8 +439,9 @@ describe('texts that declare their vernaculars in different orders', () => {
   it('place the words of a sentence given in the other spelling alone', () => {
     const line = '<item type="txt" lang="ipa">tʃu kɑ</item>';
     const words = word('chu', 'tʃu') + word('ka', 'kɑ');
-    const second = { name: 'b.flextext', xml: text(['ipa', 'orth'], words, line) };
-    const [, b] = buildDocuments(parseFlextextFiles([first, second])).documents;
+    const given = { name: 'b.flextext', xml: text(['ipa', 'orth'], words, line) };
+    const ir = parseFlextextFiles([first, given]);
+    const [, b] = buildFlexDocuments('flextext', ir, 'orth').documents;
     expect(b.body).toBe('tʃu kɑ');
     expect(b.words).toHaveLength(2);
     expect(b.warnings).toEqual([]);

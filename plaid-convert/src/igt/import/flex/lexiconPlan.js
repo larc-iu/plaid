@@ -54,6 +54,23 @@ const VARIANT_FIELDS = {
 // so the bare key's language is known here and nowhere else.
 const BARE_PRIMARY = new Set(['gloss', 'definition']);
 
+// A value in the main writing system, else in another it has.
+const pickIn = (m, ws) => (m == null ? null : (m[ws] ?? pickEn(m)));
+
+/**
+ * An entry's headword in a project whose main writing system is `baselineWs`:
+ * its CITATION form (the dictionary headword) when one exists, else the lexeme
+ * form, `{form, morphType}` without affix or clitic markers, FLEx's type kept
+ * (R38), and the `lexemeForm` as FLEx writes it.
+ */
+export function headwordOf(entry, baselineWs) {
+  const lexemeForm = pickIn(entry.forms, baselineWs);
+  return {
+    ...entryForm(entry.morphType ?? null, pickIn(entry.citationForm, baselineWs) ?? lexemeForm),
+    lexemeForm,
+  };
+}
+
 /**
  * The items `lexicon` (the IR's) becomes, one per FLEx sense (an entry with
  * several senses is a container item with its senses under it), as the old
@@ -136,17 +153,10 @@ export function planFlexLexicon(
   const note = (metadata) => {
     for (const k of Object.keys(metadata)) if (!isReservedFieldName(k)) fieldKeys.add(k);
   };
-  const pickWs = (m) => (m == null ? null : (m[baselineWs] ?? pickEn(m)));
   for (const entry of lexicon) {
-    // The item form is the entry's CITATION form (the dictionary headword)
-    // when one exists, else the lexeme form. When they differ, the lexeme
-    // form is kept as metadata.
-    const lexemeForm = pickWs(entry.forms);
-    // Stored without affix or clitic markers, FLEx's type kept (R38).
-    const { form, morphType } = entryForm(
-      entry.morphType ?? null,
-      pickWs(entry.citationForm) ?? lexemeForm,
-    );
+    // When the headword differs from the lexeme form, the lexeme form is kept
+    // as metadata.
+    const { form, morphType, lexemeForm } = headwordOf(entry, baselineWs);
     if (!form) continue;
     // FLEx custom-field values (entry-level + sense-level) become item
     // metadata under the custom field's own name, and so do the opt-in extra
@@ -174,7 +184,7 @@ export function planFlexLexicon(
     for (const sense of entry.senses) {
       const examples = (sense.examples ?? [])
         .map((ex) => ({
-          text: pickWs(ex.text),
+          text: pickIn(ex.text, baselineWs),
           ...(pickEn(ex.translations?.[0]) != null && { translation: pickEn(ex.translations[0]) }),
         }))
         .filter((ex) => ex.text);

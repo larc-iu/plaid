@@ -494,9 +494,6 @@ export function parseFwdata(xml) {
     };
   };
 
-  // How many paragraphs are written in each writing system.
-  const paragraphWss = new Map();
-
   // A segment analysis ref → word or punctuation item. A word's `surface` is
   // its form in the writing system of the paragraph it is in, where it has one:
   // FLEx keeps a word's form in each writing system, and the text holds one.
@@ -591,7 +588,6 @@ export function parseFwdata(xml) {
       const contentStr = child(child(p, 'Contents'), 'Str');
       const rawForOffsets = runText(contentStr ?? { children: [] });
       const ws = wsOf(contentStr);
-      if (ws && rawContent.trim()) paragraphWss.set(ws, (paragraphWss.get(ws) ?? 0) + 1);
       // Decomposed once a paragraph, not once a segment: a paragraph of a
       // thousand segments otherwise decomposes its whole text a thousand times.
       const decomposedForOffsets = rawForOffsets.normalize('NFD');
@@ -627,6 +623,7 @@ export function parseFwdata(xml) {
       }
       paragraphs.push({
         guid: pGuid,
+        ws,
         content: rawContent,
         parseIsCurrent: valAttr(p, 'ParseIsCurrent') === 'True',
         segments,
@@ -688,15 +685,6 @@ export function parseFwdata(xml) {
   const lexiconFields = [...lexFieldStats.values()]
     .map((st) => ({ ...st, wss: [...st.wss] }))
     .sort((a, b) => b.entries + b.senses - (a.entries + a.senses) || byFolded(a.name, b.name));
-
-  // The baseline is the vernacular writing system most paragraphs are in, put
-  // first (the project's own first one when none is written in more).
-  const { vernacular } = writingSystems;
-  const inParagraphs = (ws) => paragraphWss.get(ws) ?? 0;
-  const baseline = [...vernacular].sort((a, b) => inParagraphs(b) - inParagraphs(a))[0];
-  if (baseline) {
-    writingSystems.vernacular = [baseline, ...vernacular.filter((ws) => ws !== baseline)];
-  }
 
   // The writing systems the categories are named in, the project's own
   // analysis order first. English is the default because a FLEx category's

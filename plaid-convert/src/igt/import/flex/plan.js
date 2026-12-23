@@ -19,7 +19,14 @@ import { IGT_NAMESPACE, orthographyKey } from '../../domain/igtConfig.js';
 import { languagesToRecord } from '../projectLanguages.js';
 import { resolveIgtTargets } from '../projectSetup.js';
 import { planNewProject } from '../projectPlan.js';
-import { FLEX_FORMATS, flexDefaults, flexSetupData, runConfig, selectedBuild } from './choices.js';
+import {
+  FLEX_FORMATS,
+  buildFlexDocuments,
+  flexDefaults,
+  flexSetupData,
+  runConfig,
+  selectedBuild,
+} from './choices.js';
 import {
   deriveImportConfig,
   documentMetadataOf,
@@ -29,6 +36,7 @@ import {
 } from './config.js';
 import { planFlexLexicon, seededVocabConfig } from './lexiconPlan.js';
 import { pickEn } from './fwdataParser.js';
+import { FormatError, message } from '../../../messages.js';
 
 /** The audit label and reference a FLEx import of `format` is filed under. */
 export const flexOperation = (format) => ({
@@ -39,12 +47,13 @@ export const flexOperation = (format) => ({
 
 /**
  * The answers a plan is made from, with the screen's defaults (flexDefaults)
- * for any left out: `{projectName, texts, analysisWss, posWs, lexiconFields,
- * orthographyNames, variants, recordings, lexicon}`. `texts` are guids,
+ * for any left out: `{projectName, baselineWs, texts, analysisWss, posWs,
+ * lexiconFields, orthographyNames, variants, recordings, lexicon}`. `texts` are guids,
  * `recordings` what matchRecordings answers (null: none chosen), and
  * `lexicon` where a backup's lexicon goes: `{name}` for a new one, or
  * `{existing}` with the vocabulary as `vocabLayers.get(id, true)` reads it.
- * A .flextext has no lexicon.
+ * A .flextext has no lexicon. `baselineWs` is the main writing system, which
+ * has no default for texts whose paragraphs are in several (mainWsChoices).
  */
 export function flexAnswers(source, choices = {}) {
   const defaults = flexDefaults(source.ir, source.build);
@@ -59,6 +68,23 @@ export function flexAnswers(source, choices = {}) {
     recordings: choices.recordings ?? null,
     lexicon: source.format === 'flextext' ? null : (choices.lexicon ?? null),
   };
+}
+
+// The source with its documents built in the main writing system the choices
+// name, where it was read in another or in none.
+function inMainWs(source, baselineWs) {
+  if (baselineWs != null && baselineWs !== source.build.baselineWs) {
+    const build = buildFlexDocuments(source.format, source.ir, baselineWs);
+    return { ...source, ir: build.ir, build };
+  }
+  if (source.build.baselineWs !== null) return source;
+  throw new FormatError(
+    message('Paragraphs are in {wss}. Choose the main writing system.', {
+      wss: flexDefaults(source.ir, source.build)
+        .mainWss.map(({ ws }) => ws)
+        .join(', '),
+    }),
+  );
 }
 
 /**
@@ -85,8 +111,9 @@ export function flexRunConfig(source, answers) {
  * `results` (`{imported, entriesAdded}`) and `rulesAfter`. `sentenceLinks`
  * is planNewProject's.
  */
-export function planFlexProject(source, choices = {}, { mint, sentenceLinks } = {}) {
+export function planFlexProject(given, choices = {}, { mint, sentenceLinks } = {}) {
   requireMint(mint, 'planFlexProject');
+  const source = inMainWs(given, choices.baselineWs);
   const answers = flexAnswers(source, choices);
   const { build, config } = flexRunConfig(source, answers);
   const { ir } = source;

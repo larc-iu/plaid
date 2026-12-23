@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 
 const auth = vi.hoisted(() => ({
@@ -7,7 +8,9 @@ const auth = vi.hoisted(() => ({
 }));
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => auth }));
 
-const { NotImported, RecordingsSummary } = await import('./ImportFlexProject.jsx');
+const { ImportFlexProject, NotImported, RecordingsSummary } = await import(
+  './ImportFlexProject.jsx'
+);
 const { matchRecordings } = await import('../../import/flex/recordings.js');
 
 describe('NotImported', () => {
@@ -166,6 +169,70 @@ describe('matchRecordings and RecordingsSummary', () => {
       <RecordingsSummary recordings={r} locked={false} decoding="story.wav" />,
     );
     expect(view.container.textContent).toContain('Converting story.wav to PCM WAV.');
+    await view.unmount();
+  });
+});
+
+describe('the main writing system on the review screen', () => {
+  const word = (ka, ipa) =>
+    `<word><item type="txt" lang="ka">${ka}</item><item type="txt" lang="ipa">${ipa}</item></word>`;
+  const file = (name, langs, words) =>
+    new File(
+      [
+        `<document version="2"><interlinear-text guid="${name}"><item type="title" lang="en">${name}</item>
+        <paragraphs><paragraph><phrases><phrase><words>${words}</words></phrase></phrases></paragraph></paragraphs>
+        <languages>${langs.map((l) => `<language lang="${l}" vernacular="true"/>`).join('')}</languages>
+        </interlinear-text></document>`,
+      ],
+      name,
+    );
+  const review = async (files) => {
+    const view = await renderComponent(
+      <MemoryRouter>
+        <ImportFlexProject format="flextext" />
+      </MemoryRouter>,
+    );
+    const input = view.container.querySelector('input[type="file"]');
+    Object.defineProperty(input, 'files', { value: files });
+    await view.step(() => input.dispatchEvent(new Event('change', { bubbles: true })));
+    for (let i = 0; i < 40 && !view.container.querySelector('#flex-project-name'); i += 1) {
+      await view.step(() => new Promise((r) => setTimeout(r, 50)));
+    }
+    const importButton = () =>
+      [...view.container.querySelectorAll('button')].find((el) =>
+        /^Import \d/.test(el.textContent.trim()),
+      );
+    return { view, importButton, text: () => view.container.textContent };
+  };
+  const a = () => file('a.flextext', ['ka', 'ipa'], word('chalu', 'tʃalu'));
+  const b = () => file('b.flextext', ['ipa', 'ka'], word('shipi', 'ʃipi'));
+
+  it('is asked of texts in two, nothing picked, and Import waits for it', async () => {
+    const { view, importButton, text } = await review([a(), b()]);
+    const name = view.container.querySelector('#flex-project-name');
+    await view.step(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(name, 'P');
+      name.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const radios = [...view.container.querySelectorAll('input[name="flex-main-ws"]')];
+    expect(radios.map((r) => [r.getAttribute('aria-label'), r.checked])).toEqual([
+      ['ka', false],
+      ['ipa', false],
+    ]);
+    expect(text()).toContain('· 1 paragraphSentence: chalu');
+    expect(text()).toContain('· 1 paragraphSentence: ʃipi');
+    expect(text()).not.toContain('Orthographies');
+    expect(importButton().disabled).toBe(true);
+    await view.step(() => radios[1].click());
+    expect(importButton().disabled).toBe(false);
+    expect(text()).toContain('The baseline text is in ipa.');
+    await view.unmount();
+  });
+
+  it('is not asked of texts in one', async () => {
+    const { view, text } = await review([a()]);
+    expect(text()).not.toContain('Main writing system');
+    expect(text()).toContain('The baseline text is in ka.');
     await view.unmount();
   });
 });
