@@ -24,7 +24,7 @@ import { timeAgo, fullTimestamp } from '@ui/lib/formatTime.js';
 import { notifySuccess, notifyError, humanizeError } from '@/utils/feedback';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { InviteStatusBadge } from '@ui/components/shared/InviteStatusBadge.jsx';
-import { inviteLinkFor, GRANT_ROLES, inviteRevocable } from '@ui/domain/invites.js';
+import { inviteLinkFor, inviteNumbers, GRANT_ROLES, inviteRevocable } from '@ui/domain/invites.js';
 import { ProjectLink } from './ProjectLink';
 import { ROLE_HINTS } from '@/domain/roleGrants.js';
 import { textIncludes } from '@ui/domain/collation.js';
@@ -133,15 +133,10 @@ export const AdminInvites = ({ client }) => {
   );
 
   const mintBatch = async () => {
-    const maxUses = Number(batch.uses);
-    if (batch.uses === '' || !Number.isInteger(maxUses) || maxUses < 1 || maxUses > 200) {
-      notifyError(t('Between 1 and 200.'), t('Check the number of uses'));
-      return;
-    }
     // Blank or 0 must not fall through to the server's default.
-    const ttlDays = Number(batch.ttlDays);
-    if (batch.ttlDays === '' || !Number.isInteger(ttlDays) || ttlDays < 1 || ttlDays > 365) {
-      notifyError(t('Between 1 and 365.'), t('Check the expiry'));
+    const { problem, maxUses, ttlDays } = inviteNumbers(batch.uses, batch.ttlDays);
+    if (problem) {
+      notifyError(t(problem));
       return;
     }
     if (!batch.projectId) {
@@ -332,7 +327,6 @@ export const AdminInvites = ({ client }) => {
                 id="invite-uses"
                 type="number"
                 min="1"
-                max="200"
                 value={batch.uses}
                 onChange={(e) => setBatch({ ...batch, uses: e.target.value })}
                 autoFocus
