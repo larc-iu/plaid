@@ -471,9 +471,15 @@ export function buildConlluHierarchy(parsedData) {
   // When a unit's form can't be located (e.g. CJK / no-space scripts where
   // `# text = ...` doesn't contain the literal form, or when the metadata text
   // is missing), fall back to a deterministic synthetic placement:
-  // begin = previous.end, past any space, end = begin + form.length. Every word
-  // stays inside its sentence even though offsets will not match the
-  // original text. We warn so the user knows the offsets are synthetic.
+  // begin = previous.end, past any space, and as many characters as the form
+  // has, but none past the next space or into the next unit's form, so the
+  // words after it are found on their own letters. With no text left the unit
+  // keeps its form's length, and the text is padded to hold it. We warn so the
+  // user knows the offsets are synthetic.
+  //
+  // A form found only past other text, where the next unit's form is found
+  // sooner, is not this unit (`to` for a misspelt `ot`, found in `store`), so
+  // it is placed the same way.
   const locateUnits = (sentenceText, units) => {
     const positions = [];
     // Where the search goes on from, in UTF-16 units for `indexOf` and in code
@@ -481,14 +487,18 @@ export function buildConlluHierarchy(parsedData) {
     // the sentence's start for every unit.
     let from16 = 0;
     let fromCp = 0;
-    let chars = null;
     let warnedSyntheticOffsets = false;
     // Text other than spaces passed over to reach a form, or left after the
     // last one: the rows do not spell it, and it lands in no token (H18-1).
     let skippedText = false;
-    for (const unit of units) {
+    units.forEach((unit, k) => {
       const form = unit.surfaceForm || '';
-      const at16 = form ? sentenceText.indexOf(form, from16) : -1;
+      const nextForm = units[k + 1]?.surfaceForm;
+      let at16 = form ? sentenceText.indexOf(form, from16) : -1;
+      if (at16 > from16 && nextForm && /\S/u.test(sentenceText.slice(from16, at16))) {
+        const next16 = sentenceText.indexOf(nextForm, from16);
+        if (next16 !== -1 && next16 < at16) at16 = -1;
+      }
       if (at16 === -1) {
         if (!warnedSyntheticOffsets) {
           console.warn(
@@ -499,13 +509,21 @@ export function buildConlluHierarchy(parsedData) {
         }
         // A unit placed this way starts past any space, so it never begins on
         // one and cuts the word after it.
-        chars ??= [...sentenceText];
-        let begin = positions.length === 0 ? 0 : positions[positions.length - 1].end;
-        while (begin < chars.length && /\s/u.test(chars[begin])) begin += 1;
-        const end = begin + cpLength(form);
+        const spaces = sentenceText.slice(from16).match(/^\s*/u)[0].length;
+        const begin16 = from16 + spaces;
+        const begin = fromCp + spaces;
+        const length = cpLength(form);
+        // The form is at most twice as long in UTF-16 as in code points.
+        let taken = [...sentenceText.slice(begin16, begin16 + 2 * length)]
+          .slice(0, length)
+          .join('');
+        taken = taken.match(/^\S*/u)[0];
+        const next16 = nextForm && taken ? sentenceText.indexOf(nextForm, begin16 + 1) : -1;
+        if (next16 !== -1) taken = taken.slice(0, next16 - begin16);
+        const end = begin + (taken ? cpLength(taken) : length);
         positions.push({ begin, end });
         fromCp = end;
-        from16 = end > chars.length ? sentenceText.length + 1 : chars.slice(0, end).join('').length;
+        from16 = taken ? begin16 + taken.length : sentenceText.length + 1;
       } else {
         if (/\S/u.test(sentenceText.slice(from16, at16))) skippedText = true;
         const begin = fromCp + cpLength(sentenceText.slice(from16, at16));
@@ -514,7 +532,7 @@ export function buildConlluHierarchy(parsedData) {
         from16 = at16 + form.length;
         fromCp = end;
       }
-    }
+    });
     // `warnedSyntheticOffsets` is set the first (and only) time a unit needs a
     // synthetic placement, so it doubles as "this sentence used synthetic
     // offsets", surfaced to the caller so the lossy event is not silent.
