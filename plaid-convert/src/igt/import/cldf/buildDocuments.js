@@ -716,7 +716,9 @@ export function buildCldfDocuments(dataset, options = {}) {
         )
       : rows;
 
-    const contribution = contributionById.get(key);
+    // The key is a contribution's id only when the texts are the dataset's own.
+    const contributionId = o.groupBy === BY_CONTRIBUTION ? key : null;
+    const contribution = contributionById.get(contributionId);
     const docWarnings = [];
     const texts = [];
     const parsed = [];
@@ -934,7 +936,7 @@ export function buildCldfDocuments(dataset, options = {}) {
       mediaIndex,
       o.groupBy === PER_EXAMPLE
         ? { mediaId: cell(examples, ordered[0], 'mediaReference') }
-        : { contributionId: key },
+        : { contributionId },
       docWarnings,
     );
     // Composed as the server stores it with these tokens on it: a line read

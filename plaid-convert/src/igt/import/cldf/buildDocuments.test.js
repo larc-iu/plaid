@@ -486,6 +486,25 @@ describe('buildCldfDocuments — grouping and ordering', () => {
     expect(documents.map((d) => d.body)).toEqual(['B one\nB two\nA one\nA two']);
   });
 
+  it('names a document after a contribution only when the texts are the contributions', () => {
+    const ds = dataset(
+      'ID,Primary_Text,Analyzed_Word,Gloss,Contribution_ID,Position,Chapter\r\n' +
+        '1,uno,,,B,1,A\r\n' +
+        'A,dos,,,B,2,A\r\n',
+      [...columns, col('Chapter')],
+      [contribTable],
+      { 'contributions.csv': 'ID,Name,Description\r\nA,Alpha,A story\r\nB,Beta,\r\n' },
+    );
+    const names = (groupBy) =>
+      buildCldfDocuments(ds, { groupBy }).documents.map((d) => [d.name, d.metadata]);
+    expect(names(PER_EXAMPLE)).toEqual([
+      ['1', {}],
+      ['A', {}],
+    ]);
+    expect(names('Chapter')).toEqual([['A', {}]]);
+    expect(names(BY_CONTRIBUTION)).toEqual([['Beta', {}]]);
+  });
+
   it('falls back to file order when Position is absent', () => {
     const ds = dataset(
       'ID,Primary_Text,Analyzed_Word,Gloss\r\nb,beta,beta,b\r\na,alpha,alpha,a\r\n',
