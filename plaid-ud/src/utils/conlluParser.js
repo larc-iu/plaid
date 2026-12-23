@@ -152,7 +152,7 @@ export function parseCoNLLU(text) {
       }
 
       // Parse other metadata
-      const [, key, space, value] = trimmedLine.match(/^#\s*([^=]*?)(\s*)=\s*(.*)$/) ?? [];
+      const [, key, space, value] = trimmedLine.match(/^#\s*([^=]*?)(\s*)=\s*(.*)$/s) ?? [];
       // A name and its value have a space before the `=`, or the name is one
       // word (`#key=value`). An `=` elsewhere is part of a plain comment, such
       // as a link.

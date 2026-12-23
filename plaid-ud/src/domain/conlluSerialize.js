@@ -136,9 +136,10 @@ export function buildConllu({ name, layerInfo: info, sentences: sentenceData }) 
   // inside a value would make an eleven-column row and a newline would make a
   // bare line the parser cannot place. The UI's inputs are single-line, but
   // the API, the assistant and a word carved over a tab in the Text Editor
-  // all reach here. One space each, so the file always re-parses. Every
-  // column and every comment line goes through these two, nothing else.
-  const flat = (v) => String(v).replace(/[\t\r\n]+/g, ' ');
+  // all reach here. One space each, so the file always re-parses. The line
+  // and paragraph separators (U+2028, U+2029) break a line for some readers.
+  // Every column and every comment line goes through these two, nothing else.
+  const flat = (v) => String(v).replace(/[\t\r\n\u2028\u2029]+/g, ' ');
   const esc = (v) => (v == null || v === '' ? UNDERSCORE : flat(v));
   const serializeFeats = (feats) => {
     if (!feats || feats.length === 0) return UNDERSCORE;
