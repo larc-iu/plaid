@@ -53,12 +53,12 @@ const newNote = async (page, title, claim, of = corpus) => {
     await page.getByLabel('Claim', { exact: true }).last().fill(claim);
   }
 };
-const addSearch = async (page, place, pattern, { role, label } = {}) => {
+const addSearch = async (page, place, pattern, { none, label } = {}) => {
   await place.getByRole('button', { name: 'Add search' }).click();
   const editor = page.locator('[data-search-editor]');
-  if (role) await editor.getByRole('button', { name: role, exact: true }).click();
   await editor.getByLabel('Pattern', { exact: true }).fill(pattern);
   if (label) await editor.getByLabel('Label').fill(label);
+  if (none) await editor.getByLabel('Expect no hits').check();
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor).toHaveCount(0);
 };
@@ -66,6 +66,10 @@ const pinFirst = async (page, handle) => {
   await count(page, handle).click();
   await search(page, handle).getByRole('button', { name: 'Pin', exact: true }).first().click();
   await count(page, handle).click();
+};
+const shot = async (locator, name) => {
+  if (process.env.NOTES_SHOTS)
+    await locator.screenshot({ path: `${process.env.NOTES_SHOTS}/${name}.png` });
 };
 const copyAs = async (page, button, format) => {
   await button.click();
@@ -108,14 +112,15 @@ test('a note is written, its searches are counted, and a reload shows all of it'
   await newNote(page, 'Negation', 'The negative prefix is word-initial.');
   const claim = claimAt(page);
   await addSearch(page, claim, NEGATED);
-  await addSearch(page, claim, 'w{ m[] .. m[gloss="NEG"] }', { role: 'Counterexample' });
-  await addSearch(page, claim, 'w[!`Part of Speech`]', {
-    role: 'Not annotated',
-    label: 'Untagged',
+  await addSearch(page, claim, 'w{ m[] .. m[gloss="NEG"] }', {
+    none: true,
+    label: 'Prefix after another morpheme',
   });
+  await addSearch(page, claim, 'w[!`Part of Speech`]', { none: true, label: 'Untagged' });
   await expect(count(page, 'q1')).toHaveText('3 words');
-  await expect(count(page, 'q2')).toHaveText('0 words');
-  await expect(count(page, 'q3')).toHaveText('1 word');
+  await expect(count(page, 'q2')).toHaveText('No hits, as expected');
+  await expect(count(page, 'q3')).toHaveText('1 word, expected none');
+  await expect(claim.locator('[data-unexpected]')).toHaveText('Unexpected hits: q3');
 
   await pinFirst(page, 'q1');
   await claim.getByRole('button', { name: 'Add argument' }).click();
@@ -130,20 +135,26 @@ test('a note is written, its searches are counted, and a reload shows all of it'
     'The negative prefix is word-initial.',
   );
   await expect(count(page, 'q1')).toHaveText('3 words');
-  await expect(search(page, 'q2')).toContainText('Counterexample');
+  await expect(count(page, 'q2')).toHaveText('No hits, as expected');
   await expect(search(page, 'q3')).toContainText('Untagged');
   await expect(examples(page)).toHaveCount(1);
-  await expect(examples(page)).toContainText('Evidence');
   await expect(examples(page)).toContainText('The heron did not come.');
   await expect(page.getByText('It opens every negated verb.')).toBeVisible();
+  await expect(claim.locator('[data-unexpected]')).toBeVisible();
+  await shot(page, '2-unexpected-hits');
+  await search(page, 'q2').getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByLabel('Expect no hits')).toBeChecked();
+  await shot(page.locator('[data-search-editor]'), '1-search-editor');
+  await page.getByRole('button', { name: 'Cancel' }).click();
 
   await page.getByRole('link', { name: 'Grammar notes' }).last().click();
   await expect(page.getByRole('row', { name: /Negation/ }).getByRole('cell')).toHaveText([
-    'Negation',
+    /^Negation\s*Unexpected hits$/,
     '1',
     '0',
     '0',
   ]);
+  await shot(page, '3-notes-list');
 });
 
 test('the count and the results in place are those of the Search tab', async ({ page }) => {
@@ -210,26 +221,24 @@ test('the results page through every sentence once', async ({ page }) => {
   }
 });
 
-test('a loose search moves into a claim with a role, and a handle is not used again', async ({
-  page,
-}) => {
+test('a loose search moves into a claim, and a handle is not used again', async ({ page }) => {
   await seedAuth(page);
   await newNote(page, 'Case', 'The locative is a suffix.');
-  await addSearch(page, loose(page), 'm[gloss="LOC"]');
-  await expect(count(page, 'q1')).toHaveText('2 morphemes');
+  await addSearch(page, loose(page), 'm[gloss="LOC"]', { none: true });
+  await expect(count(page, 'q1')).toHaveText('2 morphemes, expected none');
   await pinFirst(page, 'q1');
   await loose(page).getByRole('button', { name: 'Move to claim' }).first().click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Counterexample' }).click();
   await dialog.getByRole('button', { name: 'Move', exact: true }).click();
   await expect(loose(page).locator('[data-search]')).toHaveCount(0);
-  await expect(claimAt(page).locator('[data-search="q1"]')).toContainText('Counterexample');
-  await expect(claimAt(page).locator('[data-example]')).toContainText('Counterexample');
+  await expect(claimAt(page).locator('[data-unexpected]')).toHaveText('Unexpected hits: q1');
+  await expect(claimAt(page).locator('[data-example]')).toHaveCount(1);
 
   await search(page, 'q1').getByRole('button', { name: 'Delete' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
   await expect(page.locator('[data-search]')).toHaveCount(0);
-  await expect(examples(page)).toContainText('Counterexample');
+  await expect(examples(page)).toHaveCount(1);
+  await expect(claimAt(page).locator('[data-unexpected]')).toHaveCount(0);
   await addSearch(page, claimAt(page), PAST);
   await expect(search(page, 'q2')).toBeVisible();
 });
@@ -420,15 +429,15 @@ test('a checked claim shows what was edited since, and not a count that moved', 
     await check.click();
     await expect(claim.locator('[data-checked]')).toBeVisible();
 
-    // A role, a search added and one deleted.
+    // What a search expects, a search added and one deleted.
     await search(page, 'q1').getByRole('button', { name: 'Edit' }).click();
-    await editor.getByRole('button', { name: 'Counterexample', exact: true }).click();
+    await editor.getByLabel('Expect no hits').check();
     await editor.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(changes).toHaveText(['q1: role changed']);
+    await expect(changes).toHaveText(['q1: “Expect no hits” edited']);
     await addSearch(page, claim, 'm[gloss="LOC"]');
     await search(page, 'q2').getByRole('button', { name: 'Delete' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
-    await expect(changes).toHaveText(['q1: role changed', 'q3: added', 'q2: deleted']);
+    await expect(changes).toHaveText(['q1: “Expect no hits” edited', 'q3: added', 'q2: deleted']);
     await check.click();
     await claim.getByRole('button', { name: 'Claim actions' }).click();
     await page.getByRole('menuitem', { name: 'Remove check' }).click();

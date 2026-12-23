@@ -40,7 +40,11 @@ const CountText = ({ search, count }) => {
       </WarningMark>
     );
   }
-  return search.expectNone ? t('No hits, as expected') : countText(count);
+  return search.expectNone ? (
+    <span className="font-normal text-muted-foreground">{t('No hits, as expected')}</span>
+  ) : (
+    countText(count)
+  );
 };
 
 export const IconButton = ({ icon: Icon, label, className, ...props }) => (

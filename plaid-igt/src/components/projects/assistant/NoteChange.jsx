@@ -238,7 +238,8 @@ const TitleChange = ({ detail, projectId, applied }) => (
 
 /** A change to a grammar note on a plan card (`detail`, the service's): the
  * claim it is of, and each search with its label, pattern and count, the example
- * or the argument, before and after where it takes the place of what is there. */
+ * or the argument, before and after where it takes the place of what is there.
+ * An argument planned with its claim (`withClaim`) stands right under it. */
 export const NoteChange = ({ detail, projectId, applied = false }) => {
   const { number, claim, was, searches = [], search, example, argument, removed } = detail;
   if (number == null) {
@@ -253,14 +254,16 @@ export const NoteChange = ({ detail, projectId, applied = false }) => {
           <TextChange was={was} now={claim} />
         </Part>
       ) : (
-        <p className="text-sm">
-          <span className="me-2 text-xs text-muted-foreground">{named}</span>
-          {removed?.part !== 'claim' && (
-            <span dir="auto" className="font-medium">
-              {claim}
-            </span>
-          )}
-        </p>
+        !detail.withClaim && (
+          <p className="text-sm">
+            <span className="me-2 text-xs text-muted-foreground">{named}</span>
+            {removed?.part !== 'claim' && (
+              <span dir="auto" className="font-medium">
+                {claim}
+              </span>
+            )}
+          </p>
+        )
       )}
       {searches.map((s) => (
         <SearchPart key={s.handle} search={s} projectId={projectId} />

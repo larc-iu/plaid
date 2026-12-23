@@ -99,6 +99,11 @@ describe('a change on the card', () => {
     }
   });
 
+  it('does not say the claim again over the argument planned with it', async () => {
+    const at = await draw({ argument: 'So it is.', was: '', withClaim: true });
+    expect(at('note-change').textContent).toBe('ArgumentSo it is.');
+  });
+
   it('links a new note once it is there', async () => {
     const detail = { number: undefined, title: 'Prefixes', new: true, note: 'n1' };
     expect((await draw(detail))('note-change').querySelector('a')).toBeNull();

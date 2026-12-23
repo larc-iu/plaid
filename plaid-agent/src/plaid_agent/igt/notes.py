@@ -784,7 +784,8 @@ def _stage_claims(ws, note, claims) -> int:
         _stage(ws, note, CLAIM, claim, '; '.join([f'new claim {qv(said)}', *map(_found_said, found)]), text=said,
                searches=found)
         if argument:
-            _stage(ws, note, ARGUMENT, claim, f'argument: {argument}', claim_text=said, argument=argument, was='')
+            _stage(ws, note, ARGUMENT, claim, f'argument: {argument}', claim_text=said, argument=argument, was='',
+                   with_claim=True)
     return len(claims) + sum(1 for *_, argument in claims if argument)
 
 
@@ -948,7 +949,8 @@ def _detail(op: Dict[str, Any]) -> Dict[str, Any]:
                          'now': {'label': op['search_label'], 'expect_none': op['expect_none'],
                                  'pattern': op['pattern'], 'found': op['found']}}
     elif kind == ARGUMENT:
-        out.update(argument=op['argument'], was=op.get('was') or '')
+        out.update(argument=op['argument'], was=op.get('was') or '',
+                   **({'with_claim': True} if op.get('with_claim') else {}))
     elif kind == REMOVE:
         out['removed'] = _removed(op)
     else:

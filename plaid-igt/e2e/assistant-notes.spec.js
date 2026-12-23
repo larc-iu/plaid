@@ -5,28 +5,30 @@ import { createNotesCorpus } from './notesCorpus.js';
 import { deleteAssistantProject, skipUnlessAgent, startIgtAssistant } from './assistantService.js';
 
 // The assistant writes in a grammar note: the real IGT assistant on a scripted
-// model, asked for a claim. An evidence search with no counterexample search is
-// refused, the pair is a plan, and once approved the open note shows it as
-// machine-made until the person checks it. Then it makes a note, changes what is
-// there and removes parts. The counts are read off notesCorpus.js.
+// model, asked for a claim. A call with a pattern that does not hold is refused
+// and says why, the next is a plan, and once approved the open note shows it as
+// machine-made until the person checks it. Then it makes a whole note in one
+// call, changes what is there and removes parts. The counts are read off
+// notesCorpus.js.
 
 const READER = { email: 'assistant-notes-reader@x.com', password: 'notes-pass-1' };
 const TITLE = 'Prefixes';
 const CLAIM = 'The negative prefix is always word-initial.';
 const EVIDENCE = 'w{ ^ m[gloss="NEG"] }';
 const COUNTER = 'w{ m[] m[gloss="NEG"] }';
-const add = (row) => ({
+const PAST = 'w{ m[gloss="PST"] }';
+const add = (...searches) => ({
   content: '',
   calls: [
     {
       name: 'grammar_note',
-      arguments: { action: 'add_claim', note: TITLE, text: CLAIM, evidence: [row] },
+      arguments: { action: 'add_claims', note: TITLE, claims: [{ text: CLAIM, searches }] },
     },
   ],
 });
 const SCRIPT = [
-  add({ pattern: EVIDENCE }),
-  add({ pattern: EVIDENCE, counterexample: COUNTER, label: 'First in the word' }),
+  add({ pattern: 's{ w[] !m[gloss="NEG"] }' }),
+  add({ pattern: EVIDENCE, label: 'First in the word' }, { pattern: COUNTER, expect_none: true }),
   { content: 'Three words support the claim and none speaks against it.' },
 ];
 
@@ -89,7 +91,9 @@ test('a claim the assistant adds is machine-made in the note until it is checked
       if ((await steps.getAttribute('aria-expanded')) !== 'true') await steps.click();
       await refused.first().click({ timeout: 1000 });
     }).toPass();
-    await expect(page.getByText(/has no counterexample search/).last()).toBeVisible();
+    await expect(
+      page.getByText(/Parts of a sentence are separated by commas/).last(),
+    ).toBeVisible();
     await expect(refused).toHaveCount(1);
 
     // The plan: one row with the claim, and both patterns with their counts.
@@ -98,7 +102,7 @@ test('a claim the assistant adds is machine-made in the note until it is checked
     await expect(change).toContainText(CLAIM);
     await expect(change.locator('code')).toHaveText([EVIDENCE, COUNTER]);
     await expect(change).toContainText('3 hits in 3 sentences in 2 documents');
-    await expect(change).toContainText('0 hits in 0 sentences in 0 documents');
+    await expect(change).toContainText('No hits, as expected');
     await expect(change.getByRole('link', { name: 'Open in Search' })).toHaveCount(2);
     await expect(page.getByRole('link', { name: `Grammar note: ${TITLE}` })).toHaveAttribute(
       'href',
@@ -116,10 +120,12 @@ test('a claim the assistant adds is machine-made in the note until it is checked
     await expect(claims.nth(0).locator('[data-machine-made]')).toHaveCount(0);
     const added = claims.nth(1);
     await expect(added.getByLabel('Claim', { exact: true })).toHaveValue(CLAIM);
-    await expect(added.locator('[data-search="q1"]')).toContainText('Evidence');
+    await expect(added.locator('[data-search="q1"]')).toContainText('First in the word');
     await expect(added.locator('[data-search="q1"] [data-count]')).toHaveText('3 words');
-    await expect(added.locator('[data-search="q2"]')).toContainText('Counterexample');
-    await expect(added.locator('[data-search="q2"] [data-count]')).toHaveText('0 words');
+    await expect(added.locator('[data-search="q2"] [data-count]')).toHaveText(
+      'No hits, as expected',
+    );
+    await expect(added.locator('[data-unexpected]')).toHaveCount(0);
     await expect(added.locator('[data-machine-made]')).toHaveCount(3);
     await expect(page.getByText('Applied', { exact: true })).toBeVisible();
 
@@ -153,7 +159,6 @@ test('a refused write adds nothing, and what is added to a checked claim is not 
     ...to,
     document: corpus.documents[0].name,
     sentence: 's1',
-    role: 'evidence',
   };
   const service = await start([
     { content: '', calls: [row, example].map((a) => ({ name: 'grammar_note', arguments: a })) },
@@ -288,7 +293,13 @@ test('a reader has a note of their own added to, read and changed', async ({ bro
       .at(-1)
       .messages.filter((m) => m.role === 'tool')
       .at(-2).content;
-    for (const said of ['Claim 1: Mine.', CLAIM, 'q1, evidence', '3 hits in 3 sentences']) {
+    for (const said of [
+      'Claim 1: Mine.',
+      CLAIM,
+      '  q1 ',
+      'q2, expects no hits',
+      '3 hits in 3 sentences',
+    ]) {
       expect(read).toContain(said);
     }
     await page.getByRole('button', { name: 'Approve', exact: true }).click();
@@ -318,11 +329,10 @@ const STORED = {
         {
           id: 's1',
           handle: 'q1',
-          role: 'evidence',
           label: 'Negated',
           pattern: 'w{ m[gloss="NEG"] }',
         },
-        { id: 's2', handle: 'q2', role: 'counter', pattern: COUNTER },
+        { id: 's2', handle: 'q2', expectNone: true, pattern: COUNTER },
       ],
       examples: [],
       argument: 'It is found in {q1} words.',
@@ -346,7 +356,7 @@ const storeNote = async (checked) => {
   const { claim: text, searches } = claim;
   const snapshot = {
     claim: text,
-    searches: searches.map(({ id, handle, role, pattern }) => ({ id, handle, role, pattern })),
+    searches: searches.map(({ label: _label, ...kept }) => kept),
   };
   const value = {
     ...STORED,
@@ -385,16 +395,29 @@ const open = async (page) => {
   await seedAuth(page);
 };
 
-test('a note is made by a plan with its first claim', async ({ page }) => {
+test('a whole note is planned in one call, and says which search has unexpected hits', async ({
+  page,
+}) => {
   await open(page);
   await storeNote();
   const service = await start([
-    call({ action: 'create_note', text: NOTE }),
     call({
-      action: 'add_claim',
-      note: NOTE,
-      text: CLAIM,
-      evidence: [{ pattern: EVIDENCE, counterexample: COUNTER }],
+      action: 'create_note',
+      text: NOTE,
+      claims: [
+        {
+          text: CLAIM,
+          searches: [
+            { pattern: EVIDENCE, label: 'Prefix first in its word' },
+            { pattern: COUNTER, label: 'Prefix after another morpheme', expect_none: true },
+          ],
+          argument: 'All {q1} negated words begin with it.',
+        },
+        {
+          text: 'Tense is never marked.',
+          searches: [{ pattern: PAST, label: 'Past suffix', expect_none: true }],
+        },
+      ],
     }),
     { content: 'The note is planned.' },
   ]);
@@ -403,24 +426,50 @@ test('a note is made by a plan with its first claim', async ({ page }) => {
     await expect(page.getByText('No grammar notes yet.')).toBeVisible();
     await ask(page, 'The note is planned.');
     const changes = page.getByTestId('note-change');
-    await expect(changes).toHaveCount(2);
+    await expect(changes).toHaveCount(4);
     await expect(changes.nth(0)).toHaveText(`New note${NOTE}`);
     await expect(changes.nth(1)).toContainText(CLAIM);
+    await expect(changes.nth(1)).toContainText('No hits, as expected');
+    await expect(changes.nth(2)).toContainText('All {q1} negated words');
+    const odd = changes.nth(3);
+    await expect(odd).toContainText('q3 · Past suffix');
+    await expect(odd).toContainText('3 hits in 3 sentences');
+    await expect(odd).toContainText('Expected none');
+    // What the call told the model, which checked no pattern before it.
+    const said = service
+      .asked()
+      .at(-1)
+      .messages.filter((m) => m.role === 'tool')
+      .at(-1).content;
+    expect(said).toContain('HITS WHERE NONE ARE EXPECTED: q3 (3 hits)');
     // Not there yet, so nothing links to it.
     await expect(page.getByRole('link', { name: `Grammar note: ${NOTE}` })).toHaveCount(0);
-    await shot(page, '1-create-card');
+    await approve(page).scrollIntoViewIfNeeded();
+    await shot(page, '4-plan-card');
     await approve(page).click();
     await expect(page.getByText('Applied', { exact: true })).toBeVisible();
-    await expect(page.getByRole('row', { name: new RegExp(NOTE) }).first()).toBeVisible();
+    await expect(odd).toContainText('Expected none');
+    await expect(page.getByRole('row', { name: new RegExp(NOTE) }).first()).toContainText(
+      'Unexpected hits',
+    );
     await changes.nth(0).getByRole('link', { name: 'Open' }).click();
     await expect(page.getByLabel('Title')).toHaveValue(NOTE);
-    const claim = page.locator('[data-claim]');
-    await expect(claim.locator('[data-search]')).toHaveCount(2);
-    // The title, the claim and both searches.
-    await expect(page.locator('[data-machine-made]')).toHaveCount(4);
-    await shot(page, '2-created-note');
+    const claims = page.locator('[data-claim]');
+    await expect(claims.nth(0).locator('[data-search]')).toHaveCount(2);
+    await expect(claims.nth(0)).toContainText('All 3 negated words begin with it.');
+    await expect(claims.nth(0).locator('[data-unexpected]')).toHaveCount(0);
+    const unexpected = claims.nth(1).locator('[data-unexpected]');
+    await expect(unexpected).toHaveText('Unexpected hits: q3');
+    await expect(claims.nth(1).locator('[data-count]')).toHaveText('3 words, expected none');
+    // The title, both claims, their three searches and the argument.
+    await expect(page.locator('[data-machine-made]')).toHaveCount(7);
+    await shot(page, '5-created-note');
     await page.getByRole('button', { name: 'Accept' }).first().click();
-    await claim.getByRole('button', { name: 'Mark as checked' }).click();
+    for (const n of [0, 1]) {
+      await claims.nth(n).getByRole('button', { name: 'Mark as checked' }).click();
+    }
+    // Checking says nothing about what is found.
+    await expect(unexpected).toBeVisible();
     await expect(page.locator('[data-machine-made]')).toHaveCount(0);
   } finally {
     await service.stop();
@@ -434,36 +483,31 @@ test('a changed claim and search show before and after, and a removal all that g
   await storeNote(true);
   const service = await start([
     READ,
-    // Refused: the evidence would be left with no counterexample search.
-    call({ action: 'remove', ...to, part: 'search', search: 'q2' }),
     call(
       { action: 'change_claim', ...to, text: 'The negative prefix always comes first.' },
       { action: 'change_search', ...to, search: 'q1', pattern: EVIDENCE },
+      { action: 'change_search', ...to, search: 'q2', expect_none: false },
       { action: 'remove', ...to, part: 'argument' },
     ),
-    { content: 'Three changes are planned.' },
+    { content: 'Four changes are planned.' },
   ]);
   try {
     await page.goto(`/#/projects/${corpus.projectId}?tab=notes&note=${NOTE_ID}`);
     const claim = page.locator('[data-claim]');
     await expect(claim.locator('[data-checked]')).toBeVisible();
-    await ask(page, 'Three changes are planned.');
+    await ask(page, 'Four changes are planned.');
 
     const steps = page.getByRole('button', { name: /· \d+ steps$/ });
-    const refused = page.getByRole('button', { name: /Could not plan to remove/ });
     await expect(async () => {
       if ((await steps.getAttribute('aria-expanded')) !== 'true') await steps.click();
-      await refused.first().click({ timeout: 1000 });
+      await expect(
+        page.getByRole('button', { name: /Read the grammar note.*1 claim/ }),
+      ).toBeVisible({ timeout: 1000 });
     }).toPass();
-    await expect(page.getByText(/and no counterexample search/).last()).toBeVisible();
-    await expect(refused).toHaveCount(1);
-    await expect(
-      page.getByRole('button', { name: /Read the grammar note.*1 claim/ }),
-    ).toBeVisible();
     await steps.click();
 
     const changes = page.getByTestId('note-change');
-    await expect(changes).toHaveCount(3);
+    await expect(changes).toHaveCount(4);
     const before = page.getByTestId('note-before');
     const after = page.getByTestId('note-after');
     await expect(before.nth(0)).toContainText('The negative prefix comes first.');
@@ -472,11 +516,13 @@ test('a changed claim and search show before and after, and a removal all that g
     await expect(before.nth(1)).toContainText('3 hits in 3 sentences in 2 documents');
     await expect(after.nth(1).locator('code')).toHaveText(EVIDENCE);
     await expect(after.nth(1)).toContainText('3 hits in 3 sentences in 2 documents');
+    await expect(before.nth(2)).toContainText('No hits, as expected');
+    await expect(after.nth(2)).toContainText('0 hits in 0 sentences');
     await expect(page.getByTestId('note-removed')).toHaveText(
       /^Delete argumentIt is found in {q1} words\./,
     );
     await approve(page).scrollIntoViewIfNeeded();
-    await shot(page, '3-change-card');
+    await shot(page, '6-change-card');
 
     await approve(page).click();
     await expect(page.getByText('Applied', { exact: true })).toBeVisible();
@@ -485,18 +531,20 @@ test('a changed claim and search show before and after, and a removal all that g
     );
     await expect(claim.locator('[data-search="q1"] [data-count]')).toHaveText('3 words');
     await expect(claim.getByRole('button', { name: 'Add argument' })).toBeVisible();
-    // The claim and q1, not the counterexample nobody touched.
-    await expect(claim.locator('[data-machine-made]')).toHaveCount(2);
+    await expect(claim.locator('[data-search="q2"] [data-count]')).toHaveText('0 words');
+    // The claim and both searches.
+    await expect(claim.locator('[data-machine-made]')).toHaveCount(3);
     const changed = claim.locator('[data-changed]');
     await expect(changed).toContainText('Changed since checked');
     for (const said of [
       'Claim edited',
       'q1: pattern edited',
+      'q2: “Expect no hits” edited',
       'Argument removed by the assistant',
     ]) {
       await expect(changed).toContainText(said);
     }
-    await shot(page, '4-changed-note');
+    await shot(page, '7-changed-note');
     await claim.getByRole('button', { name: 'Mark as checked' }).click();
     await expect(claim.locator('[data-checked]')).toBeVisible();
     await expect(claim.locator('[data-machine-made]')).toHaveCount(0);
@@ -524,14 +572,12 @@ test('a plan is refused whole when a part of it was edited meanwhile', async ({ 
       await expect(removed).toContainText(said);
     }
     await approve(page).scrollIntoViewIfNeeded();
-    await shot(page, '5-remove-card');
     const text = page.locator('[data-claim]').getByLabel('Claim', { exact: true });
     await text.fill('Mine now.');
     await approve(page).click();
     await expect(
       page.getByText('The claim was edited since this plan was made. Nothing was written.').first(),
     ).toBeVisible();
-    await shot(page, '6-refused');
     await expect(page.getByText('Applied', { exact: true })).toHaveCount(0);
     await expect(text).toHaveValue('Mine now.');
     await expect(page.getByLabel('Title')).toHaveValue(NOTE);

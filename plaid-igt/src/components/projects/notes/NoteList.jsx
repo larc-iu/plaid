@@ -70,7 +70,9 @@ export const NoteList = ({ notes, problemOf, client, project, hrefOf }) => {
               <span className="text-muted-foreground">{t('Untitled')}</span>
             )}
             {isUnexpected(row.note) && (
-              <WarningMark className="ms-2 text-xs">{t('Unexpected hits')}</WarningMark>
+              <WarningMark className="ms-2 align-middle text-xs">
+                {t('Unexpected hits')}
+              </WarningMark>
             )}
             {problemOf(row.note.id) && (
               <span className="ms-2 text-xs text-destructive">{t('Not saved')}</span>

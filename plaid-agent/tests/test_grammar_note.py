@@ -272,7 +272,10 @@ def test_a_whole_note_is_one_call():
     assert (created['kind'], created['text']) == ('note_create', 'Word order')
     assert {op['note'] for op in ws.ops} == {created['note']}
     assert (claim['number'], last['number'], argument['argument']) == (1, 2, 'All {q1}.')
-    row = ws.plan_payload()['changes'][0]
+    changes = ws.plan_payload()['changes']
+    row = changes[0]
+    # Its claim stands right over it on the card, and is not said again.
+    assert changes[2]['detail']['with_claim'] is True
     assert row['where'] == {'kind': 'note', 'note_id': created['note'], 'title': 'Word order', 'created': True}
     assert row['detail'] == {'title': 'Word order', 'new': True, 'note': created['note']}
     assert 'Claim 1 (planned): The verb is last.' in _call(ws, 'read', note='Word order')
