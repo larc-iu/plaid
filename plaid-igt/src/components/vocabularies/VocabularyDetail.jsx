@@ -45,7 +45,7 @@ import {
   FIELD_SCOPES,
   ENTRY_ROLES,
 } from '@/domain/vocabFields';
-import { fieldDisplayLabel } from '@/domain/vocabFieldLabels';
+import { fieldDisplayLabel, ownFieldNamed } from '@/domain/vocabFieldLabels';
 import { ENTRY_ROLE_CHOICES } from '@/domain/entryRole';
 import {
   buildSenseTree,
@@ -289,7 +289,14 @@ export const VocabularyDetail = () => {
     }
   };
   // Normalized field inventory: [{name, inline, immutable}], morphType always present.
-  const [fields, setFields] = useState([]);
+  const [fields, setFieldsState] = useState([]);
+  // The same list for a handler that waited on a read or a question before
+  // changing it: what the table shows by then.
+  const fieldsRef = useRef(fields);
+  const setFields = (next) => {
+    fieldsRef.current = next;
+    setFieldsState(next);
+  };
   const [newFieldName, setNewFieldName] = useState('');
   // The vocabulary's own tagsets (config.igt.tagsets, the project's shape).
   // Held here between a save and the refetch so the editor does not flicker
@@ -563,7 +570,24 @@ export const VocabularyDetail = () => {
     }
   };
   // A refused schema write's refetch, which puts back what the screen showed.
-  const resyncSchema = () => updateVocabulary({ inTurn: true });
+  // A fields or tagsets save is the whole list as it stood at the click, so
+  // one made before the refetch is refused in its turn (`madeNow`): it
+  // would write over what the refetch brought.
+  const schemaReadsRef = useRef(0);
+  const resyncSchema = async () => {
+    await updateVocabulary({ inTurn: true });
+    schemaReadsRef.current += 1;
+  };
+  const madeNow = () => {
+    const reads = schemaReadsRef.current;
+    return () => {
+      if (schemaReadsRef.current === reads) return;
+      throw Object.assign(
+        new Error(t('Changed elsewhere. Now showing the latest version. Redo your edit.')),
+        { status: 409 },
+      );
+    };
+  };
   // The lexicon's tagsets as stored now, for a refused save's words.
   const readTagsetsNow = async () =>
     storedConfig(await client.vocabLayers.get(vocabularyId), IGT_NAMESPACE, 'tagsets');
@@ -716,14 +740,15 @@ export const VocabularyDetail = () => {
 
   const handleAddField = async () => {
     const trimmedName = newFieldName.trim();
-    const refusal = vocabFieldRefusal(fields, trimmedName);
+    const name = ownFieldNamed(trimmedName) ?? trimmedName;
+    const refusal = vocabFieldRefusal(fields, name);
     if (refusal) {
       notifyError(refusal.message, refusal.title);
       return;
     }
     // A save refused (another maintainer changed the fields meanwhile) keeps
     // the name typed, for Add field on the list read again (H2-2-2).
-    const saved = await saveFields(withVocabField(fields, trimmedName));
+    const saved = await saveFields(withVocabField(fields, name));
     if (!saved) return;
     setNewFieldName('');
   };
@@ -731,8 +756,40 @@ export const VocabularyDetail = () => {
   const handleRemoveField = async (fieldName) => {
     const field = fields.find((f) => f.name === fieldName);
     // belt-and-suspenders; the UI disables the button
-    if (field?.immutable || fieldName === statusKey) return;
-    await saveFields(fields.filter((f) => f.name !== fieldName));
+    if (!field || field.immutable || fieldName === statusKey) return;
+    const shown = live.current;
+    if (!isNewVocabulary) {
+      let held;
+      try {
+        const { items = [] } = await writes.entries.readWhenIdle(() =>
+          client.vocabLayers.get(vocabularyId, true),
+        );
+        held = items.filter((it) => {
+          const v = it.metadata?.[fieldName];
+          return v != null && v !== '' && !(Array.isArray(v) && !v.length);
+        }).length;
+      } catch (err) {
+        console.error('Error reading entries before a field is removed:', err);
+        notifyError(t('The entries could not be read.'), t('Not removed'));
+        return;
+      }
+      const label = fieldDisplayLabel(field);
+      if (
+        held > 0 &&
+        !(await confirm({
+          title: t('Remove {field}?', { field: label }),
+          description: t(
+            '{n, plural, one {# entry holds a value} other {# entries hold values}} in {field}. Entries will no longer show it.',
+            { n: held, field: label },
+          ),
+          confirmLabel: t('Remove'),
+          destructive: true,
+        }))
+      )
+        return;
+      if (live.current !== shown) return;
+    }
+    await saveFields(fieldsRef.current.filter((f) => f.name !== fieldName));
   };
 
   const handleToggleInline = async (fieldName) => {
@@ -777,11 +834,13 @@ export const VocabularyDetail = () => {
   const saveFields = (updatedFields, { statesTagsets = false } = {}) => {
     setFields(updatedFields);
     if (isNewVocabulary) return Promise.resolve(true);
+    const refuseIfStale = madeNow();
     return keyedSend(
       writes.schema,
       client,
       'Change the fields',
       async () => {
+        refuseIfStale();
         const value = fieldsToConfig(updatedFields);
         await fieldsCell.write(async (expected) => {
           if (!statesTagsets) {
@@ -906,23 +965,25 @@ export const VocabularyDetail = () => {
     // every Status value. The table offers no choice for it.
     if (!choice || fieldName === statusKey) return;
     const before = fields.find((f) => f.name === fieldName);
-    const next = fields.map((f) =>
-      f.name === fieldName
-        ? {
-            ...f,
-            type: choice.type,
-            many: choice.many,
-            ...(choice.type === FIELD_TYPES.ITEM ? { tagset: null } : {}),
-          }
-        : f,
-    );
+    const retyped = (list) =>
+      list.map((f) =>
+        f.name === fieldName
+          ? {
+              ...f,
+              type: choice.type,
+              many: choice.many,
+              ...(choice.type === FIELD_TYPES.ITEM ? { tagset: null } : {}),
+            }
+          : f,
+      );
+    const shown = live.current;
     // Both directions are asked about: values an Entry field cannot hold go,
     // and so do the entry references a Text field cannot hold.
     const touchesRefs = choice.type === FIELD_TYPES.ITEM || before?.type === FIELD_TYPES.ITEM;
     if (touchesRefs && !isNewVocabulary) {
       let cost;
       try {
-        cost = await countTypeChangeLoss(fieldName, next);
+        cost = await countTypeChangeLoss(fieldName, retyped(fields));
       } catch (err) {
         console.error('Error reading entries before a field type change:', err);
         notifyError(t('The entries could not be read.'), t('Not changed'));
@@ -967,6 +1028,11 @@ export const VocabularyDetail = () => {
       ) {
         return;
       }
+      // The other fields as they are now: one changed during the read and the
+      // question keeps its change.
+      const next = retyped(fieldsRef.current);
+      const after = next.find((f) => f.name === fieldName);
+      if (live.current !== shown || !after) return;
       // The schema goes first, then the values. The other order destroys them
       // for a change that may not land: a failed setConfig would leave the
       // field as it was with every value already gone, and a vocabulary entry
@@ -974,12 +1040,7 @@ export const VocabularyDetail = () => {
       // leaves the new type holding values the entry list's load-time repair
       // finishes clearing.
       if (!(await saveFields(next))) return;
-      if (
-        !(await pruneFieldValues(
-          next.find((f) => f.name === fieldName),
-          label,
-        ))
-      ) {
+      if (!(await pruneFieldValues(after, label))) {
         // Arriving at Entry, the entry list's load-time repair finishes the
         // clearing. Leaving it, nothing else will: the ids stay in a text
         // field until the type is changed again.
@@ -992,7 +1053,7 @@ export const VocabularyDetail = () => {
       }
       return;
     }
-    await saveFields(next);
+    await saveFields(retyped(fields));
   };
 
   const handleSetScope = async (fieldName, scope) => {
@@ -1033,12 +1094,14 @@ export const VocabularyDetail = () => {
     }
     setDraftTagsets(next);
     if (repointed) setFields(repointed);
+    const refuseIfStale = madeNow();
     const saved = await keyedSend(
       writes.schema,
       client,
       'Change the tagsets',
-      () =>
-        tagsetsCell.write((tagsetsRead) =>
+      async () => {
+        refuseIfStale();
+        await tagsetsCell.write((tagsetsRead) =>
           fieldsCell
             .write(async (fieldsRead) => {
               const value = repointed ? fieldsToConfig(repointed) : fieldsRead;
@@ -1056,7 +1119,8 @@ export const VocabularyDetail = () => {
               return value;
             })
             .then(() => next),
-        ),
+        );
+      },
       {
         refused: (err) => {
           console.error('Failed to save tagsets:', err);

@@ -552,6 +552,83 @@ describe('the vocabulary schema written from a stale page', () => {
     await view.unmount();
   });
 
+  // two-tabs-r4#1: the third of three quick changes used to go out expecting
+  // the list the first refusal's re-read had just brought.
+  it('sends no change made before a refusal’s re-read over what it brought', async () => {
+    const { server, client } = casServer();
+    const view = await mount(client, '/vocabularies/A?tab=settings');
+    server.config.igt.fields = { ...server.config.igt.fields, remark: { inline: true } };
+    const theirs = structuredClone(server.config.igt.fields);
+    // Each answer takes a moment, so the page renders the re-read list before
+    // the third change's turn.
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const { setConfig } = client.vocabLayers;
+    client.vocabLayers.setConfig = (...args) => wait(5).then(() => setConfig(...args));
+    await view.step(() => {
+      for (let i = 0; i < 3; i += 1) firstInlineSwitch().click();
+    });
+    for (let i = 0; i < 40; i += 1) await view.step(() => wait(5));
+    expect(server.config.igt.fields).toEqual(theirs);
+    expect(document.body.textContent).toContain('Remark');
+    // One made after it is sent.
+    await view.step(async () => {
+      firstInlineSwitch().click();
+      await wait(100);
+    });
+    expect(Object.keys(server.config.igt.fields)).toContain('remark');
+    expect(server.config.igt.fields).not.toEqual(theirs);
+    await view.unmount();
+  });
+
+  // r6#2: POS is stored under `pos`, and no screen says so.
+  it('asks before a field entries hold a value in is removed, and POS adds the same field again', async () => {
+    const { server, client } = casServer();
+    const get = client.vocabLayers.get;
+    client.vocabLayers.get = async (id, withItems) => ({
+      ...(await get(id)),
+      ...(withItems ? { items: [{ id: 'e', form: 'kai', metadata: { pos: 'V' } }] } : {}),
+    });
+    const view = await mount(client, '/vocabularies/A?tab=settings');
+    const remove = async () => {
+      await view.step(async () => {
+        document.querySelector('[aria-label="Remove POS"]').click();
+        await settle(5);
+      });
+    };
+    confirm.mockClear();
+    await remove();
+    expect(confirm.mock.calls[0][0]).toMatchObject({
+      title: 'Remove POS?',
+      description: '1 entry holds a value in POS. Entries will no longer show it.',
+    });
+    expect(Object.keys(server.config.igt.fields)).toContain('pos');
+    confirm.mockImplementationOnce(async () => true);
+    await remove();
+    expect(Object.keys(server.config.igt.fields)).not.toContain('pos');
+    const box = () => document.querySelector('input[placeholder="New field name"]');
+    await view.step(() => setValue(box(), 'POS'));
+    await view.step(async () => {
+      button('Add field').click();
+      await settle(5);
+    });
+    expect(Object.keys(server.config.igt.fields)).toContain('pos');
+    expect(Object.keys(server.config.igt.fields)).not.toContain('POS');
+    await view.unmount();
+  });
+
+  it('removes a field no entry holds a value in without a question', async () => {
+    const { server, client } = casServer();
+    const view = await mount(client, '/vocabularies/A?tab=settings');
+    confirm.mockClear();
+    await view.step(async () => {
+      document.querySelector('[aria-label="Remove POS"]').click();
+      await settle(5);
+    });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(Object.keys(server.config.igt.fields)).not.toContain('pos');
+    await view.unmount();
+  });
+
   it('refuses a tagsets save over another maintainer’s, and the editor learns it', async () => {
     const { server, client } = casServer();
     const view = await mount(client, '/vocabularies/A?tab=settings');
