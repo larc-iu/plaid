@@ -1,4 +1,5 @@
 {
+  "Too many matches to count. Narrow the search.": "Trop de résultats à compter. Affinez la recherche.",
   "A comma stands only inside braces. For parts in any order in one sentence write {code}": "Une virgule ne se place qu’entre accolades. Pour des parties dans n’importe quel ordre dans une phrase, écrivez {code}",
   "A morpheme has no field {name}. The fields of a morpheme are {fields}": "Un morphème n’a pas de champ {name}. Les champs d’un morphème : {fields}",
   "A morpheme holds nothing smaller. Conditions on it go in brackets, such as {example}": "Un morphème ne contient rien de plus petit. Ses conditions se mettent entre crochets, par exemple {example}",
