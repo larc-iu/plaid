@@ -28,3 +28,17 @@ def test_half_a_root_swap_is_not_taken_back_where_the_rest_makes_a_cycle(ws):
     out = run(ws, 'set_head', ref='s1.w4', head=1, deprel='obl')
     assert out.startswith('Error: s1.w4 "mar" cannot take s1.w1 "Vamos" as its head'), out
     assert ws.ops == planned
+
+
+def test_removing_a_head_only_the_plan_gives_takes_it_back(ws):
+    run(ws, 'set_head', ref='s2.w2', head=1, deprel='punct')
+    assert run(ws, 'del_relation', refs=['s2.w2']) == 'Took back the head this plan gives s2.w2.'
+    assert ws.ops == []
+    assert run(ws, 'del_relation', refs=['s2.w2']).startswith('Nothing to remove')
+
+
+def test_a_removal_over_both_kinds_of_word_does_both(ws):
+    run(ws, 'set_head', ref='s2.w2', head=1, deprel='punct')
+    out = run(ws, 'del_relation', refs=['s1.w5', 's2.w2'])
+    assert out == 'Planned removing the head of 1 word(s). Took back the head this plan gives s2.w2.', out
+    assert [op['kind'] for op in ws.ops] == ['del_relation']

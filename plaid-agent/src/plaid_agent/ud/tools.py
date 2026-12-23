@@ -861,18 +861,33 @@ def t_del_relation(ws: Workspace, document: str = None, refs=None) -> str:
     doc = ws.doc(document)
     words = _words(ws, doc, refs)
     headless = [w for w in words if not w.relation_id]
+
+    def named(some) -> str:
+        return ', '.join(word_ref(ws.sentence_of(doc, w), w) for w in some)
+    # A word with no stored head may have one planned: that goes.
+    ids = {w.id for w in headless}
+    planned = [op for op in ws.ops if op.get('kind') == 'set_head' and op.get('word_id') in ids]
+    took = ''
+    if planned:
+        gone = {op['word_id'] for op in planned}
+        took = f'Took back the head this plan gives {named([w for w in headless if w.id in gone])}.'
     if len(headless) == len(words):
-        return 'Nothing to remove: ' + ', '.join(
-            word_ref(ws.sentence_of(doc, w), w) for w in words) + ' already have no head.'
-    ws.add_ops([{'kind': 'del_relation', 'word_id': w.id, 'relation_id': w.relation_id,
-                 'document_id': doc.id,
-                 # The suppressor over it goes with it (see Word.suppressor_id).
-                 'suppressor_ids': [w.suppressor_id] if w.suppressor_id else [],
-                 'label': f'remove the head of {word_ref(ws.sentence_of(doc, w), w)}',
-                 'ref': word_ref(ws.sentence_of(doc, w), w)}
-                for w in words if w.relation_id])
+        if not planned:
+            return 'Nothing to remove: ' + named(words) + ' already have no head.'
+        ws.take_back(planned)
+        ws.step_label = took.rstrip('.')
+        return took
+    with ws.staging():
+        ws.take_back(planned)
+        ws.add_ops([{'kind': 'del_relation', 'word_id': w.id, 'relation_id': w.relation_id,
+                     'document_id': doc.id,
+                     # The suppressor over it goes with it (see Word.suppressor_id).
+                     'suppressor_ids': [w.suppressor_id] if w.suppressor_id else [],
+                     'label': f'remove the head of {word_ref(ws.sentence_of(doc, w), w)}',
+                     'ref': word_ref(ws.sentence_of(doc, w), w)}
+                    for w in words if w.relation_id])
     n = len(words) - len(headless)
-    return f'Planned removing the head of {n} word(s).'
+    return f'Planned removing the head of {n} word(s).' + (f' {took}' if took else '')
 
 
 # --- review -------------------------------------------------------------------
