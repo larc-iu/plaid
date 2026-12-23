@@ -135,14 +135,16 @@ export function parseCoNLLU(text) {
       }
 
       // Parse other metadata
-      const metadataMatch = trimmedLine.match(/^#\s*([^=]+?)\s*=\s*(.+)$/);
+      const metadataMatch = trimmedLine.match(/^#\s*([^=]+?)\s*=\s*(.*)$/);
       if (metadataMatch) {
         const [, key, value] = metadataMatch;
-        comment(key.trim(), value.trim());
+        // `# text_en =` says nothing, as a field cleared in the editor does.
+        if (value) comment(key.trim(), value.trim());
       } else {
-        // Handle metadata without = sign
+        // Handle metadata without = sign. A bare `# text` or `# sent_id`
+        // has no value to give either.
         const cleanedLine = trimmedLine.substring(1).trim();
-        if (cleanedLine) {
+        if (cleanedLine && cleanedLine !== 'text' && cleanedLine !== 'sent_id') {
           comment(cleanedLine, true);
         }
       }

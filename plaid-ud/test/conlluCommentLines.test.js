@@ -67,3 +67,21 @@ test('comments that name no sentence go with the next one', async () => {
   assert.deepEqual(metadata, [{ licence: 'CC BY' }]);
   assert.deepEqual(warnings, []);
 });
+
+const exported = (lines) =>
+  new ConlluDocument({ raw: rawDocFromConllu(lines.join('\n'), 'd') }).toConllu().split('\n');
+
+test('a comment with an empty value stores nothing', async () => {
+  const lines = ['# sent_id = a', '# text_en =', '# note = ', '# text =', row(1, 'Hi')];
+  const { warnings, body, metadata } = await importOf(lines);
+  assert.deepEqual(metadata, [{ sent_id: 'a' }]);
+  assert.equal(body, 'Hi');
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(exported(lines).slice(1, 4), ['# sent_id = a', '# text = Hi', row(1, 'Hi')]);
+});
+
+test('a bare # text or # sent_id line imports as a sentence without one', async () => {
+  const { body, metadata } = await importOf(['# text', '# sent_id', row(1, 'Hi'), row(2, 'you')]);
+  assert.equal(body, 'Hi you');
+  assert.deepEqual(metadata, [{}]);
+});
