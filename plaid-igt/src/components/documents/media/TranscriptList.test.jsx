@@ -1277,7 +1277,9 @@ describe('TranscriptList proposals', () => {
   });
 
   it('text typed before the speaker waits for it, and is saved with it when the row is left', async () => {
-    const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+    // A document of its own, so the speaker saved here is no default for the
+    // tests after it.
+    const doc = { ...makeDoc({ body: 'the cat', tokens: TOKENS }), id: 'waits-for-speaker' };
     const r = await renderComponent(element(doc, withVad()));
     const box = proposalText(r.container, 'vad-2');
     const speaker = r.container.querySelector('[data-vad-proposal-row="vad-2"] input[list]');
