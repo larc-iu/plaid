@@ -120,9 +120,21 @@ export function deriveImportConfig(ir, build, opts = {}) {
   const primaryAnalysisWs =
     analysisWss.find((ws) => !wsAllowed || wsAllowed.has(ws)) ?? analysisWss[0] ?? 'en';
   const perWs = [];
+  // A field only for a language the texts being imported have a value in: the
+  // files may hold it in a text left out.
+  const words = build.documents.flatMap((d) => d.words);
+  const sentences = build.documents.flatMap((d) => d.sentences ?? []);
+  const inTexts = {
+    wordGloss: words.map((w) => w.gloss),
+    morphGloss: words.flatMap((w) => (w.morphemes ?? []).map((m) => m.gloss)),
+    freeTranslation: sentences.map((s) => s.freeTranslation),
+    literalTranslation: sentences.map((s) => s.literalTranslation),
+    note: sentences.flatMap((s) => s.notes),
+  };
   const addField = (kind, scope, base, wss) => {
     for (const ws of wss) {
       if (wsAllowed && !wsAllowed.has(ws)) continue;
+      if (!inTexts[kind].some((m) => m?.[ws])) continue;
       perWs.push({ kind, scope, ws, base });
     }
   };

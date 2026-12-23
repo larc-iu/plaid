@@ -101,7 +101,7 @@ const doc = {
       morphemes: [
         {
           forms: { [BASE_WS]: 'мах' },
-          gloss: { en: 'tale?' },
+          gloss: { en: 'tale?', ru: 'сказка?' },
           pos: null,
           morphType: 'root',
           senseGuid: 's2',
@@ -577,7 +577,7 @@ describe('planFlexProject', () => {
         build: { ...build, documents: [{ ...doc, words: [word] }] },
       }),
     );
-    expect(spansOf(p.documents[0], layerNamed(p, 'Gloss (en)', 'Word').id)[0]).toMatchObject({
+    expect(spansOf(p.documents[0], layerNamed(p, 'Gloss', 'Word').id)[0]).toMatchObject({
       value: 'I',
       metadata: { prov: 'inferred', provSource: 'flex-import:guess' },
     });
@@ -635,7 +635,7 @@ describe('planFlexProject', () => {
     expect(layer('POS', 'Morpheme')[0].value).toBe('pers');
     expect(layer('Translation (en)', 'Sentence')[0].value).toBe('I, a tale.');
     expect(layer('Note (en)', 'Sentence')[0].value).toBe('a note');
-    expect(layer('Gloss (ru)', 'Morpheme')).toEqual([]);
+    expect(layer('Gloss (ru)', 'Morpheme').map((s) => s.value)).toEqual(['сказка?']);
     // Each span is on a token of its own layer's parent.
     expect(layer('Gloss (en)', 'Word')[0].tokens).toEqual([words[0].id]);
     expect(layer('Gloss (en)', 'Morpheme')[1].tokens).toEqual([morphemes[1].id]);
