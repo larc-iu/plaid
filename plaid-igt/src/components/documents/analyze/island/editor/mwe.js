@@ -185,11 +185,14 @@ export const mwe = {
     sel.cursorId = wordId;
     if (!sel.tokenIds.size) this._mweSel = null;
     if (this._popover?.kind === 'mwe') {
-      // The popover for the words so far stays open and follows them.
-      if (!this._mweSel) this._closePopover();
-      else this._render(true);
-      this._focusPopover();
-      return;
+      // The popover for the words so far stays open and follows them, while
+      // there are enough of them for one (as _removeMweMember).
+      if (sel.tokenIds.size >= 2) {
+        this._render(true);
+        this._focusPopover();
+        return;
+      }
+      this._closePopover();
     }
     // Focus lands on the pending label, so Enter opens the popover.
     if (this._mweSel) this._pendingFocus = { vocabOpener: 'mwe:new' };
@@ -563,6 +566,7 @@ export const mwe = {
             e.stopPropagation();
             const value = e.target.value || null;
             this.doc.setVocabItemMorphType(currentItem.vocabId, currentItem.id, value);
+            this._showTypeInForce(e.target, currentItem);
           }}
         >
           <option value="" ?selected=${current === ''}>—</option>
