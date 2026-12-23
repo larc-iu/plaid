@@ -354,6 +354,19 @@ test('a lexicon field inside a list of values is refused', () => {
   }
 });
 
+// ud-grew-search-r1#2, the rewrite's half.
+test('a $ in a regex over the sentence text is the end of its words', () => {
+  const g = fresh();
+  g.sentence = { ...g.sentence, text: 'the dog saw a cat ' };
+  const rule = (regex) =>
+    once(
+      `pattern { X [form="cat"] } global { text = re"${regex}" } commands { X.Number__psor = Sing }`,
+      g,
+    );
+  assert.equal(byForm(rule('cat$').graph, 'cat').feats.get('Number[psor]'), 'Sing');
+  assert.equal(rule('saw$').applications.length, 0);
+});
+
 // ud-grew-rewrite-r5#2
 test('add_edge over an edge that is there gives its name to that edge', () => {
   const { graph } = once(`pattern { e: V -[obj]-> W; V -[nsubj:pass]-> S }

@@ -12,6 +12,7 @@
 // where Grew's is arbitrary.
 
 import { GrewUnsupportedError } from '../errors.js';
+import { textRegex } from '../regex.js';
 import { getFeats, liveNodes, structureEdges, sortedEdges } from './graph.js';
 import { splitLabel, isEnhancedLabel, bareLabel } from '../edgeLabel.js';
 import { localMatches } from '../userRegex.js';
@@ -600,6 +601,8 @@ function checkMeta(item, g) {
 // sentence, which a literal does not hold (compile.js emitGlobalMeta).
 function matchText(text, value) {
   if (value.type === 'disj') return value.items.some((it) => matchText(text, it));
+  if (value.type === 'regex')
+    return matchValue(text, { ...value, pattern: textRegex(value.pattern) });
   if (value.type !== 'lit') return matchValue(text, value);
   return matchValue(text.trimEnd(), { ...value, value: String(value.value).trimEnd() });
 }

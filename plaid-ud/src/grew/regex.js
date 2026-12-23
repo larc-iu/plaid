@@ -39,21 +39,27 @@ export const featValueRegex = (name, pattern) => {
   return `${key}.*?(?:${valueAnchors(pattern, `(?<=${key})`)})`;
 };
 
-// `pattern` with every `^` that is an anchor replaced by `start`. Escapes,
+// A user's regex over a sentence's text, whose `$` means the end of what a
+// person reads: the text runs on over the space or line break before the next
+// sentence, as sentenceTextRegex has it.
+export const textRegex = (pattern) => valueAnchors(pattern, '^', '(?=\\s*$)');
+
+// `pattern` with every `^` that is an anchor replaced by `start`, and every
+// `$` by `end`. Escapes,
 // `\Q…\E` quoting and character classes (nested, as Java reads them) are
 // copied as they are, so `\^`, `[^a]` and `[a^]` keep their meaning.
-const valueAnchors = (pattern, start) => {
+const valueAnchors = (pattern, start, end = '$') => {
   let out = '';
   let depth = 0;
   for (let i = 0; i < pattern.length; i += 1) {
     const c = pattern[i];
     if (c === '\\') {
       const quoteEnd = pattern[i + 1] === 'Q' ? pattern.indexOf('\\E', i + 2) : -2;
-      let end = i + 2;
-      if (quoteEnd >= 0) end = quoteEnd + 2;
-      else if (quoteEnd === -1) end = pattern.length;
-      out += pattern.slice(i, end);
-      i = end - 1;
+      let stop = i + 2;
+      if (quoteEnd >= 0) stop = quoteEnd + 2;
+      else if (quoteEnd === -1) stop = pattern.length;
+      out += pattern.slice(i, stop);
+      i = stop - 1;
     } else if (depth > 0) {
       if (c === '[') depth += 1;
       else if (c === ']') depth -= 1;
@@ -65,7 +71,7 @@ const valueAnchors = (pattern, start) => {
       if (pattern[i + 1] === '^') out += pattern[(i += 1)];
       if (pattern[i + 1] === ']') out += pattern[(i += 1)];
     } else {
-      out += c === '^' ? start : c;
+      out += c === '^' ? start : c === '$' ? end : c;
     }
   }
   return out;
