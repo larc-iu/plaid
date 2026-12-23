@@ -11,6 +11,7 @@
 import { apiPath } from './path.js';
 import { transformRequest, transformResponse } from './transforms.js';
 import { uuidv4 } from './ids.js';
+import { retryUnknown } from './http.js';
 
 /**
  * This page or process, as its service channels name it to the server
@@ -328,9 +329,16 @@ export function serve(client, projectId, serviceInfo, onServiceRequest, extras =
     report('disconnected');
   };
 
-  const reportEvent = (requestId, body) =>
-    reportRequestEvent(client, projectId, requestId, body).catch((error) => {
-      // 404 just means the requester already went away; nothing to do.
+  // A request's last word, sent again while its answer goes missing: the
+  // requester would otherwise wait out its whole silence timeout on work that
+  // ended. One that landed the first time is answered 404 the second, which
+  // like any other 404 says nobody waits for it.
+  const reportLast = (requestId, body) =>
+    retryUnknown(() => reportRequestEvent(client, projectId, requestId, body), {
+      delaysMs: client.retryDelaysMs,
+      onRetry: (info) => client._noteRetry?.(info),
+    }).catch((error) => {
+      if (error?.status === 404) return;
       console.warn('Failed to report request event:', error.message || error);
     });
 
@@ -392,7 +400,7 @@ export function serve(client, projectId, serviceInfo, onServiceRequest, extras =
         gone.delete(requestId);
         return Promise.resolve();
       }
-      return reportEvent(requestId, body);
+      return reportLast(requestId, body);
     };
 
     // Every service is told who asked (`requesterId`), beside the payload

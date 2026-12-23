@@ -803,6 +803,65 @@ def _refusing(statuses):
     return report, sent
 
 
+def _answering(monkeypatch, *statuses):
+    """``_report_event`` answering each send with the next status (0 for no
+    answer, 200 once they run out), resends going at once, and what was
+    sent."""
+    import plaid_client.http as http
+    import plaid_client.services as svc_mod
+    from plaid_client.http import PlaidAPIError
+    monkeypatch.setattr(http, 'UNKNOWN_RETRY_DELAYS_S', (0, 0, 0))
+    left, sent = list(statuses), []
+
+    def report(client, project_id, req_id, body):
+        sent.append(body)
+        status = left.pop(0) if left else 200
+        if status != 200:
+            raise PlaidAPIError(f'HTTP {status}', status=status)
+    monkeypatch.setattr(svc_mod, '_report_event', report)
+    return sent
+
+
+@pytest.mark.parametrize('send, body', [
+    (lambda h: h.complete({'n': 3}), {'status': 'completed', 'data': {'n': 3}}),
+    (lambda h: h.stopped(), {'status': 'completed', 'data': {'stopped': True}}),
+    (lambda h: h.error('No words.'), {'status': 'error', 'data': {'error': 'No words.'}}),
+], ids=['result', 'stop', 'error'])
+def test_a_last_word_whose_answer_goes_missing_is_sent_again(monkeypatch, caplog, send, body):
+    # clients-parity-r4#1: dropped, the requester waited out its whole
+    # silence timeout on work that had ended.
+    seen = []
+    on_event, _reported, reg = _serve_with_capture(lambda data, helper: seen.append(helper))
+    try:
+        on_event('service_request', {'request_id': 'r1', 'data': {}})
+        sent = _answering(monkeypatch, 502, 0)
+        send(seen[0])
+        assert sent == [body] * 3
+        assert not caplog.records
+    finally:
+        reg.stop()
+
+
+def test_a_resent_last_word_answered_404_landed_and_ends_quietly(monkeypatch, caplog):
+    seen = []
+    on_event, _reported, reg = _serve_with_capture(lambda data, helper: seen.append(helper))
+    try:
+        for rid in ('r1', 'r2', 'r3'):
+            on_event('service_request', {'request_id': rid, 'data': {}})
+        sent = _answering(monkeypatch, 504, 404)
+        seen[0].complete({})
+        assert len(sent) == 2 and not caplog.records
+        # Progress is sent once, and a refusal is not sent again.
+        sent = _answering(monkeypatch, 502)
+        seen[1].progress(5, 'Working')
+        assert len(sent) == 1
+        sent = _answering(monkeypatch, 403)
+        seen[2].complete({})
+        assert len(sent) == 1
+    finally:
+        reg.stop()
+
+
 def test_a_request_the_server_lost_ends_as_gone_not_as_a_stop(monkeypatch):
     # The server answering 404 on a progress report no longer knows the
     # request (its service channel dropped and core ended it). Nobody stopped

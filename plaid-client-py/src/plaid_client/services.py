@@ -20,7 +20,7 @@ import uuid
 import requests
 import urllib3.exceptions as urllib3_exceptions
 
-from plaid_client.http import PlaidAPIError, segment, short_error
+from plaid_client.http import PlaidAPIError, retry_unknown, segment, short_error
 from plaid_client.sse import SSE_CONNECT_TIMEOUT_S, abort_response
 from plaid_client.transforms import transform_request, transform_response
 
@@ -628,14 +628,21 @@ def serve(client, project_id, service_info, on_service_request, extras=None,
 
             def _send_last(self, body, what):
                 """Send the request's last word, unless the server no longer
-                knows the request: it would answer 404 again."""
+                knows the request: it would answer 404 again. Sent again
+                while its answer goes missing: the requester would otherwise
+                wait out its whole silence timeout on work that ended. One
+                that landed the first time is answered 404 the second, which
+                like any other 404 says nobody waits for it."""
                 self._finished()
                 if gone_flag.is_set():
                     return
                 try:
-                    _report_event(client, project_id, req_id, body)
-                except Exception:
-                    logger.warning('Failed to send %s message', what)
+                    retry_unknown(lambda: _report_event(client, project_id, req_id, body),
+                                  getattr(client, 'retry_delays', None),
+                                  on_retry=getattr(client, '_note_retry', None))
+                except Exception as e:
+                    if getattr(e, 'status', None) != 404:
+                        logger.warning('Failed to send %s message', what)
 
             def complete(self, data=None):
                 """Send the final successful result for the request."""
