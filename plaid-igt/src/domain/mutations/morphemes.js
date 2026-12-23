@@ -275,7 +275,7 @@ export const morphemeMutations = {
           metadata: {},
         }
       : resolved.token;
-    const [firstForm, ...restForms] = segments.map(blankAsEmpty);
+    const [firstForm, ...restForms] = segments.map((s) => blankAsEmpty(s).normalize('NFC'));
     const siblings = resolved.virtual
       ? [target]
       : sortByPrecedence(morphemesInWord(morphemeLayer.tokens, target));
@@ -573,7 +573,8 @@ export const morphemeMutations = {
   // names is created carrying the typed form: one write, not a create and a
   // patch.
   async updateMorphemeForm(morphemeId, typed) {
-    const form = blankAsEmpty(typed);
+    // Composed, as core stores it.
+    const form = blankAsEmpty(typed).normalize('NFC');
     const resolved = resolveMorpheme(this, morphemeId);
     if (!resolved) {
       this.refuse(t('Morpheme not found'));
