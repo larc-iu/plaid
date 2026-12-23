@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
@@ -16,7 +16,14 @@ const TEXT = 'Main Text'; // i18n-ignore: a layer name, stored
 const TOKENS = 'Main Tokens'; // i18n-ignore: a layer name, stored
 const MORPHEMES = 'Main Morphemes'; // i18n-ignore: a layer name, stored
 
-export const ConfirmationStep = ({ setupData, isNewProject, projectId, client, onPrevious }) => {
+export const ConfirmationStep = ({
+  setupData,
+  isNewProject,
+  projectId,
+  client,
+  onPrevious,
+  made,
+}) => {
   const navigate = useNavigate();
   const [isExecuting, setIsExecuting] = useState(false);
   const [isComplete, setIsComplete] = useState(false);
@@ -24,13 +31,11 @@ export const ConfirmationStep = ({ setupData, isNewProject, projectId, client, o
   const [progress, setProgress] = useState(0);
   const [errors, setErrors] = useState([]);
   const [createdResources, setCreatedResources] = useState({});
-  // Tracks the project id created during a NEW-project flow that may have
-  // partially failed. On retry, we resume against this id instead of creating
-  // another project. Reset only on component unmount/remount (fresh wizard).
-  const [createdProjectId, setCreatedProjectId] = useState(null);
-  // The ids setup names on the project and vocabularies it makes, kept across
-  // presses of Retry (executeSetup.js `mints`).
-  const mints = useRef({}).current;
+  // `made` is what earlier presses made, `{ projectId, mints }`, held by the
+  // wizard so that it outlives this step: the project of a NEW-project flow
+  // that failed partway, which the next press goes on with instead of making
+  // another, and the ids setup names on what it makes (executeSetup.js
+  // `mints`).
 
   // Helper function to update progress
   const updateProgress = (percent, operation) => {
@@ -57,12 +62,14 @@ export const ConfirmationStep = ({ setupData, isNewProject, projectId, client, o
       const result = await executeProjectSetup({
         client,
         isNewProject,
-        resumeProjectId: isNewProject ? createdProjectId : projectId,
+        resumeProjectId: isNewProject ? made.projectId : projectId,
         setupData,
         onProgress: updateProgress,
         // Persist immediately so a subsequent failure + retry won't recreate.
-        onProjectCreated: setCreatedProjectId,
-        mints,
+        onProjectCreated: (id) => {
+          made.projectId = id;
+        },
+        mints: made.mints,
       });
 
       if (result.alreadyInitialized) {

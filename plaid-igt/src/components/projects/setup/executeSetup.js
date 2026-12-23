@@ -162,6 +162,14 @@ async function executeProjectSetupImpl({
     // An earlier press made it: createOnce answers its id alone.
     resources.project = { name: projectName, ...newProject };
     await onProjectCreated?.(newProject.id);
+  } else if (
+    isNewProject &&
+    existingProject &&
+    projectName &&
+    !sameName(existingProject.name, projectName)
+  ) {
+    // The name was changed after a press that made the project and failed.
+    await client.projects.update(currentProjectId, projectName);
   }
 
   // Step 2: Find or create the substrate, ADOPTING a shared substrate that
@@ -509,7 +517,10 @@ async function executeProjectSetupImpl({
     for (const vocab of enabledVocabs) {
       try {
         if (vocab.isCustom && vocab.id.startsWith('new-')) {
-          const alreadyLinked = linkedVocabs.find((v) => sameName(v.name, vocab.name));
+          // One of this project's own: a borrowed one may share the name.
+          const alreadyLinked = linkedVocabs.find(
+            (v) => v.project === currentProjectId && sameName(v.name, vocab.name),
+          );
           if (alreadyLinked) {
             vocabulariesProcessed.push(alreadyLinked);
             continue;

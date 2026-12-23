@@ -71,6 +71,7 @@ const stub = (project, tokenLayerShapes = {}) => {
       get: async () => project,
       create: make('project'),
       setConfig: setConfig('project'),
+      update: async (projectId, name) => (calls.renamed ??= []).push([projectId, name]),
       linkVocab: async (projectId, vocabId) => calls.linked.push(vocabId),
     },
     textLayers: { create: make('text'), setConfig: setConfig('text') },
@@ -991,5 +992,27 @@ describe("setup writes each field's record", () => {
       ['sl-free', 'sentenceRole', 'translation'],
       ['sl-mg', 'lexiconField', 'gloss'],
     ]);
+  });
+});
+
+describe('a press after one that failed', () => {
+  const project = (name, vocabs = []) => ({ id: 'p1', name, config: {}, textLayers: [], vocabs });
+
+  it('gives the project the name changed since, and nothing when it is the same', async () => {
+    const name = SETUP_DATA.basicInfo.projectName;
+    const changed = stub(project('Before'));
+    await run(changed.client, 'p1');
+    expect(changed.calls.renamed).toEqual([['p1', name]]);
+    expect(madeOf(changed.calls, 'project')).toEqual([]);
+    const same = stub(project(name));
+    await run(same.client, 'p1');
+    expect(same.calls.renamed).toBeUndefined();
+  });
+
+  it('makes a new vocabulary though a borrowed one of its name is linked', async () => {
+    const name = 'Lezgi Lexicon';
+    const borrowed = stub(project('P', [{ id: 'v9', name, project: 'other' }]));
+    await run(borrowed.client, 'p1');
+    expect(madeOf(borrowed.calls, 'vocab').map((c) => c.name)).toEqual([name]);
   });
 });

@@ -30,6 +30,8 @@ export const ProjectSetup = () => {
   const { client } = useAuth();
 
   const [currentStep, setCurrentStep] = useState(0);
+  // What the Confirmation step's presses made so far, kept over a step back.
+  const made = useRef({ projectId: null, mints: {} }).current;
   const [setupData, setSetupData] = useState({
     // Will accumulate all setup configuration here
     basicInfo: {},
@@ -280,6 +282,7 @@ export const ProjectSetup = () => {
                     projectId={projectId}
                     client={client}
                     onPrevious={handlePrevious}
+                    made={made}
                   />
                 </div>
 
