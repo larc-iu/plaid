@@ -255,6 +255,7 @@
   "Gloss scope": "Portée des gloses",
   "Grouping of examples into texts": "Répartition des exemples en textes",
   "Values in \"{column}\" that do not come to one per morpheme are not imported ({n, plural, one {# word} other {# words}}).": "Les valeurs de « {column} » qui n’en donnent pas une par morphème ne sont pas importées ({n, plural, one {# mot} other {# mots}}).",
+  "{n, plural, one {# alternative translation is} other {# alternative translations are}} not imported: the line already has a translation in the same field.": "{n, plural, one {# autre traduction n’est pas importée} other {# autres traductions ne sont pas importées}} : la ligne a déjà une traduction dans le même champ.",
   "Other columns: place for each": "Autres colonnes : place de chacune",
   "Other columns: the field each becomes": "Autres colonnes : le champ que devient chacune",
   "Record each recording’s file name in its document": "Noter le nom de fichier de chaque enregistrement dans son document",

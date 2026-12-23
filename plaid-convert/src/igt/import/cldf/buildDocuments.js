@@ -580,9 +580,19 @@ export function buildCldfDocuments(dataset, options = {}) {
   // Russian one pointing back at the first. Taken literally that doubles the
   // corpus and buries half of it in an untitled document. A row carrying its
   // OWN analysis is still a line, so the test is a reference plus no analysis.
+  // A row whose reference leads to no line is a line too, or its text would be
+  // nowhere.
   const alternativesFor = new Map();
-  const isAlternative = (row) =>
+  const exampleById = new Map((examples?.rows || []).map((r) => [cell(examples, r, 'id'), r]));
+  const refersOnly = (row) =>
     !!cell(examples, row, 'exampleReference') && list(examples, row, 'analyzedWord').length === 0;
+  const isAlternative = (row) => {
+    if (!refersOnly(row)) return false;
+    const line = exampleById.get(cell(examples, row, 'exampleReference'));
+    return !!line && !refersOnly(line);
+  };
+  // Alternative translations whose line has another one in the same field.
+  let unkeptTranslations = 0;
   const languageLabel = (id) => languageById.get(id)?.name || id;
   // A meta language as a writing-system tag: its ISO 639-3 code, else its own
   // ID when that is shaped like a tag. A Glottocode is not one.
@@ -791,7 +801,9 @@ export function buildCldfDocuments(dataset, options = {}) {
       for (const alt of alternativesFor.get(cell(examples, row, 'id')) || []) {
         const value = cell(examples, alt, 'translatedText');
         if (!value || !o.translationField) continue;
-        fields[translationFieldFor(cell(examples, alt, 'metaLanguageReference'))] = value;
+        const name = translationFieldFor(cell(examples, alt, 'metaLanguageReference'));
+        fields[name] ??= value;
+        if (fields[name] !== value) unkeptTranslations += 1;
       }
       const comment = cell(examples, row, 'comment');
       if (comment && o.commentField) fields[o.commentField] = comment;
@@ -998,6 +1010,15 @@ export function buildCldfDocuments(dataset, options = {}) {
       message(
         'Values in "{column}" that do not come to one per morpheme are not imported ({n, plural, one {# word} other {# words}}).',
         { column, n },
+      ),
+    );
+  }
+
+  if (unkeptTranslations) {
+    warnings.push(
+      message(
+        '{n, plural, one {# alternative translation is} other {# alternative translations are}} not imported: the line already has a translation in the same field.',
+        { n: unkeptTranslations },
       ),
     );
   }

@@ -1536,6 +1536,52 @@ describe('a dataset translated into several meta languages', () => {
     expect(b.languages.meta.iso639P3).toBe('eng');
   });
 
+  it('keeps the first translation of a line where another wants the same field, and says so', () => {
+    const run = (rows) => {
+      const ds = dataset(
+        'ID,Language_ID,Primary_Text,Analyzed_Word,Gloss,Translated_Text,Meta_Language_ID,Example_ID\r\n' +
+          rows,
+        columns,
+      );
+      const b = buildCldfDocuments(ds);
+      return [b.documents[0].sentences.map((s) => s.fields.Translation), b.warnings];
+    };
+    expect(
+      run(
+        '1,ddo,a b,a\tb,x\ty,The a b.,eng,\r\n' +
+          '1l,ddo,a b,,,A b (literal).,eng,1\r\n' +
+          '1s,ddo,a b,,,The a b.,eng,1\r\n',
+      ),
+    ).toEqual([
+      ['The a b.'],
+      [
+        '1 alternative translation is not imported: the line already has a translation in the same field.',
+      ],
+    ]);
+    // One in a stated language and one in none share the plain name.
+    expect(run('1,ddo,a b,a\tb,x\ty,The a b.,,\r\n1r,ddo,a b,,,По-русски.,rus,1\r\n')[0]).toEqual([
+      'The a b.',
+    ]);
+    // A line with no translation of its own takes the alternative.
+    expect(run('1,ddo,a b,a\tb,x\ty,,,\r\n1r,ddo,a b,,,По-русски.,rus,1\r\n')).toEqual([
+      ['По-русски.'],
+      [],
+    ]);
+  });
+
+  it('makes a line of a row whose reference leads to no line', () => {
+    const ds = dataset(
+      'ID,Language_ID,Primary_Text,Analyzed_Word,Gloss,Translated_Text,Meta_Language_ID,Example_ID\r\n' +
+        '1,ddo,a b,a\tb,x\ty,The a b.,eng,\r\n' +
+        '2,ddo,c d,,,The c d.,eng,99\r\n' +
+        '3,ddo,e f,,,The e f.,eng,3\r\n' +
+        '4,ddo,g h,,,The g h.,eng,2\r\n',
+      columns,
+    );
+    const [doc] = buildCldfDocuments(ds).documents;
+    expect(doc.body).toBe('a b\nc d\ne f\ng h');
+  });
+
   it('keeps the name of a language with no code, and records none', () => {
     const b = build('russ1263', 'ddo,Tsez,ddo\r\neng,English,eng\r\nruss1263,Russian,\r\n');
     expect(b.schema.fields.filter((f) => f.scope === 'Sentence')).toEqual([
