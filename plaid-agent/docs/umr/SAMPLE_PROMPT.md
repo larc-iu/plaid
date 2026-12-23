@@ -261,13 +261,14 @@ No parameters.
 
 ### guidelines
 
-PLAN: the project's guidelines, the conventions its people wrote down about this corpus: how this project annotates, and what it has decided about hard cases. Action "read" with title gives one in full. Call with action "help" before adding, revising or rewriting one.
+PLAN: the project's guidelines, the conventions its people wrote down about this corpus: how this project annotates, and what it has decided about hard cases. Action "read" with title gives one in full, a long one in parts. Call with action "help" before adding, revising or rewriting one.
 
 - `action` (one of `help`, `read`, `add`, `revise`, `rewrite`, required)
 - `title` (string)
 - `body` (string)
 - `find` (string)
 - `replace` (string)
+- `part` (integer)
 
 ### web_search
 
