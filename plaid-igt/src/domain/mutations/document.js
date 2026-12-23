@@ -250,6 +250,8 @@ export const documentMutations = {
       return await saving;
     } finally {
       this._baselineSaves -= 1;
+      // Told once it is over: Analyze waits for it (`savingBaseline`).
+      this._emit();
     }
   },
 

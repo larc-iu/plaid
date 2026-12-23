@@ -102,6 +102,29 @@ describe('AnalyzeIsland', () => {
     expect(second).toHaveBeenCalledWith('tokenize');
   });
 
+  // An analysis planned on the text before the save landed on another word.
+  it('takes no edit while a Baseline save is on its way', async () => {
+    const raw = buildRawDoc({ morphemes: [] });
+    raw.textLayers[0].text.digest = 'd0';
+    doc = makeDoc(raw);
+    let land;
+    doc._client.texts.edit = () => new Promise((_, no) => (land = () => no(new Error('refused'))));
+    view = await renderComponent(page({ goToTab: vi.fn() }));
+    const cell = () => view.container.querySelector('.igt-morph-field');
+    expect(cell().disabled).toBe(false);
+    let saving;
+    await view.step(() => {
+      saving = doc.saveBaselineText(`tai ${doc.body}`);
+    });
+    expect(cell().disabled).toBe(true);
+    await view.step(async () => {
+      await vi.waitFor(() => expect(land).toBeTypeOf('function'));
+      land();
+      await saving;
+    });
+    expect(cell().disabled).toBe(false);
+  });
+
   it('opens the Auto-analyze dialog from the toolbar button', async () => {
     view = await renderComponent(page({ goToTab: vi.fn() }));
     expect(view.container.querySelector('[data-auto-analyze]').dataset.autoAnalyze).toBe('closed');
