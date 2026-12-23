@@ -17,6 +17,7 @@
 
   Writes are not audited (see the SQL namespace)."
   (:require [plaid.rest-api.v1.auth :as pra]
+            [plaid.rest-api.v1.middleware :as prm]
             [plaid.rest-api.v1.pagination :as pagination]
             [plaid.rest-api.v1.schema :as schema]
             [plaid.sql.notification :as pn]
@@ -24,10 +25,6 @@
 
 (defn- not-found [id]
   {:status 404 :body {:error (str "Notification not found with id `" id "`")}})
-
-(defn- refusal [e]
-  {:status (or (:code (ex-data e)) 500)
-   :body {:error (ex-message e)}})
 
 (defn- get-project-id [{params :parameters}]
   (-> params :path :id))
@@ -65,7 +62,7 @@
                        (try
                          {:status 201
                           :body {:count (pn/send! db (str id) body (pra/->user-id request))}}
-                         (catch clojure.lang.ExceptionInfo e (refusal e))))}}]])
+                         (catch clojure.lang.ExceptionInfo e (prm/refusal-response e))))}}]])
 
 (def notification-routes
   ["/notifications"

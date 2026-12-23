@@ -297,8 +297,7 @@
                                     :body (merge {:message "Media file uploaded successfully"}
                                                  (:extra result))}
                                    db document-id)
-                                  {:status (:code result 500)
-                                   :body (prm/error-body result)}))
+                                  (prm/op-error result {:extras? true})))
                               {:status 400
                                :body {:error "Invalid file upload - no temp file"}}))
                           {:status 400
@@ -316,8 +315,7 @@
                          (let [result (delete! db document-id user-id media-version)]
                            (if (:success result)
                              (prm/assoc-document-version-in-header {:status 204} db document-id)
-                             {:status (:code result 500)
-                              :body (prm/error-body result)})))}}]
+                             (prm/op-error result {:extras? true}))))}}]
 
    ["/envelope"
     {:get {:summary (str "Get the waveform envelope of the document's recording, computed when a PCM WAV "

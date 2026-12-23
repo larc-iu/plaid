@@ -57,7 +57,8 @@
   body. Only the author may edit a comment; the REST layer enforces that,
   and it is the reason comments are a table rather than a blob under
   `entity_metadata` (where any writer could rewrite anyone's text)."
-  (:require [clojure.string]
+  (:require [clojure.set :as set]
+            [clojure.string]
             [plaid.sql.common :as psc]
             [plaid.sql.crud :as crud]
             [plaid.sql.datasource :as psd]
@@ -82,12 +83,7 @@
   10000)
 
 (def ^:private entity-type->table
-  {"document"   :documents
-   "text"       :texts
-   "token"      :tokens
-   "span"       :spans
-   "relation"   :relations
-   "vocab-item" :vocab_items})
+  (set/map-invert (select-keys crud/entity-types [:documents :texts :tokens :spans :relations :vocab_items])))
 
 (def ^:private entity-type->layer
   "The layer table (and its FK column on the entity row) that carries the

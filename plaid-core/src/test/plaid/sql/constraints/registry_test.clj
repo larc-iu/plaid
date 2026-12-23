@@ -24,6 +24,7 @@
   (is (= {:token #{"coextensive" "single-link"}
           :span #{"single-span" "value-set"}
           :relation #{"max-in-degree" "acyclic" "same-ancestor" "value-set"}}
-         lc/types-by-kind))
+         (reduce-kv (fn [m t {:keys [kinds]}] (reduce #(update %1 %2 (fnil conj #{}) t) m kinds))
+                    {} lc/registry)))
   (is (= #{"coextensive" "single-span" "single-link" "same-ancestor"} lc/remediable))
   (is (= ["coextensive" "single-span" "single-link" "same-ancestor"] lc/remedy-order)))

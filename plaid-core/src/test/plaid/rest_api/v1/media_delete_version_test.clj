@@ -109,3 +109,23 @@
           (is (= 204 (:status (delete! did nil)))))
         (is @intercepted)
         (is (some? (media-url did)) "the recording uploaded since is still there")))))
+
+(deftest a-batch-inside-a-refused-batch-keeps-the-recording
+  ;; core-batch-idempotency-r1#1: the inner batch removed the deleted
+  ;; document's recording from the disk when it ended, before the outer one
+  ;; was durable, so a refused outer batch brought back a document whose
+  ;; recording was gone
+  (with-media-dir
+    (fn []
+      (let [pid (create-test-project admin-request "Nested")
+            did (create-test-document admin-request pid "Story")
+            media #(rest-handler (admin-request :get (str "/api/v1/documents/" did "/media")))
+            inner {:path "/api/v1/batch" :method "post"
+                   :body [{:path (str "/api/v1/documents/" did) :method "delete"}]}
+            outer (fn [ops] (:status (api-call admin-request {:method :post :path "/api/v1/batch" :body ops})))]
+        (is (= 201 (:status (upload! did "first"))))
+        (is (= 404 (outer [inner {:path (str "/api/v1/documents/" (random-uuid)) :method "get"}])))
+        (is (some? (media-url did)))
+        (is (= 200 (:status (media))) "the refused batch left the file")
+        (is (= 200 (outer [inner])))
+        (is (= 404 (:status (media))))))))
