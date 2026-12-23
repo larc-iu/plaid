@@ -12,7 +12,7 @@
 // document read. Nothing in here goes through `client.withOperation`.
 
 import { clipText } from '../lib/text.js';
-import { isIdTaken, isUnknownOutcome, statusOf } from '../lib/errors.js';
+import { isGone, isIdTaken, isUnknownOutcome } from '../lib/errors.js';
 import { isPendingId, newId, recordSettled } from './pendingIds.js';
 import { WriteQueue } from './WriteQueue.js';
 import { t } from '../lib/i18n.js';
@@ -564,11 +564,11 @@ export class CommentStore {
     const removed = this._forget(commentId);
     if (!removed) return false;
     this._emit();
-    // A 404 is a comment already gone: a delete sent again after its answer
-    // was lost, or one someone else made first.
+    // A comment already gone: a delete sent again after its answer was lost,
+    // or one someone else made first.
     const send = () =>
       this._client.comments.delete(commentId).catch((err) => {
-        if (statusOf(err) !== 404) throw err;
+        if (!isGone(err)) throw err;
       });
     return this._queue(
       send,
