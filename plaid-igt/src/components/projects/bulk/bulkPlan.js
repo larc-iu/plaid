@@ -107,7 +107,10 @@ const sentenceContext = (doc, s, idx, marks) => ({
 // refuses (a space, a leading combining mark, an ignored token:
 // respellRefusal) is `invalid: 'refused'` with that `refusal`, and one that
 // empties an own morpheme form carries `emptiesForm`, which bars it only while
-// morpheme forms are respelled too (respellBarred).
+// morpheme forms are respelled too (respellBarred). One whose own forms spell
+// the word and, respelled, would not spell the new one (`^k` matches at every
+// form's start, a change across two forms in neither) keeps its forms as they
+// are and is `keepsForms`.
 export function collectRespellRows(doc, apply) {
   const rows = [];
   const textId = doc.layerInfo.primaryTextLayer?.text?.id;
@@ -121,6 +124,7 @@ export function collectRespellRows(doc, apply) {
   // The segments a respelled word lies in, whose text it changes: Apply
   // stamps them as a Baseline save does (applyRespell).
   const segments = doc.layerInfo.alignmentTokenLayer?.tokens || [];
+  const spells = (forms, word) => forms.join('').normalize('NFC') === word.normalize('NFC');
   (doc.sentences || []).forEach((s, idx) => {
     for (const tok of s.tokens || []) {
       const next = apply(tok.content);
@@ -128,11 +132,20 @@ export function collectRespellRows(doc, apply) {
       const morphemes = [];
       const chain = [];
       const ms = tok.morphemes || [];
+      const own = ms.length > 0 && ms.every(hasOwnForm) ? ms.map((m) => m.metadata.form) : null;
+      const keepsForms =
+        !!own &&
+        own.some((f) => apply(f) != null) &&
+        spells(own, tok.content) &&
+        !spells(
+          own.map((f) => apply(f) ?? f),
+          next,
+        );
       ms.forEach((m, i) => {
         const joiner =
           i > 0 ? morphemeJoiner(ms[i - 1]?.morphType, m.morphType, equalsBefore(m.metadata)) : '';
         if (hasOwnForm(m)) {
-          const nf = apply(m.metadata.form);
+          const nf = keepsForms ? null : apply(m.metadata.form);
           if (nf != null)
             morphemes.push({ id: m.id, old: m.metadata.form, new: nf, metadata: m.metadata });
           chain.push({ joiner, own: true, old: m.metadata.form, new: nf ?? m.metadata.form });
@@ -155,6 +168,7 @@ export function collectRespellRows(doc, apply) {
         chain: chain.length > 1 || chain.some((c) => c.own) ? chain : null,
         ...barred(tok.content, next),
         ...(morphemes.some((m) => blank(m.new)) ? { emptiesForm: true } : {}),
+        ...(keepsForms ? { keepsForms: true } : {}),
         ...sentenceContext(doc, s, idx, [{ begin: tok.begin, end: tok.end }]),
       });
     }

@@ -85,6 +85,24 @@ def test_two_respellings_of_one_document_compose_in_plan_order(live_client, doc_
     assert 'gäm' in heads and 'gam' not in heads, heads
 
 
+def test_a_pattern_for_the_edge_of_a_word_leaves_forms_it_would_misspell(live_client):
+    # As Bulk Edit's Respell: "^k" matches at every form's start too, and the
+    # forms kata-ka became gata-ga under the word gataka.
+    c = live_client
+    words = [('kataka', '', [('kata', ''), ('ka', '')]), ('kat', '', [('kat', '')])]
+    s = seed(c, project(), {'d0': _doc('d0', 'Doc A', words)}, {VOCAB: lexicon_raw()}, name='respell edge')
+    try:
+        ws = Workspace(c, load_project(c, s.project_id))
+        out = _ok(call_tool(ws, 'respell_all', {'pattern': '^k', 'replacement': 'g', 'regex': True}))
+        assert '(2 words, 1 morpheme forms, 0 lexicon headwords.)' in out, out
+        assert '1 word keeps the morpheme forms as they are' in out, out
+        _p, h, _ = approve(c, s.project_id, ws)
+        assert not h.errors, h.errors
+        assert _read(c, s)[:3] == ('gataka gat', ['gataka', 'gat'], ['kata', 'ka', 'gat'])
+    finally:
+        s.delete()
+
+
 def test_a_respelling_that_spells_back_writes_nothing_there(live_client, doc_a):
     c, (s, ws) = live_client, doc_a
     _ok(call_tool(ws, 'respell_all', {'pattern': 'a', 'replacement': 'ä', 'lexicon': False}))

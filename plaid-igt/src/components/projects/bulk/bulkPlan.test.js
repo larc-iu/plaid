@@ -99,6 +99,38 @@ describe('collectRespellRows / respellOps', () => {
     expect(rows[0].marks).toEqual([{ begin: 0, end: 3 }]);
   });
 
+  // One word, [spelling, own morpheme forms, find, matchType, replacement].
+  it.each([
+    // A pattern for the word's start or end matches at each form's too.
+    ['kataka', ['kata', 'ka'], '^k', 'regex', 'g', 'gataka', null],
+    ['baded', ['bad', 'ed'], 'd$', 'regex', 't', 'badet', null],
+    // A change across the boundary, with one form it also matches in.
+    ['ngang', ['ngan', 'g'], 'ng', 'contains', 'ŋ', 'ŋaŋ', null],
+    // The forms still spell the word, so they follow it.
+    ['kataka', ['kata', 'ka'], 'k', 'contains', 'g', 'gataga', ['gata', 'ga']],
+    ['kata', ['kata'], '^k', 'regex', 'g', 'gata', ['gata']],
+    // Underlying forms never spelled the word: each is respelled as before.
+    ['kataga', ['kata', 'ka'], '^k', 'regex', 'g', 'gataga', ['gata', 'ga']],
+  ])('%s as %j, %s (%s) to %s', (word, forms, find, matchType, repl, next, after) => {
+    const doc = docOf({
+      body: word,
+      words: [{ id: 'w-1', begin: 0, end: word.length }],
+      morphemes: forms.map((form, i) => ({
+        id: `m-${i}`,
+        text: 'text-1',
+        begin: 0,
+        end: word.length,
+        precedence: i + 1,
+        metadata: { form },
+      })),
+    });
+    const [row] = collectRespellRows(doc, buildReplacer(find, matchType, repl).apply);
+    expect(row.new).toBe(next);
+    expect(!!row.keepsForms).toBe(after === null);
+    expect(row.morphemes.map((m) => m.new)).toEqual(after ?? []);
+    expect(chainText(row.chain ?? [], true).new).toBe((after ?? forms).join('-'));
+  });
+
   it('ops are whole-token replaces, highest offset first', () => {
     const doc = docOf({ body: 'kat kat' });
     const { apply } = buildReplacer('k', 'contains', 'c');

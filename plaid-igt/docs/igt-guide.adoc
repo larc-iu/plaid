@@ -1265,6 +1265,7 @@ There are five operations:
 
 Respelling and replacing match the way Search does: a match **contains** the text, **is exactly** it, or **matches** a regular expression.
 Contains ignores case, and keeps each match's capitals when both boxes are typed in small letters: `ka` to `ga` makes `Kalamang` `Galamang`.
+When a word's morpheme forms spell the word and, respelled, would no longer spell the new one, the forms stay as they are and the preview says so: `^k` to `g` makes `kata-ka` the word `gataka`, not the forms `gata-ga`.
 
 Some changes are skipped:
 

@@ -79,8 +79,10 @@ def _apply(state, spec) -> bool:
             if new == w[0]:
                 continue
             found = True
+            # Forms that spelled the word and would not spell the new one stay.
+            keeps = ''.join(w[1]) == w[0] and all(w[1]) and ''.join(rep(f) for f in w[1]) != new
             w[0] = new
-            if spec['morpheme_forms']:
+            if spec['morpheme_forms'] and not keeps:
                 w[1] = [rep(f) if rep(f).strip() else f for f in w[1]]
     if spec['lexicon']:
         heads = [rep(h) if rep(h).strip() else h for h in state['heads']]

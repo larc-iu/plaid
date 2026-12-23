@@ -103,6 +103,13 @@ const RespellChange = ({ row, includeMorphemes }) => {
           {t('Will be skipped.')} {row.refusal}
         </p>
       )}
+      {!row.invalid && includeMorphemes && row.keepsForms && (
+        <p className="mt-1 text-xs text-muted-foreground">
+          {t(
+            'The morpheme forms stay as they are, since respelled they would not spell the new word.',
+          )}
+        </p>
+      )}
       {!row.invalid && includeMorphemes && row.emptiesForm && (
         <p className="mt-1 text-xs text-destructive">
           {t('Empty morpheme form, so it will be skipped.')}
