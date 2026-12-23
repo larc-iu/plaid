@@ -306,12 +306,14 @@ export const AnnotationEditor = () => {
 
   // What this project has said before about a word like this one (Alt+Down).
   // One query per (field, key), cached until the document is written to.
+  const isSaving = useCallback(() => Boolean(doc?.isSaving), [doc]);
   const lookupPrecedent = usePrecedent({
     client: getClient(),
     projectId,
     layerInfo,
     documentId,
     dataVersion: doc?.dataVersion ?? 0,
+    isSaving,
   });
   const handlePrecedent = useCallback(
     (field, entry) => {
