@@ -147,6 +147,35 @@
                (set (map :op_type (psc/q fix/db {:select [:op_type] :from [:operations] :where [:= :project_id p]})))))))
     (finally (reset! removal/purge-history? false))))
 
+(deftest the-purge-keeps-what-the-home-wrote-in-a-borrowers-deleted-document
+  ;; a document deleted from a project that is still there is read in its past
+  ;; as a living one is, and its row is no longer in `documents`
+  (reset! removal/purge-history? true)
+  (try
+    (let [p (h/create-test-project admin-request "P")
+          q (h/create-test-project admin-request "Q")
+          v (vocab! p "Lex")
+          kai (id (call admin-request :post "/api/v1/vocab-items" {:vocab-layer-id v :form "kai"}))
+          _ (fix/assert-no-content (h/link-vocab-to-project admin-request q v))
+          {:keys [doc token]} (word! q)
+          link (str (id (h/create-vocab-link admin-request kai [token])))
+          linked (h/latest-op-ts)
+          _ (fix/assert-no-content (h/delete-vocab-item admin-request kai))
+          deleted (h/latest-op-ts)
+          rows (fn [] (mapv #(hread/document-rows-at fix/db (str doc) %) [linked deleted]))
+          _ (fix/assert-no-content (call admin-request :delete (str "/api/v1/documents/" doc)))
+          before (rows)]
+      (is (= [#{link} #{}] [(links-at doc linked) (links-at doc deleted)]))
+      (fix/assert-no-content (call admin-request :delete (str "/api/v1/projects/" q "/vocabs/" v)))
+      (fix/assert-no-content (call admin-request :delete (str "/api/v1/projects/" p)))
+      (removal/sweep-stranded-history! fix/db)
+      (is (= before (rows)))
+      (testing "and goes with the project the document was in"
+        (fix/assert-no-content (call admin-request :delete (str "/api/v1/projects/" q)))
+        (removal/sweep-stranded-history! fix/db)
+        (is (= #{"project/delete"} (set (map :op_type (psc/q fix/db {:select [:op_type] :from [:operations] :where [:in :project_id [p q]]})))))))
+    (finally (reset! removal/purge-history? false))))
+
 (deftest a-moved-vocabulary-deleted-later-stays-in-the-documents-past
   ;; core-audit-history-r5#1: its entries were made under the project that is
   ;; gone, and the sweep took them once the vocabulary was no more

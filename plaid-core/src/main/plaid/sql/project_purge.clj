@@ -135,9 +135,10 @@
   - a row of a vocabulary another project that still exists wrote a row of
     itself. Moved away and deleted since, its entries are still read in the
     past of that project's documents.
-  - a row in a document of another project. Renaming, merging or deleting an
-    entry is an operation of the vocabulary's home, and writes the documents
-    of every project that links it.
+  - a row in a document of another project, one deleted since included, whose
+    past is still read. Renaming, merging or deleting an entry is an operation
+    of the vocabulary's home, and writes the documents of every project that
+    links it.
   The project's own vocabularies still exist during the purge (they go just
   before the project row) or are gone, and either way their history goes with
   the project."
@@ -156,7 +157,11 @@
           "CROSS JOIN operations o ON o.id = x.op_id CROSS JOIN projects p ON p.id = o.project_id "
           "WHERE x.target_table = 'vocab_layers' AND p.id <> " [:lift (str project-id)] ") "
           "OR EXISTS (SELECT 1 FROM documents d WHERE d.id = aw.document_id AND d.project_id <> "
-          [:lift (str project-id)] ")))"]]])
+          [:lift (str project-id)] ") "
+          ;; the documents other projects deleted, read once per statement too
+          "OR aw.document_id IN (SELECT x.target_id FROM audit_writes x INDEXED BY idx_audit_writes_deleted "
+          "CROSS JOIN operations o ON o.id = x.op_id CROSS JOIN projects p ON p.id = o.project_id "
+          "WHERE x.target_table = 'documents' AND x.change_type = 'delete' AND p.id <> " [:lift (str project-id)] ")))"]]])
 
 (defn purge-deleted-project-history!
   "Reclaim the `operations` + `audit_writes` a project accumulated over its
