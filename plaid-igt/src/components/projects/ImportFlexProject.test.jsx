@@ -7,8 +7,29 @@ const auth = vi.hoisted(() => ({
 }));
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => auth }));
 
-const { RecordingsSummary } = await import('./ImportFlexProject.jsx');
+const { NotImported, RecordingsSummary } = await import('./ImportFlexProject.jsx');
 const { matchRecordings } = await import('../../import/flex/recordings.js');
+
+describe('NotImported', () => {
+  const show = async (props) => (await renderComponent(<NotImported {...props} />)).container;
+
+  it('names the word spellings of a backup that are left out, with how many words have one', async () => {
+    const shown = await show({
+      unread: { pictures: 3 },
+      spellings: [{ ws: 'qaa-x-new', count: 8939 }],
+    });
+    expect(shown.textContent).toBe('Not imported: Word spellings in qaa-x-new (8,939).');
+  });
+
+  it('follows what a .flextext holds that is not read, and says nothing of nothing', async () => {
+    const shown = await show({
+      unread: [{ label: 'Speakers', count: 2 }],
+      spellings: [{ ws: 'ipa', count: 1 }],
+    });
+    expect(shown.textContent).toBe('Not imported: Speakers (2), Word spellings in ipa (1).');
+    expect((await show({ unread: [], spellings: [] })).textContent).toBe('');
+  });
+});
 
 // FLEx names the recording each text's sentences were timed against.
 describe('matchRecordings and RecordingsSummary', () => {

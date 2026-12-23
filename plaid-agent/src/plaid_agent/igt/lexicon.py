@@ -234,6 +234,7 @@ def t_set_entry_field(ws: Workspace, field: str, value: str, entry_form: Optiona
                     and op.get('field') == f['name']), None)
     if earlier is not None and (new_value or None) == (stored.get(f['name']) or None) \
             and not any(op.get('item_id') == target['id'] and (f['name'] in (op.get('metadata') or {})
+                        # name-ok: A15 built-in entry key
                         or (f['name'] == 'morphType' and op.get('morph_type'))) for op in ws.ops):
         # Back at the stored value: nothing is left to write.
         from .tools import back_to_stored

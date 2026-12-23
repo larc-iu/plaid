@@ -1,6 +1,6 @@
 import { formatTime } from '@/domain/media/formatTime.js';
 import { t } from '@ui/lib/i18n.js';
-import { MIN_SEGMENT, mayOverlap, overlapProblem } from '../../../domain/alignmentTimes.js';
+import { MIN_SEGMENT, mayOverlap, overlapProblem, toMs } from '../../../domain/alignmentTimes.js';
 
 // Splitting and merging speech detection's proposals, and a proposal with a
 // segment. A proposal is a stretch of time and nothing else (useVadProposals),
@@ -13,12 +13,6 @@ const timeEndOf = (tok) => tok.metadata?.timeEnd ?? timeBeginOf(tok);
 /** A proposal's id, from its channel and its times to the millisecond. */
 export const proposalId = (r) =>
   `vad-${Number.isInteger(r.channel) ? `${r.channel}-` : ''}${r.timeBegin.toFixed(3)}-${r.timeEnd.toFixed(3)}`;
-
-/**
- * A time to the millisecond, as a kept proposal stores it, so a cut shared by
- * a segment and a proposal is the same number on both.
- */
-export const toMs = (seconds) => Math.round(seconds * 1000) / 1000;
 
 /**
  * Why `proposal` may not be split at `time`, or null: the refusals a
@@ -61,12 +55,18 @@ export const halfProposal = (times, speaker, channelSpeakers) => {
 export const retimeRegion = (regions, id, times) =>
   regions.map((r) => (proposalId(r) === id ? { ...r, ...times } : r));
 
+// The whole milliseconds a time lies between.
+const msAtOrAfter = (time) => (toMs(time) < time ? toMs(toMs(time) + 0.001) : toMs(time));
+const msAtOrBefore = (time) => (toMs(time) > time ? toMs(toMs(time) - 0.001) : toMs(time));
+
 /**
  * Where an edge of proposal `id` dragged to `time` stops: at the recording's
  * ends, MIN_SEGMENT short of its other edge, at the next proposal on the same
  * channel either side, and at the next segment it could not stand beside
  * (REV M3), so a proposal never comes to overlap another or to hide under a
- * segment. That is the rule useVadProposals hides a proposal by.
+ * segment. That is the rule useVadProposals hides a proposal by. A proposal's
+ * times are whole milliseconds and a segment's may not be, so the edge stops
+ * at the millisecond outside the segment's.
  */
 export const clampProposalEdge = (proposals, id, handle, time, { duration, segments = [] }) => {
   const p = proposals.find((q) => q.id === id);
@@ -82,13 +82,13 @@ export const clampProposalEdge = (proposals, id, handle, time, { duration, segme
   if (handle === 'left') {
     const floor = Math.max(
       0,
-      ...walls.filter((q) => q.timeEnd <= p.timeBegin).map((q) => q.timeEnd),
+      ...walls.filter((q) => q.timeEnd <= p.timeBegin).map((q) => msAtOrAfter(q.timeEnd)),
     );
     return Math.min(p.timeEnd - MIN_SEGMENT, Math.max(floor, time));
   }
   const ceiling = Math.min(
     duration || Infinity,
-    ...walls.filter((q) => q.timeBegin >= p.timeEnd).map((q) => q.timeBegin),
+    ...walls.filter((q) => q.timeBegin >= p.timeEnd).map((q) => msAtOrBefore(q.timeBegin)),
   );
   return Math.max(p.timeBegin + MIN_SEGMENT, Math.min(ceiling, time));
 };
@@ -179,7 +179,7 @@ export const previousRowId = (tokens, proposals, id) => {
 
 /**
  * How merging row `id` (a segment or a proposal) with the next row would go:
- * - `{ kind: 'segments' }`, two segments, the document's own merge;
+ * - `{ kind: 'segments', nextId }`, two segments, the document's own merge;
  * - `{ kind: 'proposals', first, next, merged }`, one proposal over both
  *   spans, with the first one's speaker, else the next one's, and the first
  *   one's channel;
@@ -198,7 +198,9 @@ export const mergePlan = (tokens, proposals, id) => {
   const row = rows[i];
   const next = nextRow(rows, i);
   if (!next) return { error: t('This is the last segment.') };
-  if (row.kind === 'segment' && next.kind === 'segment') return { kind: 'segments' };
+  if (row.kind === 'segment' && next.kind === 'segment') {
+    return { kind: 'segments', nextId: next.id };
+  }
   if (overlaps(next, row)) return { error: t('The next segment overlaps this one.') };
   const [mine, theirs] = [speakerOf(row), speakerOf(next)];
   const proposal = row.kind === 'proposal' ? row : next;

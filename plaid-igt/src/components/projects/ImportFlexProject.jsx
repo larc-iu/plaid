@@ -353,15 +353,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                   </>
                 )}
               </div>
-              {parsed.ir.unread?.length > 0 && (
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {t('Not imported: {items}.', {
-                    items: parsed.ir.unread
-                      .map((u) => t('{label} ({n, number})', { label: u.label, n: u.count }))
-                      .join(', '),
-                  })}
-                </p>
-              )}
+              <NotImported unread={parsed.ir.unread} spellings={parsed.build.spellingsLeftOut} />
               {(recordings.wanted.length > 0 || mediaFiles.length > 0) && (
                 <RecordingsSummary
                   recordings={recordings}
@@ -815,6 +807,26 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
         )}
       </div>
     </div>
+  );
+};
+
+// What the files hold that the import does not take: what a .flextext's reader
+// counts (`unread`, no list for a backup) and the words' spellings that are
+// neither in the text nor an orthography (build.spellingsLeftOut).
+export const NotImported = ({ unread, spellings }) => {
+  const items = [
+    ...(Array.isArray(unread) ? unread : []),
+    ...spellings.map(({ ws, count }) => ({ label: t('Word spellings in {ws}', { ws }), count })),
+  ];
+  if (!items.length) return null;
+  return (
+    <p className="mt-2 text-sm text-muted-foreground">
+      {t('Not imported: {items}.', {
+        items: items
+          .map((u) => t('{label} ({n, number})', { label: u.label, n: u.count }))
+          .join(', '),
+      })}
+    </p>
   );
 };
 

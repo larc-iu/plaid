@@ -1,10 +1,10 @@
 // "Import CLDF" — create a project from a CLDF dataset (https://cldf.clld.org).
 // Flow: pick file → read + build client-side → review (name, contents, how the
-// gloss is scoped, what to do with columns CLDF has no term for) → run (the
+// gloss is scoped, what to do with the columns the import does not read by a CLDF term) → run (the
 // project the build makes, planned and sent: planCldfProject) → done. A run that stops leaves
 // a project that is only deleted (useProjectImportRun).
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@ui/components/ui/button';
 import { Input } from '@ui/components/ui/input';
@@ -17,6 +17,7 @@ import {
   ImportRunPanel,
   ProjectNameField,
   ReadingPanel,
+  WarningLog,
 } from './ImportPanels';
 import {
   Select,
@@ -102,6 +103,8 @@ export const ImportCldfProject = () => {
     () => (dataset && options ? buildCldfDocuments(dataset, options) : null),
     [dataset, options],
   );
+  // What reading the dataset said, then what the build did.
+  const said = build ? [...dataset.warnings, ...build.warnings] : [];
   const columnChoices = useMemo(() => (dataset ? customColumnChoices(dataset) : []), [dataset]);
   const groupChoices = useMemo(() => (dataset ? groupingChoices(dataset) : []), [dataset]);
 
@@ -122,13 +125,26 @@ export const ImportCldfProject = () => {
     }
   };
 
+  // The columns that are on, the one the texts are grouped by aside, each need
+  // a field to go to.
+  const isOn = (column) =>
+    !!options.customColumns[column] && options.customColumns[column].enabled !== false;
+  const offered = columnChoices.filter((choice) => choice.name !== options?.groupBy);
+  const unnamed = offered.some(
+    ({ name }) => isOn(name) && !options.customColumns[name].name.trim(),
+  );
+
   const setColumn = (column, mapping) =>
     setOptions((o) => ({ ...o, customColumns: { ...o.customColumns, [column]: mapping } }));
 
+  // The run's warnings, each with the text it is about, drawn once it is done.
+  const logRef = useRef([]);
+
   // What the import makes, planned from the build this review shows, and
   // sent one document a request.
-  const startImport = () =>
-    start({
+  const startImport = () => {
+    logRef.current = [];
+    return start({
       source: cldfSource(dataset),
       planned: () =>
         planCldfProject(build, projectName.trim(), {
@@ -137,7 +153,12 @@ export const ImportCldfProject = () => {
       operation: CLDF_OPERATION,
       limits: ingestLimitsFor(limits),
       onProgress: (p, setProgress) => plannedImportProgress(setProgress)(p),
+      // A recording not added is a failure, which ImportFailures shows.
+      onWarning: (text, { document, failed = false }) => {
+        if (!failed) logRef.current.push({ text, document });
+      },
     });
+  };
 
   const editable = stage === 'review';
   // The answers lock while a stopped run's project is still there.
@@ -312,54 +333,58 @@ export const ImportCldfProject = () => {
             {columnChoices.length > 0 && (
               <div className="flex flex-col gap-2 rounded-lg border bg-card p-4">
                 <div>
-                  <p className="text-sm font-medium">{t('Columns CLDF has no term for')}</p>
+                  <p className="text-sm font-medium">{t('Other columns')}</p>
                   <p className="text-xs text-muted-foreground">
                     {t(
                       'Choose a place for each. A Word or Morpheme field needs one value per word.',
                     )}
                   </p>
                 </div>
-                {columnChoices
-                  .filter((choice) => choice.name !== options.groupBy)
-                  .map((choice) => {
-                    const mapping = options.customColumns[choice.name];
-                    const active = mapping && mapping.enabled !== false;
-                    return (
-                      <div key={choice.name} className="flex items-center justify-between gap-3">
-                        <span className="min-w-0 flex-1 truncate text-sm">{choice.label}</span>
-                        <Select
-                          value={active ? mapping.scope : OFF}
-                          disabled={locked}
-                          onValueChange={(v) =>
-                            setColumn(
-                              choice.name,
-                              columnMapping(mapping, choice.name, v === OFF ? null : v),
-                            )
-                          }
-                        >
-                          <SelectTrigger className="h-8 w-40 shrink-0">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {columnScopes(choice).map((s) => (
-                              <SelectItem key={s} value={s}>
-                                {t(SCOPE_LABELS[s])}
-                              </SelectItem>
-                            ))}
-                            <SelectItem value={OFF}>{t('Don’t import')}</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <Input
-                          className="h-8 w-40 shrink-0"
-                          value={mapping?.name ?? choice.name}
-                          disabled={locked || !active}
-                          onChange={(e) =>
-                            setColumn(choice.name, { ...mapping, name: e.target.value })
-                          }
-                        />
-                      </div>
-                    );
-                  })}
+                {offered.map((choice) => {
+                  const mapping = options.customColumns[choice.name];
+                  const active = isOn(choice.name);
+                  return (
+                    <div key={choice.name} className="flex items-center justify-between gap-3">
+                      <span className="min-w-0 flex-1 truncate text-sm">{choice.label}</span>
+                      <Select
+                        value={active ? mapping.scope : OFF}
+                        disabled={locked}
+                        onValueChange={(v) =>
+                          setColumn(
+                            choice.name,
+                            columnMapping(mapping, choice.name, v === OFF ? null : v),
+                          )
+                        }
+                      >
+                        <SelectTrigger className="h-8 w-40 shrink-0">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {columnScopes(choice).map((s) => (
+                            <SelectItem key={s} value={s}>
+                              {t(SCOPE_LABELS[s])}
+                            </SelectItem>
+                          ))}
+                          <SelectItem value={OFF}>{t('Don’t import')}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Input
+                        className="h-8 w-40 shrink-0"
+                        value={mapping?.name ?? choice.name}
+                        disabled={locked || !active}
+                        aria-invalid={active && !mapping.name.trim()}
+                        onChange={(e) =>
+                          setColumn(choice.name, { ...mapping, name: e.target.value })
+                        }
+                      />
+                    </div>
+                  );
+                })}
+                {unnamed && (
+                  <p className="text-xs text-destructive">
+                    {t('Every imported column needs a field name.')}
+                  </p>
+                )}
               </div>
             )}
 
@@ -388,10 +413,10 @@ export const ImportCldfProject = () => {
               </Notice>
             )}
 
-            {build.warnings.length > 0 && (
+            {said.length > 0 && (
               <Notice tone="warning" className="p-3">
                 <ul className="flex list-disc flex-col gap-1 ps-4">
-                  {build.warnings.map((w, i) => (
+                  {said.map((w, i) => (
                     <li key={i}>{tm(w)}</li>
                   ))}
                 </ul>
@@ -427,24 +452,16 @@ export const ImportCldfProject = () => {
                 <p className="font-medium">
                   {t('Imported {n, plural, one {# text} other {# texts}}', { n: results.imported })}
                 </p>
-                {results.warnings.length > 0 && (
-                  <ul className="mt-2 list-disc pl-5">
-                    {results.warnings.slice(0, 8).map((w, i) => (
-                      <li key={i}>{tm(w)}</li>
-                    ))}
-                    {results.warnings.length > 8 && (
-                      <li>{t('…and {n} more', { n: results.warnings.length - 8 })}</li>
-                    )}
-                  </ul>
-                )}
               </Notice>
             )}
+
+            {stage === 'done' && results && <WarningLog log={logRef.current} />}
 
             <div className="flex justify-end gap-2">
               {editable && !unfinished && (
                 <Button
                   onClick={startImport}
-                  disabled={!projectName.trim() || !build.documents.length}
+                  disabled={!projectName.trim() || !build.documents.length || unnamed}
                 >
                   {t('Create project and import')}
                 </Button>

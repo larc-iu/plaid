@@ -171,7 +171,7 @@ const mountMedia = async (opts = {}) => {
   doc.client = client;
   const h = await mountDocumentHook(useMediaOperations, {
     doc,
-    ctx: { client, acquireWriteLock: locks.acquire, runSlot, canWrite: true },
+    ctx: { client, acquireWriteLock: locks.acquire, runSlot, canWrite: true, ...opts.ctx },
     track,
     ...opts.extra,
   });
@@ -365,6 +365,32 @@ describe('useMediaOperations: the recording', () => {
     expect(el.currentTime).toBe(42);
     expect(el.play).toHaveBeenCalled();
     expect(h.api.mediaReady).toBe(true);
+    await h.unmount();
+  });
+
+  it('Try again after the new link failed too goes on from where playback was', async () => {
+    const h = await mountMedia();
+    const el = fakeMediaElement([]);
+    await loadRecording(h, el);
+    el.currentTime = 42;
+    el.paused = false;
+    await h.step(() => h.api.relinkMedia(MEDIA_ERR_NETWORK));
+    await h.step(async () => {
+      links[1].resolve(link('a2'));
+      await settle();
+    });
+    // The element took the new link, is at 0, and fails to read it as well.
+    el.currentTime = 0;
+    el.paused = true;
+    expect(h.api.relinkMedia(MEDIA_ERR_NETWORK)).toBe(false);
+    await h.step(() => h.api.retryMedia());
+    await h.step(async () => {
+      links[2].resolve(link('a3'));
+      await settle();
+    });
+    await h.step(() => h.api.handleMediaLoaded('link:a3'));
+    expect(el.currentTime).toBe(42);
+    expect(el.play).toHaveBeenCalledTimes(1);
     await h.unmount();
   });
 
@@ -1040,6 +1066,59 @@ describe('useMediaOperations: playing one stretch', () => {
 
     await h.unmount();
     expect(raf.pending).toBe(0);
+  });
+
+  it("a segment's edge moved while it plays is where it ends and loops", async () => {
+    const raf = fakeRaf().install();
+    const seg = (timeBegin, timeEnd) => [
+      { id: 's1', begin: 0, end: 3, metadata: { timeBegin, timeEnd } },
+    ];
+    const media = '/api/v1/documents/doc-1/media?v=a';
+    const h = await mountMedia({ doc: withMedia(media, { alignmentTokens: seg(1, 5) }) });
+    const el = fakeMediaElement([]);
+    await loadRecording(h, el);
+    await h.step(() => h.api.setLoopSegment(true));
+    await h.step(() => h.api.playRange({ start: 1, end: 5, id: 's1' }));
+    await h.step(() => h.api.handlePlayingChange(true));
+    h.doc.alignmentTokens = seg(2, 4);
+    await h.setInputs({ doc: h.doc });
+    el.currentTime = 3.9;
+    await h.step(() => raf.pump());
+    expect(el.currentTime).toBe(3.9);
+    el.currentTime = 4.01;
+    await h.step(() => raf.pump());
+    expect(el.currentTime).toBe(2);
+    await h.unmount();
+  });
+
+  it('one that reaches past the end of the recording loops, and ends with it when not looping', async () => {
+    fakeRaf().install();
+    const h = await mountMedia();
+    const el = Object.assign(new EventTarget(), fakeMediaElement([], { duration: 10 }), {
+      addEventListener: EventTarget.prototype.addEventListener,
+      removeEventListener: EventTarget.prototype.removeEventListener,
+    });
+    await loadRecording(h, el);
+    const toTheEnd = async () => {
+      el.currentTime = 10;
+      await h.step(() => h.api.handlePlayingChange(false));
+      await h.step(() => el.dispatchEvent(new Event('ended')));
+    };
+    const range = { start: 8, end: 10.004, id: 's1' };
+    await h.step(() => h.api.setLoopSegment(true));
+    await h.step(() => h.api.playRange(range));
+    await h.step(() => h.api.handlePlayingChange(true));
+    await toTheEnd();
+    expect(el.currentTime).toBe(8);
+    expect(el.play).toHaveBeenCalledTimes(2);
+    expect(h.api.playingSelection).toEqual(range);
+
+    await h.step(() => h.api.setLoopSegment(false));
+    await h.step(() => h.api.handlePlayingChange(true));
+    await toTheEnd();
+    expect(el.play).toHaveBeenCalledTimes(2);
+    expect(h.api.playingSelection).toBeNull();
+    await h.unmount();
   });
 });
 
@@ -1743,6 +1822,101 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
     await h.unmount();
   });
 
+  // Speech on Ana's channel only.
+  const ANA_ONLY = (over) => {
+    const client = labelling([]);
+    client.messages.discoverServices = vi.fn(async () => [
+      { ...WITH_REGIONS[0], extras: { ...WITH_REGIONS[0].extras, ...over } },
+      SERVICES[1],
+    ]);
+    client.messages.requestService = vi.fn(async (...args) => {
+      args[6]?.onAccepted?.(`req-${args[1]}`);
+      if (args[1] !== 'det-1') return { segmentsAdded: 1 };
+      return { segments: args[2].channel === 0 ? FOUND : [] };
+    });
+    return client;
+  };
+  const BOTH = [
+    { channel: 0, speaker: 'Ana' },
+    { channel: 1, speaker: 'Ben' },
+  ];
+
+  it('a channel speech was looked for on, with none found, is not transcribed whole', async () => {
+    const client = ANA_ONLY({});
+    const h = await mountMedia({ client });
+    await h.step(() => h.api.detectSpot.choose('service:det-1'));
+    await h.step(async () => {
+      await h.api.handleTranscribe({ channels: BOTH, detectWith: h.api.detectSpot });
+      await settle();
+    });
+    expect(handed(client, 'asr-r').map((input) => input.channel)).toEqual([0]);
+    // Without detection it is: the proposals say nothing of it.
+    await transcribe(h, BOTH);
+    const asked = handed(client, 'asr-r').slice(1);
+    expect(asked.map((input) => input.channel)).toEqual([0, 1]);
+    expect(asked[1]).not.toHaveProperty('regions');
+    await h.unmount();
+  });
+
+  it('a service that hears only inside segments is not asked about a channel with none', async () => {
+    const client = ANA_ONLY({ needs: ['segments'], accepts: [] });
+    const h = await mountMedia({ client });
+    await detect(h, BOTH);
+    await transcribe(h, BOTH);
+    expect(handed(client, 'asr-r').map((input) => input.channel)).toEqual([0]);
+    let said;
+    await h.step(async () => {
+      said = await h.api.handleTranscribe({ channels: [BOTH[1]] });
+      await settle();
+    });
+    expect(said).toBe('The channels chosen have no proposed segments.');
+    expect(handed(client, 'asr-r')).toHaveLength(1);
+    await h.unmount();
+  });
+
+  it("a channel's new speaker is on the proposals of that channel too", async () => {
+    const client = ANA_ONLY({});
+    client.messages.requestService = vi.fn(async (...args) => ({
+      segments: args[2].channel === 0 ? FOUND : [{ timeBegin: 2, timeEnd: 5, speaker: 'Zoe' }],
+    }));
+    const doc = withMedia('/api/v1/documents/doc-1/media?v=a', {
+      storedMetadata: { channelSpeakers: ['Ana', 'Ben'] },
+    });
+    const h = await mountMedia({ client, doc });
+    await detect(h, BOTH);
+    const speakers = () => h.api.vad.proposals.map((p) => [p.timeBegin, p.channel, p.speaker]);
+    expect(speakers()).toEqual([
+      [1, 0, 'Ana'],
+      [2, 1, 'Zoe'],
+      [4, 0, 'Ana'],
+    ]);
+    await h.step(() => h.api.setChannelSpeaker(0, 'Anna'));
+    expect(speakers()).toEqual([
+      [1, 0, 'Anna'],
+      [2, 1, 'Zoe'],
+      [4, 0, 'Anna'],
+    ]);
+    await h.unmount();
+  });
+
+  it("a channel's new speaker does not bring back the proposals its segments were made from", async () => {
+    const client = ANA_ONLY({});
+    const doc = withMedia('/api/v1/documents/doc-1/media?v=a', {
+      storedMetadata: { channelSpeakers: ['Ana', 'Ben'] },
+      // Made from the first of the proposals found.
+      alignmentTokens: [
+        { id: 's1', begin: 0, end: 3, metadata: { timeBegin: 1, timeEnd: 3, speaker: 'Ana' } },
+      ],
+    });
+    const h = await mountMedia({ client, doc });
+    await detect(h, BOTH);
+    const shown = () => h.api.vad.proposals.map((p) => [p.timeBegin, p.speaker]);
+    expect(shown()).toEqual([[4, 'Ana']]);
+    await h.step(() => h.api.setChannelSpeaker(0, 'Anna'));
+    expect(shown()).toEqual([[4, 'Anna']]);
+    await h.unmount();
+  });
+
   it('is not asked about a channel it has no proposals for, nor at all with none', async () => {
     const client = labelling(FOUND);
     const h = await mountMedia({ client });
@@ -2281,10 +2455,10 @@ describe('useMediaOperations: split and merge', () => {
       press({ key: 'm', code: 'KeyM', altKey: true });
       await settle();
     });
-    expect(h.doc.segmentMergePlan).toHaveBeenCalledWith('s1');
+    expect(h.doc.segmentMergePlan).toHaveBeenCalledWith('s1', { nextId: 's2' });
     expect(dialog().textContent).toContain("Removes speaker Ana. The merged segment is Tom's.");
     await answer(h, 'Merge');
-    expect(h.doc.mergeSegment).toHaveBeenCalledWith('s1');
+    expect(h.doc.mergeSegment).toHaveBeenCalledWith('s1', { nextId: 's2' });
     expect(h.api.selection).toMatchObject({ kind: 'segment', id: 's1' });
     await h.unmount();
   });
@@ -2430,7 +2604,7 @@ describe('useMediaOperations: the selected segment', () => {
     await h.step(() => h.api.playRangeFromHere({ start: 4, end: 6, id: 's2' }));
     h.el.currentTime = 5;
     await h.step(() => h.api.handleMergePrevious('s2'));
-    expect(h.doc.mergeSegment).toHaveBeenCalledWith('s1');
+    expect(h.doc.mergeSegment).toHaveBeenCalledWith('s1', { nextId: 's2' });
     await h.step(() => h.api.playRangeFromHere({ start: 0, end: 6, id: 's1' }));
     expect(h.el.currentTime).toBe(5);
     await h.unmount();
@@ -2464,14 +2638,14 @@ describe('useMediaOperations: the selected segment', () => {
       press({ key: 'm', code: 'KeyM' });
       await settle();
     });
-    expect(h.doc.mergeSegment).toHaveBeenLastCalledWith('s1');
+    expect(h.doc.mergeSegment).toHaveBeenLastCalledWith('s1', { nextId: 's2' });
     await h.step(() => h.api.setSelection({ start: 4, end: 6, kind: 'segment', id: 's2' }));
     await h.step(async () => {
       press({ key: 'M', code: 'KeyM', shiftKey: true });
       await settle();
     });
     expect(h.doc.mergeSegment).toHaveBeenCalledTimes(2);
-    expect(h.doc.mergeSegment).toHaveBeenLastCalledWith('s1');
+    expect(h.doc.mergeSegment).toHaveBeenLastCalledWith('s1', { nextId: 's2' });
     await h.unmount();
   });
 
@@ -2668,7 +2842,7 @@ describe('useMediaOperations: the playback position kept', () => {
   const keptPosition = () =>
     JSON.parse(localStorage.getItem('plaid_igt_playback_position') || '[]').find(
       ([id]) => id === 'doc-1',
-    )?.[1] ?? null;
+    )?.[1].seconds ?? null;
 
   it('a tab left while playing goes on from where it was (MH-3)', async () => {
     const h = await mountKept();
@@ -2711,8 +2885,54 @@ describe('useMediaOperations: the playback position kept', () => {
     await h.unmount();
   });
 
+  it('playback put back to the start is kept there', async () => {
+    const h = await mountKept();
+    const el = playingElement({ currentTime: 0 });
+    await loadRecording(h, el);
+    el.currentTime = 7.5;
+    el.dispatchEvent(new Event('seeked'));
+    el.currentTime = 0;
+    el.dispatchEvent(new Event('seeked'));
+    expect(keptPosition()).toBe(0);
+    // An element with no file yet is at 0 and keeps nothing.
+    el.currentTime = 6;
+    el.dispatchEvent(new Event('seeked'));
+    await h.unmount();
+    const again = await mountKept();
+    const fresh = playingElement({ currentTime: 0 });
+    await again.step(() => again.api.setMediaElement(fresh));
+    fresh.dispatchEvent(new Event('seeked'));
+    expect(keptPosition()).toBe(6);
+    await again.unmount();
+  });
+
+  it('a recording put in the place of another starts at its start', async () => {
+    const h = await mountKept();
+    const el = playingElement({ currentTime: 0 });
+    await loadRecording(h, el);
+    el.currentTime = 7.5;
+    el.dispatchEvent(new Event('seeked'));
+    expect(keptPosition()).toBe(7.5);
+    // The old one is still in the element when the document names the new one.
+    await h.setInputs({
+      doc: withMedia('/api/v1/documents/doc-1/media?v=b', { id: 'doc-1' }),
+    });
+    el.dispatchEvent(new Event('seeked'));
+    await h.step(async () => {
+      links.at(-1).resolve(link('b'));
+      await settle();
+    });
+    el.currentTime = 0;
+    await h.step(() => h.api.handleMediaLoaded('link:b'));
+    expect(el.currentTime).toBe(0);
+    await h.unmount();
+  });
+
   it('a position past the end of the recording is not taken', async () => {
-    localStorage.setItem('plaid_igt_playback_position', JSON.stringify([['doc-1', 99]]));
+    localStorage.setItem(
+      'plaid_igt_playback_position',
+      JSON.stringify([['doc-1', { seconds: 99, version: 'a' }]]),
+    );
     const h = await mountKept();
     const el = fakeMediaElement([], { currentTime: 0, duration: 10 });
     await loadRecording(h, el);
@@ -2780,6 +3000,57 @@ describe('useMediaOperations: split and merge of proposals', () => {
     ]);
     expect(h.api.selection).toEqual({ start: 1, end: 2, kind: 'proposal', id: 'vad-1.000-2.000' });
     expect(await keptTimes(h)).toEqual([1, 2, 2, 3, 3, 5, 8, 9]);
+    await h.unmount();
+  });
+
+  it('a proposal split while it plays is its left half playing, up to the split', async () => {
+    const raf = fakeRaf().install();
+    const h = await mountWith();
+    const el = h.api.mediaElement;
+    // The whole file has gone to the element by now.
+    await h.step(() => h.api.handleMediaLoaded(h.api.authenticatedMediaUrl));
+    await h.step(() => h.api.playRange({ start: 1, end: 3, id: 'vad-1.000-3.000' }));
+    el.paused = false;
+    await h.step(() => h.api.handlePlayingChange(true));
+    el.currentTime = 2;
+    await h.step(async () => {
+      await h.api.handleSplitSegment('vad-1.000-3.000');
+    });
+    expect(h.api.playingSelection).toEqual({ start: 1, end: 2, id: 'vad-1.000-2.000' });
+    el.currentTime = 2.01;
+    await h.step(() => raf.pump());
+    expect(el.pause).toHaveBeenCalled();
+    expect(el.currentTime).toBe(2);
+    await h.unmount();
+  });
+
+  it('Alt+Down and Alt+Up step over the proposals for a reader, who has no rows for them', async () => {
+    const h = await mountMedia({
+      doc: withMedia('/api/v1/documents/doc-1/media?v=a', {
+        alignmentTokens: [S1],
+        storedMetadata: kept([1, 3, 3, 5, 8, 9]),
+      }),
+      ctx: { readOnly: true, canWrite: false },
+    });
+    await loadRecording(h, fakeMediaElement([], { currentTime: 2 }));
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+      await settle();
+      await settle();
+    });
+    expect(ids(h)).toHaveLength(3);
+    // The whole file has gone to the element by now.
+    await h.step(() => h.api.handleMediaLoaded(h.api.authenticatedMediaUrl));
+    const go = (key) => h.step(() => press({ key, code: key, altKey: true }));
+    await go('ArrowDown');
+    expect(h.api.segmentFocusRequest.id).toBe('s1');
+    // From a proposal picked on the timeline after it, back to it.
+    await h.step(() => h.api.setSelection({ start: 8, end: 9, kind: 'proposal', id: ids(h)[2] }));
+    h.api.mediaElement.currentTime = 8;
+    await h.step(() => h.api.requestSegmentFocus('none'));
+    await go('ArrowUp');
+    expect(h.api.segmentFocusRequest.id).toBe('s1');
     await h.unmount();
   });
 

@@ -32,11 +32,14 @@ import {
   alignWords,
   alignSurfaces,
   composeOnEdges,
+  joinAffixes,
+  joinItems,
   placingSpelling,
 } from '../align.js';
 import { sameName } from '../../../ui/lib/nameKey.js';
 import { entryForm } from '../../../client/entryForms.js';
-import { cell, list, customColumnsOf } from './readDataset.js';
+import { METADATA_STRING_LENGTH } from '../coreLimits.js';
+import { cell, columnCell, columnList, list, customColumnsOf } from './readDataset.js';
 import { isReservedFieldName } from '../../domain/vocabFields.js';
 import {
   DEFAULT_IGNORED_TOKENS,
@@ -77,6 +80,38 @@ export const SINGLE_TEXT = '__single__';
 const typeByJoints = (pieces) => {
   const typed = equalsChain(pieces.map((p) => p.before === '='));
   return pieces.map(({ before: _before, ...m }, k) => ({ ...m, ...typed[k] }));
+};
+
+// The analyzed words of a row, and how a list beside them (its glosses, a
+// per-word column) is read against them. An empty item of Analyzed_Word is no
+// word. A list as long as Analyzed_Word gives a value to each of its items, so
+// the value of an empty one goes with it. Any other list is read against the
+// words alone. An affix given as an item of its own is joined to its word, and
+// the values beside the two with it (joinAffixes), but not in our own export,
+// where every item is a word and "o-" can be one.
+const readWords = (examples, row, own) => {
+  const items = list(examples, row, 'analyzedWord');
+  const kept = items.map((_, i) => i).filter((i) => items[i] !== '');
+  const words = kept.map((i) => items[i]);
+  const text = cell(examples, row, 'primaryText');
+  const groups = own || text === '' ? words.map((_, i) => [i]) : joinAffixes(text, words);
+  return {
+    analyzed: groups.map((g) => joinItems(g.map((i) => words[i]))),
+    // `pieces` keeps a place for each joined item with no value, for values
+    // that go to the morphemes. A word's own value has no such places.
+    beside: (values, { pieces = false } = {}) => {
+      const each = values.length === items.length ? kept.map((i) => values[i]) : values;
+      return groups.map((g) => {
+        const at = g.filter((i) => pieces || (each[i] ?? '') !== '');
+        if (at.every((i) => (each[i] ?? '') === '')) return '';
+        return joinItems(
+          at.map((i) => words[i]),
+          at.map((i) => each[i] ?? ''),
+        );
+      });
+    },
+    linesUp: (values) => values.length === items.length || values.length === kept.length,
+  };
 };
 
 // ---- options ----------------------------------------------------------------
@@ -152,22 +187,12 @@ function isPerWordColumn(examples, name) {
   let total = 0;
   for (const row of examples.rows || []) {
     const words = list(examples, row, 'analyzedWord').length;
-    const value = String(row[name] ?? '');
-    if (words < 2 || value === '') continue;
+    if (words < 2 || columnCell(examples, row, name) === '') continue;
     total += 1;
-    if (value.split(col.separator).length === words) agree += 1;
+    if (columnList(examples, row, name).length === words) agree += 1;
   }
   return total > 0 && agree > total / 2;
 }
-
-/**
- * A custom column's value in `row` split into its per-word values, on the
- * separator the column declares, a tab when it declares none.
- */
-const perWordValues = (examples, row, name) => {
-  const separator = (examples?.columns || []).find((c) => c.name === name)?.separator || '\t';
-  return String(row[name] ?? '').split(separator);
-};
 
 /**
  * The custom column a dataset without a ContributionTable names its texts by,
@@ -177,6 +202,59 @@ const textIdColumnOf = (examples) =>
   customColumnsOf(examples).find((n) => /^text[_ ]?id$/i.test(n)) ??
   customColumnsOf(examples).find((n) => /text[_ ]?id$/i.test(n)) ??
   null;
+
+// The rows of the example table by the text each is a line of, under a
+// grouping, in first-seen order. Every mode is spelled out. Letting one of
+// them ride on a falsy groupBy made "one text for everything" and "by the
+// dataset's own text ids" the same value, so the two collided in the review UI
+// and the first silently did the second's job.
+const groupRows = (examples, rows, groupBy) => {
+  const keyOf = (row) => {
+    if (groupBy === PER_EXAMPLE) return cell(examples, row, 'id');
+    if (groupBy === BY_CONTRIBUTION) return cell(examples, row, 'contributionReference') || '';
+    if (groupBy === SINGLE_TEXT || !groupBy) return '';
+    return columnCell(examples, row, groupBy);
+  };
+  const groups = new Map();
+  for (const row of rows) {
+    const key = keyOf(row);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  return groups;
+};
+
+// The media ids an example names, which may be a list.
+const mediaIdsOf = (examples, row) => list(examples, row, 'mediaReference').filter((id) => id);
+
+// The media ids the lines of a text name, when they all name the same: the
+// text's recording. Null otherwise: a clip on one line of several, or a clip on
+// each, is not.
+const sharedMedia = (examples, rows) => {
+  const named = rows.map((r) => mediaIdsOf(examples, r));
+  const [first] = named;
+  const same = (ids) => ids.length === first.length && ids.every((id, i) => id === first[i]);
+  return first.length > 0 && named.every(same) ? first : null;
+};
+
+// The rows that are lines of a text, as opposed to alternative translations of
+// a line. The TextCorpus spec uses exampleReference for "linking alternative
+// translations", and tsezacp writes every line twice, once with an English
+// Translated_Text and once with a Russian one pointing back at the first.
+// Taken literally that doubles the corpus and buries half of it in an untitled
+// document. A row carrying its OWN analysis is still a line, so the test is a
+// reference plus no analysis. A row whose reference leads to no line is a line
+// too, or its text would be nowhere.
+const alternativeTest = (examples) => {
+  const exampleById = new Map((examples?.rows || []).map((r) => [cell(examples, r, 'id'), r]));
+  const refersOnly = (row) =>
+    !!cell(examples, row, 'exampleReference') && list(examples, row, 'analyzedWord').length === 0;
+  return (row) => {
+    if (!refersOnly(row)) return false;
+    const line = exampleById.get(cell(examples, row, 'exampleReference'));
+    return !!line && !refersOnly(line);
+  };
+};
 
 /**
  * Heuristic import options for a dataset: whether the gloss is morpheme- or
@@ -214,16 +292,20 @@ export function deriveImportOptions(dataset) {
   // An example with its own media is a self-contained unit, so it gets its own
   // document. That is the only grouping under which the media survives, since
   // a Plaid document holds one file for the whole text.
-  const hasPerExampleMedia = (examples?.rows || []).some(
-    (r) => cell(examples, r, 'mediaReference') !== '',
+  // Lines that all name one recording are the lines of its text, not such
+  // units: the text keeps it.
+  const byText = examples?.byTerm?.contributionReference
+    ? BY_CONTRIBUTION
+    : (textIdColumnOf(examples) ?? SINGLE_TEXT);
+  const isAlternative = alternativeTest(examples);
+  const lines = rows.filter((r) => !isAlternative(r));
+  const withMedia = [...groupRows(examples, lines, byText).values()].filter((group) =>
+    group.some((r) => mediaIdsOf(examples, r).length > 0),
   );
-  const groupBy = !examples
-    ? SINGLE_TEXT
-    : hasPerExampleMedia
-      ? PER_EXAMPLE
-      : examples.byTerm?.contributionReference
-        ? BY_CONTRIBUTION
-        : (textIdColumnOf(examples) ?? SINGLE_TEXT);
+  const isOneRecording =
+    withMedia.some((group) => group.length > 1) &&
+    withMedia.every((group) => sharedMedia(examples, group));
+  const groupBy = withMedia.length && !isOneRecording ? PER_EXAMPLE : byText;
 
   const own = isOwnExport(examples);
   const customColumns = {};
@@ -294,7 +376,7 @@ export function groupingChoices(dataset) {
     // A column that counts out per word is a word tier, and a list of tags is
     // not a document id however many times it repeats.
     if (isPerWordColumn(examples, name)) continue;
-    const distinct = new Set(rows.map((r) => r[name] ?? '')).size;
+    const distinct = new Set(rows.map((r) => columnCell(examples, r, name))).size;
     if (name !== textId && distinct <= 1) continue;
     if (name !== textId && rows.length >= 10 && distinct > rows.length / 2) continue;
     choices.push({ value: name, label: message('By {name}', { name }) });
@@ -386,7 +468,7 @@ function makeMediaIndex(dataset) {
     const kept = byContribution.get(c);
     if (!kept || (!playable(kept) && playable(row))) byContribution.set(c, row);
   }
-  return { table, byId, byContribution };
+  return { table, byId, byContribution, playable };
 }
 
 // A relative URL decoded, or null when an escape in it is malformed.
@@ -413,10 +495,15 @@ const withoutDotSegments = (p) => {
   return out.join('/');
 };
 
-function resolveMedia(dataset, index, { contributionId, mediaId }, warnings) {
-  const table = index.table;
-  if (!table) return null;
-  const row = mediaId ? index.byId.get(mediaId) : index.byContribution.get(contributionId);
+// The MediaTable row for ids an example names: the first typed audio or
+// video, else the first there is a row for.
+const mediaRowOf = (index, ids) => {
+  const rows = ids.map((id) => index.byId.get(id)).filter(Boolean);
+  return rows.find(index.playable) ?? rows[0] ?? null;
+};
+
+// The file a MediaTable row names, resolved in the archive.
+function resolveMedia(dataset, { table }, row, warnings) {
   if (!row) return null;
   const url = cell(table, row, 'downloadUrl');
   const inZip = cell(table, row, 'pathInZip');
@@ -443,6 +530,16 @@ function resolveMedia(dataset, index, { contributionId, mediaId }, warnings) {
   return { bytes: entry(found), name: found.split('/').at(-1) };
 }
 
+// The first of `names` that `taken` does not hold, else the first of them
+// numbered: "Note (2)".
+const freeName = (taken, ...names) => {
+  const free = names.find((name) => !taken.has(name));
+  if (free !== undefined) return free;
+  let n = 2;
+  while (taken.has(`${names[0]} (${n})`)) n += 1;
+  return `${names[0]} (${n})`;
+};
+
 // ---- the build ---------------------------------------------------------------
 
 const asInt = (v) => {
@@ -461,34 +558,46 @@ export function buildCldfDocuments(dataset, options = {}) {
   const examples = dataset.components?.ExampleTable;
   const contributions = dataset.components?.ContributionTable;
   const ownExamples = isOwnExport(examples);
+  // Each row's words, read once.
+  const readRows = new Map();
+  const wordsOf = (row) => {
+    if (!readRows.has(row)) readRows.set(row, readWords(examples, row, ownExamples));
+    return readRows.get(row);
+  };
   const warnings = [];
-  // Custom columns whose field name is already taken by one bound to a CLDF
-  // term. One entry per column, reported once.
-  const nameClashes = new Map();
+  // Custom columns whose field name another field of their scope has already
+  // taken, as `{column, wanted, name}`.
+  const nameClashes = [];
 
-  // Custom columns that survived the user's choices, split by scope.
+  // Custom columns that survived the user's choices, split by scope. The one
+  // the texts are grouped by names them, and is not a field too.
   const custom = Object.entries(o.customColumns || {})
-    .filter(([, m]) => m && m.enabled !== false)
+    .filter(([column, m]) => m && m.enabled !== false && column !== o.groupBy)
     .map(([column, m]) => ({ column, ...m }));
 
-  // A per-word tier is read by position, so on a row whose tag count does not
-  // match the analyzed words the tags shift or run out. tsezacp does this on 97
-  // of its 4948 rows. Nothing else notices, so say so once per column rather
-  // than let the tier look complete.
-  for (const c of custom) {
-    if (c.scope !== 'Word' && c.scope !== 'Morpheme') continue;
+  // A per-word tier, the gloss line among them, is read by position, so on a
+  // row whose tag count does not match the analyzed words the tags shift or
+  // run out. tsezacp does this on 97 of its 4948 rows. Nothing else notices,
+  // so say so once per column rather than let the tier look complete.
+  const perWord = custom.filter((c) => c.scope !== 'Sentence').map((c) => c.column);
+  const glossColumn = examples?.byTerm?.gloss;
+  if (glossColumn) perWord.unshift(glossColumn.name);
+  for (const column of perWord) {
     let off = 0;
     for (const row of examples?.rows || []) {
-      const words = list(examples, row, 'analyzedWord').length;
-      const value = String(row[c.column] ?? '');
-      if (!words || value === '') continue;
-      if (perWordValues(examples, row, c.column).length !== words) off += 1;
+      const { analyzed, linesUp } = wordsOf(row);
+      const values =
+        column === glossColumn?.name
+          ? list(examples, row, 'gloss')
+          : columnList(examples, row, column);
+      if (!analyzed.length || values.every((v) => v === '')) continue;
+      if (!linesUp(values)) off += 1;
     }
     if (off) {
       warnings.push(
         message(
           '"{column}" does not line up with the analyzed words on {n, plural, one {# example} other {# examples}}. Its values there are read by position and may be shifted or missing.',
-          { column: c.column, n: off },
+          { column, n: off },
         ),
       );
     }
@@ -514,6 +623,18 @@ export function buildCldfDocuments(dataset, options = {}) {
     });
   }
 
+  // `metadata` without the values longer than the server stores, which refuses
+  // the whole document or entry. `said(field)` is the warning for one.
+  const storable = (metadata, said) =>
+    Object.fromEntries(
+      Object.entries(metadata).filter(([field, value]) => {
+        const fits = String(value).length <= METADATA_STRING_LENGTH;
+        if (!fits) warnings.push(said(field));
+        return fits;
+      }),
+    );
+  const max = METADATA_STRING_LENGTH;
+
   // --- contributions (document identity) ---
   const contributionById = new Map();
   const ownContributions = isOwnExport(contributions);
@@ -534,7 +655,7 @@ export function buildCldfDocuments(dataset, options = {}) {
     // metadata, which is exactly what our own exporter puts there.
     for (const name of customColumnsOf(contributions)) {
       if (name === 'Plaid_ID') continue;
-      const v = row[name] ?? '';
+      const v = columnCell(contributions, row, name);
       if (v) meta[decodeColumnName(name, ownContributions)] = v;
     }
     contributionById.set(cell(contributions, row, 'id'), {
@@ -544,15 +665,10 @@ export function buildCldfDocuments(dataset, options = {}) {
   }
 
   // --- alternative translations ---
-  // A row with an exampleReference is not a line of its own: the TextCorpus
-  // spec uses it for "linking alternative translations", and tsezacp writes
-  // every line twice, once with an English Translated_Text and once with a
-  // Russian one pointing back at the first. Taken literally that doubles the
-  // corpus and buries half of it in an untitled document. A row carrying its
-  // OWN analysis is still a line, so the test is a reference plus no analysis.
   const alternativesFor = new Map();
-  const isAlternative = (row) =>
-    !!cell(examples, row, 'exampleReference') && list(examples, row, 'analyzedWord').length === 0;
+  const isAlternative = alternativeTest(examples);
+  // Alternative translations whose line has another one in the same field.
+  let unkeptTranslations = 0;
   const languageLabel = (id) => languageById.get(id)?.name || id;
   // A meta language as a writing-system tag: its ISO 639-3 code, else its own
   // ID when that is shaped like a tag. A Glottocode is not one.
@@ -601,23 +717,11 @@ export function buildCldfDocuments(dataset, options = {}) {
 
   // --- group example rows into documents ---
   const mediaIndex = makeMediaIndex(dataset);
-  const groups = new Map();
-  // Every mode is spelled out. Letting one of them ride on a falsy groupBy
-  // made "one text for everything" and "by the dataset's own text ids" the
-  // same value, so the two collided in the review UI and the first silently
-  // did the second's job.
-  const keyOf = (row) => {
-    if (o.groupBy === PER_EXAMPLE) return cell(examples, row, 'id');
-    if (o.groupBy === BY_CONTRIBUTION) return cell(examples, row, 'contributionReference') || '';
-    if (o.groupBy === SINGLE_TEXT || !o.groupBy) return '';
-    return row[o.groupBy] ?? '';
-  };
-  for (const row of examples?.rows || []) {
-    if (isAlternative(row)) continue;
-    const key = keyOf(row);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(row);
-  }
+  const groups = groupRows(
+    examples,
+    (examples?.rows || []).filter((row) => !isAlternative(row)),
+    o.groupBy,
+  );
   if (!groups.size) groups.set('', []);
 
   const objectLanguageIds = new Set();
@@ -633,57 +737,74 @@ export function buildCldfDocuments(dataset, options = {}) {
     const m = cell(examples, row, 'metaLanguageReference');
     if (m) metaLanguageIds.add(m);
   }
-  // --- field names for the sentence's custom columns ---
-  // A custom column can want the same field name as one bound to a CLDF term.
+  // --- field names for the custom columns ---
+  // A custom column can want the same field name as one bound to a CLDF term,
+  // or as another custom column.
   // A project with both `Translation` and `Translation (en)` exports the second
   // as Translated_Text and the first as Sentence_Translation, and on the way
   // back both ask to be `Translation`. The loser keeps the name the FILE gives
-  // it, which is a real name from the dataset rather than one invented here.
+  // it, which is a real name from the dataset rather than one invented here,
+  // and is numbered only where that name is taken too.
   //
   // DECIDED ONCE, here, not per row. Read per row it answered from whatever
   // that row happened to fill in, so a row where the bound field was blank let
   // the custom column take the plain name: one column landed under two field
   // names in one document, the setup built a span layer for each, and half the
   // values went to each.
-  const boundSentenceNames = new Set();
+  const claimed = Object.fromEntries(COLUMN_SCOPES.map((s) => [s, new Set()]));
   for (const row of examples?.rows || []) {
     if (o.translationField && cell(examples, row, 'translatedText')) {
-      boundSentenceNames.add(translationFieldFor(cell(examples, row, 'metaLanguageReference')));
+      claimed.Sentence.add(translationFieldFor(cell(examples, row, 'metaLanguageReference')));
     }
-    if (o.commentField && cell(examples, row, 'comment')) boundSentenceNames.add(o.commentField);
+    if (o.commentField && cell(examples, row, 'comment')) claimed.Sentence.add(o.commentField);
+    // Only the scope the gloss is given: at Morpheme scope a Word column of
+    // the gloss's name is the word's own gloss, and both are kept.
+    if (list(examples, row, 'gloss').some((g) => g !== '')) {
+      claimed[o.glossScope].add(o.glossField);
+    }
   }
-  const sentenceFieldName = new Map();
-  const claimedNames = new Set(boundSentenceNames);
   for (const c of custom) {
-    if (c.scope !== 'Sentence') continue;
-    const taken = claimedNames.has(c.name) && c.name !== c.column;
-    if (taken) nameClashes.set(c.name, c.column);
-    const name = taken ? c.column : c.name;
-    sentenceFieldName.set(c.column, name);
-    claimedNames.add(name);
+    const wanted = c.name;
+    c.name = freeName(claimed[c.scope], wanted, c.column);
+    if (c.name !== wanted) nameClashes.push({ column: c.column, wanted, name: c.name });
+    claimed[c.scope].add(c.name);
   }
 
   const documents = [];
   let synthesizedBodies = 0;
+  // The words whose value in a Morpheme column does not divide as they do, by
+  // column.
+  const undivided = new Map();
+  // Examples naming media that is not their document's.
+  let unkeptMedia = 0;
   // Analyzed words with no text left to place them in.
   let unalignedWords = 0;
 
   for (const [key, rows] of groups) {
     // Position orders a text's lines when the dataset states it; file order
-    // otherwise (which is what a dataset without Position is asserting).
+    // otherwise (which is what a dataset without Position is asserting). It
+    // counts within a contribution, so where a document takes the lines of
+    // several, one contribution's lines all come before the next one's.
+    const textOf = (r) => cell(examples, r, 'contributionReference');
+    const textOrder = [...new Set(rows.map(textOf))];
+    const rank = new Map(textOrder.map((t, i) => [t, i]));
     const ordered = rows.every((r) => asInt(cell(examples, r, 'position')) !== null)
       ? [...rows].sort(
-          (a, b) => asInt(cell(examples, a, 'position')) - asInt(cell(examples, b, 'position')),
+          (a, b) =>
+            rank.get(textOf(a)) - rank.get(textOf(b)) ||
+            asInt(cell(examples, a, 'position')) - asInt(cell(examples, b, 'position')),
         )
       : rows;
 
-    const contribution = contributionById.get(key);
+    // The key is a contribution's id only when the texts are the dataset's own.
+    const contributionId = o.groupBy === BY_CONTRIBUTION ? key : null;
+    const contribution = contributionById.get(contributionId);
     const docWarnings = [];
     const texts = [];
     const parsed = [];
 
     for (const row of ordered) {
-      const analyzed = list(examples, row, 'analyzedWord').filter((w) => w !== '');
+      const { analyzed, beside } = wordsOf(row);
       const primary = cell(examples, row, 'primaryText');
       // No primary text: synthesize one from the analyzed words. The original
       // spacing and punctuation are not recoverable, so say so.
@@ -712,7 +833,14 @@ export function buildCldfDocuments(dataset, options = {}) {
         (t, forms) => alignSurfaces(t, 0, t.length, forms)?.spans ?? null,
       );
       texts.push(spelled.text);
-      parsed.push({ row, analyzed, text: spelled.text, surfaceList, placeBy: spelled.forms });
+      parsed.push({
+        row,
+        analyzed,
+        beside,
+        text: spelled.text,
+        surfaceList,
+        placeBy: spelled.forms,
+      });
     }
     if (!parsed.length) continue;
 
@@ -725,7 +853,7 @@ export function buildCldfDocuments(dataset, options = {}) {
     const words = [];
     let offset = 0;
 
-    parsed.forEach(({ row, analyzed, text, surfaceList, placeBy }, si) => {
+    parsed.forEach(({ row, analyzed, beside, text, surfaceList, placeBy }, si) => {
       const beginU16 = offset;
       // The sentence layer partitions the text, so each sentence absorbs its
       // trailing newline and the last one runs to the end of the body.
@@ -742,15 +870,17 @@ export function buildCldfDocuments(dataset, options = {}) {
       for (const alt of alternativesFor.get(cell(examples, row, 'id')) || []) {
         const value = cell(examples, alt, 'translatedText');
         if (!value || !o.translationField) continue;
-        fields[translationFieldFor(cell(examples, alt, 'metaLanguageReference'))] = value;
+        const name = translationFieldFor(cell(examples, alt, 'metaLanguageReference'));
+        fields[name] ??= value;
+        if (fields[name] !== value) unkeptTranslations += 1;
       }
       const comment = cell(examples, row, 'comment');
       if (comment && o.commentField) fields[o.commentField] = comment;
       for (const c of custom) {
         if (c.scope !== 'Sentence') continue;
-        const v = (row[c.column] ?? '').trim();
+        const v = columnCell(examples, row, c.column).trim();
         if (!v) continue;
-        fields[sentenceFieldName.get(c.column) ?? c.name] = v;
+        fields[c.name] = v;
       }
       sentences.push({
         begin: toCp(beginU16),
@@ -758,7 +888,9 @@ export function buildCldfDocuments(dataset, options = {}) {
         fields,
       });
 
-      const glosses = list(examples, row, 'gloss');
+      const glosses = beside(list(examples, row, 'gloss'), {
+        pieces: o.glossScope === 'Morpheme',
+      });
       const exact = surfaceList
         ? alignSurfaces(body, beginU16, beginU16 + text.length, placeBy)
         : null;
@@ -774,7 +906,10 @@ export function buildCldfDocuments(dataset, options = {}) {
       // 240-word line split its tags 240 times.
       const wordColumns = custom
         .filter((c) => c.scope !== 'Sentence')
-        .map((c) => [c, perWordValues(examples, row, c.column)]);
+        .map((c) => [
+          c,
+          beside(columnList(examples, row, c.column), { pieces: c.scope === 'Morpheme' }),
+        ]);
 
       analyzed.forEach((word, wi) => {
         const span = spans[wi];
@@ -787,13 +922,14 @@ export function buildCldfDocuments(dataset, options = {}) {
           DEFAULT_IGNORED_TOKENS,
         );
         const pieces = skipped ? [] : splitAnalyzed(word);
-        // Our own export writes a morpheme gloss as it is, joints and all, so
-        // a word of one morpheme whose gloss holds a "-" ("fall-down") takes
-        // the whole gloss on that morpheme. Another dataset's is split.
-        const glossPieces =
-          ownExamples && pieces.length === 1 && hasValue(glosses[wi] ?? '')
-            ? [{ form: String(glosses[wi]), before: null }]
-            : splitAnalyzed(glosses[wi] ?? '');
+        // Our own export writes a morpheme's value as it is, joints and all,
+        // so a word of one morpheme whose gloss holds a "-" ("fall-down")
+        // takes the whole gloss on that morpheme. Another dataset's is split.
+        const piecesOf = (value) =>
+          ownExamples && pieces.length === 1
+            ? [{ form: value, before: null }]
+            : splitAnalyzed(value);
+        const glossPieces = piecesOf(glosses[wi] ?? '');
         const aligned =
           o.glossScope === 'Morpheme' && !skipped && glossPieces.length === pieces.length;
         const wordFields = {};
@@ -802,7 +938,13 @@ export function buildCldfDocuments(dataset, options = {}) {
         for (const [c, values] of wordColumns) {
           const value = values[wi] ?? '';
           if (c.scope === 'Word' && value) wordFields[c.name] = value;
-          if (c.scope === 'Morpheme') morphemeLists.set(c.name, splitAnalyzed(value));
+          if (c.scope === 'Morpheme' && value && !skipped) {
+            // Values that do not come to one per morpheme have no morphemes to
+            // go on: placed by position, some would be on the wrong one.
+            const each = piecesOf(value);
+            if (each.length === pieces.length) morphemeLists.set(c.name, each);
+            else undivided.set(c.column, (undivided.get(c.column) ?? 0) + 1);
+          }
           if (c.scope === 'Orthography' && value) {
             wordFields[orthographyKey(c.name)] = value;
           }
@@ -871,14 +1013,20 @@ export function buildCldfDocuments(dataset, options = {}) {
       });
     });
 
-    const media = resolveMedia(
-      dataset,
+    // The text's recording is the one its contribution names, else the one all
+    // its lines name.
+    const lineMedia = mediaRowOf(
       mediaIndex,
-      o.groupBy === PER_EXAMPLE
-        ? { mediaId: cell(examples, ordered[0], 'mediaReference') }
-        : { contributionId: key },
-      docWarnings,
+      (o.groupBy === PER_EXAMPLE
+        ? mediaIdsOf(examples, ordered[0])
+        : sharedMedia(examples, ordered)) ?? [],
     );
+    const mediaRow = mediaIndex.byContribution.get(contributionId) ?? lineMedia;
+    unkeptMedia += ordered.filter((r) => {
+      const own = mediaRowOf(mediaIndex, mediaIdsOf(examples, r));
+      return own && own !== mediaRow;
+    }).length;
+    const media = resolveMedia(dataset, mediaIndex, mediaRow, docWarnings);
     // Composed as the server stores it with these tokens on it: a line read
     // decomposed keeps only the character a word edge falls inside so.
     const composed = composeOnEdges(
@@ -886,14 +1034,20 @@ export function buildCldfDocuments(dataset, options = {}) {
       [...sentences, ...words].flatMap((t) => [t.begin, t.end]),
     );
     const moved = (t) => ({ ...t, begin: composed.at(t.begin), end: composed.at(t.end) });
+    // A ContributionTable names the text; a grouping column's value is the
+    // next best name, since it is what the dataset itself calls the text.
+    const name = contribution?.name || (o.groupBy && key) || dataset.title || 'Imported text'; // i18n-ignore: a document name, stored
     documents.push({
       id: key || 'cldf',
-      // A ContributionTable names the text; a grouping column's value is the
-      // next best name, since it is what the dataset itself calls the text.
-      name: contribution?.name || (o.groupBy && key) || dataset.title || 'Imported text', // i18n-ignore: a document name, stored
+      name,
       // Only meaningful in PER_EXAMPLE mode, where a document IS one example.
       exampleId: o.groupBy === PER_EXAMPLE ? key : null,
-      metadata: contribution?.metadata || {},
+      metadata: storable(contribution?.metadata || {}, (field) =>
+        message(
+          '"{field}" of the text "{name}" is longer than {max, number} characters and is not imported.',
+          { field, name, max },
+        ),
+      ),
       body: composed.body,
       tokenEdges: composed.tokenEdges,
       sentences: sentences.map(moved),
@@ -920,16 +1074,63 @@ export function buildCldfDocuments(dataset, options = {}) {
   // Per-example media (APiCS gives most of its examples an .mp3) has no home:
   // Plaid attaches ONE media file per document, with timing inside it handled
   // by the alignment layer, so a file per sentence cannot be represented.
-  const perExampleMedia = (examples?.rows || []).filter(
-    (r) => cell(examples, r, 'mediaReference') !== '',
-  ).length;
-  if (perExampleMedia && o.groupBy !== PER_EXAMPLE) {
+  const naming = (examples?.rows || [])
+    .map((r) => mediaIdsOf(examples, r))
+    .filter((ids) => ids.length);
+  const unlisted = naming.filter((ids) => ids.some((id) => !mediaIndex.byId.has(id))).length;
+  if (unlisted) {
+    warnings.push(
+      message(
+        '{n, plural, one {# example names} other {# examples name}} media the dataset does not list.',
+        { n: unlisted },
+      ),
+    );
+  }
+  if (unkeptMedia && o.groupBy !== PER_EXAMPLE) {
     warnings.push(
       message(
         '{n, plural, one {# example has} other {# examples have}} their own media file, which only "one document per example" can keep: a Plaid document holds one media file for the whole text.',
-        { n: perExampleMedia },
+        { n: unkeptMedia },
       ),
     );
+  }
+
+  for (const [column, n] of undivided) {
+    warnings.push(
+      message(
+        'Values in "{column}" that do not come to one per morpheme are not imported ({n, plural, one {# word} other {# words}}).',
+        { column, n },
+      ),
+    );
+  }
+
+  if (unkeptTranslations) {
+    warnings.push(
+      message(
+        '{n, plural, one {# alternative translation is} other {# alternative translations are}} not imported: the line already has a translation in the same field.',
+        { n: unkeptTranslations },
+      ),
+    );
+  }
+
+  // A text's recording goes with the text, so another grouping leaves it out,
+  // except where a line names it (counted above).
+  if (o.groupBy !== BY_CONTRIBUTION) {
+    const texts = new Set(
+      (examples?.rows || []).map((r) => cell(examples, r, 'contributionReference')),
+    );
+    const named = new Set(naming.map((ids) => mediaRowOf(mediaIndex, ids)));
+    const lost = [...mediaIndex.byContribution].filter(
+      ([id, row]) => texts.has(id) && !named.has(row),
+    ).length;
+    if (lost) {
+      warnings.push(
+        message(
+          '{n, plural, one {The media file of # text is} other {The media files of # texts are}} not imported. Only the grouping “By the dataset’s own text ids” keeps a text’s media file.',
+          { n: lost },
+        ),
+      );
+    }
   }
 
   if (synthesizedBodies) {
@@ -953,9 +1154,36 @@ export function buildCldfDocuments(dataset, options = {}) {
   // Part_Of_Speech fill gloss, definition and pos.
   const ownSenses = ownLexicon && isOwnExport(senses);
   const sensesByEntry = new Map();
+  // The field a column of the EntryTable fills.
+  const entryField = (name) =>
+    decodeColumnName(name.startsWith('Entry_') ? name.slice('Entry_'.length) : name, ownLexicon);
   // A sense row carries what the entry row cannot: its own part of speech,
-  // its longer definition, and one `Sense_<field>` column per lexicon field.
-  const senseCustom = (senses ? customColumnsOf(senses) : []).filter((n) => n.startsWith('Sense_'));
+  // its longer definition, and its columns CLDF has no place for, each a
+  // field. A Sense_ prefix, as our own export writes, says the field is the
+  // entry's one of that name. Any other column whose name an entry's column or
+  // the sense's gloss, definition or part of speech has is a field of its own,
+  // since an entry of one sense holds the values of both.
+  const senseColumns = senses ? customColumnsOf(senses) : [];
+  const senseFields = new Map();
+  if (!ownSenses) {
+    const taken = new Set(['gloss']);
+    if (senses?.byTerm.partOfSpeech) taken.add('pos');
+    if (senseColumns.includes('Definition')) taken.add('definition');
+    const entryFields = entries ? customColumnsOf(entries).map(entryField) : [];
+    for (const column of senseColumns) {
+      if (column === 'Definition' || column === 'Plaid_ID') continue;
+      const prefixed = column.startsWith('Sense_');
+      const wanted = prefixed ? column.slice('Sense_'.length) : column;
+      // A reserved name is structure, not a field. A column called
+      // Sense_parent would otherwise write a string into the key the sense
+      // tree is built from and make the item a child of nothing.
+      if (isReservedFieldName(wanted)) continue;
+      const name = freeName(new Set([...taken, ...(prefixed ? [] : entryFields)]), wanted, column);
+      if (name !== wanted) nameClashes.push({ column, wanted, name });
+      taken.add(name);
+      senseFields.set(column, name);
+    }
+  }
   // Our own export writes every field of an item in a column of its own, on
   // the item's own row, and CLDF's Description and Part_Of_Speech only repeat
   // the fields chosen for them, so its lexicon is read from those columns
@@ -970,8 +1198,8 @@ export function buildCldfDocuments(dataset, options = {}) {
       const plaidId = row.Plaid_ID ?? '';
       if (plaidId !== '' && plaidId === entryPlaidIds.get(key)) continue;
       const metadata = {};
-      for (const name of senseCustom) {
-        const v = row[name] ?? '';
+      for (const name of senseColumns.filter((n) => n.startsWith('Sense_'))) {
+        const v = columnCell(senses, row, name);
         const field = decodeColumnName(name.slice('Sense_'.length), true);
         if (v && !isReservedFieldName(field)) metadata[field] = v;
       }
@@ -984,17 +1212,13 @@ export function buildCldfDocuments(dataset, options = {}) {
     const metadata = {};
     const pos = cell(senses, row, 'partOfSpeech');
     if (pos) metadata.pos = pos;
-    const definition = row.Definition ?? '';
+    const definition = columnCell(senses, row, 'Definition');
     if (definition) metadata.definition = definition;
     // A description that is the definition again is a sense with no gloss.
     const gloss = definition && definition === description ? '' : description;
-    for (const name of senseCustom) {
-      const v = row[name] ?? '';
-      const key = name.slice('Sense_'.length);
-      // A reserved name is structure, not a field. A column called
-      // Sense_parent would otherwise write a string into the key the sense
-      // tree is built from and make the item a child of nothing.
-      if (v && !isReservedFieldName(key)) metadata[key] = v;
+    for (const [column, name] of senseFields) {
+      const v = columnCell(senses, row, column);
+      if (v) metadata[name] = v;
     }
     if (!sensesByEntry.has(key)) sensesByEntry.set(key, []);
     sensesByEntry.get(key).push({ id: cell(senses, row, 'id'), description: gloss, metadata });
@@ -1025,12 +1249,9 @@ export function buildCldfDocuments(dataset, options = {}) {
     for (const name of customColumnsOf(entries)) {
       if (name === 'Plaid_ID' || name === 'Vocabulary') continue;
       if (name === 'Homograph' && ordinal) continue;
-      const v = row[name] ?? '';
+      const v = columnCell(entries, row, name);
       if (!v) continue;
-      const key = decodeColumnName(
-        name.startsWith('Entry_') ? name.slice('Entry_'.length) : name,
-        ownLexicon,
-      );
+      const key = entryField(name);
       // As above: a reserved name never becomes a field, so it never reaches
       // an item's metadata from a data column either. That drops a foreign
       // Homograph column whose value is not an ordinal, which has nowhere to
@@ -1046,11 +1267,18 @@ export function buildCldfDocuments(dataset, options = {}) {
     // that name a type set it: a headword "-s" is the suffix "s".
     const read = entryForm(metadata.morphType ?? null, form);
     if (read.morphType) metadata.morphType = read.morphType;
+    const kept = (values) =>
+      storable(values, (field) =>
+        message(
+          '"{field}" of the entry "{name}" is longer than {max, number} characters and is not imported.',
+          { field, name: read.form, max },
+        ),
+      );
     lexicon.push({
       id,
       form: read.form,
-      metadata,
-      senses: entrySenses,
+      metadata: kept(metadata),
+      senses: entrySenses.map((sense) => ({ ...sense, metadata: kept(sense.metadata) })),
       vocabulary,
       // Each of its senses is a sense item under it, and it keeps its own
       // values (see planLexiconItems, cldf/plan.js).
@@ -1089,11 +1317,11 @@ export function buildCldfDocuments(dataset, options = {}) {
         for (const name of Object.keys(m.fields)) addField(name, 'Morpheme');
     }
   }
-  for (const [wanted, kept] of nameClashes) {
+  for (const clash of nameClashes) {
     warnings.push(
       message(
-        'Two fields both arrive as "{wanted}": one bound to a CLDF term and one carried as "{kept}". The second keeps the column\'s own name so no values are overwritten.',
-        { wanted, kept },
+        'Two fields both arrive as "{wanted}". The one in the column "{column}" is imported as "{name}".',
+        clash,
       ),
     );
   }
