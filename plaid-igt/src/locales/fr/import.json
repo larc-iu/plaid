@@ -254,6 +254,7 @@
   "Variants and complex forms ({n, plural, one {# entry} other {# entries}})": "Variantes et formes complexes ({n, plural, one {# entrée} other {# entrées}})",
   "Gloss scope": "Portée des gloses",
   "Grouping of examples into texts": "Répartition des exemples en textes",
+  "Values in \"{column}\" that do not come to one per morpheme are not imported ({n, plural, one {# word} other {# words}}).": "Les valeurs de « {column} » qui n’en donnent pas une par morphème ne sont pas importées ({n, plural, one {# mot} other {# mots}}).",
   "Other columns: place for each": "Autres colonnes : place de chacune",
   "Other columns: the field each becomes": "Autres colonnes : le champ que devient chacune",
   "Record each recording’s file name in its document": "Noter le nom de fichier de chaque enregistrement dans son document",

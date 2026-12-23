@@ -694,6 +694,9 @@ export function buildCldfDocuments(dataset, options = {}) {
 
   const documents = [];
   let synthesizedBodies = 0;
+  // The words whose value in a Morpheme column does not divide as they do, by
+  // column.
+  const undivided = new Map();
   // Analyzed words with no text left to place them in.
   let unalignedWords = 0;
 
@@ -828,13 +831,14 @@ export function buildCldfDocuments(dataset, options = {}) {
           DEFAULT_IGNORED_TOKENS,
         );
         const pieces = skipped ? [] : splitAnalyzed(word);
-        // Our own export writes a morpheme gloss as it is, joints and all, so
-        // a word of one morpheme whose gloss holds a "-" ("fall-down") takes
-        // the whole gloss on that morpheme. Another dataset's is split.
-        const glossPieces =
-          ownExamples && pieces.length === 1 && hasValue(glosses[wi] ?? '')
-            ? [{ form: String(glosses[wi]), before: null }]
-            : splitAnalyzed(glosses[wi] ?? '');
+        // Our own export writes a morpheme's value as it is, joints and all,
+        // so a word of one morpheme whose gloss holds a "-" ("fall-down")
+        // takes the whole gloss on that morpheme. Another dataset's is split.
+        const piecesOf = (value) =>
+          ownExamples && pieces.length === 1
+            ? [{ form: value, before: null }]
+            : splitAnalyzed(value);
+        const glossPieces = piecesOf(glosses[wi] ?? '');
         const aligned =
           o.glossScope === 'Morpheme' && !skipped && glossPieces.length === pieces.length;
         const wordFields = {};
@@ -843,7 +847,13 @@ export function buildCldfDocuments(dataset, options = {}) {
         for (const [c, values] of wordColumns) {
           const value = values[wi] ?? '';
           if (c.scope === 'Word' && value) wordFields[c.name] = value;
-          if (c.scope === 'Morpheme') morphemeLists.set(c.name, splitAnalyzed(value));
+          if (c.scope === 'Morpheme' && value && !skipped) {
+            // Values that do not come to one per morpheme have no morphemes to
+            // go on: placed by position, some would be on the wrong one.
+            const each = piecesOf(value);
+            if (each.length === pieces.length) morphemeLists.set(c.name, each);
+            else undivided.set(c.column, (undivided.get(c.column) ?? 0) + 1);
+          }
           if (c.scope === 'Orthography' && value) {
             wordFields[orthographyKey(c.name)] = value;
           }
@@ -969,6 +979,15 @@ export function buildCldfDocuments(dataset, options = {}) {
       message(
         '{n, plural, one {# example has} other {# examples have}} their own media file, which only "one document per example" can keep: a Plaid document holds one media file for the whole text.',
         { n: perExampleMedia },
+      ),
+    );
+  }
+
+  for (const [column, n] of undivided) {
+    warnings.push(
+      message(
+        'Values in "{column}" that do not come to one per morpheme are not imported ({n, plural, one {# word} other {# words}}).',
+        { column, n },
       ),
     );
   }

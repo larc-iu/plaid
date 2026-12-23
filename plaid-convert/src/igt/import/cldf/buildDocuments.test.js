@@ -200,6 +200,34 @@ describe('buildCldfDocuments', () => {
     expect(even.words.map((w) => even.body.slice(w.begin, w.end))).toEqual(['baby', '-s', 'cry']);
   });
 
+  it('puts the values of a Morpheme column on the morphemes only when there is one for each', () => {
+    const build = (plaidId) => {
+      const own = plaidId ? [col('Plaid_ID', null)] : [];
+      return buildCldfDocuments(
+        dataset(
+          `ID,Primary_Text,Analyzed_Word,Gloss,Morpheme_POS${plaidId ? ',Plaid_ID' : ''}\r\n` +
+            `1,fall dogs cats,fall\tdog-s\tcat-s,fall-down\tdog-PL\tcat-PL,v-intr\tn-count-sfx\tn-sfx${plaidId ? ',p1' : ''}\r\n`,
+          [...BASIC_COLUMNS, col('Morpheme_POS', null, { separator: '\t', null: [] }), ...own],
+        ),
+        {
+          glossScope: 'Morpheme',
+          customColumns: { Morpheme_POS: { scope: 'Morpheme', name: 'POS' } },
+        },
+      );
+    };
+    const pos = (b) => b.documents[0].words.map((w) => w.morphemes.map((m) => m.fields.POS));
+    const ours = build(true);
+    expect(pos(ours)).toEqual([['v-intr'], [undefined, undefined], ['n', 'sfx']]);
+    expect(ours.warnings).toEqual([
+      'Values in "Morpheme_POS" that do not come to one per morpheme are not imported (1 word).',
+    ]);
+    const foreign = build(false);
+    expect(pos(foreign)).toEqual([[], [undefined, undefined], ['n', 'sfx']]);
+    expect(foreign.warnings).toEqual([
+      'Values in "Morpheme_POS" that do not come to one per morpheme are not imported (2 words).',
+    ]);
+  });
+
   it("reads a column's declared null as no value, with a CLDF term or without", () => {
     const na = { null: ['NA', ''] };
     const table = (url, component, columns) => ({
