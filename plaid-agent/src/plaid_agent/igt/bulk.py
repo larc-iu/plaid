@@ -23,7 +23,7 @@ from .plan import KIND, REFS_READ, REPAIR_OF, SENSES_READ, SCOPES, analysed_morp
 from .project import join_morphemes, word_ref
 from ..core.tools import ADVICE, ToolError, next_step
 from .lexicon import _meta_patch, _refuse_doomed_entry, _refuse_removing_survivor
-from .tools import (parse_analysis, analysis_op, ANALYSIS_OF, confirm_hint, entries_note, take_back, holds_nothing, in_place, in_place_back, in_place_form, plan_retypes, value_op, surface_misfit, stage_equals, no_scope_reaches, refuse_shape_and_analysis,
+from .tools import (back_to_stored, planned_instead, parse_analysis, analysis_op, ANALYSIS_OF, confirm_hint, entries_note, take_back, holds_nothing, in_place, in_place_back, in_place_form, plan_retypes, value_op, surface_misfit, stage_equals, no_scope_reaches, refuse_shape_and_analysis,
                     edit_planned_morpheme, left_for_analysis, _planned_place)
 from .lexview import entry_line
 from .workspace import Workspace, _matcher, op_target
@@ -1909,10 +1909,11 @@ def t_rename_entry(ws: Workspace, new_form: str, entry_form: Optional[str] = Non
     it = _existing(ws, entry_form, lexicon, entry_id, entry_gloss, 'be renamed')
     view = ws.view_of_item(it['id'])
     new_form, typed = _renamed_form(new_form, morph_type_of(view.tree, it['id']))
+    op = {'kind': 'rename_entry', 'item_id': it['id'], 'form': new_form, **typed,
+          'label': f'Rename entry {_name(view, it)} → {qv(new_form)}{_typed_label(typed)}'}
     if it.get('form') == new_form and not typed:
-        return ws.planned_note(0)
-    ws.add_op({'kind': 'rename_entry', 'item_id': it['id'], 'form': new_form, **typed,
-               'label': f'Rename entry {_name(view, it)} → {qv(new_form)}{_typed_label(typed)}'})
+        return back_to_stored(ws, planned_instead(ws, op))
+    ws.add_op(op)
     return ws.planned_note(1)
 
 
@@ -1923,7 +1924,7 @@ def t_rename_document(ws: Workspace, document: str, new_name: str) -> str:
         raise ToolError('new_name must not be empty', kind='invalid-argument')
     doc = ws.doc(document)
     if doc.name == new_name:
-        return ws.planned_note(0)
+        return back_to_stored(ws, planned_instead(ws, {'kind': 'rename_document', 'document_id': doc.id}))
     # Core keeps names apart ignoring case (ruling 5): refused here first,
     # naming the name as the other document spells it.
     clash = [d for d in ws.documents() if d['id'] != doc.id and name_fold(d.get('name') or '') == name_fold(new_name)]
