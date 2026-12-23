@@ -299,11 +299,13 @@ class Confirmed:
             else:
                 del self.links[entry]
 
-    def link_for(self, entry) -> Optional[str]:
-        """The one item people linked this entry to, or None when they never
-        linked it or linked it to different items."""
-        c = self.links.get(entry)
-        return next(iter(c)) if c and len(c) == 1 else None
+    def link_for(self, *entries) -> Optional[str]:
+        """The one item people linked a morpheme to, or None when they never
+        linked it or linked it to different items. ``entries`` is its one
+        entry, or one for each piece of it: the piece ge of ge_en is also one
+        of ge_t, so the item is one they linked every piece to."""
+        items = set.intersection(*(set(self.links.get(e) or ()) for e in entries))
+        return items.pop() if len(items) == 1 else None
 
 
 def sentence_record(s, gloss_layer_id, entry_types=None) -> Optional[dict]:
@@ -684,8 +686,9 @@ class CwompModel:
 def analysis_of(picked: List[dict], confirmed: 'Confirmed', link_for) -> dict:
     """The analysis to write for one word's picks (``analyze_full``), as
     ``write_analyses`` takes it. Pieces of one morpheme are one morpheme with
-    its first piece's gloss, link and alternatives, and it is as probable as
-    its least probable piece."""
+    its first piece's gloss and alternatives, and it is as probable as its
+    least probable piece. ``link_for(entries, prob)`` is the item for the
+    entries of one morpheme, or None."""
     a = decode_pieces([(d['form'], d['gloss']) for d in picked])
     if a is None:
         forms, sides = zip(*(decode_form(d['form']) for d in picked))
@@ -696,27 +699,27 @@ def analysis_of(picked: List[dict], confirmed: 'Confirmed', link_for) -> dict:
         probs = [[picked[i][key] for i in at] for at in a['at']]
         return [None if None in ps else min(ps) for ps in probs]
     probs, form_probs = least('prob'), least('form_prob')
-    first = [picked[at[0]] for at in a.pop('at')]
+    said = [[picked[i] for i in at] for at in a.pop('at')]
     return {**a, 'types': clitic_types(a['joiners'], a['segments'], a['gaps']), 'types_from_equals': True,
             'probs': probs, 'form_probs': form_probs,
-            'links': [link_for(d) for d in first],
-            'gloss_details': [alternatives_detail(d, confirmed) for d in first],
+            'links': [link_for([(d['form'], d['gloss']) for d in ds], prob) for ds, prob in zip(said, probs)],
+            'gloss_details': [alternatives_detail(ds[0], confirmed, [d['form'] for d in ds]) for ds in said],
             'surface_mismatch': False, 'degraded': False}
 
 
-def alternatives_detail(picked: dict, confirmed: 'Confirmed') -> Optional[dict]:
+def alternatives_detail(picked: dict, confirmed: 'Confirmed', forms: List[str]) -> Optional[dict]:
     """What a gloss span records of the alternatives the model weighed: the
     convention's `valueProbs` (shown in igt's Alt+Down list), and
     `valueLinks`, one {value, item, prob} per alternative a person linked
     to an item, so that picking one moves the morpheme's link along with
-    it."""
+    it. ``forms`` are the forms of the morpheme's entries, one for each piece."""
     # An alternative under 1% is noise in a list a person reads ("model 0%").
     alts = {g: p for g, p in picked['alternatives'].items()
             if p >= MIN_ALTERNATIVE_PROB or g == picked['gloss']}
     if len(alts) < 2:
         return None
     detail = {'valueProbs': {decode_piece(g): round(p, 4) for g, p in alts.items()}}
-    links = [{'value': decode_piece(g), 'item': confirmed.link_for((picked['form'], g)), 'prob': round(p, 4)}
+    links = [{'value': decode_piece(g), 'item': confirmed.link_for(*((f, g) for f in forms)), 'prob': round(p, 4)}
              for g, p in alts.items()]
     links = [x for x in links if x['item']]
     if links:
@@ -1210,10 +1213,10 @@ class CwompAnalyzer:
             # A link the model doubts is one more thing to undo: propose none.
             threshold = read_confidence_threshold(project.get('config'))
 
-            def link_for(d):
-                if d['prob'] is not None and d['prob'] < threshold:
+            def link_for(entries, prob):
+                if prob is not None and prob < threshold:
                     return None
-                return confirmed.link_for((d['form'], d['gloss']))
+                return confirmed.link_for(*entries)
 
             if not run.choose_targets():
                 return

@@ -921,7 +921,8 @@ def test_a_morpheme_in_pieces_is_learned_piece_by_piece_and_reads_back_whole():
 def test_a_circumfix_is_written_as_one_morpheme_with_one_gloss_one_link_and_its_least_probability():
     O = cwomp.OPEN
     service, _ = _service([(f'ge{O}', 'PTCP', 0.9), ('gel', 'come', 0.8), (f'{O}iyor', 'PTCP', 0.7)])
-    service.confirmed_for('p', 'Gloss', None, print).links[(f'ge{O}', 'PTCP')] = cwomp.Counter({'item-gel': 2})
+    links = service.confirmed_for('p', 'Gloss', None, print).links
+    links[(f'ge{O}', 'PTCP')] = links[(f'{O}iyor', 'PTCP')] = cwomp.Counter({'item-gel': 2})
     servicetest.run(service, REQUEST)
     ge, gel = _written_chains(service)[0]
     assert (ge['form'], ge['pieceGaps'], ge['provProb'], ge['provDetail']['form']) == ('ge_iyor', [1], 0.7, 'ge_iyor')
@@ -929,3 +930,22 @@ def test_a_circumfix_is_written_as_one_morpheme_with_one_gloss_one_link_and_its_
     glosses = [(c['args'][2], c['args'][3]['provProb']) for kind, c in service.client.calls if kind == 'spans.create']
     assert glosses == [('PTCP', 0.7), ('come', 0.8)] * 2
     assert len([c for kind, c in service.client.calls if kind == 'vocab_links.create']) == 4
+
+
+def test_a_circumfix_is_linked_to_the_entry_people_linked_all_its_pieces_to():
+    """German ge_t and ge_en share the piece ge."""
+    O = cwomp.OPEN
+    ge, t, en, st = (f'ge{O}', 'PTCP'), (f'{O}t', 'PTCP'), (f'{O}en', 'PTCP'), (f'{O}st', 'PTCP')
+    c = cwomp.Confirmed()
+    c.links = {ge: cwomp.Counter({'ge_t': 2}), t: cwomp.Counter({'ge_t': 2})}
+
+    def linked(*entries):
+        a = cwomp.analysis_of([{'form': f, 'gloss': g, 'prob': 1.0, 'form_prob': 1.0, 'alternatives': {}}
+                               for f, g in entries], c, lambda es, prob: c.link_for(*es))
+        return a['links']
+    assert linked(ge, ('sag', 'say'), t) == ['ge_t', None]
+    assert linked(ge, ('sag', 'say'), en) == [None, None]
+    c.links.update({ge: cwomp.Counter({'ge_t': 2, 'ge_en': 1}), en: cwomp.Counter({'ge_en': 1})})
+    assert linked(ge, ('sag', 'say'), t) == ['ge_t', None]
+    assert linked(ge, ('sag', 'say'), en) == ['ge_en', None]
+    assert linked(ge, ('sag', 'say'), st) == [None, None]
