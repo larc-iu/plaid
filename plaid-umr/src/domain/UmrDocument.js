@@ -1507,6 +1507,20 @@ export class UmrDocument extends DocumentModel {
     return !!source?.out.some((e) => settledId(e.target) === target && e.role === role);
   }
 
+  // Refuse an edge or a triple that is there already: the file would write it
+  // twice. Either end is a node id or a constant's name. Always false.
+  _refuseTwin({ source, rel, target }) {
+    const name = (x) => this.node(x)?.var || x;
+    this.refuse(
+      t('{source} {rel} {target} is already there.', {
+        source: name(source),
+        rel,
+        target: name(target),
+      }),
+    );
+    return false;
+  }
+
   // `onRefused` is called when the server refused it after it was shown.
   async createEdge(sourceId, targetId, role, { onRefused = null } = {}) {
     role = nfc(role);
@@ -1525,14 +1539,7 @@ export class UmrDocument extends DocumentModel {
     // The same edge twice, as createTriple refuses it: the file would write
     // the relation twice.
     if (this.hasEdge(source.id, target.id, role)) {
-      this.refuse(
-        t('{source} {rel} {target} is already there.', {
-          source: source.var,
-          rel: role,
-          target: target.var,
-        }),
-      );
-      return false;
+      return this._refuseTwin({ source: source.id, rel: role, target: target.id });
     }
     if (this.wouldCycle(source.id, target.id, role)) {
       this.refuse(
@@ -1608,6 +1615,9 @@ export class UmrDocument extends DocumentModel {
       )
     ) {
       return false;
+    }
+    if (this.hasEdge(edge.source, edge.target, role)) {
+      return this._refuseTwin({ source: edge.source, rel: role, target: edge.target });
     }
     // Out of a cycle role (CYCLE_ROLES) the edge may close the cycle that
     // role was allowed to, which is refused as adding it would be.
@@ -1747,6 +1757,9 @@ export class UmrDocument extends DocumentModel {
       this.refuse(t('An edge joins two nodes of one sentence.'));
       return false;
     }
+    if (this.hasEdge(source.id, edge.target, edge.role)) {
+      return this._refuseTwin({ source: source.id, rel: edge.role, target: edge.target });
+    }
     if (this.wouldCycle(source.id, edge.target, edge.role)) {
       this.refuse(
         t('Moving {rel} under {source} would close a cycle.', {
@@ -1798,8 +1811,9 @@ export class UmrDocument extends DocumentModel {
       },
       `Move ${edge.role} ${target.var} under ${source.var}`,
       {
-        // The edge still hangs where it was, and under the new source it
-        // closes no cycle through what others added meanwhile.
+        // The edge still hangs where it was, and under the new source it is
+        // not there twice and closes no cycle through what others added
+        // meanwhile.
         recheck: (fresh) => {
           const now = fresh.edge(edge.id);
           const from = fresh.node(source.id);
@@ -1808,6 +1822,7 @@ export class UmrDocument extends DocumentModel {
             !!from &&
             !!to &&
             settledId(now.source) === settledId(edge.source) &&
+            !fresh.hasEdge(from.id, to.id, edge.role) &&
             !fresh.wouldCycle(from.id, to.id, edge.role)
           );
         },
@@ -2181,16 +2196,7 @@ export class UmrDocument extends DocumentModel {
     const there =
       (s && tri && s.docOut.some((x) => same(x, s.id, tri.id))) ||
       (g === 'coref' && s && tri && tri.docOut.some((x) => same(x, tri.id, s.id)));
-    if (there) {
-      this.refuse(
-        t('{source} {rel} {target} is already there.', {
-          source: s?.var || source,
-          rel,
-          target: tri?.var || target,
-        }),
-      );
-      return false;
-    }
+    if (there) return this._refuseTwin({ source, rel, target });
     const failed = msg('Failed to add the document-level relation');
     if (!this._canWrite(failed)) return false;
     const meta = { group: g };
@@ -2345,23 +2351,21 @@ export class UmrDocument extends DocumentModel {
     const tri = this.triple(id);
     if (!tri || !rel || tri.rel === rel) return false;
     if (this._refused(this.relationProblem(rel, { tripleId: id }))) return false;
-    // The same pair under the same relation, as createTriple refuses it: the
-    // node wore the tag twice and the file wrote the triple twice.
-    const source = this.node(tri.source) || this.constantNode(tri.source);
-    const twin = (source?.docOut || []).find(
-      (x) => x.id !== tri.id && x.rel === rel && x.target === tri.target,
+    // The same pair under the same relation, as createTriple refuses it, in
+    // either direction for a coreference: the node wore the tag twice and the
+    // file wrote the triple twice.
+    const coref = (tri.group || groupOf(rel)) === 'coref';
+    const twin = [
+      ...(this.node(tri.source)?.docOut || []),
+      ...(coref ? this.node(tri.target)?.docOut || [] : []),
+    ].some(
+      (x) =>
+        x.id !== tri.id &&
+        x.rel === rel &&
+        ((x.source === tri.source && x.target === tri.target) ||
+          (coref && x.source === tri.target && x.target === tri.source)),
     );
-    if (twin) {
-      const name = (x) => this.node(x)?.var || x;
-      this.refuse(
-        t('{source} {rel} {target} is already there.', {
-          source: name(tri.source),
-          rel,
-          target: name(tri.target),
-        }),
-      );
-      return false;
-    }
+    if (twin) return this._refuseTwin({ source: tri.source, rel, target: tri.target });
     const label = msg('Failed to change the document-level relation');
     if (!this._canWrite(label)) return false;
     const raw = this._layers(this.layerInfo).triples.find((x) => x.id === tri.id);

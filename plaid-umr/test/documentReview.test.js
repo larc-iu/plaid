@@ -184,3 +184,38 @@ test('a marked root an earlier marked root reaches is no root of its own', async
   assert.deepEqual(doc.leftOutOfExport, []);
   assert.match(doc.toUmr(), /:op2 \(s1d \/ dog\)/);
 });
+
+// umr-app-r2#3: relabelling or moving an edge stored a relation twice, which
+// adding the edge refuses.
+test('an edge relabelled or moved onto one already there is refused', async () => {
+  const { doc, errors, calls } = load(
+    block(
+      1,
+      '(s1a / bark-01 :ARG0 (s1d / dog :mod (s1x / big)) :ARG2 s1d :mod s1x)',
+      's1a: 1-1\ns1d: 2-2\ns1x: 3-3',
+    ),
+  );
+  const a = byVar(doc, 's1a');
+  const second = a.out.find((e) => e.role === ':ARG2');
+  assert.equal(await doc.setRole(second.id, ':ARG0'), false);
+  assert.equal(errors.pop(), 's1a :ARG0 s1d is already there.');
+  const mod = byVar(doc, 's1d').out[0];
+  assert.equal(await doc.moveEdge(mod.id, a.id), false);
+  assert.equal(errors.pop(), 's1a :mod s1x is already there.');
+  assert.equal(calls.filter((c) => c.name.startsWith('relations.')).length, 0);
+});
+
+test('a coreference relabelled onto one there the other way round is refused', async () => {
+  const { doc, errors } = load(
+    block(1, '(s1a / and :op1 (s1b / dog) :op2 (s1d / dog))', '') +
+      block(
+        2,
+        '(s2e / dog)',
+        '',
+        '(s2s0 / sentence :coref ((s2e :same-entity s1b) (s1b :subset-of s2e)))',
+      ),
+  );
+  const subset = doc.sentence(2).triples.find((x) => x.rel === ':subset-of');
+  assert.equal(await doc.setTripleRelation(subset.id, ':same-entity'), false);
+  assert.match(errors[0], /is already there/);
+});
