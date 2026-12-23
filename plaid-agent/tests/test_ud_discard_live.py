@@ -29,7 +29,7 @@ from plaid_client import testing as servicetest
 from plaid_client.provenance import is_machine
 from test_enhanced_mirror import _node
 from test_ud_tools import _parsed_raw
-from ud_fixtures import DEPREL, FORM, LEMMA, SENT_LAYER, WORD_LAYER, project_raw
+from ud_fixtures import FORM, LEMMA, SENT_LAYER, WORD_LAYER, project_raw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUNNER = os.path.join(HERE, 'ud_review_mirror.mjs')
@@ -38,18 +38,13 @@ LAYER_KEYS = {'text_layers': 'textLayers', 'token_layers': 'tokenLayers',
               'span_layers': 'spanLayers', 'relation_layers': 'relationLayers'}
 
 
-@pytest.fixture
-def parsed(live_client):
-    """The fixture project with sentence 1 of "Viaje" all the parser's, every
-    span and arc stamped machine, as a fresh Parse leaves it. "al" has no
-    form spans: the assistant has no column to discard them (REVIEW_FIELDS),
-    and human ones would make Parse refuse the sentence before any discard."""
+def seed_ud(live_client, documents, name):
+    """The fixture project in the core, holding ``documents`` (``{id: raw}``)
+    with their relations of both graphs."""
     praw = project_raw()
     words = praw['text_layers'][0]['token_layers'][2]
     words['config'] = {'plaid': {'role': 'morpheme'}}
-    doc = _parsed_raw()
-    next(sl for sl in doc['text_layers'][0]['token_layers'][2]['span_layers'] if sl['id'] == FORM)['spans'] = []
-    s = seed(live_client, praw, {'ud1': doc}, {}, name='ud-agent discard live test')
+    s = seed(live_client, praw, documents, {}, name=name)
     lemma = next(sl for sl in words['span_layers'] if sl['id'] == LEMMA)
     with live_client.batched() as b:
         b.token_layers.set_config(s.ids[WORD_LAYER], 'plaid', 'role', 'syntactic-word')
@@ -60,10 +55,23 @@ def parsed(live_client):
             for ns, cfg in (rl.get('config') or {}).items():
                 for k, v in cfg.items():
                     b.relation_layers.set_config(rid, ns, k, v)
-        rels = doc['text_layers'][0]['token_layers'][2]['span_layers'][1]['relation_layers'][0]['relations']
-        for r in rels:
-            b.relations.create(s.ids[DEPREL], s.ids[r['source']], s.ids[r['target']], r['value'],
-                               r['metadata'], id=s._mint(r['id']))
+        for doc in documents.values():
+            for rl in doc['text_layers'][0]['token_layers'][2]['span_layers'][1].get('relation_layers') or []:
+                for r in rl['relations']:
+                    b.relations.create(s.ids[rl['id']], s.ids[r['source']], s.ids[r['target']], r['value'],
+                                       r.get('metadata') or {}, id=s._mint(r['id']))
+    return s
+
+
+@pytest.fixture
+def parsed(live_client):
+    """The fixture project with sentence 1 of "Viaje" all the parser's, every
+    span and arc stamped machine, as a fresh Parse leaves it. "al" has no
+    form spans: human ones would make Parse refuse the sentence before any
+    discard."""
+    doc = _parsed_raw()
+    next(sl for sl in doc['text_layers'][0]['token_layers'][2]['span_layers'] if sl['id'] == FORM)['spans'] = []
+    s = seed_ud(live_client, {'ud1': doc}, 'ud-agent discard live test')
     yield s
     s.delete()
 

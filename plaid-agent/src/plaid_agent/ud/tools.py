@@ -912,6 +912,7 @@ def _scope_documents(ws: Workspace, documents, kind: str, fields: List[str]) -> 
     every document with something waiting when ``documents`` is "all"
     (core.scope.is_all)."""
     def waiting() -> List[str]:
+        from .corpus import ANY_VALUE
         c = ws.corpus
         stamps = [{'prov': 'inferred'}] + ([{'prov': 'contributed'}] if kind == 'confirm' else [])
         ids: List[str] = []
@@ -923,7 +924,7 @@ def _scope_documents(ws: Workspace, documents, kind: str, fields: List[str]) -> 
                 if f == 'deprel':
                     where = [c.dep('?s', metadata=stamp), c.unconfirmed_relation('?s')]
                 else:
-                    where = [c.field(f, '?s', metadata=stamp), c.unconfirmed('?s')]
+                    where = [c.field(f, '?s', metadata=stamp, value=ANY_VALUE), c.unconfirmed('?s')]
                 for did, _n in c.documents_with(where, '?s'):
                     if did not in ids:
                         ids.append(did)

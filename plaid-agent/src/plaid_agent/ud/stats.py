@@ -8,7 +8,7 @@ import re
 from collections import defaultdict
 from typing import Dict, List, Optional
 
-from .corpus import RENDER_DOC_BUDGET, Corpus, rx
+from .corpus import ANY_VALUE, RENDER_DOC_BUDGET, Corpus, rx
 from ..core.bidi import plain_quote
 from ..core.history import doc_label
 from .grew_syntax import grew_string
@@ -506,6 +506,15 @@ def _deprel_upos_pairs(c: Corpus) -> Dict[tuple, int]:
     return out
 
 
+def _summed(*reads: List[tuple]) -> List[tuple]:
+    """Counts by document added up, most first."""
+    counts: Dict[str, int] = {}
+    for docs in reads:
+        for did, n in docs:
+            counts[did] = counts.get(did, 0) + int(n or 0)
+    return sorted(counts.items(), key=lambda d: -d[1])
+
+
 WORKLIST_KINDS = ('unverified', 'contributed', 'missing')
 
 
@@ -560,6 +569,7 @@ def _worklist(ws: Workspace, kind: str, field: Optional[str], document: Optional
                     out.append(f'  … and {len(hits) - limit} more (raise limit)')
             return truncate('\n'.join(out))
 
+        bare = c.bare_tokens()
         for f in fields:
             if f == 'deprel':
                 # A word with no head: no relation lands on its lemma span (a
@@ -567,8 +577,8 @@ def _worklist(ws: Workspace, kind: str, field: Optional[str], document: Optional
                 where = [c.word('?t'), ['not', c.field('lemma', '?l'), c.on('?l'), c.dep('?r', target='?l')]]
             else:
                 where = [c.word('?t'),
-                         ['not', ['span', '?s', {'layer': c.p.layer(f)}], c.on('?s')]]
-            docs = c.documents_with(where, '?t')
+                         ['not', c.field(f, '?s', value=ANY_VALUE), c.on('?s')]]
+            docs = _summed(c.documents_with(where, '?t'), bare)
             total = sum(n for _, n in docs)
             out.append(f'{f}: {total} word(s) with none, in {len(docs)} document(s)')
             listed[0] += min(len(docs), limit)
@@ -613,7 +623,7 @@ def _worklist(ws: Workspace, kind: str, field: Optional[str], document: Optional
                      ['not', ['relation', '?r', {'metadata': {'provConfirmed': True}}]]]
             docs = c.documents_with(where, '?r')
         else:
-            where = [c.field(f, '?s', metadata=stamp), c.unconfirmed('?s')]
+            where = [c.field(f, '?s', metadata=stamp, value=ANY_VALUE), c.unconfirmed('?s')]
             docs = c.documents_with(where, '?s')
         total = sum(n for _, n in docs)
         if not total:
