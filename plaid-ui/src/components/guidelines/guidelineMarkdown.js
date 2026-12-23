@@ -83,6 +83,12 @@ const OWN = {
       return ctx?.parentType === 'table' ? markdown : plainLines(markdown);
     },
   },
+  heading: {
+    // Number signs that end a heading are dropped as its closing ones.
+    renderMarkdown(node, h) {
+      return this.parent(node, h).replace(/ (#+\s*)$/, ' \\$1');
+    },
+  },
   bulletList: {
     parseMarkdown(token, h) {
       return this.parent({ ...token, items: token.items?.map(itemWithBox) }, h);

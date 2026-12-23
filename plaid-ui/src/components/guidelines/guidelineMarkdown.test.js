@@ -202,6 +202,12 @@ describe('what is typed in the editor', () => {
   });
 });
 
+it('keeps the number sign a heading ends in', () => {
+  const markdown = written({ type: 'heading', attrs: { level: 2 }, content: [text('Sense #')] });
+  expect(markdownToSafeHtml(markdown)).toContain('>Sense #</h2>');
+  expect(roundTrip(markdown).trim()).toBe(markdown);
+});
+
 it('writes a pasted list counted in letters as a numbered list', () => {
   const item = (w) => ({ type: 'listItem', content: [paragraph(text(w))] });
   const list = {
