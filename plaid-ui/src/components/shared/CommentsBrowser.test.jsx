@@ -358,6 +358,27 @@ describe('a thread on something deleted', () => {
     expect(container.querySelector('[aria-label="Edit this comment"]')).not.toBeNull();
     await unmount();
   });
+
+  it('keeps in sight what was being typed as it went', async () => {
+    const { real } = realStore([said]);
+    await real.load();
+    const ui = (index) => (
+      <ConfirmProvider>
+        {browse({ store: real, canWrite: true, anchors: index, present: new Set() })}
+      </ConfirmProvider>
+    );
+    const { container, step, rerender, unmount } = await renderComponent(ui(anchors));
+    const open = () =>
+      step(() => container.querySelector('[aria-label="Open this thread"]').click());
+    await open();
+    await step(() => type(container.querySelector('textarea'), 'half typed'));
+    await rerender(ui(new Map()));
+    const outdated = [...container.querySelectorAll('[aria-label="Threads"] button')].at(-1);
+    await step(() => outdated.click());
+    if (!container.querySelector('textarea')) await open();
+    expect(container.querySelector('textarea').value).toBe('half typed');
+    await unmount();
+  });
 });
 
 describe('the first comment on a document', () => {

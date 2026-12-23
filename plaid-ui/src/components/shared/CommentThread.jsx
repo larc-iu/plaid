@@ -186,6 +186,9 @@ export const CommentThread = ({
   // post on its way: refused, its text is in the box when the thread opens next.
   const [kept, keepComposer] = useCommentDraft(store.drafts, entityId);
   const composer = kept ?? '';
+  // What is typed stays in sight when the thing it is about goes meanwhile, to
+  // be copied elsewhere.
+  const boxed = canPost || !!composer;
   useHoldCommentDrafts(store);
   // Closing the tab asks while a post is on its way, even once this thread
   // has left the screen.
@@ -225,7 +228,7 @@ export const CommentThread = ({
           {canPost ? t('No comments yet.') : t('No comments.')}
         </p>
       )}
-      {canPost && (
+      {boxed && (
         <div className="border-t bg-muted/20 px-3 py-2">
           <Textarea
             rows={2}
