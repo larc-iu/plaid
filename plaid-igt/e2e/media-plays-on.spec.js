@@ -45,14 +45,16 @@ const playTo = async (page, row, t) => {
   await paused(page);
   return (await now(page)).t;
 };
-// Where the row's next play begins.
+// Where the row's next play begins. The play event is a task of its own, which
+// can come after `paused` is false, so the read waits for the event itself.
 const playsFrom = async (page, row) => {
   await page.evaluate(() => {
     const el = document.querySelector('video');
+    window.__from = null;
     el.addEventListener('play', () => (window.__from = el.currentTime), { once: true });
   });
   await row.press('Shift+Space');
-  await expect.poll(async () => (await now(page)).paused).toBe(false);
+  await expect.poll(() => page.evaluate(() => window.__from)).not.toBeNull();
   const from = await page.evaluate(() => window.__from);
   await row.press('Shift+Space');
   await paused(page);

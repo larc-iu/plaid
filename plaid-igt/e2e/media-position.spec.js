@@ -17,14 +17,12 @@ test.afterAll(async () => {
 
 const position = (page) => page.evaluate(() => document.querySelector('video')?.currentTime ?? 0);
 
-const playFor = async (page, ms) => {
+const playPastASecond = async (page) => {
   await openMedia(page, ctx.projectId, ctx.documentId);
   await page.waitForFunction(() => document.querySelector('video')?.src.startsWith('blob:'));
   await page.getByRole('button', { name: 'Play', exact: true }).click();
-  await page.waitForTimeout(ms);
-  const left = await position(page);
-  test.skip(left < 1, 'headless playback did not move');
-  return left;
+  await expect.poll(() => position(page), { timeout: 15000 }).toBeGreaterThan(1);
+  return position(page);
 };
 
 const backAt = async (page) => {
@@ -40,7 +38,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('a tab left while playing goes on from where it was', async ({ page }) => {
-  const left = await playFor(page, 3000);
+  const left = await playPastASecond(page);
   await page.getByRole('tab', { name: 'Analyze' }).click();
   await page.getByRole('tab', { name: 'Media' }).click();
   const back = await backAt(page);
@@ -49,7 +47,7 @@ test('a tab left while playing goes on from where it was', async ({ page }) => {
 });
 
 test('a page reloaded while playing goes on from where it was', async ({ page }) => {
-  const left = await playFor(page, 3000);
+  const left = await playPastASecond(page);
   await page.reload();
   const back = await backAt(page);
   expect(back).toBeGreaterThanOrEqual(left - 0.1);
