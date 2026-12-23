@@ -2711,6 +2711,27 @@ describe('useMediaOperations: the playback position kept', () => {
     await h.unmount();
   });
 
+  it('playback put back to the start is kept there', async () => {
+    const h = await mountKept();
+    const el = playingElement({ currentTime: 0 });
+    await loadRecording(h, el);
+    el.currentTime = 7.5;
+    el.dispatchEvent(new Event('seeked'));
+    el.currentTime = 0;
+    el.dispatchEvent(new Event('seeked'));
+    expect(keptPosition()).toBe(0);
+    // An element with no file yet is at 0 and keeps nothing.
+    el.currentTime = 6;
+    el.dispatchEvent(new Event('seeked'));
+    await h.unmount();
+    const again = await mountKept();
+    const fresh = playingElement({ currentTime: 0 });
+    await again.step(() => again.api.setMediaElement(fresh));
+    fresh.dispatchEvent(new Event('seeked'));
+    expect(keptPosition()).toBe(6);
+    await again.unmount();
+  });
+
   it('a recording put in the place of another starts at its start', async () => {
     const h = await mountKept();
     const el = playingElement({ currentTime: 0 });

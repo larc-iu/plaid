@@ -1076,10 +1076,11 @@ export const useMediaOperations = () => {
     const el = mediaElement;
     if (!el) return undefined;
     // Where playback rests, after a seek or a pause, is kept for the next
-    // time the document opens (timelineView.js).
+    // time the document opens (timelineView.js), the start too. An element
+    // with no file yet is at 0 and rests nowhere.
     const sync = () => {
       setCurrentTime(el.currentTime);
-      if (el.paused && el.currentTime > 0) {
+      if (el.paused && playableElement() === el) {
         writePlaybackPosition(docIdRef.current, loadedVersionRef.current, el.currentTime);
       }
     };
@@ -1113,7 +1114,7 @@ export const useMediaOperations = () => {
       cancelAnimationFrame(frame);
       el.removeEventListener('seeked', sync);
     };
-  }, [mediaElement, isPlaying, clock, setCurrentTime]);
+  }, [mediaElement, isPlaying, clock, setCurrentTime, playableElement]);
 
   // Where playback is while it plays is kept too: every POSITION_KEEP_EVERY
   // seconds of the recording, and
