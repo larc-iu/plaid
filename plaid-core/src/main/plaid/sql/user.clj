@@ -339,14 +339,27 @@
                           created)))))
 
 (defn- count-other-admins
-  "Count global admins OTHER than `eid`. Used to enforce the
+  "Count global admins OTHER than `eid` who can sign in. Used to enforce the
   'at least one global admin must remain' invariant on the user
-  delete + demote paths."
+  delete + demote paths. A deactivated admin keeps `is_admin` and cannot act."
   [tx eid]
   (or (:c (psc/q1 tx {:select [[[:count :*] :c]]
                       :from [:users]
-                      :where [:and [:= :is_admin 1] [:<> :id eid]]}))
+                      :where [:and [:= :is_admin 1] [:<> :id eid] [:= :deactivated_at nil]]}))
       0))
+
+(defn- revoke-reset-links!
+  "Revoke `eid`'s unused password reset links, in the caller's op tx: each was
+  made for a password that has since been set another way."
+  [tx eid]
+  (let [ts (psc/now-iso)]
+    (doseq [{:keys [id]} (psc/q tx {:select [:id]
+                                    :from [:invites]
+                                    :where [:and
+                                            [:= :target_user_id eid]
+                                            [:= :uses 0]
+                                            [:= :revoked_at nil]]})]
+      (crud/update-by-id! tx :invites id {:revoked_at ts}))))
 
 (defn merge
   "Update mutable fields on a user. `m` may include :user/display-name,
@@ -396,6 +409,13 @@
                                      (assoc :is_admin (if (:user/is-admin m) 1 0)))]
                          (when (seq attrs)
                            (crud/update-by-id! tx :users eid attrs))
+                         (when (some? (:password m))
+                           (revoke-reset-links! tx eid))
+                         ;; An admin runs services on any project. Without the
+                         ;; status, the ids claimed where they have no role
+                         ;; are free for the next account, as on deactivation.
+                         (when (and (:user/is-admin intern) (false? (:user/is-admin m)))
+                           (service-registry/release-where-no-role! tx eid))
                          eid))))
 
 (defn set-password-in-tx!
@@ -408,7 +428,8 @@
   redemption needs it because the reset has to be atomic with consuming the
   invite: opening a second operation would allow a password change that the
   invite's use-count bump never recorded, leaving a single-use reset link
-  live after it had already worked.
+  live after it had already worked. It revokes the account's other reset
+  links, so the caller records the use of its own link first.
 
   404s if the user is missing. Returns `eid`."
   [tx eid password]
@@ -419,6 +440,7 @@
     (crud/update-by-id! tx :users eid
                         {:password_hash    (hashers/derive password)
                          :password_changes (inc (or (:user/password-changes intern) 0))})
+    (revoke-reset-links! tx eid)
     eid))
 
 ;; Profile pictures.

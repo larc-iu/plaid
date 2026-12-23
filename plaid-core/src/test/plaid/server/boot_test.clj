@@ -49,3 +49,11 @@
   (with-redefs [mount.core/start-with-args (fn [_] (throw (AssertionError. "bad state")))
                 mount.core/stop (fn [& _] nil)]
     (is (= 1 (boot/start-cleanly! {})))))
+
+(deftest an-argument-the-server-does-not-know-is-refused
+  (is (= {} (boot/parse-args nil)))
+  (is (= {:config "a.toml"} (boot/parse-args ["--config" "a.toml"])))
+  (doseq [[args named] [[["--config=/etc/plaid.toml"] #"--config=/etc/plaid.toml"]
+                        [["--config" "a.toml" "--port"] #"--port"]
+                        [["--config"] #"--config needs a path"]]]
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo named (boot/parse-args args)) (pr-str args))))

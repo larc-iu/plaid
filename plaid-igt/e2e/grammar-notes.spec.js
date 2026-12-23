@@ -71,6 +71,11 @@ const shot = async (locator, name) => {
   if (process.env.NOTES_SHOTS)
     await locator.screenshot({ path: `${process.env.NOTES_SHOTS}/${name}.png` });
 };
+// A viewport, so that nothing sticky cuts across it.
+const view = async (page, name) => {
+  if (process.env.NOTES_SHOTS)
+    await page.screenshot({ path: `${process.env.NOTES_SHOTS}/${name}.png` });
+};
 const copyAs = async (page, button, format) => {
   await button.click();
   await page.getByRole('menuitem', { name: format }).click();
@@ -126,7 +131,7 @@ test('a note is written, its searches are counted, and a reload shows all of it'
   await claim.getByRole('button', { name: 'Add argument' }).click();
   await page.locator('.guideline-editor__doc').click();
   await page.keyboard.type('It opens every negated verb.');
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.keyboard.press('Escape');
   await saved(page);
 
   await page.reload();
@@ -141,10 +146,13 @@ test('a note is written, its searches are counted, and a reload shows all of it'
   await expect(examples(page)).toContainText('The heron did not come.');
   await expect(page.getByText('It opens every negated verb.')).toBeVisible();
   await expect(claim.locator('[data-unexpected]')).toBeVisible();
-  await shot(page, '2-unexpected-hits');
+  await claim.locator('[data-unexpected]').hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Found by a search marked “Expect no hits”');
+  await view(page, 'B2-unexpected-hits');
+  await page.mouse.move(0, 0);
   await search(page, 'q2').getByRole('button', { name: 'Edit' }).click();
   await expect(page.getByLabel('Expect no hits')).toBeChecked();
-  await shot(page.locator('[data-search-editor]'), '1-search-editor');
+  await view(page, 'B1-search-editor');
   await page.getByRole('button', { name: 'Cancel' }).click();
 
   await page.getByRole('link', { name: 'Grammar notes' }).last().click();
@@ -154,7 +162,7 @@ test('a note is written, its searches are counted, and a reload shows all of it'
     '0',
     '0',
   ]);
-  await shot(page, '3-notes-list');
+  await view(page, 'B3-notes-list');
 });
 
 test('the count and the results in place are those of the Search tab', async ({ page }) => {
@@ -355,7 +363,7 @@ test('an argument shows the counts it names, and copies them', async ({ page, co
   const writing = page.locator('.guideline-editor__doc');
   await writing.click();
   await page.keyboard.type('{q1} of {q2} verbs, see {q9}.');
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.keyboard.press('Escape');
   const argument = claim.locator('.md-body');
   await expect(argument).toHaveText('3 of 7 verbs, see {q9}.');
 
@@ -370,11 +378,11 @@ test('an argument shows the counts it names, and copies them', async ({ page, co
   await ask.getByRole('button', { name: 'Cancel' }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('before');
 
-  await claim.getByRole('button', { name: 'Edit' }).last().click();
-  await writing.click();
+  await claim.locator('[data-reading]').click();
+  await expect(writing).toBeFocused();
   await page.keyboard.press('Control+A');
   await page.keyboard.type('{q1} of {q2} verbs, see {q2}.');
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.keyboard.press('Escape');
   await expect(argument).toHaveText('3 of 7 verbs, see 7.');
   expect(await copyAs(page, copy, 'Plain text')).toContain('3 of 7 verbs, see 7.');
 });
@@ -411,7 +419,7 @@ test('an argument links to a morpheme, which opens in Analyze and says when it i
     await expect(writing).toHaveText('Here me ‘NEG’ begins it. See #1 karu metola');
     await expect(page.locator('[data-link]')).toHaveCount(2);
     await shot(page.locator('body'), '3-links-while-writing');
-    await page.getByRole('button', { name: 'Done' }).click();
+    await page.keyboard.press('Escape');
     const chip = claimAt(page).locator('[data-part="r1"]');
     await expect(chip).toHaveText('me ‘NEG’');
     await expect(claimAt(page).locator('.md-body')).toHaveText(
@@ -458,9 +466,10 @@ test('an argument links to a morpheme, which opens in Analyze and says when it i
     await client.spans.update(gloss.id, 'not');
     await page.goto(address);
     await expect(chip).toHaveText('me ‘not’ changed');
-    await claimAt(page).getByRole('button', { name: 'Edit' }).last().click();
+    await claimAt(page).getByRole('button', { name: 'Edit argument' }).focus();
+    await page.keyboard.press('Enter');
     await page.locator('[data-link="r1"]').getByRole('button', { name: 'Accept' }).click();
-    await page.getByRole('button', { name: 'Done' }).click();
+    await page.keyboard.press('Escape');
     await expect(chip).toHaveText('me ‘not’');
     await saved(page);
 
@@ -535,13 +544,96 @@ test('an argument is written with chips, picked at a brace or clicked in a hit',
   );
   await page.getByRole('button', { name: 'Rich text' }).click();
   await expect(writing.locator('[data-atom]')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.keyboard.press('Escape');
   await expect(claim.locator('.md-body')).toHaveText(
     'In all 3 words, as in the prefix me ‘NEG’ and',
   );
   await saved(page);
   await page.reload();
   await expect(claim.locator('[data-part="r1"]')).toHaveText('me ‘NEG’');
+});
+
+test('a claim and its argument are edited in place and saved with no button', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await seedAuth(page);
+  await newNote(page, 'In place', 'Negation is a prefix.');
+  const claim = claimAt(page);
+  await addSearch(page, claim, NEGATED);
+  await claim.getByRole('button', { name: 'Add argument' }).click();
+  const writing = page.locator('.guideline-editor__doc');
+  await expect(writing).toBeFocused();
+  await page.keyboard.type('It opens every negated verb in the texts.');
+  await expect(page.locator('[data-saved]')).toHaveText('Saved');
+  // Its results open beside it, and going on to another part leaves it.
+  await count(page, 'q1').click();
+  await expect(page.locator('[data-results]')).toBeVisible();
+  await expect(writing).toBeVisible();
+  await count(page, 'q1').click();
+  const text = claim.getByLabel('Claim', { exact: true });
+  await text.click();
+  await expect(writing).toHaveCount(0);
+  await expect(text).toBeFocused();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Always.');
+
+  // A click puts the caret there, and the text does not move.
+  const read = claim.locator('.md-body');
+  const word = await read.locator('p').evaluate((p) => {
+    const at = p.firstChild.data.indexOf('negated');
+    const range = document.createRange();
+    range.setStart(p.firstChild, at);
+    range.setEnd(p.firstChild, at + 1);
+    const { left, top, height } = range.getBoundingClientRect();
+    return { x: left + 1, y: top + height / 2, line: p.getBoundingClientRect().y };
+  });
+  await page.mouse.move(word.x, word.y);
+  await view(page, 'A1-hover');
+  await page.mouse.click(word.x, word.y);
+  await expect(writing).toBeFocused();
+  expect((await writing.locator('p').boundingBox()).y).toBeCloseTo(word.line, 0);
+  await page.keyboard.type('plainly ');
+  await expect(writing).toHaveText('It opens every plainly negated verb in the texts.');
+  await expect(page.locator('[data-saved]')).toBeVisible();
+  await view(page, 'A2-writing');
+  // Escape keeps it, and a key typed on it goes at its end.
+  await page.keyboard.press('Escape');
+  await expect(claim.getByRole('button', { name: 'Edit argument' })).toBeFocused();
+  await page.keyboard.type('!');
+  await expect(writing).toHaveText('It opens every plainly negated verb in the texts.!');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Escape');
+  await view(page, 'A3-read');
+  await saved(page);
+  await page.reload();
+  await expect(text).toHaveValue('Negation is a prefix. Always.');
+  await expect(read).toHaveText('It opens every plainly negated verb in the texts.');
+});
+
+test('a text refused for a change in another tab stays to be copied', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await seedAuth(page);
+  await newNote(page, 'Refused in place', 'First claim');
+  await saved(page);
+  const older = await page.context().newPage();
+  await seedAuth(older);
+  await older.goto(page.url());
+  await older.getByRole('button', { name: 'Add argument' }).click();
+  const writing = older.locator('.guideline-editor__doc');
+  await expect(writing).toBeFocused();
+  await page.getByLabel('Claim', { exact: true }).fill('Changed elsewhere');
+  await saved(page);
+  await older.keyboard.type('Typed in the older tab');
+  await expect(older.locator('[data-problem]')).toContainText('changed or deleted in another tab');
+  await expect(older.locator('[data-saved]')).toHaveCount(0);
+  await older.keyboard.type(', and more');
+  await expect(writing).toHaveText('Typed in the older tab, and more');
+  await older.keyboard.press('Escape');
+  await expect(older.locator('[data-reading] .md-body')).toHaveText(
+    'Typed in the older tab, and more',
+  );
+  await expect(older.locator('[data-problem]')).toBeVisible();
+  await view(older, 'A4-refused');
+  expect(await storedClaims('Refused in place')).toEqual(['Changed elsewhere']);
 });
 
 test('a new note says what it holds, and pieces go in between others', async ({ page }) => {
@@ -571,7 +663,7 @@ test('a new note says what it holds, and pieces go in between others', async ({ 
   await page.getByRole('menuitem', { name: 'Add text' }).click();
   await expect(page.locator('.guideline-editor__doc')).toBeFocused();
   await page.keyboard.type('Between the two.');
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.keyboard.press('Escape');
   // By the keyboard, before the first.
   await claimAt(page).getByLabel('Claim', { exact: true }).focus();
   await page.keyboard.press('Shift+Tab');
@@ -622,15 +714,16 @@ test('text blocks stand between the claims, and move past them', async ({ page, 
   await menu(claimAt(page, 1), 'Add text above');
   await expect(writing).toBeFocused();
   await page.keyboard.type('Between the two.');
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.keyboard.press('Escape');
   await expect.poll(order).toEqual(['claim', 'Between the two.', 'claim']);
   await page.getByRole('button', { name: 'Add text', exact: true }).click();
   await expect(writing).toBeFocused();
   await page.keyboard.type('Last of all.');
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.keyboard.press('Escape');
   // One closed with nothing in it is not kept.
   await page.getByRole('button', { name: 'Add text', exact: true }).click();
-  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(writing).toBeFocused();
+  await page.keyboard.press('Escape');
   await expect(blocks).toHaveCount(2);
   await menu(blocks.first(), 'Move up');
   await expect.poll(order).toEqual(['Between the two.', 'claim', 'claim', 'Last of all.']);
@@ -646,6 +739,76 @@ test('text blocks stand between the claims, and move past them', async ({ page, 
   await menu(blocks.last(), 'Delete text');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
   await expect(blocks).toHaveCount(1);
+});
+
+test('a text is dragged above a claim, and a claim below it by touch', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await seedAuth(page);
+  await newNote(page, 'Dragged', 'First claim.');
+  await page.getByRole('button', { name: 'Add claim' }).click();
+  await page.keyboard.type('Second claim.');
+  await page.getByRole('button', { name: 'Add text', exact: true }).click();
+  await expect(page.locator('.guideline-editor__doc')).toBeFocused();
+  await page.keyboard.type('Dragged text.');
+  await page.keyboard.press('Escape');
+  await saved(page);
+  const body = page.locator('[data-claim], [data-text]');
+  const order = () =>
+    body.evaluateAll((all) =>
+      all.map((el) => (el.querySelector('textarea')?.value ?? el.textContent).trim()),
+    );
+  await expect.poll(order).toEqual(['First claim.', 'Second claim.', 'Dragged text.']);
+  let writes = 0;
+  await page.route(noteWrites, (route) => {
+    if (route.request().method() === 'PUT') writes += 1;
+    return route.continue();
+  });
+  const line = page.locator('[data-drop-line]');
+  const centre = async (locator) => {
+    const { x, y, width, height } = await locator.boundingBox();
+    return [x + width / 2, y + height / 2];
+  };
+  const handle = (n) => body.nth(n).locator('[data-drag]');
+  const [, second] = await centre(body.nth(1));
+  await page.mouse.move(...(await centre(handle(2))));
+  await page.mouse.down();
+  await page.mouse.move(40, second + 15, { steps: 4 });
+  await page.mouse.move(40, second - 15, { steps: 4 });
+  await expect(line).toHaveCount(1);
+  await view(page, 'C1-dragging');
+  // Escape drops nothing.
+  await page.keyboard.press('Escape');
+  await expect(line).toHaveCount(0);
+  await page.mouse.up();
+  await expect.poll(order).toEqual(['First claim.', 'Second claim.', 'Dragged text.']);
+
+  await page.mouse.move(...(await centre(handle(2))));
+  await page.mouse.down();
+  await page.mouse.move(40, second - 15, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(order).toEqual(['First claim.', 'Dragged text.', 'Second claim.']);
+  await expect(line).toHaveCount(0);
+  await saved(page);
+  expect(writes).toBe(1);
+
+  const touch = await page.context().newCDPSession(page);
+  const [x, y] = await centre(handle(0));
+  const [, last] = await centre(body.nth(2));
+  const finger = (type, at) =>
+    touch.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: at === null ? [] : [{ x, y: at }],
+    });
+  await finger('touchStart', y);
+  await finger('touchMove', y + 40);
+  await finger('touchMove', last + 20);
+  await expect(line).toHaveCount(1);
+  await finger('touchEnd', null);
+  const dropped = ['Dragged text.', 'Second claim.', 'First claim.'];
+  await expect.poll(order).toEqual(dropped);
+  await saved(page);
+  await page.reload();
+  await expect.poll(order).toEqual(dropped);
 });
 
 test('a checked claim shows what was edited since, and not a count that moved', async ({
@@ -665,6 +828,8 @@ test('a checked claim shows what was edited since, and not a count that moved', 
     const changes = claim.locator('[data-changed] li');
     await check.click();
     await expect(claim.locator('[data-checked]')).toContainText(/^Checked /);
+    await claim.locator('[data-checked]').focus();
+    await expect(page.getByRole('tooltip')).toHaveText('Claim and searches not edited since');
     await saved(page);
     await list().click();
     await expect(row()).toHaveText(['Reviewed', '1', '1', '0']);
@@ -858,9 +1023,9 @@ test('writing a search or an argument starts and ends on the keyboard', async ({
   await claim.getByRole('button', { name: 'Add argument' }).click();
   await expect(page.locator('.guideline-editor__doc')).toBeFocused();
   await page.keyboard.type('*tol-me-a and <me> & {Q1}');
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.keyboard.press('Escape');
   await expect(claim.locator('.md-body')).toHaveText('*tol-me-a and <me> & 3');
-  await expect(claim.getByRole('button', { name: 'Edit' }).last()).toBeFocused();
+  await expect(claim.getByRole('button', { name: 'Edit argument' })).toBeFocused();
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   expect(await copyAs(page, page.getByRole('button', { name: 'Copy claim' }), 'Plain text')).toBe(
     'A claim.\n\n*tol-me-a and <me> & 3\n',
@@ -977,8 +1142,9 @@ test('a right-to-left project shows its sentences from the right', async ({ page
     await page.keyboard.type('The article is ');
     await examples(page).getByRole('button', { name: 'Link in text' }).click();
     await page.getByRole('menuitem', { name: 'ال DEF', exact: true }).click();
+    await expect(page.locator('.guideline-editor__doc')).toContainText('DEF');
     await page.keyboard.type(' before its noun.');
-    await page.getByRole('button', { name: 'Done' }).click();
+    await page.keyboard.press('Escape');
     const chip = page.locator('[data-part="r1"]');
     await expect(chip).toHaveText('ال ‘DEF’');
     const [form, gloss] = await chip

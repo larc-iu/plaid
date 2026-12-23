@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { test, expect, seedAuth, CORE } from './fixtures.js';
 import { PlaidClient } from '@larc-iu/plaid-client';
 import { getUdLayerInfo } from '../src/utils/udLayerUtils.js';
+import { ConlluDocument } from '../src/domain/ConlluDocument.js';
 import { createUdProject } from '../src/domain/udProjectSetup.js';
 
 // Smoke for the four-tab project page + bulk CoNLL-U import (with `# newdoc id`
@@ -125,4 +126,37 @@ test('four tabs, bulk import (newdoc split + reject), and zip export', async ({ 
   for (const name of [odd, `${odd} (2)`, id2, `${id2} (2)`]) {
     expect(names.filter((n) => n === name)).toHaveLength(1);
   }
+});
+
+// What only the server settles: it refuses a comment it cannot hold as a
+// metadata name, and with it the document, so an import must leave it out.
+test('a file with comments the server cannot hold imports, and exports as it was', async () => {
+  const row = (id, form, misc = '_') => `${id}\t${form}${'\t_'.repeat(7)}\t${misc}`;
+  const kept = [
+    '# newdoc id = comments',
+    '# sent_id = c-1',
+    '# gloss = we.go\tto.the\tsea',
+    '# see http://x.org/?id=5',
+    '# text = Vamos al mar',
+    row('1-2', 'Vámonos'),
+    row(1, 'Vamos'),
+    row(2, 'nos'),
+    row('3-4', 'al'),
+    row(3, 'a'),
+    row(4, 'el'),
+    row(5, 'mar'),
+    '',
+    '',
+  ];
+  const file = [...kept];
+  file.splice(3, 0, `# ${'x'.repeat(300)}`);
+  const imported = await ConlluDocument.importFromConllu(client, PID, 'comments', file.join('\n'));
+  expect(imported.importWarnings).toContain(
+    '1 comment line dropped: a comment with no value, or a comment’s name, holds at most 200 characters.',
+  );
+  const doc = await ConlluDocument.load(client, {
+    projectId: PID,
+    documentId: imported.documentId,
+  });
+  expect(doc.toConllu()).toBe(kept.join('\n'));
 });

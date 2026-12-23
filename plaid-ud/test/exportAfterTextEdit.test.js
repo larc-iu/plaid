@@ -151,3 +151,40 @@ test('FEATS are written in UD order, case aside', () => {
   const out = exported(rawDocFromConllu(file, 'd'));
   assert.equal(row(out, '1').split('\t')[5], 'abbr=Yes|Number=Plur|NumType=Card');
 });
+
+test('a last token with the next sentence right after it is written SpaceAfter=No', () => {
+  const raw = rawDocFromConllu(
+    ['# text = Hello.World', '1\tHello', '2\t.', '3\tWorld']
+      .map((l) => (l.startsWith('#') ? l : l + '\t_'.repeat(8)))
+      .join('\n'),
+    'd',
+  );
+  const sentences = raw.textLayers[0].tokenLayers.find((l) => l.config.plaid.role === 'sentence');
+  const [whole] = sentences.tokens;
+  sentences.tokens = [
+    { ...whole, end: 6 },
+    { ...whole, id: 'sent-new', begin: 6 },
+  ];
+  const rows = exported(raw).split('\n');
+  assert.ok(rows.includes('2\t.' + '\t_'.repeat(7) + '\tSpaceAfter=No'), rows.join('\n'));
+  assert.ok(rows.includes('1\tWorld' + '\t_'.repeat(8)));
+});
+
+test('SpaceAfter=No on a last token is counted as dropped, once', () => {
+  const dropped = (...rows) => parseCoNLLU(rows.join('\n')).dropped.miscTokens;
+  const row9 = (id, misc) => `${id}\tw${'\t_'.repeat(7)}\t${misc}`;
+  assert.equal(dropped(row9('1', 'SpaceAfter=No'), row9('2', 'SpaceAfter=No')), 1);
+  assert.equal(dropped(row9('1', 'SpaceAfter=No|X=Y')), 1);
+  // On a multi-word token it is the range row's.
+  assert.equal(dropped(row9('1-2', 'SpaceAfter=No'), row9('1', '_'), row9('2', '_')), 1);
+  assert.equal(dropped(row9('1-2', '_'), row9('1', '_'), row9('2', 'SpaceAfter=No')), 0);
+});
+
+test('a last token with only a direction mark after it is not written SpaceAfter=No', () => {
+  const file = ['# text = \u200Fسلام.\u200E', '1\tسلام', '2\t.']
+    .map((l) => (l.startsWith('#') ? l : l + '\t_'.repeat(8)))
+    .join('\n');
+  const out = exported(rawDocFromConllu(`${file}\n\n${file}`, 'd'));
+  const last = out.split('\n').filter((l) => l.startsWith('2\t'));
+  assert.deepEqual(last, Array(2).fill('2\t.' + '\t_'.repeat(8)));
+});

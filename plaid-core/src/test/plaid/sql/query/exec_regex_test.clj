@@ -339,3 +339,19 @@
   (testing "texts with another spelling"
     (doseq [s ["\u00e1" "a\u0301" "K" "\u212a" "\uac00" "\u1100\u1161" "\u0995\u09be" "\u8c48" "x\u0302"]]
       (is (not (canonical/only-spelling? s)) (pr-str s)))))
+
+(deftest a-regex-that-overflows-the-matcher-is-the-authors-error
+  (let [pid (h/create-test-project admin-request "RxDeep")
+        txtl (id (h/create-text-layer admin-request pid "text"))
+        doc (h/create-test-document admin-request pid "d1")]
+    (h/create-text admin-request txtl doc (apply str (repeat 200000 "a")))
+    (let [e (try (qe/run db "admin@example.com"
+                         {"find" ["?x"] "where" [["text" "?x" {"doc" doc "body" {"regex" "^(.|\\n)*foo"}}]]})
+                 (catch clojure.lang.ExceptionInfo e e))]
+      (is (= 400 (:code (ex-data e))))
+      (is (re-find #"repeats a group" (str (ex-message e)))))))
+
+(deftest a-pattern-is-kept-however-many-came-before-it
+  (let [finder @#'qe/cached-finder]
+    (dotimes [i 300] (finder (str "kept-before-" i)))
+    (is (identical? (finder "kept-after") (finder "kept-after")))))

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ConlluDocument } from '../src/domain/ConlluDocument.js';
-import { NOT_TOKENIZED_FILE } from '../src/domain/conlluSerialize.js';
+import { conlluRefusal } from '../src/domain/conlluSerialize.js';
 import { isVirtualWordId } from '../src/domain/sentenceRows.js';
 import { graphFromSentence } from '../src/grew/rewrite/graph.js';
 import { rawDocFromConllu } from './helpers/rawDoc.js';
@@ -54,7 +54,7 @@ test('a document whose words all lack a UD word exports every word', () => {
   const doc = new ConlluDocument({ raw: bare(['the', 'dog', 'barks']) });
   assert.equal(doc.layerInfo.morphemeTokenLayer.tokens.length, 0);
   const out = doc.toConllu();
-  assert.notEqual(out, NOT_TOKENIZED_FILE);
+  assert.equal(conlluRefusal(out), null);
   assert.deepEqual(rowsOf(out), [
     '1\tthe\t_\t_\t_\t_\t_\t_\t_\t_',
     '2\tdog\t_\t_\t_\t_\t_\t_\t_\t_',

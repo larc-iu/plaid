@@ -49,6 +49,7 @@
   "More than one text layer": "Plus d’une couche de texte",
   "New UD project": "Nouveau projet UD",
   "No occurrences found. It may have been changed since the check.": "Aucune occurrence trouvée. Elle a peut-être été modifiée depuis la vérification.",
+  "No tokens.": "Aucun token.",
   "Not authenticated": "Non authentifié",
   "Not saved": "Non enregistré",
   "Notes kept about each document as a whole, edited on its Details tab. A treebank usually records a text’s origin and permitted uses, as <code>source</code>, <code>genre</code> or <code>license</code>.": "Notes sur chaque document dans son ensemble, modifiées dans son onglet Détails. Un treebank note d’ordinaire l’origine d’un texte et ses usages permis, sous <code>source</code>, <code>genre</code> ou <code>license</code>.",
@@ -71,6 +72,7 @@
   "The change to these settings is not saved. Leaving loses it.": "La modification de ces paramètres n’est pas enregistrée. Partir la fait perdre.",
   "The language this project annotates, as a BCP-47 tag (<code>en</code>, <code>de</code>, <code>zh-Hans</code>). The parser starts on it, and tokenization uses it unless the locale below is set.": "La langue que ce projet annote, sous forme d’étiquette BCP-47 (<code>en</code>, <code>de</code>, <code>zh-Hans</code>). L’analyseur part d’elle, et la tokenisation l’utilise sauf si la locale ci-dessous est définie.",
   "The three-layer token hierarchy and the annotation layers below it are created, or completed. Layers that already exist are reused, including ones another app set up, and the text and the tokens in them are left as they are.": "La hiérarchie de tokens à trois couches et les couches d’annotation au-dessous sont créées ou complétées. Les couches qui existent déjà sont réutilisées, y compris celles qu’une autre application a configurées, et leur texte et leurs tokens restent tels quels.",
+  "This project is not fully set up for UD.": "Ce projet n’est pas entièrement configuré pour UD.",
   "Token hierarchy and annotations": "Hiérarchie de tokens et annotations",
   "Tokenizer locale": "Locale de tokenisation",
   "Tokenizer locale saved": "Locale de tokenisation enregistrée",
@@ -90,9 +92,9 @@
   "not in the inventory": "absent de l’inventaire",
   "occurrence {n}": "occurrence {n}",
   "open": "ouvert",
+  "{n, plural, one {# file cannot say everything its document does} other {# files cannot say everything their documents do}}": "{n, plural, one {# fichier ne peut pas dire tout ce que dit son document} other {# fichiers ne peuvent pas dire tout ce que disent leurs documents}}",
   "{n, plural, one {# time} other {# times}}": "{n, plural, one {# fois} other {# fois}}",
   "{name} values": "Valeurs de {name}",
-  "{tag}: \"{color}\" is not a color of the form #RGB or #RRGGBB.": "{tag} : « {color} » n’est pas une couleur de la forme #RGB ou #RRGGBB.",
-  "This project is not fully set up for UD.": "Ce projet n’est pas entièrement configuré pour UD.",
-  "No tokens.": "Aucun token."
+  "{n} more on its Export tab": "{n} de plus dans son onglet Export",
+  "{tag}: \"{color}\" is not a color of the form #RGB or #RRGGBB.": "{tag} : « {color} » n’est pas une couleur de la forme #RGB ou #RRGGBB."
 }

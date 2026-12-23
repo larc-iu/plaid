@@ -20,6 +20,19 @@ it.each([
   expect(onChange).not.toHaveBeenCalled();
 });
 
+it('opens in place with the toolbar under the text, and a key typed on the text at its end', async () => {
+  const onChange = vi.fn();
+  const v = await renderComponent(
+    <GuidelineEditor value="Plain" onChange={onChange} inPlace autoFocus typed="s" />,
+  );
+  await settled(v);
+  const doc = v.container.querySelector('.guideline-editor__doc');
+  const bold = v.container.querySelector('button[aria-label="Bold"]');
+  expect(doc.compareDocumentPosition(bold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(doc.textContent).toBe('Plains');
+  expect(onChange).toHaveBeenCalledTimes(1);
+});
+
 it('tells an edit', async () => {
   const onChange = vi.fn();
   const v = await renderComponent(<GuidelineEditor value="* a" onChange={onChange} />);

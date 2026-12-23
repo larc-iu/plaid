@@ -270,3 +270,59 @@ test('comment lines before the first newdoc go with the first document', () => {
     [null, 'd'],
   );
 });
+
+test('a row with nothing in its last columns has ten columns all the same', () => {
+  const file = (end) =>
+    ['1\ta\t_\tX\t_\t_\t0\troot\t_\t_', `2\tb\t_\tX\t_\t_\t1\tdep${end}`].join('\n');
+  for (const end of ['\t_\t', '\t\t', '\t_\t\r', '\t_\t_\t']) {
+    const [chunk] = splitConlluByNewdoc(file(end));
+    const { sentences, dropped } = parseCoNLLU(chunk.text);
+    assert.equal(sentences[0].tokens.length, 2, JSON.stringify(end));
+    assert.equal(sentences[0].tokens[1].deps, null);
+    assert.equal(dropped.miscTokens, 0);
+  }
+  assert.throws(() => parseCoNLLU(file('\t_')), /Expected 10 columns, found 9/);
+});
+
+// Where each unit of one sentence lands, as the text under it.
+const placed = (text, forms) => {
+  const h = buildConlluHierarchy(
+    parseCoNLLU(
+      conllu([`# text = ${text}`, ...forms.map((f, i) => `${i + 1}\t${f}${'\t_'.repeat(8)}`)]),
+    ),
+  );
+  const chars = [...h.text];
+  return h.sentences[0].words.map((w) => chars.slice(w.begin, w.end).join(''));
+};
+
+test('a form the text does not hold leaves the words after it on their own letters', () => {
+  // Longer than what the text has: it stops at the space.
+  assert.deepEqual(
+    placed('il n’a pas été très loin', ['il', 'ne', 'avoir', 'pas', 'été', 'très', 'loin']),
+    ['il', 'n’', 'a', 'pas', 'été', 'très', 'loin'],
+  );
+  // Written onto the next word: it stops where that one's form begins.
+  assert.deepEqual(placed('sukà shìga', ['su-', 'kà', 'shìga']), ['su', 'kà', 'shìga']);
+  assert.deepEqual(placed('😀😀b c', ['xyz', 'b', 'c']), ['😀😀', 'b', 'c']);
+  // The last form, past the last space, takes what is left of the text.
+  assert.deepEqual(placed('to go', ['to', 'going']), ['to', 'go']);
+});
+
+test('a form found only past the next one is not placed there', () => {
+  assert.deepEqual(
+    placed('I went ot the store to buy milk', 'I went to the store to buy milk'.split(' ')),
+    ['I', 'went', 'ot', 'the', 'store', 'to', 'buy', 'milk'],
+  );
+});
+
+test('text no row spells is passed over, and the words after it are found', () => {
+  assert.deepEqual(placed('Voy (hoy) al mar', ['Voy', 'al', 'mar']), ['Voy', 'al', 'mar']);
+});
+
+test('a direction mark no row spells is not reported as text left out', () => {
+  const rlm = String.fromCodePoint(0x200f);
+  const h = buildConlluHierarchy(
+    parseCoNLLU(conllu([`# text = ${rlm}a${rlm}`, `1\ta${'\t_'.repeat(8)}`])),
+  );
+  assert.equal(h.dropped.skippedTextSentences, 0);
+});
