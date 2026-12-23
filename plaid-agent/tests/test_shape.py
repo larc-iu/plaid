@@ -696,3 +696,13 @@ def test_a_respelling_and_a_reshape_of_one_word_never_share_a_plan():
         assert 'already respells this word' in out, (tool, out)
     # Another word of the same sentence is not held up.
     assert 'Planned' in call_tool(w, 'split_word', {'document': 'd1', 'ref': 's1.w3', 'at': 2})
+
+
+def test_a_second_append_goes_after_the_first_in_one_change():
+    w = ws()
+    call_tool(w, 'append_text', {'document': 'Text 1', 'text': 'Gam ar.'})
+    out = call_tool(w, 'append_text', {'document': 'Text 1', 'text': 'Ali gam.'})
+    [op] = w.ops
+    assert op['new'].lstrip('\n') == 'Gam ar.\nAli gam.' and op['words_added'] == 4, op
+    assert 'append 2 sentences (4 words)' in op['label'], op['label']
+    assert 'superseded' not in out and 'after the text this plan already adds' in out, out

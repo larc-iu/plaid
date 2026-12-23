@@ -688,14 +688,25 @@ def t_append_text(ws: Workspace, document: str, text: str) -> str:
     at = len(doc.body)
     _guard_text_edit(ws, doc.text_id, at, at, f'{ws.doc_label(doc.id)}: append')
     sep = '' if not doc.body or doc.body.endswith('\n') else '\n'
+    # Every append stands at the end of the stored text, so a second one goes
+    # on from the text the plan already adds there.
+    earlier = next((op for op in ws.ops if op.get('kind') == 'edit_text' and op.get('text_id') == doc.text_id
+                    and op.get('sentence_id') is None and op['begin'] == op['end'] == at), None)
+    if earlier is not None:
+        text = earlier['new'][len(sep):] + '\n' + text
     sents = split_sentences(text)
     words = planned_word_count(ws.project, text)
-    ws.add_op({'kind': 'edit_text', 'document_id': doc.id, 'text_id': doc.text_id, 'sentence_id': None,
-               'begin': at, 'end': at, 'old': '', 'new': sep + text, 'word_ids': [], 'morpheme_ids': [],
-               'words_added': words, 'tokens_changed': 0,
-               **labelled(ws.doc_label(doc.id), f'append {len(sents)} sentence{"s" if len(sents) != 1 else ""} '
-                          f'({words} words): {qv(text[:60] + ("…" if len(text) > 60 else ""))}')})
-    return ws.planned_note(1)
+    op = {'kind': 'edit_text', 'document_id': doc.id, 'text_id': doc.text_id, 'sentence_id': None,
+          'begin': at, 'end': at, 'old': '', 'new': sep + text, 'word_ids': [], 'morpheme_ids': [],
+          'words_added': words, 'tokens_changed': 0,
+          **labelled(ws.doc_label(doc.id), f'append {len(sents)} sentence{"s" if len(sents) != 1 else ""} '
+                     f'({words} words): {qv(text[:60] + ("…" if len(text) > 60 else ""))}')}
+    with ws.staging():
+        if earlier is not None:
+            ws.take_back([earlier])
+        ws.add_op(op)
+    return ws.planned_note(1) + (' The text goes after the text this plan already adds at the end of the document, '
+                                 'as one change.' if earlier is not None else '')
 
 
 def t_retype_sentence(ws: Workspace, document: str, ref: str, text: str) -> str:
