@@ -100,18 +100,20 @@ def _name_columns(raw: List[str]) -> List[str]:
 
 def _delimiter(name: str, text: str) -> str:
     """The delimiter of a separated-values file: a tab where the suffix says
-    so, else the one of :data:`DELIMITERS` that cuts the first line into the
-    most cells, and a comma when none cuts it. The header decides alone: what
-    a cell further down holds never does."""
+    so, else the one of :data:`DELIMITERS` that cuts the header into the most
+    cells, and a comma when none cuts it. One that leaves a quoted cell of the
+    header with text after its closing mark is not the one the file was
+    written with. The header decides alone (its line breaks inside quotation
+    marks included): what a cell further down holds never does."""
     if name.lower().endswith(('.tsv', '.tab')):
         return '\t'
-    first = re.split(r'[\r\n]', text.lstrip('\r\n'), maxsplit=1)[0]
+    text = text.lstrip('\r\n')
 
-    def cells(delimiter: str) -> int:
+    def cells(delimiter: str) -> Tuple[bool, int]:
         try:
-            return len(next(csv.reader([first], delimiter=delimiter), []))
-        except csv.Error:  # a cell over the reader's limit
-            return first.count(delimiter) + 1
+            return True, len(next(csv.reader(io.StringIO(text, newline=''), delimiter=delimiter, strict=True), []))
+        except csv.Error:
+            return False, re.split(r'[\r\n]', text, maxsplit=1)[0].count(delimiter) + 1
     return max(DELIMITERS, key=cells)
 
 
@@ -125,7 +127,7 @@ PLACEHOLDER_NOTE = ('[its first line, Column1 to ColumnN, is a placeholder heade
 
 
 # An opening quotation mark with no closing one runs a cell on to the end of
-# the file, or past what the reader takes in one cell.
+# the file, past what the reader takes in one cell, or to the next stray mark.
 UNCLOSED_NOTE = ('[a quotation mark in this file is never closed, so the file is read with its quotation marks as '
                  'plain characters: each line is one row, and the marks stay in the cells]')
 _UNCLOSED = re.compile(r'unexpected end of data|field larger than field limit')
@@ -141,9 +143,13 @@ def _cells(name: str, text: str) -> Tuple[List[List[str]], bool]:
     except csv.Error as e:
         if not _UNCLOSED.search(str(e)):
             try:
-                return list(csv.reader(io.StringIO(text, newline=''), delimiter=delimiter)), False
+                rows = list(csv.reader(io.StringIO(text, newline=''), delimiter=delimiter))
             except csv.Error:
-                pass
+                rows = None
+            # Two unclosed marks close each other, with the rows between them
+            # in one cell: marks that are not well formed never join lines.
+            if rows is not None and not any('\n' in c or '\r' in c for row in rows for c in row):
+                return rows, False
     lines = re.split(r'\r\n|\r|\n', text)
     return [line.split(delimiter) if line else [] for line in lines], True
 

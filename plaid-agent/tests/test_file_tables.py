@@ -58,3 +58,16 @@ def test_a_closed_quote_reads_as_before():
 def test_a_stray_quote_after_a_closed_cell_never_raises():
     text = 'a,b\n1,"x"y\n2,"z\n' + 'w,g\n' * 40000
     assert len(read_table('x.csv', text)[1]) == 40002
+
+
+def test_two_unclosed_quotes_do_not_close_each_other_over_the_rows_between():
+    a = _file('x.csv', 'form,gloss\na,"dog\nb,"cat\nc,x\n')
+    assert a.table()[1] == [{'form': 'a', 'gloss': '"dog'}, {'form': 'b', 'gloss': '"cat'}, {'form': 'c', 'gloss': 'x'}]
+    assert 'never closed' in filetools.note([a])
+
+
+@pytest.mark.parametrize('header,columns', [('"Form\n(ipa)";Gloss', ['Form\n(ipa)', 'Gloss']),
+                                            ('"Form\n(ipa)";Gloss, en', ['Form\n(ipa)', 'Gloss, en']),
+                                            ('"Form, ipa";Gloss', ['Form, ipa', 'Gloss'])])
+def test_a_header_cell_in_quotation_marks_is_read_whole_for_the_delimiter(header, columns):
+    assert read_table('x.csv', f'{header}\r\na;b\r\n') == (columns, [dict(zip(columns, 'ab'))])
