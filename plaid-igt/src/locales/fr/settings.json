@@ -359,6 +359,7 @@
   "Open [list]": "Ouverte",
   "Reset to default {name}": "Rétablir la valeur par défaut de {name}",
   "{total} {n, plural, one {code} other {codes}}": "{total} {n, plural, one {code} other {codes}}",
+  "This project links to it.": "Ce projet y est lié.",
   "The change to the ignored tokens is not saved. Leaving loses it.": "La modification des tokens ignorés n’est pas enregistrée. Partir la fait perdre.",
   "The change to this export preset is not saved. Leaving loses it.": "La modification de ce préréglage d’export n’est pas enregistrée. Partir la fait perdre.",
   "The change to special characters is not saved. Leaving loses it.": "La modification des caractères spéciaux n’est pas enregistrée. Partir la fait perdre.",
