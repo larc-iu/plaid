@@ -545,6 +545,12 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
                 type="button"
                 variant="outline"
                 onClick={() => {
+                  // Someone else's save refused this one: show theirs.
+                  if (overwrite) {
+                    resync().catch((error) =>
+                      notifyError(humanizeError(error, t('Failed to open that guideline.'))),
+                    );
+                  }
                   setOverwrite(false);
                   setDraft(null);
                 }}

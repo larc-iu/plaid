@@ -360,6 +360,24 @@ describe('a writer', () => {
     await unmount();
   });
 
+  it("shows the other person's text when a refused save is cancelled", async () => {
+    const conflict = Object.assign(new Error('HTTP 409 changed'), { status: 409 });
+    const client = fakeClient({ update: vi.fn().mockRejectedValueOnce(conflict) });
+    const { container, step, unmount } = await mount({ canWrite: true, client });
+    await step(() => byText(container, 'a', 'Alpha').click());
+    await step(() => byText(container, 'button', 'Edit').click());
+    const theirs = { ...INDEX[1], body: 'Theirs.', updatedAt: '2026-09-02T00:00:00Z' };
+    client.guidelines.get.mockResolvedValue(theirs);
+    await step(() => byText(container, 'button', 'Save').click());
+    await step(() => byText(container, 'button', 'Cancel').click());
+    expect(container.textContent).toContain('Theirs.');
+
+    await step(() => byText(container, 'button', 'Edit').click());
+    await step(() => byText(container, 'button', 'Save').click());
+    expect(client.guidelines.update.mock.lastCall[1].expectedUpdatedAt).toBe(theirs.updatedAt);
+    await unmount();
+  });
+
   // The server caps a body at 20,000 characters and answers a longer one with
   // a 400. Saying so where it was typed keeps the text on screen with the
   // count beside it, instead of after a round trip.
