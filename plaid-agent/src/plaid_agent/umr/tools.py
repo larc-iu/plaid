@@ -567,7 +567,11 @@ def t_add_triple(ws: Workspace, document: str = None, a: str = None, rel: str = 
 
     staged: List[Dict[str, Any]] = []
     for end in (source, target):
-        if end.get('constant') and not end['span_id']:
+        # One the plan makes already is named by its variable, as every new
+        # node is, and is not planned again.
+        if end.get('constant') and not end['span_id'] and not any(
+                op.get('kind') == 'create_node' and op.get('constant') and op.get('document_id') == doc.id
+                and op.get('var') == end['var'] for op in ws.ops):
             staged.append({
                 'kind': 'create_node', 'document_id': doc.id, 'var': end['var'],
                 'concept': end['var'], 'attrs': [], 'constant': True,

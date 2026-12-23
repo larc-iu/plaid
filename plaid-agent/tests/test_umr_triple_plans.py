@@ -46,3 +46,10 @@ def test_a_document_numbered_by_its_file_is_named_by_those_numbers():
     run(ws, 'set_attributes', sentence=5, var='s5d', line=':refer-number plural')
     out = run(ws, 'apply_penman', sentence=5, text='(s5b / bark-01 :ARG0 (s5d / dog) :aspect state)')
     assert 'This plan already changes s5 in "Story"' in out, out
+
+
+def test_a_constant_two_relations_share_is_planned_once_and_nothing_is_superseded(ws):
+    run(ws, 'add_triple', a='author', rel=':full-affirmative', b='s1b')
+    out = run(ws, 'add_triple', a='author', rel=':full-affirmative', b='s2r')
+    assert 'superseded' not in out, out
+    assert [op['kind'] for op in ws.ops] == ['create_node', 'create_triple', 'create_triple']
