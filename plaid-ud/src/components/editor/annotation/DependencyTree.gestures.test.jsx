@@ -163,3 +163,13 @@ describe('the button that draws an arc', () => {
     expect(tree.onRelationCreate.mock.calls).toEqual([['dogs-l', 'cats-l', 'obj']]);
   });
 });
+
+describe('an enhanced arc let go above the ROOT bar', () => {
+  it('makes the root it is drawn as', async () => {
+    const tree = await mount({ words: WORDS, relations: RELATIONS });
+    await tree.mouse(tree.word(0), 'mousedown', 100, tree.wordY, { ctrlKey: true });
+    await tree.mouse(window, 'mousemove', 100, 5, { ctrlKey: true });
+    await tree.mouse(window, 'mouseup', 100, 5, { ctrlKey: true, buttons: 0 });
+    expect(tree.onEnhancedRelationCreate.mock.calls).toEqual([['dogs-l', 'dogs-l', 'root']]);
+  });
+});

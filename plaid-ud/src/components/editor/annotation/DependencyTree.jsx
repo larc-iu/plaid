@@ -383,7 +383,7 @@ export const DependencyTree = forwardRef(
           // Above the ROOT bar is the bar: the arc in the hand is already
           // drawn as a root there (see the preview's own rule), and letting
           // go used to write nothing at all.
-          else if (!dragEnhanced && point.y < ROOT_GRAB) handleRootMouseUp(e);
+          else if (point.y < ROOT_GRAB) handleRootMouseUp(e);
         }
         endDrag();
       },
