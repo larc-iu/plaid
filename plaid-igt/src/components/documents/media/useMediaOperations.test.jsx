@@ -1899,6 +1899,24 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
     await h.unmount();
   });
 
+  it("a channel's new speaker does not bring back the proposals its segments were made from", async () => {
+    const client = ANA_ONLY({});
+    const doc = withMedia('/api/v1/documents/doc-1/media?v=a', {
+      storedMetadata: { channelSpeakers: ['Ana', 'Ben'] },
+      // Made from the first of the proposals found.
+      alignmentTokens: [
+        { id: 's1', begin: 0, end: 3, metadata: { timeBegin: 1, timeEnd: 3, speaker: 'Ana' } },
+      ],
+    });
+    const h = await mountMedia({ client, doc });
+    await detect(h, BOTH);
+    const shown = () => h.api.vad.proposals.map((p) => [p.timeBegin, p.speaker]);
+    expect(shown()).toEqual([[4, 'Ana']]);
+    await h.step(() => h.api.setChannelSpeaker(0, 'Anna'));
+    expect(shown()).toEqual([[4, 'Anna']]);
+    await h.unmount();
+  });
+
   it('is not asked about a channel it has no proposals for, nor at all with none', async () => {
     const client = labelling(FOUND);
     const h = await mountMedia({ client });

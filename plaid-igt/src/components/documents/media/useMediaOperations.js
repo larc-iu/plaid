@@ -40,7 +40,8 @@ import {
   withRegion,
   withoutRegion,
 } from './proposalReshape.js';
-import { toMs } from '../../../domain/alignmentTimes.js';
+import { mayOverlap, toMs } from '../../../domain/alignmentTimes.js';
+import { segmentTimeIndex } from './segmentTimeIndex.js';
 import { useVadProposals, VAD_METADATA_KEY } from './useVadProposals.js';
 import {
   playsRange,
@@ -960,7 +961,8 @@ export const useMediaOperations = () => {
   });
   // The speaker on a channel, written to the document and shown at once. The
   // channel's proposals in its name, or in none, are the new one's: typed
-  // into, they would bring the old name back.
+  // into, they would bring the old name back. One a segment hides stays as it
+  // is: in another name than the segment's it would come back over it.
   const { reshape: reshapeProposals } = vad;
   const setChannelSpeaker = useCallback(
     (i, name) => {
@@ -975,8 +977,18 @@ export const useMediaOperations = () => {
         console.error('Could not save the channel speaker:', err);
       });
       const speaker = next[i] || undefined;
+      const segments = segmentTimeIndex(doc.alignmentTokens);
+      const hidden = (r) =>
+        segments.some(
+          r.timeBegin,
+          r.timeEnd,
+          (tok) => !mayOverlap({ metadata: { speaker: r.speaker ?? '' } }, tok),
+        );
       const theirs = (r) =>
-        r.channel === i && (!r.speaker || r.speaker === was) && r.speaker !== speaker;
+        r.channel === i &&
+        (!r.speaker || r.speaker === was) &&
+        r.speaker !== speaker &&
+        !hidden(r);
       reshapeProposals((regions) =>
         regions.some(theirs) ? regions.map((r) => (theirs(r) ? { ...r, speaker } : r)) : regions,
       );
