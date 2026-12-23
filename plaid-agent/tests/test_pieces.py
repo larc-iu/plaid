@@ -205,6 +205,16 @@ def test_a_new_segmentation_measures_the_gaps_anew_and_drops_the_old_list():
     assert 'gaps is one number' in analyse(w, [{'form': 'ge_t', 'gaps': [1, 1]}, {'form': 'sag'}])
 
 
+@pytest.mark.parametrize('given', [TYPED, morphs(('ge_t', 'ERG'), ('sag', 'tell'))])
+def test_a_list_that_runs_past_the_word_is_no_change_of_the_word(given):
+    """The grid shows ge-sag-t for a list of 1 and of 5 alike, so a gloss is
+    still set on a word a person made."""
+    w = ws(w1=[('ge_t', [5], 'ERG'), ('sag', None, 'say')])
+    given = [{**m, 'fields': {'Morph Gloss': 'tell'}} if m['form'] == 'sag' else m for m in given]
+    out = analyse(w, given)
+    assert [(o['kind'], o['token_id'], o['value']) for o in w.ops] == [('set_span', 'a2', 'tell')], out
+
+
 def test_an_equals_after_a_circumfix_stands_before_its_own_morpheme():
     w = ws(w1=[])
     items(w, ['ge_-sag-_t=x ERG-say-ERG=PL', '_', '_'])

@@ -802,7 +802,8 @@ def with_pieces(stored, given: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any
     its own closes one, as a cell the grid's typing leaves alone joins
     nothing. The pieces of a morpheme are given its one gloss: a piece left
     without is fine, two different ones are refused. Every gap list is
-    measured anew from the order the pieces stand in."""
+    measured anew from the order the pieces stand in, and the word's own
+    morphemes in the order it holds them keep the lists it stores."""
     forms = [m['form'] for m in given]
     if any(m.get('gaps') for m in given):
         out = given
@@ -832,10 +833,17 @@ def with_pieces(stored, given: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any
             out.append({**parts[0], 'form': m['form'], 'fields': [{'layer_id': k, 'value': v} for k, v in fields.items()],
                         'morph_type': next((p['morph_type'] for p in parts if p.get('morph_type')), None),
                         **({'gaps': m['gaps']} if m['gaps'] else {})})
-    order = gaps_of_display([p['morpheme'] for p in layout_pieces(out)])
-    if len(order) != len(out) or [g['key'] for g in order] != list(range(len(out))):
+    order = _order_of([(m['form'], m.get('gaps')) for m in out])
+    if [g['key'] for g in order] != list(range(len(out))):
         return given, 'the morphemes are not in the order of their first pieces'
+    if order == _order_of(stored) and all(form_key(m['form']) == form_key(s or '') for m, (s, _g) in zip(out, stored)):
+        return [{**m, 'gaps': g} if g else m for m, (_s, g) in zip(out, stored)], None
     return [{**m, 'gaps': g['gaps']} if m.get('gaps') else m for m, g in zip(out, order)], None
+
+
+def _order_of(chain) -> List[Dict[str, Any]]:
+    """``gaps_of_display`` of the morphemes ``(form, gap list)`` as they are said."""
+    return gaps_of_display([p['morpheme'] for p in layout_pieces([{'form': f, 'gaps': g} for f, g in chain])])
 
 
 def in_own_spelling(surface: str, out: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
