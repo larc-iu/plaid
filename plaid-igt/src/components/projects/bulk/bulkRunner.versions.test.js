@@ -452,7 +452,7 @@ describe('Re-analyze checks the version the preview read', () => {
     const doc = fakeDoc(client, server, 'a', [t1]);
     const out = await applyReanalyze(
       client,
-      { rows: [{ docId: 'a', id: 'w1', signature: signature(t1) }], docs: [doc] },
+      { rows: [{ docId: 'a', id: 'w1', shownSignature: signature(t1) }], docs: [doc] },
       { analysis: target, label: 'Re-analyze' },
     );
     expect(out).toEqual({ changed: 1, skipped: 0, failedDoc: null });
@@ -470,7 +470,7 @@ describe('Re-analyze checks the version the preview read', () => {
     const out = await applyReanalyze(
       client,
       {
-        rows: before.map((t) => ({ docId: 'a', id: t.id, signature: signature(t) })),
+        rows: before.map((t) => ({ docId: 'a', id: t.id, shownSignature: signature(t) })),
         docs: [doc],
       },
       { analysis: target, label: 'Re-analyze', onError: (m) => errors.push(m) },
@@ -478,6 +478,27 @@ describe('Re-analyze checks the version the preview read', () => {
     expect(out).toEqual({ changed: 1, skipped: 1, failedDoc: null });
     expect(doc.sends).toEqual([{ strict: 'a', version: 3, words: ['w2'] }]);
     expect(errors).toEqual([]);
+  });
+
+  // A service's analysis lends nothing to other words, so the preview counts
+  // the word as having none to copy, but it is there to be seen first.
+  it('a word a service analyzed since the preview is skipped', async () => {
+    const { server, client } = serverAndClient({ a: 3 });
+    const before = [token('w1', null), token('w2', null)];
+    const byMachine = token('w1', 'KITTY');
+    byMachine.annotations.Gloss.metadata = { prov: 'inferred', provSource: 'service:x' };
+    const doc = fakeDoc(client, server, 'a', before, { onRead: [byMachine, token('w2', null)] });
+    doc.raw = { version: 2 };
+    const out = await applyReanalyze(
+      client,
+      {
+        rows: before.map((t) => ({ docId: 'a', id: t.id, shownSignature: signature(t) })),
+        docs: [doc],
+      },
+      { analysis: target, label: 'Re-analyze' },
+    );
+    expect(out).toEqual({ changed: 1, skipped: 1, failedDoc: null });
+    expect(doc.sends).toEqual([{ strict: 'a', version: 3, words: ['w2'] }]);
   });
 
   it('an unanalyzed word deleted since the preview is counted as skipped', async () => {
@@ -489,7 +510,7 @@ describe('Re-analyze checks the version the preview read', () => {
     const out = await applyReanalyze(
       client,
       {
-        rows: before.map((t) => ({ docId: 'a', id: t.id, signature: signature(t) })),
+        rows: before.map((t) => ({ docId: 'a', id: t.id, shownSignature: signature(t) })),
         docs: [doc],
       },
       { analysis: target, label: 'Re-analyze' },
@@ -505,7 +526,7 @@ describe('Re-analyze checks the version the preview read', () => {
     const errors = [];
     const out = await applyReanalyze(
       client,
-      { rows: [{ docId: 'a', id: 'w1', signature: signature(t1) }], docs: [doc] },
+      { rows: [{ docId: 'a', id: 'w1', shownSignature: signature(t1) }], docs: [doc] },
       { analysis: target, label: 'Re-analyze', onError: (m) => errors.push(m) },
     );
     expect(out).toEqual({ changed: 1, skipped: 0, failedDoc: null });
@@ -527,8 +548,8 @@ describe('Re-analyze checks the version the preview read', () => {
       client,
       {
         rows: [
-          { docId: 'a', id: 'w1', signature: signature(t1) },
-          { docId: 'b', id: 'w1', signature: signature(t1) },
+          { docId: 'a', id: 'w1', shownSignature: signature(t1) },
+          { docId: 'b', id: 'w1', shownSignature: signature(t1) },
         ],
         docs: [a, b],
       },
@@ -551,7 +572,7 @@ describe('Re-analyze checks the version the preview read', () => {
     };
     const out = await applyReanalyze(
       client,
-      { rows: [{ docId: 'a', id: 'w1', signature: signature(t1) }], docs: [doc] },
+      { rows: [{ docId: 'a', id: 'w1', shownSignature: signature(t1) }], docs: [doc] },
       { analysis: target, label: 'Re-analyze' },
     );
     expect(out).toEqual({ changed: 0, skipped: 1, failedDoc: null });
@@ -571,8 +592,8 @@ describe('Re-analyze checks the version the preview read', () => {
       client,
       {
         rows: [
-          { docId: 'a', id: 'w1', signature: signature(t1) },
-          { docId: 'b', id: 'w1', signature: signature(t1) },
+          { docId: 'a', id: 'w1', shownSignature: signature(t1) },
+          { docId: 'b', id: 'w1', shownSignature: signature(t1) },
         ],
         docs: [a, b],
       },

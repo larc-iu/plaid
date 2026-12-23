@@ -267,6 +267,7 @@
   "{words, plural, one {# word} other {# words}} will be respelled.": "{words, plural, one {# mot sera réorthographié.} other {# mots seront réorthographiés.}}",
   "“{entry}” takes the type {type}.": "« {entry} » prend le type {type}.",
   "“{form}” occurs {n, plural, one {# time} other {# times}}, and none is analyzed. Analyze one in a document first.": "« {form} » apparaît {n, plural, one {# fois} other {# fois}}, et aucune occurrence n’est analysée. Analysez-en une dans un document d’abord.",
+  "“{form}” occurs {n, plural, one {# time} other {# times}}, and only with unconfirmed machine analyses. Accept one in a document first.": "« {form} » apparaît {n, plural, one {# fois} other {# fois}}, uniquement avec des analyses automatiques non confirmées. Acceptez-en une dans un document d’abord.",
   "Which words in this project are still unglossed?": "Quels mots de ce projet ne sont pas encore glosés ?",
   "Are the glosses for the most common suffix consistent?": "Les gloses du suffixe le plus fréquent sont-elles cohérentes ?",
   "Summarize the noun morphology you can see in the corpus.": "Résumez la morphologie nominale que vous observez dans le corpus.",

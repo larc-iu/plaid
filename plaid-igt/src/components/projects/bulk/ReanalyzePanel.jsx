@@ -148,10 +148,15 @@ export const ReanalyzePanel = ({ project, projectId, client, layerInfo }) => {
             <p className="py-6 text-center text-sm text-muted-foreground">
               {plan.rows.length === 0
                 ? t('No occurrences of “{form}”.', { form: plan.form })
-                : t(
-                    '“{form}” occurs {n, plural, one {# time} other {# times}}, and none is analyzed. Analyze one in a document first.',
-                    { form: plan.form, n: plan.rows.length },
-                  )}
+                : plan.rows.some((x) => x.shown)
+                  ? t(
+                      '“{form}” occurs {n, plural, one {# time} other {# times}}, and only with unconfirmed machine analyses. Accept one in a document first.',
+                      { form: plan.form, n: plan.rows.length },
+                    )
+                  : t(
+                      '“{form}” occurs {n, plural, one {# time} other {# times}}, and none is analyzed. Analyze one in a document first.',
+                      { form: plan.form, n: plan.rows.length },
+                    )}
             </p>
           ) : (
             <div className="rounded-lg border bg-card p-4">
@@ -259,11 +264,14 @@ export const ReanalyzePanel = ({ project, projectId, client, layerInfo }) => {
                   <div className="min-w-0 max-w-full overflow-x-auto">
                     <AnalysisCard
                       word={plan.form}
-                      analysis={row.analysis}
+                      analysis={row.shown}
                       rows={cardRows}
                       itemFormById={plan.itemFormById}
                       labels={false}
                     />
+                    {row.shown && !row.analysis && (
+                      <span className="text-xs text-muted-foreground">{t('unconfirmed')}</span>
+                    )}
                   </div>
                 )
               }

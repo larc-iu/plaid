@@ -833,11 +833,12 @@ export async function planReanalyze(client, project, layerInfo, form, onProgress
   return { rows, docs, itemFormById };
 }
 
-// The signature of the analysis a word carries in `doc` now, null when it
-// carries none (or is gone), as collectOccurrenceRows computes it.
+// The signature of the analysis a word carries in `doc` now, machine work
+// included, null when it carries none (or is gone), as collectOccurrenceRows'
+// `shownSignature`.
 const signatureNow = (doc, wordId) => {
   const token = doc.tokenLookup?.get(wordId);
-  const analysis = token ? extractAnalysis(token) : null;
+  const analysis = token ? extractAnalysis(token, { machine: true }) : null;
   return analysis ? analysisSignature(analysis) : null;
 };
 
@@ -903,7 +904,7 @@ export async function applyReanalyze(
       }
       if (n === false && refused) {
         targets = docRows.filter(
-          (r) => doc.tokenLookup?.has(r.id) && signatureNow(doc, r.id) === r.signature,
+          (r) => doc.tokenLookup?.has(r.id) && signatureNow(doc, r.id) === r.shownSignature,
         );
         skipped += docRows.length - targets.length;
         refused = false;

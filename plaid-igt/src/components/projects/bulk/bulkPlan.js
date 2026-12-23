@@ -344,8 +344,10 @@ export function countHidden(doc, ids) {
 
 // Every occurrence of `form` (exact, with canonically equivalent text the
 // same text, as the server's search reads it) in `doc`, with the analysis it
-// currently carries (null when unanalyzed or pure-machine) and that
-// analysis's signature so identical analyses can be tallied and compared.
+// can lend (null when unanalyzed or pure-machine) and that analysis's
+// signature, so identical analyses can be tallied and compared. `shown` is the
+// analysis it carries, machine work included, null only when it has none, and
+// `shownSignature` that one's signature.
 export function collectOccurrenceRows(doc, form, ignoredCfg = null) {
   const rows = [];
   const wanted = form.normalize('NFC');
@@ -353,11 +355,14 @@ export function collectOccurrenceRows(doc, form, ignoredCfg = null) {
     for (const tok of s.tokens || []) {
       if ((tok.content ?? '').normalize('NFC') !== wanted) continue;
       const analysis = extractAnalysis(tok);
+      const carried = extractAnalysis(tok, { machine: true });
       rows.push({
         id: tok.id,
         kind: 'word',
         analysis,
         signature: analysis ? analysisSignature(analysis) : null,
+        shown: carried,
+        shownSignature: carried ? analysisSignature(carried) : null,
         ...sentenceContext(doc, s, idx, [{ begin: tok.begin, end: tok.end }]),
       });
     }
