@@ -22,7 +22,7 @@ import { t, tc } from '@ui/lib/i18n.js';
 // One account: what they can reach, what they have been doing, and what is
 // holding a session open in their name.
 
-export const UserDetail = ({ client, userId, backTo, onEdit, dialogs }) => {
+export const UserDetail = ({ client, userId, changes = 0, backTo, onEdit, dialogs }) => {
   const confirm = useConfirm();
   const [user, setUser] = useState(null);
   const [projects, setProjects] = useState([]);
@@ -78,9 +78,10 @@ export const UserDetail = ({ client, userId, backTo, onEdit, dialogs }) => {
     }
   }, [client, userId, begin]);
 
+  // Read again after each edit of the account (`changes` counts them).
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, changes]);
 
   const revokeToken = async (token) => {
     const ok = await confirm({

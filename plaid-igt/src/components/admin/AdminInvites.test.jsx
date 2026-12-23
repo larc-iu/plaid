@@ -72,6 +72,31 @@ describe('the invite list', () => {
   });
 });
 
+describe('the invite search', () => {
+  it('finds a password reset by the person it is for', async () => {
+    const client = fakeClient();
+    const invite = { createdBy: 'root@example.com', expiresAt: '2999-01-01T00:00:00Z', maxUses: 1 };
+    client.invites.list = vi.fn(async () => [
+      { ...invite, id: 'i1', kind: 'password-reset', targetUserId: 'ana@example.org' },
+      { ...invite, id: 'i2', projectId: 'p1' },
+    ]);
+    const { container, step, unmount } = await renderComponent(
+      <MemoryRouter initialEntries={['/admin?tab=invites']}>
+        <ConfirmProvider>
+          <AdminInvites client={client} />
+        </ConfirmProvider>
+      </MemoryRouter>,
+    );
+    await step(async () => {});
+    expect(all(container, 'tbody tr')).toHaveLength(2);
+    await step(async () => typeInto(container.querySelector('input[type="search"], input'), 'ana'));
+    expect(all(container, 'tbody tr').map((tr) => tr.textContent)).toEqual([
+      expect.stringContaining('ana@example.org'),
+    ]);
+    await unmount();
+  });
+});
+
 describe('Create link expiry', () => {
   // H12-5: 0 or a blank expiry quietly made links that last the server's
   // default of 14 days.

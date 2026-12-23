@@ -20,6 +20,7 @@ import { isConfigConflict } from '@ui/domain/configCells.js';
 import { isIdTaken } from '@ui/lib/errors.js';
 import { violationCountOf, violationsOf } from '@larc-iu/plaid-client';
 import { TYPE } from '@ui/lib/typeScale.js';
+import { useUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 import { isEnter } from '@ui/lib/chords.js';
 import { msg, t } from '@ui/lib/i18n.js';
 
@@ -56,6 +57,12 @@ export const SentenceLinksSettings = ({ project, client, onProjectUpdate }) => {
   // The label being renamed and what is typed for it, or null.
   const [renaming, setRenaming] = useState(null);
   const inputId = useId();
+  // Typed and not added: leaving asks first.
+  useUnsavedDraft(
+    draft.trim() || (renaming && renaming.to.trim() !== renaming.from) ? 'Typed text here' : null,
+    null,
+    { one: t('Typed text here is not saved. Leaving loses it.') },
+  );
   if (!sentenceLayer) return null;
 
   const reload = () =>
@@ -148,7 +155,10 @@ export const SentenceLinksSettings = ({ project, client, onProjectUpdate }) => {
   const duplicate = !!name && labels.some((l) => sameNameIgnoringCase(l, name));
   const add = async () => {
     if (!name || duplicate || saving) return;
-    if (await save([...labels, name])) setDraft('');
+    // Emptied at once, so what is typed while the save is out is the next
+    // label. A refused one comes back if nothing has been typed since.
+    setDraft('');
+    if (!(await save([...labels, name]))) setDraft((now) => now || name);
   };
 
   return (
