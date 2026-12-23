@@ -44,9 +44,7 @@ from .tools import ValueRefusal
 # except JSON, which is a table when it parses as a list of objects.
 TABLE_SUFFIXES = ('.csv', '.tsv', '.tab')
 
-# What a sniffed delimiter may be. Restricted on purpose: given free rein the
-# sniffer picks a letter that happens to recur, and a one-column file comes
-# back cut into pieces.
+# What the delimiter of a .csv may be, in the order that settles a tie.
 DELIMITERS = ',\t;|'
 
 # Rows shown wherever a file is previewed rather than read.
@@ -101,18 +99,20 @@ def _name_columns(raw: List[str]) -> List[str]:
 
 
 def _delimiter(name: str, text: str) -> str:
-    """The delimiter of a separated-values file: what the suffix promises,
-    checked against the text, and sniffed when the suffix says nothing."""
-    lower = name.lower()
-    if lower.endswith(('.tsv', '.tab')):
+    """The delimiter of a separated-values file: a tab where the suffix says
+    so, else the one of :data:`DELIMITERS` that cuts the first line into the
+    most cells, and a comma when none cuts it. The header decides alone: what
+    a cell further down holds never does."""
+    if name.lower().endswith(('.tsv', '.tab')):
         return '\t'
-    sample = text[:8192]
-    try:
-        return csv.Sniffer().sniff(sample, delimiters=DELIMITERS).delimiter
-    except csv.Error:
-        # A single column, or a file too odd to sniff. A comma still reads it
-        # as one column, which is what it is.
-        return ','
+    first = re.split(r'[\r\n]', text.lstrip('\r\n'), maxsplit=1)[0]
+
+    def cells(delimiter: str) -> int:
+        try:
+            return len(next(csv.reader([first], delimiter=delimiter), []))
+        except csv.Error:  # a cell over the reader's limit
+            return first.count(delimiter) + 1
+    return max(DELIMITERS, key=cells)
 
 
 # A header row of Column1 .. ColumnN is what Excel writes over a table it
@@ -122,6 +122,30 @@ def _delimiter(name: str, text: str) -> str:
 _PLACEHOLDER = re.compile(r'column\s*\d+', re.I)
 PLACEHOLDER_NOTE = ('[its first line, Column1 to ColumnN, is a placeholder header a spreadsheet wrote, so the '
                     'columns are named by the second line and the rows start after it]')
+
+
+# An opening quotation mark with no closing one runs a cell on to the end of
+# the file, or past what the reader takes in one cell.
+UNCLOSED_NOTE = ('[a quotation mark in this file is never closed, so the file is read with its quotation marks as '
+                 'plain characters: each line is one row, and the marks stay in the cells]')
+_UNCLOSED = re.compile(r'unexpected end of data|field larger than field limit')
+
+
+def _cells(name: str, text: str) -> Tuple[List[List[str]], bool]:
+    """Every line of a separated-values file as its cells, and whether they
+    were read with quotation marks as plain characters, because one is never
+    closed (:data:`UNCLOSED_NOTE`)."""
+    delimiter = _delimiter(name, text)
+    try:
+        return list(csv.reader(io.StringIO(text, newline=''), delimiter=delimiter, strict=True)), False
+    except csv.Error as e:
+        if not _UNCLOSED.search(str(e)):
+            try:
+                return list(csv.reader(io.StringIO(text, newline=''), delimiter=delimiter)), False
+            except csv.Error:
+                pass
+    lines = re.split(r'\r\n|\r|\n', text)
+    return [line.split(delimiter) if line else [] for line in lines], True
 
 
 def _placeholders(cells: List[str]) -> bool:
@@ -143,7 +167,7 @@ def read_table(name: str, text: str) -> Optional[Tuple[List[str], List[Dict[str,
         return _read_json_table(text)
     if not lower.endswith(TABLE_SUFFIXES):
         return None
-    reader = csv.reader(io.StringIO(text, newline=''), delimiter=_delimiter(name, text))
+    reader = iter(_cells(name, text)[0])
     try:
         header = next(reader)
         if _placeholders(header):
@@ -267,6 +291,9 @@ class Attachment:
         lines = [line[:200] for line in self.text().split('\n')[:rows]]
         if self.placeholder_header():
             lines.append(PLACEHOLDER_NOTE)
+        # name-ok: a file extension, of an attached file's name
+        if self.name.lower().endswith(TABLE_SUFFIXES) and _cells(self.name, self.text())[1]:
+            lines.append(UNCLOSED_NOTE)
         return '\n'.join(lines)
 
     def placeholder_header(self) -> bool:
@@ -276,8 +303,7 @@ class Attachment:
         # name-ok: a file extension, of an attached file's name
         if not table or self.name.lower().endswith('.json'):
             return False
-        first = next(csv.reader(io.StringIO(self.text(), newline=''),
-                                delimiter=_delimiter(self.name, self.text())), [])
+        first = next(iter(_cells(self.name, self.text())[0]), [])
         return _placeholders(first) and table[0] != _name_columns(first)
 
 
