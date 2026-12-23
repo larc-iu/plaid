@@ -250,13 +250,17 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
           );
         } catch (err) {
           if (!(err instanceof SearchPatternError || err instanceof TooManyMatchesError)) throw err;
-          setPatternError(err);
-          return null;
+          // Shown once the run answers, which it does only for this form.
+          return { patternError: err };
         }
       },
       { reset: true },
     );
     if (!made) return;
+    if (made.patternError) {
+      setPatternError(made.patternError);
+      return;
+    }
     // An enforcing tagset refuses the values this change would produce. Flag
     // rows and leave them unticked rather than blocking the whole preview: the
     // rest of the change is usually fine, and seeing WHICH values are refused
