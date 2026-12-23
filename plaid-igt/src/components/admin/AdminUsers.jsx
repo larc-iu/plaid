@@ -60,13 +60,23 @@ export const AdminUsers = ({ client, currentUser }) => {
     load();
   }, [load]);
 
-  const userAdmin = useUserAdmin({ client, currentUser, onChanged: load });
+  // An edit made from an open account is read back there too.
+  const [changes, setChanges] = useState(0);
+  const userAdmin = useUserAdmin({
+    client,
+    currentUser,
+    onChanged: () => {
+      setChanges((n) => n + 1);
+      return load();
+    },
+  });
 
   if (selected) {
     return (
       <UserDetail
         client={client}
         userId={selected}
+        changes={changes}
         backTo={withUser(null)}
         onEdit={(u) => userAdmin.startEdit(u)}
         dialogs={<UserAdminDialogs controller={userAdmin} />}
