@@ -324,6 +324,20 @@ def test_make_sense_of_and_free_sense():
     assert 'with 1 sense below it' in w2.ops[-1]['label']
 
 
+def test_a_freed_sense_keeps_the_type_it_took_from_its_headword():
+    """A sense made by hand has no type of its own. Freed, it would have none."""
+    typed = [dict(it, metadata={**it['metadata'], **({'morphType': 'root'} if it['id'] == 'd-kwatha' else {})})
+             for it in ITEMS]
+    w = dict_ws(typed)
+    call_tool(w, 'senses', {'action': 'free', 'entry_form': 'kwatha#1.1'})
+    assert w.ops[-1]['metadata'] == {'parent': None, 'senseOrder': None, 'morphType': 'root'}
+    # A headword retyped earlier in the plan hands on the type it will have.
+    w2 = dict_ws(typed)
+    call_tool(w2, 'set_entry_field', {'entry_form': 'kwatha#1', 'field': 'morphType', 'value': 'stem'})
+    call_tool(w2, 'senses', {'action': 'free', 'entry_form': 'kwatha#1.2'})
+    assert w2.ops[-1]['metadata']['morphType'] == 'stem', w2.ops
+
+
 def test_a_sense_cannot_be_moved_under_its_own_descendant():
     w = dict_ws()
     out = call_tool(w, 'make_sense_of', {'entry_form': 'kwatha', 'under_form': 'kwatha#1.1.1'})

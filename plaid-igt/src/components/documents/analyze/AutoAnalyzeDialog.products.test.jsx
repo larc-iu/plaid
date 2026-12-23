@@ -527,6 +527,22 @@ describe('Auto-analyze as before', () => {
     }
   });
 
+  // The counts are said once, at the end, so a step that wrote nothing is not
+  // congratulated first. Until a step has written, a stop says whether the
+  // document changed.
+  it('leaves each step’s success to the closing message, and names the run to a step before any wrote', async () => {
+    const { notifySuccess } = await import('@/utils/feedback');
+    services = [fused, posTagger];
+    requestService.mockResolvedValue({ wordsWritten: 1, valuesWritten: 1 });
+    const v = await mount();
+    await v.run();
+    const options = requestService.mock.calls.map((c) => c[4]);
+    expect(options.map((o) => o.successMessage)).toEqual([null, null]);
+    expect(options.map((o) => o.runName)).toEqual(['Auto-analyze', undefined]);
+    expect(notifySuccess).toHaveBeenCalledTimes(1);
+    await v.view.unmount();
+  });
+
   it('says it stopped partway when Stop comes while the last step’s results are read', async () => {
     const { notifyInfo, notifySuccess, notifyWarning } = await import('@/utils/feedback');
     services = [fused];

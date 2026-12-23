@@ -58,6 +58,12 @@ describe('useNoteLinks', () => {
     ]);
   });
 
+  it('has a word’s own field for its gloss where the project shows no morphemes', () => {
+    const word = { ...karu, annotations: { Meaning: { value: 'heron' } } };
+    const shown = { ...fields, morphemes: false, wordFields: ['Meaning'] };
+    expect(targetOf({ row, word }, shown).was.gloss).toBe('heron');
+  });
+
   it('follows a token by its id into another sentence, and says it changed', async () => {
     const now = docOf([karu], [metola('not')]);
     expect(await standing(async () => now)).toEqual([

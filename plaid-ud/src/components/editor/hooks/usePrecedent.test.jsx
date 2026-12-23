@@ -20,8 +20,15 @@ const layerInfo = {
 // a variable, so the assignment is not a reassignment during render.
 const hook = {};
 const api = (...args) => hook.lookup(...args);
-const Probe = ({ client, documentId, dataVersion = 0 }) => {
-  hook.lookup = usePrecedent({ client, projectId: 'p1', layerInfo, documentId, dataVersion });
+const Probe = ({ client, documentId, dataVersion = 0, isSaving }) => {
+  hook.lookup = usePrecedent({
+    client,
+    projectId: 'p1',
+    layerInfo,
+    documentId,
+    dataVersion,
+    isSaving,
+  });
   return null;
 };
 
@@ -120,5 +127,24 @@ describe('the precedent cache', () => {
     });
     expect(client.query.mock.calls.length).toBe(asked * 2);
     await view.unmount();
+  });
+
+  // The document's version goes up when an edit is shown, before it is stored,
+  // so an answer asked for in between may be from before it.
+  it('keeps no answer asked for while an edit is on its way', async () => {
+    const client = { query: vi.fn(() => Promise.resolve({ results: [] })) };
+    let saving = true;
+    const view = await renderComponent(
+      <Probe client={client} documentId="d1" isSaving={() => saving} />,
+    );
+    await view.step(async () => {
+      await api('xpos', 'dog');
+    });
+    const asked = client.query.mock.calls.length;
+    saving = false;
+    await view.step(async () => {
+      await api('xpos', 'dog');
+    });
+    expect(client.query.mock.calls.length).toBe(asked * 2);
   });
 });

@@ -104,10 +104,14 @@ export const SentenceActions = React.memo(
                 type="button"
                 className={cn(SENTENCE_ACTION, 'sentence-meta__toggle sentence-action')}
                 onClick={() => setMetaOpen(true)}
-                title={t("Edit this sentence's CoNLL-U comment lines")}
+                title={
+                  isReadOnly
+                    ? t("This sentence's CoNLL-U comment lines")
+                    : t("Edit this sentence's CoNLL-U comment lines")
+                }
               >
                 <Tags width={12} height={12} />
-                {t('Edit metadata')}
+                {isReadOnly ? t('Metadata') : t('Edit metadata')}
               </button>
             )}
             {editTextTo && (

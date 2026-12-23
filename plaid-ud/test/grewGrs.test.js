@@ -270,18 +270,21 @@ test('X > Y and X >> Y are Y < X and Y << X', () => {
     op: '<',
     left: 'Y',
     right: 'X',
+    line: 1,
   });
   assert.deepEqual(items('pattern { X >> Y }')[0], {
     kind: 'order',
     op: '<<',
     left: 'Y',
     right: 'X',
+    line: 1,
   });
   assert.deepEqual(items('pattern { X << Y }')[0], {
     kind: 'order',
     op: '<<',
     left: 'X',
     right: 'Y',
+    line: 1,
   });
 });
 

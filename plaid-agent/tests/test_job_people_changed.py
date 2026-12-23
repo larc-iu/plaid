@@ -27,8 +27,11 @@ SPEC = [{'words': [('gam', [('gam', 'fish')], 'human'), ('ka', [('ka', 'go')], '
         {'words': ['sa'], 'translation': ('See.', 'human')}]
 
 
-def _write():
-    client = JobClient({'d1': document('d1', 'Story', SPEC)})
+def _write(morph_type=None):
+    raw = document('d1', 'Story', SPEC)
+    if morph_type:
+        raw['text_layers'][0]['token_layers'][2]['tokens'][0]['metadata']['morphType'] = morph_type
+    client = JobClient({'d1': raw})
     project = load_project(client, 'p1')
     doc = parse_document(client.documents.get('d1', include_body=True), project)
     return igt_job.Write('d1', '', Stretch(doc, project, doc.sentences, J), [], [], Counter(), doc)
@@ -61,6 +64,24 @@ def test_an_analysis_replaced_on_peoples_word_counts_and_on_a_blank_word_does_no
     # them (REV-RPF2-1).
     assert _counted([seg]) == (2, 0)
     assert _counted([blank]) == (0, 0)
+
+
+def test_a_morphemes_form_or_type_people_wrote_changed_counts():
+    def form(word, value, **more):
+        return {'kind': 'set_morpheme_form', 'morpheme_id': f'd1-s1w{word}m1', 'form': value, **more}
+
+    def kind(word, value):
+        return {'kind': 'set_morph_type', 'morpheme_id': f'd1-s1w{word}m1', 'morph_type': value}
+    assert _counted([form(1, 'gaam')]) == (1, 0)
+    # The same form, a machine's morpheme, and a form that follows its
+    # word's respelling (counted as a change of the text).
+    assert _counted([form(1, 'gam')]) == _counted([form(2, 'kaa')]) == (0, 0)
+    assert _counted([form(1, 'gaam', respelled=True)]) == (0, 0)
+    write = _write(morph_type='root')
+    assert write.of_people_and_text([kind(1, 'suffix')])['peoples_values_changed'] == 1
+    assert write.of_people_and_text([kind(1, 'root')])['peoples_values_changed'] == 0
+    # A type where there was none replaces nothing.
+    assert _counted([kind(1, 'suffix')]) == (0, 0)
 
 
 def test_a_translation_people_wrote_replaced_counts():
@@ -185,3 +206,23 @@ def test_a_machines_link_unlinked_leaves_a_persons_link_of_the_entry_counted():
     delete = {'kind': 'delete_entry', 'item_id': 'vi-x', 'links': ['wl1', 'wl2']}
     w = _with_people(_linked_write('svc'), {'wl2': 'd1'})
     assert w.of_people_and_text([unlink, delete])['peoples_values_changed'] == 1
+
+
+def test_a_deleted_or_merged_sentence_counts_the_links_between_sentences_it_takes():
+    """A link lies on both its sentences and counts once, also when both go.
+    A merge moves the links of the sentence merged away but those it drops."""
+    from plaid_agent.igt.project import SentenceLink
+
+    def count(ops):
+        write = _write()
+        link = SentenceLink('sl1', 2, 1, 'paraphrase of', 'e2', 'e1')
+        for s in write.fresh.sentences:
+            s.links.append(link)
+        return write.of_people_and_text(ops)['peoples_values_changed'] \
+            - _counted([{**o, 'links': None} for o in ops])[0]
+    first, second = ({'kind': 'delete_sentence', 'sentence_id': f'd1-s{n}'} for n in (1, 2))
+    merge = {'kind': 'merge_sentences', 'sentence_id': 'd1-s1', 'other_id': 'd1-s2'}
+    assert count([second]) == 1
+    assert count([first, second]) == 1
+    assert count([{**merge, 'links': {'drops': ['sl1'], 'moves': []}}]) == 1
+    assert count([merge]) == 0

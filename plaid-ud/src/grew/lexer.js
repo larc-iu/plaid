@@ -323,7 +323,7 @@ export function lex(src) {
       continue;
     }
 
-    fail(t("Unexpected character ''{c}''", { c }));
+    fail(t("Unexpected character ''{c}''", { c: String.fromCodePoint(src.codePointAt(i)) }));
   }
 
   tokens.push({ type: TT.EOF, value: null, line, col });

@@ -46,7 +46,10 @@ const setup = (
 ) => {
   const doc = {
     id: 'd1',
-    version: 41,
+    // The page's own count of its redraws, and the version the server holds.
+    version: 7,
+    storedVersion: 41,
+    whenSaved: vi.fn(async () => {}),
     name: 'D',
     isSaving: false,
     layerInfo: {
@@ -397,6 +400,7 @@ describe('the Text Editor asking before Tokenize', () => {
     await act(async () => {
       done = tokenizeProps.props.tokenize.start('home');
     });
+    expect(doc.whenSaved).toHaveBeenCalled();
     expect(dialog().textContent).toContain('Deletes up to 5 annotations and 1 vocabulary link.');
     expect(doc.serviceTokenizeLoss).toHaveBeenCalled();
     expect(doc.tokenizeLoss).not.toHaveBeenCalled();

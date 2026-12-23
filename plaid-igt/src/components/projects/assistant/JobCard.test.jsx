@@ -9,6 +9,7 @@ import { AuthContext } from '@ui/contexts/useAuth.js';
 // another tab and a reloaded panel see.
 const feedback = vi.hoisted(() => ({ notifyError: vi.fn() }));
 vi.mock('@/utils/feedback', () => feedback);
+const { JOB_POLL_MS } = await import('@ui/domain/jobs.js');
 const { JobCard } = await import('./JobCard.jsx');
 
 const CARD_ID = '0190f000-0000-7000-8000-000000000001';
@@ -128,6 +129,27 @@ describe('the job card', () => {
       client: fakeClient({ seenAt: '2020-01-01T00:00:00Z' }),
     });
     expect(text(v)).toContain('No job worker is running. The job waits until one starts.');
+  });
+
+  // The worker's answer ages while the card is open: it is judged as read.
+  it('says no worker is missing on a card open for longer than a worker is silent', async () => {
+    const { v } = await draw({ card: card() });
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 600_000);
+    await v.step(() => typeBrief(v, 'Gloss ka as run.'));
+    expect(v.container.querySelector('textarea').value).toBe('Gloss ka as run.');
+    expect(text(v)).not.toContain('No job worker is running.');
+    now.mockRestore();
+  });
+
+  it('offers Start on the return to a window whose first read of the project failed', async () => {
+    const client = fakeClient();
+    client.projects.get.mockRejectedValueOnce(refusal(502));
+    const { v } = await draw({ card: card(), client });
+    expect(button(v, 'Start job')).toBeNull();
+    await v.step(() => window.dispatchEvent(new Event('focus')));
+    expect(button(v, 'Start job')).not.toBeNull();
+    await v.step(() => window.dispatchEvent(new Event('focus')));
+    expect(client.projects.get).toHaveBeenCalledTimes(2);
   });
 
   it("starts the job with the dialog's call under the card's id, the edited brief included", async () => {
@@ -438,6 +460,37 @@ describe('the job card', () => {
       expect(v.container.querySelector('[data-testid="job-card-state"]').textContent).toBe(
         'Undone',
       );
+    });
+
+    it('started, one look at its job failed: keeps its state and goes on looking', async () => {
+      vi.useFakeTimers();
+      const client = fakeClient();
+      const state = () => v.container.querySelector('[data-testid="job-card-state"]').textContent;
+      const { v } = await draw({
+        card: card({ status: 'started', jobId: CARD_ID, sentBrief: 'x' }),
+        client,
+      });
+      client.jobs.get.mockRejectedValueOnce(new Error('offline'));
+      await v.step(() => vi.advanceTimersByTimeAsync(JOB_POLL_MS));
+      expect(state()).toBe('Running');
+      client.jobs.get.mockImplementation(async (id) => ({ id, state: 'done' }));
+      await v.step(() => vi.advanceTimersByTimeAsync(JOB_POLL_MS));
+      expect(state()).toBe('Done');
+      vi.useRealTimers();
+    });
+
+    it('started: looks once per interval, however often the window comes back', async () => {
+      vi.useFakeTimers();
+      const client = fakeClient();
+      const { v } = await draw({
+        card: card({ status: 'started', jobId: CARD_ID, sentBrief: 'x' }),
+        client,
+      });
+      for (let i = 0; i < 5; i += 1) await v.step(() => window.dispatchEvent(new Event('focus')));
+      client.jobs.get.mockClear();
+      await v.step(() => vi.advanceTimersByTimeAsync(JOB_POLL_MS));
+      expect(client.jobs.get).toHaveBeenCalledTimes(1);
+      vi.useRealTimers();
     });
 
     it('discarded and replaced: the state alone', async () => {

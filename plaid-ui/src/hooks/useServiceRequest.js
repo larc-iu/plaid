@@ -71,7 +71,7 @@ export const useServiceRequest = (client) => {
   const [progressPercent, setProgressPercent] = useState(null);
   const [progressMessage, setProgressMessage] = useState('');
   // The request in flight, so it can be cancelled or found again after a reload.
-  const inFlight = useRef(null); // { projectId, requestId }
+  const inFlight = useRef(null); // { projectId, requestId, stopAsked }
   // The discovery whose answer is still the one wanted, read at call time
   // rather than captured. It carries the project id because this hook outlives
   // a project: one route component serves every document in plaid-ud, so the
@@ -156,7 +156,8 @@ export const useServiceRequest = (client) => {
     // the only record of it once the toast is gone.
     const notice = copy.notice?.(result);
     if (notice) showRunNotice(notice);
-    else notifySuccess(copy.successMessage, copy.successTitle);
+    // Null from a caller that says the outcome of several requests itself.
+    else if (copy.successMessage !== null) notifySuccess(copy.successMessage, copy.successTitle);
   }, []);
 
   // An error carrying `pending` means the client gave up waiting but the
@@ -202,6 +203,22 @@ export const useServiceRequest = (client) => {
       copy.errorTitle,
     );
   }, []);
+
+  const cancelFlight = useCallback(
+    async ({ projectId, requestId }) => {
+      try {
+        await client.messages.cancelServiceRequest(projectId, requestId);
+        setProgressMessage(t('Stopping…'));
+        return true;
+      } catch (error) {
+        // 409 once finished, 404 if it is not there, or not there yet
+        // (`stopAsked`).
+        console.warn('Could not cancel the service request:', error);
+        return false;
+      }
+    },
+    [client],
+  );
 
   // Generic service request with progress tracking.
   //
@@ -265,7 +282,8 @@ export const useServiceRequest = (client) => {
       } = options;
 
       const requestId = uuidv4();
-      inFlight.current = { projectId, requestId };
+      const flight = { projectId, requestId, stopAsked: false };
+      inFlight.current = flight;
       onRequestId?.(requestId);
 
       // The document's version as the run starts, or null when it is not
@@ -280,22 +298,36 @@ export const useServiceRequest = (client) => {
       try {
         begin();
         if (runName) before = await readVersion(client, documentId);
-        const result = await client.messages.requestService(
-          projectId,
-          serviceId,
-          serviceParams,
-          timeout,
-          onProgress
-            ? (payload) => {
-                applyProgress(payload);
-                onProgress(payload);
-              }
-            : applyProgress,
-          undefined,
-          { requestId, noOperation: !inOperation, onAccepted },
-        );
+        // A stop asked before the request went out: it does not go out.
+        const unsent = flight.stopAsked;
+        const result = unsent
+          ? { stopped: true }
+          : await client.messages.requestService(
+              projectId,
+              serviceId,
+              serviceParams,
+              timeout,
+              onProgress
+                ? (payload) => {
+                    applyProgress(payload);
+                    onProgress(payload);
+                  }
+                : applyProgress,
+              undefined,
+              {
+                requestId,
+                noOperation: !inOperation,
+                onAccepted: (...accepted) => {
+                  // One asked while it was going out, which the server could
+                  // not know the request of, is asked now.
+                  if (flight.stopAsked) cancelFlight(flight);
+                  return onAccepted?.(...accepted);
+                },
+              },
+            );
         if (!quiet?.()) {
-          const changed = result?.stopped === true ? await changedSince() : null;
+          const stopped = result?.stopped === true;
+          const changed = stopped ? !unsent && (await changedSince()) : null;
           succeed(
             result,
             {
@@ -337,7 +369,7 @@ export const useServiceRequest = (client) => {
         setIsProcessing(false);
       }
     },
-    [client, isProcessing, begin, succeed, fail, applyProgress],
+    [client, isProcessing, begin, succeed, fail, applyProgress, cancelFlight],
   );
 
   // Rejoin a request made earlier — by this page before a reload, or by this
@@ -375,17 +407,9 @@ export const useServiceRequest = (client) => {
   const cancelRequest = useCallback(async () => {
     const current = inFlight.current;
     if (!current) return false;
-    try {
-      await client.messages.cancelServiceRequest(current.projectId, current.requestId);
-      setProgressMessage(t('Stopping…'));
-      return true;
-    } catch (error) {
-      // 409 once finished, 404 if it was never there: either way there is
-      // nothing left to stop.
-      console.warn('Could not cancel the service request:', error);
-      return false;
-    }
-  }, [client]);
+    current.stopAsked = true;
+    return cancelFlight(current);
+  }, [cancelFlight]);
 
   return {
     // Service discovery

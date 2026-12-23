@@ -21,10 +21,11 @@ export const putInNote = (note, { title, claimId, newClaim }, { search, example 
   }
   const claim = next.claims.find((c) => c.id === claimId);
   if (!claim) throw new Error(t('The claim no longer exists.'));
-  if (search) return addSearch(next, claimId, search);
+  // As the note's own form keeps a pattern.
+  if (search) return addSearch(next, claimId, { ...search, pattern: search.pattern.trim() });
   const { doc, sentence, pattern } = example;
   if (holds(claim, sentence)) throw new Error(t('The sentence is pinned already.'));
   // In the colours of its search, where the claim has that one.
-  const from = claim.searches.find((s) => s.pattern === pattern);
+  const from = claim.searches.find((s) => s.pattern === pattern.trim());
   return pin(next, claimId, { doc, sentence, search: from?.id });
 };

@@ -41,8 +41,20 @@ export const GUIDELINE_EXTENSIONS = [
 // is what lets the round-trip test be fast and exact.
 const manager = new MarkdownManager({ extensions: GUIDELINE_EXTENSIONS });
 
-/** Markdown to a Tiptap document. */
-export const parseMarkdown = (markdown) => manager.parse(markdown ?? '');
+// The parser leaves an item of a numbered list with nothing in it, "2. ", without
+// the paragraph every item has, and neither the serializer nor the editor takes
+// one without.
+const withItemParagraphs = (node) => {
+  if (!node.content) return node;
+  if (node.type === 'listItem' && !node.content.length) {
+    return { ...node, content: [{ type: 'paragraph' }] };
+  }
+  return { ...node, content: node.content.map(withItemParagraphs) };
+};
+
+/** Markdown to a Tiptap document. The editor opens on this and never on the
+ * Markdown itself. */
+export const parseMarkdown = (markdown) => withItemParagraphs(manager.parse(markdown ?? ''));
 
 /** A Tiptap document back to Markdown. */
 export const serializeMarkdown = (doc) => manager.serialize(doc);

@@ -23,7 +23,7 @@ from .vocab import (PARENT_KEY, FIELD_ITEM, FIELD_TEXT, SCOPE_ENTRY, SCOPE_SENSE
                     descendants_of, field_by_name, homograph_group, homograph_of,
                     is_reserved_field_name, next_sense_order, parent_of, plan_homograph_order,
                     plan_sense_set_number, ref_ids, vocab_field_summary, with_example_added,
-                    with_example_removed, with_parent, with_ref_ids, stored_entry_form)
+                    with_example_removed, with_parent, with_parent_set, with_ref_ids, stored_entry_form)
 from .workspace import Workspace, _hits_in, _meta_of, _words_of
 
 
@@ -430,9 +430,10 @@ def t_free_sense(ws: Workspace, entry_form: Optional[str] = None, lexicon: Optio
     if not view.is_sense(target['id']):
         return ws.planned_note(0) + f' {view.label(target["id"])} is already a headword of its own.'
     before = _meta_of(ws, target)
+    after = with_parent_set(view.tree, {**target, 'metadata': before}, None)
     kept = len(descendants_of(view.tree, target['id']))
     with ws.staging():
-        ws.add_op(_meta_op(ws, target['id'], before, with_parent(before, None, None),
+        ws.add_op(_meta_op(ws, target['id'], before, after,
                            f'{view.label(target["id"])} becomes a headword of its own'
                            + (f' (with {kept} sense{"s" if kept != 1 else ""} below it)' if kept else '')))
     return ws.planned_note(1)

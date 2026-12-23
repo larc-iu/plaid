@@ -101,6 +101,27 @@ describe('useResumedRun', () => {
     });
   });
 
+  it('says nothing and keeps the record once the document is left again', async () => {
+    writeRunRecord('d1', { requestId: 'r1', projectId: 'p1', label: 'Draft' });
+    let finish;
+    attach = () => new Promise((done) => (finish = done));
+    const lock = { step: vi.fn(), report: vi.fn(), onProgress: vi.fn(), release: vi.fn() };
+    const acquire = vi.fn(() => lock);
+    const Probe = () => {
+      useResumedRun({}, { id: 'd1', _reload: async () => {} }, acquire);
+      return null;
+    };
+    const view = await renderComponent(<Probe />);
+    await view.step(() => new Promise((r) => setTimeout(r, 0)));
+    acquire.mock.calls[0][1].onLeave();
+    await view.step(async () => finish({}));
+    await view.step(() => new Promise((r) => setTimeout(r, 0)));
+    expect(lock.release).toHaveBeenCalled();
+    expect(readRunRecord('d1').requestId).toBe('r1');
+    for (const say of Object.values(notify)) expect(say).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
   it("words a success as the task's notice does", async () => {
     await rejoin({ drafted: 3 });
     expect(notify.notifyWarning).not.toHaveBeenCalled();

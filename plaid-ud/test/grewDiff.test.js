@@ -160,7 +160,15 @@ test('del_node deletes the token (or just the word of a multi-word token) and no
   );
   const perro = r.before.nodes.get(r.before.order[3]);
   assert.deepEqual(r.writes.tokens, [{ op: 'deleteToken', id: perro.wordId }]);
-  assert.deepEqual(r.writes.main, []); // its relations cascade
+  // Its relations cascade. That of a word it heads is deleted before any
+  // relation moves: in a document whose writes take several requests, the word
+  // had two heads at the end of one, which the server refused.
+  const headed = [...r.before.edges.values()].filter((e) => e.src === perro.id);
+  assert.ok(headed.length);
+  assert.deepEqual(
+    r.writes.main,
+    headed.map((e) => ({ op: 'deleteRelation', id: e.id })),
+  );
   r = run('pattern { X [form="el"] } commands { del_node X }');
   assert.deepEqual(r.writes.tokens, [{ op: 'deleteToken', id: r.before.order[2] }]);
 });

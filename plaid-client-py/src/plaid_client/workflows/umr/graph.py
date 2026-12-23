@@ -41,6 +41,7 @@ bundled UMR services and the assistant in ``plaid-agent``.
 """
 
 import re
+import unicodedata
 from dataclasses import dataclass, field as dc_field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -255,6 +256,9 @@ class Sentence:
     edges: List[Edge] = dc_field(default_factory=list)
     triples: List[Triple] = dc_field(default_factory=list)
     roots: List[Node] = dc_field(default_factory=list)
+    #: The words the file's own text was imported with (``textWords`` on the
+    #: record). ``text`` is the body's once the words are others.
+    text_words: Optional[str] = None
 
     @property
     def kept_text(self) -> bool:
@@ -448,9 +452,10 @@ def alignment_of(node: Node, words: List[Word]) -> List[Tuple[int, int]]:
 
 def roots_of(sentence: Sentence, nodes_by_id: Dict[str, Node]) -> List[Node]:
     """The sentence's roots, as ``sentenceGraph.js`` ``rootsOf`` has them, in
-    the same order. A node marked as the root (the file's own, kept at import)
-    is one whatever reaches it, since a released graph may cycle back into its
-    root through more than ``:quote``. Then one root for each part no root
+    the same order. The first node marked as the root (the file's own, kept at
+    import) is one whatever reaches it, since a released graph may cycle back
+    into its root through more than ``:quote``. A later marked one (two
+    sentences joined) is a root until an earlier one reaches it. Then one root for each part no root
     reaches: a node of it nothing in the sentence reaches but a cycle role, the
     largest part first, and for a cycle with no way in, the node that reaches
     the most of it, ties to the first in anchor order. A node a marked root
@@ -478,8 +483,12 @@ def roots_of(sentence: Sentence, nodes_by_id: Dict[str, Node]) -> List[Node]:
             stack.extend(nodes_by_id[e.target] for e in node.out if in_sentence(e.target))
         return into
 
-    roots = [n for n in sentence.nodes if n.root]
-    reached = reach(roots)
+    roots: List[Node] = []
+    reached: set = set()
+    for node in sentence.nodes:
+        if node.root and node.id not in reached:
+            roots.append(node)
+            reach([node], reached)
 
     def new_reach(node: Node) -> int:
         return len(reach([node]) - reached)
@@ -538,7 +547,8 @@ def _record_fields(holder: Optional[dict], begin: int, end: int, body: str) -> d
     return dict(
         record_token=holder['id'] if holder else None,
         text=meta.get('text') or body[begin:end].rstrip('\n'),
-        snt=meta.get('snt') or None, file_numbered=meta.get('numbering') == 'file',
+        text_words=meta.get('textWords'),
+        snt=meta.get('snt'), file_numbered=meta.get('numbering') == 'file',
         stored_ilg=list(meta.get('ilg') or []),
         meta=list(meta.get('meta') or []), raw_graph=meta.get('rawGraph'),
         raw_alignment=meta.get('rawAlignment'),
@@ -789,6 +799,11 @@ def read_document(raw: dict, layers: UmrLayers,
 
     _read_apart(nodes_by_id)
     _records_follow_their_graphs(sentences, records, body)
+    # The file's own text of a sentence stands only while its words are the
+    # ones it was imported with (sentenceGraph.js `wordsLine`).
+    for s in sentences:
+        if s.text_words != unicodedata.normalize('NFC', ' '.join(w.text for w in s.words)):
+            s.text = body[s.begin:s.end].rstrip('\n')
     for s, n in zip(sentences, file_numbers(sentences)):
         s.number = int(n) if re.fullmatch(r'[0-9]+', str(n)) else s.index
     # The triples between two constants each sentence's records list.

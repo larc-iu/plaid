@@ -106,6 +106,12 @@ def test_a_job_stopped_midway_counts_what_it_wrote_before(monkeypatch):
                                          'words': 1, 'changes': 1}
 
 
+def test_a_cleared_value_is_a_deletion_in_an_orthography_as_in_a_field():
+    from plaid_agent.igt.jobapply import deletes
+    for op in ({'kind': 'set_span', 'layer_id': 'sl'}, {'kind': 'set_orthography', 'name': 'IPA'}):
+        assert deletes({**op, 'token_id': 'w1', 'value': ''}) and not deletes({**op, 'token_id': 'w1', 'value': 'a'})
+
+
 def test_the_totals_add_up_to_what_the_job_wrote_and_deleted(monkeypatch):
     """A job that corrects what is there (ruling 17): in the first of two
     documents it replaces a person's translation, clears a person's word

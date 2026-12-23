@@ -14,7 +14,7 @@ import { metadataOps, uuidv7, MAX_BATCH_OPS } from '@larc-iu/plaid-client';
 import { ConlluDocument } from '../../domain/ConlluDocument.js';
 import { GrewRuntimeError, GrewUnsupportedError } from '../errors.js';
 import { graphFromSentence } from './graph.js';
-import { rewriteSentence } from './engine.js';
+import { checkStrats, rewriteSentence } from './engine.js';
 import { discoveryQueries } from './discovery.js';
 import { diffGraphs } from './diff.js';
 import { checkRule } from './match.js';
@@ -73,11 +73,27 @@ async function findDocs(client, grs, layerInfo, projectId) {
 // changes, error, writes, loss, nodes }, where `loss` counts what the words
 // it deletes take on the text's other layers ({ annotations, links }). `docs` maps document id to the
 // loaded ConlluDocument (the apply step writes as its `writer`).
-export async function planRewrite(client, { project, user, layerInfo, grs }, onProgress) {
+export async function planRewrite(client, options, onProgress) {
+  // A preview stopped by an error loads no more documents and reports nothing.
+  let over = false;
+  try {
+    return await plan(
+      client,
+      options,
+      (text) => over || onProgress?.(text),
+      () => over,
+    );
+  } finally {
+    over = true;
+  }
+}
+
+async function plan(client, { project, user, layerInfo, grs }, onProgress, isOver) {
   const projectId = project.id;
   const validators = makeValidators(layerInfo);
   grs.rules.forEach(checkRule);
   grs.rules.forEach(checkCommands);
+  checkStrats(grs);
   let docIds = await findDocs(client, grs, layerInfo, projectId);
   if (docIds === null) {
     const all = await client.projects.listDocuments(projectId);
@@ -86,12 +102,12 @@ export async function planRewrite(client, { project, user, layerInfo, grs }, onP
   const docs = new Map();
   const rows = [];
   let loaded = 0;
-  onProgress?.(t('Loading document 1 of {total}…', { total: docIds.length }));
-  const loading = mapPool(docIds, LOAD_CONCURRENCY, async (docId) => {
+  onProgress(t('Loading document 1 of {total}…', { total: docIds.length }));
+  const loading = mapPool(docIds, LOAD_CONCURRENCY, isOver, async (docId) => {
     const doc = await ConlluDocument.load(client, { projectId, documentId: docId, project, user });
     loaded += 1;
     if (loaded < docIds.length)
-      onProgress?.(t('Loading document {i} of {total}…', { i: loaded + 1, total: docIds.length }));
+      onProgress(t('Loading document {i} of {total}…', { i: loaded + 1, total: docIds.length }));
     return doc;
   });
   // Rewrite each document as soon as it arrives, in discovery order.
@@ -165,7 +181,7 @@ export async function planRewrite(client, { project, user, layerInfo, grs }, onP
       }
     });
   }
-  onProgress?.('');
+  onProgress('');
   return { rows, docs, documentsVisited: docIds.length };
 }
 
@@ -213,8 +229,9 @@ function offVocabulary(before, after, validators) {
 }
 
 // `fn` over `items` with at most `limit` in flight; one promise per item, in
-// order, so a consumer can await them as they come.
-function mapPool(items, limit, fn) {
+// order, so a consumer can await them as they come. None is begun once
+// `isOver` answers yes.
+function mapPool(items, limit, isOver, fn) {
   const results = [];
   let next = 0;
   const resolvers = items.map(
@@ -224,7 +241,7 @@ function mapPool(items, limit, fn) {
       }),
   );
   const worker = async () => {
-    while (next < items.length) {
+    while (next < items.length && !isOver()) {
       const i = next++;
       try {
         results[i].resolve(await fn(items[i]));
@@ -326,9 +343,8 @@ export function applySummary(out, reason) {
 }
 
 // A document's writes go as ONE batch: the lemma spans a new relation needs,
-// each made under an id minted here so the relation can name it, then the
-// words deleted, then every span and relation write, in one transaction, so a
-// refusal leaves the document as it was. A batch past MAX_BATCH_OPS cannot be
+// each made under an id minted here so the relation can name it, then every
+// other write in WRITE_ORDER, in one transaction, so a refusal leaves the document as it was. A batch past MAX_BATCH_OPS cannot be
 // one transaction and is sent as consecutive requests, with the document lock
 // held across them so no one else writes in between. A refusal that may leave
 // writes behind is thrown with `partial` set, and a request whose outcome is
@@ -352,9 +368,7 @@ async function applyToDocument(client, docId, doc, rows) {
         id: lemmaOf.get(w.node),
       }),
     );
-    // Deleted words first (their spans and relations cascade server-side).
-    tokens.forEach((w) => b.tokens.delete(w.id));
-    queueMain(b, main, writer, createStamp, lemmaOf);
+    queueMain(b, [...main, ...tokens], writer, createStamp, lemmaOf);
   };
 
   // An update may carry a stamp beside it, so a main write is at most two ops.
@@ -371,28 +385,42 @@ async function applyToDocument(client, docId, doc, rows) {
 
   // Past MAX_BATCH_OPS the requests before a refused one landed: the client
   // counts what they stored (`committed`). A first request refused leaves the
-  // document unchanged.
-  await client.documents.locked(docId, async () => {
-    try {
-      await client.batched(queueChanges);
-    } catch (e) {
-      e.partial = (e.committed ?? 0) > 0;
-      e.unsure = !e.partial && isUnknownOutcome(e);
-      throw e;
-    }
-  });
+  // document unchanged. A lock found lost after the last request landed is no
+  // failure: every change is stored.
+  let landed = false;
+  try {
+    await client.documents.locked(docId, async () => {
+      try {
+        await client.batched(queueChanges);
+        landed = true;
+      } catch (e) {
+        e.partial = (e.committed ?? 0) > 0;
+        e.unsure = !e.partial && isUnknownOutcome(e);
+        throw e;
+      }
+    });
+  } catch (e) {
+    if (!landed) throw e;
+  }
 }
 
 // The order the writes go in: every relation delete before any relation is
 // made or moved, so no request of a batch split past MAX_BATCH_OPS ends on a
-// word with two heads, which the server's one-head rule refuses. Relation
-// deletes also come before span deletes, which take their relations with
-// them.
-const WRITE_ORDER = { deleteRelation: 0, deleteSpan: 1, setSource: 2, setTarget: 2 };
-const inWriteOrder = (main) =>
+// word with two heads, which the server's one-head rule refuses. A deleted
+// span takes the relations on it, and a deleted word its spans, so both wait
+// until the relations a rule moved off them are moved and relabelled.
+const WRITE_ORDER = {
+  deleteRelation: 0,
+  setSource: 1,
+  setTarget: 1,
+  updateRelation: 2,
+  deleteSpan: 3,
+  deleteToken: 4,
+};
+export const inWriteOrder = (main) =>
   main
     .map((w, i) => [w, i])
-    .sort(([a, i], [b, j]) => (WRITE_ORDER[a.op] ?? 3) - (WRITE_ORDER[b.op] ?? 3) || i - j)
+    .sort(([a, i], [b, j]) => (WRITE_ORDER[a.op] ?? 5) - (WRITE_ORDER[b.op] ?? 5) || i - j)
     .map(([w]) => w);
 
 // Every span and relation write, each create under an id minted here. A person's edit of a machine or contributed
@@ -443,6 +471,9 @@ function queueMain(b, main, writer, createStamp, lemmaOf) {
         break;
       case 'deleteRelation':
         b.relations.delete(w.id);
+        break;
+      case 'deleteToken':
+        b.tokens.delete(w.id);
         break;
       case 'createRelation':
         b.relations.create(

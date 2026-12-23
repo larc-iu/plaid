@@ -145,6 +145,16 @@ test('wordHasMaterial sees the incoming relation, which is not one of the cells'
   assert.equal(wordHasMaterial(doc, 'nope', needsReview), false);
 });
 
+test('wordHasMaterial does not count the empty lemma a parse without lemmas leaves', () => {
+  const entry = word('a', { lemma: machine });
+  entry.lemma.value = null;
+  const settled = [{ id: 's1', tokens: [entry], relations: [] }];
+  assert.deepEqual(reviewWords(settled, needsReview), []);
+  assert.equal(wordHasMaterial(settled, 'a', needsReview), false);
+  entry.lemma.value = 'go';
+  assert.equal(wordHasMaterial(settled, 'a', needsReview), true);
+});
+
 test("wordHasMaterial and the discard gesture spare a contributor's work", () => {
   const theirs = [{ id: 's', tokens: [word('a', { upos: contributed })], relations: [] }];
   // A verifier reviews it, so Ctrl+Enter acts. Discard takes machine material

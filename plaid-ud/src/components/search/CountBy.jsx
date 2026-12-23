@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Button } from '@ui/components/ui/button';
 import { DataTable } from '@ui/components/shared/data-table';
+import { textIncludes } from '@ui/domain/collation.js';
 import { t, tc } from '@ui/lib/i18n.js';
 import {
   Select,
@@ -17,6 +18,8 @@ import {
 // the server does the counting. The fields offered are the ones a UD pattern
 // can name: a node's columns and features, and a named edge's label.
 const COLUMNS = ['lemma', 'upos', 'xpos'];
+
+const SEARCH = { match: (row, query) => textIncludes(String(row.value), query) };
 
 export const CountBy = ({ nodes, edges, rows, total, busy, onCount, onPick }) => {
   const [choice, setChoice] = useState('');
@@ -128,7 +131,7 @@ export const CountBy = ({ nodes, edges, rows, total, busy, onCount, onPick }) =>
           countLabel={(v) => t('{total} {n, plural, one {value} other {values}}', v)}
           noMatch={t('No values match.')}
           defaultSort={{ key: 'count', dir: 'desc' }}
-          search
+          search={SEARCH}
         />
       )}
     </div>
