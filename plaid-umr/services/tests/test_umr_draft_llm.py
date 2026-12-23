@@ -1133,3 +1133,21 @@ def test_a_reply_that_states_a_relation_both_ways_is_drafted_with_it_once():
     [result] = servicetest.run(service, REQUEST).results
     assert (result['drafted'], result['failed']) == (1, 0)
     assert [r['value'] for r in _ops(service.client, 'relations.bulk_create')] == [':ARG0-of']
+
+
+def test_a_node_aligned_to_every_word_of_the_last_sentence_is_aligned():
+    """umr-app-r3#2: with no newline after it, the last sentence's words cover
+    the whole of it, and a node over all of them was stored as aligned to
+    nothing."""
+    word = types.SimpleNamespace(index=1, begin=0, end=3, text='Yes')
+    sentence = types.SimpleNamespace(id='s1', number=1, begin=0, end=3, words=[word])
+    graph = types.SimpleNamespace(root='s', nodes={
+        's': types.SimpleNamespace(concept='say-01', children=[])})
+
+    def planned(ranges):
+        pieces, nodes, _edges = umr.plan_sentence(graph, {'s': ranges}, sentence, set())
+        return pieces, nodes[0]['meta'].get('sentence')
+
+    assert planned([(1, 1)]) == ([(0, 3)], None)
+    assert planned([]) == ([(0, 3)], 's1')
+    assert planned([(2, 2)]) == ([(0, 3)], 's1')

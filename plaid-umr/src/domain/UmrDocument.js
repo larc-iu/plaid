@@ -16,6 +16,7 @@ import {
 import { DocumentModel } from '../../../plaid-ui/src/domain/DocumentModel.js';
 import { pendingId, settledId } from '../../../plaid-ui/src/domain/pendingIds.js';
 import { isUnknownOutcome } from '../../../plaid-ui/src/lib/errors.js';
+import { countOf } from '../../../plaid-ui/src/lib/plural.js';
 import { applyTokenDelete } from '../../../plaid-ui/src/domain/annotationLoss.js';
 import { readProjectVocabularies } from '../../../plaid-ui/src/domain/interlinear.js';
 import { buildLexicon, vocabLinksByToken } from './vocabLexicon.js';
@@ -36,6 +37,7 @@ import {
   KEPT_VARIABLE,
   wordsUnder,
   holdFor,
+  reachWithin,
 } from './sentenceGraph.js';
 import { CYCLE_ROLES, DOC_CONSTANTS } from './format/inventory.js';
 import { editScopes, resendableBySentence } from './umrRebase.js';
@@ -725,6 +727,19 @@ export class UmrDocument extends DocumentModel {
     return taken;
   }
 
+  // Every name a new node made on the canvas keeps clear of: those in use, and
+  // those a held relation uses. A sentence whose graph was kept as text frees
+  // that graph's names once it has a node, so the graph can be mended under
+  // them, and a new node given one would take up the relations held for it.
+  _namesToAvoid() {
+    const names = this.takenVariables();
+    (this.graph.records || []).forEach(({ record }) => {
+      if (!Array.isArray(record.held)) return;
+      record.held.forEach((h) => names.add(h.source).add(h.target));
+    });
+    return names;
+  }
+
   // The anchor pieces for a set of words of one sentence: one piece per run
   // of adjacent words, and the whole sentence for no words. A node aligned to
   // nothing still has to stand somewhere, and standing over its sentence is
@@ -765,25 +780,13 @@ export class UmrDocument extends DocumentModel {
     const target = this.node(edge.target);
     const sentence = this.sentence(target.sentence);
     if (!sentence) return [];
-    const inSentence = (id) => this.node(id)?.sentence === sentence.index;
-    const reachFrom = (starts, skipEdgeId) => {
-      const seen = new Set();
-      const stack = [...starts];
-      while (stack.length) {
-        const n = stack.pop();
-        if (seen.has(n.id)) continue;
-        seen.add(n.id);
-        n.out.forEach((e) => {
-          if (e.id !== skipEdgeId && inSentence(e.target)) stack.push(this.node(e.target));
-        });
-      }
-      return seen;
-    };
+    const reachFrom = (starts) =>
+      reachWithin(sentence.index, (id) => this.node(id), starts, { skipEdge: edgeId });
     // Every root stays, the edge's own target included: the edge into a root
     // (the :quote back into a reported-speech root, an edge a sentence split
     // left crossing) takes no node with it.
-    const stillReachable = reachFrom(sentence.roots, edgeId);
-    const below = reachFrom([target], edgeId);
+    const stillReachable = reachFrom(sentence.roots);
+    const below = reachFrom([target]);
     return [...below].filter((id) => !stillReachable.has(id)).map((id) => this.node(id));
   }
 
@@ -794,20 +797,8 @@ export class UmrDocument extends DocumentModel {
     const node = this.node(nodeId);
     const sentence = node ? this.sentence(node.sentence) : null;
     if (!sentence) return [];
-    const inSentence = (id) => this.node(id)?.sentence === sentence.index;
-    const reach = (starts) => {
-      const seen = new Set();
-      const stack = [...starts];
-      while (stack.length) {
-        const n = stack.pop();
-        if (!n || n.id === nodeId || seen.has(n.id)) continue;
-        seen.add(n.id);
-        n.out.forEach((e) => {
-          if (inSentence(e.target)) stack.push(this.node(e.target));
-        });
-      }
-      return seen;
-    };
+    const reach = (starts) =>
+      reachWithin(sentence.index, (id) => this.node(id), starts, { skipNode: nodeId });
     const still = reach(sentence.roots.filter((r) => r.id !== nodeId));
     const below = reach(node.out.map((e) => this.node(e.target)));
     return [...below].filter((id) => !still.has(id)).map((id) => this.node(id));
@@ -916,11 +907,21 @@ export class UmrDocument extends DocumentModel {
     const op = b.ref().$ref;
     return {
       refs: tokens.map((_, k) => b.ref(op, k)),
-      read: (results, ids) => {
-        const made = createdIds(results[op]);
-        tokens.forEach((t, k) => ids.set(t.id, made[k]));
-      },
+      read: (results, ids) => this._adopt(ids, results[op], tokens, 'anchor'),
     };
+  }
+
+  // Record in `ids` the server's ids for `list`, the rows the bulk create
+  // answered with `result` made. `what` names a row in the error.
+  _adopt(ids, result, list, what) {
+    const made = createdIds(result);
+    if (made.length !== list.length) {
+      throw new Error(
+        // i18n-ignore: an invariant error, for developers
+        `The server returned ${made.length} ${what} ids for ${list.length} ${what}s.`,
+      );
+    }
+    list.forEach((x, i) => ids.set(x.id, made[i]));
   }
 
   // Whether `sentence`, as an edit saw it, and its words `wordIds` stand in
@@ -990,7 +991,7 @@ export class UmrDocument extends DocumentModel {
     const label = msg('Failed to add the node');
     if (!this._canWrite(label)) return false;
     const pieces = this._pendingPieces(this.piecesFor(sentence, wordIds));
-    const variable = nextVariable(sentence.number ?? sentenceIndex, concept, this.takenVariables());
+    const variable = nextVariable(sentence.number ?? sentenceIndex, concept, this._namesToAvoid());
     const order = parent ? this.nextOrder(parent) : 0;
     // The first node of a sentence is its root. A later parentless node is a
     // fragment until it is connected, and the graph keeps its root.
@@ -1080,7 +1081,7 @@ export class UmrDocument extends DocumentModel {
         // (the rule on UMR relations, umrConstraints.js).
         recheck: (fresh) => {
           if (!this._sameWords(fresh, sentence, wordIds)) return false;
-          if (fresh.takenVariables().has(variable)) return false;
+          if (fresh._namesToAvoid().has(variable)) return false;
           if (meta.root && fresh.sentence(sentenceIndex).nodes.length) return false;
           return !parent || !!fresh.node(parent.id);
         },
@@ -1409,11 +1410,11 @@ export class UmrDocument extends DocumentModel {
     // A node made unaligned keeps standing over the text it stood on, as
     // reconcile puts an unaligned anchor (`unalignedStretch`), not over the
     // whole sentence: a split of the sentence elsewhere leaves it, and its
-    // relations, on its own side.
+    // relations, on its own side. It has a hold as an aligned node does, so
+    // it too outlives that text.
+    const stretch = unalignedStretch(node.pieces, sentence);
     const pieces = this._pendingPieces(
-      wordIds.length
-        ? this.piecesFor(sentence, wordIds)
-        : [unalignedStretch(node.pieces, sentence)],
+      wordIds.length ? this.piecesFor(sentence, wordIds) : [stretch, holdFor([stretch], sentence)],
     );
     const oldIds = node.tokenIds;
     const words = sentence.words.filter((w) => wordIds.includes(w.id)).map((w) => w.text);
@@ -1494,6 +1495,20 @@ export class UmrDocument extends DocumentModel {
     return !!source?.out.some((e) => settledId(e.target) === target && e.role === role);
   }
 
+  // Refuse an edge or a triple that is there already: the file would write it
+  // twice. Either end is a node id or a constant's name. Always false.
+  _refuseTwin({ source, rel, target }) {
+    const name = (x) => this.node(x)?.var || x;
+    this.refuse(
+      t('{source} {rel} {target} is already there.', {
+        source: name(source),
+        rel,
+        target: name(target),
+      }),
+    );
+    return false;
+  }
+
   // `onRefused` is called when the server refused it after it was shown.
   async createEdge(sourceId, targetId, role, { onRefused = null } = {}) {
     role = nfc(role);
@@ -1512,14 +1527,7 @@ export class UmrDocument extends DocumentModel {
     // The same edge twice, as createTriple refuses it: the file would write
     // the relation twice.
     if (this.hasEdge(source.id, target.id, role)) {
-      this.refuse(
-        t('{source} {rel} {target} is already there.', {
-          source: source.var,
-          rel: role,
-          target: target.var,
-        }),
-      );
-      return false;
+      return this._refuseTwin({ source: source.id, rel: role, target: target.id });
     }
     if (this.wouldCycle(source.id, target.id, role)) {
       this.refuse(
@@ -1595,6 +1603,9 @@ export class UmrDocument extends DocumentModel {
       )
     ) {
       return false;
+    }
+    if (this.hasEdge(edge.source, edge.target, role)) {
+      return this._refuseTwin({ source: edge.source, rel: role, target: edge.target });
     }
     // Out of a cycle role (CYCLE_ROLES) the edge may close the cycle that
     // role was allowed to, which is refused as adding it would be.
@@ -1702,10 +1713,13 @@ export class UmrDocument extends DocumentModel {
     // is counted as deleteNode counts it, the target aside.
     const below = doomed.filter((n) => n.id !== edge.target).length;
     const operation = `Delete ${edge.role} ${this._ends(edge)}${below ? ` and ${below} below it` : ''}`;
+    // The relations held for a graph kept as text go with them, as deleteNode's do.
+    const records = this._heldFollowing(spanIds);
     this._applyRawPatch((next, infoNext) => {
       const L = this._layers(infoNext);
       infoNext.relationLayer.relations = L.relations.filter((r) => r.id !== edge.id);
       if (spanIds.length) this._dropSpans(infoNext, spanIds);
+      this._patchRecords(infoNext, records);
     });
     const ok = await this._queueWrite(
       label,
@@ -1713,6 +1727,7 @@ export class UmrDocument extends DocumentModel {
         this._client.batched(async (b) => {
           b.relations.delete(settledId(edge.id));
           if (tokenIds.length) b.tokens.bulkDelete(tokenIds.map(settledId));
+          records.forEach(([id, ops]) => b.tokens.patchMetadata(settledId(id), ops));
         }),
       operation,
     );
@@ -1729,6 +1744,9 @@ export class UmrDocument extends DocumentModel {
     if (source.sentence !== target.sentence) {
       this.refuse(t('An edge joins two nodes of one sentence.'));
       return false;
+    }
+    if (this.hasEdge(source.id, edge.target, edge.role)) {
+      return this._refuseTwin({ source: source.id, rel: edge.role, target: edge.target });
     }
     if (this.wouldCycle(source.id, edge.target, edge.role)) {
       this.refuse(
@@ -1781,8 +1799,9 @@ export class UmrDocument extends DocumentModel {
       },
       `Move ${edge.role} ${target.var} under ${source.var}`,
       {
-        // The edge still hangs where it was, and under the new source it
-        // closes no cycle through what others added meanwhile.
+        // The edge still hangs where it was, and under the new source it is
+        // not there twice and closes no cycle through what others added
+        // meanwhile.
         recheck: (fresh) => {
           const now = fresh.edge(edge.id);
           const from = fresh.node(source.id);
@@ -1791,6 +1810,7 @@ export class UmrDocument extends DocumentModel {
             !!from &&
             !!to &&
             settledId(now.source) === settledId(edge.source) &&
+            !fresh.hasEdge(from.id, to.id, edge.role) &&
             !fresh.wouldCycle(from.id, to.id, edge.role)
           );
         },
@@ -1882,23 +1902,41 @@ export class UmrDocument extends DocumentModel {
 
   // What confirming `nodes` stamps, as `[kind, id, fragment]`: each node and
   // every in-sentence edge into it, since a node's relation to its parent is
-  // read with the node. Only what this writer may confirm (the writer
+  // read with the node, and then each of `relations`. Only what this writer may confirm (the writer
   // policy's `confirmStamp`): a verifier's machine and contributed material,
   // a contributor's machine material.
-  _confirmations(nodes) {
+  _confirmations(nodes, relations = []) {
     const out = [];
     const seen = new Set();
+    const confirm = (relation) => {
+      if (seen.has(relation.id)) return;
+      seen.add(relation.id);
+      const stamp = this.writer.confirmStamp(relation.metadata);
+      if (stamp) out.push(['relation', relation.id, stamp]);
+    };
     nodes.forEach((node) => {
       const stamp = this.writer.confirmStamp(node.metadata);
       if (stamp) out.push(['span', node.id, stamp]);
       node.in.forEach((edge) => {
-        if (seen.has(edge.id) || this.node(edge.source)?.sentence !== node.sentence) return;
-        seen.add(edge.id);
-        const edgeStamp = this.writer.confirmStamp(edge.metadata);
-        if (edgeStamp) out.push(['relation', edge.id, edgeStamp]);
+        if (this.node(edge.source)?.sentence === node.sentence) confirm(edge);
       });
     });
+    relations.forEach(confirm);
     return out;
+  }
+
+  // The relations that are a sentence's own, which accepting its graph
+  // accepts and discarding it deletes: its edges, and the document-level
+  // relations no other sentence's block writes too.
+  _ownRelations(sentence) {
+    // By id: a sentence an edit left as it was keeps its objects from the
+    // version before (see `graph`), so a triple two blocks write is not one
+    // object in both.
+    const others = this.sentences.filter((s) => s !== sentence);
+    const triples = sentence.triples.filter(
+      (t) => !others.some((s) => s.triples.some((x) => x.id === t.id)),
+    );
+    return [...sentence.edges, ...triples];
   }
 
   /** Whether confirming this node would confirm anything. */
@@ -1910,11 +1948,12 @@ export class UmrDocument extends DocumentModel {
   /** Whether confirming this sentence's graph would confirm anything. */
   canConfirmSentence(sentenceIndex) {
     const sentence = this.sentence(sentenceIndex);
-    return !!sentence && this._confirmations(sentence.nodes).length > 0;
+    if (!sentence) return false;
+    return this._confirmations(sentence.nodes, this._ownRelations(sentence)).length > 0;
   }
 
-  _confirm(nodes, label, operation) {
-    const stamps = this._confirmations(nodes);
+  _confirm(nodes, label, operation, relations = []) {
+    const stamps = this._confirmations(nodes, relations);
     if (!stamps.length) return Promise.resolve(false);
     if (!this._canWrite(label)) return Promise.resolve(false);
     return this._stampRows(stamps, label, operation, { kind: 'review' });
@@ -1932,7 +1971,10 @@ export class UmrDocument extends DocumentModel {
     return this._confirm([node], msg('Failed to accept the node'), `Accept ${node.var}`);
   }
 
-  /** Every node and edge of a sentence's graph, as `confirmNode` does one. */
+  /**
+   * Every node and relation of a sentence's graph, as `confirmNode` does one,
+   * the document-level relations its block writes among them.
+   */
   confirmSentence(sentenceIndex) {
     const sentence = this.sentence(sentenceIndex);
     if (!sentence) return Promise.resolve(false);
@@ -1940,6 +1982,7 @@ export class UmrDocument extends DocumentModel {
       sentence.nodes,
       msg('Failed to accept the graph'),
       `Accept the graph of sentence ${sentence.number ?? sentenceIndex}`, // i18n-ignore: an audit label
+      this._ownRelations(sentence),
     );
   }
 
@@ -1968,15 +2011,9 @@ export class UmrDocument extends DocumentModel {
         .map((e) => e.id),
     );
     const drafted = (x) => machine(x) && !keptEdges.has(x.id);
-    const others = this.sentences.filter((s) => s !== sentence);
-    // By id: a sentence an edit left as it was keeps its objects from the
-    // version before (see `graph`), so a triple two blocks write is not one
-    // object in both.
-    const ownTriples = sentence.triples.filter(
-      (t) => !others.some((s) => s.triples.some((x) => x.id === t.id)),
-    );
+    const ownRelations = this._ownRelations(sentence);
     const relations = new Map();
-    [...sentence.edges, ...ownTriples].filter(drafted).forEach((r) => relations.set(r.id, r));
+    ownRelations.filter(drafted).forEach((r) => relations.set(r.id, r));
     const nodes = sentence.nodes.filter(
       (n) =>
         !n.constant && drafted(n) && [...n.in, ...n.out, ...n.docIn, ...n.docOut].every(drafted),
@@ -1991,7 +2028,7 @@ export class UmrDocument extends DocumentModel {
     );
     // The relations that go and are not this sentence's own: another
     // sentence's edge or triple onto a node that goes.
-    const own = new Set([...sentence.edges, ...ownTriples].map((r) => r.id));
+    const own = new Set(ownRelations.map((r) => r.id));
     const otherRelations = [...relations.keys()].filter((id) => !own.has(id)).length;
     return { nodes, relations: [...relations.values()], explicit, otherRelations };
   }
@@ -2030,11 +2067,13 @@ export class UmrDocument extends DocumentModel {
     const spanIds = nodes.map((n) => n.id);
     const tokenIds = nodes.flatMap((n) => n.tokenIds);
     const relationIds = new Set(explicit.map((r) => r.id));
+    const records = this._heldFollowing(spanIds);
     this._applyRawPatch((next, infoNext) => {
       const L = this._layers(infoNext);
       infoNext.relationLayer.relations = L.relations.filter((r) => !relationIds.has(r.id));
       infoNext.documentGraphLayer.relations = L.triples.filter((r) => !relationIds.has(r.id));
       if (spanIds.length) this._dropSpans(infoNext, spanIds);
+      this._patchRecords(infoNext, records);
     });
     return this._queueWrite(
       label,
@@ -2042,6 +2081,7 @@ export class UmrDocument extends DocumentModel {
         this._client.batched(async (b) => {
           explicit.forEach((r) => b.relations.delete(settledId(r.id)));
           if (tokenIds.length) b.tokens.bulkDelete(tokenIds.map(settledId));
+          records.forEach(([id, ops]) => b.tokens.patchMetadata(settledId(id), ops));
         }),
       `Discard the drafted graph of sentence ${sentence.number ?? sentenceIndex}`, // i18n-ignore: an audit label
     );
@@ -2144,16 +2184,7 @@ export class UmrDocument extends DocumentModel {
     const there =
       (s && tri && s.docOut.some((x) => same(x, s.id, tri.id))) ||
       (g === 'coref' && s && tri && tri.docOut.some((x) => same(x, tri.id, s.id)));
-    if (there) {
-      this.refuse(
-        t('{source} {rel} {target} is already there.', {
-          source: s?.var || source,
-          rel,
-          target: tri?.var || target,
-        }),
-      );
-      return false;
-    }
+    if (there) return this._refuseTwin({ source, rel, target });
     const failed = msg('Failed to add the document-level relation');
     if (!this._canWrite(failed)) return false;
     const meta = { group: g };
@@ -2308,46 +2339,30 @@ export class UmrDocument extends DocumentModel {
     const tri = this.triple(id);
     if (!tri || !rel || tri.rel === rel) return false;
     if (this._refused(this.relationProblem(rel, { tripleId: id }))) return false;
-    // The same pair under the same relation, as createTriple refuses it: the
-    // node wore the tag twice and the file wrote the triple twice.
-    const source = this.node(tri.source) || this.constantNode(tri.source);
-    const twin = (source?.docOut || []).find(
-      (x) => x.id !== tri.id && x.rel === rel && x.target === tri.target,
+    // The same pair under the same relation, as createTriple refuses it, in
+    // either direction for a coreference: the node wore the tag twice and the
+    // file wrote the triple twice.
+    const coref = (tri.group || groupOf(rel)) === 'coref';
+    const twin = [
+      ...(this.node(tri.source)?.docOut || []),
+      ...(coref ? this.node(tri.target)?.docOut || [] : []),
+    ].some(
+      (x) =>
+        x.id !== tri.id &&
+        x.rel === rel &&
+        ((x.source === tri.source && x.target === tri.target) ||
+          (coref && x.source === tri.target && x.target === tri.source)),
     );
-    if (twin) {
-      const name = (x) => this.node(x)?.var || x;
-      this.refuse(
-        t('{source} {rel} {target} is already there.', {
-          source: name(tri.source),
-          rel,
-          target: name(tri.target),
-        }),
-      );
-      return false;
-    }
+    if (twin) return this._refuseTwin({ source: tri.source, rel, target: tri.target });
     const label = msg('Failed to change the document-level relation');
     if (!this._canWrite(label)) return false;
     const raw = this._layers(this.layerInfo).triples.find((x) => x.id === tri.id);
-    const stampOps = this._valueEditStampOps(raw?.metadata);
-    this._applyRawPatch((next, infoNext) => {
-      const r = this._layers(infoNext).triples.find((x) => x.id === tri.id);
-      if (!r) return;
-      r.value = rel;
-      if (stampOps.length) r.metadata = applyMetadataOps(r.metadata, stampOps);
-    });
-    const ok = await this._queueWrite(
+    const ok = await this._writeValue(
+      'relation',
+      tri.id,
+      rel,
+      this._valueEditStampOps(raw?.metadata),
       label,
-      async () => {
-        const serverId = settledId(tri.id);
-        if (stampOps.length) {
-          await this._client.batched(async (b) => {
-            b.relations.update(serverId, rel);
-            b.relations.patchMetadata(serverId, stampOps);
-          });
-        } else {
-          await this._client.relations.update(serverId, rel);
-        }
-      },
       `Relabel ${tri.rel} ${this._ends(tri)} as ${rel}`,
     );
     if (!ok) onRefused?.();
@@ -2491,8 +2506,16 @@ export class UmrDocument extends DocumentModel {
           id: e.id,
           key: `${e.role} ${nameOf(this.node(e.target))}`,
           order: e.order,
-        }));
-      const nextKeys = new Map(edges.map((e) => [`${e.role} ${e.target}`, e]));
+        }))
+        .sort((a, b) => a.order - b.order);
+      // Each stored edge is one typed line: of two alike that an import
+      // brought, one can be taken out.
+      const typed = new Map();
+      edges.forEach((e) => {
+        const key = `${e.role} ${e.target}`;
+        if (!typed.has(key)) typed.set(key, []);
+        typed.get(key).push(e);
+      });
       // A place that changed only because a child before it went, or came,
       // is a renumber, which is no one's edit. One that changed because the
       // children kept on both sides now stand in another order is a move,
@@ -2523,20 +2546,18 @@ export class UmrDocument extends DocumentModel {
         });
       }
       oldEdges.forEach((e) => {
-        if (!nextKeys.has(e.key)) plan.edgesDelete.push(e.id);
-        else if (nextKeys.get(e.key).order !== e.order) {
+        const line = typed.get(e.key)?.shift();
+        if (!line) plan.edgesDelete.push(e.id);
+        else if (line.order !== e.order) {
           plan.orders.push({
             edgeId: e.id,
-            order: nextKeys.get(e.key).order,
+            order: line.order,
             moved: movedChild(`edge ${e.key}`),
           });
         }
       });
-      const oldKeys = new Set(oldEdges.map((e) => e.key));
-      edges.forEach((e) => {
-        if (!oldKeys.has(`${e.role} ${e.target}`)) {
-          plan.edgesAdd.push({ sourceVar: v, role: e.role, targetVar: e.target, order: e.order });
-        }
+      [...typed.values()].flat().forEach((e) => {
+        plan.edgesAdd.push({ sourceVar: v, role: e.role, targetVar: e.target, order: e.order });
       });
     });
     // A node the text no longer names goes.
@@ -2582,6 +2603,27 @@ export class UmrDocument extends DocumentModel {
       const why = conceptProblem(node.concept);
       if (why) errors.push({ message: t('{label}: {error}', { label: v, error: why }) });
       const old = oldByVar.get(v);
+      // The same relation twice, as the canvas refuses it, save as often as
+      // it is stored already.
+      const lines = new Map();
+      node.children.forEach((child) => {
+        if (child.kind !== 'node') return;
+        const key = `${child.rel} ${child.value}`;
+        lines.set(key, { child, count: (lines.get(key)?.count ?? 0) + 1 });
+      });
+      lines.forEach(({ child, count }) => {
+        const stored = (old?.out ?? []).filter(
+          (e) => e.role === child.rel && nameOf(this.node(e.target)) === child.value,
+        ).length;
+        if (count <= Math.max(1, stored)) return;
+        errors.push({
+          message: t('{source} {rel} {target} is already there.', {
+            source: v,
+            rel: child.rel,
+            target: child.value,
+          }),
+        });
+      });
       node.children.forEach((child) => {
         const edge =
           child.kind === 'node'
@@ -2934,11 +2976,7 @@ export class UmrDocument extends DocumentModel {
     this._applyRawPatch((next, infoNext) => {
       const layers = this._layers(infoNext);
       heldTriples.forEach((t) => layers.triples.push({ ...t }));
-      const recordTokens = infoNext.nodeTokenLayer?.tokens || [];
-      recordOps.forEach(([id, ops]) => {
-        const token = recordTokens.find((x) => x.id === id);
-        if (token) token.metadata = applyMetadataOps(token.metadata, ops);
-      });
+      this._patchRecords(infoNext, recordOps);
       spanOps.forEach(([id, ops]) => {
         const span = layers.spans.find((x) => x.id === id);
         if (span) span.metadata = applyMetadataOps(span.metadata, ops);
@@ -2990,29 +3028,19 @@ export class UmrDocument extends DocumentModel {
         // The new nodes' anchors, then the nodes on them by ref, always in
         // one request: no anchor is ever stored without its node.
         const queueNodes = (b) => {
-          if (!newNodes.length) return { pieceOp: null, nodeOp: null };
-          b.tokens.bulkCreate(
-            pieces.map((p) => ({
-              id: p.id,
-              tokenLayerId: info.nodeTokenLayer.id,
-              text: info.textLayer.text.id,
-              begin: p.begin,
-              end: p.end,
-              ...(p.metadata ? { metadata: p.metadata } : {}),
-            })),
-          );
-          const pieceOp = b.ref().$ref;
+          if (!newNodes.length) return { readPieces: () => {}, nodeOp: null };
+          const anchors = this._queuePieces(b, pieces);
           let k = 0;
           b.spans.bulkCreate(
             newNodes.map((n) => ({
               id: n.id,
               spanLayerId: info.conceptLayer.id,
-              tokens: n.pieces.map(() => b.ref(pieceOp, k++)),
+              tokens: n.pieces.map(() => anchors.refs[k++]),
               value: n.value,
               metadata: n.metadata,
             })),
           );
-          return { pieceOp, nodeOp: b.ref().$ref };
+          return { readPieces: anchors.read, nodeOp: b.ref().$ref };
         };
         // The new edges, the held relations made real, and the sentences
         // that held them, together: a held relation leaves its sentence only
@@ -3040,15 +3068,7 @@ export class UmrDocument extends DocumentModel {
         };
         // The server's ids for `list`, the rows op `at` of `results` made.
         const adopt = (results, at, list, what) => {
-          if (at == null) return;
-          const made = createdIds(results[at]);
-          if (made.length !== list.length) {
-            throw new Error(
-              // i18n-ignore: an invariant error, for developers
-              `The server returned ${made.length} ${what} ids for ${list.length} ${what}s.`,
-            );
-          }
-          list.forEach((x, i) => ids.set(x.id, made[i]));
+          if (at != null) this._adopt(ids, results[at], list, what);
         };
         const adoptEdges = (results, at) => {
           adopt(results, at.edges, newEdges, 'edge');
@@ -3081,7 +3101,7 @@ export class UmrDocument extends DocumentModel {
               ),
             };
           });
-          adopt(results, at.pieceOp, pieces, 'anchor');
+          at.readPieces(results, ids);
           adopt(results, at.nodeOp, newNodes, 'node');
           adoptEdges(results, at);
           this._settle(ids);
@@ -3102,7 +3122,7 @@ export class UmrDocument extends DocumentModel {
             const secondPass = await client.batched((b) => {
               made = queueNodes(b);
             });
-            adopt(secondPass, made.pieceOp, pieces, 'anchor');
+            made.readPieces(secondPass, ids);
             adopt(secondPass, made.nodeOp, newNodes, 'node');
           }
           stage = 'edges';
@@ -3133,7 +3153,7 @@ export class UmrDocument extends DocumentModel {
         this._settle(ids);
       },
       // i18n-ignore: an audit label
-      `Apply text to sentence ${sentence?.number ?? sentenceIndex} (${plan.changes.toLocaleString()} ${plan.changes === 1 ? 'change' : 'changes'})`,
+      `Apply text to sentence ${sentence?.number ?? sentenceIndex} (${countOf(plan.changes, 'change')})`,
       {
         // The text is the whole sentence: sent again on a later version, it
         // goes only while nobody else changed the sentence's graph (a node

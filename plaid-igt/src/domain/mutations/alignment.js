@@ -71,7 +71,7 @@ import { newSegmentSentenceCuts, sentenceOfSegment } from '../segments.js';
 import { reshapeVocabLinks, tokenizeLayerOf } from './document.js';
 import { getIgtLayerInfo } from '../layerInfo.js';
 import { isTokenIgnored, readIgnoredTokens } from '../igtConfig.js';
-import { MIN_SEGMENT, overlapProblem, rangeProblem } from '../alignmentTimes.js';
+import { MIN_SEGMENT, overlapProblem, rangeProblem, timesToStore } from '../alignmentTimes.js';
 import { allAsLabelled, asLabelled, placeholderSpeakers } from '../placeholderSpeakers.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
@@ -235,6 +235,13 @@ const findTemporalInversion = (tokens, posBegin, timeBegin, excludeId = null) =>
   if (posBegin >= rightBoundary) return 'next';
   return null;
 };
+
+// Whether a write gives `token` another start. Only then is it asked the
+// time-order rule: segments already out of order (a FLEx import's times) keep
+// their text and their ends editable.
+// A start a millisecond off is another start.
+const startMoved = (token, timeBegin) =>
+  Math.abs(timeBegin - rowValue(token.metadata, 'timeBegin')) >= 0.0005;
 
 const bodyOf = (info) => info.primaryTextLayer?.text?.body ?? '';
 
@@ -413,7 +420,9 @@ const planEdit = (info, segment, gaps, next, timeBegin) => {
   const body = bodyOf(info);
   const newTextLength = cpLength(body) - (tokenEnd - tokenBegin) + cpLength(next);
 
-  const inversion = findTemporalInversion(alignmentTokens, tokenBegin, timeBegin, segment.id);
+  const inversion = startMoved(segment, timeBegin)
+    ? findTemporalInversion(alignmentTokens, tokenBegin, timeBegin, segment.id)
+    : null;
   if (inversion) {
     return {
       error: t(
@@ -477,16 +486,37 @@ const rowPatch = (mine, was, stamp) => {
 
 // The text delete that takes `segment`'s text with it: the surrounding
 // whitespace is swallowed, keeping ONE separator when text survives on both
-// sides so the neighbours do not run together. No op for a segment with none.
+// sides so the neighbours do not run together. It is a line break when there
+// is one on either side, else the first whitespace there is, and none where
+// there is none (a script written without spaces). Whitespace the segment
+// itself holds at its ends counts: a segment may end in its line's break
+// (`rowText`). `ops` in the order they are
+// made, and `range`, the stretch of `body` they delete, or null. No op for a
+// segment with no text.
+//
+// The separator is always kept at the end of the text before, where the
+// sentence that text is in holds it. A line break from further on takes the
+// place of the space there.
 const planDeleteText = (body, segment) => {
-  let beforeText = cpSlice(body, 0, segment.begin);
-  let afterText = cpSlice(body, segment.end);
-  beforeText = beforeText.replace(/\s+$/, '');
-  afterText = afterText.replace(/^\s+/, '');
-  const keepSeparator = beforeText && afterText ? 1 : 0;
-  const index = cpLength(beforeText) + keepSeparator;
-  const numDeleted = cpLength(body) - cpLength(afterText) - index;
-  return numDeleted > 0 ? [{ type: 'delete', index, value: numDeleted }] : [];
+  if (segment.begin >= segment.end) return { ops: [], range: null };
+  const beforeText = cpSlice(body, 0, segment.begin);
+  const afterText = cpSlice(body, segment.end);
+  const spaceBefore = beforeText.slice(beforeText.trimEnd().length);
+  const spaceAfter = afterText.slice(0, afterText.length - afterText.trimStart().length);
+  const start = segment.begin - cpLength(spaceBefore);
+  const end = segment.end + cpLength(spaceAfter);
+  const both = start > 0 && end < cpLength(body);
+  const own = endsOf(cpSlice(body, segment.begin, segment.end));
+  const spaces = both ? spaceBefore + own.lead + own.trail + spaceAfter : '';
+  const separator = spaces.includes('\n') ? '\n' : spaces.slice(0, 1);
+  const kept = both && spaceBefore ? 1 : 0;
+  const index = start + kept;
+  const ops = [{ type: 'delete', index, value: end - index }];
+  if (separator && !(kept && spaceBefore[0] === separator)) {
+    ops.push({ type: 'insert', index: start, value: separator });
+    if (kept) ops.push({ type: 'delete', index: start + 1, value: 1 });
+  }
+  return { ops, range: [index, end] };
 };
 
 // The ids of the segments `info` holds, settled.
@@ -649,12 +679,31 @@ export const recordingRefusalText = (what, replaced) => {
 };
 
 export const alignmentMutations = {
+  // What a segment write works on: the document's layers, the segments' layer
+  // and the text's id (null without `needText` when there is no text yet), or
+  // null, refused, when one is missing.
+  _segmentTarget({ needText = true, needSentences = true } = {}) {
+    const info = this.layerInfo;
+    const { primaryTextLayer, alignmentTokenLayer, sentenceTokenLayer } = info;
+    if (!primaryTextLayer || !alignmentTokenLayer || (needSentences && !sentenceTokenLayer)) {
+      this.refuse(notSetUp('Required layers not found'));
+      return null;
+    }
+    const textId = primaryTextLayer.text?.id ?? null;
+    if (needText && !textId) {
+      this.refuse(notSetUp('Text layer not found'));
+      return null;
+    }
+    return { info, textId, alignmentTokenLayer };
+  },
+
   // Create a new alignment by inserting `text` into the body at a position
   // chosen to preserve temporal ordering, then creating the alignment token
   // over the inserted range with `{timeBegin, timeEnd}` metadata. The text is
   // a sentence of its own: the sentence it lands in is cut around it
   // (`planCreate`), in the same batch.
-  async createAlignment({ text, timeBegin, timeEnd, speaker }) {
+  async createAlignment({ text, speaker, ...asked }) {
+    const { timeBegin, timeEnd } = timesToStore(this.alignmentTokens, null, asked);
     // composed, as the server stores it, so the segment is measured on it
     const trimmed = composeText((text || '').trim()).text;
     if (!trimmed) {
@@ -665,18 +714,13 @@ export const alignmentMutations = {
       this.refuse(t('Invalid time range: end must be at or after start'));
       return false;
     }
-    const info = this.layerInfo;
-    const primaryTextLayer = info.primaryTextLayer;
-    const alignmentTokenLayer = info.alignmentTokenLayer;
-    const sentenceTokenLayer = info.sentenceTokenLayer;
-    if (!primaryTextLayer || !alignmentTokenLayer || !sentenceTokenLayer) {
-      this.refuse(notSetUp('Required layers not found'));
-      return false;
-    }
+    const target = this._segmentTarget({ needText: false });
+    if (!target) return false;
+    const { info, textId: storedTextId } = target;
     // A document with no text yet gets one with its first segment
     // (`_ensureText`), under an id minted here.
-    const newText = primaryTextLayer.text?.id ? null : pendingId();
-    const textId = primaryTextLayer.text?.id ?? newText;
+    const newText = storedTextId ? null : pendingId();
+    const textId = storedTextId ?? newText;
     const overlap = crossTalkProblem(info, { timeBegin, timeEnd, speaker }, null, {
       labelling: true,
     });
@@ -760,19 +804,9 @@ export const alignmentMutations = {
       this.refuse(t('Invalid time range: end must be at or after start'));
       return false;
     }
-    const info = this.layerInfo;
-    const primaryTextLayer = info.primaryTextLayer;
-    const alignmentTokenLayer = info.alignmentTokenLayer;
-    const sentenceTokenLayer = info.sentenceTokenLayer;
-    if (!primaryTextLayer || !alignmentTokenLayer || !sentenceTokenLayer) {
-      this.refuse(notSetUp('Required layers not found'));
-      return false;
-    }
-    const textId = primaryTextLayer.text?.id;
-    if (!textId) {
-      this.refuse(notSetUp('Text layer not found'));
-      return false;
-    }
+    const target = this._segmentTarget();
+    if (!target) return false;
+    const { info, textId, alignmentTokenLayer } = target;
     const alignmentTokens = alignmentTokenLayer.tokens || [];
     const existingAlignment = alignmentTokens.find((tok) => tok.id === existingAlignmentId);
     if (!existingAlignment) {
@@ -863,24 +897,15 @@ export const alignmentMutations = {
   // the segments that start before it and those that start after, see
   // `alignableRange`)
   // and may not overlap another segment.
-  async alignBaseline({ begin, end, timeBegin, timeEnd, speaker }) {
+  async alignBaseline({ begin, end, speaker, ...asked }) {
+    const { timeBegin, timeEnd } = timesToStore(this.alignmentTokens, null, asked);
     if (timeEnd < timeBegin) {
       this.refuse(t('Invalid time range: end must be at or after start'));
       return false;
     }
-    const info = this.layerInfo;
-    const primaryTextLayer = info.primaryTextLayer;
-    const alignmentTokenLayer = info.alignmentTokenLayer;
-    const sentenceTokenLayer = info.sentenceTokenLayer;
-    if (!primaryTextLayer || !alignmentTokenLayer || !sentenceTokenLayer) {
-      this.refuse(notSetUp('Required layers not found'));
-      return false;
-    }
-    const textId = primaryTextLayer.text?.id;
-    if (!textId) {
-      this.refuse(notSetUp('Text layer not found'));
-      return false;
-    }
+    const target = this._segmentTarget();
+    if (!target) return false;
+    const { info, textId, alignmentTokenLayer } = target;
 
     const fullText = this.body;
     const bodyLength = cpLength(fullText);
@@ -945,7 +970,8 @@ export const alignmentMutations = {
     const segment = (info.alignmentTokenLayer?.tokens || []).find((tok) => tok.id === alignmentId);
     if (!segment) return { annotations: 0, links: 0, shortened: { annotations: 0, links: 0 } };
     const body = bodyOf(info);
-    const ranges = planDeleteText(body, segment).map((op) => [op.index, op.index + op.value]);
+    const { range } = planDeleteText(body, segment);
+    const ranges = range ? [range] : [];
     const loss = countTextDeleteLoss(info.primaryTextLayer?.tokenLayers || [], ranges, {
       except: [segment.id],
       vocabLinks: Object.values(this.vocabularies || {}).flatMap((v) => v?.vocabLinks || []),
@@ -999,18 +1025,9 @@ export const alignmentMutations = {
   // `asked`, the loss the trash asked about (or found and asked nothing
   // about), as for `editAlignment`.
   async deleteAlignment(alignmentId, { deleteText = false, asked = null } = {}) {
-    const info = this.layerInfo;
-    const primaryTextLayer = info.primaryTextLayer;
-    const alignmentTokenLayer = info.alignmentTokenLayer;
-    if (!primaryTextLayer || !alignmentTokenLayer) {
-      this.refuse(notSetUp('Required layers not found'));
-      return false;
-    }
-    const textId = primaryTextLayer.text?.id;
-    if (!textId) {
-      this.refuse(notSetUp('Text layer not found'));
-      return false;
-    }
+    const target = this._segmentTarget({ needSentences: false });
+    if (!target) return false;
+    const { textId, alignmentTokenLayer } = target;
     const existingAlignment = (alignmentTokenLayer.tokens || []).find(
       (tok) => tok.id === alignmentId,
     );
@@ -1028,7 +1045,7 @@ export const alignmentMutations = {
       return this._queueWrite(label, () => this._client.tokens.delete(settledId(alignmentId)));
     }
 
-    const textOps = planDeleteText(this.body, existingAlignment);
+    const { ops: textOps } = planDeleteText(this.body, existingAlignment);
     // What the delete takes, for the entity rule when it is refused.
     const over = cpSlice(this.body, existingAlignment.begin, existingAlignment.end);
     // What it deletes besides, as the person was asked about it.
@@ -1076,7 +1093,7 @@ export const alignmentMutations = {
           if (!lossWithin(this.segmentDeleteLoss(segment.id, fresh), seenLoss)) {
             return { conflict: { stored: over, mine: '' } };
           }
-          const ops = planDeleteText(bodyOf(fresh), segment);
+          const { ops } = planDeleteText(bodyOf(fresh), segment);
           return {
             send: (base) => send(segment.id, ops, base),
             show: () => this._showRead(updated, show(segment.id, ops)),
@@ -1127,14 +1144,17 @@ export const alignmentMutations = {
    * end before the start, the time-order rule, or the overlap rule
    * (alignmentTimes.js). What `updateAlignmentBounds` refuses with.
    */
-  segmentTimesProblem(alignmentId, { timeBegin, timeEnd }) {
+  segmentTimesProblem(alignmentId, asked) {
     const tokens = this.layerInfo.alignmentTokenLayer?.tokens || [];
+    const { timeBegin, timeEnd } = timesToStore(tokens, alignmentId, asked);
     const token = tokens.find((tok) => tok.id === alignmentId);
     if (!token) return t('Segment not found');
     if (timeEnd < timeBegin) return t('Invalid time range: end must be at or after start');
     // Bounds are metadata-only with no _reload, so a temporal/positional
     // inversion here would persist silently. Guard it like createAlignment does.
-    const inversion = findTemporalInversion(tokens, token.begin, timeBegin, alignmentId);
+    const inversion = startMoved(token, timeBegin)
+      ? findTemporalInversion(tokens, token.begin, timeBegin, alignmentId)
+      : null;
     if (inversion) {
       return t(
         '{side, select, previous {The new time range would put this segment out of order with the previous segment.} other {The new time range would put this segment out of order with the next segment.}}',
@@ -1151,7 +1171,7 @@ export const alignmentMutations = {
 
   // Resize: just metadata. No text edit, no cascade. Patches the alignment's
   // metadata in place.
-  async updateAlignmentBounds(alignmentId, { timeBegin, timeEnd }) {
+  async updateAlignmentBounds(alignmentId, asked) {
     const info = this.layerInfo;
     const alignmentTokenLayer = info.alignmentTokenLayer;
     const token = (alignmentTokenLayer?.tokens || []).find((tok) => tok.id === alignmentId);
@@ -1159,6 +1179,7 @@ export const alignmentMutations = {
       this.refuse(t('Segment not found'));
       return false;
     }
+    const { timeBegin, timeEnd } = timesToStore(alignmentTokenLayer.tokens, alignmentId, asked);
     // The times it has: no write, so no edit stamp confirms a machine segment.
     const same = (a, b) => Math.abs(a - (b || 0)) < 0.0005;
     if (same(timeBegin, token.metadata?.timeBegin) && same(timeEnd, token.metadata?.timeEnd)) {
@@ -1442,14 +1463,21 @@ export const alignmentMutations = {
    * segment's speaker when the two differ (`speaker`) and the keys of its
    * metadata with another value than this one's (`keys`), which the merge
    * drops.
+   *
+   * `nextId`, the segment the screen shows after this one: refused when the
+   * next one in the text is another, as in a document whose segments are out
+   * of time order (a FLEx import's times).
    */
-  segmentMergePlan(alignmentId) {
+  segmentMergePlan(alignmentId, { nextId = null } = {}) {
     const info = this.layerInfo;
     const tokens = [...(info.alignmentTokenLayer?.tokens || [])].sort(sortByBegin);
     const i = tokens.findIndex((tok) => tok.id === alignmentId);
     if (i < 0) return { error: t('Segment not found') };
     const segment = tokens[i];
     const next = tokens[i + 1];
+    if (nextId != null && settledId(next?.id) !== settledId(nextId)) {
+      return { error: t('The two segments are not next to each other in the text.') };
+    }
     if (!next) return { error: t('This is the last segment.') };
     // Two segments that are each exactly one sentence, one right after the
     // other, merge their sentences too. Otherwise a segment across a
@@ -1503,8 +1531,8 @@ export const alignmentMutations = {
   // segment survives over both texts, and the text between them, with both
   // stretches of time, and the later one goes, its annotations moved onto the
   // survivor. Shown at once and sent as one batch.
-  async mergeSegment(alignmentId) {
-    const plan = this.segmentMergePlan(alignmentId);
+  async mergeSegment(alignmentId, { nextId = null } = {}) {
+    const plan = this.segmentMergePlan(alignmentId, { nextId });
     if (plan.error) {
       this.refuse(plan.error);
       return false;
@@ -1844,6 +1872,9 @@ export const alignmentMutations = {
     // The sole morphemes spelled as their word before the edit, which follow
     // the words it respells (Luke, H17, as a Baseline save).
     const forms = soleForms(this.layerInfo, this.body);
+    const respells = (info.primaryTokenLayer?.tokens || []).some(
+      (w) => forms.has(w.id) && gaps.some((gap) => gap.start <= w.end && gap.end >= w.begin),
+    );
     this._applyRawPatch(show(sent));
     const state = {
       planned,
@@ -1883,12 +1914,17 @@ export const alignmentMutations = {
       if (ids.size) this._settle(ids);
       // A replayed answer (this send run again, or the client's own resend)
       // carries the body as it was when the write first landed: what is
-      // stored now is read once the queue has drained.
-      if (state.again || wasReplayed(results)) {
-        this._reloadOnceDrained();
-      } else {
+      // stored now is read once the queue has drained. Now, when the edit
+      // respells a word its morpheme's form follows, which goes by the
+      // document as stored.
+      const shown =
+        !state.again &&
+        !wasReplayed(results) &&
         this._showRowAnswer(textId, segmentId, sent, answer);
+      if (shown || (respells && (await this._reloadLanded()))) {
         await this._followSoleForms(forms);
+      } else if (!respells) {
+        this._reloadOnceDrained();
       }
       await this._rememberSpeaker(speaker);
     };
@@ -1977,8 +2013,8 @@ export const alignmentMutations = {
   // and what hangs off them (plaid-ui `applyReshape`), and the segment over
   // the extent the batch set after it. Only when the page shows exactly the
   // body the answer has, with no edit queued behind, and every token the
-  // edit moved on screen is one the answer names. Otherwise the document is
-  // read once the queue has drained.
+  // edit moved on screen is one the answer names. Answers whether it was
+  // shown: the document is to be read otherwise.
   _showRowAnswer(textId, segmentId, sent, answer) {
     const reshape = answer?.reshape;
     const text = this.layerInfo.primaryTextLayer?.text;
@@ -1988,10 +2024,7 @@ export const alignmentMutations = {
       settledId(segmentId),
     ]);
     const guessed = [...sent.changed].some((id) => !named.has(settledId(id)));
-    if (!reshape || guessed || this._queuedBehind() || text?.body !== answer.body) {
-      this._reloadOnceDrained();
-      return;
-    }
+    if (!reshape || guessed || this._queuedBehind() || text?.body !== answer.body) return false;
     this._applyRawPatch((next, infoNext, vocabs) => {
       Object.assign(next, applyReshape(next, textId, answer));
       reshapeVocabLinks(vocabs, reshape);
@@ -2003,6 +2036,7 @@ export const alignmentMutations = {
         segment.end = sent.extent.end;
       }
     });
+    return true;
   },
 
   // The body the next text write is planned on, as this copy has it now, and

@@ -7,6 +7,8 @@ import { UmrDocument } from '../../../domain/UmrDocument.js';
 import { rawFromPlan } from '../../../../test/rawFromPlan.js';
 import { recordingClient } from '../../../../test/recordingClient.js';
 import { UmrCanvas } from './UmrCanvas.jsx';
+import { ConfirmProvider } from '@ui/components/shared/ConfirmProvider.jsx';
+import { setUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 
 // Every node drawn, counted by variable: a node is drawn once per render of
 // its sentence's block. It draws what the block hands it, tags included, so
@@ -186,6 +188,43 @@ describe('UmrCanvas, the deep link', () => {
     await settle(r);
     expect(document.activeElement?.getAttribute('data-node-var')).toBe('s2e');
     expect(where).toBe('');
+    await r.unmount();
+  });
+
+  // umr-app-r2#1: the page's text editors go with the page, and what was
+  // typed in one went without a question.
+  it('asks before a page turn drops a graph typed as text', async () => {
+    const r = await renderComponent(
+      <MemoryRouter initialEntries={['/']}>
+        <ConfirmProvider>
+          <Linked doc={loadFile(many(30, 0))} />
+        </ConfirmProvider>
+      </MemoryRouter>,
+    );
+    await settle(r);
+    const token = {};
+    const next = () => r.container.querySelector('button[aria-label="Next page"]');
+    const answer = (name) =>
+      [...document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button')].find(
+        (b) => b.textContent === name,
+      );
+    try {
+      await r.step(() => setUnsavedDraft(token, 'The graph you have typed'));
+      await r.step(() => next().click());
+      await settle(r);
+      expect(where).toBe('');
+      await r.step(() => answer('Cancel').click());
+      await settle(r);
+      expect(where).toBe('');
+      await r.step(() => next().click());
+      await settle(r);
+      await r.step(() => answer('Leave').click());
+      await r.step(() => wait(1100));
+      await settle(r);
+      expect(where).toBe('?page=2');
+    } finally {
+      setUnsavedDraft(token, null);
+    }
     await r.unmount();
   });
 });

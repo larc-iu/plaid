@@ -23,7 +23,7 @@ from .vocab import (PARENT_KEY, FIELD_ITEM, FIELD_TEXT, SCOPE_ENTRY, SCOPE_SENSE
                     descendants_of, field_by_name, homograph_group, homograph_of,
                     is_reserved_field_name, next_sense_order, parent_of, plan_homograph_order,
                     plan_sense_set_number, ref_ids, vocab_field_summary, with_example_added,
-                    with_example_removed, with_parent, with_ref_ids, stored_entry_form)
+                    with_example_removed, with_parent, with_parent_set, with_ref_ids, stored_entry_form)
 from .workspace import Workspace, _hits_in, _meta_of, _words_of
 
 
@@ -142,6 +142,7 @@ def _resolve_ref(ws: Workspace, vocab: dict, field: dict, value: str, own_id: Op
         if '#' in value:
             form, _, suffix = value.rpartition('#')
             suffix = suffix.strip()
+            ws.refuse_moved_number([vocab], form, suffix, 'Give that entry\'s id as the value')
         hits = _hits_in(ws, vocab, form, suffix, lambda m, v: True)
         if not hits:
             raise ToolError(f'"{vocab["name"]}" has no entry "{value}" for {field["name"]} to refer to. '
@@ -213,18 +214,33 @@ def t_set_entry_field(ws: Workspace, field: str, value: str, entry_form: Optiona
                         f'{view.label(target["id"])} is a sense. Set it on {view.label(head)} instead.',
                         kind='invalid-argument')
     before = ws.item_patches.get(target['id'], target.get('metadata') or {})
+    stored = next((it.get('metadata') or {} for it in ws.lexicon(vocab) if it['id'] == target['id']), {}) \
+        if vocab else (target.get('metadata') or {})
     meta = _entry_field_write(ws, vocab, f, value, before, target['id'])
     new_value = meta.get(f['name'])
     where = view.label(target['id']) if view is not None else f'"{target.get("form")}"'
     if f['type'] == FIELD_ITEM and view is not None:
         shown = ', '.join(view.label(x) for x in ref_ids({'metadata': meta}, f)) or '(cleared)'
     else:
-        old = before.get(f['name'], '')
+        # From the value stored, which approval replaces, never from one
+        # planned earlier.
+        old = stored.get(f['name'], '')
         shown = f'{qv(old)} → {qv(value)}' if old else f'= {qv(value)}'
     # The patch every later tool in the turn reads the entry through, and the
     # op that writes it: one change or none. Patched first and staged after, a
     # refused op left the field CHANGED for the rest of the turn, so a read
     # showed a value nothing in the plan would write.
+    earlier = next((op for op in ws.ops if op.get('kind') == 'set_entry_field' and op.get('item_id') == target['id']
+                    and op.get('field') == f['name']), None)
+    if earlier is not None and (new_value or None) == (stored.get(f['name']) or None) \
+            and not any(op.get('item_id') == target['id'] and (f['name'] in (op.get('metadata') or {})
+                        # name-ok: A15 built-in entry key
+                        or (f['name'] == 'morphType' and op.get('morph_type'))) for op in ws.ops):
+        # Back at the stored value: nothing is left to write.
+        from .tools import back_to_stored
+        ws.patch_item(target['id'], {**{k: v for k, v in before.items() if k != f['name']},
+                                     **({f['name']: stored[f['name']]} if f['name'] in stored else {})})
+        return back_to_stored(ws, [earlier])
     with ws.staging():
         ws.patch_item(target['id'], meta)
         ws.add_op({'kind': 'set_entry_field', 'item_id': target['id'], 'field': f['name'],
@@ -257,7 +273,7 @@ def _meta_op(ws: Workspace, item_id: str, before: dict, after: dict, label: str,
     reading a tree the plan does not build.
     """
     ws.patch_item(item_id, after)
-    return {'kind': 'set_entry_metadata', 'item_id': item_id, 'patch': _meta_patch(before, after),
+    return {'kind': 'set_entry_metadata', 'item_id': item_id, 'metadata': _meta_patch(before, after),
             **labelled(place, label)}
 
 
@@ -414,9 +430,10 @@ def t_free_sense(ws: Workspace, entry_form: Optional[str] = None, lexicon: Optio
     if not view.is_sense(target['id']):
         return ws.planned_note(0) + f' {view.label(target["id"])} is already a headword of its own.'
     before = _meta_of(ws, target)
+    after = with_parent_set(view.tree, {**target, 'metadata': before}, None)
     kept = len(descendants_of(view.tree, target['id']))
     with ws.staging():
-        ws.add_op(_meta_op(ws, target['id'], before, with_parent(before, None, None),
+        ws.add_op(_meta_op(ws, target['id'], before, after,
                            f'{view.label(target["id"])} becomes a headword of its own'
                            + (f' (with {kept} sense{"s" if kept != 1 else ""} below it)' if kept else '')))
     return ws.planned_note(1)
@@ -481,10 +498,30 @@ def t_promote_example(ws: Workspace, document: str, ref: str, entry_form: Option
     after = with_example_added(before, {'document': doc.id, 'token': word.id})
     if after == before:
         return ws.planned_note(0) + f' {view.label(target["id"])} already has that example.'
-    with ws.staging():
-        ws.add_op(_meta_op(ws, target['id'], before, after,
+    return _stage_examples(ws, vocab, view, target['id'], before, after,
                            f'usage example {ws.doc_label(doc.id, quote=True)} {word_ref(sent, word)} '
-                           f'{qv(word.surface)}', place=f'entry {view.label(target["id"])}'))
+                           f'{qv(word.surface)}')
+
+
+def _stage_examples(ws: Workspace, vocab: dict, view, item_id: str, before: dict, after: dict, label: str) -> str:
+    """Stage an entry's list of usage examples as ``after`` has it. A second
+    change to the list in one plan goes on from the first and is one change
+    with it, whose line names each example the stored list gains and loses.
+    Back at the stored list, the change planned goes."""
+    from .tools import back_to_stored, planned_instead
+    stored = next((it.get('metadata') or {} for it in ws.lexicon(vocab) if it['id'] == item_id), {})
+    with ws.staging():
+        op = _meta_op(ws, item_id, before, after, label, place=f'entry {view.label(item_id)}')
+        earlier = planned_instead(ws, op)
+        if earlier:
+            was, now = all_examples({'metadata': stored}), all_examples({'metadata': after})
+            if was == now:
+                return back_to_stored(ws, earlier)
+            says = [f'usage example {_example_line(ws, e)}' for e in now if e not in was] \
+                + [f'drop usage example [{i}] {_example_line(ws, e)}' for i, e in enumerate(was) if e not in now]
+            op.update(labelled(f'entry {view.label(item_id)}', '; '.join(says) or label))
+            ws.take_back(earlier)
+        ws.add_op(op)
     return ws.planned_note(1)
 
 
@@ -507,11 +544,8 @@ def t_remove_example(ws: Workspace, index: int, entry_form: Optional[str] = None
     if i is None or i < 0 or i >= len(exs):
         raise ToolError(f'"{index}" is not one of {view.label(target["id"])}\'s {len(exs)} example(s), which are '
                         f'numbered 0 to {len(exs) - 1}. lexicon_entry lists them with their numbers.', kind='not-found')
-    with ws.staging():
-        ws.add_op(_meta_op(ws, target['id'], before, with_example_removed(before, i),
-                           f'drop usage example [{i}] ' + _example_line(ws, exs[i]),
-                           place=f'entry {view.label(target["id"])}'))
-    return ws.planned_note(1)
+    return _stage_examples(ws, vocab, view, target['id'], before, with_example_removed(before, i),
+                           f'drop usage example [{i}] ' + _example_line(ws, exs[i]))
 
 
 # --- one tool for the sense tree, its manual behind action "help" -------------------

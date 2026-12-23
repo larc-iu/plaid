@@ -203,6 +203,33 @@ describe('deleting an entry whose links change', () => {
     await view.unmount();
   });
 
+  it('deletes nothing once Cancel is pressed while Delete is still reading (r2#2)', async () => {
+    const { client, sent } = linked([2]);
+    const view = await open(client);
+    await view.step(() => byText('button', 'Delete').click());
+    await settle(view);
+    const count = client.query;
+    let answer;
+    const held = new Promise((r) => {
+      answer = r;
+    });
+    client.query = async (q) => {
+      await held;
+      return count(q);
+    };
+    await view.step(() => byText('button', 'Delete entry').click());
+    expect(byText('button', 'Delete entry').disabled).toBe(true);
+    await view.step(() => byText('[role="alertdialog"] button', 'Cancel').click());
+    // The question asked again meanwhile is another question.
+    await view.step(() => byText('button', 'Delete').click());
+    expect(byText('button', 'Delete entry').disabled).toBe(false);
+    await view.step(() => answer());
+    await settle(view);
+    expect(sent).toEqual([]);
+    expect(byText('button', 'Delete entry')).not.toBeNull();
+    await view.unmount();
+  });
+
   it('stays open on the new count when a link was made while it was open', async () => {
     const { client, sent } = linked([2, 3]);
     const view = await open(client);

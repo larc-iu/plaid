@@ -37,6 +37,12 @@ describe('markdownToSafeHtml', () => {
     expect(draw('```\nx = 1\n```').querySelector('pre code')?.textContent.trim()).toBe('x = 1');
   });
 
+  it('numbers a list from where it was written to start', () => {
+    const html = markdownToSafeHtml('1. a\n2. b\n\npara\n\n3. c');
+    expect(html).toContain('<ol>');
+    expect(html).toContain('<ol start="3">');
+  });
+
   it('treats a single newline as a line break', () => {
     // People type comments like chat messages, not like Markdown documents.
     expect(draw('one\ntwo').querySelectorAll('br')).toHaveLength(1);

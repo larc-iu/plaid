@@ -31,7 +31,8 @@ function alignSegment(body, begin, end, analyses, baselineWs, spell = (s) => s) 
   let cursor = begin;
   for (const a of analyses) {
     // `surface` is the form a word is written with in the text, where the IR
-    // knows it: a .flextext's text is rebuilt from exactly those forms.
+    // knows it: a .flextext's text is rebuilt from exactly those forms, and a
+    // backup's paragraph says the writing system it is in.
     const form = spell(
       a.kind === 'punct' ? a.form : (a.surface ?? a.forms?.[baselineWs] ?? pickEn(a.forms)),
     );
@@ -125,7 +126,10 @@ function spelledParagraph(para, baselineWs) {
  *
  * @param {object} ir — parseFwdata output
  * @param {object} [opts] — {baselineWs} override (default: first vernacular)
- * @returns {{documents, baselineWs, orthographyWss, stats}}
+ * @returns {{documents, baselineWs, orthographyWss, spellingsLeftOut, stats}}
+ *   `spellingsLeftOut` is [{ws, count}]: the words of the texts with a
+ *   spelling in a writing system that is neither the text's nor an orthography
+ *   (one that is not in the project's list of vernaculars, say).
  *   Each document: {guid, name, names, abbreviation, abbreviations, source,
  *   description, genres, notebook, body, tokenEdges (what the text is created
  *   with, see composeOnEdges, null for a body all composed),
@@ -140,6 +144,8 @@ export function buildDocuments(ir, opts = {}) {
   const orthographyWss = ir.writingSystems.vernacular.filter(
     (ws) => ws !== baselineWs && ir.wsUsage.wordForms.includes(ws),
   );
+
+  const leftOutByWs = new Map();
 
   const documents = [];
   // Words of punctuation only, left as text (below).
@@ -286,6 +292,13 @@ export function buildDocuments(ir, opts = {}) {
       literalTranslation: s.seg?.literalTranslation ?? null,
       notes: s.seg?.notes ?? [],
     }));
+    for (const w of words) {
+      const read = w.surface ?? w.forms?.[baselineWs] ?? pickEn(w.forms);
+      for (const [ws, form] of Object.entries(w.forms ?? {})) {
+        if (form === read || orthographyWss.includes(ws)) continue;
+        leftOutByWs.set(ws, (leftOutByWs.get(ws) ?? 0) + 1);
+      }
+    }
     const cpWords = words.map(({ beginU16, endU16, kind: _kind, surface: _surface, ...w }) => ({
       ...w,
       begin: toCp(beginU16),
@@ -348,5 +361,6 @@ export function buildDocuments(ir, opts = {}) {
     warnings: documents.reduce((n, d) => n + d.warnings.length, 0),
   };
 
-  return { documents, baselineWs, orthographyWss, stats };
+  const spellingsLeftOut = [...leftOutByWs].map(([ws, count]) => ({ ws, count }));
+  return { documents, baselineWs, orthographyWss, spellingsLeftOut, stats };
 }

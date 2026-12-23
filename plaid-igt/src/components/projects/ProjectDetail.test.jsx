@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
@@ -64,7 +65,14 @@ vi.mock('@ui/components/assistant/subject.js', () => ({
 vi.mock('./assistant/adapter.js', () => ({ IGT_ASSISTANT: { app: 'plaid-igt-agent' } }));
 // The job screens are stand-ins that say what they were handed.
 vi.mock('./jobs/JobPage.jsx', () => ({
-  JobPage: ({ jobId }) => <div data-testid="job-page">{jobId}</div>,
+  JobPage: ({ jobId }) => {
+    const openedFor = useRef(jobId);
+    return (
+      <div data-testid="job-page" data-opened-for={openedFor.current}>
+        {jobId}
+      </div>
+    );
+  },
 }));
 vi.mock('./jobs/ProjectJobs.jsx', () => ({
   ProjectJobs: ({ actions }) => <div data-testid="jobs-tab">{actions || 'no actions'}</div>,
@@ -274,6 +282,7 @@ describe('the project page header', () => {
     auth.client = d.client;
     const page = await renderComponent(
       <MemoryRouter initialEntries={['/projects/A/jobs/j1']}>
+        <Nav />
         <Routes>
           <Route path="/projects/:projectId/jobs/:jobId" element={<ProjectDetail />} />
         </Routes>
@@ -283,6 +292,10 @@ describe('the project page header', () => {
     await page.step(async () => {});
     expect(tabs(page.container).find((t) => t.active).name).toBe('Jobs');
     expect(page.container.querySelector('[data-testid="job-page"]').textContent).toBe('j1');
+    // Another job's page starts afresh, with nothing it held of the first.
+    await page.step(() => go('/projects/A/jobs/j2'));
+    const next = page.container.querySelector('[data-testid="job-page"]');
+    expect([next.textContent, next.dataset.openedFor]).toEqual(['j2', 'j2']);
     await page.unmount();
   });
 
@@ -790,6 +803,51 @@ describe('a project whose import did not finish', () => {
     await view.step(async () => button('Delete project').click());
     expect(deleted).toEqual(['U']);
     expect(view.container.querySelector('[data-testid="where"]')?.textContent).toBe('/projects');
+    await view.unmount();
+  });
+
+  it('deletes nothing when the import has finished since the page was read, and opens the project', async () => {
+    const { view, deleted } = await open({ id: 'u', isAdmin: true });
+    await view.step(async () => button('Delete').click());
+    auth.client.projects.get = async () => ({
+      ...unfinished,
+      config: { igt: { initialized: true } },
+    });
+    const input = document.body.querySelector('#delete-project-confirm');
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    await view.step(async () => {
+      set.call(input, 'Half');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await view.step(async () => button('Delete project').click());
+    await view.step(async () => {});
+    expect(deleted).toEqual([]);
+    expect(document.body.querySelector('#delete-project-confirm')).toBeNull();
+    expect(view.container.textContent).not.toContain('This import did not finish.');
+    expect(docs(view.container)).toBe('U-doc');
+    await view.unmount();
+  });
+
+  it('deletes nothing when the import has finished since and only its record is left', async () => {
+    const { view, deleted } = await open({ id: 'u', isAdmin: true });
+    await view.step(async () => button('Delete').click());
+    auth.client.projects.get = async () => ({
+      ...unfinished,
+      config: { igt: { import: { kind: 'CLDF', finished: true } } },
+    });
+    const input = document.body.querySelector('#delete-project-confirm');
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    await view.step(async () => {
+      set.call(input, 'Half');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await view.step(async () => button('Delete project').click());
+    await view.step(async () => {});
+    expect(deleted).toEqual([]);
+    expect(document.body.querySelector('#delete-project-confirm')).toBeNull();
+    expect(view.container.textContent).toContain(
+      'The import finished but could not be marked done.',
+    );
     await view.unmount();
   });
 

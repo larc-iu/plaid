@@ -838,20 +838,40 @@ def analysis_op(ws: Workspace, head: str, surface: str, word_id: str, text_id: s
     return op, note
 
 
+def back_to_stored(ws: Workspace, ops: List[Dict[str, Any]], staged: int = 0,
+                   stays: str = 'the stored value stays') -> str:
+    """What a tool answers when it was asked for the value stored: each of
+    ``ops``, changes of the plan that write another, is taken out of it.
+    ``staged`` is how many changes the same call planned."""
+    ws.take_back(list(ops))
+    n = len({id(op) for op in ops})
+    return (f'Took back {n} planned change{"s" if n != 1 else ""}: {stays}. ' if n else '') \
+        + ws.planned_note(staged)
+
+
+def planned_instead(ws: Workspace, op: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The planned change ``op`` would replace, as a list of one or none."""
+    at = ws.replacing(op)
+    return [ws.ops[at]] if at is not None else []
+
+
 def t_set_orthography(ws: Workspace, document: str, refs, orthography: str, value: str) -> str:
     o = ws.project.orthography(orthography)
     doc = ws.doc(document)
     staged: List[Dict[str, Any]] = []
+    back: List[Dict[str, Any]] = []
     for ref in _refs(refs):
         w = _need(resolve_in(ws, doc, ref), Word, ref)
         old = w.orthographies.get(o, '')
+        op = {'kind': 'set_orthography', 'word_id': w.id, 'key': orthography_key(o), 'value': value or '',
+              **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)} {qv(w.surface)}',
+                         f'{o} ' + (f'{qv(old)} → {qv(value)}' if old else f'= {qv(value)}'))}
         if old == (value or ''):
-            continue
-        staged.append({'kind': 'set_orthography', 'word_id': w.id, 'key': orthography_key(o), 'value': value or '',
-                       **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)} {qv(w.surface)}',
-                                  f'{o} ' + (f'{qv(old)} → {qv(value)}' if old else f'= {qv(value)}'))})
+            back += planned_instead(ws, op)
+        else:
+            staged.append(op)
     ws.add_ops(staged)
-    return ws.planned_note(len(staged))
+    return back_to_stored(ws, back, len(staged))
 
 
 def has_own_form(m: Morpheme) -> bool:
@@ -874,7 +894,11 @@ def t_respell(ws: Workspace, document: str, ref: str, new_text: str, morpheme_fo
         raise ToolError('new_text must not be empty (to remove a word from the text, retype_sentence without it; '
                         'delete_word removes only the token)', kind='invalid-argument')
     if new_text == w.surface:
-        return ws.planned_note(0)
+        # With the planned respelling go the morpheme forms it carried along.
+        own = {m.id for m in w.morphemes}
+        back = planned_instead(ws, {'kind': 'respell', 'text_id': w.text_id, 'begin': w.begin, 'end': w.end})
+        return back_to_stored(ws, back + [op for op in ws.ops if back and op.get('kind') == 'set_morpheme_form'
+                                          and op.get('respelled') and op.get('morpheme_id') in own])
     from .queries import respell_refusal
     refused = respell_refusal(new_text, ws.project.ignored_cfg)
     if refused:
@@ -1347,6 +1371,10 @@ def t_unlink_entry(ws: Workspace, document: str, refs) -> str:
             continue
         holder = _link_holder(ws, obj, ref)
         if not holder.link:
+            link = ws.op_target({'kind': 'link', 'token_id': holder.id})
+            if any(ws.op_target(op) == link for op in ws.ops):
+                planned.append((ref, link))
+                continue
             if isinstance(obj, Word) and obj.mwes:
                 s = _sentence_of(doc, obj)
                 only_mwe.append(f'{ref} has no link of its own; it is a member of the multi-word expression '
@@ -1424,7 +1452,9 @@ def t_link_phrase(ws: Workspace, document: str, refs, entry_form: Optional[str] 
             if sorted(l.tokens) == sorted(token_ids):
                 existing = l
     if existing is not None and kind == 'existing' and existing.item_id == target['id']:
-        return ws.planned_note(0)
+        return back_to_stored(ws, [op for op in ws.ops
+                                   if (op.get('kind') == 'unlink' and op.get('link_id') == existing.id)
+                                   or (op.get('kind') == 'link_phrase' and op.get('existing_link_id') == existing.id)])
     s = words[0][1]
     surfaces = ' '.join(w.surface for _, _, w in words)
     where = '+'.join(f'w{w.index}' for _, _, w in words)
@@ -1488,10 +1518,11 @@ def t_set_document_metadata(ws: Workspace, document: str, field: str, value: str
     doc = ws.doc(document)
     old = doc.metadata.get(name, '')
     value = '' if value is None else str(value)
+    op = {'kind': 'set_doc_metadata', 'document_id': doc.id, 'field': name, 'value': value,
+          **labelled(ws.doc_label(doc.id), f'{name} ' + (f'{qv(old)} → {qv(value)}' if old else f'= {qv(value)}'))}
     if (old or '') == value:
-        return ws.planned_note(0)
-    ws.add_op({'kind': 'set_doc_metadata', 'document_id': doc.id, 'field': name, 'value': value,
-               **labelled(ws.doc_label(doc.id), f'{name} ' + (f'{qv(old)} → {qv(value)}' if old else f'= {qv(value)}'))})
+        return back_to_stored(ws, planned_instead(ws, op))
+    ws.add_op(op)
     return ws.planned_note(1)
 
 
@@ -1876,10 +1907,14 @@ def t_set_morpheme(ws: Workspace, document: str, ref: str, form: Optional[str] =
     refuse_shape_and_analysis(ws, w.id, word_ref_, analysing=True)
     staged: List[Dict[str, Any]] = []
     dropped: List[Dict[str, Any]] = []
-    if new is not None and new != m.form:
+    if new is not None:
         # A correction of this one morpheme: stamped when applied, unlike a
         # respelling carried into the forms.
-        staged.append({**morpheme_form_op(ws, doc, word_ref_, w, m, new), 'restamp': True})
+        op = {**morpheme_form_op(ws, doc, word_ref_, w, m, new), 'restamp': True}
+        if new != m.form:
+            staged.append(op)
+        else:
+            dropped += planned_instead(ws, op)
     if type is not None:
         op = {'kind': 'set_morph_type', 'morpheme_id': m.id, 'morph_type': t, **held_of([m.metadata]),
               **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)} (in {qv(w.surface)})',
@@ -1905,13 +1940,15 @@ def t_set_morpheme(ws: Workspace, document: str, ref: str, form: Optional[str] =
         ruled = t is not None and (m.metadata or {}).get('morphTypeFromEquals') == t
         if t != (m.morph_type or None) or ruled or unlinking:
             staged.append(op)
-        elif (at := ws.replacing(op)) is not None:
+        else:
             # Set back to what it holds: the type change planned for it goes.
-            dropped.append(ws.ops[at])
+            dropped += planned_instead(ws, op)
     ws.add_ops(staged)
     ws.take_back(dropped)
     if dropped:
-        return (f'Took back the planned type change to {ref}: it keeps its stored type. '
+        what = ' and '.join(k for k, n in (('form', 'set_morpheme_form'), ('type', 'set_morph_type'))
+                            if any(op['kind'] == n for op in dropped))
+        return (f'Took back the planned {what} change to {ref}: it keeps its stored {what}. '
                 + ws.planned_note(len(staged)))
     return ws.planned_note(len(staged))
 

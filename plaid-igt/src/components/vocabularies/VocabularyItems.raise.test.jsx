@@ -35,11 +35,12 @@ vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }));
 
 const { VocabularyItems } = await import('./VocabularyItems.jsx');
 const { WriteQueue } = await import('@ui/domain/WriteQueue.js');
+const { notifyError } = await import('@/utils/feedback');
 
 const FIELDS = [{ name: 'gloss', type: 'text' }];
 const ITEMS = [{ id: 'kai', form: 'kai', metadata: { gloss: 'go' } }];
 
-const stub = ({ refuseRepoint = false } = {}) => {
+const stub = ({ refuseRepoint = false, items = ITEMS, now = {} } = {}) => {
   // Every write the server holds, and the batches they went in.
   const stored = [];
   const batches = [];
@@ -52,17 +53,19 @@ const stub = ({ refuseRepoint = false } = {}) => {
     },
     query: async () => ({ results: [] }),
     vocabLayers: {
-      get: async () => ({ id: 'v1', name: 'Lexicon', config: {}, items: ITEMS }),
+      get: async () => ({ id: 'v1', name: 'Lexicon', config: {}, items }),
     },
     projects: { list: async () => [] },
     vocabItems: {
+      // The entry as the server holds it, `now` what someone else saved.
+      get: async (id) => now[id] ?? items.find((i) => i.id === id),
       create: async (layer, form, metadata, message, opts) => {
-        stored.push(['create', form, opts?.id]);
+        stored.push(['create', form, opts?.id, metadata]);
         return { id: opts?.id };
       },
       bulkUpdate: async (updates) => {
         if (refuseRepoint) throw Object.assign(new Error('refused'), { status: 403 });
-        stored.push(['bulkUpdate', updates.map((u) => u.id)]);
+        stored.push(['bulkUpdate', updates.map((u) => u.id), updates]);
       },
     },
     // One transaction: the queued writes land together or not at all.
@@ -96,7 +99,7 @@ const stub = ({ refuseRepoint = false } = {}) => {
   return { client, stored, batches };
 };
 
-const open = async (client) => {
+const open = async (client, fields = FIELDS) => {
   auth.client = client;
   const view = await renderComponent(
     <MemoryRouter initialEntries={['/vocabularies/v1?item=kai']}>
@@ -104,7 +107,7 @@ const open = async (client) => {
         vocabularyId="v1"
         vocabulary={{ id: 'v1' }}
         client={client}
-        fields={FIELDS}
+        fields={fields}
         writes={new WriteQueue()}
       />
     </MemoryRouter>,
@@ -148,5 +151,52 @@ describe('Add headword', () => {
     await raise(view);
     expect(stored).toEqual([]);
     await view.unmount();
+  });
+
+  it('keeps the place of the entry among the ones spelled alike, never reordered (r2#5)', async () => {
+    const { client, stored } = stub({
+      items: [...ITEMS, { id: 'kai2', form: 'kai', metadata: { gloss: 'food' } }],
+    });
+    const view = await open(client);
+    await raise(view);
+    expect(stored.find((w) => w[0] === 'create')[3]).toEqual({ homograph: 1 });
+    expect(stored.find((w) => w[0] === 'bulkUpdate')[2][1]).toEqual({
+      id: 'kai2',
+      metadata: [{ op: 'set', path: ['homograph'], value: 2 }],
+    });
+    await view.unmount();
+  });
+
+  it('leaves stored numbers as they are, gaps included', async () => {
+    const { client, stored } = stub({
+      items: [
+        { id: 'kai', form: 'kai', metadata: { homograph: 3 } },
+        { id: 'kai2', form: 'kai', metadata: { homograph: 1 } },
+      ],
+    });
+    const view = await open(client);
+    await raise(view);
+    expect(stored.find((w) => w[0] === 'create')[3]).toEqual({ homograph: 3 });
+    expect(stored.find((w) => w[0] === 'bulkUpdate')[1]).toEqual(['kai']);
+    await view.unmount();
+  });
+
+  it('is refused when someone else changed a headword field since the page was read (two-tabs-r2#2)', async () => {
+    const etymology = [...FIELDS, { name: 'etymology', type: 'text', scope: 'entry' }];
+    for (const was of ['x', undefined]) {
+      const { client, stored } = stub({
+        items: [{ id: 'kai', form: 'kai', metadata: { gloss: 'go', etymology: was } }],
+        now: { kai: { id: 'kai', form: 'kai', metadata: { gloss: 'go', etymology: 'y' } } },
+      });
+      const view = await open(client, etymology);
+      notifyError.mockClear();
+      await raise(view);
+      expect(stored).toEqual([]);
+      expect(notifyError).toHaveBeenCalledWith(
+        'Changed elsewhere. Now showing the latest version. Redo your edit.',
+        'Failed to add the headword',
+      );
+      await view.unmount();
+    }
   });
 });

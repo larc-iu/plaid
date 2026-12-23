@@ -82,26 +82,26 @@ export const UmrSettings = () => {
     return out;
   }, [layerInfo, rows]);
 
-  // A row that stops being "stored" needs a header; the first that fits its
-  // source's scope is a start. The rows stay in order of scope, as every
+  // A row's source sets the scope of its header: without a header, or given
+  // a source of another scope, it takes the first header of that scope as a
+  // start.
+  const scopeOf = (source) =>
+    source === 'morphemes'
+      ? 'morpheme'
+      : layerInfo.glossLayers.find((g) => `layer:${g.layer.id}` === source)?.scope;
+  const headed = (row, sourceChanged) => {
+    if (row.source === STORED) return row;
+    const scope = scopeOf(row.source);
+    const header = HEADERS.find((h) => h.key === row.header);
+    if (header && (!sourceChanged || !scope || header.scope === scope)) return row;
+    return { ...row, header: (HEADERS.find((h) => h.scope === scope) || HEADERS[3]).key };
+  };
+  // The rows stay in order of scope, as every
   // reader keeps them (ilg.js), so a row given a header of another scope
   // moves to its lines (H19-2).
   const update = (i, patch) =>
     setRows((r) =>
-      sortIlg(
-        r.map((row, k) => {
-          if (k !== i) return row;
-          const next = { ...row, ...patch };
-          if (next.source !== STORED && !next.header) {
-            const scope =
-              next.source === 'morphemes'
-                ? 'morpheme'
-                : layerInfo.glossLayers.find((g) => `layer:${g.layer.id}` === next.source)?.scope;
-            next.header = (HEADERS.find((h) => h.scope === scope) || HEADERS[3]).key;
-          }
-          return next;
-        }),
-      ),
+      sortIlg(r.map((row, k) => (k === i ? headed({ ...row, ...patch }, 'source' in patch) : row))),
     );
   const incomplete = rows.some((r) => r.source !== STORED && !r.header);
   const changed = JSON.stringify(rows) !== JSON.stringify(seeded);
@@ -118,7 +118,10 @@ export const UmrSettings = () => {
   const remove = (i) => setRows((r) => r.filter((_, k) => k !== i));
   const add = () =>
     setRows((r) =>
-      sortIlg([...r, { header: 'word-gloss', lang: 'und', source: sources[0]?.value || STORED }]),
+      sortIlg([
+        ...r,
+        headed({ header: null, lang: 'und', source: sources[0]?.value || STORED }, true),
+      ]),
     );
 
   const save = async () => {

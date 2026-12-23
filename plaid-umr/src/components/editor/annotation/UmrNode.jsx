@@ -1,6 +1,7 @@
 import React from 'react';
 import { stableKey } from '@ui/domain/pendingIds.js';
 import { provMark, worstMark } from './provMarks.js';
+import { keys } from '../../../lib/keymap.js';
 import { t } from '@ui/lib/i18n.js';
 
 // A node a machine drafted or a contributor made wears a dashed border
@@ -312,7 +313,9 @@ export const UmrNode = React.memo(function UmrNode({
                     ? [
                         tag.provTitle,
                         clickable
-                          ? t('Click to change. Shift+Backspace in the editor to delete.')
+                          ? t('Click to change. {key} in the editor to delete.', {
+                              key: keys.words('node.delete'),
+                            })
                           : null,
                       ]
                         .filter(Boolean)

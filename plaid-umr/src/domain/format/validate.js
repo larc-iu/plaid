@@ -21,7 +21,7 @@ import {
   NON_EVENT_ROLESETS,
   RENAMED_RELATIONS,
 } from './inventory.js';
-import { nfc, treeEdges } from './penman.js';
+import { expansionSites, nfc } from './penman.js';
 import { language, t } from '../../../../plaid-ui/src/lib/i18n.js';
 
 const OP = /^:op([1-9][0-9]*)$/;
@@ -186,25 +186,11 @@ function detectEvents(sentence, sets, { sameEvent = true } = {}) {
   return events;
 }
 
-// The edges at which the graph writes a node out, from its own `inline`
-// markers where it has them and from the first-visit rule otherwise. This is
-// what makes "written before" a well-defined notion for a graph that came out
-// of storage rather than out of a file.
-function expansionSites(graph) {
-  const marked = new Set();
-  for (const [variable, node] of graph.nodes) {
-    (node.children ?? []).forEach((child, index) => {
-      if (child.kind === 'node' && child.inline === true) marked.add(`${variable}\u0000${index}`);
-    });
-  }
-  if (marked.size) return marked;
-  return new Set([...treeEdges(graph)].map(([parent, index]) => `${parent}\u0000${index}`));
-}
-
 /**
  * The bare references that point at a node written out later in the file.
  * validate.py reports these as unknown ids unless --allow-forward-references;
  * here they are their own finding, because Plaid can always reorder them.
+ * Where a node is written out is the writer's own answer (`expansionSites`).
  */
 function forwardReferences(graph) {
   const { root, nodes } = graph;

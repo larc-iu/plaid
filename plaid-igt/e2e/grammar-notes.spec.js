@@ -445,11 +445,14 @@ test('an argument links to a morpheme, which opens in Analyze and says when it i
     await expect(card).toHaveCount(0);
     await saved(page);
 
-    const [tab] = await Promise.all([
-      context.waitForEvent('page'),
-      chip.click({ button: 'middle' }),
-    ]);
-    await tab.close();
+    // Headless Chrome now and then opens no tab for a middle click the link got.
+    await expect(async () => {
+      const [tab] = await Promise.all([
+        context.waitForEvent('page', { timeout: 3000 }),
+        chip.click({ button: 'middle' }),
+      ]);
+      await tab.close();
+    }).toPass();
     const address = page.url();
     await chip.click();
     const cell = page.locator('.igt-morph-field:focus');
@@ -607,6 +610,20 @@ test('a claim and its argument are edited in place and saved with no button', as
   await page.reload();
   await expect(text).toHaveValue('Negation is a prefix. Always.');
   await expect(read).toHaveText('It opens every plainly negated verb in the texts.');
+});
+
+test('what is typed as soon as a text opens is kept', async ({ page }) => {
+  await seedAuth(page);
+  const editor = page.waitForResponse(/GuidelineEditor/);
+  await newNote(page, 'Typed at once');
+  await (await editor).finished();
+  // What the editor itself loads has come once the page is quiet.
+  await page.waitForLoadState('networkidle').catch(() => {});
+  await page.getByRole('button', { name: 'Add text', exact: true }).click();
+  await page.waitForTimeout(100);
+  await page.keyboard.type('Typed at once.');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-text] .md-body')).toHaveText('Typed at once.');
 });
 
 test('a text refused for a change in another tab stays to be copied', async ({ page }) => {

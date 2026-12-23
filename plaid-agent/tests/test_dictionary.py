@@ -215,7 +215,7 @@ def test_move_sense_renumbers_the_siblings():
     w = dict_ws()
     out = call_tool(w, 'senses', {'action': 'move', 'entry_form': 'kwatha#1.2', 'number': '1'})
     assert 'Planned 2 changes' in out
-    by_id = {o['item_id']: o['patch'] for o in ops_of(w, 'set_entry_metadata')}
+    by_id = {o['item_id']: o['metadata'] for o in ops_of(w, 'set_entry_metadata')}
     assert by_id == {'d-ferment': {'senseOrder': 1}, 'd-boil': {'senseOrder': 2}}
     assert 'sense 1.2 becomes sense 1' in ops_of(w, 'set_entry_metadata')[0]['label']
 
@@ -244,7 +244,7 @@ def test_a_number_past_the_end_is_planned_as_the_place_it_lands():
     w = dict_ws()
     call_tool(w, 'senses', {'action': 'move', 'entry_form': 'kwatha#1.1', 'number': '9'})
     by_id = {o['item_id']: o for o in ops_of(w, 'set_entry_metadata')}
-    assert by_id['d-boil']['patch'] == {'senseOrder': 2}
+    assert by_id['d-boil']['metadata'] == {'senseOrder': 2}
     assert 'becomes sense 1.2' in by_id['d-boil']['label']
 
 
@@ -315,13 +315,27 @@ def test_an_entry_cannot_be_renumbered():
 def test_make_sense_of_and_free_sense():
     w = dict_ws()
     call_tool(w, 'make_sense_of', {'entry_form': 'phika', 'under_form': 'kwatha'})
-    assert w.ops[-1]['patch'] == {'parent': 'd-kwatha', 'senseOrder': 3}
+    assert w.ops[-1]['metadata'] == {'parent': 'd-kwatha', 'senseOrder': 3}
     assert 'becomes a sense of "kwatha"' in w.ops[-1]['label']
     w2 = dict_ws()
     call_tool(w2, 'senses', {'action': 'free', 'entry_form': 'kwatha#1.1'})
     # The subsense below it comes along: only the parent link is cut.
-    assert w2.ops[-1]['patch'] == {'parent': None, 'senseOrder': None}
+    assert w2.ops[-1]['metadata'] == {'parent': None, 'senseOrder': None}
     assert 'with 1 sense below it' in w2.ops[-1]['label']
+
+
+def test_a_freed_sense_keeps_the_type_it_took_from_its_headword():
+    """A sense made by hand has no type of its own. Freed, it would have none."""
+    typed = [dict(it, metadata={**it['metadata'], **({'morphType': 'root'} if it['id'] == 'd-kwatha' else {})})
+             for it in ITEMS]
+    w = dict_ws(typed)
+    call_tool(w, 'senses', {'action': 'free', 'entry_form': 'kwatha#1.1'})
+    assert w.ops[-1]['metadata'] == {'parent': None, 'senseOrder': None, 'morphType': 'root'}
+    # A headword retyped earlier in the plan hands on the type it will have.
+    w2 = dict_ws(typed)
+    call_tool(w2, 'set_entry_field', {'entry_form': 'kwatha#1', 'field': 'morphType', 'value': 'stem'})
+    call_tool(w2, 'senses', {'action': 'free', 'entry_form': 'kwatha#1.2'})
+    assert w2.ops[-1]['metadata']['morphType'] == 'stem', w2.ops
 
 
 def test_a_sense_cannot_be_moved_under_its_own_descendant():
@@ -370,12 +384,13 @@ def test_promote_and_remove_an_example():
     w = dict_ws()
     out = call_tool(w, 'senses', {'action': 'promote_example', 'entry_form': 'phika', 'document': 'd1', 'ref': 's1.w2'})
     assert 'Planned 1 change' in out
-    assert w.ops[-1]['patch'] == {'examples': [{'document': 'd1', 'token': 'w-2'}]}
+    assert w.ops[-1]['metadata'] == {'examples': [{'document': 'd1', 'token': 'w-2'}]}
     assert 'usage example "Text 1" s1.w2 "gam"' in w.ops[-1]['label']
     # It shows up numbered, and that number is what removes it.
     assert '[0] "Text 1" s1.w2' in call_tool(w, 'lexicon_entry', {'entry_form': 'phika'})
+    # Promoted by this plan alone, so nothing is left to write.
     call_tool(w, 'senses', {'action': 'remove_example', 'entry_form': 'phika', 'index': 0})
-    assert w.ops[-1]['patch'] == {'examples': None}
+    assert w.ops == []
 
 
 def test_a_duplicate_example_is_ignored_and_a_bad_index_says_the_range():
@@ -408,7 +423,7 @@ def test_deleting_a_typed_headword_keeps_its_type_on_the_senses_it_frees():
     items[3]['metadata']['morphType'] = 'enclitic'     # ferment, typed itself
     w = dict_ws(items=items)
     call_tool(w, 'delete_entry', {'entry_form': 'kwatha'})
-    by_id = {o['item_id']: o['patch'] for o in ops_of(w, 'set_entry_metadata')}
+    by_id = {o['item_id']: o['metadata'] for o in ops_of(w, 'set_entry_metadata')}
     assert by_id['d-boil'] == {'parent': None, 'senseOrder': None, 'morphType': 'suffix'}
     assert by_id['d-ferment'] == {'parent': None, 'senseOrder': None}
     assert 'd-simmer' not in by_id
@@ -418,7 +433,7 @@ def test_deleting_an_entry_frees_its_senses_and_clears_what_named_it():
     w = dict_ws()
     out = call_tool(w, 'delete_entry', {'entry_form': 'kwatha'})
     assert 'freed or cleared' in out
-    by_id = {o['item_id']: o['patch'] for o in ops_of(w, 'set_entry_metadata')}
+    by_id = {o['item_id']: o['metadata'] for o in ops_of(w, 'set_entry_metadata')}
     # Its two senses become entries; the subsense stays under the one it had.
     assert by_id['d-boil'] == {'parent': None, 'senseOrder': None}
     assert by_id['d-ferment'] == {'parent': None, 'senseOrder': None}
@@ -432,7 +447,7 @@ def test_merging_repoints_references_at_the_survivor():
     w = dict_ws()
     out = call_tool(w, 'merge_entries', {'keep_form': 'phika', 'remove_form': 'kwatha'})
     assert 'repointed at the survivor' in out
-    by_id = {o['item_id']: o['patch'] for o in ops_of(w, 'set_entry_metadata')}
+    by_id = {o['item_id']: o['metadata'] for o in ops_of(w, 'set_entry_metadata')}
     # A patch carries only what changes: both senses keep the order they had,
     # because phika has none of its own for them to be appended after.
     assert by_id['d-boil'] == {'parent': 'd-phika'}
@@ -452,7 +467,7 @@ def test_merging_carries_the_removed_entrys_examples_onto_the_survivor():
     w = dict_ws(items=items)
     call_tool(w, 'merge_entries', {'keep_form': 'phika', 'remove_form': 'kwatha'})
     by_id = {o['item_id']: o for o in ops_of(w, 'set_entry_metadata')}
-    assert by_id['d-phika']['patch'] == {'variantOf': None, 'examples': [ex('t2'), ex('t1')]}
+    assert by_id['d-phika']['metadata'] == {'variantOf': None, 'examples': [ex('t2'), ex('t1')]}
     assert 'takes 1 example from the merged entry' in by_id['d-phika']['label']
 
 
@@ -465,7 +480,7 @@ def test_merging_a_typed_entry_into_an_untyped_one_gives_the_survivor_its_type()
     w = dict_ws(items=items)
     out = call_tool(w, 'merge_entries', {'keep_form': 'phika', 'remove_form': 'kwatha'})
     by_id = {o['item_id']: o for o in ops_of(w, 'set_entry_metadata')}
-    assert by_id['d-phika']['patch'] == {'variantOf': None, 'morphType': 'suffix'}
+    assert by_id['d-phika']['metadata'] == {'variantOf': None, 'morphType': 'suffix'}
     assert 'takes the type suffix from the merged entry' in by_id['d-phika']['label']
     assert 'different morph types' not in out
 
@@ -476,7 +491,7 @@ def test_merging_entries_of_different_types_writes_no_type_and_says_so():
     items[4]['metadata']['morphType'] = 'stem'     # phika, the survivor
     w = dict_ws(items=items)
     out = call_tool(w, 'merge_entries', {'keep_form': 'phika', 'remove_form': 'kwatha'})
-    by_id = {o['item_id']: o['patch'] for o in ops_of(w, 'set_entry_metadata')}
+    by_id = {o['item_id']: o['metadata'] for o in ops_of(w, 'set_entry_metadata')}
     assert 'morphType' not in by_id['d-phika']
     [merge] = ops_of(w, 'merge_entries')
     assert 'its morphemes will go by the type of "phika" (cook)' in merge['label']
@@ -706,7 +721,7 @@ def test_move_sense_takes_the_last_segment_of_a_dotted_number():
     """A sense is shown with a dotted number, but it moves among its siblings."""
     w = dict_ws()
     call_tool(w, 'senses', {'action': 'move', 'entry_form': 'kwatha#1.2', 'number': '1.1'})
-    by_id = {o['item_id']: o['patch'] for o in ops_of(w, 'set_entry_metadata')}
+    by_id = {o['item_id']: o['metadata'] for o in ops_of(w, 'set_entry_metadata')}
     assert by_id == {'d-ferment': {'senseOrder': 1}, 'd-boil': {'senseOrder': 2}}
 
 
@@ -742,7 +757,7 @@ def test_order_homographs_renumbers_the_group():
     w = dict_ws(items=HOMOGRAPHS)
     out = call_tool(w, 'senses', {'action': 'order_homographs', 'entry_form': 'x#1', 'order': ['3', '1', '2']})
     assert 'Planned 3 changes' in out
-    by_id = {o['item_id']: o['patch'] for o in ops_of(w, 'set_entry_metadata')}
+    by_id = {o['item_id']: o['metadata'] for o in ops_of(w, 'set_entry_metadata')}
     assert by_id == {'h-none': {'homograph': 1}, 'h-early': {'homograph': 2}, 'h-late': {'homograph': 3}}
     # The STORED number is what the write changes; these carry none yet.
     assert '"x#3": homograph number none → 1' in ops_of(w, 'set_entry_metadata')[0]['label']

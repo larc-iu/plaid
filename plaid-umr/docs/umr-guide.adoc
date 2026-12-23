@@ -220,7 +220,7 @@ Any other edit of a node, such as an attribute or its words, accepts it as it st
 **Accept** on its menu, or **Ctrl/Cmd+Enter**, accepts it as it stands with its relation to its parent.
 
 Two buttons beside a sentence do the whole graph.
-**Accept graph** accepts it.
+**Accept graph** accepts it, with the document-level relations written in that sentence.
 **Discard graph** deletes the sentence's drafted nodes and relations that nobody has accepted, after asking, and keeps what a person made or accepted.
 
 == Validation marks

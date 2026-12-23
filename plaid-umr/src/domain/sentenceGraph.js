@@ -36,9 +36,11 @@
 //            places a span at its first token for the same-sentence rule
 //            (a relation across two sentences of a split is deleted)
 //   record = a token in the UMR node layer that carries metadata.umr (an
-//            anchor carries none, a hold only `hold`) = { snt?, text?, ilg?,
-//            meta?, rawGraph?, rawAlignment?, held?, triples? }: what a
-//            sentence's file block said beyond its graph. The raw pair holds
+//            anchor carries none, a hold only `hold`) = { snt?, text?,
+//            textWords?, ilg?, meta?, rawGraph?, rawAlignment?, held?, triples? }: what a
+//            sentence's file block said beyond its graph. `text` is read
+//            while the sentence's words are still `textWords`, the ones it
+//            was imported with, and the body after that. The raw pair holds
 //            a graph the parser could not read, kept as text so nothing is
 //            lost, `held` the document-level relations this sentence's block
 //            wrote that name
@@ -55,7 +57,7 @@
 // By its real path rather than through `@ui`: the node suite has no alias.
 import { cpSlicer } from '@larc-iu/plaid-client';
 import { UMR_NAMESPACE } from '../utils/umrLayerUtils.js';
-import { treeEdges, serializePenman } from './format/penman.js';
+import { nfc, treeEdges, serializePenman } from './format/penman.js';
 import { perWordStored } from './ilg.js';
 import { CYCLE_ROLES, DOC_CONSTANTS } from './format/inventory.js';
 import { t } from '../../../plaid-ui/src/lib/i18n.js';
@@ -91,9 +93,10 @@ export function wordsUnder(pieces, words) {
 export const isHoldToken = (token) => token?.metadata?.[UMR_NAMESPACE]?.hold === true;
 
 /**
- * The hold of a node aligned to `pieces` of `sentence`: from where the first
- * piece begins to the sentence's end, or null for a node aligned to nothing,
- * which stands over its sentence already.
+ * The hold of a node standing on `pieces` of `sentence`, the words it is
+ * aligned to or the text a node made unaligned keeps: from where the first
+ * piece begins to the sentence's end. Null when no piece covers any text. A
+ * node that stands over its whole sentence needs none and is given none.
  */
 export function holdFor(pieces, sentence) {
   const text = pieces.filter((p) => p.end > p.begin && !isHoldToken(p));
@@ -111,22 +114,30 @@ export const isRecordToken = (token) => {
   return !!meta && typeof meta === 'object' && meta.hold !== true;
 };
 
+/**
+ * A sentence's words as the import records them beside the file's own text
+ * of it (`textWords`). In NFC, as core stores a text.
+ */
+export const wordsLine = (words) => nfc(words.join(' '));
+
 // What a record says of the sentence it describes (the file's number, its
 // text where that is not the words, its gloss lines, its other metadata
 // lines, a graph kept as text and the relations held on it), as the sentence
 // object's fields. `recordToken` is the record's token, null for a sentence
-// that records nothing (one made in Plaid). A `text` of null is the words',
-// read from the body when the sentence is made (buildDocumentGraph).
+// that records nothing (one made in Plaid). `text` stands only while the
+// sentence's words are the ones it was imported with (`textWords`), and is
+// read from the body otherwise, once they are known (buildDocumentGraph).
 function recordFields(holder) {
   const meta = umrMeta(holder);
   return {
     recordToken: holder ? holder.id : null,
     text: meta.text || null,
+    textWords: meta.textWords ?? null,
     // What an import stored, and (once the words are known) the lines the
     // mapping resolves them and the layers into (`ilg`).
     storedIlg: meta.ilg || [],
     meta: meta.meta || [],
-    snt: meta.snt || null,
+    snt: meta.snt ?? null,
     // Written by an import whose file numbers its sentences otherwise than
     // 1, 2, 3 (`fileNumbersItsSentences`), on every record it makes.
     fileNumbered: meta.numbering === 'file',
@@ -657,7 +668,6 @@ export function buildDocumentGraph(
       kept[i] = true;
       return sentence;
     }
-    if (s.text === null) s.text = slice(s.begin, s.end).replace(/\n+$/, '');
     // Words and morphemes, numbered within the sentence.
     s.words = wordsIn[i].map((token, k) => ({
       id: token.id,
@@ -667,6 +677,9 @@ export function buildDocumentGraph(
       text: slice(token.begin, token.end),
       metadata: token.metadata || null,
     }));
+    if (s.text === null || s.textWords !== wordsLine(s.words.map((w) => w.text))) {
+      s.text = slice(s.begin, s.end).replace(/\n+$/, '');
+    }
     // A morpheme token covers the WHOLE of its word, by the shared token
     // hierarchy: the segmentation lives in `metadata.form` and the extent
     // says only which word the morpheme belongs to. Reading the baseline
@@ -809,11 +822,9 @@ function sentenceInputs(s, number, { token, words, morphemes, edgesIn, triplesAt
   return out;
 }
 
-// The coreference relations, whichever way they point, join nodes into chains.
-const COREF_RELATIONS = new Set([':same-entity', ':same-event', ':subset-of', ':subset']);
-
-// Chains as connected components over the coreference triples, numbered in
-// order of first mention, and each node told its chain.
+// Chains as connected components over the coreference triples, whichever way
+// they point, numbered in order of first mention, and each node told its
+// chain.
 function corefChains(docRelations, nodesById) {
   const parent = new Map();
   const find = (x) => {
@@ -834,8 +845,7 @@ function corefChains(docRelations, nodesById) {
     // The stored group first: `:contains` is temporal in one group and
     // coreference in the other, and the import records which.
     const group = umrMeta(rel).group;
-    const isCoref = group ? group === 'coref' : COREF_RELATIONS.has(rel.value);
-    if (!isCoref) return;
+    if ((group || groupOf(rel.value)) !== 'coref') return;
     if (nodesById.has(rel.source) && nodesById.has(rel.target)) union(rel.source, rel.target);
   });
   const members = new Map();
@@ -874,39 +884,61 @@ const storedLines = (s) =>
     s.words.length,
   );
 
+/**
+ * The ids of what the nodes `starts` reach by edges inside sentence `index`,
+ * themselves included, as a Set in the order they are walked. `nodeOf` finds
+ * a node by id. `skipEdge` and `skipNode` are the ids of an edge and a node
+ * read as gone, and `into` a Set to add to, whose nodes are not walked again.
+ */
+export const reachWithin = (
+  index,
+  nodeOf,
+  starts,
+  { skipEdge = null, skipNode = null, into = new Set() } = {},
+) => {
+  const stack = [...starts];
+  while (stack.length) {
+    const n = stack.pop();
+    if (!n || n.id === skipNode || into.has(n.id)) continue;
+    into.add(n.id);
+    n.out.forEach((e) => {
+      const target = e.id === skipEdge ? null : nodeOf(e.target);
+      if (target?.sentence === index) stack.push(target);
+    });
+  }
+  return into;
+};
+
 // An edge with a cycle role (CYCLE_ROLES) into a node does not make it a
 // child, so the root of `(s / say-01 :ARG1 (b / believe-01 :quote s))` is
 // still say-01.
 //
-// The sentence's roots. A node marked as the root (the file's own, kept at
-// import) is one whatever reaches it, since a graph may cycle back into its
-// root through more than :quote in the released data. Then one root for each
-// part of the sentence no root reaches, a FRAGMENT: a node of it nothing
-// reaches but a cycle role (the :quote back into a reported-speech root),
-// the largest part first; and for a cycle with no way in, the node that
-// reaches the most of it, ties to the first in anchor order. A node the
-// marked root reaches is never a root, so a quoted clause made the root does
-// not turn the old root (re-entered only by :quote) into a second one.
+// The sentence's roots. The first node marked as the root (the file's own,
+// kept at import) is one whatever reaches it, since a graph may cycle back
+// into its root through more than :quote in the released data. A later
+// marked one (two sentences joined) is a root until an earlier one reaches
+// it. Then one root for each part of the sentence no root reaches, a
+// FRAGMENT: a node of it nothing reaches but a cycle role (the :quote back
+// into a reported-speech root), the largest part first; and for a cycle with
+// no way in, the node that reaches the most of it, ties to the first in
+// anchor order. A node the marked root reaches is never a root, so a quoted
+// clause made the root does not turn the old root (re-entered only by
+// :quote) into a second one.
 //
 // The export writes the first root's graph only; `unreachedByRoot` reports
 // the rest.
 function rootsOf(sentence, nodesById) {
   if (!sentence.nodes.length) return [];
-  const inSentence = (id) => nodesById.get(id)?.sentence === sentence.index;
-  const reach = (starts, into = new Set()) => {
-    const stack = [...starts];
-    while (stack.length) {
-      const n = stack.pop();
-      if (!n || into.has(n.id)) continue;
-      into.add(n.id);
-      n.out.forEach((e) => {
-        if (inSentence(e.target)) stack.push(nodesById.get(e.target));
-      });
-    }
-    return into;
-  };
-  const roots = sentence.nodes.filter((n) => n.root);
-  const reached = reach(roots);
+  const nodeOf = (id) => nodesById.get(id);
+  const inSentence = (id) => nodeOf(id)?.sentence === sentence.index;
+  const reach = (starts, into) => reachWithin(sentence.index, nodeOf, starts, { into });
+  const roots = [];
+  const reached = new Set();
+  sentence.nodes.forEach((n) => {
+    if (!n.root || reached.has(n.id)) return;
+    roots.push(n);
+    reach([n], reached);
+  });
   const newReach = (n) => [...reach([n])].filter((id) => !reached.has(id)).length;
   const unreached = () => sentence.nodes.filter((n) => !reached.has(n.id));
   const entries = unreached()
@@ -936,20 +968,8 @@ function rootsOf(sentence, nodesById) {
 
 // The ids of the nodes the export writes for a sentence: what its first root
 // reaches.
-export function writtenIds(sentence, nodesById) {
-  const seen = new Set();
-  const stack = sentence.roots.slice(0, 1);
-  while (stack.length) {
-    const n = stack.pop();
-    if (!n || seen.has(n.id)) continue;
-    seen.add(n.id);
-    n.out.forEach((e) => {
-      const t = nodesById.get(e.target);
-      if (t?.sentence === sentence.index) stack.push(t);
-    });
-  }
-  return seen;
-}
+export const writtenIds = (sentence, nodesById) =>
+  reachWithin(sentence.index, (id) => nodesById.get(id), sentence.roots.slice(0, 1));
 
 // `writtenIds` of a sentence of `graph`, kept per sentence object where the
 // graph was built with a keeper: a kept sentence's own nodes, edges and the

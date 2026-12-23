@@ -12,8 +12,9 @@ import { WarningMark } from './WarningMark.jsx';
 
 /** The notes with how many claims each has, how many are checked and how many
  * have changed since, and any that is not saved or has a search with hits where
- * none are expected. Only the searches that expect none are counted for it. */
-export const NoteList = ({ notes, problemOf, client, project, hrefOf }) => {
+ * none are expected. Only the searches that expect none are counted for it, again
+ * when `applied` changes. */
+export const NoteList = ({ notes, problemOf, client, project, applied, hrefOf }) => {
   const layerInfo = useMemo(() => getIgtLayerInfo(project), [project]);
   const patterns = useMemo(
     () =>
@@ -24,7 +25,7 @@ export const NoteList = ({ notes, problemOf, client, project, hrefOf }) => {
       ),
     [notes],
   );
-  const { countFor } = useNoteCounts(client, project, layerInfo, patterns);
+  const { countFor } = useNoteCounts(client, project, layerInfo, patterns, applied);
   const isUnexpected = (note) =>
     searchesOf(note).some((s) => hasUnexpectedHits(s, countFor(s.pattern)));
   const rows = useMemo(

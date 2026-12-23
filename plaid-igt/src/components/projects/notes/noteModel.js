@@ -6,7 +6,7 @@
 //     texts: [{ id, text, after }],
 //     loose: { searches, examples }, applied,
 //     links: [{ handle, doc, sentence, token, was }], nextLink,
-//     files: [{ id, name, bytes, chunks, bom }] }
+//     files: [{ id, name, bytes, lines, chunks, bom }] }
 //
 // A search is { id, handle, label, expectNone, pattern }, the label and
 // `expectNone` (true, on one expected to find nothing) absent where unset. An
@@ -109,10 +109,16 @@ export const removeClaim = (note, id) =>
 
 // ---- the body: claims and text blocks in order --------------------------------
 
-/** The claims and text blocks of a note as they stand: [{ claim } or { block }]. */
+/** The claims and text blocks of a note as they stand: [{ claim } or { block }].
+ * A block after a claim that is gone is at the end. */
 export const bodyOf = ({ claims, texts = [] }) => {
   const after = (id) => texts.filter((b) => b.after === id).map((block) => ({ block }));
-  return [...after(null), ...claims.flatMap((claim) => [{ claim }, ...after(claim.id)])];
+  const placed = new Set([null, ...claims.map((c) => c.id)]);
+  return [
+    ...after(null),
+    ...claims.flatMap((claim) => [{ claim }, ...after(claim.id)]),
+    ...texts.filter((b) => !placed.has(b.after)).map((block) => ({ block })),
+  ];
 };
 
 const withBody = (note, body) => {

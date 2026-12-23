@@ -95,4 +95,45 @@ describe('UmrSettings', () => {
     expect(arrows('Move down')).toEqual([false, true, true]);
     await r.unmount();
   });
+
+  // umr-app-r6#2: a new line over the morphemes was headed Word Gloss.
+  it('heads a new line, and one given another source, by the scope of its source', async () => {
+    const r = await renderComponent(
+      <MemoryRouter initialEntries={['/projects/p1']}>
+        <Routes>
+          <Route path="/projects/:projectId" element={<UmrSettings />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await r.step(async () => {});
+    const button = (name) =>
+      [...r.container.querySelectorAll('button')].find((b) => b.textContent.trim() === name);
+    const lines = () => {
+      const headers = texts(r.container, 'button[aria-label="Header"]');
+      return texts(r.container, 'button[aria-label="Source"]').map((s, i) => [s, headers[i]]);
+    };
+    await r.step(() => button('Add line').click());
+    expect(lines().filter(([s]) => s === 'Morphemes')).toEqual([
+      ['Morphemes', 'Morphemes'],
+      ['Morphemes', 'Morphemes'],
+    ]);
+    const source = r.container.querySelector('button[aria-label="Source"]');
+    await r.step(() => {
+      source.focus();
+      source.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      );
+    });
+    const option = [...document.querySelectorAll('[role="option"]')].find((o) =>
+      o.textContent.startsWith('Translation'),
+    );
+    await r.step(() => {
+      option.focus();
+      option.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      );
+    });
+    expect(lines()).toContainEqual(['Translation · sentence', 'Sentence Gloss']);
+    await r.unmount();
+  });
 });
