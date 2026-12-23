@@ -1260,6 +1260,41 @@ describe('SentenceBlock document relations from the keyboard and the menu', () =
     expect(deleted).toEqual(['tr1']);
     await r.unmount();
   });
+
+  // A document tag on a node and a listed relation between two constants: a
+  // click opens the relation, and its delete button deletes that one.
+  it('opens a relation from its tag and from the list of constants', async () => {
+    const { sentence, map } = withTag();
+    const root = { ...map.get('c1'), id: 'c2', var: 'root', concept: 'root', out: [] };
+    map.set('c2', root);
+    const between = { id: 'tr2', source: 'c2', target: 'c1', rel: ':modal', group: 'modal' };
+    const doc = {
+      graph: {},
+      canConfirmSentence: () => false,
+      canDiscardSentence: () => false,
+      canConfirm: () => false,
+      relationProblem: () => null,
+      deleteTriple: vi.fn(),
+    };
+    const r = await renderComponent(
+      <SentenceBlock
+        doc={doc}
+        readOnly={false}
+        sentence={{ ...sentence, triples: [map.get('n1').docIn[0], between] }}
+        nodesById={map}
+      />,
+    );
+    const open = async (id) => {
+      await r.step(() => r.container.querySelector(`[data-triple-id="${id}"]`).click());
+      const value = r.container.querySelector('.umr-inline-editor input').value;
+      await r.step(() => r.container.querySelector('.umr-inline-delete').click());
+      return value;
+    };
+    expect(await open('tr2')).toBe(':modal');
+    expect(await open('tr1')).toBe(':full-affirmative');
+    expect(doc.deleteTriple.mock.calls).toEqual([['tr2'], ['tr1']]);
+    await r.unmount();
+  });
 });
 
 describe('SentenceBlock problem list', () => {

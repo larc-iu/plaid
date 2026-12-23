@@ -692,6 +692,18 @@ export const SentenceBlock = React.memo(function SentenceBlock({
   const askDocRole = (pending, at) =>
     setEditor({ kind: 'docRole', pending, ...at, value: pending.tripleId ? pending.role : '' });
 
+  // An existing one, `tr`, to change or delete.
+  const askTriple = (tr, at) =>
+    askDocRole(
+      {
+        tripleId: tr.id,
+        role: tr.rel,
+        group: tr.group,
+        ends: { source: tr.source, target: tr.target },
+      },
+      at,
+    );
+
   // Pick the other end of a document-level relation: a constant or a node
   // anywhere in the document.
   const askPick = (group, nodeId) =>
@@ -767,15 +779,7 @@ export const SentenceBlock = React.memo(function SentenceBlock({
       );
       setEditor(null);
       if (tag) {
-        askDocRole(
-          {
-            tripleId: tag.id,
-            role: tag.rel,
-            group: tag.group,
-            ends: { source: tag.source, target: tag.target },
-          },
-          positionBelow(ed.nodeId),
-        );
+        askTriple(tag, positionBelow(ed.nodeId));
       } else closeEditor();
       return;
     }
@@ -1425,8 +1429,9 @@ export const SentenceBlock = React.memo(function SentenceBlock({
     }
   };
 
-  // A new child's word, asked for its concept (see askNewNode below).
-  const childAtWord = (parentId, wordId) => {
+  // A new node on a word, under `parentId` or on its own, asked for its
+  // concept (see askNewNode below).
+  const newNodeAtWord = (parentId, wordId) => {
     const word = sentence.words.find((w) => w.id === wordId);
     const col = columns.get(wordId);
     askNewNode(
@@ -1441,7 +1446,7 @@ export const SentenceBlock = React.memo(function SentenceBlock({
     if (readOnly) return;
     if (mode?.kind === 'child') {
       setMode(null);
-      childAtWord(mode.nodeId, wordId);
+      newNodeAtWord(mode.nodeId, wordId);
       return;
     }
     if (mode?.kind !== 'anchor') return;
@@ -1477,10 +1482,8 @@ export const SentenceBlock = React.memo(function SentenceBlock({
   const doubleClickWord = (wordId) => {
     if (readOnly || mode) return;
     if (editor?.kind === 'new' && editor.wordIds.includes(wordId)) return;
-    const word = sentence.words.find((w) => w.id === wordId);
-    if (!word) return;
-    const col = columns.get(wordId);
-    askNewNode(null, [wordId], { x: (col?.x ?? 16) - 110, y: stageHeight - 44 }, word.text);
+    if (!sentence.words.some((w) => w.id === wordId)) return;
+    newNodeAtWord(null, wordId);
   };
 
   // ----- dragging -----
@@ -1562,7 +1565,7 @@ export const SentenceBlock = React.memo(function SentenceBlock({
         } else if (over?.kind === 'node' && over.id !== d.sourceId) {
           askRole({ sourceId: d.sourceId, targetId: over.id }, positionBelow(over.id));
         } else if (over?.kind === 'word') {
-          childAtWord(d.sourceId, over.id);
+          newNodeAtWord(d.sourceId, over.id);
         } else if (over?.kind === 'empty') {
           askNewNode(d.sourceId, [], { x: p.x - 110, y: p.y });
         }
@@ -1722,16 +1725,7 @@ export const SentenceBlock = React.memo(function SentenceBlock({
       else sectionRef.current?.focus({ preventScroll: true });
     });
   // A document tag clicked on a node: its relation, to change or delete.
-  const docTagClick = (nodeId, tr) =>
-    askDocRole(
-      {
-        tripleId: tr.id,
-        role: tr.rel,
-        group: tr.group,
-        ends: { source: tr.source, target: tr.target },
-      },
-      positionBelow(nodeId),
-    );
+  const docTagClick = (nodeId, tr) => askTriple(tr, positionBelow(nodeId));
 
   // What the nodes, the word row and the menu are handed to call, the same
   // functions for the life of the block, each calling the one this render
@@ -2063,15 +2057,7 @@ export const SentenceBlock = React.memo(function SentenceBlock({
                       ? undefined
                       : (ev) => {
                           ev.stopPropagation();
-                          askDocRole(
-                            {
-                              tripleId: tr.id,
-                              role: tr.rel,
-                              group: tr.group,
-                              ends: { source: tr.source, target: tr.target },
-                            },
-                            { x: 8, y: listedTop + i * CONST_STEP + 24 },
-                          );
+                          askTriple(tr, { x: 8, y: listedTop + i * CONST_STEP + 24 });
                         }
                   }
                 >
