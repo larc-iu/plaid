@@ -94,6 +94,35 @@ describe('the guidelines list', () => {
     await unmount();
   });
 
+  it('finds words in the text of a guideline, read once a search is typed', async () => {
+    const list = vi.fn(async (_p, { includeBodies } = {}) =>
+      includeBodies ? INDEX.map((g) => ({ ...g, body: BODIES[g.id] })) : INDEX,
+    );
+    const { container, step, unmount } = await mount({ client: fakeClient({ list }) });
+    const box = container.querySelector('input[placeholder^="Search guidelines"]');
+    await step(() => typeInto(box, 'idiomatic'));
+    expect(rowTitles(container)).toEqual(['Translations']);
+    // A space after the word is no part of it.
+    await step(() => typeInto(box, 'zeta '));
+    expect(rowTitles(container)).toEqual(['Zeta']);
+    expect(list.mock.calls).toEqual([['p1'], ['p1', { includeBodies: true }]]);
+    await unmount();
+  });
+
+  it('shows the list again once a search whose read failed is cleared', async () => {
+    const list = vi.fn(async (_p, { includeBodies } = {}) => {
+      if (includeBodies) throw new Error('HTTP 500');
+      return INDEX;
+    });
+    const { container, step, unmount } = await mount({ client: fakeClient({ list }) });
+    const box = container.querySelector('input[placeholder^="Search guidelines"]');
+    await step(() => typeInto(box, 'idiomatic'));
+    expect(rowTitles(container)).toEqual([]);
+    await step(() => typeInto(box, ''));
+    expect(rowTitles(container)).toEqual(['Translations', 'Alpha', 'Zeta']);
+    await unmount();
+  });
+
   it('renders a body as Markdown rather than as its source', async () => {
     const { container, step, unmount } = await mount();
     await step(() => byText(container, 'a', 'Translations').click());

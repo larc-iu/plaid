@@ -123,26 +123,48 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
 
+  // The index only: each entry carries its body's LENGTH, not its text. The
+  // bodies come with it once something is searched for.
+  const withBodies = useRef(false);
+  const failed = useRef(false);
+  const readList = useCallback(
+    () =>
+      withBodies.current
+        ? client.guidelines.list(projectId, { includeBodies: true })
+        : client.guidelines.list(projectId),
+    [client, projectId],
+  );
+
   const load = useCallback(async () => {
     const isCurrent = begin();
     setLoading(true);
     try {
-      // The index only: each entry carries its body's LENGTH, not its text.
-      const rows = await client.guidelines.list(projectId);
+      const rows = await readList();
       if (!isCurrent()) return;
       setEntries(rows);
+      failed.current = false;
       setLoadError(null);
     } catch (error) {
       if (!isCurrent()) return;
+      failed.current = true;
       setLoadError(humanizeError(error, t('Failed to load the guidelines.')));
     } finally {
       if (isCurrent()) setLoading(false);
     }
-  }, [begin, client, projectId]);
+  }, [begin, readList]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  const sought = query.trim();
+  const searching = !!sought;
+  useEffect(() => {
+    // After a read that failed, either way: clearing the search is a way back.
+    if (!failed.current && (!searching || withBodies.current)) return;
+    withBodies.current = searching;
+    load();
+  }, [searching, load]);
 
   // The body is fetched when a guideline is opened, never with the list.
   useEffect(() => {
@@ -171,15 +193,15 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
   const ordered = useMemo(() => inReadingOrder(entries), [entries]);
   const matched = useMemo(
     () =>
-      query
-        ? ordered.filter((g) => textIncludes(g.title, query) || textIncludes(g.body, query))
+      sought
+        ? ordered.filter((g) => textIncludes(g.title, sought) || textIncludes(g.body, sought))
         : ordered,
-    [ordered, query],
+    [ordered, sought],
   );
   const paged = usePagedList(matched, {
     // A row is one line now that a guideline has no summary under its title.
     pageSize: LIST_PAGE_SIZE,
-    resetKey: query,
+    resetKey: sought,
     storageKey: pageKey('guidelines', projectId),
   });
 
