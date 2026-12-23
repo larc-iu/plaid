@@ -216,6 +216,16 @@ def mistyped(args: Optional[Dict[str, Any]], schema: Optional[Dict[str, Any]]) -
     return None
 
 
+def not_text(args: Optional[Dict[str, Any]], schema: Optional[Dict[str, Any]]) -> Optional[str]:
+    """The first argument that is a list or an object where ``schema``
+    declares a string, said for the model, or None. Asked before a tool runs:
+    a value given as ``["dog"]`` would otherwise be planned as those very
+    characters, brackets and all."""
+    return mistyped({k: v for k, v in (args or {}).items() if isinstance(v, (list, dict))},
+                    {'properties': {k: p for k, p in ((schema or {}).get('properties') or {}).items()
+                                    if p.get('type') == 'string'}})
+
+
 def run_tool(ws, name: str, fn_: Callable, args: Optional[Dict[str, Any]],
              after: Optional[Callable[[str], str]] = None, schema: Optional[Dict[str, Any]] = None,
              reading: bool = False) -> str:
@@ -241,6 +251,9 @@ def run_tool(ws, name: str, fn_: Callable, args: Optional[Dict[str, Any]],
         params = [p for p in inspect.signature(fn_).parameters if p != 'ws']
         return refused(f'{name} cannot be called with those arguments. It takes: ' + ', '.join(params) + '.',
                        'invalid-argument')
+    wrong = not_text(args, schema)
+    if wrong:
+        return refused(f'{name}: {wrong}', 'invalid-argument')
     try:
         out = truncate(fn_(*bound.args, **bound.kwargs))
         # What the server found that the turn's reading cannot place, which

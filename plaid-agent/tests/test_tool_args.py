@@ -231,3 +231,15 @@ def test_true_is_not_the_number_one(app, tool, args, kind):
     answer = call(ws, tool, args)
     _check(answer, tool, list(args)[-1])
     assert answer.startswith('Error:'), f'{tool} read True as a number: {answer!r}'
+
+
+@pytest.mark.parametrize('app,args', [
+    ('igt', {'document': 'Text 1', 'refs': ['s1.w1'], 'field': 'Gloss'}),
+    ('ud', {'document': 'Viaje', 'refs': ['s1.w1'], 'field': 'lemma'}),
+])
+@pytest.mark.parametrize('value', [['dog'], {'text': 'dog'}])
+def test_a_list_or_an_object_is_never_written_as_its_characters(app, args, value):
+    ws, call = (_igt_ws(), igt_call) if app == 'igt' else (_ud_ws(), ud_call)
+    answer = call(ws, 'set_field', {**args, 'value': value})
+    assert answer.startswith('Error: set_field: value takes a string, not a'), answer
+    assert not ws.ops
