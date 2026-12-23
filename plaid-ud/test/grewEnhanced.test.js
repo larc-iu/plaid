@@ -537,6 +537,20 @@ test('two extras a rule leaves over one pair under one label are one edge', () =
   );
 });
 
+// ud-grew-rewrite-r3#1: only the extras the rule touched were compared.
+test('an extra relabelled to one already stored over its pair is dropped', () => {
+  const conllu = TWO_HEADS.replace('2:obj|2:iobj', '2:obj|1:dep|1:dep:x');
+  const r = run(conllu, 'pattern { e: S -[E:dep]-> F } commands { e.label = "E:dep:x" }');
+  assert.deepEqual(
+    r.writes.main.map((w) => w.op),
+    ['deleteRelation'],
+  );
+  assert.deepEqual(
+    r.changes.map((c) => c.text),
+    ['she → fish: E:dep removed, the graph already has it'],
+  );
+});
+
 test('a relation leaving the tree for the enhanced graph, then dropped, says so', () => {
   const conllu = [
     '# text = she sang loud',

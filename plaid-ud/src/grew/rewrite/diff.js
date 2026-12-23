@@ -405,12 +405,23 @@ export function diffGraphs(before, rewritten, layerInfo) {
       [{ op: 'deleteRelation', id: p.row.id }],
     );
   };
+  const touched = new Set(pendingExtras.map((p) => p.a.id));
+  // The label of every extra the rule left alone, by pair.
+  const untouched = new Set(
+    [...after.edges.values()]
+      .filter((e) => isEnhancedLabel(e.label) && !touched.has(e.id))
+      .map((e) => `${pairOf(e)}\u0000${bareLabel(e.label)}`),
+  );
   for (const [pair, extras] of byPair) {
     // Two extras the rule leaves over one pair under one label are one edge.
     // Keep a stored row over a new one, so an edge is moved rather than
     // deleted and made again.
     const kept = [];
     for (const p of extras) {
+      if (untouched.has(`${pair}\u0000${bareLabel(p.a.label)}`)) {
+        drop(p, msg('{src} → {tgt}: {label} removed, the graph already has it'));
+        continue;
+      }
       const twin = kept.find((k) => bareLabel(k.a.label) === bareLabel(p.a.label));
       if (!twin) kept.push(p);
       else if (!twin.row && p.row) {
