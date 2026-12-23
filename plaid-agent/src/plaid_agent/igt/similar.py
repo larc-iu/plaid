@@ -17,6 +17,7 @@ functions, no model, fixed rules.
 import json
 from typing import Any, Dict, List, Optional, Sequence
 
+from plaid_client.workflows.igt.pieces import layout_pieces, spelled_piece
 from plaid_client.workflows.igt.similar import Pool, features  # noqa: F401 (the job reads them here)
 from plaid_client.workflows.igt.similar import pick as _pick
 
@@ -36,22 +37,33 @@ def pick(pool: Pool, queries: Sequence[frozenset], k: int = JOB_SIMILAR_SENTENCE
     return _pick(pool, queries, k, skip)
 
 
+def in_order(ms, values: Optional[Sequence[str]] = None, spelled: bool = False, missing: str = '') -> str:
+    """The morphemes of an analysis (``job.word_analysis``'s) in one line, in
+    the order they are said (``layout_pieces``): their forms, "ge-sag-t", as
+    they are typed with ``spelled``, "ge_-sag-_t", or ``values``, one a
+    morpheme, under each piece of it, "PTCP-say-PTCP". ``missing`` stands for
+    an empty form. "=" stands before the first piece of a morpheme that has
+    one, "-" everywhere else."""
+    return ''.join(('' if i == 0 else '=' if ms[p['morpheme']].get('equals') and not p['gap_before'] else '-')
+                   + ((spelled_piece(p) if spelled else p['text']) or missing if values is None
+                      else values[p['morpheme']])
+                   for i, p in enumerate(layout_pieces(ms)))
+
+
 def word_item(analysis: Dict[str, Any], fields: Sequence[str] = ()) -> str:
     """A word's analysis as analyze_sentence takes it: its morphemes' forms
     joined by "-", or "=" at a clitic boundary, then for each of ``fields``
     (morpheme field names) one space and that field's values joined the
     same way, "_" for a morpheme with none. A value is shown as it is
-    written, a space or a delimiter in it too. A word with no morphemes (a
+    written, a space or a delimiter in it too. A morpheme in several pieces
+    is spelled as it is typed, "ge_-sag-_t PTCP-say-PTCP". A word with no morphemes (a
     project with no morpheme layer) is its ``surface``."""
     ms = analysis.get('morphemes') or []
     if not ms:
         return analysis.get('surface') or '_'
 
-    def joined(parts):
-        return ''.join(('' if i == 0 else '=' if m.get('equals') else '-') + p
-                       for i, (m, p) in enumerate(zip(ms, parts)))
-    return ' '.join([joined([m.get('form') or '_' for m in ms])]
-                    + [joined([(m.get('fields') or {}).get(f) or '_' for m in ms]) for f in fields])
+    return ' '.join([in_order(ms, spelled=True, missing='_')]
+                    + [in_order(ms, [(m.get('fields') or {}).get(f) or '_' for m in ms]) for f in fields])
 
 
 def holds(example: Dict[str, Any], word_fields: frozenset) -> bool:

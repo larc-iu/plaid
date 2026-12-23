@@ -105,7 +105,8 @@ _MORPHEMES = {'type': 'array', 'items': {'type': 'object', 'properties': {
     'fields': {'type': 'object', 'additionalProperties': {'type': 'string'}}}, 'required': ['form']}}
 
 _REPLACE_TYPED = {'type': 'boolean', 'description': 'true only when the user asks to split or respell a word whose '
-                  'whole form a person gave. Such a word is refused otherwise.'}
+                  'whole form a person gave, or where a person made a morpheme in several pieces. '
+                  'Such a word is refused otherwise.'}
 
 TOOLS = [
     _fn('project_overview',
@@ -190,6 +191,7 @@ TOOLS = [
         'per call: a sentence or a run of its words takes analyze_sentence. Once '
         'it is planned, sN.wN.mN of that word names a morpheme of the PLANNED analysis in set_field, set_morpheme, '
         'link_entry and unlink_entry, so its new morphemes can be glossed, retyped or linked in the same plan. '
+        'A circumfix is given piece by piece, "ge_", "sag", "_t": analyze_sentence help. '
         'One analysis on every occurrence of a word form, in one call: set_analysis_for_form.',
         {'document': _DOC, 'ref': {'type': 'string', 'description': 'The word, sN.wN.'},
          'morphemes': _MORPHEMES, 'replace_typed': _REPLACE_TYPED},

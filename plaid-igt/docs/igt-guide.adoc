@@ -1918,7 +1918,7 @@ A job writes every change it plans in its documents and in the project's lexicon
 That covers values, analyses, links, comments, lexicon entries, and deletions.
 Three things about its writing matter most:
 
-* **It can change and delete what people wrote or confirmed.** The report counts such changes under **People's work**. The one exception is a word whose morpheme form a person typed as the whole word: a job glosses it and never splits or respells it.
+* **It can change and delete what people wrote or confirmed.** The report counts such changes under **People's work**. There are two exceptions. A job never splits or respells a word whose morpheme form a person typed as the whole word, and never changes the morphemes of a word where a person made one in several pieces, such as _ge-_ and _-t_ in _ge-sag-t_. It fills in glosses on both.
 * **Everything it writes is machine-made and unverified** (see <<_provenance>>), also where it replaces a person's value. It shows in violet italic until a person confirms or edits it.
 * **It edits the text only when its plan says the instructions ask for that.** The plan on its page then ends **Text may be edited.**
 
@@ -3684,6 +3684,8 @@ Links are not counted for an entry with too many changes in documents to count.
 * A confirmation in the plan is made under either button.
 * A plan in which nothing can be marked verified or unverified offers a single **Approve**, for example one of only confirmations, deletions, renames or settings changes.
 * If your work is reviewed in this project, the second button reads **Approve as your contribution**, and what you approve with it waits for a reviewer, as anything you enter does.
+* A plan shows a circumfix where its pieces are said, `ge-sag-t`, with its gloss under each. When you give the assistant such a word, type it as in the Analyze grid, `ge_-sag-_t`.
+* A plan that would change a word where a person made a morpheme in several pieces is made only when you ask for it, and its line says so.
 * Once a plan with two buttons is applied, its card says how it was approved, such as **Approved as unverified**.
 
 === Plans that change a lexicon
@@ -3974,6 +3976,10 @@ A Tokenize service run that ends early says what state it left:
 
 * **PolyGloss** is a multilingual glossing model.
 * **A language model** is given the project's own analyses as examples.
+
+A circumfix is one morpheme in several pieces, such as _ge-_ and _-t_ in _ge-sag-t_.
+The language model proposes one when the project already has one, in an accepted analysis or in a lexicon.
+PolyGloss proposes each piece as a morpheme of its own.
 
 == Import and Export
 

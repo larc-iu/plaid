@@ -152,6 +152,9 @@ def view(doc: IgtDoc, project: Optional[IgtProject] = None) -> Dict[str, Any]:
             for m in ([] if hidden else w.morphemes):
                 morphemes.append({
                     'ref': f'{word_ref(s, w)}.m{m.index}', 'form': m.form, 'type': m.goes_by,
+                    # Only on a morpheme in several pieces, whose form has a
+                    # "_" at each gap: how many pieces stand in each.
+                    **({'gaps': m.gaps} if m.gaps else {}),
                     'fields': {name: sp.value or '' for name, sp in m.fields.items()},
                     'link': m.link.form if m.link else None,
                     'link_id': m.link.item_id if m.link else None, 'review': _review(m.fields)})

@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional
 
 from .corpus import MORPHEMES_OFF_READ, not_shown_said
-from .project import (IgtDoc, Word, render_word, segmentation, word_ref)
+from .project import (IgtDoc, Word, chain_of, render_word, said, segmentation, word_ref)
 from ..core.tools import ToolError, name_key, truncate
 from .lexview import entry_line
 from .workspace import Workspace
@@ -631,7 +631,7 @@ def t_check_integrity(ws: Workspace, document: Optional[str] = None) -> str:
                         formless.append(f'{tag}{word_ref(s, w)} {w.surface}')
                     continue
                 if len(w.morphemes) > 1 or (w.morphemes and w.morphemes[0].form != w.surface):
-                    joined = ''.join(m.form for m in w.morphemes)
+                    joined = ''.join(p['text'] for p in said(chain_of(w.morphemes)))
                     if joined.replace('-', '').replace('=', '').casefold() != w.surface.replace('-', '').replace('=', '').casefold():
                         mismatch_n += 1
                         if len(mismatch) < 25:

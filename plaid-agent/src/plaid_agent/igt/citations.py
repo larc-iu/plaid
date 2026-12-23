@@ -19,7 +19,8 @@ from typing import Any, Dict, List
 from ..core.citations import bare_re, brace_re, resolve_citations as core_resolve
 from ..core.limits import MAX_FOCUS
 from ..core.refs import read_ref_list
-from .project import Sentence, Word, join_morphemes, joiner_between, parse_ref, resolve, segmentation
+from .project import (Sentence, Word, chain_of, join_said, parse_ref, piece_joiners, resolve, said,
+                      segmentation)
 from .workspace import Workspace
 
 REF = r's\d+(?:\.w\d+(?:\.m\d+)?)?'
@@ -46,12 +47,11 @@ def tiers(project) -> List[Dict[str, str]]:
 def _word_payload(w: Word, project, pieces: bool = False) -> Dict[str, Any]:
     """A word's cells, in the grid's row order (see :func:`tiers`). Morpheme
     rows are joined strings, as the grid shows them; ``pieces`` also sends
-    them morpheme by morpheme, for a word whose morpheme is highlighted."""
-    joiners = [joiner_between(a.form, a.goes_by, b.form, b.goes_by, b.equals_before)
-               for a, b in zip(w.morphemes, w.morphemes[1:])]
-
-    def joined(parts: List[str]) -> str:
-        return join_morphemes([(p, m.goes_by, m.equals_before) for p, m in zip(parts, w.morphemes)])
+    them piece by piece as they are said, for a word whose morpheme is
+    highlighted (:func:`_pieces_of`): a value stands under each piece of its
+    morpheme."""
+    chain = chain_of(w.morphemes)
+    shown = said(chain)
 
     lines: List[Dict[str, Any]] = []
     for o in project.orthographies:
@@ -66,14 +66,21 @@ def _word_payload(w: Word, project, pieces: bool = False) -> Dict[str, Any]:
         if not any(f.name in m.fields for m in w.morphemes):
             continue
         parts = [(sp.value if (sp := m.fields.get(f.name)) and sp.value != '' else '_') for m in w.morphemes]
-        lines.append({'field': f.name, 'value': joined(parts), **({'parts': parts} if pieces else {})})
+        lines.append({'field': f.name, 'value': join_said(chain, parts),
+                      **({'parts': [parts[p['morpheme']] for p in shown]} if pieces else {})})
     seg = segmentation(w)
     out = {'index': w.index, 'surface': w.surface, 'begin': w.begin,
            'seg': seg if (len(w.morphemes) > 1 or seg != w.surface) else None, 'lines': lines}
     if pieces:
-        out['morphs'] = [m.form or '?' for m in w.morphemes]
-        out['joiners'] = joiners
+        out['morphs'] = [p['text'] or '?' for p in shown]
+        out['joiners'] = piece_joiners(shown, [p['text'] for p in shown])
     return out
+
+
+def _pieces_of(w: Word, morpheme: int) -> List[int]:
+    """The places, from 1, of morpheme ``morpheme``'s pieces among the word's
+    as they are said (``morphs`` of :func:`_word_payload`)."""
+    return [k for k, p in enumerate(said(chain_of(w.morphemes)), start=1) if p['morpheme'] == morpheme - 1]
 
 
 def _sentence_payload(s: Sentence, project, pieces_for=frozenset()) -> Dict[str, Any]:
@@ -99,8 +106,10 @@ def _one(ws: Workspace, doc, refs: List[str], view: str):
             sentence = si
         if si != sentence or wi is None or len(focus) >= MAX_FOCUS:
             continue
-        if {'word': wi, 'morpheme': mi} not in focus:
-            focus.append({'word': wi, 'morpheme': mi})
+        # A morpheme in several pieces is highlighted at each of them.
+        for at in [None] if mi is None else _pieces_of(doc.sentences[si - 1].words[wi - 1], mi):
+            if {'word': wi, 'morpheme': at} not in focus:
+                focus.append({'word': wi, 'morpheme': at})
     if sentence is None:
         return None
     return {'focus': focus,

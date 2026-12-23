@@ -31,6 +31,7 @@ from plaid_client.workflows.igt.config import (orthography_key, read_igt, read_l
 from plaid_client.workflows.igt import precedence, read_tagsets, read_tagset_name, vocab_tagset_for, mode_rule, value_lines
 # A clitic, as plaid-client-py's glossing reads one (the one Python copy).
 from plaid_client.workflows.igt.glossing import is_clitic
+from plaid_client.workflows.igt.pieces import join_typed_pieces, layout_pieces, piece_gaps_of, spelled_piece
 from plaid_client.workflows.igt.senses import morpheme_morph_type
 # Which tokens are left out of annotation is plaid_client's, the one Python copy
 # of igtConfig.js's rule. Re-exported for the modules that read it from here.
@@ -52,28 +53,73 @@ def joiner(prev_type, next_type, equals_before=False):
     return '=' if equals_before or is_clitic(prev_type) or is_clitic(next_type) else '-'
 
 
-def joiner_between(prev_text, prev_type, next_text, next_type, equals_before=False) -> str:
-    """The joint to write between two adjacent pieces of a word: nothing when
-    either side already carries a marker on the edge that would meet it (a
-    form stored as "m-", a gloss imported as "-PL"), else :func:`joiner`.
+def said(chain) -> List[Dict[str, Any]]:
+    """A word's morphemes piece by piece, in the order they are said
+    (``layout_pieces``: "ge", "sag", "t"), one piece for a morpheme in one.
+    ``chain`` is the morphemes in stored order, each a dict of ``form``,
+    ``gaps`` (its gap list, None for one in one piece), ``type`` and
+    ``equals_before``. Each piece is ``{morpheme, piece, text, spelled, type,
+    equals_before, gap_before, gap_after}``, ``type`` and ``equals_before`` as
+    they count at its joints: a type on no side that faces a gap, a "=" before
+    the first piece alone (plaid-igt's ``typeOnSide``)."""
+    out = []
+    for p in layout_pieces(chain):
+        m = chain[p['morpheme']]
+        out.append({**p, 'spelled': spelled_piece(p), 'type': m.get('type'),
+                    'equals_before': m.get('equals_before') is True and not p['gap_before']})
+    return out
+
+
+def joint(prev: Dict[str, Any], piece: Dict[str, Any]) -> str:
+    """The mark between two adjacent pieces of :func:`said`."""
+    return joiner(None if prev['gap_after'] else prev['type'], None if piece['gap_before'] else piece['type'],
+                  piece['equals_before'])
+
+
+def held_joints(chain) -> List[str]:
+    """The mark before each morpheme of ``chain`` (:func:`said`), "" for the
+    first: the one before its first piece."""
+    pieces = said(chain)
+    before = {}
+    for i, p in enumerate(pieces):
+        before.setdefault(p['morpheme'], joint(pieces[i - 1], p) if i else '')
+    return [before[k] for k in range(len(chain))]
+
+
+def piece_joiners(pieces, texts) -> List[str]:
+    """The joint to write before each of ``pieces`` after the first, ``texts``
+    what is written for each: nothing beside a text that carries its own
+    marker on that side (a form stored as "m-", a gloss imported as "-PL").
     plaid-igt's ``joinerBetween`` (``domain/affixMarkers.js``): a second
     marker made "m-" + "ohpmooit" read "m--ohpmooit"."""
-    if (prev_text or '').endswith(('-', '=')) or (next_text or '').startswith(('-', '=')):
-        return ''
-    return joiner(prev_type, next_type, equals_before)
+    return ['' if (a or '').endswith(('-', '=')) or (b or '').startswith(('-', '=')) else joint(p, q)
+            for p, q, a, b in zip(pieces, pieces[1:], texts, texts[1:])]
 
 
-def join_morphemes(items) -> str:
-    """``[(text, morph type)]`` or ``[(text, morph type, equals before)]``
-    joined with the joint each pair calls for (plaid-igt's ``joinMorphemes``)."""
-    out = ''
-    for i, item in enumerate(items):
-        text, mtype = item[0], item[1]
-        if i:
-            out += joiner_between(items[i - 1][0], items[i - 1][1], text, mtype,
-                                  len(item) > 2 and item[2] is True)
-        out += text
-    return out
+def join_said(chain, values=None, spelled: bool = False, missing: str = '') -> str:
+    """A word's morphemes in one line, in the order they are said:
+    "ge-sag-t", or ``values``, one a morpheme, under each piece of it:
+    "PTCP-say-PTCP" (plaid-convert's ``joinMorphemeForms`` and
+    ``joinMorphemeTexts``). ``spelled`` writes the forms as an analysis is
+    typed, "ge_-sag-_t". ``missing`` stands for a morpheme with none."""
+    pieces = said(chain)
+    texts = [(values[p['morpheme']] if values is not None else p['spelled'] if spelled else p['text']) or missing
+             for p in pieces]
+    return ''.join(j + t for j, t in zip([''] + piece_joiners(pieces, texts), texts))
+
+
+def typed_pieces(chain, values=None) -> Optional[str]:
+    """How a word holding a morpheme in several pieces is typed,
+    "ge_-sag-_t", when typing it (with ``values``, one a morpheme, as its
+    glosses) gives those morphemes. None for any other word."""
+    if not any(m.get('gaps') for m in chain):
+        return None
+    pieces = said(chain)
+    made = join_typed_pieces([p['spelled'] for p in pieces], same=[(values or [])[p['morpheme']] if values else None
+                                                                   for p in pieces])
+    if made is None or [(m['form'], m['gaps']) for m in made] != [(m['form'], m.get('gaps')) for m in chain]:
+        return None
+    return join_said(chain, spelled=True)
 
 
 # --- project ----------------------------------------------------------------
@@ -534,6 +580,12 @@ class Morpheme:
     def equals_before(self) -> bool:
         """Was a "=" typed before this morpheme in the grid (R47)?"""
         return (self.metadata or {}).get('equalsBefore') is True
+
+    @property
+    def gaps(self) -> Optional[List[int]]:
+        """How much stands in each gap of a morpheme in several pieces
+        ("ge_t" around "sag": [1]), None for one in one piece."""
+        return piece_gaps_of(self.metadata)
 
     @property
     def goes_by(self) -> Optional[str]:
@@ -1093,19 +1145,39 @@ def view_names(project: IgtProject) -> str:
 MISSING = '_'
 
 
+def chain_of(morphemes) -> List[Dict[str, Any]]:
+    """Parsed morphemes as :func:`said` lays them out."""
+    return [{'form': m.form, 'gaps': m.gaps, 'type': m.goes_by, 'equals_before': m.equals_before}
+            for m in morphemes]
+
+
 def segmentation(w: Word) -> str:
-    return join_morphemes([(m.form or '?', m.goes_by, m.equals_before) for m in w.morphemes])
+    """The word's morphemes in the order they are said: "ge-sag-t"."""
+    return join_said(chain_of(w.morphemes), missing='?')
+
+
+def pieces_note(w: Word, project: IgtProject) -> Optional[str]:
+    """What a word's line says of its morphemes in several pieces, whose
+    pieces its segmentation shows apart: which they are, by number and whole
+    form, and how the word is typed in an analysis."""
+    held = [m for m in w.morphemes if m.gaps]
+    if not held:
+        return None
+    gloss = project.gloss_field('Morpheme')
+    values = [sp.value if gloss is not None and (sp := m.fields.get(gloss.name)) else '' for m in w.morphemes]
+    typed = typed_pieces(chain_of(w.morphemes), values)
+    return 'in pieces: ' + ', '.join(f'm{m.index} {m.form}' for m in held) + (
+        f' (typed {typed})' if typed else '')
 
 
 def morpheme_field_line(w: Word, name: str) -> Optional[str]:
     if not any(name in m.fields for m in w.morphemes):
         return None
-    items = []
+    values = []
     for m in w.morphemes:
         sp = m.fields.get(name)
-        items.append((_mark(sp.value, sp.metadata) if sp and sp.value != '' else MISSING, m.goes_by,
-                      m.equals_before))
-    return join_morphemes(items)
+        values.append(_mark(sp.value, sp.metadata) if sp and sp.value != '' else MISSING)
+    return join_said(chain_of(w.morphemes), values)
 
 
 def segmentation_mark(w: Word) -> str:
@@ -1133,6 +1205,9 @@ def render_word(w: Word, project: IgtProject, sentence_index: Optional[int] = No
         types = [m.goes_by for m in w.morphemes if m.goes_by]
         seg += segmentation_mark(w)
         parts.append(f'seg={seg}' + (f' types={",".join(m.goes_by or "?" for m in w.morphemes)}' if types else ''))
+        note = pieces_note(w, project)
+        if note:
+            parts.append(note)
     for f in project.fields_by_scope('Morpheme'):
         line = morpheme_field_line(w, f.name) if view is None or view.shows(f) else None
         if line is not None:
