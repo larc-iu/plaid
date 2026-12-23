@@ -1490,6 +1490,7 @@ A handle whose search was deleted or has no count stays as typed, in red, and is
 When the text or a search's pattern or role is edited, or a search is added or deleted, the claim says **Changed since checked** and lists what was edited, such as "q2: pattern edited".
 It counts as checked again after another **Mark as checked**, or when the edit is undone.
 A count that is no longer the same is not a change, and neither is an edited argument or label.
+An argument or example the assistant added is a change until it is accepted (see <<_additions_by_the_assistant>>).
 **Remove check** is in the claim's menu.
 
 The list of notes shows how many claims of each note are checked and how many have changed.

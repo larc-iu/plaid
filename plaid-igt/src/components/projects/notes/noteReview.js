@@ -1,6 +1,9 @@
 // Whether a claim is as it was when the person checked it: a snapshot of its
 // text and its searches, compared with the present. Only an edit makes a
-// difference.
+// difference, or an argument or example the assistant added since, which nobody
+// has checked, until it is accepted or taken out.
+
+import { machineMade } from './noteMarks.js';
 
 /** The `checked` value of a claim checked now. */
 export const checkOf = (claim, by) => ({
@@ -20,7 +23,7 @@ export const checkOf = (claim, by) => ({
 /**
  * What was edited since the check of a claim, in the order of its searches:
  * [{ kind, handle }], the kinds 'claim', 'added', 'deleted', 'pattern' and
- * 'role'.
+ * 'role', then 'argument' and 'example' for a machine-made one.
  */
 const changesOf = (claim) => {
   const { snapshot } = claim.checked;
@@ -38,6 +41,8 @@ const changesOf = (claim) => {
   for (const { id, handle } of snapshot.searches) {
     if (!claim.searches.some((s) => s.id === id)) changes.push({ kind: 'deleted', handle });
   }
+  if (machineMade(claim.argumentProv)) changes.push({ kind: 'argument' });
+  if (claim.examples.some(machineMade)) changes.push({ kind: 'example' });
   return changes;
 };
 

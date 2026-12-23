@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { acceptedClaim } from './noteMarks.js';
 import { checkOf, reviewOf } from './noteReview.js';
 
 const search = (n, pattern) => ({ id: `s${n}`, handle: `q${n}`, role: 'evidence', pattern });
@@ -50,6 +51,17 @@ describe('the check of a claim', () => {
       { kind: 'added', handle: 'q3' },
     ]);
     expect(changesAfter({ searches: [a] })).toEqual([{ kind: 'deleted', handle: 'q2' }]);
+  });
+
+  it('goes stale by an argument or example of the assistant, until it is accepted', () => {
+    const mark = { prov: 'inferred', provSource: 'service:s' };
+    const example = { doc: 'd', sentence: 's', role: 'counter', ...mark };
+    const added = { ...checked, argument: 'x', argumentProv: mark, examples: [example] };
+    expect(reviewOf(added)).toEqual({
+      state: 'changed',
+      changes: [{ kind: 'argument' }, { kind: 'example' }],
+    });
+    expect(reviewOf(acceptedClaim(added)).state).toBe('checked');
   });
 
   it('takes no notice of an argument, a label, an example or the order', () => {
