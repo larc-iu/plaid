@@ -797,6 +797,7 @@ To export a whole project, use its **Import and export** tab, which packages eve
 A sentence that holds no tokens is left out of the file, and the tab counts such sentences.
 Text that no token covers is in `# text` but has no row.
 **Tokenize** in the Text Editor gives both their tokens.
+After a project export, the documents whose files leave something out are listed under the button.
 
 = Settings
 
@@ -1114,15 +1115,22 @@ The import says how many relations it dropped. It drops:
 * a relation with no head, or whose head is not a row of the sentence,
 * a head with no relation, a HEAD beside a DEPREL of `_`.
 
-=== Comment lines
+=== Rows
 
+* The row of a multi-word token keeps its FORM alone. Values in its other columns are dropped, and the import says on how many rows.
+* Sentences are put on lines of their own, so `SpaceAfter=No` on a sentence's last token is dropped and counted with the MISC values.
+
+=== Comment lines
 * A comment line under `# newdoc id`, such as `# source = ...`, becomes a field of the document's first sentence, not of the document.
-* So does one above a file's first `# newdoc id`, such as a licence.
+* So does one above a file's first `# newdoc id`, such as a licence, or right above a later one.
+* A comment line with an empty value, such as `# text_en =`, is not stored.
+* A comment line with no value, or a comment's name, holds at most 200 characters. A longer one is dropped, and the import says how many.
+* Comment lines with no word rows under them, up to the next blank line, are dropped where they hold a `sent_id` or a `text`, and the import says how many such sentences there are.
 * A sentence holds one field of each name. Where a file repeats a comment line, such as a second `# comment = ...`, the first is kept, the repeat is dropped, and the import says how many.
 
 === Exported files
 
-* A token followed by no space is marked `SpaceAfter=No` in the MISC column, the only value written there.
+* A token followed by no space, a sentence's last one too, is marked `SpaceAfter=No` in the MISC column, the only value written there.
 * Text that no token covers, such as punctuation in a text tokenized in another app, is in `# text` but has no row.
 * A sentence with no `sent_id`, such as one made by a split, is given one on export: the document's name with an underscore for each space or slash, then its number, as in `Field_notes-3`.
 

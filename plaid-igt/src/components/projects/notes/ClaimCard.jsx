@@ -14,9 +14,11 @@ import { cn } from '@ui/lib/utils';
 import { listOf, t } from '@ui/lib/i18n.js';
 import { ReviewChanges, ReviewState } from './ClaimReview.jsx';
 import { CopyMenu } from './CopyMenu.jsx';
+import { DragHandle } from './DragHandle.jsx';
 import { Evidence, PartHeading } from './Evidence.jsx';
+import { Explained } from './Explained.jsx';
 import { NoteArgument } from './NoteArgument.jsx';
-import { addSearchId, argumentId } from './noteFocus.js';
+import { addSearchId, argumentId, leaveOnEscape } from './noteFocus.js';
 import { MachineMark } from './MachineMark.jsx';
 import { acceptedClaim, machineMade } from './noteMarks.js';
 import {
@@ -28,15 +30,18 @@ import {
   removeClaim,
 } from './noteModel.js';
 import { checkOf, reviewOf } from './noteReview.js';
+import { useAfterMenu } from './useAfterMenu.js';
 import { WarningMark } from './WarningMark.jsx';
 
 /** One claim of a note: its text, its searches and examples, its argument.
- * `first` and `last` are its place among the claims and text blocks. */
-export const ClaimCard = memo(({ claim, number, first, last, page }) => {
+ * `first` and `last` are its place among the claims and text blocks, and `dragged`
+ * whether it is being moved to another. */
+export const ClaimCard = memo(({ claim, number, first, last, dragged, page }) => {
   const { change, editing, setEditing } = page;
   const confirm = useConfirm();
+  const { later, onCloseAutoFocus } = useAfterMenu();
   const { id } = claim;
-  const writing = editing?.at === id && editing.argument;
+  const writing = editing?.at === id && editing.argument ? editing : null;
   const adding = editing?.at === id && editing.id === null;
 
   const review = reviewOf(claim);
@@ -64,10 +69,14 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
 
   return (
     <article
-      className="flex scroll-mt-24 flex-col gap-3 rounded-lg border bg-card p-4 outline-none"
+      className={cn(
+        'relative flex scroll-mt-24 flex-col gap-3 rounded-lg border bg-card p-4 outline-none',
+        dragged && 'opacity-50',
+      )}
       tabIndex={-1}
       data-claim={id}
     >
+      <DragHandle className="pt-6" onGrab={page.grab(id)} />
       <div className="flex items-start gap-2">
         <span className="pt-1.5 text-sm tabular-nums text-muted-foreground">{number}</span>
         <Textarea
@@ -77,6 +86,8 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
           placeholder={t('Claim')}
           autoFocus={page.newClaim === id}
           onChange={(e) => change((n) => changeClaim(n, id, { claim: e.target.value }))}
+          onBlur={page.save}
+          onKeyDown={leaveOnEscape}
           className={cn(
             'min-h-0 flex-1 resize-none border-transparent px-2 py-1 text-base font-medium shadow-none [field-sizing:content] hover:border-input',
             machineMade(claim) && 'plaid-prov--machine',
@@ -103,7 +114,7 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
               <DropdownMenuItem
                 disabled={first}
                 onSelect={() => change((n) => moveItem(n, id, -1))}
@@ -113,7 +124,7 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
               <DropdownMenuItem disabled={last} onSelect={() => change((n) => moveItem(n, id, 1))}>
                 {t('Move down')}
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => page.addText(id)}>
+              <DropdownMenuItem onSelect={later(() => page.addText(id))}>
                 {t('Add text above')}
               </DropdownMenuItem>
               {claim.checked && (
@@ -130,9 +141,11 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
         </div>
       </div>
       {unexpected.length > 0 && (
-        <WarningMark className="ms-6 text-sm" data-unexpected>
-          {t('Unexpected hits: {handles}', { handles: listOf(unexpected.map((s) => s.handle)) })}
-        </WarningMark>
+        <Explained by={t('Found by a search marked “Expect no hits”')}>
+          <WarningMark tabIndex={0} className="ms-6 self-start rounded-sm text-sm" data-unexpected>
+            {t('Unexpected hits: {handles}', { handles: listOf(unexpected.map((s) => s.handle)) })}
+          </WarningMark>
+        </Explained>
       )}
       <ReviewChanges claim={claim} review={review} />
       <Evidence at={id} place={claim} page={page} />
@@ -146,10 +159,11 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
           </div>
           <NoteArgument
             id={argumentId(id)}
+            label={t('Edit argument')}
             value={claim.argument}
             writing={writing}
             page={page}
-            onWrite={(on) => setEditing(on ? { at: id, argument: true } : null)}
+            onWrite={(how) => setEditing(how && { ...how, at: id, argument: true })}
             onChange={(argument) => change((n) => changeClaim(n, id, { argument }))}
           />
         </section>

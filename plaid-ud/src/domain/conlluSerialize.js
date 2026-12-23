@@ -1,3 +1,5 @@
+import { cpSlicer } from '@larc-iu/plaid-client';
+import { isInvisible } from '../utils/basicTokenize.js';
 import { isProvKey } from '../utils/provenanceUi.js';
 import { enhancedEdges, isSuppressor, serializeDeps } from './enhancedGraph.js';
 import { t } from '../../../plaid-ui/src/lib/i18n.js';
@@ -9,6 +11,31 @@ import { t } from '../../../plaid-ui/src/lib/i18n.js';
 // `toConllu`).
 
 const UNDERSCORE = '_';
+
+// The metadata of an imported multi-word token whose FORM is `form` and whose
+// text is `text`. Where the two differ (`Vámonos` over `Vamos`) the text is
+// kept beside the form, as the text the form was given for.
+export const tokenFormMetadata = (form, text) =>
+  form.normalize('NFC') === text.normalize('NFC') ? { form } : { form, formText: text };
+
+// Whether a token's stored `form` is one an import gave it for `text`, its text
+// now. Such a form is the file's own and is not written over.
+export const formGivenFor = (metadata, text) => {
+  const { form, formText } = metadata || {};
+  return Boolean(form && formText) && formText.normalize('NFC') === text.normalize('NFC');
+};
+
+// The FORM of a multi-word token's row, or null for `_`. A token imported with
+// FORM `_` has no stored `form`. Any other is written as its text in the
+// document: the stored form is that text when it was set, and a text edit
+// since (`del` to `dul`) leaves it behind, which put a form in the file that
+// its own `# text` did not hold. A form that never was the text is written as
+// it is for as long as the text is the one it was given for.
+const tokenRowForm = (entry) => {
+  const form = entry.word?.metadata?.form;
+  if (!form) return null;
+  return formGivenFor(entry.word.metadata, entry.wordForm) ? form : entry.wordForm;
+};
 
 /**
  * The document as CoNLL-U text. `sentences` are the rows from
@@ -32,8 +59,9 @@ const UNDERSCORE = '_';
  */
 // The text of a sentence no token covers (a comma another app left out of its
 // words, by the ignored-token rule), as its distinct characters in order, or
-// an empty list. The rows cannot spell it, so the `# text` line, which is the
-// sentence's text, says what the rows do not.
+// an empty list. A mark that shows nothing is not text here, and no tokenizer
+// makes a token of it. The rows cannot spell it, so the `# text` line, which
+// is the sentence's text, says what the rows do not.
 const uncoveredText = (sentence) => {
   const chars = [...(sentence.text || '')];
   const base = sentence.sentenceToken?.begin ?? 0;
@@ -47,22 +75,27 @@ const uncoveredText = (sentence) => {
   }
   const out = [];
   chars.forEach((c, k) => {
-    if (!covered[k] && !/\s/u.test(c) && !out.includes(c)) out.push(c);
+    if (!covered[k] && !isInvisible(c) && !out.includes(c)) out.push(c);
   });
   return out;
 };
 
-// The words that are the only word of their token and have a form other than
-// the token's text, as [form, text] pairs. A token of one word has no range
-// line, so its row's FORM is all the file says of it, and the `# text` line
-// says the token's text (H18-1: a rewrite's del_node on one word of `al`, or
-// one that sets a form).
-const respelledLoneWords = (sentence) => {
+// The tokens written with a form other than their text, as [form, text] pairs.
+// A token of one word has no range line, so its row's FORM is all the file
+// says of it, and the `# text` line says the token's text (H18-1: a rewrite's
+// del_node on one word of `al`, or one that sets a form). A multi-word token
+// whose row says another form than its text is the same case.
+const respelledTokens = (sentence) => {
   const rows = sentence.tokens || [];
   const out = [];
   rows.forEach((m, k) => {
     const id = m.word?.id;
-    if (!id || rows[k - 1]?.word?.id === id || rows[k + 1]?.word?.id === id) return;
+    if (!id || rows[k - 1]?.word?.id === id) return;
+    if (rows[k + 1]?.word?.id === id) {
+      const form = tokenRowForm(m);
+      if (form && form !== m.wordForm) out.push([form, m.wordForm]);
+      return;
+    }
     if (m.tokenForm && m.wordForm != null && m.tokenForm !== m.wordForm) {
       out.push([m.tokenForm, m.wordForm]);
     }
@@ -70,12 +103,17 @@ const respelledLoneWords = (sentence) => {
   return out;
 };
 
-export function conlluLosses({ sentences, sentenceTokens } = {}) {
+export function conlluLosses({ sentences, sentenceTokens, body = '' } = {}) {
   const out = [];
   // A sentence that holds no tokens has no rows, so the file has no lines
-  // for it. `sentenceTokens` are the stored sentences, each row's own among them.
+  // for it. `sentenceTokens` are the stored sentences, each row's own among
+  // them, over `body`. One with nothing visible in it (a blank line) loses
+  // nothing by it, and Tokenize has no token to give it.
   const kept = new Set((sentences || []).map((s) => s.sentenceToken?.id));
-  const empty = (sentenceTokens || []).filter((tok) => !kept.has(tok.id)).length;
+  const slice = cpSlicer(body);
+  const empty = (sentenceTokens || []).filter(
+    (tok) => !kept.has(tok.id) && !isInvisible(slice(tok.begin, tok.end)),
+  ).length;
   if (empty) {
     out.push(
       t(
@@ -94,7 +132,7 @@ export function conlluLosses({ sentences, sentenceTokens } = {}) {
         ),
       );
     }
-    const respelled = respelledLoneWords(sentence);
+    const respelled = respelledTokens(sentence);
     if (respelled.length) {
       out.push(
         t(
@@ -123,10 +161,17 @@ export function conlluLosses({ sentences, sentenceTokens } = {}) {
 }
 
 // What `buildConllu` returns, in place of a file, for a document it cannot
-// write. The export screen lists a document skipped for one of these, with the
-// text after the `#` as the reason.
-export const NOT_SET_UP_FILE = '# This project is not fully set up for UD.'; // i18n-ignore: file content, compared by the export screen
-export const NOT_TOKENIZED_FILE = '# No tokens.'; // i18n-ignore: file content, compared by the export screen
+// write.
+const NOT_SET_UP_FILE = '# This project is not fully set up for UD.'; // i18n-ignore: file content, compared below
+const NOT_TOKENIZED_FILE = '# No tokens.'; // i18n-ignore: file content, compared below
+
+// Why `text`, what `buildConllu` returned, is no file, or null when it is one.
+// Both export screens say this in place of the file.
+export const conlluRefusal = (text) => {
+  if (text === NOT_SET_UP_FILE) return t('This project is not fully set up for UD.');
+  if (text === NOT_TOKENIZED_FILE) return t('No tokens.');
+  return null;
+};
 
 export function buildConllu({ name, layerInfo: info, sentences: sentenceData }) {
   if (!info.isConfigured) return NOT_SET_UP_FILE;
@@ -136,9 +181,13 @@ export function buildConllu({ name, layerInfo: info, sentences: sentenceData }) 
   // inside a value would make an eleven-column row and a newline would make a
   // bare line the parser cannot place. The UI's inputs are single-line, but
   // the API, the assistant and a word carved over a tab in the Text Editor
-  // all reach here. One space each, so the file always re-parses. Every
-  // column and every comment line goes through these two, nothing else.
-  const flat = (v) => String(v).replace(/[\t\r\n]+/g, ' ');
+  // all reach here. One space each, so the file always re-parses. The line
+  // and paragraph separators (U+2028, U+2029) break a line for some readers.
+  // Every column and every comment line goes through these, nothing else. A
+  // tab stands in a comment's value as it is (a gloss per word, between
+  // tabs), since only a row is cut at tabs.
+  const flat = (v) => String(v).replace(/[\t\r\n\u2028\u2029]+/g, ' ');
+  const oneLine = (v) => String(v).replace(/[\r\n\u2028\u2029]+/g, ' ');
   const esc = (v) => (v == null || v === '' ? UNDERSCORE : flat(v));
   const serializeFeats = (feats) => {
     if (!feats || feats.length === 0) return UNDERSCORE;
@@ -154,13 +203,15 @@ export function buildConllu({ name, layerInfo: info, sentences: sentenceData }) 
   };
 
   // MISC is not stored (see scope decisions), but `SpaceAfter=No` is a fact
-  // of the text: a token that is not its sentence's last and is followed by
-  // no space gets it, as UD's validators expect of `# text`. So does one the
-  // next token starts right at, which a token of no width (a mark that
-  // composed with the letter before it) does.
+  // of the text: a token followed by no space gets it, as UD's validators
+  // expect of `# text`, a sentence's last token too where the next sentence
+  // starts right at its end. So does one the next token starts right at,
+  // which a token of no width (a mark that composed with the letter before it)
+  // does. Nothing follows the text's last token.
   let chars = null;
-  const miscOf = (extent, isLast, nextExtent) => {
-    if (isLast || !extent) return UNDERSCORE;
+  const miscOf = (extent, nextExtent, sentenceEnd) => {
+    if (!extent) return UNDERSCORE;
+    if (!nextExtent && extent.end !== sentenceEnd) return UNDERSCORE;
     if (nextExtent && nextExtent.begin <= extent.end) return 'SpaceAfter=No';
     chars ??= [...(info.textLayer?.text?.body ?? '')];
     const next = chars[extent.end];
@@ -246,7 +297,7 @@ export function buildConllu({ name, layerInfo: info, sentences: sentenceData }) 
         const value = sentMeta[key];
         if (key === 'text') hasTextMetadata = true;
         if (value === true) output.push(`# ${flat(key)}`);
-        else output.push(`# ${flat(key)} = ${flat(value)}`);
+        else output.push(`# ${flat(key)} = ${key === 'text' ? flat(value) : oneLine(value)}`);
       });
     if (!hasTextMetadata) {
       output.push(`# text = ${flat(own)}`);
@@ -262,20 +313,15 @@ export function buildConllu({ name, layerInfo: info, sentences: sentenceData }) 
         }
       }
 
-      // MWT bracket line. A token imported with FORM `_` has no stored
-      // `metadata.form` and is written `_` again. Any other is written as its
-      // text in the document: the stored form is that text when it was set,
-      // and a text edit since (`del` to `dul`) leaves it behind, which put a
-      // form in the file that its own `# text` did not hold.
+      // MWT bracket line.
       const next = morphemes[i + groupLen];
       const misc = miscOf(
         morphemes[i].word || morphemes[i].token,
-        i + groupLen >= morphemes.length,
         next && (next.word || next.token),
+        sentence.sentenceToken?.end,
       );
       if (groupLen > 1) {
-        const wordMeta = morphemes[i].word?.metadata || {};
-        const surfaceForm = wordMeta.form ? esc(morphemes[i].wordForm) : UNDERSCORE;
+        const surfaceForm = esc(tokenRowForm(morphemes[i]));
         // A multi-word token's `SpaceAfter=No` goes on its bracket row.
         output.push(
           [

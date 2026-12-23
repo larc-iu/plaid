@@ -182,3 +182,37 @@ test('the lemmas Tokenize, a new word and a new set of words start with are stam
   assert.ok(lemmaRows.every((row) => isMachine(row.metadata)));
   assert.ok(doc.layerInfo.lemmaLayer.spans.every((s) => isMachine(s.metadata)));
 });
+
+// The form an import gave a token stands beside the text it was given for
+// (`formText`, conlluSerialize.js). A change to the words is not a change to it.
+test('the form an import gave a multi-word token outlives a change to its words', async () => {
+  const input = MWT.replace('1-2\tdel', '1-2\tDEL');
+  const range = (doc) =>
+    doc
+      .toConllu()
+      .split('\n')
+      .find((l) => /^\d+-\d+\t/.test(l))
+      ?.split('\t')[1];
+  const { doc, calls, word } = open(input);
+  assert.equal(range(doc), 'DEL');
+  await doc.setWordMorphemes(word('del'), ['de', 'le']);
+  assert.equal(range(doc), 'DEL');
+  await doc.setWordMorphemes(word('del'), ['d', 'e', 'l']);
+  assert.equal(range(doc), 'DEL');
+  assert.ok(!calls.some((c) => c.call === 'tokens.patchMetadata'));
+  // One word has no range row, and takes both keys off.
+  await doc.setWordMorphemes(word('del'), ['del']);
+  assert.deepEqual(calls.find((c) => c.call === 'tokens.patchMetadata').args[1], [
+    { op: 'delete', path: ['form'] },
+    { op: 'delete', path: ['formText'] },
+  ]);
+  await doc.setWordMorphemes(word('del'), ['de', 'el']);
+  assert.deepEqual(word('del').metadata, { form: 'del' });
+});
+
+test('a form given for another text goes with that text when the words are set', async () => {
+  const { doc, word } = open(MWT);
+  word('del').metadata = { form: 'DUL', formText: 'dul' };
+  await doc.setWordMorphemes(word('del'), ['d', 'e', 'l']);
+  assert.deepEqual(word('del').metadata, { form: 'del' });
+});
