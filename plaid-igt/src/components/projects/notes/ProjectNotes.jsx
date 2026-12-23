@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Link, useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
+import { useAssistantSubject } from '@ui/components/assistant/subject.js';
 import { EmptyState } from '@ui/components/shared/EmptyState.jsx';
 import { LoadError } from '@ui/components/shared/LoadError.jsx';
 import { Loading } from '@ui/components/shared/Loading.jsx';
@@ -21,23 +22,39 @@ const COMPANIONS = ['claim'];
 /**
  * The project's Grammar notes tab: this person's own notes, listed by title,
  * and the one open, which `?note=` names. Anyone who opens the project keeps
- * notes, and nothing of them is written to it.
+ * notes, and nothing of them is written to it. `canWrite` and `contributor` are
+ * what the assistant panel is told of the person.
  */
-export const ProjectNotes = ({ project, projectId, client, userId }) => {
+export const ProjectNotes = ({ project, projectId, client, userId, canWrite, contributor }) => {
   const book = useMemo(() => noteBookFor(client, userId, projectId), [client, userId, projectId]);
   useSyncExternalStore(book.subscribe, book.getSnapshot);
   useSavingGuard(book);
   const [failed, setFailed] = useState(false);
+  const [reading, setReading] = useState(false);
   const [noteId, setNoteId, noteTo] = useDetailParam('note', { companions: COMPANIONS });
   const [params] = useSearchParams();
 
+  // Counts and sentences are read again once the assistant's plan has changed
+  // the texts: how many plans have been applied here.
+  const [applied, setApplied] = useState(0);
+  useAssistantSubject({
+    projectId,
+    projectName: project?.name,
+    canWrite,
+    contributor,
+    onApplied: () => setApplied((n) => n + 1),
+  });
+
   const load = useCallback(async () => {
     setFailed(false);
+    setReading(true);
     try {
       await book.load();
     } catch (err) {
       console.error('Reading the grammar notes failed:', err);
       setFailed(true);
+    } finally {
+      setReading(false);
     }
   }, [book]);
   useEffect(() => {
@@ -66,7 +83,8 @@ export const ProjectNotes = ({ project, projectId, client, userId }) => {
     </Button>
   );
 
-  if (!notes) {
+  // One made in another tab may be missing only until it is read.
+  if (!notes || (noteId && !book.note(noteId) && (reading || failed))) {
     return (
       <>
         <SectionHeader title={t('Grammar notes')} />
@@ -96,6 +114,7 @@ export const ProjectNotes = ({ project, projectId, client, userId }) => {
             project={project}
             projectId={projectId}
             userId={userId}
+            applied={applied}
             backTo={noteTo(null)}
             onDelete={() => {
               setNoteId(null, { replace: true });
@@ -127,6 +146,7 @@ export const ProjectNotes = ({ project, projectId, client, userId }) => {
           problemOf={(id) => book.problemOf(id)}
           client={client}
           project={project}
+          applied={applied}
           hrefOf={noteTo}
         />
       ) : (

@@ -1474,7 +1474,7 @@ This follows the data as it is now and has nothing to do with whether the claim 
 A search whose pattern cannot be read shows its error and is not marked.
 
 Each search has a handle (`q1`, `q2`) that is unique in the note and is not used again after the search is deleted.
-Its count is the number of results in the project now, read each time the note is opened.
+Its count is the number of results in the project now, read when the note is opened and again when a plan of the assistant is applied.
 Clicking the count shows the sentences found, with the matches highlighted, and the magnifying glass opens the same pattern in the Search tab.
 In a search for several things, the highlights have the colours of the Search tab, and so do the parts of the pattern above them, also while it is edited.
 

@@ -73,15 +73,33 @@ export const NotePage = ({
   project,
   projectId,
   userId,
+  applied,
   backTo,
   onDelete,
 }) => {
   const layerInfo = useMemo(() => getIgtLayerInfo(project), [project]);
   const fields = useMemo(() => interlinearFields(layerInfo), [layerInfo]);
-  const documents = useMemo(() => noteDocuments(client, project), [client, project]);
+  // The documents read are dropped with every new count, so that the sentences
+  // shown are those counted.
+  const [reads, setReads] = useState(0);
+  const documents = useMemo(
+    () => noteDocuments(client, project),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [client, project, applied, reads],
+  );
   const searches = useSameSearches(note);
   const patterns = useMemo(() => searches.map((s) => s.pattern), [searches]);
-  const counts = useNoteCounts(client, project, layerInfo, patterns);
+  const { countFor, ask } = useNoteCounts(client, project, layerInfo, patterns, applied);
+  const counts = useMemo(
+    () => ({
+      countFor,
+      ask: (pattern) => {
+        setReads((n) => n + 1);
+        ask(pattern);
+      },
+    }),
+    [countFor, ask],
+  );
   // The one part being written: { at, id } a search (null a new one), or
   // { at, argument: true } the argument of the claim, or the text block, `at`,
   // with `point` or `typed` where it was opened by a click or a key
@@ -134,7 +152,6 @@ export const NotePage = ({
     card.focus({ preventScroll: true });
   }, [atClaim]);
 
-  const { countFor } = counts;
   const links = note.links ?? NO_LINKS;
   const standing = useNoteLinks(documents, links, fields);
   const readHandle = useMemo(
