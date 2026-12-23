@@ -220,3 +220,28 @@ describe('the morph types of linked morphemes', () => {
     expect(await readProjectVocabularies(client, {})).toBeNull();
   });
 });
+
+// A morpheme in several pieces (pieces.js) stands in the line once for each,
+// its values under every piece, as Plaid IGT draws it.
+describe('a morpheme in several pieces', () => {
+  it('is laid out as it is said, in the forms, the values and the joints', () => {
+    const slice = () => 'gesagt';
+    const words = [{ id: 'w', begin: 0, end: 6, text: 'gesagt' }];
+    const token = (id, precedence, metadata) => ({ id, begin: 0, end: 6, precedence, metadata });
+    const morphemes = [
+      token('m1', 1, { form: 'ge_t', pieceGaps: [1], morphType: 'proclitic' }),
+      token('m2', 2, { form: 'sag' }),
+    ].map((m) => readMorpheme(m, slice));
+    const layer = {
+      id: 'g',
+      spans: [
+        { id: 's1', tokens: ['m1'], value: 'PTCP' },
+        { id: 's2', tokens: ['m2'], value: 'say' },
+      ],
+    };
+    const { lines, joiners } = igtLines(words, morphemes, [{ scope: 'morpheme', layer }]);
+    expect(lines.map((l) => l.perWord)).toEqual([[['ge', 'sag', 't']], [['PTCP', 'say', 'PTCP']]]);
+    // Inside the morpheme its type says nothing.
+    expect(joiners).toEqual([['', '-', '-']]);
+  });
+});

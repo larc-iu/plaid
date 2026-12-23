@@ -119,6 +119,11 @@ const FieldChange = ({ row, target }) => {
           {t('Spelled as its word, so it will be skipped. Respell the word to change it.')}
         </p>
       )}
+      {row.invalid === 'pieces' && (
+        <p className="mt-1 text-xs text-destructive">
+          {t('Not the same number of pieces (“_” between them), so it will be skipped.')}
+        </p>
+      )}
       {!row.invalid && row.kind === 'span' && blank(row.new) && (
         <p className="mt-1 text-xs text-muted-foreground">{t('Clears the value.')}</p>
       )}

@@ -433,3 +433,39 @@ describe("an analysis suggestion on a page's last word", () => {
     expect(editor._page).toBe(0);
   });
 });
+
+// An analysis with a morpheme in several pieces (metadata.pieceGaps): "dogs"
+// as d_s around og, from the project's other documents.
+describe('a suggested analysis with a morpheme in several pieces', () => {
+  it('is shown as it is said, and accepted with its gap list', async () => {
+    const { doc } = mount({
+      local: false,
+      remote: [
+        row('dogs', [
+          child(4, { form: 'd_s', pieceGaps: [1] }, 'CIRC'),
+          child(4, { form: 'og' }, 'stem'),
+        ]),
+      ],
+    });
+    await settle(8);
+    const word = doc.sentences[0].tokens[0];
+    const form = host.querySelector('.igt-morph-field[data-word="w-1"][data-at="0"]');
+    expect(form.placeholder).toBe('d-og-s');
+    expect(
+      host.querySelector(`[data-cell-key="ma:${word.morphemes[0].id}:Gloss"]`).placeholder,
+    ).toBe('CIRC-stem-CIRC');
+    form.focus();
+    form.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
+    await settle(8);
+    const now = doc.sentences[0].tokens[0].morphemes;
+    expect(now.map((m) => [m.metadata.form, m.metadata.pieceGaps ?? null])).toEqual([
+      ['d_s', [1]],
+      ['og', null],
+    ]);
+    expect(
+      [...host.querySelectorAll('.igt-morph-field[data-word="w-1"][data-at]')].map((c) => c.value),
+    ).toEqual(['d', 'og', 's']);
+  });
+});

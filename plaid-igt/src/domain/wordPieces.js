@@ -4,28 +4,55 @@
 // morphemes in order reads them here.
 
 import { piecesInOrder } from './igtExport.js';
-import { cliticSideOfJoint, shownMorphemeJoiner } from './affixMarkers.js';
+import { layoutPieces } from '../../../plaid-ui/src/domain/pieces.js';
+import { cliticSideOfJoint, equalsBefore, shownMorphemeJoiner } from './affixMarkers.js';
 
 export { piecesInOrder };
 
 // A side that faces a gap of its own morpheme is inside the morpheme, where
 // its type says nothing.
-const typeOnSide = (piece, facesGap) => (facesGap ? null : piece.morphType);
+const typeOnSide = (piece, facesGap) => (facesGap ? null : piece?.morphType);
+
+/**
+ * What the joiners of domain/affixMarkers.js ask about the joint between two
+ * pieces side by side: `[left, right, equals]`, the morph type on either side
+ * and whether a "=" was typed there.
+ */
+export const jointTypes = (prev, piece) => [
+  typeOnSide(prev, prev?.gapAfter),
+  typeOnSide(piece, piece?.gapBefore),
+  !!piece?.equalsBefore && !piece.gapBefore,
+];
+
+/** The clitic's side of the "=" between two pieces, null for none. */
+export const jointSide = (prev, piece) => {
+  const [left, right] = jointTypes(prev, piece);
+  return cliticSideOfJoint(left, right);
+};
 
 /**
  * The joint drawn between two pieces that stand side by side: `{ glyph, side
- * }`, `side` the clitic's side of a "=" (null for none). `prev` null stands
- * before the word's first piece, and answers null.
+ * }`, `side` as jointSide. `prev` null stands before the word's first piece,
+ * and answers null.
  */
-export const jointBetween = (prev, piece) => {
-  if (!prev) return null;
-  const left = typeOnSide(prev, prev.gapAfter);
-  const right = typeOnSide(piece, piece.gapBefore);
-  return {
-    glyph: shownMorphemeJoiner(left, right, piece.equalsBefore && !piece.gapBefore),
-    side: cliticSideOfJoint(left, right),
-  };
-};
+export const jointBetween = (prev, piece) =>
+  prev && { glyph: shownMorphemeJoiner(...jointTypes(prev, piece)), side: jointSide(prev, piece) };
+
+/**
+ * The pieces of an analysis not in the document (extractAnalysis's
+ * `morphemes`, analysisMemory.js), as piecesInOrder answers a word's: `m` the
+ * slot. A slot with no form of its own reads `word`.
+ */
+export const slotPieces = (slots, word = '') =>
+  layoutPieces(slots.map((m) => ({ form: m.form ?? word, gaps: m.gaps }))).map((p) => {
+    const m = slots[p.morpheme];
+    return {
+      ...p,
+      m,
+      morphType: m.goesBy ?? m.morphType,
+      equalsBefore: equalsBefore(m.equals),
+    };
+  });
 
 /**
  * The lines that tie the pieces of a morpheme, for the pieces `piecesInOrder`

@@ -17,6 +17,7 @@
 // Plain functions with no bare imports: the node suites of plaid-umr and
 // plaid-ud load this file by its real path.
 import { entryMorphType, equalsBefore, morphemeJoiner, morphemeMorphType } from './morphemes.js';
+import { layoutPieces, pieceGapsOf } from './pieces.js';
 
 /**
  * The fields on the substrate's sentence, word and morpheme layers that are
@@ -58,7 +59,8 @@ export const igtGlossLayers = (
  * A morpheme token as the lines read it: its form (`metadata.form`, else the
  * text under it), the FLEx morph type it joins by (its lexicon entry's,
  * `entryMorphType`, when the entry goes by one, else its own), whether a "="
- * was typed before it, and its place among the morphemes of its word.
+ * was typed before it, its place among the morphemes of its word, and its gap
+ * list when it is in several pieces (pieces.js).
  *
  * An empty form is "emptied by hand" and stays empty, which a line shows as
  * `_`.
@@ -73,24 +75,52 @@ export const readMorpheme = (token, slice, entryMorphType = null) => {
     morphType: morphemeMorphType(token.metadata, entryMorphType),
     equalsBefore: equalsBefore(token.metadata),
     precedence: token.precedence ?? null,
+    pieceGaps: pieceGapsOf(token.metadata),
   };
 };
 
 /**
  * The morphemes of each word, in their order within it: one storing no
  * precedence after those that store one, as core orders them, then by id.
+ * One in several pieces (pieces.js) is there once for each, where it is said,
+ * with that piece for its `text`, so a field's value stands under every piece.
  */
 export const morphemesPerWord = (words, morphemes) =>
   (words || []).map((w) =>
-    (morphemes || [])
-      .filter((m) => m.begin >= w.begin && m.end <= w.end)
-      .sort(
-        (a, b) =>
-          a.begin - b.begin ||
-          (a.precedence == null) - (b.precedence == null) ||
-          (a.precedence ?? 0) - (b.precedence ?? 0) ||
-          (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-      ),
+    asSaid(
+      (morphemes || [])
+        .filter((m) => m.begin >= w.begin && m.end <= w.end)
+        .sort(
+          (a, b) =>
+            a.begin - b.begin ||
+            (a.precedence == null) - (b.precedence == null) ||
+            (a.precedence ?? 0) - (b.precedence ?? 0) ||
+            (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+        ),
+    ),
+  );
+
+const asSaid = (morphemes) =>
+  morphemes.some((m) => m.pieceGaps)
+    ? layoutPieces(morphemes.map((m) => ({ form: m.text, gaps: m.pieceGaps }))).map(
+        ({ morpheme, text, gapBefore, gapAfter }) => ({
+          ...morphemes[morpheme],
+          text,
+          gapBefore,
+          gapAfter,
+        }),
+      )
+    : morphemes;
+
+/**
+ * The joint between two morphemes, or two pieces, side by side. The side that
+ * faces a gap of its own morpheme is inside it, where its type says nothing.
+ */
+export const jointOf = (prev, m) =>
+  morphemeJoiner(
+    prev?.gapAfter ? null : prev?.morphType,
+    m?.gapBefore ? null : m?.morphType,
+    m?.equalsBefore === true && !m.gapBefore,
   );
 
 /**
@@ -98,11 +128,7 @@ export const morphemesPerWord = (words, morphemes) =>
  * word: `[['', '-'], ['', '=', '-']]`.
  */
 export const morphemeJoiners = (morphemesByWord) =>
-  morphemesByWord.map((ms) =>
-    ms.map((m, i) =>
-      i === 0 ? '' : morphemeJoiner(ms[i - 1]?.morphType, m.morphType, m.equalsBefore === true),
-    ),
-  );
+  morphemesByWord.map((ms) => ms.map((m, i) => (i === 0 ? '' : jointOf(ms[i - 1], m))));
 
 /** A value as a line shows it: spaces kept as single spaces, `_` for none. */
 export const shownValue = (value) => {

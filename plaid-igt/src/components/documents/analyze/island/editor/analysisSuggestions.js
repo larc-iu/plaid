@@ -3,6 +3,7 @@ import { t } from '@ui/lib/i18n.js';
 import { isEnter } from '@ui/lib/chords.js';
 import { keys } from '@/lib/keymap.js';
 import { shownMorphemeJoiner, equalsBefore, joinerBetween } from '@/domain/affixMarkers';
+import { jointBetween, slotPieces } from '@/domain/wordPieces.js';
 import {
   ANALYSIS_COPY_SOURCE,
   analysisSignature,
@@ -132,9 +133,15 @@ export const analysisSuggestions = {
     // exports and Copy as IGT join it.
     const joint = (texts, i) =>
       i && joinerBetween({ text: texts[i - 1] }, { text: texts[i] }) !== '' ? joiners[i] : '';
+    // Piece by piece as said, a value under each piece of its morpheme.
+    const said = slotPieces(slots);
     const chain = (pick) => {
-      const texts = slots.map((m) => pick(m) ?? '');
-      return texts.map((x, i) => `${joint(texts, i)}${x}`).join('');
+      const texts = said.map((p) => pick(p.m, p) ?? '');
+      const mark = (i) =>
+        i && joinerBetween({ text: texts[i - 1] }, { text: texts[i] }) !== ''
+          ? jointBetween(said[i - 1], said[i]).glyph
+          : '';
+      return texts.map((x, i) => `${mark(i)}${x}`).join('');
     };
     // An entry as a link chip draws it, its number as a subscript.
     const items = slots.map((m) => (m.vocabItemId ? this._entryOf(m.vocabItemId) : null));
@@ -146,7 +153,7 @@ export const analysisSuggestions = {
     shown = {
       ref,
       joined,
-      form: joined ? chain((m) => m.form) : null,
+      form: joined ? chain((m, p) => p.text) : null,
       wordField: (name) => analysis.word.fields?.[name] ?? null,
       morphField: (name) =>
         slots.some((m) => (m.fields?.[name] ?? '') !== '')
@@ -159,7 +166,7 @@ export const analysisSuggestions = {
       title: t(
         'Suggested analysis: {analysis}, {basis}. Enter to accept it, {key} to accept the whole word',
         {
-          analysis: chain((m) => m.form ?? word.content) || word.content,
+          analysis: chain((m, p) => (m.form == null ? word.content : p.text)) || word.content,
           basis: t('given most often in this project'),
           key: keys.words('analyze.accept'),
         },
