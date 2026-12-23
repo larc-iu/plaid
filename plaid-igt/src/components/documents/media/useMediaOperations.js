@@ -585,6 +585,22 @@ export const useMediaOperations = () => {
     return waiting;
   }, [wantWhole]);
 
+  // The URL the element has loaded, null from the moment another is on its way
+  // to it (see `mediaReady`).
+  const loadedUrlRef = useRef(null);
+  // The version of the recording that URL is of, which a place in it is kept
+  // with (timelineView.js). The document may name another by then, one put in
+  // its place while this one is still in the element.
+  const loadedVersionRef = useRef(null);
+  // The URL the element is given (`srcUrl` below, set at each render).
+  const srcUrlRef = useRef(null);
+  // The element, only once it has its file.
+  const playableElement = useCallback(() => {
+    const el = mediaElementRef.current;
+    const url = srcUrlRef.current;
+    return el && url && loadedUrlRef.current === url ? el : null;
+  }, []);
+
   // Ask for a new link and carry on from where playback was. `force` is the
   // person asking (Try again), which is always honoured.
   const renewLink = useCallback(
@@ -596,9 +612,10 @@ export const useMediaOperations = () => {
         return false;
       }
       if (!force) relink.renewedAt = now;
-      const el = mediaElementRef.current;
-      relink.resume =
-        el && mediaUrlRef.current ? { time: el.currentTime, playing: !el.paused } : null;
+      // Read off an element that has its file. One whose last link never
+      // loaded is at 0, and the place kept for that link stands.
+      const el = playableElement();
+      if (el) relink.resume = { time: el.currentTime, playing: !el.paused };
       const key = relink.key;
       setMediaLoadError(null);
       client.documents
@@ -623,7 +640,7 @@ export const useMediaOperations = () => {
         });
       return true;
     },
-    [client, documentId],
+    [client, documentId, playableElement],
   );
 
   // The element could not read its link. A link stops working when it
@@ -676,13 +693,6 @@ export const useMediaOperations = () => {
   // effect below lets the URL go, would otherwise still hand the element the
   // old one.
   const [file, setFile] = useState(null); // { blob, url }
-  // The URL the element has loaded, null from the moment another is on its way
-  // to it (see `mediaReady`).
-  const loadedUrlRef = useRef(null);
-  // The version of the recording that URL is of, which a place in it is kept
-  // with (timelineView.js). The document may name another by then, one put in
-  // its place while this one is still in the element.
-  const loadedVersionRef = useRef(null);
   useEffect(() => {
     const blob = media.blob;
     if (!blob || blob.size > PLAY_FROM_FILE_LIMIT) return undefined;
@@ -884,7 +894,6 @@ export const useMediaOperations = () => {
   // plays `srcUrl`, the link or the file once it is here.
   const mediaUrlRef = useRef(media.url);
   mediaUrlRef.current = media.url;
-  const srcUrlRef = useRef(srcUrl);
   srcUrlRef.current = srcUrl;
   const fileUrlRef = useRef(fileUrl);
   fileUrlRef.current = fileUrl;
@@ -915,12 +924,6 @@ export const useMediaOperations = () => {
     },
     [elementDone, doc, setCurrentTime],
   );
-  // The element, only once it has its file.
-  const playableElement = useCallback(() => {
-    const el = mediaElementRef.current;
-    const url = srcUrlRef.current;
-    return el && url && loadedUrlRef.current === url ? el : null;
-  }, []);
   // What a play or a pause asked for while the element takes another source of
   // this recording (the whole file in place of the link, or a renewed link) is
   // kept in, `{ time, playing }`, and done from once that has loaded

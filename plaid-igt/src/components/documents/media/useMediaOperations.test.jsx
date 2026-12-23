@@ -368,6 +368,32 @@ describe('useMediaOperations: the recording', () => {
     await h.unmount();
   });
 
+  it('Try again after the new link failed too goes on from where playback was', async () => {
+    const h = await mountMedia();
+    const el = fakeMediaElement([]);
+    await loadRecording(h, el);
+    el.currentTime = 42;
+    el.paused = false;
+    await h.step(() => h.api.relinkMedia(MEDIA_ERR_NETWORK));
+    await h.step(async () => {
+      links[1].resolve(link('a2'));
+      await settle();
+    });
+    // The element took the new link, is at 0, and fails to read it as well.
+    el.currentTime = 0;
+    el.paused = true;
+    expect(h.api.relinkMedia(MEDIA_ERR_NETWORK)).toBe(false);
+    await h.step(() => h.api.retryMedia());
+    await h.step(async () => {
+      links[2].resolve(link('a3'));
+      await settle();
+    });
+    await h.step(() => h.api.handleMediaLoaded('link:a3'));
+    expect(el.currentTime).toBe(42);
+    expect(el.play).toHaveBeenCalledTimes(1);
+    await h.unmount();
+  });
+
   it('a file that keeps failing is not asked for again and again', async () => {
     const h = await mountMedia();
     const el = fakeMediaElement([]);
