@@ -189,6 +189,13 @@
       (is (= ["Story renamed"] (names-in p))))
     (is (unique? p))))
 
+(deftest a-restore-to-no-date-is-refused
+  (let [doc (create-test-document admin-request (create-test-project admin-request "P") "Story")]
+    (doseq [suffix ["" "&dry-run=true"]]
+      (let [r (api-call admin-request {:method :post :path (str "/api/v1/documents/" doc "/restore?as-of=yesterday" suffix)})]
+        (assert-status 400 r)
+        (is (re-find #"Invalid as-of value .*: yesterday" (get-in r [:body :error])))))))
+
 (defn- cfg [ds] {:store :database :migration-dir "migrations" :db {:datasource ds}})
 
 (deftest the-migration-renames-shared-names-and-the-database-refuses-them-after

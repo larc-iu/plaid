@@ -593,13 +593,11 @@
     (if-let [raw (when-not (and (= :post (:request-method request))
                                 (re-matches restore-path-regex (or (:uri request) "")))
                    (raw-as-of-param request))]
-      (let [parsed (try (Instant/parse raw)
-                        (catch DateTimeParseException _ ::parse-error))]
+      (let [parsed (parse-as-of raw)]
         (cond
-          (= parsed ::parse-error)
+          (nil? parsed)
           {:status 400
-           :body {:error (str "Invalid as-of value (expected ISO-8601 instant, e.g. "
-                              "2026-05-28T09:00:00Z): " raw)}}
+           :body {:error (str invalid-as-of raw)}}
 
           (not (re-matches bare-doc-get-path-regex (or (:uri request) "")))
           {:status 400
