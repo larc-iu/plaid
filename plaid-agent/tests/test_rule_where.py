@@ -26,7 +26,7 @@ def test_a_condition_on_a_morpheme_field_of_the_word_holds_the_replacement():
                                                       'whole': True, 'where': {'Morph Gloss': 'erg'}}))
     assert out.startswith('Planned 1 value in 1 document, as one row on the card'), out
     [op] = w.ops
-    assert rules.is_rule(op) and op['args']['where'] == {'Morph Gloss': 'erg'}
+    assert rules.is_rule(op) and op['args']['where'] == [['Morph Gloss', 'erg']]
     assert op['head'].endswith(', where Morph Gloss is "erg" (ignoring case)')
     # A word with no enclitic: the same replacement finds nothing.
     _client, w = _ws()
@@ -44,7 +44,7 @@ def test_a_condition_on_the_word_form_holds_set_field_for_form_and_survives_appr
                                                         'where': {'form': 'gam'}}))
     assert out.startswith('Planned 1 value'), out
     [op] = w.ops
-    assert op['args']['where'] == {'form': 'gam'}
+    assert op['args']['where'] == [['form', 'gam']]
     payload = w.plan_payload()
     [row] = payload['changes']
     assert row['change'].endswith(', where form is "gam" (ignoring case)') and row['rule']['total'] == 1
@@ -65,7 +65,7 @@ def test_the_same_rule_with_another_condition_is_another_rule():
     base = {'form': 'gam', 'field': 'Morph Gloss', 'value': 'fish', 'only_empty': False}
     call_tool(w, 'set_field_for_form', {**base, 'where': {'form': 'gam'}})
     call_tool(w, 'set_field_for_form', {**base, 'where': {'form': 'Gam-ar'}})
-    assert len(w.ops) == 2 and {op['args']['where']['form'] for op in w.ops} == {'gam', 'Gam-ar'}
+    assert len(w.ops) == 2 and {op['args']['where'][0][1] for op in w.ops} == {'gam', 'Gam-ar'}
     call_tool(w, 'set_field_for_form', {**base, 'where': {'form': 'gam'}})
     assert len(w.ops) == 2
 
@@ -144,3 +144,13 @@ def test_a_condition_says_it_ignores_case_and_reads_the_values_stored():
                                                         'where': {'form': 'GAM'}}))
     assert 'The condition reads the values stored now, not the ones this plan writes.' in out, out
     assert w.ops[-1]['head'].endswith(', where form is "GAM" (ignoring case)'), w.ops[-1]['head']
+
+
+def test_a_condition_on_a_field_with_a_hyphen_survives_the_wire():
+    from plaid_client.transforms import transform_request, transform_response
+
+    from plaid_agent.igt.bulk import held_condition, stored_condition
+    cond = {'Morph-Gloss': 'ERG', 'see/also': 'x'}
+    args = transform_response(transform_request({'args': {'where': stored_condition(cond)}}))['args']
+    assert held_condition(args) == cond
+    assert held_condition({'field': 'Gloss'}) is None

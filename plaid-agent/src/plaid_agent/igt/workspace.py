@@ -651,6 +651,43 @@ class Workspace(BaseWorkspace):
                 'created it. Once that plan is approved, name the entry by its form, with its number if several '
                 'share it ("gam#2"), as read_lexicon shows it.')
 
+    def refuse_moved_number(self, vocabs: List[dict], form: str, suffix: Optional[str],
+                            instead: str = 'Pass entry_id') -> None:
+        """Refuse ``form#suffix`` when this plan has moved the numbers beside
+        ``form``, so it names another entry than it did. ``instead`` is how
+        the caller's tool takes an entry's id."""
+        # A "#" number is a POSITION: the headword's among the entries spelled
+        # alike, then its own place under that headword. It is read against the
+        # plan's view, which leaves out what this plan deletes, so after a
+        # planned delete the same suffix names the NEXT item along: "gam#1"
+        # names the other gam, and "kwatha#1.1" the sense that was 1.2. Writing
+        # to that is a change to an entry nobody asked for, with nothing said,
+        # so compare what the suffix names now with what it named before the
+        # plan and refuse when they differ. A number whose referent has moved
+        # within the turn is not a name.
+        gone = self.doomed_entries()
+        if suffix is not None and (gone or self.item_patches):
+            for v in vocabs:
+                names_now = [it['id'] for it in _dict_hits(self.view(v), form, suffix)]
+                named_before = [it['id'] for it in _dict_hits(LexView(v, self.lexicon(v)), form, suffix)]
+                # A number no entry had before the plan names one entry only.
+                if not named_before:
+                    continue
+                # It still names only the entry this plan removes. Saying THAT
+                # is more use than saying the numbers moved, so it is left to
+                # the refusal every caller makes about a doomed entry.
+                if names_now == named_before or (not names_now and named_before
+                                                 and all(i in gone for i in named_before)):
+                    continue
+                removed = names_now != [it['id'] for it in _dict_hits(self.view(v, removed=True), form, suffix)]
+                why = 'deletes or merges away' if removed else 'moves'
+                raise ToolError(
+                    f'"{form}#{suffix}" is not a name any more: this plan {why} an '
+                    f'entry spelled "{form}", so the numbers beside the others have moved. '
+                    + ADVICE, kind='conflict',
+                    code='entry-gone', advice=f'{instead}, or discard_plan and plan again without that '
+                    'change.')
+
     def find_entry(self, form: Optional[str], lexicon: Optional[str], entry_id: Optional[str],
                    gloss: Optional[str] = None):
         """-> ('existing', item) | ('new', key). Errors list candidates.
@@ -702,32 +739,8 @@ class Workspace(BaseWorkspace):
         if '#' in form:
             form, _, hn = form.rpartition('#')
             suffix = hn.strip()
-        # A "#" number is a POSITION: the headword's among the entries spelled
-        # alike, then its own place under that headword. It is read against the
-        # plan's view, which leaves out what this plan deletes, so after a
-        # planned delete the same suffix names the NEXT item along: "gam#1"
-        # names the other gam, and "kwatha#1.1" the sense that was 1.2. Writing
-        # to that is a change to an entry nobody asked for, with nothing said,
-        # so compare what the suffix names now with what it named before the
-        # plan and refuse when they differ. A number whose referent has moved
-        # within the turn is not a name.
+        self.refuse_moved_number(vocabs, form, suffix)
         gone = self.doomed_entries()
-        if suffix is not None and gone:
-            for v in vocabs:
-                names_now = [it['id'] for it in _dict_hits(self.view(v), form, suffix)]
-                named_before = [it['id'] for it in _dict_hits(self.view(v, removed=True), form, suffix)]
-                # It still names only the entry this plan removes. Saying THAT
-                # is more use than saying the numbers moved, so it is left to
-                # the refusal every caller makes about a doomed entry.
-                if names_now == named_before or (not names_now and named_before
-                                                 and all(i in gone for i in named_before)):
-                    continue
-                raise ToolError(
-                    f'"{form}#{suffix}" is not a name any more: this plan deletes or merges away an '
-                    f'entry spelled "{form}", so the numbers beside the others have moved. '
-                    + ADVICE, kind='conflict',
-                    code='entry-gone', advice='Pass entry_id, or discard_plan and plan again without that '
-                    'change.')
         g = (gloss or '').strip().casefold()
 
         def has_gloss(meta, view=None):
@@ -968,7 +981,9 @@ class Workspace(BaseWorkspace):
             return (who + " is a Writer here: in this project's own lexicons they may add entries and change what "
                     'is stored on them, and only a Maintainer of this project renames, merges, deletes or restores '
                     'entries.')
-        return who + " is a Reader here: no change can be planned for them."
+        # A Reader keeps grammar notes of their own (`refuse_reader`), which a job never writes.
+        return who + (" is a Reader here: no change can be planned for them." if self.UNATTENDED else
+                      " is a Reader here: only changes to their own grammar notes can be planned for them.")
 
     def can_manage_vocab(self, v: dict) -> bool:
         """Whether the user the turn acts for may rename, merge or delete
@@ -1261,6 +1276,12 @@ class Workspace(BaseWorkspace):
             doc = next((d for d in self._docs.values() if d.find(token)), None) if merged else None
             if doc is not None:
                 restage_merges(self, doc, [token])
+        # An entry change is worked out over the ones planned before it, so
+        # one that replaces an earlier one stands after the changes planned
+        # since, not in the earlier one's place.
+        if op.get('kind') in ('set_entry_field', 'set_entry_metadata') and self.ops[-1] is not op:
+            self.ops[:] = [o for o in self.ops if o is not op] + [op]
+            self._gone_at = -1
 
     def pin_entry(self, op: Dict[str, Any]) -> None:
         """Note on a change to an entry's fields or structure the entry as
@@ -1422,6 +1443,8 @@ class Workspace(BaseWorkspace):
 
     def after_discard(self) -> None:
         self.new_entries.clear()
+        self.item_patches.clear()
+        self._patch_version += 1
         super().after_discard()
 
     def superseded_note(self) -> str:
@@ -1563,8 +1586,14 @@ class Workspace(BaseWorkspace):
                 # Reached by rules alone: checked by what they match, not by
                 # the version (see `_pin_unloaded`).
                 plain = [op for op in mine if op.get('matched') is None]
+                seen = self._query_versions.get(did)
                 if not plain:
                     out.append({**entry, 'rule': True})
+                elif seen is not None and seen != doc.version:
+                    # A query of this turn saw it before someone else's edit
+                    # and the turn read it after: pinned to what the query
+                    # saw, so approval refuses the plan.
+                    out.append({**entry, 'version': seen})
                 else:
                     out.append(self.pinned(entry, doc, plain))
         return self.cap_pins(out)

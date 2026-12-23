@@ -696,3 +696,52 @@ def test_a_respelling_and_a_reshape_of_one_word_never_share_a_plan():
         assert 'already respells this word' in out, (tool, out)
     # Another word of the same sentence is not held up.
     assert 'Planned' in call_tool(w, 'split_word', {'document': 'd1', 'ref': 's1.w3', 'at': 2})
+
+
+def test_a_second_append_goes_after_the_first_in_one_change():
+    w = ws()
+    call_tool(w, 'append_text', {'document': 'Text 1', 'text': 'Gam ar.'})
+    out = call_tool(w, 'append_text', {'document': 'Text 1', 'text': 'Ali gam.'})
+    [op] = w.ops
+    assert op['new'].lstrip('\n') == 'Gam ar.\nAli gam.' and op['words_added'] == 4, op
+    assert 'append 2 sentences (4 words)' in op['label'], op['label']
+    assert 'superseded' not in out and 'after the text this plan already adds' in out, out
+
+
+def test_a_sentence_split_takes_the_marks_against_its_first_word():
+    from plaid_agent.igt.shape import sentence_start_at
+    assert sentence_start_at('Hola. ¿Cómo', 4, 7) == 6
+    assert sentence_start_at('dijo «"Sí', 4, 7) == 5
+    assert sentence_start_at('你好。世界', 2, 3) == 3
+    assert sentence_start_at('a b', 1, 2) == 2
+    raw = document_raw()
+    raw['text_layers'][0]['text']['body'] = raw['text_layers'][0]['text']['body'].replace('Ali-di gam', 'Ali-di ¿am')
+    word = next(t for tl in raw['text_layers'][0]['token_layers'] for t in tl['tokens'] if t['id'] == 'w-2')
+    word['begin'] += 1
+    w = ws(raw)
+    call_tool(w, 'split_sentence', {'document': 'd1', 'ref': 's1', 'before_word': 2})
+    [op] = w.ops
+    assert op['position'] == word['begin'] - 1 and '"Ali-di" | "¿am akuna."' in op['label'], op
+
+
+@pytest.mark.parametrize('mode, who, marked', [
+    ('verified', None, {'prov': None, 'provSource': None}),
+    ('contributed', 'ann@x.com', {'prov': 'contributed', 'provSource': 'user:ann@x.com'})])
+def test_a_form_that_follows_its_word_takes_the_approvers_mark(mode, who, marked):
+    """The form follows the word a retype respells, stamped as the app's
+    Baseline save stamps it, not left with the mark of the old form."""
+    from plaid_agent.igt.project import load_project
+    c = FakeClient()
+    _TextServer(c)
+    for layer in c._documents['d1']['text_layers'][0]['token_layers']:
+        for t in layer['tokens']:
+            if t['id'] == 'm-2':
+                t['metadata'] = {'form': 'gam', 'prov': 'inferred', 'provSource': 'svc', 'provProb': 0.4,
+                                 'provConfirmed': True}
+    op = {'kind': 'edit_text', 'document_id': 'd1', 'text_id': 'text1', 'sentence_id': 's-1', 'begin': 0, 'end': 17,
+          'old': 'Ali-di gam akuna.', 'new': 'Ali-di gham akuna.', 'word_ids': ['w-1', 'w-2', 'w-3'],
+          'morpheme_ids': ['m-1a', 'm-1b', 'm-2'], 'label': ''}
+    execute_plan(c, [op], source='s', label='l', project=load_project(c, 'p1'), stamp_mode=mode, contributor=who)
+    [write] = [u for p in c.payloads('tokens.bulk_update') for u in p if u['id'] == 'm-2']
+    said = {o['path'][0]: o.get('value') for o in write['metadata']}
+    assert said == {'form': 'gham', 'provConfirmed': None, 'provProb': None, **marked}
