@@ -582,7 +582,7 @@ test('a changed claim and search show before and after, and a removal all that g
     // The claim and both searches.
     await expect(claim.locator('[data-machine-made]')).toHaveCount(3);
     const changed = claim.locator('[data-changed]');
-    await expect(changed).toContainText('Changed since checked');
+    await expect(changed).toContainText('Edited since checked');
     for (const said of [
       'Claim edited',
       'q1: pattern edited',

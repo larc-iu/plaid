@@ -1537,13 +1537,13 @@ A copy of the note has each text block in its place.
 == Checked claims
 
 **Mark as checked** records that you have checked a claim, with the date.
-When the text, a search's pattern or its **Expect no hits** is edited, or a search is added or deleted, the claim says **Changed since checked** and lists what was edited, such as "q2: pattern edited".
+When the text, a search's pattern or its **Expect no hits** is edited, or a search is added or deleted, the claim says **Edited since checked** and lists what was edited, such as "q2: pattern edited".
 It counts as checked again after another **Mark as checked**, or when the edit is undone.
 A count that is no longer the same is not a change, and neither is an edited argument or label.
 What the assistant wrote or changed since is a change until it is accepted, and an argument or example it removed is one until the next **Mark as checked** (see <<_changes_by_the_assistant>>).
 **Remove check** is in the claim's menu.
 
-The list of notes shows how many claims of each note are checked and how many have changed.
+The list of notes shows how many claims of each note are checked and how many are edited since.
 
 == Changes by the assistant
 
@@ -1565,16 +1565,16 @@ Ask again for a plan made from the new text.
 
 A search it removes leaves the other searches of the claim in place, and the examples pinned from it.
 
-It does not delete notes, reorder claims, text blocks or examples, or change loose evidence and files.
+It does not delete notes, reorder claims, text blocks or examples, or change the searches outside claims and the files.
 
 What it wrote or changed is marked **Machine-made** in the note.
 **Mark as checked** on the claim accepts all of it, and **Accept** beside the mark accepts one part.
 A new title and a text block have marks of their own, which checking a claim leaves.
 A part that is edited loses the mark.
 
-== Loose evidence
+== Searches outside claims
 
-Searches and examples that belong to no claim yet go under **Loose evidence**.
+Searches and examples that belong to no claim yet go under **Searches outside claims**.
 **Move to claim** puts one under a claim.
 A search takes its pinned examples with it.
 
@@ -1594,7 +1594,7 @@ Examples are numbered and written as <<_copying_a_sentence>> writes them.
 In plain text the argument is written as it reads on screen, without its formatting.
 A link to a word or morpheme copies as its form in italics and its gloss in quotation marks.
 A link to a sentence copies as the number of the example, such as (3), when the sentence is one of the copied examples, and otherwise as its document and number.
-Searches and loose evidence are not copied.
+Searches, and examples outside claims, are not copied.
 
 = History
 

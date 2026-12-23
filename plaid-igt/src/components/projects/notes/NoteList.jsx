@@ -2,8 +2,9 @@ import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { DataTable } from '@ui/components/shared/data-table';
 import { compareNames } from '@ui/domain/collation.js';
-import { t, tc } from '@ui/lib/i18n.js';
+import { t } from '@ui/lib/i18n.js';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
+import { Explained } from './Explained.jsx';
 import { hasUnexpectedHits, searchesOf } from './noteModel.js';
 import { reviewOf } from './noteReview.js';
 import { useNoteCounts } from './useNoteCounts.js';
@@ -47,11 +48,11 @@ export const NoteList = ({ notes, problemOf, client, project, hrefOf }) => {
       {children}
     </Link>
   );
-  const number = (key, label) => ({
+  const number = (key, label, width = 'w-28') => ({
     key,
     label,
     align: 'right',
-    headerClassName: 'w-28',
+    headerClassName: width,
     className: 'tabular-nums',
     render: (row) => cell(row, row[key].toLocaleString()),
     sort: (row) => row[key],
@@ -70,9 +71,11 @@ export const NoteList = ({ notes, problemOf, client, project, hrefOf }) => {
               <span className="text-muted-foreground">{t('Untitled')}</span>
             )}
             {isUnexpected(row.note) && (
-              <WarningMark className="ms-2 align-middle text-xs">
-                {t('Unexpected hits')}
-              </WarningMark>
+              <Explained by={t('Found by a search marked “Expect no hits”')}>
+                <WarningMark className="ms-2 align-middle text-xs">
+                  {t('Unexpected hits')}
+                </WarningMark>
+              </Explained>
             )}
             {problemOf(row.note.id) && (
               <span className="ms-2 text-xs text-destructive">{t('Not saved')}</span>
@@ -84,7 +87,7 @@ export const NoteList = ({ notes, problemOf, client, project, hrefOf }) => {
     },
     number('claims', t('Claims')),
     number('checked', t('Checked')),
-    number('changed', tc('claims', 'Changed')),
+    number('changed', t('Edited since checked'), 'w-48'),
   ];
   return (
     <DataTable

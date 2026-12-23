@@ -16,6 +16,7 @@ import { ReviewChanges, ReviewState } from './ClaimReview.jsx';
 import { CopyMenu } from './CopyMenu.jsx';
 import { DragHandle } from './DragHandle.jsx';
 import { Evidence, PartHeading } from './Evidence.jsx';
+import { Explained } from './Explained.jsx';
 import { NoteArgument } from './NoteArgument.jsx';
 import { addSearchId, argumentId, leaveOnEscape } from './noteFocus.js';
 import { MachineMark } from './MachineMark.jsx';
@@ -140,9 +141,11 @@ export const ClaimCard = memo(({ claim, number, first, last, dragged, page }) =>
         </div>
       </div>
       {unexpected.length > 0 && (
-        <WarningMark className="ms-6 text-sm" data-unexpected>
-          {t('Unexpected hits: {handles}', { handles: listOf(unexpected.map((s) => s.handle)) })}
-        </WarningMark>
+        <Explained by={t('Found by a search marked “Expect no hits”')}>
+          <WarningMark tabIndex={0} className="ms-6 self-start rounded-sm text-sm" data-unexpected>
+            {t('Unexpected hits: {handles}', { handles: listOf(unexpected.map((s) => s.handle)) })}
+          </WarningMark>
+        </Explained>
       )}
       <ReviewChanges claim={claim} review={review} />
       <Evidence at={id} place={claim} page={page} />

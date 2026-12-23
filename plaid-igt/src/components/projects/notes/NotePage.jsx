@@ -415,7 +415,12 @@ export const NotePage = ({
       </div>
 
       <section className="mt-2 flex flex-col gap-3 rounded-lg border p-4" data-loose>
-        <h3 className="text-sm font-semibold">{t('Loose evidence')}</h3>
+        <div>
+          <h3 className="text-sm font-semibold">{t('Searches outside claims')}</h3>
+          <p className="text-xs text-muted-foreground">
+            {t('Searches and examples not tied to a claim yet.')}
+          </p>
+        </div>
         <Evidence at={LOOSE} place={loose} page={page} />
         {!(editing?.at === LOOSE && editing.id === null) && (
           <div>

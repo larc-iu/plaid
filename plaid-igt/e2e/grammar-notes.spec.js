@@ -146,10 +146,13 @@ test('a note is written, its searches are counted, and a reload shows all of it'
   await expect(examples(page)).toContainText('The heron did not come.');
   await expect(page.getByText('It opens every negated verb.')).toBeVisible();
   await expect(claim.locator('[data-unexpected]')).toBeVisible();
-  await shot(page, '2-unexpected-hits');
+  await claim.locator('[data-unexpected]').hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Found by a search marked “Expect no hits”');
+  await view(page, 'B2-unexpected-hits');
+  await page.mouse.move(0, 0);
   await search(page, 'q2').getByRole('button', { name: 'Edit' }).click();
   await expect(page.getByLabel('Expect no hits')).toBeChecked();
-  await shot(page.locator('[data-search-editor]'), '1-search-editor');
+  await view(page, 'B1-search-editor');
   await page.getByRole('button', { name: 'Cancel' }).click();
 
   await page.getByRole('link', { name: 'Grammar notes' }).last().click();
@@ -159,7 +162,7 @@ test('a note is written, its searches are counted, and a reload shows all of it'
     '0',
     '0',
   ]);
-  await shot(page, '3-notes-list');
+  await view(page, 'B3-notes-list');
 });
 
 test('the count and the results in place are those of the Search tab', async ({ page }) => {
@@ -825,6 +828,8 @@ test('a checked claim shows what was edited since, and not a count that moved', 
     const changes = claim.locator('[data-changed] li');
     await check.click();
     await expect(claim.locator('[data-checked]')).toContainText(/^Checked /);
+    await claim.locator('[data-checked]').focus();
+    await expect(page.getByRole('tooltip')).toHaveText('Claim and searches not edited since');
     await saved(page);
     await list().click();
     await expect(row()).toHaveText(['Reviewed', '1', '1', '0']);
