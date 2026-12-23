@@ -33,6 +33,7 @@ const KEEP_CLASSES = new Set([
   'LexEntry',
   'LexEntryRef',
   'LexEntryType',
+  'LexEntryInflType',
   'LexSense',
   'LexExampleSentence',
   'CmTranslation',
@@ -398,7 +399,8 @@ export function parseFwdata(xml) {
   // Variants and complex forms. A LexEntryRef is OWNED by the entry that IS
   // the variant (RefType 0) or the complex form (RefType 1); its
   // ComponentLexemes point at the entries or senses it varies, or is built
-  // from. Its type ("Dialectal Variant", "Compound") is a LexEntryType.
+  // from. Its type ("Dialectal Variant", "Compound") is a LexEntryType, or a
+  // LexEntryInflType for an irregularly inflected form ("Plural", "Past").
   const entryTypeName = (guid) => {
     const t = guid == null ? null : byGuid.get(guid);
     return t ? (pickEn(multiUni(t, 'Name')) ?? pickEn(multiUni(t, 'Abbreviation'))) : null;
@@ -474,6 +476,19 @@ export function parseFwdata(xml) {
     return sense;
   };
 
+  // An irregularly inflected form ("men", a Plural variant of "man") is
+  // glossed as its base with what the variant type adds ("man.pl"), in each
+  // writing system the type says it in.
+  const inflectedGloss = (gloss, typeGuid) => {
+    const type = gloss && typeGuid ? byGuid.get(typeGuid) : null;
+    if (!type) return gloss;
+    const before = multiUni(type, 'GlossPrepend');
+    const after = multiUni(type, 'GlossAppend');
+    return Object.fromEntries(
+      Object.entries(gloss).map(([ws, g]) => [ws, `${before?.[ws] ?? ''}${g}${after?.[ws] ?? ''}`]),
+    );
+  };
+
   // Morpheme bundles
   const bundleOf = (guid) => {
     const b = get(guid, 'WfiMorphBundle');
@@ -486,7 +501,7 @@ export function parseFwdata(xml) {
     // allomorph has no form in that writing system.
     const typed = multiStr(b, 'Form');
     const forms = typed || allo?.forms ? { ...typed, ...allo?.forms } : null;
-    const gloss = sense?.gloss ?? null;
+    const gloss = inflectedGloss(sense?.gloss ?? null, refGuid(b, 'InflType'));
     track(usage.morphGloss, gloss);
     return {
       forms,

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { backup, entry, planned, ref, str, uni } from '../../../../test/flexBackup.js';
+import { backup, entry, planned, ref, rt, str, uni } from '../../../../test/flexBackup.js';
 
 // What the import stores of a FLEx backup, from the backup's own objects to
 // the plan.
@@ -56,5 +56,48 @@ describe('the form of a morpheme', () => {
       }),
     );
     expect(morphemes.map((m) => m.form)).toEqual(['yai', 'mo']);
+  });
+});
+
+describe('an irregularly inflected form', () => {
+  const plural = rt(
+    'LexEntryInflType',
+    'pl',
+    `<Name>${uni({ en: 'Plural' })}</Name><GlossAppend>${uni({ en: '.pl' })}</GlossAppend>`,
+  );
+  const rts = [
+    plural,
+    rt(
+      'LexEntryRef',
+      'r1',
+      `<ComponentLexemes>${ref('man')}</ComponentLexemes><RefType val="0" /><VariantEntryTypes>${ref('pl')}</VariantEntryTypes>`,
+      'men',
+    ),
+    entry('man', { qaa: 'man' }, { m1: `<Gloss>${uni({ en: 'man', es: 'hombre' })}</Gloss>` }),
+    entry('men', { qaa: 'men' }, {}),
+  ];
+
+  it('is glossed as its base with what its variant type adds, the entry’s own gloss as it was', () => {
+    const { items, values } = planned(
+      backup({
+        words: [
+          {
+            form: 'men',
+            bundles: [
+              `<Morph>${ref('men-form')}</Morph><Sense>${ref('m1')}</Sense><InflType>${ref('pl')}</InflType>`,
+            ],
+          },
+        ],
+        rts,
+      }),
+    );
+    expect(values('Morpheme', 'Gloss (en)')).toEqual(['man.pl']);
+    expect(values('Morpheme', 'Gloss (es)')).toEqual(['hombre']);
+    expect(items[0].metadata.gloss).toBe('man');
+  });
+
+  it('is a variant with its type named', () => {
+    const { items } = planned(backup({ words: [{ form: 'men' }], rts }), { variants: true });
+    expect(items.find((i) => i.form === 'men').metadata.variantType).toBe('Plural');
   });
 });
