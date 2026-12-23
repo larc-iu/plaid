@@ -13,10 +13,18 @@ import { instructionsLength, jobPath } from './jobText.js';
 export const AppLink = ({ to, ...rest }) =>
   useInRouterContext() ? <Link to={to} {...rest} /> : <a href={`#${to}`} {...rest} />;
 
-// Said when no worker asked for work lately (`worker` is `jobs.worker()`'s
+// `jobs.worker()`'s answer with whether a worker asked for work lately
+// (`seen`), judged as it is read: the answer ages while the dialog or card
+// stays open, and the worker goes on asking.
+export const readWorker = async (client) => {
+  const worker = await client.jobs.worker();
+  return worker && { ...worker, seen: workerSeen(worker) };
+};
+
+// Said when no worker asked for work lately (`worker` is `readWorker`'s
 // answer, null while it is read).
 export const NoWorkerLine = ({ worker }) =>
-  worker && !workerSeen(worker) ? (
+  worker && !worker.seen ? (
     <p className="text-sm text-muted-foreground">
       {t('No job worker is running. The job waits until one starts.')}
     </p>
