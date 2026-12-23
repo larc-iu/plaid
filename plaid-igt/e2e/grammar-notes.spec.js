@@ -609,6 +609,20 @@ test('a claim and its argument are edited in place and saved with no button', as
   await expect(read).toHaveText('It opens every plainly negated verb in the texts.');
 });
 
+test('what is typed as soon as a text opens is kept', async ({ page }) => {
+  await seedAuth(page);
+  const editor = page.waitForResponse(/GuidelineEditor/);
+  await newNote(page, 'Typed at once');
+  await (await editor).finished();
+  // What the editor itself loads has come once the page is quiet.
+  await page.waitForLoadState('networkidle').catch(() => {});
+  await page.getByRole('button', { name: 'Add text', exact: true }).click();
+  await page.waitForTimeout(100);
+  await page.keyboard.type('Typed at once.');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-text] .md-body')).toHaveText('Typed at once.');
+});
+
 test('a text refused for a change in another tab stays to be copied', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await seedAuth(page);

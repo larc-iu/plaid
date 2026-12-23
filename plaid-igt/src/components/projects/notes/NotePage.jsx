@@ -24,6 +24,7 @@ import { NoteText } from './NoteText.jsx';
 import { NoteSaved } from './NoteSaved.jsx';
 import { NoteProblem } from './NoteProblem.jsx';
 import { MoveDialog } from './MoveDialog.jsx';
+import { loadEditor } from './noteEditor.js';
 import { addSearchId, leaveOnEscape, openerOf } from './noteFocus.js';
 import { InsertPoint } from './InsertPoint.jsx';
 import { MachineMark } from './MachineMark.jsx';
@@ -143,6 +144,8 @@ export const NotePage = ({
   useEffect(() => {
     if (!editing && opener.current) document.getElementById(opener.current)?.focus();
   }, [editing]);
+
+  useEffect(loadEditor, []);
 
   // A link to a claim opens the note there.
   useEffect(() => {
