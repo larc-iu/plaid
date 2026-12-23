@@ -404,7 +404,7 @@
                       :op-type :span/bulk-delete
                       :project-of (fn [db row]
                                     (:project_id (psc/fetch-by-id db :span_layers (:span_layer_id row))))
-                      :description (fn [eids _] (str "Delete " (psc/counted (count eids) "span")))
+                      :description (fn [rows] (str "Delete " (psc/counted (count rows) "span")))
                       :message "Not all spans belong to the same document"
                       :delete! delete-spans!}))
 

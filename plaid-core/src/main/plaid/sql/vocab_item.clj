@@ -495,7 +495,7 @@
     (submit-operation! [tx db {:type :vocab-item/bulk-delete
                                :project (op-project (homes-of-items db eids))
                                :document nil
-                               :description (str "Delete " (psc/counted (count eids) "vocab item"))
+                               :description (str "Delete " (psc/counted (count (psc/fetch-ids db :vocab_items eids)) "vocab item"))
                                :user user-id}]
                        (refuse-two-homes! (homes-of-items tx eids))
                        (let [existing-ids (->> (psc/fetch-ids tx :vocab_items eids)
@@ -636,7 +636,8 @@
     (submit-operation! [tx db {:type :vocab-item/merge-into
                                :project (op-project (homes-of-items db [survivor-id]))
                                :document nil
-                               :description (str "Merge " (count loser-ids) " vocab items into " survivor-id)
+                               :description (str "Merge " (count (psc/fetch-ids db :vocab_items loser-ids))
+                                                 " vocab items into " survivor-id)
                                :user user-id}]
                        (let [survivor (psc/fetch-by-id tx :vocab_items survivor-id)]
                          (when (nil? survivor)

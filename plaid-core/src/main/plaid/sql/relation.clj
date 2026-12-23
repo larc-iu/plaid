@@ -337,7 +337,7 @@
                       :op-type :relation/bulk-delete
                       :project-of (fn [db row]
                                     (:project_id (psc/fetch-by-id db :relation_layers (:relation_layer_id row))))
-                      :description (fn [eids _] (str "Delete " (psc/counted (count eids) "relation")))
+                      :description (fn [rows] (str "Delete " (psc/counted (count rows) "relation")))
                       :message "Not all relations belong to the same document"
                       :delete! delete-relations!}))
 

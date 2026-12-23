@@ -744,7 +744,7 @@
              :project (when first-t
                         (:project_id (psc/fetch-by-id db :token_layers (:token/layer first-t))))
              :document (:token/document first-t)
-             :description (str "Delete " (psc/counted (count eids) "token"))
+             :description (str "Delete " (psc/counted (count tokens) "token"))
              :user user-id}]
      ;; Document consistency (mirrors span/relation bulk-delete). One
      ;; document also means one project, which is what makes the

@@ -341,7 +341,7 @@
                       :op-type :vocab-link/bulk-delete
                       :project-of (fn [db row]
                                     (:project_id (psc/fetch-by-id db :documents (:document_id row))))
-                      :description (fn [_ rows] (str "Delete " (psc/counted (count rows) "vocab mapping")))
+                      :description (fn [rows] (str "Delete " (psc/counted (count rows) "vocab mapping")))
                       :message "Tokens in a bulk vocab-link delete must all belong to the same document"
                       :delete! delete-vocab-links!}))
 
