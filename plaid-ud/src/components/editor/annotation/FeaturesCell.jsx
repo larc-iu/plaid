@@ -50,6 +50,9 @@ export const FeaturesCell = React.memo(
     const [text, setText] = useState('');
     const [selectedPill, setSelectedPill] = useState(null); // index into features, or null
     const [isEditing, setIsEditing] = useState(false);
+    // Mirrors `isEditing`, set on render, for what reads it outside one.
+    const isEditingRef = useRef(false);
+    isEditingRef.current = isEditing;
     const [hoveredFeatureIndex, setHoveredFeatureIndex] = useState(null);
     // The pairs Alt+Down found, `[{value, count}]`, or null for the ordinary
     // suggestions. Each FEATS span holds one pair, so each row is one chip.
@@ -145,7 +148,10 @@ export const FeaturesCell = React.memo(
     // ordinary suggestions in place.
     const askPrecedent = async () => {
       if (!onPrecedent) return;
+      const asked = inputRef.current?.value;
       const rows = await onPrecedent('feats');
+      // As in EditableCell: not for a cell left or typed in meanwhile.
+      if (!isEditingRef.current || inputRef.current?.value !== asked) return;
       if (rows?.length) setPrecedent(rows);
     };
 

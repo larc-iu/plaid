@@ -185,7 +185,11 @@ export const EditableCell = React.memo(
     // never on focus: it is a query per open, and most cells never want it.
     const askPrecedent = async () => {
       if (!onPrecedent) return false;
+      const asked = valueRef.current;
       const rows = await onPrecedent(field);
+      // An answer that comes after the cell was left, or typed in, is dropped:
+      // the list would take the caret back from wherever it went.
+      if (!isEditingRef.current || valueRef.current !== asked) return false;
       // Nothing to show is not a mode worth entering: the cell keeps its list
       // and the annotator learns the answer by the list not changing.
       if (!rows?.length) return false;

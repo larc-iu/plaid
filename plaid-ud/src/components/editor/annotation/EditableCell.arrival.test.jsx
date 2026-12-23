@@ -1,6 +1,7 @@
+import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { renderComponent, all } from '@ui/test/renderComponent.jsx';
-import { press } from '../../../test/keyboard.js';
+import { press, type } from '../../../test/keyboard.js';
 import { EditableCell } from './EditableCell.jsx';
 import { EditorSessionContext } from './editorSession.js';
 
@@ -71,4 +72,43 @@ describe('EditableCell select on arrival', () => {
       await unmount();
     });
   }
+});
+
+// The answer to Alt+Down is a query away. A LEMMA cell becomes a list to show
+// it, which takes the caret, so an answer that comes late must not.
+describe('an answer to Alt+Down that comes late', () => {
+  const ask = async (then) => {
+    let answer;
+    const onPrecedent = vi.fn(() => new Promise((resolve) => (answer = resolve)));
+    const view = await renderComponent(
+      <EditorSessionContext.Provider value={SESSION}>
+        {React.cloneElement(cell('a', 'lemma'), { onPrecedent })}
+        {cell('b', 'lemma')}
+      </EditorSessionContext.Provider>,
+    );
+    const inputs = () => all(view.container, 'input');
+    await view.step(async () => inputs()[0].focus());
+    await view.step(async () => press(inputs()[0], 'ArrowDown', { altKey: true }));
+    await view.step(async () => then(inputs()));
+    await view.step(async () => answer([{ value: 'go', count: 3 }]));
+    return { ...view, inputs, options: () => all(document, '[role="option"]').length };
+  };
+
+  it('is shown while the caret is still in the cell', async () => {
+    const view = await ask(() => {});
+    expect(document.activeElement).toBe(view.inputs()[0]);
+    expect(view.options()).toBe(1);
+  });
+
+  it('leaves the caret in the cell it has gone on to', async () => {
+    const view = await ask(([, b]) => b.focus());
+    expect(document.activeElement).toBe(view.inputs()[1]);
+    expect(view.options()).toBe(0);
+  });
+
+  it('is dropped once something has been typed', async () => {
+    const view = await ask(([a]) => type(a, 'r'));
+    expect(view.options()).toBe(0);
+    expect(view.inputs()[0].value).toBe('r');
+  });
 });

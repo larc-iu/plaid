@@ -181,6 +181,21 @@ describe('FeaturesCell and Alt+Down', () => {
     await unmount();
   });
 
+  it('drops an answer that comes after the cell was left', async () => {
+    let answer;
+    const onPrecedent = vi.fn(() => new Promise((resolve) => (answer = resolve)));
+    const { container, step } = await mount({ onPrecedent });
+    const input = all(container, 'input')[0];
+
+    await step(async () => focus(input));
+    await step(async () => press(input, 'ArrowDown', { altKey: true }));
+    await step(async () => blur(input));
+    await step(async () => answer(ROWS));
+    await step(async () => focus(input));
+    const options = all(document, '[role="option"]').map((o) => o.textContent);
+    expect(options).not.toContain('Number=Sing5');
+  });
+
   it('Escape leaves the list and writes nothing', async () => {
     const onPrecedent = vi.fn(() => Promise.resolve(ROWS));
     const { container, step, onAnnotationUpdate, unmount } = await mount({ onPrecedent });
