@@ -35,7 +35,10 @@ const signIn = async (page, email) => {
 const account = (page) => page.locator('header button[aria-haspopup="menu"]').last();
 const signOut = async (page) => {
   await account(page).click();
+  // The page reloads as it leaves, after what it keeps for the login is gone.
+  const reloaded = page.waitForEvent('load');
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await reloaded;
   await expect(page.getByLabel('Email address')).toBeVisible();
 };
 const userOf = (authorization) => {
