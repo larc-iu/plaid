@@ -490,9 +490,10 @@ export function buildCldfDocuments(dataset, options = {}) {
   // term. One entry per column, reported once.
   const nameClashes = new Map();
 
-  // Custom columns that survived the user's choices, split by scope.
+  // Custom columns that survived the user's choices, split by scope. The one
+  // the texts are grouped by names them, and is not a field too.
   const custom = Object.entries(o.customColumns || {})
-    .filter(([, m]) => m && m.enabled !== false)
+    .filter(([column, m]) => m && m.enabled !== false && column !== o.groupBy)
     .map(([column, m]) => ({ column, ...m }));
 
   // A per-word tier, the gloss line among them, is read by position, so on a

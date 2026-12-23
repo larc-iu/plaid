@@ -505,6 +505,19 @@ describe('buildCldfDocuments — grouping and ordering', () => {
     expect(names(BY_CONTRIBUTION)).toEqual([['Beta', {}]]);
   });
 
+  it('makes no field of the column the texts are grouped by, also when it was switched on before', () => {
+    const ds = dataset(
+      'ID,Primary_Text,Analyzed_Word,Gloss,Genre\r\n1,uno,,,tale\r\n2,dos,,,song\r\n',
+      [...BASIC_COLUMNS, col('Genre')],
+    );
+    const built = buildCldfDocuments(ds, {
+      groupBy: 'Genre',
+      customColumns: { Genre: { scope: 'Sentence', name: 'Genre', enabled: true } },
+    });
+    expect(built.documents.map((d) => d.name)).toEqual(['tale', 'song']);
+    expect(built.schema.fields).toEqual([]);
+  });
+
   it('falls back to file order when Position is absent', () => {
     const ds = dataset(
       'ID,Primary_Text,Analyzed_Word,Gloss\r\nb,beta,beta,b\r\na,alpha,alpha,a\r\n',
