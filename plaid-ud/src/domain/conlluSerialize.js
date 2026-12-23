@@ -54,8 +54,8 @@ const tokenRowForm = (entry) => {
 // The text of a sentence no token covers (a comma another app left out of its
 // words, by the ignored-token rule), as its distinct characters in order, or
 // an empty list. A mark that shows nothing is not text here, and no tokenizer
-// makes a token of it. The rows cannot spell it, so the `# text` line, which is the
-// sentence's text, says what the rows do not.
+// makes a token of it. The rows cannot spell it, so the `# text` line, which
+// is the sentence's text, says what the rows do not.
 const uncoveredText = (sentence) => {
   const chars = [...(sentence.text || '')];
   const base = sentence.sentenceToken?.begin ?? 0;
@@ -310,7 +310,6 @@ export function buildConllu({ name, layerInfo: info, sentences: sentenceData }) 
       const next = morphemes[i + groupLen];
       const misc = miscOf(
         morphemes[i].word || morphemes[i].token,
-
         next && (next.word || next.token),
       );
       if (groupLen > 1) {

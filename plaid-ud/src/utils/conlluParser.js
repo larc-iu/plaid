@@ -498,8 +498,9 @@ export function buildConlluHierarchy(parsedData) {
     let from16 = 0;
     let fromCp = 0;
     let warnedSyntheticOffsets = false;
-    // Text other than spaces and invisible marks passed over to reach a form, or left after the
-    // last one: the rows do not spell it, and it lands in no token (H18-1).
+    // Text other than spaces and invisible marks passed over to reach a form,
+    // or left after the last one: the rows do not spell it, and it lands in no
+    // token (H18-1).
     let skippedText = false;
     units.forEach((unit, k) => {
       const form = unit.surfaceForm || '';
