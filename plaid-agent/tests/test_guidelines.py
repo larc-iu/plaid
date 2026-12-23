@@ -15,6 +15,8 @@ import sys
 
 import pytest
 
+from plaid_client import PlaidAPIError
+
 sys.path.insert(0, 'tests')
 
 from plaid_agent.core.guidelines import (  # noqa: E402
@@ -258,13 +260,14 @@ def test_load_reads_one_request_with_the_bodies_on_it():
     assert got[0].updated_at == '2026-09-10T09:00:00Z'
 
 
-def test_a_server_that_cannot_answer_leaves_the_project_without_a_manual():
-    # An older server, or a reader who cannot see them. Not having any has to
-    # look the same as not having written any yet, rather than failing the turn.
-    old = FakeClient()
-    del old.guidelines
+def test_a_manual_that_could_not_be_read_is_not_an_empty_one(monkeypatch):
+    c = FakeClient()
 
-    assert load(old, PID) == []
+    def away(*a, **k):
+        raise PlaidAPIError('Internal server error', 500, 'http://x', 'GET')
+    monkeypatch.setattr(c.guidelines, 'list', away)
+    with pytest.raises(PlaidAPIError):
+        load(c, PID)
 
 
 # --- drafting one ------------------------------------------------------------
@@ -471,3 +474,70 @@ def test_the_title_cap_is_the_one_the_server_publishes(ws):
     assert not ws.ops
     t_add_guideline(ws, 'Short', 'Body.')
     assert ws.ops[-1]['kind'] == 'add_guideline'
+
+
+# --- several changes to one guideline in one turn ----------------------------
+
+NAMES = 'Gloss names as PN. Use NFC. Mark.'
+
+
+def test_two_passages_of_one_guideline_are_both_changed(ws):
+    ws.project.guidelines = [g('Style', body=NAMES, gid='gl9')]
+    t_revise_guideline(ws, 'Style', find='as PN', replace='as NAME')
+    said = t_revise_guideline(ws, 'Style', find='Use NFC.', replace='Use NFD.')
+    [op] = ws.ops
+    assert op['body'] == 'Gloss names as NAME. Use NFD. Mark.'
+    assert op['kind'] == 'revise_guideline' and op['updated_at'] == READ_AT
+    assert 'as NAME' in op['label'] and 'Use NFD.' in op['label'], 'the card names both'
+    assert 'superseded' not in said
+
+
+def test_a_passage_changed_after_a_rewrite_is_changed_in_the_rewrite(ws):
+    ws.project.guidelines = [g('Style', body=NAMES, gid='gl9')]
+    t_rewrite_guideline(ws, 'Style', body='Names are PN. Always NFC.')
+    t_revise_guideline(ws, 'Style', find='Always NFC', replace='Always NFD')
+    [op] = ws.ops
+    assert (op['kind'], op['body']) == ('rewrite_guideline', 'Names are PN. Always NFD.')
+    # The passage is looked for in the text as planned.
+    with pytest.raises(ToolError):
+        t_revise_guideline(ws, 'Style', find='Mark.', replace='')
+
+
+def test_a_guideline_put_back_as_it_is_stored_leaves_the_plan(ws):
+    ws.project.guidelines = [g('Style', body=NAMES, gid='gl9')]
+    t_revise_guideline(ws, 'Style', find='as PN', replace='as NAME')
+    assert 'taken out of the plan' in t_revise_guideline(ws, 'Style', find='as NAME', replace='as PN')
+    assert not ws.ops
+
+
+def test_a_long_guideline_a_person_wrote_is_corrected_and_cut_but_not_grown(ws):
+    body = 'Teh rule. ' + 'x' * 4100
+    ws.project.guidelines = [g('Long', body=body, gid='gl9')]
+    t_revise_guideline(ws, 'Long', find='Teh', replace='The')
+    assert ws.ops[-1]['body'].startswith('The rule')
+    ws.ops.clear()
+    t_rewrite_guideline(ws, 'Long', body=body[:4050])
+    assert len(ws.ops) == 1
+    ws.ops.clear()
+    with pytest.raises(ToolError):
+        t_revise_guideline(ws, 'Long', find='rule', replace='longer rule')
+
+
+def test_a_guideline_longer_than_one_answer_is_read_whole_in_parts(ws):
+    from plaid_agent.core.guidelines import t_guidelines
+    from plaid_agent.core.limits import MAX_RESULT_CHARS
+    body = '\n'.join(f'Rule {i}: {"y" * 60}' for i in range(280)) + '\nThe last rule.'
+    ws.project.guidelines = [g('Long', body=body)]
+    first = t_guidelines(ws, 'read', 'Long')
+    assert 'Part 1 of 2.' in first and first.endswith('The text goes on: read part 2.')
+    second = t_guidelines(ws, 'read', 'Long', part=2)
+    assert 'The last rule.' in second and 'goes on' not in second
+    assert max(len(first), len(second)) <= MAX_RESULT_CHARS
+    for i in range(280):
+        assert sum(f'Rule {i}: ' in p for p in (first, second)) == 1
+    for bad in (0, 3):
+        with pytest.raises(ToolError, match='parts 1 to 2'):
+            t_guidelines(ws, 'read', 'Long', part=bad)
+    # Two of one title, together over one answer, are both read to their ends.
+    ws.project.guidelines = [g('Long', body=body, gid='a'), g('Long', body='Short one.', gid='b')]
+    assert 'Short one.' in t_guidelines(ws, 'read', 'Long', part=2)

@@ -10,7 +10,8 @@
 //   the analysis seen most often over identical whole-word analyses in the
 //   project wins when no other analysis was seen as often (a plurality: 3
 //   against 2 and 2 wins, a tie suggests nothing); exact form first,
-//   lowercased form only when the exact form has no entry at all;
+//   its spellings in other letter case, counted together, only when the exact
+//   form has no entry at all;
 //   only truly UNANALYZED words get one (single bare default morpheme, no
 //   links, no values), so existing work is never touched;
 //   pure-machine sources do not count (an unverified copy must not bootstrap
@@ -28,7 +29,7 @@ import { equalsRecords, EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY } from './mutations/e
 import { entryMorphTypesOf, itemsById } from './vocabLookup.js';
 import { morphemeMorphType } from '@ui/domain/morphemes.js';
 import { liftShownLink } from './wordLink.js';
-import { lowerForm } from './lowerForm.js';
+import { caseSpellings, lowerForm } from './lowerForm.js';
 
 const recordsOf = (metadata) => {
   const r = equalsRecords(metadata);
@@ -78,17 +79,28 @@ export function isUnanalyzedWord(token, ignoredCfg = null) {
   return true;
 }
 
-// Whether an unanalyzed word can take `analysis`. A word whose morpheme stores
-// a form of its own (typed by a person, or brought by an import that split the
-// word) was left whole on purpose, so it takes only an analysis that is one
-// morpheme of that very form.
-export function takesAnalysis(token, analysis, ignoredCfg = null) {
-  if (!isUnanalyzedWord(token, ignoredCfg)) return false;
-  const own = token.morphemes[0].metadata?.form;
+// The form a person gave a morpheme, or null: one it stores whose provenance
+// is no unverified machine's (Luke's ruling, 2026-12-23). No suggestion splits
+// or respells it. An untouched word's morpheme stores none.
+export const personsForm = (metadata) =>
+  metadata?.form && provState(metadata) !== PROV_STATES.MACHINE ? metadata.form : null;
+
+// `analysis` as an unanalyzed word can take it, or null. A word whose whole
+// form a person typed takes only an analysis in one piece spelled the same,
+// letter case aside, and its form stays as typed.
+export function analysisFor(token, analysis, ignoredCfg = null) {
+  if (!isUnanalyzedWord(token, ignoredCfg)) return null;
+  const own = personsForm(token.morphemes[0].metadata);
   const slots = analysis?.morphemes || [];
-  if (!own || !slots.length) return true;
-  return slots.length === 1 && (slots[0].form == null || slots[0].form === own);
+  if (!own || !slots.length) return analysis;
+  if (slots.length > 1) return null;
+  if (slots[0].form == null || slots[0].form === own) return analysis;
+  if (lowerForm(slots[0].form) !== lowerForm(own)) return null;
+  return { ...analysis, morphemes: [{ ...slots[0], form: own }] };
 }
+
+export const takesAnalysis = (token, analysis, ignoredCfg = null) =>
+  analysisFor(token, analysis, ignoredCfg) != null;
 
 // Extract a copyable analysis from a derived word token, or null when the
 // word has nothing to copy or only pure-machine-unverified content.
@@ -229,10 +241,35 @@ export function mergeTallies(...tallies) {
 // form -> { analysis, sig, contested }. The signature seen most often wins
 // when no other was seen as often (pickMajority with no tie break, a
 // plurality): a tie marks the form contested, which suggests nothing. `sig`
-// tells whether a form's winner changed between two tables.
+// tells whether a form's winner changed between two tables. The spellings that
+// differ in letter case alone are also counted together, under `anyCase(form)`.
+export const anyCase = (form) => `\u0000${lowerForm(form)}`;
+
+const lowerPieces = (analysis) => ({
+  ...analysis,
+  morphemes: analysis.morphemes.map((m) => ({ ...m, form: lowerForm(m.form) })),
+});
+
+function foldTally(tally) {
+  const out = new Map();
+  for (const [form, bySig] of tally) {
+    const key = anyCase(form);
+    let target = out.get(key);
+    if (!target) out.set(key, (target = new Map()));
+    for (const { count, analysis } of bySig.values()) {
+      const lowered = lowerPieces(analysis);
+      const sig = analysisSignature(lowered);
+      const entry = target.get(sig);
+      if (entry) entry.count += count;
+      else target.set(sig, { count, analysis: lowered });
+    }
+  }
+  return out;
+}
+
 export function buildAnalysisTable(tally) {
   const table = new Map();
-  for (const [form, bySig] of tally) {
+  for (const [form, bySig] of [...tally, ...foldTally(tally)]) {
     const counts = new Map();
     for (const [sig, entry] of bySig) counts.set(sig, entry.count);
     const sig = pickMajority(counts);
@@ -246,14 +283,20 @@ export function buildAnalysisTable(tally) {
   return table;
 }
 
-// Exact form first, casefolded fallback. A contested entry at the consulted
-// tier SKIPS rather than falling through (same shape as autoLink.resolveForm).
+// Exact form first, then its spellings in any letter case. A contested entry at
+// the consulted tier SKIPS rather than falling through (same shape as
+// autoLink.resolveForm). An analysis found in another case has its pieces in
+// small letters, and one in a single piece keeps the word's own spelling.
 export function resolveAnalysisForForm(form, table) {
   const exact = table.get(form);
   if (exact) return exact.contested ? null : exact.analysis;
-  const folded = table.get(lowerForm(form));
-  if (folded) return folded.contested ? null : folded.analysis;
-  return null;
+  const folded = table.get(anyCase(form));
+  if (!folded || folded.contested) return null;
+  const { analysis } = folded;
+  const [only, ...rest] = analysis.morphemes;
+  return only && !rest.length && only.form === lowerForm(form)
+    ? { ...analysis, morphemes: [{ ...only, form }] }
+    : analysis;
 }
 
 // An analysis as an editor that hides morphemes shows it (morphemesEnabled):
@@ -289,9 +332,9 @@ export function computeAnalysisCopyProposals({
 // The analysis suggested for one derived word, or null.
 export function suggestedAnalysis(token, table, { ignoredCfg = null, morphemes = true } = {}) {
   if (!table || !isUnanalyzedWord(token, ignoredCfg)) return null;
-  const analysis = resolveAnalysisForForm(token.content ?? '', table);
-  if (!analysis || !takesAnalysis(token, analysis, ignoredCfg)) return null;
-  return filterAnalysis(analysis, { morphemes });
+  const found = resolveAnalysisForForm(token.content ?? '', table);
+  const analysis = found && analysisFor(token, found, ignoredCfg);
+  return analysis ? filterAnalysis(analysis, { morphemes }) : null;
 }
 
 // ---- the project's other documents ------------------------------------------
@@ -302,15 +345,9 @@ export function suggestedAnalysis(token, table, { ignoredCfg = null, morphemes =
 // project as it reads a document.
 
 // The spellings a source word must have to give a suggestion: each target
-// form and its lowercase. resolveAnalysisForForm looks a word up by its exact
-// form, then by its lowercase, so no other source spelling can give one.
+// form in each letter case (caseSpellings).
 export function matchSpellings(targetForms) {
-  const out = new Set();
-  for (const f of targetForms) {
-    out.add(f);
-    out.add(lowerForm(f));
-  }
-  return [...out];
+  return [...new Set([...targetForms].flatMap((f) => [f, ...caseSpellings(f)]))];
 }
 
 // What the rule reads of a token's, a span's and a link's metadata:

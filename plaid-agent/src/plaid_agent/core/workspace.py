@@ -207,6 +207,7 @@ class BaseWorkspace:
         # so the doomed-target guard is not a scan of the whole plan per op.
         self._gone: set = set()
         self._gone_at = 0
+        self._view = None  # the project and its digest, for the document cache
         self._corpus = None  # the query helper, made on the first corpus-wide read
         #: document id -> the ids of the sentences a read printed to the
         #: model whole (:meth:`note_shown`): what a job's selection counts as
@@ -354,7 +355,9 @@ class BaseWorkspace:
             if listed is None or listed.get('version') != version:
                 return None
             modified = listed.get('time_modified')
-        return docload.Stamp(getattr(self.client, 'base_url', None), version, modified)
+        if self._view is None or self._view[0] is not self.project:
+            self._view = (self.project, docload.view_of(self.project))
+        return docload.Stamp(getattr(self.client, 'base_url', None), version, modified, self._view[1])
 
     def read_ahead(self, wanted, *, once: bool = False) -> None:
         """Start reading documents in the background, a bounded few at a time.

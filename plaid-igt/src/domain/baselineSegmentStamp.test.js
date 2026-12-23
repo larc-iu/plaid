@@ -89,3 +89,63 @@ describe('a Baseline save over a segment', () => {
     expect(segMeta(server.stored, 'a-2')).toEqual(page);
   });
 });
+
+// core-text-tokens-r4#1: the segments were compared with their texts from
+// before someone else's change, so a save elsewhere stamped the segment that
+// person had retyped, and it lost its mark.
+describe('a Baseline save moved onto a text someone else changed meanwhile', () => {
+  const contributed = { prov: 'contributed', provSource: 'user:ben@x.com' };
+  const benRetypes = (server) => {
+    server.otherRetypes('a-3', '\u{1d465}e\u0301', 'ben@x.com');
+    Object.assign(segMeta(server.stored, 'a-3'), contributed);
+    delete segMeta(server.stored, 'a-3').provProb;
+  };
+  const typeInOne = (doc) =>
+    doc.editBaselineText({
+      base: doc.body,
+      digest: doc.layerInfo.primaryTextLayer.text.digest,
+      gaps: [{ start: 1, end: 1, value: '\u{1d465}' }],
+    });
+  const stored = (server) => {
+    const cps = [...server.body];
+    return Object.fromEntries(
+      server.segments().map((s) => [s.id, cps.slice(s.begin, s.end).join('')]),
+    );
+  };
+
+  it("leaves the other person's segment with its mark, and stamps the one it retyped", async () => {
+    const { server, doc } = setUp(VERA);
+    benRetypes(server);
+    expect(await typeInOne(doc)).toBe(true);
+    expect(server.body).toBe('o\u{1d465}ne two \u{1d465}e\u0301');
+    expect(stored(server)).toEqual({
+      'a-1': 'o\u{1d465}ne',
+      'a-2': 'two',
+      'a-3': '\u{1d465}e\u0301',
+    });
+    expect(segMeta(server.stored, 'a-3')).toEqual({ timeBegin: 2, timeEnd: 3, ...contributed });
+    expect(segMeta(server.stored, 'a-1')).toEqual({ timeBegin: 0, timeEnd: 1 });
+    expect(segMeta(server.stored, 'a-2')).toMatchObject(MACHINE);
+    // The page shows what is stored.
+    const page = doc.layerInfo.alignmentTokenLayer.tokens.find((t) => t.id === 'a-3').metadata;
+    expect(page).toEqual(segMeta(server.stored, 'a-3'));
+  });
+
+  it('still stamps its own segment when its answer was lost and it is sent again', async () => {
+    const { server, doc } = setUp(VERA);
+    benRetypes(server);
+    // The first send is refused as changed, the second stored with its
+    // answer lost, and the third answered from it.
+    const edit = server.client.texts.edit;
+    let sends = 0;
+    server.client.texts.edit = async (...a) => {
+      sends += 1;
+      if (sends === 2) server.loseNext();
+      return edit(...a);
+    };
+    expect(await typeInOne(doc)).toBe(true);
+    expect(sends).toBe(3);
+    expect(segMeta(server.stored, 'a-1')).toEqual({ timeBegin: 0, timeEnd: 1 });
+    expect(segMeta(server.stored, 'a-3')).toEqual({ timeBegin: 2, timeEnd: 3, ...contributed });
+  });
+});

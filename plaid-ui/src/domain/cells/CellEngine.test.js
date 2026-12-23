@@ -303,7 +303,7 @@ describe('a refused edit', () => {
     const { engine, heard } = setup({ stored: { k: 'a' }, views });
     const t = engine.sending('k', { saved: 'a', typed: 'b', field: 'Gloss' });
     expect(engine.settle(t, refused(409)).kind).toBe('takenUp');
-    expect(views.k.taken).toEqual({ typed: 'b', saved: 'a' });
+    expect(views.k.taken).toEqual({ typed: 'b', saved: 'a', pick: null });
     expect(engine.putBackOf('k')).toBe('b');
     expect(engine.unsentOf('k')).toBe(null);
     expect(heard).toEqual([{ kind: 'keptInCell', key: 'k', field: 'Gloss' }]);
@@ -332,6 +332,78 @@ describe('a refused edit', () => {
   });
 });
 
+describe('what the cell engine is told while an edit is out', () => {
+  it('moves newer typing over what is stored after the refusal', () => {
+    const view = cellView({ focused: true, typed: 'AB' });
+    view.rebase = (value) => (view.base = value);
+    const { engine } = setup({ stored: { k: '' }, views: { k: view } });
+    const t = engine.sending('k', { saved: '', typed: 'A' });
+    expect(engine.settle(t, refused(500)).kind).toBe('typedSince');
+    expect(view.base).toBe('');
+  });
+
+  it('holds nothing once the document has closed', () => {
+    const { engine } = setup({ stored: { k: '' } });
+    const t = engine.sending('k', { saved: '', typed: 'A' });
+    engine.clear();
+    expect(engine.settle(t, refused(500)).kind).toBe('released');
+    expect(engine.size).toBe(0);
+    expect(hasUnsavedDraft()).toBeNull();
+  });
+
+  it('still says an edit refused after the document has closed, and holds nothing', () => {
+    const after = (stored, outcome) => {
+      const { engine, heard, stored: now } = setup({ stored: { k: 'old' } });
+      const t = engine.sending('k', { saved: 'old', typed: 'mine', entityIds: ['s1'] });
+      engine.clear();
+      now.k = stored;
+      expect(engine.settle(t, outcome).kind).toBe('released');
+      expect(engine.size).toBe(0);
+      return heard;
+    };
+    expect(after('theirs', refused(409))).toEqual([
+      expect.objectContaining({
+        kind: 'conflict',
+        typed: 'mine',
+        stored: 'theirs',
+        entityIds: ['s1'],
+      }),
+    ]);
+    // Another change came first elsewhere, and there is no cell to keep it in.
+    expect(after('old', refused(409)).map((e) => e.kind)).toEqual(['lost']);
+    expect(after(undefined, refused(409)).map((e) => e.kind)).toEqual(['lost']);
+    expect(after('mine', refused(409))).toEqual([]);
+    expect(after('old', refused(500))).toEqual([]);
+  });
+
+  it('hands back where the value was taken from with the value', () => {
+    const { engine } = setup({ stored: { k: '' } });
+    const pick = { value: 'A', source: 'lexicon' };
+    const t = engine.sending('k', { saved: '', typed: 'A', pick });
+    engine.settle(t, refused(500));
+    expect(engine.focus('k')).toEqual({ typed: 'A', saved: '', pick });
+  });
+});
+
+describe('leaving a cell under which another value was read in', () => {
+  it('is a conflict, and says so', () => {
+    const { engine, heard } = setup({ stored: { k: 'theirs' } });
+    expect(engine.lostOnLeave('k', 'mine', '')).toBe(true);
+    expect(engine.conflictOf('k')).toMatchObject({ typed: 'mine', stored: 'theirs' });
+    expect(heard).toMatchObject([{ kind: 'conflict', typed: 'mine', stored: 'theirs' }]);
+  });
+
+  it("is not one while the cell's own edit is out, or when nothing moved", () => {
+    const { engine, stored } = setup({ stored: { k: 'theirs' } });
+    expect(engine.lostOnLeave('k', 'mine', 'theirs')).toBe(false);
+    expect(engine.lostOnLeave('k', 'theirs', '')).toBe(false);
+    engine.sending('k', { saved: '', typed: 'theirs' });
+    expect(engine.lostOnLeave('k', 'mine', '')).toBe(false);
+    delete stored.gone;
+    expect(engine.lostOnLeave('gone', 'mine', '')).toBe(false);
+  });
+});
+
 describe('a value waiting unsent', () => {
   const waiting = (opts = {}) => {
     const s = setup({ stored: { k: 'a' }, shapes: { k: 'w' }, ...opts });
@@ -341,7 +413,7 @@ describe('a value waiting unsent', () => {
 
   it('is taken up by focus, which answers it, and stops asking', () => {
     const { engine } = waiting();
-    expect(engine.focus('k')).toEqual({ typed: 'b', saved: 'a' });
+    expect(engine.focus('k')).toEqual({ typed: 'b', saved: 'a', pick: null });
     expect(engine.unsentOf('k')).toBe(null);
     expect(hasUnsavedDraft()).toBe(null);
     expect(engine.focus('k')).toBe(null);

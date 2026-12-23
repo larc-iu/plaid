@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { renderComponent, all } from '@ui/test/renderComponent.jsx';
+import { entryRestoreMessage } from '@/domain/vocabRestore.js';
 
 // The Entries tab at a past state (audit-vocab-history, ruled b): the entries
 // as they were, nothing editable, and for a maintainer one entry at a time put
@@ -216,7 +217,7 @@ describe('the Entries tab at a past state', () => {
     await settle(view);
     const [, id, asOf, dry, message] = client.calls.find((c) => c[0] === 'restoreItem' && !c[3]);
     expect([id, asOf, dry]).toEqual(['a', THEN, false]);
-    expect(message).toBe(`Restore entry “kai” to ${new Date(THEN).toLocaleString()}`);
+    expect(message).toBe(entryRestoreMessage('kai', THEN));
     expect(onRestored).toHaveBeenCalled();
     await view.unmount();
   });

@@ -603,3 +603,12 @@ def test_a_stop_the_client_sees_while_sending_the_text_closes_the_stream(monkeyp
         run_turn(ModelConfig(model='fake/m'), _kit(lambda ws, n, a: 'ok'), Ws(), 'system',
                  [{'role': 'user', 'content': 'hi'}], on_text=on_text)
     assert Stream.closed
+
+
+def test_the_output_cap_is_at_most_half_of_the_window_the_operator_stated(monkeypatch):
+    """A server that counts what is sent and what may be written together
+    refuses every message where the cap alone fills the window."""
+    monkeypatch.setattr(agent.litellm, 'get_model_info', lambda m: {})
+    assert agent.output_cap('x', None, 65536) == 32768
+    assert agent.output_cap('x', None, 131072) == agent.DEFAULT_MAX_OUTPUT_TOKENS
+    assert agent.output_cap('x', 60000, 65536) == 60000, 'the operator\'s own figure stands'

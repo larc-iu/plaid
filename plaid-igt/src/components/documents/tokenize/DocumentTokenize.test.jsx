@@ -78,6 +78,49 @@ describe('a word on the Tokenize tab', () => {
   });
 });
 
+// igt-baseline-text-r1#4: macOS sends Ctrl+click as a context menu event with
+// no click, so a word was deleted where the legend says its sentence splits.
+describe('a right-click on a word', () => {
+  const first = { id: 'w0', begin: 0, end: 2, content: 'ab', isToken: true };
+  const space = { begin: 2, end: 3, content: ' ', isToken: false };
+  const second = { ...piece, begin: 3, end: 6 };
+  const press = async (init, props) => {
+    const ops = { splitSentence: vi.fn(), deleteToken: vi.fn() };
+    const view = await mount(
+      {},
+      {
+        ops,
+        piece: second,
+        pieceIndex: 2,
+        sentence: { id: 's1', begin: 0, end: 6, pieces: [first, space, second] },
+        ...props,
+      },
+    );
+    await view.step(() =>
+      view.container
+        .querySelector('.token')
+        .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, ...init })),
+    );
+    await view.unmount();
+    return ops;
+  };
+
+  it('splits the sentence with Ctrl held, and deletes nothing', async () => {
+    const ops = await press({ ctrlKey: true });
+    expect(ops.splitSentence).toHaveBeenCalledWith(3);
+    expect(ops.deleteToken).not.toHaveBeenCalled();
+  });
+
+  it('deletes the word without it, and does nothing read-only', async () => {
+    const ops = await press({});
+    expect(ops.deleteToken).toHaveBeenCalledWith('w1');
+    expect(ops.splitSentence).not.toHaveBeenCalled();
+    const inert = await press({ ctrlKey: true }, { readOnly: true });
+    expect(inert.splitSentence).not.toHaveBeenCalled();
+    expect(inert.deleteToken).not.toHaveBeenCalled();
+  });
+});
+
 // The splitter lays a word's letters out as boxes in a flex row, which takes
 // its order from the row's direction. In an Arabic document a Latin word or a
 // number would then read backwards ("Plaid" as "dialP"), so the box takes the

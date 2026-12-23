@@ -6,6 +6,7 @@ import {
   countSplitWordLoss,
   countSubWordAnnotationLoss,
 } from './annotationLoss.js';
+import { buildRawDoc, makeIgtDoc } from './test-helpers.js';
 
 // A shared IGT+UD-shaped layerInfo: the word carries an IGT gloss, its IGT
 // morpheme a gloss, and UD's syntactic-word layer (nested under words too)
@@ -354,5 +355,65 @@ describe('countSubWordAnnotationLoss, orthography values', () => {
     expect(count(words)).toBe(2);
     expect(count([...words].reverse())).toBe(2);
     expect(count([words[0]])).toBe(0);
+  });
+});
+
+// igt-baseline-text-r1#1: the merged word keeps one vocabulary link, and the
+// others went with no question.
+describe('countSubWordAnnotationLoss, vocabulary links on the words', () => {
+  const words = [
+    { id: 'a', begin: 0, end: 3 },
+    { id: 'b', begin: 4, end: 7 },
+    { id: 'c', begin: 8, end: 9 },
+  ];
+  const count = (...links) =>
+    countSubWordAnnotationLoss(
+      make().layerInfo,
+      Object.fromEntries(
+        links.map((tokens, i) => [`v${i}`, { vocabLinks: [{ id: `l${i}`, tokens }] }]),
+      ),
+      words.slice(0, 2),
+    ).links;
+
+  it('counts every link on the merged words alone but the one kept', () => {
+    expect(count(['a'])).toBe(0);
+    expect(count(['a'], ['b'])).toBe(1);
+    // A multi-word link over exactly the two is on the one word after.
+    expect(count(['a', 'b'])).toBe(0);
+    expect(count(['a'], ['a', 'b'], ['b'])).toBe(2);
+    // One that reaches another word keeps it, and one elsewhere is not touched.
+    expect(count(['a'], ['b', 'c'], ['c'])).toBe(0);
+  });
+
+  it('is what the merge drops', async () => {
+    const link = (id, tokens) => ({ id, tokens, vocabItem: { id: `i-${id}`, form: id } });
+    for (const links of [
+      [link('l1', ['w-1']), link('l2', ['w-2'])],
+      [link('l1', ['w-2']), link('l2', ['w-1', 'w-2'])],
+      [link('l1', ['w-2'])],
+      [link('l1', ['w-1']), link('l2', ['w-2', 'w-3'])],
+    ]) {
+      const doc = makeIgtDoc({
+        raw: buildRawDoc({
+          body: '\u{1d465}y a\u0301 \u0642\u0644',
+          words: [
+            { id: 'w-1', begin: 0, end: 2 },
+            { id: 'w-2', begin: 3, end: 5 },
+            { id: 'w-3', begin: 6, end: 8 },
+          ],
+          morphemes: [],
+          wordVocabs: [{ id: 'v1', name: 'Lexicon', vocabLinks: links }],
+        }),
+        project: { id: 'proj-1', vocabs: [{ id: 'v1' }], config: { plaid: {} } },
+        vocabularies: { v1: { id: 'v1', name: 'Lexicon', items: [], vocabLinks: [] } },
+      });
+      const held = () => doc.vocabularies.v1.vocabLinks.length;
+      const before = held();
+      expect(before).toBe(links.length);
+      const merged = doc.layerInfo.primaryTokenLayer.tokens.slice(0, 2);
+      const loss = countSubWordAnnotationLoss(doc.layerInfo, doc.vocabularies, merged);
+      await doc.mergeTokens(['w-1', 'w-2']);
+      expect(before - held(), JSON.stringify(links)).toBe(loss.links);
+    }
   });
 });

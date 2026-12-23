@@ -183,6 +183,38 @@ export const documentMutations = {
     });
   },
 
+  // One sentence per line over a text that has none (another app saved it, or
+  // cleared its sentences): what a Baseline save with nothing typed writes,
+  // as the Tokenize tab says to do. Shown before it is sent.
+  async makeSentences() {
+    const { sentenceTokenLayer, primaryTextLayer } = this.layerInfo;
+    const textId = primaryTextLayer?.text?.id;
+    if (!sentenceTokenLayer?.id || !textId) {
+      this.refuse(notSetUp('No sentence layer found'));
+      return false;
+    }
+    if (!this.body || sentenceTokenLayer.tokens?.length) return true;
+    const label = msg('Failed to save baseline text');
+    if (!this._canWrite(label)) return false;
+    const sentences = sentenceSeed(sentenceTokenLayer.id, textId, this.body).map((s) => ({
+      id: pendingId(),
+      ...s,
+    }));
+    this._applyRawPatch((next, infoNext) => {
+      if (infoNext.sentenceTokenLayer.tokens?.length) return;
+      infoNext.sentenceTokenLayer.tokens = sentences.map(({ id, text, begin, end }) => ({
+        id,
+        text,
+        begin,
+        end,
+      }));
+    });
+    return this._queueWrite(label, async () => {
+      await this._client.tokens.bulkCreate(sentences);
+      this._settle(new Map(sentences.map((s) => [s.id, s.id])));
+    });
+  },
+
   // The Baseline tab's save: the edits typed in the box, as gaps of `base`
   // (`{ start, end, value }` in code points, see plaid-ui's editLog.js), and
   // `digest`, the digest of `base` the server issued, or null when it was not
@@ -229,9 +261,9 @@ export const documentMutations = {
       ...makeTextPlan({ base, digest, gaps }),
       seed: false,
       landed: false,
-      // The sole morphemes spelled as their word before the edit
-      // (`_followSoleForms`), read at the first send.
-      forms: null,
+      // The document before the edit, for the steps after it
+      // (`_planBaselineEdit`).
+      before: null,
     };
     Object.assign(outcome, { landed: false, conflict: false });
     this._baselineSaves = (this._baselineSaves || 0) + 1;
@@ -250,22 +282,19 @@ export const documentMutations = {
       return await saving;
     } finally {
       this._baselineSaves -= 1;
+      // Told once it is over: Analyze waits for it (`savingBaseline`).
+      this._emit();
     }
   },
 
   // The send of `editBaselineText`.
   async _saveBaselineEdit(textId, plan) {
-    plan.forms ??= soleForms(this.layerInfo, this.body);
-    plan.segments ??= segmentTexts(this.layerInfo, this.body);
-    plan.sentences ??= new Set((this.layerInfo.sentenceTokenLayer?.tokens || []).map((s) => s.id));
-    // A text of whitespace only, before the edit (H1-3): its one sentence is
-    // cut per line as a new text's is, as the Baseline tab's hint says.
-    plan.blank ??= !/[^\s\u0085]/u.test(this.body);
     // The steps after the edit go by the document as stored. The edit is stored
     // whether or not it can be read, so without it they are left out.
     if ((await this._sendBaselineEdit(textId, plan)) && !(await this._reloadLanded())) return;
-    await this._followSoleForms(plan.forms);
-    await this._stampRetypedSegments(plan.segments);
+    const { before } = plan;
+    await this._followSoleForms(before.forms);
+    await this._stampRetypedSegments(before.segments);
     const body = this.body;
     const sentenceLayer = this.layerInfo.sentenceTokenLayer;
     const sentencesAfter = sentenceLayer?.tokens || [];
@@ -276,7 +305,7 @@ export const documentMutations = {
       );
     } else if (
       sentencesAfter.length === 1 &&
-      (plan.blank || !plan.sentences.has(sentencesAfter[0].id))
+      (before.blank || !before.sentences.has(sentencesAfter[0].id))
     ) {
       // An edit that left the text none of its sentences (it took them all,
       // or they were never made and the edit made words) leaves the one the
@@ -489,6 +518,12 @@ export const documentMutations = {
   // characters the server composes, so the body it stores is known only from
   // its answer, and the sentences are seeded after it (`_saveBaselineEdit`).
   // False when the gaps change nothing.
+  //
+  // What the steps after the edit compare with (`plan.before`) is read here,
+  // from the document the plan is made on, and again whenever it is made
+  // again: what someone else changed before that is not this save's edit. A
+  // send run again under the same keys keeps it, since the document read by
+  // then may hold the edit.
   async _planBaselineEdit(plan, stored) {
     const ready = await planOn(plan, stored, {
       read: () => this._readStoredText(),
@@ -496,6 +531,15 @@ export const documentMutations = {
       conflict: t(BASELINE_CONFLICT),
       unread: t(NO_DIGEST),
     });
+    plan.before = {
+      // The sole morphemes spelled as their word (`_followSoleForms`).
+      forms: soleForms(this.layerInfo, this.body),
+      segments: segmentTexts(this.layerInfo, this.body),
+      sentences: new Set((this.layerInfo.sentenceTokenLayer?.tokens || []).map((s) => s.id)),
+      // A text of whitespace only (H1-3): its one sentence is cut per line as
+      // a new text's is, as the Baseline tab's hint says.
+      blank: !/[^\s\u0085]/u.test(this.body),
+    };
     const after = applyTextOps(plan.base, gapsToOps(plan.gaps));
     plan.seed =
       cpLength(after) > 0 &&

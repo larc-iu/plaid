@@ -7,6 +7,7 @@ import {
   changedAnalysisForms,
 } from './analysisSuggest.js';
 import {
+  anyCase,
   resolveAnalysisForForm,
   tallyAnalyses,
   tallyProfiles,
@@ -355,7 +356,7 @@ const respell = (doc, body) =>
   });
 
 describe('the analysis suggestion sources', () => {
-  it('asks once, about the open document’s unanalyzed forms and their lowercase', async () => {
+  it('asks once, about the open document’s unanalyzed forms in each letter case', async () => {
     const { doc, asked } = open(answerFor([glossedKai()]));
     expect(analysisTable(doc)).toBe(null);
     const p = openAnalysisSources(doc);
@@ -366,7 +367,7 @@ describe('the analysis suggestion sources', () => {
     expect(asked).toHaveLength(1);
     const [layer, values, options] = asked[0];
     expect(layer).toBe('wordL');
-    expect(values).toEqual(['kai', 'tolu']);
+    expect(values).toEqual(['kai', 'Kai', 'KAI', 'tolu', 'Tolu', 'TOLU']);
     expect(options).toMatchObject({
       spanLayers: ['wsl-0', 'msl-0'],
       childLayers: ['morphL'],
@@ -396,8 +397,8 @@ describe('the analysis suggestion sources', () => {
     kai.profiles = [];
     await p;
     expect(asked.map((a) => a[1])).toEqual([
-      ['kai', 'tolu'],
-      ['Maka', 'maka'],
+      ['kai', 'Kai', 'KAI', 'tolu', 'Tolu', 'TOLU'],
+      ['Maka', 'maka', 'MAKA'],
     ]);
     await openAnalysisSources(doc);
     expect(asked).toHaveLength(2);
@@ -439,8 +440,8 @@ describe('the analysis suggestion sources', () => {
     respell(doc, 'kai kai Maka');
     await openAnalysisSources(doc);
     expect(asked.map((a) => a[1]).slice(1)).toEqual([
-      ['Maka', 'maka'],
-      ['Maka', 'maka'],
+      ['Maka', 'maka', 'MAKA'],
+      ['Maka', 'maka', 'MAKA'],
     ]);
     expect(resolveAnalysisForForm('Maka', analysisTable(doc)).morphemes[0].fields.Gloss).toBe('go');
   });
@@ -454,11 +455,11 @@ describe('the analysis suggestion sources', () => {
       await doc.updateMorphemeSpan('virtual:w-2', 'Gloss', 'one');
       await doc.updateMorphemeSpan('virtual:w-3', 'Gloss', 'one');
       await openAnalysisSources(doc);
-      expect(asked[0][1]).toEqual(['kai']);
+      expect(asked[0][1]).toEqual(['kai', 'Kai', 'KAI']);
       const span = doc.sentences[0].tokens[2].morphemes[0];
       await doc.updateMorphemeSpan(span.id, 'Gloss', '');
       await openAnalysisSources(doc);
-      expect(asked[1][1]).toEqual(['tolu']);
+      expect(asked[1][1]).toEqual(['tolu', 'Tolu', 'TOLU']);
       expect(resolveAnalysisForForm('tolu', analysisTable(doc))).toBe(null);
       expect(resolveAnalysisForForm('kai', analysisTable(doc))).not.toBe(null);
       // A cut answer would be cut again: it is not asked for twice.
@@ -477,7 +478,7 @@ describe('the analysis suggestion sources', () => {
     const after = analysisTable(doc);
     expect(after).not.toBe(before);
     expect(resolveAnalysisForForm('kai', after).morphemes[0].fields.Gloss).toBe('walk');
-    expect([...changedAnalysisForms(before, after)]).toEqual(['kai']);
+    expect([...changedAnalysisForms(before, after)]).toEqual(['kai', anyCase('kai')]);
     expect(analysisTable(doc)).toBe(after);
   });
 

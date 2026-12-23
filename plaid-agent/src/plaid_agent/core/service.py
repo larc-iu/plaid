@@ -381,18 +381,26 @@ class BaseAssistantService(ServiceCli, RecordOps, Approving, PageWrites, Turn, B
     # --- writing the record ---------------------------------------------------------
 
     def _write(self, store: ConversationStore, conv_id: str, change, request_id, model: Optional[str] = None,
-               pending: Optional[dict] = None) -> bool:
+               pending: Optional[dict] = None, answered: bool = False) -> bool:
         """Write the outcome, ``change`` made on the record as it is stored
         (`ConversationStore.write`), and the sidebar entry with ``pending``
         (none: the request is over), unless the conversation moved on
         meanwhile (its pending marker names another request, a newer question
         follows, or it was deleted): then the outcome is dropped rather than
-        written over what the user did."""
+        written over what the user did.
+
+        ``answered``: a turn's outcome, which makes the conversation this
+        assistant's. Anything else (an approval, a page's own write) leaves it
+        with the assistant it has, so one that only applied another's plan
+        does not take the conversation over."""
         model = model or self.cfg.model
 
         def meta_of(conv, prev):
-            return build_meta(prev, conv_id, conv, self.service_id, model,
-                              pending=pending_kept(prev, request_id, pending), version=self.version)
+            mine = self.service_id, model, self.version
+            if not answered and (prev or {}).get('service_id') not in (None, self.service_id):
+                mine = prev['service_id'], prev.get('model'), prev.get('version')
+            return build_meta(prev, conv_id, conv, *mine[:2], pending=pending_kept(prev, request_id, pending),
+                              version=mine[2])
         with self._conv_lock((store.user_id, store.project_id, conv_id)):
             written = store.write(conv_id, change, meta_of, request_id)
         if not written:

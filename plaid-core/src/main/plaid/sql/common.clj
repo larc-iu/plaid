@@ -13,6 +13,7 @@
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
             [taoensso.timbre :as log]
+            [plaid.algos.text.chars :as chars]
             [plaid.server.config :refer [config]]
             [plaid.util.storable-text :as storable])
   (:import (java.security SecureRandom)
@@ -337,25 +338,10 @@
 ;; Validation
 ;; ============================================================
 
-(def ^:private invisible-only
-  "A string with no visible character: only Unicode White_Space, control
-  (Cc) and format (Cf) characters, and the other Default_Ignorable_Code_Point
-  characters, which Java offers no property for and are listed from Unicode's
-  DerivedCoreProperties: the combining grapheme joiner, the Hangul fillers,
-  the Khmer inherent vowels, the Mongolian and other variation selectors, and
-  the reserved default-ignorables (U+2065, U+FFF0 to U+FFF8, U+E0000 to
-  U+E0FFF, which also holds the tag characters). Less the prepended
-  concatenation marks, which are Cf but drawn and so not default-ignorable:
-  U+0600 to U+0605, U+06DD, U+070F, U+0890, U+0891, U+08E2, U+110BD and
-  U+110CD. A name of one of those alone is visible."
-  #"[\p{IsWhite_Space}\p{Cc}\p{Cf}\x{034F}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180B}-\x{180D}\x{180F}\x{2065}\x{3164}\x{FE00}-\x{FE0F}\x{FFA0}\x{FFF0}-\x{FFF8}\x{E0000}-\x{E0FFF}&&[^\x{0600}-\x{0605}\x{06DD}\x{070F}\x{0890}\x{0891}\x{08E2}\x{110BD}\x{110CD}]]*")
-
-(defn visible?
-  "True when `s` holds at least one character that is not whitespace, a
-  control or format character or another default-ignorable code point (see
-  `invisible-only`). The one test of a name that must not be blank."
-  [^String s]
-  (not (re-matches invisible-only s)))
+(def visible?
+  "See `plaid.algos.text.chars/visible?`. The one test of a name that must not
+  be blank."
+  chars/visible?)
 
 (defn assert-valid-length!
   "Throws ex-info with :code 400 unless `s` is a string within the

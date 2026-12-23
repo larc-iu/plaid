@@ -106,7 +106,7 @@ def test_extraction_survives_a_broken_page():
 
 def test_only_urls_this_conversation_turned_up_can_be_opened():
     s = WebSession(CFG)
-    with pytest.raises(WebError, match='has not come up in this conversation'):
+    with pytest.raises(WebError, match='has not come up in this turn'):
         s.fetch('https://example.org/anything')
 
     # A link the user pasted is one they chose to share.
@@ -211,7 +211,7 @@ def test_a_page_longer_than_the_cap_says_it_was_cut(monkeypatch):
     monkeypatch.setattr(web, 'MAX_BODY_BYTES', 200)
     page = b'<html><body><p>' + b'word ' * 200 + b'</p></body></html>'
     handler = lambda r: httpx.Response(200, headers={'content-type': 'text/html'}, content=page)  # noqa: E731
-    text = fetch('https://example.org/long', CFG, client=transport(handler)).text
+    text = fetch('https://example.org/long', CFG, client=transport(handler)).note
     assert text.endswith('[This page is longer than the tool reads; only the beginning was fetched.]')
 
 
@@ -388,3 +388,61 @@ def test_a_rebound_record_is_refused_by_fetch_itself(monkeypatch):
     assert 'connected to 127.0.0.1' in str(e.value)
     assert 'inside the network' in str(e.value)
     assert not read, 'the body was read before the peer was checked'
+
+
+@pytest.mark.parametrize('said', ['https://example.com：你看过吗', 'https://example.com？', 'https://[your-server]/api'])
+def test_an_address_that_is_none_does_not_break_the_conversation(said):
+    from plaid_agent.core.web import session_for
+    s = session_for(CFG, [{'role': 'user', 'content': f'{said} and https://example.org/a'},
+                          {'role': 'user', 'content': 'next'}])
+    assert s.allowed('https://example.org/a')
+    assert s.offered == {'https://example.org/a'}
+
+
+def test_a_page_wholly_inside_a_form_is_read():
+    title, text = extract('<title>T</title><body><form id="aspnetForm" method="post"><h1>Kuki-Chin</h1>'
+                          '<select><option>All</option></select><button>Go</button>'
+                          '<p>Verb stems alternate.</p></form></body>')
+    assert title == 'T' and text.split() == ['Kuki-Chin', 'Verb', 'stems', 'alternate.']
+
+
+@pytest.mark.parametrize('head, encoding, header, words', [
+    ('<meta charset="windows-1251">', 'windows-1251', 'text/html', 'Глагол'),
+    ('<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">', 'latin-1', 'text/html', 'café mañana'),
+    # The header outranks the page, as in a browser.
+    ('<meta charset="windows-1251">', 'utf-8', 'text/html; charset=utf-8', 'Глагол'),
+    # A name Python has no text codec for, and one that cannot be true.
+    ('<meta charset="hex">', 'utf-8', 'text/html', 'Глагол'),
+    ('<meta charset="no-such-set">', 'utf-8', 'text/html', 'Глагол'),
+    ('<meta charset="utf-16">', 'utf-8', 'text/html', 'Глагол'),
+])
+def test_a_page_is_read_in_the_character_set_it_names(monkeypatch, head, encoding, header, words):
+    resolving(monkeypatch, {'example.org': '93.184.216.34'})
+    page = f'<html><head>{head}<title>{words}</title></head><body><p>{words} in Lezgi</p></body></html>'
+    got = fetch('https://example.org/p', CFG, client=transport(lambda r: httpx.Response(
+        200, headers={'content-type': header}, content=page.encode(encoding))))
+    assert (got.title, got.text) == (words, f'{words} in Lezgi')
+
+
+def test_a_long_page_still_shows_its_pdf_links_and_closes_its_fence(monkeypatch):
+    from plaid_agent.core.limits import MAX_RESULT_CHARS
+    from plaid_agent.core.webtools import FENCE_END, t_read_url
+    page = ('<title>Long</title><body><p>' + 'word ' * 4000 + '</p><a href="paper.pdf">PDF</a></body>').encode()
+    w = ws_with_web(monkeypatch, lambda r: httpx.Response(200, headers={'content-type': 'text/html'}, content=page))
+    w.web.offer(['https://example.org/long'])
+    out = t_read_url(w, 'https://example.org/long')
+    assert len(out) <= MAX_RESULT_CHARS
+    assert "more characters of the page's text were not shown]" in out
+    assert out.endswith('PDF links on this page:\nhttps://example.org/paper.pdf\n' + FENCE_END)
+    assert w.web.allowed('https://example.org/paper.pdf')
+
+
+def test_an_address_that_is_none_is_refused_in_the_tools_own_words(monkeypatch):
+    resolving(monkeypatch, {'example.org': '93.184.216.34'})
+    s = WebSession(CFG)
+    s.offer(['https://example.org/a'])
+    with pytest.raises(WebError, match='has not come up'):
+        s.fetch('http://[::1')
+    client = transport(lambda request: httpx.Response(302, headers={'location': 'javascript:1'}))
+    with pytest.raises(WebError, match='https://example.org/a could not be read'):
+        s.fetch('https://example.org/a', client)

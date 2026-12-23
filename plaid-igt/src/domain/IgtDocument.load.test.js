@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { IgtDocument } from './IgtDocument.js';
-import { buildRawDoc } from './test-helpers.js';
+import { buildRawDoc, makeFakeClient, makeIgtDoc } from './test-helpers.js';
 
 // IgtDocument.load reads the document beside the project and the project's
 // vocabularies (DocumentModel.load and IgtDocument._loadBeside): the project
@@ -46,6 +46,52 @@ function recordingClient() {
   };
   return client;
 }
+
+// A vocabulary that cannot be read again after a refused edit keeps the entries
+// on screen, so a link removed next still leaves the morpheme its entry's type.
+describe('a refetch that cannot read a vocabulary', () => {
+  it('keeps its entries, and an unlink after it stores the entry’s type', async () => {
+    const project = { id: 'proj-1', vocabs: [{ id: 'v1' }], config: { plaid: {} } };
+    const raw = buildRawDoc({
+      morphVocabs: [
+        {
+          id: 'v1',
+          name: 'Lexicon',
+          vocabLinks: [
+            { id: 'l-1', tokens: ['m-1'], vocabItem: { id: 'i-s', form: 's' }, metadata: {} },
+          ],
+        },
+      ],
+    });
+    const client = makeFakeClient();
+    client.projects.get = async () => structuredClone(project);
+    client.vocabLayers.get = async () => {
+      throw Object.assign(new Error('unavailable'), { status: 500 });
+    };
+    const doc = makeIgtDoc({
+      raw,
+      project,
+      client,
+      vocabularies: {
+        v1: {
+          id: 'v1',
+          name: 'Lexicon',
+          items: [{ id: 'i-s', form: 's', metadata: { morphType: 'suffix' } }],
+          vocabLinks: [],
+        },
+      },
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await doc._adoptReload(structuredClone(raw));
+    warn.mockRestore();
+    expect(doc.vocabularies.v1.items.map((it) => it.id)).toEqual(['i-s']);
+    await doc.unlinkVocab('m-1');
+    expect(client.calls.find((c) => c.kind === 'tokens.patchMetadata').args).toEqual([
+      'm-1',
+      [{ op: 'set', path: ['morphType'], value: 'suffix' }],
+    ]);
+  });
+});
 
 describe('IgtDocument.load', () => {
   it('reads the project, then the document, then the vocabularies', async () => {

@@ -33,13 +33,14 @@ assistant brings back versions the cache has already seen. The server's
 address tells the first apart, and the time of the last write the second:
 a restored document written again is written at a new time.
 
-What this does NOT cover: renaming a layer, or changing its config, restates
-every document in the project, and no version moves for it. A turn rebuilds
-its project view from scratch, so it sees the new names, but a document cached
-under an older parse keeps the old ones until it ages out. Closing that needs
-a project-level version the server does not keep yet.
+Renaming a layer, or changing its config (the ignored tokens), changes how a
+document is read, and no document version moves for it. A turn loads its project
+afresh, so the stamp also holds a digest of that project as the parse saw it
+(:func:`view_of`): a document read under other settings is read again.
 """
 
+import dataclasses
+import hashlib
 import os
 import threading
 from collections import OrderedDict
@@ -70,11 +71,29 @@ _ENV_WORKERS = 'PLAID_AGENT_READ_WORKERS'
 
 class Stamp(NamedTuple):
     """Which copy of a document a cached parse is: the server it was read
-    from, its version, and when it was last written (the listing's
-    ``time_modified``)."""
+    from, its version, when it was last written (the listing's
+    ``time_modified``), and the project settings it was read under
+    (:func:`view_of`)."""
     server: Optional[str]
     version: Any
     modified: Optional[str]
+    view: str = ''
+
+
+# What a loaded project holds that no document is read by, and that changes
+# often enough to be worth leaving out.
+_NOT_READ = ('guidelines', 'roles')
+
+
+def view_of(project: Any) -> str:
+    """A digest of a loaded project's settings: its layers, their names and
+    everything the app read off their config. All of it, rather than the few a
+    parse uses, so a setting read tomorrow is covered: the cost of one too many
+    is a document read again."""
+    if not dataclasses.is_dataclass(project):
+        return ''
+    held = [(f.name, getattr(project, f.name)) for f in dataclasses.fields(project) if f.name not in _NOT_READ]
+    return hashlib.sha256(repr(held).encode('utf-8', 'surrogatepass')).hexdigest()
 
 
 def version_of(stamp: Any) -> Any:

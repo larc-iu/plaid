@@ -17,7 +17,7 @@ from plaid_client.provenance import PROVENANCE_KEYS
 
 from ..core.args import clamp_limit, read_int
 from ..core.limits import MAX_SENTENCES_PER_READ, READ_LIMITS, RENDER_BUDGET
-from ..core.tools import ToolError, document_page, documents_page, kind_of, named_sentences, truncate
+from ..core.tools import ToolError, document_page, documents_page, kind_of, named_sentences, sentences_named, truncate
 from ..core.trace import ranges
 from ..core.bidi import plain_quote
 from ..core.workspace import name_matcher
@@ -114,7 +114,8 @@ def t_read_sentences(ws: Workspace, items=None, fields=None) -> str:
             left.append(_named_left(ws, doc_id, named))
             continue
         doc = ws.doc(doc_id)
-        picked = named_sentences(ws, doc, named)[:MAX_SENTENCES_PER_READ - total]
+        every = named_sentences(ws, doc, named)
+        picked, past = every[:MAX_SENTENCES_PER_READ - total], every[MAX_SENTENCES_PER_READ - total:]
         shown: List[int] = []
         text = ws.render(doc, indexes=picked, budget=room, shown_out=shown, fields=fields or None,
                          pointer=not out)
@@ -123,6 +124,9 @@ def t_read_sentences(ws: Workspace, items=None, fields=None) -> str:
             continue
         out.append(text)
         ws.note_shown(doc, shown)
+        over = sentences_named(ws, doc, past)
+        if over:
+            left.append(f'{plain_quote(ws.corpus.ref_name(doc_id))} {over}')
         used += len(text) + 1
         total += len(shown)
         if shown:

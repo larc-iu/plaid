@@ -1065,10 +1065,11 @@ A word may show a **suggested analysis**, which reuses your own work in the mann
 It shows in faint gray in the word's own cells, and it is not in the document until you accept it.
 Only an **unanalyzed** word shows one: still a single morpheme identical to the word, with no annotation values and no lexicon link.
 A word you have segmented, glossed, or linked, even partly, shows none.
-A word whose morpheme form you typed as the whole word shows only an analysis that leaves it in one piece.
+A word whose morpheme form you typed as the whole word shows only an analysis that leaves it in one piece, and accepting it keeps the form as you typed it.
 
 Plaid IGT looks at the other occurrences of the same form, in the document and in other documents of the project.
 It suggests the analysis given most often, when no other analysis was given as often.
+When the form was never analyzed as it is spelled, capitals and small letters count as the same: `Dogs` shows what `dogs` was given.
 A tie suggests nothing.
 Only analyses a person made or confirmed count, so one machine pass never feeds the next.
 
@@ -2867,6 +2868,7 @@ It has two forms:
 
 * **Unicode punctuation** takes every punctuation mark and symbol, with a few exceptions such as ∅ and the tone letters.
 * **Explicit list** instead takes only the tokens you list, separated by commas.
+A listed punctuation mark also splits words where it stands. A listed letter is ignored only as a word of its own.
 
 Under **Unicode punctuation**, the **characters that behave as letters** are the project's own exceptions, such as the apostrophe of an orthography that writes a glottal stop with one.
 Each listed character joins the word around it instead of splitting it, and stays on the word's form in the lexicon.
@@ -3429,7 +3431,7 @@ An entry in a vocabulary linked to a UMR project also has a **UMR** band, below 
 
 === Suggested analyses
 
-When a document opens, Plaid IGT asks the server, once, how the words of every other document of the project are analyzed where they are spelled as one of its unanalyzed words or that word in lowercase.
+When a document opens, Plaid IGT asks the server, once, how the words of every other document of the project are analyzed where they are spelled as one of its unanalyzed words, or as that word in small letters, with a capital first letter, or all in capitals.
 Words added to the document or respelled later are asked about in the same way.
 Work saved in other documents after that shows the next time the document is opened, and the open document's own work counts at once.
 While the answer is read, no analysis or link is suggested.

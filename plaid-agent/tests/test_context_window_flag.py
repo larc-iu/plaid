@@ -221,3 +221,41 @@ def test_a_learned_window_is_the_one_the_reply_records(monkeypatch):
     svc.process_request(_request(client), Helper())
     conv, _meta = store.load('c1')
     assert conv['display'][-1]['usage']['window'] == 65536
+
+
+def test_a_refusal_that_counts_the_output_too_has_the_history_cut_to_what_is_left(monkeypatch):
+    """A server that holds what is sent and what may be written to one window
+    (vLLM) refuses a transcript that fits the window by itself. What is then
+    asked again leaves room for both."""
+    from plaid_agent.core.agent import token_counter
+    from plaid_agent.core.conversation import ConversationStore, build_meta, user_item
+    client = FakeClient()
+    store = ConversationStore(client, 'u@x', 'p1', 'igt')
+    messages, display = [], []
+    for i in range(8):
+        messages += [{'role': 'user', 'content': f'step {i}'},
+                     {'role': 'assistant', 'content': None,
+                      'tool_calls': [{'id': f't{i}', 'type': 'function',
+                                      'function': {'name': 'search', 'arguments': '{}'}}]},
+                     {'role': 'tool', 'tool_call_id': f't{i}', 'content': 'word ' * 7_000},
+                     {'role': 'assistant', 'content': 'Done.'}]
+        display.append(user_item(f'step {i}'))
+    messages.append({'role': 'user', 'content': 'next?'})
+    display.append(user_item('next?'))
+    conv = {'messages': messages, 'display': display}
+    store.save('c1', conv, build_meta(None, 'c1', conv, 'igt:assist:fake', 'fake/model',
+                                      pending={'kind': 'turn', 'request_id': 'r1', 'service_id': 'igt:assist:fake'}))
+    seen = {}
+
+    def fake_run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text=None):
+        seen.update(sent=transcript, shrunk=ws.shrink(transcript, []))
+        return TurnResult('ok', [{'role': 'assistant', 'content': 'ok'}], [], usage={'sent': 10, 'received': 1})
+    monkeypatch.setattr(turn_mod, 'run_turn', fake_run_turn)
+    svc = _service()
+    svc.cfg = ModelConfig(model=UNKNOWN, context_window=131_072, max_tokens=65_536)
+    svc.process_request(_request(client), Helper())
+    measure = token_counter(UNKNOWN)
+    assert seen['sent'] == messages, 'the window alone holds it, so it is sent whole first'
+    assert seen['shrunk'] is not None
+    assert sum(measure(m) for m in seen['shrunk']) < 65_536
+    assert seen['shrunk'][-1] == messages[-1]

@@ -1,7 +1,7 @@
 (ns plaid.algos.text.tokenize
   "Words for the text a save types, cut as igt's built-in tokenizer cuts
   them (see `new-words`)."
-  (:require [plaid.algos.text.chars :refer [in-ranges? punct-classes space?]]
+  (:require [plaid.algos.text.chars :refer [cps->str in-ranges? punct-classes space? visible?]]
             [plaid.util.codepoint :as cp]))
 
 ;; ---------------------------------------------------------------------------
@@ -34,7 +34,8 @@
   `partitions` layers (the sentences), is cut into words at whitespace and
   at the code points `rule`, the layer's ignored-tokens rule (see
   `ignored-rule`), breaks at. A word is made when it holds a typed code point,
-  is not one the rule ignores, and holds no letter of a script written
+  is not one the rule ignores, shows something (a direction mark alone shows
+  nothing), and holds no letter of a script written
   without spaces between words (Han, kana, Thai and the like), whose words
   are the user's to cut. Returns `[{:token/layer :token/begin :token/end}]`
   in order."
@@ -62,5 +63,6 @@
             (recur y (cond-> out
                        (and (some #(aget typed? %) (range x y))
                             (not (ignored-word? cps))
+                            (visible? (cps->str cps))
                             (not-any? #(in-ranges? (punct-classes "spaceless") %) cps))
                        (conj {:token/layer layer :token/begin x :token/end y})))))))))

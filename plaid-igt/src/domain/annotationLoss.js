@@ -108,7 +108,9 @@ export const countReTokenizeCut = (layerInfo) => {
  * countAnnotationLossForWord this counts ONLY what lies under the words, a
  * token's own content (a morpheme's form, a person's stamp) included as for
  * a word delete, and the orthography values of every word but the first, whose
- * own the merged word keeps.
+ * own the merged word keeps. The links that lie on the merged words alone all
+ * come to rest on the one word, which keeps one of them (the single-link rule,
+ * applyMergeRules), so every one past the first is counted.
  * A split takes less: countSplitWordLoss.
  *
  * @param {object} layerInfo  getIgtLayerInfo result
@@ -135,7 +137,14 @@ export const countSubWordAnnotationLoss = (layerInfo, vocabularies, words) => {
   const spellings = merged.flatMap((w) =>
     Object.entries(w.metadata || {}).filter(([key, value]) => isOrthographyKey(key) && value),
   );
-  return { ...loss, annotations: loss.annotations + spellings.length };
+  const onWords = linksOf(vocabularies).filter(
+    (l) => l.tokens?.length && l.tokens.every((id) => stay.has(id)),
+  );
+  return {
+    ...loss,
+    annotations: loss.annotations + spellings.length,
+    links: loss.links + Math.max(0, onWords.length - 1),
+  };
 };
 
 /**

@@ -15,6 +15,8 @@
 //
 // - `find(key, canonical)`: the drawn input for a cell key, or null.
 // - `putBackOf(key)`: the value a refusal last put back into the cell.
+// - `picked(el, pick)`: hands the app what came with the value put back
+//   (CellEngine `sending`).
 // - `shown(el, value)`: the app's own upkeep after its value was set by hand
 //   (classes a template would draw for that value).
 
@@ -24,7 +26,7 @@ const free = (el) => {
 };
 
 export const domCells =
-  ({ find, putBackOf = () => null, shown = () => {} }) =>
+  ({ find, putBackOf = () => null, picked = () => {}, shown = () => {} }) =>
   (key, canonical) => {
     const el = find(key, canonical);
     if (!el) return null;
@@ -35,27 +37,35 @@ export const domCells =
         el.value !== typed &&
         el.value !== (el.dataset.orig ?? '') &&
         el.value !== putBackOf(key),
-      takeUp: ({ typed, saved }) => {
+      takeUp: ({ typed, saved, pick = null }) => {
         if (!free(el)) return false;
         // Focus first: the app's focus handler sets the baseline from what
         // the cell shows, and the value typed over is the baseline here.
         el.focus();
         el.value = typed;
         el.dataset.orig = saved;
+        picked(el, pick);
         shown(el, typed);
         return true;
       },
-      showStored: (value, { conflict = false, typed = null } = {}) => {
+      rebase: (value) => {
+        el.dataset.orig = value;
+      },
+      // `left`: the cell is being left, so focus is on its way elsewhere.
+      showStored: (value, { conflict = false, typed = null, left = false } = {}) => {
         // Typed into since `typed` (the value that lost) was shown: that is
         // newer, and leaving the cell sends it.
         const focused = document.activeElement === el;
         if (conflict && focused && typed != null) {
-          if (el.value !== typed && el.value !== (el.dataset.orig ?? '')) return;
+          if (el.value !== typed && el.value !== (el.dataset.orig ?? '')) {
+            el.dataset.orig = value;
+            return;
+          }
         }
         el.value = value;
         if (conflict || document.activeElement === el) el.dataset.orig = value;
         shown(el, value);
-        if (conflict && free(el)) el.focus();
+        if (conflict && !left && free(el)) el.focus();
       },
       update: () => {},
     };

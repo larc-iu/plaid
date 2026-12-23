@@ -126,15 +126,24 @@ export const chrome = {
       this._drawnState = null;
       // One muted line and the app's own outline button, as every other empty
       // state draws it. A document with no text is sent to Baseline (H16-6).
+      // Someone who cannot write reads the fact alone.
       const [line, tab, label] = /[^\s\u0085]/u.test(doc.body ?? '')
         ? [
             sentences.length
-              ? t('No words. Split the text into words on the Tokenize tab.')
-              : t('No sentences. Split the text on the Tokenize tab.'),
+              ? this.readOnly
+                ? t('No words.')
+                : t('No words. Split the text into words on the Tokenize tab.')
+              : this.readOnly
+                ? t('No sentences.')
+                : t('No sentences. Split the text on the Tokenize tab.'),
             'tokenize',
             t('Go to Tokenize'),
           ]
-        : [t('No text. Add it on the Baseline tab.'), 'baseline', t('Go to Baseline')];
+        : [
+            this.readOnly ? t('No text.') : t('No text. Add it on the Baseline tab.'),
+            'baseline',
+            t('Go to Baseline'),
+          ];
       return html` <div class="igt-island__empty">
         <p>${line}</p>
         ${this.readOnly
@@ -246,6 +255,9 @@ export const chrome = {
     if (page === this._page) return;
     const el = document.activeElement;
     if (el && el !== document.body && this.container.contains(el)) el.blur();
+    // Words gathered for a multi-word expression are of the page going away.
+    this._mweSel = null;
+    this._resetPopover();
     this._page = page;
     if (tell) this._tell(page, { replace });
     this._render(true);

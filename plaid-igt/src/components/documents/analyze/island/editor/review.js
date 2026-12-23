@@ -41,10 +41,25 @@ export const review = {
 
   _flushBeat() {
     const beat = this._beat;
-    if (!beat) return;
+    if (!beat) return false;
     this._beat = null;
     clearTimeout(beat.timer);
     beat.run();
+    return true;
+  },
+
+  // A key pressed during the beat. A keydown keeps the target it was fired at
+  // though the flush moves focus, so a second accept or discard is given to
+  // the cell focus moved to. A character typed needs nothing: the browser puts
+  // it where focus is.
+  _flushBeatOnKey(e) {
+    if (!this._flushBeat()) return;
+    const to = document.activeElement;
+    if (!keys.which(['analyze.accept', 'analyze.discard'], e)) return;
+    if (!to || to === e.target || !this.container.contains(to)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    to.dispatchEvent(new KeyboardEvent('keydown', e));
   },
 
   // Something says it took the confirmation. Restarted rather than queued, so a
@@ -98,9 +113,8 @@ export const review = {
   // does NOT happen when there was nothing to accept: hopping on a no-op reads
   // exactly like a confirmation that never happened, which is how this was
   // first reported.
-  _maybeConfirmWord(e) {
+  _maybeConfirmWord(e, wordId = e.target.dataset.confirmWord) {
     if (!keys.is('analyze.accept', e)) return false;
-    const wordId = e.target.dataset.confirmWord;
     if (!wordId || this.readOnly) return false;
     e.preventDefault();
     // A word with an analysis suggestion holds nothing else to accept: the
@@ -161,9 +175,9 @@ export const review = {
         // than dropping focus to <body> (E2). The accept was drawn before the
         // beat, so no focus target is left for a later redraw to act on.
         const key = from.dataset.cellKey;
+        if (!key) return;
         from.blur();
-        const same = key ? cellByKey(this.container, key) : null;
-        if (same) same.focus();
+        cellByKey(this.container, key)?.focus();
       }
     });
     return true;
@@ -632,6 +646,7 @@ export const review = {
     // showing part of an analysis suggestion the analysis.
     if (this._analysisKeydown(e)) return;
     if (this._suggestionKeydown(e)) return;
+    if (this._grayChipAccept(e)) return;
     // Gathering words for a multi-word expression from a chip or a bracket
     // label. A cell runs the same keys through its own handler first.
     if (!e.igtMweSeen && this._mweKeydown(e)) return;

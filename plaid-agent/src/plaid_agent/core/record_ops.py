@@ -356,13 +356,14 @@ class RecordOps:
                 pass
             try:
                 project = self.load_project(ctx.client, ctx.store.project_id)
-            except ValueError as e:
+            except Exception as e:  # noqa: BLE001 - whatever failed, the record must say so
+                line = str(e) if isinstance(e, ValueError) else self.turn_failure_line(e)
                 self._write(ctx.store, ctx.conv_id,
                             turn_ending(conv, conv['messages'],
-                                        error_item(str(e), 'other', model=self.cfg.model, version=self.version,
+                                        error_item(line, 'other', model=self.cfg.model, version=self.version,
                                                    service=self.service_id)),
-                            ctx.request_id)
-                ctx.helper.error(str(e))
+                            ctx.request_id, answered=True)
+                ctx.helper.error(line)
                 return
             self._turn(ctx.client, project, ctx.store, ctx.conv_id, conv, meta, ctx.request_id, ctx.helper,
                        {**data, 'where': where}, cancel=lambda: bool((self._busy.get(ctx.key) or {}).get('cancel')))
@@ -482,13 +483,13 @@ class RecordOps:
 
     # --- answers the record could not take, and files left behind ---------------------
 
-    def _keep_unsaved(self, store, conv_id, change, request_id, model) -> None:
+    def _keep_unsaved(self, store, conv_id, change, request_id, model, answered: bool = False) -> None:
         """An answer whose write the server never answered: kept here and
         written again, with the next op on the conversation first, and in the
         background while the request's token lives."""
         key = (store.user_id, store.project_id, conv_id)
         entry = {'store': store, 'conv_id': conv_id, 'change': change, 'request_id': request_id,
-                 'model': model, 'until': time.monotonic() + UNSAVED_FOR_S}
+                 'model': model, 'answered': answered, 'until': time.monotonic() + UNSAVED_FOR_S}
         self._unsaved[key] = entry
 
         def again():
@@ -511,7 +512,7 @@ class RecordOps:
                 return
             try:
                 self._write(entry['store'], entry['conv_id'], entry['change'], entry['request_id'],
-                            entry['model'])
+                            entry['model'], answered=entry['answered'])
             except Exception:  # noqa: BLE001 - kept for the next try
                 traceback.print_exc()
                 return
