@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { APPS, repoRoot } from '../test/apps.js';
+import { APPS, repoRoot, withMoved } from '../test/apps.js';
 
 // Every file an importer reads as text goes through textFile.js, so a UTF-16
 // file is decoded or refused before anything is written. A second decoder in
@@ -23,11 +23,16 @@ const READ = /readAsText\(|new TextDecoder\(|\b(file|f|picked|blob|files\[[^\]]*
 describe('importers read text through textFile.js', () => {
   it('has no other text read of a file in any app or in the package', () => {
     const root = repoRoot();
-    const dirs = [...APPS.map((a) => a.dir), 'plaid-ui'].map((d) => path.join(root, d, 'src'));
-    const found = dirs
+    const owners = withMoved(['plaid-ui/src']).map((t) => `${t}/lib/textFile.js`);
+    // The owner itself is read, not only its re-export.
+    expect(owners.some((rel) => READ.test(fs.readFileSync(path.join(root, rel), 'utf8')))).toBe(
+      true,
+    );
+    const found = withMoved([...APPS.map((a) => `${a.dir}/src`), 'plaid-ui/src'])
+      .map((t) => path.join(root, t))
       .flatMap(sources)
       .map((f) => path.relative(root, f).split(path.sep).join('/'))
-      .filter((rel) => rel !== 'plaid-ui/src/lib/textFile.js' && !ALLOWED.has(rel))
+      .filter((rel) => !owners.includes(rel) && !ALLOWED.has(rel))
       .flatMap((rel) =>
         fs
           .readFileSync(path.join(root, rel), 'utf8')

@@ -1,14 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { repoRoot, withMoved } from '@ui/test/apps.js';
 import { isOrthographyKey, orthographyKey, orthographyName } from './igtConfig.js';
 
 // A word's spelling in an orthography is stored under a token-metadata key
 // that every importer, the derive reader, the editor and the archive have to
-// agree on. igtConfig.js spells it once, and nothing else in src does.
+// agree on. igtConfig.js spells it once, and nothing else in src does, nor in
+// the pure code that moved to plaid-convert.
 
-const src = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const trees = withMoved(['plaid-igt/src']).map((t) => path.join(repoRoot(), t));
 
 const sources = (dir) =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -40,12 +41,18 @@ describe('the orthography key', () => {
   });
 
   it('is spelled only in igtConfig.js', () => {
-    const hits = sources(src)
-      .map((file) => path.relative(src, file).split(path.sep).join('/'))
-      .filter((rel) => !isTestFile(rel) && !ALLOWED.has(rel))
-      .flatMap((rel) =>
-        fs
-          .readFileSync(path.join(src, rel), 'utf8')
+    const files = trees.flatMap((tree) =>
+      sources(tree).map((file) => ({
+        rel: path.relative(tree, file).split(path.sep).join('/'),
+        text: fs.readFileSync(file, 'utf8'),
+      })),
+    );
+    // The owner itself is read, not only its re-export.
+    expect(files.some(({ rel, text }) => ALLOWED.has(rel) && text.includes('orthog:'))).toBe(true);
+    const hits = files
+      .filter(({ rel }) => !isTestFile(rel) && !ALLOWED.has(rel))
+      .flatMap(({ rel, text }) =>
+        text
           .split('\n')
           .map((line, i) =>
             line.includes('orthog:') && !(PROSE[rel] && line.includes(PROSE[rel]))

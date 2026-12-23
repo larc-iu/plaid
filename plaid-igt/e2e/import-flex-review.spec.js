@@ -1,25 +1,16 @@
 import { test, expect, seedAuth } from './fixtures.js';
 import { getFixture } from './fixtureProject.js';
-import { fixture, haveFixture } from '../src/test/fixturesDir.js';
+import { LEZGI, haveLezgi, madeUpBackup } from './flexBackups.js';
 
-// The FLEx import review screen: upload the Lezgi backup, check the Lexicon
-// card (new lexicon with an editable name, or an existing one the user
-// maintains) and the opt-in Lexicon fields card. Nothing is imported; the
-// backup is a large local file, lezgi.fwbackup in the fixtures folder
-// (src/test/fixturesDir.js), so the suite is skipped where it is absent. Point
-// PLAID_FWBACKUP at another copy to use that one (same override the .mjs FLEx
-// scripts take).
-
-const BACKUP = process.env.PLAID_FWBACKUP || fixture('lezgi.fwbackup');
+// The FLEx import review screen: upload a backup, check the Lexicon card (new
+// lexicon with an editable name, or an existing one the user maintains) and
+// the opt-in Lexicon fields card. Nothing is imported. The made-up backup, and
+// then the Lezgi one, a large local file, where it is there (flexBackups.js).
 
 test.describe.configure({ timeout: 180_000 });
 
-test.skip(
-  !haveFixture(BACKUP, 'PLAID_FWBACKUP or PLAID_FIXTURES'),
-  'Lezgi backup not on this machine',
-);
-
-test('review screen: lexicon destination + opt-in lexicon fields', async ({ page }) => {
+/** `project`: the name the backup gives. `counts`: what its note is on. */
+const review = async (page, { backup, project: named, counts }) => {
   // The fixture project's own "IGT Lexicon": its home is a project this user
   // maintains, so it is offered.
   const { project } = await getFixture();
@@ -27,15 +18,15 @@ test('review screen: lexicon destination + opt-in lexicon fields', async ({ page
   await page.goto('about:blank');
   await seedAuth(page);
   await page.goto('/#/projects/import');
-  await page.locator('input[type="file"]').setInputFiles(BACKUP);
+  await page.locator('input[type="file"]').setInputFiles(backup);
   await page.getByLabel('Project name').waitFor({ state: 'visible', timeout: 120_000 });
-  await expect(page.getByLabel('Project name')).toHaveValue('Lezgi-Qusar dialect');
+  await expect(page.getByLabel('Project name')).toHaveValue(named);
 
   // New lexicon by default, named after the project, and renamable.
   const newRadio = page.getByRole('radio', { name: 'Create a new lexicon' });
   await expect(newRadio).toBeChecked();
   const name = page.getByLabel('Lexicon name');
-  await expect(name).toHaveValue('Lezgi-Qusar dialect Lexicon');
+  await expect(name).toHaveValue(`${named} Lexicon`);
   await page.getByLabel('Project name').fill('Qusar');
   await expect(name).toHaveValue('Qusar Lexicon'); // follows the project until edited
   await name.fill('Qusar dictionary');
@@ -68,8 +59,20 @@ test('review screen: lexicon destination + opt-in lexicon fields', async ({ page
   const note = card.getByRole('checkbox', { name: /Socio Linguistics Note/ });
   await expect(note).toBeChecked();
   await expect(card.getByText(/Socio Linguistics Note/)).toBeVisible();
-  await expect(card.getByText(/54 senses/)).toBeVisible();
-  await expect(card.getByText(/16 entries/)).toBeVisible();
+  for (const count of counts) await expect(card.getByText(count)).toBeVisible();
   await note.uncheck();
   await expect(note).not.toBeChecked();
+};
+
+test('review screen: lexicon destination + opt-in lexicon fields', async ({ page }) => {
+  await review(page, { backup: madeUpBackup(), project: 'Lake', counts: [/1 sense\b/] });
+});
+
+test('the same with the Lezgi backup', async ({ page }) => {
+  test.skip(!haveLezgi(), 'Lezgi backup not on this machine');
+  await review(page, {
+    backup: LEZGI,
+    project: 'Lezgi-Qusar dialect',
+    counts: [/54 senses/, /16 entries/],
+  });
 });
