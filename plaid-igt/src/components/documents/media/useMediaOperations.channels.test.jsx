@@ -167,6 +167,30 @@ describe('useMediaOperations channels', () => {
     await h.unmount();
   });
 
+  it('the channel’s proposals take the speaker, or lose it, each write named so', async () => {
+    const { h, doc } = await mount();
+    await h.step(() => h.api.vad.acceptServiceRegions([{ timeBegin: 1, timeEnd: 2, channel: 1 }]));
+    const names = () => doc.setMetadataKeys.mock.calls.map((c) => c[1]);
+    await h.step(() => h.api.setChannelSpeaker(1, 'Ben'));
+    await settle(h);
+    // Beside the run, whose own write was still waiting.
+    expect(names()).toEqual([
+      'Set speaker of channel 2',
+      'Detect speech and edit proposals (1 proposed segment)',
+    ]);
+    doc.storedMetadata = { channelSpeakers: ['', 'Ben', ''] };
+    await h.setInputs({
+      ctx: { client: doc.client, acquireWriteLock: () => null, canWrite: true },
+    });
+    await h.step(() => h.api.setChannelSpeaker(1, ''));
+    await settle(h);
+    expect(names().slice(2)).toEqual([
+      'Clear speaker of channel 2',
+      'Clear speaker of proposed segments',
+    ]);
+    await h.unmount();
+  });
+
   it('the way back asks first, and removes channelSpeakers on Remove', async () => {
     const { h, doc } = await mount({ channelSpeakers: ['Ana', 'Ben', ''] });
     const dialog = () => document.querySelector('[role="alertdialog"]');

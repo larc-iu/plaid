@@ -148,6 +148,28 @@ describe('useVadProposals persistence', () => {
     await r.unmount();
   });
 
+  it('a run edited before its write says both, and counts the proposals on the tab', async () => {
+    vi.useFakeTimers();
+    const onPersist = vi.fn();
+    let api = null;
+    // A third stretch has a segment, so the tab does not propose it.
+    const tokens = [{ id: 's1', metadata: { timeBegin: 9, timeEnd: 10 } }];
+    const r = await renderComponent(
+      <Probe tokens={tokens} onPersist={onPersist} onReady={(v) => (api = v)} />,
+    );
+    const found = [...REGIONS, { timeBegin: 9, timeEnd: 10 }];
+    await r.step(() => api.acceptServiceRegions(found));
+    await r.step(() => vi.advanceTimersByTime(2000));
+    await r.step(() => api.acceptServiceRegions([...found, { timeBegin: 9.5, timeEnd: 11 }]));
+    await r.step(() => api.dismiss('vad-0.420-3.100'));
+    await r.step(() => vi.advanceTimersByTime(2000));
+    expect(onPersist.mock.calls.map((c) => c[1])).toEqual([
+      'Detect speech (2 proposed segments)',
+      'Detect speech and edit proposals (1 proposed segment)',
+    ]);
+    await r.unmount();
+  });
+
   it('does not write back what it just restored', async () => {
     vi.useFakeTimers();
     const onPersist = vi.fn();

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { detailChanges } from './documentDetails.js';
+import { asText, detailChanges } from './documentDetails.js';
 
 // A document detail the app itself writes, in words. What is stored is as
 // useVadProposals, the channel list and the direction setting store it.
@@ -33,6 +33,20 @@ describe('detailChanges', () => {
     ]);
   });
 
+  // Every stretch found stays kept, and the Media tab hides those with a segment.
+  it('counts no proposal that meets a segment, unless the two are two speakers', () => {
+    const said = (speakers, speaker) =>
+      detailChanges('speechDetection', null, cuts(speakers), [
+        { metadata: { timeBegin: 1.356, timeEnd: 2.868, speaker } },
+      ])[0].after;
+    expect(said({}, 'Ana')).toBe(
+      '1 proposed segment from “Default”, 0 discarded, 0:00.980 of speech',
+    );
+    expect(said({ speakers: ['Ben', null] }, 'Ana')).toBe(
+      '2 proposed segments from “Default”, 0 discarded, 0:02.492 of speech',
+    );
+  });
+
   it('names a service by the name kept, and no method when none was kept', () => {
     const [by] = detailChanges(
       'speechDetection',
@@ -49,7 +63,7 @@ describe('detailChanges', () => {
         label: 'Speech detection',
         before: '',
         after:
-          '2 proposed segments from “Default”, 0 discarded, 0:02.492 of speech. Times or speakers changed.',
+          '2 proposed segments from “Default”, 0 discarded, 0:02.492 of speech. Proposed segments edited.',
       },
     ]);
   });
@@ -86,5 +100,36 @@ describe('detailChanges', () => {
       { label: 'speechDetection', before: '', after: '{"regions":[{"timeBegin":1}]}' },
     ]);
     expect(detailChanges('mystery', { a: 1 }, { a: 1 })).toEqual([]);
+  });
+
+  it.each([
+    ['speechDetection', 'x'],
+    ['speechDetection', 7],
+    ['speechDetection', []],
+    ['speechDetection', {}],
+    ['speechDetection', { regions: 'x', dismissed: [] }],
+    ['speechDetection', { regions: [1, 2, 3], dismissed: [] }],
+    ['speechDetection', { regions: [1, null], dismissed: [] }],
+    ['speechDetection', { regions: [1, 2] }],
+    ['speechDetection', { regions: [1, 2], dismissed: [], methodName: { a: 1 } }],
+    ['channelSpeakers', 'Ana'],
+    ['channelSpeakers', { 0: 'Ana' }],
+    ['plaid', 'x'],
+    ['plaid', [1]],
+    ['plaid', { textDirection: 'up' }],
+  ])('shows %s as stored when it holds %j', (key, value) => {
+    const stored = asText(value);
+    expect(detailChanges(key, undefined, value)).toEqual(
+      stored ? [{ label: key, before: '', after: stored }] : [],
+    );
+    expect(detailChanges(key, value, undefined)).toEqual(
+      stored ? [{ label: key, before: stored, after: '' }] : [],
+    );
+  });
+
+  it('says no proposals for an empty list', () => {
+    expect(detailChanges('speechDetection', null, cuts({ regions: [] }))[0].after).toBe(
+      '0 proposed segments from “Default”, 0 discarded, 0:00.000 of speech',
+    );
   });
 });

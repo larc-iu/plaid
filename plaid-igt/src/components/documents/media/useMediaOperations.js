@@ -41,7 +41,7 @@ import {
 } from './proposalReshape.js';
 import { mayOverlap, toMs } from '../../../domain/alignmentTimes.js';
 import { proposalId } from '../../../domain/media/keptProposals.js';
-import { segmentTimeIndex } from './segmentTimeIndex.js';
+import { segmentTimeIndex } from '../../../domain/media/segmentTimeIndex.js';
 import { useVadProposals, VAD_METADATA_KEY } from './useVadProposals.js';
 import {
   playsRange,
@@ -990,7 +990,7 @@ export const useMediaOperations = () => {
       reshapeProposals(
         (regions) =>
           regions.some(theirs) ? regions.map((r) => (theirs(r) ? { ...r, speaker } : r)) : regions,
-        'speaker',
+        speaker ? 'speaker' : 'clearSpeaker',
       );
     },
     [doc, reshapeProposals],

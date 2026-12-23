@@ -13,29 +13,34 @@ const EDITS = {
   retime: 'Change times of proposed segment', // i18n-ignore: an audit label
   add: 'Add proposed segment', // i18n-ignore: an audit label
   speaker: 'Set speaker of proposed segments', // i18n-ignore: an audit label
+  clearSpeaker: 'Clear speaker of proposed segments', // i18n-ignore: an audit label
 };
 
 /**
  * `actions` are what was done, in order: 'detect', 'clear', 'dismiss' (one
- * per proposal discarded) or one of EDITS. One write can hold several: a run
- * or a discard of everything names it whatever was done to the proposals
- * after, one kind of edit names itself, and several kinds are an edit. With
- * none, the options the proposals are worked out from were changed.
- * `payload` is what is written, or null.
+ * per proposal discarded), 'options' (the detector's, which the proposals are
+ * worked out from) or one of EDITS. One write can hold several. A run or a
+ * discard of everything replaces whatever was done before it, and a run whose
+ * proposals were edited before the write says both. One kind of edit names
+ * itself, and several kinds are an edit. `payload` is what is written, or
+ * null, and `shown` how many proposals the Media tab shows of it, without the
+ * discarded ones and those a segment covers.
  */
-export function speechDetectionLabel(actions, payload) {
-  const count = (payload?.regions?.length ?? 0) / 2;
-  const whole = actions.findLast((a) => a === 'detect' || a === 'clear');
-  if (whole === 'detect') {
-    return count ? `Detect speech (${proposed(count)})` : 'Detect speech (no speech found)'; // i18n-ignore: an audit label
+export function speechDetectionLabel(actions, payload, shown) {
+  if (!payload && actions.at(-1) === 'clear') return 'Discard proposed segments'; // i18n-ignore: an audit label
+  const run = actions.lastIndexOf('detect');
+  const since = new Set(actions.slice(run + 1));
+  if (run >= 0) {
+    // The options a run was worked out with are the run's.
+    since.delete('options');
+    if (since.size) return `Detect speech and edit proposals (${proposed(shown)})`; // i18n-ignore: an audit label
+    return payload ? `Detect speech (${proposed(shown)})` : 'Detect speech (no speech found)'; // i18n-ignore: an audit label
   }
-  if (whole === 'clear' && !payload) return 'Discard proposed segments'; // i18n-ignore: an audit label
-  const kinds = new Set(actions);
-  if (kinds.size > 1) return 'Edit proposed segments'; // i18n-ignore: an audit label
-  const [kind] = kinds;
+  if (since.size > 1) return 'Edit proposed segments'; // i18n-ignore: an audit label
+  const [kind] = since;
   if (kind === 'dismiss') {
     const n = actions.length;
     return `Discard ${n === 1 ? 'proposed segment' : proposed(n)}`; // i18n-ignore: an audit label
   }
-  return EDITS[kind] ?? `Change speech detection options (${proposed(count)})`; // i18n-ignore: an audit label
+  return EDITS[kind] ?? `Change speech detection options (${proposed(shown)})`; // i18n-ignore: an audit label
 }

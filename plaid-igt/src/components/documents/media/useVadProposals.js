@@ -6,10 +6,9 @@ import { humanizeError } from '@ui/lib/errors.js';
 import { t } from '@ui/lib/i18n.js';
 import { mediaFingerprint } from '../../../domain/media/mediaFingerprint.js';
 import { VAD_METADATA_KEY } from '../../../domain/media/speechDetectionKey.js';
-import { proposalId, unpackRegions } from '../../../domain/media/keptProposals.js';
+import { besideSegments, proposalId, unpackRegions } from '../../../domain/media/keptProposals.js';
 import { speechDetectionLabel } from '../../../domain/media/speechDetectionLabel.js';
-import { mayOverlap, toMs } from '../../../domain/alignmentTimes.js';
-import { segmentTimeIndex } from './segmentTimeIndex.js';
+import { toMs } from '../../../domain/alignmentTimes.js';
 import { mediaVersionOf } from './serverEnvelope.js';
 
 // Speech detection as PROPOSALS, not as data.
@@ -45,9 +44,6 @@ import { mediaVersionOf } from './serverEnvelope.js';
 // How often a run's progress is passed on, in milliseconds. The model
 // reports many times a second.
 const PROGRESS_MS = 250;
-
-// A proposal as the cross-talk rule reads a segment.
-const asToken = (p) => ({ metadata: { speaker: p.speaker ?? '' } });
 
 /** Where the cuts are kept on the document. */
 export { VAD_METADATA_KEY };
@@ -211,15 +207,18 @@ export function useVadProposals({
   // What was done to the proposals since the last write, which names the next
   // one in the audit log (speechDetectionLabel.js).
   const actionsRef = useRef([]);
+  // How many proposals the tab shows, which that name counts.
+  const shownCountRef = useRef(0);
   const flush = useCallback(() => {
     const next = pendingRef.current;
     if (!next) return;
     pendingRef.current = null;
     writtenRef.current = next.encoded;
     knownRef.current = next.encoded;
-    const actions = actionsRef.current;
-    actionsRef.current = [];
-    persistRef.current?.(next.payload, speechDetectionLabel(actions, next.payload));
+    // What was done since this payload was worked out names the next write.
+    actionsRef.current = actionsRef.current.slice(next.actions.length);
+    const label = speechDetectionLabel(next.actions, next.payload, shownCountRef.current);
+    persistRef.current?.(next.payload, label);
   }, []);
 
   // A replaced recording invalidates everything measured from the old one.
@@ -549,14 +548,8 @@ export function useVadProposals({
   }, [serviceRegions, detected]);
   const { proposals, foundCount, discardedCount, regions } = useMemo(() => {
     if (!found) return { proposals: [], foundCount: 0, discardedCount: 0, regions: null };
-    // A proposal meets a segment: dropped unless the two could stand together
-    // as segments (both labelled, different speakers), so one speaker's
-    // proposals survive over the other's segments. The segments are indexed by
-    // time, so each proposal looks only at the ones near it.
-    const segments = segmentTimeIndex(alignmentTokens);
-    const open = found.all.filter(
-      (p) => !segments.some(p.timeBegin, p.timeEnd, (t) => !mayOverlap(asToken(p), t)),
-    );
+    // A proposal that meets a segment is dropped.
+    const open = besideSegments(found.all, alignmentTokens);
     const proposals = open.filter((p) => !dismissed.has(p.id));
     return {
       regions: found.regions,
@@ -568,7 +561,17 @@ export function useVadProposals({
   }, [found, dismissed, alignmentTokens]);
 
   regionsRef.current = regions;
+  shownCountRef.current = proposals.length;
   foundRef.current = !!found;
+
+  // A change of the options is one of the things done, when proposals are
+  // worked out from them. Before the write's effect, which reads the list.
+  const derivedRef = useRef(derivedFrom);
+  useEffect(() => {
+    if (derivedRef.current === derivedFrom) return;
+    derivedRef.current = derivedFrom;
+    if (analysis) actionsRef.current.push('options');
+  }, [derivedFrom, analysis]);
 
   // Keep what was found, so leaving the tab is not the end of the segmentation.
   // A proposal that has BECOME a segment is not filtered out here: the segment
@@ -591,7 +594,7 @@ export function useVadProposals({
       actionsRef.current = [];
       return undefined;
     }
-    pendingRef.current = { encoded, payload };
+    pendingRef.current = { encoded, payload, actions: [...actionsRef.current] };
     const timer = setTimeout(flush, soonRef.current ? 0 : PERSIST_DELAY_MS);
     soonRef.current = false;
     return () => clearTimeout(timer);

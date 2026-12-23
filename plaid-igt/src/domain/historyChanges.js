@@ -671,8 +671,11 @@ export function sentenceChanges({ raw, vocabularies }, rows) {
 // ---------------------------------------------------------------------------
 // The document's own row
 
-/** The document's name and each metadata key the entry changed (documentDetails.js). */
-export function documentRowChanges(rows) {
+/**
+ * The document's name and each metadata key the entry changed
+ * (documentDetails.js, which reads the segments, `alignmentTokens`).
+ */
+export function documentRowChanges(rows, alignmentTokens = []) {
   const r = rows.find((x) => x.kind === 'document' && x.before && x.after);
   if (!r) return [];
   const out = [];
@@ -682,7 +685,7 @@ export function documentRowChanges(rows) {
   const b = r.before.metadata || {};
   const a = r.after.metadata || {};
   for (const key of [...new Set([...Object.keys(b), ...Object.keys(a)])].sort()) {
-    out.push(...detailChanges(key, b[key], a[key]));
+    out.push(...detailChanges(key, b[key], a[key], alignmentTokens));
   }
   return out;
 }
