@@ -2516,7 +2516,7 @@ The **Import** card counts the tiers unassigned in all the patterns, such as "2 
 | Becomes | Meaning
 
 | **Sentences**
-| Each annotation becomes one sentence, and their text, joined in time order, becomes the document's text. A sentence keeps the time range of its own annotation. A tier that holds only each sentence's number, with the words under it, is **Sentences** too: each sentence's text is made from its words, and its number is kept in a sentence field.
+| Each annotation becomes one sentence, and their text, joined in time order, becomes the document's text. A sentence keeps the time range of its own annotation. Sentences that divide one timed annotation and have no times of their own are imported without a time. A tier that holds only each sentence's number, with the words under it, is **Sentences** too: each sentence's text is made from its words, and its number is kept in a sentence field.
 
 | **Words**, **Morphemes**
 | Each annotation becomes a word of the sentence it is in, or a morpheme of the word it is in.
