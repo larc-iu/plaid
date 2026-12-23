@@ -241,3 +241,38 @@ describe('a backup added to a lexicon whose Gloss is in another language', () =>
     ]);
   });
 });
+
+describe('the translation of a lexicon example', () => {
+  const ir = backup({
+    analysis: 'pt en',
+    words: [{ form: 'kai' }],
+    rts: [
+      entry(
+        'kai',
+        { qaa: 'kai' },
+        {
+          k1: `<Gloss>${uni({ pt: 'casa', en: 'house' })}</Gloss><Examples>${ref('x1')}${ref('x2')}</Examples>`,
+        },
+      ),
+      ...[
+        ['1', { en: 'a house', pt: 'uma casa' }],
+        ['2', { en: 'two houses' }],
+      ].flatMap(([n, translation]) => [
+        rt(
+          'LexExampleSentence',
+          `x${n}`,
+          `<Example>${str({ qaa: 'kai' })}</Example><Translations>${ref(`tr${n}`)}</Translations>`,
+        ),
+        rt('CmTranslation', `tr${n}`, `<Translation>${str(translation)}</Translation>`),
+      ]),
+    ],
+  });
+  const translations = (choices) =>
+    planned(ir, choices).items[0].metadata.examples.map((x) => x.translation);
+
+  it('is in the first of the languages chosen, never in one that was unticked', () => {
+    expect(translations()).toEqual(['uma casa', 'two houses']);
+    expect(translations({ analysisWss: ['en'] })).toEqual(['a house', 'two houses']);
+    expect(translations({ analysisWss: ['pt'] })).toEqual(['uma casa', undefined]);
+  });
+});

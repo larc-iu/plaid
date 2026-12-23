@@ -167,6 +167,13 @@ export function planFlexLexicon(
     rootOf.set(guid, held.get(id)?.metadata?.parent ?? id);
   }
 
+  // An example holds one translation: the one in the primary analysis language,
+  // else in another that was not unticked.
+  const translationOf = ({ translations }) => {
+    const all = (translations ?? []).flatMap((m) => Object.entries(m));
+    const kept = all.filter(([ws]) => !leftOut.has(ws));
+    return (kept.find(([ws]) => ws === primaryAnalysisWs) ?? kept[0])?.[1];
+  };
   const customs = (custom) => {
     const out = {};
     for (const [name, value] of Object.entries(custom ?? {})) {
@@ -213,10 +220,13 @@ export function planFlexLexicon(
     }
     for (const sense of entry.senses) {
       const examples = (sense.examples ?? [])
-        .map((ex) => ({
-          text: pickIn(ex.text, baselineWs),
-          ...(pickEn(ex.translations?.[0]) != null && { translation: pickEn(ex.translations[0]) }),
-        }))
+        .map((ex) => {
+          const translation = translationOf(ex);
+          return {
+            text: pickIn(ex.text, baselineWs),
+            ...(translation != null && { translation }),
+          };
+        })
         .filter((ex) => ex.text);
       const metadata = {
         // gloss first: the editor popover's no-config fallback shows the
