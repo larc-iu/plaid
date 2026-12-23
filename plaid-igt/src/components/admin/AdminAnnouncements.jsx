@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { Megaphone } from 'lucide-react';
 import { uuidv7 } from '@larc-iu/plaid-client';
 import { Button } from '@ui/components/ui/button';
@@ -19,6 +19,8 @@ import { lazyNamed } from '@ui/lib/lazyNamed.js';
 import { textIncludes } from '@ui/domain/collation.js';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
+import { createOnce } from '@ui/lib/createOnce.js';
+import { useUnsavedDraft, useUnsavedGuard } from '@ui/hooks/useUnsavedDraft.js';
 
 // What the server's admins post to every user: the bell in every app's header
 // lists the current ones, and an important one opens in a dialog once per
@@ -62,6 +64,14 @@ export const AdminAnnouncements = ({ client, currentUser }) => {
   // The form: `{ id, draft, original }`, `id` null for a new announcement and
   // `original` the draft it opened with, or null when shut.
   const [form, setForm] = useState(null);
+  // The id of the new announcement, kept while its form is open, so a press
+  // after an answer that never came does not post a second.
+  const newId = useRef(null);
+  const typed = !!form && JSON.stringify(form.draft) !== JSON.stringify(form.original);
+  useUnsavedDraft(typed ? 'The announcement you have typed' : null, null, {
+    one: t('The announcement you have typed is not saved. Leaving loses it.'),
+  });
+  const guardLeaving = useUnsavedGuard();
   const [caps, setCaps] = useState({ titleMax: TITLE_MAX, bodyMax: BODY_MAX });
 
   const load = useCallback(async () => {
@@ -110,6 +120,11 @@ export const AdminAnnouncements = ({ client, currentUser }) => {
       );
       return;
     }
+    // A year of five digits, say, which the box takes.
+    if (draft.expires && Number.isNaN(Date.parse(draft.expires))) {
+      notifyError(t('Enter a valid date and time.'), t('Expires'));
+      return;
+    }
     const fields = {
       title: draft.title.trim(),
       body: draft.body,
@@ -138,11 +153,12 @@ export const AdminAnnouncements = ({ client, currentUser }) => {
       }
       return;
     }
-    const newId = uuidv7();
+    newId.current ??= uuidv7();
+    const id0 = newId.current;
     const now = new Date().toISOString();
     setRows((rs) => [
       {
-        id: newId,
+        id: id0,
         ...fields,
         createdAt: now,
         updatedAt: now,
@@ -153,17 +169,30 @@ export const AdminAnnouncements = ({ client, currentUser }) => {
       ...rs,
     ]);
     try {
-      const saved = await client.announcements.create(fields.title, fields.body, {
-        important: fields.important,
-        expiresAt: fields.expiresAt ?? undefined,
-        id: newId,
-      });
-      setRows((rs) => rs.map((r) => (r.id === newId ? saved : r)));
+      let saved = await createOnce(newId, (newRowId) =>
+        client.announcements.create(fields.title, fields.body, {
+          important: fields.important,
+          expiresAt: fields.expiresAt ?? undefined,
+          id: newRowId,
+        }),
+      );
+      if (saved.title === undefined) {
+        // An earlier press posted it, with what the form held then.
+        newId.current = saved.id;
+        saved = await client.announcements.update(saved.id, fields);
+        newId.current = null;
+      }
+      setRows((rs) => rs.map((r) => (r.id === id0 ? saved : r)));
     } catch (err) {
-      setRows((rs) => rs.filter((r) => r.id !== newId));
+      setRows((rs) => rs.filter((r) => r.id !== id0));
       notifyError(humanizeError(err), t('Failed to post the announcement'));
-      setForm({ id: null, draft });
+      setForm({ id: null, draft, original });
     }
+  };
+
+  const openNew = () => {
+    newId.current = null;
+    setForm({ id: null, draft: EMPTY, original: EMPTY });
   };
 
   const remove = async (a) => {
@@ -275,13 +304,18 @@ export const AdminAnnouncements = ({ client, currentUser }) => {
         noMatch={t('No announcements match.')}
         loading={loading}
         actions={
-          <Button size="sm" onClick={() => setForm({ id: null, draft: EMPTY })}>
+          <Button size="sm" onClick={openNew}>
             <Megaphone className="h-4 w-4" /> {t('New announcement')}
           </Button>
         }
       />
 
-      <Dialog open={!!form} onOpenChange={(open) => !open && setForm(null)}>
+      <Dialog
+        open={!!form}
+        onOpenChange={async (open) => {
+          if (!open && (await guardLeaving())) setForm(null);
+        }}
+      >
         <DialogContent className="max-w-3xl">
           <DialogHeader>
             <DialogTitle>{form?.id ? t('Edit announcement') : t('New announcement')}</DialogTitle>
@@ -317,6 +351,7 @@ export const AdminAnnouncements = ({ client, currentUser }) => {
                     id="announcement-expires"
                     type="datetime-local"
                     className="w-auto"
+                    max="9999-12-31T23:59"
                     value={draft.expires}
                     onChange={(e) => setDraft({ expires: e.target.value })}
                   />

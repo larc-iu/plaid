@@ -1,4 +1,6 @@
 {
+  "Enter a valid date and time.": "Saisissez une date et une heure valides.",
+  "The announcement you have typed is not saved. Leaving loses it.": "L’annonce saisie n’est pas enregistrée. Partir la fait perdre.",
   "Choose a project": "Choisir un projet",
   "95th percentile": "95e centile",
   "A job worker is running ({model}).": "Un exécuteur de tâches fonctionne ({model}).",
