@@ -362,5 +362,8 @@
   "This example could not be loaded.": "Cet exemple n’a pas pu être chargé.",
   "Remove {field}?": "Retirer {field} ?",
   "Not removed": "Non retiré",
-  "{n, plural, one {# entry holds a value} other {# entries hold values}} in {field}. Entries will no longer show it.": "{n, plural, one {# entrée contient une valeur} other {# entrées contiennent des valeurs}} dans {field}. Les entrées ne l’afficheront plus."
+  "{n, plural, one {# entry holds a value} other {# entries hold values}} in {field}. Entries will no longer show it.": "{n, plural, one {# entrée contient une valeur} other {# entrées contiennent des valeurs}} dans {field}. Les entrées ne l’afficheront plus.",
+  "The links to {of, plural, one {it} other {them}} could not be counted. They are removed.": "Les liens vers {of, plural, one {celle-ci} other {celles-ci}} n’ont pas pu être comptés. Ils sont retirés.",
+  "{n, plural, one {# entry refers} other {# entries refer}} to {of, plural, one {it. Its} other {them. Their}} senses become entries of their own, and those references are removed.": "{n, plural, one {# entrée fait} other {# entrées font}} référence à {of, plural, one {celle-ci. Ses} other {celles-ci. Leurs}} sens deviennent des entrées à part entière, et ces références sont retirées.",
+  "{n, plural, one {# entry refers} other {# entries refer}} to {of, plural, one {it} other {them}}. Those references are removed.": "{n, plural, one {# entrée fait} other {# entrées font}} référence à {of, plural, one {celle-ci} other {celles-ci}}. Ces références sont retirées."
 }

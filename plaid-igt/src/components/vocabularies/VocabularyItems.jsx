@@ -516,21 +516,46 @@ export const VocabularyItems = ({
     if (!shown.length) return;
     const ids = shown.map((it) => settledId(it.id));
     const links = (await vocabLinked()) ? await countLinksTo(client, ids) : 0;
-    const confirmed = await confirm({
-      title: t('Delete {n, plural, one {# entry} other {# entries}}?', { n: shown.length }),
-      description: links
-        ? shown.length === 1
+    // What else it writes, as the single delete's question says it.
+    const gone = new Set(shown.map((it) => it.id));
+    const patches = planDeleteRefs(items, fields, [...gone]);
+    const freesSenses = patches.some((p) => gone.has(tree.parentOf.get(p.id)));
+    const of = shown.length;
+    const said = [];
+    if (links == null)
+      said.push(
+        t(
+          'The links to {of, plural, one {it} other {them}} could not be counted. They are removed.',
+          { of },
+        ),
+      );
+    else if (links)
+      said.push(
+        of === 1
           ? t('{n, plural, one {# link to it is} other {# links to it are}} removed.', { n: links })
           : t('{n, plural, one {# link to them is} other {# links to them are}} removed.', {
               n: links,
-            })
-        : undefined,
+            }),
+      );
+    if (patches.length)
+      said.push(
+        freesSenses
+          ? t(
+              '{n, plural, one {# entry refers} other {# entries refer}} to {of, plural, one {it. Its} other {them. Their}} senses become entries of their own, and those references are removed.',
+              { n: patches.length, of },
+            )
+          : t(
+              '{n, plural, one {# entry refers} other {# entries refer}} to {of, plural, one {it} other {them}}. Those references are removed.',
+              { n: patches.length, of },
+            ),
+      );
+    const confirmed = await confirm({
+      title: t('Delete {n, plural, one {# entry} other {# entries}}?', { n: of }),
+      description: said.join(' ') || undefined,
       confirmLabel: t('Delete'),
       destructive: true,
     });
     if (!confirmed) return;
-    const gone = new Set(shown.map((it) => it.id));
-    const patches = planDeleteRefs(items, fields, [...gone]);
     if (selectedId && gone.has(selectedId)) goItem(null, { replace: true });
     if (patches.length) foldPatches(patches);
     setItems((prev) => prev.filter((it) => !gone.has(it.id)));

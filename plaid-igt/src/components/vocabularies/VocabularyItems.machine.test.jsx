@@ -284,7 +284,8 @@ describe('the machine drafts on the Entries screen', () => {
     expect(confirm).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Delete 120 entries?',
-        description: '40 links to them are removed.',
+        description:
+          '40 links to them are removed. 2 entries refer to them. Their senses become entries of their own, and those references are removed.',
         confirmLabel: 'Delete',
         destructive: true,
       }),
@@ -340,7 +341,9 @@ describe('the machine drafts on the Entries screen', () => {
     await view.unmount();
   });
 
-  it('asks without a link count when the drafts have no links', async () => {
+  it('asks without a link count when the drafts have no links, and says when they were not counted', async () => {
+    const refs =
+      '2 entries refer to them. Their senses become entries of their own, and those references are removed.';
     const { client } = stub({ links: 0 });
     confirm.mockImplementation(async () => false);
     const view = await mount(client, '/vocabularies/v1?status=machine');
@@ -349,7 +352,19 @@ describe('the machine drafts on the Entries screen', () => {
       await settle(10);
     });
     expect(confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Delete 120 entries?', description: undefined }),
+      expect.objectContaining({ title: 'Delete 120 entries?', description: refs }),
+    );
+    client.query = async () => {
+      throw new Error('down');
+    };
+    await view.step(async () => {
+      button('Delete').click();
+      await settle(10);
+    });
+    expect(confirm).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        description: `The links to them could not be counted. They are removed. ${refs}`,
+      }),
     );
     await view.unmount();
   });
