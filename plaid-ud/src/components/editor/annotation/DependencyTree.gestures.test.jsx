@@ -190,3 +190,19 @@ describe('Ctrl+D after the selected label is gone', () => {
     expect(document.activeElement.classList.contains('tree-deprel-text')).toBe(true);
   });
 });
+
+describe('a press where the reach of two words overlaps', () => {
+  // The wide word's box is painted last, so it is on top 20px right of the
+  // short word, which is the nearer.
+  const words = [
+    { id: 'a', x: 100, width: 24 },
+    { id: 'wide', x: 228, width: 184 },
+  ];
+
+  it('writes nothing when it is a plain click', async () => {
+    const tree = await mount({ words, relations: [rel('r0', 'a', 'a', 'root')] });
+    await tree.mouse(tree.word(1), 'mousedown', 120, tree.wordY);
+    await tree.mouse(tree.word(1), 'mouseup', 120, tree.wordY, { buttons: 0 });
+    expect(tree.onRelationCreate).not.toHaveBeenCalled();
+  });
+});

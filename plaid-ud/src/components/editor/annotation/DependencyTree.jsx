@@ -203,6 +203,12 @@ export const DependencyTree = forwardRef(
       );
     };
 
+    // Where the pointer is, in the overlay's coordinates.
+    const pointIn = (e) => {
+      const rect = svgRef.current.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    };
+
     // Handle mouse down on token (start drag)
     const handleTokenMouseDown = (e, position) => {
       // The main button alone: the release of a right press goes to the
@@ -215,10 +221,13 @@ export const DependencyTree = forwardRef(
         return;
       }
 
+      // The nearest word, as at the release, and not always the one whose grab
+      // box is on top: were the two to differ, a plain click would draw an arc.
+      const from = wordUnder(pointIn(e), false) || position;
       dragLiveRef.current = true;
-      setDragOrigin({ x: position.x, y: position.y });
-      setDragCurrent({ x: position.x, y: position.y });
-      setDragSourceId(getEffectiveSpanId(position));
+      setDragOrigin({ x: from.x, y: from.y });
+      setDragCurrent({ x: from.x, y: from.y });
+      setDragSourceId(getEffectiveSpanId(from));
       setDragEnhanced(canEnhance && isEnhancedGesture(e));
     };
 
@@ -287,10 +296,7 @@ export const DependencyTree = forwardRef(
       // short words' reach overlaps is the nearer and not always the one whose
       // grab box is on top.
       let shown = null;
-      if (dragOrigin && svgRef.current) {
-        const rect = svgRef.current.getBoundingClientRect();
-        shown = wordUnder({ x: e.clientX - rect.left, y: e.clientY - rect.top }, dragEnhanced);
-      }
+      if (dragOrigin && svgRef.current) shown = wordUnder(pointIn(e), dragEnhanced);
       completeDrop(shown || position);
       endDrag();
     };
@@ -306,13 +312,11 @@ export const DependencyTree = forwardRef(
       }
 
       // Get the exact click position on the ROOT bar
-      const rect = svgRef.current.getBoundingClientRect();
-      const clickX = e.clientX - rect.left;
-      const clickY = e.clientY - rect.top;
+      const point = pointIn(e);
 
       dragLiveRef.current = true;
-      setDragOrigin({ x: clickX, y: clickY });
-      setDragCurrent({ x: clickX, y: clickY });
+      setDragOrigin(point);
+      setDragCurrent(point);
       setDragSourceId('ROOT');
       setDragEnhanced(canEnhance && isEnhancedGesture(e));
     };
@@ -364,8 +368,7 @@ export const DependencyTree = forwardRef(
       end: endDrag,
       move: (e) => {
         if (!svgRef.current) return;
-        const rect = svgRef.current.getBoundingClientRect();
-        setDragCurrent({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+        setDragCurrent(pointIn(e));
       },
       // A release that no word or ROOT bar took (those stop it reaching here).
       up: (e) => {
@@ -379,8 +382,7 @@ export const DependencyTree = forwardRef(
           return;
         }
         if (svgRef.current) {
-          const rect = svgRef.current.getBoundingClientRect();
-          const point = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+          const point = pointIn(e);
           const word = wordUnder(point, dragEnhanced);
           if (word) completeDrop(word);
           // Above the ROOT bar is the bar: the arc in the hand is already
