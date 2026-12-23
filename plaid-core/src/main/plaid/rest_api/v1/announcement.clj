@@ -18,16 +18,13 @@
   Writes are not audited (see the SQL namespace), and every answer carries
   `read` and `read-at` for the caller."
   (:require [plaid.rest-api.v1.auth :as pra]
+            [plaid.rest-api.v1.middleware :as prm]
             [plaid.rest-api.v1.pagination :as pagination]
             [plaid.sql.announcement :as pan]
             [reitit.coercion.malli]))
 
 (defn- not-found [id]
   {:status 404 :body {:error (str "Announcement not found with id `" id "`")}})
-
-(defn- refusal [e]
-  {:status (or (:code (ex-data e)) 500)
-   :body (merge {:error (ex-message e)} (:plaid/body (ex-data e)))})
 
 (def ^:private expiry-doc
   (str "<body>expires-at</body> is an ISO-8601 instant, after which the announcement is left out of "
@@ -68,7 +65,7 @@
             :handler (fn [{{body :body} :parameters db :db :as request}]
                        (try
                          {:status 201 :body (pan/create! db body (pra/->user-id request))}
-                         (catch clojure.lang.ExceptionInfo e (refusal e))))}}]
+                         (catch clojure.lang.ExceptionInfo e (prm/refusal-response e))))}}]
 
    ["/:announcement-id"
     {:parameters {:path [:map [:announcement-id :uuid]]}}
@@ -95,7 +92,7 @@
                            (if-let [a (pan/update! db announcement-id body (pra/->user-id request))]
                              {:status 200 :body a}
                              (not-found announcement-id))
-                           (catch clojure.lang.ExceptionInfo e (refusal e))))}
+                           (catch clojure.lang.ExceptionInfo e (prm/refusal-response e))))}
 
       :delete {:summary "Delete an announcement and every user's read state for it. Admin only."
                :middleware [pra/wrap-admin-required]

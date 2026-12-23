@@ -85,9 +85,7 @@
                          (try
                            {:status 200 :body (slc/check-constraints db kind (id-of request) constraints limit)}
                            (catch clojure.lang.ExceptionInfo e
-                             (if-let [code (:code (ex-data e))]
-                               {:status code :body {:error (ex-message e)}}
-                               (throw e)))))}}]
+                             (prm/refusal-response e))))}}]
      (when (#{:span :relation} kind)
        ["/refused-values"
         {:conflicting true
@@ -109,9 +107,7 @@
                              {:status 200
                               :body (slc/refused-values db kind (id-of request) (dissoc body :limit) (:limit body))}
                              (catch clojure.lang.ExceptionInfo e
-                               (if-let [code (:code (ex-data e))]
-                                 {:status code :body {:error (ex-message e)}}
-                                 (throw e)))))}}])
+                               (prm/refusal-response e))))}}])
      ["/repair"
       {:conflicting true
        :post {:summary (str "Apply the remedies of the given constraints' remediable types ("

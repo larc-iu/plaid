@@ -28,6 +28,7 @@
   `author_id` is always stamped from the authenticated caller and is never
   read off the request body."
   (:require [plaid.rest-api.v1.auth :as pra]
+            [plaid.rest-api.v1.middleware :as prm]
             [plaid.rest-api.v1.pagination :as pagination]
             [plaid.server.events :as events]
             [plaid.sql.comment :as pcm]
@@ -284,8 +285,7 @@
                             (announce! "created" (:comment/author-id created) created)
                             {:status 201 :body created})
                           (catch clojure.lang.ExceptionInfo e
-                            {:status (or (:code (ex-data e)) 500)
-                             :body (merge {:error (ex-message e)} (:plaid/body (ex-data e)))})))}}]
+                            (prm/refusal-response e))))}}]
 
     ["/:comment-id"
      {:parameters {:path [:map [:comment-id :uuid]]}}
@@ -311,8 +311,7 @@
                                   {:status 200 :body updated})
                               (not-found comment-id))
                             (catch clojure.lang.ExceptionInfo e
-                              {:status (or (:code (ex-data e)) 500)
-                               :body {:error (ex-message e)}})))}
+                              (prm/refusal-response e))))}
 
        :delete {:summary (str "Delete a comment. The author may delete their own; a maintainer of "
                               "its project, or of its vocabulary's project (or an admin), may delete any.")
