@@ -100,6 +100,5 @@ test('a machine segment is accepted as it is, by Enter and by the check', async 
   await expect(page.getByText('Accept segment')).toHaveCount(2);
   await page.getByText('Accept segment').first().click();
   await expect(page.getByText(/This is the document as of/)).toBeVisible({ timeout: 15000 });
-  await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Changes' }).click();
   await shot('accept-history');
 });
