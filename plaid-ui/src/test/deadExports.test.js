@@ -451,6 +451,8 @@ const TEST_ONLY_EXEMPT = {
     'the fidelity suite, whose catalog this is, names every feature by it (fidelity.test.js, expect/)',
   'plaid-igt/src/fidelity/catalog.js:detectFeatures':
     'the fidelity coverage run counts the kitchen sink with it (e2e/fidelity/coverage.mjs)',
+  'plaid-igt/src/search/index.js:otherCases':
+    "the assistant says these of a pattern through its own port, and the Search tab's line for them is not built yet",
   'plaid-ud/src/utils/feedback.jsx:notifyInfo': 'one import site for every toast form',
   'plaid-ud/src/utils/feedback.jsx:notifyPromise': 'one import site for every toast form',
   'plaid-ud/src/utils/feedback.jsx:notifyWithAction': 'one import site for every toast form',
