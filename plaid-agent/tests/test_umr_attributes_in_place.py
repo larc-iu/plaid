@@ -3,6 +3,8 @@ the value already is no change, wherever in the node the attribute stands."""
 
 import copy
 
+import pytest
+
 from plaid_agent.umr.plan import execute_plan
 from plaid_agent.umr.toolkit import call_tool
 from umr_fixtures import document_raw, umr_client, umr_ws
@@ -40,3 +42,29 @@ def test_an_overwrite_writes_only_the_node_that_differs():
     assert 'on 1 node(s)' in out and 'replacing state on 1' in out, out
     execute_plan(ws.client, ws.ops, source='s', label='l', project=ws.project)
     assert [sid for sid, _ops in ws.client.patches('spans')] == ['mc-r']
+
+
+NAMED = ('set_attributes', {'document': 'Story', 'sentence': 1, 'var': 's1d',
+                            'line': ':refer-number singular :refer-person 3rd'})
+WIDE = ('set_attribute_for_concept', {'document': 'Story', 'concept': 'dog', 'rel': ':polarity', 'value': '-'})
+
+
+@pytest.mark.parametrize('first, second', [(NAMED, WIDE), (WIDE, NAMED)])
+def test_a_named_change_and_a_concept_wide_one_of_another_attribute_are_not_planned_together(first, second):
+    """The named change's list is what was written, so the wider change's
+    attribute was missing on that node although the card counted it."""
+    ws = umr_ws()
+    assert call_tool(ws, *first).startswith('Planned')
+    out = call_tool(ws, *second)
+    assert out.startswith('Error: One change in this plan sets :polarity on every node with a concept matching "dog", '
+                          's1d among them'), out
+    assert len(ws.ops) == 1
+
+
+def test_a_named_change_of_the_same_attribute_stands_beside_the_concept_wide_one():
+    ws = umr_ws()
+    call_tool(ws, *WIDE)
+    out = call_tool(ws, 'set_attributes', {'document': 'Story', 'sentence': 1, 'var': 's1d',
+                                           'line': ':refer-number singular :polarity +'})
+    assert not out.startswith('Error'), out
+    assert len(ws.ops) == 2
