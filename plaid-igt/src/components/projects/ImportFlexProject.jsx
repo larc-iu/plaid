@@ -932,6 +932,7 @@ export const MainWritingSystem = ({ choices, value, onChange, flextext, disabled
 const UNREAD_LABELS = {
   allomorphs: msg('Allomorphs'),
   semanticDomains: msg('Semantic domains of senses'),
+  senseStatus: msg('Status of senses'),
   pronunciations: msg('Pronunciations'),
   etymologies: msg('Etymologies'),
   reversals: msg('Reversal entries'),

@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { strToU8, zipSync } from 'fflate';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
-import { backupXml, rt } from '../../../../plaid-convert/test/flexBackup.js';
+import { backupXml, ref, rt } from '../../../../plaid-convert/test/flexBackup.js';
 
 const auth = vi.hoisted(() => ({
   client: { server: { limits: async () => ({ mediaFileBytes: 1000 }) } },
@@ -230,12 +230,13 @@ describe('the review screen of a backup', () => {
     const { view, text } = await reviewBackup({
       words: [{ form: 'kai' }],
       rts: [
+        rt('LexSense', 's1', `<Status>${ref('tentative')}</Status>`),
         ...['LexPronunciation', 'LexEtymology', 'ReversalIndexEntry', 'CmPicture'],
         ...['LexReference', 'DsConstChart', 'CmFile'],
-      ].map((cls) => rt(cls, `u-${cls}`)),
+      ].map((x) => (x.startsWith('<') ? x : rt(x, `u-${x}`))),
     });
     expect(text()).toContain(
-      'Not imported: Pronunciations (1), Etymologies (1), Reversal entries (1), Pictures (1), Lexical relations (1), Constituent charts (1), Media files (1).',
+      'Not imported: Status of senses (1), Pronunciations (1), Etymologies (1), Reversal entries (1), Pictures (1), Lexical relations (1), Constituent charts (1), Media files (1).',
     );
     await view.unmount();
   });

@@ -2557,6 +2557,10 @@ export const NOT_READ_COPY = {
     unit: 'sense',
     sentence: msg('The semantic domains of {n, plural, one {# sense} other {# senses}} not read.'),
   },
+  senseStatus: {
+    unit: 'sense',
+    sentence: msg('The Status of {n, plural, one {# sense} other {# senses}} not read.'),
+  },
   reversals: {
     unit: 'entry',
     sentence: msg('{n, plural, one {# reversal entry} other {# reversal entries}} not read.'),
