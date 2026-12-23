@@ -591,7 +591,9 @@ export const AnnotationEditor = () => {
               <p className="text-center text-muted-foreground">
                 {isViewingHistorical
                   ? historicalEmptyNotice(layerInfo)
-                  : t('No sentences. Parse, or tokenize in the Text Editor.')}
+                  : readOnly
+                    ? t('No sentences.')
+                    : t('No sentences. Parse, or tokenize in the Text Editor.')}
               </p>
               {!isViewingHistorical && !readOnly && (
                 <Button asChild variant="outline" size="sm">

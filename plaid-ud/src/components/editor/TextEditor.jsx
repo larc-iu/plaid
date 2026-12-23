@@ -535,7 +535,7 @@ export const TextEditor = () => {
             {...editLog.handlers}
             onChange={handleTextChange}
             readOnly={readOnly}
-            placeholder={t('Type or paste the text. One sentence per line.')}
+            placeholder={readOnly ? undefined : t('Type or paste the text. One sentence per line.')}
             rows={12}
             className="resize-none overflow-hidden font-text leading-relaxed"
           />

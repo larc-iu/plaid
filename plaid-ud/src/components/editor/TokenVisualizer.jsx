@@ -771,7 +771,9 @@ export const TokenVisualizer = ({
           {text}
         </div>
         <p className="mt-4 text-center text-sm text-muted-foreground">
-          {t('No tokens. Tokenize the text, or select text to create a token.')}
+          {onWordCreate
+            ? t('No tokens. Tokenize the text, or select text to create a token.')
+            : t('No tokens.')}
         </p>
       </div>
     );

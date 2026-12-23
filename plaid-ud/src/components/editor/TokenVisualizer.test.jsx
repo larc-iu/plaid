@@ -77,6 +77,17 @@ describe('the Token Visualization', () => {
     await view.unmount();
   });
 
+  it('says to make tokens only where they can be made', async () => {
+    const lineOf = async (props) => {
+      const view = await mount({ textDirection: 'ltr', wordTokens: [], ...props });
+      const line = view.container.querySelector('p').textContent;
+      await view.unmount();
+      return line;
+    };
+    expect(await lineOf({ onWordCreate: () => {} })).toContain('Tokenize the text');
+    expect(await lineOf({})).toBe('No tokens.');
+  });
+
   it('stays left to right for a left-to-right document', async () => {
     const view = await mount({
       text: 'The dog',
