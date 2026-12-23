@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
 import { AuthContext } from '@ui/contexts/useAuth.js';
-import { jobStateText, workerSeen } from '@ui/domain/jobs.js';
+import { jobStateText } from '@ui/domain/jobs.js';
 import { t, tx } from '@ui/lib/i18n.js';
 import { instructionsLength, jobPath } from './jobText.js';
 
@@ -12,14 +12,6 @@ import { instructionsLength, jobPath } from './jobText.js';
 // draws the job card outside the app), as the hash route it is.
 export const AppLink = ({ to, ...rest }) =>
   useInRouterContext() ? <Link to={to} {...rest} /> : <a href={`#${to}`} {...rest} />;
-
-// `jobs.worker()`'s answer with whether a worker asked for work lately
-// (`seen`), judged as it is read: the answer ages while the dialog or card
-// stays open, and the worker goes on asking.
-export const readWorker = async (client) => {
-  const worker = await client.jobs.worker();
-  return worker && { ...worker, seen: workerSeen(worker) };
-};
 
 // Said when no worker asked for work lately (`worker` is `readWorker`'s
 // answer, null while it is read).

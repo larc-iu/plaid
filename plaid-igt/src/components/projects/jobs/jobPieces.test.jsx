@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useEffect } from 'react';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { JOB_POLL_MS } from '@ui/domain/jobs.js';
 import { PIECES_MAX, useJobPieces } from './jobPieces.js';
@@ -6,9 +7,13 @@ import { PIECES_MAX, useJobPieces } from './jobPieces.js';
 const note = { id: 'r1', piece: { first: 's1' } };
 const planRow = { id: 'r0', piece: { plan: { pieces: 'document' } } };
 
-let got;
+// What the hook answered last.
+const seen = { current: null };
 const Probe = ({ client, readAt }) => {
-  got = useJobPieces(client, 'j1', readAt, 25);
+  const answer = useJobPieces(client, 'j1', readAt, 25);
+  useEffect(() => {
+    seen.current = answer;
+  });
   return null;
 };
 
@@ -23,10 +28,10 @@ describe("a job's rows of work", () => {
       .mockResolvedValue({ entries: [note, planRow] });
     const v = await renderComponent(<Probe client={{ jobs: { piecesPage } }} readAt={1} />);
     await v.step(async () => {});
-    expect(got.page).toBeNull();
+    expect(seen.current.page).toBeNull();
     await v.step(() => vi.advanceTimersByTimeAsync(JOB_POLL_MS));
-    expect(got.rows).toEqual([note]);
-    expect(got.plan).toEqual({ pieces: 'document' });
+    expect(seen.current.rows).toEqual([note]);
+    expect(seen.current.plan).toEqual({ pieces: 'document' });
     await v.step(() => vi.advanceTimersByTimeAsync(JOB_POLL_MS * 3));
     expect(piecesPage).toHaveBeenCalledTimes(2);
     await v.unmount();
@@ -45,12 +50,12 @@ describe("a job's rows of work", () => {
     const client = { jobs: { piecesPage } };
     const v = await renderComponent(<Probe client={client} readAt={1} />);
     await v.step(async () => {});
-    expect(got.plan).toBeNull();
+    expect(seen.current.plan).toBeNull();
     await v.step(() => vi.advanceTimersByTimeAsync(JOB_POLL_MS));
     // The next read of the job begins before the plan's page has answered.
     await v.rerender(<Probe client={client} readAt={2} />);
     await v.step(async () => answer({ entries: [note, planRow] }));
-    expect(got.plan).toEqual({ pieces: 'document' });
+    expect(seen.current.plan).toEqual({ pieces: 'document' });
     await v.unmount();
   });
 });

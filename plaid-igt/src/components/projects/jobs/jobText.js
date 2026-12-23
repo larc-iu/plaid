@@ -3,7 +3,7 @@
 // job's codes (its state, phase, reason, a document's state) are plaid-ui's
 // (domain/jobs.js), since every app says them. Also how a job is started,
 // shared by the Start job dialog and the assistant's job card.
-import { isJobActive, jobReasonText, planEndedText } from '@ui/domain/jobs.js';
+import { isJobActive, jobReasonText, planEndedText, workerSeen } from '@ui/domain/jobs.js';
 import { createOnce } from '@ui/lib/createOnce.js';
 import { statusOf } from '@ui/lib/errors.js';
 import { listOf, msg, t } from '@ui/lib/i18n.js';
@@ -39,6 +39,14 @@ const PIECES_TEXT = {
 const SEARCH_MARK = String.fromCharCode(0xe000);
 
 const morphemesOffText = () => t('Morphemes are turned off in this project’s settings.');
+
+// `jobs.worker()`'s answer with whether a worker asked for work lately
+// (`seen`), judged as it is read: the answer ages while the dialog or card
+// stays open, and the worker goes on asking.
+export const readWorker = async (client) => {
+  const worker = await client.jobs.worker();
+  return worker && { ...worker, seen: workerSeen(worker) };
+};
 
 /** Why a job failed, with the one reason that is this app's own. */
 export const failedText = (job) =>

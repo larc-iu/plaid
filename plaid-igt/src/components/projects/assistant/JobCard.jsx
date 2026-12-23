@@ -16,6 +16,7 @@ import {
   instructionsLength,
   jobPath,
   jobSetupOf,
+  readWorker,
   setupTextText,
   startJob,
 } from '../jobs/jobText.js';
@@ -25,7 +26,6 @@ import {
   InstructionsCount,
   JobActiveLine,
   NoWorkerLine,
-  readWorker,
 } from '../jobs/jobLines.jsx';
 import { msg, t } from '@ui/lib/i18n.js';
 
