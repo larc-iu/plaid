@@ -267,6 +267,27 @@ describe('AssistantComposer attachments', () => {
     await m.unmount();
   });
 
+  // Excel puts a picture of the copied cells beside their text.
+  it('leaves cells copied from a spreadsheet to the box, as text', async () => {
+    const onAttach = vi.fn();
+    const m = await mount({ onAttach });
+    const PICTURE = new File(['x'], 'image.png', { type: 'image/png' });
+    const paste = async (files, text) => {
+      const e = new Event('paste', { bubbles: true, cancelable: true });
+      e.clipboardData = { files, getData: () => text };
+      await m.step(() => m.box.dispatchEvent(e));
+      return e.defaultPrevented;
+    };
+    expect(await paste([PICTURE], 'ka\tgo')).toBe(false);
+    expect(onAttach).not.toHaveBeenCalled();
+    // A file copied in a file manager, whose name comes as text.
+    expect(await paste([FILE], 'wordlist.csv')).toBe(true);
+    expect(onAttach).toHaveBeenCalledTimes(1);
+    // A picture alone is still refused by name.
+    expect(await paste([PICTURE], '')).toBe(true);
+    await m.unmount();
+  });
+
   it('takes nothing while it cannot send', async () => {
     const onAttach = vi.fn();
     const m = await mount({ onAttach, canSend: false });

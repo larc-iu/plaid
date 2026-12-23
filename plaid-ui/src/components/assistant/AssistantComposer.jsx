@@ -279,7 +279,13 @@ export const AssistantComposer = ({
           onPaste={(e) => {
             // A file pasted from the desktop. Pasted TEXT is left alone: it is
             // already in the box, which is where someone pasting it wants it.
-            if (canAttach && e.clipboardData?.files?.length) {
+            // So are cells copied from a spreadsheet, which come as text with
+            // a picture of themselves beside it.
+            const files = Array.from(e.clipboardData?.files ?? []);
+            const picture =
+              files.every((f) => f.type?.startsWith('image/')) &&
+              !!e.clipboardData?.getData?.('text/plain');
+            if (canAttach && files.length && !picture) {
               e.preventDefault();
               onAttach(e.clipboardData.files);
             }
