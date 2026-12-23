@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import { renderComponent } from '../../test/renderComponent.jsx';
 import { GuidelineEditor } from './GuidelineEditor.jsx';
@@ -25,7 +25,13 @@ it.each([
 it('opens in place with the toolbar under the text, and a key typed on the text at its end', async () => {
   const onChange = vi.fn();
   const v = await renderComponent(
-    <GuidelineEditor value="Plain" onChange={onChange} inPlace autoFocus typed="s" />,
+    <GuidelineEditor
+      value="Plain"
+      onChange={onChange}
+      inPlace
+      autoFocus
+      takeTyped={() => [{ text: 's' }]}
+    />,
   );
   await settled(v);
   const doc = v.container.querySelector('.guideline-editor__doc');
@@ -33,6 +39,36 @@ it('opens in place with the toolbar under the text, and a key typed on the text 
   expect(doc.compareDocumentPosition(bold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(doc.textContent).toBe('Plains');
   expect(onChange).toHaveBeenCalledTimes(1);
+});
+
+it('has the keyboard as soon as it stands, with no frame to wait for', async () => {
+  const frame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(0);
+  const v = await renderComponent(
+    <StrictMode>
+      <GuidelineEditor value="Plain" onChange={() => {}} autoFocus />
+    </StrictMode>,
+  );
+  await settled(v);
+  expect(document.activeElement).toBe(v.container.querySelector('.guideline-editor__doc'));
+  frame.mockRestore();
+  await v.unmount();
+});
+
+it('types where it is opened and leaves the keyboard where it is, for a text left meanwhile', async () => {
+  const onChange = vi.fn();
+  const v = await renderComponent(
+    <GuidelineEditor
+      value="Plain"
+      onChange={onChange}
+      autoFocus
+      focuses={false}
+      takeTyped={() => [{ text: ' *a* ' }, { text: '1. b\n2. c', pasted: true, html: '' }]}
+    />,
+  );
+  await settled(v);
+  expect(document.activeElement).toBe(document.body);
+  expect(onChange.mock.lastCall[0]).toBe('Plain *a* 1. b\n\n2\\. c');
+  await v.unmount();
 });
 
 it('tells an edit', async () => {

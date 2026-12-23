@@ -627,18 +627,134 @@ test('a claim and its argument are edited in place and saved with no button', as
   await expect(read).toHaveText('It opens every plainly negated verb in the texts.');
 });
 
+// Nothing here waits between the press and the first key.
 test('what is typed as soon as a text opens is kept', async ({ page }) => {
   await seedAuth(page);
-  const editor = page.waitForResponse(/GuidelineEditor/);
   await newNote(page, 'Typed at once');
-  await (await editor).finished();
-  // What the editor itself loads has come once the page is quiet.
-  await page.waitForLoadState('networkidle').catch(() => {});
   await page.getByRole('button', { name: 'Add text', exact: true }).click();
-  await page.waitForTimeout(100);
   await page.keyboard.type('Typed at once.');
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-text] .md-body')).toHaveText('Typed at once.');
+});
+
+test('what is typed while the editor is still loading is kept', async ({ page }) => {
+  await seedAuth(page);
+  let load;
+  const loading = new Promise((resolve) => (load = resolve));
+  await page.route(/GuidelineEditor/, async (route) => {
+    await loading;
+    await route.continue();
+  });
+  await newNote(page, 'Typed while loading', 'First claim');
+  await claimAt(page).getByRole('button', { name: 'Add argument' }).click();
+  await page.keyboard.type('Typed early', { delay: 30 });
+  await expect(page.locator('[data-writing] textarea')).toHaveValue('Typed early');
+  load();
+  await expect(page.locator('.guideline-editor__doc')).toBeFocused();
+  await page.keyboard.type(', and on.');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-reading] .md-body')).toHaveText('Typed early, and on.');
+  await saved(page);
+  await page.reload();
+  await expect(page.locator('[data-reading] .md-body')).toHaveText('Typed early, and on.');
+});
+
+test('what is typed goes where the text was clicked, though it is left before the editor is there', async ({
+  page,
+}) => {
+  await seedAuth(page);
+  await newNote(page, 'Left early');
+  const shown = page.locator('[data-text] .md-body');
+  await page.getByRole('button', { name: 'Add text', exact: true }).click();
+  await page.keyboard.type('The heron is **not** here.');
+  await page.keyboard.press('Escape');
+  await expect(shown).toHaveText('The heron is not here.');
+  await saved(page);
+
+  let load;
+  const loading = new Promise((resolve) => (load = resolve));
+  await page.route(/GuidelineEditor/, async (route) => {
+    await loading;
+    await route.continue();
+  });
+  await page.reload();
+  const { x, y } = await shown.evaluate((el) => {
+    const word = document.createRange();
+    word.setStart(el.querySelector('strong').nextSibling, 1);
+    word.setEnd(el.querySelector('strong').nextSibling, 2);
+    const at = word.getBoundingClientRect();
+    return { x: at.left + 1, y: at.top + at.height / 2 };
+  });
+  await page.mouse.click(x, y);
+  await page.keyboard.type('a_b ');
+  await page.getByLabel('Title').click();
+  load();
+  await expect(shown).toHaveText('The heron is not a_b here.');
+  await expect(page.getByLabel('Title')).toBeFocused();
+  await saved(page);
+  await page.reload();
+  await expect(shown).toHaveText('The heron is not a_b here.');
+});
+
+test('no key is lost as the editor takes over from the box', async ({ page }) => {
+  await seedAuth(page);
+  let load;
+  await page.route(/GuidelineEditor/, async (route) => {
+    await new Promise((resolve) => (load = resolve));
+    await route.continue();
+  });
+  const keys = 'abcdefghijklmnopqrstuvwxyz'.repeat(2);
+  for (const wait of [250, 330, 410]) {
+    load = null;
+    await page.goto('about:blank');
+    await newNote(page, `Taken over at ${wait}`);
+    await page.getByRole('button', { name: 'Add text', exact: true }).click();
+    await expect.poll(() => load).toBeTruthy();
+    setTimeout(load, wait);
+    await page.keyboard.type(keys, { delay: 40 });
+    await expect(page.locator('.guideline-editor__doc')).toHaveText(keys);
+  }
+});
+
+test('what is typed as soon as anything else is added is kept', async ({ page }) => {
+  await seedAuth(page);
+  await page.goto(tab());
+  const typed = 'Typed at once.';
+  const title = page.getByLabel('Title');
+  await page.getByRole('button', { name: 'New note' }).click();
+  await page.keyboard.type(typed);
+  await expect(title).toHaveValue(typed);
+  await page.getByRole('button', { name: 'Add claim' }).click();
+  await page.keyboard.type(typed);
+  await expect(page.getByLabel('Claim', { exact: true })).toHaveValue(typed);
+
+  const pattern = page.locator('[data-search-editor]').getByLabel('Pattern', { exact: true });
+  const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+  await claimAt(page).getByRole('button', { name: 'Add search' }).click();
+  await page.keyboard.type(typed);
+  await expect(pattern).toHaveValue(typed);
+  await cancel.click();
+  await noteMenu(page, 'Add search outside claims');
+  await page.keyboard.type(typed);
+  await expect(pattern).toHaveValue(typed);
+  await cancel.click();
+
+  // From a menu too.
+  const insert = async (item) => {
+    await page.getByRole('button', { name: 'Add here' }).first().click();
+    await page.getByRole('menuitem', { name: item, exact: true }).click();
+    await page.keyboard.type(typed);
+  };
+  await insert('Add claim');
+  await expect(page.getByLabel('Claim', { exact: true }).first()).toHaveValue(typed);
+  await insert('Add text');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-text] .md-body')).toHaveText(typed);
+  await claimAt(page).getByRole('button', { name: 'Claim actions' }).click();
+  await page.getByRole('menuitem', { name: 'Add text above' }).click();
+  await page.keyboard.type(typed);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-text] .md-body')).toHaveText([typed, typed]);
 });
 
 test('a text refused for a change in another tab stays to be copied', async ({ page }) => {

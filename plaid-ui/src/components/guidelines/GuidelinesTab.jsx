@@ -516,7 +516,9 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
                 {t('Title')}
               </label>
               <Input
+                key={draft.key}
                 id="guideline-title"
+                autoFocus={!draft.id}
                 value={draft.title}
                 maxLength={titleMax}
                 spellCheck={false}

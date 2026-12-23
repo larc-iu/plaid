@@ -106,7 +106,7 @@ export const NotePage = ({
   // The one part being written: { at, id } a search (null a new one), or
   // { at, argument: true } the argument of the claim, or the text block, `at`,
   // with `point` or `typed` where it was opened by a click or a key
-  // (GuidelineEditor's `autoFocus` and `typed`).
+  // (NoteArgument.jsx).
   const [editing, setEditing] = useState(null);
   // The loose { search } or { sentence } a claim is being chosen for.
   const [moving, setMoving] = useState(null);

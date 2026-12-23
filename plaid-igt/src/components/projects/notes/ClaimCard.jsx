@@ -39,7 +39,7 @@ import { WarningMark } from './WarningMark.jsx';
 export const ClaimCard = memo(({ claim, number, first, last, dragged, page }) => {
   const { change, editing, setEditing } = page;
   const confirm = useConfirm();
-  const { later, onCloseAutoFocus } = useAfterMenu();
+  const { later, content } = useAfterMenu();
   const { id } = claim;
   const writing = editing?.at === id && editing.argument ? editing : null;
   const adding = editing?.at === id && editing.id === null;
@@ -113,7 +113,7 @@ export const ClaimCard = memo(({ claim, number, first, last, dragged, page }) =>
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
+            <DropdownMenuContent align="end" {...content}>
               <DropdownMenuItem
                 disabled={first}
                 onSelect={() => change((n) => moveItem(n, id, -1))}

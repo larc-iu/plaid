@@ -17,7 +17,7 @@ import { useAfterMenu } from './useAfterMenu.js';
 /** The actions on a whole note. Its button is the one that opens a new search
  * outside claims, which the keyboard goes back to. */
 export const NoteMenu = ({ onAddSearch, onAddFile, onCopy, onDelete }) => {
-  const { later, onCloseAutoFocus } = useAfterMenu();
+  const { later, content } = useAfterMenu();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -32,7 +32,7 @@ export const NoteMenu = ({ onAddSearch, onAddFile, onCopy, onDelete }) => {
           <MoreHorizontal className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
+      <DropdownMenuContent align="end" {...content}>
         <DropdownMenuItem onSelect={later(onAddSearch)}>
           {t('Add search outside claims')}
         </DropdownMenuItem>

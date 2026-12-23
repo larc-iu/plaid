@@ -24,7 +24,7 @@ import { useAfterMenu } from './useAfterMenu.js';
 export const NoteText = memo(({ block, first, last, dragged, page }) => {
   const { change, editing, setEditing } = page;
   const confirm = useConfirm();
-  const { later, onCloseAutoFocus } = useAfterMenu();
+  const { later, content } = useAfterMenu();
   const { id, text } = block;
   const writing = editing?.at === id && editing.argument ? editing : null;
   const remove = async () => {
@@ -68,7 +68,7 @@ export const NoteText = memo(({ block, first, last, dragged, page }) => {
               <MoreHorizontal className="h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
+          <DropdownMenuContent align="end" {...content}>
             <DropdownMenuItem disabled={first} onSelect={() => change((n) => moveItem(n, id, -1))}>
               {t('Move up')}
             </DropdownMenuItem>

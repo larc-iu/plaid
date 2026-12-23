@@ -6,8 +6,8 @@ const importEditor = () => import('@ui/components/guidelines/GuidelineEditor.jsx
 const LazyEditor = lazyNamed(importEditor, 'GuidelineEditor');
 let loadedEditor = null;
 
-/** Loads the editor. An open note calls it before a text opens, since what is
- * typed until the editor stands goes nowhere. */
+/** Loads the editor. An open note calls it before a text opens, so that
+ * the editor stands soon after. */
 export const loadEditor = () => {
   importEditor().then(
     (module) => {
