@@ -31,6 +31,7 @@ from plaid_client.workflows.llm import (BUSY_LINE, BUSY_WAITING, RETRIES, TIMEOU
                                         close_stream, is_busy, is_timeout, retrying, transient_errors)
 
 from .bidi import for_model
+from .garble import sendable, whole_characters
 from .conversation import DROPPED, FAILED_TURN, now_iso
 from .filetools import vouches
 from .limits import cuts
@@ -133,11 +134,14 @@ class ModelConfig:
         return {'model': self.model}
 
 
-def output_cap(model: str, stated: Optional[int] = None) -> int:
+def output_cap(model: str, stated: Optional[int] = None, window: Optional[int] = None) -> int:
     """The most one model call may write: the operator's figure, else
     :data:`DEFAULT_MAX_OUTPUT_TOKENS`, or less for a model litellm knows to
     write less, as a provider refuses a request that asks for more than its
-    model can write."""
+    model can write. ``window`` is the operator's --context-window, half of
+    which is the most a call may write unless they say otherwise: a server that
+    counts the two together (vLLM) refuses every message where the cap alone
+    fills it."""
     if stated:
         return stated
     try:
@@ -145,9 +149,8 @@ def output_cap(model: str, stated: Optional[int] = None) -> int:
     except Exception:  # noqa: BLE001 - an unknown model is the normal case, not an error
         info = {}
     most = info.get('max_output_tokens')
-    if isinstance(most, int) and 0 < most < DEFAULT_MAX_OUTPUT_TOKENS:
-        return most
-    return DEFAULT_MAX_OUTPUT_TOKENS
+    cap = most if isinstance(most, int) and 0 < most < DEFAULT_MAX_OUTPUT_TOKENS else DEFAULT_MAX_OUTPUT_TOKENS
+    return min(cap, max(1, window // 2)) if window else cap
 
 
 #: What the cap line asks the reader for: one concrete narrower ask, in the
@@ -608,6 +611,7 @@ def _complete_once(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[
     ``seen['chunks']`` is the stream's chunks as they arrive, for the charge
     of a call that ends partway (`charge_try`). ``on_delta`` receives each
     chunk's delta as it is read, tool calls and all."""
+    kwargs = {**kwargs, 'messages': sendable(kwargs['messages'])}
     if not cfg.stream:
         return litellm.completion(**kwargs)
     chunks: List[Any] = []
@@ -1904,6 +1908,9 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             # The plan is the substance of this turn and the card shows it,
             # so keep it rather than throw it away with the missing words.
             text = f'({EMPTY_REPLY})'
+            # In the transcript too: a server refuses a message that holds
+            # neither text nor a call (llama-server), every later turn.
+            d['content'] = text
             stand_in['reply'] = True
         return text, thinking
 
@@ -2341,7 +2348,9 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             try:
                 args = json.loads(raw)
                 if not isinstance(args, dict):
+                    # Sent back as an object, as below.
                     args = {}
+                    c['function']['arguments'] = '{}'
             except json.JSONDecodeError as e:
                 args, result, failed = {}, refused(f'arguments were not valid JSON ({e})', 'invalid-argument'), True
                 error_kind = result.kind
@@ -2384,7 +2393,8 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                 cut = cuts() > cuts_before
                 # The lines a plan shows isolate their values (core.bidi). The
                 # model reads them plain, so it never copies an isolate.
-                result = for_model(result)
+                # Nor can a request carry half a character a refusal quotes.
+                result = whole_characters(for_model(result))
                 # What the answer holds is text the turn can copy from, less
                 # what it only echoes of the call (see core.garble).
                 # A read of a file the assistant made is not, and what code read

@@ -235,6 +235,10 @@ class Turn:
             if budget is None:
                 return None
             limit, measure = budget
+            # The refusal may count what the call may write as well, which a
+            # server that holds both to one window does (vLLM).
+            window = context_window(model, self.cfg.context_window)
+            limit = min(limit, window - (self.cfg.max_tokens or 0) - measure(overhead))
             held = held_transcript(history, (limit - sum(measure(m) for m in new), measure), conv['display'])
             return held if held != history else None
         # Held to the window before it is sent, not only when the turn is
