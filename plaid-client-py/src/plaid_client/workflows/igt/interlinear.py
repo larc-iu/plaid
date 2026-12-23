@@ -15,7 +15,9 @@ import re
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
-BOUNDARY_RE = re.compile(r'[-=]')
+# A "-" or "=" between two morphemes. One inside a parenthesis is the word's
+# own, as in ``email(e-mail)``.
+BOUNDARY_RE = re.compile(r'[-=](?![^()]*\))')
 MORPH_RE = re.compile(r'^(.*)\((.*)\)$')
 ALIGN_THRESHOLD = 0.5  # min surface similarity for an output word to count
 
@@ -152,7 +154,7 @@ class ParsedWord:
                 self.glosses.append(p)
                 self.segments.append('')
                 self.malformed = True
-        if not any(self.segments):
+        if not all(self.segments):
             self.malformed = True
 
     @property
@@ -165,8 +167,8 @@ class ParsedWord:
 
 
 def parse_interleaved(text: str) -> List[ParsedWord]:
-    """One output line -> its words."""
-    return [ParsedWord(w) for w in (text or '').split()]
+    """One output line -> its words, composed (NFC) as the app stores text."""
+    return [ParsedWord(w) for w in unicodedata.normalize('NFC', text or '').split()]
 
 
 def _norm(s):

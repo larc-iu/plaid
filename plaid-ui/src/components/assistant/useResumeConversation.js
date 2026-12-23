@@ -21,7 +21,7 @@ export const useResumeConversation = ({
   // What is open now, and how to open another.
   conversationId,
   onConversationId,
-  // Read the list, and answer with it.
+  // Read the list, and answer with it, or with null when it could not be read.
   reload,
   // Come back to the project's most recent thread rather than opening new. The
   // docked panel does: it is chrome, it comes back on every screen and on every
@@ -62,6 +62,14 @@ export const useResumeConversation = ({
     const named = idRef.current;
     reload().then((metas) => {
       if (cancelled || resumed.current === projectId) return;
+      if (!metas) {
+        // The list could not be read, so nothing says the conversation named
+        // is not this project's, and a later read decides. One carried here
+        // from another project does go.
+        if (resumed.current && idRef.current && idRef.current === named)
+          setRef.current(null, { replace: true });
+        return;
+      }
       resumed.current = projectId;
       if (idRef.current !== named) return;
       if (keepNewRef.current?.()) return;

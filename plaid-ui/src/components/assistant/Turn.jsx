@@ -208,6 +208,7 @@ export const Turn = ({
   // citation into one of them is titled with it.
   citeNames = null,
   canWrite,
+  viewingPast = false,
   contributor,
   busy,
   applying,
@@ -548,7 +549,8 @@ export const Turn = ({
             // A plan of the reader's own things (their notes) is theirs to
             // approve, whatever they may write in the project, and nobody
             // reviews it.
-            canWrite={item.plan.own ? !readOnly : canWrite}
+            canWrite={item.plan.own ? !readOnly : canWrite && !viewingPast}
+            overPast={canWrite && viewingPast}
             contributor={contributor && !item.plan.own}
             busy={busy}
             onApprove={onApprove}

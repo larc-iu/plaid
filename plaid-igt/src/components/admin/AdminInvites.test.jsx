@@ -116,7 +116,7 @@ describe('Create link expiry', () => {
     const dialog = document.querySelector('[role="dialog"]');
     await step(async () => byText(dialog, 'button', 'Create').click());
     expect(client.invites.create).not.toHaveBeenCalled();
-    expect(notifyError).toHaveBeenCalledWith('Between 1 and 365.', 'Check the expiry');
+    expect(notifyError).toHaveBeenCalledWith('Expiry must be a whole number of days, 1 to 365.');
     await unmount();
   });
 });

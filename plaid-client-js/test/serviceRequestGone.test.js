@@ -1,6 +1,6 @@
 // A request the server answers 404 for (its service channel dropped and the
 // server ended it, or the server restarted) is not a stop anybody asked for:
-// the next checkpoint throws ServiceRequestGone, a ServiceCancelled that says
+// the report rejects with ServiceRequestGone, a ServiceCancelled that says
 // so, and nothing more is reported for it. A stop the requester asked for is
 // still reported as stopped. Mirrors the Python client's tests in
 // plaid-client-py/tests/test_service.py.
@@ -40,7 +40,11 @@ test('a 404 on a progress report ends the work as gone, not as a stop', async ()
   try {
     holder.onEvent('service_request', { requestId: 'lost', data: {} });
     holder.onEvent('service_request', { requestId: 'asked', data: {} });
-    await helpers.lost.progress(10, 'Writing');
+    await helpers.lost.critical(() => helpers.lost.progress(5, 'Writing'));
+    await assert.rejects(
+      async () => helpers.lost.progress(10, 'Writing'),
+      (e) => e instanceof ServiceRequestGone,
+    );
     holder.onEvent('service_cancel', { requestId: 'asked' });
     assert.equal(helpers.lost.gone, true);
     assert.equal(helpers.lost.cancelled, true, 'a handler that polls cancelled stops too');
@@ -81,6 +85,28 @@ test('a handler ending on a lost request reports nothing, a stop asked for is re
       sent.filter((s) => s.id === 'asked'),
       [{ id: 'asked', status: 'completed', data: { stopped: true } }],
     );
+  } finally {
+    reg.stop();
+  }
+});
+
+// The last report before the writes was the one that met the 404, and the
+// document was written after the requester had been told the run was lost.
+test('the report that finds a request lost ends the work before its writes', async () => {
+  const holder = {};
+  const written = [];
+  const reg = serve(fakeClient([], holder), 'p1', INFO, async (_data, helper) => {
+    // One nobody awaits is no unhandled rejection.
+    if (helper.requestId === 'lost') helper.progress(80, 'Reading');
+    await helper.progress(88, 'Writing');
+    await helper.critical(async () => written.push(helper.requestId));
+  });
+  try {
+    holder.onEvent('service_request', { requestId: 'lost', data: {} });
+    holder.onEvent('service_request', { requestId: 'fine', data: {} });
+    await flush();
+    await flush();
+    assert.deepEqual(written, ['fine']);
   } finally {
     reg.stop();
   }

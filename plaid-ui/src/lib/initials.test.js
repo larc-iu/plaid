@@ -16,6 +16,10 @@ describe('initials', () => {
     expect(initials('ada-lovelace@iu.edu')).toBe('AL');
   });
 
+  it('takes whole letters of a script beyond the first 65,536 characters', () => {
+    expect(initials('𞤀𞤣𞤤𞤢𞤥 𞤀')).toBe('𞤀𞤀');
+  });
+
   it('says nothing it cannot read', () => {
     expect(initials('')).toBe('?');
     expect(initials(null)).toBe('?');

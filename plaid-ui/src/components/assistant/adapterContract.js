@@ -77,7 +77,8 @@ export const ADAPTER_MEMBERS = [
 // Optional: `SearchCard`, the component drawing a search a reply wrote for the
 // reader to run in the app (one of the reply's `searches`), given `{card}`. A
 // `card` holds `project` and `pattern`, and whatever else the app's own service
-// and card agree on.
+// and card agree on. Beside it, `searchLine(card)`: what the card says the
+// search found, as one line for the Markdown export.
 
 export const missingFromAdapter = (adapter) =>
   adapter ? ADAPTER_MEMBERS.filter((k) => adapter[k] == null) : ADAPTER_MEMBERS;

@@ -7,6 +7,7 @@ import { DataTable } from '@ui/components/shared/data-table';
 import { Loading } from '@ui/components/shared/Loading.jsx';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { formatBytes } from '@/utils/formatBytes';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 import { timeAgo, fullTimestamp } from '@ui/lib/formatTime.js';
 import { notifySuccess, notifyError, notifyWarning, humanizeError } from '@/utils/feedback';
 import { isUnknownOutcome, isUnreachable, statusOf } from '@ui/lib/errors.js';
@@ -377,7 +378,7 @@ export const AdminServer = ({ client }) => {
                 <tr key={table} className="border-t">
                   <td className="py-1 text-muted-foreground">{table}</td>
                   <td className="py-1 text-right font-mono text-xs tabular-nums">
-                    {n === null ? '—' : n.toLocaleString()}
+                    {n === null ? '—' : formatNumber(n)}
                   </td>
                 </tr>
               ))}
@@ -446,7 +447,7 @@ export const AdminServer = ({ client }) => {
           <Facts
             rows={[
               [t('Directory'), media.directory],
-              [t('Files'), `${media.files.toLocaleString()}, ${formatBytes(media.bytes)}`],
+              [t('Files'), `${formatNumber(media.files)}, ${formatBytes(media.bytes)}`],
               [
                 t('Unreferenced'),
                 media.orphans

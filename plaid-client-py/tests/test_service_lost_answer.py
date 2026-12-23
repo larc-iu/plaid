@@ -1,6 +1,7 @@
 """A service request whose answer went missing (a proxy's 502 or 504, a
 dropped connection) may well have been taken and run. It is not reported
 failed: it is still running, and a request whose id is known is rejoined.
+One the server answers it does not have is over (core-users-services-r5#1).
 Mirrors the JS ``serviceLostAnswer.test.js``."""
 
 import os
@@ -113,13 +114,47 @@ def test_a_dropped_connection_rejoins_and_tries_again_when_the_rejoin_is_lost(se
     assert calls == ['submit', 'attach', 'attach']
 
 
-def test_a_request_the_server_never_had_gives_the_first_error(server):
+def _known(**kw):
+    return svc_mod.request_service(Client(), 'p1', 's1', {}, timeout=5, request_id='r1', **kw)
+
+
+def test_a_request_the_server_never_had_gives_the_first_error_as_the_end_of_it(server):
+    answers, calls = server
+    answers['submit'] = [502]
+    answers['attach'] = [404, 404, 404]
+    with pytest.raises(PlaidAPIError) as e:
+        _known()
+    assert e.value.status == 502 and not e.value.pending
+    assert not getattr(e.value, 'request_gone', False)
+    assert calls == ['submit', 'attach', 'attach', 'attach'], 'it may still be on its way in'
+
+
+def test_a_request_found_on_a_later_rejoin_gives_its_result(server):
+    answers, _ = server
+    answers['submit'] = [ConnectionError('reset')]
+    answers['attach'] = [404, [('result', '{"data":{"ok":true}}')]]
+    assert _known() == {'ok': True}
+
+
+def test_a_request_still_unanswered_at_the_end_stays_pending(server):
     answers, _ = server
     answers['submit'] = [502]
-    answers['attach'] = [404]
+    answers['attach'] = [404, 404, 504]
     with pytest.raises(PlaidAPIError) as e:
-        svc_mod.request_service(Client(), 'p1', 's1', {}, timeout=5, request_id='r1')
-    assert e.value.pending is True and e.value.status == 502
+        _known()
+    assert e.value.status == 504 and e.value.pending is True
+
+
+def test_a_request_the_server_took_and_forgot_is_over_at_the_first_404(server):
+    # A restart: the stream names the request, then ends with no result.
+    answers, calls = server
+    answers['submit'] = [[('accepted', '{"request-id":"r1"}')]]
+    answers['attach'] = [404]
+    accepted = []
+    with pytest.raises(RuntimeError) as e:
+        _known(on_accepted=accepted.append)
+    assert e.value.request_gone is True and not getattr(e.value, 'pending', False)
+    assert calls == ['submit', 'attach'] and accepted == ['r1']
 
 
 def test_a_server_error_is_the_end_of_it(server):

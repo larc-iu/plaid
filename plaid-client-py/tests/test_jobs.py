@@ -9,10 +9,13 @@ plaid-client-js's test/jobs.test.js is the twin. After them, the fake's jobs
 
 import inspect
 import json
+import re
+from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
+from plaid_client import _fake_jobs
 from plaid_client.client import JobsResource, PlaidClient
 from plaid_client.http import PlaidAPIError
 from plaid_client.testing import FakeClient, Response, _FakeJobs, recording_session
@@ -742,6 +745,38 @@ def test_the_fake_jobs_take_what_the_real_ones_take():
     for name in real:
         want = list(inspect.signature(getattr(JobsResource, name)).parameters)
         assert list(inspect.signature(getattr(_FakeJobs, name)).parameters) == want, name
+
+
+def test_the_fake_jobs_keep_cores_limits_and_states():
+    """Read from core's source, so a limit raised there is raised here."""
+    core = Path(__file__).resolve().parents[2] / 'plaid-core' / 'src' / 'main' / 'plaid'
+    said = (core / 'sql' / 'job.clj').read_text(encoding='utf-8')
+
+    def value(name):
+        # The last form of the def, after its docstring if it has one.
+        form = re.search(rf'\(def {re.escape(name)}\s+(?:"(?:[^"\\]|\\.)*"\s+)?([^()]*)\)', said).group(1)
+        return set(re.findall(r'"([^"]*)"', form)) if form.startswith('#') else json.loads(form)
+
+    for name, ours in {
+        'apps': _fake_jobs._JOB_APPS, 'active-states': _fake_jobs._JOB_ACTIVE,
+        'final-states': _fake_jobs._JOB_FINAL,
+    }.items():
+        assert value(name) == set(ours), name
+    for name, ours in {
+        'lease-s': _fake_jobs._JOB_LEASE_S, 'resumes-max': _fake_jobs._JOB_RESUMES_MAX,
+        'documents-max': _fake_jobs._JOB_DOCUMENTS_MAX,
+        'instructions-max-chars': _fake_jobs._JOB_INSTRUCTIONS_MAX_CHARS,
+        'setup-max-chars': _fake_jobs._JOB_SETUP_MAX_CHARS,
+        'worker-settings-max-chars': _fake_jobs._JOB_WORKER_SETTINGS_MAX_CHARS,
+        'report-max-bytes': _fake_jobs._JOB_REPORT_MAX_BYTES,
+        'analysis-max-chars': _fake_jobs._JOB_ANALYSIS_MAX_CHARS,
+        'decisions-per-call': _fake_jobs._JOB_DECISIONS_PER_CALL,
+        'skipped-per-document': _fake_jobs._JOB_SKIPPED_PER_DOCUMENT,
+        'piece-form': _fake_jobs._JOB_PIECE_FORM,
+    }.items():
+        assert value(name) == ours, name
+    routes = (core / 'rest_api' / 'v1' / 'job.clj').read_text(encoding='utf-8')
+    assert re.findall(r':heartbeat-s (\d+)', routes) == [str(_fake_jobs._JOB_HEARTBEAT_S)]
 
 
 def test_fake_create_composes_the_setup_and_checks_it_before_the_instructions_as_core_does():

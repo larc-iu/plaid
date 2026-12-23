@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { marked } from 'marked';
-import { conversationToMarkdown } from './exportMarkdown.js';
+import { conversationToMarkdown, markdownFilename } from './exportMarkdown.js';
 
 const md = (display) =>
   conversationToMarkdown({ display }, { title: 'T' }, { origin: '', projectId: 'p1', adapter: {} });
@@ -115,5 +115,89 @@ describe('conversationToMarkdown', () => {
     const text = document.createElement('div');
     text.innerHTML = html;
     expect(text.textContent.split('*a* [b](c) | d e').length - 1).toBe(5);
+  });
+});
+
+describe('a plan not written whole', () => {
+  const plan = {
+    id: 'p',
+    summary: 'three glosses',
+    opCount: 3,
+    changes: [{ label: 'one' }, { label: 'two' }, { label: 'three' }],
+  };
+  it('says which changes were written on one that stopped partway', () => {
+    const out = md([
+      {
+        kind: 'assistant',
+        plan,
+        status: 'partial',
+        outcome: '1 of 3 changes written.',
+        written: [1],
+        unknown: true,
+      },
+    ]);
+    expect(out).toContain('1. one (not written)\n2. two (written)\n3. three (not written)');
+    expect(out).toContain('The server did not answer for the rest.');
+  });
+
+  it('says which change of an applied one wrote nothing, and its notes', () => {
+    const out = md([
+      { kind: 'assistant', plan, status: 'applied', unwritten: [2], applyNotes: ['It was so.'] },
+    ]);
+    expect(out).toContain('1. one\n2. two\n3. three (nothing written)');
+    expect(out).toContain('It was so.');
+  });
+});
+
+describe('what the export says as the panel does', () => {
+  it('does not call a turn the person stopped an error', () => {
+    const out = md([
+      { kind: 'error', stopped: true, text: 'Stopped.' },
+      { kind: 'error', text: 'boom' },
+    ]);
+    expect(out).toContain('\n> Stopped.\n');
+    expect(out).toContain('> **Error:** boom');
+  });
+
+  it('dates the start where the reader is', () => {
+    const at = new Date(2026, 11, 22, 23, 30);
+    const early = new Date(2026, 11, 22, 0, 30);
+    for (const d of [at, early])
+      expect(
+        conversationToMarkdown(
+          { display: [] },
+          { title: 'T', createdAt: d.toISOString() },
+          { origin: '', projectId: 'p1', adapter: {} },
+        ),
+      ).toContain('Started: 2026-12-22');
+  });
+
+  it('names the project a search is of, and what it found', () => {
+    const out = conversationToMarkdown(
+      {
+        display: [
+          {
+            kind: 'assistant',
+            text: 'A',
+            searches: [
+              { project: 'p1', pattern: 'here {}', hits: 1 },
+              { project: 'p2', projectName: 'Proj B', pattern: 'there {}', hits: 3 },
+            ],
+          },
+        ],
+      },
+      { title: 'T' },
+      { origin: '', projectId: 'p1', adapter: { searchLine: (s) => `${s.hits} hits` } },
+    );
+    expect(out).toContain('```\nhere {}\n```\n\n1 hits');
+    expect(out).toContain('**Proj B**\n\n```\nthere {}\n```\n\n3 hits');
+  });
+});
+
+describe('markdownFilename', () => {
+  it('keeps vowel signs and tone marks, and cuts between whole characters', () => {
+    expect(markdownFilename({ title: 'हिन्दी में क्रिया' })).toBe('हिन्दी-में-क्रिया.md');
+    expect(markdownFilename({ title: 'Tone on ɔ̀ and ɛ̃' })).toBe('tone-on-ɔ̀-and-ɛ̃.md');
+    expect(markdownFilename({ title: '𞋀'.repeat(70) })).toBe(`${'𞋀'.repeat(60)}.md`);
   });
 });

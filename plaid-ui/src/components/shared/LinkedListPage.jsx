@@ -3,6 +3,7 @@ import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { DataTable } from './data-table';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip';
+import { formatNumber } from '../../lib/formatNumber.js';
 import { timeAgo, fullTimestamp } from '../../lib/formatTime.js';
 import { Loading } from './Loading.jsx';
 import { LoadError } from './LoadError.jsx';
@@ -18,7 +19,7 @@ import { EmptyState } from './EmptyState.jsx';
  */
 export const CountCell = ({ value, loading }) => {
   if (loading && value === undefined) return <PendingCell />;
-  return value == null ? '—' : value.toLocaleString();
+  return value == null ? '—' : formatNumber(value);
 };
 
 /** When something last changed, with the exact moment on hover. */

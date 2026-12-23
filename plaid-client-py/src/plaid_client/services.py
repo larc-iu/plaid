@@ -20,8 +20,8 @@ import uuid
 import requests
 import urllib3.exceptions as urllib3_exceptions
 
-from plaid_client.http import PlaidAPIError, segment, short_error
-from plaid_client.sse import SSE_CONNECT_TIMEOUT_S, abort_response
+from plaid_client.http import PlaidAPIError, retry_unknown, segment, short_error
+from plaid_client.sse import SSE_CONNECT_TIMEOUT_S, abort_response, read_events
 from plaid_client.transforms import transform_request, transform_response
 
 logger = logging.getLogger(__name__)
@@ -608,8 +608,9 @@ def serve(client, project_id, service_info, on_service_request, extras=None,
 
                 A request the server answers 404 for is one it no longer
                 knows (it ended, or the server restarted and forgot it), so
-                nobody is waiting for the work: the next checkpoint raises
-                :class:`ServiceRequestGone`, a :class:`ServiceCancelled` that
+                nobody is waiting for the work: this call raises
+                :class:`ServiceRequestGone` (inside ``critical()``, the first
+                checkpoint after it does), a :class:`ServiceCancelled` that
                 says nobody asked for the stop (``gone``). Any other failure
                 to send is only logged.
                 """
@@ -623,19 +624,29 @@ def serve(client, project_id, service_info, on_service_request, extras=None,
                         if not gone_flag.is_set():
                             logger.warning('The server no longer knows request %s, so its work ends', req_id)
                         gone_flag.set()
+                        # Now, not at the next checkpoint: the writes may come
+                        # first, and the requester was told the run is lost.
+                        self.raise_if_cancelled()
                     else:
                         logger.warning('Failed to send progress update')
 
             def _send_last(self, body, what):
                 """Send the request's last word, unless the server no longer
-                knows the request: it would answer 404 again."""
+                knows the request: it would answer 404 again. Sent again
+                while its answer goes missing: the requester would otherwise
+                wait out its whole silence timeout on work that ended. One
+                that landed the first time is answered 404 the second, which
+                like any other 404 says nobody waits for it."""
                 self._finished()
                 if gone_flag.is_set():
                     return
                 try:
-                    _report_event(client, project_id, req_id, body)
-                except Exception:
-                    logger.warning('Failed to send %s message', what)
+                    retry_unknown(lambda: _report_event(client, project_id, req_id, body),
+                                  getattr(client, 'retry_delays', None),
+                                  on_retry=getattr(client, '_note_retry', None))
+                except Exception as e:
+                    if getattr(e, 'status', None) != 404:
+                        logger.warning('Failed to send %s message', what)
 
             def complete(self, data=None):
                 """Send the final successful result for the request."""
@@ -842,7 +853,11 @@ def request_service(client, project_id, service_id, data, timeout=10.0, on_progr
     ``pending = True``: a timeout, a dropped connection, a proxy's 502 or 504,
     a stream that ends without a result. An error without it is the end of
     the request. With ``request_id``, a request whose answer went missing is
-    rejoined by that id a few times before the error is raised.
+    rejoined by that id a few times before the error is raised. One the server
+    answers it does not have is over: an error with ``request_gone = True``
+    when it had taken it (it restarted, or the run ended over fifteen minutes
+    ago), which does not say how the run ended, otherwise the first error,
+    without ``pending``.
 
     ``project_ids`` names other projects the request is about, beside
     ``project_id``. A delegating service's token is scoped to ``project_id``
@@ -877,6 +892,13 @@ def request_service(client, project_id, service_id, data, timeout=10.0, on_progr
         carried.update({k: group[k] for k in ('kind', 'ref') if group.get(k)})
         data = {**data, 'operation_group': carried}
     body = transform_request(data) if data is not None else None
+    # Set once the server is known to have taken the request.
+    taken = threading.Event()
+
+    def accepted(rid):
+        taken.set()
+        if on_accepted:
+            on_accepted(rid)
 
     def submit():
         try:
@@ -896,7 +918,7 @@ def request_service(client, project_id, service_id, data, timeout=10.0, on_progr
             raise err
         if not resp.ok:
             raise _refusal(resp, 'Service request', url, 'POST')
-        return _await_stream(resp, timeout, on_progress, on_accepted)
+        return _await_stream(resp, timeout, on_progress, accepted)
 
     # A request whose id is known is rejoined when its answer goes missing, so
     # a run the service took and finished is not reported failed.
@@ -908,7 +930,8 @@ def request_service(client, project_id, service_id, data, timeout=10.0, on_progr
     return _rejoin_lost(
         submit,
         lambda: _attach(client, project_id, request_id, timeout, on_progress,
-                        (lambda: on_accepted(request_id)) if on_accepted else None))
+                        lambda: accepted(request_id)),
+        taken.is_set)
 
 
 def attach_service_request(client, project_id, request_id, timeout=10.0, on_progress=None):
@@ -1011,12 +1034,16 @@ def _lost_answer(exc):
 REJOIN_DELAYS_S = (1.0, 3.0, 9.0)
 
 
-def _rejoin_lost(submit, attach):
+def _rejoin_lost(submit, attach, is_taken):
     """``submit()``, then attach to the request it made while its answer is
-    the one that went missing. The request was taken, or never reached the
-    server: attaching follows a taken one to its end, and a 404 says the
-    server never had it, so the first error stands. Each attempt whose answer
-    goes missing too waits a little longer before the next."""
+    the one that went missing. Each attempt whose answer goes missing too
+    waits a little longer before the next. Attaching follows a request the
+    server took to its end.
+
+    A 404 says the server does not have it. Once ``is_taken()``, the server
+    has forgotten it (a restart, or a result kept its fifteen minutes): it is over. Before then it may still be on
+    its way in, so the remaining attempts are made, and one never found never
+    reached the server: the first error stands, and is the end of it."""
     try:
         return submit()
     except Exception as err:
@@ -1024,17 +1051,25 @@ def _rejoin_lost(submit, attach):
             raise
         first = err
     last = first
+    missing = False
     for wait in REJOIN_DELAYS_S:
         time.sleep(wait)
         try:
             return attach()
         except Exception as err:
-            if getattr(err, 'status', None) == 404:
-                raise first
-            if not getattr(err, 'lost_answer', False):
+            missing = getattr(err, 'status', None) == 404
+            if missing and is_taken():
+                gone = RuntimeError('The server no longer has this request.')
+                gone.request_gone = True
+                raise gone from first
+            if not missing and not getattr(err, 'lost_answer', False):
                 raise
-            last = err
-    raise last
+            if not missing:
+                last = err
+    if not missing:
+        raise last
+    first.pending = first.lost_answer = False
+    raise first
 
 
 def _await_stream(resp, timeout, on_progress, on_accepted):
@@ -1048,47 +1083,34 @@ def _await_stream(resp, timeout, on_progress, on_accepted):
     last_word = {'at': time.monotonic()}
 
     def reader():
-        event_type = ''
-        data_buf = ''
         try:
-            for line in resp.iter_lines(decode_unicode=True):
-                if done.is_set():
-                    break
-                if line is None:
-                    continue
-                if line.startswith('event: '):
-                    event_type = line[7:].strip()
-                elif line.startswith('data: '):
-                    data_buf = line[6:]
-                elif line == '' and event_type and data_buf:
-                    payload = transform_response(json.loads(data_buf))
-                    last_word['at'] = time.monotonic()  # it spoke, so it is not hung
-                    if event_type == 'accepted':
-                        if on_accepted:
-                            try:
-                                on_accepted(payload.get('request_id'))
-                            except Exception:
-                                pass
-                    elif event_type == 'progress':
-                        if on_progress:
-                            try:
-                                on_progress(payload.get('progress'))
-                            except Exception:
-                                pass
-                    elif event_type == 'result':
-                        result['value'] = payload.get('data')
-                        result['resolved'] = True
-                        done.set()
-                        return
-                    elif event_type == 'error':
-                        result['error'] = payload.get('error') or 'Service request failed'
-                        if isinstance(payload.get('code'), str):
-                            result['code'] = payload['code']
-                        result['resolved'] = True
-                        done.set()
-                        return
-                    event_type = ''
-                    data_buf = ''
+            for event_type, data in read_events(resp, done.is_set):
+                payload = transform_response(json.loads(data))
+                last_word['at'] = time.monotonic()  # it spoke, so it is not hung
+                if event_type == 'accepted':
+                    if on_accepted:
+                        try:
+                            on_accepted(payload.get('request_id'))
+                        except Exception:
+                            pass
+                elif event_type == 'progress':
+                    if on_progress:
+                        try:
+                            on_progress(payload.get('progress'))
+                        except Exception:
+                            pass
+                elif event_type == 'result':
+                    result['value'] = payload.get('data')
+                    result['resolved'] = True
+                    done.set()
+                    return
+                elif event_type == 'error':
+                    result['error'] = payload.get('error') or 'Service request failed'
+                    if isinstance(payload.get('code'), str):
+                        result['code'] = payload['code']
+                    result['resolved'] = True
+                    done.set()
+                    return
             if not result['resolved']:
                 result['error'] = 'Service closed the connection without a result'
                 result['pending'] = True

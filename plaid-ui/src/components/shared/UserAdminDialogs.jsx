@@ -3,14 +3,12 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Switch } from '../ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
-import { GRANT_ROLES } from '../../domain/projectRoles.js';
+import { GRANT_ROLES, ROLE_LABELS } from '../../domain/projectRoles.js';
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogTitle } from '../ui/dialog';
 import { DELETE_BUTTON_CLASS } from '../../lib/destructive.js';
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog.jsx';
 import { MintedLinkDialog } from './MintedLinkDialog.jsx';
-import { msg, t, tx } from '../../lib/i18n.js';
-
-const ROLE_LABELS = { reader: msg('Reader'), writer: msg('Writer'), maintainer: msg('Maintainer') };
+import { t, tx } from '../../lib/i18n.js';
 
 // The dialogs behind useUserAdmin (its own module): one copy of the create,
 // edit, deactivate, and reset-link screens, wherever accounts are managed.

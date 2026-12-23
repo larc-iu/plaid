@@ -39,4 +39,17 @@ describe('UserSearch', () => {
     expect(searched.container.textContent).toContain('No matching users.');
     await searched.unmount();
   });
+
+  it('says a search failed rather than that nobody matches', async () => {
+    const view = await renderComponent(
+      <UserSearch
+        client={null}
+        search={search({ query: 'ada', debounced: 'ada', failed: true })}
+        renderAction={() => null}
+      />,
+    );
+    expect(view.container.textContent).toContain('Failed to search the user directory.');
+    expect(view.container.textContent).not.toContain('No matching users.');
+    await view.unmount();
+  });
 });

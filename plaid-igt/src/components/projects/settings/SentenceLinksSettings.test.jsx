@@ -136,9 +136,18 @@ describe('a project with sentence links', () => {
 describe('renaming a label', () => {
   const labels = ['ungrammatical form of', 'paraphrase of'];
   const project = () => projectWith({ labels });
-  // The two links the query finds with the old label.
+  // The links the query finds with the old label, each with its document.
   const answer = ({ kind }) =>
-    kind === 'query' ? { results: [['r-1'], ['r-2']], truncated: false } : undefined;
+    kind === 'query'
+      ? {
+          results: [
+            ['r-1', 'd-1'],
+            ['r-2', 'd-2'],
+            ['r-3', 'd-1'],
+          ],
+          truncated: false,
+        }
+      : undefined;
 
   it('relabels every link with it, the list and the rule, in one batch and one operation', async () => {
     const { client, view, onProjectUpdate } = await open(project(), answer);
@@ -151,16 +160,19 @@ describe('renaming a label', () => {
     const w = writes(client).filter((c) => c.kind !== 'query');
     expect(w.map((c) => c.kind)).toEqual([
       'relations.bulkUpdate',
+      'relations.bulkUpdate',
       'relationLayers.setConfig',
       'relationLayers.setConstraints',
     ]);
+    // One write per document, so each one's change names its document.
     expect(w[0].args[0]).toEqual([
       { id: 'r-1', value: 'restatement of' },
-      { id: 'r-2', value: 'restatement of' },
+      { id: 'r-3', value: 'restatement of' },
     ]);
-    expect(w[1].args[3]).toEqual(['ungrammatical form of', 'restatement of']);
-    expect(w[1].args[5]).toEqual({ expected: labels });
-    expect(w[2].args[2]).toEqual([
+    expect(w[1].args[0]).toEqual([{ id: 'r-2', value: 'restatement of' }]);
+    expect(w[2].args[3]).toEqual(['ungrammatical form of', 'restatement of']);
+    expect(w[2].args[5]).toEqual({ expected: labels });
+    expect(w[3].args[2]).toEqual([
       { type: 'value-set', values: ['ungrammatical form of', 'restatement of'] },
     ]);
     expect(client.calls.filter((c) => c.kind === 'batch.submit')).toHaveLength(1);
@@ -208,7 +220,7 @@ describe('a rename refused', () => {
 
   it('says a link was made with the label meanwhile, from the violations', async () => {
     const { view } = await open(projectWith({ labels }), ({ kind }) => {
-      if (kind === 'query') return { results: [['r-1']], truncated: false };
+      if (kind === 'query') return { results: [['r-1', 'd-1']], truncated: false };
       if (kind === 'relationLayers.setConstraints') {
         throw refusal(422, {
           error: '"paraphrase of" is not in the list of values for "Sentence links".',

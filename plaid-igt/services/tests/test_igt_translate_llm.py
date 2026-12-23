@@ -16,6 +16,16 @@ def test_first_line_strips_labels_quotes_and_prose():
     assert tr.first_line('') == ''
 
 
+def test_first_line_keeps_quotation_marks_that_belong_to_the_translation():
+    # igt-services-jobs-r2#1: the first and last marks went, whatever lay between.
+    for said in ('"Come," he said, "now."', '“Come,” he said, “now.”', "'Come,' he said, '¿now?'",
+                 '"No," said the boy', 'He said "yes"'):
+        assert tr.first_line(said) == said
+    # The whole of it quoted, other marks and apostrophes inside.
+    assert tr.first_line("'I don\'t see the boys\' house.'") == "I don't see the boys' house."
+    assert tr.first_line('"He said \'yes\'."') == "He said 'yes'."
+
+
 def morph(mid, form, gloss=None):
     return {'id': mid, 'metadata': {'form': form}}, ([('G', {'value': gloss})] if gloss else [])
 

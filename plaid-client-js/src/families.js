@@ -37,7 +37,6 @@ export function csvParam(values) {
   return joined.length > 0 ? joined : undefined;
 }
 
-// Helper: build body object, filtering out undefined values
 /**
  * Throw before anything is sent when a destructive method is given an
  * option it does not take. A delete or an unlink once took `dryRun`, which
@@ -62,6 +61,7 @@ export function refuseUnknownOptions(method, options, allowed = []) {
   }
 }
 
+// Helper: build body object, filtering out undefined values
 export function bodyOf(obj) {
   const result = {};
   for (const [key, value] of Object.entries(obj)) {

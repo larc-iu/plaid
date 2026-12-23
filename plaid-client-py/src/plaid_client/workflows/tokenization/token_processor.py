@@ -391,6 +391,29 @@ class TokenProcessor:
         and is left as it is."""
         return len(existing_sentences) <= 1
 
+    @staticmethod
+    def _dying_with(text_layer: Dict, layer: Dict, ids_to_delete: List[str]) -> tuple:
+        """What deleting these tokens of ``layer`` deletes below it, as
+        ``(nested, below, dying)``: the layers nested (transitively) under
+        ``layer``, their tokens that lie inside a deleted one, and the ids of
+        those and of the deleted tokens."""
+        children = {}
+        for tl in text_layer.get('token_layers', []) or []:
+            parent = tl.get('parent_token_layer')
+            if parent:
+                children.setdefault(parent, []).append(tl)
+        nested, queue = [], [layer['id']]
+        while queue:
+            for child in children.get(queue.pop(0), []):
+                nested.append(child)
+                queue.append(child['id'])
+        dying = set(ids_to_delete)
+        extents = [(t['begin'], t['end']) for t in layer.get('tokens') or [] if t['id'] in dying]
+        below = [t for tl in nested for t in tl.get('tokens') or []
+                 if any(b <= t['begin'] and t['end'] <= e for b, e in extents)]
+        dying.update(t['id'] for t in below)
+        return nested, below, dying
+
     def _delete_loss(self, text_layer: Dict, layer: Dict,
                      ids_to_delete: List[str]) -> Dict[str, int]:
         """What deleting these tokens of ``layer`` takes with it. The server
@@ -403,22 +426,9 @@ class TokenProcessor:
         metadata beyond provenance (a segmentation, an orthography line, a
         sentence's timing) is one annotation, and so is a stamped token a
         person verified or contributed."""
-        layers = text_layer.get('token_layers', []) or []
-        children = {}
-        for tl in layers:
-            parent = tl.get('parent_token_layer')
-            if parent:
-                children.setdefault(parent, []).append(tl)
-        nested, queue = [], [layer['id']]
-        while queue:
-            for child in children.get(queue.pop(0), []):
-                nested.append(child)
-                queue.append(child['id'])
-
+        nested, below, dying = self._dying_with(text_layer, layer, ids_to_delete)
         deleted_ids = set(ids_to_delete)
-        roots = [t for t in layer.get('tokens', []) or [] if t['id'] in deleted_ids]
-        extents = [(t['begin'], t['end']) for t in roots]
-        loss = {'tokens': 0, 'total': 0, 'protected': 0}
+        loss = {'tokens': len(below), 'total': 0, 'protected': 0}
 
         def tally(metadata):
             loss['total'] += 1
@@ -434,15 +444,11 @@ class TokenProcessor:
             if any(k not in PROVENANCE_KEYS for k in meta) or (PROV_KEY in meta and is_protected(meta)):
                 tally(meta)
 
-        dying = set(deleted_ids)
-        for t in roots:
+        for t in layer.get('tokens') or []:
+            if t['id'] in deleted_ids:
+                content(t)
+        for t in below:
             content(t)
-        for tl in nested:
-            for t in tl.get('tokens', []) or []:
-                if any(b <= t['begin'] and t['end'] <= e for b, e in extents):
-                    dying.add(t['id'])
-                    loss['tokens'] += 1
-                    content(t)
 
         dying_spans = set()
         for tl in [layer, *nested]:
@@ -476,19 +482,7 @@ class TokenProcessor:
         layers = text_layer.get('token_layers', []) or []
         layer_id = sentence_layer['id']
         begin_of = {t['id']: t['begin'] for tl in layers for t in tl.get('tokens') or []}
-        dying = set(deleting)
-        children = {}
-        for tl in layers:
-            if tl.get('parent_token_layer'):
-                children.setdefault(tl['parent_token_layer'], []).append(tl)
-        roots = [t for t in sentence_layer.get('tokens') or [] if t['id'] in dying]
-        queue = [layer_id]
-        while queue:
-            for child in children.get(queue.pop(0), []):
-                queue.append(child['id'])
-                for t in child.get('tokens') or []:
-                    if any(r['begin'] <= t['begin'] and t['end'] <= r['end'] for r in roots):
-                        dying.add(t['id'])
+        _, _, dying = self._dying_with(text_layer, sentence_layer, deleting)
 
         def holder(ranges):
             def at(p):

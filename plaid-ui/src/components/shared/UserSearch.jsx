@@ -9,7 +9,8 @@ import { t } from '../../lib/i18n.js';
 // directory to be added. `search` is a useUserSearch, and `renderAction(u)`
 // is the control that adds the person on that row.
 export const UserSearch = ({ client, search, renderAction }) => {
-  const { query, setQuery, debounced, active, activate, results, loading, denied, capped } = search;
+  const { query, setQuery, debounced, active, activate, results, loading, denied, failed, capped } =
+    search;
   return (
     <div className="flex flex-col gap-2">
       <SearchInput
@@ -32,6 +33,10 @@ export const UserSearch = ({ client, search, renderAction }) => {
         // in, so "No matching users." for the text before it is not said.
         (loading || (results.length === 0 && query !== debounced) ? (
           <Loading className="px-0 py-1" />
+        ) : failed ? (
+          <p role="alert" className="py-1 text-sm text-destructive">
+            {t('Failed to search the user directory.')}
+          </p>
         ) : results.length === 0 ? (
           <p className="py-1 text-sm text-muted-foreground">
             {debounced ? t('No matching users.') : t('No other users to add.')}

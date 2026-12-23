@@ -1,6 +1,6 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { t, tc, tx, msg, language, startingLanguage, __test } from './i18n.js';
+import { t, tc, tx, msg, language, setLanguage, startingLanguage, __test } from './i18n.js';
 
 const switchLanguageForTest = __test.switchLanguage;
 
@@ -50,6 +50,26 @@ describe('tx', () => {
       '<p>Supprimer définitivement <b>Story</b>\u202f?</p>',
     );
     expect(tx('Plain')).toBe('Plain');
+  });
+});
+
+describe('setLanguage', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // x-i18n-rtl-r4#1: the page is in English, another tab stored French, and
+  // picking English here did nothing, so the next page opened in French.
+  it('remembers the picked language, and reloads only into another one', () => {
+    const reload = vi.fn();
+    vi.stubGlobal('location', { reload });
+    localStorage.setItem('plaid.language', 'fr');
+    setLanguage('en');
+    expect(localStorage.getItem('plaid.language')).toBe('en');
+    expect(reload).not.toHaveBeenCalled();
+    setLanguage('fr');
+    expect(localStorage.getItem('plaid.language')).toBe('fr');
+    expect(reload).toHaveBeenCalledTimes(1);
+    setLanguage('tlh');
+    expect(localStorage.getItem('plaid.language')).toBe('fr');
   });
 });
 

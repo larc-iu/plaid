@@ -151,7 +151,7 @@ const useProjectTab = (projectId, project) => {
 };
 
 // This app's project tabs, as data for the shared strip.
-const ProjectTabs = ({ projectId, project }) => {
+const ProjectTabs = ({ projectId, project, onApplied }) => {
   const { client } = useAuth();
   const { active, tabHref, canManage, hasModels } = useProjectTab(projectId, project);
   // A job's page tells the assistant panel about the job itself (JobPage), and
@@ -218,6 +218,7 @@ const ProjectTabs = ({ projectId, project }) => {
       tabs={tabs}
       active={active}
       screenSubject={onJob || active === 'notes'}
+      onApplied={onApplied}
     />
   );
 };

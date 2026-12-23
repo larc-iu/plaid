@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { aclMemberIds } from '../domain/projectRoles.js';
 
 // A project's members, with the names to show for them.
 //
@@ -15,17 +16,7 @@ import { useEffect, useMemo, useState } from 'react';
 export const useProjectRoster = (client, project) => {
   const [people, setPeople] = useState({});
 
-  const memberIds = useMemo(
-    () =>
-      [
-        ...new Set([
-          ...(project?.readers || []),
-          ...(project?.writers || []),
-          ...(project?.maintainers || []),
-        ]),
-      ].sort(),
-    [project],
-  );
+  const memberIds = useMemo(() => aclMemberIds(project).sort(), [project]);
 
   useEffect(() => {
     if (!client || memberIds.length === 0) return undefined;

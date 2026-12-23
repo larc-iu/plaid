@@ -115,25 +115,3 @@ def spans_from_tokens(text: str, tokens: List[str]) -> List[TokenSpan]:
         current_pos = token_end
     
     return spans
-
-
-def spans_from_nltk_spans(text: str, spans: List[Tuple[int, int]]) -> List[TokenSpan]:
-    """
-    Convert NLTK span tuples to TokenSpan objects.
-    
-    Args:
-        text: Original text that was tokenized
-        spans: List of (start, end) tuples from NLTK span_tokenize
-        
-    Returns:
-        List of TokenSpan objects
-    """
-    return [
-        TokenSpan(
-            text=text[start:end],
-            start=start,
-            end=end
-        )
-        for start, end in spans
-        if start < end and text[start:end].strip()
-    ]

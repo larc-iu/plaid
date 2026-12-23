@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { DataTable } from '@ui/components/shared/data-table';
 import { LoadError } from '@ui/components/shared/LoadError.jsx';
 import { textIncludes } from '@ui/domain/collation.js';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 import { fullTimestamp, timeAgo } from '@ui/lib/formatTime.js';
 import {
   JOB_POLL_MS,
@@ -136,7 +137,7 @@ export const AdminJobs = ({ client }) => {
       key: 'documents',
       label: t('Documents'),
       align: 'right',
-      render: (j) => cell(j, j.documentCount.toLocaleString()),
+      render: (j) => cell(j, formatNumber(j.documentCount)),
       sort: (j) => j.documentCount,
     },
     {

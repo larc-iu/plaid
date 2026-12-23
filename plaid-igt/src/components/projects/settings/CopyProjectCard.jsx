@@ -30,6 +30,7 @@ import { Notice } from '@ui/components/shared/Notice.jsx';
 import { canManageProject } from '@ui/domain/permissions.js';
 import { freeDocumentName } from '@ui/lib/documentNames.js';
 import { isEnter } from '@ui/lib/chords.js';
+import { useUnsavedGuard } from '@ui/hooks/useUnsavedDraft.js';
 import { t, tm } from '@ui/lib/i18n.js';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useClientApart } from '@/hooks/useClientApart';
@@ -56,6 +57,7 @@ export const CopyProjectCard = ({ project }) => {
   // The run's own client, as the archive import has one.
   const client = useClientApart(session);
   const navigate = useNavigate();
+  const guardLeaving = useUnsavedGuard();
   const run = useProjectImportRun({ client, kind: NATIVE_IMPORT_KIND, notify: false });
 
   const [open, setOpen] = useState(false);
@@ -159,6 +161,8 @@ export const CopyProjectCard = ({ project }) => {
     if (!res || !mounted.current) return;
     if (res.warnings?.length || res.failures?.length || res.finishPending) return;
     notifySuccess(t('Copied to “{name}”', { name: copyName }));
+    // Leaving is what is asked about: a name typed above goes with this page.
+    if (!(await guardLeaving())) return;
     navigate(`/projects/${run.projectIdRef.current}`);
   };
 
