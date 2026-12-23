@@ -15,7 +15,7 @@ import { useLatestCall } from '../../hooks/useLatestCall.js';
 import { useDetailParam } from '../../hooks/useDetailParam.js';
 import { pageKey, LIST_PAGE_SIZE, usePagedList } from '../../hooks/usePagedList.js';
 import { collationKey, compareText, textIncludes } from '../../domain/collation.js';
-import { humanizeError, isUnknownOutcome, statusOf } from '../../lib/errors.js';
+import { humanizeError, isGone, isUnknownOutcome, statusOf } from '../../lib/errors.js';
 import { createOnce } from '../../lib/createOnce.js';
 import { lazyNamed } from '../../lib/lazyNamed.js';
 import { notifyError, notifySuccess } from '../../lib/notify.js';
@@ -102,6 +102,8 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
   const openedRef = useRef(opened);
   openedRef.current = opened;
   const [draft, setDraft] = useState(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const [saving, setSaving] = useState(false);
   // Set when a save was refused because somebody else had saved first. The
   // NEXT save goes through unconditionally, which is what "Save again to
@@ -333,7 +335,11 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
       const full = await client.guidelines.get(id);
       setOpened((prev) => (prev?.id === id ? full : prev));
     } catch (error) {
-      if (statusOf(error) !== 404) throw error;
+      // The server answers a read of what is gone as it does a write (isGone),
+      // 404 or 403 `unresolved`. What is being written stays on screen.
+      const gone = statusOf(error) === 404 || error?.responseData?.unresolved === true;
+      if (!gone) throw error;
+      if (draftRef.current?.id !== id) setSelectedId(null, { replace: true });
     }
   };
 
@@ -375,7 +381,7 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
         } catch (error) {
           // Already gone: a delete sent again after its answer was lost, or
           // one someone else made first.
-          if (statusOf(error) !== 404) throw error;
+          if (!isGone(error)) throw error;
         }
       },
       {

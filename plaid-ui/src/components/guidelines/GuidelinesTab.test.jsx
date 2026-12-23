@@ -482,6 +482,57 @@ describe('a writer', () => {
   });
 });
 
+// The server answers a writer 403 `unresolved` for a guideline that is gone.
+describe('a guideline someone else has deleted', () => {
+  const gone = (method) =>
+    Object.assign(new Error('HTTP 403'), {
+      status: 403,
+      method,
+      responseData: { error: 'lacks access', unresolved: true },
+    });
+  const others = INDEX.filter((g) => g.id !== 'g2');
+  const openAlpha = async (client) => {
+    const view = await renderComponent(
+      <ConfirmProvider>
+        <MemoryRouter>
+          <GuidelinesTab client={client} projectId="p1" canWrite />
+        </MemoryRouter>
+      </ConfirmProvider>,
+    );
+    await view.step(() => byText(view.container, 'a', 'Alpha').click());
+    client.guidelines.list.mockResolvedValue(others);
+    client.guidelines.get.mockRejectedValue(gone('GET'));
+    return view;
+  };
+
+  it('is deleted without an error', async () => {
+    const client = fakeClient({ delete: vi.fn().mockRejectedValue(gone('DELETE')) });
+    const { container, step, unmount } = await openAlpha(client);
+    await step(() => container.querySelector('[aria-label="Delete"]').click());
+    await step(async () => {});
+    await step(() =>
+      all(document.body, '[role="alertdialog"] button')
+        .find((b) => b.textContent.trim() === 'Delete')
+        .click(),
+    );
+    await step(async () => {});
+    expect(rowTitles(container)).toEqual(['Translations', 'Zeta']);
+    expect(client.guidelines.list).toHaveBeenCalledTimes(1);
+    await unmount();
+  });
+
+  it('closes when a pin of it is refused', async () => {
+    const client = fakeClient({ update: vi.fn().mockRejectedValue(gone('PATCH')) });
+    const { container, step, unmount } = await openAlpha(client);
+    await step(() => container.querySelector('[aria-label="Pin"]').click());
+    await step(async () => {});
+    await step(async () => {});
+    expect(rowTitles(container)).toEqual(['Translations', 'Zeta']);
+    expect(container.textContent).toContain('Open a guideline to read it.');
+    await unmount();
+  });
+});
+
 // REV-BUGS-2 and REV-BUGS-3: the queue a pin and a delete go through.
 describe('the queue behind a pin and a delete', () => {
   it('reads the list again after a refused delete under StrictMode', async () => {
