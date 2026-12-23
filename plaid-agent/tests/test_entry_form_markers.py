@@ -86,3 +86,12 @@ def test_a_respelling_carried_into_the_headwords_stores_them_as_bulk_edit_does()
     # An untyped entry takes the type its new markers name.
     assert c.updates('vocab_items') == [('vi-ali', 'ka')]
     assert c.patches('vocab_items') == [('vi-ali', [{'op': 'set', 'path': ['morphType'], 'value': 'prefix'}])]
+
+
+def test_a_respelling_stores_a_headword_without_outer_spaces():
+    from fixtures import applied
+    ws = _ws()
+    out = call_tool(ws, 'respell_all', {'lexicon': True, 'pattern': '-di', 'replacement': 'du ', 'whole': True,
+                                        'morpheme_forms': False})
+    assert not out.startswith('Error'), out
+    assert applied(ws).updates('vocab_items') == [('vi-erg', 'du')]

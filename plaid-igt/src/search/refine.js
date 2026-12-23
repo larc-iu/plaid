@@ -47,7 +47,8 @@ const spellingOf = (it, form) =>
  * one entry, so it is named by its id even when no other is spelled like it: one
  * added later would else be found by a search that was saved. Null when it
  * cannot be narrowed: a pattern that does not parse or counts nothing by a
- * value, or an empty value, which none can ask for.
+ * value, an empty value, which none can ask for, or a value of a repeated unit.
+ * The name of one is its first copy, and a test in its brackets is of them all.
  */
 export function refinePattern(src, values) {
   let tree;
@@ -69,6 +70,8 @@ export function refinePattern(src, values) {
   // What goes in, by the place it goes in at, and in the order of the keys.
   const added = new Map();
   const inserts = [];
+  // The items whose spelling of an entry an id goes after.
+  const spelled = new Set();
   const documents = [];
   keys.forEach((key, i) => {
     if (key.doc) {
@@ -93,11 +96,14 @@ export function refinePattern(src, values) {
         // the field, the = and the text.
         const { line, col } = spelling.at;
         const at = code.findIndex((tok) => tok.line === line && tok.col === col);
+        spelled.add(it);
         inserts.push([code[at + 2].end, ` & ${entryTests(value, field).at(-1)}`]);
       }
     }
   });
 
+  const narrowed = [...added.keys()].filter((it) => added.get(it).length || spelled.has(it));
+  if (narrowed.some((it) => it.quant && it.quant.max !== 1)) return null;
   for (const [it, tests] of added) {
     if (!tests.length) continue;
     const written = tests.join(' & ');

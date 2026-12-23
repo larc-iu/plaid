@@ -28,6 +28,7 @@ import { cpSlice, entryForm, sameStoredValue } from '@larc-iu/plaid-client';
 import { extractAnalysis, analysisSignature } from '../../../domain/analysisMemory.js';
 import { equalsBefore, morphemeJoiner } from '../../../domain/affixMarkers.js';
 import { morphemeGlossReading } from '../../../domain/tagsets.js';
+import { isZeroMorph } from '../../../domain/zeroMorph.js';
 import { RESPELL_UNCHANGED, respellIgnoredRule, respellRefusal } from '../../../domain/respell.js';
 import { buildReplacer } from '../../../domain/replacer.js';
 import { msg, t } from '@ui/lib/i18n.js';
@@ -83,6 +84,18 @@ const hasOwnForm = (m) =>
 // vocabulary's own Replace does (planVocabReplace).
 export const blank = (s) => (s ?? '').trim() === '';
 
+const inNfc = (s) => s.normalize('NFC');
+const anyCase = (s) => inNfc(s).toLowerCase();
+const joined = (forms) => forms.filter((f) => !isZeroMorph(f)).join('');
+
+// Whether morpheme `forms` that spell `word` would, as `respelled`, no longer
+// spell `next`. A zero morph spells nothing. Forms that spell the word but for
+// capitals ("kata" and "ka" in "Kataka") are asked the same of the new one.
+const misspells = (forms, word, respelled, next) => {
+  const read = [inNfc, anyCase].find((as) => as(joined(forms)) === as(word));
+  return !!read && read(joined(respelled)) !== read(next);
+};
+
 const sentenceContext = (doc, s, idx, marks) => ({
   docId: doc.id,
   docName: doc.document?.name || '(untitled)',
@@ -107,7 +120,10 @@ const sentenceContext = (doc, s, idx, marks) => ({
 // refuses (a space, a leading combining mark, an ignored token:
 // respellRefusal) is `invalid: 'refused'` with that `refusal`, and one that
 // empties an own morpheme form carries `emptiesForm`, which bars it only while
-// morpheme forms are respelled too (respellBarred).
+// morpheme forms are respelled too (respellBarred). One whose own forms spell
+// the word and, respelled, would not spell the new one (`^k` matches at every
+// form's start, a change across two forms in neither) keeps its forms as they
+// are and is `keepsForms`.
 export function collectRespellRows(doc, apply) {
   const rows = [];
   const textId = doc.layerInfo.primaryTextLayer?.text?.id;
@@ -128,11 +144,21 @@ export function collectRespellRows(doc, apply) {
       const morphemes = [];
       const chain = [];
       const ms = tok.morphemes || [];
+      const own = ms.length > 0 && ms.every(hasOwnForm) ? ms.map((m) => m.metadata.form) : null;
+      const keepsForms =
+        !!own &&
+        own.some((f) => apply(f) != null) &&
+        misspells(
+          own,
+          tok.content,
+          own.map((f) => apply(f) ?? f),
+          next,
+        );
       ms.forEach((m, i) => {
         const joiner =
           i > 0 ? morphemeJoiner(ms[i - 1]?.morphType, m.morphType, equalsBefore(m.metadata)) : '';
         if (hasOwnForm(m)) {
-          const nf = apply(m.metadata.form);
+          const nf = keepsForms ? null : apply(m.metadata.form);
           if (nf != null)
             morphemes.push({ id: m.id, old: m.metadata.form, new: nf, metadata: m.metadata });
           chain.push({ joiner, own: true, old: m.metadata.form, new: nf ?? m.metadata.form });
@@ -155,6 +181,7 @@ export function collectRespellRows(doc, apply) {
         chain: chain.length > 1 || chain.some((c) => c.own) ? chain : null,
         ...barred(tok.content, next),
         ...(morphemes.some((m) => blank(m.new)) ? { emptiesForm: true } : {}),
+        ...(keepsForms ? { keepsForms: true } : {}),
         ...sentenceContext(doc, s, idx, [{ begin: tok.begin, end: tok.end }]),
       });
     }
@@ -180,8 +207,9 @@ export function chainText(chain, includeMorphemes) {
 
 // Lexicon entries whose form changes under `apply`. `vocabularies` is the
 // { [vocabId]: { id, name, items } } table IgtDocument uses. The new form is
-// the one an entry stores (entryForm), and a row of an untyped entry whose
-// markers name a type carries it as `morphType`.
+// the one an entry stores (entryForm, no outer spaces), and a row of an untyped
+// entry whose markers name a type carries it as `morphType`. An entry stored as
+// it would be written is no row.
 export function collectLexiconRows(vocabularies, apply, canRespellIn = () => true) {
   const rows = [];
   for (const vocab of Object.values(vocabularies || {})) {
@@ -191,12 +219,14 @@ export function collectLexiconRows(vocabularies, apply, canRespellIn = () => tru
     for (const it of vocab.items || []) {
       const respelled = apply(it.form);
       if (respelled == null) continue;
-      // Stored without affix or clitic markers, which type an untyped entry.
+      // Stored without outer spaces and without affix or clitic markers, which
+      // type an untyped entry.
       const own = it.metadata?.morphType ?? null;
       const read = blank(respelled)
         ? { form: respelled, morphType: own }
-        : entryForm(own, respelled);
+        : entryForm(own, respelled.trim());
       const next = read.form;
+      if (next === it.form && read.morphType === own) continue;
       rows.push({
         id: it.id,
         kind: 'lexicon',
@@ -242,6 +272,14 @@ export function buildChange({ action, find, matchType, repl, value }) {
   return { action, ...buildReplacer(find, matchType, repl) };
 }
 
+/**
+ * The name `target`'s field has in `doc`, which its annotations are under. The
+ * target was read when the page opened, and a field can be renamed since.
+ */
+export const fieldNameIn = (doc, target) =>
+  doc.layerInfo?.spanLayers?.[target.scope]?.find((l) => l.id === target.layerId)?.name ??
+  target.field;
+
 // How a morpheme's new gloss is read under a tagset (morphemeGlossReading),
 // with the word's other glosses as this change leaves them.
 const glossReadingAfter = (morphemes, m, field, change, ids) =>
@@ -270,13 +308,14 @@ const glossReadingAfter = (morphemes, m, field, change, ids) =>
 // left with nothing is `invalid: 'empty'`.
 export function collectFieldRows(doc, target, change, ids) {
   const rows = [];
+  const field = fieldNameIn(doc, target);
   const push = (s, idx, old, marks, ofEntity) => {
     const next = change.apply(old);
     if (next == null) return;
     rows.push({ old, new: next, ...ofEntity(next), ...sentenceContext(doc, s, idx, marks) });
   };
   const annotation = (s, idx, entity, marks, context) => {
-    const span = entity.annotations?.[target.field];
+    const span = entity.annotations?.[field];
     push(s, idx, span?.value ?? '', marks, () => ({
       ...(span?.id
         ? // What the write's provenance stamp is read from (applyField).
@@ -316,7 +355,7 @@ export function collectFieldRows(doc, target, change, ids) {
           annotation(s, idx, m, mark, () => ({
             word: tok.content,
             morpheme: morphFormOf(m),
-            reading: glossReadingAfter(tok.morphemes, m, target.field, change, ids),
+            reading: glossReadingAfter(tok.morphemes, m, field, change, ids),
           }));
       }
     }
@@ -344,8 +383,10 @@ export function countHidden(doc, ids) {
 
 // Every occurrence of `form` (exact, with canonically equivalent text the
 // same text, as the server's search reads it) in `doc`, with the analysis it
-// currently carries (null when unanalyzed or pure-machine) and that
-// analysis's signature so identical analyses can be tallied and compared.
+// can lend (null when unanalyzed or pure-machine) and that analysis's
+// signature, so identical analyses can be tallied and compared. `shown` is the
+// analysis it carries, machine work included, null only when it has none, and
+// `shownSignature` that one's signature.
 export function collectOccurrenceRows(doc, form, ignoredCfg = null) {
   const rows = [];
   const wanted = form.normalize('NFC');
@@ -353,11 +394,14 @@ export function collectOccurrenceRows(doc, form, ignoredCfg = null) {
     for (const tok of s.tokens || []) {
       if ((tok.content ?? '').normalize('NFC') !== wanted) continue;
       const analysis = extractAnalysis(tok);
+      const carried = extractAnalysis(tok, { machine: true });
       rows.push({
         id: tok.id,
         kind: 'word',
         analysis,
         signature: analysis ? analysisSignature(analysis) : null,
+        shown: carried,
+        shownSignature: carried ? analysisSignature(carried) : null,
         ...sentenceContext(doc, s, idx, [{ begin: tok.begin, end: tok.end }]),
       });
     }

@@ -84,3 +84,11 @@ export const fieldsFor = (setting, options) =>
   setting?.becomes === BECOMES.ENTRY
     ? (options.entryFields ?? [])
     : (options.fields?.[SCOPE_OF[setting?.becomes]] ?? []);
+
+/**
+ * The name a setting's box shows: the field its values fill. A Vocabulary
+ * Field given an entry field a morpheme field of the project is tied to
+ * shows that field's name, POS for `pos` (settings.js fieldOf).
+ */
+export const fieldShown = (setting, options) =>
+  (setting?.becomes === BECOMES.ENTRY && options.entryTies?.[setting.field]) || setting?.field;

@@ -8,7 +8,8 @@
 import { readFwbackup } from './fwbackup.js';
 import { parseFwdata } from './fwdataParser.js';
 import { parseFlextextFiles } from './flextextParser.js';
-import { buildDocuments } from './buildDocuments.js';
+import { buildDocuments, writtenWss } from './buildDocuments.js';
+import { headwordOf } from './lexiconPlan.js';
 import { setupDataFor } from '../projectSetup.js';
 import { readTextFile } from '../../../ui/lib/textFile.js';
 import { FormatError, message } from '../../../messages.js';
@@ -67,12 +68,8 @@ export async function readFlexFiles(
     picked.map(async (f) => ({ name: f.name, xml: await readTextFile(f, f.name) })),
   );
   await beforeParse();
-  const ir = parseFlextextFiles(texts);
-  for (const f of files) {
-    if (!picked.includes(f)) {
-      ir.warnings.unshift(message('{file} is not a .flextext file. Not read.', { file: f.name }));
-    }
-  }
+  const others = files.filter((f) => !picked.includes(f)).map((f) => ({ name: f.name }));
+  const ir = parseFlextextFiles([...texts, ...others]);
   const one = picked.length === 1;
   return {
     // i18n-ignore: the source named in the import record, stored
@@ -84,9 +81,56 @@ export async function readFlexFiles(
   };
 }
 
-/** The documents of a read (buildDocuments), refused when there are none. */
-export function buildFlexDocuments(format, ir) {
-  const build = buildDocuments(ir);
+/**
+ * The main writing systems to choose from, for texts whose paragraphs are in
+ * more than one (writtenWss), and none otherwise: `[{ws, paragraphs, sentence,
+ * headword}]`, with a sentence written in each and the headword one lexicon
+ * entry gets with each (null with no entry whose headword differs). The main
+ * one is the baseline: names of texts, morphemes and headwords are read in it,
+ * and the words' other spellings are orthographies.
+ */
+export function mainWsChoices(ir) {
+  const written = writtenWss(ir);
+  if (written.length < 2) return [];
+  const headwords = (entry) => written.map(({ ws }) => headwordOf(entry, ws).form);
+  const inAll = (entry) =>
+    written.every(({ ws }) => (entry.citationForm?.[ws] ?? entry.forms?.[ws]) != null);
+  const differing = ir.lexicon.filter((e) => new Set(headwords(e)).size > 1);
+  const entry = differing.find(inAll) ?? differing[0];
+  const paragraphs = ir.texts.flatMap((t) => t.paragraphs);
+  return written.map(({ ws, paragraphs: n }, i) => {
+    const { content, segments } = paragraphs.find((p) => p.ws === ws && p.content.trim());
+    return {
+      ws,
+      paragraphs: n,
+      sentence: content.slice(0, segments[1]?.beginOffset || content.length).trim(),
+      headword: entry ? (headwords(entry)[i] ?? null) : null,
+    };
+  });
+}
+
+/**
+ * The documents of a read (buildDocuments), refused when there are none, with
+ * `ir` the reading they were made from. `baselineWs` is the main writing
+ * system chosen (one of mainWsChoices), which .flextext texts are read again
+ * in. Not given for texts in several, the build has none (`baselineWs` null)
+ * and planFlexProject refuses it.
+ */
+export function buildFlexDocuments(format, ir, baselineWs = null) {
+  let read = ir;
+  if (baselineWs !== null) {
+    const written = writtenWss(ir).map(({ ws }) => ws);
+    if (!written.includes(baselineWs)) {
+      throw new FormatError(
+        message('No paragraph is in {ws}. Paragraphs are in {wss}.', {
+          ws: baselineWs,
+          wss: written.join(', '),
+        }),
+      );
+    }
+    if (ir.files) read = parseFlextextFiles(ir.files, baselineWs);
+  }
+  const build = { ...buildDocuments(read, { baselineWs }), ir: read };
   if (build.documents.length === 0) {
     throw new FormatError(
       format === 'flextext'
@@ -127,10 +171,13 @@ export const VARIANTS_BY_DEFAULT = false;
  * fields with text, so this is "keep what is there": an unticked default cost
  * the CLDF importer its POS tier and here would silently drop the notes fields
  * of a whole dictionary), each orthography named by its writing system, and a
- * new lexicon under the default name (`lexiconName` null).
+ * new lexicon under the default name (`lexiconName` null). `mainWss` are the
+ * main writing systems to choose from, and `baselineWs` is null until one is.
  */
 export const flexDefaults = (ir, build) => ({
   texts: build.documents.map((d) => d.guid),
+  mainWss: mainWsChoices(ir),
+  baselineWs: build.baselineWs ?? null,
   analysisWss: analysisWssAvailable(ir),
   posWs: ir.posWs ?? null,
   lexiconFields: ir.lexiconFields.map((f) => f.name),

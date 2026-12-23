@@ -825,11 +825,12 @@ def check_search(src: str, tree: Dict[str, Any]) -> None:
     def fail(at, message):
         raise error_at(src, at, message)
 
-    def check_sequence(s, within, start, end, nameless):
+    def check_sequence(s, within, start, end, nameless, in_group=False):
         """``within``: the unit whose body this is, or None at the top level.
         ``start`` and ``end``: whether ^ and $ may stand at this sequence's own
         ends. ``nameless``: a message for a name in here, where it could match
-        nothing."""
+        nothing. ``in_group``: whether this is an alternative of a group in
+        parentheses."""
         items = s['items']
         matches = [it for it in items if _is_match(it)]
         n = len(items)
@@ -893,6 +894,9 @@ def check_search(src: str, tree: Dict[str, Any]) -> None:
             if not within:
                 fail(it['at'], f'{code("!")} needs a place where the unit is absent, such as '
                      + code('s{ !m[...] }' if unit == 'm' else 's{ !w[...] }'))
+            if in_group:
+                example = f'{within}{{ !{unit}[...] }}'
+                fail(it['at'], f'{code("!")} stands directly in the braces, not in parentheses, such as {code(example)}')
             if n > 1:
                 fail(it['at'], f'{code("!")} stands alone in its part. Set it off with a comma, or negate the '
                                f'condition, such as {code(f"{unit}[!pos]")}')
@@ -923,7 +927,7 @@ def check_search(src: str, tree: Dict[str, Any]) -> None:
                 fail(quant['at'], f'A sequence in parentheses is repeated at most {SEQUENCE_REPEAT_MAX} times. Write '
                      + code(example))
             for a in it['alts']:
-                check_sequence(a, within, start and is_choice(s), end and is_choice(s), inside)
+                check_sequence(a, within, start and is_choice(s), end and is_choice(s), inside, in_group=True)
             if len(it['alts']) > 1:
                 for name in _names_of_group(it):
                     if not all(name in names_in(a) for a in it['alts']):

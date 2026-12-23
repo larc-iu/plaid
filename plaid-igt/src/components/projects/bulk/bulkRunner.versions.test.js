@@ -400,9 +400,13 @@ describe('Re-analyze checks the version the preview read', () => {
     annotations: gloss ? { Gloss: { id: `g-${id}`, value: gloss, metadata: {} } } : {},
     morphemes: [{ id: `m-${id}`, content: 'cat', annotations: {}, metadata: {} }],
   });
-  const signature = (t) => {
-    const a = extractAnalysis(t);
-    return a ? analysisSignature(a) : null;
+  // As collectOccurrenceRows has them on a row.
+  const signatures = (t) => {
+    const of = (a) => (a ? analysisSignature(a) : null);
+    return {
+      signature: of(extractAnalysis(t)),
+      shownSignature: of(extractAnalysis(t, { machine: true })),
+    };
   };
   const target = { word: { vocabItemId: null, fields: { Gloss: 'FELINE' } }, morphemes: [] };
 
@@ -452,7 +456,7 @@ describe('Re-analyze checks the version the preview read', () => {
     const doc = fakeDoc(client, server, 'a', [t1]);
     const out = await applyReanalyze(
       client,
-      { rows: [{ docId: 'a', id: 'w1', signature: signature(t1) }], docs: [doc] },
+      { rows: [{ docId: 'a', id: 'w1', ...signatures(t1) }], docs: [doc] },
       { analysis: target, label: 'Re-analyze' },
     );
     expect(out).toEqual({ changed: 1, skipped: 0, failedDoc: null });
@@ -470,7 +474,7 @@ describe('Re-analyze checks the version the preview read', () => {
     const out = await applyReanalyze(
       client,
       {
-        rows: before.map((t) => ({ docId: 'a', id: t.id, signature: signature(t) })),
+        rows: before.map((t) => ({ docId: 'a', id: t.id, ...signatures(t) })),
         docs: [doc],
       },
       { analysis: target, label: 'Re-analyze', onError: (m) => errors.push(m) },
@@ -478,6 +482,50 @@ describe('Re-analyze checks the version the preview read', () => {
     expect(out).toEqual({ changed: 1, skipped: 1, failedDoc: null });
     expect(doc.sends).toEqual([{ strict: 'a', version: 3, words: ['w2'] }]);
     expect(errors).toEqual([]);
+  });
+
+  // A service's analysis lends nothing to other words, so the preview counts
+  // the word as having none to copy, but it is there to be seen first.
+  it('a word a service analyzed since the preview is skipped', async () => {
+    const { server, client } = serverAndClient({ a: 3 });
+    const before = [token('w1', null), token('w2', null)];
+    const byMachine = token('w1', 'KITTY');
+    byMachine.annotations.Gloss.metadata = { prov: 'inferred', provSource: 'service:x' };
+    const doc = fakeDoc(client, server, 'a', before, { onRead: [byMachine, token('w2', null)] });
+    doc.raw = { version: 2 };
+    const out = await applyReanalyze(
+      client,
+      {
+        rows: before.map((t) => ({ docId: 'a', id: t.id, ...signatures(t) })),
+        docs: [doc],
+      },
+      { analysis: target, label: 'Re-analyze' },
+    );
+    expect(out).toEqual({ changed: 1, skipped: 1, failedDoc: null });
+    expect(doc.sends).toEqual([{ strict: 'a', version: 3, words: ['w2'] }]);
+  });
+
+  // Accepting it changes who vouches for it and nothing it says.
+  it('a machine analysis accepted since the preview is skipped', async () => {
+    const { server, client } = serverAndClient({ a: 3 });
+    const analyzed = (id, metadata) => {
+      const t = token(id, 'KITTY');
+      t.annotations.Gloss.metadata = metadata;
+      return t;
+    };
+    const machine = { prov: 'inferred', provSource: 'service:x' };
+    const before = [analyzed('w1', machine), analyzed('w2', machine)];
+    const doc = fakeDoc(client, server, 'a', before, {
+      onRead: [analyzed('w1', { ...machine, provConfirmed: true }), before[1]],
+    });
+    doc.raw = { version: 2 };
+    const out = await applyReanalyze(
+      client,
+      { rows: before.map((t) => ({ docId: 'a', id: t.id, ...signatures(t) })), docs: [doc] },
+      { analysis: target, label: 'Re-analyze' },
+    );
+    expect(out).toEqual({ changed: 1, skipped: 1, failedDoc: null });
+    expect(doc.sends).toEqual([{ strict: 'a', version: 3, words: ['w2'] }]);
   });
 
   it('an unanalyzed word deleted since the preview is counted as skipped', async () => {
@@ -489,7 +537,7 @@ describe('Re-analyze checks the version the preview read', () => {
     const out = await applyReanalyze(
       client,
       {
-        rows: before.map((t) => ({ docId: 'a', id: t.id, signature: signature(t) })),
+        rows: before.map((t) => ({ docId: 'a', id: t.id, ...signatures(t) })),
         docs: [doc],
       },
       { analysis: target, label: 'Re-analyze' },
@@ -505,7 +553,7 @@ describe('Re-analyze checks the version the preview read', () => {
     const errors = [];
     const out = await applyReanalyze(
       client,
-      { rows: [{ docId: 'a', id: 'w1', signature: signature(t1) }], docs: [doc] },
+      { rows: [{ docId: 'a', id: 'w1', ...signatures(t1) }], docs: [doc] },
       { analysis: target, label: 'Re-analyze', onError: (m) => errors.push(m) },
     );
     expect(out).toEqual({ changed: 1, skipped: 0, failedDoc: null });
@@ -527,8 +575,8 @@ describe('Re-analyze checks the version the preview read', () => {
       client,
       {
         rows: [
-          { docId: 'a', id: 'w1', signature: signature(t1) },
-          { docId: 'b', id: 'w1', signature: signature(t1) },
+          { docId: 'a', id: 'w1', ...signatures(t1) },
+          { docId: 'b', id: 'w1', ...signatures(t1) },
         ],
         docs: [a, b],
       },
@@ -551,11 +599,45 @@ describe('Re-analyze checks the version the preview read', () => {
     };
     const out = await applyReanalyze(
       client,
-      { rows: [{ docId: 'a', id: 'w1', signature: signature(t1) }], docs: [doc] },
+      { rows: [{ docId: 'a', id: 'w1', ...signatures(t1) }], docs: [doc] },
       { analysis: target, label: 'Re-analyze' },
     );
     expect(out).toEqual({ changed: 0, skipped: 1, failedDoc: null });
   });
+
+  it.each(['the version read', 'the read again'])(
+    'a later document that cannot be read (%s) stops the run, which says what was re-analyzed',
+    async (which) => {
+      const { server, client } = serverAndClient({ a: 2, b: 2 });
+      const t1 = token('w1', 'KITTY');
+      const a = fakeDoc(client, server, 'a', [t1]);
+      const b = fakeDoc(client, server, 'b', [t1]);
+      const down = Object.assign(new Error('HTTP 502'), { status: 502, method: 'GET' });
+      const get = client.documents.get;
+      if (which === 'the version read')
+        client.documents.get = async (id) => {
+          if (id === 'b') throw down;
+          return get(id);
+        };
+      else {
+        b.raw = { version: 1 };
+        b.reload = async () => {
+          throw down;
+        };
+      }
+      const row = (docId) => ({ docId, id: 'w1', ...signatures(t1) });
+      const errors = [];
+      const opts = { analysis: target, label: 'Re-analyze', onError: (m) => errors.push(m) };
+      const out = await applyReanalyze(client, { rows: [row('a'), row('b')], docs: [a, b] }, opts);
+      expect(out).toEqual({ changed: 1, skipped: 0, failedDoc: 'b' });
+      expect(errors).toHaveLength(1);
+      expect(b.sends).toEqual([]);
+      // With nothing written yet, the run fails with the error.
+      await expect(applyReanalyze(client, { rows: [row('b')], docs: [b] }, opts)).rejects.toBe(
+        down,
+      );
+    },
+  );
 
   it('another failure still stops the run and is shown', async () => {
     const { server, client } = serverAndClient({ a: 2, b: 2 });
@@ -571,8 +653,8 @@ describe('Re-analyze checks the version the preview read', () => {
       client,
       {
         rows: [
-          { docId: 'a', id: 'w1', signature: signature(t1) },
-          { docId: 'b', id: 'w1', signature: signature(t1) },
+          { docId: 'a', id: 'w1', ...signatures(t1) },
+          { docId: 'b', id: 'w1', ...signatures(t1) },
         ],
         docs: [a, b],
       },

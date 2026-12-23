@@ -16,7 +16,6 @@ import { cn } from '@ui/lib/utils';
 import { t } from '@ui/lib/i18n.js';
 import { glossSmallCaps } from '@ui/domain/glossCase.js';
 import { previewSentence } from '@/import/elan/preview.js';
-import { startsRightToLeft } from './timeLayout.js';
 import { useHostWords } from './hostWords.js';
 import { LIT, documentPart, fieldPart, unitPart } from './links.js';
 
@@ -150,6 +149,7 @@ export const PlaidHeading = () => {
  * @param docFields  the document's fields its tiers set to Document Field
  *   fill, `[[name, value]]`, under the sentence
  * @param lit  the keys of the parts marked (links.js), or null
+ * @param rtl  whether the document reads from the right (detectDirection)
  */
 export const ElanPlaidPreview = ({
   doc,
@@ -158,10 +158,10 @@ export const ElanPlaidPreview = ({
   onSentences = false,
   docFields = [],
   lit = null,
+  rtl = false,
 }) => {
   const words = useHostWords();
   const shown = doc && index >= 0 ? previewSentence(doc, index) : null;
-  const rtl = startsRightToLeft(shown?.text);
   const root = useRef(null);
   const onKeyDown = useOneStop(root, rtl);
   // Fields of the document, the same for every sentence (rule O): each value
@@ -211,8 +211,8 @@ export const ElanPlaidPreview = ({
       </div>
     );
   }
-  // The words run from the right where the sentence's first letter is of a
-  // right-to-left script, whatever the lines' names are written in.
+  // The words run as the document does, whatever the lines' names are
+  // written in.
   const dir = rtl ? 'rtl' : 'ltr';
   const lines = LINE_ORDER.flatMap((kind) => shown.rows.filter((r) => r.kind === kind));
   // Its text where it is not just its words, so also where it has none.

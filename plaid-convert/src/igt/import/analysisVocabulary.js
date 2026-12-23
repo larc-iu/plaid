@@ -81,8 +81,22 @@ function fieldOfRole(project, role) {
  */
 export const glossFieldOf = (project) => fieldOfRole(project, ENTRY_ROLES.GLOSS);
 
-/** The same for the part of speech: the field a part-of-speech answer names. */
-export const posFieldOf = (project) => fieldOfRole(project, ENTRY_ROLES.POS);
+/**
+ * The project's morpheme field each entry key is tied to, `{key: name}`, the
+ * first of them: the field a tier kept once per entry fills under that key.
+ * Not the gloss or the morpheme type, filled otherwise, nor a key some
+ * morpheme field has for its own name.
+ */
+export function entryFieldTies(project) {
+  const fields = morphemeLexiconFields(project);
+  const roles = entryRolesByKey(project?.vocabs);
+  const out = {};
+  for (const [name, key] of Object.entries(fields)) {
+    if (!key || key === MORPH_TYPE_KEY || roles[key] === ENTRY_ROLES.GLOSS) continue;
+    if (!Object.hasOwn(fields, key) && !Object.hasOwn(out, key)) out[key] = name;
+  }
+  return out;
+}
 
 /**
  * The vocabularies entries may go into, in the project's order: its own (a
@@ -112,7 +126,8 @@ export function vocabularyTarget(project) {
 /**
  * The entry fields of the vocabulary an import fills (`target`, by default
  * vocabularyTarget's, else a new one's as it is seeded), by key: the names a field kept once per
- * vocabulary entry may take to fill that field, such as the standard `pos`.
+ * vocabulary entry may take to fill that field, such as the standard `pos`,
+ * or the project's morpheme field tied to it (entryFieldTies), such as POS.
  * The gloss and the morpheme type are filled otherwise, and a field of a
  * closed list (the status) takes no tier's values: none of them are among
  * them.
@@ -125,9 +140,10 @@ export function entryFieldNames(project, target = vocabularyTarget(project)) {
   );
   // A field of a closed list takes none of a tier's own values.
   const closed = (f) => tagsets[f?.tagset]?.mode === MODES.CLOSED;
+  const ties = entryFieldTies(project);
   return Object.entries(fields || {})
     .filter(([key, f]) => key !== MORPH_TYPE_KEY && f?.role !== ENTRY_ROLES.GLOSS && !closed(f))
-    .map(([key]) => key);
+    .map(([key]) => ties[key] ?? key);
 }
 
 /**

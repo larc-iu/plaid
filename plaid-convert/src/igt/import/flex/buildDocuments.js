@@ -122,10 +122,39 @@ function spelledParagraph(para, baselineWs) {
 }
 
 /**
+ * The vernacular writing systems the texts' paragraphs are written in, in the
+ * project's order: `[{ws, paragraphs}]`, `paragraphs` how many. With more than
+ * one, which is the main one is a person's to say: nothing here picks it.
+ */
+export function writtenWss(ir) {
+  const counts = new Map();
+  for (const text of ir.texts ?? []) {
+    for (const p of text.paragraphs) {
+      if (p.ws && p.content.trim()) counts.set(p.ws, (counts.get(p.ws) ?? 0) + 1);
+    }
+  }
+  return ir.writingSystems.vernacular
+    .filter((ws) => counts.has(ws))
+    .map((ws) => ({ ws, paragraphs: counts.get(ws) }));
+}
+
+// The baseline when nobody chose one: the writing system every paragraph is
+// in, the project's first when the paragraphs name none, and null when they
+// are in several.
+function agreedBaseline(ir) {
+  const written = writtenWss(ir);
+  if (written.length > 1) return null;
+  return written[0]?.ws ?? ir.writingSystems.vernacular[0];
+}
+
+/**
  * Build importable documents from a parsed IR.
  *
  * @param {object} ir — parseFwdata output
- * @param {object} [opts] — {baselineWs} override (default: first vernacular)
+ * @param {object} [opts] — {baselineWs}, the main writing system chosen for
+ *   texts written in several. Left out for such texts, `baselineWs` is null:
+ *   the documents are built for the review screen to list, with no
+ *   orthographies, and no plan is made of them.
  * @returns {{documents, baselineWs, orthographyWss, spellingsLeftOut, stats}}
  *   `spellingsLeftOut` is [{ws, count}]: the words of the texts with a
  *   spelling in a writing system that is neither the text's nor an orthography
@@ -138,12 +167,15 @@ function spelledParagraph(para, baselineWs) {
  *   All begin/end are code points in body space.
  */
 export function buildDocuments(ir, opts = {}) {
-  const baselineWs = opts.baselineWs ?? ir.writingSystems.vernacular[0];
+  const baselineWs = opts.baselineWs ?? agreedBaseline(ir);
   // The rule the project the import makes starts with.
   const ignored = opts.ignoredTokens ?? DEFAULT_IGNORED_TOKENS;
-  const orthographyWss = ir.writingSystems.vernacular.filter(
-    (ws) => ws !== baselineWs && ir.wsUsage.wordForms.includes(ws),
-  );
+  const orthographyWss =
+    baselineWs === null
+      ? []
+      : ir.writingSystems.vernacular.filter(
+          (ws) => ws !== baselineWs && ir.wsUsage.wordForms.includes(ws),
+        );
 
   const leftOutByWs = new Map();
 
@@ -292,7 +324,7 @@ export function buildDocuments(ir, opts = {}) {
       literalTranslation: s.seg?.literalTranslation ?? null,
       notes: s.seg?.notes ?? [],
     }));
-    for (const w of words) {
+    for (const w of baselineWs === null ? [] : words) {
       const read = w.surface ?? w.forms?.[baselineWs] ?? pickEn(w.forms);
       for (const [ws, form] of Object.entries(w.forms ?? {})) {
         if (form === read || orthographyWss.includes(ws)) continue;

@@ -36,9 +36,9 @@
 (defn linked-document-ids
   "Ids of the documents holding a vocab_link to any of `item-ids`, which a
   write to the entries' forms restates and bumps. A document of a project
-  being deleted is left out (R39): no reader sees it, and the purge never
-  reaches the audit row a bump would write under an operation that names no
-  project. Must be read BEFORE the links go away."
+  being deleted is left out (R39): no reader sees it, and its purge may
+  have run before the audit row a bump would write under an operation of the
+  vocabulary's home. Must be read BEFORE the links go away."
   [tx item-ids]
   (if-let [ids (seq item-ids)]
     (->> (psc/q tx {:select-distinct [:vl.document_id]
@@ -265,8 +265,8 @@
 
   The exception is a link in a project being deleted (R39): it is removed
   unaudited, with no version bump, since nothing travels back to that
-  project, and the purge never reaches rows written under these ops, which
-  name no project."
+  project, and its purge may have run before rows written under these ops, which
+  name the vocabulary's home."
   [tx ids]
   (when (seq ids)
     (cascade-stats/prepare! tx))
@@ -283,7 +283,7 @@
   "The operation of `delete`. `links-found` is an atom it sets to the number
   of links the entry has, read inside the transaction. A link in a project
   being deleted is not counted, as no reader counts it."
-  [db eid user-id expected-link-count links-found]
+  [db eid user-id expected-link-count]
   (submit-operation! [tx db {:type :vocab-item/delete
                              :project (op-project (homes-of-items db [eid]))
                              :document nil
@@ -294,12 +294,11 @@
                          (throw (ex-info (psc/err-msg-not-found "Vocab item" eid)
                                          {:code 404 :id eid})))
                        (let [vl-count (count (:live (links-by-visibility tx [eid])))]
-                         (reset! links-found vl-count)
                          (when (and (some? expected-link-count)
                                     (not= expected-link-count vl-count))
                            (throw (ex-info (str "This entry has " vl-count " links now, not "
                                                 expected-link-count)
-                                           {:code 409 :id eid :links vl-count}))))
+                                           {:code 409 :id eid :plaid/body {:links vl-count}}))))
                        (delete-items! tx [eid])
                        (op/touch-vocab-layer! tx (:vocab_layer_id existing))
                        eid)))
@@ -312,15 +311,12 @@
   cleaned up alongside each link; this item's own entity_metadata is
   swept here too (no FK on entity_metadata). With `expected-link-count`
   the delete is refused (409) when the entry has any other number of
-  links, read inside the transaction, and the refusal carries that number
-  as `:links` beside its message, for the dialog to show."
+  links, read inside the transaction, and the refusal's `:error-body` carries
+  that number as `:links` beside its message, for the dialog to show."
   ([db eid user-id]
    (delete db eid user-id nil))
   ([db eid user-id expected-link-count]
-   (let [links-found (atom nil)
-         result (delete* db eid user-id expected-link-count links-found)]
-     (cond-> result
-       (and (= 409 (:code result)) (some? @links-found)) (assoc :links @links-found)))))
+   (delete* db eid user-id expected-link-count)))
 
 ;; ============================================================
 ;; Bulk create / delete
@@ -495,7 +491,7 @@
     (submit-operation! [tx db {:type :vocab-item/bulk-delete
                                :project (op-project (homes-of-items db eids))
                                :document nil
-                               :description (str "Delete " (psc/counted (count eids) "vocab item"))
+                               :description (str "Delete " (psc/counted (count (psc/fetch-ids db :vocab_items eids)) "vocab item"))
                                :user user-id}]
                        (refuse-two-homes! (homes-of-items tx eids))
                        (let [existing-ids (->> (psc/fetch-ids tx :vocab_items eids)
@@ -636,7 +632,8 @@
     (submit-operation! [tx db {:type :vocab-item/merge-into
                                :project (op-project (homes-of-items db [survivor-id]))
                                :document nil
-                               :description (str "Merge " (count loser-ids) " vocab items into " survivor-id)
+                               :description (str "Merge " (count (psc/fetch-ids db :vocab_items loser-ids))
+                                                 " vocab items into " survivor-id)
                                :user user-id}]
                        (let [survivor (psc/fetch-by-id tx :vocab_items survivor-id)]
                          (when (nil? survivor)
@@ -658,9 +655,10 @@
                                                            :where [:= :vocab_item_id survivor-id]})
                                  ;; A link in a project being deleted (R39) is
                                  ;; not moved: the losers' delete removes it
-                                 ;; unaudited with no version bump, as the
-                                 ;; purge never reaches rows written under
-                                 ;; this op, which names no project.
+                                 ;; unaudited with no version bump, as its
+                                 ;; purge may have run before rows written
+                                 ;; under this op, which names the entries'
+                                 ;; home.
                                  loser-links (if (seq existing-ids)
                                                (let [rows (psc/q tx {:select [:id :document_id]
                                                                      :from :vocab_links
@@ -702,12 +700,13 @@
 ;; ============================================================
 
 (def ^:private metadata-fns
-  ;; A vocab item has no project and no document: its vocabulary is global,
-  ;; granted to projects. Its layer is touched after every metadata write so
-  ;; readers see the vocabulary change.
+  ;; A vocab item has no document. Its project is its vocabulary's home, as
+  ;; for every other entry write. Its layer is touched after every metadata
+  ;; write so readers see the vocabulary change.
   (metadata/metadata-fns {:table :vocab_items
                           :entity-type "vocab-item"
                           :noun "vocab item"
+                          :project-fn (fn [db eid] (op-project (homes-of-items db [eid])))
                           :after-fn (fn [tx row] (op/touch-vocab-layer! tx (:vocab_layer_id row)))}))
 
 (def ^{:doc "Replace all metadata on the vocab item with metadata-map."

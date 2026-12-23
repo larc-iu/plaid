@@ -278,7 +278,7 @@
   [col]
   [:raw (str "+" (name col))])
 
-(def ^:private outside-removed-projects
+(def outside-removed-projects
   "Leave out every operation of a project being removed. A deleted project's
   rows stay until its removal finishes in the background, and until then the
   log shows none of them, as once they are gone: not its chips, not its

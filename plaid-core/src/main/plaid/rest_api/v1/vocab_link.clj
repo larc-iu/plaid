@@ -81,7 +81,8 @@
                            (prm/op-error result {:extras? true}))))}}]
 
    (bulk/bulk-routes
-    {:create-summary (str "Create multiple vocab links in a single operation. Provide an array of objects whose keys are:\n"
+    {:noun "Vocab link"
+     :create-summary (str "Create multiple vocab links in a single operation. Provide an array of objects whose keys are:\n"
                           "<body>vocab-item</body>, the vocab item to link\n"
                           "<body>tokens</body>, the IDs of the tokens to link\n"
                           "<body>metadata</body>, an optional map of metadata\n"

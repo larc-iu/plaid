@@ -59,15 +59,18 @@ export const AdditionStatus = ({ run }) => (
       <Panel tone="error" title={t('Import failed')}>
         <p className="mt-1 text-xs">{run.runError.message}</p>
         {/* Every document the run wrote before it failed, by name: the
-            others are not in the project. */}
-        <p className="mt-1 text-xs">
-          {run.runError.written?.length
-            ? t(
-                '{n, plural, one {# document imported before the error: {names}.} other {# documents imported before the error: {names}.}}',
-                { n: run.runError.written.length, names: listOf(run.runError.written) },
-              )
-            : t('No document imported.')}
-        </p>
+            others are not in the project. Nothing where that is not
+            known, the connection lost. */}
+        {run.runError.written && (
+          <p className="mt-1 text-xs">
+            {run.runError.written.length
+              ? t(
+                  '{n, plural, one {# document imported before the error: {names}.} other {# documents imported before the error: {names}.}}',
+                  { n: run.runError.written.length, names: listOf(run.runError.written) },
+                )
+              : t('No document imported.')}
+          </p>
+        )}
       </Panel>
     )}
 

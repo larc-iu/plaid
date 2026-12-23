@@ -159,6 +159,29 @@ describe('a retry after a lost answer', () => {
   });
 });
 
+describe('a retry after the lexicon entries lost their answer', () => {
+  it('counts the entries it had renamed as respelled, and one someone else renamed as skipped', async () => {
+    const { client } = serverAndClient({});
+    const forms = { i1: 'yard', i2: 'garth' };
+    client.vocabLayers = {
+      get: async (id) => ({
+        id,
+        items: Object.entries(forms).map(([k, form]) => ({ id: k, form })),
+      }),
+    };
+    const sent = [];
+    client.vocabItems = { bulkUpdate: async (rows) => sent.push(...rows) };
+    const row = (id) => ({ id, kind: 'lexicon', vocabId: 'v-lost', old: 'garden', new: 'yard' });
+    const out = await applyRespell(
+      client,
+      { rows: [], lexiconRows: [row('i1'), row('i2')], versions: {} },
+      { writer: VERIFIER, includeMorphemes: true, includeLexicon: true, label: 'Respell' },
+    );
+    expect(out).toMatchObject({ entriesChanged: 1, entriesSkipped: 1 });
+    expect(sent).toEqual([]);
+  });
+});
+
 describe('a run that stops partway', () => {
   it('Replace in a field resolves with what it wrote and where it stopped', async () => {
     const { server, client } = serverAndClient({ a: 1, b: 1 });

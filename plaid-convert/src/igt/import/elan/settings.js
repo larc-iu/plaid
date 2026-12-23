@@ -305,6 +305,8 @@ export const baseOf = (name) => (name.endsWith('@') && name.length > 1 ? name.sl
 export function fieldOf(setting, name, options = {}) {
   if (setting.becomes === B.GLOSSES) return options.glossField || 'Gloss'; // i18n-ignore: a stored field name
   const field = setting.field || baseOf(name);
+  if (setting.becomes === B.ENTRY && Object.hasOwn(options.entryTies ?? {}, field))
+    return options.entryTies[field];
   return setting.becomes === B.SPELLING ? orthographyKey(field) : field;
 }
 

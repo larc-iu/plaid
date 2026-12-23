@@ -74,7 +74,8 @@
   layer rule's remedy ever writes past what the undo puts back. A dry run is
   the same transaction rolled back at its end, so it says exactly what the
   call would do."
-  (:require [clojure.string :as str]
+  (:require [clojure.set :as set]
+            [clojure.string :as str]
             [next.jdbc :as jdbc]
             [plaid.history.changes :as changes]
             [plaid.history.read :as hread]
@@ -116,22 +117,15 @@
 ;; Rows
 ;; ============================================================
 
-(def ^:private kind-of
-  {"documents" "document" "texts" "text" "tokens" "token" "spans" "span"
-   "relations" "relation" "vocab_links" "vocab-link" "vocab_items" "vocab-item"
-   "vocab_layers" "vocab-layer"})
-
 (def ^:private doc-tables #{"texts" "tokens" "spans" "relations" "vocab_links"})
 
 (def ^:private bump "doc-version-bump")
 
 (def ^:private comment-type
-  {"documents" "document" "texts" "text" "tokens" "token" "spans" "span"
-   "relations" "relation" "vocab_items" "vocab-item"})
+  (dissoc changes/kind-of "vocab_links" "vocab_layers"))
 
 (def ^:private table-of-etype
-  {"document" "documents" "text" "texts" "token" "tokens" "span" "spans"
-   "relation" "relations" "vocab-link" "vocab_links" "vocab-item" "vocab_items"})
+  (set/map-invert (dissoc changes/kind-of "vocab_layers")))
 
 (defn- norm
   "A folded or live row with its ids as UUIDs."
@@ -193,7 +187,7 @@
   only to a caller who can read it there, and then drops."
   ([k] (row-ref k nil))
   ([[table id] place]
-   (cond-> {:kind (or (kind-of table) (parent-kind table) table) :id id}
+   (cond-> {:kind (or (changes/kind-of table) (parent-kind table) table) :id id}
      place (assoc ::place place))))
 
 (defn- place-of [i] (if (:doc i) {:doc (:doc i)} {:vocab (:vocab i)}))
@@ -1023,11 +1017,11 @@
                                          true (as-> r (into {} (remove (comp nil? val)) r)))))
         applied (remove #(contains? left (:k %)) items)
         tally (fn [kind]
-                (let [xs (filter #(= kind (kind-of (:table %))) applied)
+                (let [xs (filter #(= kind (changes/kind-of (:table %))) applied)
                       n (fn [o] (count (filter #(= o (:op %)) xs)))]
                   {:inserted (n :insert) :updated (n :update) :deleted (n :delete)}))
         skipped (for [i items :let [r (get left (:k i))] :when r]
-                  (merge {:kind (kind-of (:table i)) :id (:id i)} (place i) r))]
+                  (merge {:kind (changes/kind-of (:table i)) :id (:id i)} (place i) r))]
     {:undone {:documents (tally "document") :texts (tally "text") :tokens (tally "token")
               :spans (tally "span") :relations (tally "relation") :vocab-links (tally "vocab-link")
               :vocab-items (tally "vocab-item")}

@@ -16,7 +16,9 @@
             [plaid.fixtures :refer [db with-db with-mount-states with-rest-handler
                                     admin-request with-admin with-clean-db]]
             [plaid.test-helpers :refer [create-test-project create-vocab-layer
-                                        create-vocab-item]]))
+                                        create-vocab-item delete-vocab-item-metadata get-audit-tally
+                                        get-project-audit id patch-vocab-item-metadata
+                                        update-vocab-item-metadata]]))
 
 (use-fixtures :once with-db with-mount-states with-rest-handler with-admin)
 (use-fixtures :each with-clean-db)
@@ -103,3 +105,21 @@
     (is (= (mapv #(vocab-item/get db %) ids) listed))
     (is (= {"gloss" "g2" "n" 2} (:metadata (nth listed 2))))
     (is (not (contains? (nth listed 1) :metadata)))))
+
+(deftest an-entrys-field-writes-are-the-homes
+  ;; core-audit-history-r1#1: set, patched and deleted fields named no
+  ;; project, so the home's History and its activity counts left them out
+  (let [home (create-test-project admin-request "P")
+        item (id (create-vocab-item admin-request (id (create-vocab-layer admin-request home "Lex")) "kai"))
+        ops (fn [] (:operations (first (:entries (:body (get-audit-tally admin-request home))))))
+        before (ops)]
+    (is (= 200 (:status (update-vocab-item-metadata admin-request item {"pos" "N"}))))
+    (is (= 200 (:status (patch-vocab-item-metadata admin-request item [{:op "set" :path ["pos"] :value "V"}]))))
+    (is (= 200 (:status (delete-vocab-item-metadata admin-request item))))
+    (let [written (psc/q db {:select [:op_type :project_id] :from [:operations]
+                             :where [:like :op_type "vocab-item/%metadata"]})
+          listed (set (map (comp :op/type) (mapcat :audit/ops (:entries (:body (get-project-audit admin-request home))))))]
+      (is (= 3 (count written)))
+      (is (= #{(str home)} (set (map (comp str :project_id) written))))
+      (is (every? (set (map (comp str symbol) listed)) (map :op_type written)) (pr-str listed)))
+    (is (= (+ 3 before) (ops)))))

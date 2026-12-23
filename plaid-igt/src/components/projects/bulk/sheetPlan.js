@@ -18,6 +18,7 @@ import {
 } from '@/domain/tagsets.js';
 import { COLUMNS, CSV_ROW_CAP, FIXED_HEADERS, levelLayers, rowCheck } from '../search/hitsCsv.js';
 import { unguardCell } from '@/utils/csv.js';
+import { fieldNameIn } from './bulkPlan.js';
 
 // ---- reading the file -----------------------------------------------------------
 
@@ -255,7 +256,7 @@ export function planSheetDoc(doc, sheetRows, targets, twice = new Set()) {
         continue;
       }
       const value = unguardCell(raw);
-      const span = found.entity.annotations?.[target.field] ?? null;
+      const span = found.entity.annotations?.[fieldNameIn(doc, target)] ?? null;
       const old = span?.value == null ? '' : String(span.value);
       // Both sides trimmed, as the cell is, so an untouched cell over a value
       // with outer spaces is no change.
@@ -265,7 +266,9 @@ export function planSheetDoc(doc, sheetRows, targets, twice = new Set()) {
       }
       if (tagsetEnforces(target.tagset)) {
         const reading =
-          found.level === 'morpheme' ? morphemeReading(found, target.field, value) : undefined;
+          found.level === 'morpheme'
+            ? morphemeReading(found, fieldNameIn(doc, target), value)
+            : undefined;
         if (!isValueAllowed(value, readingTagset(target.tagset, reading))) {
           skipCell('tagset', { name: target.tagset.name ?? '' });
           continue;
@@ -304,7 +307,7 @@ export function valuesNow(doc, sheetRows, targets) {
     const found = byId.get(r.id);
     if (!found) continue;
     for (const target of targets) {
-      const v = found.entity.annotations?.[target.field]?.value;
+      const v = found.entity.annotations?.[fieldNameIn(doc, target)]?.value;
       now.set(changeId(found.entity.id, target.layerId), { old: v == null ? '' : String(v) });
     }
   }

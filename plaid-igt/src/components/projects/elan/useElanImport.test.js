@@ -12,9 +12,9 @@ describe('the files a retry compares', () => {
     const b = { fileName: 'B.eaf' };
     const corrected = { fileName: 'A.eaf' };
     const mapping = (files) => ({ files: readingsOf(files), settings: [] });
-    const finished = { mapping: mapping([a, b]), sources: ['A.eaf'] };
-    expect(doneForRetry(finished, mapping([a, b]))).toEqual(['A.eaf']);
-    expect(doneForRetry(finished, mapping([corrected, b]))).toEqual([]);
+    const sent = { mapping: mapping([a, b]), documents: [{ source: 'A.eaf', id: 'd-a' }] };
+    expect(doneForRetry(sent, mapping([a, b]))).toEqual(sent.documents);
+    expect(doneForRetry(sent, mapping([corrected, b]))).toEqual([]);
   });
 });
 

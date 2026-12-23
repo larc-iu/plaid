@@ -250,13 +250,17 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
           );
         } catch (err) {
           if (!(err instanceof SearchPatternError || err instanceof TooManyMatchesError)) throw err;
-          setPatternError(err);
-          return null;
+          // Shown once the run answers, which it does only for this form.
+          return { patternError: err };
         }
       },
       { reset: true },
     );
     if (!made) return;
+    if (made.patternError) {
+      setPatternError(made.patternError);
+      return;
+    }
     // An enforcing tagset refuses the values this change would produce. Flag
     // rows and leave them unticked rather than blocking the whole preview: the
     // rest of the change is usually fine, and seeing WHICH values are refused
@@ -279,6 +283,7 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
   // What an Apply sends: the selected rows a stopped Apply has not already
   // sent or skipped (`applied`), so the count and the confirm say what is left.
   const selectedRows = plan ? plan.rows.filter((x) => r.selected.has(x.id) && !x.applied) : [];
+  const selectableRow = (x) => !x.invalid && !x.applied;
   const morphemeTarget = plan?.target?.kind === 'morpheme';
   // The audit label's name for the field, which is stored and stays English.
   const targetLabel = morphemeTarget ? 'morpheme form' : plan?.target?.field; // i18n-ignore: an audit label, stored on the server
@@ -472,7 +477,7 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
               rows={plan.rows}
               selected={r.selected}
               setSelected={r.setSelected}
-              selectable={(x) => !x.invalid}
+              selectable={selectableRow}
             />
           </ApplyBar>
           {refused > 0 && (
@@ -510,7 +515,7 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
             </p>
           )}
           <MatchGroups
-            selectable={(x) => !x.invalid}
+            selectable={selectableRow}
             projectId={projectId}
             rows={plan.rows}
             selected={r.selected}

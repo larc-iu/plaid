@@ -99,6 +99,46 @@ describe('collectRespellRows / respellOps', () => {
     expect(rows[0].marks).toEqual([{ begin: 0, end: 3 }]);
   });
 
+  // One word, [spelling, own morpheme forms, find, matchType, replacement].
+  it.each([
+    // A pattern for the word's start or end matches at each form's too.
+    ['kataka', ['kata', 'ka'], '^k', 'regex', 'g', 'gataka', null],
+    ['baded', ['bad', 'ed'], 'd$', 'regex', 't', 'badet', null],
+    // A change across the boundary, with one form it also matches in.
+    ['ngang', ['ngan', 'g'], 'ng', 'contains', 'ŋ', 'ŋaŋ', null],
+    // The forms still spell the word, so they follow it.
+    ['kataka', ['kata', 'ka'], 'k', 'contains', 'g', 'gataga', ['gata', 'ga']],
+    ['kata', ['kata'], '^k', 'regex', 'g', 'gata', ['gata']],
+    // A zero morph spells nothing, and a capital is no other spelling.
+    ['kataka', ['kata', 'ka', '∅'], '^k', 'regex', 'g', 'gataka', null],
+    ['kataka', ['kata', 'ka', '∅'], 'k', 'contains', 'g', 'gataga', ['gata', 'ga', '∅']],
+    ['Kataka', ['kata', 'ka'], '^[Kk]', 'regex', 'g', 'gataka', null],
+    ['Kataka', ['kata', 'ka'], 'k', 'contains', 'g', 'Gataga', ['gata', 'ga']],
+    // Capitals that are all a respelling changes still count.
+    ['kataka', ['kata', 'ka'], '^k', 'regex', 'K', 'Kataka', null],
+    // Underlying forms never spelled the word: each is respelled as before.
+    ['kataga', ['kata', 'ka'], '^k', 'regex', 'g', 'gataga', ['gata', 'ga']],
+  ])('%s as %j, %s (%s) to %s', (word, forms, find, matchType, repl, next, after) => {
+    const doc = docOf({
+      body: word,
+      words: [{ id: 'w-1', begin: 0, end: word.length }],
+      morphemes: forms.map((form, i) => ({
+        id: `m-${i}`,
+        text: 'text-1',
+        begin: 0,
+        end: word.length,
+        precedence: i + 1,
+        metadata: { form },
+      })),
+    });
+    const [row] = collectRespellRows(doc, buildReplacer(find, matchType, repl).apply);
+    expect(row.new).toBe(next);
+    expect(!!row.keepsForms).toBe(after === null);
+    const changed = (after ?? []).filter((form, i) => form !== forms[i]);
+    expect(row.morphemes.map((m) => m.new)).toEqual(changed);
+    expect(chainText(row.chain ?? [], true).new).toBe((after ?? forms).join('-'));
+  });
+
   it('ops are whole-token replaces, highest offset first', () => {
     const doc = docOf({ body: 'kat kat' });
     const { apply } = buildReplacer('k', 'contains', 'c');
@@ -192,8 +232,8 @@ describe('collectRespellRows / respellOps', () => {
       },
     };
     const { apply } = buildReplacer('^s$', 'regex', '-s');
+    // The stem reads as it is stored, so it is no row.
     expect(collectLexiconRows(vocabs, apply)).toEqual([
-      { id: 'i1', kind: 'lexicon', vocabId: 'v1', vocabName: 'Lex', old: 's', new: 's' },
       {
         id: 'i2',
         kind: 'lexicon',
@@ -204,6 +244,27 @@ describe('collectRespellRows / respellOps', () => {
         morphType: 'suffix',
       },
     ]);
+  });
+
+  it('writes an entry with no outer spaces, and none that reads as it is stored', () => {
+    const vocabs = {
+      v1: {
+        id: 'v1',
+        name: 'Lex',
+        items: [
+          { id: 'i1', form: 'la casa' },
+          { id: 'i2', form: 'casa' },
+        ],
+      },
+    };
+    const formsAfter = (find, matchType, repl) =>
+      collectLexiconRows(vocabs, buildReplacer(find, matchType, repl).apply).map((r) => [
+        r.id,
+        r.new,
+      ]);
+    expect(formsAfter('^la', 'regex', '')).toEqual([['i1', 'casa']]);
+    expect(formsAfter('casa', 'exact', 'kasa ')).toEqual([['i2', 'kasa']]);
+    expect(formsAfter('casa', 'exact', 'casa ')).toEqual([]);
   });
 
   // Renaming an entry needs a maintainer of its vocabulary's project. The
@@ -226,6 +287,24 @@ describe('collectRespellRows / respellOps', () => {
 // A replace of every value the pattern can have found.
 const fieldRows = (doc, target, apply) =>
   collectFieldRows(doc, target, { action: 'replace', apply }, everyTokenId(doc));
+
+describe('collectFieldRows, a field renamed since the page opened', () => {
+  it('reads the values under the name it has now', () => {
+    const raw = buildRawDoc({ body: 'the cat' });
+    const layer = raw.textLayers[0].tokenLayers[1].spanLayers[0];
+    layer.spans = [{ id: 'sp-1', tokens: ['w-1'], value: 'DET' }];
+    const was = { kind: 'span', scope: 'word', field: layer.name, layerId: layer.id };
+    layer.name = 'POS (UD)';
+    const doc = new IgtDocument({ raw, client: makeFakeClient() });
+    const rows = collectFieldRows(
+      doc,
+      was,
+      buildChange({ action: 'set', value: 'D' }),
+      new Set(['w-1']),
+    );
+    expect(rows.map((r) => [r.kind, r.id, r.old, r.new])).toEqual([['span', 'sp-1', 'DET', 'D']]);
+  });
+});
 
 describe('collectFieldRows', () => {
   const raw = buildRawDoc({ body: 'the cat' });

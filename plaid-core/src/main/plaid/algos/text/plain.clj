@@ -742,10 +742,32 @@
                         :else [0 0])))
          ;; what a sentence or a row takes, which holds the text typed at
          ;; its edge, and what every other token takes (see `holds-typed?`)
-         given-held (mapv #(given-of :held %) (range k))
-         given-word (if kept-out? (mapv #(given-of :word %) (range k)) given-held)
-         given-before (fn [g t] (first ((if (holds-typed? t) given-held given-word) g)))
-         given-after (fn [g t] (second ((if (holds-typed? t) given-held given-word) g)))
+         given-word (mapv #(given-of (if kept-out? :word :held) %) (range k))
+         ;; Where the words share the text out and whitespace alone would
+         ;; not, the sentences and rows part where the words do, so no word
+         ;; reaches into another sentence or row (`x,y` typed where two
+         ;; sentences meet: `x,` and `y`).
+         given-held (if kept-out?
+                      (mapv (fn [g]
+                              (let [[hl ht :as held] (given-of :held g)
+                                    [wl wt] (given-word g)
+                                    n (:n (info g))]
+                                (cond
+                                  (and (pos? wt) (zero? ht) (pos? hl)) [(- n wt) wt]
+                                  (and (pos? wl) (zero? hl) (pos? ht)) [wl (- n wl)]
+                                  :else held)))
+                            (range k))
+                      given-word)
+         ;; a word made only of punctuation, a token under it or a node
+         ;; beside it takes no text typed where two sentences or rows meet,
+         ;; as it takes none where no sentence does (see `punct-word?`)
+         given (fn [g t]
+                 (cond
+                   (holds-typed? t) (given-held g)
+                   (and (seq word-layers) (side-of g) (punct-only? o letter-like t)) [0 0]
+                   :else (given-word g)))
+         given-before (fn [g t] (first (given g t)))
+         given-after (fn [g t] (second (given g t)))
         ;; Text typed after whitespace, on the line of the next letter, goes
         ;; to the sentence that letter begins (Luke, 2026-10-15): the
         ;; position of that letter, `q`, for a gap that only types after
@@ -881,14 +903,25 @@
         ;; line of only no-break or ideographic spaces or of NEL) before its
         ;; last line break, is a sentence of its own
         ;; (`:heads`): the new text before the first sentence's first letter
-        ;; left, whatever the save's shape.
-         firsts (filter #(and (partitioning (:token/layer %)) (zero? (:token/begin %))
-                              (or (nil? head-layers) (contains? head-layers (:token/layer %))))
-                        wide)
-         head-end (when-let [{:token/keys [end]} (first firsts)]
-                    (let [in-gap? (fn [i] (let [g (at-or-before i)]
-                                            (and (>= g 0) (< i (:b (info g))) (<= (:a (info g)) i))))
-                          q (first (filter #(and (not (space? (aget o %))) (not (in-gap? %))) (range 0 end)))]
+        ;; left, whatever the save's shape. When the first sentence goes, the
+        ;; next one left stands in its place, so lines typed over whole
+        ;; sentences leave it its extent and its annotations. One that loses
+        ;; a letter to the edit takes the text instead, as a cut token does.
+         in-gap? (fn [i] (let [g (at-or-before i)]
+                           (and (>= g 0) (< i (:b (info g))) (<= (:a (info g)) i))))
+         letters-of (fn [{:token/keys [begin end]}] (filter #(not (space? (aget o %))) (range begin end)))
+         kept-ids (into #{} (map :token/id) kept)
+         firsts (keep (fn [{:token/keys [layer id] :as t}]
+                        (if (kept-ids id)
+                          t
+                          (when-let [t2 (first (sort-by :token/begin
+                                                        (filter #(and (= layer (:token/layer %)) (kept-ids (:token/id %))) wide)))]
+                            (when (not-any? in-gap? (letters-of t2)) t2))))
+                      (filter #(and (partitioning (:token/layer %)) (zero? (:token/begin %))
+                                    (or (nil? head-layers) (contains? head-layers (:token/layer %))))
+                              wide))
+         head-end (when-let [t (first firsts)]
+                    (let [q (first (remove in-gap? (letters-of t)))]
                       (when q
                         (let [p (+ q (aget shift (inc (at-or-before q))))
                               p (if (neg? (at-or-before q)) q p)

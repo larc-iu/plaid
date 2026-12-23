@@ -94,6 +94,39 @@ describe('the values listed under a row', () => {
     await view.unmount();
   });
 
+  it('let a row of one entry go back to every entry spelled so', async () => {
+    readValues.mockResolvedValue([{ value: 'ka', count: 4 }]);
+    const changed = vi.fn();
+    const Row = () => {
+      const values = useFieldValues({ client, project, layerInfo });
+      const row = {
+        domain: gloss,
+        matchType: 'exact',
+        text: 'ka',
+        entry: { id: 'E1', form: 'ka' },
+      };
+      return <ValueBox row={row} onChange={changed} onSubmit={ran} values={values} />;
+    };
+    const view = await renderComponent(<Row />);
+    box().focus();
+    await press(view, 'ArrowDown');
+    await press(view, 'ArrowDown');
+    await press(view, 'Enter');
+    expect(changed).toHaveBeenLastCalledWith('ka');
+    await view.unmount();
+  });
+
+  it('are none with a line break, which the box cannot hold', async () => {
+    readValues.mockResolvedValue([
+      { value: 'one\ntwo', count: 4 },
+      { value: 'one', count: 1 },
+    ]);
+    const view = await renderComponent(<Rows rows={[{ domain: gloss, matchType: 'exact' }]} />);
+    await type(view, 'one');
+    expect(options()).toEqual(['one1']);
+    await view.unmount();
+  });
+
   it('open with the down arrow in an empty box and close with Escape', async () => {
     const view = await renderComponent(<Rows rows={[{ domain: gloss, matchType: 'exact' }]} />);
     box().focus();
