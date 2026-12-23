@@ -158,13 +158,14 @@ export function buildConllu({ name, layerInfo: info, sentences: sentenceData }) 
   };
 
   // MISC is not stored (see scope decisions), but `SpaceAfter=No` is a fact
-  // of the text: a token that is not its sentence's last and is followed by
-  // no space gets it, as UD's validators expect of `# text`. So does one the
-  // next token starts right at, which a token of no width (a mark that
-  // composed with the letter before it) does.
+  // of the text: a token followed by no space gets it, as UD's validators
+  // expect of `# text`, a sentence's last token too where the next sentence
+  // starts right at its end. So does one the next token starts right at,
+  // which a token of no width (a mark that composed with the letter before it)
+  // does. Nothing follows the text's last token.
   let chars = null;
-  const miscOf = (extent, isLast, nextExtent) => {
-    if (isLast || !extent) return UNDERSCORE;
+  const miscOf = (extent, nextExtent) => {
+    if (!extent) return UNDERSCORE;
     if (nextExtent && nextExtent.begin <= extent.end) return 'SpaceAfter=No';
     chars ??= [...(info.textLayer?.text?.body ?? '')];
     const next = chars[extent.end];
@@ -274,7 +275,7 @@ export function buildConllu({ name, layerInfo: info, sentences: sentenceData }) 
       const next = morphemes[i + groupLen];
       const misc = miscOf(
         morphemes[i].word || morphemes[i].token,
-        i + groupLen >= morphemes.length,
+
         next && (next.word || next.token),
       );
       if (groupLen > 1) {

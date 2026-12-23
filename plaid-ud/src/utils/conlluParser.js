@@ -71,7 +71,8 @@ const wholeNumber = (v) => (/^\d+$/.test(v) ? Number(v) : NaN);
 
 const hasSpaceAfterNo = (misc) => (misc || '').split('|').includes('SpaceAfter=No');
 // Whether a row's MISC holds anything the import drops: every value but
-// `SpaceAfter=No`, which the body holds (see the word rows below).
+// `SpaceAfter=No`, which the body holds (see the word rows below) but on a
+// sentence's last token (endBlock).
 const dropsMisc = (misc) =>
   (misc || '').split('|').some((item) => item !== '' && item !== '_' && item !== 'SpaceAfter=No');
 
@@ -115,6 +116,11 @@ export function parseCoNLLU(text) {
   const endBlock = () => {
     if (currentSentence?.tokens.length > 0) {
       currentSentence.metadata = currentMetadata;
+      // The import puts a line break after every sentence, so a last token
+      // with no space after it loses that.
+      const { tokens, multiWordTokens } = currentSentence;
+      const last = multiWordTokens.find((m) => m.end === tokens.length) ?? tokens.at(-1);
+      if (last.spaceAfterNo && !last.miscDropped) droppedMiscTokens += 1;
       sentences.push(currentSentence);
     } else if (
       currentSentence ||
@@ -226,6 +232,7 @@ export function parseCoNLLU(text) {
         end: end,
         form: form === '_' ? '' : form,
         spaceAfterNo: hasSpaceAfterNo(misc),
+        miscDropped: dropsMisc(misc),
       });
       continue;
     }
@@ -253,9 +260,9 @@ export function parseCoNLLU(text) {
     // The MISC column is deliberately unsupported (it often carries annotations
     // like entity info that tokenization changes would silently corrupt; see
     // plaid-ud scope decisions). Count MISC drops, on word rows and range
-    // rows alike, so the user hears about it. `SpaceAfter=No` is not counted,
-    // on any row: the body holds the spacing (it is `# text`, or the forms
-    // joined as SpaceAfter says), and the export writes the value again from it.
+    // rows alike, so the user hears about it. `SpaceAfter=No` is not counted
+    // here: the body holds the spacing (it is `# text`, or the forms joined as
+    // SpaceAfter says), and the export writes the value again from it.
     if (dropsMisc(misc)) {
       droppedMiscTokens += 1;
     }
@@ -309,6 +316,8 @@ export function parseCoNLLU(text) {
       // Read where a sentence has no `# text`, whose text is then built from
       // the forms (buildConlluHierarchy).
       spaceAfterNo: hasSpaceAfterNo(misc),
+      // Counted among the rows whose MISC was dropped already.
+      miscDropped: dropsMisc(misc),
     });
   }
 

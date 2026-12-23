@@ -1117,6 +1117,7 @@ The import says how many relations it dropped. It drops:
 === Rows
 
 * The row of a multi-word token keeps its FORM alone. Values in its other columns are dropped, and the import says on how many rows.
+* Sentences are put on lines of their own, so `SpaceAfter=No` on a sentence's last token is dropped and counted with the MISC values.
 
 === Comment lines
 * A comment line under `# newdoc id`, such as `# source = ...`, becomes a field of the document's first sentence, not of the document.
@@ -1125,7 +1126,7 @@ The import says how many relations it dropped. It drops:
 
 === Exported files
 
-* A token followed by no space is marked `SpaceAfter=No` in the MISC column, the only value written there.
+* A token followed by no space, a sentence's last one too, is marked `SpaceAfter=No` in the MISC column, the only value written there.
 * Text that no token covers, such as punctuation in a text tokenized in another app, is in `# text` but has no row.
 * A sentence with no `sent_id`, such as one made by a split, is given one on export: the document's name with an underscore for each space or slash, then its number, as in `Field_notes-3`.
 
