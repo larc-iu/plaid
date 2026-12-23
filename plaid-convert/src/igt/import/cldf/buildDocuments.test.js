@@ -107,6 +107,29 @@ describe('buildCldfDocuments', () => {
     expect(built.lexicon[0].metadata).toEqual({ gloss: 'hound', Comment: 'seen once' });
   });
 
+  it('keeps every gloss and per-word value on its own word past an empty item of Analyzed_Word', () => {
+    const columns = [...BASIC_COLUMNS, col('POS', null, { separator: '\t', null: [] })];
+    const words = (gloss, pos) => {
+      const built = buildCldfDocuments(
+        dataset(
+          `ID,Primary_Text,Analyzed_Word,Gloss,POS\r\n1,a b c,a\t\tb\tc,${gloss},${pos}\r\n`,
+          columns,
+        ),
+        { glossScope: 'Word', customColumns: { POS: { scope: 'Word', name: 'POS' } } },
+      );
+      expect(built.warnings).toEqual([]);
+      return built.documents[0].words.map((w) => [w.fields.Gloss, w.fields.POS]);
+    };
+    const right = [
+      ['A', 'X'],
+      ['B', 'Y'],
+      ['C', 'Z'],
+    ];
+    expect(words('A\t(pause)\tB\tC', 'X\t\tY\tZ')).toEqual(right);
+    // The lists that leave the empty item out too.
+    expect(words('A\tB\tC', 'X\tY\tZ')).toEqual(right);
+  });
+
   it("reads a column's declared null as no value, with a CLDF term or without", () => {
     const na = { null: ['NA', ''] };
     const table = (url, component, columns) => ({

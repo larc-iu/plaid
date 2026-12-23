@@ -79,6 +79,21 @@ const typeByJoints = (pieces) => {
   return pieces.map(({ before: _before, ...m }, k) => ({ ...m, ...typed[k] }));
 };
 
+// The analyzed words of a row, and how a list beside them (its glosses, a
+// per-word column) is read against them. An empty item of Analyzed_Word is no
+// word. A list as long as Analyzed_Word gives a value to each of its items, so
+// the value of an empty one goes with it. Any other list is read against the
+// words alone.
+const readWords = (examples, row) => {
+  const items = list(examples, row, 'analyzedWord');
+  const kept = items.map((_, i) => i).filter((i) => items[i] !== '');
+  return {
+    analyzed: kept.map((i) => items[i]),
+    beside: (values) => (values.length === items.length ? kept.map((i) => values[i]) : values),
+    linesUp: (values) => values.length === items.length || values.length === kept.length,
+  };
+};
+
 // ---- options ----------------------------------------------------------------
 
 // Columns our own exporter writes that are bookkeeping, not annotation, in
@@ -469,9 +484,9 @@ export function buildCldfDocuments(dataset, options = {}) {
     if (c.scope !== 'Word' && c.scope !== 'Morpheme') continue;
     let off = 0;
     for (const row of examples?.rows || []) {
-      const words = list(examples, row, 'analyzedWord').length;
-      if (!words || columnCell(examples, row, c.column) === '') continue;
-      if (columnList(examples, row, c.column).length !== words) off += 1;
+      const { analyzed, linesUp } = readWords(examples, row);
+      if (!analyzed.length || columnCell(examples, row, c.column) === '') continue;
+      if (!linesUp(columnList(examples, row, c.column))) off += 1;
     }
     if (off) {
       warnings.push(
@@ -672,7 +687,7 @@ export function buildCldfDocuments(dataset, options = {}) {
     const parsed = [];
 
     for (const row of ordered) {
-      const analyzed = list(examples, row, 'analyzedWord').filter((w) => w !== '');
+      const { analyzed, beside } = readWords(examples, row);
       const primary = cell(examples, row, 'primaryText');
       // No primary text: synthesize one from the analyzed words. The original
       // spacing and punctuation are not recoverable, so say so.
@@ -701,7 +716,14 @@ export function buildCldfDocuments(dataset, options = {}) {
         (t, forms) => alignSurfaces(t, 0, t.length, forms)?.spans ?? null,
       );
       texts.push(spelled.text);
-      parsed.push({ row, analyzed, text: spelled.text, surfaceList, placeBy: spelled.forms });
+      parsed.push({
+        row,
+        analyzed,
+        beside,
+        text: spelled.text,
+        surfaceList,
+        placeBy: spelled.forms,
+      });
     }
     if (!parsed.length) continue;
 
@@ -714,7 +736,7 @@ export function buildCldfDocuments(dataset, options = {}) {
     const words = [];
     let offset = 0;
 
-    parsed.forEach(({ row, analyzed, text, surfaceList, placeBy }, si) => {
+    parsed.forEach(({ row, analyzed, beside, text, surfaceList, placeBy }, si) => {
       const beginU16 = offset;
       // The sentence layer partitions the text, so each sentence absorbs its
       // trailing newline and the last one runs to the end of the body.
@@ -747,7 +769,7 @@ export function buildCldfDocuments(dataset, options = {}) {
         fields,
       });
 
-      const glosses = list(examples, row, 'gloss');
+      const glosses = beside(list(examples, row, 'gloss'));
       const exact = surfaceList
         ? alignSurfaces(body, beginU16, beginU16 + text.length, placeBy)
         : null;
@@ -763,7 +785,7 @@ export function buildCldfDocuments(dataset, options = {}) {
       // 240-word line split its tags 240 times.
       const wordColumns = custom
         .filter((c) => c.scope !== 'Sentence')
-        .map((c) => [c, columnList(examples, row, c.column)]);
+        .map((c) => [c, beside(columnList(examples, row, c.column))]);
 
       analyzed.forEach((word, wi) => {
         const span = spans[wi];
