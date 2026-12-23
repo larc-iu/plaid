@@ -91,6 +91,8 @@ export const ItemRefField = ({
       )}
       {(field.many || ids.length === 0) && !disabled && (
         <ItemPicker
+          // What is typed to find an entry belongs to the entry it is typed on.
+          key={selfId ?? 'new'}
           id={id}
           items={items}
           numbers={numbers}
