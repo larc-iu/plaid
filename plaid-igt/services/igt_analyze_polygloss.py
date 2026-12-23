@@ -78,7 +78,8 @@ reads each word in the baseline, and the morphemes are written in the baseline.
 - **Gloss field**: the morpheme-scope field that receives the glosses.
 - **Overwrite human-edited annotations**: by default the service only writes
   words that have no analysis yet or whose analysis is entirely machine-made
-  and unverified, other than one copied from a previous analysis. Enable this
+  and unverified, other than one copied from a previous analysis. A word a
+  person typed whole gets a gloss and is not split. Enable this
   to replace copied, human-made and human-verified analyses too (their
   morphemes, every morpheme field, and links are discarded).
 
@@ -265,7 +266,6 @@ class PolyGlossService(BaseService):
 
             # Plan writes.
             plans = []
-            replaced = 0
             for s, idxs in targets:
                 for i in idxs:
                     w = s['words'][i]
@@ -274,11 +274,9 @@ class PolyGlossService(BaseService):
                         skipped['unaligned'] += 1
                         continue
                     plans.append({'word': w, 'analysis': analysis_for(w['surface'], out), 'sentence_id': s['id']})
-                    if w['state'] != 'unanalyzed':
-                        replaced += 1
 
             finish_analysis(self.client, response_helper, run, plans, service_id=self.service_id,
-                            label='PolyGloss analysis', stamp_detail=stamp_detail, replaced=replaced,
+                            label='PolyGloss analysis', stamp_detail=stamp_detail,
                             failed=failed)
 
 

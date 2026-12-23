@@ -165,7 +165,7 @@ class LookupPlugin:
         with begin_analysis(client, response_helper, request, fetch_percent=10) as run:
             if run is None or not run.choose_targets():
                 return
-            plans, replaced = [], 0
+            plans = []
             for s, idxs in run.targets:
                 for i in idxs:
                     w = s['words'][i]
@@ -179,9 +179,7 @@ class LookupPlugin:
                         'joiners': list(a['joiners']), 'types': clitic_types(a['joiners'], a['glosses']),
                         'types_from_equals': True, 'probs': [prob] * len(a['segments']),
                         'surface_mismatch': False, 'degraded': False}})
-                    if w['state'] != 'unanalyzed':
-                        replaced += 1
             detail = request.requester.detail(machine_detail(self.version, model=f'{self.name}@{self.version}'))
             finish_analysis(client, response_helper, run, plans, service_id=ctx.service_id,
-                            label='Lookup analysis', stamp_detail=detail, replaced=replaced)
+                            label='Lookup analysis', stamp_detail=detail)
 

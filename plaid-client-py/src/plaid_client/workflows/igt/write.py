@@ -12,7 +12,11 @@ type, span or link) is patched in place instead: it has no analysis to
 discard, and whatever else it carries (an import's record, a comment
 anchored on it) stays. Its ``provConfirmed`` goes. A word nobody has
 segmented has only its virtual morpheme, which is not stored, so its first
-slot is created. One atomic batch per chunk, and chunks stay under the
+slot is created. A word whose whole form a person gave
+(:func:`~.derive.typed_whole`) keeps its morpheme with its form, type and
+marks: an analysis in one piece of the same spelling writes its gloss and its
+link there, in place of the unverified ones, and any other analysis of it is
+not written (:func:`writable_plans`), unless ``overwrite``. One atomic batch per chunk, and chunks stay under the
 server's per-batch op cap.
 
 Everything is stamped machine-made (``stamp_inferred``) with the recorded
@@ -42,7 +46,7 @@ from plaid_client.ids import uuid7
 from plaid_client.metadata_ops import metadata_ops
 from plaid_client.provenance import PROV_CONFIRMED_KEY, PROV_PROB_KEY, is_probability, stamp_inferred
 
-from .derive import word_state
+from .derive import fits_typed, typed_whole, word_state
 from .interlinear import EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY
 
 BATCH_OP_BUDGET = 800  # the server caps one atomic batch at 1000 ops
@@ -53,10 +57,28 @@ def _stored(w):
     return [m for m in w['morphs'] if not m.get('virtual')]
 
 
+def writable_plans(plans, overwrite=False):
+    """``(plans, left)``: the plans that may be written and how many may not,
+    since they split or respell a word whose whole form a person gave. With
+    ``overwrite``, which a person asked for, every plan may."""
+    kept = [p for p in plans
+            if overwrite or fits_typed(typed_whole(p['word']), p['analysis']['segments'])]
+    return kept, len(plans) - len(kept)
+
+
+def _held_on(w, mid, gloss_layer_id):
+    """The ids of the glosses and of the links morpheme ``mid`` holds."""
+    return ([sp['id'] for layer, sp in w['morph_spans'].get(mid, []) if layer == gloss_layer_id],
+            [link['id'] for link in w['morph_links'].get(mid, [])])
+
+
 def _ops_for(p):
+    w = p['word']
     n = len(p['analysis']['segments'])
     links = sum(1 for item in p['analysis'].get('links') or [] if item)
-    return len(_stored(p['word'])) + n + n + links
+    held = sum(len(on.get(m['id'], [])) for m in _stored(w) for on in (w['morph_spans'], w['morph_links'])) \
+        if typed_whole(w) else 0
+    return len(_stored(w)) + held + n + n + links
 
 
 def chunk_plans(plans, budget=BATCH_OP_BUDGET):
@@ -76,8 +98,10 @@ def chunk_plans(plans, budget=BATCH_OP_BUDGET):
 
 
 def write_analyses(client, plans, gloss_layer_id, morph_layer_id, source, detail,
-                   on_progress=None, entry_types=None):
-    """Write every plan; returns the number of words written. ``source`` is the
+                   on_progress=None, entry_types=None, overwrite=False):
+    """Write every plan that may be written (:func:`writable_plans`); returns
+    the number of words written. ``overwrite`` is the run's own, which
+    replaces a form a person gave too. ``source`` is the
     producer id (``service_source(...)``), ``detail`` the provDetail base
     (model, language, ...) each stamp extends. ``entry_types`` is the type
     each entry goes by (:func:`~.derive.project_entry_types`), required when
@@ -86,6 +110,7 @@ def write_analyses(client, plans, gloss_layer_id, morph_layer_id, source, detail
     ``on_progress(done, total)`` is called with the count of chunks written: a
     document of several thousand words is a dozen batches and a minute or more
     of writing, which used to pass without a word to the requester."""
+    plans, _left = writable_plans(plans, overwrite)
     if not plans:
         return 0
     if entry_types is None and any(any(p['analysis'].get('links') or []) for p in plans):
@@ -100,7 +125,8 @@ def write_analyses(client, plans, gloss_layer_id, morph_layer_id, source, detail
             for p in chunk:
                 w, a = p['word'], p['analysis']
                 stored = _stored(w)
-                keep = stored[0]['id'] if stored and word_state(w) == 'unanalyzed' else None
+                typed = not overwrite and typed_whole(w)
+                keep = stored[0]['id'] if stored and (typed or word_state(w) == 'unanalyzed') else None
                 if not keep:
                     for m in stored:
                         b.tokens.delete(m['id'])  # cascades its spans + links
@@ -109,7 +135,14 @@ def write_analyses(client, plans, gloss_layer_id, morph_layer_id, source, detail
                 # its stored precedence, or, when it stores none (which reads
                 # after every stored one, R4-1-2), it is numbered 1 first.
                 base = 1
-                if keep:
+                if typed:
+                    # A person's form: only the gloss and the link are the run's.
+                    glosses, held_links = _held_on(w, keep, gloss_layer_id)
+                    for sid in glosses:
+                        b.spans.delete(sid)
+                    for lid in held_links:
+                        b.vocab_links.delete(lid)
+                elif keep:
                     kept_at = stored[0].get('precedence')
                     if kept_at is None:
                         b.tokens.update(keep, precedence=1)
@@ -138,7 +171,9 @@ def write_analyses(client, plans, gloss_layer_id, morph_layer_id, source, detail
                     if links[j] and entry_types.get(links[j]):
                         # It goes by its entry's type, and stores no copy.
                         morph_type = from_equals = None
-                    if j == 0 and keep:
+                    if typed:
+                        mid = keep
+                    elif j == 0 and keep:
                         mid = keep
                         b.tokens.patch_metadata(mid, metadata_ops({
                             **meta, 'morphType': morph_type, EQUALS_TYPE_KEY: from_equals,
@@ -177,7 +212,8 @@ def analysis_result(document_id, sentences, sentences_sent, skipped, *, written=
 
     ``sentences`` is how many the document has and ``sentences_sent`` how
     many held a word the run could write. ``skipped`` counts words left
-    alone: ``protected`` (a person's analysis, Overwrite off), ``precedent``
+    alone: ``protected`` (a person's analysis, or a whole form a person gave
+    that the model split or respelled, Overwrite off), ``precedent``
     (a word the requester's own copy step wrote) and ``unaligned`` (the
     model gave the word no analysis). ``failed`` names each sentence the run
     could not analyze as ``{'sentence_id', 'reason'}``, and ``not_asked`` the

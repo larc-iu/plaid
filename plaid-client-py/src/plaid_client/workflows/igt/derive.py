@@ -9,7 +9,8 @@ the ignored-token rule is :mod:`.ignored`.
 """
 
 import math
-from typing import Dict, List, Optional, Tuple
+import unicodedata
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from plaid_client.provenance import prov_state, MACHINE
 from plaid_client.roles import read_ignored_tokens
@@ -239,6 +240,38 @@ def gloss_of(w, m, layer_id):
 #: analysisMemory.js ANALYSIS_COPY_SOURCE): a person's analysis of the same
 #: form elsewhere in the project.
 ANALYSIS_COPY_SOURCE = 'rule:analysis-precedent'
+
+
+def persons_form(metadata) -> Optional[str]:
+    """The form a person gave a morpheme, or None: one it stores whose
+    provenance is no unverified machine's. No machine splits or respells it
+    (Luke's ruling, 2026-12-23). An untouched word's morpheme stores none.
+    plaid-igt's ``personsForm`` (analysisMemory.js)
+    is the same rule, and ``tests/persons_form_cases.json`` holds both to it."""
+    form = (metadata or {}).get('form')
+    return form if form and prov_state(metadata) != MACHINE else None
+
+
+def typed_whole(w) -> Optional[str]:
+    """The form a person gave derived word ``w`` as its one morpheme, or None.
+    :func:`word_state` does not tell: such a form, equal to the word, does not
+    vote there, so the word reads 'unanalyzed', or 'machine' once a machine
+    has glossed it."""
+    stored = [m for m in w['morphs'] if not m.get('virtual')]
+    return persons_form(stored[0].get('metadata')) if len(stored) == 1 else None
+
+
+def lower_form(form) -> str:
+    """A form in small letters, as plaid-igt's ``lowerForm`` (lowerForm.js)
+    writes it: a dotted capital I becomes a plain i."""
+    return unicodedata.normalize('NFC', form or '').replace('\u0130', 'i').lower()
+
+
+def fits_typed(own: Optional[str], segments: Sequence[str]) -> bool:
+    """Whether a machine's analysis in ``segments`` may be written on a word
+    whose whole form a person gave as ``own`` (None for any other word): in one
+    piece, spelled the same, letter case aside. plaid-igt's ``analysisFor``."""
+    return not own or (len(segments) == 1 and lower_form(segments[0]) == lower_form(own))
 
 
 def word_state(w):

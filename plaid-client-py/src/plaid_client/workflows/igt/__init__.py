@@ -18,6 +18,7 @@ words (and free translation) into one interleaved line per sentence; see
 """
 
 from .derive import (derive, NoGlossField, precedence, field_layer_id, word_state, select_targets, virtual_morpheme,
+                     persons_form, typed_whole, fits_typed,
                      entry_types_of, project_entry_types,
                      linked_entry_type, morph_type, gloss_of)
 from .ignored import is_token_ignored
@@ -32,7 +33,7 @@ from .interlinear import (
     ALIGN_THRESHOLD,
 )
 from .entry_forms import MORPH_TYPES, entry_form, decorate_with_affix_markers
-from .write import write_analyses, chunk_plans, analysis_result, BATCH_OP_BUDGET
+from .write import write_analyses, writable_plans, chunk_plans, analysis_result, BATCH_OP_BUDGET
 from .tagsets import (
     MODES,
     normalize_tagset,
@@ -49,10 +50,11 @@ from .tagsets import (
 
 __all__ = [
     'derive', 'NoGlossField', 'precedence', 'field_layer_id', 'word_state', 'select_targets', 'is_token_ignored', 'virtual_morpheme',
+    'persons_form', 'typed_whole', 'fits_typed',
     'entry_types_of', 'project_entry_types', 'linked_entry_type', 'morph_type', 'gloss_of',
     'ParsedWord', 'parse_interleaved', 'align_words', 'analysis_for', 'similarity',
     'clitic_side_of_boundary', 'clitic_types', 'ALIGN_THRESHOLD',
-    'write_analyses', 'chunk_plans', 'analysis_result', 'BATCH_OP_BUDGET',
+    'write_analyses', 'writable_plans', 'chunk_plans', 'analysis_result', 'BATCH_OP_BUDGET',
     'MODES', 'normalize_tagset', 'read_tagsets', 'read_tagset_name', 'resolve_tagset', 'field_constraints',
     'tagset_for', 'vocab_tagset_for', 'governed_fields', 'mode_rule', 'value_lines',
     'MORPH_TYPES', 'entry_form', 'decorate_with_affix_markers',
