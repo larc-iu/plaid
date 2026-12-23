@@ -3,7 +3,7 @@
 // job's codes (its state, phase, reason, a document's state) are plaid-ui's
 // (domain/jobs.js), since every app says them. Also how a job is started,
 // shared by the Start job dialog and the assistant's job card.
-import { isJobActive, planEndedText } from '@ui/domain/jobs.js';
+import { isJobActive, jobReasonText, planEndedText } from '@ui/domain/jobs.js';
 import { createOnce } from '@ui/lib/createOnce.js';
 import { statusOf } from '@ui/lib/errors.js';
 import { listOf, msg, t } from '@ui/lib/i18n.js';
@@ -38,6 +38,12 @@ const PIECES_TEXT = {
 // two around it. A character no translation holds.
 const SEARCH_MARK = String.fromCharCode(0xe000);
 
+const morphemesOffText = () => t('Morphemes are turned off in this project’s settings.');
+
+/** Why a job failed, with the one reason that is this app's own. */
+export const failedText = (job) =>
+  jobReasonText(job) ?? (job?.reason === 'morphemes-off' ? morphemesOffText() : null);
+
 // The Plan line in parts, as IsolatedLabel (plaid-ui) draws them: strings,
 // and `{isolate: [value]}` for a value drawn in a `<bdi>`. Its first sentence
 // is how the work was cut, then each clause that qualifies it, after a comma.
@@ -48,10 +54,7 @@ export const planParts = (plan) => {
   if (plan.by === 'none') {
     // The one ending that is this app's own: the job was set up to segment,
     // and the project has since turned morphemes off (Settings, Annotation).
-    const ended =
-      plan.why === 'morphemes-off'
-        ? t('Morphemes are turned off in this project’s settings.')
-        : planEndedText(plan);
+    const ended = plan.why === 'morphemes-off' ? morphemesOffText() : planEndedText(plan);
     return [t('{ended} Nothing was written.', { ended })];
   }
   const parts = [];

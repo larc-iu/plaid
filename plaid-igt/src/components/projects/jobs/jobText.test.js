@@ -3,6 +3,7 @@ import {
   allSkipped,
   documentCounts,
   documentSentencesText,
+  failedText,
   pieceEndLines,
   planParts,
   serverEndLine,
@@ -171,5 +172,15 @@ describe('the line of a job the server ended', () => {
     ).toBe(null);
     expect(serverEndLine({ report: { stopped: null }, state: 'done', wrote: true })).toBe(null);
     expect(serverEndLine({ report: null })).toBe(null);
+  });
+});
+
+describe('why a job failed', () => {
+  it('says morphemes are turned off, and else what every app says', () => {
+    expect(failedText({ state: 'failed', reason: 'morphemes-off', message: null })).toBe(
+      'Morphemes are turned off in this project’s settings.',
+    );
+    expect(failedText({ reason: 'no-documents' })).toBe('None of its documents are left.');
+    expect(failedText({ reason: 'morphemes-off', message: 'Said.' })).toBe('Said.');
   });
 });

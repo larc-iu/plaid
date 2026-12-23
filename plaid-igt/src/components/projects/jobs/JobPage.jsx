@@ -36,7 +36,6 @@ import {
   isJobActive,
   jobDocumentStateText,
   jobPhaseText,
-  jobReasonText,
   jobSilentText,
   jobStateText,
   jobStoppable,
@@ -51,6 +50,7 @@ import { FillsNames } from './jobLines.jsx';
 import {
   aheadText,
   durationText,
+  failedText,
   jobEditedText,
   jobName,
   jobPath,
@@ -624,7 +624,7 @@ const JobStatus = ({ job, user, names, undoneHref }) => {
         </p>
       )}
       {failed ? (
-        <p>{jobReasonText(job)}</p>
+        <p>{failedText(job)}</p>
       ) : (
         active && job.message && <p className="text-muted-foreground">{job.message}</p>
       )}
