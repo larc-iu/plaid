@@ -7,7 +7,7 @@ import { msg } from '../../../plaid-ui/src/lib/i18n.js';
 
 // The names of this app's built-in implementations, the `<name>` half of a
 // `builtin:<name>` selection.
-export const BUILTIN_TOKENIZE_SEGMENTER = 'unicode-segmentation';
+const BUILTIN_TOKENIZE_SEGMENTER = 'unicode-segmentation';
 
 // The browser's own segmenter, always available. It reads the project's
 // tokenizer locale and declares no options of its own. Its label and
