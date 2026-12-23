@@ -37,6 +37,7 @@ import {
   KEPT_VARIABLE,
   wordsUnder,
   holdFor,
+  reachWithin,
 } from './sentenceGraph.js';
 import { CYCLE_ROLES, DOC_CONSTANTS } from './format/inventory.js';
 import { editScopes, resendableBySentence } from './umrRebase.js';
@@ -779,25 +780,13 @@ export class UmrDocument extends DocumentModel {
     const target = this.node(edge.target);
     const sentence = this.sentence(target.sentence);
     if (!sentence) return [];
-    const inSentence = (id) => this.node(id)?.sentence === sentence.index;
-    const reachFrom = (starts, skipEdgeId) => {
-      const seen = new Set();
-      const stack = [...starts];
-      while (stack.length) {
-        const n = stack.pop();
-        if (seen.has(n.id)) continue;
-        seen.add(n.id);
-        n.out.forEach((e) => {
-          if (e.id !== skipEdgeId && inSentence(e.target)) stack.push(this.node(e.target));
-        });
-      }
-      return seen;
-    };
+    const reachFrom = (starts) =>
+      reachWithin(sentence.index, (id) => this.node(id), starts, { skipEdge: edgeId });
     // Every root stays, the edge's own target included: the edge into a root
     // (the :quote back into a reported-speech root, an edge a sentence split
     // left crossing) takes no node with it.
-    const stillReachable = reachFrom(sentence.roots, edgeId);
-    const below = reachFrom([target], edgeId);
+    const stillReachable = reachFrom(sentence.roots);
+    const below = reachFrom([target]);
     return [...below].filter((id) => !stillReachable.has(id)).map((id) => this.node(id));
   }
 
@@ -808,20 +797,8 @@ export class UmrDocument extends DocumentModel {
     const node = this.node(nodeId);
     const sentence = node ? this.sentence(node.sentence) : null;
     if (!sentence) return [];
-    const inSentence = (id) => this.node(id)?.sentence === sentence.index;
-    const reach = (starts) => {
-      const seen = new Set();
-      const stack = [...starts];
-      while (stack.length) {
-        const n = stack.pop();
-        if (!n || n.id === nodeId || seen.has(n.id)) continue;
-        seen.add(n.id);
-        n.out.forEach((e) => {
-          if (inSentence(e.target)) stack.push(this.node(e.target));
-        });
-      }
-      return seen;
-    };
+    const reach = (starts) =>
+      reachWithin(sentence.index, (id) => this.node(id), starts, { skipNode: nodeId });
     const still = reach(sentence.roots.filter((r) => r.id !== nodeId));
     const below = reach(node.out.map((e) => this.node(e.target)));
     return [...below].filter((id) => !still.has(id)).map((id) => this.node(id));

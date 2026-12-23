@@ -891,34 +891,50 @@ const storedLines = (s) =>
 // child, so the root of `(s / say-01 :ARG1 (b / believe-01 :quote s))` is
 // still say-01.
 //
+/**
+ * The ids of what the nodes `starts` reach by edges inside sentence `index`,
+ * themselves included, as a Set in the order they are walked. `nodeOf` finds
+ * a node by id. `skipEdge` and `skipNode` are the ids of an edge and a node
+ * read as gone, and `into` a Set to add to, whose nodes are not walked again.
+ */
+export const reachWithin = (
+  index,
+  nodeOf,
+  starts,
+  { skipEdge = null, skipNode = null, into = new Set() } = {},
+) => {
+  const stack = [...starts];
+  while (stack.length) {
+    const n = stack.pop();
+    if (!n || n.id === skipNode || into.has(n.id)) continue;
+    into.add(n.id);
+    n.out.forEach((e) => {
+      const target = e.id === skipEdge ? null : nodeOf(e.target);
+      if (target?.sentence === index) stack.push(target);
+    });
+  }
+  return into;
+};
+
 // The sentence's roots. The first node marked as the root (the file's own,
 // kept at import) is one whatever reaches it, since a graph may cycle back
-// into its root through more than :quote in the released data. A later marked
-// one (two sentences joined) is a root until an earlier one reaches it. Then one root for each
-// part of the sentence no root reaches, a FRAGMENT: a node of it nothing
-// reaches but a cycle role (the :quote back into a reported-speech root),
-// the largest part first; and for a cycle with no way in, the node that
-// reaches the most of it, ties to the first in anchor order. A node the
-// marked root reaches is never a root, so a quoted clause made the root does
-// not turn the old root (re-entered only by :quote) into a second one.
+// into its root through more than :quote in the released data. A later
+// marked one (two sentences joined) is a root until an earlier one reaches
+// it. Then one root for each part of the sentence no root reaches, a
+// FRAGMENT: a node of it nothing reaches but a cycle role (the :quote back
+// into a reported-speech root), the largest part first; and for a cycle with
+// no way in, the node that reaches the most of it, ties to the first in
+// anchor order. A node the marked root reaches is never a root, so a quoted
+// clause made the root does not turn the old root (re-entered only by
+// :quote) into a second one.
 //
 // The export writes the first root's graph only; `unreachedByRoot` reports
 // the rest.
 function rootsOf(sentence, nodesById) {
   if (!sentence.nodes.length) return [];
-  const inSentence = (id) => nodesById.get(id)?.sentence === sentence.index;
-  const reach = (starts, into = new Set()) => {
-    const stack = [...starts];
-    while (stack.length) {
-      const n = stack.pop();
-      if (!n || into.has(n.id)) continue;
-      into.add(n.id);
-      n.out.forEach((e) => {
-        if (inSentence(e.target)) stack.push(nodesById.get(e.target));
-      });
-    }
-    return into;
-  };
+  const nodeOf = (id) => nodesById.get(id);
+  const inSentence = (id) => nodeOf(id)?.sentence === sentence.index;
+  const reach = (starts, into) => reachWithin(sentence.index, nodeOf, starts, { into });
   const roots = [];
   const reached = new Set();
   sentence.nodes.forEach((n) => {
