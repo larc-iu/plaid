@@ -655,8 +655,7 @@ export function TokenComponent({
 
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
-      const at = sentenceStartAt(sentence.pieces, pieceIndex);
-      if (at !== null) await ops.splitSentence(at);
+      await splitHere();
       return;
     }
 
@@ -708,9 +707,19 @@ export function TokenComponent({
     if (readOnly) return;
     await ops.deleteToken(piece.id);
   };
+  const splitHere = async () => {
+    const at = sentenceStartAt(sentence.pieces, pieceIndex);
+    if (at !== null) await ops.splitSentence(at);
+  };
+
 
   if (isSplitting && !readOnly) {
     return <TokenSplitter ops={ops} token={piece} close={() => setIsSplitting(false)} />;
+    // A Mac sends Ctrl+click as this event, and no click.
+    if (e.ctrlKey) {
+      await splitHere();
+      return;
+    }
   }
 
   return (
