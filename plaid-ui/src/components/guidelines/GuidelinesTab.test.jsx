@@ -269,6 +269,22 @@ describe('a writer', () => {
     await unmount();
   });
 
+  it('opens New with an empty body while another guideline is being edited', async () => {
+    const { container, step, unmount } = await mount({ canWrite: true });
+    const body = () => container.querySelector('.guideline-editor__doc').textContent;
+    const settled = () => step(() => new Promise((r) => setTimeout(r, 50)));
+    await step(() => byText(container, 'a', 'Alpha').click());
+    await step(() => byText(container, 'button', 'Edit').click());
+    await vi.waitFor(async () => {
+      await settled();
+      expect(body()).toBe('The alpha body.');
+    });
+    await step(() => byText(container, 'button', 'New').click());
+    await settled();
+    expect(body()).toBe('');
+    await unmount();
+  });
+
   // A create whose answer was lost may have made the guideline. The list is
   // read again, and the one it made is opened, so Save cannot make a second.
   it('names the same id on a second Save after a lost answer, and opens what the first made', async () => {

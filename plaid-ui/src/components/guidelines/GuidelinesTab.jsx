@@ -47,7 +47,13 @@ const inReadingOrder = (entries) =>
 
 // A draft carries what it was opened with (`base`), so what counts as typed is
 // a difference from that and not merely an open editor.
+//
+// `key` is this draft's alone. The editor reads its text once, as it opens, so
+// each draft opened is an editor of its own.
+let draftsOpened = 0;
+const draftKey = () => (draftsOpened += 1);
 const blankDraft = () => ({
+  key: draftKey(),
   id: null,
   title: '',
   body: '',
@@ -215,7 +221,7 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
     if (!opened) return;
     setOverwrite(false);
     const body = opened.body ?? '';
-    setDraft({ ...opened, body, base: { title: opened.title, body } });
+    setDraft({ ...opened, key: draftKey(), body, base: { title: opened.title, body } });
   };
 
   const save = async () => {
@@ -488,6 +494,7 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
             </div>
             <Suspended>
               <GuidelineEditor
+                key={draft.key}
                 value={draft.body}
                 disabled={saving}
                 onChange={(body) => setDraft((d) => ({ ...d, body }))}
