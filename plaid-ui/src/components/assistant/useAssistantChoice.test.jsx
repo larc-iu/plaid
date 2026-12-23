@@ -336,3 +336,25 @@ describe('the remembered pick', () => {
     await m.unmount();
   });
 });
+
+describe('walking to another project before the first answers', () => {
+  it("offers the second one's assistant, not the first one's", async () => {
+    const answers = {};
+    const client = {
+      messages: {
+        discoverServices: vi.fn((pid) => new Promise((resolve) => (answers[pid] = resolve))),
+      },
+    };
+    const box = {};
+    const Probe = ({ projectId }) => {
+      box.choice = useAssistantChoice({ client, projectId, app: 'igt', meta: null });
+      return null;
+    };
+    const r = await renderComponent(<Probe projectId="p1" />);
+    await r.rerender(<Probe projectId="p2" />);
+    await r.step(() => answers.p2([svc('two')]));
+    await r.step(() => answers.p1([svc('one')]));
+    expect(box.choice.service.serviceId).toBe('two');
+    await r.unmount();
+  });
+});
