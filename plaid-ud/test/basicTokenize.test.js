@@ -135,11 +135,28 @@ test('a gap fill builds no segmenter per gap, and none for a gap of only spaces 
 });
 
 test('a token never begins or ends with whitespace, though a segment may (REV7-IGT-2)', () => {
-  // A soft hyphen joins the space before it under UAX #29.
-  assert.deepEqual(basicTokenize('a ­ b'), [
+  // A combining mark joins the space before it under UAX #29.
+  assert.deepEqual(basicTokenize('a \u0301 b'), [
     [0, 1],
     [2, 3],
     [4, 5],
   ]);
-  assert.deepEqual(gapTokenize('a\t­', [[0, 3]], [{ begin: 0, end: 1 }]), [[2, 3]]);
+  assert.deepEqual(gapTokenize('a\t\u0301', [[0, 3]], [{ begin: 0, end: 1 }]), [[2, 3]]);
+});
+
+test('a direction mark with no letter beside it is no token (x-i18n-rtl-r6#2)', () => {
+  const rlm = String.fromCodePoint(0x200f);
+  const text = `${rlm}هذا كتاب.${rlm} وهذا قلم`;
+  const cps = [...text];
+  const forms = (ranges) => ranges.map(([b, e]) => cps.slice(b, e).join(''));
+  assert.deepEqual(forms(basicTokenize(text, 'ar')), ['هذا', 'كتاب', `.${rlm}`, 'وهذا', 'قلم']);
+  // Under IGT's rule a mark beside a letter stays in its word, and the period
+  // is a token without the mark after it.
+  assert.deepEqual(
+    forms(gapTokenize(text, [[0, cps.length]], [], 'ar', { type: 'unicodePunctuation' })),
+    [`${rlm}هذا`, 'كتاب', '.', 'وهذا', 'قلم'],
+  );
+  // A number sign is a format character that is drawn.
+  const sign = String.fromCodePoint(0x0600);
+  assert.deepEqual(basicTokenize(sign), [[0, 1]]);
 });

@@ -1,3 +1,4 @@
+import { isInvisible } from '../utils/basicTokenize.js';
 import { isProvKey } from '../utils/provenanceUi.js';
 import { enhancedEdges, isSuppressor, serializeDeps } from './enhancedGraph.js';
 import { t } from '../../../plaid-ui/src/lib/i18n.js';
@@ -51,7 +52,8 @@ const tokenRowForm = (entry) => {
  */
 // The text of a sentence no token covers (a comma another app left out of its
 // words, by the ignored-token rule), as its distinct characters in order, or
-// an empty list. The rows cannot spell it, so the `# text` line, which is the
+// an empty list. A mark that shows nothing is not text here, and no tokenizer
+// makes a token of it. The rows cannot spell it, so the `# text` line, which is the
 // sentence's text, says what the rows do not.
 const uncoveredText = (sentence) => {
   const chars = [...(sentence.text || '')];
@@ -66,7 +68,7 @@ const uncoveredText = (sentence) => {
   }
   const out = [];
   chars.forEach((c, k) => {
-    if (!covered[k] && !/\s/u.test(c) && !out.includes(c)) out.push(c);
+    if (!covered[k] && !isInvisible(c) && !out.includes(c)) out.push(c);
   });
   return out;
 };

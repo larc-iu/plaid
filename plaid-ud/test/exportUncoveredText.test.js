@@ -89,3 +89,11 @@ test('a lone word whose form is not its token text is named on the Export tab', 
       'so its # text line does not match its rows.',
   ]);
 });
+
+test('a direction mark in no token is not named: no tokenizer gives it one', () => {
+  const raw = rawDocFromConllu(
+    INPUT.replace('# text = the', `# text = ${String.fromCodePoint(0x200f)}the`),
+    'd1',
+  );
+  assert.deepEqual(new ConlluDocument({ raw }).conlluLosses(), []);
+});
