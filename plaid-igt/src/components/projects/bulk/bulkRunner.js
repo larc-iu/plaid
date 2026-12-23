@@ -196,15 +196,17 @@ export async function planRespell(
     findDocs(client, domain, buildMatchSpec(find, matchType)),
     readVocabularies(client, project),
   ]);
-  // The text, the words and the morphemes: no annotation field.
+  // The text, the words and the morphemes: no annotation field. The entries give
+  // a linked morpheme the type that draws its joiner.
+  shareVocabularies(vocabularies);
   const layers = readLayerIds(project, { spans: [] });
-  const docs = await loadDocs(client, project, docEntries, {}, onProgress, layers);
+  const docs = await loadDocs(client, project, docEntries, vocabularies, onProgress, layers);
   const rows = docs.flatMap((doc) => collectRespellRows(doc, apply));
   const lexiconRows = collectLexiconRows(vocabularies, apply, canRespellIn);
   // One document read again and planned with the same substitution, for a
   // document that changed between Preview and Apply.
   const replan = async (docId) => {
-    const [doc] = await loadDocs(client, project, [[docId]], {}, undefined, layers);
+    const [doc] = await loadDocs(client, project, [[docId]], vocabularies, undefined, layers);
     return {
       version: doc.raw?.version,
       rows: collectRespellRows(doc, apply),
