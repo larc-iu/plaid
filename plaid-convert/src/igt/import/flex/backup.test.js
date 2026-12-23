@@ -101,3 +101,37 @@ describe('an irregularly inflected form', () => {
     expect(items.find((i) => i.form === 'men').metadata.variantType).toBe('Plural');
   });
 });
+
+describe('the category of a derivational affix', () => {
+  it('says what it makes of what, on the morpheme and in the lexicon', () => {
+    const pos = (guid, names) =>
+      rt('PartOfSpeech', guid, `<Abbreviation>${uni(names)}</Abbreviation>`);
+    const msa = (guid, from, to) =>
+      rt(
+        'MoDerivAffMsa',
+        guid,
+        `${from ? `<FromPartOfSpeech>${ref(from)}</FromPartOfSpeech>` : ''}<ToPartOfSpeech>${ref(to)}</ToPartOfSpeech>`,
+      );
+    const sense = (m) => `<MorphoSyntaxAnalysis>${ref(m)}</MorphoSyntaxAnalysis>`;
+    const { items, values } = planned(
+      backup({
+        words: [
+          {
+            form: 'kaier',
+            bundles: ['er', 'or'].map((e) => `${form(e)}<Sense>${ref(`${e}1`)}</Sense>`),
+          },
+        ],
+        rts: [
+          pos('v', { en: 'v', es: 'V' }),
+          pos('n', { en: 'n' }),
+          msa('m1', 'v', 'n'),
+          msa('m2', null, 'n'),
+          entry('er', { qaa: 'er' }, { er1: sense('m1') }),
+          entry('or', { qaa: 'or' }, { or1: sense('m2') }),
+        ],
+      }),
+    );
+    expect(values('Morpheme', 'POS')).toEqual(['v>n', 'n']);
+    expect(items.map((i) => i.metadata.pos)).toEqual(['v>n', 'n']);
+  });
+});

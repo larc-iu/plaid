@@ -351,11 +351,14 @@ export function parseFwdata(xml) {
   const msaPos = (guid) => {
     const msa = guid == null ? null : byGuid.get(guid);
     if (!msa) return null;
-    return posAbbrev(
-      refGuid(msa, 'PartOfSpeech') ??
-        refGuid(msa, 'ToPartOfSpeech') ??
-        refGuid(msa, 'FromPartOfSpeech'),
-    );
+    const own = refGuid(msa, 'PartOfSpeech');
+    const from = posAbbrev(refGuid(msa, 'FromPartOfSpeech'));
+    const to = posAbbrev(refGuid(msa, 'ToPartOfSpeech'));
+    if (own || !from || !to) return own ? posAbbrev(own) : (to ?? from);
+    // A derivational affix makes one category of another, which FLEx writes
+    // "v>n", in each writing system that names both.
+    const both = Object.keys(to).filter((ws) => from[ws]);
+    return both.length ? Object.fromEntries(both.map((ws) => [ws, `${from[ws]}>${to[ws]}`])) : to;
   };
   // Human approval: a WfiAnalysis is human-approved when its Evaluations
   // include the "Approves" evaluation of an agent with Human=true (FLEx keeps
