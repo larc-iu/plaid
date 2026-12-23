@@ -547,7 +547,11 @@ export const tokenMutations = {
     const label = msg('Failed to tokenize');
     if (!this._canWrite(label)) return null;
     const ignoredTokensConfig = getIgnoredTokensConfig(this.project);
-    const untokenizedRanges = findUntokenizedRanges(body, primaryTokenLayer.tokens || []);
+    const untokenizedRanges = findUntokenizedRanges(
+      body,
+      primaryTokenLayer.tokens || [],
+      info.sentenceTokenLayer?.tokens || [],
+    );
     const newTokens = tokenizeText(body, ignoredTokensConfig, untokenizedRanges);
     const validation = validateTokenization(newTokens, body);
     if (!validation.isValid) {

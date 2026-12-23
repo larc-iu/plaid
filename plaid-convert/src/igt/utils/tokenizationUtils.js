@@ -39,9 +39,12 @@ const isWhitespace = isWordSpace;
  * Find ranges of text that are not covered by existing tokens
  * @param {string} text - Full text content
  * @param {Array} existingTokens - Array of existing token objects with begin/end
+ * @param {Array} sentences - The sentence tokens. A range is cut where one
+ *   begins, since a word lies in one sentence and the server refuses a word
+ *   across two.
  * @returns {Array} Array of {start, end} ranges that need tokenization
  */
-export function findUntokenizedRanges(text, existingTokens = []) {
+export function findUntokenizedRanges(text, existingTokens = [], sentences = []) {
   if (!text) return [];
 
   const ranges = [];
@@ -69,7 +72,19 @@ export function findUntokenizedRanges(text, existingTokens = []) {
     });
   }
 
-  return ranges;
+  const cuts = sentences.map((s) => s.begin).sort((a, b) => a - b);
+  let k = 0;
+  return ranges.flatMap(({ start, end }) => {
+    const pieces = [];
+    let from = start;
+    for (; k < cuts.length && cuts[k] < end; k += 1) {
+      if (cuts[k] <= from) continue;
+      pieces.push({ start: from, end: cuts[k] });
+      from = cuts[k];
+    }
+    pieces.push({ start: from, end });
+    return pieces;
+  });
 }
 
 /**
