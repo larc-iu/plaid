@@ -18,7 +18,8 @@
             [plaid.sql.project-purge :as purge]
             [plaid.sql.span :as span]
             [plaid.sql.text-layer :as txl]
-            [plaid.test-helpers :refer :all]))
+            [plaid.test-helpers :refer :all]
+            [taoensso.timbre :as log]))
 
 (use-fixtures :once with-db with-mount-states with-rest-handler with-admin with-test-users)
 (use-fixtures :each with-clean-db)
@@ -268,4 +269,13 @@
         "the project row stays until its history is gone, so startup resumes it")
     (with-purge #(removal/resume! f/db))
     (is (empty? (prj/hidden-ids f/db)))
+    (is (= only-the-delete (history-of proj)))))
+
+(deftest the-purge-runs-whatever-the-log-level
+  ;; it was an argument of an info line, which a server logging warnings only
+  ;; never evaluates, so no history was ever purged there
+  (let [{:keys [proj]} (setup 1)]
+    (log/with-min-level :error
+      (with-purge
+        #(assert-no-content (api-call admin-request {:method :delete :path (str "/api/v1/projects/" proj)}))))
     (is (= only-the-delete (history-of proj)))))

@@ -66,11 +66,12 @@
 
 (defn- purge-history!
   "Purge `pid`'s history (`purge/purge-deleted-project-history!`), standing off
-  between chunks in the background, and log what went."
+  between chunks in the background, and log what went. The purge is no
+  argument of the log call, which is not evaluated below the log's level."
   [datasource pid]
-  (log/info "Purged history for deleted project" pid
-            (purge/purge-deleted-project-history!
-             datasource pid {:pause-ms (if @background? purge-pause-ms 0)})))
+  (let [went (purge/purge-deleted-project-history!
+              datasource pid {:pause-ms (if @background? purge-pause-ms 0)})]
+    (log/info "Purged history for deleted project" pid went)))
 
 (defn remove-project!
   "Remove everything under project `pid`, which `prj/delete` has hidden, then
