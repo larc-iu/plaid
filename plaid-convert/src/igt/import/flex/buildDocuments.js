@@ -126,7 +126,10 @@ function spelledParagraph(para, baselineWs) {
  *
  * @param {object} ir — parseFwdata output
  * @param {object} [opts] — {baselineWs} override (default: first vernacular)
- * @returns {{documents, baselineWs, orthographyWss, stats}}
+ * @returns {{documents, baselineWs, orthographyWss, spellingsLeftOut, stats}}
+ *   `spellingsLeftOut` is [{ws, count}]: the words of the texts with a
+ *   spelling in a writing system that is neither the text's nor an orthography
+ *   (one that is not in the project's list of vernaculars, say).
  *   Each document: {guid, name, names, abbreviation, abbreviations, source,
  *   description, genres, notebook, body, tokenEdges (what the text is created
  *   with, see composeOnEdges, null for a body all composed),
@@ -141,6 +144,8 @@ export function buildDocuments(ir, opts = {}) {
   const orthographyWss = ir.writingSystems.vernacular.filter(
     (ws) => ws !== baselineWs && ir.wsUsage.wordForms.includes(ws),
   );
+
+  const leftOutByWs = new Map();
 
   const documents = [];
   // Words of punctuation only, left as text (below).
@@ -287,6 +292,13 @@ export function buildDocuments(ir, opts = {}) {
       literalTranslation: s.seg?.literalTranslation ?? null,
       notes: s.seg?.notes ?? [],
     }));
+    for (const w of words) {
+      const read = w.surface ?? w.forms?.[baselineWs] ?? pickEn(w.forms);
+      for (const [ws, form] of Object.entries(w.forms ?? {})) {
+        if (form === read || orthographyWss.includes(ws)) continue;
+        leftOutByWs.set(ws, (leftOutByWs.get(ws) ?? 0) + 1);
+      }
+    }
     const cpWords = words.map(({ beginU16, endU16, kind: _kind, surface: _surface, ...w }) => ({
       ...w,
       begin: toCp(beginU16),
@@ -349,5 +361,6 @@ export function buildDocuments(ir, opts = {}) {
     warnings: documents.reduce((n, d) => n + d.warnings.length, 0),
   };
 
-  return { documents, baselineWs, orthographyWss, stats };
+  const spellingsLeftOut = [...leftOutByWs].map(([ws, count]) => ({ ws, count }));
+  return { documents, baselineWs, orthographyWss, spellingsLeftOut, stats };
 }

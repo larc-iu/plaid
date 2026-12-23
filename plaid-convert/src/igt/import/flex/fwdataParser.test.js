@@ -68,6 +68,24 @@ describe('the writing system a backup’s text is written in', () => {
     expect(build.baselineWs).toBe('qaa');
   });
 
+  it('counts the spellings that are neither in the text nor an orthography', () => {
+    const old = { ...chalu, old: 'chaloo' };
+    const build = buildDocuments(
+      backup('qaa ipa', [
+        { ws: 'qaa', words: [old, { ...shipi, old: 'shipi' }] },
+        { ws: 'ipa', words: [shipi] },
+        { ws: 'qaa', words: [old] },
+      ]),
+    );
+    // "shipi" is spelled in `old` as the text spells it, and the paragraph in
+    // ipa has no place for the spelling of the baseline.
+    expect(build.spellingsLeftOut).toEqual([
+      { ws: 'old', count: 2 },
+      { ws: 'qaa', count: 1 },
+    ]);
+    expect(build.orthographyWss).toEqual(['ipa']);
+  });
+
   it('keeps the listed order when no paragraph says otherwise, and finds a word by the forms it has', () => {
     const build = buildDocuments(
       backup('qaa ipa', [{ ws: 'en', words: [chalu, shipi], text: 'chalu shipi' }]),

@@ -2577,6 +2577,10 @@ export const NOT_READ_COPY = {
     unit: 'file',
     sentence: msg('{n, plural, one {# media file} other {# media files}} not read.'),
   },
+  spellings: {
+    unit: 'word',
+    sentence: msg('The spelling in {ws} of {n, plural, one {# word} other {# words}} not read.'),
+  },
   flextextUnread: {
     unit: 'occurrence',
     sentence: msg('{label}: {n, plural, one {# not read} other {# not read}}.'),

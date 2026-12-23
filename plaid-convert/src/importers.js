@@ -294,6 +294,7 @@ function reviewFlex(source, answers, { limits, mint }) {
     ...(flextext
       ? (ir.unread ?? []).map(({ label, count }) => ({ id: 'flextextUnread', count, label }))
       : Object.entries(ir.unread ?? {}).map(([id, count]) => ({ id, count }))),
+    ...(build.spellingsLeftOut ?? []).map(({ ws, count }) => ({ id: 'spellings', count, ws })),
     { id: 'liftEntries', count: source.liftEntries },
   ]);
   return {

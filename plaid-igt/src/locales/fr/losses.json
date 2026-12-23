@@ -561,6 +561,7 @@
   "Only the {n, plural, one {# kind of data} other {# kinds of data}} Plaid checks for are counted.": "Seuls les {n, plural, one {# type de données} other {# types de données}} que Plaid vérifie sont comptés.",
   "{n, plural, one {# value} other {# values}} in {fields, plural, one {# field} other {# fields}} left out of the export.": "{n, plural, one {# valeur laissée} other {# valeurs laissées}} hors de l’export, dans {fields, plural, one {# champ} other {# champs}}.",
   "{n, plural, one {# value} other {# values}} on {tiers, plural, one {# tier} other {# tiers}} not read: {names}.": "{n, plural, one {# valeur non lue} other {# valeurs non lues}} sur {tiers, plural, one {# tier} other {# tiers}} : {names}.",
+  "The spelling in {ws} of {n, plural, one {# word} other {# words}} not read.": "Graphie en {ws} non lue pour {n, plural, one {# mot} other {# mots}}.",
   "{n, plural, one {# text} other {# texts}} not read.": "{n, plural, one {# texte non lu} other {# textes non lus}}.",
   "{n, plural, one {# analysis writing system} other {# analysis writing systems}} not read.": "{n, plural, one {# système d’écriture d’analyse non lu} other {# systèmes d’écriture d’analyse non lus}}.",
   "{n, plural, one {# value} other {# values}} in {fields, plural, one {# lexicon field} other {# lexicon fields}} not read.": "{n, plural, one {# valeur non lue} other {# valeurs non lues}} dans {fields, plural, one {# champ du lexique} other {# champs du lexique}}.",
