@@ -45,8 +45,9 @@ const userOf = (authorization) => {
   const payload = (authorization || '').replace('Bearer ', '').split('.')[1];
   return payload ? JSON.parse(Buffer.from(payload, 'base64url').toString())['user/id'] : null;
 };
-// Who each API request of `page` is sent as, from now on.
-const senders = (page) => {
+// Who each API request of `page` is sent as, once its own first reads are done.
+const senders = async (page) => {
+  await page.waitForLoadState('networkidle');
   const seen = [];
   page.on('request', (r) => {
     if (r.url().includes('/api/v1/')) seen.push(userOf(r.headers().authorization));
@@ -64,10 +65,9 @@ test('a tab left open is signed out with the others, and the next person’s sig
   await left.goto(`/#/projects/${projectId}/general`);
   await expect(left.locator('#project-name')).toHaveValue('Ada’s own');
 
-  const sent = senders(left);
+  const sent = await senders(left);
   await signOut(page);
   await expect(left.getByLabel('Email address')).toBeVisible();
-  sent.length = 0;
   await signIn(page, BOB);
   await left.goto('/#/projects');
   await left.reload();
@@ -88,7 +88,7 @@ test('typed text keeps the tab, which sends nothing until its own person signs i
   await expect(name).toHaveValue('Ada’s own');
   await name.fill('Ada’s renamed');
 
-  const sent = senders(left);
+  const sent = await senders(left);
   await signOut(page);
   await expect(left.getByText('Your sign-in is no longer valid.')).toBeVisible();
   await signIn(page, BOB);
@@ -117,7 +117,7 @@ test('an invite redeemed in one tab takes the others to the new account', async 
   await left.goto('/#/projects');
   await expect(account(left)).toContainText(`ada-${run}`);
   const { code } = await admin.invites.create({ grantAdmin: true });
-  const sent = senders(left);
+  const sent = await senders(left);
   await page.goto(`/#/invite/${code}`);
   await page.locator('#invite-email').fill(CY);
   await page.locator('#invite-password').fill(PASSWORD);
