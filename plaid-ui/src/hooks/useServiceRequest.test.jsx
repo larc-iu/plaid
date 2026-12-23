@@ -567,3 +567,28 @@ describe('a run stopped because the document changed elsewhere', () => {
     await r.unmount();
   });
 });
+
+// core-users-services-r5#1: a run the server forgot in a restart was said to
+// be "still running", and the page never read what it had written.
+describe('a run the server no longer has', () => {
+  it.each([
+    [4, 'The document changed during the run. Run Parse again to finish.'],
+    [3, 'Nothing was written.'],
+  ])('has failed, and says what became of the document (version %i)', async (now, became) => {
+    const err = Object.assign(new Error('The server no longer has this request.'), {
+      requestGone: true,
+    });
+    const client = {
+      ...fakeClient(() => err),
+      documents: {
+        get: vi.fn().mockResolvedValueOnce({ version: 3 }).mockResolvedValue({ version: now }),
+      },
+    };
+    const r = await mount(client);
+    await run(r, { ...COPY, runName: 'Parse' });
+    expect(notify.notifyWarning).not.toHaveBeenCalled();
+    const [said] = notify.notifyError.mock.calls[0];
+    expect(said).toBe(`The server no longer has this request. ${became}`);
+    await r.unmount();
+  });
+});

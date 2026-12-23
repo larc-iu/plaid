@@ -849,7 +849,10 @@ def request_service(client, project_id, service_id, data, timeout=10.0, on_progr
     ``pending = True``: a timeout, a dropped connection, a proxy's 502 or 504,
     a stream that ends without a result. An error without it is the end of
     the request. With ``request_id``, a request whose answer went missing is
-    rejoined by that id a few times before the error is raised.
+    rejoined by that id a few times before the error is raised. One the server
+    answers it does not have is over: an error with ``request_gone = True``
+    when it had taken it (a restart forgets what it was running), otherwise
+    the first error, without ``pending``.
 
     ``project_ids`` names other projects the request is about, beside
     ``project_id``. A delegating service's token is scoped to ``project_id``
@@ -884,6 +887,13 @@ def request_service(client, project_id, service_id, data, timeout=10.0, on_progr
         carried.update({k: group[k] for k in ('kind', 'ref') if group.get(k)})
         data = {**data, 'operation_group': carried}
     body = transform_request(data) if data is not None else None
+    # Set once the server is known to have taken the request.
+    taken = threading.Event()
+
+    def accepted(rid):
+        taken.set()
+        if on_accepted:
+            on_accepted(rid)
 
     def submit():
         try:
@@ -903,7 +913,7 @@ def request_service(client, project_id, service_id, data, timeout=10.0, on_progr
             raise err
         if not resp.ok:
             raise _refusal(resp, 'Service request', url, 'POST')
-        return _await_stream(resp, timeout, on_progress, on_accepted)
+        return _await_stream(resp, timeout, on_progress, accepted)
 
     # A request whose id is known is rejoined when its answer goes missing, so
     # a run the service took and finished is not reported failed.
@@ -915,7 +925,8 @@ def request_service(client, project_id, service_id, data, timeout=10.0, on_progr
     return _rejoin_lost(
         submit,
         lambda: _attach(client, project_id, request_id, timeout, on_progress,
-                        (lambda: on_accepted(request_id)) if on_accepted else None))
+                        lambda: accepted(request_id)),
+        taken.is_set)
 
 
 def attach_service_request(client, project_id, request_id, timeout=10.0, on_progress=None):
@@ -1018,12 +1029,16 @@ def _lost_answer(exc):
 REJOIN_DELAYS_S = (1.0, 3.0, 9.0)
 
 
-def _rejoin_lost(submit, attach):
+def _rejoin_lost(submit, attach, is_taken):
     """``submit()``, then attach to the request it made while its answer is
-    the one that went missing. The request was taken, or never reached the
-    server: attaching follows a taken one to its end, and a 404 says the
-    server never had it, so the first error stands. Each attempt whose answer
-    goes missing too waits a little longer before the next."""
+    the one that went missing. Each attempt whose answer goes missing too
+    waits a little longer before the next. Attaching follows a request the
+    server took to its end.
+
+    A 404 says the server does not have it. Once ``is_taken()``, the server
+    has forgotten it (a restart): it is over. Before then it may still be on
+    its way in, so the remaining attempts are made, and one never found never
+    reached the server: the first error stands, and is the end of it."""
     try:
         return submit()
     except Exception as err:
@@ -1031,17 +1046,25 @@ def _rejoin_lost(submit, attach):
             raise
         first = err
     last = first
+    missing = False
     for wait in REJOIN_DELAYS_S:
         time.sleep(wait)
         try:
             return attach()
         except Exception as err:
-            if getattr(err, 'status', None) == 404:
-                raise first
-            if not getattr(err, 'lost_answer', False):
+            missing = getattr(err, 'status', None) == 404
+            if missing and is_taken():
+                gone = RuntimeError('The server no longer has this request.')
+                gone.request_gone = True
+                raise gone from first
+            if not missing and not getattr(err, 'lost_answer', False):
                 raise
-            last = err
-    raise last
+            if not missing:
+                last = err
+    if not missing:
+        raise last
+    first.pending = first.lost_answer = False
+    raise first
 
 
 def _await_stream(resp, timeout, on_progress, on_accepted):

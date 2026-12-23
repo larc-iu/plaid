@@ -2232,6 +2232,7 @@ console.log("Service returned:", result);
 The timeout counts silence, not the length of the run, so a service that keeps reporting progress can work as long as it needs.
 Giving up on the wait does not end the request, and the result can be picked up later (see <<Presence and persistence>>).
 Such an error is marked `pending`, unlike one where the service itself failed.
+A request the server had taken and has since forgotten, because it restarted, is over: its error is not `pending` and has `requestGone` set (`request_gone` in Python).
 When the service failed, the error's message is the service's sentence, and its `code` is the refusal's code where the service gave one.
 
 == Describing a service

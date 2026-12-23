@@ -584,7 +584,9 @@ export function serve(client, projectId, serviceInfo, onServiceRequest, extras =
  * stop, a dropped connection, a proxy's 502 or 504. An error without it is
  * the end of the request. With `opts.requestId`, a request whose answer went
  * missing (a dropped connection, a 502 or 504) is rejoined by that id a few
- * times before the error is given.
+ * times before the error is given. One the server answers it does not have is
+ * over: an error with `requestGone: true` when it had taken it (a restart
+ * forgets what it was running), otherwise the first error, without `pending`.
  *
  * @param {Object} client - PlaidClient instance
  * @param {string} projectId - Project UUID
@@ -636,6 +638,12 @@ export function requestService(client, projectId, serviceId, data, timeout = 100
   if (opts.requestId) query.set('request-id', opts.requestId);
   if (opts.projectIds?.length) query.set('project-ids', opts.projectIds.join(','));
   const qs = String(query) ? `?${query}` : '';
+  // Whether the server is known to have taken the request.
+  let taken = false;
+  const accepted = (id) => {
+    taken = true;
+    opts.onAccepted?.(id);
+  };
   const submit = () => streamServiceRequest(
     client,
     {
@@ -656,7 +664,7 @@ export function requestService(client, projectId, serviceId, data, timeout = 100
     timeout,
     onProgress,
     signal,
-    opts.onAccepted,
+    accepted,
   );
   // A request whose id is known is rejoined when its answer goes missing, so
   // a run the service took and finished is not reported failed.
@@ -668,9 +676,10 @@ export function requestService(client, projectId, serviceId, data, timeout = 100
     submit,
     () =>
       attachStream(client, projectId, opts.requestId, timeout, onProgress, signal, () =>
-        opts.onAccepted?.(opts.requestId),
+        accepted(opts.requestId),
       ),
     signal,
+    () => taken,
   );
 }
 
@@ -844,12 +853,16 @@ const delay = (ms, signal) =>
 
 /**
  * `submit()` again, by attaching to the request `requestId` names, while its
- * answer is the one that went missing. The request was taken, or never
- * reached the server: attaching follows a taken one to its end, and a 404
- * says the server never had it, so the first error stands. Each attempt
- * whose answer goes missing too waits a little longer before the next.
+ * answer is the one that went missing. Each attempt whose answer goes missing
+ * too waits a little longer before the next. Attaching follows a request the
+ * server took to its end.
+ *
+ * A 404 says the server does not have it. Once `isTaken()`, the server has
+ * forgotten it (a restart): it is over. Before then it may still be on its
+ * way in, so the remaining attempts are made, and one never found never
+ * reached the server: the first error stands, and is the end of it.
  */
-async function rejoinLost(submit, attach, signal) {
+async function rejoinLost(submit, attach, signal, isTaken) {
   let first;
   try {
     return await submit();
@@ -858,18 +871,27 @@ async function rejoinLost(submit, attach, signal) {
     first = err;
   }
   let last = first;
+  let missing = false;
   for (const ms of REJOIN_DELAYS_MS) {
     await delay(ms, signal);
     if (signal?.aborted) throw last;
     try {
       return await attach();
     } catch (err) {
-      if (err?.status === 404) throw first;
-      if (!err?.lostAnswer) throw err;
-      last = err;
+      missing = err?.status === 404;
+      if (missing && isTaken()) {
+        throw Object.assign(new Error('The server no longer has this request.', { cause: first }), {
+          requestGone: true,
+        });
+      }
+      if (!missing && !err?.lostAnswer) throw err;
+      if (!missing) last = err;
     }
   }
-  throw last;
+  if (!missing) throw last;
+  delete first.pending;
+  delete first.lostAnswer;
+  throw first;
 }
 
 /**

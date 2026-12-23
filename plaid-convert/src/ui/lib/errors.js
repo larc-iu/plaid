@@ -222,6 +222,9 @@ export const humanizeError = (
 ) => {
   // A message already is what a person reads.
   if (isMessage(error)) return error;
+  // A service request the server took and has forgotten (plaid-client's
+  // `requestService`): it restarted meanwhile.
+  if (error?.requestGone === true) return message('The server no longer has this request.');
   if (isUnknownOutcome(error)) return message(UNKNOWN_OUTCOME);
   if (isQueryTimeout(error)) return message(TOO_LONG);
   if (statusOf(error) === 503 && QUERY.test(urlOf(error))) return message(BUSY);
