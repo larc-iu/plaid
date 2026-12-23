@@ -146,6 +146,7 @@
   "The import added {n, plural, one {# entry} other {# entries}} to “a lexicon” before it stopped. They stay there.": "L’import a ajouté {n, plural, one {# entrée} other {# entrées}} à « un lexique » avant de s’arrêter. Elles y restent.",
   "The import added {n, plural, one {# entry} other {# entries}} to “{name}” before it stopped. They stay there.": "L’import a ajouté {n, plural, one {# entrée} other {# entrées}} à « {name} » avant de s’arrêter. Elles y restent.",
   "The import could not be marked done.": "L’import n’a pas pu être marqué comme terminé.",
+  "The import has finished. Nothing was deleted.": "L’import est terminé. Rien n’a été supprimé.",
   "The import finished but could not be marked done.": "L’import s’est achevé mais n’a pas pu être marqué comme terminé.",
   "The import finished but could not be marked done. A project maintainer can try again.": "L’import s’est achevé mais n’a pas pu être marqué comme terminé. Un mainteneur du projet peut réessayer.",
   "This dataset has {n, plural, one {# entry} other {# entries}} but no ExampleTable, so it has no texts.": "Ce jeu de données a {n, plural, one {# entrée} other {# entrées}} mais pas d’ExampleTable, il n’a donc pas de textes.",

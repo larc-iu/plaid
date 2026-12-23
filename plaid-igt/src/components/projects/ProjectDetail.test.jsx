@@ -793,6 +793,28 @@ describe('a project whose import did not finish', () => {
     await view.unmount();
   });
 
+  it('deletes nothing when the import has finished since the page was read, and opens the project', async () => {
+    const { view, deleted } = await open({ id: 'u', isAdmin: true });
+    await view.step(async () => button('Delete').click());
+    auth.client.projects.get = async () => ({
+      ...unfinished,
+      config: { igt: { initialized: true } },
+    });
+    const input = document.body.querySelector('#delete-project-confirm');
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    await view.step(async () => {
+      set.call(input, 'Half');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await view.step(async () => button('Delete project').click());
+    await view.step(async () => {});
+    expect(deleted).toEqual([]);
+    expect(document.body.querySelector('#delete-project-confirm')).toBeNull();
+    expect(view.container.textContent).not.toContain('This import did not finish.');
+    expect(docs(view.container)).toBe('U-doc');
+    await view.unmount();
+  });
+
   it('offers no Delete to someone who cannot manage the project', async () => {
     const { view } = await open({ id: 'reader', isAdmin: false });
     expect(view.container.textContent).toContain(

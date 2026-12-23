@@ -459,7 +459,7 @@ describe('a record that cannot be written', () => {
 describe('the unfinished import delete, as sent', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('sends only the read of the delete when the confirm opens, then the delete of the project alone', async () => {
+  it('sends only the read of the delete when the confirm opens, then of the project, then the delete of the project alone', async () => {
     const sent = [];
     vi.stubGlobal('fetch', async (url, init = {}) => {
       const line = `${init.method ?? 'GET'} ${String(url).replace('http://plaid.test', '')}`;
@@ -467,9 +467,11 @@ describe('the unfinished import delete, as sent', () => {
       const body =
         line === 'GET /api/v1/projects/p1/deletion'
           ? { vocabularies: [{ id: 'v1', name: 'Lexicon' }] }
-          : line.startsWith('GET /api/v1/vocab-layers/')
-            ? { id: 'v1', name: 'Lexicon', project: 'p1', config: {} }
-            : null;
+          : line === 'GET /api/v1/projects/p1'
+            ? { id: 'p1', name: 'Half', config: { igt: { import: { kind: 'CLDF' } } } }
+            : line.startsWith('GET /api/v1/vocab-layers/')
+              ? { id: 'v1', name: 'Lexicon', project: 'p1', config: {} }
+              : null;
       return body
         ? new Response(JSON.stringify(body), {
             status: 200,
@@ -503,6 +505,8 @@ describe('the unfinished import delete, as sent', () => {
     for (let i = 0; i < 5; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
     expect(sent.slice(before)).toEqual([
       'GET /api/v1/projects/p1/deletion',
+      // The import record, read again before the delete.
+      'GET /api/v1/projects/p1',
       'DELETE /api/v1/projects/p1',
     ]);
     expect(sent.some((l) => l.includes('/vocab-layers') && !l.startsWith('GET'))).toBe(false);
