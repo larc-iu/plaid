@@ -49,12 +49,14 @@ const taggedMark = (marker, tag) => ({
   },
 });
 
-// There is no box in the editor: a checklist's "[x] done" is text there, and
-// a box to a reader, since it is written without the backslashes other brackets
-// take. The box stands before its text in a list written close, and in its
-// paragraph in a loose one.
+// The editor has no control for the box of a checklist: "[x] done" is the text
+// "☑ done" there, and a box to a reader. Not the text "[x] done", which is also
+// how a list of sounds begins an item. The box stands before its text in a list
+// written close, and in its paragraph in a loose one.
 const boxAsText = (tokens = []) =>
-  tokens.map((token) => (token.type === 'checkbox' ? { type: 'text', text: token.raw } : token));
+  tokens.map((token) =>
+    token.type === 'checkbox' ? { type: 'text', text: token.checked ? '☑ ' : '☐ ' } : token,
+  );
 const itemWithBox = (item) => {
   const [first, second, ...rest] = item.tokens ?? [];
   const tokens =
@@ -96,7 +98,10 @@ const OWN = {
   },
   listItem: {
     renderMarkdown(node, h, ctx) {
-      return this.parent(node, h, ctx).replace(/^(\S+ )\\(\[[ xX])\\\] /, '$1$2] ');
+      return this.parent(node, h, ctx).replace(
+        /^(\S+ )([☐☑])(?= )/,
+        (_, bullet, box) => `${bullet}[${box === '☑' ? 'x' : ' '}]`,
+      );
     },
   },
   // Numbered lists are read as marked reads them, which is how a reader sees

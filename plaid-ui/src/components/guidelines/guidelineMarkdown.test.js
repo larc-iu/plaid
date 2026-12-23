@@ -305,14 +305,23 @@ it('writes a link whose address has a space as one a reader can follow', () => {
 });
 
 describe('a checklist', () => {
-  it('shows its boxes as text in the editor, and as boxes to a reader', () => {
+  it('shows a box as a sign in the editor, and as a box to a reader', () => {
     const doc = parseMarkdown('- [x] done\n- [ ] *todo*');
     const [done, todo] = doc.content[0].content;
-    expect(done.content[0].content.map((n) => n.text).join('')).toBe('[x] done');
-    expect(todo.content[0].content.map((n) => n.text)).toEqual(['[ ] ', 'todo']);
+    expect(done.content[0].content.map((n) => n.text).join('')).toBe('☑ done');
+    expect(todo.content[0].content.map((n) => n.text)).toEqual(['☐ ', 'todo']);
     const html = markdownToSafeHtml(serializeMarkdown(doc));
     expect(html.match(/type="checkbox"/g)).toHaveLength(2);
     expect(html).not.toContain('[');
+  });
+
+  it('is not made of an item that begins with a sound in brackets', () => {
+    const item = { type: 'listItem', content: [paragraph(text('[x] is written kh'))] };
+    const markdown = written({ type: 'bulletList', content: [item] });
+    const html = markdownToSafeHtml(markdown);
+    expect(html).not.toContain('checkbox');
+    expect(html).toContain('[x] is written kh');
+    expect(roundTrip(markdown).trim()).toBe(markdown);
   });
 });
 
