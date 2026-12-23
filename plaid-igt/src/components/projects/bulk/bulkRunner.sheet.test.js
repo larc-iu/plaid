@@ -109,6 +109,64 @@ describe('planSheet', () => {
     expect(plan.versions).toEqual({ [A]: 3 });
   });
 
+  // A linked suffix stores no type of its own, and one with none has its gloss
+  // read as a stem's, which such a tagset leaves free.
+  it("holds an affix's gloss to a mixed tagset when its entry says it is one", async () => {
+    const entry = { id: 'k2', form: 'ed', metadata: { morphType: 'suffix' } };
+    const raw = buildRawDoc({
+      body: 'walked',
+      words: [{ id: 'w-1', begin: 0, end: 6 }],
+      morphemes: ['walk', 'ed'].map((form, i) => ({
+        id: `m-${i}`,
+        text: 'text-1',
+        begin: 0,
+        end: 6,
+        precedence: i + 1,
+        metadata: { form },
+      })),
+    });
+    raw.id = A;
+    raw.textLayers[0].tokenLayers[2].vocabs = [
+      { id: 'v-mixed', vocabLinks: [{ id: 'l1', tokens: ['m-1'], vocabItem: entry }] },
+    ];
+    raw.project = PROJECT.id;
+    const project = { ...PROJECT, vocabs: [{ id: 'v-mixed' }] };
+    const doc = new IgtDocument({ raw: structuredClone(raw), project, vocabularies: {} });
+    const header = hitsHeader(doc.layerInfo, 'morpheme', false);
+    const cells = hitsRows(doc, { kind: 'morpheme' }, new Set(['m-1']), {
+      layerInfo: doc.layerInfo,
+      translation: false,
+      linkOf: () => '',
+    });
+    const [layer] = doc.layerInfo.spanLayers.morpheme;
+    const planned = async (gloss) => {
+      const mine = cells.map((r) => [...r]);
+      mine[0][header.indexOf(layer.name)] = gloss;
+      const sheet = readSheet(toSpreadsheetCsv(header, mine), 'hits.csv');
+      const target = {
+        column: sheet.columns.find((c) => c.header === layer.name).index,
+        layerId: layer.id,
+        scope: 'morpheme',
+        field: layer.name,
+        tagset: {
+          name: 'Leipzig',
+          mode: 'mixed',
+          values: [{ value: '3' }, { value: 'PST' }],
+          delimiters: ':.',
+        },
+      };
+      const client = {
+        ...readingClient([raw]),
+        vocabLayers: { get: async (id) => ({ id, name: 'Lexicon', items: [entry] }) },
+      };
+      return planSheet(client, project, sheet, [target]);
+    };
+    const refused = await planned('sbj:3.pfv');
+    expect(refused.rows).toEqual([]);
+    expect(refused.skips.map((s) => s.reason)).toEqual(['tagset']);
+    expect((await planned('PST')).rows.map((r) => r.new)).toEqual(['PST']);
+  });
+
   it('a row with no Plaid ID is not found, and one naming no document id names no document', async () => {
     const a = rawDoc(A);
     const sheet = sheetFor([a], (cells, header) => {

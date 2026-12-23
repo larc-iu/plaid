@@ -18,6 +18,7 @@ import { readLayerIds } from '@/domain/documentReads';
 import { readAll, readInOrder } from '@ui/lib/documentReads.js';
 import { shareVocabularies } from '@/domain/vocabLookup';
 import { readIgnoredTokens } from '@/domain/igtConfig';
+import { MODES } from '@/domain/tagsets';
 import { chunk, withMintedIds } from '@/domain/bulk';
 import { planSheetDoc, repeatedIds, valuesNow, wouldWrite } from './sheetPlan.js';
 import { dropPrecedent } from '@/domain/precedentCache';
@@ -677,8 +678,20 @@ export async function planSheet(client, project, sheet, targets, onProgress) {
   }
   const layers = readLayerIds(project);
   const read = (docId) => client.documents.get(docId, true, undefined, layers ?? undefined);
+  // Under mixed, a gloss is read by its morpheme's type, which the lexicon can
+  // give.
+  const vocabularies = targets.some((x) => x.scope === 'morpheme' && x.tagset?.mode === MODES.MIXED)
+    ? await readVocabularies(client, project)
+    : {};
+  shareVocabularies(vocabularies);
   const docOf = (raw) =>
-    new IgtDocument({ raw, project, vocabularies: {}, client, projectId: project.id });
+    new IgtDocument({
+      raw,
+      project,
+      vocabularies: rebaseVocabLinks(vocabularies),
+      client,
+      projectId: project.id,
+    });
   const rows = [];
   const docs = [];
   let unchanged = 0;
