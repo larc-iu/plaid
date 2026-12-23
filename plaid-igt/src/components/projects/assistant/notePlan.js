@@ -31,7 +31,9 @@
 // not changed and not removed, and nothing of the plan is written.
 
 import { serviceSource, stampInferred } from '@larc-iu/plaid-client';
-import { t } from '@ui/lib/i18n.js';
+import { msg } from '@ui/lib/i18n.js';
+import { outOfDate } from '@/domain/planRefusal';
+import { message } from '../../../../../plaid-convert/src/messages.js';
 import { noteBookFor } from '../notes/noteBook.js';
 import { renameHandles } from '../notes/noteHandles.js';
 import { asOwn } from '../notes/noteMarks.js';
@@ -39,8 +41,8 @@ import { addLink, holds, removeClaim, removeSearch, removeText } from '../notes/
 import { removedSince } from '../notes/noteReview.js';
 import { written } from '../ownEntries.js';
 
-const refuse = (reason) => {
-  throw new Error(t('{reason} Nothing was written.', { reason }));
+const refuse = (text, values) => {
+  throw outOfDate(message(text, values));
 };
 
 const without = (object, key) =>
@@ -65,19 +67,19 @@ const same = (now, was) => written(now) === written(was);
 
 const searchOf = (claim, { search, handle, was }) => {
   const now = claim.searches.find((s) => s.id === search);
-  if (!now) refuse(t('Search {handle} no longer exists.', { handle }));
+  if (!now) refuse(msg('Search {handle} no longer exists.'), { handle });
   if (!same(searchWas(now), was)) {
-    refuse(t('Search {handle} was edited since this plan was made.', { handle }));
+    refuse(msg('Search {handle} was edited since this plan was made.'), { handle });
   }
   return now;
 };
 const exampleOf = (claim, { was }) => {
   const now = claim.examples.find((e) => e.sentence === was);
-  if (!now) refuse(t('The example is no longer pinned.'));
+  if (!now) refuse(msg('The example is no longer pinned.'));
   return now;
 };
 const checkArgument = (claim, was) => {
-  if (claim.argument !== was) refuse(t('The argument was edited since this plan was made.'));
+  if (claim.argument !== was) refuse(msg('The argument was edited since this plan was made.'));
 };
 const swap = (list, now, next) => list.map((x) => (x === now ? next : x));
 
@@ -91,7 +93,7 @@ const planned = (search, { label, expectNone, pattern }) => ({
 
 const REMOVE = {
   claim: (claim, { was }) => {
-    if (!same(claimWas(claim), was)) refuse(t('The claim was edited since this plan was made.'));
+    if (!same(claimWas(claim), was)) refuse(msg('The claim was edited since this plan was made.'));
     return null;
   },
   // The examples pinned from it stay.
@@ -122,7 +124,7 @@ const ON_CLAIM = {
     return { ...claim, argument: renameHandles(argument, handles), argumentProv: stamp };
   },
   note_change_claim: (claim, { text, was }, { stamp }) => {
-    if (claim.claim !== was) refuse(t('The claim was edited since this plan was made.'));
+    if (claim.claim !== was) refuse(msg('The claim was edited since this plan was made.'));
     return { ...asOwn(claim), claim: text, ...stamp };
   },
   note_change_search: (claim, op, { stamp }) => {
@@ -135,21 +137,21 @@ const ON_CLAIM = {
   },
   note_change_example: (claim, op, { stamp }) => {
     const now = exampleOf(claim, op);
-    if (holds(claim, op.example.sentence)) refuse(t('The sentence is pinned already.'));
+    if (holds(claim, op.example.sentence)) refuse(msg('The sentence is pinned already.'));
     return { ...claim, examples: swap(claim.examples, now, { ...op.example, ...stamp }) };
   },
   note_remove: (claim, op) => REMOVE[op.part](claim, op),
 };
 const textOf = (note, { block, was }) => {
   const now = note.texts?.find((b) => b.id === block);
-  if (!now) refuse(t('The text no longer exists.'));
-  if (now.text !== was) refuse(t('The text was edited since this plan was made.'));
+  if (!now) refuse(msg('The text no longer exists.'));
+  if (now.text !== was) refuse(msg('The text was edited since this plan was made.'));
   return now;
 };
 const ON_NOTE = {
   note_text: (note, { block, text, after }, { stamp, handles }) => {
     if (after && !note.claims.some((c) => c.id === after)) {
-      refuse(t('The claim no longer exists.'));
+      refuse(msg('The claim no longer exists.'));
     }
     const added = { id: block, text: renameHandles(text, handles), after: after ?? null, ...stamp };
     return { ...note, texts: [...(note.texts ?? []), added] };
@@ -161,7 +163,7 @@ const ON_NOTE = {
   },
   note_create: (note, { text }, { stamp }) => ({ ...note, title: text, titleProv: stamp }),
   note_change_title: (note, { text, was }, { stamp }) => {
-    if (note.title !== was) refuse(t('The title was edited since this plan was made.'));
+    if (note.title !== was) refuse(msg('The title was edited since this plan was made.'));
     return { ...note, title: text, titleProv: stamp };
   },
 };
@@ -213,7 +215,7 @@ export const withPlan = (note, ops, stamp) => {
     }
     if (op.kind === 'note_claim') next.claims.push(newClaim(op, by));
     const at = next.claims.findIndex((c) => c.id === op.claim);
-    if (at < 0) refuse(t('The claim no longer exists.'));
+    if (at < 0) refuse(msg('The claim no longer exists.'));
     let claim = ON_CLAIM[op.kind](next.claims[at], op, by);
     for (const given of op.searches ?? []) {
       const handle = `q${next.nextHandle}`;

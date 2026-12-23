@@ -316,10 +316,14 @@ export const writeTagsetPlan = async (
     assignsMissing(op, ops, lives.get(op.owner)) ? 'moved' : stateOf(op, lives.get(op.owner)),
   );
   if (states.some((s) => s === 'moved')) {
-    throw new Error(
-      t(
-        'The tagset settings this plan changes were changed since it was made, so nothing was written. Ask the assistant to plan it again.',
+    throw Object.assign(
+      new Error(
+        t(
+          'The tagset settings this plan changes were changed since it was made, so nothing was written. Ask the assistant to plan it again.',
+        ),
       ),
+      // As planRefusal.js says it, for the record and the assistant.
+      { outOfDate: 'The tagset settings this plan changes were changed since it was made.' },
     );
   }
   if (states.every((s) => s === 'after')) return false;

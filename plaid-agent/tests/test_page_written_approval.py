@@ -272,6 +272,29 @@ def test_a_failed_write_takes_the_mark_off_so_a_later_hand_write_leaves_it_disca
     assert _item(store)[0]['status'] == 'discarded'
 
 
+def test_a_plan_its_page_found_out_of_date_is_settled_so_and_the_model_is_told(proj):
+    ws, plan = _planned(proj)
+    store = _seed(proj, plan)
+    assert _ready(_ask(proj, plan, preflight=True))
+    said = 'The title was edited since this plan was made.'
+    assert _ask(proj, plan, op='unmark', request_id='r10', reason=said).done[0]['kind'] == 'done'
+    conv, _ = store.load('c1')
+    item = conv['display'][1]
+    assert item['status'] == 'stale' and item['reason'] == said, item
+    assert conv['messages'][-1] == {
+        'role': 'user', 'content': f'(note) The plan was not applied: {said} Nothing was written.'}
+
+
+def test_a_reason_settles_nothing_that_was_written_after_all(proj):
+    ws, plan = _planned(proj)
+    store = _seed(proj, plan)
+    assert _ready(_ask(proj, plan, preflight=True))
+    _page_write(proj, ws, plan)
+    assert _ask(proj, plan, op='unmark', request_id='r10', reason='It was edited.').done[0]['kind'] == 'done'
+    item, _ = _item(store)
+    assert item.get('status') is None and item['plan']['page_writing'], item
+
+
 def test_an_unmark_after_the_settings_read_as_planned_keeps_the_mark(proj):
     ws, plan = _planned(proj)
     store = _seed(proj, plan)

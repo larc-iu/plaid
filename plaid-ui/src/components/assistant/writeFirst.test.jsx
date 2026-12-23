@@ -107,7 +107,23 @@ describe('an approval the app writes first', () => {
     expect(sent).toHaveLength(2);
     expect(sent[0].preflight).toBe(true);
     expect(sent[1]).toMatchObject({ op: 'unmark', planId: 'plan1' });
+    expect(sent[1].reason).toBeUndefined();
     expect(j.error?.message).toMatch(/not in the tagset/);
+  });
+
+  it('sends why with the unmark when the app finds the plan out of date', async () => {
+    const { client, sent } = setup();
+    const j = approve(client, async () => {
+      throw Object.assign(new Error('Le titre a été modifié. Rien n’a été écrit.'), {
+        outOfDate: 'The title was edited since this plan was made.',
+      });
+    });
+    await j.promise;
+    expect(sent[1]).toMatchObject({
+      op: 'unmark',
+      planId: 'plan1',
+      reason: 'The title was edited since this plan was made.',
+    });
   });
 
   it('tells the preflight the box, for a discard that records a lost approval', async () => {

@@ -883,7 +883,9 @@ export const startApply = ({
         } catch (e) {
           // The preflight marked the plan as written by this page: it was
           // not, so the mark comes off (the service keeps it if the settings
-          // read as planned after all). A tab closed here leaves it.
+          // read as planned after all). A tab closed here leaves it. A plan
+          // the app found out of date (`outOfDate` on its error, the reason
+          // in English) is settled so, with that reason.
           await client.messages
             .requestService(
               projectId,
@@ -895,6 +897,7 @@ export const startApply = ({
                 op: 'unmark',
                 record: RECORD_PROTOCOL,
                 planId: plan.id,
+                ...(e?.outOfDate ? { reason: e.outOfDate } : {}),
               },
               REQUEST_TIMEOUT_MS,
               undefined,
