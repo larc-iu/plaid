@@ -43,7 +43,7 @@ const isBookkeepingKey = (k) => PROVENANCE_KEYS.includes(k);
 
 // The whole of one lexicon entry (minus its attestations): every configured
 // field in schema order, then any other content the entry carries (custom
-// keys, a FLEx homograph number), then its examples as the entry screen shows
+// keys), then its examples as the entry screen shows
 // them, promoted and imported alike. Shown under a ticked row so what survives
 // and what is lost in a merge is plain to see: the survivor takes the others'
 // promoted examples (planMergeRefs). `nameOf` names another entry of the
@@ -54,7 +54,6 @@ const EntryDetail = ({ item, fields, nameOf, client }) => {
   const extras = Object.keys(editableMetadata(meta)).filter(
     (k) => !known.has(k) && !isBookkeepingKey(k),
   );
-  const homograph = Number(meta.homograph) || 0;
   const show = (v) =>
     v == null || String(v).trim() === '' ? (
       <span className="text-muted-foreground">—</span>
@@ -80,12 +79,6 @@ const EntryDetail = ({ item, fields, nameOf, client }) => {
             <dd>{show(typeof meta[k] === 'object' ? JSON.stringify(meta[k]) : meta[k])}</dd>
           </Fragment>
         ))}
-        {homograph > 0 && (
-          <>
-            <dt className="text-xs text-muted-foreground">{t('FLEx homograph')}</dt>
-            <dd>{homograph}</dd>
-          </>
-        )}
       </dl>
       <ExamplesPanel item={item} client={client} linkedTokenIds={null} canEdit={false} />
     </div>

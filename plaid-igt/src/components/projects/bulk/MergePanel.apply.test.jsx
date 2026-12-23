@@ -329,6 +329,21 @@ describe('Merge', () => {
 // keys are bookkeeping: a field of the user's own whose name starts with
 // "prov" is content, and shows.
 describe('Merge entry detail', () => {
+  // The number is in the entry's name above, and is not always FLEx's.
+  it('gives the number an entry stores no row of its own', async () => {
+    const client = makeClient();
+    client.items = [
+      { id: 'd1', form: 'dog', metadata: { homograph: 1 } },
+      { id: 'd2', form: 'dog', metadata: { homograph: 2 } },
+      { id: 'c1', form: 'cat' },
+    ];
+    const view = await mount(client);
+    await previewDogs(view);
+    const terms = all(document.body, 'dt').map((d) => d.textContent.toLowerCase());
+    expect(terms.filter((x) => x.includes('homograph'))).toEqual([]);
+    await view.unmount();
+  });
+
   it('shows a user field named like provenance, and hides the provenance keys', async () => {
     const client = makeClient();
     client.items = [

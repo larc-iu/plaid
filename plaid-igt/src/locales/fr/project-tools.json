@@ -41,7 +41,6 @@
   "Empty word, so it will be skipped.": "Mot vide, il sera donc ignoré.",
   "Every occurrence found is in the tagset as read in its word.": "Chaque occurrence trouvée est dans le jeu d’étiquettes, lue dans son mot.",
   "Every value is in its field’s tagset. {n, plural, one {# field has} other {# fields have}} one.": "Chaque valeur est dans le jeu d’étiquettes de son champ. {n, plural, one {# champ en a} other {# champs en ont}} un.",
-  "FLEx homograph": "Homographe FLEx",
   "Failed to apply": "Échec de l’application",
   "Failed to check the values": "Échec de la vérification des valeurs",
   "Failed to find these values": "Impossible de trouver ces valeurs",
