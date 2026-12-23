@@ -539,7 +539,7 @@ export function treeEdges(graph) {
 // marked edge wins, so a graph that came from a file is written back at the
 // same sites. A node whose marked edge is unreachable still gets written at
 // the first edge that reaches it.
-function expansionSites(graph) {
+export function expansionSites(graph) {
   const marked = new Map();
   const first = new Map();
   let anyMarked = false;
