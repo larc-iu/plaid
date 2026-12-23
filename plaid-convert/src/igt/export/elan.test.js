@@ -649,6 +649,22 @@ describe('times that do not follow the text', () => {
     expect(warnings[0]).toMatch(/^1 sentence overlap/);
   });
 
+  it('puts a sentence with no time after a long one that another speaker interrupts', () => {
+    const doc = threeSentenceDoc([
+      makeAlignmentToken('a1', 0, 3, 0, 5, 'Ana'),
+      makeAlignmentToken('a2', 4, 7, 1, 2, 'Bo'),
+    ]);
+    const dom = build(doc, { ...OPTIONS, perSpeaker: true });
+    expect(all(dom, 'TIME_SLOT').map((s) => s.getAttribute('TIME_VALUE'))).toEqual([
+      '0',
+      '1000',
+      '2000',
+      '5000',
+      null,
+      null,
+    ]);
+  });
+
   it.each([false, true])(
     'leaves out a segment overlapping another in its sentence (per speaker: %s)',
     (perSpeaker) => {

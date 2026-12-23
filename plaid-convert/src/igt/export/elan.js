@@ -213,15 +213,19 @@ const toMs = (seconds) => Math.round(seconds * 1000);
 
 // ---- model -----------------------------------------------------------------
 
-// Slots by time, one with no value staying behind the one it follows.
+// Slots by time, one with no value after the latest time before it in the text.
+// Behind the slot it follows, an unaligned sentence would lie inside a long one
+// that another speaker's short one interrupts.
 const inTimeOrder = (slots) => {
-  const runs = [];
-  for (const slot of slots) {
-    if (slot.value === null && runs.length) runs.at(-1).push(slot);
-    else runs.push([slot]);
-  }
-  const at = (run) => run[0].value ?? -Infinity;
-  return runs.sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b))).flat();
+  let latest = -Infinity;
+  return slots
+    .map((slot) => {
+      if (slot.value === null) return { slot, at: latest };
+      latest = Math.max(latest, slot.value);
+      return { slot, at: slot.value };
+    })
+    .sort((a, b) => (a.at === b.at ? 0 : a.at - b.at))
+    .map(({ slot }) => slot);
 };
 
 /**
