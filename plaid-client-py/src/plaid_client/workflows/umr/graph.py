@@ -452,9 +452,10 @@ def alignment_of(node: Node, words: List[Word]) -> List[Tuple[int, int]]:
 
 def roots_of(sentence: Sentence, nodes_by_id: Dict[str, Node]) -> List[Node]:
     """The sentence's roots, as ``sentenceGraph.js`` ``rootsOf`` has them, in
-    the same order. A node marked as the root (the file's own, kept at import)
-    is one whatever reaches it, since a released graph may cycle back into its
-    root through more than ``:quote``. Then one root for each part no root
+    the same order. The first node marked as the root (the file's own, kept at
+    import) is one whatever reaches it, since a released graph may cycle back
+    into its root through more than ``:quote``. A later marked one (two
+    sentences joined) is a root until an earlier one reaches it. Then one root for each part no root
     reaches: a node of it nothing in the sentence reaches but a cycle role, the
     largest part first, and for a cycle with no way in, the node that reaches
     the most of it, ties to the first in anchor order. A node a marked root
@@ -482,8 +483,12 @@ def roots_of(sentence: Sentence, nodes_by_id: Dict[str, Node]) -> List[Node]:
             stack.extend(nodes_by_id[e.target] for e in node.out if in_sentence(e.target))
         return into
 
-    roots = [n for n in sentence.nodes if n.root]
-    reached = reach(roots)
+    roots: List[Node] = []
+    reached: set = set()
+    for node in sentence.nodes:
+        if node.root and node.id not in reached:
+            roots.append(node)
+            reach([node], reached)
 
     def new_reach(node: Node) -> int:
         return len(reach([node]) - reached)

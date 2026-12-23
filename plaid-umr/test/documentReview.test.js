@@ -161,3 +161,26 @@ test('discard after an edit elsewhere keeps a drafted triple another block also 
   assert.equal(doc.sentence(1), one);
   assert.ok(!doc.discardPlan(2).relations.some((r) => r.id === shared.id));
 });
+
+// umr-app-r2#2: a second marked root connected under the first was still
+// reported as left out of the export, "s1d and -1 node under it".
+test('a marked root an earlier marked root reaches is no root of its own', async () => {
+  const { doc, errors } = load(
+    block(1, '(s1a / and :op1 (s1b / bark-01) :op2 (s1d / dog))', 's1a: 1-1\ns1b: 2-2\ns1d: 3-3'),
+    (raw) => {
+      const concepts = raw.textLayers[0].tokenLayers[2].spanLayers[0];
+      const d = concepts.spans.find((s) => s.metadata.umr.var === 's1d');
+      d.metadata.umr.root = true;
+      const relations = concepts.relationLayers[0];
+      relations.relations = relations.relations.filter((r) => r.target !== d.id);
+    },
+  );
+  const roots = () => doc.sentence(1).roots.map((r) => r.var);
+  assert.deepEqual(roots(), ['s1a', 's1d']);
+  assert.equal(doc.leftOutOfExport.length, 1);
+  assert.ok(await doc.createEdge(byVar(doc, 's1a').id, byVar(doc, 's1d').id, ':op2'));
+  assert.deepEqual(errors, []);
+  assert.deepEqual(roots(), ['s1a']);
+  assert.deepEqual(doc.leftOutOfExport, []);
+  assert.match(doc.toUmr(), /:op2 \(s1d \/ dog\)/);
+});

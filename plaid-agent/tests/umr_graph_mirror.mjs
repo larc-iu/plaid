@@ -9,12 +9,12 @@
 // sentence falls into parts) and the file's root marks (so the roots are
 // derived), which is how a graph looks while someone is building it.
 //
-// And five small documents of what the readers must agree on (`NAMES`): two
+// And six small documents of what the readers must agree on (`NAMES`): two
 // nodes of one sentence storing one name, names that differ only in case, and
 // the held relations of a graph kept as text after the open's repair dropped
 // one naming a deleted node and renumbered another node to its name. A
-// fourth has the file's own text of its sentences, one of them edited since, and a fifth is
-// numbered from snt0.
+// fourth has the file's own text of its sentences, one of them edited since, a fifth is
+// numbered from snt0, and a sixth marks two roots, one under the other.
 //
 // argv[2] is a JSON array of .umr paths. Writes one object per variant to
 // stdout: `{name, raw, sentences: [{roots, penman, order}]}`.
@@ -135,6 +135,20 @@ const NAMES = [
     (raw) => {
       const { text } = raw.textLayers[0];
       text.body = text.body.replace('Can', 'Cem');
+    },
+  ],
+  // Two marked roots, the second under the first.
+  [
+    'a marked root under another',
+    [person(1, 'Ali', 's1p')],
+    (raw) => {
+      spanOf(raw, 's1p').metadata.umr.root = true;
+      const { concepts } = layersOf(raw);
+      // The first in anchor order, so the second is the one reached.
+      const g = spanOf(raw, 's1g');
+      const p = spanOf(raw, 's1p');
+      [g.tokens, p.tokens] = [p.tokens, g.tokens];
+      concepts.spans.reverse();
     },
   ],
   // A file numbered from snt0.

@@ -891,9 +891,10 @@ const storedLines = (s) =>
 // child, so the root of `(s / say-01 :ARG1 (b / believe-01 :quote s))` is
 // still say-01.
 //
-// The sentence's roots. A node marked as the root (the file's own, kept at
-// import) is one whatever reaches it, since a graph may cycle back into its
-// root through more than :quote in the released data. Then one root for each
+// The sentence's roots. The first node marked as the root (the file's own,
+// kept at import) is one whatever reaches it, since a graph may cycle back
+// into its root through more than :quote in the released data. A later marked
+// one (two sentences joined) is a root until an earlier one reaches it. Then one root for each
 // part of the sentence no root reaches, a FRAGMENT: a node of it nothing
 // reaches but a cycle role (the :quote back into a reported-speech root),
 // the largest part first; and for a cycle with no way in, the node that
@@ -918,8 +919,13 @@ function rootsOf(sentence, nodesById) {
     }
     return into;
   };
-  const roots = sentence.nodes.filter((n) => n.root);
-  const reached = reach(roots);
+  const roots = [];
+  const reached = new Set();
+  sentence.nodes.forEach((n) => {
+    if (!n.root || reached.has(n.id)) return;
+    roots.push(n);
+    reach([n], reached);
+  });
   const newReach = (n) => [...reach([n])].filter((id) => !reached.has(id)).length;
   const unreached = () => sentence.nodes.filter((n) => !reached.has(n.id));
   const entries = unreached()

@@ -879,3 +879,17 @@ def test_a_file_numbered_from_0_keeps_its_first_number():
     node_layer['tokens'].append({'id': 'r2', 'begin': 17, 'end': 31,
                                  'metadata': {'umr': {'snt': 1, 'numbering': 'file'}}})
     assert [s.number for s in _read(raw).sentences] == [0, 1]
+
+
+def test_a_marked_root_an_earlier_marked_root_reaches_is_no_root():
+    """umr-app-r2#2: a second marked root connected under the first was still
+    a root, and the export said it left the node out."""
+    raw = _document()
+    concepts = raw['text_layers'][0]['token_layers'][2]['span_layers'][0]
+    dog = next(s for s in concepts['spans'] if s['id'] == 'c-d')
+    dog['metadata']['umr']['root'] = True
+    # The dog stands first, and does not reach the bark: both are roots.
+    assert [r.var for r in _read(raw).sentences[0].roots] == ['s1d', 's1b']
+    relation = concepts['relation_layers'][0]['relations'][0]
+    relation['source'], relation['target'] = 'c-d', 'c-b'
+    assert [r.var for r in _read(raw).sentences[0].roots] == ['s1d']
