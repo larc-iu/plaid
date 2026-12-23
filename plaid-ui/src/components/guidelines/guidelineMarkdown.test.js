@@ -6,7 +6,13 @@
 // a heading comes back out of `markdownToSafeHtml` with its <h2> gone, which
 // reads exactly like the dialect mismatch these tests exist to catch.
 import { describe, it, expect } from 'vitest';
-import { GUIDELINE_EXTENSIONS, parseMarkdown, roundTrip } from './guidelineMarkdown.js';
+import { flattenExtensions } from '@tiptap/core';
+import {
+  GUIDELINE_EXTENSIONS,
+  parseMarkdown,
+  roundTrip,
+  serializeMarkdown,
+} from './guidelineMarkdown.js';
 import { markdownToSafeHtml } from '../../lib/markdown.js';
 
 // The two properties that keep an author and a reader looking at the same
@@ -24,6 +30,11 @@ const SAMPLES = {
   deepHeading: '#### A fourth-level heading',
   bold: 'Loanwords are **not** segmented.',
   italic: 'The *ergative* is marked.',
+  // Markdown reads no marker between a letter and punctuation.
+  boldSuffix: 'The form kitab<strong>-ta</strong> x',
+  italicBrackets: 'see<em>(a)</em>',
+  strikePrefix: '<del>ka-</del>tab',
+  boldItalicSuffix: 'kitab<strong><em>-ta</em></strong>',
   boldItalic: 'This is ***never*** done.',
   strike: 'We ~~used to~~ gloss it that way.',
   inlineCode: 'Write `3SG`, never `3sg`.',
@@ -82,18 +93,10 @@ describe('the editor and the renderer describe one dialect', () => {
   // Every mark and node the configured schema can produce. Read off the
   // extensions rather than listed by hand, so adding one to
   // GUIDELINE_EXTENSIONS without checking the renderer fails here.
-  const schemaNames = () => {
-    const names = new Set();
-    for (const ext of GUIDELINE_EXTENSIONS) {
-      for (const child of ext.config?.addExtensions?.call?.({ options: ext.options }) ?? []) {
-        names.add(child.name);
-      }
-      names.add(ext.name);
-    }
-    return names;
-  };
+  const schemaNames = () => new Set(flattenExtensions(GUIDELINE_EXTENSIONS).map((e) => e.name));
 
   it('has no underline: markdown cannot write one and the renderer would strip it', () => {
+    expect(schemaNames().has('bold')).toBe(true);
     expect(schemaNames().has('underline')).toBe(false);
   });
 
@@ -154,6 +157,33 @@ describe('the editor and the renderer describe one dialect', () => {
     for (const [name, word] of Object.entries(words)) {
       expect(markdownToSafeHtml(roundTrip(SAMPLES[name]))).toContain(word);
     }
+  });
+});
+
+const text = (words, ...marks) => ({
+  type: 'text',
+  text: words,
+  marks: marks.map((type) => ({ type })),
+});
+const paragraph = (...content) => ({ type: 'paragraph', content });
+const written = (...content) => serializeMarkdown({ type: 'doc', content }).trim();
+
+describe('what is typed in the editor', () => {
+  it('keeps bold, italic and strikethrough on a part of a word', () => {
+    for (const [mark, tag] of [
+      ['bold', 'strong'],
+      ['italic', 'em'],
+      ['strike', 'del'],
+    ]) {
+      const markdown = written(paragraph(text('kitab'), text('-ta', mark), text(' x')));
+      expect(markdown).toBe(`kitab<${tag}>-ta</${tag}> x`);
+      expect(markdownToSafeHtml(markdown)).toContain(`kitab<${tag}>-ta</${tag}> x`);
+      expect(parseMarkdown(markdown).content[0].content[1]).toMatchObject({
+        text: '-ta',
+        marks: [{ type: mark }],
+      });
+    }
+    expect(written(paragraph(text('kitab-'), text('ta', 'bold')))).toBe('kitab-**ta**');
   });
 });
 

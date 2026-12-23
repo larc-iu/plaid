@@ -1,6 +1,7 @@
 import { StarterKit } from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
 import { Markdown, MarkdownManager } from '@tiptap/markdown';
+import { asWritten } from './guidelineWriting.js';
 
 // The dialect a guideline is written in, in one place.
 //
@@ -25,8 +26,44 @@ import { Markdown, MarkdownManager } from '@tiptap/markdown';
 // one and drops it WHOLE — the pasted table does not come out mangled, it
 // comes out as an empty document — which is the worst of the available
 // behaviours and is what `guidelineMarkdown.test.js` now holds shut.
+//
+// WRITING is Tiptap's but for the parts below, by the name of the extension
+// they replace: Tiptap writes some text in a way that Markdown reads back as
+// something else.
+
+// Bold, italic and strikethrough take the tag where `asWritten` says Markdown
+// would not read the marker, and the tag is read back as the mark.
+const taggedMark = (marker, tag) => ({
+  renderMarkdown: (node, h) =>
+    node.attrs?.tag
+      ? `<${tag}>${h.renderChildren(node)}</${tag}>`
+      : `${marker}${h.renderChildren(node)}${marker}`,
+  markdownTokenizer: {
+    name: `${tag}Tag`,
+    level: 'inline',
+    start: (src) => src.indexOf(`<${tag}>`),
+    tokenize: (src, _, lexer) => {
+      const m = new RegExp(`^<${tag}>([^]+?)</${tag}>`).exec(src);
+      return m ? { type: tag, raw: m[0], tokens: lexer.inlineTokens(m[1]) } : undefined;
+    },
+  },
+});
+
+const OWN = {
+  bold: taggedMark('**', 'strong'),
+  italic: taggedMark('*', 'em'),
+  strike: taggedMark('~~', 'del'),
+};
+
+const own = (kit) =>
+  kit.extend({
+    addExtensions() {
+      return this.parent().map((ext) => (OWN[ext.name] ? ext.extend(OWN[ext.name]) : ext));
+    },
+  });
+
 export const GUIDELINE_EXTENSIONS = [
-  StarterKit.configure({
+  own(StarterKit).configure({
     underline: false,
     // The editor is the document, not a page in a site: a link opens in a new
     // tab the same way the renderer's afterSanitizeAttributes hook makes it.
@@ -47,7 +84,7 @@ const manager = new MarkdownManager({ extensions: GUIDELINE_EXTENSIONS });
 export const parseMarkdown = (markdown) => manager.parse(markdown ?? '');
 
 /** A Tiptap document back to Markdown. */
-export const serializeMarkdown = (doc) => manager.serialize(doc);
+export const serializeMarkdown = (doc) => manager.serialize(asWritten(doc));
 
 /**
  * `markdown -> markdown` through the editor's own document model.
