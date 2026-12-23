@@ -1150,6 +1150,9 @@ export const AssistantChat = ({
     activeMeta?.pending?.kind === 'apply' ? activeMeta.pending.planId || null : null;
   const applyingHere = (d) =>
     !!d.plan && (applyingPlanId === d.plan.id || (markedPlanId === d.plan.id && d.status == null));
+  // A plan or a job card is decided through the assistant, so its buttons
+  // wait while none is online, as they do while something else is under way.
+  const cardsWait = !!busy || !service || attaching || !!opening;
   // What the surface's own chrome is drawn from.
   const chrome = {
     conversation: active,
@@ -1272,7 +1275,7 @@ export const AssistantChat = ({
                   canWrite={canWrite && !readOnly}
                   readOnly={readOnly}
                   contributor={contributor}
-                  busy={!!busy || applyingHere(d)}
+                  busy={cardsWait || applyingHere(d)}
                   applying={applyingHere(d)}
                   replanning={i === replanningAt}
                   onDownloadFile={downloadFile}

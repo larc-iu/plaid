@@ -71,6 +71,22 @@ beforeEach(() => {
   seen.length = 0;
 });
 
+describe('a card while no assistant is online', () => {
+  it('waits, and is live again once one is', async () => {
+    const client = fakeClient();
+    client.messages.discoverServices.mockResolvedValue([]);
+    const m = await mountChat(client, { adapter: { ...ADAPTER, JobCard } });
+    await flush(m);
+    expect(m.container.textContent).toContain('No assistant online.');
+    expect(seen.at(-1).busy).toBe(true);
+    client.messages.discoverServices.mockResolvedValue([chat.SERVICE]);
+    await m.step(() => window.dispatchEvent(new Event('focus')));
+    await flush(m);
+    expect(seen.at(-1).busy).toBe(false);
+    await m.unmount();
+  });
+});
+
 describe('a job card in the chat', () => {
   it('is drawn by the app\'s card with the session client, and no "sent no text" line', async () => {
     const client = fakeClient();
