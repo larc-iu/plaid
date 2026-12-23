@@ -3,6 +3,7 @@ import { t } from '@ui/lib/i18n.js';
 import { APP_ROUTES } from '../../../appRoutes.js';
 import { AppLink } from '../jobs/jobLines.jsx';
 import { roleLabel } from '../notes/noteModel.js';
+import { PatternEntries } from '../search/PatternEntries.jsx';
 import { PatternText } from '../search/PatternText.jsx';
 import { hitsLine, searchPath } from '../search/searchTotals.js';
 
@@ -32,6 +33,7 @@ export const NoteChange = ({ detail, projectId }) => {
         <Part key={s.handle} label={t(roleLabel(s.role))}>
           {s.label && <span dir="auto">{s.label}</span>}
           <PatternText pattern={s.pattern} />
+          <PatternEntries pattern={s.pattern} projectId={projectId} />
           <span className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
             {hitsLine(s.found)}
             <AppLink
