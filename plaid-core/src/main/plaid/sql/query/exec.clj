@@ -105,6 +105,8 @@
         (.putIfAbsent finder-cache p finder)
         finder)))
 
+(def ^:private regex-overflow "a regular expression ran out of stack")
+
 (defn- regexp-function
   "A REGEXP(pattern, value) UDF: 1 if `value` contains a match for the Java
   regex `pattern`, else 0, with canonically equivalent spellings matching as
@@ -112,13 +114,16 @@
   Compiled patterns are cached. Patterns are validated for syntax at
   query-validation time, so compile here won't see a bad one. The value is
   wrapped in an interruptible CharSequence so a runaway pattern can be
-  aborted by the query watchdog (ReDoS guard)."
+  aborted by the query watchdog (ReDoS guard). Java's matcher recurses once per
+  repetition of a group, so one repeated over a long text overflows the stack
+  (`size-limits` words that)."
   []
   (proxy [Function] []
     (xFunc []
       (let [^String pat (.invoke m-value-text this (object-array [(int 0)]))
             ^String s   (.invoke m-value-text this (object-array [(int 1)]))
-            hit (if (and pat s ((cached-finder pat) s)) 1 0)]
+            hit (try (if (and pat s ((cached-finder pat) s)) 1 0)
+                     (catch StackOverflowError _ (throw (RuntimeException. ^String regex-overflow))))]
         (.invoke m-result-int this (object-array [(int hit)]))))))
 
 (def ^:private sqlite-null 5)
@@ -536,7 +541,8 @@
 (def ^:private size-limits
   "What SQLite says of a statement past one of its limits, and what the query's
   author is told. It checks them when it prepares the statement, before it
-  reads a row, so the refusal comes at once and exactly at the limit."
+  reads a row, so the refusal comes at once and exactly at the limit. The last
+  is the REGEXP function's own, met on the row that is too long for it."
   [[#"at most \d+ tables in a join"
     (str "one pattern may join at most 64 tables. Each variable is one, and each covers, vocab-link and "
          "link-token clause one or two more. Use fewer of them, or ask in several queries.")]
@@ -548,7 +554,10 @@
    [#"statement too long"
     "its clauses and alternatives are too long together. Use fewer of them, or ask in several queries."]
    [#"too many (?:columns|terms|arguments)"
-    "it returns, groups by, sorts by or counts too many things. Name fewer of them."]])
+    "it returns, groups by, sorts by or counts too many things. Name fewer of them."]
+   [(re-pattern regex-overflow)
+    (str "a regex repeats a group, such as (a|b)*, too many times over one long text. Use a character class such "
+         "as [ab]* in its place, or leave the repetition out.")]])
 
 (defn- refusing-too-large
   "`(f)`, with SQLite's refusal of a statement that is too large for it thrown
