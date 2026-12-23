@@ -16,9 +16,10 @@ import { violationText } from '@/domain/tagsetText.js';
 import { arrowStep, caretAtArrowEdge } from '@ui/lib/bidi.js';
 import { isEnter, isImeKey } from '@ui/lib/chords.js';
 import { keys } from '@/lib/keymap.js';
-import { namesPendingId, settleKey } from '@ui/domain/pendingIds.js';
-import { cellByKey, morphFormOf, sameCell, sizesItself } from './shared.js';
-import { readCell } from './cellReader.js';
+import { namesPendingId } from '@ui/domain/pendingIds.js';
+import { canonicalCellKey, sameCell } from './cellKeys.js';
+import { cellByKey, morphFormOf, sizesItself, stampBaseline, storedBaseline } from './shared.js';
+import { drawnCellKey, readCell } from './cellReader.js';
 
 // An annotation cell's life: focus, typing, commit, the keyboard chords that
 // move between cells, and the sentence fields' own handlers.
@@ -32,10 +33,19 @@ export const cells = {
     const el = e.target;
     // An Escape that let a conflict note go did that and only that.
     const clean = el.value === (el.dataset.orig ?? '') && !e.igtNoteDismissed;
-    el.value = el.dataset.orig ?? '';
+    // What is stored now, not what was as the cell took focus: a save of this
+    // cell can have been refused since, or another person's value read in.
+    this._showAtRest(el);
     reset?.(el);
     el.blur();
     if (clean) this._armGridExit();
+  },
+
+  // Put what is stored now (`igtRendered`, which every draw keeps) into a cell
+  // whose typed text is let go.
+  _showAtRest(el) {
+    el.value = el.igtRendered ?? el.dataset.orig ?? '';
+    stampBaseline(el, el.value);
   },
 
   _armGridExit() {
@@ -122,7 +132,6 @@ export const cells = {
     this._markAlts(e.target);
     this._rememberForTokenize(e.target);
     this._stampOrig(e.target);
-    e.target.igtPick = null; // a pick belongs to the edit it was made in
     try {
       e.target.select();
     } catch {
@@ -148,7 +157,10 @@ export const cells = {
   // goes now, and the next render agrees.
   _stampOrig(el) {
     const taken = this._cells.focus(el.dataset.cellKey);
-    el.dataset.orig = taken ? taken.saved : el.value;
+    stampBaseline(el, taken ? taken.saved : el.value);
+    // A pick belongs to the edit it was made in, and a value put back is that
+    // edit still.
+    el.igtPick = taken?.pick ?? null;
     if (taken) el.classList.remove('igt-field--unsent');
     // Which cell the edit is made in. A commit goes to whatever the input is
     // bound to when it leaves, so a render that reuses the input for another
@@ -655,7 +667,11 @@ export const cells = {
     const pair = adopted?.pair ?? null;
     // The same value in another Unicode form is no change: core stores it
     // composed, as it is held.
-    if (sameStoredValue(next, el.dataset.orig ?? '') && !pair) return;
+    if (sameStoredValue(next, el.dataset.orig ?? '') && !pair) {
+      this._leaveUnchanged(el, tagset);
+      return;
+    }
+    if (this._lostOnLeave(el, next)) return;
     // What this write says about a guess the cell showed, recorded once the
     // write lands (a refused save is no answer).
     const answer = this._guessAnswer(el, next);
@@ -670,12 +686,32 @@ export const cells = {
       adopted?.source && (el.dataset.orig ?? '') === '' && next !== ''
         ? this.doc.adoptStamp(adopted.source, { value: next })
         : null;
-    this._runKeepingFocus(el, next, () =>
-      this._recordWhenSaved(
-        apply(next, fragment, pair, typeof adopted?.prob === 'number' ? adopted.prob : null),
-        answer ? [answer] : [],
-      ),
+    this._runKeepingFocus(
+      el,
+      next,
+      () =>
+        this._recordWhenSaved(
+          apply(next, fragment, pair, typeof adopted?.prob === 'number' ? adopted.prob : null),
+          answer ? [answer] : [],
+        ),
+      adopted,
     );
+  },
+
+  // A cell left with the text it was entered with. Another value read in while
+  // something was typed there is not shown yet, so it is now.
+  _leaveUnchanged(el, tagset = null) {
+    const now = el.igtRendered;
+    if (now == null || sameStoredValue(now, el.dataset.orig ?? '')) return;
+    if (this._cells.sendingNow(el.dataset.cellKey)) return;
+    this._showAtRest(el);
+    this._syncCellClasses(el, el.value, tagset);
+  },
+
+  // Another value was stored under the cell and read in while this one was
+  // being typed: it is a conflict (Luke's ruling Q1), and nothing is sent.
+  _lostOnLeave(el, next) {
+    return this._cells.lostOnLeave(el.dataset.cellKey, next, storedBaseline(el));
   },
 
   // What History calls a cell edit: the field, what it belongs to, the
@@ -776,24 +812,30 @@ export const cells = {
   //
   // A conflict is this cell's to report, so the document raises no toast of
   // its own for one (DocumentModel.cellWrite).
-  _runKeepingFocus(el, typed, fn) {
+  //
+  // `pick` is where the value was taken from (_commitField), kept with it so
+  // that sending it again writes the link picked with it too.
+  _runKeepingFocus(el, typed, fn, pick = null) {
     const key = el.dataset.cellKey;
     if (!key) {
       this.doc.cellWrite(fn);
       return;
     }
     const ticket = this._cells.sending(key, {
-      // The stored value as of this commit: what Escape reverts to and what a
-      // retry is measured against.
-      saved: el.dataset.orig ?? '',
+      // The value stored under the cell as its edit began: what a retry is
+      // measured against.
+      saved: storedBaseline(el),
       typed,
+      pick,
       entityIds: el.igtEntityIds ?? [],
       field: (el.dataset.tier ?? '').split(':').slice(1).join(':') || 'morpheme form',
       // The leave question's name for the cell ("Gloss of "dogs" in sentence 3").
       what: el.igtWhat ?? null,
     });
+    // Settled with the grid gone too (a tab switch): the engine is the
+    // document's, and says a refusal the document leaves to it.
     this.doc.cellWrite(fn, { engine: true }).then((outcome) => {
-      if (!this._destroyed) this._cells.settle(ticket, outcome);
+      this._cells.settle(ticket, outcome);
     });
   },
 
@@ -811,7 +853,7 @@ export const cells = {
     el.igtDisplaced = null;
     this._syncCellClasses(el, el.value, el.igtTagset ?? null);
     el.blur();
-    const key = settleKey(d.key);
+    const key = drawnCellKey(this.doc, canonicalCellKey(d.key));
     const home = cellByKey(this.container, key);
     if (home && home !== el) {
       const stored = readCell(this.doc, key) ?? '';
@@ -849,7 +891,8 @@ export const cells = {
       el,
       key: el.igtFocusKey ?? el.dataset.cellKey,
       typed: el.value ?? '',
-      saved: el.dataset.orig ?? '',
+      shown: el.dataset.orig ?? '',
+      saved: storedBaseline(el),
       start: el.selectionStart,
       end: el.selectionEnd,
     };
@@ -873,7 +916,7 @@ export const cells = {
     if (!was) return;
     const removed = !was.el.isConnected;
     if (!removed && this._blurredWhileDrawing !== was.el) return;
-    const key = settleKey(was.key);
+    const key = drawnCellKey(this.doc, canonicalCellKey(was.key));
     const home = removed && !this._pendingFocus ? cellByKey(this.container, key) : null;
     if (!home) {
       was.el.dispatchEvent(new FocusEvent('blur'));
@@ -881,7 +924,7 @@ export const cells = {
     }
     this._cells.leave(was.key);
     this._closeAlts();
-    const typed = was.typed !== was.saved;
+    const typed = was.typed !== was.shown;
     const stored = readCell(this.doc, key) ?? '';
     if (typed && stored !== was.saved) {
       this._cells.conflict(key, was.typed, stored);

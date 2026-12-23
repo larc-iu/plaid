@@ -4,35 +4,7 @@ import { provState, PROV, PROV_STATES, isDoubtful } from '@larc-iu/plaid-client'
 import { confidenceNote } from '@ui/domain/confidence.js';
 import { keys } from '@/lib/keymap.js';
 import { t, language } from '@ui/lib/i18n.js';
-import { isPendingId, settleKey, stableKey } from '@ui/domain/pendingIds.js';
-
-// Whether two cell keys name the same cell of the same row: the same key, or
-// the same row under the id the server gave it (a pending id settles), or the
-// morpheme an unanalyzed word showed made real by this page's own write
-// (`virtual:<word>` becomes the pending id planned for it). A morpheme column
-// is drawn by POSITION in its word (see _morphemes in grid.js), so after a
-// refetch the same input can hold another morpheme, one another writer made.
-// That is a different cell, and what was typed into it was meant for the
-// first.
-export const sameCell = (a, b) => {
-  if (a === b) return true;
-  if (a == null || b == null) return false;
-  const norm = settleKey;
-  const na = norm(a);
-  const nb = norm(b);
-  if (na === nb) return true;
-  const kind = na.slice(0, na.indexOf(':') + 1);
-  if (!kind || !nb.startsWith(kind) || !na.startsWith(`${kind}virtual:`)) return false;
-  // `<kind>:virtual:<word id>[:<field>]`. A word id is a server id, which
-  // holds no colon.
-  const restA = na.slice(kind.length);
-  const virtualId = restA.split(':', 2).join(':');
-  const suffix = restA.slice(virtualId.length);
-  const restB = nb.slice(kind.length);
-  if (!restB.endsWith(suffix)) return false;
-  const made = restB.slice(0, restB.length - suffix.length);
-  return isPendingId(made) || stableKey(made) !== made;
-};
+import { sameCell } from './cellKeys.js';
 
 // Whether an element is drawn: a minimized row's cells stay in the DOM.
 export const isDrawn = (el) => el.getClientRects().length > 0;
@@ -69,6 +41,21 @@ export const sizesItself = () =>
 // _ensurePrecedent). A check that finds a save made elsewhere counts again.
 export const PRECEDENT_REFRESH_MIN_MS = 60_000;
 
+// What an edit of a cell is measured against: the value the cell shows, which
+// Escape puts back (`dataset.orig`). A form cell drawn blank for a suggested
+// segmentation (`igtBlankOver`, grid.js) shows '' over the form that is
+// stored, so what is stored is kept beside it.
+export const stampBaseline = (el, shown) => {
+  el.dataset.orig = shown;
+  el.igtOrigOver = shown === '' ? (el.igtBlankOver ?? null) : null;
+};
+
+/** The value stored under the cell as its edit began. */
+export const storedBaseline = (el) => {
+  const orig = el.dataset.orig ?? '';
+  return orig === '' ? (el.igtOrigOver ?? '') : orig;
+};
+
 // ---- uncontrolledValue: set input.value only when the user is not mid-edit
 // on it. Keeps programmatic changes (split/merge form rewrites, reloads)
 // reflected while never clobbering text the user has typed. A FOCUSED cell is
@@ -103,11 +90,11 @@ class UncontrolledValueDirective extends Directive {
     if (el.igtFocusKey != null) {
       if (!sameCell(el.igtFocusKey, key)) {
         if (document.activeElement === el && el.value !== (el.dataset.orig ?? '')) {
-          el.igtDisplaced = { key: el.igtFocusKey, typed: el.value, saved: el.dataset.orig ?? '' };
+          el.igtDisplaced = { key: el.igtFocusKey, typed: el.value, saved: storedBaseline(el) };
         }
         el.igtFocusKey = key;
         el.value = v;
-        el.dataset.orig = v;
+        stampBaseline(el, v);
         return this.render(value);
       }
       el.igtFocusKey = key;
@@ -120,7 +107,7 @@ class UncontrolledValueDirective extends Directive {
         // replaces.
         const all = el.selectionStart === 0 && el.selectionEnd === el.value.length;
         el.value = v;
-        el.dataset.orig = v;
+        stampBaseline(el, v);
         if (all) {
           try {
             el.select();

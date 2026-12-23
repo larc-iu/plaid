@@ -5,7 +5,7 @@ import { blankAsEmpty } from '@/domain/blankValue';
 import { ZERO_MORPH } from '@/domain/zeroMorph';
 import { activeComposeTable, composePendingOn } from '@/lib/composeInput';
 import { morphFormOf } from './shared.js';
-import { cellKeyParts } from './cellReader.js';
+import { cellKeyParts } from './cellKeys.js';
 import { keys } from '@/lib/keymap.js';
 import { isEnter } from '@ui/lib/chords.js';
 
@@ -395,7 +395,7 @@ export const morphForm = {
     if (this._blurWhileDrawing(e)) return;
     const el = e.target;
     // Leaving the cell: what focus took up is the input's own now (cell engine).
-    this._cells.leave(el.igtFocusKey ?? el.dataset.cellKey);
+    const taken = this._cells.leave(el.igtFocusKey ?? el.dataset.cellKey);
     if (this.readOnly) return;
     if (el.dataset.suppressCommit) {
       delete el.dataset.suppressCommit;
@@ -404,7 +404,13 @@ export const morphForm = {
     if (!this._stillFocusedCell(el)) return;
     const next = this._leftValue(el);
     this._syncCellClasses(el, next);
-    if (sameStoredValue(next, el.dataset.orig ?? '')) return;
+    if (sameStoredValue(next, el.dataset.orig ?? '')) {
+      this._leaveUnchanged(el);
+      // A value put back and let go: a suggestion it hid is drawn again.
+      if (taken) this._render(true);
+      return;
+    }
+    if (this._lostOnLeave(el, next)) return;
     this._runKeepingFocus(el, next, () =>
       this.doc.labelled(label?.(next), () => this.doc.updateMorphemeForm(morphId, next)),
     );

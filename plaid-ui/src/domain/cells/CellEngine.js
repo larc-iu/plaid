@@ -87,8 +87,10 @@ export class CellEngine {
    * - `entityIds(key)`: the ids of what the cell writes as stored now, for
    *   the toast's lookup of who changed it.
    *
-   * A CellView: `{ focused(), typedSince(typed), takeUp({ typed, saved }),
-   * showStored(value, { conflict }), update() }`.
+   * A CellView: `{ focused(), typedSince(typed), takeUp({ typed, saved, pick }),
+   * showStored(value, { conflict, left }), rebase(value), update() }`. `rebase`
+   * tells a cell typed into since its refused edit went out what is stored
+   * now, which is what the newer text is typed over.
    */
   constructor({
     read,
@@ -124,7 +126,7 @@ export class CellEngine {
     // canonical key -> a value a refusal put back into its focused cell
     // (`takeUp`): older than the refusal after it, so not typing since.
     this._putBacks = new Map();
-    // canonical key -> { key, typed, saved }: a value the focused cell took
+    // canonical key -> { key, typed, saved, pick }: a value the focused cell took
     // up (`focus`, `takeUp`), until the cell sends it or is left. Another
     // value stored under it meanwhile makes it a conflict (`reconcile`).
     this._taken = new Map();
@@ -148,6 +150,11 @@ export class CellEngine {
 
   get size() {
     return this._unsent.size + this._conflicts.size;
+  }
+
+  /** Whether an edit of the cell is on its way. */
+  sendingNow(key) {
+    return this._flights.has(this._canonical(key));
   }
 
   /** Whether any value waits to be sent again. */
@@ -247,17 +254,18 @@ export class CellEngine {
 
   /**
    * The cell took focus: a value waiting for it is taken up, and leaving the
-   * cell sends it. Answers `{ typed, saved }`, or null.
+   * cell sends it. Answers `{ typed, saved, pick }`, or null.
    */
   focus(key) {
     const k = this._canonical(key);
     const u = this._take(k);
     if (!u) return null;
-    this._taken.set(k, { key, typed: u.typed, saved: u.saved });
+    const pick = u.pick ?? null;
+    this._taken.set(k, { key, typed: u.typed, saved: u.saved, pick });
     // The cell's own act, and it shows the value already: nothing to redraw,
     // and a redraw from inside a focus handler would race the cell's baseline.
     this._changed(key, true);
-    return { typed: u.typed, saved: u.saved };
+    return { typed: u.typed, saved: u.saved, pick };
   }
 
   /**
@@ -265,8 +273,10 @@ export class CellEngine {
    * turned from the keyboard) goes back to wait for the cell.
    */
   release(key, typed, saved) {
-    this._taken.delete(this._canonical(key));
-    this._put(key, { typed, saved, shape: this._shapeNow(key), field: null });
+    const k = this._canonical(key);
+    const pick = this._taken.get(k)?.pick ?? null;
+    this._taken.delete(k);
+    this._put(key, { typed, saved, pick, shape: this._shapeNow(key), field: null });
     this._changed(key);
   }
 
@@ -288,9 +298,13 @@ export class CellEngine {
    * An edit of the cell going out, `typed` over `saved`, the value stored
    * under it as the cell had it. Answers a ticket for `settle`. `entityIds`
    * name what it writes, `field` names the cell in a refusal's toast, and
-   * `what` in the leave question.
+   * `what` in the leave question. `pick` is what the app knows of where the
+   * value came from, handed back with the value when it is put back.
    */
-  sending(key, { saved = '', typed = '', entityIds = [], field = null, what = null } = {}) {
+  sending(
+    key,
+    { saved = '', typed = '', entityIds = [], field = null, what = null, pick = null } = {},
+  ) {
     const k = this._canonical(key);
     let flight = this._flights.get(k);
     if (!flight) {
@@ -314,6 +328,7 @@ export class CellEngine {
       entityIds,
       field,
       what,
+      pick,
     };
   }
 
@@ -324,11 +339,14 @@ export class CellEngine {
    * holds. Applies what that means and answers the decision, `{ kind, typed,
    * stored, recut, status }`, `kind` one of 'landed', 'superseded',
    * 'typedSince', 'gone', 'rejected', 'landedUnheard', 'conflict', 'dropped',
-   * 'takenUp' and 'putBack'.
+   * 'takenUp', 'putBack' and 'released'.
    */
   settle(ticket, outcome = {}) {
     const { key, k, flight, n, typed } = ticket;
     flight.open -= 1;
+    // The document closed while the edit was out: there is no cell to put it
+    // back into, and nothing left to ask before leaving.
+    if (flight.released) return { kind: 'released', typed };
     const superseded = n !== flight.latest;
     const base = flight.base;
     if (outcome.landed) flight.base = typed;
@@ -343,9 +361,12 @@ export class CellEngine {
     if (superseded) return { kind: 'superseded', typed, status };
     const view = this._viewOf(key);
     // Typed into again since this edit went out: that text is newer, and
-    // leaving the cell sends it.
-    if (view?.typedSince?.(typed)) return { kind: 'typedSince', typed, status };
+    // leaving the cell sends it, over what is stored now.
     const now = this._readNow(key);
+    if (view?.typedSince?.(typed)) {
+      if (now !== undefined) view.rebase?.(same(now, typed) && !outcome.readBack ? base : now);
+      return { kind: 'typedSince', typed, status };
+    }
     if (now === undefined) {
       // The row is gone: there is no cell to put it back into.
       this._conflicts.delete(k);
@@ -402,15 +423,16 @@ export class CellEngine {
     // Refused as a conflict that is not this cell's: another change came
     // first elsewhere. The value goes back to be sent again.
     if (status === 409) this._announce?.({ kind: 'keptInCell', key, field: ticket.field });
-    if (view?.takeUp?.({ typed, saved: stored })) {
+    if (view?.takeUp?.({ typed, saved: stored, pick: ticket.pick })) {
       this._putBacks.set(k, typed);
-      this._taken.set(k, { key, typed, saved: stored });
+      this._taken.set(k, { key, typed, saved: stored, pick: ticket.pick });
       this._changed(key);
       return { kind: 'takenUp', typed, stored, status };
     }
     this._put(key, {
       typed,
       saved: stored,
+      pick: ticket.pick,
       shape: ticket.shape,
       what: ticket.what,
       field: ticket.field,
@@ -429,7 +451,22 @@ export class CellEngine {
     this._conflict(key, typed, stored, recut, entityIds, false, since);
   }
 
-  _conflict(key, typed, stored, recut, entityIds, quiet, since = null) {
+  /**
+   * The cell is being left with `typed` in it, typed over `base`, while
+   * another value is stored now that the cell has not shown: that value was
+   * read in under the typing. `typed` lost to it, nothing is to be sent, and
+   * true is answered. An edit of this cell still on its way is the cell's own
+   * change, and one that was refused has moved the base (`rebase`).
+   */
+  lostOnLeave(key, typed, base) {
+    if (this.sendingNow(key)) return false;
+    const now = this._readNow(key);
+    if (now === undefined || same(now, base) || same(now, typed)) return false;
+    this._conflict(key, typed, now, null, null, false, null, true);
+    return true;
+  }
+
+  _conflict(key, typed, stored, recut, entityIds, quiet, since = null, left = false) {
     const k = this._canonical(key);
     this._take(k);
     this._putBacks.delete(k);
@@ -440,7 +477,7 @@ export class CellEngine {
       return;
     }
     this._conflicts.set(k, { key, typed, stored, recut });
-    this._tellView(key, (view) => view?.showStored?.(stored, { conflict: true, typed }));
+    this._tellView(key, (view) => view?.showStored?.(stored, { conflict: true, typed, left }));
     this._changed(key, quiet);
     const ids = [...(entityIds ?? []), ...(this._entityIds?.(this._canonical(key)) ?? [])].filter(
       Boolean,
@@ -527,10 +564,11 @@ export class CellEngine {
     for (const [key, fn] of held) fn(this._viewOf(key));
   }
 
-  /** Let go of everything: the grid is gone. */
+  /** Let go of everything, edits still on their way included: the document is closed. */
   clear() {
     for (const k of [...this._unsent.keys()]) this._take(k);
     this._conflicts.clear();
+    for (const flight of this._flights.values()) flight.released = true;
     this._flights.clear();
     this._putBacks.clear();
     this._taken.clear();

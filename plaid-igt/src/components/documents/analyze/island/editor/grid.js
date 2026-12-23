@@ -414,6 +414,7 @@ export const grid = {
               .igtWhat=${formShown}
               .igtEntityIds=${[morph.id]}
               .igtAnalysis=${an ? an.ref : null}
+              .igtBlankOver=${anForm ? stored : null}
               ${uncontrolledValue(shown, value)}
               @focus=${this._onMorphFormFocus}
               @mousedown=${this._onCellMouseDown}

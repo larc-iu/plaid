@@ -6,7 +6,7 @@ import { morphTypeDisplayLabel } from '@/domain/vocabFieldLabels';
 import { joinMweForm, mweMorphType } from '@/domain/mwe';
 import { notifyInfo } from '@/utils/feedback';
 import { EMPTY_SET, numHtml, provClass } from './shared.js';
-import { cellKeyParts } from './cellReader.js';
+import { cellKeyParts } from './cellKeys.js';
 import { arrowStep, caretAtArrowEdge, isRtlBox } from '@ui/lib/bidi.js';
 import { keys } from '@/lib/keymap.js';
 import { tokenizeFocus } from '../../../hooks/focusHandoff.js';

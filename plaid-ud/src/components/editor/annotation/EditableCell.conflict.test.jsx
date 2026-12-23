@@ -460,7 +460,7 @@ describe('a focused cell nobody typed in, when the stored value moves', () => {
     await run.view.unmount();
   });
 
-  it('keeps what was typed in it', async () => {
+  it('keeps what was typed in it, and leaving is a conflict that sends nothing', async () => {
     const onAnnotationUpdate = vi.fn(() => Promise.resolve({ landed: true }));
     const stored = new Map([['t1:lemma', 'sit']]);
     const s = makeSession(onAnnotationUpdate, stored);
@@ -472,7 +472,9 @@ describe('a focused cell nobody typed in, when the stored value moves', () => {
     await view.rerender(cellWith(s, 'lemma', 'sitZ'));
     expect(input.value).toBe('sat');
     await view.step(async () => blur(input));
-    expect(onAnnotationUpdate).toHaveBeenLastCalledWith('t1', 'lemma', 'sat');
+    expect(onAnnotationUpdate).not.toHaveBeenCalled();
+    expect(input.value).toBe('sitZ');
+    expect(noteOf(view)?.textContent).toBe('Yours: sat · Enter to keep yours');
     await view.unmount();
   });
 });
