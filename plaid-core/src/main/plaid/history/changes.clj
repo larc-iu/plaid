@@ -46,6 +46,7 @@
   (`idx_audit_writes_target`), so a page costs its rows times the depth of
   their histories. A document's version bumps are not read."
   (:require [plaid.history.read :as hread]
+            [plaid.sql.audit :as audit]
             [plaid.sql.audit-write :as psaw]
             [plaid.sql.common :as psc]
             [plaid.sql.document-rows :as drows]
@@ -80,12 +81,12 @@
   found as the audit reads find a unit's members: by its group, else its
   batch, else the operation itself. An action inside a group or a batch, named
   by its own id, is a unit of its own: that one operation. An operation of a
-  project being removed, or removed, is left out, as every audit read leaves
-  it out."
+  project being removed is left out, as every audit read leaves it out. One of
+  a project that is gone is not: the purge keeps those another project's
+  History lists. A project's deletion is never an entry."
   [db unit-id]
   (let [id (str unit-id)
-        live [:or [:= [:raw "+project_id"] nil]
-              [:in [:raw "+project_id"] {:select [:id] :from [:projects] :where [:= :deleted_at nil]}]]
+        live [:and [:<> :op_type "project/delete"] audit/outside-removed-projects]
         branch (fn [w] {:select [:id :ts :project_id] :from [:operations] :where [:and w live]})]
     (psc/q db {:union [(branch [:= :group_id id])
                        (branch [:and [:= :batch_id id] [:= :group_id nil]])
