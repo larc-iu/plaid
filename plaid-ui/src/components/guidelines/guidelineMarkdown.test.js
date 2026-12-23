@@ -268,6 +268,14 @@ describe('an address with an underscore', () => {
   });
 });
 
+it('writes a link whose address has a space as one a reader can follow', () => {
+  const href = 'https://x.org/My File.pdf';
+  const link = { type: 'text', text: 'the scan', marks: [{ type: 'link', attrs: { href } }] };
+  const markdown = written(paragraph(text('see '), link));
+  expect(markdown).toBe('see [the scan](https://x.org/My%20File.pdf)');
+  expect(roundTrip(markdown).trim()).toBe(markdown);
+});
+
 describe('a checklist', () => {
   it('shows its boxes as text in the editor, and as boxes to a reader', () => {
     const doc = parseMarkdown('- [x] done\n- [ ] *todo*');

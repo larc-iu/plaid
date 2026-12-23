@@ -69,6 +69,13 @@ const OWN = {
   bold: taggedMark('**', 'strong'),
   italic: taggedMark('*', 'em'),
   strike: taggedMark('~~', 'del'),
+  link: {
+    // An address holds no space in Markdown.
+    renderMarkdown(node, h) {
+      const href = (node.attrs?.href ?? '').replace(/\s/g, encodeURIComponent);
+      return this.parent({ ...node, attrs: { ...node.attrs, href } }, h);
+    },
+  },
   paragraph: {
     // A cell of a table is one line that starts nothing.
     renderMarkdown(node, h, ctx) {
