@@ -88,6 +88,29 @@ describe('detectDelimiter', () => {
       'I\tme',
     ]);
   });
+
+  // tabular-r5#2: the marks inside the glosses outnumbered the real separator.
+  it('takes the separator that is on more of the lines', () => {
+    const list = 'form,gloss\nkai,eat; consume; devour\nmoe,sleep; lie down; rest\n';
+    expect(detectDelimiter(list, 'words.csv')).toBe(',');
+    expect(parseTable(list).rows.map((r) => r.cells)).toEqual([
+      ['form', 'gloss'],
+      ['kai', 'eat; consume; devour'],
+      ['moe', 'sleep; lie down; rest'],
+    ]);
+    expect(detectDelimiter('\nform;gloss\nkai;manger, consommer, avaler\n')).toBe(';');
+    expect(detectDelimiter('"form","gloss"\n"kai","eat"; x; y\n')).toBe(',');
+    expect(detectDelimiter('kai,eat; consume\nmoe,sleep\nka,I\n')).toBe(',');
+    expect(detectDelimiter('Words\nform;gloss\nkai;eat\n')).toBe(';');
+    // A title line, and a header that holds both.
+    expect(detectDelimiter('Lexique kukama, 2024\nforme;glose\nkai;manger\n')).toBe(';');
+    expect(detectDelimiter('Words; a list\nform,gloss\nkai,eat; dine; sup\nmoe,sleep\n')).toBe(',');
+    expect(detectDelimiter('form;notes, sources\nkai;a, b, c, d\nmoe;e\n')).toBe(';');
+    // Quoted cells count for nothing, line breaks in them included.
+    expect(detectDelimiter('form,gloss\nkai,"eat;\nconsume;\ndevour;"\n')).toBe(',');
+    // On as many lines, the one there are more of.
+    expect(detectDelimiter('kai;eat, devour, dine\n')).toBe(',');
+  });
 });
 
 describe('parseDelimited', () => {
@@ -247,7 +270,7 @@ describe('column guessing', () => {
     expect(matchHeader('अर्थ (हिंदी)', ['अर्थ'], (f) => f)).toBe('अर्थ');
     expect(matchHeader('معنى (عربي)', ['معنى'], (f) => f)).toBe('معنى');
     // One ideograph, two Arabic letters and four Latin ones are still too few.
-    expect(matchHeader('义 (英文)', ['义'], (f) => f)).toBe(null);
+    expect(matchHeader('义 英文', ['义'], (f) => f)).toBe(null);
     expect(matchHeader('في المعجم', ['في'], (f) => f)).toBe(null);
     expect(matchHeader('noun type', ['type'], (f) => f)).toBe(null);
   });
@@ -1225,5 +1248,36 @@ describe('the row under the header (review of H8-BULK)', () => {
       'entry',
       'nu',
     ]);
+  });
+});
+
+// convert-package-r6#2, lexicon-r6#4
+describe('a header with a language in brackets', () => {
+  const fields = ['morphType', 'gloss', 'pos', 'note'];
+  const targets = (header) =>
+    guessColumns(
+      [
+        { line: 1, cells: header },
+        { line: 2, cells: header.map(() => 'x') },
+      ],
+      fields,
+    ).mapping;
+
+  it('is not read as a plural: the first of two languages takes the field', () => {
+    expect(targets(['Form', 'Gloss (en)', 'Gloss (es)'])).toEqual([FORM, 'gloss', IGNORE]);
+    expect(matchHeader('Glosses', fields)).toBe('gloss');
+    for (const h of ['PartOfSpeech', 'partofspeech', 'part_of_speech'])
+      expect(matchHeader(h, fields)).toBe('pos');
+  });
+
+  it('names a short field too, as the app exports one that has a language', () => {
+    expect(targets(['Form', 'POS (eng)', 'Note (eng)', 'Gloss (eng)'])).toEqual([
+      FORM,
+      'pos',
+      'note',
+      'gloss',
+    ]);
+    // The field that says the language itself is the closer one.
+    expect(matchHeader('POS (eng)', ['pos', 'pos (eng)'])).toBe('pos (eng)');
   });
 });

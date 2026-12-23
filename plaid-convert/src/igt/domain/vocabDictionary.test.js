@@ -607,6 +607,20 @@ describe('placing and moving senses', () => {
     expect(planSenseDrop(t, 'kat', { kind: 'into', id: 'zzz' })).toEqual([]);
   });
 
+  it('keeps the type a sense took from its headword when it becomes an entry of its own', () => {
+    const t = buildSenseTree([
+      { id: 's', form: 's', metadata: { morphType: 'suffix' } },
+      { id: 'gen', form: 's', metadata: { gloss: 'GEN', parent: 's', senseOrder: 1 } },
+      { id: 'pl', form: 's', metadata: { morphType: 'enclitic', parent: 's', senseOrder: 2 } },
+    ]);
+    const own = { gloss: 'GEN', morphType: 'suffix' };
+    expect(planSenseDrop(t, 'gen', { kind: 'root' })).toEqual([{ id: 'gen', metadata: own }]);
+    expect(withParentSet(t, t.byId.get('gen'), null)).toEqual(own);
+    expect(planSenseDrop(t, 'pl', { kind: 'root' })).toEqual([
+      { id: 'pl', metadata: { morphType: 'enclitic' } },
+    ]);
+  });
+
   it('lays out a filtered list as a tree without hiding or adding hits', () => {
     const list = items();
     const t = buildSenseTree(list);
