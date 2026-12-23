@@ -1591,7 +1591,8 @@ Deleting a note deletes its files.
 **Copy** at the top of a note copies all its claims and text blocks, and the copy button of a claim copies that claim alone.
 The formats are plain text and LaTeX (gb4e or ExPex).
 Examples are numbered and written as <<_copying_a_sentence>> writes them.
-In plain text the argument is written as it reads on screen, without its formatting.
+In plain text the argument is written as it reads on screen, without its formatting, but struck-through words stay between `+~~+`.
+In LaTeX struck-through words need the `ulem` package, and the address of a web link follows it in parentheses.
 A link to a word or morpheme copies as its form in italics and its gloss in quotation marks.
 A link to a sentence copies as the number of the example, such as (3), when the sentence is one of the copied examples, and otherwise as its document and number.
 Searches, and examples outside claims, are not copied.
