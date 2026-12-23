@@ -39,13 +39,15 @@ export const entry = (guid, forms, senses, { type = null, inside = '' } = {}) =>
     ...Object.entries(senses).map(([s, i]) => rt('LexSense', s, i, guid)),
   ].join('\n');
 
-export function backup({
+/** The backup's fwdata XML. */
+export function backupXml({
   rts = [],
   words = [],
   vernacular = 'qaa',
   analysis = 'en',
   customFields = '',
   text = '',
+  segment = '',
 } = {}) {
   const made = words.flatMap(({ form, bundles = [], category = '' }, i) => [
     rt('WfiWordform', `w${i}`, `<Form>${uni({ qaa: form })}</Form>`),
@@ -57,7 +59,7 @@ export function backup({
     ),
     ...bundles.map((inside, j) => rt('WfiMorphBundle', `b${i}-${j}`, inside, `a${i}`)),
   ]);
-  return parseFwdata(`<?xml version="1.0" encoding="utf-8"?>
+  return `<?xml version="1.0" encoding="utf-8"?>
 <languageproject version="7000072">
 <AdditionalFields>${customFields}</AdditionalFields>
 ${rt(
@@ -76,13 +78,16 @@ ${rt(
 ${rt(
   'Segment',
   's1',
-  `<Analyses>${words.map((_, i) => ref(`a${i}`)).join('')}</Analyses><BeginOffset val="0" />`,
+  `<Analyses>${words.map((_, i) => ref(`a${i}`)).join('')}</Analyses><BeginOffset val="0" />${segment}`,
   'p1',
 )}
 ${rts.join('\n')}
 ${made.join('\n')}
-</languageproject>`);
+</languageproject>`;
 }
+
+/** The backup as its reader answers it. */
+export const backup = (options) => parseFwdata(backupXml(options));
 
 /**
  * The plan of a read backup, with what tests ask of it: `morphemes` the

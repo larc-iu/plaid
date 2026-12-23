@@ -120,6 +120,9 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
   const [mediaFiles, setMediaFiles] = useState([]);
   // The name of a chosen recording being converted to PCM WAV.
   const [decoding, setDecoding] = useState(null);
+  // Whether chosen recordings are being read: until they are in the list, a
+  // run or another file would leave them out.
+  const [readying, setReadying] = useState(false);
   const mediaInputRef = useRef(null);
 
   const {
@@ -375,6 +378,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                 <RecordingsSummary
                   recordings={recordings}
                   locked={locked}
+                  readying={readying}
                   decoding={decoding}
                   onAdd={() => mediaInputRef.current?.click()}
                   onRemove={(file) => setMediaFiles((prev) => prev.filter((p) => p !== file))}
@@ -390,10 +394,12 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                   const chosen = [...(e.target.files ?? [])].filter(isMediaFile);
                   e.target.value = '';
                   let added;
+                  setReadying(true);
                   try {
                     added = await readyRecordings(chosen, { onConvert: setDecoding });
                   } finally {
                     setDecoding(null);
+                    setReadying(false);
                   }
                   // A file chosen again under a name already chosen replaces it.
                   setMediaFiles((prev) => [
@@ -786,7 +792,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                     setParsed(null);
                     setStage('pick');
                   }}
-                  disabled={!!unfinished}
+                  disabled={!!unfinished || readying}
                 >
                   {t('Choose another file')}
                 </Button>
@@ -797,7 +803,8 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                       !projectName.trim() ||
                       selectedTexts.size === 0 ||
                       !lexiconChoiceValid ||
-                      mainWsMissing
+                      mainWsMissing ||
+                      readying
                     }
                   >
                     <FileUp className="h-4 w-4" />{' '}
@@ -927,7 +934,14 @@ export const NotImported = ({ unread, spellings }) => {
 };
 
 // The chosen texts FLEx timed against a recording, and which of those have one.
-export const RecordingsSummary = ({ recordings, locked, decoding = null, onAdd, onRemove }) => {
+export const RecordingsSummary = ({
+  recordings,
+  locked,
+  readying = false,
+  decoding = null,
+  onAdd,
+  onRemove,
+}) => {
   const { wanted, byFile, missing, tooLarge, unmatched, maxBytes } = recordings;
   const have = wanted.filter((d) => byFile.has(d.guid)).length;
   const overlapping = wanted.reduce((n, d) => n + (d.timeWarnings?.length ?? 0), 0);
@@ -1004,7 +1018,14 @@ export const RecordingsSummary = ({ recordings, locked, decoding = null, onAdd, 
         </p>
       )}
       {!locked && (missing.length > 0 || tooLarge.length > 0) && (
-        <Button type="button" variant="outline" size="sm" className="mt-2" onClick={onAdd}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-2"
+          disabled={readying}
+          onClick={onAdd}
+        >
           {t('Add recordings')}
         </Button>
       )}

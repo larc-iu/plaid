@@ -1,12 +1,22 @@
 import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
+import { strToU8, zipSync } from 'fflate';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
+import { backupXml } from '../../../../plaid-convert/test/flexBackup.js';
 
 const auth = vi.hoisted(() => ({
   client: { server: { limits: async () => ({ mediaFileBytes: 1000 }) } },
   user: { id: 'u', isAdmin: true },
 }));
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => auth }));
+// Reading a chosen recording, held until a test lets it through.
+const reading = vi.hoisted(() => ({ held: null }));
+vi.mock('@/utils/readyRecordings', () => ({
+  readyRecordings: async (files) => {
+    await reading.held;
+    return files;
+  },
+}));
 
 const { ImportFlexProject, NotImported, RecordingsSummary } = await import(
   './ImportFlexProject.jsx'
@@ -169,6 +179,66 @@ describe('matchRecordings and RecordingsSummary', () => {
       <RecordingsSummary recordings={r} locked={false} decoding="story.wav" />,
     );
     expect(view.container.textContent).toContain('Converting story.wav to PCM WAV.');
+    await view.unmount();
+  });
+});
+
+// The review screen of a small backup (test/flexBackup.js), its project named.
+async function reviewBackup(options, auth_ = {}) {
+  Object.assign(auth.client, {
+    vocabLayers: { list: async () => [] },
+    projects: { list: async () => [] },
+    ...auth_,
+  });
+  const zip = zipSync({ 'Lake.fwdata': strToU8(backupXml(options)) });
+  const view = await renderComponent(
+    <MemoryRouter>
+      <ImportFlexProject format="fwbackup" />
+    </MemoryRouter>,
+  );
+  const choose = async (input, files) => {
+    Object.defineProperty(input, 'files', { value: files, configurable: true });
+    await view.step(() => input.dispatchEvent(new Event('change', { bubbles: true })));
+  };
+  await choose(view.container.querySelector('input[type="file"]'), [
+    new File([zip], 'Lake.fwbackup'),
+  ]);
+  for (let i = 0; i < 60 && !view.container.querySelector('#flex-project-name'); i += 1) {
+    await view.step(() => new Promise((r) => setTimeout(r, 50)));
+  }
+  const button = (name) =>
+    [...view.container.querySelectorAll('button')].find((el) => el.textContent.trim().match(name));
+  const type = (input, text) =>
+    view.step(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, text);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  return { view, choose, button, type, text: () => view.container.textContent };
+}
+const timed = {
+  words: [{ form: 'kai' }],
+  rts: ['<rt class="CmMediaURI" guid="m1"><MediaURI><Uni>file:///story.wav</Uni></MediaURI></rt>'],
+  segment:
+    '<BeginTimeOffset><Uni>0</Uni></BeginTimeOffset><EndTimeOffset><Uni>900</Uni></EndTimeOffset><MediaURI><objsur guid="m1" t="r" /></MediaURI>',
+};
+
+describe('the review screen of a backup', () => {
+  it('waits for a recording being read before it imports or lets the file go', async () => {
+    const { view, choose, button, text } = await reviewBackup(timed);
+    expect(text()).toContain('Not chosen: story.wav');
+    let release;
+    reading.held = new Promise((r) => (release = r));
+    const waiting = () =>
+      [/^Import \d/, /^Add recordings/, /^Choose another file/].map((b) => button(b).disabled);
+    expect(waiting()).toEqual([false, false, false]);
+    await choose(view.container.querySelector('input[accept="audio/*,video/*"]'), [
+      new File(['x'], 'story.wav', { type: 'audio/wav' }),
+    ]);
+    expect(waiting()).toEqual([true, true, true]);
+    await view.step(() => release());
+    reading.held = null;
+    expect(button(/^Import \d/).disabled).toBe(false);
+    expect(text()).toContain('Recordings: 1 of 1 text');
     await view.unmount();
   });
 });
