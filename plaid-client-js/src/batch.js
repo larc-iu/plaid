@@ -159,6 +159,9 @@ export async function sendChunks(
     );
   }
   for (let c = 0; c < chunks.length; c++) {
+    // A lock lost since the ops were queued stops the rest, as it stops any
+    // other write (prepareRequest).
+    if (client.documentLockLost) throw client.documentLockLost;
     const i = c * MAX_BATCH_OPS;
     let chunk = chunks[c];
     // One Idempotency-Key per request, minted as the request is formed, so a
