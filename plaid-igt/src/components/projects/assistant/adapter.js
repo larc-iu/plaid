@@ -13,6 +13,7 @@ import { ExampleCard } from './ExampleCard.jsx';
 import { JobCard } from './JobCard.jsx';
 import { NoteChange } from './NoteChange.jsx';
 import { SearchCard } from './SearchCard.jsx';
+import { searchLine } from './searchLine.js';
 import { isNotePlan, writeNotePlan } from './notePlan.js';
 import { citationToMarkdown } from './citationMarkdown.js';
 import { citationHighlights, citationRows, citationTitle, sentenceHref } from './cite.js';
@@ -160,6 +161,7 @@ export const IGT_ASSISTANT = {
   JobCard,
   // A search a reply wrote for the reader to run (SearchCard.jsx).
   SearchCard,
+  searchLine,
   // A change to a grammar note, on a plan card (NoteChange.jsx).
   ChangeDetail: NoteChange,
   changePlace,
