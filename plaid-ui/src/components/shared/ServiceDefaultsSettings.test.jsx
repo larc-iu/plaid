@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderComponent, all, byText } from '../../test/renderComponent.jsx';
+import { hasUnsavedDraft } from '../../hooks/useUnsavedDraft.js';
 import { ServiceDefaultsSettings } from './ServiceDefaultsSettings.jsx';
 
 const { toast } = vi.hoisted(() => ({
@@ -130,6 +131,75 @@ describe('ServiceDefaultsSettings', () => {
       await new Promise((r) => setTimeout(r, 0));
     });
     expect(radios(container).find((r) => r.id.includes('s1')).checked).toBe(true);
+    await unmount();
+  });
+
+  // x-two-tabs-r6#1: whether to keep a choice was decided when the read
+  // started, so one made while it was out was put back.
+  it('keeps a choice made while the page is reading again', async () => {
+    let answer = Promise.resolve();
+    const client = makeClient({
+      projects: {
+        get: async () => {
+          await answer;
+          return { id: 'p1', config: {} };
+        },
+        setConfig: vi.fn(async () => {}),
+      },
+    });
+    const { container, step, unmount } = await mount({ client });
+    let release;
+    answer = new Promise((r) => (release = r));
+    await step(() => document.dispatchEvent(new Event('visibilitychange')));
+    const punkt = () => radios(container).find((r) => r.id.includes('s1'));
+    await step(() => punkt().click());
+    await step(async () => {
+      release();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(punkt().checked).toBe(true);
+    expect(byText(container, 'button', 'Save defaults').disabled).toBe(false);
+    await unmount();
+  });
+
+  // ui-shared-r5#2
+  it('asks before a change is left behind, and not once it is saved', async () => {
+    const { container, step, unmount } = await mount();
+    expect(hasUnsavedDraft()).toBe(null);
+    await step(() =>
+      radios(container)
+        .find((r) => r.id.includes('s1'))
+        .click(),
+    );
+    expect(hasUnsavedDraft()).not.toBe(null);
+    await step(async () => {
+      byText(container, 'button', 'Save defaults').click();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(hasUnsavedDraft()).toBe(null);
+    await unmount();
+  });
+
+  it('is not changed at rest by a stored threshold between two percentages', async () => {
+    const get = async () => ({
+      id: 'p1',
+      config: { plaid: { confidence: { threshold: 0.375 } } },
+    });
+    const client = makeClient({ projects: { get, setConfig: vi.fn() } });
+    const { container, unmount } = await mount({ client, showConfidence: true });
+    expect(container.querySelector('#confidence-threshold').value).toBe('38');
+    expect(hasUnsavedDraft()).toBe(null);
+    await unmount();
+  });
+
+  // igt-services-jobs-r3#2
+  it('lists a service of a task with no default to choose under that task', async () => {
+    const { container, unmount } = await mount({
+      spotsWithoutDefault: [{ key: 'translate', label: 'Translation', description: 'Each runs.' }],
+    });
+    expect(container.textContent).toContain('Each runs.');
+    expect(container.textContent).toContain('Something else');
+    expect(container.textContent).not.toContain('not used by any task here');
     await unmount();
   });
 
