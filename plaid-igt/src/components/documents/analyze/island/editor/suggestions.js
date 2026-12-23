@@ -14,7 +14,7 @@ import { SLOT_LINK } from '@/domain/precedent';
 import { builtinDetail, builtinRun } from '@/domain/builtinVersion';
 import { BUILTIN_ANALYSIS_COPY, BUILTIN_LINK_PRECEDENT } from '@/domain/serviceDefaults';
 import { ANALYSIS_COPY_SOURCE } from '@/domain/analysisMemory.js';
-import { numHtml } from './shared.js';
+import { isDrawn, numHtml } from './shared.js';
 
 const NONE = new Map();
 
@@ -260,6 +260,7 @@ export const suggestions = {
     const col = this.container.querySelector(`[data-word-col="${wordId}"]`);
     if (!col) return [];
     return [...col.querySelectorAll('button.igt-vocab__hint--guess')]
+      .filter(isDrawn)
       .map((el) => el.igtSuggest)
       .filter(Boolean)
       .map(({ targetId, vocabItemId }) => ({

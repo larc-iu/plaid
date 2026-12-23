@@ -218,14 +218,9 @@ export const analysisSuggestions = {
       if (!from?.isConnected) return;
       // Off the page's last word, the next page's first cell of the row, as
       // the word's accept goes. A chip is on no row, and stays.
-      if (
-        this._advanceToNextWord(from, wordId) ||
-        (from.classList.contains('igt-field') &&
-          this._navAcrossPage(from, this._tierOf(from), 'next'))
-      ) {
-        const key = document.activeElement?.dataset?.cellKey;
-        if (key) this._pendingFocus = { cellKey: key };
-      }
+      // The accept was drawn before the beat, so focus stays where it goes.
+      if (!this._advanceToNextWord(from, wordId) && from.classList.contains('igt-field'))
+        this._navAcrossPage(from, this._tierOf(from), 'next');
     });
     return true;
   },

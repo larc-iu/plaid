@@ -1,7 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { renderComponent } from '../../test/renderComponent.jsx';
 import { CommentsBrowser } from './CommentsBrowser.jsx';
+import { ConfirmProvider } from './ConfirmProvider.jsx';
+import { CommentDrafts } from '../../domain/commentDrafts.js';
+import { hasUnsavedDraft } from '../../hooks/useUnsavedDraft.js';
+import { CommentStore } from '../../domain/CommentStore.js';
 
 // The control that opens what a thread is about is a destination, so it is an
 // anchor: middle-click, cmd-click and the right-click menu are how people open
@@ -17,13 +21,18 @@ const comment = (id) => ({
 
 // The smallest store the browser reads.
 const store = () => ({
+  isLoaded: true,
+  drafts: new CommentDrafts(),
   getSnapshot: () => 1,
   subscribe: () => () => {},
   authorName: () => 'u',
   threads: () => [{ entityType: 'sentence', entityId: 's1', comments: [comment('c1')] }],
 });
 
-const anchors = new Map([['s1', { label: 'Sentence 1', kind: 'sentence', jumpId: 's1' }]]);
+const anchors = new Map([
+  ['d1', { label: 'Document', kind: 'document', jumpId: null }],
+  ['s1', { label: 'Sentence 1', kind: 'sentence', jumpId: 's1' }],
+]);
 
 const browse = (props) => (
   <MemoryRouter>
@@ -244,5 +253,164 @@ describe('a thread header', () => {
     expect(detail.getAttribute('dir')).toBe('auto');
     expect(detail.querySelector('bdi')).toBe(null);
     await view.unmount();
+  });
+});
+
+// A real store, over a client that answers from `rows`.
+const realStore = (rows, comments = {}) => {
+  const client = {
+    comments: { list: vi.fn(async () => rows), ...comments },
+    users: { get: async (id) => ({ id, displayName: id }) },
+  };
+  const real = new CommentStore({
+    client,
+    projectId: 'p',
+    documentId: 'd1',
+    currentUserId: 'me@x.com',
+  });
+  real.onError = () => {};
+  return { real, client };
+};
+const said = { ...comment('c1'), entityType: 'sentence', entityId: 's1' };
+
+describe('comments that could not be read', () => {
+  it('are said to be, not to be none, and Retry reads them', async () => {
+    const { real, client } = realStore([said]);
+    client.comments.list.mockRejectedValueOnce(new Error('HTTP 500'));
+    await real.load();
+    const view = await renderComponent(browse({ store: real, pinnedId: 'd1' }));
+    expect(view.container.textContent).not.toContain('0 threads');
+    expect(view.container.querySelector('[role="alert"]')).not.toBeNull();
+    const retry = [...view.container.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Retry',
+    );
+    await view.step(() => retry.click());
+    expect(view.container.textContent).toContain('about c1');
+    await view.unmount();
+  });
+});
+
+const type = (el, value) => {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+};
+
+describe('what is typed in a thread', () => {
+  it('is there when the thread is opened again, and leaving asks meanwhile', async () => {
+    const mine = { ...said, id: 'c2', entityId: 's2', authorId: 'me@x.com', body: 'mine' };
+    const { real } = realStore([said, mine]);
+    await real.load();
+    const view = await renderComponent(
+      <ConfirmProvider>
+        {browse({
+          store: real,
+          canWrite: true,
+          anchors: new Map([...anchors, ['s2', { label: 'Sentence 2', kind: 'sentence' }]]),
+        })}
+      </ConfirmProvider>,
+    );
+    const { container, step, unmount } = view;
+    const toggle = (label) =>
+      step(() =>
+        [...container.querySelectorAll('li button.text-left')]
+          .find((b) => b.textContent.includes(label))
+          .click(),
+      );
+    const boxes = () => [...container.querySelectorAll('textarea')].map((b) => b.value);
+    await toggle('Sentence 1');
+    await step(() => type(container.querySelector('textarea'), 'half typed'));
+    await toggle('Sentence 2');
+    expect(boxes()).toEqual(['']);
+    expect(hasUnsavedDraft()).toBe('The comment you have typed');
+    // An edit too.
+    await step(() => container.querySelector('[aria-label="Edit this comment"]').click());
+    await step(() => type(container.querySelector('textarea'), ''));
+    expect(boxes()).toEqual(['', '']);
+    await step(() => type(container.querySelector('textarea'), 'mine, longer'));
+    await toggle('Sentence 1');
+    expect(boxes()).toEqual(['half typed']);
+    await toggle('Sentence 2');
+    expect(boxes()).toEqual(['mine, longer', '']);
+
+    // Leaving the screen, which asks, is the end of both.
+    await unmount();
+    expect(hasUnsavedDraft()).toBe(null);
+    expect(real.drafts.unsaved).toBe(0);
+  });
+});
+
+describe('a thread on something deleted', () => {
+  it('has no box to add a comment, and one already there can be edited', async () => {
+    const gone = { ...said, id: 'c3', entityId: 'gone', authorId: 'me@x.com' };
+    const { real } = realStore([said, gone]);
+    await real.load();
+    const { container, step, unmount } = await renderComponent(
+      <ConfirmProvider>{browse({ store: real, canWrite: true })}</ConfirmProvider>,
+    );
+    const open = () =>
+      step(() => container.querySelector('[aria-label="Open this thread"]').click());
+    await open();
+    expect(container.querySelector('textarea')).not.toBeNull();
+    const outdated = [...container.querySelectorAll('[aria-label="Threads"] button')].at(-1);
+    await step(() => outdated.click());
+    await open();
+    expect(container.querySelector('textarea')).toBeNull();
+    expect(container.querySelector('[aria-label="Edit this comment"]')).not.toBeNull();
+    await unmount();
+  });
+
+  it('keeps in sight what was being typed as it went', async () => {
+    const { real } = realStore([said]);
+    await real.load();
+    const ui = (index) => (
+      <ConfirmProvider>
+        {browse({ store: real, canWrite: true, anchors: index, present: new Set() })}
+      </ConfirmProvider>
+    );
+    const { container, step, rerender, unmount } = await renderComponent(ui(anchors));
+    const open = () =>
+      step(() => container.querySelector('[aria-label="Open this thread"]').click());
+    await open();
+    await step(() => type(container.querySelector('textarea'), 'half typed'));
+    await rerender(ui(new Map()));
+    const outdated = [...container.querySelectorAll('[aria-label="Threads"] button')].at(-1);
+    await step(() => outdated.click());
+    if (!container.querySelector('textarea')) await open();
+    expect(container.querySelector('textarea').value).toBe('half typed');
+    await unmount();
+  });
+});
+
+describe('the first comment on a document', () => {
+  const openEmpty = async (comments) => {
+    const { real } = realStore([], comments);
+    await real.load();
+    const view = await renderComponent(
+      <ConfirmProvider>{browse({ store: real, pinnedId: 'd1', canWrite: true })}</ConfirmProvider>,
+    );
+    const box = () => view.container.querySelector('textarea');
+    await view.step(() => type(box(), 'half typed'));
+    return { ...view, real, box };
+  };
+
+  it('stays in its box when someone else comments first', async () => {
+    const { step, unmount, real, box } = await openEmpty();
+    await step(() => {
+      real._insert(said);
+      real._emit();
+    });
+    expect(box().value).toBe('half typed');
+    await unmount();
+  });
+
+  it('is back in its box when it is refused', async () => {
+    const { container, step, unmount, box } = await openEmpty({
+      create: vi.fn().mockRejectedValue(Object.assign(new Error('HTTP 403'), { status: 403 })),
+    });
+    const post = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Comment');
+    await step(() => post.click());
+    await step(async () => {});
+    expect(box().value).toBe('half typed');
+    await unmount();
   });
 });
