@@ -150,3 +150,35 @@ test('newpar and newpar id stay on their sentences, in one document', () => {
   assert.equal(splitConlluByNewdoc(out).length, 1);
   assert.equal(new ConlluDocument({ raw: rawDocFromConllu(out, 'rt-doc') }).toConllu(), out);
 });
+
+// Its text is not its form, so the form is kept beside it and written back.
+test('a multi-word token whose form is not in # text is exported with its form', () => {
+  const file = [
+    '# newdoc id = d',
+    '# sent_id = s1',
+    '# text = Vamos nos al mar',
+    '1-2\tVámonos\t_\t_\t_\t_\t_\t_\t_\t_',
+    '1\tVamos\tir\tVERB\t_\t_\t0\troot\t0:root\t_',
+    '2\tnos\tnos\tPRON\t_\t_\t1\tobj\t1:obj\t_',
+    '3-4\tal\t_\t_\t_\t_\t_\t_\t_\t_',
+    '3\ta\ta\tADP\t_\t_\t5\tcase\t5:case\t_',
+    '4\tel\tel\tDET\t_\t_\t5\tdet\t5:det\t_',
+    '5\tmar\tmar\tNOUN\t_\t_\t1\tobl\t1:obl\t_',
+    '',
+    '',
+  ].join('\n');
+  const doc = new ConlluDocument({ raw: rawDocFromConllu(file, 'd') });
+  const row = doc
+    .toConllu()
+    .split('\n')
+    .find((l) => l.startsWith('1-2\t'));
+  assert.equal(row.split('\t')[1], 'Vámonos');
+  assert.ok(doc.toConllu().includes('\n3-4\tal\t'));
+  const [, said] = doc.conlluLosses();
+  assert.match(said, /“Vámonos” for “Vamos”/);
+  // Once its text is edited, the row says the text, as for any other token.
+  const raw = rawDocFromConllu(file, 'd');
+  raw.textLayers[0].text.body = raw.textLayers[0].text.body.replace('Vamos', 'Vemos');
+  const edited = new ConlluDocument({ raw }).toConllu();
+  assert.ok(edited.includes('\n1-2\tVemos\t'), edited);
+});

@@ -6,6 +6,7 @@ import { isProvKey } from '../utils/provenanceUi.js';
 import { getUdLayerInfo, missingUdLayerLabels } from '../utils/udLayerUtils.js';
 import { makeValidators } from '../utils/udVocabMode.js';
 import { parseCoNLLU, buildConlluHierarchy } from '../utils/conlluParser.js';
+import { tokenFormMetadata } from './conlluSerialize.js';
 import { SUPPRESS_KEY, planEnhancedRow } from './enhancedGraph.js';
 import { humanizeError, statusOf } from '../../../plaid-ui/src/lib/errors.js';
 import { msg, t } from '../../../plaid-ui/src/lib/i18n.js';
@@ -376,21 +377,23 @@ async function importDocument(client, projectId, name, conlluText, precomputedLa
       if (Object.keys(meta).length > 0) op.metadata = meta;
       return op;
     });
+    // One code-point spread of the text for every word. `cpSlice` spreads the
+    // whole text per call, which on a 20,000-word file was 30 s.
+    const sliceText = cpSlicer(hierarchy.text);
     const wordOps = [];
     hierarchy.sentences.forEach((s) =>
       s.words.forEach((w) => {
         const op = { tokenLayerId: wordTokenLayer.id, text: textId, begin: w.begin, end: w.end };
         const meta = {};
-        if (w.isMwt && w.hasExplicitForm && w.surfaceForm) meta.form = w.surfaceForm;
+        if (w.isMwt && w.hasExplicitForm && w.surfaceForm) {
+          Object.assign(meta, tokenFormMetadata(w.surfaceForm, sliceText(w.begin, w.end)));
+        }
         if (Object.keys(meta).length > 0) op.metadata = meta;
         wordOps.push(op);
       }),
     );
     const morphemeOps = [];
     const morphemeMeta = []; // parallel to morphemeOps
-    // One code-point spread of the text for every word. `cpSlice` spreads the
-    // whole text per call, which on a 20,000-word file was 30 s.
-    const sliceText = cpSlicer(hierarchy.text);
     hierarchy.sentences.forEach((s, sentIdx) => {
       s.words.forEach((w) => {
         const wordSubstring = sliceText(w.begin, w.end);

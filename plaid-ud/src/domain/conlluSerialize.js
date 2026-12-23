@@ -10,6 +10,25 @@ import { t } from '../../../plaid-ui/src/lib/i18n.js';
 
 const UNDERSCORE = '_';
 
+// The metadata of an imported multi-word token whose FORM is `form` and whose
+// text is `text`. Where the two differ (`Vámonos` over `Vamos nos`) the text is
+// kept beside the form, as the text the form was given for.
+export const tokenFormMetadata = (form, text) =>
+  form.normalize('NFC') === text.normalize('NFC') ? { form } : { form, formText: text };
+
+// The FORM of a multi-word token's row, or null for `_`. A token imported with
+// FORM `_` has no stored `form`. Any other is written as its text in the
+// document: the stored form is that text when it was set, and a text edit
+// since (`del` to `dul`) leaves it behind, which put a form in the file that
+// its own `# text` did not hold. A form that never was the text is written as
+// it is for as long as the text is the one it was given for.
+const tokenRowForm = (entry) => {
+  const { form, formText } = entry.word?.metadata || {};
+  if (!form) return null;
+  const given = formText && formText.normalize('NFC') === entry.wordForm.normalize('NFC');
+  return given ? form : entry.wordForm;
+};
+
 /**
  * The document as CoNLL-U text. `sentences` are the rows from
  * buildSentenceRows, `layerInfo` the document's, `name` the document's name.
@@ -52,17 +71,22 @@ const uncoveredText = (sentence) => {
   return out;
 };
 
-// The words that are the only word of their token and have a form other than
-// the token's text, as [form, text] pairs. A token of one word has no range
-// line, so its row's FORM is all the file says of it, and the `# text` line
-// says the token's text (H18-1: a rewrite's del_node on one word of `al`, or
-// one that sets a form).
-const respelledLoneWords = (sentence) => {
+// The tokens written with a form other than their text, as [form, text] pairs.
+// A token of one word has no range line, so its row's FORM is all the file
+// says of it, and the `# text` line says the token's text (H18-1: a rewrite's
+// del_node on one word of `al`, or one that sets a form). A multi-word token
+// whose row says another form than its text is the same case.
+const respelledTokens = (sentence) => {
   const rows = sentence.tokens || [];
   const out = [];
   rows.forEach((m, k) => {
     const id = m.word?.id;
-    if (!id || rows[k - 1]?.word?.id === id || rows[k + 1]?.word?.id === id) return;
+    if (!id || rows[k - 1]?.word?.id === id) return;
+    if (rows[k + 1]?.word?.id === id) {
+      const form = tokenRowForm(m);
+      if (form && form !== m.wordForm) out.push([form, m.wordForm]);
+      return;
+    }
     if (m.tokenForm && m.wordForm != null && m.tokenForm !== m.wordForm) {
       out.push([m.tokenForm, m.wordForm]);
     }
@@ -94,7 +118,7 @@ export function conlluLosses({ sentences, sentenceTokens } = {}) {
         ),
       );
     }
-    const respelled = respelledLoneWords(sentence);
+    const respelled = respelledTokens(sentence);
     if (respelled.length) {
       out.push(
         t(
@@ -267,11 +291,7 @@ export function buildConllu({ name, layerInfo: info, sentences: sentenceData }) 
         }
       }
 
-      // MWT bracket line. A token imported with FORM `_` has no stored
-      // `metadata.form` and is written `_` again. Any other is written as its
-      // text in the document: the stored form is that text when it was set,
-      // and a text edit since (`del` to `dul`) leaves it behind, which put a
-      // form in the file that its own `# text` did not hold.
+      // MWT bracket line.
       const next = morphemes[i + groupLen];
       const misc = miscOf(
         morphemes[i].word || morphemes[i].token,
@@ -279,8 +299,7 @@ export function buildConllu({ name, layerInfo: info, sentences: sentenceData }) 
         next && (next.word || next.token),
       );
       if (groupLen > 1) {
-        const wordMeta = morphemes[i].word?.metadata || {};
-        const surfaceForm = wordMeta.form ? esc(morphemes[i].wordForm) : UNDERSCORE;
+        const surfaceForm = esc(tokenRowForm(morphemes[i]));
         // A multi-word token's `SpaceAfter=No` goes on its bracket row.
         output.push(
           [

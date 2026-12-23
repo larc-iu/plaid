@@ -103,6 +103,12 @@ const CASES = {
     '1\tdos\tdos\tNUM\t_\t_\t2\tnummod\t_\t_',
     '2\ttres\t_\tNUM\t_\t_\t0\troot\t_\t_',
   ]),
+  'an MWT whose form is not in the text': conllu([
+    '# text = Vamos al mar',
+    '1-2\tVámonos\t_\t_\t_\t_\t_\t_\t_\t_',
+    '1\tVamos\tir\tVERB\t_\t_\t0\troot\t_\t_',
+    '2\tnos\tnos\tPRON\t_\t_\t1\tobj\t_\t_',
+  ]),
   'no syntax at all': conllu(['# text = solo', '1\tsolo\tsolo\tADV\t_\t_\t_\t_\t_\t_']),
 };
 
