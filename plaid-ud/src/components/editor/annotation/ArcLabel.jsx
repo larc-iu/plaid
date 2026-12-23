@@ -1,6 +1,7 @@
 import { provState, PROV_STATES } from '@larc-iu/plaid-client';
 import { provCellTitle, provMark } from '../../../utils/provenanceUi.js';
 import { DeprelEditor } from './DeprelEditor.jsx';
+import { arrowStep } from '@ui/lib/bidi.js';
 import { t } from '@ui/lib/i18n.js';
 import {
   LABEL_EDITOR_HEIGHT,
@@ -31,6 +32,8 @@ import {
  *   title      a hover record to show INSTEAD of the provenance one
  *   onChord    first refusal on every key; true means it took it
  *   onExitDown truthy when the keyboard went down into the grid
+ *   rtl        the sentence is drawn right to left. `onStep` counts in reading
+ *              order, which Tab follows and the arrows follow as they point
  *   onDelete   withheld where there is nothing to delete, and the editor's
  *              bin goes with it
  *   labelRef   the caller's Map of id to element, for moving focus about
@@ -67,6 +70,7 @@ export const ArcLabel = ({
   onTab,
   labelRef,
   ends,
+  rtl = false,
 }) => {
   if (editing) {
     return (
@@ -117,12 +121,12 @@ export const ArcLabel = ({
         if (e.key === 'Enter') {
           e.preventDefault();
           onOpen?.();
-        } else if (e.key === 'ArrowRight' || (e.key === 'Tab' && !e.shiftKey)) {
+        } else if (e.key === 'Tab') {
           e.preventDefault();
-          onStep?.(1);
-        } else if (e.key === 'ArrowLeft' || (e.key === 'Tab' && e.shiftKey)) {
+          onStep?.(e.shiftKey ? -1 : 1);
+        } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
           e.preventDefault();
-          onStep?.(-1);
+          onStep?.(arrowStep(e.key === 'ArrowRight', rtl));
         } else if (e.key === 'ArrowDown') {
           // Down drops into the grid at this label's dependent column. The
           // caller says whether there was anywhere to land.

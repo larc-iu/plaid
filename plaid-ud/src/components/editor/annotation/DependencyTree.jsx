@@ -82,7 +82,9 @@ export const DependencyTree = forwardRef(
       onRelationSuppress,
       colors,
       confidenceThreshold,
+      textDirection,
     } = useEditorSession();
+    const rtl = textDirection === 'rtl';
     const deprelColors = colors?.deprel;
 
     // Which of the tree's relations the enhanced graph leaves out. The extras
@@ -452,12 +454,12 @@ export const DependencyTree = forwardRef(
       if (editingRelation) closeEditor();
     };
 
-    // The labels in the order the keyboard walks them: left to right across
-    // the sentence, a root over its own word. The band below walks its own by
-    // the same rule.
+    // The labels in the order the keyboard walks them: from the start of the
+    // sentence to its end, a root over its own word. The band below walks its
+    // own by the same rule.
     const xOfSpan = (spanId) =>
       adjustedTokenPositions.find((p) => positionMatchesSpanId(p, spanId))?.x;
-    const sortedRelations = sortByLabelX(relations, xOfSpan);
+    const sortedRelations = sortByLabelX(relations, xOfSpan, rtl);
 
     // Global keydown: only the Ctrl+D entry point (jump into the dependency
     // labels) and Escape (bail out of any in-progress interaction) live here.
@@ -535,7 +537,7 @@ export const DependencyTree = forwardRef(
       setFocusedRelation(relationId);
       labelRefs.current.get(relationId)?.focus();
     };
-    // Move selection to the adjacent label in visual (left-to-right) order.
+    // Move selection to the adjacent label in reading order.
     const selectAdjacentRelation = (relationId, delta) => {
       const next = stepThrough(sortedRelations, relationId, delta);
       if (next) selectRelation(next.id);
@@ -709,6 +711,7 @@ export const DependencyTree = forwardRef(
           ends={{ dependent: targetPos.form, head: isToRoot ? null : sourcePos.form }}
           editing={editingRelation?.id === relation.id}
           focused={isFocused}
+          rtl={rtl}
           // A basic relation the enhanced graph leaves out is faded, arc and
           // label both. `--suppressed` is the state and styles nothing (it is
           // what a test asks about), `--dimmed` is the look. A root's label

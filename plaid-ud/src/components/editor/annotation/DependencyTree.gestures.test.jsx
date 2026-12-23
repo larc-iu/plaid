@@ -1,7 +1,7 @@
 import { createRef } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { renderComponent, all } from '@ui/test/renderComponent.jsx';
-import { type } from '../../../test/keyboard.js';
+import { type, press } from '../../../test/keyboard.js';
 import { DependencyTree } from './DependencyTree.jsx';
 import { EditorSessionContext } from './editorSession.js';
 import { computeArcLayout } from '../../../utils/arcLayout.js';
@@ -204,5 +204,41 @@ describe('a press where the reach of two words overlaps', () => {
     await tree.mouse(tree.word(1), 'mousedown', 120, tree.wordY);
     await tree.mouse(tree.word(1), 'mouseup', 120, tree.wordY, { buttons: 0 });
     expect(tree.onRelationCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe('the walk through the labels of a right-to-left sentence', () => {
+  // The first word is the rightmost.
+  const words = [
+    { id: 'dogs', x: 300 },
+    { id: 'chase', x: 200 },
+    { id: 'cats', x: 100 },
+  ];
+  const tree = () =>
+    mount({ words, relations: RELATIONS, session: { textDirection: 'rtl' } }).then(async (view) => {
+      await view.step(async () =>
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ctrlKey: true })),
+      );
+      return view;
+    });
+  const key = (view, name, init) =>
+    view.step(async () => press(document.activeElement, name, init));
+  const at = () => document.activeElement.textContent;
+
+  it('begins at the first word and goes on by Tab', async () => {
+    const view = await tree();
+    expect(at()).toBe('nsubj');
+    await key(view, 'Tab');
+    expect(at()).toBe('root');
+    await key(view, 'Tab', { shiftKey: true });
+    expect(at()).toBe('nsubj');
+  });
+
+  it('follows the arrow keys the way they point', async () => {
+    const view = await tree();
+    await key(view, 'ArrowLeft');
+    expect(at()).toBe('root');
+    await key(view, 'ArrowRight');
+    expect(at()).toBe('nsubj');
   });
 });

@@ -43,7 +43,7 @@ export const commitsLabel = (relation, t, typed) =>
   labelChanged(relation, t) || (typed && needsReview(relation?.metadata));
 
 /**
- * The next label along in visual order, wrapping at either end: what Tab and
+ * The next label along in reading order, wrapping at either end: what Tab and
  * the arrows move to.
  */
 export const stepThrough = (ordered, id, delta) => {
