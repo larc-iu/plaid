@@ -25,6 +25,7 @@ import { useRun } from './bulkShared.js';
 import { t, tx } from '@ui/lib/i18n.js';
 import { ApplyBar, Checkbox, Progress } from './parts.jsx';
 import { usePreviewFocus } from './usePreviewFocus.js';
+import { countOf } from '@ui/lib/plural.js';
 import { textIncludes } from '@ui/domain/collation.js';
 import { canManageVocabulary } from '@ui/domain/permissions.js';
 import { useVocabularyHomes, vocabularyHome } from '../../../hooks/useVocabularyHomes.js';
@@ -232,7 +233,7 @@ export const MergePanel = ({ project, client }) => {
             survivorId: survivor,
             loserIds: losers,
             // i18n-ignore: an audit label, stored on the server
-            label: `Merge ${losers.length.toLocaleString()} ${losers.length === 1 ? 'lexicon entry' : 'lexicon entries'} into “${survivorName}”`,
+            label: `Merge ${countOf(losers.length, 'lexicon entry')} into “${survivorName}”`,
           },
         );
         return { ...out, refPlans, seen };

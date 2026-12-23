@@ -125,6 +125,24 @@ describe('Merge', () => {
     await view.unmount();
   });
 
+  // The label is stored for everyone, so its count is not in the writer's locale.
+  it("names the merge in History the same in every browser's language", async () => {
+    const local = vi
+      .spyOn(Number.prototype, 'toLocaleString')
+      .mockImplementation(function (locale) {
+        return locale ? String(this) : `local ${this}`;
+      });
+    const client = makeClient({ merged: { moved: 1, duplicates: 0, removed: ['d2'] } });
+    const labels = [];
+    client.withOperation = async (label, fn) => (labels.push(label), fn());
+    const view = await mount(client);
+    await previewDogs(view);
+    await apply(view);
+    expect(labels).toEqual(['Merge 1 lexicon entry into “dog 1”']);
+    await view.unmount();
+    local.mockRestore();
+  });
+
   it('keeps the vocabulary while a merge runs', async () => {
     const client = makeClient({ merged: { moved: 1, duplicates: 0, removed: ['d2'] } });
     const view = await mount(client, [
