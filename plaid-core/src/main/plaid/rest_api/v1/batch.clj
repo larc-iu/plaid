@@ -268,6 +268,10 @@
   answers 503. `f` may also refuse by throwing
   `{:plaid.batch/failure response}`.
 
+  Inside another one (a batch carried as an operation of a batch) the events
+  and the file work go to the outer one's buffers, which it empties after its
+  own commit: nothing is durable before that.
+
   The transaction shell of `/batch`, and of a single write sent with an
   Idempotency-Key, whose stored answer must commit with it."
   [db f]
@@ -275,10 +279,11 @@
         ;; While the tx is open an event would announce a write listeners
         ;; cannot read back yet, and that may still roll back. Flushed below
         ;; after the commit, dropped with the buffer on a throw.
-        deferred-events (atom [])
+        nested? (some? op/*deferred-files*)
+        deferred-events (if nested? op/*deferred-events* (atom []))
         ;; A file a write deletes is not brought back by a rollback, so the
         ;; work waits here for the commit too.
-        deferred-files (atom [])]
+        deferred-files (if nested? op/*deferred-files* (atom []))]
     (try
       (let [result
             ;; psd/with-tx* rather than jdbc/with-transaction directly: it
@@ -296,11 +301,12 @@
                     (throw (ex-info "batch-failed" {:plaid.batch/failure response})))
                   response)))]
         ;; Committed. Nothing after this may turn success into a 5xx.
-        (try
-          (op/flush-deferred-events! @deferred-events)
-          (catch Throwable t
-            (log/warn t "post-commit event flush failed:" (ex-message t))))
-        (op/run-deferred-files! @deferred-files)
+        (when-not nested?
+          (try
+            (op/flush-deferred-events! @deferred-events)
+            (catch Throwable t
+              (log/warn t "post-commit event flush failed:" (ex-message t))))
+          (op/run-deferred-files! @deferred-files))
         result)
       (catch clojure.lang.ExceptionInfo e
         (if-let [failure (:plaid.batch/failure (ex-data e))]
