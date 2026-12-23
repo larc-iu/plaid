@@ -14,6 +14,7 @@ import { cn } from '@ui/lib/utils';
 import { listOf, t } from '@ui/lib/i18n.js';
 import { ReviewChanges, ReviewState } from './ClaimReview.jsx';
 import { CopyMenu } from './CopyMenu.jsx';
+import { DragHandle } from './DragHandle.jsx';
 import { Evidence, PartHeading } from './Evidence.jsx';
 import { NoteArgument } from './NoteArgument.jsx';
 import { addSearchId, argumentId, leaveOnEscape } from './noteFocus.js';
@@ -32,8 +33,9 @@ import { useAfterMenu } from './useAfterMenu.js';
 import { WarningMark } from './WarningMark.jsx';
 
 /** One claim of a note: its text, its searches and examples, its argument.
- * `first` and `last` are its place among the claims and text blocks. */
-export const ClaimCard = memo(({ claim, number, first, last, page }) => {
+ * `first` and `last` are its place among the claims and text blocks, and `dragged`
+ * whether it is being moved to another. */
+export const ClaimCard = memo(({ claim, number, first, last, dragged, page }) => {
   const { change, editing, setEditing } = page;
   const confirm = useConfirm();
   const { later, onCloseAutoFocus } = useAfterMenu();
@@ -66,10 +68,14 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
 
   return (
     <article
-      className="flex scroll-mt-24 flex-col gap-3 rounded-lg border bg-card p-4 outline-none"
+      className={cn(
+        'relative flex scroll-mt-24 flex-col gap-3 rounded-lg border bg-card p-4 outline-none',
+        dragged && 'opacity-50',
+      )}
       tabIndex={-1}
       data-claim={id}
     >
+      <DragHandle className="pt-6" onGrab={page.grab(id)} />
       <div className="flex items-start gap-2">
         <span className="pt-1.5 text-sm tabular-nums text-muted-foreground">{number}</span>
         <Textarea

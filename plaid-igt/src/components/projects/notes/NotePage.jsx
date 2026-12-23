@@ -18,6 +18,7 @@ import { t } from '@ui/lib/i18n.js';
 import { AskAssistant } from './AskAssistant.jsx';
 import { ClaimCard } from './ClaimCard.jsx';
 import { CopyMenu } from './CopyMenu.jsx';
+import { DropLine } from './DragHandle.jsx';
 import { Evidence } from './Evidence.jsx';
 import { NoteFiles } from './NoteFiles.jsx';
 import { NoteText } from './NoteText.jsx';
@@ -39,12 +40,14 @@ import {
   dropEmptyText,
   moveExample,
   moveSearch,
+  placeItem,
   searchesOf,
 } from './noteModel.js';
 import { copyNote, noteFields } from './noteCopy.js';
 import { fillHandles, handleReader, handlesIn } from './noteHandles.js';
 import { useNoteLinks } from './noteLinks.js';
 import { noteDocuments, patternError, sentenceOf } from './noteSearches.js';
+import { useDragItem } from './useDragItem.js';
 import { useNoteCounts } from './useNoteCounts.js';
 
 /** The searches of a note, the same array until one of them changes, so that a
@@ -226,6 +229,12 @@ export const NotePage = ({
     [change],
   );
 
+  const root = useRef(null);
+  const { drag, grab } = useDragItem(
+    () => [...root.current.querySelectorAll('[data-claim], [data-text]')],
+    (id, place) => change((n) => placeItem(n, id, place)),
+  );
+
   const reload = async () => {
     if (!(await guard())) return;
     try {
@@ -274,6 +283,7 @@ export const NotePage = ({
       addText: newText,
       setMoving,
       newClaim,
+      grab,
     }),
     [
       hasClaims,
@@ -298,6 +308,7 @@ export const NotePage = ({
       save,
       newText,
       newClaim,
+      grab,
     ],
   );
   const { loose } = note;
@@ -305,7 +316,7 @@ export const NotePage = ({
   let number = 0;
   const problem = book.problemOf(note.id);
   return (
-    <div className="flex max-w-5xl flex-col gap-4" data-note onCopy={copyInterlinear}>
+    <div className="flex max-w-5xl flex-col gap-4" ref={root} data-note onCopy={copyInterlinear}>
       {problem && <NoteProblem problem={problem} onRetry={() => book.retry()} onReload={reload} />}
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
@@ -352,12 +363,21 @@ export const NotePage = ({
       </div>
 
       {body.map(({ claim, block }, i) => {
-        const place = { first: i === 0, last: i === body.length - 1, page };
         const { id } = claim ?? block;
+        const place = {
+          first: i === 0,
+          last: i === body.length - 1,
+          dragged: drag?.id === id,
+          page,
+        };
         if (claim) number += 1;
         return (
           <Fragment key={id}>
-            <InsertPoint onClaim={() => claimAbove(id)} onText={() => newText(id)} />
+            {drag?.place === i ? (
+              <DropLine />
+            ) : (
+              <InsertPoint onClaim={() => claimAbove(id)} onText={() => newText(id)} />
+            )}
             {claim ? (
               <ClaimCard claim={claim} number={number} {...place} />
             ) : (
@@ -366,6 +386,7 @@ export const NotePage = ({
           </Fragment>
         );
       })}
+      {drag?.place === body.length && <DropLine />}
       <div
         className={cn(
           'flex flex-col gap-3',

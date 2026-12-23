@@ -17,6 +17,7 @@ import {
   moveSearch,
   newNote,
   pin,
+  placeItem,
   removeClaim,
   removeLink,
   removeSearch,
@@ -40,6 +41,20 @@ describe('a grammar note', () => {
     note = removeSearch(note, LOOSE, note.loose.searches[0].id);
     note = addSearch(note, at, search('s[]'));
     expect(searchesOf(note).map((s) => s.handle)).toEqual(['q1', 'q3']);
+  });
+
+  it('puts a claim or a text at any place of the note, in one change', () => {
+    let note = { ...newNote(), claims: [{ id: 'a' }, { id: 'b' }] };
+    note = addText(note, null, 't');
+    const ids = (n) => bodyOf(n).map(({ claim, block }) => (claim ?? block).id);
+    expect(ids(note)).toEqual(['a', 'b', 't']);
+    expect(ids(placeItem(note, 't', 0))).toEqual(['t', 'a', 'b']);
+    expect(ids(placeItem(note, 't', 1))).toEqual(['a', 't', 'b']);
+    expect(ids(placeItem(note, 'a', 2))).toEqual(['b', 'a', 't']);
+    expect(ids(placeItem(note, 'a', 3))).toEqual(['b', 't', 'a']);
+    // Let go where it was.
+    expect(placeItem(note, 'b', 1)).toBe(note);
+    expect(placeItem(note, 'b', 2)).toBe(note);
   });
 
   it('is the same note where an edit changes nothing', () => {

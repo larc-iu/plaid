@@ -1529,7 +1529,8 @@ A link stays in the note until then.
 
 **Add text above**, in the menu of a claim or a text block, puts a text block before it, as the plus button between two pieces does.
 A text block is written in the same editor as an argument, and can name searches and hold links in the same way.
-**Move up** and **Move down** move claims and text blocks past one another.
+The handle at the left edge of a claim or a text block drags it to another place, which a line shows.
+**Move up** and **Move down**, in the menu of each, do the same one place at a time.
 A text block left with nothing in it is deleted.
 A copy of the note has each text block in its place.
 

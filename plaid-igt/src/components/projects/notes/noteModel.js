@@ -134,6 +134,20 @@ export const moveItem = (note, id, by) => {
   return withBody(note, moved(body, at, by));
 };
 
+/** Move a claim or a text block before the one at `place` of the body, or after
+ * the last. */
+export const placeItem = (note, id, place) => {
+  const body = bodyOf(note);
+  const from = body.findIndex((item) => itemId(item) === id);
+  // The place just before it and the one just after are where it is.
+  if (from < 0 || place === from || place === from + 1) return note;
+  const item = body[from];
+  return withBody(
+    note,
+    body.toSpliced(place, 0, item).toSpliced(place < from ? from + 1 : from, 1),
+  );
+};
+
 // `item` above the claim or block `above`, or at the end.
 const putAbove = (note, above, item) => {
   const body = bodyOf(note);

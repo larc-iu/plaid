@@ -10,6 +10,8 @@ import {
 } from '@ui/components/ui/dropdown-menu';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { t } from '@ui/lib/i18n.js';
+import { cn } from '@ui/lib/utils';
+import { DragHandle } from './DragHandle.jsx';
 import { MachineMark } from './MachineMark.jsx';
 import { NoteArgument } from './NoteArgument.jsx';
 import { argumentId } from './noteFocus.js';
@@ -19,7 +21,7 @@ import { useAfterMenu } from './useAfterMenu.js';
 
 /** A text block of a note, between its claims. One left with nothing in it is
  * deleted (NotePage.jsx). */
-export const NoteText = memo(({ block, first, last, page }) => {
+export const NoteText = memo(({ block, first, last, dragged, page }) => {
   const { change, editing, setEditing } = page;
   const confirm = useConfirm();
   const { later, onCloseAutoFocus } = useAfterMenu();
@@ -35,7 +37,12 @@ export const NoteText = memo(({ block, first, last, page }) => {
   };
 
   return (
-    <section className="flex items-start gap-2 px-4 py-1" aria-label={t('Text')} data-text={id}>
+    <section
+      className={cn('relative flex items-start gap-2 px-4 py-1', dragged && 'opacity-50')}
+      aria-label={t('Text')}
+      data-text={id}
+    >
+      <DragHandle className="pt-3" onGrab={page.grab(id)} />
       <div className="min-w-0 flex-1">
         <NoteArgument
           id={argumentId(id)}

@@ -719,6 +719,7 @@ test('text blocks stand between the claims, and move past them', async ({ page, 
   await page.keyboard.press('Escape');
   // One closed with nothing in it is not kept.
   await page.getByRole('button', { name: 'Add text', exact: true }).click();
+  await expect(writing).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(blocks).toHaveCount(2);
   await menu(blocks.first(), 'Move up');
@@ -735,6 +736,76 @@ test('text blocks stand between the claims, and move past them', async ({ page, 
   await menu(blocks.last(), 'Delete text');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
   await expect(blocks).toHaveCount(1);
+});
+
+test('a text is dragged above a claim, and a claim below it by touch', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await seedAuth(page);
+  await newNote(page, 'Dragged', 'First claim.');
+  await page.getByRole('button', { name: 'Add claim' }).click();
+  await page.keyboard.type('Second claim.');
+  await page.getByRole('button', { name: 'Add text', exact: true }).click();
+  await expect(page.locator('.guideline-editor__doc')).toBeFocused();
+  await page.keyboard.type('Dragged text.');
+  await page.keyboard.press('Escape');
+  await saved(page);
+  const body = page.locator('[data-claim], [data-text]');
+  const order = () =>
+    body.evaluateAll((all) =>
+      all.map((el) => (el.querySelector('textarea')?.value ?? el.textContent).trim()),
+    );
+  await expect.poll(order).toEqual(['First claim.', 'Second claim.', 'Dragged text.']);
+  let writes = 0;
+  await page.route(noteWrites, (route) => {
+    if (route.request().method() === 'PUT') writes += 1;
+    return route.continue();
+  });
+  const line = page.locator('[data-drop-line]');
+  const centre = async (locator) => {
+    const { x, y, width, height } = await locator.boundingBox();
+    return [x + width / 2, y + height / 2];
+  };
+  const handle = (n) => body.nth(n).locator('[data-drag]');
+  const [, second] = await centre(body.nth(1));
+  await page.mouse.move(...(await centre(handle(2))));
+  await page.mouse.down();
+  await page.mouse.move(40, second + 15, { steps: 4 });
+  await page.mouse.move(40, second - 15, { steps: 4 });
+  await expect(line).toHaveCount(1);
+  await view(page, 'C1-dragging');
+  // Escape drops nothing.
+  await page.keyboard.press('Escape');
+  await expect(line).toHaveCount(0);
+  await page.mouse.up();
+  await expect.poll(order).toEqual(['First claim.', 'Second claim.', 'Dragged text.']);
+
+  await page.mouse.move(...(await centre(handle(2))));
+  await page.mouse.down();
+  await page.mouse.move(40, second - 15, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(order).toEqual(['First claim.', 'Dragged text.', 'Second claim.']);
+  await expect(line).toHaveCount(0);
+  await saved(page);
+  expect(writes).toBe(1);
+
+  const touch = await page.context().newCDPSession(page);
+  const [x, y] = await centre(handle(0));
+  const [, last] = await centre(body.nth(2));
+  const finger = (type, at) =>
+    touch.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: at === null ? [] : [{ x, y: at }],
+    });
+  await finger('touchStart', y);
+  await finger('touchMove', y + 40);
+  await finger('touchMove', last + 20);
+  await expect(line).toHaveCount(1);
+  await finger('touchEnd', null);
+  const dropped = ['Dragged text.', 'Second claim.', 'First claim.'];
+  await expect.poll(order).toEqual(dropped);
+  await saved(page);
+  await page.reload();
+  await expect.poll(order).toEqual(dropped);
 });
 
 test('a checked claim shows what was edited since, and not a count that moved', async ({
