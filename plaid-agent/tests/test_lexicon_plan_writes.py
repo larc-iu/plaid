@@ -219,3 +219,16 @@ def test_a_field_set_twice_shows_the_stored_value_and_set_back_leaves_nothing():
     assert 'gloss "Ali" → "C"' in op['label'], op['label']
     assert 'Took back' in plan(w, 'set_entry_field', entry_form='ali', field='gloss', value='Ali') and w.ops == []
     assert 'gloss=Ali' in call_tool(w, 'read_lexicon', {})
+
+
+def test_a_reference_by_a_number_the_plan_moved_is_refused():
+    w = lex_ws(KWATHA)
+    plan(w, 'delete_entry', entry_id='v-kwatha')
+    held = list(w.ops)
+    # "kwatha#1" was the entry deleted, and its freed sense has the number now.
+    for name, args in (('create_entry', {'form': 'zed', 'fields': {'variantOf': 'kwatha#1'}}),
+                       ('set_entry_field', {'entry_form': 'nyumba', 'field': 'variantOf', 'value': 'kwatha#1'})):
+        out = call_tool(w, name, args)
+        assert out.startswith('Error') and '"kwatha#1" is not a name any more' in out, out
+        assert w.ops == held
+    plan(w, 'set_entry_field', entry_form='nyumba', field='variantOf', value='v-boil')

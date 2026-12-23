@@ -142,6 +142,7 @@ def _resolve_ref(ws: Workspace, vocab: dict, field: dict, value: str, own_id: Op
         if '#' in value:
             form, _, suffix = value.rpartition('#')
             suffix = suffix.strip()
+            ws.refuse_moved_number([vocab], form, suffix, 'Give that entry\'s id as the value')
         hits = _hits_in(ws, vocab, form, suffix, lambda m, v: True)
         if not hits:
             raise ToolError(f'"{vocab["name"]}" has no entry "{value}" for {field["name"]} to refer to. '
