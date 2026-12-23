@@ -1114,53 +1114,48 @@
         layer-project (fn [db body]
                         (let [[k t] create-layer]
                           (column-of db t :project_id (body-id body k))))
-        ;; Only when both projects are known and differ: a layer or parent
-        ;; that is gone keeps the answer it had (400, or 409 on a version).
-        elsewhere? (fn [db body]
-                     (when create-layer
-                       (let [lp (layer-project db body)
-                             dp (some->> (create-doc db body) (project-of-document db))]
-                         (and lp dp (not= (str lp) (str dp))))))
-        base-project (fn [db body]
-                       (if create-layer
-                         (layer-project db body)
-                         (project-of-document db (create-doc db body))))
-        create-project (fn [db body] (when-not (elsewhere? db body) (base-project db body)))
-        create-doc-checked (fn [db body] (when-not (elsewhere? db body) (create-doc db body)))
-        single (fn [of-row of-body]
-                 (fn [{db :db params :parameters}]
-                   (if-let [id (get-in params [:path path-key])]
-                     (of-row db id)
-                     (of-body db (:body params)))))
-        ;; `elsewhere?` for every distinct [layer, parent] pair of the
-        ;; entries, true when any pair's projects are both known and differ.
+        ;; Whether any entry's layer and parent are in different projects, over
+        ;; the distinct [layer, parent] pairs. Only when both projects are
+        ;; known: a layer or parent that is gone keeps the answer it had (400,
+        ;; or 409 on a version).
         ;; The layers' projects, the parents' documents and those documents'
         ;; projects are read in one statement each (`column-by-id`), not three
         ;; per pair: an annotation's parent is its first token, so 500 spans
         ;; were 500 pairs and 1,500 statements under the write lock, twice a
         ;; request (PERF-WRITE C1).
-        bulk-elsewhere? (fn [db entries]
-                          (when create-layer
-                            (let [[lk lt] create-layer
-                                  [dk dt] create-document
-                                  pairs (into #{} (comp (filter map?) (map (fn [e] [(body-id e lk) (body-id e dk)])))
-                                              entries)
-                                  layer-project (column-by-id db lt :project_id (map first pairs))
-                                  parent-document (column-by-id db dt :document_id (map second pairs))
-                                  document-project (column-by-id db :documents :project_id (vals parent-document))]
-                              (some (fn [[l d]]
-                                      (let [lp (when l (get layer-project (str l)))
-                                            dp (when d
-                                                 (some->> (get parent-document (str d)) str (get document-project)))]
-                                        (and lp dp (not= (str lp) (str dp)))))
-                                    pairs))))
+        elsewhere? (fn [db entries]
+                     (when create-layer
+                       (let [[lk lt] create-layer
+                             [dk dt] create-document
+                             pairs (into #{} (comp (filter map?) (map (fn [e] [(body-id e lk) (body-id e dk)])))
+                                         entries)
+                             layer-project (column-by-id db lt :project_id (map first pairs))
+                             parent-document (column-by-id db dt :document_id (map second pairs))
+                             document-project (column-by-id db :documents :project_id (vals parent-document))]
+                         (some (fn [[l d]]
+                                 (let [lp (when l (get layer-project (str l)))
+                                       dp (when d
+                                            (some->> (get parent-document (str d)) str (get document-project)))]
+                                   (and lp dp (not= (str lp) (str dp)))))
+                               pairs))))
+        base-project (fn [db body]
+                       (if create-layer
+                         (layer-project db body)
+                         (project-of-document db (create-doc db body))))
+        create-project (fn [db body] (when-not (elsewhere? db [body]) (base-project db body)))
+        create-doc-checked (fn [db body] (when-not (elsewhere? db [body]) (create-doc db body)))
+        single (fn [of-row of-body]
+                 (fn [{db :db params :parameters}]
+                   (if-let [id (get-in params [:path path-key])]
+                     (of-row db id)
+                     (of-body db (:body params)))))
         bulk (fn [of-row of-body]
                (let [resolve (bulk-resolver (fn [db entry]
                                               (cond
                                                 (map? entry) (of-body db entry)
                                                 (uuid? entry) (of-row db entry))))]
                  (fn [{db :db params :parameters :as request}]
-                   (when-not (bulk-elsewhere? db (:body params))
+                   (when-not (elsewhere? db (:body params))
                      (resolve request)))))]
     {:project-id (single row-project create-project)
      :document-id (single row-document create-doc-checked)
@@ -1190,6 +1185,17 @@
   (fn [request]
     (if (nil? (resolver request))
       {:status 204}
+      (handler request))))
+
+(defn wrap-bulk-of-something
+  "Refuse a bulk create or update of an empty list with 400, naming `noun`.
+  Goes FIRST in the route's middleware: an empty list names no project, so
+  the privilege gate refused a project's own writer 403 and only an admin
+  got this reason."
+  [handler noun]
+  (fn [request]
+    (if (empty? (get-in request [:parameters :body]))
+      {:status 400 :body {:error (str noun " list is empty")}}
       (handler request))))
 
 (defn- resolve-project-id

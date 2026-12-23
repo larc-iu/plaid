@@ -25,7 +25,13 @@
 // an export: the grid asks for what it draws.
 
 import { readIgnoredTokens } from './igtConfig.js';
-import { resolveTagset, tagsetEnforces, validateValue } from './tagsets.js';
+import {
+  morphemeGlossReading,
+  readingTagset,
+  resolveTagset,
+  tagsetEnforces,
+  validateValue,
+} from './tagsets.js';
 import {
   isUnanalyzedWord,
   tallyAnalyses,
@@ -236,11 +242,11 @@ export function writableAnalysis(analysis, form, doc) {
   if (!analysis) return null;
   const fields = fieldsOf(doc.layerInfo, doc.project?.config);
   const entries = entryIdsOf(doc.vocabularies);
-  const keep = (scope, values) =>
+  const keep = (scope, values, readingOf = () => undefined) =>
     Object.fromEntries(
       Object.entries(values || {}).filter(([name, value]) => {
         if (!fields[scope].has(name)) return false;
-        const tagset = fields[scope].get(name);
+        const tagset = readingTagset(fields[scope].get(name), readingOf(name));
         return !(tagsetEnforces(tagset) && validateValue(value, tagset).length);
       }),
     );
@@ -250,16 +256,26 @@ export function writableAnalysis(analysis, form, doc) {
     vocabItemId: link(analysis.word.vocabItemId),
     fields: keep('word', analysis.word.fields),
   };
-  const morphemes = (analysis.morphemes || []).map((m) => {
+  const linked = (analysis.morphemes || []).map((m) => {
     const vocabItemId = link(m.vocabItemId);
-    return {
-      ...m,
-      vocabItemId,
-      // Unlinked, a morpheme goes by the type it holds.
-      goesBy: vocabItemId ? m.goesBy : m.morphType,
-      fields: keep('morpheme', m.fields),
-    };
+    // Unlinked, a morpheme goes by the type it holds.
+    return { ...m, vocabItemId, goesBy: vocabItemId ? m.goesBy : m.morphType };
   });
+  // Each gloss is judged as its own cell reads it: an affix's gloss is no
+  // stem's (morphemeGlossReading).
+  const morphemes = linked.map((m, i) => ({
+    ...m,
+    fields: keep('morpheme', m.fields, (name) =>
+      morphemeGlossReading(
+        linked.map((x) => ({
+          morphType: x.goesBy ?? x.morphType,
+          form: x.form,
+          gloss: x.fields?.[name],
+        })),
+        i,
+      ),
+    ),
+  }));
   const holds = (x) => !!x.vocabItemId || Object.keys(x.fields).length > 0;
   const contentful =
     holds(word) ||

@@ -11,7 +11,7 @@
                                           with-admin with-test-users with-clean-db]]
             [plaid.test-helpers :refer :all]
             [plaid.sql.common :as psc]
-            [plaid.sql.project :as prj]))
+            [plaid.sql.project-purge :as purge]))
 
 (use-fixtures :once with-db with-mount-states with-rest-handler with-admin with-test-users)
 (use-fixtures :each with-clean-db)
@@ -309,7 +309,7 @@
     (assert-ok (patch-meta admin-request (:span keep) (group-query keep-gid "Survivor") [{:op "set" :path ["a"] :value 1}]))
     (assert-no-content (delete-test-project admin-request proj))
     (is (some? (group-row gid)) "delete alone does not purge")
-    (let [{:keys [operation-groups]} (prj/purge-deleted-project-history! f/db proj)]
+    (let [{:keys [operation-groups]} (purge/purge-deleted-project-history! f/db proj)]
       (is (pos? operation-groups))
       (is (nil? (group-row gid)))
       (is (some? (group-row keep-gid)) "a group still referenced by live ops survives"))))

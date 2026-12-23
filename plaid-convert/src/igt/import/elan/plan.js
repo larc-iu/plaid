@@ -58,13 +58,14 @@ export function deriveSetupData(build, projectName) {
 }
 
 /**
- * The files a failed run finished, `{ mapping, sources }`, as the `done` of a
- * retry: only while the retry runs with the same `mapping`, the whole input
- * of the build (files, settings and options), since any change would make
- * those documents differently.
+ * The documents the failed runs of a screen sent, `{ mapping, documents }`,
+ * each `{source, id}`, for a retry, whose `done` are those of them the
+ * project has: only while the retry runs with the same `mapping`, the whole
+ * input of the build (files, settings and options), since any change would
+ * make those documents differently.
  */
-export const doneForRetry = (finished, mapping) =>
-  finished && JSON.stringify(finished.mapping) === JSON.stringify(mapping) ? finished.sources : [];
+export const doneForRetry = (sent, mapping) =>
+  sent && JSON.stringify(sent.mapping) === JSON.stringify(mapping) ? sent.documents : [];
 
 /** The audit label and reference an ELAN import is filed under. */
 // i18n-ignore: an audit label, stored on the server
@@ -75,17 +76,30 @@ const emptyResults = () => ({ imported: 0, done: 0 });
 /**
  * The documents of `build` under `targets`, each a new document: importing
  * a file again adds it again (the owner's ruling of 2026-12-20). `done`
- * are the source ids a failed run of the screen already finished, which a
- * retry of the same build does not write twice. Fills `out` (`documents`,
+ * are the documents failed runs of the screen already wrote, `{source, id}`,
+ * which a retry of the same build does not write twice: only their
+ * recordings go up, which come after every document. Fills `out` (`documents`,
  * `media`, `warnings`, `results`).
  */
 function planDocuments(build, targets, out, { done, mint, planned = [] }) {
   const warn = (text, document = null) => out.warnings.push({ text, document });
   for (const w of build.warnings) warn(w);
-  // The names of the documents written, for the losses said after them.
+  // The files of the documents written, for the losses said after them.
   const written = new Set();
+  const doneAs = new Map(done.map((d) => [d.source, d.id]));
+  const addMedia = (doc, documentId, existing) => {
+    if (!doc.mediaFile && !(doc.mediaTracks?.length >= 2)) return;
+    out.media.push({
+      documentId,
+      name: doc.name,
+      file: doc.mediaFile,
+      tracks: doc.mediaTracks,
+      ...(existing ? { existing } : {}),
+    });
+  };
   for (const doc of build.documents) {
-    if (done.includes(doc.id)) {
+    if (doneAs.has(doc.id)) {
+      addMedia(doc, doneAs.get(doc.id), true);
       out.results.done += 1;
       continue;
     }
@@ -106,22 +120,15 @@ function planDocuments(build, targets, out, { done, mint, planned = [] }) {
         doc.name,
       );
     }
-    if (doc.mediaFile || doc.mediaTracks?.length >= 2) {
-      out.media.push({
-        documentId: document.id,
-        name: doc.name,
-        file: doc.mediaFile,
-        tracks: doc.mediaTracks,
-      });
-    }
-    written.add(doc.name);
+    addMedia(doc, document.id, false);
+    written.add(doc.id);
     out.results.imported += 1;
   }
   // The documents' losses one line for each kind, as Review showed them
   // before the run (build.losses), those of a document it writes. A line of
   // one document is that document's, of several the corpus's, naming them.
   for (const line of build.losses ?? []) {
-    if (!line.documents.some((name) => written.has(name))) continue;
+    if (!line.files.some((id) => written.has(id))) continue;
     out.warnings.push({
       text: line.text,
       document: line.documents.length === 1 ? line.documents[0] : null,

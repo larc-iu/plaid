@@ -27,6 +27,27 @@ describe('the Export tab', () => {
     expect(reload).toHaveBeenCalledTimes(1);
     await view.unmount();
   });
+
+  it('says when the document could not be read again, until it is', async () => {
+    const reload = vi.fn(async () => true).mockResolvedValueOnce(false);
+    editor.value = {
+      doc: { name: 'd', toConllu: () => '# text = a', conlluLosses: () => [] },
+      project: { name: 'p' },
+      reload,
+    };
+    const view = await renderComponent(<ExportEditor />);
+    await view.step(async () => {});
+    expect(view.container.querySelector('[role="alert"]').textContent).toContain(
+      'The document could not be read again.',
+    );
+    const retry = [...view.container.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Retry',
+    );
+    await view.step(() => retry.click());
+    expect(view.container.querySelector('[role="alert"]')).toBeNull();
+    await view.unmount();
+  });
+
   // `toConllu` answers a placeholder line where it can write no file, and the
   // tab offered that line to copy and download.
   it('offers no file for a document with no tokens, and says why', async () => {

@@ -1341,3 +1341,31 @@ export function decomposePattern(src) {
   flush();
   return out;
 }
+
+/**
+ * Whether the server's REGEXP finds `pattern` in a text, as a function of the
+ * text, or null for a pattern that cannot be read (translatePattern says why).
+ * A text matches as it is, or in NFC with the pattern in NFC, or, for a pattern
+ * that names a combining mark, in NFD with the pattern decomposed. So a pattern
+ * typed composed finds a text stored decomposed, and a mark searched for on its
+ * own is found as a mark and inside a composed letter. The same three readings
+ * as core's `plaid.query.clauses/canonical-finder`. Of a pattern in NFC or
+ * decomposed that cannot be read, the pattern as typed says it all.
+ */
+export function regexTester(pattern, options) {
+  const read = (text) => {
+    const { source } = translatePattern(text, options);
+    return source === null ? null : new RegExp(source, 'u');
+  };
+  const typed = read(pattern);
+  if (!typed) return null;
+  const nfc = pattern.normalize('NFC');
+  const composed = nfc === pattern ? typed : read(nfc);
+  const decomposed = namesMark(translatePattern(pattern, options).server)
+    ? read(decomposePattern(pattern))
+    : null;
+  return (text) =>
+    typed.test(text) ||
+    (composed ?? typed).test(text.normalize('NFC')) ||
+    Boolean(decomposed?.test(text.normalize('NFD')));
+}

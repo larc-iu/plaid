@@ -60,7 +60,7 @@
   ["talu lei" "pang khuu" "thee da" "thung ki" "ava ngi" "thungbi ngu" "ə́múk   su"])
 
 (def typed
-  ["Q" "XZ" "Ж𐍂" " " "  " "Q R" "Q " " Q" "XZ XZ XZ" "\n" "Q\nR" "ǃ" "," "-"])
+  ["Q" "XZ" "Ж𐍂" " " "  " "Q R" "Q " " Q" "XZ XZ XZ" "\n" "Q\nR" "ǃ" "," "-" "x,y" ",x" "x,"])
 
 (defn cps [^String s] (.toArray (.codePoints s)))
 
@@ -352,7 +352,16 @@
                            (not (let [k (aget oldpos p)]
                                   (and (= :s layer) (< k begin)
                                        (every? #(ws? (aget o %)) (range k begin))
-                                       (some (fn [{a :start b :end}] (and (= a b) (<= a k))) gaps)))))
+                                       ;; so does the first sentence left
+                                       ;; after lines typed over whole ones
+                                       ;; before it: no sentence between it
+                                       ;; and the lines has a letter left
+                                       (some (fn [{a :start b :end}]
+                                               (and (<= b k)
+                                                    (or (= a b)
+                                                        (and (seq (:heads result))
+                                                             (every? #(or (aget in-gap %) (ws? (aget o %))) (range b begin))))))
+                                             gaps)))))
                   (bad! id " took old text outside it at " p " (" (pr-str (text-of now)) ")")))
               (when (and (ws? (aget nw nb)) (not (ws? (aget o begin))))
                 (bad! id " begins on whitespace " (pr-str (text-of now))))
@@ -423,14 +432,22 @@
               (when (or (reach dec) (reach inc))
                 (bad! "new letter at " p " joined to a word is in none " (pr-str new-body))))))
         ;; a character the words' rule leaves out, typed, is in a word only
-        ;; strictly inside the word's old text (Luke, 2026-11-11)
+        ;; strictly inside the word's old text (Luke, 2026-11-11): between
+        ;; two letters of it left, or typed by a gap that begins and ends
+        ;; inside it, whatever another gap took
         (doseq [t tokens :when (and (= wl (:token/layer t)) (not (gone (:token/id t))))
                 :let [now (by-id (:token/id t))
                       letters (keep #(when-not (ws? (aget o %)) (aget newpos %)) (kept-of t))]
                 :when now
                 p (range (:token/begin now) (:token/end now))
                 :when (and (aget inserted p) (kept-out? (aget nw p)))]
-          (when-not (and (seq letters) (< (reduce min letters) p (reduce max letters)))
+          (when-not (or (and (seq letters) (< (reduce min letters) p (reduce max letters)))
+                        (loop [[{:keys [start end value] :as g} & more] (sort-by :start gaps) shift 0]
+                          (when g
+                            (let [at (+ start shift) m (cp/cp-count value)]
+                              (if (< (dec at) p (+ at m))
+                                (< (:token/begin t) start end (:token/end t))
+                                (recur more (+ shift (- m (- end start)))))))))
             (bad! (:token/id t) " took the left-out " (pr-str (str (char (aget nw p)))) " typed at its edge (" (pr-str new-body) ")"))))
       ;; morphemes and child tokens with their word
       (doseq [{:token/keys [id]} tokens :when (= :ms (first id))]

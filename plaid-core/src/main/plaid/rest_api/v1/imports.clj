@@ -42,7 +42,6 @@
             [plaid.server.log-buffer :as log-buffer]
             [plaid.sql.common :as psc]
             [plaid.sql.datasource :as psd]
-            [plaid.sql.constraints.layer :as lc]
             [plaid.sql.user :as user]))
 
 (def max-import-body-bytes
@@ -832,8 +831,7 @@
   it), and the layer constraints are checked once at its end."
   [{:keys [parameters db] :as request}]
   (let [body (:body parameters)
-        early (refusal-before-writing body)
-        pending batch/*pending-key*]
+        early (refusal-before-writing body)]
     (cond
       ;; An import is a transaction of its own, which a batch cannot hold.
       (get request log-buffer/sub-request-key)
@@ -857,14 +855,7 @@
       early
 
       :else
-      (batch/with-atomic-tx
-        db
-        (fn [tx]
-          (or (when pending ((:check pending) tx))
-              (let [response (binding [batch/*pending-key* nil]
-                               (lc/check-batch! tx (:user/id request) #(run-import request body tx)))]
-                (when pending ((:store! pending) tx response))
-                response)))))))
+      (batch/run-keyed-tx db (:user/id request) #(run-import request body %)))))
 
 (def import-routes
   ["/imports"

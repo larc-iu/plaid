@@ -142,6 +142,18 @@ async function main() {
   fixtures.patterns = [eaf(), eaf('river.eaf', { media: null, note: true }), wav()];
   // Two files of one pattern, the second with a recording of its own.
   fixtures.two = [eaf(), eaf('pond.eaf', { media: 'pond.wav' }), wav()];
+  // Three files of one pattern and a .txt, which only another format reads.
+  fixtures.mixed = [
+    ...['lake.eaf', 'pond.eaf', 'river.eaf'].map((name) => eaf(name, { media: null })),
+    { name: 'notes.txt', bytes: strToU8('to do\n') },
+  ];
+  // A word list whose second row names its columns too.
+  fixtures.twoHeaders = [
+    {
+      name: 'two.tsv',
+      bytes: strToU8('Form\tGloss\tNote\nform\tgloss\tnote\nkelo\tstone\tx\n'),
+    },
+  ];
   fixtures.broken = [{ name: 'broken.eaf', bytes: strToU8('not an ELAN file') }];
   fixtures.unknown = [{ name: 'notes.pdf', bytes: strToU8('%PDF-1.4') }];
   // Running prose in a .txt, which only the word list reads, and refuses.
@@ -678,6 +690,79 @@ async function main() {
         fail(label, `after the button the page holds ${JSON.stringify(kept)}`);
       }
       console.log(`${label}: ${failures.some((f) => f.startsWith(label)) ? 'RESET' : 'kept'}`);
+    }
+
+    // Two files taken out at once, of files the format picked is one of two
+    // for: the format, the tiers and the name stay.
+    {
+      const label = 'two files taken out at once';
+      await choose('mixed', 'eaf');
+      await shows(label, 'eaf');
+      await tab.selectOption(await tierMenu('A'), 'sentences');
+      await tab.waitForSelector('#screen [data-building]', { state: 'detached' });
+      await idle();
+      await tab.fill('#choice-name', 'Kept name');
+      await tab.press('#choice-name', 'Tab');
+      await idle();
+      await tab.evaluate(() => {
+        for (const f of ['pond.eaf', 'river.eaf'])
+          document.querySelector(`#names button[aria-label="Remove ${f}"]`).click();
+      });
+      await idle();
+      await tab.waitForSelector('#screen select[data-becomes]');
+      await idle();
+      const held = {
+        from: await tab.inputValue('#from'),
+        A: await tab.inputValue(await tierMenu('A')),
+        name: await tab.inputValue('#choice-name'),
+      };
+      const want = { from: 'eaf', A: 'sentences', name: 'Kept name' };
+      if (JSON.stringify(held) !== JSON.stringify(want)) {
+        fail(label, `after the buttons the page holds ${JSON.stringify(held)}`);
+      }
+      console.log(`${label}: ${failures.some((f) => f.startsWith(label)) ? 'RESET' : 'kept'}`);
+    }
+
+    // A choice that takes a later one away, and the form of a word list
+    // given to another column and back: neither is refused.
+    {
+      const label = 'a choice that makes another void';
+      await choose('twoHeaders');
+      const uncheck = async (id) => {
+        await tab.uncheck(id);
+        await idle();
+        const error = await errorShown();
+        if (error) fail(label, `after ${id} the page says ${error}`);
+      };
+      await tab.fill('#choice-lexiconName', 'Kept lexicon');
+      await tab.press('#choice-lexiconName', 'Tab');
+      await idle();
+      await uncheck('#choice-subHeader');
+      await uncheck('#choice-header');
+      if (await tab.isVisible('#choice-subHeader')) fail(label, 'the void choice is still asked');
+      await choose('twoHeaders');
+      for (const n of [1, 0]) {
+        await tab.selectOption(`#choice-columns-${n}`, { label: 'the form' });
+        await idle();
+        const error = await errorShown();
+        if (error) fail(label, `with column ${n} the form the page says ${error}`);
+      }
+      console.log(`${label}: ${failures.some((f) => f.startsWith(label)) ? 'REFUSED' : 'dropped'}`);
+    }
+
+    // Another output format chosen while a conversion runs: its result is not
+    // shown under the new one.
+    {
+      const label = 'another output format while converting';
+      await choose('lexicon');
+      await choose('cldf', 'cldf');
+      await tab.selectOption('#to', 'flextext');
+      await tab.click('#run');
+      await tab.selectOption('#to', 'latex');
+      await idle();
+      if (await tab.isVisible('#result')) fail(label, 'the first result is shown');
+      if (!(await tab.isVisible('#run'))) fail(label, 'Convert is gone');
+      console.log(`${label}: ${failures.some((f) => f.startsWith(label)) ? 'WRONG' : 'dropped'}`);
     }
 
     // Two patterns of tiers on the screen: its tabs gone through in order,

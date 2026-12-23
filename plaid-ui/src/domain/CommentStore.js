@@ -12,9 +12,10 @@
 // document read. Nothing in here goes through `client.withOperation`.
 
 import { clipText } from '../lib/text.js';
-import { isIdTaken, isUnknownOutcome, statusOf } from '../lib/errors.js';
+import { isGone, isIdTaken, isUnknownOutcome } from '../lib/errors.js';
 import { isPendingId, newId, recordSettled } from './pendingIds.js';
 import { WriteQueue } from './WriteQueue.js';
+import { CommentDrafts } from './commentDrafts.js';
 import { t } from '../lib/i18n.js';
 
 // Comments sort oldest-first by (createdAt, id), matching the server's keyset
@@ -106,6 +107,7 @@ export class CommentStore {
     // display name changing mid-session is not worth a re-fetch.
     this._authors = new Map();
     this._loaded = false;
+    this._loadError = null;
     this._error = '';
     this._version = 0;
     // Posts, edits and deletes on their way to the server, one at a time in
@@ -121,6 +123,8 @@ export class CommentStore {
     this._confirmed = new Map();
     this._bodyMax = COMMENT_BODY_MAX_FALLBACK;
     this._listeners = new Set();
+    // What is typed into its threads and not yet sent.
+    this.drafts = new CommentDrafts();
 
     // Optional sink for surfacing errors loudly (a toast). Framework-agnostic:
     // the mount wrapper sets this to notifyError; tests leave it null. Same
@@ -143,6 +147,8 @@ export class CommentStore {
   getSnapshot = () => this._version;
 
   _emit() {
+    // An edit typed in a comment that has gone has nothing left to save into.
+    this.drafts.keepEditsOf((id) => this._byId.has(id));
     this._version++;
     this._listeners.forEach((fn) => fn());
   }
@@ -162,6 +168,12 @@ export class CommentStore {
 
   get error() {
     return this._error;
+  }
+
+  /** Why the comments could not be read, or null: while there is one, how many
+   * there are is not known. */
+  get loadError() {
+    return this._loadError;
   }
 
   get documentId() {
@@ -344,14 +356,19 @@ export class CommentStore {
         : await this._client.comments.list(this._projectId, {
             documentId: this._documentId,
           });
-      this._index(all);
+      // A post still on its way is not in what was read.
+      const read = new Set(all.map((c) => c.id));
+      const pending = [...this._byId.values()].filter((c) => isPending(c) && !read.has(c.id));
+      this._index([...all, ...pending]);
       this._loaded = true;
+      this._loadError = null;
       this._error = '';
       // Deliberately not awaited: badges and bodies render without names, and
       // blocking the whole load on a per-author fetch would delay them for a
       // cosmetic detail. `_resolveAuthors` emits again when the names land.
       this._authorsPromise = this._resolveAuthors();
     } catch (err) {
+      this._loadError = err;
       this._fail(t('Failed to load comments'), err);
     }
     this._emit();
@@ -564,11 +581,11 @@ export class CommentStore {
     const removed = this._forget(commentId);
     if (!removed) return false;
     this._emit();
-    // A 404 is a comment already gone: a delete sent again after its answer
-    // was lost, or one someone else made first.
+    // A comment already gone: a delete sent again after its answer was lost,
+    // or one someone else made first.
     const send = () =>
       this._client.comments.delete(commentId).catch((err) => {
-        if (statusOf(err) !== 404) throw err;
+        if (!isGone(err)) throw err;
       });
     return this._queue(
       send,
@@ -624,6 +641,8 @@ export class CommentStore {
       this._openLive();
       if (this._connection && this._loaded) this._catchUp();
     }
+    // Nor does a first read that failed stand once comments are shown.
+    if (this._loadError) this.load();
     let released = false;
     return () => {
       if (released) return;

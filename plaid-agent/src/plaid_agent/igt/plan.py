@@ -1036,6 +1036,8 @@ def _apply_discard_analysis(ctx: Context, op) -> int:
     if op.get('reset_first_id'):
         ctx.b.add(lambda batch, i=op['reset_first_id']: batch.tokens.patch_metadata(
             i, metadata_ops({'form': None, 'morphType': None, **CLEAR_PROV})))
+    for k in op.get('keep_types') or []:
+        _keep_type(ctx, k['id'], k['type'])
     for r in op.get('renumber') or []:
         ctx.b.add(lambda batch, r=r: batch.tokens.update(r['id'], precedence=r['precedence']))
     return 1

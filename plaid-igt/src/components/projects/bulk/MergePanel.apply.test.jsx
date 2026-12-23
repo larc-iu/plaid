@@ -72,7 +72,7 @@ const makeClient = ({ merged, refuse = null, links = LINKS } = {}) => {
   return client;
 };
 
-const mount = async (client) => {
+const mount = async (client, vocabs = [{ id: 'v1', name: 'Lexicon', project: 'p1' }]) => {
   const view = await renderComponent(
     <MemoryRouter>
       <MergePanel
@@ -80,7 +80,7 @@ const mount = async (client) => {
           id: 'p1',
           name: 'Story',
           maintainers: ['u1'],
-          vocabs: [{ id: 'v1', name: 'Lexicon', project: 'p1' }],
+          vocabs,
         }}
         client={client}
       />
@@ -122,6 +122,47 @@ describe('Merge', () => {
     expect(
       all(document.body, 'input[type="checkbox"]').map((b) => b.getAttribute('aria-label')),
     ).toEqual(['Merge cat', 'Merge dog 1', 'Merge dog 2']);
+    await view.unmount();
+  });
+
+  // The label is stored for everyone, so its count is not in the writer's locale.
+  it("names the merge in History the same in every browser's language", async () => {
+    const local = vi
+      .spyOn(Number.prototype, 'toLocaleString')
+      .mockImplementation(function (locale) {
+        return locale ? String(this) : `local ${this}`;
+      });
+    const client = makeClient({ merged: { moved: 1, duplicates: 0, removed: ['d2'] } });
+    const labels = [];
+    client.withOperation = async (label, fn) => (labels.push(label), fn());
+    const view = await mount(client);
+    await previewDogs(view);
+    await apply(view);
+    expect(labels).toEqual(['Merge 1 lexicon entry into “dog 1”']);
+    await view.unmount();
+    local.mockRestore();
+  });
+
+  it('keeps the vocabulary while a merge runs', async () => {
+    const client = makeClient({ merged: { moved: 1, duplicates: 0, removed: ['d2'] } });
+    const view = await mount(client, [
+      { id: 'v1', name: 'Lexicon', project: 'p1' },
+      { id: 'v2', name: 'Names', project: 'p1' },
+    ]);
+    const picker = () => document.body.querySelector('[role="combobox"]');
+    await previewDogs(view);
+    expect(picker().disabled).toBe(false);
+    let finish;
+    const { batched } = client;
+    client.batched = async (fn) => {
+      await new Promise((resolve) => (finish = resolve));
+      return batched(fn);
+    };
+    await apply(view);
+    expect(picker().disabled).toBe(true);
+    await view.step(() => finish());
+    await settle(view);
+    expect(picker().disabled).toBe(false);
     await view.unmount();
   });
 
@@ -306,6 +347,21 @@ describe('Merge', () => {
 // keys are bookkeeping: a field of the user's own whose name starts with
 // "prov" is content, and shows.
 describe('Merge entry detail', () => {
+  // The number is in the entry's name above, and is not always FLEx's.
+  it('gives the number an entry stores no row of its own', async () => {
+    const client = makeClient();
+    client.items = [
+      { id: 'd1', form: 'dog', metadata: { homograph: 1 } },
+      { id: 'd2', form: 'dog', metadata: { homograph: 2 } },
+      { id: 'c1', form: 'cat' },
+    ];
+    const view = await mount(client);
+    await previewDogs(view);
+    const terms = all(document.body, 'dt').map((d) => d.textContent.toLowerCase());
+    expect(terms.filter((x) => x.includes('homograph'))).toEqual([]);
+    await view.unmount();
+  });
+
   it('shows a user field named like provenance, and hides the provenance keys', async () => {
     const client = makeClient();
     client.items = [

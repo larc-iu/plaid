@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigationType, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import { Download } from 'lucide-react';
 import { cpSlice } from '@larc-iu/plaid-client';
 import { Button } from '@ui/components/ui/button';
@@ -18,7 +18,12 @@ import {
 } from '@/search/index.js';
 import { searchDomains } from './searchQueries.js';
 import { EntryName } from './EntryName.jsx';
-import { TooManyHitsError, downloadPattern, runPattern } from './patternRunner.js';
+import {
+  TooManyHitsError,
+  TooManyToCountError,
+  downloadPattern,
+  runPattern,
+} from './patternRunner.js';
 import { CSV_ROW_CAP, countCsv, toSpreadsheetCsv } from './hitsCsv.js';
 import { saveBlob, sanitizeFilename } from '@ui/lib/download.js';
 import { SaveStatus } from '@ui/components/shared/SaveStatus.jsx';
@@ -93,7 +98,8 @@ const CodePoints = ({ text }) => (
 );
 
 // A value of a count table, a button that narrows the search to its row. No
-// pattern asks for an empty value, so a row with one has none.
+// pattern asks for an empty value, nor for one of the copies of a repeated
+// unit, so a row with one has none.
 const CountedValue = ({ value, entry, onNarrow }) => {
   const read = entry ? <EntryName entry={entry} /> : <bdi>{value}</bdi>;
   const shown = isBlank(value) ? <CodePoints text={value} /> : read;
@@ -141,6 +147,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
   const [ownArrived, setOwnArrived] = useState(!!inUrl && !opened);
   const advanced = chosen || ownArrived;
   const [busy, setBusy] = useState(false);
+  // What is wrong with a pattern that ran, `of`: PatternError's error.
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
   // What a download running says it is doing, else null.
@@ -170,8 +177,9 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        // Another search opens on its first page.
-        if (prev.get('q') !== source) next.delete('page');
+        // Another search opens on its first page, and a replacement a link filled
+        // in for Bulk Edit was of the pattern before.
+        if (prev.get('q') !== source) ['page', 'find', 'repl'].forEach((k) => next.delete(k));
         next.set('q', source);
         next.delete('mode');
         putRows(next, keptRows(rows));
@@ -193,10 +201,15 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
       if (latest.current !== mine) return;
       // The box and the URL now say this pattern, so the last one's hits go.
       setResult(null);
-      if (err instanceof SearchPatternError) setError(err);
-      else {
+      if (err instanceof SearchPatternError) {
+        const { message, line, col, sourceLine } = err;
+        setError({ of: source, message, line, col, sourceLine });
+      } else if (err instanceof TooManyToCountError) {
+        setError({ of: source, message: err.message });
+      } else {
         console.error('Search failed:', err);
-        setError({ message: humanizeError(err, t('Try again or simplify the pattern.')) });
+        const message = humanizeError(err, t('Try again or simplify the pattern.'));
+        setError({ of: source, message });
       }
     } finally {
       if (latest.current === mine) setBusy(false);
@@ -213,15 +226,35 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
     run(source, arrived?.rows);
   };
 
+  // The results on screen go, and an answer still to come.
+  const putAway = () => {
+    ran.current = CLEARED;
+    latest.current += 1;
+    setBusy(false);
+    setError(null);
+    setResult(null);
+  };
+
   // Arriving with a pattern in the URL runs it, and so does a link to another
   // while the tab is open. A run's own address, which replaces the last one,
   // can arrive after the next run has started and is no search to run.
+  // Back to the address without one, from a link to one, puts the search away.
   const arrival = useNavigationType();
+  const { key: visit, state: linked } = useLocation();
   useEffect(() => {
-    if (!inUrl || inUrl === ran.current || (ran.current && arrival === 'REPLACE')) return;
+    if (!inUrl) {
+      if (arrival !== 'POP' || !ran.current.trim()) return;
+      putAway();
+      setPattern('');
+      setOwnArrived(false);
+      form.show(null);
+      return;
+    }
+    // A link opens its search again, though the box was changed since.
+    if (!linked?.open && (inUrl === ran.current || (ran.current && arrival === 'REPLACE'))) return;
     show(inUrl, rowsIn(params));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inUrl]);
+  }, [inUrl, visit]);
 
   const { saved, retryLoad } = useSavedSearches(client, userId, projectId);
   // One saved from the form of a single row may have its text alone.
@@ -287,11 +320,17 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
     if ((result || busy) && current && current === ran.current) run(written(v), form.rows);
   };
 
-  // The hits of one row of a count table: the pattern narrowed to its values,
-  // which the form cannot show.
+  // Finds the hits of one row of a count table: the pattern narrowed to its
+  // values, which the form cannot show. Null for a row that cannot be asked for.
   const narrow = (row) => {
-    setOwnArrived(true);
-    run(refinePattern(result.pattern, row.wanted));
+    const narrowed = refinePattern(result.pattern, row.wanted);
+    return (
+      narrowed &&
+      (() => {
+        setOwnArrived(true);
+        run(narrowed);
+      })
+    );
   };
 
   const switchMode = (mode) => {
@@ -305,11 +344,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
     } else if (ran.current && !ranRows.current) {
       // The results of a pattern the form cannot show go, and so does its
       // address, which would open advanced search again.
-      ran.current = CLEARED;
-      latest.current += 1;
-      setBusy(false);
-      setError(null);
-      setResult(null);
+      putAway();
       setParams(
         (prev) => {
           const next = new URLSearchParams(prev);
@@ -348,7 +383,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
 
   // The table as a spreadsheet: every row the search counted.
   const downloadValues = () =>
-    saveCsv(countCsv(result.keys, result.allRows), 'frequencies', result.pattern);
+    saveCsv(countCsv(result.keys, result.allRows, result.places), 'frequencies', result.pattern);
 
   // One column a key, named only when there are several, then the count. The
   // form names its places, and a pattern the keys as it has them.
@@ -362,11 +397,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
             label: result.keys.length > 1 ? (result.places?.[i].label ?? k.label) : t('Value'),
             sort: (r) => r.values[i],
             render: (r) => (
-              <CountedValue
-                value={r.values[i]}
-                entry={r.entries?.[i]}
-                onNarrow={r.wanted.every(Boolean) ? () => narrow(r) : null}
-              />
+              <CountedValue value={r.values[i]} entry={r.entries?.[i]} onNarrow={narrow(r)} />
             ),
           })),
           {
@@ -486,8 +517,11 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
             />
           </SearchForm>
         )}
-        {/* The form shows no pattern, so an error there says no place in one. */}
-        {error && <PatternError error={advanced ? error : { message: error.message }} />}
+        {/* The form shows no pattern, so an error there says no place in one. It
+            goes once the box or the form says another. */}
+        {error?.of === (advanced ? pattern : written()) && (
+          <PatternError error={advanced ? error : { message: error.message }} />
+        )}
       </div>
 
       {/* Results */}

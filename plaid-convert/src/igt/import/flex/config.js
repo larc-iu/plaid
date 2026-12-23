@@ -7,7 +7,7 @@
 import { stampInferred } from '../../../client/provenance.js';
 import { SENTENCE_ROLES } from '../../domain/igtConfig.js';
 import { withLangSuffix } from '../../domain/fieldNames.js';
-import { pickEn } from './fwdataParser.js';
+import { pickEn, posName } from './fwdataParser.js';
 
 // Everything a word carries comes out of ONE WfiAnalysis: its gloss, its
 // category, and the morph bundles the segmentation is built from. FLEx records
@@ -87,14 +87,16 @@ export const entryKey = (base, ws, primaryWs) =>
  * opts.lexiconFields: names of the other FLEx lexicon fields (Comment,
  * GeneralNote and so on, listed in ir.lexiconFields) to import as vocab item fields
  * (default: none).
+ * opts.lexiconGlossWs: the language of the Gloss field of the lexicon being
+ * added to, where it records one (default: the primary analysis language).
  * opts.posWs: which of ir.posWss the parts of speech are read in (default:
  * the one the file names its own categories in).
  */
 // FLEx pins each custom field to one writing system in <CustomField
 // wsSelector>: -1 analysis, -2 vernacular, and the plural -3..-6 forms of the
-// same two. A value itself arrives as a bare string, so the field's writing
-// system is the only record of what language it is in, and the LIFT export
-// needs it to tag the <form> correctly. Lexicon classes only.
+// same two. That is the writing system of the field's bare key, and the only
+// record of what language a value with no writing system of its own is in,
+// which the LIFT export needs to tag the <form>. Lexicon classes only.
 const VERNACULAR_SELECTORS = new Set(['-2', '-4', '-6']);
 
 function customFieldWritingSystems(ir, baselineWs, primaryAnalysisWs) {
@@ -118,9 +120,21 @@ export function deriveImportConfig(ir, build, opts = {}) {
   const primaryAnalysisWs =
     analysisWss.find((ws) => !wsAllowed || wsAllowed.has(ws)) ?? analysisWss[0] ?? 'en';
   const perWs = [];
+  // A field only for a language the texts being imported have a value in: the
+  // files may hold it in a text left out.
+  const words = build.documents.flatMap((d) => d.words);
+  const sentences = build.documents.flatMap((d) => d.sentences ?? []);
+  const inTexts = {
+    wordGloss: words.map((w) => w.gloss),
+    morphGloss: words.flatMap((w) => (w.morphemes ?? []).map((m) => m.gloss)),
+    freeTranslation: sentences.map((s) => s.freeTranslation),
+    literalTranslation: sentences.map((s) => s.literalTranslation),
+    note: sentences.flatMap((s) => s.notes),
+  };
   const addField = (kind, scope, base, wss) => {
     for (const ws of wss) {
       if (wsAllowed && !wsAllowed.has(ws)) continue;
+      if (!inTexts[kind].some((m) => m?.[ws])) continue;
       perWs.push({ kind, scope, ws, base });
     }
   };
@@ -141,11 +155,15 @@ export function deriveImportConfig(ir, build, opts = {}) {
     ir.posWs ??
     (analysisWss.includes('en') && (!wsAllowed || wsAllowed.has('en')) ? 'en' : primaryAnalysisWs);
   addField('wordGloss', 'Word', 'Gloss', ir.wsUsage.wordGloss);
-  if (build.documents.some((d) => d.words.some((w) => w.pos?.[posWs]))) {
+  if (build.documents.some((d) => d.words.some((w) => posName(w.pos, posWs)))) {
     perWs.push({ kind: 'wordPos', scope: 'Word', ws: posWs, name: 'POS' });
   }
   addField('morphGloss', 'Morpheme', 'Gloss', ir.wsUsage.morphGloss);
-  if (build.documents.some((d) => d.words.some((w) => w.morphemes?.some((m) => m.pos?.[posWs])))) {
+  if (
+    build.documents.some((d) =>
+      d.words.some((w) => w.morphemes?.some((m) => posName(m.pos, posWs))),
+    )
+  ) {
     perWs.push({ kind: 'morphPos', scope: 'Morpheme', ws: posWs, name: 'POS' });
   }
   addField('freeTranslation', 'Sentence', 'Translation', ir.wsUsage.freeTranslation);
@@ -164,7 +182,7 @@ export function deriveImportConfig(ir, build, opts = {}) {
   // the lexicon import writes it under, and each POS field with `pos`.
   const lexiconFieldOf = ({ kind, ws }) =>
     kind === 'wordGloss' || kind === 'morphGloss'
-      ? entryKey('gloss', ws, primaryAnalysisWs)
+      ? entryKey('gloss', ws, opts.lexiconGlossWs ?? primaryAnalysisWs)
       : kind === 'wordPos' || kind === 'morphPos'
         ? 'pos'
         : null;
@@ -199,11 +217,15 @@ export function deriveImportConfig(ir, build, opts = {}) {
   // it: an empty "Abbreviation (nl)" beside a filled "Abbreviation (en)" reads
   // as a mistake, and the notebook fields exist only for a text given a record.
   const filled = new Set(build.documents.flatMap((d) => Object.keys(documentMetadataOf(d))));
+  const taggedOf = (base) =>
+    [...filled].filter((name) => name.startsWith(`${base} (`)).map((name) => ({ name }));
   const documentMetadata = [
     ...[...titleWss].map((ws) => ({ name: withLangSuffix('Title', ws) })),
     ...[...abbrWss].map((ws) => ({ name: withLangSuffix('Abbreviation', ws) })),
     { name: 'Source' },
+    ...taggedOf('Source'),
     { name: 'Description' },
+    ...taggedOf('Description'),
     { name: 'Genre' },
     ...NOTEBOOK_FIELDS.filter((name) => filled.has(name)).map((name) => ({ name })),
   ];
@@ -217,7 +239,6 @@ export function deriveImportConfig(ir, build, opts = {}) {
     documentMetadata,
     primaryAnalysisWs,
     posWs,
-    analysisWss: opts.analysisWss ?? null,
     lexiconFields: opts.lexiconFields ?? [],
     baselineWs: build.baselineWs,
   };
@@ -257,6 +278,23 @@ const abbreviationsOf = (doc) => {
   });
 };
 
+/**
+ * A text's Source or Description: the bare field, and one for each other
+ * writing system that says something else ("Source (pt)").
+ */
+const inEachWs = (name, texts) => {
+  if (!texts) return {};
+  const main = pickEn(texts);
+  const out = { [name]: main };
+  const seen = new Set([main]);
+  for (const [ws, text] of Object.entries(texts)) {
+    if (seen.has(text)) continue;
+    seen.add(text);
+    out[withLangSuffix(name, ws)] = text;
+  }
+  return out;
+};
+
 /** Flatten a document's FLEx metadata onto the configured metadata fields. */
 export function documentMetadataOf(doc) {
   const md = {};
@@ -264,8 +302,7 @@ export function documentMetadataOf(doc) {
     if (title !== doc.name) md[withLangSuffix('Title', ws)] = title;
   }
   for (const [ws, abbr] of abbreviationsOf(doc)) md[withLangSuffix('Abbreviation', ws)] = abbr;
-  if (doc.source) md.Source = pickEn(doc.source);
-  if (doc.description) md.Description = pickEn(doc.description);
+  Object.assign(md, inEachWs('Source', doc.source), inEachWs('Description', doc.description));
   if (doc.genres?.length) md.Genre = doc.genres.join(', ');
   const nb = doc.notebook;
   if (nb) {

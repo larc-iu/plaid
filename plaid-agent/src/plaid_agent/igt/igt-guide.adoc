@@ -505,6 +505,7 @@ A proposal under a new segment is hidden, as under any segment, unless the two h
 The built-in detector runs in the browser and needs no service, and a speech detection service can be chosen instead as the method on the **Detect speech** line.
 
 A proposal is a stretch of time with no text, dashed in gray on the timeline and in the transcript, the way the Analyze grid shows a guess.
+Readers see the proposals too, and can play them.
 Type into one and it becomes an ordinary segment with those times.
 The **×** on its row or **Alt+Delete** in it discards it. **Discard** in the dialog, with **Transcribe** unticked, discards them all, as does **Proposed segments** under **Delete segments**.
 A proposal is selected, split, merged and trimmed by the same clicks, keys and buttons as a segment, and a trimmed proposal stays a proposal.
@@ -1064,6 +1065,7 @@ A word may show a **suggested analysis**, which reuses your own work in the mann
 It shows in faint gray in the word's own cells, and it is not in the document until you accept it.
 Only an **unanalyzed** word shows one: still a single morpheme identical to the word, with no annotation values and no lexicon link.
 A word you have segmented, glossed, or linked, even partly, shows none.
+A word whose morpheme form you typed as the whole word shows only an analysis that leaves it in one piece.
 
 Plaid IGT looks at the other occurrences of the same form, in the document and in other documents of the project.
 It suggests the analysis given most often, when no other analysis was given as often.
@@ -1265,6 +1267,7 @@ There are five operations:
 
 Respelling and replacing match the way Search does: a match **contains** the text, **is exactly** it, or **matches** a regular expression.
 Contains ignores case, and keeps each match's capitals when both boxes are typed in small letters: `ka` to `ga` makes `Kalamang` `Galamang`.
+When a word's morpheme forms spell the word and, respelled, would no longer spell the new one, the forms stay as they are and the preview says so: `^k` to `g` makes `kata-ka` the word `gataka`, not the forms `gata-ga`.
 
 Some changes are skipped:
 
@@ -1477,6 +1480,7 @@ A search whose pattern cannot be read shows its error and is not marked.
 Each search has a handle (`q1`, `q2`) that is unique in the note and is not used again after the search is deleted.
 Its count is the number of results in the project now, read when the note is opened and again when a plan of the assistant is applied.
 Clicking the count shows the sentences found, with the matches highlighted, and the magnifying glass opens the same pattern in the Search tab.
+The magnifying glass, **Edit** and **Delete** of a search show while the pointer or the keyboard is on its row, and always on a touch screen.
 In a search for several things, the highlights have the colours of the Search tab, and so do the parts of the pattern above them, also while it is edited.
 
 A pattern the project can no longer read, for instance because a field was renamed, shows its error in place of the count.
@@ -1575,13 +1579,15 @@ A part that is edited loses the mark.
 
 == Searches outside claims
 
-Searches and examples that belong to no claim yet go under **Searches outside claims**.
+Searches and examples that belong to no claim yet go under **Searches outside claims**, which shows while there are any.
+**Add search outside claims**, in the menu beside the title of the note, adds one.
 **Move to claim** puts one under a claim.
 A search takes its pinned examples with it.
 
 == Files
 
-**Add file** keeps the text of a paper, a style guide or a questionnaire with the note.
+**Add file**, in the menu beside the title of the note, keeps the text of a paper, a style guide or a questionnaire with the note.
+The files show under **Files**, at the end of the note.
 The kinds and limits are those of a file attached to an assistant message (see <<_files_and_pdfs>>), with at most 5 files a note.
 Clicking a file downloads it.
 The text is kept and not the file itself, so a PDF downloads as its text.
@@ -1589,7 +1595,7 @@ Deleting a note deletes its files.
 
 == Copying a note
 
-**Copy** at the top of a note copies all its claims and text blocks, and the copy button of a claim copies that claim alone.
+**Copy note**, in the menu beside the title, copies all its claims and text blocks, and the copy button of a claim copies that claim alone.
 The formats are plain text and LaTeX (gb4e or ExPex).
 Examples are numbered and written as <<_copying_a_sentence>> writes them.
 In plain text the argument is written as it reads on screen, without its formatting, but struck-through words stay between `+~~+`.
@@ -2403,7 +2409,7 @@ Six formats are supported:
 | Format | What comes in
 
 | **FieldWorks (FLEx) backup** (`.fwbackup`)
-| A whole FLEx project: its texts, words, morphemes, glosses, translations, the full lexicon, and what each text's Info tab holds.
+| A whole FLEx project: its texts, words, morphemes, glosses, translations, the lexicon, and what each text's Info tab holds. The review names what it leaves out, such as pronunciations and etymologies.
 
 | **FieldWorks (FLEx) interlinear texts** (`.flextext`)
 | One or more files exported from FLEx with **File > Export Interlinear**, with their texts and analyses but no lexicon.
@@ -2438,6 +2444,10 @@ To bring the recordings too, choose them together with the backup, and each goes
 
 A FLEx part of speech has a name in each analysis language, `v` in English and `kt.kerja` in Indonesian, and only one of them is imported.
 Choose which under **Part-of-speech language** on the review screen.
+
+When the paragraphs of the texts are in more than one writing system, the review screen asks for the **Main writing system**, and Import waits for the choice.
+The paragraphs stay as written.
+Headwords and morphemes are read in the main writing system, and the other spellings of words become orthographies.
 
 === Importing from ELAN
 
@@ -2517,7 +2527,7 @@ The **Import** card counts the tiers unassigned in all the patterns, such as "2 
 | Becomes | Meaning
 
 | **Sentences**
-| Each annotation becomes one sentence, and their text, joined in time order, becomes the document's text. A sentence keeps the time range of its own annotation. A tier that holds only each sentence's number, with the words under it, is **Sentences** too: each sentence's text is made from its words, and its number is kept in a sentence field.
+| Each annotation becomes one sentence, and their text, joined in time order, becomes the document's text. A sentence keeps the time range of its own annotation. Sentences that divide one timed annotation and have no times of their own are imported without a time. A tier that holds only each sentence's number, with the words under it, is **Sentences** too: each sentence's text is made from its words, and its number is kept in a sentence field.
 
 | **Words**, **Morphemes**
 | Each annotation becomes a word of the sentence it is in, or a morpheme of the word it is in.
@@ -2532,7 +2542,7 @@ The **Import** card counts the tiers unassigned in all the patterns, such as "2 
 | A morpheme field from which the import makes vocabulary entries.
 
 | **Vocabulary Field**
-| A value on each morpheme's vocabulary entry. Each vocabulary entry keeps the most frequent value of its morphemes in the entry field named under the menu. The box suggests the vocabulary's entry fields, among them `pos`, its part of speech.
+| A value on each morpheme's vocabulary entry. Each vocabulary entry keeps the most frequent value of its morphemes in the entry field named under the menu. The box suggests the vocabulary's entry fields, among them `pos`, its part of speech. An entry field that a morpheme field of the project is linked to is suggested under that field's name, such as **POS**, and either name fills that field.
 
 | **Orthography**, **Morpheme Type**
 | An alternate spelling of each word, or each morpheme's type in FLEx's terms.
@@ -2556,7 +2566,8 @@ Morphemes with the same form (capitals aside), morpheme type and gloss share one
 A morpheme written with a hyphen or an equals sign takes the type it gives, as everywhere in Plaid: `-s` is a suffix and `s-` a prefix, two entries. A morpheme with no type matches an entry of the same form and gloss whatever its type.
 In a project with a vocabulary of its own, the box reads **Add to** with its name, morphemes that match an entry there are linked to it, and only the rest make new entries.
 In a project with two or more vocabularies of its own, **Add to** has a menu of them. It starts on the first that holds the glosses of a morpheme field of the project, else the first, and the entries go into the one chosen only.
-**Import** waits while that vocabulary is read, and when it cannot be read, the card says so and the import makes no entries.
+**Import** waits while that vocabulary is read. When it cannot be read, the card says so, and **Import** reads it again and writes nothing where it still cannot.
+When the project has another vocabulary than the card shows, such as one made in another tab, the import writes nothing and the card shows the project's own.
 Under the box, **Entries**, folded, lists the entries the import makes, as the vocabulary page lists them: the form, with the number that tells it apart from an entry spelled the same, the gloss, the number of morphemes linked to it, and under it its morpheme type and the values of each **Vocabulary Field**.
 Then, under **Existing entries**, the entries already in the vocabulary that morphemes are linked to.
 Each list shows its first entries in the order the import makes them, 50 new and 10 existing, and says how many more.
@@ -2593,9 +2604,10 @@ It may give a speaker to a tier the file gives none, by the same rule: never to 
 An annotation that ends before or where it starts, or starts before 0, is read without its time, and the import says so.
 
 Each import is one request, or a few past the server's request size, and a request that fails writes nothing.
-If a request fails, the card names the documents written before it, and **Retry import** makes the rest.
+If a request fails, the card names the documents written before it, and **Retry import** makes the rest and adds the recordings of them all.
 Leaving before **Import** keeps the project the import created, empty.
-The browser's Back goes from the drawings to the Files step with the files still chosen, and Forward comes back as **Next** does. The browser's Back while the assistant reads stops its turn, as **Stop** does. A reload or a new tab starts the import over with no files, and the browser asks before a reload loses files chosen and not imported. A link that leaves the import, such as the breadcrumb, asks first too, and so does the browser's Back or Forward to another page. A second Back pressed at once may leave without asking, since the browser does not let the page hold it, and the files chosen are then lost.
+The browser's Back goes from the drawings to the Files step with the files still chosen, and Forward comes back as **Next** does. The browser's Back while the assistant reads stops its turn, as **Stop** does. A reload or a new tab starts the import over with no files, and the browser asks before a reload loses files chosen and not imported. While the import runs, leaving asks first too, and the import goes on to its end without the page, its result not shown.
+A link that leaves the import, such as the breadcrumb, asks first too, and so does the browser's Back or Forward to another page. A second Back pressed at once may leave without asking, since the browser does not let the page hold it, and the files chosen are then lost.
 
 [[_importing_from_praat]]
 === Importing from Praat
@@ -2611,6 +2623,7 @@ Each tier is placed by its times, whatever speaker each names. Once a tier is **
 Only intervals and points with text are read. A point tier, such as a tone tier, can be **Sentence Field** once a tier is **Sentences**, and **Word Field** or **Morpheme Field** once the words or morphemes are set, the points that fall in one sentence, word or morpheme joined. It is never a unit of its own.
 A tier named `name@Speaker` has the setting of the name `name@`, with that speaker, as in an ELAN file.
 A binary TextGrid is refused: save it from Praat as a text file.
+Praat's backslash codes, such as `\sw`, come in as they are written. To import the characters, first choose **Convert to Unicode** in Praat and save the file.
 Two tiers of one name come in as `words` and `words (2)`, and two of one speaker as `words@Ana` and `words (2)@Ana`.
 
 [[_importing_subtitles]]

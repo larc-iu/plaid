@@ -62,7 +62,14 @@ function inWorker(message, { onProgress, signal, workerUrl } = {}) {
     worker.onmessage = ({ data }) => {
       if (data.type === 'ready') {
         ready = true;
-        worker.postMessage(message);
+        // A choice or an option that cannot be copied to a worker (a proxy, a
+        // function) throws here.
+        try {
+          worker.postMessage(message);
+        } catch (e) {
+          end();
+          reject(e);
+        }
       } else if (data.type === 'progress') {
         onProgress?.(data.progress);
       } else if (data.type === 'done') {

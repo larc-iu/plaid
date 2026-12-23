@@ -116,3 +116,94 @@ describe('acceptSuggestions', () => {
     expect(await doc.acceptSuggestions({ ...rules })).toEqual({ analyses: 0, links: 0 });
   });
 });
+
+describe('what the word already holds', () => {
+  const DOG = {
+    word: { vocabItemId: null, fields: { POS: 'N' } },
+    morphemes: [{ form: 'dogs', morphType: null, vocabItemId: null, fields: { Gloss: 'DOG' } }],
+  };
+  const held = ({ metadata = {}, gloss = [], pos = [], vocabularies = VOCABS() } = {}) => {
+    const raw = buildRawDoc({
+      body: 'dogs cat',
+      words: [
+        { id: 'w-1', begin: 0, end: 4 },
+        { id: 'w-2', begin: 5, end: 8 },
+      ],
+      morphemes: [{ id: 'm-1', text: 'text-1', begin: 0, end: 4, precedence: 1, metadata }],
+    });
+    raw.textLayers[0].tokenLayers[1].spanLayers[0].spans = pos;
+    raw.textLayers[0].tokenLayers[2].spanLayers[0].spans = gloss;
+    const client = makeFakeClient();
+    const project = { id: 'proj-1', vocabs: [{ id: 'v1' }], config: { plaid: {} } };
+    return { client, doc: makeIgtDoc({ raw, project, vocabularies, client }) };
+  };
+  const accept = (doc, analysis = DOG) =>
+    doc.adoptWordAnalysis('w-1', analysis, doc.adoptStamp(ANALYSIS_COPY_SOURCE, {}));
+  const machine = { prov: 'inferred', provSource: 'service:x' };
+
+  it('fills a form that was emptied', async () => {
+    const { doc } = held({ metadata: { form: '' } });
+    expect(await accept(doc)).toBe(true);
+    const [m] = doc.sentences[0].tokens[0].morphemes;
+    expect([m.metadata.form, m.annotations.Gloss.value]).toEqual(['dogs', 'DOG']);
+  });
+
+  it('takes an empty value out in the same batch as the one it writes', async () => {
+    const { doc, client } = held({
+      gloss: [{ id: 'g-0', tokens: ['m-1'], value: '' }],
+      pos: [{ id: 'p-0', tokens: ['w-1'], value: '' }],
+    });
+    expect(await accept(doc)).toBe(true);
+    expect(callsOf(client, 'batch.submit')).toHaveLength(1);
+    expect(callsOf(client, 'spans.bulkDelete').flatMap((c) => c.args[0])).toEqual(['g-0', 'p-0']);
+    const w = doc.sentences[0].tokens[0];
+    expect([w.annotations.POS.value, w.morphemes[0].annotations.Gloss.value]).toEqual(['N', 'DOG']);
+  });
+
+  it('confirms a machine morpheme it leaves as it is, and the expressions of the word', async () => {
+    const vocabularies = VOCABS();
+    vocabularies.v1.items.push({ id: 'i-mwe', form: 'dogs cat' });
+    vocabularies.v1.vocabLinks.push({
+      id: 'l-mwe',
+      tokens: ['w-1', 'w-2'],
+      vocabItem: { id: 'i-mwe', form: 'dogs cat' },
+      metadata: machine,
+    });
+    const { doc, client } = held({ metadata: machine, vocabularies });
+    expect(await accept(doc)).toBe(true);
+    expect(callsOf(client, 'tokens.patchMetadata').map((c) => c.args[0])).toContain('m-1');
+    expect(callsOf(client, 'vocabLinks.patchMetadata').map((c) => c.args[0])).toEqual(['l-mwe']);
+    const w = doc.sentences[0].tokens[0];
+    expect(w.morphemes[0].metadata.provConfirmed).toBe(true);
+    expect(doc._reviewableMweLinkIdsOf(w)).toEqual([]);
+  });
+
+  it('leaves a word alone whose own form the analysis would split', async () => {
+    const { doc, client } = held({ metadata: { form: 'dogs' } });
+    expect(await accept(doc, DOGS)).toBe(true);
+    expect(callsOf(client, 'batch.submit')).toHaveLength(0);
+  });
+});
+
+describe('a pick from a cell the person emptied', () => {
+  it('takes the stored value out in the batch that links the entry', async () => {
+    const raw = buildRawDoc({
+      body: 'dogs cat',
+      words: [{ id: 'w-1', begin: 0, end: 4 }],
+      morphemes: [{ id: 'm-1', text: 'text-1', begin: 0, end: 4, precedence: 1, metadata: {} }],
+    });
+    raw.textLayers[0].tokenLayers[2].spanLayers[0].spans = [
+      { id: 'g-0', tokens: ['m-1'], value: 'DOG' },
+    ];
+    const client = makeFakeClient();
+    const project = { id: 'proj-1', vocabs: [{ id: 'v1' }], config: { plaid: {} } };
+    const doc = makeIgtDoc({ raw, project, vocabularies: VOCABS(), client });
+    const pick = { field: 'Gloss', value: '', itemId: 'i-dog' };
+    expect(await doc.setMorphemePair('m-1', pick)).toBe(true);
+    expect(callsOf(client, 'spans.delete')).toHaveLength(0);
+    expect(await doc.setMorphemePair('m-1', { ...pick, itemId: 'i-cat', clear: true })).toBe(true);
+    expect(callsOf(client, 'spans.delete').map((c) => c.args[0])).toEqual(['g-0']);
+    const [m] = doc.sentences[0].tokens[0].morphemes;
+    expect([m.annotations.Gloss, m.vocabItem.id]).toEqual([null, 'i-cat']);
+  });
+});

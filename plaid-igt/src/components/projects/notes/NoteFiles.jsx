@@ -1,57 +1,22 @@
-import { useRef, useState } from 'react';
-import { Loader2, Paperclip, X } from 'lucide-react';
-import { Button } from '@ui/components/ui/button';
+import { useEffect, useRef } from 'react';
+import { Loader2, X } from 'lucide-react';
 import { AttachmentChip } from '@ui/components/assistant/AttachmentChip.jsx';
-import { ACCEPT, MAX_FILES, refuse, valueBudget } from '@ui/components/assistant/attachments.js';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
-import { humanizeError, notifyError, notifyWarning } from '@/utils/feedback';
+import { humanizeError, notifyError } from '@/utils/feedback';
 import { saveBlob } from '@ui/lib/download.js';
-import { listOf, t } from '@ui/lib/i18n.js';
+import { t } from '@ui/lib/i18n.js';
 import { IconButton } from './NoteSearch.jsx';
-import { downloadOf, readFile } from './noteFiles.js';
+import { downloadOf } from './noteFiles.js';
 
-/** The files of a note, of the kinds and within the limits of a message to the
- * assistant. The text of each is kept, read here in the browser. */
-export const NoteFiles = ({ note, book, client }) => {
-  const [adding, setAdding] = useState(false);
-  const input = useRef(null);
+/** The files of a note, shown while it has any, or while its first is read
+ * (`adding`). They are added from the note's menu, at the other end of the page,
+ * so the box comes into view as one is. */
+export const NoteFiles = ({ note, book, adding }) => {
+  const box = useRef(null);
   const confirm = useConfirm();
-
-  const add = async (picked) => {
-    setAdding(true);
-    try {
-      const budget = await valueBudget(client);
-      let held = note.files.length;
-      const leftOut = [];
-      for (const file of picked) {
-        const no = refuse(file, { inNote: true });
-        if (no) {
-          notifyError(no);
-          continue;
-        }
-        if (held >= MAX_FILES) {
-          leftOut.push(file.name);
-          continue;
-        }
-        try {
-          await book.attach(note.id, await readFile(file, budget));
-          held += 1;
-        } catch (err) {
-          notifyError(humanizeError(err, t('Failed to add {name}.', { name: file.name })));
-        }
-      }
-      if (leftOut.length) {
-        notifyWarning(
-          t('At most {max, plural, one {# file} other {# files}} a note. Not added: {names}.', {
-            max: MAX_FILES,
-            names: listOf(leftOut),
-          }),
-        );
-      }
-    } finally {
-      setAdding(false);
-    }
-  };
+  useEffect(() => {
+    if (adding) box.current.scrollIntoView({ block: 'nearest' });
+  }, [adding, note.files.length]);
 
   const download = async (file) => {
     try {
@@ -73,7 +38,7 @@ export const NoteFiles = ({ note, book, client }) => {
   };
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border p-4" data-files>
+    <section ref={box} className="flex flex-col gap-3 rounded-lg border p-4" data-files>
       <div>
         <h3 className="text-sm font-semibold">{t('Files')}</h3>
         <p className="text-xs text-muted-foreground">{t('Only the text of a file is kept.')}</p>
@@ -101,32 +66,13 @@ export const NoteFiles = ({ note, book, client }) => {
           ))}
         </ul>
       )}
-      <div>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={adding || note.files.length >= MAX_FILES}
-          onClick={() => input.current.click()}
-        >
-          {adding ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Paperclip className="h-3.5 w-3.5" />
-          )}
-          {t('Add file')}
-        </Button>
-        <input
-          ref={input}
-          type="file"
-          multiple
-          hidden
-          accept={ACCEPT.join(',')}
-          onChange={(e) => {
-            add([...e.target.files]);
-            e.target.value = '';
-          }}
+      {adding && (
+        <Loader2
+          className="h-3.5 w-3.5 animate-spin text-muted-foreground"
+          role="status"
+          aria-label={t('Loading…')}
         />
-      </div>
+      )}
     </section>
   );
 };

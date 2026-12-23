@@ -1,6 +1,9 @@
 import { t } from '@ui/lib/i18n.js';
 
-// The Search tab running a pattern, as a route.
+// The Search tab running a pattern, as a route. A link beside the tab goes with
+// OPEN as its `state`, which runs the pattern again where the tab's address has
+// it already.
+export const OPEN = { open: true };
 export const searchPath = (projectId, pattern) =>
   `/projects/${projectId}?tab=search&q=${encodeURIComponent(pattern)}`;
 
