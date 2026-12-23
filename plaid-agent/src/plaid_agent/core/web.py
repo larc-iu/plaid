@@ -268,6 +268,24 @@ def pdf_links(html: str, base: str) -> tuple:
     return (absolute(p.citation_pdf) if p.citation_pdf else ''), links[:MAX_PDF_LINKS]
 
 
+_META_CHARSET_RE = re.compile(rb'<meta\b[^>]*?\bcharset\s*=\s*["\']?\s*([\w.:-]+)', re.I)
+
+
+def _decoded(body: bytes, response) -> str:
+    """A page's bytes as text: by the character set its header names, else by
+    the one its own first 1,024 bytes name in a meta tag, else UTF-8."""
+    if response.charset_encoding is None and _content_type(response) != 'text/plain':
+        named = _META_CHARSET_RE.search(body[:1024])
+        name = named.group(1).decode('ascii', 'replace') if named else ''
+        # A tag that could be read as ASCII is not in UTF-16, whatever it says.
+        if name and not name.lower().startswith('utf-16'):
+            try:
+                return body.decode(name, errors='replace')
+            except (LookupError, ValueError):  # not a text encoding Python knows
+                pass
+    return body.decode(response.encoding or 'utf-8', errors='replace')
+
+
 def _content_type(response) -> str:
     return (response.headers.get('content-type') or '').split(';')[0].strip().lower()
 
@@ -363,7 +381,7 @@ def fetch(url: str, cfg: WebConfig, client=None, follow_pdf: bool = True) -> Pag
                         if len(body) >= MAX_BODY_BYTES:
                             capped = True
                             break
-                    text = body.decode(r.encoding or 'utf-8', errors='replace')
+                    text = _decoded(body, r)
             except httpx.HTTPError as e:
                 raise WebError(f'{seen} could not be read: ' + (' '.join(str(e).split())[:200] or 'the request failed.'))
             # A page longer than the cap is cut mid-document, so say so rather

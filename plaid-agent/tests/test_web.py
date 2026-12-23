@@ -405,3 +405,21 @@ def test_a_page_wholly_inside_a_form_is_read():
                           '<p>Verb stems alternate.</p></form></body>')
     assert (title, text) == ('T', 'Kuki-Chin\n\nVerb stems alternate.') or text.split() == [
         'Kuki-Chin', 'Verb', 'stems', 'alternate.']
+
+
+@pytest.mark.parametrize('head, encoding, header, words', [
+    ('<meta charset="windows-1251">', 'windows-1251', 'text/html', 'Глагол'),
+    ('<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">', 'latin-1', 'text/html', 'café mañana'),
+    # The header outranks the page, as in a browser.
+    ('<meta charset="windows-1251">', 'utf-8', 'text/html; charset=utf-8', 'Глагол'),
+    # A name Python has no text codec for, and one that cannot be true.
+    ('<meta charset="hex">', 'utf-8', 'text/html', 'Глагол'),
+    ('<meta charset="no-such-set">', 'utf-8', 'text/html', 'Глагол'),
+    ('<meta charset="utf-16">', 'utf-8', 'text/html', 'Глагол'),
+])
+def test_a_page_is_read_in_the_character_set_it_names(monkeypatch, head, encoding, header, words):
+    resolving(monkeypatch, {'example.org': '93.184.216.34'})
+    page = f'<html><head>{head}<title>{words}</title></head><body><p>{words} in Lezgi</p></body></html>'
+    got = fetch('https://example.org/p', CFG, client=transport(lambda r: httpx.Response(
+        200, headers={'content-type': header}, content=page.encode(encoding))))
+    assert (got.title, got.text) == (words, f'{words} in Lezgi')
