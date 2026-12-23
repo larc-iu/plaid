@@ -616,6 +616,26 @@ describe('the vocabulary schema written from a stale page', () => {
     await view.unmount();
   });
 
+  // The app's own name for `lexemeForm` is not told apart on screen from a
+  // field someone named the same.
+  it('adds no second field under a name a custom field already has', async () => {
+    const { server, client } = casServer();
+    server.config.igt.fields = { 'lexeme form': {}, POS: {} };
+    const view = await mount(client, '/vocabularies/A?tab=settings');
+    const before = structuredClone(server.config.igt.fields);
+    for (const typed of ['Lexeme Form', 'pos', 'POS']) {
+      await view.step(() =>
+        setValue(document.querySelector('input[placeholder="New field name"]'), typed),
+      );
+      await view.step(async () => {
+        button('Add field').click();
+        await settle(5);
+      });
+      expect(server.config.igt.fields).toEqual(before);
+    }
+    await view.unmount();
+  });
+
   it('removes a field no entry holds a value in without a question', async () => {
     const { server, client } = casServer();
     const view = await mount(client, '/vocabularies/A?tab=settings');

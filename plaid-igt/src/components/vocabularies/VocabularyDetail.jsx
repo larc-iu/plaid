@@ -741,7 +741,9 @@ export const VocabularyDetail = () => {
   const handleAddField = async () => {
     const trimmedName = newFieldName.trim();
     const name = ownFieldNamed(trimmedName) ?? trimmedName;
-    const refusal = vocabFieldRefusal(fields, name);
+    // The name as typed is asked about too: a field already here can go by it
+    // under another key ("lexeme form" is not `lexemeForm`).
+    const refusal = vocabFieldRefusal(fields, trimmedName) || vocabFieldRefusal(fields, name);
     if (refusal) {
       notifyError(refusal.message, refusal.title);
       return;
