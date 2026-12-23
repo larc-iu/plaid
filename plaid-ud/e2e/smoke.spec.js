@@ -2,6 +2,7 @@ import {
   test,
   expect,
   seedAuth,
+  cleanDiagnostics,
   collectClientErrors,
   reportDiagnostics,
   BASE_URL,
@@ -9,8 +10,8 @@ import {
 import { getFixture } from './fixtureProject.js';
 
 // A diagnostic smoke test, the same shape as plaid-igt's: drive a surface
-// against live plaid-core and print every API failure and console error it
-// produced. Assertions are soft so the diagnostics reach the log either way.
+// against live plaid-core, print every API failure and console error it
+// produced, and fail on any. Assertions are soft so the diagnostics reach the log either way.
 //
 // The `waitForTimeout` is not a gate on an assertion, which would retry anyway:
 // it is settling time for `failures`, which is a plain array read once. A late
@@ -33,6 +34,10 @@ test('text editor loads for a 3-layer UD doc', async ({ page }) => {
   console.log('--- visible text (first 800 chars) ---');
   console.log(visibleText.slice(0, 800));
 
+  const { failures, errors } = cleanDiagnostics(diag);
+  expect.soft(failures, 'no API failures').toEqual([]);
+  expect.soft(errors, 'no console errors').toEqual([]);
+  await expect.soft(page.getByRole('textbox', { name: 'Text' })).toBeVisible();
   await expect.soft(page).toHaveURL(/edit$/);
   await expect.soft(page.getByText(/Failed to load/)).toHaveCount(0);
   await expect.soft(page.getByText(/^Loading\b/)).toHaveCount(0);

@@ -6,6 +6,7 @@ import {
   coreUrl,
   tokenFixtures,
   collectClientErrors,
+  cleanDiagnostics as cleanAppDiagnostics,
   reportDiagnostics,
   signInAdmin as signInAdminWith,
 } from '../../plaid-ui/e2e/appFixtures.js';
@@ -32,6 +33,9 @@ export const CORE = coreUrl();
 export const signInAdmin = (core) => signInAdminWith(PlaidClient, core);
 
 export { collectClientErrors, reportDiagnostics };
+
+// What a spec asserts on (see plaid-ui/e2e/appFixtures.js).
+export const cleanDiagnostics = (diag) => cleanAppDiagnostics('ud', diag);
 // PLAID_E2E_WRITE_DELAY_MS holds the page's writes (see plaid-ui/e2e/writeDelay.js).
 export const test = base.extend(writeDelayFixtures);
 export { expect };

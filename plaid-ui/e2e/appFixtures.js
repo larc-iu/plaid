@@ -106,6 +106,17 @@ export function collectClientErrors(page) {
   return { errors, failures, apiCalls };
 }
 
+// What a spec asserts on: the failed requests and console errors, less the one
+// 404 every session sees. A person who has never rebound a key has no keymap
+// entry (`<app>:keymap`), and the browser logs the read as a failed resource.
+export function cleanDiagnostics(app, diag) {
+  const failures = diag.failures.filter((f) => !f.url.includes(`/data/${app}%3Akeymap`));
+  const errors = diag.errors.filter(
+    (e) => !(e.text.startsWith('Failed to load resource') && failures.length === 0),
+  );
+  return { failures, errors };
+}
+
 // What a smoke test prints. The assertions in those specs are soft so that
 // every surface's diagnostics reach the log even when one of them fails, and
 // this is the shape both apps printed them in. Pass `calls` (the dev server's
