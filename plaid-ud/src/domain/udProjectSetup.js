@@ -62,7 +62,7 @@ const UNFINISHED_KEY = 'setupUnfinished';
 /** Whether the last set-up for UD stopped before it had made every word. */
 export const setupUnfinished = (project) => hasUdFlag(project?.config, UNFINISHED_KEY);
 
-export const SPAN_LAYER_SPECS = [
+const SPAN_LAYER_SPECS = [
   ['Form', UD_SPAN_CONFIG_KEYS.form],
   ['Lemma', UD_SPAN_CONFIG_KEYS.lemma],
   ['UPOS', UD_SPAN_CONFIG_KEYS.upos],
