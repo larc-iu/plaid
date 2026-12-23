@@ -107,7 +107,9 @@ const joinsAfter = (item) => TRAILING_JOINT.test(item) && surfaceOf(item) !== ''
  */
 export function joinAffixes(text, items) {
   const each = items.map((_, i) => [i]);
-  const isWord = (s) => !allPunct(s) || joinsBefore(s) || joinsAfter(s);
+  const isAffix = (s) => joinsBefore(s) || joinsAfter(s);
+  if (!items.some(isAffix)) return each;
+  const isWord = (s) => !allPunct(s) || isAffix(s);
   const words = textRuns(text, 0, text.length).filter(
     (r) => !allPunct(text.slice(r.beginU16, r.endU16)),
   );
