@@ -11,7 +11,8 @@ import { useMediaOperations } from './useMediaOperations.js';
 import { createRunSlot } from '@ui/domain/runSlot.js';
 import { settle } from '@/domain/test-helpers.js';
 import { transcodeToMp3 } from '../../../domain/media/transcodeToMp3.js';
-import { readRunRecord } from '@ui/domain/runRecord.js';
+import { toast } from 'sonner';
+import { clearRunRecord, readRunRecord } from '@ui/domain/runRecord.js';
 
 vi.mock('@/utils/feedback', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -1343,6 +1344,73 @@ describe('useMediaOperations: transcribing', () => {
     expect(doc.saveBaselineText).not.toHaveBeenCalled();
     expect(h.locks.acquire).not.toHaveBeenCalled();
     expect(client.messages.requestService).toHaveBeenCalledTimes(1);
+    await h.unmount();
+  });
+});
+
+// The app's shell says how it went then, from the record (plaid-ui
+// useAwayRuns).
+describe('useMediaOperations: a transcription whose document is left', () => {
+  it.each([
+    ['ends', (answer) => answer.resolve({ segmentsAdded: 2 })],
+    ['fails', (answer) => answer.reject(new Error('no model'))],
+  ])('says nothing itself and keeps its record when it %s', async (_, settleRun) => {
+    const answer = {};
+    const client = fakeClient({
+      messages: {
+        discoverServices: vi.fn(async () => SERVICES),
+        requestService: vi.fn((...args) => {
+          args[6].onAccepted?.();
+          return new Promise((resolve, reject) => Object.assign(answer, { resolve, reject }));
+        }),
+      },
+    });
+    const doc = withMedia('/api/v1/documents/doc-1/media?v=a', { body: '' });
+    const h = await mountMedia({ doc, client });
+    await h.step(() => h.api.handleTranscribe());
+    const said = ['success', 'error', 'warning'].map((kind) => vi.spyOn(toast, kind));
+    const { options } = h.locks.state.held;
+    await h.unmount();
+    options.onLeave();
+    settleRun(answer);
+    await settle();
+    await settle();
+    for (const say of said) expect(say).not.toHaveBeenCalled();
+    for (const say of said) say.mockRestore();
+    expect(doc.reload).not.toHaveBeenCalled();
+    expect(readRunRecord('doc-1')).toMatchObject({ label: 'Transcribe' });
+    clearRunRecord('doc-1');
+  });
+
+  it('names the channel on its record, and keeps none once it was said here', async () => {
+    const answers = [];
+    const client = fakeClient({
+      messages: {
+        discoverServices: vi.fn(async () => SERVICES),
+        requestService: vi.fn((...args) => {
+          args[6].onAccepted?.();
+          return new Promise((resolve) => answers.push(resolve));
+        }),
+      },
+    });
+    const doc = withMedia('/api/v1/documents/doc-1/media?v=a', { body: '' });
+    let loaded;
+    doc.reload = vi.fn(() => new Promise((resolve) => (loaded = resolve)));
+    const h = await mountMedia({ doc, client });
+    await h.step(() =>
+      h.api.handleTranscribe({
+        channels: [{ channel: 0, speaker: 'Ana' }, { channel: 1 }],
+      }),
+    );
+    expect(readRunRecord('doc-1')).toMatchObject({ part: 'Ana' });
+    await h.step(() => answers[0]({ segmentsAdded: 2 }));
+    expect(readRunRecord('doc-1')).toMatchObject({ part: 'Channel 2' });
+    await h.step(() => answers[1]({ segmentsAdded: 1 }));
+    // Its message is up and the transcript is loading: left now, no other
+    // page has anything to say.
+    expect(doc.reload).toHaveBeenCalled();
+    expect(readRunRecord('doc-1')).toBe(null);
+    await h.step(() => loaded());
     await h.unmount();
   });
 });
