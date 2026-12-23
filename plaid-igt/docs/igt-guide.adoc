@@ -1475,7 +1475,7 @@ This follows the data as it is now and has nothing to do with whether the claim 
 A search whose pattern cannot be read shows its error and is not marked.
 
 Each search has a handle (`q1`, `q2`) that is unique in the note and is not used again after the search is deleted.
-Its count is the number of results in the project now, read each time the note is opened.
+Its count is the number of results in the project now, read when the note is opened and again when a plan of the assistant is applied.
 Clicking the count shows the sentences found, with the matches highlighted, and the magnifying glass opens the same pattern in the Search tab.
 In a search for several things, the highlights have the colours of the Search tab, and so do the parts of the pattern above them, also while it is edited.
 
@@ -1592,7 +1592,8 @@ Deleting a note deletes its files.
 **Copy** at the top of a note copies all its claims and text blocks, and the copy button of a claim copies that claim alone.
 The formats are plain text and LaTeX (gb4e or ExPex).
 Examples are numbered and written as <<_copying_a_sentence>> writes them.
-In plain text the argument is written as it reads on screen, without its formatting.
+In plain text the argument is written as it reads on screen, without its formatting, but struck-through words stay between `+~~+`.
+In LaTeX struck-through words need the `ulem` package, and the address of a web link follows it in parentheses.
 A link to a word or morpheme copies as its form in italics and its gloss in quotation marks.
 A link to a sentence copies as the number of the example, such as (3), when the sentence is one of the copied examples, and otherwise as its document and number.
 Searches, and examples outside claims, are not copied.

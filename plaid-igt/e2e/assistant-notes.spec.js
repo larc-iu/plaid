@@ -637,3 +637,120 @@ test('a plan is refused whole when a part of it was edited meanwhile', async ({ 
     await service.stop();
   }
 });
+
+test('a claim is read as checked or as edited since, and a change taken back is not planned', async ({
+  page,
+}) => {
+  await open(page);
+  await storeNote(true);
+  // The second claim lost a tick since its check, and counts by a value.
+  const { value } = await client.userData.get(me(), keyOf(NOTE_ID));
+  const [first] = value.claims;
+  const counted = 'm[gloss]@a count by a.gloss';
+  const second = {
+    ...structuredClone(first),
+    id: '01900000-0000-7000-8000-0000000000c2',
+    claim: 'Glosses vary.',
+    argument: '',
+  };
+  second.searches = [
+    { id: 's3', handle: 'q3', pattern: counted },
+    { id: 's4', handle: 'q4', pattern: COUNTER },
+  ];
+  second.checked.snapshot = {
+    claim: second.claim,
+    searches: second.searches.map((s) => (s.id === 's4' ? { ...s, expectNone: true } : s)),
+  };
+  await client.userData.put(me(), keyOf(NOTE_ID), {
+    ...value,
+    nextHandle: 5,
+    claims: [first, second],
+  });
+  const service = await start([
+    READ,
+    call(
+      { action: 'change_claim', ...to, text: 'Another text.' },
+      { action: 'change_claim', ...to, text: first.claim },
+      { action: 'change_search', note: NOTE, claim: 2, search: 'q3', label: 'Every gloss' },
+    ),
+    { content: 'One change is planned.' },
+  ]);
+  try {
+    await page.goto(`/#/projects/${corpus.projectId}?tab=notes&note=${NOTE_ID}`);
+    const claims = page.locator('[data-claim]');
+    const count = claims.nth(1).locator('[data-search="q3"] [data-count]');
+    await expect(count).toHaveText(/^\d+ morphemes$/);
+    const total = await count.textContent();
+    await ask(page, 'One change is planned.');
+
+    // What the model was given stands where the step of the reading opens.
+    const steps = page.getByRole('button', { name: /· \d+ steps$/ });
+    const read = page.getByRole('button', { name: /Read the grammar note.*2 claims/ });
+    await expect(async () => {
+      if ((await steps.getAttribute('aria-expanded')) !== 'true') await steps.click();
+      await read.click({ timeout: 1000 });
+    }).toPass();
+    await expect(page.getByText(/Claim 1 \(marked as checked\)/).last()).toBeVisible();
+    await expect(page.getByText(/Claim 2 \(edited since it was checked\)/).last()).toBeVisible();
+    await expect(
+      page.getByText(new RegExp(`q3.*: ${total.split(' ')[0]} hits`)).last(),
+    ).toBeVisible();
+
+    await expect(page.getByTestId('note-change')).toHaveCount(1);
+    await approve(page).click();
+    await expect(page.getByText('Applied', { exact: true })).toBeVisible();
+    await expect(claims.nth(0).locator('[data-machine-made]')).toHaveCount(0);
+    await expect(claims.nth(0).locator('[data-checked]')).toBeVisible();
+    await expect(claims.nth(1).locator('[data-search="q3"]')).toContainText('Every gloss');
+    const stored = async () =>
+      (await client.userData.get(me(), keyOf(NOTE_ID))).value.claims[1].searches[0].pattern;
+    await expect.poll(stored).toBe(counted);
+  } finally {
+    await service.stop();
+  }
+});
+
+// Last, since it changes the texts.
+test('an open note shows the texts as an approved plan leaves them', async ({ page }) => {
+  await open(page);
+  await storeNote(false);
+  const { value } = await client.userData.get(me(), keyOf(NOTE_ID));
+  const [doc] = corpus.documents;
+  value.claims[0].searches = [{ id: 's1', handle: 'q1', pattern: 'm[gloss="egret"]' }];
+  value.claims[0].examples = [{ doc: doc.id, sentence: doc.sentences[0].id }];
+  await client.userData.put(me(), keyOf(NOTE_ID), value);
+  const service = await start([
+    {
+      content: '',
+      calls: [{ name: 'read_document', arguments: { document: doc.name, sentences: [1] } }],
+    },
+    {
+      content: '',
+      calls: [
+        {
+          name: 'set_field',
+          arguments: {
+            document: doc.name,
+            refs: ['s1.w1.m1'],
+            field: 'Gloss',
+            value: 'egret',
+          },
+        },
+      ],
+    },
+    { content: 'The gloss is planned.' },
+  ]);
+  try {
+    await page.goto(`/#/projects/${corpus.projectId}?tab=notes&note=${NOTE_ID}`);
+    const claim = page.locator('[data-claim]');
+    await expect(claim.locator('[data-example]')).toContainText('heron');
+    await expect(claim.locator('[data-search="q1"] [data-count]')).toHaveText('0 morphemes');
+    await ask(page, 'The gloss is planned.');
+    await page.getByRole('button', { name: 'Approve as verified' }).click();
+    await expect(page.getByText('Applied', { exact: true })).toBeVisible();
+    await expect(claim.locator('[data-example] [data-interlinear]')).toContainText('egret');
+    await expect(claim.locator('[data-search="q1"] [data-count]')).toHaveText('1 morpheme');
+  } finally {
+    await service.stop();
+  }
+});

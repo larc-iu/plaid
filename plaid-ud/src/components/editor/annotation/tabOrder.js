@@ -8,20 +8,18 @@
 const ORDERED = '[data-tab-order]';
 
 /**
- * Tab and Shift+Tab from a grid cell, for the keydown listener above the
- * sentences. Past the last cell (or before the first) the key is left to the
- * browser, which moves on out of the grid.
+ * Tab and Shift+Tab from the place `here` among the cells of `grid`. Past the
+ * last cell (or before the first) the key is left to the browser, which moves
+ * on out of the grid. The listeners are in hooks/useGridTab.js.
  */
-export function routeGridTab(event) {
+export function stepGridTab(event, grid, here) {
   if (event.key !== 'Tab' || event.defaultPrevented) return;
   if (event.ctrlKey || event.metaKey || event.altKey) return;
-  const from = event.target;
-  const here = Number(from?.dataset?.tabOrder);
   if (!Number.isFinite(here)) return;
   const back = event.shiftKey;
   let best = null;
   let bestOrder = back ? -Infinity : Infinity;
-  for (const cell of event.currentTarget.querySelectorAll(ORDERED)) {
+  for (const cell of grid.querySelectorAll(ORDERED)) {
     if (cell.disabled) continue;
     const order = Number(cell.dataset.tabOrder);
     if (back ? order < here && order > bestOrder : order > here && order < bestOrder) {

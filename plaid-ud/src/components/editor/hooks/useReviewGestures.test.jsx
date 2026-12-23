@@ -108,3 +108,41 @@ describe('the accept gesture', () => {
     await view.unmount();
   });
 });
+
+// The answer to a gesture is a round trip away, and the person may have moved
+// to another cell by then, or type in one during the beat after it.
+describe('the hop, when the caret has moved on', () => {
+  const setUp = async () => {
+    let land;
+    const write = vi.fn(() => new Promise((resolve) => (land = resolve)));
+    const doc = {
+      writer: { reviewable: (meta) => !!meta?.prov },
+      confirmTokens: write,
+      discardTokens: write,
+    };
+    const view = await renderComponent(<Probe doc={doc} />);
+    await view.step(async () => cell(view, 'w1').focus());
+    return { view, write, land: () => view.step(async () => land(true)) };
+  };
+
+  for (const key of ['Enter', 'Backspace']) {
+    it(`Ctrl+${key} leaves it where it went before the answer`, async () => {
+      const { view, write, land } = await setUp();
+      await view.step(async () => press(cell(view, 'w1'), key, { ctrlKey: true }));
+      expect(write).toHaveBeenCalledWith(['w1']);
+      await view.step(async () => cell(view, 'w3').focus());
+      await land();
+      await view.step(() => vi.advanceTimersByTime(250));
+      expect(focusedId()).toBe('w3-lemma');
+    });
+  }
+
+  it('leaves it where it went during the beat', async () => {
+    const { view, land } = await setUp();
+    await view.step(async () => press(cell(view, 'w1'), 'Enter', { ctrlKey: true }));
+    await land();
+    await view.step(async () => cell(view, 'w3').focus());
+    await view.step(async () => press(cell(view, 'w3'), 'r'));
+    expect(focusedId()).toBe('w3-lemma');
+  });
+});

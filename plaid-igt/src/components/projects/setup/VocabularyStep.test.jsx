@@ -33,6 +33,7 @@ const client = {
     ]),
   },
   projects: {
+    get: vi.fn(async (id) => ({ id, vocabs: [{ id: 'v1' }, { id: 'v2' }] })),
     list: vi.fn(async () => (auth.user.isAdmin ? [FIELD_NOTES, CLOSED] : [FIELD_NOTES])),
   },
 };
@@ -117,7 +118,38 @@ describe('the setup wizard, Vocabularies', () => {
     expect(boxOf(view.container, 'Mine').checked).toBe(true);
     expect(boxOf(view.container, 'Mine').disabled).toBe(true);
     expect(rowOf(view.container, 'Mine').textContent).toContain('Belongs to this project.');
-    expect(boxOf(view.container, 'Theirs').checked).toBe(false);
+    // Linked before setup, which only links: it cannot be taken for unlinked.
+    expect(boxOf(view.container, 'Theirs').checked).toBe(true);
+    expect(boxOf(view.container, 'Theirs').disabled).toBe(true);
+    expect(rowOf(view.container, 'Theirs').textContent).toContain('This project links to it.');
+    await view.unmount();
+  });
+
+  it('takes a name another project’s vocabulary has, and says why it refuses one ticked', async () => {
+    const { notifyError } = await import('@/utils/feedback');
+    const onDataChange = vi.fn();
+    const view = await mount(onDataChange);
+    const add = async (name) => {
+      await view.step(() => {
+        const box = view.container.querySelector('input[placeholder="Enter vocabulary name"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, name);
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await view.step(async () => byText(view.container, 'button', 'Add vocabulary').click());
+    };
+    await add('mine');
+    const saved = onDataChange.mock.calls.at(-1)[0].vocabularies;
+    expect(saved.at(-1)).toMatchObject({ name: 'mine', enabled: true, isCustom: true });
+    onDataChange.mockClear();
+    await add('MINE');
+    expect(notifyError).toHaveBeenCalledWith(
+      'A vocabulary with this name already exists',
+      'Duplicate vocabulary',
+    );
+    expect(onDataChange).not.toHaveBeenCalled();
+    // No order is stored, so none is offered.
+    expect(view.container.querySelector('[aria-label="Move mine up"]')).toBeNull();
+    expect(view.container.querySelector('[aria-label="Remove mine"]')).not.toBeNull();
     await view.unmount();
   });
 });

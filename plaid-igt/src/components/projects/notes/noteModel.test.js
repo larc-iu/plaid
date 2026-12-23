@@ -166,6 +166,12 @@ describe('a grammar note', () => {
     expect(bodyOf(note).at(-1).claim).toBeDefined();
   });
 
+  it('shows a text block whose claim is gone at the end', () => {
+    const note = addClaim(addText(newNote(), null, 't1'), null, 'c1');
+    const lost = { ...note, texts: [...note.texts, { id: 't2', text: 'x', after: 'c0' }] };
+    expect(bodyOf(lost).map(({ claim, block }) => (claim ?? block).id)).toEqual(['t1', 'c1', 't2']);
+  });
+
   it('links a target once, and gives no handle again', () => {
     const { links: _, nextLink: __, ...stored } = newNote();
     const word = { doc: 'd', sentence: 's', token: 'w', was: {} };

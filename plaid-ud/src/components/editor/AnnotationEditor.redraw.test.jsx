@@ -163,3 +163,19 @@ describe('AnnotationEditor', () => {
     ]);
   });
 });
+
+describe('AnnotationEditor over a document with no sentences', () => {
+  const line = async () => {
+    vi.spyOn(doc, 'sentences', 'get').mockReturnValue([]);
+    const view = await renderComponent(editor());
+    return view.container.textContent;
+  };
+
+  it('says how to make them only where they can be made', async () => {
+    expect(await line()).toContain('No sentences. Parse, or tokenize in the Text Editor.');
+    state.editor.writeLockHeld = { label: 'Parse' };
+    const readOnly = await line();
+    expect(readOnly).toContain('No sentences.');
+    expect(readOnly).not.toContain('Parse, or');
+  });
+});

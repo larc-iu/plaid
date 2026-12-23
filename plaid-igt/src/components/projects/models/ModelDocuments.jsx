@@ -119,7 +119,17 @@ export const ModelDocuments = ({
           readSplitOverrides(configRef.current),
           [...sent].map(([doc, e]) => [doc, e.side]),
         );
-        await client.projects.setConfig(projectId, IGT_NAMESPACE, TRAINED_MODELS_SPLIT_KEY, value);
+        // The whole key is rewritten, so a write over a value this page did
+        // not read (another maintainer's choice) is refused rather than
+        // turning that choice back.
+        await client.projects.setConfig(
+          projectId,
+          IGT_NAMESPACE,
+          TRAINED_MODELS_SPLIT_KEY,
+          value,
+          undefined,
+          { expected: configRef.current?.[IGT_NAMESPACE]?.[TRAINED_MODELS_SPLIT_KEY] ?? null },
+        );
         // What was just stored, should the read after it fail: the next write
         // must not build on the config from before this one.
         const base = configRef.current ?? {};
@@ -132,6 +142,14 @@ export const ModelDocuments = ({
       } catch (err) {
         console.error('Failed to set the split:', err);
         notifyError(humanizeError(err, t('Failed to save the split.')));
+        // Read again, so the page shows what is stored and the next choice
+        // builds on it.
+        try {
+          const fresh = await onProjectUpdate?.();
+          if (fresh?.config) configRef.current = fresh.config;
+        } catch {
+          // The page keeps what it had.
+        }
       }
       const left = new Map(pendingRef.current);
       for (const [doc, e] of sent) if (left.get(doc)?.mark === e.mark) left.delete(doc);

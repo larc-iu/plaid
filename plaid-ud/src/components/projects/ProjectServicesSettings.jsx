@@ -4,7 +4,7 @@ import { TASKS } from '@larc-iu/plaid-client';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { ServiceDefaultsSettings } from '@ui/components/shared/ServiceDefaultsSettings.jsx';
 import { canManageProject } from '@ui/domain/permissions.js';
-import { BUILTIN_TOKENIZE_SEGMENTER } from '../../utils/serviceDefaults.js';
+import { TOKENIZE_BUILTINS } from '../../utils/serviceDefaults.js';
 import { msg } from '@ui/lib/i18n.js';
 
 // The app's service integration spots: each is a place in the UI where an
@@ -25,12 +25,7 @@ const SPOTS = [
     description: msg(
       'Splits a document into sentences, tokens and words. The Tokenize button in the text editor.',
     ),
-    builtins: [
-      {
-        name: BUILTIN_TOKENIZE_SEGMENTER,
-        label: msg('Unicode segmentation (this browser)'),
-      },
-    ],
+    builtins: TOKENIZE_BUILTINS,
   },
 ];
 

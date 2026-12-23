@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 
 // The page acts on what it shows, never on a box edited since:
@@ -14,7 +14,7 @@ import { renderComponent } from '@ui/test/renderComponent.jsx';
 const query = vi.hoisted(() => ({ fn: null }));
 const client = vi.hoisted(() => ({
   projects: {
-    get: async () => ({ id: 'p1', name: 'P' }),
+    get: async (id) => ({ id, name: 'P' }),
     listDocuments: async () => [{ id: 'd1', name: 'Doc' }],
   },
   query: (...args) => query.fn(...args),
@@ -74,18 +74,20 @@ vi.mock('./RewritePreview.jsx', () => ({
   ),
 }));
 vi.mock('./CountBy.jsx', () => ({
-  CountBy: ({ onCount, rows, busy }) => (
-    <div data-counts={JSON.stringify(rows)} data-counting={String(busy)}>
+  CountBy: ({ onCount, rows, busy, total }) => (
+    <div data-counts={JSON.stringify(rows)} data-counting={String(busy)} data-total={total}>
       <button data-count onClick={() => onCount({ node: 'X', field: 'upos' })} />
     </div>
   ),
 }));
 
+const { authService } = await import('@ui/services/auth.js');
 const { SearchPage } = await import('./SearchPage.jsx');
 
-const seen = { search: '' };
+const seen = { search: '', go: null };
 const Probe = () => {
   seen.search = useLocation().search;
+  seen.go = useNavigate();
   return null;
 };
 
@@ -118,6 +120,8 @@ const ROWS = ['a', 'b', 'c'].map((id) => ({ docId: 'd1', id, changes: [] }));
 
 beforeEach(() => {
   notes.length = 0;
+  sessionStorage.clear();
+  vi.spyOn(authService, 'clientApart').mockImplementation((c) => ({ apartFrom: c }));
   runner.plan = vi.fn(async () => ({ rows: ROWS, docs: {}, documentsVisited: 1 }));
   runner.apply = vi.fn(async () => ({ failed: null }));
 });
@@ -171,6 +175,60 @@ describe('a rewrite preview', () => {
     await press(view, 'Preview changes');
     expect(text(view, '[data-ticked]')).toBe('d1:a,d1:b,d1:c');
     await view.unmount();
+  });
+});
+
+describe('a rewrite preview left and come back to', () => {
+  const linked = async (text = PRON) => {
+    const view = await mount(`/projects/p1/search?q=${encodeURIComponent(text)}`);
+    await view.step(async () => {});
+    await view.step(async () => {});
+    return view;
+  };
+
+  // ud-grew-rewrite-r2#1: Back from a sentence of the preview ticked all.
+  it('keeps the sentences left out, for the same request only', async () => {
+    const first = await previewed();
+    await click(first, '[data-untick]');
+    await first.unmount();
+    const back = await linked();
+    expect(text(back, '[data-ticked]')).toBe('d1:a,d1:c');
+    await back.unmount();
+    const other = await linked(NUM);
+    expect(text(other, '[data-ticked]')).toBe('d1:a,d1:b,d1:c');
+  });
+
+  // ud-grew-rewrite-r4#2: an import saved meanwhile joined the operation.
+  it('is applied on a client of its own', async () => {
+    const view = await previewed();
+    await click(view, '[data-apply]');
+    expect(runner.apply.mock.calls[0][0]).toEqual({ apartFrom: client });
+  });
+
+  // ud-grew-rewrite-r2#3
+  it('that cannot be read again after an apply says so, not that the apply failed', async () => {
+    const view = await previewed();
+    runner.plan = vi.fn(async () => {
+      throw new Error('offline');
+    });
+    await click(view, '[data-apply]');
+    await view.step(async () => {});
+    expect(notes).toEqual([['ok', 'Changed.']]);
+    expect(view.container.querySelector('[data-preview]')).toBe(null);
+    expect(view.container.textContent).toContain('Failed to search');
+  });
+
+  // ud-grew-rewrite-r2#2: the preview at the end took a new search's place.
+  it('runs nothing else while it is applied', async () => {
+    const view = await previewed();
+    let finish;
+    runner.apply = vi.fn(() => new Promise((ok) => (finish = ok)));
+    await click(view, '[data-apply]');
+    await type(view, NUM);
+    expect(button(view, 'Preview changes').disabled).toBe(true);
+    await view.step(async () => finish({ failed: null }));
+    await view.step(async () => {});
+    expect(button(view, 'Preview changes').disabled).toBe(false);
   });
 });
 
@@ -245,5 +303,68 @@ describe('the search results', () => {
     expect(new URLSearchParams(seen.search).get('page')).toBe(null);
     expect(view.container.textContent).toContain('Sentence 1.');
     await view.unmount();
+  });
+
+  const page = (projectId, text, more = '') =>
+    `/projects/${projectId}/search?q=${encodeURIComponent(text)}${more}`;
+  const settle = async (view) => {
+    for (let i = 0; i < 4; i++) await view.step(async () => new Promise((r) => setTimeout(r, 0)));
+  };
+
+  // ud-grew-search-r4#1: a pasted link, or Back, changed the address alone.
+  it('follow the address, in another project too', async () => {
+    const ran = [];
+    compiled.fn = (text, li, { projectId }) => {
+      ran.push(`${projectId} ${text}`);
+      return { query: {}, warnings: [], nodes: [], edges: [] };
+    };
+    query.fn = async () => ({ results: HITS, count: 30 });
+    const [NOUN, VERB] = ['pattern { X [upos=NOUN] }', 'pattern { X [upos=VERB] }'];
+    const view = await mount(page('p1', NOUN));
+    await settle(view);
+    await view.step(() => seen.go(page('p1', NOUN, '&page=2')));
+    await settle(view);
+    expect(ran).toEqual([`p1 ${NOUN}`]);
+    await type(view, VERB);
+    await press(view, 'Search');
+    await settle(view);
+    expect(ran).toEqual([`p1 ${NOUN}`, `p1 ${VERB}`]);
+    await view.step(() => seen.go(-1));
+    await settle(view);
+    expect(box(view).value).toBe(NOUN);
+    expect(ran.slice(2)).toEqual([`p1 ${NOUN}`]);
+    await view.step(() => seen.go(page('p2', VERB)));
+    await settle(view);
+    expect(box(view).value).toBe(VERB);
+    expect(ran.slice(3)).toEqual([`p2 ${VERB}`]);
+    await view.step(() => seen.go('/projects/p2/search'));
+    await settle(view);
+    expect(box(view).value).toBe(VERB);
+    expect(ran).toHaveLength(4);
+  });
+
+  // ud-grew-search-r2#2 and r2#3
+  it('drop the old counts while a new count runs, and give no shares of a capped search', async () => {
+    compiled.fn = (text, li, opts) => ({
+      query: { counted: Boolean(opts.countBy) },
+      warnings: [],
+      nodes: ['X'],
+      edges: [],
+    });
+    let answer;
+    query.fn = (q) =>
+      q.counted
+        ? new Promise((ok) => (answer = ok))
+        : Promise.resolve({ results: HITS, count: 100000, truncated: true });
+    const view = await mount();
+    await type(view, 'pattern { X [] }');
+    await press(view, 'Search');
+    const counts = () => view.container.querySelector('[data-counts]').dataset;
+    expect(counts().total).toBe('0');
+    await click(view, '[data-count]');
+    await view.step(async () => answer({ results: [['old', 9]] }));
+    expect(counts().counts).toContain('old');
+    await click(view, '[data-count]');
+    expect(counts().counts).toBe('null');
   });
 });

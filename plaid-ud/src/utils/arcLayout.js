@@ -400,9 +400,12 @@ export const labelXOf = (relation, xOf) =>
     ? xOf(relation.source) || 0
     : ((xOf(relation.source) || 0) + (xOf(relation.target) || 0)) / 2;
 
-// The tree's labels and the band's, left to right across the sentence.
-export const sortByLabelX = (relations, xOf) =>
-  [...relations].sort((a, b) => labelXOf(a, xOf) - labelXOf(b, xOf));
+// The tree's labels and the band's, from the start of the sentence to its end:
+// left to right, or right to left where the sentence is drawn that way.
+export const sortByLabelX = (relations, xOf, rtl = false) => {
+  const ahead = rtl ? -1 : 1;
+  return [...relations].sort((a, b) => ahead * (labelXOf(a, xOf) - labelXOf(b, xOf)));
+};
 
 // The arc in the hand, drawn as close to the arc it will become as can be
 // known, and on ONE side of the words for the whole drag: above for the tree,

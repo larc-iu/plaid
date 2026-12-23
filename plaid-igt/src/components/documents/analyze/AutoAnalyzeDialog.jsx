@@ -286,6 +286,9 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     stopRef.current = false;
     // The run's name, on its lock, its banner and its record.
     const runLabel = t('Auto-analyze');
+    // When the run began, on each step's record: a page that rejoins a later
+    // step shows the time of the whole run.
+    const startedAt = new Date().getTime();
     // Set when the document is left inside the app (its page unmounts). The
     // run then stops after the step in flight (Luke, 2026-11-12): a built-in
     // step at its next checkpoint, a service step left to finish on the
@@ -302,7 +305,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     const notRunFrom = (from) => {
       const stepsAfter = plan.slice(from).map((p) => p.label);
       if (!stepsAfter.length) return clearRunRecord(doc.id);
-      writeRunRecord(doc.id, { projectId: project.id, label: runLabel, stepsAfter });
+      writeRunRecord(doc.id, { projectId: project.id, label: runLabel, stepsAfter, startedAt });
     };
     // Held for the whole run: each step's writes with a reload after each.
     // The banner over the document shows the run: its steps, the one it is
@@ -341,6 +344,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         task,
         step: plan.find((p) => p.key === key).label,
         stepsAfter: plan.slice(plan.findIndex((p) => p.key === key) + 1).map((p) => p.label),
+        startedAt,
       });
     // A service step's request says nothing once the document has been left:
     // the page that comes back rejoins it and says how it went (REV-RUN-1).
@@ -415,7 +419,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         errorTitle: t('Failed to translate'),
         task: TASKS.TRANSLATE,
         timeout: ANALYZE_TIMEOUT_MS,
-        parts: translateParts,
+        parts: (result) => translateParts(result, replaceSwitch('translate', translateSpot)),
       },
       segmentOn && {
         key: 'segment',
@@ -472,10 +476,14 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         const { service } = step;
         const result = await ask(project.id, doc.id, service.serviceId, step.data(), {
           successTitle: step.successTitle,
-          successMessage: t('{name} finished.', { name: service.serviceName }),
+          // Said once for every step, from their counts, at the end.
+          successMessage: null,
           errorTitle: step.errorTitle,
           errorMessage: t('{name} reported an error.', { name: service.serviceName }),
           stoppedTitle: runLabel,
+          // A stop says whether the document changed while nothing of this
+          // run is in it. Once a step wrote, its results are.
+          runName: wrote ? undefined : runLabel,
           onRequestId: recordStep(step.key, step.task),
           quiet,
           onProgress,

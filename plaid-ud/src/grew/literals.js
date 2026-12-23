@@ -49,12 +49,9 @@ export const regexLiteral = (regex) => {
  * wants a full stop. */
 export const literalRegex = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
-/** That regex, anchored, as a Grew regex literal. An exact match written the
- * long way, for the positions where a bare word will not go. */
-export const exactRegex = (text) => regexLiteral(`^${literalRegex(text)}$`);
-
-/** An arc label may be written bare: `-[nsubj]->`, `-[obl:tmod]->`. */
-export const BARE_LABEL = /^[A-Za-z_][A-Za-z0-9_:]*$/u;
+/** An arc label may be written bare: `-[nsubj]->`, `-[obl:tmod]->`. The
+ * parser wants a name after each colon, so `nmod:` and `conj:2` may not. */
+export const BARE_LABEL = /^[A-Za-z_][A-Za-z0-9_]*(?::[A-Za-z_][A-Za-z0-9_]*)*$/u;
 
 /** A feature key may be written bare: `[Number=…]`. UD keys are alphanumeric,
  * and a project can still hold anything, which is what the Validation tab is

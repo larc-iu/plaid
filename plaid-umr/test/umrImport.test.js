@@ -542,3 +542,108 @@ test('a large import goes in chunks, each request of nodes with its anchors', as
   for (const b of spanBatches) assert.equal(b[0][0], 'tokens.bulkCreate');
   assert.equal(nodes, 600);
 });
+
+// umr-app-r1#2: the file's own text of a sentence, kept beside its words, was
+// shown and exported after the words were edited.
+describe("the file's text of a sentence", () => {
+  const load = (words, line) =>
+    rawFromPlan(planImport(parseUmrFile(file({ words, header: line, ...CAT })).sentences, []));
+  const edit = (raw, from, to) => {
+    const { text } = raw.textLayers[0];
+    text.body = text.body.replace(from, to);
+    return new UmrDocument({ raw });
+  };
+
+  test('is shown and exported while the words are the ones it was written over', () => {
+    const doc = new UmrDocument({ raw: load('the cat sleeps', 'Sentence: The cat sleeps') });
+    assert.equal(doc.sentence(1).text, 'The cat sleeps');
+    assert.match(doc.toUmr(), /\nSentence: The cat sleeps\n/);
+  });
+
+  test('gives way to the words once one is edited', () => {
+    const doc = edit(load('the cat sleeps', 'Sentence: The cat sleeps'), 'cat', 'dog');
+    assert.equal(doc.sentence(1).text, 'the dog sleeps');
+    assert.doesNotMatch(doc.toUmr(), /Sentence:/);
+  });
+});
+
+// umr-app-r1#3: two sentences naming one variable (an invalid file) had the
+// first one's block relations put on the second one's node.
+test("a block's relation goes to its own sentence's node when two share a name", () => {
+  const plan = planImport(
+    parseUmrFile(
+      file(
+        {
+          graph: '(s1b / bark-01)',
+          alignment: 's1b: 3-3',
+          doc: '(s1s0 / sentence\n    :modal ((author :full-affirmative s1b)))',
+        },
+        { graph: '(s1b / bite-01)', alignment: 's1b: 3-3' },
+      ),
+    ).sentences,
+    [],
+  );
+  assert.deepEqual(
+    plan.triples.map((x) => [x.source, x.target]),
+    [['author', '1:s1b']],
+  );
+});
+
+// umr-app-r5#2: the warning gave a position where every other gives the
+// file's number.
+test('a held relation is reported under the numbers of the file', () => {
+  const text = file(
+    { graph: '(s5c / come-01 :ARG0 (s5p / "person)' },
+    {
+      graph: '(s6s / sleep-01)',
+      alignment: 's6s: 3-3',
+      doc: '(s6s0 / sentence\n    :coref ((s6s :same-event s5p)))',
+    },
+  )
+    .replace('snt1', 'snt5')
+    .replace('snt2', 'snt6');
+  const warnings = [];
+  planImport(parseUmrFile(text).sentences, warnings);
+  assert.ok(
+    warnings.includes('Sentence 6: 1 document-level relation is held until sentence 5 is mended.'),
+    warnings.join('\n'),
+  );
+});
+
+// umr-app-r6#1: a token block of the sentence id line alone, tokens on it,
+// came in with no words and every node unaligned.
+test('words on the sentence id line are read where there is no Words line', () => {
+  const text = file({
+    graph: '(s1l / leave-02\n    :ARG0 (s1p / person))',
+    alignment: 's1l: 2-2\ns1p: 1-1',
+  })
+    .replace('# :: snt1', '# :: snt1 He left .')
+    .replace(/Index:.*\nWords:.*\n/, '');
+  const { sentences } = parseUmrFile(text);
+  assert.deepEqual(sentences[0].words, ['He', 'left', '.']);
+  const warnings = [];
+  const plan = planImport(sentences, warnings);
+  assert.equal(plan.body, 'He left .\n');
+  assert.deepEqual(warnings, []);
+  const doc = new UmrDocument({ raw: rawFromPlan(plan) });
+  assert.deepEqual(
+    doc.sentence(1).nodes.map((n) => [n.var, n.alignment]),
+    [
+      ['s1p', [[1, 1]]],
+      ['s1l', [[2, 2]]],
+    ],
+  );
+});
+
+// Tokens lined up in columns there were kept as the sentence's own text, and
+// the export wrote a Sentence line that said the Words over again.
+test('the spacing of the words on the sentence id line is not the text of the sentence', () => {
+  const text = file({ graph: '(s1l / leave-02)', alignment: 's1l: 2-2' })
+    .replace('# :: snt1', '# :: snt1 He   left\t .')
+    .replace(/Index:.*\nWords:.*\n/, '');
+  const plan = planImport(parseUmrFile(text).sentences, []);
+  assert.equal(plan.sentences[0].meta.text, undefined);
+  const doc = new UmrDocument({ raw: rawFromPlan(plan) });
+  assert.equal(doc.sentence(1).text, 'He left .');
+  assert.doesNotMatch(doc.toUmr(), /Sentence:/);
+});

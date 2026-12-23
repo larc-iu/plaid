@@ -26,7 +26,9 @@ import './DependencyTree.css';
 // enters the tree's labels from the grid, goes back up to them from here.
 export const EnhancedArcs = forwardRef(
   ({ relations, tokenPositions, layout, top, minWidth, onExitDown, onExitUp }, ref) => {
-    const { onRelationUpdate, onRelationDelete, colors, confidenceThreshold } = useEditorSession();
+    const { onRelationUpdate, onRelationDelete, colors, confidenceThreshold, textDirection } =
+      useEditorSession();
+    const rtl = textDirection === 'rtl';
     const deprelColors = colors?.deprel;
     // All three handlers are null on a document that cannot be written.
     const isReadOnly = !onRelationUpdate;
@@ -38,8 +40,8 @@ export const EnhancedArcs = forwardRef(
 
     const positionOf = (spanId) => tokenPositions.find((p) => positionMatchesSpanId(p, spanId));
     const isRoot = (relation) => relation.source === relation.target;
-    // Left to right across the sentence, as the tree walks its own labels.
-    const sorted = sortByLabelX(relations, (spanId) => positionOf(spanId)?.x);
+    // In reading order, as the tree walks its own labels.
+    const sorted = sortByLabelX(relations, (spanId) => positionOf(spanId)?.x, rtl);
 
     const select = (id) => {
       setFocusedId(id);
@@ -133,6 +135,7 @@ export const EnhancedArcs = forwardRef(
           ends={{ dependent: dependent.form, head: root ? null : head.form }}
           editing={editingId === relation.id}
           focused={focusedId === relation.id}
+          rtl={rtl}
           onOpen={open}
           onHover={(on) => setHoveredId(on ? relation.id : null)}
           onFocusIn={() => setFocusedId(relation.id)}

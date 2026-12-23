@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderComponent, all, texts } from '@ui/test/renderComponent.jsx';
 import { UmrNode } from './UmrNode.jsx';
+import { keys } from '../../../lib/keymap.js';
 
 const node = {
   id: 'n1',
@@ -374,5 +375,34 @@ describe('UmrNode names', () => {
     const dots = all(r.container, '.umr-doc-tag [aria-hidden="true"]');
     expect(dots.map((d) => d.textContent)).toEqual(['●', '●', '●']);
     await r.unmount();
+  });
+});
+
+// ui-shared-r3#6: the tooltip named Shift+Backspace whatever the key was.
+describe('UmrNode tag tooltip', () => {
+  it('names the key that deletes, as it is set', async () => {
+    const title = async () => {
+      const r = await renderComponent(
+        <UmrNode
+          node={node}
+          position={position}
+          docTags={[tag('t1', ':same-entity', 's1p')]}
+          onDocTagClick={() => {}}
+          onAction={() => {}}
+          onClick={() => {}}
+        />,
+      );
+      const said = r.container.querySelector('.umr-doc-tag').title;
+      await r.unmount();
+      return said;
+    };
+    expect(await title()).toContain(keys.words('node.delete'));
+    keys.setOverrides({ 'node.delete': ['Alt+J'] });
+    try {
+      expect(await title()).toContain(keys.words('node.delete'));
+      expect(await title()).not.toContain('Backspace');
+    } finally {
+      keys.setOverrides({});
+    }
   });
 });

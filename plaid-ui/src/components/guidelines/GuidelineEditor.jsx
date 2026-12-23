@@ -129,7 +129,10 @@ const LinkButton = ({ editor }) => {
   );
 };
 
-const docWithAtoms = (markdown, { pattern }) => withAtoms(parseMarkdown(markdown), pattern);
+const docOf = (markdown, atoms) => {
+  const doc = parseMarkdown(markdown);
+  return atoms ? withAtoms(doc, atoms.pattern) : doc;
+};
 
 // The list "{" opens over the text, `null` while it is shut: { from, to, query,
 // active, closed }, `closed` once Escape shut it for the "{" it is at.
@@ -194,9 +197,7 @@ export function GuidelineEditor({
   const editor = useEditor(
     {
       extensions,
-      ...(atoms
-        ? { content: docWithAtoms(value, atoms) }
-        : { content: value ?? '', contentType: 'markdown' }),
+      content: docOf(value, atoms),
       editable: !disabled,
       autofocus: autoFocus === true ? 'end' : false,
       // The editor mounts in an effect rather than during render, which is what
@@ -221,7 +222,8 @@ export function GuidelineEditor({
       },
       onBlur: () => setMenu(null),
       onUpdate: ({ editor: ed }) => {
-        const markdown = serializeMarkdown(withoutAtoms(ed.getJSON()));
+        // Without the empty line the editor keeps after a list or a table.
+        const markdown = serializeMarkdown(withoutAtoms(ed.getJSON())).replace(/\n+$/, '');
         if (markdown.trimEnd() === told.current) return;
         told.current = markdown.trimEnd();
         onChange(markdown);
@@ -305,10 +307,23 @@ export function GuidelineEditor({
   // Coming back from the source view, the text typed there is the document.
   const leaveSource = useCallback(() => {
     setSource(false);
-    if (!editor) return;
-    if (atomsNow.current) editor.commands.setContent(docWithAtoms(value, atomsNow.current));
-    else editor.commands.setContent(value ?? '', { contentType: 'markdown' });
+    editor?.commands.setContent(docOf(value, atomsNow.current));
   }, [editor, value]);
+
+  // The other view takes the keyboard, at its end, or what is typed next would
+  // go nowhere.
+  const viewed = useRef(source);
+  useEffect(() => {
+    if (viewed.current === source) return;
+    viewed.current = source;
+    const box = sourceBox.current;
+    if (!box) {
+      editor?.commands.focus('end');
+      return;
+    }
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }, [source, editor]);
 
   if (source) {
     const bar = (

@@ -77,6 +77,17 @@ describe('the Token Visualization', () => {
     await view.unmount();
   });
 
+  it('says to make tokens only where they can be made', async () => {
+    const lineOf = async (props) => {
+      const view = await mount({ textDirection: 'ltr', wordTokens: [], ...props });
+      const line = view.container.querySelector('p').textContent;
+      await view.unmount();
+      return line;
+    };
+    expect(await lineOf({ onWordCreate: () => {} })).toContain('Tokenize the text');
+    expect(await lineOf({})).toBe('No tokens.');
+  });
+
   it('stays left to right for a left-to-right document', async () => {
     const view = await mount({
       text: 'The dog',
@@ -136,5 +147,28 @@ describe('a sentence whose final period no word holds', () => {
     const blocks = all(view.container, '[data-sentence-block]').map((b) => b.textContent);
     expect(blocks).toEqual(['the dog barks.\n', 'all good.']);
     await view.unmount();
+  });
+});
+
+describe('letters deleted in the text box and not saved', () => {
+  it('shows each stretch of the text once', async () => {
+    const view = await renderComponent(
+      <TokenVisualizer
+        text={'bark.\nCats meow.'}
+        originalText={'Dogs bark.\nCats meow.'}
+        sentenceTokens={[
+          { id: 's1', begin: 0, end: 11 },
+          { id: 's2', begin: 11, end: 21 },
+        ]}
+        wordTokens={[
+          { id: 'w2', begin: 5, end: 9 },
+          { id: 'w3', begin: 9, end: 10 },
+          { id: 'w4', begin: 11, end: 15 },
+          { id: 'w5', begin: 16, end: 20 },
+        ]}
+      />,
+    );
+    const blocks = all(view.container, '[data-sentence-block]').map((b) => b.textContent);
+    expect(blocks.join('')).toBe('bark.\nCats meow');
   });
 });

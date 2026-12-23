@@ -3,6 +3,7 @@ import {
   allSkipped,
   documentCounts,
   documentSentencesText,
+  failedText,
   pieceEndLines,
   planParts,
   serverEndLine,
@@ -40,6 +41,18 @@ describe('a document with sentences too long for a job (D11)', () => {
       counts: { skippedMore: 1, tooLongMore: 3 },
     };
     expect(documentSentencesText(d)).toBe('2 of 5, 3 skipped, 4 too long');
+  });
+
+  it('counts none of them in a document the job did not reach', () => {
+    const d = {
+      state: 'not-reached',
+      targets: 1,
+      done: 0,
+      skipped: [{ sentence: 's2', sentenceId: 'x', reason: 'too-long' }],
+      counts: { tooLongMore: 2 },
+    };
+    expect(documentSentencesText(d)).toBe('0 of 1');
+    expect(documentSentencesText({ ...d, state: 'waiting' })).toBe('0 of 1, 3 too long');
   });
 
   it('keeps a document whose every target was worked out of the skipped ones', () => {
@@ -159,5 +172,15 @@ describe('the line of a job the server ended', () => {
     ).toBe(null);
     expect(serverEndLine({ report: { stopped: null }, state: 'done', wrote: true })).toBe(null);
     expect(serverEndLine({ report: null })).toBe(null);
+  });
+});
+
+describe('why a job failed', () => {
+  it('says morphemes are turned off, and else what every app says', () => {
+    expect(failedText({ state: 'failed', reason: 'morphemes-off', message: null })).toBe(
+      'Morphemes are turned off in this project’s settings.',
+    );
+    expect(failedText({ reason: 'no-documents' })).toBe('None of its documents are left.');
+    expect(failedText({ reason: 'morphemes-off', message: 'Said.' })).toBe('Said.');
   });
 });

@@ -61,6 +61,13 @@ describe('runRecord', () => {
   // and a page whose person said Stay is not going away: the run it finishes
   // is collected, and a record left behind would announce it again, as if its
   // later steps had not run.
+  it('says when the run began, also on the record of a later step', () => {
+    writeRunRecord('d1', { requestId: 'r2', projectId: 'p1', label: 'Auto-analyze', startedAt: 5 });
+    expect(readRunRecord('d1').startedAt).toBe(5);
+    writeRunRecord('d1', { requestId: 'r3', projectId: 'p1', label: 'Parse' });
+    expect(readRunRecord('d1').startedAt).toBeGreaterThan(5);
+  });
+
   it('is cleared after a leave question the person answered with Stay', () => {
     writeRunRecord('doc-1', { requestId: 'req-1', projectId: 'p', label: 'Auto-analyze' });
     window.dispatchEvent(new Event('beforeunload', { cancelable: true }));

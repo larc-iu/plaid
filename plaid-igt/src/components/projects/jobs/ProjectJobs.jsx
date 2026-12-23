@@ -4,14 +4,16 @@ import { DataTable } from '@ui/components/shared/data-table';
 import { LoadError } from '@ui/components/shared/LoadError.jsx';
 import { SectionHeader } from '@ui/components/shared/SectionHeader.jsx';
 import { fullTimestamp, timeAgo } from '@ui/lib/formatTime.js';
-import { JOB_POLL_MS, isJobActive, jobStateText } from '@ui/domain/jobs.js';
+import { JOB_ACTIVE_POLL_MS, JOB_POLL_MS, isJobActive, jobStateText } from '@ui/domain/jobs.js';
 import { t } from '@ui/lib/i18n.js';
 import { jobPath } from './jobText.js';
 
 /**
  * The project's Jobs tab: every job of the project, newest first, each row a
  * link to the job's page. Read again every JOB_POLL_MS while one of them is
- * active, so a job's row moves as its worker does. `actions` are the
+ * active, so a job's row moves as its worker does, and every
+ * JOB_ACTIVE_POLL_MS while none is, as one can be started in the assistant's
+ * panel beside the list. `actions` are the
  * Assistant button and the "⋯" menu with Start without the assistant, for a
  * writer, who is also told how a job is set up where an assistant can be
  * asked (`assistant`, `useAssistantAvailable`'s answer), and that none is
@@ -40,7 +42,7 @@ export const ProjectJobs = ({ projectId, client, actions = null, assistant = nul
         loaded = true;
         setJobs(next);
         setError(null);
-        if (next.some(isJobActive)) timer = setTimeout(read, JOB_POLL_MS);
+        timer = setTimeout(read, next.some(isJobActive) ? JOB_POLL_MS : JOB_ACTIVE_POLL_MS);
       } catch (err) {
         if (!live) return;
         if (loaded) timer = setTimeout(read, JOB_POLL_MS);

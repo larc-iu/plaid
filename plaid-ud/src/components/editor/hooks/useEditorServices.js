@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo } from 'react';
-import { msg, t } from '@ui/lib/i18n.js';
+import { t } from '@ui/lib/i18n.js';
 import { TASKS } from '@larc-iu/plaid-client';
 import { useServiceRequest } from '@ui/hooks/useServiceRequest.js';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { lossPhrase } from '@ui/domain/annotationLoss.js';
 import { useServiceRun } from '@ui/hooks/useServiceRun.js';
 import { notifySuccess } from '../../../utils/feedback.jsx';
-import { BUILTIN_TOKENIZE_SEGMENTER, languageParamSeed } from '../../../utils/serviceDefaults.js';
+import { TOKENIZE_BUILTINS, languageParamSeed } from '../../../utils/serviceDefaults.js';
 import { readProjectLanguage } from '../../../domain/udConfig.js';
 import { parseNotice } from '../../../domain/parseNotice.js';
 import { tokenizeNotice } from '../../../domain/tokenizeNotice.js';
@@ -15,18 +15,6 @@ import { tokenizeNotice } from '../../../domain/tokenizeNotice.js';
 // restarts this clock on every progress event. A model load plus a neural
 // pipeline is one long quiet stretch, so it is generous.
 const PARSE_SILENCE_MS = 5 * 60 * 1000;
-
-// The browser's own segmenter, always available. It reads the project's
-// tokenizer locale and declares no options of its own. Its label and
-// description are messages, put in the page's language where the hook reads
-// them.
-const TOKENIZE_BUILTINS = [
-  {
-    name: BUILTIN_TOKENIZE_SEGMENTER,
-    label: msg('Unicode segmentation (this browser)'),
-    description: msg("Sentences by line, tokens and words by the project's tokenizer locale"),
-  },
-];
 
 // The editor's two integration spots, Parse and Tokenize, on the idiom every
 // service run in every app wears (see @ui/components/services).

@@ -35,12 +35,14 @@ const blockText = (block, words, selected) => {
  * The copy handler of anything that holds InterlinearSentence blocks. The
  * browser reads a block column by column, so a selection of more than one word
  * is copied row by row instead, its words whole and lined up with spaces, then
- * the sentence's fields in it. Any other selection is copied as it is.
+ * the sentence's fields in it. Any other selection is copied as it is, one that
+ * goes on past the element too, since only the sentences would be copied of it.
  */
 export const copyInterlinear = (event) => {
   const selection = window.getSelection();
   if (!selection?.rangeCount || selection.isCollapsed) return;
   const range = selection.getRangeAt(0);
+  if (!event.currentTarget.contains(range.commonAncestorContainer)) return;
   const selected = (el) => range.intersectsNode(el);
   const blocks = [...event.currentTarget.querySelectorAll('[data-interlinear]')]
     .filter(selected)
