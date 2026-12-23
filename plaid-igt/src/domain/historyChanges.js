@@ -35,6 +35,7 @@ import { joinerBetween } from './affixMarkers.js';
 import { piecesInOrder } from './wordPieces.js';
 import { readOrthographies, readVocabFields } from './igtConfig.js';
 import { entryName, itemsById } from './vocabLookup.js';
+import { asText, detailChanges } from './documentDetails.js';
 import { FIELD_TYPES, RESERVED_ITEM_KEYS, normalizeVocabFields } from './vocabFields.js';
 
 // ---------------------------------------------------------------------------
@@ -670,10 +671,7 @@ export function sentenceChanges({ raw, vocabularies }, rows) {
 // ---------------------------------------------------------------------------
 // The document's own row
 
-const asText = (v) =>
-  v == null ? '' : typeof v === 'string' ? v : Array.isArray(v) ? v.join(', ') : JSON.stringify(v);
-
-/** The document's name and each metadata key the entry changed. */
+/** The document's name and each metadata key the entry changed (documentDetails.js). */
 export function documentRowChanges(rows) {
   const r = rows.find((x) => x.kind === 'document' && x.before && x.after);
   if (!r) return [];
@@ -684,9 +682,7 @@ export function documentRowChanges(rows) {
   const b = r.before.metadata || {};
   const a = r.after.metadata || {};
   for (const key of [...new Set([...Object.keys(b), ...Object.keys(a)])].sort()) {
-    const was = asText(b[key]);
-    const now = asText(a[key]);
-    if (was !== now) out.push({ label: key, before: was, after: now });
+    out.push(...detailChanges(key, b[key], a[key]));
   }
   return out;
 }
