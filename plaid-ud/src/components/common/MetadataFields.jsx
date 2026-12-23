@@ -22,6 +22,11 @@ const Field = ({ name, declared, value, readOnly, onCommit, onRemove }) => {
     setDraft(stored);
   }, [stored]);
 
+  // The value stored by now, for a commit answered after another user's value
+  // has come in.
+  const storedRef = useRef(stored);
+  storedRef.current = stored;
+
   // Escape blurs the input, and that blur fires synchronously inside the key
   // handler with the typed text still in `draft`, so without this the cancel
   // saved exactly what it was cancelling. The annotation cells carry the same
@@ -38,7 +43,7 @@ const Field = ({ name, declared, value, readOnly, onCommit, onRemove }) => {
     // A write the document refuses (it says why) leaves the stored value, and
     // the box shows it again.
     Promise.resolve(onCommit(name, draft.trim())).then((saved) => {
-      if (saved === false) setDraft(stored);
+      if (saved === false) setDraft(storedRef.current);
     });
   };
 
