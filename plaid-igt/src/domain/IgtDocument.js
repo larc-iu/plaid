@@ -178,6 +178,12 @@ export class IgtDocument extends DocumentModel {
     return super._canWrite(shownLabel(label));
   }
 
+  // The version the server holds of the document on screen, moved on by this
+  // page's own writes. `version` counts the page's redraws.
+  get storedVersion() {
+    return this._shownVersion;
+  }
+
   // Whether an edit of the text (editBaselineText) is on its way. The text here
   // is the one before it until it is answered.
   get savingBaseline() {
