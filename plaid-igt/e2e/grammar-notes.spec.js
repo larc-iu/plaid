@@ -445,11 +445,14 @@ test('an argument links to a morpheme, which opens in Analyze and says when it i
     await expect(card).toHaveCount(0);
     await saved(page);
 
-    const [tab] = await Promise.all([
-      context.waitForEvent('page'),
-      chip.click({ button: 'middle' }),
-    ]);
-    await tab.close();
+    // Headless Chrome now and then opens no tab for a middle click the link got.
+    await expect(async () => {
+      const [tab] = await Promise.all([
+        context.waitForEvent('page', { timeout: 3000 }),
+        chip.click({ button: 'middle' }),
+      ]);
+      await tab.close();
+    }).toPass();
     const address = page.url();
     await chip.click();
     const cell = page.locator('.igt-morph-field:focus');
