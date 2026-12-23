@@ -13,14 +13,16 @@ from plaid_client import PlaidAPIError
 
 from plaid_agent.core.trace import META, READ
 from plaid_agent.igt.pattern_compile import compile_search
-from plaid_agent.igt.pattern_syntax import SearchPatternError, field_name
+from plaid_agent.igt.pattern_syntax import SearchPatternError, field_name, letter_cases
 from plaid_agent.igt.patterns import MAX_CARDS, t_search_pattern
 from plaid_agent.igt.toolkit import JOB_LEFT_OUT, TOOLS, WRITE_TOOLS, call_tool
 from plaid_agent.igt.trace import TRACER
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(HERE, '../../plaid-igt/src/search/conformance.json'), encoding='utf-8') as f:
-    CASES = [(p['project'], c) for p in json.load(f)['projects'] for c in p['cases']]
+    PROJECTS = json.load(f)['projects']
+CASES = [(p['project'], c) for p in PROJECTS for c in p['cases']]
+LETTER_CASES = PROJECTS[0]['letterCases']
 
 
 def _read(pattern, project):
@@ -41,6 +43,11 @@ def _read(pattern, project):
 def test_the_conformance_file(project, case):
     expected = {k: v for k, v in case.items() if k not in ('about', 'pattern')}
     assert _read(case['pattern'], project) == expected
+
+
+@pytest.mark.parametrize('case', LETTER_CASES, ids=[c['about'] for c in LETTER_CASES])
+def test_the_values_looked_up_in_other_letter_cases(case):
+    assert letter_cases(case['pattern']) == case['found']
 
 
 # --- the tool ------------------------------------------------------------------
@@ -86,6 +93,31 @@ def test_a_count_by_says_its_rows():
     (card,) = ws.search_cards
     assert card['kind'] == 'values' and card['hits'] >= len(words) and card['values'] >= len(set(words))
     assert f'gam {words.count("gam")}' in out, out
+
+
+@pytest.mark.parametrize('action', ['check', 'show'])
+def test_a_value_the_project_has_in_another_letter_case_is_said_with_its_count(action):
+    ws = _ws()
+    n = sum(1 for s in ws.doc('d1').sentences for w in s.words if w.surface == 'gam')
+    said = (f' form="GAM" matches its exact case only. This project also has "gam" {n} time{"" if n == 1 else "s"}. '
+            'For any case write form=/^GAM$/i.')
+    assert said in _call(ws, action, 's{ ^ w[form="GAM"] }')
+    assert '`Morph Gloss`="erg" matches its exact case only. This project also has "ERG" 1 time.' in \
+        _call(ws, action, 'm[`Morph Gloss`="erg"]')
+    for silent in ('w[form="gam"]', 'w[form="GAM" | form="gam"]', 'w[form=/^GAM$/]', 'w[form!="GAM"]'):
+        assert 'exact case' not in _call(ws, action, silent), silent
+
+
+def test_letter_cases_the_server_gives_up_on_do_not_lose_the_count(monkeypatch):
+    ws, real = _ws(), FakeClient.query
+
+    def query(self, body):
+        if body['return']['group'] == ['?r1.value']:
+            raise PlaidAPIError('Query timed out', status=422, response_data={'code': 'query-timeout'})
+        return real(self, body)
+    monkeypatch.setattr(FakeClient, 'query', query)
+    out = _call(ws, 'check', 'w[form="GAM"]')
+    assert '0 hits' in out and 'Other letter cases were not all counted' in out, out
 
 
 def _homonyms_linked():

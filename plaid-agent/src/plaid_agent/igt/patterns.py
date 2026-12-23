@@ -22,12 +22,15 @@ from ..core.limits import QUERY_SECONDS
 from ..core.tools import ToolError, is_query_timeout, truncate
 from .guide import guide_source, parse, sections_called
 from .pattern_compile import Plan, compile_search, field_list, search_target
-from .pattern_syntax import SearchPatternError, code, entry_ids_in, entry_tests, field_name, quote
+from .pattern_syntax import (SearchPatternError, code, entry_ids_in, entry_tests, field_name, letter_cases,
+                             list_of, quote)
 
 #: The most searches one reply carries.
 MAX_CARDS = 5
 #: Rows of a ``count by`` and documents of a search named to the model.
 ROWS_SAID = 10
+#: Other letter cases of one value named to the model.
+CASES_SAID = 3
 
 _HOW = '''search_pattern writes a search for the user: a pattern in the language of the app's Search tab. Use it when \
 they ask for a search they can see or run. To find something out yourself, use whatever tool answers it.
@@ -173,6 +176,34 @@ def _counted(ws, plan: Plan):
     return {'kind': 'hits', **found}, said + '.'
 
 
+def _cases_said(ws, text: str) -> str:
+    """Which values the pattern looks for in their exact case that the project
+    also has in another, with their counts: run.js's ``otherCases``. A fixed
+    rule and one query a value, said whatever the pattern found."""
+    said = []
+    for case in letter_cases(text):
+        try:
+            rows = _count_by_keys(ws, compile_search(case['pattern'], search_target(ws.project)))
+        except SearchPatternError:  # a text too long to be written as a regular expression
+            continue
+        except ToolError as e:
+            if e.kind != 'too-large':
+                raise
+            said.append(' Other letter cases were not all counted: the server gave up.')
+            break
+        named = {unicodedata.normalize('NFC', t) for t in case['named']}
+        others = [(str(r['cells'][0]), r['n']) for r in rows]
+        others = [(v, n) for v, n in others if unicodedata.normalize('NFC', v) not in named]
+        if not others:
+            continue
+        shown = [f'{quote(v)} {_n(n, "time")}' for v, n in others[:CASES_SAID]]
+        if len(others) > CASES_SAID:
+            shown.append(f'{len(others) - CASES_SAID} more')
+        said.append(f' {case["field"]}={quote(case["text"])} matches its exact case only. This project also has '
+                    f'{list_of(shown)}. For any case write {case["anyCase"]}.')
+    return ''.join(said)
+
+
 def count_card(ws, plan: Plan):
     """``(card fields, what the model is told)`` of what a read pattern finds."""
     ws.on_progress('Counting what the pattern finds…')
@@ -220,7 +251,7 @@ def t_search_pattern(ws, action: str, pattern: Optional[str] = None) -> str:
         raise ToolError(f'This reply already shows {MAX_CARDS} searches. Offer the rest in your reply, for the user '
                         'to ask for.', kind='too-large')
     counted, said = count_card(ws, plan)
-    said += _entries_said(ws, entries)
+    said += _entries_said(ws, entries) + _cases_said(ws, text)
     if act == 'check':
         return truncate(f'The pattern {code(text)} reads. {said}\nThe user has not seen it. Action "show" puts it on '
                         'your reply.')

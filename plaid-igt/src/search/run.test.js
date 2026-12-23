@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import conformance from './conformance.json';
-import { compileSearch, countByKeys, countResults, findResults } from './index.js';
+import { compileSearch, countByKeys, countResults, findResults, otherCases } from './index.js';
 
 const [{ project }] = conformance.projects;
 // A client that gives each query the next of `answers`.
@@ -88,5 +88,48 @@ describe('the answers added up', () => {
     const client = answering({ results: [['d1', 'Kula', 3]] });
     const { rows } = await countByKeys(client, compileSearch('m[] count by doc', project));
     expect(rows).toEqual([{ values: [{ id: 'd1', name: 'Kula' }], count: 3 }]);
+  });
+});
+
+describe('a value in other letter cases', () => {
+  it('is said with its counts, the most frequent first, without the one looked for', async () => {
+    const client = answering({
+      results: [
+        ['me', 20],
+        ['ME', 1],
+        ['Me', 353],
+      ],
+    });
+    expect(await otherCases(client, 's{ ^ w[form="me"] }', project)).toEqual([
+      {
+        unit: 'w',
+        field: 'form',
+        text: 'me',
+        anyCase: 'form=/^me$/i',
+        others: [
+          { value: 'Me', count: 353 },
+          { value: 'ME', count: 1 },
+        ],
+      },
+    ]);
+  });
+
+  it('is nothing where the pattern names them all, or looks for no exact text', async () => {
+    const both = {
+      results: [
+        ['NEG', 4],
+        ['neg', 2],
+      ],
+    };
+    const client = answering(both, both);
+    expect(await otherCases(client, 'm[gloss="NEG" | gloss="neg"]', project)).toEqual([]);
+    expect(client.asked).toHaveLength(2);
+    expect(await otherCases(client, 'm[gloss=/neg/]', project)).toEqual([]);
+    expect(client.asked).toHaveLength(2);
+  });
+
+  it('skips a text too long for a regular expression', async () => {
+    const client = answering();
+    expect(await otherCases(client, `w[form="${'a'.repeat(5000)}"]`, project)).toEqual([]);
   });
 });

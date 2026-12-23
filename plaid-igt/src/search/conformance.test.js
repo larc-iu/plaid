@@ -2,7 +2,7 @@
 // as well. searchOracle.js (e2e) says that the queries mean what they should.
 import { describe, expect, it } from 'vitest';
 import conformance from './conformance.json';
-import { compileSearch } from './index.js';
+import { compileSearch, letterCases } from './index.js';
 
 const read = (pattern, project) => {
   try {
@@ -23,6 +23,14 @@ for (const { project, cases } of conformance.projects) {
     });
   });
 }
+
+describe('the values looked up in other letter cases', () => {
+  const [{ project, letterCases: cases }] = conformance.projects;
+  it.each(cases)('$about: $pattern', ({ pattern, found }) => {
+    expect(letterCases(pattern)).toEqual(found);
+    for (const each of found) expect(compileSearch(each.pattern, project).kind).toBe('values');
+  });
+});
 
 describe('counts', () => {
   const [{ project }] = conformance.projects;

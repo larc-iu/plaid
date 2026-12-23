@@ -1,5 +1,9 @@
 // Asking a plan's queries (compile.js) and adding up the answers.
 
+import { compileSearch } from './compile.js';
+import { SearchPatternError } from './errors.js';
+import { letterCases } from './letterCases.js';
+
 const total = (rows) => rows.reduce((n, r) => n + r.at(-1), 0);
 
 /** { total, byDoc: [[document id, n]] most first, sentences }: how many
@@ -75,4 +79,33 @@ export async function countByKeys(client, plan, { spelled = false } = {}) {
       };
     }),
   };
+}
+
+/**
+ * The values a pattern looks for in their exact case that the project also has
+ * in another (letterCases.js): [{ unit, field, text, anyCase, others:
+ * [{ value, count }] }], the most frequent first and none without `others`. A
+ * value the pattern names itself is not one of them.
+ */
+export async function otherCases(client, src, target, { limits } = {}) {
+  const found = await Promise.all(
+    letterCases(src).map(async ({ pattern, named, ...test }) => {
+      const nfc = new Set(named.map((text) => text.normalize('NFC')));
+      let plan;
+      try {
+        plan = compileSearch(pattern, target, { limits });
+      } catch (err) {
+        // A text too long to be written as a regular expression.
+        if (err instanceof SearchPatternError) return { ...test, others: [] };
+        throw err;
+      }
+      const { rows } = await countByKeys(client, plan);
+      const others = rows
+        .map(({ values: [value], count }) => ({ value, count }))
+        .filter(({ value }) => !nfc.has(value.normalize('NFC')))
+        .sort((a, b) => b.count - a.count);
+      return { ...test, others };
+    }),
+  );
+  return found.filter(({ others }) => others.length);
 }

@@ -25,7 +25,7 @@ import pytest
 from fixtures import FakeClient, project_raw
 from node_exe import node_or_skip
 from plaid_agent.igt.pattern_compile import compile_search, search_target, word_value_spec
-from plaid_agent.igt.pattern_syntax import SearchPatternError, field_name, quote
+from plaid_agent.igt.pattern_syntax import SearchPatternError, field_name, letter_cases, quote
 from plaid_agent.igt.project import load_project
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -189,6 +189,17 @@ def test_the_port_reads_every_pattern_as_the_search_tab_does(app):
             differ.append(f'{pattern!r} (project {t})\n  js: {json.dumps(js, ensure_ascii=False)[:700]}\n'
                           f'  py: {json.dumps(py, ensure_ascii=False)[:700]}')
     assert not differ, f'{len(differ)} of {len(all_cases)} differ:\n' + '\n'.join(differ[:6])
+
+
+def test_the_port_looks_up_the_same_values_in_other_letter_cases(app):
+    def ours(pattern):
+        try:
+            return letter_cases(pattern)
+        except SearchPatternError:
+            return None
+    patterns = [p for p, _ in cases()]
+    assert [p for p, js in zip(patterns, app['letterCases'], strict=True) if js != ours(p)] == []
+    assert sum(1 for js in app['letterCases'] if js) > 100
 
 
 def test_the_port_keeps_the_same_caps_where_the_server_names_none(app):

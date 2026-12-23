@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const load = (path) => import(pathToFileURL(resolve(REPO, path)).href);
-const { compileSearch, searchTarget } = await load("plaid-igt/src/search/index.js");
+const { compileSearch, letterCases, searchTarget } = await load("plaid-igt/src/search/index.js");
 const { fieldName, quote } = await load("plaid-igt/src/search/literals.js");
 const { wordValueSpec } = await load("plaid-convert/src/igt/domain/igtConfig.js");
 
@@ -46,9 +46,19 @@ const read = (limits) => ([pattern, target]) => {
     return { error: { message: e.message, line: e.line, col: e.col, sourceLine: e.sourceLine } };
   }
 };
+// null for a pattern that cannot be read.
+const looked = ([pattern]) => {
+  try {
+    return letterCases(pattern);
+  } catch (e) {
+    if (e.name !== "SearchPatternError") throw e;
+    return null;
+  }
+};
 process.stdout.write(
   JSON.stringify({
     plans: cases.map(read(limits)),
+    letterCases: cases.map(looked),
     uncapped: uncapped.map((pattern) => read(undefined)([pattern, 0])),
     targets: projects.map((p) => searchTarget(camel(p))),
     wordValues: rules.map(wordValueSpec),

@@ -92,6 +92,20 @@ def field_name(name: str) -> str:
     return '`' + name.replace('\\', '\\\\').replace('`', '\\`').replace('\n', '\\n') + '`'
 
 
+def regex_literal(regex: str, ignore_case: bool = False) -> str:
+    """A regex as a pattern writes it, ``/.../``, with ``i`` to ignore case."""
+    out, i = '', 0
+    while i < len(regex):
+        c = regex[i]
+        if c == '\\' and i + 1 < len(regex):
+            i += 1
+            out += '\\n' if regex[i] == '\n' else c + regex[i]
+        else:
+            out += {'/': '\\/', '\n': '\\n'}.get(c, c)
+        i += 1
+    return f'/{out}/{"i" if ignore_case else ""}'
+
+
 def regex_error(v: Dict[str, Any]) -> Optional[str]:
     """Why the regex cannot be read, or None when it can."""
     try:
@@ -953,3 +967,52 @@ def check_search(src: str, tree: Dict[str, Any]) -> None:
             named(w['right'])
     for k in (tree['output'] or {}).get('keys', []):
         named(k)
+
+
+# --- values in another letter case (letterCases.js) --------------------------
+
+#: The most values of one pattern that are looked up in other cases.
+LETTER_CASES_MAX = 5
+_REGEX_META = set('.*+?^${}()|[]\\')
+
+
+def letter_cases(src: str) -> List[Dict[str, Any]]:
+    """The values a pattern looks for in their exact case, each with the search
+    that counts it in any case: ``{unit, field, text, named, anyCase,
+    pattern}``. letterCases.js says which values these are."""
+    found: List[Dict[str, str]] = []
+
+    def in_cond(c, unit):
+        if c['kind'] == 'not':
+            in_cond(c['arg'], unit)
+        elif c['kind'] in ('and', 'or'):
+            for a in c['args']:
+                in_cond(a, unit)
+        elif (c['kind'] == 'test' and c['op'] == '=' and c['value'].get('text') is not None
+              and not is_entry_field(c['field'])):
+            f = c['field']
+            test = {'unit': unit, 'field': field_name(f['name']) if f['quoted'] else f['name'],
+                    'text': c['value']['text']}
+            if test not in found:
+                found.append(test)
+
+    def in_sequence(seq):
+        for it in seq['items']:
+            if _is_group(it):
+                for a in it['alts']:
+                    in_sequence(a)
+            if not _is_unit(it):
+                continue
+            if it['cond']:
+                in_cond(it['cond'], it['unit'])
+            for p in it['parts'] or []:
+                in_sequence(p)
+    in_sequence(parse(src)['seq'])
+
+    out = []
+    for f in [f for f in found if f['text'].lower() != f['text'].upper()][:LETTER_CASES_MAX]:
+        escaped = ''.join('\\' + c if c in _REGEX_META else c for c in f['text'])
+        any_case = f'{f["field"]}={regex_literal(f"^{escaped}$", True)}'
+        out.append({**f, 'named': [g['text'] for g in found if (g['unit'], g['field']) == (f['unit'], f['field'])],
+                    'anyCase': any_case, 'pattern': f'{f["unit"]}[{any_case}]@a count by a.{f["field"]}'})
+    return out
