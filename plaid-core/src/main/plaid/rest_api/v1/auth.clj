@@ -1192,6 +1192,17 @@
       {:status 204}
       (handler request))))
 
+(defn wrap-bulk-of-something
+  "Refuse a bulk create or update of an empty list with 400, naming `noun`.
+  Goes FIRST in the route's middleware: an empty list names no project, so
+  the privilege gate refused a project's own writer 403 and only an admin
+  got this reason."
+  [handler noun]
+  (fn [request]
+    (if (empty? (get-in request [:parameters :body]))
+      {:status 400 :body {:error (str noun " list is empty")}}
+      (handler request))))
+
 (defn- resolve-project-id
   "Run a route's project resolver against `request`.
 

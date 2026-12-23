@@ -233,3 +233,17 @@
     (is (= "Delete 1 span" (delete! :spans s1)))
     (is (= "Delete 1 token" (delete! :tokens t1)))
     (is (= "Delete 1 vocab item" (delete! :vocab-items v1)))))
+
+(deftest an-empty-create-or-update-says-the-list-is-empty
+  ;; core-batch-idempotency-r2#2: a writer was refused 403, as if they had
+  ;; lost their place in the project, where an admin got the reason
+  (setup)
+  (doseq [[route noun] {:tokens "Token" :spans "Span" :relations "Relation"
+                        :vocab-links "Vocab link" :vocab-items "Vocab item"}
+          method [:post :patch]
+          :when (not= [:vocab-links :patch] [route method])
+          who [user1-request admin-request]]
+    (testing (str route " " method)
+      (let [res (api-call who {:method method :path (routes route) :body []})]
+        (assert-status 400 res)
+        (is (= (str noun " list is empty") (-> res :body :error)))))))
