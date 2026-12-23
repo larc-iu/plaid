@@ -195,13 +195,18 @@ describe('the text of one piece', () => {
   it('is refused with any other "_", which is not dropped unsaid', async () => {
     const { doc, client } = setup(GESAGT());
     const said = vi.spyOn(doc, 'refuse');
-    for (const [text, piece] of [['t_x', 1], ['t_', 1], ['g_e', 0], ['_ge', 0]]) {
+    for (const [text, piece] of [
+      ['t_x', 1],
+      ['t_', 1],
+      ['g_e', 0],
+      ['_ge', 0],
+    ]) {
       expect(await doc.updateMorphemeForm('m-ge', text, { piece })).toBe(false);
       expect(said).toHaveBeenLastCalledWith('A piece of “ge_t” cannot hold “_”');
     }
-    expect(
-      await doc.splitMorphemeMulti('m-ge', ['t_x', 'e'], { joiners: ['-'], piece: 1 }),
-    ).toBe(false);
+    expect(await doc.splitMorphemeMulti('m-ge', ['t_x', 'e'], { joiners: ['-'], piece: 1 })).toBe(
+      false,
+    );
     expect(said).toHaveBeenCalledTimes(5);
     expect(client.calls ?? []).toEqual([]);
     expect(stored(doc)).toEqual(['ge_t[1]', 'sag']);

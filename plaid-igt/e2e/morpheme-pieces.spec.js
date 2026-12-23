@@ -345,9 +345,7 @@ test('the popover offers the later morphemes, and says what joining one deletes'
   await opener(page, 0, 0).click();
   const group = page.getByRole('group', { name: 'Continues at' });
   await group.getByRole('button', { name: 't', exact: true }).click();
-  await expect(
-    page.getByText('Joining deletes the link or values of “t”.'),
-  ).toBeVisible();
+  await expect(page.getByText('Joining deletes the link or values of “t”.')).toBeVisible();
   expect(await pieces(page, 0)).toEqual(['ge', 'sag', 't']);
   if (SHOTS) await page.locator('.igt-vocab-pop').screenshot({ path: `${SHOTS}/popover.png` });
   await page.getByRole('button', { name: 'Join', exact: true }).click();
