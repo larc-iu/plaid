@@ -33,8 +33,6 @@
   "Create a project from Praat TextGrids or subtitles (.srt, .vtt): each file becomes a document, with its tiers and time alignment.": "Créer un projet à partir de TextGrids Praat ou de sous-titres (.srt, .vtt) : chaque fichier devient un document, avec ses tiers et son alignement temporel.",
   "Create a project from a <a>Cross-Linguistic Data Formats</a> dataset: its examples become interlinear texts, its lexicon becomes a vocabulary, and its language becomes the project’s identity.": "Créez un projet à partir d’un jeu de données <a>Cross-Linguistic Data Formats</a> : ses exemples deviennent des textes interlinéaires, son lexique un vocabulaire, et sa langue l’identité du projet.",
   "Create a project from a Cross-Linguistic Data Formats dataset (.zip): its examples become interlinear texts, its lexicon a vocabulary, and its language the project identity.": "Créer un projet à partir d’un jeu de données Cross-Linguistic Data Formats (.zip) : ses exemples deviennent des textes interlinéaires, son lexique un vocabulaire, et sa langue l’identité du projet.",
-  "Create a project from a FLEx backup (.fwbackup): texts, glosses, morpheme analyses, translations, and the full lexicon.": "Créer un projet à partir d’une sauvegarde FLEx (.fwbackup) : textes, gloses, analyses en morphèmes, traductions et le lexique complet.",
-  "Create a project from a FieldWorks backup (<code>.fwbackup</code>). Texts, glosses, morpheme analyses, translations, and the full lexicon are imported. Choose a text's recording along with the backup and it is imported too, with the text's sentence times. Pictures are not imported.": "Créez un projet à partir d’une sauvegarde FieldWorks (<code>.fwbackup</code>). Les textes, les gloses, les analyses en morphèmes, les traductions et le lexique complet sont importés. Choisissez l’enregistrement d’un texte avec la sauvegarde et il est importé lui aussi, avec les temps des phrases du texte. Les images ne sont pas importées.",
   "Create project and import": "Créer le projet et importer",
   "Dataset": "Jeu de données",
   "Deleted “the project”": "« Le projet » supprimé",
@@ -216,5 +214,15 @@
   "No paragraph is in {ws}. Paragraphs are in {wss}.": "Aucun paragraphe n’est en {ws}. Les paragraphes sont en {wss}.",
   "Paragraphs are in {wss}. Choose the main writing system.": "Les paragraphes sont en {wss}. Choisissez le système d’écriture principal.",
   "Paragraphs are in {n} writing systems. Words are read in the main one where they are spelled in it, and their other spellings become orthographies.": "Les paragraphes sont dans {n} systèmes d’écriture. Les mots sont lus dans le principal lorsqu’ils y sont écrits, et leurs autres graphies deviennent des orthographes.",
-  "Paragraphs are in {n} writing systems and stay as written. Headwords, morphemes and text names are read in the main one, and other spellings of words become orthographies.": "Les paragraphes sont dans {n} systèmes d’écriture et restent tels quels. Les vedettes, les morphèmes et les noms des textes sont lus dans le principal, et les autres graphies des mots deviennent des orthographes."
+  "Paragraphs are in {n} writing systems and stay as written. Headwords, morphemes and text names are read in the main one, and other spellings of words become orthographies.": "Les paragraphes sont dans {n} systèmes d’écriture et restent tels quels. Les vedettes, les morphèmes et les noms des textes sont lus dans le principal, et les autres graphies des mots deviennent des orthographes.",
+  "Create a project from a FLEx backup (.fwbackup): texts, glosses, morpheme analyses, translations, and the lexicon.": "Créer un projet à partir d’une sauvegarde FLEx (.fwbackup) : textes, gloses, analyses en morphèmes, traductions et lexique.",
+  "Create a project from a FieldWorks backup (<code>.fwbackup</code>). Texts, glosses, morpheme analyses, translations, and the lexicon are imported. Choose a text's recording along with the backup and it is imported too, with the text's sentence times. Pictures are not imported.": "Créez un projet à partir d’une sauvegarde FieldWorks (<code>.fwbackup</code>). Les textes, les gloses, les analyses en morphèmes, les traductions et le lexique sont importés. Choisissez l’enregistrement d’un texte avec la sauvegarde et il est importé lui aussi, avec les temps des phrases du texte. Les images ne sont pas importées.",
+  "Allomorphs": "Allomorphes",
+  "Semantic domains of senses": "Domaines sémantiques des sens",
+  "Pronunciations": "Prononciations",
+  "Etymologies": "Étymologies",
+  "Reversal entries": "Entrées d’index inversé",
+  "Pictures": "Images",
+  "Lexical relations": "Relations lexicales",
+  "Constituent charts": "Tableaux de constituants"
 }

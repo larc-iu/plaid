@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { strToU8, zipSync } from 'fflate';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
-import { backupXml } from '../../../../plaid-convert/test/flexBackup.js';
+import { backupXml, rt } from '../../../../plaid-convert/test/flexBackup.js';
 
 const auth = vi.hoisted(() => ({
   client: { server: { limits: async () => ({ mediaFileBytes: 1000 }) } },
@@ -26,12 +26,14 @@ const { matchRecordings } = await import('../../import/flex/recordings.js');
 describe('NotImported', () => {
   const show = async (props) => (await renderComponent(<NotImported {...props} />)).container;
 
-  it('names the word spellings of a backup that are left out, with how many words have one', async () => {
+  it('names what a backup holds that is not read, and the word spellings left out', async () => {
     const shown = await show({
-      unread: { pictures: 3 },
+      unread: { pictures: 3, etymologies: 0, semanticDomains: 118 },
       spellings: [{ ws: 'qaa-x-new', count: 8939 }],
     });
-    expect(shown.textContent).toBe('Not imported: Word spellings in qaa-x-new (8,939).');
+    expect(shown.textContent).toBe(
+      'Not imported: Pictures (3), Semantic domains of senses (118), Word spellings in qaa-x-new (8,939).',
+    );
   });
 
   it('follows what a .flextext holds that is not read, and says nothing of nothing', async () => {
@@ -223,6 +225,21 @@ const timed = {
 };
 
 describe('the review screen of a backup', () => {
+  // Every count its reader makes has a label.
+  it('says what is not imported', async () => {
+    const { view, text } = await reviewBackup({
+      words: [{ form: 'kai' }],
+      rts: [
+        ...['LexPronunciation', 'LexEtymology', 'ReversalIndexEntry', 'CmPicture'],
+        ...['LexReference', 'DsConstChart', 'CmFile'],
+      ].map((cls) => rt(cls, `u-${cls}`)),
+    });
+    expect(text()).toContain(
+      'Not imported: Pronunciations (1), Etymologies (1), Reversal entries (1), Pictures (1), Lexical relations (1), Constituent charts (1), Media files (1).',
+    );
+    await view.unmount();
+  });
+
   it('waits for a recording being read before it imports or lets the file go', async () => {
     const { view, choose, button, text } = await reviewBackup(timed);
     expect(text()).toContain('Not chosen: story.wav');

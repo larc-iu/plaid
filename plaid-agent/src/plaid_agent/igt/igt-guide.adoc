@@ -2402,7 +2402,7 @@ Six formats are supported:
 | Format | What comes in
 
 | **FieldWorks (FLEx) backup** (`.fwbackup`)
-| A whole FLEx project: its texts, words, morphemes, glosses, translations, the full lexicon, and what each text's Info tab holds.
+| A whole FLEx project: its texts, words, morphemes, glosses, translations, the lexicon, and what each text's Info tab holds. The review names what it leaves out, such as pronunciations and etymologies.
 
 | **FieldWorks (FLEx) interlinear texts** (`.flextext`)
 | One or more files exported from FLEx with **File > Export Interlinear**, with their texts and analyses but no lexicon.

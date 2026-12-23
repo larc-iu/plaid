@@ -326,7 +326,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                 { code: (c) => <code>{c}</code> },
               )
             : tx(
-                "Create a project from a FieldWorks backup (<code>.fwbackup</code>). Texts, glosses, morpheme analyses, translations, and the full lexicon are imported. Choose a text's recording along with the backup and it is imported too, with the text's sentence times. Pictures are not imported.",
+                "Create a project from a FieldWorks backup (<code>.fwbackup</code>). Texts, glosses, morpheme analyses, translations, and the lexicon are imported. Choose a text's recording along with the backup and it is imported too, with the text's sentence times. Pictures are not imported.",
                 { code: (c) => <code>{c}</code> },
               )}
         </ImportHeader>
@@ -928,12 +928,29 @@ export const MainWritingSystem = ({ choices, value, onChange, flextext, disabled
   </div>
 );
 
-// What the files hold that the import does not take: what a .flextext's reader
-// counts (`unread`, no list for a backup) and the words' spellings that are
+// What a backup's reader counts and does not read (`unread` of parseFwdata).
+const UNREAD_LABELS = {
+  allomorphs: msg('Allomorphs'),
+  semanticDomains: msg('Semantic domains of senses'),
+  pronunciations: msg('Pronunciations'),
+  etymologies: msg('Etymologies'),
+  reversals: msg('Reversal entries'),
+  pictures: msg('Pictures'),
+  lexicalRelations: msg('Lexical relations'),
+  charts: msg('Constituent charts'),
+  mediaFiles: msg('Media files'),
+};
+
+// What the files hold that the import does not take: what their reader counts
+// (`unread`, a .flextext's with its labels) and the words' spellings that are
 // neither in the text nor an orthography (build.spellingsLeftOut).
 export const NotImported = ({ unread, spellings }) => {
   const items = [
-    ...(Array.isArray(unread) ? unread : []),
+    ...(Array.isArray(unread)
+      ? unread
+      : Object.entries(unread)
+          .filter(([, count]) => count > 0)
+          .map(([id, count]) => ({ label: t(UNREAD_LABELS[id]), count }))),
     ...spellings.map(({ ws, count }) => ({ label: t('Word spellings in {ws}', { ws }), count })),
   ];
   if (!items.length) return null;
