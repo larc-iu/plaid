@@ -17,7 +17,7 @@ import {
 } from '../../plaid-ui/src/domain/igtWordBreaks.js';
 
 const LETTER_LIKE = { type: 'unicodePunctuation', whitelist: ["'", 'ʼ'], blacklist: [] };
-const EXPLICIT = { type: 'blacklist', whitelist: [], blacklist: ['.', ',', '?', '...'] };
+const EXPLICIT = { type: 'blacklist', whitelist: [], blacklist: ['.', ',', '?', '...', 'k'] };
 const ALPHABET = [
   'a',
   'b',

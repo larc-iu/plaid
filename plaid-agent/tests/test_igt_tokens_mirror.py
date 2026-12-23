@@ -59,6 +59,12 @@ TEXTS = [
     # Whitespace to JavaScript's \s and not to Python's isspace, and back.
     "a﻿b c", "a\x85b c", "a\x1cb c", "a　b c",
     "ma ˥˩ pa", "ma˥˩ pa꜒. 👍🏽 🏽",
+    # A listed letter cuts no word that holds it, and is no word alone.
+    "the text next x box, x.",
+    # Direction marks alone between breaks, a soft hyphen, a variation
+    # selector, and a drawn Arabic number sign.
+    "هذا كتاب.\u200f وهذا\u200f قلم", "مدينة (Paris)\u200f \u202b جميلة", "a \u00ad b \ufe0f \u0600 \u3164",
+    "a → b -- c",
 ]
 
 @pytest.fixture(scope='module')
@@ -135,6 +141,7 @@ def test_what_a_word_keeps_out_is_the_tokenizer_break_under_a_rule():
         ('.', {'type': 'blacklist', 'blacklist': ['.', '--']}, True),
         (',', {'type': 'blacklist', 'blacklist': ['.', '--']}, False),
         (',', {'type': 'blacklist', 'blacklist': []}, False),
+        ('x', {'type': 'blacklist', 'blacklist': ['x']}, False),
         (',', None, False), (',', {'type': 'something-else'}, False),
     ]
     for c, cfg, want in cases:

@@ -43,6 +43,15 @@ describe('which characters IGT ignores', () => {
     expect(isTokenIgnored("'.", LETTER_LIKE)).toBe(false);
   });
 
+  it('cuts no word at a letter an explicit list names, only at punctuation it names', () => {
+    const listed = { type: 'blacklist', blacklist: ['x', '0', '\u{1d465}', '\u0301', '.', '\u2192'] };
+    for (const c of ['x', '0', '\u{1d465}', '\u0301', ',']) {
+      expect(shouldTokenizeCharacter(c, listed)).toBe(false);
+    }
+    for (const c of ['.', '\u2192']) expect(shouldTokenizeCharacter(c, listed)).toBe(true);
+    expect(isTokenIgnored('x', listed)).toBe(true);
+  });
+
   it('leaves out the characters a word breaks at but IGT reads as words', () => {
     for (const c of BREAK_NOT_IGNORED) {
       expect(isUnicodePunctuation(c)).toBe(true);

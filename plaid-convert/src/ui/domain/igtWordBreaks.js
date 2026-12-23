@@ -33,6 +33,17 @@ const ZERO_MORPH = '\u2205';
  */
 export const isWordSpace = (c) => c === '\u0085' || /\s/u.test(c);
 
+// Whether `s` holds no character a reader sees: whitespace, control and format
+// characters (the marks that set a text's direction) and the other
+// default-ignorable ones. The same class as core's `invisible-only`
+// (sql/common.clj), which leaves out the format characters that are drawn, the
+// Arabic number signs among them. The empty string is invisible. No app's
+// tokenizer makes a token of these alone.
+const DRAWN_FORMAT = /[\u0600-\u0605\u06DD\u070F\u0890\u0891\u08E2\u{110BD}\u{110CD}]/u;
+export const isInvisible = (s) =>
+  /^[\p{White_Space}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]*$/u.test(s) &&
+  !DRAWN_FORMAT.test(s);
+
 /**
  * Is this character a token boundary for the built-in tokenizer?
  *
@@ -68,6 +79,11 @@ export function isUnicodePunctuation(char) {
  * never breaks and is never trimmed, which is the behavior a letter wants
  * anyway.
  *
+ * Under an explicit list (`blacklist`) an entry is a whole token, so it breaks
+ * a word only when it is one character and that character is punctuation (of
+ * either class). A listed letter ignores the token that is that letter, and
+ * cuts no word that contains it.
+ *
  * @param {string} char - Single character to check
  * @param {Object} config - Ignored tokens configuration
  * @returns {boolean} True if character should cause token boundary
@@ -82,8 +98,7 @@ export function shouldTokenizeCharacter(char, config) {
     }
     return false;
   } else if (config.type === 'blacklist') {
-    // Explicit blacklist mode - tokenize on characters in the blacklist
-    return config.blacklist?.includes(char) || false;
+    return !!config.blacklist?.includes(char) && (isUnicodePunctuation(char) || isPunctChar(char));
   }
 
   return isUnicodePunctuation(char);
