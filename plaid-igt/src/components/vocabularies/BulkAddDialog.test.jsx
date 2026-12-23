@@ -399,4 +399,28 @@ describe('Bulk Add', () => {
       'Replace existing',
     ]);
   });
+
+  // lexicon-r1#1
+  it("does not carry one text's answers to the rows of the next", async () => {
+    const { view } = await open({
+      existingItems: [
+        { id: 'k', form: 'kat', metadata: { gloss: 'cat' } },
+        { id: 'r', form: 'run', metadata: { gloss: 'run.fast' } },
+      ],
+    });
+    mounted = view;
+    await paste(view, 'form\tgloss\nkat\tfeline');
+    await view.step(() => button('Next: review').click());
+    await pick(view, answers()[0], 'overwrite');
+    expect(button('Reset 1 choice')).toBeTruthy();
+    // Kept while the text is the same.
+    await view.step(() => button('Back').click());
+    await view.step(() => button('Next: review').click());
+    expect(answers()[0].value).toBe('overwrite');
+    await view.step(() => button('Back').click());
+    await view.step(() => button('Back').click());
+    await paste(view, 'form\tgloss\nrun\tWRONG\nkat\tfeline');
+    await view.step(() => button('Next: review').click());
+    expect(answers().map((x) => x.value)).toEqual(['skip', 'skip']);
+  });
 });

@@ -482,6 +482,11 @@ export const BulkAddDialog = ({
     setMapping(guess.mapping);
   }, [raw, rows, fieldNames]);
 
+  // An answer is kept by its row's line, so it goes with the rows it was given
+  // for: another text, or another column of forms, has other rows there.
+  const formColumn = mapping.indexOf(FORM);
+  useEffect(() => setOverrides({}), [raw, formColumn]);
+
   // The start row is numbered as the spreadsheet and the review number it,
   // blank lines included (parseDelimited's `line`).
   const lineOf = (i) => rows[i]?.line ?? 1;
