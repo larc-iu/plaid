@@ -197,3 +197,18 @@ test('a file numbered 1, 2, 3 is not marked, and one with a gap is', () => {
   );
   assert.deepEqual(planRenumber(doc.graph), []);
 });
+
+// umr-app-r3#4: a stored number 0 read as no number, and the first sentence
+// went by one past the file's last.
+test('a file numbered from snt0 keeps its numbers', () => {
+  const { doc } = load(`${block(0)}\n${block(1)}\n${block(2)}`);
+  assert.deepEqual(
+    doc.graph.sentences.map((s) => s.number),
+    [0, 1, 2],
+  );
+  assert.deepEqual(
+    [...doc.toUmr().matchAll(/# :: snt([0-9]+)/g)].map((m) => m[1]),
+    ['0', '1', '2'],
+  );
+  assert.match(doc.toUmr(), /\(s0s0 \/ sentence/);
+});

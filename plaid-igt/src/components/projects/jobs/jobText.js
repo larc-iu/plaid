@@ -3,7 +3,7 @@
 // job's codes (its state, phase, reason, a document's state) are plaid-ui's
 // (domain/jobs.js), since every app says them. Also how a job is started,
 // shared by the Start job dialog and the assistant's job card.
-import { isJobActive, planEndedText } from '@ui/domain/jobs.js';
+import { isJobActive, jobReasonText, planEndedText, workerSeen } from '@ui/domain/jobs.js';
 import { createOnce } from '@ui/lib/createOnce.js';
 import { statusOf } from '@ui/lib/errors.js';
 import { listOf, msg, t } from '@ui/lib/i18n.js';
@@ -38,6 +38,20 @@ const PIECES_TEXT = {
 // two around it. A character no translation holds.
 const SEARCH_MARK = String.fromCharCode(0xe000);
 
+const morphemesOffText = () => t('Morphemes are turned off in this project’s settings.');
+
+// `jobs.worker()`'s answer with whether a worker asked for work lately
+// (`seen`), judged as it is read: the answer ages while the dialog or card
+// stays open, and the worker goes on asking.
+export const readWorker = async (client) => {
+  const worker = await client.jobs.worker();
+  return worker && { ...worker, seen: workerSeen(worker) };
+};
+
+/** Why a job failed, with the one reason that is this app's own. */
+export const failedText = (job) =>
+  jobReasonText(job) ?? (job?.reason === 'morphemes-off' ? morphemesOffText() : null);
+
 // The Plan line in parts, as IsolatedLabel (plaid-ui) draws them: strings,
 // and `{isolate: [value]}` for a value drawn in a `<bdi>`. Its first sentence
 // is how the work was cut, then each clause that qualifies it, after a comma.
@@ -48,10 +62,7 @@ export const planParts = (plan) => {
   if (plan.by === 'none') {
     // The one ending that is this app's own: the job was set up to segment,
     // and the project has since turned morphemes off (Settings, Annotation).
-    const ended =
-      plan.why === 'morphemes-off'
-        ? t('Morphemes are turned off in this project’s settings.')
-        : planEndedText(plan);
+    const ended = plan.why === 'morphemes-off' ? morphemesOffText() : planEndedText(plan);
     return [t('{ended} Nothing was written.', { ended })];
   }
   const parts = [];
@@ -586,8 +597,13 @@ export const whoText = (userId, job, user, names = {}) =>
 // does not count it: counted apart (D11).
 const skippedCount = (d) =>
   (d?.skipped ?? []).filter((s) => s.reason !== 'too-long').length + (d?.counts?.skippedMore ?? 0);
+// Those too long for a job, which its checks list before any work: none is
+// counted in a document the job did not reach, as in the report.
 const tooLongCount = (d) =>
-  (d?.skipped ?? []).filter((s) => s.reason === 'too-long').length + (d?.counts?.tooLongMore ?? 0);
+  d?.state === 'not-reached'
+    ? 0
+    : (d?.skipped ?? []).filter((s) => s.reason === 'too-long').length +
+      (d?.counts?.tooLongMore ?? 0);
 
 // Whether the job finished a document by skipping every sentence of it:
 // nothing in it was worked, so it never reads "Done" (REV-RPF-P-9).

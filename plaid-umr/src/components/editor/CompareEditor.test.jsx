@@ -26,7 +26,13 @@ vi.mock('../../contexts/AuthContext.jsx', () => ({
   useAuth: () => ({ user: null, getClient: () => client }),
 }));
 vi.mock('../../domain/UmrDocument.js', () => ({
-  UmrDocument: { load: async () => state.other },
+  UmrDocument: {
+    load: async () => {
+      state.loads = (state.loads || 0) + 1;
+      if (state.fails) throw new Error('HTTP 500');
+      return state.other;
+    },
+  },
 }));
 
 const { CompareEditor } = await import('./CompareEditor.jsx');
@@ -159,5 +165,41 @@ describe('CompareEditor', () => {
       '/projects/p1/documents/d1/annotate?sent=1&var=s1s',
       '/projects/p1/documents/d2/annotate?sent=1&var=s1s',
     ]);
+  });
+
+  // umr-app-r1#6
+  it('does not say the other graphs are loading once they could not be read', async () => {
+    state.fails = true;
+    try {
+      const r = await mount(documentWith('(s1s / school)', '(s1s / college)', '(s1s / school)'));
+      expect(r.container.textContent).toContain('Failed to read the other document');
+      expect(r.container.textContent).not.toContain('Loading');
+      expect(r.container.textContent).not.toContain('No graph');
+      await r.unmount();
+    } finally {
+      state.fails = false;
+    }
+  });
+
+  // umr-app-r4#2: a second run against the same document kept the graphs of
+  // the first, and marked sentences as changed that were not.
+  it('reads the other document again when a new report comes', async () => {
+    const report = (at) =>
+      documentWith('(s1s / school)', '(s1s / college)', '(s1s / school)', { at });
+    const page = () => (
+      <MemoryRouter>
+        <CompareEditor />
+      </MemoryRouter>
+    );
+    const r = await mount(report(AT), '(s1s / university)');
+    expect(r.container.querySelector('[data-changed-since]')).not.toBeNull();
+    const loads = state.loads;
+    state.doc = report('2026-09-29T05:22:03Z');
+    state.other = { penmanOf: () => '(s1s / college)' };
+    await r.rerender(page());
+    await r.step(async () => {});
+    expect(state.loads).toBe(loads + 1);
+    expect(r.container.querySelector('[data-changed-since]')).toBeNull();
+    await r.unmount();
   });
 });

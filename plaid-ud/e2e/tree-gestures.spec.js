@@ -164,3 +164,75 @@ test('a click on one word and then on another writes nothing', async ({ page }) 
   await page.mouse.click(bar.x + 5, bar.y + bar.height / 2);
   await nothingWritten(page);
 });
+
+// Enter leaves the cell, and the browser alone would go on to the next row of
+// the same word (ud-editor-r6#1).
+test('Tab after Enter goes on along the row', async ({ page }) => {
+  await open(page);
+  const upos = (i) => page.locator(`[id="${S.morphIds[i]}-upos"]`);
+  await upos(0).click();
+  await page.keyboard.type('PRON');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(upos(1)).toBeFocused();
+  await page.keyboard.type('VERB');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Shift+Tab');
+  await expect(upos(0)).toBeFocused();
+  const values = async () => {
+    const info = getUdLayerInfo(await S.client.documents.get(S.documentId, true));
+    return S.morphIds
+      .slice(0, 2)
+      .map((id) => info.uposLayer.spans.find((s) => s.tokens[0] === id)?.value);
+  };
+  await expect.poll(values).toEqual(['PRON', 'VERB']);
+});
+
+test('a right-click on a word leaves no arc in the hand', async ({ page }) => {
+  await open(page);
+  const [ax, ay] = await centre(word(page, 0, 0)); // She
+  const [bx, by] = await centre(word(page, 0, 3)); // left
+  await page.mouse.click(ax, ay, { button: 'right' });
+  await page.mouse.move(bx, by, { steps: 8 });
+  expect(await dragArcs(page)).toBe(0);
+  await page.mouse.click(bx, by);
+  await nothingWritten(page);
+});
+
+// Last, since they change the labels the tests above read (ud-editor-r1#1).
+test('a label typed is saved by a press in the tree, and not after Escape', async ({ page }) => {
+  await open(page);
+  const label = (text) =>
+    page
+      .locator('.tree-svg')
+      .nth(0)
+      .locator('.tree-deprel-text', { hasText: new RegExp(`^${text}`) });
+  const type = async (from, to) => {
+    await page.mouse.click(...(await centre(label(from))));
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type(to);
+  };
+  await type('nsubj', 'csubj');
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...(await centre(word(page, 0, 3))));
+  await nothingWritten(page);
+
+  await type('nsubj', 'csubj');
+  await page.mouse.click(...(await centre(word(page, 0, 3))));
+  const one = seeded.map((r) => r.replace('came@4-nsubj', 'came@4-csubj')).sort();
+  await expect.poll(stored).toEqual(one);
+
+  await type('conj', 'xcomp');
+  const bar = await page
+    .locator('.tree-svg')
+    .nth(0)
+    .locator('rect[class*="tree-root-rect"]')
+    .first()
+    .boundingBox();
+  await page.mouse.click(bar.x + 5, bar.y + bar.height / 2);
+  const two = one.map((r) => r.replace('came@4-conj', 'came@4-xcomp')).sort();
+  await expect.poll(stored).toEqual(two);
+  // Neither press began an arc.
+  await page.waitForTimeout(800);
+  expect(await stored()).toEqual(two);
+});

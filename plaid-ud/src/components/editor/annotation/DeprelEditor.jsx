@@ -6,6 +6,7 @@ import { groupSuggestions, probLabel } from '../../../utils/provenanceUi.js';
 import { notifyWarning } from '../../../utils/feedback.jsx';
 import { useEditorSession, controlledField } from './editorSession.js';
 import { textIncludes } from '@ui/domain/collation.js';
+import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 
 // Inline editor for a dependency-relation label, rendered inside the tree's
@@ -60,10 +61,6 @@ export function DeprelEditor({ relation, onCommit, onCancel, onDelete, onTab }) 
   const typedRef = useRef(false);
   const doneRef = useRef(false);
 
-  // Whether leaving the editor writes anything: a different label, or the same
-  // one re-entered deliberately, which is a confirmation of a machine guess.
-  const isCommitting = (next, typed) => next !== (relation.value || 'dep') || typed;
-
   const once = (fn) => {
     if (doneRef.current) return;
     doneRef.current = true;
@@ -76,12 +73,13 @@ export function DeprelEditor({ relation, onCommit, onCancel, onDelete, onTab }) 
   // language. A refusal cancels the edit rather than committing, so the arc
   // keeps the label it had.
   //
-  // Only what the annotator is actually committing is checked. Validating an
-  // untouched label meant that opening the editor on a parser-written
-  // off-list relation and leaving warned and cancelled with no edit made, and
-  // Tab stalled at the first such label instead of walking the sentence.
+  // Only what the annotator typed or picked is checked, which is all that is
+  // written (commitsLabel). Validating an untouched label meant that opening
+  // the editor on a parser-written off-list relation and leaving warned and
+  // cancelled with no edit made, and Tab stalled at the first such label
+  // instead of walking the sentence.
   const commitOr = (next, typed) => {
-    if (isCommitting(next, typed)) {
+    if (typed) {
       const refusal = validate?.(next);
       if (refusal) {
         notifyWarning(refusal, t('Not in the list'));
@@ -229,7 +227,7 @@ export function DeprelEditor({ relation, onCommit, onCancel, onDelete, onTab }) 
           // listener (Escape = bail, Ctrl+D = enter) doesn't also fire while the
           // editor owns these keys — keeps Enter/Escape returning focus to the
           // selected label instead of clearing it.
-          if (e.key === 'Enter') {
+          if (isEnter(e)) {
             e.preventDefault();
             e.stopPropagation();
             // Arrow keys highlight an option without touching `value`, so the
@@ -258,7 +256,7 @@ export function DeprelEditor({ relation, onCommit, onCancel, onDelete, onTab }) 
             e.preventDefault();
             e.stopPropagation();
             once(() => {
-              if (isCommitting(value, typedRef.current)) {
+              if (typedRef.current) {
                 const refusal = validate?.(value);
                 if (refusal) {
                   notifyWarning(refusal, t('Not in the list'));

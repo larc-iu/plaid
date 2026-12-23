@@ -495,3 +495,49 @@ describe('InlineEditor at the edge of the window', () => {
     }
   });
 });
+
+describe('InlineEditor, what typed text takes', () => {
+  const enter = async (options, typed) => {
+    const onCommit = vi.fn();
+    const r = await renderComponent(
+      <InlineEditor
+        x={0}
+        y={0}
+        value=""
+        options={options}
+        onCommit={onCommit}
+        onCancel={() => {}}
+      />,
+    );
+    const input = r.container.querySelector('input');
+    await type(r, input, typed);
+    await r.step(() => press(input, 'Enter'));
+    await r.unmount();
+    return onCommit.mock.calls[0];
+  };
+
+  // umr-app-r1#1: hamza is folded to find a frame, and the frame came first.
+  it('takes the option spelled as typed over one that differs in its hamza', async () => {
+    const options = [
+      { group: 'Senses', items: ['\u0627\u0646'] },
+      { group: 'Word', items: ['\u0623\u0646'] },
+    ];
+    expect((await enter(options, '\u0623\u0646'))[0]).toBe('\u0623\u0646');
+    expect((await enter(options.slice(0, 1), '\u0623\u0646'))[0]).toBe('\u0627\u0646');
+  });
+
+  // umr-app-r1#5: typing says the headword, not which of its entries.
+  it('takes no entry when several share the headword, unless one is linked to the word', async () => {
+    const entry = (entryId, extra) => ({
+      value: 'kai',
+      label: `kai ${entryId}`,
+      entryId,
+      ...extra,
+    });
+    const group = (...items) => [{ group: 'Vocabulary', items }];
+    expect((await enter(group(entry('e1'), entry('e2')), 'kai'))[1]?.entryId).toBeUndefined();
+    expect((await enter(group(entry('e1')), 'kai'))[1].entryId).toBe('e1');
+    const linked = group(entry('e2', { linked: true }), entry('e1'));
+    expect((await enter(linked, 'kai'))[1].entryId).toBe('e2');
+  });
+});

@@ -20,10 +20,14 @@ import { GrewParseError, GrewUnsupportedError } from './errors.js';
 import { BLOCK_TYPES } from './ast.js';
 import { regexError } from './userRegex.js';
 import { splitLabel } from './edgeLabel.js';
+import { nodesOfClause } from './scopes.js';
 import { t, msg } from '../../../plaid-ui/src/lib/i18n.js';
 
 const STRAT_OPS = new Set(['Onf', 'Iter', 'Seq', 'Alt', 'Pick', 'Try', 'Empty']);
 const FIELD_SEP = '\t';
+// UD's layered feature `Number[psor]` is written `Number__psor` in Grew, since
+// a name holds no brackets.
+const layered = (name) => name.replace(/^(.+?)__(.+)$/, '$1[$2]');
 const GRS_KEYWORDS = new Set(['rule', 'strat', 'commands', 'package', 'include', 'import']);
 // Refused: see parseGlobalItem.
 const TREE_FLAGS = new Set(['is_tree', 'is_not_tree']);
@@ -206,7 +210,8 @@ function createParser(src) {
             sourceLine(),
           );
         }
-        fields = cells;
+        // `lex.Number__psor` is read as every feature name is.
+        fields = cells.map(layered);
         return;
       }
       if (cells.length !== fields.length) {
@@ -282,6 +287,17 @@ function createParser(src) {
               { node: side.node, feat: side.feat },
             ),
             item.line,
+          );
+        }
+        // `X << e` bound e to a word of its own.
+        const name = nodesOfClause(item).find((id) => edges.has(id));
+        if (name) {
+          throw new GrewUnsupportedError(
+            'edge-as-node',
+            t('`{name}` names an edge, and this clause takes a word. Name a word of the edge.', {
+              name,
+            }),
+            item.line ?? null,
           );
         }
       }
@@ -485,7 +501,7 @@ function createParser(src) {
   }
 
   function expectFeatName() {
-    if (at(TT.IDENT) || at(TT.NUMBER)) return String(next().value);
+    if (at(TT.IDENT) || at(TT.NUMBER)) return layered(String(next().value));
     fail(t(FEATURE_NAME, { found: describe(peek()) }));
   }
 
@@ -537,7 +553,7 @@ function createParser(src) {
     const marked = nonInjective;
     nonInjective = new Set();
     while (!at(TT.RBRACE) && !at(TT.EOF)) {
-      items.push(kw.value === 'global' ? parseGlobalItem() : parseClause());
+      items.push(kw.value === 'global' ? parseGlobalItem() : parseClause(kw.value));
       while (at(TT.SEMI)) next(); // optional clause separators
     }
     expectToken(TT.RBRACE, "'}'");
@@ -548,7 +564,7 @@ function createParser(src) {
 
   // --- pattern/with/without clauses ---
 
-  function parseClause() {
+  function parseClause(block) {
     // delta(X,Y) / length(X,Y)
     if (
       at(TT.IDENT) &&
@@ -566,6 +582,19 @@ function createParser(src) {
 
     const idTok = expect(TT.IDENT, msg('Expected a node/edge identifier but found {found}'));
     const id = idTok.value;
+
+    // Read as a feature, `meta.genre` asked for a word nobody named.
+    if ((id === 'meta' || id === 'global') && at(TT.DOT)) {
+      const key = at(TT.IDENT, 1) ? peek(1).value : 'key';
+      fail(
+        t('`{name}.{key}` is asked in a block of its own: {example}', {
+          name: id,
+          key,
+          example: `global { ${key} ${block === 'without' ? '<>' : '='} "…" }`,
+        }),
+        idTok,
+      );
+    }
 
     // Named edge:  e: X -[..]-> Y
     if (at(TT.COLON)) {
@@ -593,7 +622,7 @@ function createParser(src) {
       case TT.LTLT:
       case TT.GT:
       case TT.GTGT:
-        return parseOrder(id);
+        return parseOrder(id, idTok.line);
       case TT.ARROW:
       case TT.DOMINATES:
       case TT.EDGE_OPEN:
@@ -648,10 +677,10 @@ function createParser(src) {
   function parseFeatItem() {
     if (at(TT.BANG)) {
       next();
-      const name = expect(TT.IDENT, FEATURE_NAME).value;
+      const name = layered(expect(TT.IDENT, FEATURE_NAME).value);
       return { name, op: 'undefined', value: null };
     }
-    const name = expect(TT.IDENT, FEATURE_NAME).value;
+    const name = layered(expect(TT.IDENT, FEATURE_NAME).value);
     if (at(TT.EQ)) {
       next();
       return { name, op: '=', value: parseValueExpr() };
@@ -682,6 +711,14 @@ function createParser(src) {
   function parseLabelRegex() {
     const tok = peek();
     const value = parseRegex();
+    // One prefix is cut from the front, so a second would match nothing.
+    if (/(?<![A-Za-z0-9_])E:/.test(value.pattern.replace(/^\^?E:/, '')))
+      fail(
+        t('`E:` goes once, at the start of the regex: {example}', {
+          example: 're"E:(nsubj|obj)"',
+        }),
+        tok,
+      );
     const { enhanced } = splitLabel(value);
     if (enhanced && enhanced !== value) {
       const error = regexError(enhanced);
@@ -719,7 +756,7 @@ function createParser(src) {
       return {
         type: 'lexref',
         lex,
-        field: expect(TT.IDENT, msg('Expected a lexicon field but found {found}')).value,
+        field: layered(expect(TT.IDENT, msg('Expected a lexicon field but found {found}')).value),
       };
     }
     if (at(TT.IDENT) || at(TT.NUMBER)) {
@@ -731,14 +768,14 @@ function createParser(src) {
 
   function parseNodeDotConstraint(id, line) {
     expectToken(TT.DOT, "'.'");
-    const feat = expect(TT.IDENT, FEATURE_NAME).value;
+    const feat = layered(expect(TT.IDENT, FEATURE_NAME).value);
     const op = at(TT.NEQ) ? '<>' : (expectToken(TT.EQ, "'=' or '<>'"), '=');
     if (op === '<>') next();
     // Right side: Y.feat (cross-node) or a value.
     if (at(TT.IDENT) && at(TT.DOT, 1)) {
       const rnode = next().value;
       next(); // '.'
-      const rfeat = expect(TT.IDENT, FEATURE_NAME).value;
+      const rfeat = layered(expect(TT.IDENT, FEATURE_NAME).value);
       return {
         kind: 'featcmp',
         left: { node: id, feat },
@@ -751,13 +788,13 @@ function createParser(src) {
   }
 
   // `X > Y` / `X >> Y` are `Y < X` / `Y << X`.
-  function parseOrder(id) {
+  function parseOrder(id, line) {
     const tok = next();
     const op = tok.type === TT.LTLT || tok.type === TT.GTGT ? '<<' : '<';
     const other = expect(TT.IDENT, NODE_ID).value;
     if (tok.type === TT.GT || tok.type === TT.GTGT)
-      return { kind: 'order', op, left: other, right: id };
-    return { kind: 'order', op, left: id, right: other };
+      return { kind: 'order', op, left: other, right: id, line };
+    return { kind: 'order', op, left: id, right: other, line };
   }
 
   function parseEdgeRest(edgeId, src) {

@@ -21,7 +21,7 @@ const valueOf = (token, field) => token.annotations?.[field]?.value ?? '';
 
 // The gloss of a morpheme is the first of the project's morpheme fields, as
 // Analyze orders them, and that of a word its morphemes' together. A project
-// without morphemes has the first word field.
+// that shows no morphemes has the first word field.
 const glossOf = (token, isMorpheme, { morphemes, morphFields, wordFields }) => {
   if (isMorpheme) return morphFields.length ? valueOf(token, morphFields[0]) : '';
   if (!morphemes) return wordFields.length ? valueOf(token, wordFields[0]) : '';

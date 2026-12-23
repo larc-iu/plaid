@@ -428,14 +428,70 @@ describe('useServiceRequest: a service that is not running', () => {
 describe('a run that has to start before its dialog closes', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('hands the client onAccepted, untouched', async () => {
+  it('calls onAccepted when the client says the request was taken', async () => {
     const client = fakeClient(() => ({}));
     const r = await mount(client);
     const onAccepted = vi.fn();
     await r.step(async () => {
       await r.hook().requestService('p1', 'd1', 'svc', {}, { ...COPY, onAccepted });
     });
-    expect(client.messages.requestService.mock.calls[0][6].onAccepted).toBe(onAccepted);
+    expect(onAccepted).not.toHaveBeenCalled();
+    client.messages.requestService.mock.calls[0][6].onAccepted('r');
+    expect(onAccepted).toHaveBeenCalledWith('r');
+    expect(client.messages.cancelServiceRequest).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  // Stop is on the banner before the request is out, and the server keeps no
+  // cancel for a request it has not seen.
+  it('does not send a request stopped while the version is read', async () => {
+    const client = fakeClient(() => ({}));
+    let version;
+    client.documents = { get: vi.fn(() => new Promise((done) => (version = done))) };
+    const r = await mount(client);
+    let ended;
+    await r.step(async () => {
+      ended = r.hook().requestService('p1', 'd1', 'svc', {}, { ...COPY, runName: 'Parse' });
+    });
+    await r.step(() => r.hook().cancelRequest());
+    await r.step(async () => {
+      version({ version: 3 });
+      await ended;
+    });
+    expect(client.messages.requestService).not.toHaveBeenCalled();
+    expect(await ended).toEqual({ stopped: true });
+    expect(notify.notifyInfo).toHaveBeenCalledWith('Nothing was written.', COPY.stoppedTitle);
+    await r.unmount();
+  });
+
+  it('asks again to stop a request the server had not taken yet', async () => {
+    let finish;
+    const client = fakeClient(() => new Promise((done) => (finish = done)));
+    client.messages.cancelServiceRequest.mockRejectedValueOnce(new Error('404'));
+    const r = await mount(client);
+    let ended;
+    await r.step(async () => {
+      ended = r.hook().requestService('p1', 'd1', 'svc', {}, COPY);
+    });
+    await r.step(() => r.hook().cancelRequest());
+    const [project, , , , , , { requestId, onAccepted }] =
+      client.messages.requestService.mock.calls[0];
+    await r.step(async () => onAccepted(requestId));
+    expect(client.messages.cancelServiceRequest.mock.calls).toEqual([
+      [project, requestId],
+      [project, requestId],
+    ]);
+    await r.step(async () => {
+      finish({ stopped: true });
+      await ended;
+    });
+    await r.unmount();
+  });
+
+  it('says nothing of a success its caller words itself', async () => {
+    const r = await mount(fakeClient(() => ({})));
+    await run(r, { ...COPY, successMessage: null });
+    expect(notify.notifySuccess).not.toHaveBeenCalled();
     await r.unmount();
   });
 

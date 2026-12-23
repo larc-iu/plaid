@@ -505,7 +505,8 @@ def test_fake_cancel_follows_each_path():
     jobs.claim('w1', 'm', ['igt'])
     jobs.update_document(lapsed['id'], 'd3', 'w1', state='done', done=2,
                          counts={'words': 4, 'changes': 6, 'deletions': 1, 'repeated': 2, 'analyzed': 1,
-                                 'peoples_values_changed': 2, 'text_changes': 1},
+                                 'peoples_values_changed': 2, 'peoples_outside': 3, 'text_changes': 1,
+                                 'words_added': 4, 'tokens_changed': 2, 'too_long_more': 5},
                          skipped=[{'sentence': 's2', 'sentence_id': 't2', 'reason': 'failed', 'kind': 'budget'},
                                   {'sentence': 's3', 'sentence_id': 't3', 'reason': 'interrupted', 'kind': None},
                                   {'sentence': 's4', 'sentence_id': 't4', 'reason': 'no-answer', 'kind': None}])
@@ -517,7 +518,9 @@ def test_fake_cancel_follows_each_path():
     assert report['totals']['documents_done'] == 1 and report['totals']['words'] == 4
     assert report['totals']['skipped_failed'] == 1 and report['totals']['skipped_no_answer'] == 1
     assert report['totals']['sentences'] == 1, 'the sentences written in, never those done'
-    assert (report['totals']['peoples_values_changed'], report['totals']['text_changes']) == (2, 1)
+    assert (report['totals']['peoples_values_changed'], report['totals']['text_changes']) == (5, 1)
+    assert [report['totals'][k] for k in ('peoples_outside', 'words_added', 'tokens_changed', 'too_long_more')] \
+        == [3, 4, 2, 5]
     assert [report['totals'][k] for k in ('changes', 'deletions', 'repeated', 'skipped_interrupted')] == [6, 1, 2, 1]
     assert 'deleted' not in report['entries'], 'a job lists no deleted entries'
     assert [r['state'] for r in gone['documents']] == ['done'], 'a done row stays done'
@@ -531,9 +534,13 @@ def test_fake_a_running_job_may_end_cancelled_and_core_settles_unreached_rows():
     jobs = client.jobs
     job = jobs.create('p1', 'igt', 'Gloss.')
     jobs.claim('w1', 'm', ['igt'])
-    jobs.update_document(job['id'], 'd2', 'w1', state='working')
+    # The checks list the sentences too long on every row before any work.
+    jobs.update_document(job['id'], 'd2', 'w1', state='working', counts={'too_long_more': 7},
+                         skipped=[{'sentence': 's1', 'sentence_id': 't1', 'reason': 'too-long', 'kind': None}])
     clock['t'] += 121
     gone = jobs.cancel(job['id'])
+    assert (gone['report']['totals']['skipped_too_long'], gone['report']['totals']['too_long_more']) == (0, 0)
+    assert all(d['skipped'] == [] and 'too_long_more' not in d['counts'] for d in gone['report']['documents'])
     assert [r['state'] for r in gone['documents']] == ['not-reached', 'not-reached']
     assert gone['report']['totals']['documents_not_reached'] == 2
     other = jobs.create('p1', 'igt', 'Gloss.')

@@ -168,6 +168,9 @@ test('the width and height of the line', () => {
   // "PL", and the joint between them.
   assert.equal(interlinearChars(gloss, 0), 8);
   assert.equal(interlinearChars(gloss, -1), 0);
+  // A Chinese, Japanese or Korean character takes the room of two.
+  const wide = { lines: [{ kind: 'word', perWord: [['食べる']] }], joiners: [] };
+  assert.equal(interlinearChars(wide, 0), 6);
   assert.equal(glossBlockHeight(gloss), 4 * 18 + 6);
   assert.equal(glossBlockHeight(null), 28);
 });

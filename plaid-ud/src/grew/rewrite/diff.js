@@ -259,7 +259,14 @@ export function diffGraphs(before, rewritten, layerInfo) {
   for (const [id, b] of before.edges) {
     const a = after.edges.get(id);
     if (!a) {
-      if (touchesDeleted(b)) continue; // cascades with the word
+      if (touchesDeleted(b)) {
+        // It goes with the word, which goes after the moves (runner.js). Its
+        // dependent may get another head there, so in a document whose writes
+        // take several requests it has to go first.
+        if (!deleted.has(b.tgt) && !isEnhancedLabel(b.label))
+          writes.main.push({ op: 'deleteRelation', id });
+        continue;
+      }
       changes.push({
         kind: 'edge',
         ...line(msg('{src} → {tgt}: {label} removed'), {
@@ -405,12 +412,23 @@ export function diffGraphs(before, rewritten, layerInfo) {
       [{ op: 'deleteRelation', id: p.row.id }],
     );
   };
+  const touched = new Set(pendingExtras.map((p) => p.a.id));
+  // The label of every extra the rule left alone, by pair.
+  const untouched = new Set(
+    [...after.edges.values()]
+      .filter((e) => isEnhancedLabel(e.label) && !touched.has(e.id))
+      .map((e) => `${pairOf(e)}\u0000${bareLabel(e.label)}`),
+  );
   for (const [pair, extras] of byPair) {
     // Two extras the rule leaves over one pair under one label are one edge.
     // Keep a stored row over a new one, so an edge is moved rather than
     // deleted and made again.
     const kept = [];
     for (const p of extras) {
+      if (untouched.has(`${pair}\u0000${bareLabel(p.a.label)}`)) {
+        drop(p, msg('{src} → {tgt}: {label} removed, the graph already has it'));
+        continue;
+      }
       const twin = kept.find((k) => bareLabel(k.a.label) === bareLabel(p.a.label));
       if (!twin) kept.push(p);
       else if (!twin.row && p.row) {
@@ -419,8 +437,15 @@ export function diffGraphs(before, rewritten, layerInfo) {
       } else drop(p, msg('{src} → {tgt}: {label} removed, the graph already has it'));
     }
     const basics = basicLabels.get(pair);
-    const relabels = kept.some((p) => !basics?.has(bareLabel(p.a.label)));
-    const suppress = Boolean(basics) && relabels && !enhancedPairsBefore.has(pair);
+    // Read over every extra, for one dropped as a second copy leaves its label
+    // here all the same.
+    const relabels = extras.some((p) => !basics?.has(bareLabel(p.a.label)));
+    // A relabel that moved here with its tree edge brings its suppressor,
+    // whatever other extra the pair held.
+    const suppress =
+      Boolean(basics) &&
+      relabels &&
+      !(after.movedPairs?.has(pair) ? suppressedBefore : enhancedPairsBefore).has(pair);
     const treeGivesIt = (p) =>
       basics?.has(bareLabel(p.a.label)) && !suppress && !suppressedBefore.has(pair);
     for (const p of kept) {
@@ -439,7 +464,7 @@ export function diffGraphs(before, rewritten, layerInfo) {
       if (p.create) writeCreate(p.a, p.layerId);
     }
     if (suppress) {
-      const { a, layerId } = kept[0];
+      const { a, layerId } = extras[0];
       changes.push({
         kind: 'edge',
         ...line(msg('{src} → {tgt}: {labels} left out of the enhanced graph'), {
@@ -598,13 +623,16 @@ function withRelabelsMoved(before, after) {
   }
   if (!newHead.size) return after;
   const edges = new Map(after.edges);
+  const movedPairs = new Set();
   for (const [id, b] of before.edges) {
     const a = after.edges.get(id);
     if (!a || !isEnhancedLabel(b.label) || !newHead.has(pair(b))) continue;
     if (a.src !== b.src || a.tgt !== b.tgt || a.label !== b.label) continue;
-    edges.set(id, { ...a, src: newHead.get(pair(b)) });
+    const moved = { ...a, src: newHead.get(pair(b)) };
+    edges.set(id, moved);
+    movedPairs.add(pair(moved));
   }
-  return { ...after, edges };
+  return { ...after, edges, movedPairs };
 }
 
 // Each cycle of a one-head-a-word tree (`headOf` maps a word to its head), as

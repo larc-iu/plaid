@@ -4,12 +4,14 @@ the call that adds it."""
 
 import copy
 import json
+from types import SimpleNamespace
 
 import pytest
 
 from fixtures import FakeClient, fake_ws
 
 from plaid_agent.core import opkind
+from plaid_agent.igt import notes
 from plaid_agent.igt.notes import ACTIONS, NOTE_KINDS
 from plaid_agent.igt.plan import KIND
 from plaid_agent.igt.service import AssistantService
@@ -159,6 +161,50 @@ def test_a_machine_made_part_is_read_as_one():
     value['claims'][0]['searches'][0].update(prov='inferred', prov_source='service:x')
     read = _call(_ws(value), 'read', note='Prefixes')
     assert 'q1 [machine-made, not checked]' in read
+
+
+CHECKED = {'by': USER, 'at': 'x', 'snapshot': {'claim': 'Prefixes come first.', 'searches': [
+    {'id': 's1', 'handle': 'q1', 'pattern': 'w[form="x"]'}]}}
+
+
+@pytest.mark.parametrize('edit, said', [
+    (lambda c: c.update(argument='Another.'), 'marked as checked'),
+    (lambda c: c['searches'][0].update(label='New'), 'marked as checked'),
+    (lambda c: c.update(claim='Others.'), 'edited since it was checked'),
+    (lambda c: c['searches'][0].update(pattern=GAM), 'edited since it was checked'),
+    (lambda c: c['searches'][0].update(expect_none=True), 'edited since it was checked'),
+    (lambda c: c['searches'].clear(), 'edited since it was checked'),
+    (lambda c: c.update(argument_prov={'prov': 'inferred'}), 'edited since it was checked'),
+    (lambda c: c['checked'].update(removed=['example']), 'edited since it was checked')])
+def test_a_checked_claim_that_was_edited_since_is_read_as_one(edit, said):
+    value = _value()
+    claim = value['claims'][0]
+    claim['checked'] = copy.deepcopy(CHECKED)
+    edit(claim)
+    ws = _ws(value)
+    assert f'Claim 1 ({said})' in _call(ws, 'read', note='Prefixes')
+    # What this plan adds is not in the note yet.
+    _call(ws, 'add_searches', note='Prefixes', claim=1, searches=PAIR)
+    assert f'Claim 1 ({said})' in _call(ws, 'read', note='Prefixes')
+
+
+def test_a_search_past_the_limit_is_said_not_to_be_counted():
+    value = _value()
+    claim = value['claims'][0]
+    claim['searches'] = [{'id': f's{n}', 'handle': f'q{n}', 'pattern': NONE} for n in range(1, 22)]
+    ws = _ws(value)
+    read = _call(ws, 'read', note='Prefixes')
+    assert 'Only the first 20 searches are counted below. Read a claim by itself' in read
+    (last,) = [line for line in read.splitlines() if line.startswith('  q21')]
+    assert read.count('0 hits') == 20 and last.endswith(': not counted here')
+    assert 'Only the first' not in _call(_ws(), 'read', note='Prefixes')
+
+
+def test_a_text_block_whose_claim_is_gone_is_read_last():
+    value = _value()
+    value['texts'] = [{'id': 't1', 'text': 'Lost.', 'after': 'c0'}, {'id': 't2', 'text': 'Last.', 'after': CLAIM_ID}]
+    read = _call(_ws(value), 'read', note='Prefixes')
+    assert read.index('Claim 1') < read.index('Last.') < read.index('Lost.')
 
 
 def test_a_plan_holds_one_note_and_nothing_else():
@@ -336,6 +382,70 @@ def test_what_is_there_changes_only_as_it_was_read(action, args, part):
     _refused(ws, f'{part} was edited since you read the note', action, note='Prefixes', **_with_document(ws, args))
     _store(ws, value)
     assert 'Planned 1 change' in _call(ws, action, note='Prefixes', **_with_document(ws, args))
+
+
+def test_an_edit_made_while_the_note_is_read_is_not_taken_for_read(monkeypatch):
+    ws, value = _full()
+    edited = copy.deepcopy(value)
+    edited['claims'][0]['claim'] = 'My own fix.'
+    count = notes.count_card
+    monkeypatch.setattr(notes, 'count_card', lambda *a: (_store(ws, edited), count(*a))[1])
+    assert 'Prefixes come first.' in _call(ws, 'read', note='Prefixes')
+    _refused(ws, 'was edited since you read the note', 'change_claim', note='Prefixes', claim=1, text='Other.')
+
+
+def test_a_part_put_back_to_what_the_note_has_is_no_change():
+    """Approved, it would mark the user's own words as machine-made."""
+    ws, value = _full()
+    value['texts'] = [{'id': 't1', 'text': 'Block.', 'after': None}]
+    _store(ws, value)
+    _call(ws, 'read', note='Prefixes')
+    on = {'note': 'Prefixes', 'claim': 1}
+    for action, args, there, back in [
+            ('change_title', {'note': NOTE_ID}, {'text': 'X'}, {'text': 'Prefixes'}),
+            ('change_text', {'note': 'Prefixes', 'block': 1}, {'text': 'X'}, {'text': 'Block.'}),
+            ('change_claim', on, {'text': 'X'}, {'text': 'Prefixes come first.'}),
+            ('write_argument', on, {'text': 'X'}, {'text': 'See {q1}.'}),
+            ('change_search', {**on, 'search': 'q1'}, {'label': 'X'}, {'label': 'Old label'})]:
+        assert 'Planned 1 change' in _call(ws, action, **args, **there)
+        out = _call(ws, action, **args, **back)
+        assert 'out of the plan again' in out and 'now holds 0 changes' in out, out
+        assert ws.ops == []
+
+
+def test_white_space_around_a_text_of_the_user_is_no_change():
+    ws, value = _full()
+    value['title'] = 'Prefixes '
+    value['texts'] = [{'id': 't1', 'text': 'Block.\n\n', 'after': None}]
+    value['claims'][0].update(claim='Prefixes come first. ', argument='See {q1}. ')
+    _store(ws, value)
+    _call(ws, 'read', note='Prefixes')
+    on = {'note': 'Prefixes', 'claim': 1}
+    for action, args, text in [('change_title', {'note': NOTE_ID}, 'Prefixes'),
+                               ('change_text', {'note': 'Prefixes', 'block': 1}, 'Block.'),
+                               ('change_claim', on, 'Prefixes come first.'),
+                               ('write_argument', on, 'See {q1}.')]:
+        assert 'already' in _call(ws, action, **args, text=text)
+        assert 'Planned 1 change' in _call(ws, action, **args, text='X')
+        assert 'out of the plan again' in _call(ws, action, **args, text=text)
+        assert ws.ops == []
+
+
+def test_a_stored_search_that_counts_by_a_value_is_counted_and_keeps_its_pattern():
+    """The user adds one in the app, where it shows its hits."""
+    ws, value = _full()
+    counted = f'{OTHER}@a count by a.form'
+    value['claims'][0]['searches'][0]['pattern'] = counted
+    _store(ws, value)
+    read = _call(ws, 'read', note='Prefixes')
+    assert 'counts values' not in read and 'fails' not in read
+    change = {'note': 'Prefixes', 'claim': 1, 'search': 'q1'}
+    assert 'Planned 1 change' in _call(ws, 'change_search', label='Forms', **change)
+    (op,) = ws.ops
+    plain = _call(_ws(), 'add_searches', note='Prefixes', claim=1, searches=[{'pattern': OTHER}])
+    assert op['pattern'] == counted and f'({op["found"]["hits"]} hits' in plain
+    _call(ws, 'change_search', pattern=GAM, **change)
+    assert _detail(ws)['search']['was']['found'] == op['found']
 
 
 def test_a_claim_is_changed_only_when_all_of_it_was_shown():
@@ -621,6 +731,15 @@ def test_a_link_keeps_the_form_as_the_note_reads_it(metadata, text):
     doc.sentences[1].words[0].morphemes[1].metadata = metadata
     _call(ws, 'add_text', note='Prefixes', text=_cite(doc, 's2.w1.m2'))
     assert ws.ops[0]['links'][0]['was']['text'] == text
+
+
+def test_a_link_to_a_word_has_the_word_field_where_morphemes_are_turned_off():
+    ws = _ws()
+    ws.project.morphemes_shown = False
+    word = _first_doc(ws).sentences[0].words[0]
+    field = ws.project.fields_by_scope('Word')[0]
+    word.fields[field.name] = SimpleNamespace(value='heron')
+    assert notes._gloss(ws.project, word) == 'heron'
 
 
 def test_a_claim_holds_no_citation():

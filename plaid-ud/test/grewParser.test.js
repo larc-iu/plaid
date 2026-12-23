@@ -82,12 +82,14 @@ test('ordering, dominance (plain + labeled), crossing', () => {
     op: '<',
     left: 'X',
     right: 'Y',
+    line: 1,
   });
   assert.deepEqual(items('pattern { X << Y }')[0], {
     kind: 'order',
     op: '<<',
     left: 'X',
     right: 'Y',
+    line: 1,
   });
   const dom = items('pattern { X ->> Y }')[0];
   assert.equal(dom.kind, 'dominates');
@@ -201,4 +203,78 @@ test('a constraint on a named edge in a pattern is refused, not read as a node',
     parseGrs('pattern { e: V -[obj]-> O } commands { e.label = "dobj" }').rules.length,
     1,
   );
+});
+
+const refused = (src, read = parse) => {
+  try {
+    read(src);
+  } catch (e) {
+    return e.message;
+  }
+  return null;
+};
+
+// ud-grew-search-r2#1: a name holds no brackets, so Grew writes `A[b]` as
+// `A__b`, and the stored `Number[psor]=Sing` was never found.
+test('a layered feature is written with two underscores', () => {
+  const { blocks } = parse(
+    'pattern { X [Number__psor=Sing, !Gender__psor]; X.Number__psor = Y.Case }',
+  );
+  const [node, cmp] = blocks[0].items;
+  assert.deepEqual(
+    node.alts[0].map((f) => f.name),
+    ['Number[psor]', 'Gender[psor]'],
+  );
+  assert.equal(cmp.left.feat, 'Number[psor]');
+  const { rules } = parseGrs(
+    'pattern { X [lemma=lex.w__x] } commands { X.Number__psor = Sing; del_feat X.a__b }\n#BEGIN lex\nw__x\tp\na\tb\n#END',
+  );
+  assert.deepEqual(
+    rules[0].commands.map((c) => c.feat),
+    ['Number[psor]', 'a[b]'],
+  );
+  assert.equal(rules[0].lexicons.lex.fields[0], rules[0].blocks[0].items[0].alts[0][0].value.field);
+});
+
+// ud-grew-search-r6#1: it was a feature of a word called `meta`, so a
+// `without` left nothing out.
+test('sentence metadata outside its block is refused, naming the block', () => {
+  assert.equal(
+    refused('pattern { X []; meta.genre = "news" }'),
+    '`meta.genre` is asked in a block of its own: global { genre = "…" }',
+  );
+  assert.equal(
+    refused('pattern { X [] } without { global.sent_id = "a" }'),
+    '`global.sent_id` is asked in a block of its own: global { sent_id <> "…" }',
+  );
+  assert.equal(refused('pattern { X [] } global { meta.genre = "news" }'), null);
+});
+
+// ud-grew-search-r6#2: the edge's name was bound to some other word.
+test('an edge named where a word belongs is refused', () => {
+  for (const clause of ['Z << e', 'e < Z', 'delta(Z, e) = 1', 'e -> Z', 'e [upos=VERB]'])
+    assert.match(
+      refused(`pattern { e: X -[nsubj]-> Y; Z []; ${clause} }`) ?? '',
+      /^`e` names an edge/,
+      clause,
+    );
+  assert.match(
+    refused('pattern { e: X -> Y } without { Z << e } commands { X.a = b }', parseGrs) ?? '',
+    /names an edge/,
+  );
+  assert.equal(refused('pattern { e: X -> Y; f: Z -> W; e >< f }'), null);
+});
+
+// ud-grew-search-r1#4: only the first `E:` is the prefix.
+test('a second E: in a relation regex is refused', () => {
+  for (const regex of ['E:nsubj|E:obj', '^E:nsubj|E:obj', 'nsubj|E:obj'])
+    assert.match(refused(`pattern { X -[re"${regex}"]-> Y }`) ?? '', /goes once/, regex);
+  for (const regex of ['E:(nsubj|obj)', 'nsubj', '^E:x', 'TYPE:x'])
+    assert.equal(refused(`pattern { X -[re"${regex}"]-> Y }`), null, regex);
+});
+
+// x-unicode-offsets-r5#2
+test('a character outside the BMP that is not expected is named whole', () => {
+  const c = String.fromCodePoint(0x1e922);
+  assert.equal(refused(`pattern { X [form=${c}] }`), `Unexpected character '${c}'`);
 });

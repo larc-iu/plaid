@@ -1,5 +1,5 @@
 import { lex, TT } from '../../grew/lexer.js';
-import { BARE_KEY, exactRegex, quote } from '../../grew/literals.js';
+import { BARE_KEY, quote } from '../../grew/literals.js';
 
 // Narrowing a search to one value from the count table.
 //
@@ -9,13 +9,10 @@ import { BARE_KEY, exactRegex, quote } from '../../grew/literals.js';
 // already there: `pattern { V [upos=VERB] }` becomes
 // `pattern { V [upos=VERB]; V [lemma="see"] }`.
 
-// A FEATS count groups the whole `Key=Value` string, so the clause it makes
-// names the KEY. Anything else is the field itself.
-//
-// A feature KEY is written bare, so it cannot be escaped, and a project can
-// hold a key that is not bare-safe: that is exactly what the Validation tab
-// lists. Those fall back to searching the whole FEATS string for the pair,
-// which is what the span actually stores anyway.
+// A FEATS count groups the whole `Key=Value` string, which is what the span
+// stores, so the clause names that string. By its key alone a feature called
+// `Form` would be the word's form, and a key that is not bare-safe would not
+// parse.
 export const clauseFor = (node, field, value) => {
   if (!BARE_KEY.test(node || '') || !BARE_KEY.test(field === 'FEATS' ? 'FEATS' : field || '')) {
     return null;
@@ -24,10 +21,7 @@ export const clauseFor = (node, field, value) => {
     const text = String(value ?? '');
     const at = text.indexOf('=');
     if (at <= 0 || at === text.length - 1) return null;
-    const key = text.slice(0, at);
-    return BARE_KEY.test(key)
-      ? `${node} [${key}=${quote(text.slice(at + 1))}]`
-      : `${node} [FEATS=${exactRegex(text)}]`;
+    return `${node} [FEATS=${quote(text)}]`;
   }
   return `${node} [${field}=${quote(value)}]`;
 };

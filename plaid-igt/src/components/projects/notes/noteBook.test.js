@@ -267,6 +267,54 @@ describe('the book of notes', () => {
     expect(at.held.size).toBe(0);
   });
 
+  it('shows what a write sent again stored, and not the note read a moment before', async () => {
+    const at = await setup();
+    const id = at.book.create();
+    at.book.change(id, title('Old'));
+    await vi.runAllTimersAsync();
+    at.fail.next = Object.assign(new Error('down'), { status: 500 });
+    at.book.change(id, title('New'));
+    await vi.runAllTimersAsync();
+    expect(at.book.problemOf(id)).not.toBeNull();
+    // The list is read before the write lands and answers after it.
+    const { list, save } = at.store;
+    at.store.list = async () => {
+      const read = await list();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return read;
+    };
+    at.store.save = async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return save(...args);
+    };
+    const loaded = at.book.load();
+    at.book.retry();
+    await vi.runAllTimersAsync();
+    await loaded;
+    expect(at.book.note(id).title).toBe('New');
+    at.book.change(id, title('Newer'));
+    await vi.runAllTimersAsync();
+    expect(stored(at)).toEqual(['Newer']);
+  });
+
+  it('is saving while a file is sent', async () => {
+    const at = await setup();
+    const id = at.book.create();
+    at.book.change(id, title('N'));
+    await vi.runAllTimersAsync();
+    let sent;
+    at.store.saveFile = () => new Promise((resolve) => (sent = resolve));
+    const attached = at.book.attach(id, { id: 'f1', name: 'a.txt', bytes: 1, parts: ['a'] });
+    expect(at.book.isSaving).toBe(true);
+    sent();
+    await attached;
+    await vi.runAllTimersAsync();
+    expect(at.book.isSaving).toBe(false);
+    at.store.saveFile = async () => Promise.reject(new Error('no'));
+    await expect(at.book.attach(id, { id: 'f2', parts: ['a'] })).rejects.toThrow('no');
+    expect(at.book.isSaving).toBe(false);
+  });
+
   it('attaches a file and takes it away, text and all', async () => {
     const at = await setup();
     const id = at.book.create();

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { parseUmrFile } from '../src/domain/format/umrFile.js';
 import { planImport } from '../src/domain/umrImport.js';
 import { UmrDocument } from '../src/domain/UmrDocument.js';
+import { buildDocumentGraph } from '../src/domain/sentenceGraph.js';
 import { rawFromPlan } from './rawFromPlan.js';
 import { recordingClient } from './recordingClient.js';
 
@@ -474,4 +475,19 @@ test('a concept picked from a vocabulary entry keeps the entry on the node', asy
   // Another concept typed takes the entry back.
   assert.equal(await doc.setConcept(made.nodeId, 'cut-01'), true);
   assert.equal(entryOf(made.nodeId), undefined);
+});
+
+// A relation stored without its group: by its name, and :contains, which is
+// in two groups, is temporal.
+test('a relation with no group recorded joins a chain by its name', () => {
+  const { doc } = load();
+  const [a, b, c] = ['s1p2', 's1p3', 's1l'].map((v) => byVar(doc, v).id);
+  const { documentGraphLayer } = doc.layerInfo;
+  const chained = (rel, source, target) => {
+    documentGraphLayer.relations = [{ id: 'bare', source, target, value: rel, metadata: {} }];
+    const graph = buildDocumentGraph(doc.layerInfo);
+    return graph.nodesById.get(source).chain != null;
+  };
+  assert.equal(chained(':same-entity', a, b), true);
+  assert.equal(chained(':contains', a, c), false);
 });

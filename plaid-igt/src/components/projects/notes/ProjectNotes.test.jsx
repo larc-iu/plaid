@@ -2,13 +2,16 @@
 // and tested against a real core in e2e/grammar-notes.spec.js.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
+import { SubjectContext } from '@ui/components/assistant/subject.js';
 import { ConfirmProvider } from '@ui/components/shared/ConfirmProvider';
 import { markdownToSafeHtml } from '@ui/lib/markdown.js';
 import { fakeUserData } from '@/test/fakeUserData.js';
 import { SearchPatternError } from '@/search/index.js';
 import { ProjectNotes } from './ProjectNotes.jsx';
+import { noteBookFor } from './noteBook.js';
+import { changeSearch } from './noteModel.js';
 import { checkOf } from './noteReview.js';
 import { countPattern } from './noteSearches.js';
 
@@ -19,20 +22,26 @@ vi.mock('../../../../../plaid-convert/src/igt/domain/layerInfo.js', () => ({
   }),
 }));
 const gone = vi.hoisted(() => new Set());
+// The number of times the documents were let go of, and the answers of the check of a pattern.
+const documents = vi.hoisted(() => ({ opened: 0 }));
+const checks = vi.hoisted(() => ({ next: null }));
 vi.mock('./noteSearches.js', async (orig) => ({
   ...(await orig()),
   countPattern: vi.fn(),
-  patternError: async () => null,
-  noteDocuments: () => ({
-    read: async (id) =>
-      gone.has(id)
-        ? null
-        : {
-            document: { id, name: `Text ${id}` },
-            sentences: [{ id: `${id}-s1`, pieces: [], annotations: {}, tokens: [] }],
-          },
-    matches: async () => () => null,
-  }),
+  patternError: () => checks.next ?? Promise.resolve(null),
+  noteDocuments: () => {
+    documents.opened += 1;
+    return {
+      read: async (id) =>
+        gone.has(id)
+          ? null
+          : {
+              document: { id, name: `Text ${id}` },
+              sentences: [{ id: `${id}-s1`, pieces: [], annotations: {}, tokens: [] }],
+            },
+      matches: async () => () => null,
+    };
+  },
 }));
 
 vi.mock('@ui/lib/markdown.js', async (orig) => {
@@ -46,6 +55,7 @@ const typeInto = (box, text) => {
 };
 
 const NOTE = '01900000-0000-7000-8000-000000000001';
+const OTHER = '01900000-0000-7000-8000-000000000002';
 // The role is of a note written before searches had none, and is not read.
 const search = (n, pattern, more) => ({
   id: `s${n}`,
@@ -73,22 +83,32 @@ const note = (over = {}) => ({
 
 const mount = async (value, user = 'ann') => {
   const fake = fakeUserData(new Map(value ? [[`ann igt:grammar-note:p1:${NOTE}`, value]] : []));
+  const panel = { subject: null };
+  const setSubject = (next) => {
+    panel.subject = typeof next === 'function' ? next(panel.subject) : next;
+  };
+  const scope = { setSubject };
+  const project = { id: 'p1' };
   const view = await renderComponent(
     <MemoryRouter initialEntries={[`/projects/p1?tab=notes${value ? `&note=${NOTE}` : ''}`]}>
-      <ConfirmProvider>
-        <ProjectNotes project={{ id: 'p1' }} projectId="p1" client={fake.client} userId={user} />
-      </ConfirmProvider>
+      <SubjectContext.Provider value={scope}>
+        <ConfirmProvider>
+          <Link to={`/projects/p1?tab=notes&note=${OTHER}`}>Another note</Link>
+          <ProjectNotes project={project} projectId="p1" client={fake.client} userId={user} />
+        </ConfirmProvider>
+      </SubjectContext.Provider>
     </MemoryRouter>,
   );
   const settle = () => view.step(() => new Promise((r) => setTimeout(r, 5)));
   await settle();
   await settle();
-  return { ...view, ...fake, settle, text: () => view.container.textContent };
+  return { ...view, ...fake, panel, settle, text: () => view.container.textContent };
 };
 const count = (total, unit) => ({ total, unit, plan: {}, byDoc: total ? [['d1', total]] : [] });
 
 beforeEach(() => {
   gone.clear();
+  checks.next = null;
   countPattern.mockReset();
   countPattern.mockImplementation(async () => count(3, 'w'));
 });
@@ -271,6 +291,115 @@ describe('the Grammar notes tab', () => {
     const dead = [...text.querySelectorAll('span')].find((s) => s.textContent === '{q9}');
     expect(dead.className).toContain('text-destructive');
     expect(dead.title).toBe('No search q9');
+  });
+
+  it('reads the texts and counts again once a plan of the assistant is applied', async () => {
+    const view = await mount(note());
+    countPattern.mockClear();
+    countPattern.mockImplementation(async () => count(4, 'w'));
+    const { opened } = documents;
+    await view.step(() => view.panel.subject.onApplied());
+    await view.settle();
+    expect(documents.opened).toBe(opened + 1);
+    expect(countPattern.mock.calls.map((c) => c[3])).toEqual(['w[]', 'm[]']);
+    expect(view.container.querySelector('[data-search="q1"]').textContent).toContain('4 words');
+  });
+
+  it('shows the later of two answers to one count', async () => {
+    const answers = [];
+    countPattern.mockImplementation(
+      (_c, _p, _l, pattern) =>
+        new Promise((resolve) => (pattern === 'w[]' ? answers.push(resolve) : null)),
+    );
+    const view = await mount(note());
+    await view.step(() => view.panel.subject.onApplied());
+    await view.settle();
+    const [first, second] = answers;
+    await view.step(() => second(count(4, 'w')));
+    await view.step(() => first(count(3, 'w')));
+    expect(view.container.querySelector('[data-search="q1"]').textContent).toContain('4 words');
+  });
+
+  const button = (root, text) =>
+    [...root.querySelectorAll('button')].find(
+      (b) => b.textContent === text || b.getAttribute('aria-label') === text,
+    );
+  const openSearch = async (view) => {
+    await view.step(() =>
+      button(view.container.querySelector('[data-search="q1"]'), 'Edit').click(),
+    );
+    await view.settle();
+    const box = view.container.querySelector('[data-search-editor]');
+    return {
+      box,
+      pattern: box.querySelector('textarea'),
+      label: box.querySelector('#note-search-label'),
+    };
+  };
+  const q1 = (view) => view.held.get(`ann igt:grammar-note:p1:${NOTE}`).claims[0].searches[0];
+  const saved = (view) => view.step(() => new Promise((r) => setTimeout(r, 700)));
+
+  it('reads the texts again with a count asked for again', async () => {
+    const view = await mount(note());
+    const { box, label } = await openSearch(view);
+    const { opened } = documents;
+    await view.step(() => typeInto(label, 'Words'));
+    await view.step(() => button(box, 'Save').click());
+    await view.settle();
+    expect(documents.opened).toBe(opened + 1);
+  });
+
+  it('saves nothing of a search cancelled while its pattern was checked', async () => {
+    let answer;
+    checks.next = new Promise((resolve) => (answer = resolve));
+    const view = await mount(note());
+    const { box, pattern } = await openSearch(view);
+    await view.step(() => typeInto(pattern, 's[]'));
+    await view.step(() => button(box, 'Save').click());
+    await view.step(() => button(box, 'Cancel').click());
+    await view.step(() => answer(null));
+    await saved(view);
+    expect(q1(view).pattern).toBe('w[]');
+  });
+
+  it('saves a label typed while the pattern was checked', async () => {
+    let answer;
+    checks.next = new Promise((resolve) => (answer = resolve));
+    const view = await mount(note());
+    const { box, label } = await openSearch(view);
+    await view.step(() => button(box, 'Save').click());
+    await view.step(() => typeInto(label, 'Words'));
+    await view.step(() => answer(null));
+    await saved(view);
+    expect(q1(view)).toMatchObject({ pattern: 'w[]', label: 'Words' });
+  });
+
+  it('shows in an open box the pattern a plan of the assistant gave the search', async () => {
+    const view = await mount(note());
+    const { pattern } = await openSearch(view);
+    const book = noteBookFor(view.client, 'ann', 'p1');
+    await view.step(() =>
+      book.writeNow(NOTE, (n) =>
+        changeSearch(n, 'c1', 's1', { pattern: 's[]', label: 'Sentences' }),
+      ),
+    );
+    expect(pattern.isConnected).toBe(true);
+    expect(pattern.value).toBe('s[]');
+  });
+
+  it('does not say that a note is not there when the notes could not be read', async () => {
+    const view = await mount(note());
+    view.held.set(`ann igt:grammar-note:p1:${OTHER}`, note({ title: 'Made elsewhere' }));
+    view.fail.always = Object.assign(new Error('down'), { status: 500 });
+    await view.step(() => view.container.querySelector('a').click());
+    await view.settle();
+    expect(view.text()).toContain('Failed to load the notes.');
+    expect(view.text()).not.toContain('Note not found.');
+    view.fail.always = null;
+    await view.step(() => button(view.container, 'Retry').click());
+    await view.settle();
+    await view.settle();
+    expect(view.container.querySelector('input[aria-label="Title"]').value).toBe('Made elsewhere');
   });
 
   it('draws no argument again for a key typed in a claim', async () => {

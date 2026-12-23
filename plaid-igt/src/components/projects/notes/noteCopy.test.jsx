@@ -112,6 +112,31 @@ describe('Markdown as LaTeX', () => {
     ['a\n\nb', 'a\n\nb'],
     ['50% of $x_1$', '50\\% of \\$x\\_1\\$'],
     [
+      '3. x\n4. y',
+      '\\begin{enumerate}\n\\setcounter{enumi}{2}\n\\item x\n\\item y\n\\end{enumerate}',
+    ],
+    [
+      '1. x\n   4. y',
+      '\\begin{enumerate}\n\\item x\\begin{enumerate}\n\\setcounter{enumii}{3}\n\\item y\n\\end{enumerate}\n\\end{enumerate}',
+    ],
+    ['me-tol-a\n\\*tol-me-a', 'me-tol-a\\\\\n{}*tol-me-a'],
+    ['- \\[b\\] is voiced', '\\begin{itemize}\n\\item {}[b] is voiced\n\\end{itemize}'],
+    [
+      '| a | b |\n| --- | --- |\n| \\*c | d |\n| [e] | f |',
+      '\\begin{tabular}{ll}\na & b \\\\\n{}*c & d \\\\\n{}[e] & f \\\\\n\\end{tabular}',
+    ],
+    [
+      '| -ni<br>-ne | PL |\n| --- | --- |',
+      '\\begin{tabular}{ll}\n-ni -ne & PL \\\\\n\\end{tabular}',
+    ],
+    [
+      '```\nme-tol-a\n\n  NEG\\end{verbatim}\n```',
+      '\\noindent \\texttt{me-tol-a}\\\\\n\\texttt{}\\\\\n\\texttt{~~NEG\\textbackslash{}end\\{verbatim\\}}',
+    ],
+    ['~~always~~ usually', '\\sout{always} usually'],
+    ['see [Smith 2001](https://x.y/a_b)', 'see Smith 2001 (https://x.y/a\\_b)'],
+    ['https://x.y/z', 'https://x.y/z'],
+    [
       '| a | b |\n| --- | --- |\n| c | d |',
       '\\begin{tabular}{ll}\na & b \\\\\nc & d \\\\\n\\end{tabular}',
     ],
@@ -131,6 +156,9 @@ describe('Markdown as plain text', () => {
     ['a\nb\n\nc', 'a\nb\n\nc'],
     ['- x\n- y\n  - z', '- x\n- y\n  - z'],
     ['1. x\n2. y\n   more', '1. x\n2. y\n   more'],
+    ['1. x\n\npara\n\n3. y\n4. z', '1. x\n\npara\n\n3. y\n4. z'],
+    ['~~always~~ usually', '~~always~~ usually'],
+    ['| -ni<br>-ne | PL |\n| --- | --- |', '-ni -ne\tPL'],
     ['> q\n\nr', 'q\n\nr'],
     ['[Nay](https://example.org)', 'Nay'],
     ['| a | b |\n| --- | --- |\n| c | d |', 'a\tb\nc\td'],
