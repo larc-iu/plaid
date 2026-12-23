@@ -93,6 +93,52 @@ describe('a Baseline save respells a sole morpheme spelled as its word', () => {
 // Respell's, so it carries the same stamp (REV-PROVEDIT-2a): a verifier's
 // makes a machine morpheme plain, a contributor's marks it contributed and
 // takes the producer's probability for the new form when it weighed one.
+// The same rule for a word respelled in a transcript row, also when the
+// row's answer cannot be shown as it stands (another row saved right after,
+// or the answer was a replayed one).
+describe('a transcript row edit respells a sole morpheme spelled as its word', () => {
+  const opened = () => {
+    const raw = RAW();
+    raw.textLayers[0].tokenLayers.find((l) => l.id === 'alignL').tokens = [
+      { id: 'a-1', text: 'text-1', begin: 0, end: 7, metadata: { timeBegin: 0, timeEnd: 1 } },
+      { id: 'a-2', text: 'text-1', begin: 8, end: 15, metadata: { timeBegin: 1, timeEnd: 2 } },
+    ];
+    const server = segmentServer(raw);
+    const doc = makeIgtDoc({ raw: structuredClone(server.stored), client: server.client });
+    doc._writes._retryDelay = () => 2;
+    return { server, doc };
+  };
+  const first = (doc) =>
+    doc.editAlignment('a-1', { text: 'the chat', timeBegin: 0, timeEnd: 1, speaker: '' });
+  const idle = async (doc) => {
+    while (doc.isSaving) await new Promise((r) => setTimeout(r, 0));
+  };
+
+  it.each([
+    ['alone', async () => {}, () => {}],
+    [
+      'with another row saved behind it',
+      (doc) =>
+        doc.editAlignment('a-2', { text: 'sat dogs', timeBegin: 1, timeEnd: 2, speaker: '' }),
+      () => {},
+    ],
+    ['with its answer lost and sent again', async () => {}, (server) => server.loseNext(1)],
+    ['with its answer replayed', async () => {}, (server) => server.replayNext(() => {})],
+  ])('%s', async (_, behind, before) => {
+    const { server, doc } = opened();
+    before(server);
+    const saved = first(doc);
+    const next = behind(doc);
+    expect(await saved).toBe(true);
+    await next;
+    await idle(doc);
+    expect(server.body.startsWith('the chat sat')).toBe(true);
+    expect(morph(server.stored, 'm-2').metadata.form).toBe('chat');
+    expect(morph(doc._raw, 'm-2').metadata.form).toBe('chat');
+    expect(doc.body).toBe(server.body);
+  });
+});
+
 describe('a followed form carries the writer value edit stamp', () => {
   const MACHINE = {
     prov: 'inferred',

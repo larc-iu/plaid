@@ -6,7 +6,7 @@ import { humanizeError } from '@ui/lib/errors.js';
 import { t } from '@ui/lib/i18n.js';
 import { mediaFingerprint } from '../../../domain/media/mediaFingerprint.js';
 import { VAD_METADATA_KEY } from '../../../domain/media/speechDetectionKey.js';
-import { mayOverlap } from '../../../domain/alignmentTimes.js';
+import { mayOverlap, toMs } from '../../../domain/alignmentTimes.js';
 import { proposalId } from './proposalReshape.js';
 import { segmentTimeIndex } from './segmentTimeIndex.js';
 import { mediaVersionOf } from './serverEnvelope.js';
@@ -422,8 +422,8 @@ export function useVadProposals({
   const acceptServiceRegions = useCallback((segments, madeBy = null) => {
     const regions = (segments || [])
       .map((s) => ({
-        timeBegin: Number(s.timeBegin),
-        timeEnd: Number(s.timeEnd),
+        timeBegin: toMs(Number(s.timeBegin)),
+        timeEnd: toMs(Number(s.timeEnd)),
         speaker: s.speaker ?? undefined,
         ...(Number.isInteger(s.channel) ? { channel: s.channel } : {}),
       }))
@@ -495,7 +495,10 @@ export function useVadProposals({
   const regionsRef = useRef(null);
   const soonRef = useRef(false);
   const reshape = useCallback((edit) => {
-    const next = edit(regionsRef.current ?? []);
+    const was = regionsRef.current ?? [];
+    const next = edit(was);
+    // The same list back: nothing to change, so nothing is kept anew.
+    if (next === was) return;
     soonRef.current = true;
     setAnalysis(null);
     setServiceRegions(next.length ? next : null);
@@ -532,6 +535,8 @@ export function useVadProposals({
                 speechTimestamps(a.probs, a.lengthSamples, detectorParams(derivedFrom)),
               ).map((r) => ({
                 ...r,
+                timeBegin: toMs(r.timeBegin),
+                timeEnd: toMs(r.timeEnd),
                 ...(a.speaker ? { speaker: a.speaker } : {}),
                 ...(Number.isInteger(a.channel) ? { channel: a.channel } : {}),
               })),
