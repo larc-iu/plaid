@@ -20,6 +20,7 @@
 // ja/zh/th which V8 segments with dictionary lookup when given the locale).
 import { cpLength, utf16ToCp } from '@larc-iu/plaid-client';
 import {
+  isInvisible,
   isTokenIgnored,
   isWordSpace,
   shouldTokenizeCharacter,
@@ -42,15 +43,8 @@ const segmenterFor = (locale) => {
   return segmenter;
 };
 
-// Whether `s` holds no character a reader sees: whitespace, control and format
-// characters (the marks that set a text's direction) and the other
-// default-ignorable ones. The same class as core's `invisible-only`
-// (sql/common.clj), which leaves out the format characters that are drawn, the
-// Arabic number signs among them. The empty string is invisible.
-const DRAWN_FORMAT = /[\u0600-\u0605\u06DD\u070F\u0890\u0891\u08E2\u{110BD}\u{110CD}]/u;
-export const isInvisible = (s) =>
-  /^[\p{White_Space}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]*$/u.test(s) &&
-  !DRAWN_FORMAT.test(s);
+// One rule with IGT's tokenizer (igtWordBreaks.js).
+export { isInvisible };
 
 export function basicTokenize(text, locale = 'und') {
   const ranges = [];

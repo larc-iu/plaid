@@ -3,7 +3,13 @@
 // blacklist — are NOT emitted as tokens. They're left in the gap between word
 // tokens, so the word layer carries only annotatable words.
 import { describe, it, expect } from 'vitest';
-import { findUntokenizedRanges, isUnicodePunctuation, tokenizeText } from './tokenizationUtils.js';
+import {
+  findUntokenizedRanges,
+  isUnicodePunctuation,
+  lineSentenceRanges,
+  tokenizeText,
+  validateTokenization,
+} from './tokenizationUtils.js';
 
 const tokenize = (text, config) => tokenizeText(text, config, findUntokenizedRanges(text, []));
 
@@ -131,5 +137,96 @@ describe('isUnicodePunctuation', () => {
     expect(isUnicodePunctuation('')).toBe(false);
     expect(isUnicodePunctuation('..')).toBe(false);
     expect(isUnicodePunctuation(null)).toBe(false);
+  });
+});
+
+const surfaces = (text, words) => {
+  const cps = [...text];
+  for (const w of words) expect(cps.slice(w.begin, w.end).join('')).toBe(w.text);
+  return words.map((w) => w.text);
+};
+
+describe('an explicit list with a letter in it', () => {
+  it('cuts no word that holds the letter, and makes no word of the letter alone', () => {
+    const cfg = { type: 'blacklist', blacklist: ['.', ',', 'x'] };
+    const text = 'the text next x box, x.';
+    expect(surfaces(text, tokenize(text, cfg))).toEqual(['the', 'text', 'next', 'box']);
+  });
+
+  it('counts in code points, and keeps a combining mark in its word', () => {
+    const cfg = { type: 'blacklist', blacklist: ['\u{1d465}', '\u0301'] };
+    const text = '\u{1d465}y \u{1d465} q\u0301a';
+    expect(tokenize(text, cfg)).toEqual([
+      { text: '\u{1d465}y', begin: 0, end: 2 },
+      { text: 'q\u0301a', begin: 5, end: 8 },
+    ]);
+  });
+});
+
+describe('characters that show nothing', () => {
+  const rlm = '\u200f';
+  it('makes no word of a direction mark with no letter beside it, and keeps one in its word', () => {
+    for (const cfg of [null, { type: 'unicodePunctuation', whitelist: [] }]) {
+      const text = `\u0647\u0630\u0627 \u0643\u062a\u0627\u0628.${rlm} \u202b ${rlm}\u0642\u0644\u0645`;
+      expect(surfaces(text, tokenize(text, cfg))).toEqual([
+        '\u0647\u0630\u0627',
+        '\u0643\u062a\u0627\u0628',
+        `${rlm}\u0642\u0644\u0645`,
+      ]);
+      const paris = `\u05e4 (Paris)${rlm} \u05d1`;
+      expect(surfaces(paris, tokenize(paris, cfg))).toEqual(['\u05e4', 'Paris', '\u05d1']);
+    }
+  });
+
+  it('makes a word of a format character that is drawn', () => {
+    expect(surfaces('a \u0600', tokenize('a \u0600', null))).toEqual(['a', '\u0600']);
+  });
+});
+
+describe('findUntokenizedRanges with sentences', () => {
+  it('cuts every range where a sentence begins', () => {
+    const text = '\u{20000}\u597d\u4e16\u754c foo';
+    const sentences = [
+      { begin: 0, end: 2 },
+      { begin: 2, end: 5 },
+      { begin: 5, end: 8 },
+    ];
+    expect(findUntokenizedRanges(text, [], sentences)).toEqual([
+      { start: 0, end: 2 },
+      { start: 2, end: 5 },
+      { start: 5, end: 8 },
+    ]);
+    expect(
+      findUntokenizedRanges(
+        text,
+        [
+          { begin: 1, end: 3 },
+          { begin: 5, end: 6 },
+        ],
+        sentences,
+      ),
+    ).toEqual([
+      { start: 0, end: 1 },
+      { start: 3, end: 5 },
+      { start: 6, end: 8 },
+    ]);
+  });
+});
+
+describe('a long text', () => {
+  it('is checked and cut into lines without copying it per word', () => {
+    const line = '\u{1d465}y e\u0301a \u0643\u062a\u0627\u0628';
+    const text = Array(6000).fill(line).join('\n');
+    const words = tokenize(text, null);
+    const lineLength = [...line].length + 1;
+    const begun = performance.now();
+    expect(validateTokenization(words, text).isValid).toBe(true);
+    const lines = lineSentenceRanges(text);
+    // A copy of the text per word takes some 30 s here, one pass under 0.1 s.
+    expect(performance.now() - begun).toBeLessThan(3000);
+    expect(words).toHaveLength(18000);
+    expect(lines).toHaveLength(6000);
+    expect(lines[4000]).toEqual({ begin: 4000 * lineLength, end: 4001 * lineLength });
+    expect(lines[5999].end).toBe([...text].length);
   });
 });

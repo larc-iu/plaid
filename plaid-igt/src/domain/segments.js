@@ -26,37 +26,47 @@ export const segmentsWithText = (tokens, body, value) => {
   return (tokens || []).filter((tok) => segmentText(body, tok, slice) === want);
 };
 
+const isSpace = (c) => /\s/u.test(c);
+
 /**
  * Where the sentence layer would be split so that each segment starts a
  * sentence. A segment's start qualifies when it lies strictly inside a
  * sentence (a sentence already beginning there needs nothing) and not inside
  * a word, since a word belongs to one sentence and the server refuses a cut
- * through it. Splits only: a segment that spans several sentences leaves
- * them as they are.
+ * through it. A cut that would leave a sentence of whitespace alone is not
+ * taken either: a transcription ends a sentence at its last word, so the space
+ * before the next segment opens that segment's sentence. Splits only: a
+ * segment that spans several sentences leaves them as they are. `body` is the
+ * text all of these lie in.
  *
  * @returns {{positions: number[], insideWord: number}}
  *   positions in ascending order, plus how many starts were skipped for
  *   falling inside a word.
  */
-export function splitPointsFromSegments({ sentences, words, alignments }) {
+export function splitPointsFromSegments({ sentences, words, alignments, body }) {
   const starts = new Set((sentences || []).map((s) => s.begin));
-  const positions = new Set();
+  const cps = alignments?.length ? Array.from(body ?? '') : [];
+  const blank = (a, z) => {
+    for (let x = a; x < z; x++) if (!isSpace(cps[x])) return false;
+    return true;
+  };
+  const positions = [];
   let insideWord = 0;
-  for (const seg of alignments || []) {
-    const p = seg.begin;
+  for (const { begin: p } of [...(alignments || [])].sort((a, b) => a.begin - b.begin)) {
     if (starts.has(p)) continue;
-    const inSentence = (sentences || []).some((s) => s.begin < p && p < s.end);
-    if (!inSentence) continue;
+    const sentence = (sentences || []).find((s) => s.begin < p && p < s.end);
+    if (!sentence) continue;
     if ((words || []).some((w) => w.begin < p && p < w.end)) {
       insideWord += 1;
       continue;
     }
-    positions.add(p);
+    // The piece before the cut starts at the cut before it, if any.
+    const from = Math.max(sentence.begin, positions.at(-1) ?? 0);
+    if (blank(from, p) || blank(p, sentence.end)) continue;
+    positions.push(p);
   }
-  return { positions: [...positions].sort((a, b) => a - b), insideWord };
+  return { positions, insideWord };
 }
-
-const isSpace = (c) => /\s/u.test(c);
 
 // `[begin, end)` of the code points `cps` less the whitespace at both ends,
 // or null when nothing else is there.
@@ -102,8 +112,8 @@ export function sentenceOfSegment(sentences, body, segment) {
  * text is cut.
  *
  * A cut is taken as Split at segments takes a segment's start
- * (`splitPointsFromSegments`): strictly inside a sentence and never inside a
- * word. A cut that would leave a sentence of whitespace alone is not taken.
+ * (`splitPointsFromSegments`): strictly inside a sentence, never inside a
+ * word, and never one that would leave a sentence of whitespace alone.
  * The cuts are made in turn, each on the sentences the one before leaves.
  * When the piece before a cut is new text alone, cut off the front of a
  * sentence that was there, that sentence keeps its own text, the piece after
@@ -127,10 +137,6 @@ export function newSegmentSentenceCuts({ sentences, words, body, segment, insert
     ? [{ id: null, begin: 0, end: length }]
     : [...sentences].sort((a, b) => a.begin - b.begin);
   const made = new Set();
-  const blank = (a, z) => {
-    for (let x = a; x < z; x++) if (!isSpace(cps[x])) return false;
-    return true;
-  };
   const onlyNew = (a, z) => {
     for (let x = a; x < z; x++) {
       if ((x < inserted.begin || x >= inserted.end) && !isSpace(cps[x])) return false;
@@ -154,10 +160,10 @@ export function newSegmentSentenceCuts({ sentences, words, body, segment, insert
       sentences: current,
       words,
       alignments: [{ begin: at }],
+      body,
     });
     if (!positions.length) continue;
     const hit = current.find((s) => s.begin < at && at < s.end);
-    if (blank(hit.begin, at) || blank(at, hit.end)) continue;
     const id = fresh ? null : ids[cuts.length];
     const keep = !fresh && !made.has(hit.id) && onlyNew(hit.begin, at) ? 'right' : null;
     cuts.push({ of: hit.id, at, keep, id, original: hit.metadata ?? null });

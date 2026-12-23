@@ -45,7 +45,7 @@ describe('splitPointsFromSegments', () => {
 
   it('takes each segment start inside a sentence, in order, once', () => {
     const alignments = [seg('a', 12, 19), seg('b', 8, 11), seg('c', 8, 11), seg('d', 0, 7)];
-    expect(splitPointsFromSegments({ sentences, words, alignments })).toEqual({
+    expect(splitPointsFromSegments({ sentences, words, alignments, body })).toEqual({
       positions: [8, 12],
       insideWord: 0,
     });
@@ -57,14 +57,38 @@ describe('splitPointsFromSegments', () => {
       { id: 's2', begin: 8, end: 19 },
     ];
     const alignments = [seg('a', 8, 11), seg('b', 25, 30)];
-    expect(splitPointsFromSegments({ sentences: two, words, alignments }).positions).toEqual([]);
+    expect(splitPointsFromSegments({ sentences: two, words, alignments, body }).positions).toEqual(
+      [],
+    );
   });
 
   it('skips a start inside a word and counts it', () => {
     const alignments = [seg('a', 5, 7), seg('b', 12, 19)];
-    expect(splitPointsFromSegments({ sentences, words, alignments })).toEqual({
+    expect(splitPointsFromSegments({ sentences, words, alignments, body })).toEqual({
       positions: [12],
       insideWord: 1,
     });
+  });
+
+  // igt-baseline-text-r2#1: a transcription ends a sentence at its last word,
+  // so each segment starts one space into its own sentence.
+  it('takes no cut that leaves a sentence of whitespace alone', () => {
+    const text = 'k\u{1d465}i lo \u0645\u0648 ta';
+    const made = [
+      { id: 's1', begin: 0, end: 6 },
+      { id: 's2', begin: 6, end: 9 },
+      { id: 's3', begin: 9, end: 12 },
+    ];
+    const at = (...begins) => ({
+      words: [],
+      alignments: begins.map((b, i) => seg(`a${i}`, b, 12)),
+      body: text,
+    });
+    expect(splitPointsFromSegments({ sentences: made, ...at(0, 7, 10) }).positions).toEqual([]);
+    // Nor one before trailing whitespace, nor a second one across a space.
+    const one = [{ id: 's', begin: 0, end: 13 }];
+    expect(
+      splitPointsFromSegments({ sentences: one, ...at(3, 4, 7, 12), body: `${text}\n` }).positions,
+    ).toEqual([3, 7]);
   });
 });

@@ -30,7 +30,9 @@ vi.mock('@/utils/feedback', () => ({
 const mount = async ({ answer, versions }) => {
   const doc = {
     id: 'd1',
-    version: 41,
+    version: 7,
+    storedVersion: 41,
+    whenSaved: async () => {},
     document: { id: 'd1' },
     project: { id: 'p1' },
     layerInfo: {
