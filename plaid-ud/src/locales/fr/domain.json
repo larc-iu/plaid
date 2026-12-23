@@ -139,6 +139,7 @@
   "UPOS layer": "Couche UPOS",
   "Unknown field: {field}": "Champ inconnu : {field}",
   "Unspecified. Use when no other relation fits, not as a default.": "Non précisée. À utiliser quand aucune autre relation ne convient, pas par défaut.",
+  "Values in the LEMMA to DEPS columns of {n, plural, one {# multi-word token row} other {# multi-word token rows}} dropped: Plaid UD stores them on words only.": "Valeurs des colonnes LEMMA à DEPS de {n, plural, one {# ligne de token multi-mots abandonnées} other {# lignes de token multi-mots abandonnées}} : Plaid UD ne les stocke que sur les mots.",
   "Verb. The lexical head of a clause. A function verb is AUX.": "Verbe. La tête lexicale d’une proposition. Un verbe fonctionnel est AUX.",
   "Word forming a compound with its head noun or verb.": "Mot qui forme un composé avec son nom ou son verbe tête.",
   "Word layer": "Couche des mots",

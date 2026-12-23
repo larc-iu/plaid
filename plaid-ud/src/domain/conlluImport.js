@@ -180,6 +180,7 @@ async function importDocument(client, projectId, name, conlluText, precomputedLa
   const {
     emptyNodes = 0,
     miscTokens = 0,
+    rangeValues = 0,
     emptyNodeDeps = 0,
     unreadableDeps = 0,
     repeatedComments = 0,
@@ -243,6 +244,14 @@ async function importDocument(client, projectId, name, conlluText, precomputedLa
       t(
         'MISC values on {n, plural, one {# token row} other {# token rows}} dropped: Plaid UD does not store the MISC column.',
         { n: miscTokens },
+      ),
+    );
+  }
+  if (rangeValues > 0) {
+    importWarnings.push(
+      t(
+        'Values in the LEMMA to DEPS columns of {n, plural, one {# multi-word token row} other {# multi-word token rows}} dropped: Plaid UD stores them on words only.',
+        { n: rangeValues },
       ),
     );
   }

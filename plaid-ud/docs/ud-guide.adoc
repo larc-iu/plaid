@@ -1114,8 +1114,11 @@ The import says how many relations it dropped. It drops:
 * a relation with no head, or whose head is not a row of the sentence,
 * a head with no relation, a HEAD beside a DEPREL of `_`.
 
-=== Comment lines
+=== Rows
 
+* The row of a multi-word token keeps its FORM alone. Values in its other columns are dropped, and the import says on how many rows.
+
+=== Comment lines
 * A comment line under `# newdoc id`, such as `# source = ...`, becomes a field of the document's first sentence, not of the document.
 * So does one above a file's first `# newdoc id`, such as a licence, or right above a later one.
 * A sentence holds one field of each name. Where a file repeats a comment line, such as a second `# comment = ...`, the first is kept, the repeat is dropped, and the import says how many.

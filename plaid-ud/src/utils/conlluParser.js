@@ -84,6 +84,8 @@ export function parseCoNLLU(text) {
   // tell the user loudly (a toast) instead of mangling data in silence.
   let droppedEmptyNodes = 0;
   let droppedMiscTokens = 0;
+  // Range rows with a value between FORM and MISC, where CoNLL-U wants `_`.
+  let droppedRangeValues = 0;
   // Enhanced dependencies that hung from an empty node, and DEPS values that
   // could not be read at all. Neither stops an import: the column is optional,
   // and a project with no enhanced relation layer yet never reads it.
@@ -218,6 +220,7 @@ export function parseCoNLLU(text) {
       }
 
       if (dropsMisc(misc)) droppedMiscTokens += 1;
+      if (columns.slice(2, 9).some((v) => v !== '' && v !== '_')) droppedRangeValues += 1;
       currentSentence.multiWordTokens.push({
         start: start,
         end: end,
@@ -380,6 +383,7 @@ export function parseCoNLLU(text) {
     dropped: {
       emptyNodes: droppedEmptyNodes,
       miscTokens: droppedMiscTokens,
+      rangeValues: droppedRangeValues,
       emptyNodeDeps: droppedEmptyNodeDeps,
       unreadableDeps,
       repeatedComments,

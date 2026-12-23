@@ -273,3 +273,16 @@ test('an empty FEATS column or an empty entry between bars imports in silence', 
   const entry = await importOf(['# text = a', '1\ta\t_\tNUM\t_\tA=1||B=2\t0\troot\t_\t_']);
   assert.deepEqual(entry.warnings, []);
 });
+
+test('values on a multi-word token row are dropped aloud', async () => {
+  const { warnings } = await importOf([
+    '# text = dont go',
+    '1-2\tdont\tdont\t_\t_\tTypo=Yes\t_\t_\t_\t_',
+    '1\tdo\tdo\tAUX\t_\t_\t3\taux\t_\t_',
+    '2\tnt\tnot\tPART\t_\t_\t3\tadvmod\t_\t_',
+    '3\tgo\tgo\tVERB\t_\t_\t0\troot\t_\t_',
+  ]);
+  assert.deepEqual(warnings, [
+    'Values in the LEMMA to DEPS columns of 1 multi-word token row dropped: Plaid UD stores them on words only.',
+  ]);
+});
