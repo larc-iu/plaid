@@ -40,6 +40,7 @@ from .tagsets import t_tagsets
 from .sentencelinks import t_sentence_links
 from .fields import t_create_field
 from .jobcard import t_propose_job
+from .notes import t_grammar_note
 from .patterns import t_search_pattern
 from .jobread import t_read_job
 from .items import stage_items, takes_items, with_items
@@ -607,6 +608,24 @@ TOOLS += [_fn('search_pattern',
                'pattern': {'type': 'string'}}, ['action'])]
 _IMPL['search_pattern'] = t_search_pattern
 
+# The user's own grammar notes, behind one short schema and its manual: few
+# conversations add to one, and none unasked (notes.py).
+TOOLS += [_fn('grammar_note',
+              'PLAN: additions to the user\'s own grammar note, only when the user asks for them, or read their '
+              'notes. Call with action "help" first.',
+              {'action': {'type': 'string', 'enum': ['help', 'read', 'read_file', 'add_claim', 'add_searches',
+                                                     'pin_example', 'write_argument']},
+               'note': {'type': 'string'}, 'claim': {'type': 'integer'}, 'text': {'type': 'string'},
+               'evidence': {'type': 'array', 'items': {
+                   'type': 'object', 'required': ['pattern', 'counterexample'],
+                   'properties': {'pattern': {'type': 'string'}, 'counterexample': {'type': 'string'},
+                                  'label': {'type': 'string'}, 'counterexample_label': {'type': 'string'}}}},
+               'searches': {'type': 'array', 'items': {'type': 'object'}},
+               'document': _DOC, 'sentence': {'type': 'string'}, 'role': {'type': 'string'},
+               'name': {'type': 'string'}, 'start_line': {'type': 'integer'}, 'page': {'type': 'string'},
+               'section': {'type': 'string'}}, ['action'])]
+_IMPL['grammar_note'] = t_grammar_note
+
 # The app's user guide behind one short schema: most conversations never ask
 # how the app is used (guide.py).
 TOOLS += [_fn('app_guide',
@@ -659,7 +678,8 @@ TOOLS, WRITE_TOOLS, tools_for, call_tool = toolkit.build(
     web='this corpus and its lexicons', code='the texts and lexicons',
     code_functions=', lexicon(), recording()', rewrite=entry_form_named_form,
     # A plan tool's actions that only read, open to a Reader (REV-SVB-R2-2).
-    read_actions={'tagsets': ('check',), 'sentence_links': ('list',)})
+    read_actions={'tagsets': ('check',), 'sentence_links': ('list',),
+                  'grammar_note': ('read', 'read_file')})
 
 #: The tools that do nothing but segment words or change a morpheme, which a
 #: project with morphemes off is not offered: every call of theirs would be
@@ -855,9 +875,10 @@ SEARCH_TOOL = next(t for t in TOOLS if t['function']['name'] == 'search')
 # offered the reads and code, and plan_work.
 
 #: Tools no job context is offered: drafting a job, reading jobs and writing
-#: the user a search are the chat's business (REV-JG-13), and so is a new
+#: the user a search or a grammar note are the chat's business (REV-JG-13), and so is a new
 #: field, which only a person asks for (the owner's ruling of 2026-12-05).
-JOB_LEFT_OUT = ('propose_job', 'read_job', 'create_field', 'sentence_links', 'search_pattern')
+JOB_LEFT_OUT = ('propose_job', 'read_job', 'create_field', 'sentence_links', 'search_pattern',
+                'grammar_note')
 #: Tools the planning context is not offered besides: it stages nothing, so
 #: reading or dropping a staged plan means nothing there (REV-JG-22).
 PLAN_LEFT_OUT = ('discard_plan', 'plan_status')

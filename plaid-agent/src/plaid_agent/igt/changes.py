@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional
 from ..core import opkind, work
 from ..core.keep import is_keep
 from ..core.plan import change_of
+from .notes import NOTE_KINDS, describe_note_op
 from .plan import ENTRY, KIND, SCOPES, TEXT_SHAPE, TOKEN
 from .project import Sentence, Word, Morpheme
 
@@ -50,6 +51,8 @@ def describe_changes(ws, ops: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def describe_change(ws, op: Dict[str, Any]) -> Dict[str, Any]:
+    if op.get('kind') in NOTE_KINDS:
+        return describe_note_op(op)
     label = op.get('label') or ''
     if op.get('card') is not None:
         # A rule: its row was built when it was staged (core.rules.card).

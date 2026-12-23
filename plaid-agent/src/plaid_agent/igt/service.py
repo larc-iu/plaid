@@ -21,6 +21,7 @@ from .project import load_project
 from .plan import SETTINGS_KINDS
 from .tagsets import verify_settings
 from .fields import field_ops
+from .notes import note_ops, verify_notes
 from .prompt import lexicon_focus_note
 from .trace import TRACER
 from .workspace import Workspace
@@ -86,6 +87,12 @@ class AssistantService(BaseAssistantService):
         # Tagset changes and new fields, each always a plan of its own, are
         # written by the app (plaid-igt domain/tagsetPlan.js and
         # domain/fieldPlan.js) before it sends the approval.
+        # So are additions to a grammar note (assistant/notePlan.js).
+        if note_ops(ops):
+            try:
+                return verify_notes(client, project_id, ops)
+            except PlanError:
+                return None
         if not ops or not all(op.get('kind') in SETTINGS_KINDS for op in ops):
             return None
         try:

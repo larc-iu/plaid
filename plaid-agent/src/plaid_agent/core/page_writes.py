@@ -53,7 +53,7 @@ class PageWrites:
             # would have: the box as ticked, the approver's review as read now.
             # A review that cannot be read refuses, as the approval does.
             try:
-                reviewed = self._reviewed_now(ctx, None)
+                reviewed = self._reviewed_now(ctx, {'plan': {'own': (item.get('plan') or {}).get('own')}})
             except Exception as e:  # noqa: BLE001 - the reason goes to the requester as one line
                 ctx.helper.error(self._review_unread(e))
                 return
@@ -123,7 +123,10 @@ class PageWrites:
     def _reviewed_now(self, ctx, item) -> bool:
         """Whether the approver's work is reviewed: as the preflight's mark on
         ``item`` stored it, else read now (`_reviewed`, which raises on a
-        failed read)."""
+        failed read). Never for a plan that writes only the approver's own
+        things (``own``), which nobody reviews."""
+        if ((item or {}).get('plan') or {}).get('own'):
+            return False
         facts = ((item or {}).get('plan') or {}).get(PAGE_WRITING)
         if isinstance(facts, dict) and 'reviewed' in facts:
             return bool(facts['reviewed'])
@@ -248,9 +251,9 @@ class PageWrites:
 #: written it since. Settling the plan clears it (`compact_plan`).
 PAGE_WRITING = 'page_writing'
 #: Why a discard of such a plan, written, settled it applied.
-ALREADY_WRITTEN = 'The settings were already written, so the plan is recorded as applied.'
+ALREADY_WRITTEN = 'The changes were already written, so the plan is recorded as applied.'
 #: What an approval of such a plan answers when its settings were already in
 #: force and its page wrote nothing (`_settle_in_force`).
-IN_FORCE = 'The settings were already in force. Nothing was written.'
+IN_FORCE = 'The changes were already in force. Nothing was written.'
 #: How far before a plan was made its page's operation is looked for.
 PAGE_AUDIT_SLACK = timedelta(minutes=10)

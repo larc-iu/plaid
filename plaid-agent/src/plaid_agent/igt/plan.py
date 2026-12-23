@@ -138,6 +138,7 @@ from ..core.plan import (run_plan, CLEAR_PROV, Minter, PlanError, PlanOutOfDate,
 from .project import VIRTUAL_PREFIX, is_virtual, virtual_morpheme_id
 from .retyped import PLANNED
 from .tagsets import verify_settings
+from . import notes as grammar_notes
 from .vocab import item_ref_fields, parent_of, ref_ids
 from ..core.tools import ValueRefusal
 
@@ -1388,6 +1389,17 @@ KIND = ok.registry([
            required=('owner', 'name'), stage=APP, shape=SETTINGS,
            target=lambda op: ('create_field', op.get('owner'), op.get('scope'), (op.get('name') or '').lower()),
            stamped=False),
+    # Additions to a grammar note, written by the app and read back here
+    # (igt/notes.py).
+    OpKind(grammar_notes.CLAIM, ('claim', 'claims'), replaces=None, required=('id', 'user', 'note', 'claim', 'text'),
+           stage=APP, shape=grammar_notes.SHAPE),
+    OpKind(grammar_notes.SEARCH, ('addition of searches', 'additions of searches'), replaces=None,
+           required=('id', 'user', 'note', 'claim', 'searches'), stage=APP, shape=grammar_notes.SHAPE),
+    OpKind(grammar_notes.EXAMPLE, ('pinned example', 'pinned examples'), replaces=None,
+           required=('id', 'user', 'note', 'claim', 'example'), stage=APP, shape=grammar_notes.SHAPE),
+    OpKind(grammar_notes.ARGUMENT, ('argument', 'arguments'), replaces=None,
+           required=('id', 'user', 'note', 'claim', 'argument'), stage=APP, shape=grammar_notes.SHAPE,
+           target=lambda op: ('note_argument', op.get('claim'))),
     OpKind('rename_document', ('renamed document', 'renamed documents'), replaces=None,
            required=('document_id', 'name'),
            apply=_apply_rename_document, target=lambda op: ('rename_document', op.get('document_id')), stamped=False),
@@ -2262,6 +2274,10 @@ def _execute(client, ops, *, label, project, counts, notes, stamps: Stamps, trac
         if project is None:
             raise ValueError('settings changes need the project')
         return verify_settings(client, project, ops)
+    if grammar_notes.note_ops(ops):
+        if project is None:
+            raise ValueError('additions to a grammar note need the project')
+        return grammar_notes.verify_notes(client, project.id, ops)
     # An unknown kind, one that should have been resolved away, or one staged
     # for a pass this executor does not run refuses before the first batch
     # opens rather than being written as nothing under a label saying it was

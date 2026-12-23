@@ -145,7 +145,7 @@ def build(tools: List[Dict[str, Any]], impl: Dict[str, Callable], *, manual: str
             # refusal (REV-SVB-10). add_op refuses again, as the backstop.
             if (name in write and not reading and not _only_reads(name, args, read_actions or {})
                     and hasattr(ws, 'refuse_reader')):
-                ws.refuse_reader()
+                ws.refuse_reader(tool=name)
         except ToolError as e:
             return refused_for(e)
         # A change this turn planned over one an earlier call planned is worth

@@ -173,6 +173,31 @@ def _counted(ws, plan: Plan):
     return {'kind': 'hits', **found}, said + '.'
 
 
+def count_card(ws, plan: Plan):
+    """``(card fields, what the model is told)`` of what a read pattern finds."""
+    ws.on_progress('Counting what the pattern finds…')
+    return _counted(ws, plan)
+
+
+def read_pattern(ws, text: str, refused: str = 'Nothing was planned.'):
+    """``(plan, the entries it names by id)`` of a pattern, or the refusal of
+    one that does not read here, which ends in ``refused``."""
+    if any('\ud800' <= c <= '\udfff' for c in text):
+        # Half of a pair, as a broken escape leaves it: no address can hold
+        # it, and the page fails on writing the link.
+        raise ToolError('The pattern holds half of a character without its other half. Write the whole character.',
+                        kind='invalid-argument')
+    try:
+        limits = ws.client.server.limits()
+    except Exception:  # noqa: BLE001 - the server then refuses what is past them
+        limits = None
+    try:
+        entries = _entries_named(ws, text)
+        return compile_search(text, {**search_target(ws.project), 'entries': entries}, limits), entries
+    except SearchPatternError as e:
+        raise ToolError(f'{_refusal(e)}\n{refused}', kind='query-refused') from None
+
+
 def t_search_pattern(ws, action: str, pattern: Optional[str] = None) -> str:
     """Check a search pattern, or put it on the reply (see the module's
     note)."""
@@ -185,21 +210,8 @@ def t_search_pattern(ws, action: str, pattern: Optional[str] = None) -> str:
     if not text:
         raise ToolError('Give the pattern, e.g. w[form="..."]. Action "help" has the language.',
                         kind='invalid-argument')
-    if any('\ud800' <= c <= '\udfff' for c in text):
-        # Half of a pair, as a broken escape leaves it: no address can hold
-        # it, and the page fails on writing the card's link.
-        raise ToolError('The pattern holds half of a character without its other half. Write the whole character.',
-                        kind='invalid-argument')
-    try:
-        limits = ws.client.server.limits()
-    except Exception:  # noqa: BLE001 - the server then refuses what is past them
-        limits = None
-    try:
-        entries = _entries_named(ws, text)
-        plan = compile_search(text, {**search_target(ws.project), 'entries': entries}, limits)
-    except SearchPatternError as e:
-        raise ToolError(_refusal(e) + '\nNothing was shown to the user. Action "help" has the language and this '
-                        'project\'s fields.', kind='query-refused') from None
+    plan, entries = read_pattern(ws, text, 'Nothing was shown to the user. Action "help" has the language and this '
+                                 'project\'s fields.')
     home = ws.reach.home if ws.reach is not None else ws
     card = {'project': ws.project.id, 'pattern': text,
             **({} if home is ws else {'project_name': ws.project.name})}
@@ -207,8 +219,7 @@ def t_search_pattern(ws, action: str, pattern: Optional[str] = None) -> str:
     if act == 'show' and len(cards) >= MAX_CARDS:
         raise ToolError(f'This reply already shows {MAX_CARDS} searches. Offer the rest in your reply, for the user '
                         'to ask for.', kind='too-large')
-    ws.on_progress('Counting what the pattern finds…')
-    counted, said = _counted(ws, plan)
+    counted, said = count_card(ws, plan)
     said += _entries_said(ws, entries)
     if act == 'check':
         return truncate(f'The pattern {code(text)} reads. {said}\nThe user has not seen it. Action "show" puts it on '

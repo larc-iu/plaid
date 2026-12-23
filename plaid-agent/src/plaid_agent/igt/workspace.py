@@ -89,6 +89,7 @@ from .project import (BAD_REF, MARKERS, MORPHEMES_OFF, IgtProject, IgtDoc, Morph
                       load_document, read_view, render_document, resolve)
 from .lexview import FLEX_MORPH_TYPES, LexView, _dict_hits, entry_line
 from .tagsets import SETTINGS_APART, SETTINGS_APART_NEXT
+from .notes import NOTE_KINDS, TOOL as NOTE_TOOL, guard_notes, note_ops
 from .fields import FIELDS_APART, FIELDS_APART_NEXT, KIND as FIELD_KIND
 from .vocab import ENTRY_IMPORT_STAMP_KEYS, PARENT_KEY, RESERVED_ITEM_KEYS, fields_for_item, morph_type_of
 from plaid_client.workflows.igt.senses import entry_morph_types
@@ -1168,6 +1169,7 @@ class Workspace(BaseWorkspace):
         field = op.get('kind') == FIELD_KIND
         if others and any((o.get('kind') == FIELD_KIND) != field for o in others):
             raise ToolError(FIELDS_APART, kind='conflict', advice=FIELDS_APART_NEXT)
+        guard_notes(op, others)
         settings = op.get('kind') in SETTINGS_KINDS
         if others and any((o.get('kind') in SETTINGS_KINDS) != settings for o in others):
             raise ToolError(SETTINGS_APART, kind='conflict', advice=SETTINGS_APART_NEXT)
@@ -1224,6 +1226,12 @@ class Workspace(BaseWorkspace):
 
     #: A job's workspace (job.JobWorkspace), where nobody approves a plan.
     UNATTENDED = False
+
+    def refuse_reader(self, op: Optional[Dict[str, Any]] = None, tool: Optional[str] = None) -> None:
+        """A Reader keeps grammar notes of their own, so additions to one are
+        theirs to approve."""
+        if (op or {}).get('kind') not in NOTE_KINDS and tool != NOTE_TOOL:
+            super().refuse_reader(op, tool)
 
     def add_op(self, op: Dict[str, Any]) -> None:
         self.place_virtual(op)
@@ -1504,6 +1512,10 @@ class Workspace(BaseWorkspace):
         # Tagset changes are written by the app before their approval, which
         # may come after a discard or a newer plan: their ops stay with the
         # settled plan (core.conversation.compact_plan).
+        if note_ops(ops):
+            # The person's own note, which their right in the project and the
+            # review of their work have no say in (`own`).
+            return {'page_writes': True, 'own': True}
         return {'page_writes': True} if all(op.get('kind') in SETTINGS_KINDS for op in ops) else {}
 
     def touched_documents(self) -> List[Dict[str, Any]]:

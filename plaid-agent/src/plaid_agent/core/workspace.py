@@ -987,9 +987,10 @@ class BaseWorkspace:
             self._requester_role = (role,)
         return self._requester_role[0]
 
-    def refuse_reader(self) -> None:
+    def refuse_reader(self, op: Optional[Dict[str, Any]] = None, tool: Optional[str] = None) -> None:
         """Nothing is staged for a Reader of the project (:data:`READER_REFUSAL`),
-        unless they are an administrator. No user (a script, a test) is left
+        unless they are an administrator. ``op`` is the change asked about, or
+        ``tool`` the plan tool called, for an app with one a Reader may use. No user (a script, a test) is left
         to the server."""
         if self.requester_id is not None and self.requester_role() == 'reader' and not self.requester_is_admin():
             raise ToolError(READER_REFUSAL.format(project=plain_quote(self.project.name or '')), kind='not-allowed')
@@ -1020,7 +1021,7 @@ class BaseWorkspace:
         refusals a plan owes itself live here rather than in the tools.
         """
         self.refuse_read_only()
-        self.refuse_reader()
+        self.refuse_reader(op)
         self.refuse_job_card()
         self.refuse_web_read()
         at = self.replacing(op)

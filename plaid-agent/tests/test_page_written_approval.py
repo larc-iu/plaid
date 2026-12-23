@@ -223,7 +223,7 @@ def test_a_discard_after_a_lost_approval_records_the_written_plan_applied(proj):
     _page_write(proj, ws, plan)  # the page wrote; its approval never came
     h = _ask(proj, plan, op='discard', request_id='r10')
     assert h.done[0]['kind'] == 'refused' and h.done[0]['why'] == 'decided', h.done
-    assert h.done[0]['message'] == 'The settings were already written, so the plan is recorded as applied.'
+    assert h.done[0]['message'] == 'The changes were already written, so the plan is recorded as applied.'
     item, _ = _item(store)
     assert item['status'] == 'applied' and 'page_writing' not in item['plan'], item
     # Approving again is a duplicate, not a second write.

@@ -331,6 +331,21 @@ def _own(name: str, a: Dict[str, Any]) -> Optional[str]:
             return 'Read how search patterns work'
         return f'{"Wrote" if act == "show" else "Checked"} the search {q(a.get("pattern"))}'
 
+    # --- the user's grammar notes -----------------------------------------------
+    if name == 'grammar_note':
+        act, note, claim = _action(a), q(a.get('note')), a.get('claim')
+        if act == 'help':
+            return 'Read how to help with a grammar note'
+        if act == 'read':
+            return f'Read the grammar note {note}' if a.get('note') else 'Listed the grammar notes'
+        if act == 'read_file':
+            return f'Read {q(a.get("name"))} of the grammar note {note}'
+        return {'add_claim': f'Planned a claim for the grammar note {note}',
+                'add_searches': f'Planned searches for claim {claim} of {note}',
+                'pin_example': f'Planned an example for claim {claim} of {note}',
+                'write_argument': f'Planned an argument for claim {claim} of {note}',
+                }.get(act, f'Worked on the grammar note {note}')
+
     # --- what a job did -------------------------------------------------------------
     if name == 'read_job':
         section = str(a.get('section') or '').strip()
@@ -378,6 +393,8 @@ _PROGRESS = {
                               'facts': 'Reading what a job can fill…'}.get(_action(a), 'Drafting a job…'),
     'search_pattern': lambda a: ('Reading how search patterns work…' if _action(a) == 'help'
                                  else 'Checking a search…'),
+    'grammar_note': lambda a: ('Reading grammar notes…' if _action(a) in ('help', 'read', 'read_file')
+                               else 'Planning an addition to a grammar note…'),
     'read_job': lambda a: 'Reading a job…' if a.get('job') else 'Listing the jobs…',
 }
 
@@ -391,6 +408,7 @@ _READING = {'analyze_sentence': lambda a: META if a.get('help') else None,
             'app_guide': lambda a: META,
             'propose_job': lambda a: {'help': META, 'facts': READ}.get(_action(a), PLAN),
             'search_pattern': lambda a: META if _action(a) == 'help' else None,
+            'grammar_note': lambda a: {'help': META, 'read': READ, 'read_file': READ}.get(_action(a)),
             # Its manual is bookkeeping, as a tool's help is.
             'read_job': lambda a: META if str(a.get('section') or '').strip().lower() == 'help' else None}
 

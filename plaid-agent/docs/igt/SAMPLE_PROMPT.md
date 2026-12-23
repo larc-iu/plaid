@@ -105,7 +105,7 @@ Running code:
 
 ## Tools
 
-72 tools, in the order the model receives them: 41 plan a change (`PLAN:`), 2 reach the web, the rest read the project or manage the plan.
+73 tools, in the order the model receives them: 42 plan a change (`PLAN:`), 2 reach the web, the rest read the project or manage the plan.
 
 ### project_overview
 
@@ -674,6 +674,24 @@ Write a search the user asked to see or run: a pattern for the app's Search tab,
 
 - `action` (one of `help`, `check`, `show`, required)
 - `pattern` (string)
+
+### grammar_note
+
+PLAN: additions to the user's own grammar note, only when the user asks for them, or read their notes. Call with action "help" first.
+
+- `action` (one of `help`, `read`, `read_file`, `add_claim`, `add_searches`, `pin_example`, `write_argument`, required)
+- `note` (string)
+- `claim` (integer)
+- `text` (string)
+- `evidence` (array of object {pattern: string (required), counterexample: string (required), label: string, counterexample_label: string})
+- `searches` (array of object)
+- `document` (string): Document id or exact name (see project_overview).
+- `sentence` (string)
+- `role` (string)
+- `name` (string)
+- `start_line` (integer)
+- `page` (string)
+- `section` (string)
 
 ### app_guide
 
