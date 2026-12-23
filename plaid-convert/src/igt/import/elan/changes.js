@@ -28,6 +28,8 @@ export const CHANGE = Object.freeze({
   OVER: 'over',
   OTHER_SPEAKER: 'otherSpeaker',
   OVERLAPPING_TIMES: 'overlappingTimes',
+  // Sentences that divide one timed annotation, none with times of its own.
+  SHARED_TIMES: 'sharedTimes',
   WORD_TIMES: 'wordTimes',
   MORPHEME_TIMES: 'morphemeTimes',
   BAD_TIMES: 'badTimes',

@@ -258,6 +258,14 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
   const alignments = [];
   const alignmentUtterances = [];
   let untimed = 0;
+  // The sentences of each tier by the annotation they have their times from.
+  // Several of one tier divide it, and its times are none of theirs. Those
+  // of two tiers, two speakers' of one annotation, each keep them.
+  const dividing = new Map();
+  const divided = (p) => `${p.o.tier}\u0000${p.source.id}`;
+  for (const p of pieces)
+    if (p.text && isTimed(p.source)) dividing.set(divided(p), (dividing.get(divided(p)) ?? 0) + 1);
+  let shared = 0;
   // Words found in their line only up to capitals, stored as the line
   // spells them (foldedSurfaces).
   let respelled = 0;
@@ -278,7 +286,8 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
     // have is said once, as such (M36).
     const slotted = p.source.slotIndex != null && p.source.endSlotIndex != null;
     if (p.text && slotted && !isTimed(p.source)) untimed += 1;
-    if (p.text && isTimed(p.source)) {
+    if (p.text && isTimed(p.source) && dividing.get(divided(p)) > 1) shared += 1;
+    else if (p.text && isTimed(p.source)) {
       alignments.push({
         begin: toCp(p.beginU16),
         end: toCp(p.endU16),
@@ -373,6 +382,18 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
         ),
         CHANGE.BAD_TIMES,
         { n: untimed },
+      ),
+    );
+  }
+  if (shared) {
+    docWarnings.push(
+      change(
+        message(
+          '{n, plural, one {# sentence has no time of its own in the file, and is imported without a time.} other {# sentences have no times of their own in the file, and are imported without times.}}',
+          { n: shared },
+        ),
+        CHANGE.SHARED_TIMES,
+        { n: shared },
       ),
     );
   }

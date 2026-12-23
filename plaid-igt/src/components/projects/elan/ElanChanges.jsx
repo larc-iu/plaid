@@ -28,6 +28,11 @@ const LINE = {
       '{n, plural, one {# overlapping sentence time not kept} other {# overlapping sentence times not kept}}',
       { n },
     ),
+  [CHANGE.SHARED_TIMES]: (n) =>
+    t(
+      '{n, plural, one {# sentence without a time of its own} other {# sentences without times of their own}}',
+      { n },
+    ),
   [CHANGE.WORD_TIMES]: (n) =>
     t('{n, plural, one {# word time not kept} other {# word times not kept}}', { n }),
   [CHANGE.MORPHEME_TIMES]: (n) =>

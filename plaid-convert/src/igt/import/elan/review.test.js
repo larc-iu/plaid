@@ -659,3 +659,40 @@ it('never sums a count said out of the file’s own recordings, and sums a loss 
   const untimed = kind(CHANGE.BAD_TIMES);
   expect(untimed.map((l) => [l.text.values.n, l.text.values.change.n])).toEqual([[6, 6]]);
 });
+
+it('gives sentences that divide one timed annotation no time, and those of two speakers’ tiers its own', () => {
+  const r = build(
+    [
+      { id: 'par', anns: [['p1', 'all', 0, 10000]] },
+      {
+        id: 's',
+        type: 'subdiv',
+        parent: 'par',
+        anns: [
+          ['s1', 'one two', 'p1'],
+          ['s2', 'three four', 'p1', 's1'],
+          ['s3', 'five six', 'p1', 's2'],
+        ],
+      },
+    ],
+    { par: B.OUT, s: B.SENTENCES },
+  );
+  expect(r.documents[0].sentences).toHaveLength(3);
+  expect(r.documents[0].alignments).toEqual([]);
+  expect(importChanges(r).map((c) => [c.kind, c.n])).toEqual([
+    [CHANGE.LEFT_OUT, 1],
+    [CHANGE.SHARED_TIMES, 3],
+  ]);
+  const two = build(
+    [
+      { id: 'par', anns: [['p1', 'all', 0, 10000]] },
+      { id: 's@Ana', type: 'assoc', parent: 'par', anns: [['a1', 'uno', 'p1']] },
+      { id: 's@Ben', type: 'assoc', parent: 'par', anns: [['b1', 'dos', 'p1']] },
+    ],
+    { par: B.OUT, 's@': B.SENTENCES },
+  );
+  expect(two.documents[0].alignments.map((a) => [a.speaker, a.timeBegin, a.timeEnd])).toEqual([
+    ['Ana', 0, 10],
+    ['Ben', 0, 10],
+  ]);
+});
