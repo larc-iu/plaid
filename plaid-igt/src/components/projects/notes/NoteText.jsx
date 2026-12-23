@@ -16,8 +16,8 @@ import { argumentId } from './noteFocus.js';
 import { machineMade } from './noteMarks.js';
 import { acceptText, changeText, moveItem, removeText } from './noteModel.js';
 
-/** A text block of a note, between its claims. One closed with nothing in it is
- * deleted. */
+/** A text block of a note, between its claims. One left with nothing in it is
+ * deleted (NotePage.jsx). */
 export const NoteText = memo(({ block, first, last, page }) => {
   const { change, editing, setEditing } = page;
   const confirm = useConfirm();
@@ -31,10 +31,6 @@ export const NoteText = memo(({ block, first, last, page }) => {
     });
     if (ok) change((n) => removeText(n, id));
   };
-  const write = (on) => {
-    if (!on && !text.trim()) change((n) => removeText(n, id));
-    setEditing(on ? { at: id, argument: true } : null);
-  };
 
   return (
     <section className="flex items-start gap-2 px-4 py-1" aria-label={t('Text')} data-text={id}>
@@ -44,7 +40,7 @@ export const NoteText = memo(({ block, first, last, page }) => {
           value={text}
           writing={writing}
           page={page}
-          onWrite={write}
+          onWrite={(on) => setEditing(on ? { at: id, argument: true } : null)}
           onChange={(typed) => change((n) => changeText(n, id, typed))}
         />
       </div>

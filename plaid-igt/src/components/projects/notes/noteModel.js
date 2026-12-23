@@ -26,6 +26,7 @@
 // `at` names a place that holds searches and examples: a claim's id, or LOOSE.
 
 import { uuidv7 } from '@larc-iu/plaid-client';
+import { handlesNamed } from './noteHandles.js';
 import { accepted, asOwn } from './noteMarks.js';
 
 export const LOOSE = 'loose';
@@ -42,7 +43,7 @@ export const newNote = () => ({
   files: [],
 });
 
-const newClaim = () => ({ id: uuidv7(), claim: '', searches: [], examples: [], argument: '' });
+const newClaim = (id) => ({ id, claim: '', searches: [], examples: [], argument: '' });
 
 const without = (object, key) => {
   const { [key]: _, ...rest } = object;
@@ -75,7 +76,6 @@ export const acceptTitle = (note) => ({ ...note, titleProv: accepted(note.titleP
 
 // ---- claims ----------------------------------------------------------------
 
-export const addClaim = (note) => ({ ...note, claims: [...note.claims, newClaim()] });
 /** Change a claim. Its text or argument, once changed, is the person's. */
 export const changeClaim = (note, id, changes) =>
   changePlace(note, id, (c) => {
@@ -122,12 +122,21 @@ export const moveItem = (note, id, by) => {
   return withBody(note, moved(body, at, by));
 };
 
-/** A new, empty text block above the claim or block `above`, or at the end. */
-export const addText = (note, above = null) => {
+// `item` above the claim or block `above`, or at the end.
+const putAbove = (note, above, item) => {
   const body = bodyOf(note);
-  const at = above === null ? body.length : body.findIndex((item) => itemId(item) === above);
-  return withBody(note, body.toSpliced(at, 0, { block: { id: uuidv7(), text: '' } }));
+  const at = above === null ? body.length : body.findIndex((other) => itemId(other) === above);
+  return withBody(note, body.toSpliced(at, 0, item));
 };
+/** A new, empty claim above the claim or block `above`, or at the end. */
+export const addClaim = (note, above = null, id = uuidv7()) =>
+  putAbove(note, above, { claim: newClaim(id) });
+/** A new, empty text block, likewise. */
+export const addText = (note, above = null, id = uuidv7()) =>
+  putAbove(note, above, { block: { id, text: '' } });
+/** Delete a text block with nothing in it. A claim's id is none. */
+export const dropEmptyText = (note, id) =>
+  (note.texts ?? []).some((b) => b.id === id && !b.text.trim()) ? removeText(note, id) : note;
 const changeBlock = (note, id, fn) => ({
   ...note,
   texts: note.texts.map((b) => (b.id === id ? fn(b) : b)),
@@ -257,15 +266,21 @@ export const moveExample = (note, sentence, claimId) => {
 
 // ---- links -----------------------------------------------------------------
 
+/** Every handle the texts of a note name. */
+export const namedIn = (note) =>
+  handlesNamed([...note.claims.map((c) => c.argument), ...(note.texts ?? []).map((b) => b.text)]);
+
 /** Link a target (targetOf), under the note's next link handle, which no link had
- * before, or the one a link to it has: { note, handle }. */
+ * before and no text names, or the one a link to it has: { note, handle }. */
 export const addLink = (note, target) => {
   const links = note.links ?? [];
   const held = links.find(
     (l) => l.doc === target.doc && (l.token ?? l.sentence) === (target.token ?? target.sentence),
   );
   if (held) return { note, handle: held.handle };
-  const next = note.nextLink ?? 1;
+  const named = namedIn(note);
+  let next = note.nextLink ?? 1;
+  while (named.has(`r${next}`)) next += 1;
   const handle = `r${next}`;
   const link = { ...target, handle };
   return { note: { ...note, links: [...links, link], nextLink: next + 1 }, handle };

@@ -1,8 +1,7 @@
 import { Check, X } from 'lucide-react';
 import { t } from '@ui/lib/i18n.js';
 import { openingOf } from './linkPart.js';
-import { handlesNamed } from './noteHandles.js';
-import { removeLink, renewLink } from './noteModel.js';
+import { namedIn, removeLink, renewLink } from './noteModel.js';
 import { IconButton } from './NoteSearch.jsx';
 
 /** The links of the note under a text being written: one pressed goes in at the
@@ -12,10 +11,7 @@ export const LinkList = ({ page }) => {
   const note = page.noteNow();
   const links = note.links ?? [];
   if (!links.length) return null;
-  const named = handlesNamed([
-    ...note.claims.map((c) => c.argument),
-    ...(note.texts ?? []).map((b) => b.text),
-  ]);
+  const named = namedIn(note);
   return (
     <ul className="flex flex-wrap gap-1.5" aria-label={t('Links')} data-links>
       {links.map((link) => {

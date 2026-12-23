@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Plus } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
@@ -6,6 +6,7 @@ import { Input } from '@ui/components/ui/input';
 import { SaveStatus } from '@ui/components/shared/SaveStatus.jsx';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { useUnsavedGuard } from '@ui/hooks/useUnsavedDraft.js';
+import { uuidv7 } from '@larc-iu/plaid-client';
 import { copyText } from '@ui/lib/download.js';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { cn } from '@ui/lib/utils';
@@ -22,6 +23,7 @@ import { NoteText } from './NoteText.jsx';
 import { NoteProblem } from './NoteProblem.jsx';
 import { MoveDialog } from './MoveDialog.jsx';
 import { addSearchId, openerOf } from './noteFocus.js';
+import { InsertPoint } from './InsertPoint.jsx';
 import { MachineMark } from './MachineMark.jsx';
 import { machineMade } from './noteMarks.js';
 import {
@@ -32,6 +34,7 @@ import {
   addText,
   bodyOf,
   changeTitle,
+  dropEmptyText,
   moveExample,
   moveSearch,
   searchesOf,
@@ -80,15 +83,16 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
     [client, project, layerInfo],
   );
   // Opening another part to write leaves the one open now. Closing one goes
-  // back to the button that opened it.
+  // back to the button that opened it. A text block left empty is deleted.
   const opener = useRef(null);
   const edit = useCallback(
     async (next) => {
       if (next && editing && !(await guard())) return;
       opener.current = !next && editing ? openerOf(editing) : null;
+      change((n) => dropEmptyText(n, editing?.at));
       setEditing(next);
     },
-    [editing, guard],
+    [editing, guard, change],
   );
   useEffect(() => {
     if (!editing && opener.current) document.getElementById(opener.current)?.focus();
@@ -168,17 +172,24 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
     [readHandle, confirm, documents, fields],
   );
 
-  // A new text block opens to be written.
+  // A new text block opens to be written, and a new claim takes the keyboard.
   const newText = useCallback(
     async (above) => {
       if (editing && !(await guard())) return;
-      const next = addText(book.note(note.id), above);
-      const had = new Set((book.note(note.id).texts ?? []).map((b) => b.id));
-      change(() => next);
+      const id = uuidv7();
+      change((n) => dropEmptyText(addText(n, above, id), editing?.at));
       opener.current = null;
-      setEditing({ at: next.texts.find((b) => !had.has(b.id)).id, argument: true });
+      setEditing({ at: id, argument: true });
     },
-    [book, note.id, change, editing, guard],
+    [change, editing, guard],
+  );
+  const claimAbove = useCallback(
+    (above) => {
+      const id = uuidv7();
+      setNewClaim(id);
+      change((n) => addClaim(n, above, id));
+    },
+    [change],
   );
 
   const reload = async () => {
@@ -299,19 +310,21 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
 
       {body.map(({ claim, block }, i) => {
         const place = { first: i === 0, last: i === body.length - 1, page };
-        if (block) return <NoteText key={block.id} block={block} {...place} />;
-        number += 1;
-        return <ClaimCard key={claim.id} claim={claim} number={number} {...place} />;
+        const { id } = claim ?? block;
+        if (claim) number += 1;
+        return (
+          <Fragment key={id}>
+            <InsertPoint onClaim={() => claimAbove(id)} onText={() => newText(id)} />
+            {claim ? (
+              <ClaimCard claim={claim} number={number} {...place} />
+            ) : (
+              <NoteText block={block} {...place} />
+            )}
+          </Fragment>
+        );
       })}
       <div className="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          onClick={() => {
-            const next = addClaim(note);
-            setNewClaim(next.claims.at(-1).id);
-            change(() => next);
-          }}
-        >
+        <Button size="sm" onClick={() => claimAbove(null)}>
           <Plus className="h-4 w-4" />
           {t('Add claim')}
         </Button>
