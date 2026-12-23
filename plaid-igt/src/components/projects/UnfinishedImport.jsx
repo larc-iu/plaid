@@ -88,7 +88,9 @@ export const UnfinishedImport = ({
   const remove = async () => {
     // The record is read again first: an import still running in another tab
     // when this was drawn may have finished since, and its project is whole.
-    if (!readImportState((await client.projects.get(project.id))?.config)) {
+    // So is one whose run was whole, though its record could not be cleared.
+    const record = readImportState((await client.projects.get(project.id))?.config);
+    if (!record || importRanWhole(record)) {
       notifyWarning(t('The import has finished. Nothing was deleted.'));
       setOpen(false);
       reopen();
