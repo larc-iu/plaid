@@ -10,6 +10,10 @@ import { chunk } from './bulk.js';
 import { LINK_LABELS_KEY, linkLabelsOf, linksConstraints } from './sentenceLinks.js';
 import { msg } from '@ui/lib/i18n.js';
 
+// The most documents the links are written by, one write each. A batch past
+// 1,000 writes is sent as several requests, and this one has to stay whole.
+const MAX_DOCUMENTS = 900;
+
 // The most links one query names: past it the rename is refused, as a
 // corpus that large would hold the write lock too long in one batch.
 const MAX_LINKS = 100_000;
@@ -51,17 +55,23 @@ export async function renameLinkLabel(client, linksLayer, from, to) {
   const name = to.trim();
   if (name === from) return { renamed: 0 };
   const res = await client.query({
-    find: ['?r'],
-    where: [['relation', '?r', { layer: linksLayer.id, value: from }]],
+    find: ['?r', '?d'],
+    where: [['relation', '?r', { layer: linksLayer.id, value: from, doc: '?d' }]],
     limit: MAX_LINKS,
   });
   if (res?.truncated) return { refused: RENAME_REFUSALS.tooMany };
-  const ids = (res?.results || []).map((r) => String(r[0]));
+  const rows = (res?.results || []).map((r) => [String(r[0]), String(r[1])]);
+  // One write per document, so that each document is named on its own change:
+  // "Your last edit", the project's History and the activity count read it
+  // there. In more documents than one batch holds, the links are written
+  // together and the change names none.
+  const byDocument = Map.groupBy(rows, ([, documentId]) => documentId);
+  const writes = byDocument.size > MAX_DOCUMENTS ? [rows] : [...byDocument.values()];
   const next = labels.map((l) => (l === from ? name : l));
   await client.withOperation(OPERATION, () =>
     client.batched((b) => {
-      for (const part of chunk(ids)) {
-        b.relations.bulkUpdate(part.map((id) => ({ id, value: name })));
+      for (const part of writes.flatMap((of) => chunk(of))) {
+        b.relations.bulkUpdate(part.map(([id]) => ({ id, value: name })));
       }
       b.relationLayers.setConfig(linksLayer.id, IGT_NAMESPACE, LINK_LABELS_KEY, next, undefined, {
         expected: labels,
@@ -75,5 +85,5 @@ export async function renameLinkLabel(client, linksLayer, from, to) {
       );
     }),
   );
-  return { renamed: ids.length };
+  return { renamed: rows.length };
 }
