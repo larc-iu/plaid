@@ -772,7 +772,8 @@ def test_a_request_the_server_no_longer_knows_is_stopped():
         real = svc_mod._report_event
         svc_mod._report_event = refuse
         try:
-            gone.progress(10, 'Writing')
+            with pytest.raises(ServiceCancelled):
+                gone.progress(10, 'Writing')
             alive.progress(10, 'Writing')
         finally:
             svc_mod._report_event = real
@@ -866,8 +867,9 @@ def test_a_resent_last_word_answered_404_landed_and_ends_quietly(monkeypatch, ca
 def test_a_request_the_server_lost_ends_as_gone_not_as_a_stop(monkeypatch):
     # The server answering 404 on a progress report no longer knows the
     # request (its service channel dropped and core ended it). Nobody stopped
-    # it: it ends at the next checkpoint as gone, its own condition, which is
-    # still a ServiceCancelled for a service that only catches that.
+    # it: that report raises, before the service can go on to its writes, as
+    # gone, its own condition, which is still a ServiceCancelled for a service
+    # that only catches that. Inside critical() the block is finished first.
     import plaid_client.services as svc_mod
     from plaid_client.services import ServiceCancelled, ServiceRequestGone
     seen = []
@@ -878,7 +880,10 @@ def test_a_request_the_server_lost_ends_as_gone_not_as_a_stop(monkeypatch):
         lost, asked = seen
         report, _sent = _refusing({'lost': 404})
         monkeypatch.setattr(svc_mod, '_report_event', report)
-        lost.progress(10, 'Writing')
+        with lost.critical():
+            lost.progress(5, 'Writing')
+        with pytest.raises(ServiceRequestGone):
+            lost.progress(10, 'Writing')
         on_event('service_cancel', {'request_id': 'asked'})
         assert lost.gone is True and lost.cancelled is True
         assert asked.gone is False and asked.cancelled is True
@@ -896,6 +901,30 @@ def test_a_request_the_server_lost_ends_as_gone_not_as_a_stop(monkeypatch):
             pass
         else:
             raise AssertionError('a stop raises ServiceCancelled')
+    finally:
+        reg.stop()
+
+
+def test_the_report_that_finds_a_request_lost_ends_the_work_there(monkeypatch):
+    # A model that answered after a restart: its last report before the writes
+    # was the one that met the 404, and the document was written after the
+    # requester had been told the run was lost.
+    import plaid_client.services as svc_mod
+    report, _sent = _refusing({'lost': 404})
+    monkeypatch.setattr(svc_mod, '_report_event', report)
+    written = []
+
+    def handler(data, helper):
+        helper.progress(88, 'Writing analyses')
+        with helper.critical():
+            written.append('analyses')
+
+    on_event, _reported, reg = _serve_with_capture(handler)
+    try:
+        on_event('service_request', {'request_id': 'lost', 'data': {}})
+        assert written == []
+        on_event('service_request', {'request_id': 'fine', 'data': {}})
+        assert written == ['analyses']
     finally:
         reg.stop()
 

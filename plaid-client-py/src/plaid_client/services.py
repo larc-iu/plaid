@@ -608,8 +608,9 @@ def serve(client, project_id, service_info, on_service_request, extras=None,
 
                 A request the server answers 404 for is one it no longer
                 knows (it ended, or the server restarted and forgot it), so
-                nobody is waiting for the work: the next checkpoint raises
-                :class:`ServiceRequestGone`, a :class:`ServiceCancelled` that
+                nobody is waiting for the work: this call raises
+                :class:`ServiceRequestGone` (inside ``critical()``, the first
+                checkpoint after it does), a :class:`ServiceCancelled` that
                 says nobody asked for the stop (``gone``). Any other failure
                 to send is only logged.
                 """
@@ -623,6 +624,9 @@ def serve(client, project_id, service_info, on_service_request, extras=None,
                         if not gone_flag.is_set():
                             logger.warning('The server no longer knows request %s, so its work ends', req_id)
                         gone_flag.set()
+                        # Now, not at the next checkpoint: the writes may come
+                        # first, and the requester was told the run is lost.
+                        self.raise_if_cancelled()
                     else:
                         logger.warning('Failed to send progress update')
 
@@ -851,8 +855,9 @@ def request_service(client, project_id, service_id, data, timeout=10.0, on_progr
     the request. With ``request_id``, a request whose answer went missing is
     rejoined by that id a few times before the error is raised. One the server
     answers it does not have is over: an error with ``request_gone = True``
-    when it had taken it (a restart forgets what it was running), otherwise
-    the first error, without ``pending``.
+    when it had taken it (it restarted, or the run ended over fifteen minutes
+    ago), which does not say how the run ended, otherwise the first error,
+    without ``pending``.
 
     ``project_ids`` names other projects the request is about, beside
     ``project_id``. A delegating service's token is scoped to ``project_id``
@@ -1036,7 +1041,7 @@ def _rejoin_lost(submit, attach, is_taken):
     server took to its end.
 
     A 404 says the server does not have it. Once ``is_taken()``, the server
-    has forgotten it (a restart): it is over. Before then it may still be on
+    has forgotten it (a restart, or a result kept its fifteen minutes): it is over. Before then it may still be on
     its way in, so the remaining attempts are made, and one never found never
     reached the server: the first error stands, and is the end of it."""
     try:

@@ -456,12 +456,14 @@ export function serve(client, projectId, serviceInfo, onServiceRequest, extras =
       //
       // A request the server answers 404 for is one it no longer knows (it
       // ended, or the server restarted and forgot it), so nobody is waiting
-      // for the work: the next checkpoint throws ServiceRequestGone, a
-      // ServiceCancelled that says nobody asked for the stop (`gone`). Any
-      // other failure to send is only logged.
+      // for the work: the promise rejects with ServiceRequestGone, a
+      // ServiceCancelled that says nobody asked for the stop (`gone`), and so
+      // does the next checkpoint when nobody awaits it. Inside `critical()`,
+      // the first checkpoint after it throws. Any other failure to send is
+      // only logged.
       progress: (percent, msg, extra) => {
         scope.raiseIfCancelled();
-        return reportRequestEvent(client, projectId, requestId, {
+        const sent = reportRequestEvent(client, projectId, requestId, {
           status: 'progress',
           progress: { percent, message: msg, ...extra },
         }).catch((error) => {
@@ -470,10 +472,15 @@ export function serve(client, projectId, serviceInfo, onServiceRequest, extras =
               console.warn(`The server no longer knows request ${requestId}, so its work ends`);
               gone.add(requestId);
             }
+            // Now, not at the next checkpoint: the writes may come first, and
+            // the requester was told the run is lost.
+            if (gone.has(requestId)) scope.raiseIfCancelled();
             return;
           }
           console.warn('Failed to report request event:', error.message || error);
         });
+        sent.catch(() => {}); // a handler need not await it
+        return sent;
       },
       complete: (data) => sendLast({ status: 'completed', data }),
       // Asked to stop, and it did. Reported as a result carrying
@@ -586,8 +593,9 @@ export function serve(client, projectId, serviceInfo, onServiceRequest, extras =
  * the end of the request. With `opts.requestId`, a request whose answer went
  * missing (a dropped connection, a 502 or 504) is rejoined by that id a few
  * times before the error is given. One the server answers it does not have is
- * over: an error with `requestGone: true` when it had taken it (a restart
- * forgets what it was running), otherwise the first error, without `pending`.
+ * over: an error with `requestGone: true` when it had taken it (it restarted,
+ * or the run ended over fifteen minutes ago), which does not say how the run
+ * ended, otherwise the first error, without `pending`.
  *
  * @param {Object} client - PlaidClient instance
  * @param {string} projectId - Project UUID
@@ -859,7 +867,7 @@ const delay = (ms, signal) =>
  * server took to its end.
  *
  * A 404 says the server does not have it. Once `isTaken()`, the server has
- * forgotten it (a restart): it is over. Before then it may still be on its
+ * forgotten it (a restart, or a result kept its fifteen minutes): it is over. Before then it may still be on its
  * way in, so the remaining attempts are made, and one never found never
  * reached the server: the first error stands, and is the end of it.
  */
