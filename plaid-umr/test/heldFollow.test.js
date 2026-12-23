@@ -214,3 +214,21 @@ test('a drafted graph discarded takes the held relations of its nodes', async ()
   assert.deepEqual(held(doc), ['s4x :subset-of s2p']);
   assert.equal(heldPatches(calls).length, 1);
 });
+
+// umr-app-r5#1: once sentence 4 has a node, the names its unreadable graph
+// defines read as free, and a new node given one took up that graph's
+// relations in the file.
+test('a new node never takes a name a held relation uses', async () => {
+  const { doc } = open(rawOf());
+  const first = await doc.createNode({ sentenceIndex: 4, concept: 'arrive-01' });
+  assert.ok(first);
+  const second = await doc.createNode({
+    sentenceIndex: 4,
+    concept: 'xylophone',
+    parentId: first.nodeId,
+    role: ':ARG1',
+  });
+  assert.equal(doc.node(second.nodeId).var, 's4x2');
+  assert.doesNotMatch(doc.toUmr(), /:same-entity s3p/);
+  assert.equal(doc.leftOutOfExport.filter((x) => x.relation).length, 2);
+});

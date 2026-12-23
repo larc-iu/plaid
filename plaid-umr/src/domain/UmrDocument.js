@@ -725,6 +725,19 @@ export class UmrDocument extends DocumentModel {
     return taken;
   }
 
+  // Every name a new node made on the canvas keeps clear of: those in use, and
+  // those a held relation uses. A sentence whose graph was kept as text frees
+  // that graph's names once it has a node, so the graph can be mended under
+  // them, and a new node given one would take up the relations held for it.
+  _namesToAvoid() {
+    const names = this.takenVariables();
+    (this.graph.records || []).forEach(({ record }) => {
+      if (!Array.isArray(record.held)) return;
+      record.held.forEach((h) => names.add(h.source).add(h.target));
+    });
+    return names;
+  }
+
   // The anchor pieces for a set of words of one sentence: one piece per run
   // of adjacent words, and the whole sentence for no words. A node aligned to
   // nothing still has to stand somewhere, and standing over its sentence is
@@ -990,7 +1003,7 @@ export class UmrDocument extends DocumentModel {
     const label = msg('Failed to add the node');
     if (!this._canWrite(label)) return false;
     const pieces = this._pendingPieces(this.piecesFor(sentence, wordIds));
-    const variable = nextVariable(sentence.number ?? sentenceIndex, concept, this.takenVariables());
+    const variable = nextVariable(sentence.number ?? sentenceIndex, concept, this._namesToAvoid());
     const order = parent ? this.nextOrder(parent) : 0;
     // The first node of a sentence is its root. A later parentless node is a
     // fragment until it is connected, and the graph keeps its root.
@@ -1080,7 +1093,7 @@ export class UmrDocument extends DocumentModel {
         // (the rule on UMR relations, umrConstraints.js).
         recheck: (fresh) => {
           if (!this._sameWords(fresh, sentence, wordIds)) return false;
-          if (fresh.takenVariables().has(variable)) return false;
+          if (fresh._namesToAvoid().has(variable)) return false;
           if (meta.root && fresh.sentence(sentenceIndex).nodes.length) return false;
           return !parent || !!fresh.node(parent.id);
         },
