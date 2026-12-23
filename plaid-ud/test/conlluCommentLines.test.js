@@ -1,0 +1,69 @@
+// What a CoNLL-U import does with comment lines and with blocks that hold
+// nothing else, read in the sentences it stores and in the file they export as.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { ConlluDocument } from '../src/domain/ConlluDocument.js';
+import { parseCoNLLU } from '../src/utils/conlluParser.js';
+import { getUdLayerInfo } from '../src/utils/udLayerUtils.js';
+import { rawDocFromConllu } from './helpers/rawDoc.js';
+
+const row = (id, form, misc = '_') => `${id}\t${form}\t_\tX\t_\t_\t_\t_\t_\t${misc}`;
+
+// The sentences the importer writes, its body and what it says.
+async function importOf(lines) {
+  const input = lines.join('\n');
+  const info = getUdLayerInfo(rawDocFromConllu('1\ta\t_\t_\t_\t_\t_\t_\t_\t_', 'm'));
+  const sentences = [];
+  let body = null;
+  const client = {
+    withOperation: (_label, fn) => fn(() => {}),
+    documents: { create: async () => ({ id: 'doc-1' }), delete: async () => {} },
+    batched: (fn) =>
+      fn({
+        texts: { create: (_layer, _doc, text) => (body = text) },
+        tokens: {
+          bulkCreate: (ops) =>
+            sentences.push(...ops.filter((op) => op.tokenLayerId === info.sentenceTokenLayer.id)),
+        },
+        spans: { bulkCreate: () => {} },
+        relations: { bulkCreate: () => {} },
+      }),
+  };
+  const out = await ConlluDocument.importFromConllu(client, 'p1', 'm', input, info);
+  return { warnings: out.importWarnings, body, metadata: sentences.map((s) => s.metadata ?? {}) };
+}
+
+test('a sentence with comments and no word rows does not give them to the next one', async () => {
+  const next = ['# sent_id = s3', '# text = Bye now', row(1, 'Bye'), row(2, 'now')];
+  for (const rows of [[], ['1.1\tx\t_\t_\t_\t_\t_\t_\t_\t_']]) {
+    const { warnings, body, metadata } = await importOf([
+      '# sent_id = s2',
+      '# text = Not analysed yet',
+      '# text_en = two',
+      ...rows,
+      '',
+      ...next,
+    ]);
+    assert.equal(body, 'Bye now');
+    assert.deepEqual(metadata, [{ sent_id: 's3', text: 'Bye now' }]);
+    assert.ok(warnings.includes('1 sentence with no word rows dropped.'), warnings.join());
+  }
+  // At the end of the file too.
+  const last = await importOf([...next, '', '# sent_id = s4', '# text = Not yet']);
+  assert.deepEqual(last.warnings, ['1 sentence with no word rows dropped.']);
+  assert.equal(last.metadata.length, 1);
+});
+
+test('a range row with no word rows does not reach the next sentence', () => {
+  const { sentences } = parseCoNLLU(
+    ['1-2\tdel\t_\t_\t_\t_\t_\t_\t_\t_', '', row(1, 'a'), row(2, 'b')].join('\n'),
+  );
+  assert.deepEqual(sentences[0].multiWordTokens, []);
+});
+
+test('comments that name no sentence go with the next one', async () => {
+  const { warnings, metadata } = await importOf(['# licence = CC BY', '', row(1, 'a')]);
+  assert.deepEqual(metadata, [{ licence: 'CC BY' }]);
+  assert.deepEqual(warnings, []);
+});

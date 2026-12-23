@@ -183,6 +183,7 @@ async function importDocument(client, projectId, name, conlluText, precomputedLa
     emptyNodeDeps = 0,
     unreadableDeps = 0,
     repeatedComments = 0,
+    wordlessBlocks = 0,
   } = parsedData.dropped || {};
   if (emptyNodes > 0 || emptyNodeDeps > 0) {
     // One line for both: an enhanced dependency that hangs from an empty node
@@ -217,6 +218,14 @@ async function importDocument(client, projectId, name, conlluText, precomputedLa
       t(
         '{n, plural, one {# repeated comment line} other {# repeated comment lines}} dropped: Plaid UD stores one comment line of each name per sentence.',
         { n: repeatedComments },
+      ),
+    );
+  }
+  if (wordlessBlocks > 0) {
+    importWarnings.push(
+      t(
+        '{n, plural, one {# sentence with no word rows} other {# sentences with no word rows}} dropped.',
+        { n: wordlessBlocks },
       ),
     );
   }

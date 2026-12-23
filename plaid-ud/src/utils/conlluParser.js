@@ -80,6 +80,9 @@ export function parseCoNLLU(text) {
   // A sentence holds one comment of each name, so a second `# comment = ...`
   // (or a bare line said twice) is dropped and counted, and the first stays.
   let repeatedComments = 0;
+  // Blocks that name a sentence (`sent_id`, `text`) or hold rows, and have no
+  // word row: nothing to store, so they are dropped and counted.
+  let wordlessBlocks = 0;
   // The sentence the row being read belongs to.
   const here = () => sentenceName(sentences.length + 1, currentMetadata);
   // Sentences with a comment line after a row: where an ID 1 follows, a
@@ -89,22 +92,29 @@ export function parseCoNLLU(text) {
     if (Object.hasOwn(currentMetadata, key)) repeatedComments += 1;
     else currentMetadata[key] = value;
   };
+  // The end of a block, at a blank line or at the end of the file. One with
+  // neither rows nor a sentence's name (a licence above the first sentence)
+  // is no sentence, and its comments go with the next one.
+  const endBlock = () => {
+    if (currentSentence?.tokens.length > 0) {
+      currentSentence.metadata = currentMetadata;
+      sentences.push(currentSentence);
+    } else if (
+      currentSentence ||
+      Object.hasOwn(currentMetadata, 'sent_id') ||
+      Object.hasOwn(currentMetadata, 'text')
+    ) {
+      wordlessBlocks += 1;
+    } else return;
+    currentSentence = null;
+    currentMetadata = {};
+  };
 
   for (const line of lines) {
     const trimmedLine = line.trim();
 
-    // Skip empty lines between sentences
     if (trimmedLine === '') {
-      if (currentSentence && currentSentence.tokens.length > 0) {
-        currentSentence.metadata = currentMetadata;
-        // Ensure multiWordTokens array exists even if no MWTs were found
-        if (!currentSentence.multiWordTokens) {
-          currentSentence.multiWordTokens = [];
-        }
-        sentences.push(currentSentence);
-        currentSentence = null;
-        currentMetadata = {};
-      }
+      endBlock();
       continue;
     }
 
@@ -277,15 +287,7 @@ export function parseCoNLLU(text) {
     });
   }
 
-  // Add last sentence if exists
-  if (currentSentence && currentSentence.tokens.length > 0) {
-    currentSentence.metadata = currentMetadata;
-    // Ensure multiWordTokens array exists even if no MWTs were found
-    if (!currentSentence.multiWordTokens) {
-      currentSentence.multiWordTokens = [];
-    }
-    sentences.push(currentSentence);
-  }
+  endBlock();
 
   // Validate that tokens are properly ordered within sentences. In FILE order,
   // not sorted: the importer reads a relation's target by array position and
@@ -359,6 +361,7 @@ export function parseCoNLLU(text) {
       emptyNodeDeps: droppedEmptyNodeDeps,
       unreadableDeps,
       repeatedComments,
+      wordlessBlocks,
     },
   };
 }
