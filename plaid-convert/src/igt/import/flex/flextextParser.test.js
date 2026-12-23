@@ -719,3 +719,23 @@ describe('a word that begins inside a character', () => {
     expect(doc.tokenEdges).toBeNull();
   });
 });
+
+describe('a sentence with an empty text line', () => {
+  const read = (line) =>
+    parseFlextext(`<document version="2"><interlinear-text>
+      <item type="title" lang="en">T</item>
+      <paragraphs><paragraph><phrases><phrase>${line}<words>
+        <word><item type="txt" lang="ipa">mo</item><item type="gls" lang="en">go</item></word>
+        <word><item type="txt" lang="ipa">lo</item></word>
+      </words></phrase></phrases></paragraph></paragraphs>
+      <languages><language lang="orth" vernacular="true"/><language lang="ipa" vernacular="true"/></languages>
+    </interlinear-text></document>`).texts[0].paragraphs[0];
+
+  it('reads the line that has text, and the words where none has', () => {
+    const empty = '<item type="txt" lang="orth"></item>';
+    const filled = read(`${empty}<item type="txt" lang="ipa">mo  lo</item>`);
+    expect(filled.content).toBe('mo  lo');
+    expect(read(empty).content).toBe('mo lo');
+    expect(read('<item type="txt" lang="ipa"/>').segments[0].analyses).toHaveLength(2);
+  });
+});

@@ -361,6 +361,8 @@ function readPhrase(ph, census, vernaculars = []) {
     // text's own baseline where it offers it, and in the writing system of
     // its first txt item otherwise, which is what its words do too.
     if (type === 'txt') {
+      // An empty line gives no text: the next one does, or the words.
+      if (!v) continue;
       if (givenByLang[lang ?? ''] == null) givenByLang[lang ?? ''] = valueOf(item);
       if (given == null) {
         given = valueOf(item);
