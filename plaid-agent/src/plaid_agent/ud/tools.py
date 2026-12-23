@@ -969,9 +969,10 @@ def _many(ws: Workspace, documents, field: str, one) -> str:
     fields = _review_fields(field)
     kind = 'confirm' if one is t_confirm else 'discard'
     ids = _scope_documents(ws, documents, kind, fields)
+    from .settle import settle_scopes
     planned = 0
     theirs = 0
-    widened = held = False
+    widened = held = moot = False
     per_doc: List[str] = []  # one name per value, for the exact count by document
 
     def covering(did: str) -> Optional[Dict[str, Any]]:
@@ -981,10 +982,15 @@ def _many(ws: Workspace, documents, field: str, one) -> str:
             # A second call over a document widens the change already planned
             # for it in place (``_scope_fields``), so what this call did is
             # read off that change and not off the length of the plan.
+            settle_scopes(ws)
             before = covering(did)
             one(ws, document=did, field=field)
+            # Counted as the card counts it, less what the plan changes itself.
+            settle_scopes(ws)
             op = covering(did)
             if op is None:
+                moot = moot or (kind == 'confirm' and bool(
+                    confirm_targets(_whole_document(ws, ws.doc(did)), fields, ws.project)[0]))
                 continue
             if before is not None and op.get('per_field') == before.get('per_field'):
                 held = True
@@ -998,6 +1004,9 @@ def _many(ws: Workspace, documents, field: str, one) -> str:
         if held:
             return (f'Nothing more is waiting for review in the {len(ids)} document(s) named: '
                     'the plan already covers what is.')
+        if moot:
+            return (f'Nothing more to confirm in the {len(ids)} document(s) named: '
+                    'this plan changes or confirms every value waiting there itself.')
         return f'Nothing is waiting for review in the {len(ids)} document(s) named.'
     verb = 'confirming' if kind == 'confirm' else 'discarding'
     reviewed = (confirm_preview(planned - theirs, theirs) + ' '
@@ -1070,13 +1079,13 @@ def t_confirm(ws: Workspace, document: str = None, refs=None, field: str = None,
 
 
 def _still_to_confirm(ws: Workspace, targets, planned: bool = False) -> tuple:
-    """``targets`` less the values this plan writes itself, which are the
+    """``targets`` less the values this plan changes itself, which are the
     assistant's and nobody has reviewed, and with ``planned`` less those it
     confirms already. Returns ``(the rest, a sentence on what was left
     out)``."""
     from .plan import confirmed_id
     from .settle import rewritten_ids
-    written = rewritten_ids(ws)
+    written = rewritten_ids(ws, removed=not planned)
     named = {confirmed_id(op) for op in ws.ops if op.get('kind') == 'confirm'} if planned else set()
     wide = {op.get('document_id'): op.get('fields') or [] for op in ws.ops if op.get('kind') == 'confirm_scope'} \
         if planned else {}
@@ -1085,7 +1094,7 @@ def _still_to_confirm(ws: Workspace, targets, planned: bool = False) -> tuple:
     ids = [t[3] or t[4] for t in targets]
     said = []
     if (n := sum(1 for i in ids if i in written)):
-        said.append(f'{n} value(s) left out: this plan writes a new value there, which nobody has reviewed.')
+        said.append(f'{n} value(s) left out: this plan changes them itself, and nobody has reviewed what it writes.')
     if (n := sum(1 for i in ids if i in named and i not in written)):
         said.append(f'{n} value(s) left out: this plan confirms them already.')
     rest = [t for t, i in zip(targets, ids) if i not in written and i not in named]

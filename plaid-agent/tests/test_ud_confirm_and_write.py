@@ -70,8 +70,8 @@ def test_the_card_counts_the_confirmations_it_makes(ws, first):
 def test_a_confirmation_of_what_the_plan_writes_says_so_and_plans_nothing(ws):
     run(ws, SET[0], **SET[1])
     out = run(ws, 'confirm', refs=['s1.w4'], field='upos')
-    assert out == ('Nothing more to confirm. 1 value(s) left out: this plan writes a new value there, which nobody '
-                   'has reviewed.')
+    assert out == ('Nothing more to confirm. 1 value(s) left out: this plan changes them itself, and nobody '
+                   'has reviewed what it writes.')
     assert [op['kind'] for op in ws.ops] == ['set_span']
 
 

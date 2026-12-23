@@ -398,7 +398,10 @@ class Workspace(BaseWorkspace):
 
     def summarize(self, ops: List[Dict[str, Any]]) -> str:
         from .plan import summarize
-        return summarize(ops)
+        from .settle import standing
+        # The plan itself is said as its card lists it. A confirmation the
+        # plan's own value makes moot stays in it, for a value taken back.
+        return summarize(standing(self) if ops is self.ops else ops)
 
     def payload_extra(self, ops: List[Dict[str, Any]]) -> Dict[str, Any]:
         from .settle import FOUND

@@ -381,10 +381,14 @@ def test_a_plan_never_confirms_what_it_deletes(ws):
     A change made by name beats one a whole-document review finds, so the
     confirmation of that span is never staged at all: the review is a
     predicate, resolved against the document when the plan is applied. The
-    card counted that confirmation, so the applied message says it went and
-    why."""
-    assert 'cleared' in run(ws, 'set_field', document='Viaje', refs=['s1.w4'], field='upos', value='')
+    card counts without it, and the applied message says it went and why."""
+    clear = {'document': 'Viaje', 'refs': ['s1.w4'], 'field': 'upos', 'value': ''}
+    assert 'cleared' in run(ws, 'set_field', **clear)
+    assert 'Nothing more to confirm' in run(ws, 'confirm', document='Viaje')
+    ws.ops.clear()
     assert 'confirming 1' in run(ws, 'confirm', document='Viaje')
+    assert 'cleared' in run(ws, 'set_field', **clear)
+    assert [op['count'] for op in ws.plan_view() if op['kind'] == 'confirm_scope'] == [0]
     counts = execute_plan(ws.client, ws.ops, source='s', label='l', project=ws.project)
     assert ws.client.batches[0] == [('spans.delete', 'sp-u3')]
     assert 'the plan deletes what it confirms' in ' '.join(counts.get('notes') or [])

@@ -22,6 +22,7 @@ from ..core import rules, work
 from ..core.bidi import qname, qrx, qv
 from ..core.history import doc_label
 from ..core.keep import is_keep
+from ..core.opkind import removed_ids
 from ..core.project import word_ref
 from ..core.trace import plural
 from .plan import KIND, SCOPES, confirmed_id, entity_of, kept_entities, rewritten_id
@@ -145,10 +146,15 @@ def _settle_changes(ws) -> None:
             ws.ops[i] = out
 
 
-def rewritten_ids(ws) -> set:
+def rewritten_ids(ws, removed: bool = True) -> set:
     """The stored spans and relations the plan gives a value of its own, by a
-    named change or by a replacement over a field."""
+    named change or by a replacement over a field, and with ``removed`` those
+    it takes away (a value cleared, a head removed or replaced). A
+    whole-document confirmation leaves out both. One that names a value the
+    plan takes away is refused as it is staged."""
     out = {rewritten_id(op) for op in ws.ops}
+    if removed:
+        out |= removed_ids(KIND, ws.ops, only_certain=True)
     kept = kept_entities(ws.ops)
     for op in ws.ops:
         if op.get('kind') == 'replace_scope' and (op.get('replacement') or ''):
@@ -160,7 +166,7 @@ def rewritten_ids(ws) -> set:
 
 def standing(ws) -> List[Dict[str, Any]]:
     """The plan's changes less each named confirmation of a value the plan
-    writes itself, which approval leaves out."""
+    changes itself, which approval leaves out."""
     if not any(op.get('kind') == 'confirm' for op in ws.ops):
         return ws.ops
     ids = rewritten_ids(ws)
@@ -171,7 +177,7 @@ def confirm_label(ws, document_id: str, n: int, per: Dict[str, int], left: int) 
     """A whole-document confirmation's row."""
     where = doc_label(ws, document_id, qname)
     if not n:
-        return f'confirm nothing in {where}: the plan writes every value waiting for review itself'
+        return f'confirm nothing in {where}: the plan changes every value waiting for review itself'
     off = f', {left} off the list left unconfirmed' if left else ''
     return f'confirm {n} values in {where} ({counts_phrase(per)}{off})'
 
