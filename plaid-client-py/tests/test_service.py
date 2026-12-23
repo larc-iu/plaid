@@ -483,6 +483,7 @@ def test_permanent_registration_failure_is_reported_once(capsys):
     svc._sync_served_projects()
     assert capsys.readouterr().out.count('lacks write access') == 1
 
+    svc.REFUSED_RETRY_INTERVAL_S = 0
     state['fail'] = False
     svc._sync_served_projects()
     assert set(svc._registrations_by_project) == {'p1'}
@@ -1869,6 +1870,7 @@ def test_a_registration_that_ended_itself_is_served_again_once_access_returns(ca
     assert capsys.readouterr().out.strip().endswith('An admin can release it.')
     assert svc._registrations_by_project == {}
 
+    svc.REFUSED_RETRY_INTERVAL_S = 0
     state['fail'] = False
     svc._sync_served_projects()
     assert set(svc._registrations_by_project) == {'p1'} and len(made) == 2
@@ -2007,3 +2009,25 @@ def test_a_forked_child_names_a_process_of_its_own():
     os.waitpid(child, 0)
     assert seen and seen != parent
     assert svc_mod.INSTANCE_ID == parent
+
+
+def test_a_project_refused_for_good_is_asked_again_once_a_minute(monkeypatch):
+    # core-users-services-r5#2: every pass, five seconds apart, asked again.
+    asked = []
+
+    def serve(project_id, service_info, handler, extras, on_status=None):
+        asked.append(project_id)
+        if project_id == 'refused':
+            raise ServiceRegistrationError('lacks write access', status=403)
+        raise RuntimeError('connection refused')
+
+    now = [1000.0]
+    monkeypatch.setattr('plaid_client.service.time.monotonic', lambda: now[0])
+    svc = _make_sync_service(serve=serve)
+    svc.client.projects.current = [{'id': 'refused'}, {'id': 'down'}]
+    for _ in range(12):
+        svc._sync_served_projects()
+        now[0] += 5
+    assert (asked.count('refused'), asked.count('down')) == (1, 12)
+    svc._sync_served_projects()
+    assert asked.count('refused') == 2

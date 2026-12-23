@@ -446,8 +446,8 @@ class BaseService(ABC):
         self._sync_failed_projects: set = set()
         # Projects the server refused for good on the last attempt (no write
         # access, the id belongs to another account), as opposed to ones it
-        # could not be reached for.
-        self._refused_projects: set = set()
+        # could not be reached for, by when (monotonic) that was.
+        self._refused_projects: Dict[str, float] = {}
         self._processing_lock = threading.Lock()
         # Which projects to serve: a fixed list, or None for "every project the
         # token can access" (serve-all). Set by :meth:`run`.
@@ -731,6 +731,9 @@ class BaseService(ABC):
     #: sync interval. Registrations that already exist heal on their own, faster
     #: still (see ``ServiceRegistration``).
     SERVER_RETRY_INTERVAL_S = 5.0
+    #: How often a project the server refused for good is asked again, in case
+    #: access was given since. Each ask is a request the server refuses.
+    REFUSED_RETRY_INTERVAL_S = 60.0
 
     def _project_label(self, project_id: str) -> str:
         """Name (when known) plus id, for operator-facing lines."""
@@ -821,7 +824,9 @@ class BaseService(ABC):
         serve-all mode, projects created (or shared with this token) after
         launch — and stops registrations whose project is gone (deleted, or
         access revoked) so their supervisors stop retrying a dead channel.
-        Per-project failures are non-fatal; the next pass retries them. Failing
+        Per-project failures are non-fatal; the next pass retries them, and a
+        project the server refused for good is asked again only every
+        :attr:`REFUSED_RETRY_INTERVAL_S`. Failing
         to reach the server leaves the current set untouched (the existing
         registrations are already reconnecting on their own).
 
@@ -861,6 +866,10 @@ class BaseService(ABC):
         for pid in current:
             if pid in self._registrations_by_project:
                 continue
+            refused_at = self._refused_projects.get(pid)
+            if (refused_at is not None
+                    and time.monotonic() - refused_at < self.REFUSED_RETRY_INTERVAL_S):
+                continue
             try:
                 # Registration announces itself through _on_channel_status.
                 self.register_service(pid)
@@ -868,20 +877,20 @@ class BaseService(ABC):
                 # Retrying cannot fix this one (bad token, no write access,
                 # unknown project). Say so once, then let later passes stay
                 # quiet unless it starts working.
-                self._refused_projects.add(pid)
+                self._refused_projects[pid] = time.monotonic()
                 if pid not in self._sync_failed_projects:
                     self._sync_failed_projects.add(pid)
                     print(f"  Cannot serve project {self._project_label(pid)}: {e}")
                 continue
             except Exception as e:
-                self._refused_projects.discard(pid)
+                self._refused_projects.pop(pid, None)
                 if pid not in self._sync_failed_projects:
                     self._sync_failed_projects.add(pid)
                     print(f"  Cannot serve project {self._project_label(pid)} yet, "
                           f"will keep retrying: {e}")
                 continue
             self._sync_failed_projects.discard(pid)
-            self._refused_projects.discard(pid)
+            self._refused_projects.pop(pid, None)
         return True
 
     def run_service_loop(self, project_sync_interval_s: Optional[float] = None) -> None:
