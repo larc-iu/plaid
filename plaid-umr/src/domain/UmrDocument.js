@@ -1409,11 +1409,11 @@ export class UmrDocument extends DocumentModel {
     // A node made unaligned keeps standing over the text it stood on, as
     // reconcile puts an unaligned anchor (`unalignedStretch`), not over the
     // whole sentence: a split of the sentence elsewhere leaves it, and its
-    // relations, on its own side.
+    // relations, on its own side. It has a hold as an aligned node does, so
+    // it too outlives that text.
+    const stretch = unalignedStretch(node.pieces, sentence);
     const pieces = this._pendingPieces(
-      wordIds.length
-        ? this.piecesFor(sentence, wordIds)
-        : [unalignedStretch(node.pieces, sentence)],
+      wordIds.length ? this.piecesFor(sentence, wordIds) : [stretch, holdFor([stretch], sentence)],
     );
     const oldIds = node.tokenIds;
     const words = sentence.words.filter((w) => wordIds.includes(w.id)).map((w) => w.text);

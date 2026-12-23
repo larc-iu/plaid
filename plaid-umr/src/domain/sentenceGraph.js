@@ -91,9 +91,10 @@ export function wordsUnder(pieces, words) {
 export const isHoldToken = (token) => token?.metadata?.[UMR_NAMESPACE]?.hold === true;
 
 /**
- * The hold of a node aligned to `pieces` of `sentence`: from where the first
- * piece begins to the sentence's end, or null for a node aligned to nothing,
- * which stands over its sentence already.
+ * The hold of a node standing on `pieces` of `sentence`, the words it is
+ * aligned to or the text a node made unaligned keeps: from where the first
+ * piece begins to the sentence's end. Null when no piece covers any text. A
+ * node that stands over its whole sentence needs none and is given none.
  */
 export function holdFor(pieces, sentence) {
   const text = pieces.filter((p) => p.end > p.begin && !isHoldToken(p));
