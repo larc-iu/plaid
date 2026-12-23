@@ -130,7 +130,8 @@
 
                             ;; Start heartbeat loop. This shouldn't be necessary, and for Python it isn't, but something about the
                             ;; JavaScript setup we have is causing channel closes to never happen.
-                            (async/go-loop [consecutive-misses 0
+                            ;; From -1: no ping goes out before the first check, so none is missed there.
+                            (async/go-loop [consecutive-misses -1
                                             last-check-time (System/currentTimeMillis)]
                               (let [hb-config (events/heartbeat-config)
                                     interval-ms (:interval-ms hb-config)

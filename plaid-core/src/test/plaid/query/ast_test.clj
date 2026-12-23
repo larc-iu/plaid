@@ -5,7 +5,8 @@
   (:require [clojure.test :refer [deftest is testing]]
             [clojure.set]
             [plaid.query.ast :as ast]
-            [plaid.query.clauses :as clauses]))
+            [plaid.query.clauses :as clauses]
+            [plaid.query.desugar :as desugar]))
 
 (defn- code-of [f]
   (try (f) ::no-throw
@@ -496,7 +497,8 @@
   (testing "ordering preds on an opaque id field (.id/.doc) are rejected; = / != are fine"
     (is (= 400 (code-of #(ast/parse+validate {"find" ["?t"] "where" [["token" "?t" {"layer" "w"}] [">" "?t.id" "x"]]}))))
     (is (= 400 (code-of #(ast/parse+validate {"find" ["?t"] "where" [["token" "?t" {"layer" "w"}] ["<" "?t.doc" "x"]]}))))
-    (is (some? (ast/parse+validate {"find" ["?t"] "where" [["token" "?t" {"layer" "w"}] ["=" "?t.doc" "x"]]}))))
+    (is (some? (ast/parse+validate {"find" ["?t"] "where" [["token" "?t" {"layer" "w"}]
+                                                           ["=" "?t.doc" "00000000-0000-0000-0000-000000000001"]]}))))
   (testing "unknown / wrong-kind fields are rejected"
     (is (= 400 (code-of #(ast/parse+validate {"find" ["?t"] "where" [["token" "?t" {"layer" "w"}] [">" "?t.bogus" 5]]})))
         "unknown attr")
@@ -852,3 +854,41 @@
         "?l.item compares to a vocab variable, not a token")
     (is (= 400 (code-of #(ast/parse+validate {"find" ["?l"] "where" [["link" "?l" {}] ["<" "?l.item" "x"]]})))
         "a reference has no order")))
+
+(deftest an-id-field-compares-to-an-id
+  (let [u "00000000-0000-0000-0000-000000000001"
+        try-pred (fn [clauses pred] (code-of #(ast/parse+validate {"find" [(second (first clauses))]
+                                                                   "where" (conj clauses pred)})))
+        span [["span" "?s" {}]]
+        doc [["document" "?d" {}]]
+        layer [["span-layer" "?sl" {}]]]
+    (testing "a name is refused, not compared with an id it never equals"
+      (doseq [[clauses pred] [[span ["=" "?s.doc" "Text 3"]]
+                              [span ["=" "Text 3" "?s.doc"]]
+                              [span ["!=" "?s.doc" "Text 3"]]
+                              [span ["in" "?s.doc" [u "Text 3"]]]
+                              [span ["not" ["span" "?s" {}] ["=" "?s.doc" "Text 3"]]]
+                              [doc ["=" "?d.id" "Text 3"]]
+                              [layer ["=" "?sl.id" "pos"]]
+                              [layer ["in" "?sl.id" ["pos"]]]]]
+        (is (= 400 (try-pred clauses pred)) (pr-str pred))))
+    (testing "ids, variables and other fields are not"
+      (doseq [[clauses pred] [[span ["=" "?s.doc" u]]
+                              [span ["in" "?s.doc" [u]]]
+                              [(into span doc) ["=" "?s.doc" "?d"]]
+                              [(into span doc) ["=" "?s.doc" "?d.id"]]
+                              [span ["=" "?s.id" "?s.metadata.parent"]]
+                              [doc ["=" "?d.name" "Text 3"]]
+                              [layer ["=" "?sl.name" "pos"]]]]
+        (is (= ::no-throw (try-pred clauses pred)) (pr-str pred))))
+    (testing "the refusal says how to match a document by name"
+      (is (re-find #"\"document\"" (try (ast/parse+validate {"find" ["?s"] "where" (conj span ["=" "?s.doc" "Text 3"])})
+                                        (catch clojure.lang.ExceptionInfo e (ex-message e))))))))
+
+(deftest a-seq-with-too-many-alternatives-is-refused-before-they-are-built
+  (let [gap ["rep" 0 16 ["token" {}]]
+        q {"find" ["?a"] "where" [["seq" {"layer" "w"} ["token" {} "as" "?a"] gap gap gap gap]]}]
+    (with-redefs-fn {#'desugar/cartesian (fn [_] (throw (AssertionError. "the alternatives were built")))}
+      #(let [e (try (ast/expand q) (catch clojure.lang.ExceptionInfo e e))]
+         (is (= 400 (:code (ex-data e))))
+         (is (re-find #"more than 128 branches" (ex-message e)))))))

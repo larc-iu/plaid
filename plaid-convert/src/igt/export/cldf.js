@@ -242,6 +242,11 @@ function lgrConformance(tokens, analyzed, glosses, field, scope) {
 function primaryTextOf(sentence, source) {
   const tokens = sentence.tokens || [];
   if (source && source !== BASELINE) {
+    // A word with no value would be missing from the sentence, so there is no
+    // text in this orthography then. Punctuation has a value seldom.
+    const missing = (t) =>
+      /[\p{L}\p{N}]/u.test(t.content ?? '') && !String(t.orthographies?.[source] ?? '').trim();
+    if (tokens.some(missing)) return '';
     return tokens
       .map((t) => t.orthographies?.[source] ?? '')
       .filter((s) => s !== '')
@@ -347,6 +352,19 @@ export function defaultCldfOptions(layers, languages = null) {
 }
 
 /**
+ * Whether the preset fills one of CLDF's own columns from this tier. A tier is
+ * its kind (sentence, word, morpheme or orthography) and its name, never the
+ * name alone: a word `Gloss` is not the morpheme `Gloss`, and a field named
+ * IPA is not the orthography IPA.
+ */
+export function cldfBinds(options, kind, name) {
+  const o = resolveOptions(options);
+  if (kind === 'sentence') return name === o.translationField || name === o.commentField;
+  if (kind === 'orthography') return name === o.primaryText;
+  return kind === o.glossScope && name === o.glossField;
+}
+
+/**
  * What this preset does with each tier of the project: bound to a CLDF term,
  * carried as a custom column, or dropped. Rendered in the preset editor so the
  * loss is visible before the export runs.
@@ -374,20 +392,9 @@ export function cldfLossSummary(layers, options) {
   if (o.commentField) mapped.push(`${o.commentField} → Comment`);
   if (o.primaryText !== BASELINE) mapped.push(`${o.primaryText} → Primary_Text`);
 
-  // Scope-aware, for the same reason `defaultCldfOptions` is: a flat name set
-  // let a word `Gloss` match the BOUND morpheme `Gloss` and hit `continue`
-  // before it could reach either bucket, so the panel whose whole job is to
-  // make the loss visible could not see this loss and reported "Dropped (0)".
-  const boundIn = (kind) => {
-    if (kind === 'sentence') return new Set([o.translationField, o.commentField]);
-    if (kind === o.glossScope) return new Set([o.glossField]);
-    return new Set();
-  };
   const bucket = (names, kind, extras) => {
-    const bound = boundIn(kind);
     for (const name of names || []) {
-      if (bound.has(name)) continue;
-      if (o.primaryText === name) continue;
+      if (cldfBinds(o, kind, name)) continue;
       (extras.includes(name) ? custom : dropped).push(label(name, kind));
     }
   };
@@ -557,8 +564,10 @@ export function buildCldfDataset({
         Media_Type: mediaType || 'application/octet-stream',
         // The file rides in this same archive, so the URL is relative to the
         // metadata descriptor. Path_In_Zip is for a file inside a DIFFERENT
-        // zip that Download_URL points at, which is not our situation.
-        Download_URL: mediaFile,
+        // zip that Download_URL points at, which is not our situation. A
+        // "#" or a "%" in a name is escaped, or a reader takes it for part of
+        // the URL's own syntax.
+        Download_URL: mediaFile.split('/').map(encodeURIComponent).join('/'),
         Contribution_ID: contributionId,
       });
     }
@@ -567,8 +576,8 @@ export function buildCldfDataset({
     const surfaceWords = !o.primaryText || o.primaryText === BASELINE;
     (igtDoc.sortedSentences || []).forEach((sentence, i) => {
       const tokens = sentence.tokens || [];
-      // Primary_Text is required. A sentence with no value in the chosen
-      // orthography takes the baseline's text, and one that is only
+      // Primary_Text is required. A sentence with a word that has no value in
+      // the chosen orthography takes the baseline's text, and one that is only
       // whitespace is no example. Position and ID keep the sentence's place in
       // its text.
       let primaryText = primaryTextOf(sentence, o.primaryText);
@@ -651,7 +660,7 @@ export function buildCldfDataset({
   if (fellBack) {
     warnings.push(
       message(
-        '{n, plural, one {# sentence has no text in the {orthography} orthography, and its Primary_Text is the baseline text.} other {# sentences have no text in the {orthography} orthography, and their Primary_Text is the baseline text.}}',
+        '{n, plural, one {# sentence has a word with no text in the {orthography} orthography, and its Primary_Text is the baseline text.} other {# sentences have a word with no text in the {orthography} orthography, and their Primary_Text is the baseline text.}}',
         { n: fellBack, orthography: o.primaryText },
       ),
     );

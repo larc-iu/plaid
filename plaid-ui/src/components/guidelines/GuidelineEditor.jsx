@@ -149,8 +149,12 @@ const nextMenu = (was, at, typed) => {
  * `value` is Markdown and `onChange` is handed Markdown. The component holds
  * the Tiptap document in between, so a parent never sees the editor's shape.
  * `compact` gives it a shorter box, for a form with other fields to show, and
- * `autoFocus` puts the cursor at the end of the text. `insertRef` is given a
- * function that puts a text at the cursor.
+ * `autoFocus` puts the cursor at the end of the text, or at the point { x, y }
+ * from the corner of the text. `typed` goes in at its end. `insertRef` is given a function that puts a text
+ * at the cursor.
+ *
+ * `inPlace` is for a text edited where it is read: no box, the text at the top
+ * and the toolbar under it, so that nothing moves as it opens.
  *
  * `atoms`, fixed as the editor opens but for what its functions answer, makes
  * the runs of the text that match `atoms.pattern` stand as one unit each
@@ -164,6 +168,8 @@ export function GuidelineEditor({
   disabled,
   compact = false,
   autoFocus = false,
+  typed = '',
+  inPlace = false,
   insertRef = null,
   atoms = null,
 }) {
@@ -192,13 +198,17 @@ export function GuidelineEditor({
         ? { content: docWithAtoms(value, atoms) }
         : { content: value ?? '', contentType: 'markdown' }),
       editable: !disabled,
-      autofocus: autoFocus ? 'end' : false,
+      autofocus: autoFocus === true ? 'end' : false,
       // The editor mounts in an effect rather than during render, which is what
       // React 19's stricter double-render wants.
       immediatelyRender: false,
       editorProps: {
         attributes: {
-          class: cn('guideline-editor__doc md-body', compact && 'guideline-editor__doc--compact'),
+          class: cn(
+            'guideline-editor__doc md-body',
+            compact && 'guideline-editor__doc--compact',
+            inPlace && 'guideline-editor__doc--in-place',
+          ),
           // Language data goes in a guideline, and half of it is not English.
           spellcheck: 'false',
         },
@@ -226,6 +236,22 @@ export function GuidelineEditor({
     if (!editor) return;
     editor.setEditable(!disabled);
   }, [editor, disabled]);
+
+  // The point was one of the text as it was read, which stood just here.
+  const point = useRef(typeof autoFocus === 'object' ? autoFocus : null);
+  useEffect(() => {
+    if (!editor || !point.current) return;
+    const { x, y } = point.current;
+    point.current = null;
+    const { left, top } = editor.view.dom.getBoundingClientRect();
+    editor.commands.focus(editor.view.posAtCoords({ left: left + x, top: top + y })?.pos ?? 'end');
+  }, [editor]);
+  const first = useRef(typed);
+  useEffect(() => {
+    if (!editor || !first.current) return;
+    editor.chain().focus('end').insertContent({ type: 'text', text: first.current }).run();
+    first.current = '';
+  }, [editor]);
 
   const mark = atoms?.mark;
   useEffect(() => {
@@ -285,109 +311,125 @@ export function GuidelineEditor({
   }, [editor, value]);
 
   if (source) {
+    const bar = (
+      <div className="flex items-center justify-between">
+        {/* i18n-ignore: a format name */}
+        <span className="text-xs text-muted-foreground">Markdown</span>
+        <Button type="button" variant="outline" size="sm" onClick={leaveSource}>
+          {t('Rich text')}
+        </Button>
+      </div>
+    );
     return (
       <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          {/* i18n-ignore: a format name */}
-          <span className="text-xs text-muted-foreground">Markdown</span>
-          <Button type="button" variant="outline" size="sm" onClick={leaveSource}>
-            {t('Rich text')}
-          </Button>
-        </div>
+        {!inPlace && bar}
         <Textarea
           ref={sourceBox}
           value={value ?? ''}
           disabled={disabled}
           spellCheck={false}
           onChange={(e) => onChange(e.target.value)}
-          className={cn('font-mono text-xs', compact ? 'min-h-[10rem]' : 'min-h-[24rem]')}
+          className={cn(
+            'font-mono text-xs',
+            inPlace
+              ? 'min-h-0 [field-sizing:content]'
+              : compact
+                ? 'min-h-[10rem]'
+                : 'min-h-[24rem]',
+          )}
           aria-label="Markdown" // i18n-ignore: a format name
         />
+        {inPlace && bar}
       </div>
     );
   }
 
   const chain = () => editor.chain().focus();
 
+  const toolbar = (
+    <div className="flex flex-wrap items-center gap-0.5 rounded-md border bg-muted/40 p-1">
+      <ToolButton
+        icon={Bold}
+        label={t('Bold')}
+        active={editor?.isActive('bold')}
+        onClick={() => chain().toggleBold().run()}
+      />
+      <ToolButton
+        icon={Italic}
+        label={t('Italic')}
+        active={editor?.isActive('italic')}
+        onClick={() => chain().toggleItalic().run()}
+      />
+      <ToolButton
+        icon={Strikethrough}
+        label={t('Strikethrough')}
+        active={editor?.isActive('strike')}
+        onClick={() => chain().toggleStrike().run()}
+      />
+      <ToolButton
+        icon={Code}
+        label={t('Code')}
+        active={editor?.isActive('code')}
+        onClick={() => chain().toggleCode().run()}
+      />
+      <span className="mx-1 h-5 w-px bg-border" />
+      <ToolButton
+        icon={Heading2}
+        label={t('Heading')}
+        active={editor?.isActive('heading', { level: 2 })}
+        onClick={() => chain().toggleHeading({ level: 2 }).run()}
+      />
+      <ToolButton
+        icon={Heading3}
+        label={t('Subheading')}
+        active={editor?.isActive('heading', { level: 3 })}
+        onClick={() => chain().toggleHeading({ level: 3 }).run()}
+      />
+      <span className="mx-1 h-5 w-px bg-border" />
+      <ToolButton
+        icon={List}
+        label={t('Bulleted list')}
+        active={editor?.isActive('bulletList')}
+        onClick={() => chain().toggleBulletList().run()}
+      />
+      <ToolButton
+        icon={ListOrdered}
+        label={t('Numbered list')}
+        active={editor?.isActive('orderedList')}
+        onClick={() => chain().toggleOrderedList().run()}
+      />
+      <ToolButton
+        icon={Quote}
+        label={t('Quote')}
+        active={editor?.isActive('blockquote')}
+        onClick={() => chain().toggleBlockquote().run()}
+      />
+      <ToolButton
+        icon={TableIcon}
+        label={t('Table')}
+        active={editor?.isActive('table')}
+        onClick={() => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
+      />
+      <span className="mx-1 h-5 w-px bg-border" />
+      <LinkButton editor={editor} />
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="ml-auto"
+        onClick={() => setSource(true)}
+      >
+        {/* i18n-ignore: a format name */}
+        Markdown
+      </Button>
+    </div>
+  );
+
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-0.5 rounded-md border bg-muted/40 p-1">
-        <ToolButton
-          icon={Bold}
-          label={t('Bold')}
-          active={editor?.isActive('bold')}
-          onClick={() => chain().toggleBold().run()}
-        />
-        <ToolButton
-          icon={Italic}
-          label={t('Italic')}
-          active={editor?.isActive('italic')}
-          onClick={() => chain().toggleItalic().run()}
-        />
-        <ToolButton
-          icon={Strikethrough}
-          label={t('Strikethrough')}
-          active={editor?.isActive('strike')}
-          onClick={() => chain().toggleStrike().run()}
-        />
-        <ToolButton
-          icon={Code}
-          label={t('Code')}
-          active={editor?.isActive('code')}
-          onClick={() => chain().toggleCode().run()}
-        />
-        <span className="mx-1 h-5 w-px bg-border" />
-        <ToolButton
-          icon={Heading2}
-          label={t('Heading')}
-          active={editor?.isActive('heading', { level: 2 })}
-          onClick={() => chain().toggleHeading({ level: 2 }).run()}
-        />
-        <ToolButton
-          icon={Heading3}
-          label={t('Subheading')}
-          active={editor?.isActive('heading', { level: 3 })}
-          onClick={() => chain().toggleHeading({ level: 3 }).run()}
-        />
-        <span className="mx-1 h-5 w-px bg-border" />
-        <ToolButton
-          icon={List}
-          label={t('Bulleted list')}
-          active={editor?.isActive('bulletList')}
-          onClick={() => chain().toggleBulletList().run()}
-        />
-        <ToolButton
-          icon={ListOrdered}
-          label={t('Numbered list')}
-          active={editor?.isActive('orderedList')}
-          onClick={() => chain().toggleOrderedList().run()}
-        />
-        <ToolButton
-          icon={Quote}
-          label={t('Quote')}
-          active={editor?.isActive('blockquote')}
-          onClick={() => chain().toggleBlockquote().run()}
-        />
-        <ToolButton
-          icon={TableIcon}
-          label={t('Table')}
-          active={editor?.isActive('table')}
-          onClick={() => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
-        />
-        <span className="mx-1 h-5 w-px bg-border" />
-        <LinkButton editor={editor} />
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="ml-auto"
-          onClick={() => setSource(true)}
-        >
-          {/* i18n-ignore: a format name */}
-          Markdown
-        </Button>
-      </div>
+      {!inPlace && toolbar}
       <EditorContent editor={editor} />
+      {inPlace && toolbar}
       {offered.length > 0 && (
         <AtomList
           id={listId}

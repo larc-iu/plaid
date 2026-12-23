@@ -7,6 +7,7 @@
 // (cpLength, and code-point offsets kept beside UTF-16 ones), not the UTF-16 indexOf / .length.
 import { composeText, cpLength } from '@larc-iu/plaid-client';
 import { parseDeps } from '../domain/enhancedGraph.js';
+import { isInvisible } from './basicTokenize.js';
 // By its real path: the `node --test` suite has no `@ui` alias.
 import { t } from '../../../plaid-ui/src/lib/i18n.js';
 
@@ -17,13 +18,16 @@ import { t } from '../../../plaid-ui/src/lib/i18n.js';
 // sentence metadata). A file with no marker yields a single `{ id: null }` chunk.
 // Returns: [{ id: string|null, text: string }] with empty chunks removed.
 export function splitConlluByNewdoc(text) {
-  const re = /^#\s*newdoc(?:\s+id\s*=\s*(.+?))?\s*$/;
+  const re = /^#\s*newdoc(?:\s+id\s*=\s*(.*?))?\s*$/;
   const docs = [];
   let cur = null;
   for (const line of text.split('\n')) {
     const m = line.match(re);
     if (m) {
-      cur = { id: m[1] ? m[1].trim() : null, lines: [] };
+      // Comment lines right above the marker belong to the sentence below it.
+      const lines = [];
+      while (/^\s*#/.test(cur?.lines.at(-1) ?? '')) lines.unshift(cur.lines.pop());
+      cur = { id: m[1] ? m[1].trim() : null, lines };
       docs.push(cur);
       continue;
     }
@@ -39,9 +43,13 @@ export function splitConlluByNewdoc(text) {
   if (docs.length > 1 && docs[0].id === null && docs[0].lines.every((l) => /^\s*(#|$)/.test(l))) {
     docs[1].lines.unshift(...docs.shift().lines);
   }
-  return docs
-    .map((d) => ({ id: d.id, text: d.lines.join('\n').trim() }))
-    .filter((d) => d.text.length > 0);
+  return (
+    docs
+      // Line breaks alone are cut off: a row can end in the tab before an empty
+      // last column.
+      .map((d) => ({ id: d.id, text: d.lines.join('\n').replace(/^[\r\n]+|[\r\n]+$/g, '') }))
+      .filter((d) => d.text.trim().length > 0)
+  );
 }
 
 // Where a refusal points: the sentence's number in the document and its
@@ -53,13 +61,19 @@ const sentenceName = (n, metadata) =>
     ? { n, named: 'yes', sentId: metadata.sent_id }
     : { n, named: 'no', sentId: '' };
 
+// The longest name of a comment, or comment with no `=`, that the server takes
+// as a metadata key (max-metadata-key-length in core's sql/metadata.clj). It
+// takes no control character in one either.
+const MAX_KEY_LENGTH = 200;
+
 // An ID, a HEAD or a range bound is digits and nothing else. parseInt alone
 // read `2a` as 2 and `1.5` as 1.
 const wholeNumber = (v) => (/^\d+$/.test(v) ? Number(v) : NaN);
 
 const hasSpaceAfterNo = (misc) => (misc || '').split('|').includes('SpaceAfter=No');
 // Whether a row's MISC holds anything the import drops: every value but
-// `SpaceAfter=No`, which the body holds (see the word rows below).
+// `SpaceAfter=No`, which the body holds (see the word rows below) but on a
+// sentence's last token (endBlock).
 const dropsMisc = (misc) =>
   (misc || '').split('|').some((item) => item !== '' && item !== '_' && item !== 'SpaceAfter=No');
 
@@ -72,6 +86,8 @@ export function parseCoNLLU(text) {
   // tell the user loudly (a toast) instead of mangling data in silence.
   let droppedEmptyNodes = 0;
   let droppedMiscTokens = 0;
+  // Range rows with a value between FORM and MISC, where CoNLL-U wants `_`.
+  let droppedRangeValues = 0;
   // Enhanced dependencies that hung from an empty node, and DEPS values that
   // could not be read at all. Neither stops an import: the column is optional,
   // and a project with no enhanced relation layer yet never reads it.
@@ -80,31 +96,49 @@ export function parseCoNLLU(text) {
   // A sentence holds one comment of each name, so a second `# comment = ...`
   // (or a bare line said twice) is dropped and counted, and the first stays.
   let repeatedComments = 0;
+  let longComments = 0;
+  // Blocks that name a sentence (`sent_id`, `text`) or hold rows, and have no
+  // word row: nothing to store, so they are dropped and counted.
+  let wordlessBlocks = 0;
   // The sentence the row being read belongs to.
   const here = () => sentenceName(sentences.length + 1, currentMetadata);
   // Sentences with a comment line after a row: where an ID 1 follows, a
   // blank line before a new sentence is missing.
   const commentAfterRow = new Set();
-  const comment = (key, value) => {
-    if (Object.hasOwn(currentMetadata, key)) repeatedComments += 1;
+  const comment = (name, value) => {
+    const key = name.replace(/\p{Cc}+/gu, ' ');
+    if (key.length > MAX_KEY_LENGTH) longComments += 1;
+    else if (Object.hasOwn(currentMetadata, key)) repeatedComments += 1;
     else currentMetadata[key] = value;
+  };
+  // The end of a block, at a blank line or at the end of the file. One with
+  // neither rows nor a sentence's name (a licence above the first sentence)
+  // is no sentence, and its comments go with the next one.
+  const endBlock = () => {
+    if (currentSentence?.tokens.length > 0) {
+      currentSentence.metadata = currentMetadata;
+      // The import puts a line break after every sentence, so a last token
+      // with no space after it loses that.
+      const { tokens, multiWordTokens } = currentSentence;
+      const last = multiWordTokens.find((m) => m.end === tokens.length) ?? tokens.at(-1);
+      if (last.spaceAfterNo && !last.miscDropped) droppedMiscTokens += 1;
+      sentences.push(currentSentence);
+    } else if (
+      currentSentence ||
+      Object.hasOwn(currentMetadata, 'sent_id') ||
+      Object.hasOwn(currentMetadata, 'text')
+    ) {
+      wordlessBlocks += 1;
+    } else return;
+    currentSentence = null;
+    currentMetadata = {};
   };
 
   for (const line of lines) {
     const trimmedLine = line.trim();
 
-    // Skip empty lines between sentences
     if (trimmedLine === '') {
-      if (currentSentence && currentSentence.tokens.length > 0) {
-        currentSentence.metadata = currentMetadata;
-        // Ensure multiWordTokens array exists even if no MWTs were found
-        if (!currentSentence.multiWordTokens) {
-          currentSentence.multiWordTokens = [];
-        }
-        sentences.push(currentSentence);
-        currentSentence = null;
-        currentMetadata = {};
-      }
+      endBlock();
       continue;
     }
 
@@ -125,14 +159,18 @@ export function parseCoNLLU(text) {
       }
 
       // Parse other metadata
-      const metadataMatch = trimmedLine.match(/^#\s*([^=]+?)\s*=\s*(.+)$/);
-      if (metadataMatch) {
-        const [, key, value] = metadataMatch;
-        comment(key.trim(), value.trim());
+      const [, key, space, value] = trimmedLine.match(/^#\s*([^=]*?)(\s*)=\s*(.*)$/s) ?? [];
+      // A name and its value have a space before the `=`, or the name is one
+      // word (`#key=value`). An `=` elsewhere is part of a plain comment, such
+      // as a link.
+      if (key && (space || !/\s/u.test(key))) {
+        // `# text_en =` says nothing, as a field cleared in the editor does.
+        if (value) comment(key, value);
       } else {
-        // Handle metadata without = sign
+        // A plain comment, kept as a whole. A bare `# text` or `# sent_id`
+        // has no value to give either.
         const cleanedLine = trimmedLine.substring(1).trim();
-        if (cleanedLine) {
+        if (cleanedLine && cleanedLine !== 'text' && cleanedLine !== 'sent_id') {
           comment(cleanedLine, true);
         }
       }
@@ -141,6 +179,9 @@ export function parseCoNLLU(text) {
 
     // Parse token lines
     const columns = trimmedLine.split('\t');
+    // Trimming took the tabs before empty columns at the row's end.
+    const endTabs = line.slice(line.trimEnd().length).split('\t').length - 1;
+    for (let k = 0; k < endTabs && columns.length < 10; k += 1) columns.push('');
     if (columns.length !== 10) {
       throw new Error(
         t('Invalid CoNLL-U format: Expected 10 columns, found {found} in line: {line}', {
@@ -186,11 +227,13 @@ export function parseCoNLLU(text) {
       }
 
       if (dropsMisc(misc)) droppedMiscTokens += 1;
+      if (columns.slice(2, 9).some((v) => v !== '' && v !== '_')) droppedRangeValues += 1;
       currentSentence.multiWordTokens.push({
         start: start,
         end: end,
         form: form === '_' ? '' : form,
         spaceAfterNo: hasSpaceAfterNo(misc),
+        miscDropped: dropsMisc(misc),
       });
       continue;
     }
@@ -218,9 +261,9 @@ export function parseCoNLLU(text) {
     // The MISC column is deliberately unsupported (it often carries annotations
     // like entity info that tokenization changes would silently corrupt; see
     // plaid-ud scope decisions). Count MISC drops, on word rows and range
-    // rows alike, so the user hears about it. `SpaceAfter=No` is not counted,
-    // on any row: the body holds the spacing (it is `# text`, or the forms
-    // joined as SpaceAfter says), and the export writes the value again from it.
+    // rows alike, so the user hears about it. `SpaceAfter=No` is not counted
+    // here: the body holds the spacing (it is `# text`, or the forms joined as
+    // SpaceAfter says), and the export writes the value again from it.
     if (dropsMisc(misc)) {
       droppedMiscTokens += 1;
     }
@@ -274,18 +317,12 @@ export function parseCoNLLU(text) {
       // Read where a sentence has no `# text`, whose text is then built from
       // the forms (buildConlluHierarchy).
       spaceAfterNo: hasSpaceAfterNo(misc),
+      // Counted among the rows whose MISC was dropped already.
+      miscDropped: dropsMisc(misc),
     });
   }
 
-  // Add last sentence if exists
-  if (currentSentence && currentSentence.tokens.length > 0) {
-    currentSentence.metadata = currentMetadata;
-    // Ensure multiWordTokens array exists even if no MWTs were found
-    if (!currentSentence.multiWordTokens) {
-      currentSentence.multiWordTokens = [];
-    }
-    sentences.push(currentSentence);
-  }
+  endBlock();
 
   // Validate that tokens are properly ordered within sentences. In FILE order,
   // not sorted: the importer reads a relation's target by array position and
@@ -356,9 +393,12 @@ export function parseCoNLLU(text) {
     dropped: {
       emptyNodes: droppedEmptyNodes,
       miscTokens: droppedMiscTokens,
+      rangeValues: droppedRangeValues,
       emptyNodeDeps: droppedEmptyNodeDeps,
       unreadableDeps,
       repeatedComments,
+      longComments,
+      wordlessBlocks,
     },
   };
 }
@@ -441,9 +481,15 @@ export function buildConlluHierarchy(parsedData) {
   // When a unit's form can't be located (e.g. CJK / no-space scripts where
   // `# text = ...` doesn't contain the literal form, or when the metadata text
   // is missing), fall back to a deterministic synthetic placement:
-  // begin = previous.end, past any space, end = begin + form.length. Every word
-  // stays inside its sentence even though offsets will not match the
-  // original text. We warn so the user knows the offsets are synthetic.
+  // begin = previous.end, past any space, and as many characters as the form
+  // has, but none past the next space or into the next unit's form, so the
+  // words after it are found on their own letters. With no text left the unit
+  // keeps its form's length, and the text is padded to hold it. We warn so the
+  // user knows the offsets are synthetic.
+  //
+  // A form found only past other text, where the next unit's form is found
+  // sooner, is not this unit (`to` for a misspelt `ot`, found in `store`), so
+  // it is placed the same way.
   const locateUnits = (sentenceText, units) => {
     const positions = [];
     // Where the search goes on from, in UTF-16 units for `indexOf` and in code
@@ -451,14 +497,19 @@ export function buildConlluHierarchy(parsedData) {
     // the sentence's start for every unit.
     let from16 = 0;
     let fromCp = 0;
-    let chars = null;
     let warnedSyntheticOffsets = false;
-    // Text other than spaces passed over to reach a form, or left after the
-    // last one: the rows do not spell it, and it lands in no token (H18-1).
+    // Text other than spaces and invisible marks passed over to reach a form,
+    // or left after the last one: the rows do not spell it, and it lands in no
+    // token (H18-1).
     let skippedText = false;
-    for (const unit of units) {
+    units.forEach((unit, k) => {
       const form = unit.surfaceForm || '';
-      const at16 = form ? sentenceText.indexOf(form, from16) : -1;
+      const nextForm = units[k + 1]?.surfaceForm;
+      let at16 = form ? sentenceText.indexOf(form, from16) : -1;
+      if (at16 > from16 && nextForm && /\S/u.test(sentenceText.slice(from16, at16))) {
+        const next16 = sentenceText.indexOf(nextForm, from16);
+        if (next16 !== -1 && next16 < at16) at16 = -1;
+      }
       if (at16 === -1) {
         if (!warnedSyntheticOffsets) {
           console.warn(
@@ -469,26 +520,34 @@ export function buildConlluHierarchy(parsedData) {
         }
         // A unit placed this way starts past any space, so it never begins on
         // one and cuts the word after it.
-        chars ??= [...sentenceText];
-        let begin = positions.length === 0 ? 0 : positions[positions.length - 1].end;
-        while (begin < chars.length && /\s/u.test(chars[begin])) begin += 1;
-        const end = begin + cpLength(form);
+        const spaces = sentenceText.slice(from16).match(/^\s*/u)[0].length;
+        const begin16 = from16 + spaces;
+        const begin = fromCp + spaces;
+        const length = cpLength(form);
+        // The form is at most twice as long in UTF-16 as in code points.
+        let taken = [...sentenceText.slice(begin16, begin16 + 2 * length)]
+          .slice(0, length)
+          .join('');
+        taken = taken.match(/^\S*/u)[0];
+        const next16 = nextForm && taken ? sentenceText.indexOf(nextForm, begin16 + 1) : -1;
+        if (next16 !== -1) taken = taken.slice(0, next16 - begin16);
+        const end = begin + (taken ? cpLength(taken) : length);
         positions.push({ begin, end });
         fromCp = end;
-        from16 = end > chars.length ? sentenceText.length + 1 : chars.slice(0, end).join('').length;
+        from16 = taken ? begin16 + taken.length : sentenceText.length + 1;
       } else {
-        if (/\S/u.test(sentenceText.slice(from16, at16))) skippedText = true;
+        if (!isInvisible(sentenceText.slice(from16, at16))) skippedText = true;
         const begin = fromCp + cpLength(sentenceText.slice(from16, at16));
         const end = begin + cpLength(form);
         positions.push({ begin, end });
         from16 = at16 + form.length;
         fromCp = end;
       }
-    }
+    });
     // `warnedSyntheticOffsets` is set the first (and only) time a unit needs a
     // synthetic placement, so it doubles as "this sentence used synthetic
     // offsets", surfaced to the caller so the lossy event is not silent.
-    if (/\S/u.test(sentenceText.slice(from16))) skippedText = true;
+    if (!isInvisible(sentenceText.slice(from16))) skippedText = true;
     return { positions, usedSynthetic: warnedSyntheticOffsets, skippedText };
   };
 

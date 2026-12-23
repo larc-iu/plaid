@@ -153,3 +153,15 @@ test('a made-up sent_id has an underscore where the name has a slash', () => {
   assert.equal(lines[0], '# newdoc id = field notes 3/4');
   assert.ok(lines.includes('# sent_id = field_notes_3_4-1'));
 });
+
+test('a line separator in a sentence leaves a # text that reads back as one', () => {
+  for (const code of [0x2028, 0x2029]) {
+    const text = `a${String.fromCodePoint(code)}b`;
+    const file = (line) => `# text = ${line}\n1\ta${'\t_'.repeat(8)}\n2\tb${'\t_'.repeat(8)}\n`;
+    const [read] = parseCoNLLU(file(text)).sentences;
+    assert.deepEqual(read.metadata, { text });
+    const out = build([sentence([tok(1), tok(2)], { text })]);
+    assertShape(out, 1, [2]);
+    assert.ok(out.includes('\n# text = a b\n'), JSON.stringify(out));
+  }
+});

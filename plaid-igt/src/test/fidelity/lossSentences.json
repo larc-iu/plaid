@@ -200,7 +200,7 @@
     "This format may not keep the vocabulary field paired with 3 annotation fields in every case."
   ],
   "layers.fieldSentenceRole": [
-    "This format has no place for the contents of 3 sentence fields (translation, literal translation, note).",
+    "This format does not record what 3 sentence fields hold (translation, literal translation or note).",
     null,
     null
   ],
@@ -236,7 +236,7 @@
     "This format may not keep the writing system of 3 vocabulary fields in every case."
   ],
   "vocab.fieldRole": [
-    "This format has no place for the contents of 3 vocabulary fields (gloss, definition, part of speech, status).",
+    "This format does not record what 3 vocabulary fields hold (gloss, definition, part of speech or status).",
     null,
     null
   ],

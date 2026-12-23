@@ -1,4 +1,3 @@
-import { useRef } from 'react';
 import { Plus } from 'lucide-react';
 import {
   DropdownMenu,
@@ -7,17 +6,13 @@ import {
   DropdownMenuTrigger,
 } from '@ui/components/ui/dropdown-menu';
 import { t } from '@ui/lib/i18n.js';
+import { useAfterMenu } from './useAfterMenu.js';
 
 /** The gap above a claim or a text block, where another can go. It is all
  * button, and shows while the pointer or the keyboard is on it, or always where
  * nothing can hover. */
 export const InsertPoint = ({ onClaim, onText }) => {
-  // Added once the menu is gone: while it closes it takes the keyboard back
-  // from the new piece.
-  const chosen = useRef(null);
-  const choose = (add) => () => {
-    chosen.current = add;
-  };
+  const { later, onCloseAutoFocus } = useAfterMenu();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -31,18 +26,9 @@ export const InsertPoint = ({ onClaim, onText }) => {
         </span>
         <span className="h-px flex-1 bg-border group-hover:bg-primary/40 group-focus-visible:bg-primary/40 group-data-[state=open]:bg-primary/40" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        onCloseAutoFocus={(e) => {
-          const add = chosen.current;
-          chosen.current = null;
-          if (!add) return;
-          e.preventDefault();
-          add();
-        }}
-      >
-        <DropdownMenuItem onSelect={choose(onClaim)}>{t('Add claim')}</DropdownMenuItem>
-        <DropdownMenuItem onSelect={choose(onText)}>{t('Add text')}</DropdownMenuItem>
+      <DropdownMenuContent align="start" onCloseAutoFocus={onCloseAutoFocus}>
+        <DropdownMenuItem onSelect={later(onClaim)}>{t('Add claim')}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={later(onText)}>{t('Add text')}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

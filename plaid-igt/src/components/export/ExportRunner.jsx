@@ -4,7 +4,7 @@ import { Download, Settings, X } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { Label } from '@ui/components/ui/label';
 import { Notice } from '@ui/components/shared/Notice.jsx';
-import { notifySuccess, notifyWarning, humanizeError } from '@/utils/feedback';
+import { notifyError, notifySuccess, notifyWarning, humanizeError } from '@/utils/feedback';
 import { readExportPresets, EXPORT_FORMATS, exportFormat } from '@/export/presets';
 import { runExport, ExportCancelled } from '@/export/runExport';
 import { byFolded } from '@/view/order';
@@ -28,37 +28,50 @@ const formatLabel = (id) => {
 //
 // Two homes: a document's Export tab (defaultScope given: the scope is that
 // document, no scope step) and the project's Export tab (scope step: whole
-// project / selected documents). `onDone` runs after a successful export.
-// asOf exports a historical state of the document.
+// project / selected documents, from the page's `documents`). `onDone` runs
+// after a successful export. asOf exports a historical state of the document.
+// `blocked` says why nothing can be run right now, in place of the controls: a
+// run under way, or how the last one ended, still shows.
 export const ExportRunner = ({
   client,
   project,
-  documents = null,
+  documents = [],
   defaultScope = null,
   asOf = null,
   canManage = false,
   showPresetsLink = true,
   presetId = null,
+  initialPresetId = null,
+  blocked = null,
   onDone = null,
   onClose = null,
 }) => {
   const presets = readExportPresets(project);
   // `presetId` pins the run to one preset and hides the picker: that is how the
   // preset editor runs the preset being edited, so the page never lists the
-  // presets twice.
-  const [selectedId, setSelectedId] = useState(presetId ?? presets[0]?.id ?? null);
+  // presets twice. `initialPresetId`, from a link to one preset, is only where
+  // the picker starts.
+  const [selectedId, setSelectedId] = useState(
+    presetId ?? initialPresetId ?? presets[0]?.id ?? null,
+  );
   const [scope, setScope] = useState(defaultScope ? 'document' : 'project');
   const [selectedDocIds, setSelectedDocIds] = useState(() => new Set());
-  const [docList, setDocList] = useState(documents);
   const [running, setRunning] = useState(false);
-  // The new-version dialog waits while the export runs.
-  useEffect(() => (running ? holdReload() : undefined), [running]);
   const [progress, setProgress] = useState(null);
   // How the last run ended, when there is more to say than a toast holds: a
   // failure, or a file downloaded with warnings. It stays until dismissed or
   // the next run.
   const [outcome, setOutcome] = useState(null);
   const stopRef = useRef(false);
+  // A run goes on when its panel goes away (another tab, another page), and
+  // then a toast says how it ended.
+  const shownRef = useRef(true);
+  useEffect(() => {
+    shownRef.current = true;
+    return () => {
+      shownRef.current = false;
+    };
+  }, []);
 
   const preset = presets.find((p) => p.id === selectedId) ?? null;
   // A preset deleted/added elsewhere: keep the selection valid. A pinned preset
@@ -71,24 +84,7 @@ export const ExportRunner = ({
     if (!preset && presets.length) setSelectedId(presets[0].id);
   }, [preset, presets, presetId, selectedId]);
 
-  // The scope step needs the document list; fetch it if the caller didn't
-  // have one handy.
   const scopeStep = !defaultScope;
-  useEffect(() => {
-    if (!scopeStep || docList || !project?.id) return;
-    let cancelled = false;
-    client.projects
-      .listDocuments(project.id)
-      .then((docs) => {
-        if (!cancelled) setDocList(docs || []);
-      })
-      .catch(() => {
-        if (!cancelled) setDocList([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [scopeStep, docList, client, project?.id]);
 
   const run = async () => {
     if (!preset || running) return;
@@ -99,12 +95,14 @@ export const ExportRunner = ({
           ? {
               type: 'documents',
               // In the order a whole project is exported in (writeExport.js).
-              ids: (docList || [])
+              ids: documents
                 .filter((d) => selectedDocIds.has(d.id))
                 .sort((a, b) => byFolded(a.name, b.name))
                 .map((d) => d.id),
             }
           : { type: 'project' };
+    // The new-version dialog waits while the export runs.
+    const release = holdReload();
     setRunning(true);
     setOutcome(null);
     stopRef.current = false;
@@ -124,15 +122,15 @@ export const ExportRunner = ({
       if (stopRef.current) throw new ExportCancelled();
       saveBlob(result.blob, result.filename);
       if (result.warnings.length) {
-        const n = result.warnings.length;
-        setOutcome({
-          tone: 'warning',
-          title: t('Downloaded {filename} with {n, plural, one {# warning} other {# warnings}}', {
-            filename: result.filename,
-            n,
-          }),
-          lines: result.warnings.map(tm),
-        });
+        const title = t(
+          'Downloaded {filename} with {n, plural, one {# warning} other {# warnings}}',
+          { filename: result.filename, n: result.warnings.length },
+        );
+        if (shownRef.current) {
+          setOutcome({ tone: 'warning', title, lines: result.warnings.map(tm) });
+        } else {
+          notifyWarning(title);
+        }
       } else {
         notifySuccess(
           t('Downloaded {filename}', { filename: result.filename }),
@@ -145,13 +143,18 @@ export const ExportRunner = ({
         notifyWarning(t('Nothing was downloaded.'), t('Export cancelled'));
       } else {
         console.error('Export failed:', err);
-        setOutcome({
-          tone: 'error',
-          title: t('Failed to export'),
-          lines: [humanizeError(err), t('Nothing was downloaded.')],
-        });
+        if (shownRef.current) {
+          setOutcome({
+            tone: 'error',
+            title: t('Failed to export'),
+            lines: [humanizeError(err), t('Nothing was downloaded.')],
+          });
+        } else {
+          notifyError(err, t('Failed to export'));
+        }
       }
     } finally {
+      release();
       setRunning(false);
       setProgress(null);
     }
@@ -214,6 +217,8 @@ export const ExportRunner = ({
                 : t('Preparing…')}
           </span>
         </div>
+      ) : blocked ? (
+        <p className="text-sm text-muted-foreground">{blocked}</p>
       ) : presets.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {t(
@@ -252,7 +257,7 @@ export const ExportRunner = ({
               <ScopeStep
                 scope={scope}
                 onScopeChange={setScope}
-                documents={docList}
+                documents={documents}
                 defaultDocument={null}
                 historicalOnly={!!asOf}
                 selectedDocIds={selectedDocIds}
@@ -287,7 +292,7 @@ export const ExportRunner = ({
         </Notice>
       )}
 
-      {preset?.format === 'flextext' && (
+      {preset?.format === 'flextext' && !blocked && (
         <FlexImportSteps lexicon={preset.options?.lexicon !== false} />
       )}
 
@@ -308,7 +313,7 @@ export const ExportRunner = ({
                 {t('Close')}
               </Button>
             )}
-            {presets.length > 0 && (
+            {presets.length > 0 && !blocked && (
               <Button onClick={run} disabled={!canRun}>
                 <Download className="h-4 w-4" /> {t('Export')}
               </Button>

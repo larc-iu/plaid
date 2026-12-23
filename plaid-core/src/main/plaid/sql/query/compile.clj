@@ -1331,15 +1331,22 @@
 ;; Assemble
 ;; ---------------------------------------------------------------------------
 
+(defn find-column
+  "The SQL alias of the `i`th :find var. By position, so no var's name becomes
+  an SQL identifier: exec names the result's columns."
+  [i]
+  (keyword (str "__f_" i)))
+
 (defn- find-select
   "The id of each :find var, null for one in `absent` (an :optional's that has
   no match in this branch)."
   [st find-vars absent]
-  (mapv (fn [v]
+  (vec (map-indexed
+        (fn [i v]
           (let [a (get-in @st [:var->alias v])]
             (when-not (or a (absent v)) (err-500! (str "Find var " v " was never bound to a table") {:var v}))
-            [(when-not (absent v) (col a :id)) (keyword (subs (name v) 1))]))
-        find-vars))
+            [(when-not (absent v) (col a :id)) (find-column i)]))
+        find-vars)))
 
 ;; ORDER BY: an :order-by attribute -> the column it sorts on (ast validated the
 ;; attribute is legal for the var's kind). The sort column is projected as a

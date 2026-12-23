@@ -50,8 +50,9 @@ const AtAddress = ({ children }) => {
 };
 
 // The boundary around a lazily loaded screen or tab: the same "Loading…" line
-// the lists show while a chunk downloads, and the line above when it fails.
-export const Suspended = ({ children }) => {
-  const body = <Suspense fallback={<Loading />}>{children}</Suspense>;
+// the lists show while a chunk downloads, or `fallback`, and the line above when
+// it fails.
+export const Suspended = ({ children, fallback = <Loading /> }) => {
+  const body = <Suspense fallback={fallback}>{children}</Suspense>;
   return useInRouterContext() ? <AtAddress>{body}</AtAddress> : <NotLoaded at="">{body}</NotLoaded>;
 };

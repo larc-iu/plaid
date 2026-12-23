@@ -50,9 +50,16 @@ group('a conversion’s loss report', () => {
   });
 
   it('says how many values the export’s own settings leave out', async () => {
-    // The FLEx export maps a field by what its lexicon field holds, so a
-    // second gloss with no lexicon field has no line in the .flextext.
-    const out = await convert(ALL().flextext, { from: 'flextext', to: 'flextext' });
+    // With its own defaults the FLEx export takes the glosses of both
+    // languages.
+    const whole = await convert(ALL().flextext, { from: 'flextext', to: 'flextext' });
+    expect(whole.losses.targets[0].leftOut).toBeNull();
+    // Settings that do not name the second gloss leave it out.
+    const out = await convert(ALL().flextext, {
+      from: 'flextext',
+      to: 'elan',
+      options: { morphFields: ['Gloss (en)', 'POS'] },
+    });
     expect(out.losses.targets[0].leftOut).toEqual({
       count: 10,
       fields: 1,

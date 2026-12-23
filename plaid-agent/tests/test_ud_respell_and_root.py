@@ -10,7 +10,7 @@ from plaid_agent.ud.plan import execute_plan
 from plaid_agent.ud.project import load_project
 from plaid_agent.ud.toolkit import call_tool
 from plaid_agent.ud.tools import Workspace
-from ud_fixtures import FORM, PID, ud_client
+from ud_fixtures import FORM, PID, document_raw, ud_client
 
 
 @pytest.fixture
@@ -55,6 +55,30 @@ def test_a_reshape_says_on_its_row_what_it_discards_and_flags_the_arcs_it_takes(
     [stored] = payload['ops']
     assert stored.get('replaces_work')
     assert set(op['relation_ids']) == {'r-2a', 'r-2b', 'r-3'}
+
+
+def _al_with(form, form_text):
+    """The fixture with "al" holding the form an import gave it."""
+    raw = document_raw()
+    al = next(t for t in raw['text_layers'][0]['token_layers'][1]['tokens'] if t['id'] == 'ut-2')
+    al['metadata'] = {'form': form, 'formText': form_text}
+    client = ud_client(documents={'ud1': raw})
+    return Workspace(client, load_project(client, PID))
+
+
+@pytest.mark.parametrize('form_text, forms, patch', [
+    # Given for the text as it is: it stays, however the token divides.
+    ('al', ['a', 'l', 'l'], None),
+    # Given for another text, or on a token back to one word: both keys go.
+    ('ol', ['a', 'l', 'l'], [{'op': 'set', 'path': ['form'], 'value': 'al'},
+                             {'op': 'delete', 'path': ['formText']}]),
+    ('al', ['al'], [{'op': 'delete', 'path': ['form']}, {'op': 'delete', 'path': ['formText']}]),
+])
+def test_the_form_an_import_gave_a_token_outlives_a_change_to_its_words(form_text, forms, patch):
+    ws = _al_with('AL', form_text)
+    assert run(ws, 'set_words', document='Viaje', ref='s1.w2-3', forms=forms).startswith('Planned')
+    execute_plan(ws.client, ws.plan_payload()['ops'], source='s', label='l', project=ws.project)
+    assert [p[1] for p in ws.client.patches('tokens')] == ([patch] if patch else [])
 
 
 def test_a_second_root_is_refused_unless_the_old_root_is_given_a_head(ws):

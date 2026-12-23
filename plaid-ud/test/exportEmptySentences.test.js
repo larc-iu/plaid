@@ -61,3 +61,18 @@ test('every sentence holding tokens says nothing', () => {
   const doc = new ConlluDocument({ raw: rawDocFromConllu(INPUT, 'd1') });
   assert.deepEqual(doc.conlluLosses(), []);
 });
+
+test('a sentence of a blank line alone is not counted', () => {
+  const raw = emptyAfterFirst();
+  const text = raw.textLayers[0].text;
+  // `the dog\n \nruns`: the second sentence holds a space and its line break.
+  text.body = 'the dog\n \nruns';
+  const layer = raw.textLayers[0].tokenLayers.find((l) => l.config?.plaid?.role === 'sentence');
+  const [first, second, third] = [...layer.tokens].sort((a, b) => a.begin - b.begin);
+  Object.assign(second, { begin: first.end, end: first.end + 2 });
+  Object.assign(third, { begin: first.end + 2, end: first.end + 6 });
+  assert.deepEqual(new ConlluDocument({ raw }).conlluLosses(), [
+    '1 sentence holds no tokens and is not in the file. ' +
+      'Tokenize in the Text Editor to give it tokens.',
+  ]);
+});

@@ -54,7 +54,7 @@ import {
   RESERVED_ITEM_KEYS,
 } from '../domain/vocabFields.js';
 import { FLEX_MORPH_TYPES } from '../domain/affixMarkers.js';
-import { parseFieldName, writingSystemTag } from '../domain/fieldNames.js';
+import { isLangTag, parseFieldName, writingSystemTag } from '../domain/fieldNames.js';
 import { message } from '../../messages.js';
 
 export const LIFT_VERSION = '0.13';
@@ -112,26 +112,59 @@ const trait = (indent, name, value) =>
 
 // ---- item metadata → the pieces of a sense ---------------------------------
 
+// The roles a sense has an element for. A field that holds one is no <field>.
+const ELEMENT_ROLES = new Set([ENTRY_ROLES.GLOSS, ENTRY_ROLES.DEFINITION, ENTRY_ROLES.POS]);
+
+/**
+ * The FLEx field each field of one vocabulary goes out as, `{key: type}`,
+ * decided once so that every entry agrees. A name loses its bracket when the
+ * bracket says the field's language ("Usage (ru)" is Usage in Russian), so
+ * one field in several languages stays one. Any other bracket is part of the
+ * name ("Dialect (north)"). LIFT holds one form per language, so a field whose
+ * type and language an earlier one has goes out under its whole name.
+ */
+function fieldTypesOf(vocab, { analysisLang, fieldLangs, fieldRoles, refFields }) {
+  const keys = new Set(Object.keys(readVocabFields(vocab?.config) ?? {}));
+  for (const it of vocab?.items || []) {
+    for (const key of Object.keys(it.metadata || {})) keys.add(key);
+  }
+  const types = {};
+  const taken = new Set();
+  for (const key of keys) {
+    if (ENTRY_KEYS.has(key) || SENSE_KEYS.has(key) || refFields.has(key)) continue;
+    if (ELEMENT_ROLES.has(fieldRoles[key])) continue;
+    const { base, ws } = parseFieldName(key);
+    const lang = writingSystemTag(fieldLangs[key] ?? analysisLang);
+    const slot = `${base}\u0000${lang}`;
+    const isLanguage = ws === null || ws === fieldLangs[key] || isLangTag(ws);
+    if (!isLanguage || taken.has(slot)) {
+      types[key] = key;
+      continue;
+    }
+    taken.add(slot);
+    types[key] = base;
+  }
+  return types;
+}
+
 /**
  * Bucket one item's metadata: glosses and definitions as [lang, text] pairs,
  * the part of speech, the leftover custom fields in their original order, and
  * the references. A field's role (`fieldRoles`) says whether it is a gloss, a
  * definition or the part of speech, and its language is the one the
  * vocabulary records for it (`fieldLangs`), else the preset's analysis tag.
+ * `fieldTypes` (fieldTypesOf) says what each other field goes out as.
  */
 function partitionMetadata(
   metadata,
-  analysisLang,
-  refFields = new Set(),
-  fieldLangs = {},
-  fieldRoles = {},
-  fieldRank = {},
+  { analysisLang, refFields, fieldLangs, fieldRoles, fieldRank, fieldTypes = {} },
 ) {
   const glosses = [];
   const definitions = [];
   const fields = [];
   const relations = [];
   let pos = null;
+  let posKey = null;
   for (const [key, value] of Object.entries(metadata || {})) {
     if (ENTRY_KEYS.has(key) || SENSE_KEYS.has(key)) continue;
     // A reference field holds item ids, which are not text: it becomes a
@@ -146,14 +179,14 @@ function partitionMetadata(
     const lang = fieldLangs[key] ?? analysisLang;
     const role = fieldRoles[key];
     if (role === ENTRY_ROLES.POS) {
-      pos ??= text;
+      if (pos === null) [pos, posKey] = [text, key];
       continue;
     }
     if (role === ENTRY_ROLES.GLOSS || role === ENTRY_ROLES.DEFINITION) {
       (role === ENTRY_ROLES.GLOSS ? glosses : definitions).push({ key, lang, text });
       continue;
     }
-    fields.push({ base: parseFieldName(key).base, lang, text });
+    fields.push({ base: fieldTypes[key] ?? key, lang, text });
   }
   // In the vocabulary's field order, so where two share a language the first
   // field wins the one form LIFT allows per language.
@@ -162,7 +195,14 @@ function partitionMetadata(
       .map((v, i) => [v, i])
       .sort(([a, ai], [b, bi]) => (fieldRank[a.key] ?? 1e9) - (fieldRank[b.key] ?? 1e9) || ai - bi)
       .map(([v]) => [v.lang, v.text]);
-  return { glosses: ordered(glosses), definitions: ordered(definitions), pos, fields, relations };
+  return {
+    glosses: ordered(glosses),
+    definitions: ordered(definitions),
+    pos,
+    posKey,
+    fields,
+    relations,
+  };
 }
 
 // FLEx's own LIFT spelling for the note and field properties built into
@@ -200,19 +240,20 @@ const FLEX_BUILTIN_FIELDS = {
   Exemplar: { level: 'sense', el: 'field', type: 'exemplar' },
   ImportResidue: { level: 'sense', el: 'field', type: 'import-residue' },
 };
+const builtinOf = (name) =>
+  Object.hasOwn(FLEX_BUILTIN_FIELDS, name) ? FLEX_BUILTIN_FIELDS[name] : undefined;
 
 /**
  * The built-ins of one level among `grouped`, as the <note>/<field> lines
  * FLEx expects, plus the custom remainder for the caller to write and
- * declare. A built-in of the OTHER level is left out here: the importer put
- * an entry's Comment on every one of its senses, and the entry writer takes
- * it from the head item once.
+ * declare. A built-in of the OTHER level is left out here: entryXml moves it
+ * to where FLEx keeps it (placeBuiltins).
  */
 function builtinsXml(indent, grouped, level) {
   const lines = [];
   const custom = new Map();
   for (const [base, values] of grouped) {
-    const spec = FLEX_BUILTIN_FIELDS[base];
+    const spec = builtinOf(base);
     if (!spec) {
       custom.set(base, values);
       continue;
@@ -229,9 +270,8 @@ function builtinsXml(indent, grouped, level) {
 }
 
 /**
- * Custom fields grouped by base name, so "Comment" and "Comment (ru)" become
- * ONE <field type="Comment"> holding a form per writing system rather than two
- * fields whose names happen to differ. Each form's language is the one the
+ * Custom fields grouped by type (fieldTypesOf), so "Comment" and "Comment (ru)"
+ * become ONE <field type="Comment"> holding a form per writing system. Each form's language is the one the
  * vocabulary records for its field, else the analysis language.
  */
 function groupFields(fields) {
@@ -241,6 +281,76 @@ function groupFields(fields) {
     byBase.get(base).push([lang, text]);
   }
   return byBase;
+}
+
+/**
+ * Where the values of one entry's built-in fields go. A vocabulary has one set
+ * of fields for headwords and senses alike, and FLEx keeps each built-in on
+ * one of the two, so a value on the other one moves:
+ *
+ * - A headword's part of speech and sense fields, when it is not written as a
+ *   sense, go to each of its senses that has none of its own.
+ * - A sense's Comment, where it differs from the headword's, is the sense's
+ *   general note. The importer puts an entry's Comment on every sense of it,
+ *   so one equal to the headword's is not written again.
+ * - A sense's LiteralMeaning or SummaryDefinition goes to the entry, when
+ *   the entry has none.
+ *
+ * A value with no free place is counted in `ctx.homeless`, by field.
+ *
+ * @returns {{ entry: Map, senses: Map, pos: string|null }} the entry's grouped
+ *   fields, each item's own (by item id), and the part of speech for a top
+ *   sense with none.
+ */
+function placeBuiltins(group, headParts, headIsASense, ctx) {
+  const entry = groupFields(headParts.fields);
+  const senses = new Map([[group.head.id, new Map(entry)]]);
+  const parts = new Map();
+  const homeless = (field) => ctx.homeless.push(field);
+  const valueIn = (values, lang) =>
+    (values || []).find(([l]) => writingSystemTag(l) === writingSystemTag(lang))?.[1];
+  // Puts a value in its language's place, or counts it when another is there.
+  const put = (grouped, base, [lang, text], field) => {
+    const there = valueIn(grouped.get(base), lang);
+    if (there === undefined) grouped.set(base, [...(grouped.get(base) || []), [lang, text]]);
+    else if (there !== text) homeless(field);
+  };
+  const headComment = entry.get('Comment');
+  for (const item of group.items) {
+    if (item === group.head) continue;
+    const own = partitionMetadata(item.metadata, ctx);
+    parts.set(item.id, own);
+    const grouped = groupFields(own.fields);
+    senses.set(item.id, grouped);
+    for (const base of ['LiteralMeaning', 'SummaryDefinition']) {
+      for (const value of grouped.get(base) || []) put(entry, base, value, base);
+    }
+    for (const value of grouped.get('Comment') || []) {
+      if (valueIn(headComment, value[0]) !== value[1])
+        put(grouped, 'GeneralNote', value, 'Comment');
+    }
+  }
+  if (headIsASense) return { entry, senses, pos: null };
+
+  const tops = group.senses.map((node) => node.item.id);
+  if (headParts.pos !== null) {
+    const free = tops.some((id) => [null, headParts.pos].includes(parts.get(id).pos));
+    if (!free) homeless(headParts.posKey);
+  }
+  for (const [base, values] of senses.get(group.head.id)) {
+    if (builtinOf(base)?.level !== 'sense') continue;
+    for (const [lang, text] of values) {
+      let placed = false;
+      for (const id of tops) {
+        const grouped = senses.get(id);
+        const there = valueIn(grouped.get(base), lang);
+        if (there === undefined) grouped.set(base, [...(grouped.get(base) || []), [lang, text]]);
+        placed ||= there === undefined || there === text;
+      }
+      if (!placed) homeless(base);
+    }
+  }
+  return { entry, senses, pos: headParts.pos };
 }
 
 /**
@@ -300,17 +410,17 @@ function relationsXml(indent, relations, ctx) {
 
 // A sense, with its own senses nested as <subsense>. `tag` is 'sense' at the
 // top and 'subsense' below; `index` numbers it among its siblings for the id.
+// `ctx.placed` is what placeBuiltins gave the entry.
 function senseXml(indent, item, ctx, index, tag = 'sense', children = []) {
   const meta = item.metadata || {};
-  const { glosses, definitions, pos, fields, relations } = partitionMetadata(
-    meta,
-    ctx.analysisLang,
-    ctx.refFields,
-    ctx.fieldLangs,
-    ctx.fieldRoles,
-    ctx.fieldRank,
+  const own = partitionMetadata(meta, ctx);
+  const { glosses, definitions, relations } = own;
+  const pos = own.pos ?? (tag === 'sense' ? ctx.placed.pos : null);
+  const { lines: builtins, custom } = builtinsXml(
+    `${indent}  `,
+    ctx.placed.senses.get(item.id),
+    'sense',
   );
-  const { lines: builtins, custom } = builtinsXml(`${indent}  `, groupFields(fields), 'sense');
   for (const base of custom.keys()) ctx.customNames.add(base);
 
   const id = senseIdOf(item, ctx.entryId, index);
@@ -439,47 +549,29 @@ function entryXml(indent, group, ctx) {
     ...relationsXml(
       `${indent}  `,
       group.items.flatMap((it) =>
-        partitionMetadata(
-          it.metadata,
-          ctx.analysisLang,
-          ctx.refFields,
-          ctx.fieldLangs,
-          ctx.fieldRoles,
-          ctx.fieldRank,
-        ).relations.filter((r) => ctx.entryRefFields.has(r.type)),
+        partitionMetadata(it.metadata, ctx).relations.filter((r) => ctx.entryRefFields.has(r.type)),
       ),
       ctx,
     ),
   );
-  const senseCtx = { ...ctx, entryId };
   let senses = 0;
   // A headword that stands over senses and says nothing of its own is not one
   // of them: writing it as the first sense puts a gloss-less sense in front of
   // every real one, and re-importing that adds a spurious sense every round.
-  // Its own fields are the entry's, and go after the senses.
-  const headParts = partitionMetadata(
-    meta,
-    ctx.analysisLang,
-    ctx.refFields,
-    ctx.fieldLangs,
-    ctx.fieldRoles,
-    ctx.fieldRank,
-  );
-  // The entry's own note and fields (Comment, LiteralMeaning, ...), where FLEx
-  // writes them: on the entry, before its senses.
-  const headGrouped = groupFields(headParts.fields);
-  inner.push(...builtinsXml(`${indent}  `, headGrouped, 'entry').lines);
+  // Its own fields are the entry's, and go after the senses. A part of speech
+  // alone is not a meaning: LIFT has a place for one only on a sense, so it
+  // goes to the senses that have none (placeBuiltins).
+  const headParts = partitionMetadata(meta, ctx);
   // What the head's examples RENDER to, which is what decides whether the head
   // says anything a sense says. Asking the raw list instead would turn a
   // headword whose only example is unreadable into a gloss-less first sense,
   // the very thing the skip below exists to prevent.
   const unresolvedBefore = ctx.unresolved.count;
-  const headExamples = examplesXml(`${indent}    `, first, senseCtx);
+  const headExamples = examplesXml(`${indent}    `, first, ctx);
   const headIsASense =
     !group.senses.length ||
     headParts.glosses.length > 0 ||
     headParts.definitions.length > 0 ||
-    headParts.pos != null ||
     headParts.relations.some((r) => !ctx.entryRefFields.has(r.type)) ||
     headExamples.length > 0;
   // That render counts an unreadable reference into ctx.unresolved as a side
@@ -488,9 +580,15 @@ function entryXml(indent, group, ctx) {
   // head is NOT written, those examples really are dropped and the count of
   // them stands.
   if (headIsASense) ctx.unresolved.count = unresolvedBefore;
+  const placed = placeBuiltins(group, headParts, headIsASense, ctx);
+  const senseCtx = { ...ctx, entryId, placed };
+  // The entry's own note and fields (Comment, LiteralMeaning, ...), where FLEx
+  // writes them: on the entry, before its senses.
+  const { lines: entryBuiltins, custom } = builtinsXml(`${indent}  `, placed.entry, 'entry');
+  inner.push(...entryBuiltins);
   const trailing = [];
   if (!headIsASense) {
-    for (const [base, values] of builtinsXml('', headGrouped, 'entry').custom) {
+    for (const [base, values] of custom) {
       ctx.customNames.add(base);
       trailing.push(
         `${indent}  <field type="${xmlEscape(base)}">`,
@@ -521,7 +619,7 @@ function entryXml(indent, group, ctx) {
 /**
  * Items → entry groups, from the vocabulary's own sense tree and nothing
  * else: every headword is an entry, its senses its senses, theirs subsenses.
- * `{key, head, senses: [{item, children}], items}` per group, `items` being
+ * `{key, vocab, head, senses: [{item, children}], items}` per group, `items` being
  * every item in it, headword first, depth-first.
  */
 export function groupEntries(vocabularies) {
@@ -535,7 +633,13 @@ export function groupEntries(vocabularies) {
     const flat = (nodes) => nodes.flatMap((n) => [n.item, ...flat(n.children)]);
     for (const head of tree.roots) {
       const senses = (tree.childrenOf.get(head.id) || []).map(node);
-      groups.push({ key: `${vocab.id}:${head.id}`, head, senses, items: [head, ...flat(senses)] });
+      groups.push({
+        key: `${vocab.id}:${head.id}`,
+        vocab,
+        head,
+        senses,
+        items: [head, ...flat(senses)],
+      });
     }
   }
   return groups;
@@ -611,12 +715,13 @@ export function buildLiftLexicon({
   const analysisLang = writingSystemTag(options?.langs?.analysis) || 'en';
   // A vocabulary can say which writing system a field is in (config.igt.fields
   // <name>.lang). Merged across vocabularies: a name shared by two lexicons is
-  // the same field for LIFT's purposes.
-  const fieldLangs = {};
+  // the same field for LIFT's purposes. No prototype on these three: a field
+  // may be named "constructor".
+  const fieldLangs = Object.create(null);
   // And what each field holds (its role), merged the same way.
-  const fieldRoles = {};
+  const fieldRoles = Object.create(null);
   // And where each comes in its vocabulary's field order.
-  const fieldRank = {};
+  const fieldRank = Object.create(null);
   // The reference fields, by name, merged the same way: their values are item
   // ids and become <relation>s rather than text.
   const refFields = new Set();
@@ -638,19 +743,13 @@ export function buildLiftLexicon({
   // Dropped before the ids are handed out, so no relation can name one.
   const groups = allGroups.filter((g) => g.items.some((i) => scalar(i.form)));
   const formless = allGroups.length - groups.length;
+  const fields = { analysisLang, refFields, fieldLangs, fieldRoles, fieldRank };
   // Every item a reference names. An empty sense is written anyway when
   // something points at it, since the alternative is a ref naming nothing.
   const referenced = new Set();
   for (const g of groups) {
     for (const it of g.items) {
-      for (const r of partitionMetadata(
-        it.metadata,
-        analysisLang,
-        refFields,
-        fieldLangs,
-        fieldRoles,
-        fieldRank,
-      ).relations) {
+      for (const r of partitionMetadata(it.metadata, fields).relations) {
         referenced.add(r.target);
       }
     }
@@ -658,11 +757,7 @@ export function buildLiftLexicon({
   const ctx = {
     referenced,
     vern,
-    analysisLang,
-    fieldLangs,
-    fieldRoles,
-    fieldRank,
-    refFields,
+    ...fields,
     entryRefFields,
     liftIds: assignLiftIds(groups),
     // The number the app shows, for every entry spelled like another.
@@ -674,13 +769,18 @@ export function buildLiftLexicon({
     customNames: new Set(),
     exampleTexts,
     unresolved: { count: 0 },
+    homeless: [],
   };
+  const typesOf = new Map(vocabularies.map((vocab) => [vocab, fieldTypesOf(vocab, fields)]));
   const warnings = [];
 
   const entries = [];
   let senseCount = 0;
   for (const group of groups) {
-    const { lines, senses } = entryXml('  ', group, ctx);
+    const { lines, senses } = entryXml('  ', group, {
+      ...ctx,
+      fieldTypes: typesOf.get(group.vocab),
+    });
     entries.push(...lines);
     senseCount += senses;
   }
@@ -699,6 +799,15 @@ export function buildLiftLexicon({
       message(
         '{n, plural, one {# example could not be read from the document it points into and was left out of the .lift file.} other {# examples could not be read from the document they point into and were left out of the .lift file.}}',
         { n },
+      ),
+    );
+  }
+
+  if (ctx.homeless.length > 0) {
+    warnings.push(
+      message(
+        '{n, plural, one {# value FLEx has no place for was left out of the .lift file: {fields}.} other {# values FLEx has no place for were left out of the .lift file: {fields}.}}',
+        { n: ctx.homeless.length, fields: [...new Set(ctx.homeless)].join(', ') },
       ),
     );
   }

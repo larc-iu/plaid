@@ -9,6 +9,21 @@
   (:require [mount.core :as mount]
             [taoensso.timbre :as log]))
 
+(defn parse-args
+  "The settings on the command line: `--config <path>`, which names an
+  operator's TOML config file. Without it the config defstate falls back to
+  PLAID_CONFIG or data/config.toml, and writes the commented template there on
+  first launch. Any other argument is refused: a mistyped flag would otherwise
+  start the server on that fallback."
+  [args]
+  (loop [[arg value & more :as args] args, m {}]
+    (cond
+      (empty? args) m
+      (not= "--config" arg) (throw (ex-info (str "Unknown argument: " arg ". The only one is --config <path>.")
+                                            {:argument arg}))
+      (nil? value) (throw (ex-info "--config needs a path: --config <path>." {:argument arg}))
+      :else (recur more (assoc m :config value)))))
+
 (defn start-cleanly!
   "Start every registered mount state with `args`. Returns nil when they all
   came up, or the exit code the process should die with when one did not.

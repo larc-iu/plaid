@@ -22,6 +22,7 @@ for the same gesture. Divergence here would mean two ways of building a
 multi-word token that a later read cannot tell apart.
 """
 
+import unicodedata
 from typing import Any, Dict, List
 
 from plaid_client import metadata_ops
@@ -109,7 +110,7 @@ def t_set_words(ws: Workspace, document: str = None, ref: str = None, forms=None
         'relation_ids': arcs,
         'word_layer_id': ws.project.word_layer_id,
         'form_layer_id': ws.project.layer('form'), 'lemma_layer_id': ws.project.layer('lemma'),
-        'document_id': doc.id,
+        'document_id': doc.id, **_form_meta(token),
         # What goes is on the row the user approves, not only in the reply
         # the model may or may not pass on.
         'label': becomes + (f' (discards {" and ".join(lost)})' if lost else ''),
@@ -122,6 +123,25 @@ def t_set_words(ws: Workspace, document: str = None, ref: str = None, forms=None
         out += (' This replaces the token\'s words, so it discards ' + ' and '.join(lost)
                 + ' on them. Their lemmas are seeded from the new forms.')
     return out
+
+
+def _form_meta(token: Token) -> Dict[str, bool]:
+    """What a reshape's op says of the form an import gave the token
+    (``formText`` is the text it was given for, ``tokenFormMetadata`` in the
+    app's conlluSerialize.js): ``form_given`` where the token's text is still
+    that, so the form is the file's own and stays, and ``form_text`` where
+    there is a ``formText`` to go with any form taken off."""
+    form, text = (token.metadata or {}).get('form'), (token.metadata or {}).get('formText')
+    if not text:
+        return {}
+    given = form and unicodedata.normalize('NFC', text) == unicodedata.normalize('NFC', token.surface)
+    return {'form_text': True, **({'form_given': True} if given else {})}
+
+
+def _form_ops(op: Dict[str, Any], value: str = None) -> List[Dict[str, Any]]:
+    """The metadata ops that set the token's own form, or with no value take it off."""
+    first = {'op': 'delete', 'path': ['form']} if value is None else {'op': 'set', 'path': ['form'], 'value': value}
+    return [first] + ([{'op': 'delete', 'path': ['formText']}] if op.get('form_text') else [])
 
 
 def _respell(ws: Workspace, doc: UdDoc, sentence, token: Token, forms: List[str]) -> str:
@@ -169,14 +189,11 @@ def apply_set_words(op: Dict[str, Any], b, stamp) -> List[str]:
          'begin': o['begin'], 'end': o['end'], 'precedence': i, 'id': word}
         for i, word in enumerate(words)]))
     # A multi-word token records its own surface, the way the editor does, so
-    # an export knows what to print on the range line. A token back down to one
-    # word drops it again.
-    if len(forms) > 1:
-        b.add(lambda batch, i=op['token_id'], v=surface: batch.tokens.patch_metadata(
-            i, [{'op': 'set', 'path': ['form'], 'value': v}]))
-    else:
-        b.add(lambda batch, i=op['token_id']: batch.tokens.patch_metadata(
-            i, [{'op': 'delete', 'path': ['form']}]))
+    # an export knows what to print on the range line. One the import gave it
+    # for this text stays. A token back down to one word drops it again.
+    if len(forms) == 1 or not op.get('form_given'):
+        ops = _form_ops(op, surface if len(forms) > 1 else None)
+        b.add(lambda batch, i=op['token_id']: batch.tokens.patch_metadata(i, ops))
     return words
 
 
@@ -323,7 +340,7 @@ def t_split_token(ws: Workspace, document: str = None, ref: str = None, parts=No
         # word it renumbers or makes (tools._after_plan).
         'forms': [f for f, _ in after], 'after_ids': [i for _, i in after],
         'word_layer_id': ws.project.word_layer_id,
-        **({'form_meta': list(meta)} if meta else {}),
+        **({'form_meta': list(meta), **_form_meta(token)} if meta else {}),
         'document_id': doc.id,
         'label': f'split {qv(token.surface)} into {shown} ({what})',
         'ref': where})
@@ -394,7 +411,5 @@ def apply_split_token(op: Dict[str, Any], b, stamp, stamps=None) -> None:
              'end': pieces[i][1], 'precedence': 0, 'id': w}
             for i, w in made]))
     meta = op.get('form_meta')
-    if meta and meta[0] == 'set':
-        b.add(lambda batch: batch.tokens.patch_metadata(token, [{'op': 'set', 'path': ['form'], 'value': meta[1]}]))
-    elif meta:
-        b.add(lambda batch: batch.tokens.patch_metadata(token, [{'op': 'delete', 'path': ['form']}]))
+    if meta:
+        b.add(lambda batch: batch.tokens.patch_metadata(token, _form_ops(op, meta[1])))

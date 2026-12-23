@@ -63,13 +63,13 @@
     (rl/record-failure! (fake-request) leaky-username))
   (is (false? (rl/over-limit? (fake-request) leaky-username))
       "Sanity: 5 failures is under the limit, so we're not over yet.")
-  (is (= 5 (count (get @(#'rl/buckets-atom) [(:remote-addr (fake-request)) leaky-username])))
+  (is (= 5 (count (get @@#'rl/attempt-buckets [(:remote-addr (fake-request)) leaky-username])))
       "Sanity: all 5 failures landed in the bucket."))
 
 (deftest rate-limit-isolation-b-cleared
   (is (contains? @ran :rate-limit)
       "`rate-limit-isolation-a-spam` must run first, or this asserts nothing.")
-  (is (empty? (get @(#'rl/buckets-atom) [(:remote-addr (fake-request)) leaky-username]))
+  (is (empty? (get @@#'rl/attempt-buckets [(:remote-addr (fake-request)) leaky-username]))
       "Failures recorded in `rate-limit-isolation-a-spam` must NOT survive
        into the next deftest. If this fails, `with-clean-db` is not
-       wiping the rate-limit fallback atom — see task #113."))
+       wiping the rate-limit atoms — see task #113."))
