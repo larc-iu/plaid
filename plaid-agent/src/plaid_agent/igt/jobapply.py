@@ -141,7 +141,8 @@ _MANY = ('token_ids', 'span_ids', 'link_ids', 'other_ids')
 def deletes(op: Dict[str, Any]) -> bool:
     """Whether an applied op takes something away (:data:`DELETING_KINDS`,
     or a value set to nothing)."""
-    return op.get('kind') in DELETING_KINDS or (op.get('kind') == 'set_span' and (op.get('value') or '') == '')
+    return op.get('kind') in DELETING_KINDS \
+        or (op.get('kind') in ('set_span', 'set_orthography') and (op.get('value') or '') == '')
 
 
 def token_of(op: Dict[str, Any]) -> Optional[str]:
