@@ -666,7 +666,6 @@ export function planImport(parsedSentences, warnings = [], { existing = null } =
               target: `${index}:${child.value}`,
               role: child.rel,
               order,
-              sentence: index,
             });
           } else {
             attrs.push({ rel: child.rel, value: child.value, order });
@@ -819,18 +818,6 @@ export function planImport(parsedSentences, warnings = [], { existing = null } =
     );
   });
 
-  // An edge to a node the sentence never defined (a reference the parser
-  // could not resolve) has nowhere to land.
-  const kept = edges.filter((e) => {
-    const ok = nodeIndex.has(e.source) && nodeIndex.has(e.target);
-    if (!ok) {
-      warnings.push(
-        `Sentence ${shown(e.sentence)}: ${e.role} to ${e.target.split(':')[1]} dropped, no such node.`,
-      );
-    }
-    return ok;
-  });
-
   // A graph kept as text is not "no graph": it has its own line above.
   const empty = parsedSentences.filter((ps) => !ps.graph?.root && !ps.graph?.errors?.length).length;
   if (empty) {
@@ -845,7 +832,7 @@ export function planImport(parsedSentences, warnings = [], { existing = null } =
     pieces,
     nodes,
     nodeIndex,
-    edges: kept.map(({ source, target, role, order }) => ({ source, target, role, order })),
+    edges,
     triples,
   };
 }
