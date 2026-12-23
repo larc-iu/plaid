@@ -505,6 +505,7 @@ A proposal under a new segment is hidden, as under any segment, unless the two h
 The built-in detector runs in the browser and needs no service, and a speech detection service can be chosen instead as the method on the **Detect speech** line.
 
 A proposal is a stretch of time with no text, dashed in gray on the timeline and in the transcript, the way the Analyze grid shows a guess.
+Readers see the proposals too, and can play them.
 Type into one and it becomes an ordinary segment with those times.
 The **×** on its row or **Alt+Delete** in it discards it. **Discard** in the dialog, with **Transcribe** unticked, discards them all, as does **Proposed segments** under **Delete segments**.
 A proposal is selected, split, merged and trimmed by the same clicks, keys and buttons as a segment, and a trimmed proposal stays a proposal.
@@ -1477,6 +1478,7 @@ A search whose pattern cannot be read shows its error and is not marked.
 Each search has a handle (`q1`, `q2`) that is unique in the note and is not used again after the search is deleted.
 Its count is the number of results in the project now, read when the note is opened and again when a plan of the assistant is applied.
 Clicking the count shows the sentences found, with the matches highlighted, and the magnifying glass opens the same pattern in the Search tab.
+The magnifying glass, **Edit** and **Delete** of a search show while the pointer or the keyboard is on its row, and always on a touch screen.
 In a search for several things, the highlights have the colours of the Search tab, and so do the parts of the pattern above them, also while it is edited.
 
 A pattern the project can no longer read, for instance because a field was renamed, shows its error in place of the count.
@@ -1575,13 +1577,15 @@ A part that is edited loses the mark.
 
 == Searches outside claims
 
-Searches and examples that belong to no claim yet go under **Searches outside claims**.
+Searches and examples that belong to no claim yet go under **Searches outside claims**, which shows while there are any.
+**Add search outside claims**, in the menu beside the title of the note, adds one.
 **Move to claim** puts one under a claim.
 A search takes its pinned examples with it.
 
 == Files
 
-**Add file** keeps the text of a paper, a style guide or a questionnaire with the note.
+**Add file**, in the menu beside the title of the note, keeps the text of a paper, a style guide or a questionnaire with the note.
+The files show under **Files**, at the end of the note.
 The kinds and limits are those of a file attached to an assistant message (see <<_files_and_pdfs>>), with at most 5 files a note.
 Clicking a file downloads it.
 The text is kept and not the file itself, so a PDF downloads as its text.
@@ -1589,7 +1593,7 @@ Deleting a note deletes its files.
 
 == Copying a note
 
-**Copy** at the top of a note copies all its claims and text blocks, and the copy button of a claim copies that claim alone.
+**Copy note**, in the menu beside the title, copies all its claims and text blocks, and the copy button of a claim copies that claim alone.
 The formats are plain text and LaTeX (gb4e or ExPex).
 Examples are numbered and written as <<_copying_a_sentence>> writes them.
 In plain text the argument is written as it reads on screen, without its formatting, but struck-through words stay between `+~~+`.

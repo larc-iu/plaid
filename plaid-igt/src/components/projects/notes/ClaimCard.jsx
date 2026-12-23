@@ -97,7 +97,6 @@ export const ClaimCard = memo(({ claim, number, first, last, dragged, page }) =>
           {machineMade(claim) && <MachineMark onAccept={() => change((n) => acceptClaim(n, id))} />}
           <ReviewState claim={claim} review={review} onCheck={check} />
           <CopyMenu
-            iconOnly
             disabled={page.counting([{ claim }])}
             label={t('Copy claim')}
             onCopy={(format) => page.copy([{ claim }], format)}
