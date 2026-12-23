@@ -3532,7 +3532,7 @@ class IgtRunner:
         # its walk (:meth:`walk`, REV-RPF3-5).
         for d in [d for d in live if d in self.text_edited]:
             try:
-                self.after_text(project, d)
+                self.off_on_trouble(d, lambda: self.after_text(project, d))
             except (Deferred, Gone):
                 continue
         # What the walk then takes of them is worked in stretches (BRIEF RW).
@@ -4465,10 +4465,24 @@ class IgtRunner:
         the document, and a write of it put off by a person's edit is not
         summed up: either way its sentences go back to be taken at the start
         of the document's walk, once (REV-RPF3-5, -8). A second put-off
-        leaves them, and Left blank lists what is empty there."""
+        leaves them, and Left blank lists what is empty there. One an error
+        ends before its write began keeps its sentences too, for the caller
+        to take again."""
         ids = self.text_edited.pop(document_id, None)
         if not ids:
             return
+        self.after_text_wrote = False
+        try:
+            self.after_text_piece(project, document_id, ids)
+        except (Deferred, Gone):
+            raise
+        except BaseException:
+            if not self.after_text_wrote:
+                self.text_edited[document_id] = ids
+            raise
+
+    def after_text_piece(self, project: IgtProject, document_id: str, ids: set) -> None:
+        """The one piece of :meth:`after_text`, over the sentences ``ids``."""
         job = self.job
         job.check()
         client = job.client()
@@ -4541,6 +4555,7 @@ class IgtRunner:
             # error never runs the model context again (D21).
             core_job.through_core(job, lambda: self.record_piece(project, piece, note, ws.tables, doc, part))
             core_job.through_core(job, lambda: self.record_refusals(ws, document_id))
+            self.after_text_wrote = True
             if ws.ops:
                 try:
                     self.off_on_trouble(document_id, lambda: self.write(project, document_id, ws, doc, part, prints,
