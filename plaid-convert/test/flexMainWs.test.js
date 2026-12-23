@@ -51,8 +51,8 @@ group('the main writing system of FLEx texts in two', () => {
       );
       return texts.map(([, bytes]) => strFromU8(bytes)).join('\n');
     };
-    expect(await textIn('ka')).toMatch(/\(1\)\s+chalu  mi\n[\s\S]*\(1\)\s+shipi\n/);
-    expect(await textIn('ipa')).toMatch(/\(1\)\s+tʃalu  mɪ\n[\s\S]*\(1\)\s+ʃipi\n/);
+    expect(await textIn('ka')).toMatch(/\(1\)\s+chalu {2}mi\n[\s\S]*\(1\)\s+shipi\n/);
+    expect(await textIn('ipa')).toMatch(/\(1\)\s+tʃalu {2}mɪ\n[\s\S]*\(1\)\s+ʃipi\n/);
   });
 
   it('refuses two orthographies of one name', async () => {
