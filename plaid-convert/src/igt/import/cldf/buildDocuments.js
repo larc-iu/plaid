@@ -467,6 +467,16 @@ function resolveMedia(dataset, index, { contributionId, mediaId }, warnings) {
   return { bytes: entry(found), name: found.split('/').at(-1) };
 }
 
+// The first of `names` that `taken` does not hold, else the first of them
+// numbered: "Note (2)".
+const freeName = (taken, ...names) => {
+  const free = names.find((name) => !taken.has(name));
+  if (free !== undefined) return free;
+  let n = 2;
+  while (taken.has(`${names[0]} (${n})`)) n += 1;
+  return `${names[0]} (${n})`;
+};
+
 // ---- the build ---------------------------------------------------------------
 
 const asInt = (v) => {
@@ -486,9 +496,9 @@ export function buildCldfDocuments(dataset, options = {}) {
   const contributions = dataset.components?.ContributionTable;
   const ownExamples = isOwnExport(examples);
   const warnings = [];
-  // Custom columns whose field name is already taken by one bound to a CLDF
-  // term. One entry per column, reported once.
-  const nameClashes = new Map();
+  // Custom columns whose field name another field of their scope has already
+  // taken, as `{column, wanted, name}`.
+  const nameClashes = [];
 
   // Custom columns that survived the user's choices, split by scope. The one
   // the texts are grouped by names them, and is not a field too.
@@ -673,34 +683,37 @@ export function buildCldfDocuments(dataset, options = {}) {
     const m = cell(examples, row, 'metaLanguageReference');
     if (m) metaLanguageIds.add(m);
   }
-  // --- field names for the sentence's custom columns ---
-  // A custom column can want the same field name as one bound to a CLDF term.
+  // --- field names for the custom columns ---
+  // A custom column can want the same field name as one bound to a CLDF term,
+  // or as another custom column.
   // A project with both `Translation` and `Translation (en)` exports the second
   // as Translated_Text and the first as Sentence_Translation, and on the way
   // back both ask to be `Translation`. The loser keeps the name the FILE gives
-  // it, which is a real name from the dataset rather than one invented here.
+  // it, which is a real name from the dataset rather than one invented here,
+  // and is numbered only where that name is taken too.
   //
   // DECIDED ONCE, here, not per row. Read per row it answered from whatever
   // that row happened to fill in, so a row where the bound field was blank let
   // the custom column take the plain name: one column landed under two field
   // names in one document, the setup built a span layer for each, and half the
   // values went to each.
-  const boundSentenceNames = new Set();
+  const claimed = Object.fromEntries(COLUMN_SCOPES.map((s) => [s, new Set()]));
   for (const row of examples?.rows || []) {
     if (o.translationField && cell(examples, row, 'translatedText')) {
-      boundSentenceNames.add(translationFieldFor(cell(examples, row, 'metaLanguageReference')));
+      claimed.Sentence.add(translationFieldFor(cell(examples, row, 'metaLanguageReference')));
     }
-    if (o.commentField && cell(examples, row, 'comment')) boundSentenceNames.add(o.commentField);
+    if (o.commentField && cell(examples, row, 'comment')) claimed.Sentence.add(o.commentField);
+    // Only the scope the gloss is given: at Morpheme scope a Word column of
+    // the gloss's name is the word's own gloss, and both are kept.
+    if (list(examples, row, 'gloss').some((g) => g !== '')) {
+      claimed[o.glossScope].add(o.glossField);
+    }
   }
-  const sentenceFieldName = new Map();
-  const claimedNames = new Set(boundSentenceNames);
   for (const c of custom) {
-    if (c.scope !== 'Sentence') continue;
-    const taken = claimedNames.has(c.name) && c.name !== c.column;
-    if (taken) nameClashes.set(c.name, c.column);
-    const name = taken ? c.column : c.name;
-    sentenceFieldName.set(c.column, name);
-    claimedNames.add(name);
+    const wanted = c.name;
+    c.name = freeName(claimed[c.scope], wanted, c.column);
+    if (c.name !== wanted) nameClashes.push({ column: c.column, wanted, name: c.name });
+    claimed[c.scope].add(c.name);
   }
 
   const documents = [];
@@ -811,7 +824,7 @@ export function buildCldfDocuments(dataset, options = {}) {
         if (c.scope !== 'Sentence') continue;
         const v = columnCell(examples, row, c.column).trim();
         if (!v) continue;
-        fields[sentenceFieldName.get(c.column) ?? c.name] = v;
+        fields[c.name] = v;
       }
       sentences.push({
         begin: toCp(beginU16),
@@ -1180,11 +1193,11 @@ export function buildCldfDocuments(dataset, options = {}) {
         for (const name of Object.keys(m.fields)) addField(name, 'Morpheme');
     }
   }
-  for (const [wanted, kept] of nameClashes) {
+  for (const clash of nameClashes) {
     warnings.push(
       message(
-        'Two fields both arrive as "{wanted}": one bound to a CLDF term and one carried as "{kept}". The second keeps the column\'s own name so no values are overwritten.',
-        { wanted, kept },
+        'Two fields both arrive as "{wanted}". The one in the column "{column}" is imported as "{name}".',
+        clash,
       ),
     );
   }

@@ -1477,6 +1477,77 @@ describe('buildCldfDocuments name collisions and placeholder languages', () => {
     expect(sentenceFields).toContain('Translation');
   });
 
+  // One line, "a dog", with every column that may take a name of another.
+  const build = (header, cells, options) => {
+    const [names, extra] = [header.split(','), []];
+    for (const n of names) extra.push(col(n, null, { separator: '\t', null: [] }));
+    return buildCldfDocuments(
+      dataset(
+        `ID,Primary_Text,Analyzed_Word,Gloss,Translated_Text,Comment,${header}\r\n` +
+          `1,a dog,a\tdog,INDF\thound,The dog.,seen,${cells}\r\n`,
+        [
+          ...BASIC_COLUMNS.filter((c) => c.name !== 'Gloss'),
+          col('Gloss', 'gloss', { separator: '\t', null: [] }),
+          col('Comment', 'comment'),
+          ...extra,
+        ],
+      ),
+      options,
+    );
+  };
+
+  it('numbers a column whose own name is the one taken', () => {
+    const b = build('Translation,Note', 'der Hund,mine', {
+      customColumns: {
+        Translation: { scope: 'Sentence', name: 'Translation' },
+        Note: { scope: 'Sentence', name: 'Note' },
+      },
+    });
+    expect(b.documents[0].sentences[0].fields).toEqual({
+      Translation: 'The dog.',
+      Note: 'seen',
+      'Translation (2)': 'der Hund',
+      'Note (2)': 'mine',
+    });
+    expect(b.warnings).toEqual([
+      'Two fields both arrive as "Translation". The one in the column "Translation" is imported as "Translation (2)".',
+      'Two fields both arrive as "Note". The one in the column "Note" is imported as "Note (2)".',
+    ]);
+  });
+
+  it('keeps the glosses beside a per-word column of their name, at each scope', () => {
+    const at = (glossScope, scope) =>
+      build('Extra', 'x\ty', { glossScope, customColumns: { Extra: { scope, name: 'Gloss' } } });
+    const words = at('Word', 'Word').documents[0].words;
+    expect(words.map((w) => w.fields)).toEqual([
+      { Gloss: 'INDF', Extra: 'x' },
+      { Gloss: 'hound', Extra: 'y' },
+    ]);
+    const morphemes = at('Morpheme', 'Morpheme').documents[0].words.flatMap((w) => w.morphemes);
+    expect(morphemes.map((m) => m.fields)).toEqual([
+      { Gloss: 'INDF', Extra: 'x' },
+      { Gloss: 'hound', Extra: 'y' },
+    ]);
+    const both = at('Morpheme', 'Word');
+    expect(both.documents[0].words[1].fields).toEqual({ Gloss: 'y' });
+    expect(both.documents[0].words[1].morphemes[0].fields).toEqual({ Gloss: 'hound' });
+    expect(both.warnings).toEqual([]);
+  });
+
+  it('keeps the values of two columns given one name', () => {
+    for (const scope of ['Word', 'Orthography']) {
+      const b = build('A,B', 'a1\ta2,b1\tb2', {
+        glossScope: 'Morpheme',
+        customColumns: { A: { scope, name: 'A' }, B: { scope, name: 'A' } },
+      });
+      expect(b.documents[0].words.map((w) => Object.values(w.fields))).toEqual([
+        ['a1', 'b1'],
+        ['a2', 'b2'],
+      ]);
+      if (scope === 'Orthography') expect(b.schema.orthographies).toEqual(['A', 'B']);
+    }
+  });
+
   it('does not adopt the placeholder name our own exporter had to write', () => {
     const languages = [
       {
