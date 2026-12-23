@@ -1,4 +1,6 @@
-from fixtures import applied, fake_ws, forms_written, spans_made, FakeClient
+import json
+
+from fixtures import applied, fake_ws, forms_written, project_raw, spans_made, FakeClient
 
 from plaid_agent.igt.project import load_project
 from plaid_agent.igt.workspace import Workspace
@@ -232,6 +234,31 @@ def test_query_rewrites_layer_names_and_scopes_to_the_project():
     help_text = call_tool(w, 'query_help', {})
     assert 'Morpheme-scope fields (span layers on morpheme tokens): Morph Gloss' in help_text
     assert 'lexicons (vocab layers): Lexicon' in help_text and '["covers", ?span, ?token]' in help_text
+
+
+def test_the_query_help_gives_the_words_clause_that_leaves_ignored_tokens_out():
+    """A raw query steps onto a comma, so a count of words so many apart came
+    out one short beside the Search tab's (the search benchmark's t36)."""
+    project = project_raw()
+    word = project['text_layers'][0]['token_layers'][1]
+    word['config']['plaid']['ignoredTokens'] = {'type': 'blacklist', 'blacklist': ['Gam-ar']}
+    w = ws(FakeClient(project=project))
+    text = call_tool(w, 'query_help', {})
+    assert '"precedes" and "seq" stop at a comma' in text
+    clause = json.loads(next(line for line in text.splitlines() if line.startswith('  ["token","?t",{"layer":"words"')))
+
+    def count(c):
+        return call_tool(w, 'query', {'query': {'find': ['?t'], 'where': [c], 'return': 'count'}})
+    assert (count(clause), count(['token', '?t', {'layer': 'words'}])) == ('count: 5', 'count: 6')
+    example = next(line for line in text.splitlines() if '"doc":{"var":"?d"}' in line)
+    assert json.dumps(clause[2]['value'], ensure_ascii=False) in example
+    # The tool the help sends a set distance to passes over it.
+    between = {'sequence': [{'form': '^Ali'}, {'form': '.'}, {'form': '^akuna$'}], 'regex': True}
+    assert call_tool(w, 'sequence_search', between).startswith('No sentence matches')
+    assert call_tool(ws(), 'sequence_search', between).startswith('1 sentence match')
+    # Nothing is ignored, and nothing is said of it.
+    del word['config']['plaid']['ignoredTokens']
+    assert 'this project ignores' not in call_tool(ws(FakeClient(project=project)), 'query_help', {})
 
 
 def test_query_count_and_aggregate_shapes():

@@ -14,6 +14,7 @@ from typing import Any, Dict, List
 
 from ..core.bidi import plain_quote
 from ..core.query import HELP, display, layer_index, query_tool
+from .pattern_compile import word_value_spec
 from .project import word_ref
 from .workspace import Workspace
 
@@ -27,7 +28,7 @@ THIS PROJECT'S LAYERS, and how interlinear text sits on them:
   words is a multi-word expression.
   An entry's own fields are its metadata, by exact field name: ["vocab","?v",{{"metadata":{{{entry}:"dog"}}}}]
   matches one, and "?v.metadata.{entry_bare}" reads one in a predicate or a group.
-{layers}
+{ignored}{layers}
   provenance metadata on machine-made annotations: {{"prov": "inferred", "provSource": "...", "provConfirmed": true|absent}}
 
 Examples for this project:
@@ -37,7 +38,7 @@ Examples for this project:
    ["not", ["precedes","?m","?n"], ["token","?n",{{"layer":"morphemes"}}], ["within","?n","?w"],
     ["within","?m","?w"], ["token","?w",{{"layer":"words"}}]]]}}
   # how many words per document
-  {{"where": [["token","?t",{{"layer":"words","doc":{{"var":"?d"}}}}]],
+  {{"where": [["token","?t",{{"layer":"words"{only_words},"doc":{{"var":"?d"}}}}]],
    "return": {{"group": ["?d"], "aggregates": [["count"]]}}}}
   # words linked to the entry "kar"
   {{"find": ["?t"], "where": [["vocab","?v",{{"form":"kar"}}], ["vocab-link","?t","?v"]], "return": "entities"}}
@@ -45,6 +46,16 @@ Examples for this project:
   {{"find": ["?t"], "where": [["link","?l",{{"metadata":{{"prov":"inferred"}}}}],
    ["not", ["link","?l",{{"metadata":{{"provConfirmed":true}}}}]],
    ["link-token","?l","?t"], ["token","?t",{{"layer":"words"}}]]}}
+'''
+
+
+#: Said where the project ignores tokens. The other tools pass over them, so a
+#: query that counts them disagrees with those and with the app.
+IGNORED = '''  The words layer also holds the tokens this project ignores, such as punctuation. The app and the other tools do
+  not count them as words. A query does: "precedes" and "seq" stop at a comma. Words alone are
+  ["token","?t",{{"layer":"words"{only_words}}}]
+  For words side by side or a set number of words apart use sequence_search, which passes over ignored tokens: one
+  word between is {{"form":"."}} with regex=true.
 '''
 
 
@@ -84,7 +95,10 @@ def t_query_help(ws: Workspace) -> str:
     fields = [f for v in p.vocabs or [] for f in v.get('fields') or []]
     entry = next((f['name'] for f in fields if f.get('role') == 'gloss'),
                  fields[0]['name'] if fields else 'Gloss')
-    return HELP + IGT_HELP.format(morphemes=', morphemes' if p.morpheme_layer_id else '',
+    words = word_value_spec(p.ignored_cfg)
+    only_words = f',"value":{json.dumps(words, ensure_ascii=False)}' if words else ''
+    return HELP + IGT_HELP.format(ignored=IGNORED.format(only_words=only_words) if words else '', only_words=only_words,
+                                  morphemes=', morphemes' if p.morpheme_layer_id else '',
                                   layers='\n'.join(lines), gloss=gloss.name if gloss else 'Gloss',
                                   entry=json.dumps(entry, ensure_ascii=False), entry_bare=entry)
 
