@@ -2078,3 +2078,21 @@ def test_a_running_service_whose_token_is_revoked_says_so_and_stops(capsys):
     out = capsys.readouterr().out
     assert "Plaid rejected this service's token" in out
     assert 'Cannot reach the Plaid server' not in out
+
+
+def test_a_service_of_named_projects_whose_token_is_revoked_stops_too(capsys):
+    # It lists no projects, so the refused channel is what tells it. A
+    # refusal of one project (403) stops nothing.
+    def serve(project_id, service_info, handler, extras, on_status=None):
+        raise ServiceRegistrationError('refused', status=refused[project_id])
+
+    refused = {'p1': 403, 'p2': 403}
+    svc = _make_sync_service(serve=serve)
+    svc._target_projects = ['p1', 'p2']
+    svc.REFUSED_RETRY_INTERVAL_S = 0
+    assert svc._sync_served_projects() is True
+    refused['p2'] = 401
+    with pytest.raises(SystemExit) as stopped:
+        svc._sync_served_projects()
+    assert stopped.value.code == 1
+    assert "Plaid rejected this service's token" in capsys.readouterr().out

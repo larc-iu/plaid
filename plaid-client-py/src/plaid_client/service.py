@@ -879,6 +879,9 @@ class BaseService(ABC):
                 # Registration announces itself through _on_channel_status.
                 self.register_service(pid)
             except ServiceRegistrationError as e:
+                # The token, not the project: no project can be served.
+                if e.status == 401:
+                    self._stop_on_rejected_token(e)
                 # Retrying cannot fix this one (bad token, no write access,
                 # unknown project). Say so once, then let later passes stay
                 # quiet unless it starts working.
