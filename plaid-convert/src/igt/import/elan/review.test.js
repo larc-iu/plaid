@@ -597,3 +597,28 @@ it('places a word whose start slot is listed after its end slot', () => {
   );
   expect(['w1', 'w2'].map((id) => r.of(id).unit)).toEqual(['s1', 's1']);
 });
+
+it('names the file a change is in where two files carry one document name', () => {
+  const named = `<HEADER TIME_UNITS="milliseconds"><PROPERTY NAME="documentName">Story</PROPERTY></HEADER>`;
+  const file = (name, second) =>
+    readEaf(
+      eafXml(
+        [
+          {
+            id: 'tx',
+            anns: [
+              ['s1', 'uno', 0, 1000],
+              ['s2', 'dos', second, 2000],
+            ],
+          },
+        ],
+        TYPES,
+      ).replace('<HEADER TIME_UNITS="milliseconds"/>', named),
+      name,
+    );
+  const files = [file('story.eaf', 500), file('story-v2.eaf', 1000)];
+  const built = buildFromOutcomes(files, settingsOf({ tx: B.SENTENCES }, files), {});
+  expect(built.documents.map((d) => d.name)).toEqual(['Story', 'Story']);
+  const overlapping = importChanges(built).find((c) => c.kind === CHANGE.OVERLAPPING_TIMES);
+  expect(overlapping.items).toEqual([{ names: [], n: 1, files: ['story.eaf'] }]);
+});

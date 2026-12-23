@@ -270,9 +270,9 @@ describe('planElanAddition', () => {
         doc('c.eaf', 'C', { warnings: ['Only c.'] }),
       ],
       losses: [
-        { text: lost, documents: ['A', 'B'] },
-        { text: only, documents: ['B'] },
-        { text: 'Only c.', documents: ['C'] },
+        { text: lost, documents: ['A', 'B'], files: ['a.eaf', 'b.eaf'] },
+        { text: only, documents: ['B'], files: ['b.eaf'] },
+        { text: 'Only c.', documents: ['C'], files: ['c.eaf'] },
       ],
     };
     // c.eaf was written by a failed run before: its line goes.

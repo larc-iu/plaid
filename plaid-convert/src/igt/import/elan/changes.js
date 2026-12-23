@@ -61,16 +61,15 @@ export function change(text, kind, { n = null, names = [], files = null } = {}) 
 
 /**
  * The changes in `entries` (`{text, documents}`, a document's warnings with
- * the names of the documents they are of, or a batch's with none, or
- * `{change}`, a change with no warning of its own), one for
+ * the names of the documents they are of, or of their files, or a batch's
+ * with none, or `{change}`, a change with no warning of its own), one for
  * each kind: `{kind, note, n, items}`, `n` the sum of the counts or null,
  * `items` `[{names, n, files}]`, one for each set of names, its count summed
  * and its files in order. A warning with no kind is its own entry, `{kind:
  * null, text}`, once for each text. Kinds in CHANGE order, notes last, then
- * the warnings with no kind. `fileOf` names a document's file, by the
- * document's name.
+ * the warnings with no kind.
  */
-export function changesOf(entries, fileOf = (name) => name) {
+export function changesOf(entries) {
   const byKind = new Map();
   const plain = new Map();
   for (const { text = null, change: own = null, documents = null } of entries) {
@@ -88,7 +87,7 @@ export function changesOf(entries, fileOf = (name) => name) {
     };
     byKind.set(c.kind, kind);
     if (c.n != null) kind.n = (kind.n ?? 0) + c.n;
-    const files = c.files ?? (documents ?? []).map(fileOf);
+    const files = c.files ?? documents ?? [];
     const key = JSON.stringify(c.names);
     let item = kind.items.find((x) => JSON.stringify(x.names) === key);
     if (!item) {
@@ -121,7 +120,6 @@ const OF_REASON = {
  */
 export function importChanges(build) {
   if (!build) return [];
-  const files = new Map(build.documents.map((d) => [d.name, d.id]));
   const entries = [];
   const add = (kind, n, key, list) => {
     if (n) entries.push({ change: { kind, n, names: [key], files: list } });
@@ -135,12 +133,9 @@ export function importChanges(build) {
     add(CHANGE.MORPHEME_TIMES, c.morphemeTimes, key, c.kindFiles.morphemeTimes);
     add(CHANGE.DOCUMENT_JOINED, c.to.document, key, c.kindFiles.document);
   }
-  return changesOf(
-    [
-      ...entries,
-      ...build.warnings.map((text) => ({ text, documents: null })),
-      ...build.losses.map((l) => ({ text: l.text, documents: l.documents })),
-    ],
-    (name) => files.get(name) ?? name,
-  );
+  return changesOf([
+    ...entries,
+    ...build.warnings.map((text) => ({ text, documents: null })),
+    ...build.losses.map((l) => ({ text: l.text, documents: l.files })),
+  ]);
 }

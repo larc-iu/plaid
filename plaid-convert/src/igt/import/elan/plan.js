@@ -82,7 +82,7 @@ const emptyResults = () => ({ imported: 0, done: 0 });
 function planDocuments(build, targets, out, { done, mint, planned = [] }) {
   const warn = (text, document = null) => out.warnings.push({ text, document });
   for (const w of build.warnings) warn(w);
-  // The names of the documents written, for the losses said after them.
+  // The files of the documents written, for the losses said after them.
   const written = new Set();
   for (const doc of build.documents) {
     if (done.includes(doc.id)) {
@@ -114,14 +114,14 @@ function planDocuments(build, targets, out, { done, mint, planned = [] }) {
         tracks: doc.mediaTracks,
       });
     }
-    written.add(doc.name);
+    written.add(doc.id);
     out.results.imported += 1;
   }
   // The documents' losses one line for each kind, as Review showed them
   // before the run (build.losses), those of a document it writes. A line of
   // one document is that document's, of several the corpus's, naming them.
   for (const line of build.losses ?? []) {
-    if (!line.documents.some((name) => written.has(name))) continue;
+    if (!line.files.some((id) => written.has(id))) continue;
     out.warnings.push({
       text: line.text,
       document: line.documents.length === 1 ? line.documents[0] : null,

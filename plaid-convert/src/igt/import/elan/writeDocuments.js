@@ -136,7 +136,8 @@ function noSentences(documents) {
  * The documents' warnings, one line for each kind: a message said in several
  * documents with the same values but its count `n` (a plural argument) is
  * one line whose count is their sum. Anything else is one line for each
- * distinct text. Each `{text, documents}`, the documents by name, in order.
+ * distinct text. Each `{text, documents, files}`, the documents by name and
+ * by their files' names, which are one of a kind, in order.
  */
 function lossLines(documents) {
   const lines = new Map();
@@ -152,7 +153,7 @@ function lossLines(documents) {
       const values = perFile ? { ...text.values, change: { ...own, n: null } } : text.values;
       const key = JSON.stringify(plain ? text : [text.message, counted ? rest : values]);
       const line = lines.get(key);
-      if (!line) lines.set(key, { text, documents: [doc.name] });
+      if (!line) lines.set(key, { text, documents: [doc.name], files: [doc.id] });
       else {
         if (counted) {
           const merged = message(text.message, { ...rest, n: line.text.values.n + n });
@@ -163,6 +164,7 @@ function lossLines(documents) {
           line.text = change(line.text, c.kind, { ...c, n: c.n + own.n });
         }
         if (!line.documents.includes(doc.name)) line.documents.push(doc.name);
+        if (!line.files.includes(doc.id)) line.files.push(doc.id);
       }
     }
   }
