@@ -124,6 +124,8 @@ describe('what a conversion carries', () => {
     const out = await convert(ALL().flextext, { from: 'flextext', to: 'flextext' });
     const xml = Object.values(texts(out.files[0])).find((t) => t.includes('<document'));
     expect(xml).toContain('<item type="gls" lang="en">fish</item>');
+    // The second analysis language's gloss too.
+    expect(xml).toContain('<item type="gls" lang="fr">poisson</item>');
     expect(xml).toContain('<item type="pos" lang="en">n</item>');
     expect(xml).toContain('<morph type="suffix">');
   });
