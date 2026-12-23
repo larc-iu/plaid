@@ -67,6 +67,8 @@ const SAMPLES = {
   numberedFrom: '3. three\n4. four\n   1. inner\n   2. inner\n5. five',
   numberedMarks: '1. **one** and *two*\n2. [x](https://a.org)\n   - `inner` ~~b~~\n     1. deep',
   numberedTen: '9. a\n10. b\n    - c\n11. d',
+  bulletTwoLines: '- x\n  <strong>ka-</strong>tab',
+  numberedTwoLines: '1. x\n   - y\n     <em>ka-</em>tab',
   numberedParagraphs: '1. one\n\n   more\n2. two',
   cellsLikeLists: '| 1.  | -   |\n| --- | --- |\n| + a | #   |',
   tablePipe: [
@@ -96,6 +98,11 @@ describe('a guideline survives being opened and saved', () => {
 
   it('round-trips an empty body, which is a guideline titled now and written later', () => {
     expect(roundTrip('').trim()).toBe('');
+  });
+
+  it('keeps a second line that begins with a bold prefix in its item of a list', () => {
+    const html = markdownToSafeHtml(roundTrip(SAMPLES.bulletTwoLines));
+    expect(html).toMatch(/<li[^>]*>x<br><strong>ka-<\/strong>tab<\/li>/);
   });
 
   it('is stable on a second pass, so repeated saves cannot drift', () => {

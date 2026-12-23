@@ -98,10 +98,14 @@ const OWN = {
   },
   listItem: {
     renderMarkdown(node, h, ctx) {
-      return this.parent(node, h, ctx).replace(
+      const markdown = this.parent(node, h, ctx).replace(
         /^(\S+ )([☐☑])(?= )/,
         (_, bullet, box) => `${bullet}[${box === '☑' ? 'x' : ' '}]`,
       );
+      // The later lines of its text stand at the margin, where one that begins
+      // with a tag would end the list.
+      const indent = ' '.repeat(markdown.indexOf(' ') + 1);
+      return markdown.replace(/\n(?=<(?:strong|em|del)>)/g, `\n${indent}`);
     },
   },
   // Numbered lists are read as marked reads them, which is how a reader sees
