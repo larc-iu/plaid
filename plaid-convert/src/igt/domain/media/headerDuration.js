@@ -83,8 +83,10 @@ export async function wavDuration(file) {
       byteRate = fmt.getUint32(8, true);
     } else if (id === 'data') {
       if (!byteRate) return null;
-      // A streamed WAV can declare size 0 and run to the end of the file.
-      const bytes = size > 0 ? size : file.size - body;
+      // A streamed WAV can declare size 0, or 0xFFFFFFFF, and run to the end
+      // of the file. No recording is longer than its file.
+      const left = file.size - body;
+      const bytes = size > 0 ? Math.min(size, left) : left;
       return bytes / byteRate;
     }
     // Chunks are padded to an even length.
