@@ -29,6 +29,7 @@ Requirements (on top of plaid-client): litellm.
 """
 
 import argparse
+import re
 from typing import Dict, Optional
 
 from plaid_client import BaseService, PRODUCTS, TASKS, Param, service_source
@@ -72,6 +73,23 @@ them. Preceding sentences are context only. Output exactly one line: the
 translation, nothing else (no quotation marks, no label, no commentary)."""
 
 
+#: The marks a quoted reply opens with, each with the marks that close it.
+QUOTES = {'"': '"”', '“': '”"', "'": "'"}
+
+
+def unquoted(s: str) -> str:
+    """``s`` without the quotation marks around the whole of it. Marks that
+    open again inside, as in ``"Come," he said, "now."``, are the
+    translation's own."""
+    if len(s) < 2 or s[-1] not in QUOTES.get(s[0], ''):
+        return s
+    inside = s[1:-1]
+    # A straight mark opens after a space, a bracket or a dash. Elsewhere it
+    # closes, or is an apostrophe.
+    opens = '“' if s[0] == '“' else rf'(?<=[\s(\[–—-]){s[0]}(?=\S)'
+    return s if re.search(opens, inside) else inside.strip()
+
+
 def first_line(text: str) -> str:
     """The translation out of a reply that may carry a label, quotes or prose."""
     for line in (text or '').splitlines():
@@ -81,8 +99,7 @@ def first_line(text: str) -> str:
         low = s.lower()
         if low.startswith('translation:'):
             s = s[len('translation:'):].strip()
-        if len(s) >= 2 and s[0] in '"“\'' and s[-1] in '"”\'':
-            s = s[1:-1].strip()
+        s = unquoted(s)
         if s:
             return s
     return ''
