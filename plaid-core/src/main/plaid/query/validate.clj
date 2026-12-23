@@ -427,6 +427,11 @@
     (let [res (clauses/field-resolve (get kinds v) (clauses/field-path fr))]
       (when (:error res)
         (err! :validate (str "Field path " (clauses/field->str fr) ": " (:error res))))
+      (when (and ordering? (#{:core :layer-attr} (:type res)) (clauses/unordered-field-attrs (:attr res)))
+        (err! :validate (str "Field " (clauses/field->str fr) " is an id with no order; use = / != (not < > <= >=)")))
+      (when (and ordering? (= :ref (:type res)))
+        (err! :validate (str "Field " (clauses/field->str fr) " is a reference id with no order; use = / != (not < > <= >=)"))))))
+
 (defn- id-field?
   "Whether a resolved field holds an id: a reference, a `doc`, or an entity's or
   a layer's own `id`. A name compared with one silently matches nothing."
@@ -438,11 +443,6 @@
   (if (= :doc attr)
     "To match a document by its name, bind it with [\"document\", \"?d\", {\"name\": \"…\"}]."
     "To match by a name or value, constrain the clause of what it names, such as [\"span-layer\", \"?l\", {\"name\": \"…\"}]."))
-
-      (when (and ordering? (#{:core :layer-attr} (:type res)) (clauses/unordered-field-attrs (:attr res)))
-        (err! :validate (str "Field " (clauses/field->str fr) " is an id with no order; use = / != (not < > <= >=)")))
-      (when (and ordering? (= :ref (:type res)))
-        (err! :validate (str "Field " (clauses/field->str fr) " is a reference id with no order; use = / != (not < > <= >=)"))))))
 
 (defn- validate-predicates!
   "Check the predicate clauses of one conjunction, and of each :not in it. A
