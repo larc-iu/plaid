@@ -51,8 +51,9 @@ export function lexiconFieldChoices(vocabs) {
 // `pos`, "Morph Type" and `morphType`.
 const squash = (name) =>
   String(name ?? '')
+    .normalize('NFC')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '');
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
 
 /**
  * The Lexicon field a new field's name proposes, or null. The same name
@@ -74,6 +75,7 @@ export function proposeLexiconField(field, choices) {
   const lang = field.lang || fieldNameLang(field.name);
   if (!lang) return null;
   const base = squash(parseFieldName(field.name).base);
+  if (!base) return null;
   const hit = (choices || []).find(
     (c) => squash(parseFieldName(c.key).base) === base && (c.lang || fieldNameLang(c.key)) === lang,
   );

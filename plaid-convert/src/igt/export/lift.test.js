@@ -353,9 +353,77 @@ describe('buildLiftLexicon', () => {
     expect(dom.querySelector('grammatical-info').getAttribute('value')).toBe('N');
     // The fields without a role are fields, each in the analysis language.
     const fields = [...dom.querySelectorAll('sense field')];
-    expect(fields.map((f) => f.getAttribute('type'))).toEqual(['gloss']);
-    expect([...fields[0].querySelectorAll('form')].map((f) => f.getAttribute('lang'))).toEqual([
-      'en',
+    expect(fields.map((f) => f.getAttribute('type'))).toEqual(['gloss', 'gloss (fr)']);
+    expect(fields.map((f) => f.querySelector('form').getAttribute('lang'))).toEqual(['en', 'en']);
+  });
+
+  it('keeps every one of several fields whose names differ only in a bracketed part', () => {
+    const spec = (lang) => (lang ? { inline: false, lang } : { inline: false });
+    const { lift, warnings } = build([
+      {
+        id: 'v1',
+        config: {
+          igt: {
+            fields: {
+              Plural: spec(),
+              'Plural (irregular)': spec(),
+              'Dialect (north)': spec(),
+              'Dialect (south)': spec(),
+              Note: spec(),
+              'Note (old)': spec(),
+              Usage: spec(),
+              'Usage (Russian)': spec('Russian'),
+              'Usage (ru)': spec('ru'),
+            },
+          },
+        },
+        items: [
+          // An entry with the second field alone names it as every other does.
+          item('i1', 'a', { gloss: 'g', 'Note (old)': 'alone' }),
+          item('i2', 'b', {
+            gloss: 'g',
+            Plural: 'kais',
+            'Plural (irregular)': 'kaen',
+            'Dialect (north)': 'NNN',
+            'Dialect (south)': 'SSS',
+            Note: 'new',
+            'Note (old)': 'old',
+            Usage: 'formal',
+            'Usage (ru)': 'книжн.',
+          }),
+        ],
+      },
+    ]);
+    const dom = parse(lift);
+    const fieldsOf = (entry) =>
+      Object.fromEntries(
+        [...entry.querySelectorAll('field')].map((f) => [
+          f.getAttribute('type'),
+          [...f.querySelectorAll('text')].map((t) => t.textContent).join('|'),
+        ]),
+      );
+    const [first, second] = [...dom.querySelectorAll('entry')].map(fieldsOf);
+    expect(first).toEqual({ 'Note (old)': 'alone' });
+    expect(second).toEqual({
+      Plural: 'kais',
+      'Plural (irregular)': 'kaen',
+      'Dialect (north)': 'NNN',
+      'Dialect (south)': 'SSS',
+      Note: 'new',
+      'Note (old)': 'old',
+      Usage: 'formal|книжн.',
+    });
+    expect(warnings).toEqual([]);
+  });
+
+  it('keeps a field named like a property every object has', () => {
+    const { lift } = build([
+      { id: 'v1', items: [item('i1', 'a', { constructor: 'one', toString: 'two' })] },
+    ]);
+    const fields = [...parse(lift).querySelectorAll('sense > field')];
+    expect(fields.map((f) => [f.getAttribute('type'), f.textContent.trim()])).toEqual([
+      ['constructor', 'one'],
+      ['toString', 'two'],
     ]);
   });
 
@@ -723,6 +791,106 @@ describe('a headword that stands over senses', () => {
     expect(
       [...parse(lift).querySelectorAll('entry > sense gloss text')].map((t) => t.textContent),
     ).toEqual(['dog (generally)', 'dog', 'scoundrel']);
+  });
+
+  const group = (head, ...senses) => [
+    {
+      id: 'v1',
+      items: [
+        item('h', 'kata', head),
+        ...senses.map((m, i) =>
+          item(`s${i + 1}`, 'kata', { parent: 'h', senseOrder: i + 1, ...m }),
+        ),
+      ],
+    },
+  ];
+  const sensesOf = (dom) => [...dom.querySelectorAll('entry > sense')];
+
+  it('gives its part of speech to the senses with none, not to an empty sense', () => {
+    const { lift, senseCount, warnings } = build(
+      group({ pos: 'V' }, { gloss: 'write' }, { gloss: 'drawing', pos: 'N' }, {}),
+    );
+    const senses = sensesOf(parse(lift));
+    expect(senseCount).toBe(3);
+    expect(
+      senses.map((s) => [
+        s.querySelector('gloss text')?.textContent ?? null,
+        s.querySelector('grammatical-info').getAttribute('value'),
+      ]),
+    ).toEqual([
+      ['write', 'V'],
+      ['drawing', 'N'],
+      [null, 'V'],
+    ]);
+    expect(warnings).toEqual([]);
+  });
+
+  it('says so when no sense has room for its part of speech', () => {
+    const { warnings } = build(group({ pos: 'V' }, { gloss: 'drawing', pos: 'N' }));
+    expect(warnings).toEqual([
+      '1 value FLEx has no place for was left out of the .lift file: pos.',
+    ]);
+  });
+
+  it("writes its sense-level FLEx fields on the senses, a sense's own value first", () => {
+    const { lift, warnings } = build(
+      group({ Source: 'Smith 1990' }, { gloss: 'write' }, { gloss: 'draw', Source: 'Jones' }),
+    );
+    const dom = parse(lift);
+    expect(
+      sensesOf(dom).map((s) => s.querySelector('note[type="source"] text').textContent),
+    ).toEqual(['Smith 1990', 'Jones']);
+    expect(dom.querySelector('entry > note')).toBeNull();
+    expect(warnings).toEqual([]);
+  });
+
+  it.each([
+    ['the headword is a sense too', { gloss: 'mark', Comment: 'checked' }],
+    ['the headword only stands over them', { Comment: 'checked' }],
+  ])("keeps a sense's own Comment as its note when %s", (_, head) => {
+    const { lift, warnings } = build(
+      group(
+        head,
+        { gloss: 'write', Comment: 'only in north' },
+        { gloss: 'draw', Comment: 'checked' },
+      ),
+    );
+    const dom = parse(lift);
+    expect(
+      [...dom.querySelectorAll('note')].map((n) => [n.parentElement.tagName, n.textContent.trim()]),
+    ).toEqual([
+      ['entry', 'checked'],
+      ['sense', 'only in north'],
+    ]);
+    expect(warnings).toEqual([]);
+  });
+
+  it('writes one note on a sense with a Comment and a GeneralNote, and counts the other', () => {
+    const { lift, warnings } = build(
+      group({}, { gloss: 'write', Comment: 'only in north', GeneralNote: 'rare' }),
+    );
+    const notes = [...parse(lift).querySelectorAll('note')];
+    expect(notes.map((n) => n.textContent.trim())).toEqual(['rare']);
+    expect(warnings).toEqual([
+      '1 value FLEx has no place for was left out of the .lift file: Comment.',
+    ]);
+  });
+
+  it("writes a sense's literal meaning on the entry, the first of two", () => {
+    const { lift, warnings } = build(
+      group(
+        {},
+        { gloss: 'write', LiteralMeaning: 'scratch' },
+        { gloss: 'draw', LiteralMeaning: 'pull' },
+      ),
+    );
+    const fields = [...parse(lift).querySelectorAll('field[type="literal-meaning"]')];
+    expect(fields.map((f) => [f.parentElement.tagName, f.textContent.trim()])).toEqual([
+      ['entry', 'scratch'],
+    ]);
+    expect(warnings).toEqual([
+      '1 value FLEx has no place for was left out of the .lift file: LiteralMeaning.',
+    ]);
   });
 });
 

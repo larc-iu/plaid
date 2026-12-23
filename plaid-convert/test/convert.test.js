@@ -124,6 +124,8 @@ describe('what a conversion carries', () => {
     const out = await convert(ALL().flextext, { from: 'flextext', to: 'flextext' });
     const xml = Object.values(texts(out.files[0])).find((t) => t.includes('<document'));
     expect(xml).toContain('<item type="gls" lang="en">fish</item>');
+    // The second analysis language's gloss too.
+    expect(xml).toContain('<item type="gls" lang="fr">poisson</item>');
     expect(xml).toContain('<item type="pos" lang="en">n</item>');
     expect(xml).toContain('<morph type="suffix">');
   });
@@ -556,6 +558,7 @@ describe('the command line', () => {
     const converted = await run(['srt', 'cldf', input, '--out', join(scratch, 'report')]);
     expect(converted.stderr).toMatch(/CLDF dataset \(\.zip\): .*Of the \d+ kinds/);
     expect(converted.stderr).toContain('time-aligned segments.');
+    expect(converted.stderr).toMatch(/^ +in document lake$/m);
     const asJson = JSON.parse(
       (await run(['srt', 'cldf', input, '--out', join(scratch, 'json'), '--json'])).stdout,
     );

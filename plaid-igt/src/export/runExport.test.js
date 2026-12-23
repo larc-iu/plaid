@@ -69,6 +69,8 @@ function stubClient({
   docs,
   vocab = VOCAB,
   vocabThen = null,
+  // The project as a read with `asOf` answers it.
+  projectThen = PROJECT,
   failIds = [],
   vocabFails = false,
   comments = {},
@@ -127,6 +129,10 @@ function stubClient({
       },
     },
     projects: {
+      get: async (id, { asOf } = {}) => {
+        calls.push(['projects.get', id, asOf]);
+        return JSON.parse(JSON.stringify(projectThen));
+      },
       listDocuments: async (id) => {
         calls.push(['listDocuments', id]);
         return docs.map((d) => ({ id: d.id, name: d.name }));
@@ -826,9 +832,111 @@ describe('runExport', () => {
       asOf: '2026-01-01T00:00:00Z',
     });
     expect(client.calls).toEqual([
+      ['projects.get', 'p1', '2026-01-01T00:00:00Z'],
       ['vocabLayers.get', 'v1', '2026-01-01T00:00:00Z'],
       ['documents.get', 'd1', '2026-01-01T00:00:00Z'],
     ]);
+  });
+
+  // The project and its document with one word field per name given.
+  const field = (name) => ({ id: `sl-${name}`, name, config: { igt: { scope: 'Word' } } });
+  const projectWith = (names, vocabs = PROJECT.vocabs) => {
+    const project = JSON.parse(JSON.stringify({ ...PROJECT, vocabs }));
+    project.textLayers[0].id = 'tl';
+    project.textLayers[0].tokenLayers.forEach((l, i) => (l.id = `tkl-${i}`));
+    project.textLayers[0].tokenLayers[0].spanLayers = names.map(field);
+    return project;
+  };
+  const docWith = (names) => {
+    const doc = rawDoc('d1', 'A', 'hi');
+    doc.textLayers[0].tokenLayers[0].spanLayers = names.map((name) => ({
+      ...field(name),
+      spans: [{ id: `sp-${name}`, tokens: ['d1-w0'], value: `${name} of hi` }],
+    }));
+    return doc;
+  };
+
+  it('writes a past state from the project as it was then, with a field added and one deleted since', async () => {
+    const then = projectWith(['Old', 'Kept']);
+    const now = projectWith(['Kept', 'New']);
+    const client = stubClient({ docs: [docWith(['Old', 'Kept'])], projectThen: then });
+    // Core refuses a read that names a layer the project did not have then.
+    const { get } = client.documents;
+    const known = ['sl-Old', 'sl-Kept'];
+    client.documents.get = async (id, full, asOf, layers) => {
+      const unknown = (layers || []).filter((l) => l?.startsWith('sl-') && !known.includes(l));
+      if (unknown.length) throw new Error(`No such layer in this document's project: ${unknown}`);
+      return get(id, full, asOf, layers);
+    };
+    const preset = newPreset('plaintext', discoverExportLayers(then), 'p');
+    const run = (p) =>
+      runExport({
+        client,
+        project: now,
+        preset: p,
+        scope: { type: 'document', id: 'd1' },
+        asOf: '2026-01-01T00:00:00Z',
+      });
+    const text = await (await run(preset)).blob.text();
+    expect(text).toContain('Old of hi');
+    expect(text).toContain('Kept of hi');
+    expect(client.readLayers.get('d1')).toEqual(expect.arrayContaining(known));
+    // The archive describes the fields its document holds.
+    const archive = await run(newPreset('plaid-igt-json', discoverExportLayers(now), 'n'));
+    const entries = await unzipBlob(archive.blob);
+    const { schema } = JSON.parse(new TextDecoder().decode(entries['project.json']));
+    expect(schema.fields.word.map((f) => f.name)).toEqual(['Old', 'Kept']);
+  });
+
+  it('describes a token layer of another app that was deleted since', async () => {
+    const then = projectWith([]);
+    then.textLayers[0].tokenLayers.push({ id: 'ud', name: 'Trees', config: {}, spanLayers: [] });
+    const doc = docWith([]);
+    // A document read has a layer's overlap mode and parent, a project's has not.
+    doc.textLayers[0].tokenLayers.push({
+      ...{ id: 'ud', name: 'Trees', config: {}, spanLayers: [], tokens: [] },
+      ...{ overlapMode: 'non-overlapping', parentTokenLayer: 'tkl-1' },
+    });
+    const client = stubClient({ docs: [doc], projectThen: then });
+    client.tokenLayers = {
+      get: async () => {
+        throw Object.assign(new Error('Token layer not found'), { status: 404 });
+      },
+    };
+    const archive = await runExport({
+      client,
+      project: projectWith([]),
+      preset: newPreset('plaid-igt-json', discoverExportLayers(then), 'n'),
+      scope: { type: 'document', id: 'd1' },
+      asOf: '2026-01-01T00:00:00Z',
+    });
+    const entries = await unzipBlob(archive.blob);
+    const { otherLayers } = JSON.parse(new TextDecoder().decode(entries['project.json']));
+    expect(otherLayers.tokenLayers).toMatchObject([
+      { id: 'ud', overlapMode: 'non-overlapping', parent: { role: 'sentence' } },
+    ]);
+  });
+
+  it('goes without a vocabulary taken off the project since that cannot be read now', async () => {
+    const options = {
+      docs: [rawDoc('d1', 'A', 'hi')],
+      projectThen: projectWith([], [{ id: 'v1', name: 'Lexicon' }]),
+      vocabFails: true,
+    };
+    const run = (vocabs) =>
+      runExport({
+        client: stubClient(options),
+        project: projectWith([], vocabs),
+        preset: plainPreset(),
+        scope: { type: 'document', id: 'd1' },
+        asOf: '2026-01-01T00:00:00Z',
+      });
+    const without = await run([]);
+    expect(without.filename).toBe('A.txt');
+    expect(english(without.warnings)).toEqual([
+      'The vocabulary "Lexicon" is no longer linked to the project and could not be read. Its entries were left out.',
+    ]);
+    await expect(run([{ id: 'v1' }])).rejects.toThrow(/could not be read/);
   });
 });
 

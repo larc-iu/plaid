@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Circle, Minus } from 'lucide-react';
 import { Label } from '@ui/components/ui/label';
@@ -12,7 +11,7 @@ import {
   SelectItem,
 } from '@ui/components/ui/select';
 import { hasLanguageIdentity } from '@/domain/igtConfig';
-import { BASELINE, cldfLossSummary, DEFAULT_CLDF_OPTIONS } from '@/export/cldf';
+import { BASELINE, cldfBinds, cldfLossSummary, DEFAULT_CLDF_OPTIONS } from '@/export/cldf';
 import { t, tm, tx } from '@ui/lib/i18n.js';
 
 const NONE = '__none__';
@@ -112,22 +111,16 @@ export const CldfOptions = ({ options, layers, languages, projectId, onChange })
   const sentOptions = layers.sentFields.map((n) => ({ value: n, label: n }));
 
   // Everything not bound to a CLDF term, with the bucket it would ride in.
-  const bound = new Set([o.glossField, o.translationField, o.commentField]);
-  const carryable = useMemo(
-    () =>
-      [
-        ...layers.sentFields.map((n) => ({ bucket: 'sentence', name: n, scope: 'sentence' })),
-        ...layers.wordFields.map((n) => ({ bucket: 'word', name: n, scope: 'word' })),
-        ...layers.morphFields.map((n) => ({ bucket: 'morpheme', name: n, scope: 'morpheme' })),
-        ...layers.orthographies.map((n) => ({
-          bucket: 'orthographies',
-          name: n,
-          scope: 'orthography',
-        })),
-      ].filter((tier) => !bound.has(tier.name) && o.primaryText !== tier.name),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [layers, o.glossField, o.translationField, o.commentField, o.primaryText],
-  );
+  const carryable = [
+    ...layers.sentFields.map((n) => ({ bucket: 'sentence', name: n, scope: 'sentence' })),
+    ...layers.wordFields.map((n) => ({ bucket: 'word', name: n, scope: 'word' })),
+    ...layers.morphFields.map((n) => ({ bucket: 'morpheme', name: n, scope: 'morpheme' })),
+    ...layers.orthographies.map((n) => ({
+      bucket: 'orthographies',
+      name: n,
+      scope: 'orthography',
+    })),
+  ].filter((tier) => !cldfBinds(o, tier.scope, tier.name));
 
   // Its labels are messages, shown in the app's language.
   const said = cldfLossSummary(layers, { ...o, extras });
