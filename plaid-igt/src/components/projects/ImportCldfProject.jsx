@@ -1,6 +1,6 @@
 // "Import CLDF" — create a project from a CLDF dataset (https://cldf.clld.org).
 // Flow: pick file → read + build client-side → review (name, contents, how the
-// gloss is scoped, what to do with columns CLDF has no term for) → run (the
+// gloss is scoped, what to do with the columns the import does not read by a CLDF term) → run (the
 // project the build makes, planned and sent: planCldfProject) → done. A run that stops leaves
 // a project that is only deleted (useProjectImportRun).
 
@@ -312,7 +312,7 @@ export const ImportCldfProject = () => {
             {columnChoices.length > 0 && (
               <div className="flex flex-col gap-2 rounded-lg border bg-card p-4">
                 <div>
-                  <p className="text-sm font-medium">{t('Columns CLDF has no term for')}</p>
+                  <p className="text-sm font-medium">{t('Other columns')}</p>
                   <p className="text-xs text-muted-foreground">
                     {t(
                       'Choose a place for each. A Word or Morpheme field needs one value per word.',

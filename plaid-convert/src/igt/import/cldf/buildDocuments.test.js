@@ -72,6 +72,41 @@ describe('buildCldfDocuments', () => {
     ]);
   });
 
+  it('offers a Source or Comment column bound to a term the import does not read, and keeps it on an entry or a sense', () => {
+    const table = (url, component, columns) => ({
+      url,
+      'dc:conformsTo': `${TERMS}${component}`,
+      tableSchema: { columns },
+    });
+    const ds = dataset(
+      'ID,Primary_Text,Source\r\n1,hola,Smith2000[12]\r\n',
+      [col('ID', 'id'), col('Primary_Text', 'primaryText'), col('Source', 'source')],
+      [
+        table('entries.csv', 'EntryTable', [
+          col('ID', 'id'),
+          col('Headword', 'headword'),
+          col('Comment', 'comment'),
+        ]),
+        table('senses.csv', 'SenseTable', [
+          col('ID', 'id'),
+          col('Entry_ID', 'entryReference'),
+          col('Description', 'description'),
+        ]),
+      ],
+      {
+        'entries.csv': 'ID,Headword,Comment\r\ne1,dog,seen once\r\n',
+        'senses.csv': 'ID,Entry_ID,Description\r\ns1,e1,hound\r\n',
+      },
+    );
+    expect(customColumnChoices(ds).map((c) => c.name)).toEqual(['Source']);
+    expect(deriveImportOptions(ds).customColumns.Source.enabled).toBe(false);
+    const built = buildCldfDocuments(ds, {
+      customColumns: { Source: { scope: 'Sentence', name: 'Source' } },
+    });
+    expect(built.documents[0].sentences[0].fields).toEqual({ Source: 'Smith2000[12]' });
+    expect(built.lexicon[0].metadata).toEqual({ gloss: 'hound', Comment: 'seen once' });
+  });
+
   it("reads a column's declared null as no value, with a CLDF term or without", () => {
     const na = { null: ['NA', ''] };
     const table = (url, component, columns) => ({

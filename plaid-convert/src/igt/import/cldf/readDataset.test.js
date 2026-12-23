@@ -111,6 +111,28 @@ describe('readCldfDataset', () => {
     expect(customColumnsOf(ex)).toEqual(['Gloss']);
   });
 
+  it('reports a column whose term the import does not read, and a second one of a term it does', () => {
+    const bound = {
+      'cldf-metadata.json': JSON.stringify(
+        descriptor([
+          exampleTable([
+            col('ID', 'id'),
+            col('Primary_Text', 'primaryText'),
+            col('Position', 'position'),
+            col('Contribution_ID', 'contributionReference'),
+            col('Comment', 'comment'),
+            col('Comment_2', 'comment'),
+            col('Source', 'source', { separator: ';' }),
+          ]),
+        ]),
+      ),
+      'examples.csv':
+        'ID,Primary_Text,Position,Contribution_ID,Comment,Comment_2,Source\r\n1,hola,1,t1,a,b,Smith2000\r\n',
+    };
+    const ex = readCldfDataset(zip(bound)).components.ExampleTable;
+    expect(customColumnsOf(ex)).toEqual(['Comment_2', 'Source']);
+  });
+
   it('honours a declared null list, and keeps empty list items when null is []', () => {
     const ds = readCldfDataset(zip(files));
     const ex = ds.components.ExampleTable;

@@ -227,7 +227,7 @@ test('review: our own export’s prefixes are read back, a stranger’s are not'
   // With Plaid_ID present the dataset is ours, so Word_POS is a word-scoped
   // "POS" and is on by default.
   await upload(page, corpus({ ours: true }));
-  const ours = card(page, 'Columns CLDF has no term for');
+  const ours = card(page, 'Other columns');
   await expect(ours.getByRole('combobox')).toHaveText('Word');
   await expect(ours.locator('input')).toHaveValue('POS');
 
@@ -235,7 +235,7 @@ test('review: our own export’s prefixes are read back, a stranger’s are not'
   // scope still comes from the data: the column counts out one tag per
   // analyzed word, which makes it a word tier whoever wrote it.
   await upload(page, corpus({ ours: false }), 'foreign.zip');
-  const foreign = card(page, 'Columns CLDF has no term for');
+  const foreign = card(page, 'Other columns');
   await expect(foreign.getByRole('combobox')).toHaveText('Word');
   await expect(foreign.locator('input')).toHaveValue('Word_POS');
   await expect(page.getByText(/Word_POS \(Word\)/)).toBeVisible();
