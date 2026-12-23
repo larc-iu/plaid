@@ -211,3 +211,10 @@ export function markdownToSafeHtml(text, { quotedForms = false, breaks = true } 
     return htmlText(source);
   }
 }
+
+/** The words of a Markdown text as they read, for a search: without its marks,
+ * its tags and its backslashes. */
+export function markdownWords(text) {
+  const html = markdownToSafeHtml(text).replaceAll('<br>', '\n');
+  return new DOMParser().parseFromString(html, 'text/html').body.textContent;
+}

@@ -175,8 +175,11 @@ describe('Settings > Fields when a save is refused', () => {
 
   it('puts a refused move back and keeps the section', async () => {
     const client = fakeClient();
-    client.projects.get = async () => project();
     const p = project();
+    client.projects.get = async () => p;
+    client.batched = async () => {
+      throw new Error('no');
+    };
     p.textLayers[0].tokenLayers[1].spanLayers.push({
       id: 'pos',
       name: 'POS',

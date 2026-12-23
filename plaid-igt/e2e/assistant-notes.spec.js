@@ -164,7 +164,8 @@ test('an empty note asks the assistant with a request that is not sent', async (
     await expect(box).toBeFocused();
     if (process.env.NOTES_SHOTS)
       await page.screenshot({ path: `${process.env.NOTES_SHOTS}/2-ask-assistant.png` });
-    await page.getByRole('button', { name: 'Delete', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Note actions' }).click();
+    await page.getByRole('menuitem', { name: 'Delete note' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
   } finally {
     await service.stop();

@@ -35,7 +35,9 @@ export const findSpanLayer = (doc, scope, fieldName) => {
 // it never weighed carries none. `prob`, given by a pick of an alternative
 // that names its own number (a valueLinks entry), is used instead.
 // provDetail stays, as history. The writer's valueEditStamp owns that rule.
-export const planSpan = (doc, targetLayer, targetTokenId, value, metadata, prob = null) => {
+export const planSpan = (doc, targetLayer, targetTokenId, typed, metadata, prob = null) => {
+  // As core stores it, so the page counts and compares it as it will be read.
+  const value = typeof typed === 'string' ? typed.normalize('NFC') : typed;
   const existing = (targetLayer.spans || []).find(
     (span) => Array.isArray(span.tokens) && span.tokens.includes(targetTokenId),
   );

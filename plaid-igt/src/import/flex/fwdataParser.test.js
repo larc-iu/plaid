@@ -431,6 +431,7 @@ const UNREAD_FWDATA = `<?xml version="1.0" encoding="utf-8"?>
 <rt class="LexSense" guid="s1" ownerguid="e1">
   <Gloss><AUni ws="en">water</AUni></Gloss>
   <SemanticDomains><objsur guid="d1" t="r" /><objsur guid="d2" t="r" /></SemanticDomains>
+  <Status><objsur guid="st1" t="r" /></Status>
 </rt>
 <rt class="LexSense" guid="s2" ownerguid="e1"><Gloss><AUni ws="en">rain</AUni></Gloss></rt>
 <rt class="LexPronunciation" guid="pr1" ownerguid="e1"><Form><AUni ws="tst">ab</AUni></Form></rt>
@@ -448,8 +449,10 @@ describe('parseFwdata — what the import never reads', () => {
   it('counts it, and keeps none of it', () => {
     const ir = parseFwdata(UNREAD_FWDATA);
     expect(ir.unread).toEqual({
+      customFields: 0,
       allomorphs: 2,
       semanticDomains: 1,
+      senseStatus: 1,
       pronunciations: 1,
       etymologies: 1,
       reversals: 2,

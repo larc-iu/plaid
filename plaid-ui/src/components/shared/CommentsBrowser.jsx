@@ -5,9 +5,13 @@ import { SearchInput, ListCount, ListPager } from './list-search.jsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select.jsx';
 import { usePagedList, TALL_LIST_PAGE_SIZE } from '../../hooks/usePagedList.js';
 import { useCommentStore } from '../../domain/useCommentStore.js';
+import { useHoldCommentDrafts } from '../../hooks/useCommentDrafts.js';
 import { threadList, plainText } from '../../domain/commentThreads.js';
 import { detectDirection } from '../../domain/textDirection.js';
 import { CommentThread } from './CommentThread.jsx';
+import { LoadError } from './LoadError.jsx';
+import { Loading } from './Loading.jsx';
+import { humanizeError } from '../../lib/errors.js';
 import { SegmentedControl } from './SegmentedControl.jsx';
 import { t } from '../../lib/i18n.js';
 
@@ -131,6 +135,7 @@ const ThreadRow = ({
             store={store}
             comments={thread.comments}
             canWrite={canWrite}
+            canPost={canWrite && !thread.outdated}
             canDeleteAny={canDeleteAny}
             entityType={thread.entityType}
             entityId={thread.entityId}
@@ -156,6 +161,7 @@ export const CommentsBrowser = ({
   present = null,
 }) => {
   useCommentStore(store);
+  useHoldCommentDrafts(store);
   const version = store?.getSnapshot?.() ?? 0;
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('recent');
@@ -204,6 +210,18 @@ export const CommentsBrowser = ({
   });
 
   if (!store) return null;
+  // Until they are read, nothing says how many there are.
+  if (store.loadError) {
+    return (
+      <LoadError onRetry={() => store.load()}>
+        {humanizeError(store.loadError, t('Failed to load comments'))}
+      </LoadError>
+    );
+  }
+  if (!store.isLoaded) return <Loading />;
+  // Once and for all: a comment arriving, or this one's own on its way, leaves
+  // the thread open with what is typed in it.
+  if (openId === undefined && pinnedId && !currentTotal) setOpenId(pinnedId);
 
   // The document's own thread is pinned to the TOP OF THE LIST, which is page
   // one: prepending it to every page put it above rows it has nothing to do
@@ -211,10 +229,7 @@ export const CommentsBrowser = ({
   const pinned = filter === 'current' && paged.page === 0 ? list?.pinned : null;
   const rows = [...(pinned ? [pinned] : []), ...paged.pageItems];
   const q = query.trim();
-  const isOpen = (thread) =>
-    openId === undefined
-      ? thread === pinned && rows.length === 1 && !thread.comments.length
-      : openId === thread.entityId;
+  const isOpen = (thread) => openId === thread.entityId;
 
   return (
     <div>

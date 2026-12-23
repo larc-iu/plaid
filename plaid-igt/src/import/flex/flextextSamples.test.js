@@ -86,8 +86,8 @@ describe.skipIf(missing)('lezgi.flextext', () => {
         if (was.morphemes?.length && morphs(w) !== morphs(was)) revised += 1;
       });
     }
-    // Analyses a linguist changed between the two exports ("-ай" became "-яй").
-    expect(revised).toBeLessThan(100);
+    // Analyses a linguist changed between the two exports.
+    expect(revised).toBeLessThan(15);
   });
 
   // Under whichever writing system the file names: FieldWorks labels an item

@@ -402,6 +402,36 @@ describe('the Grammar notes tab', () => {
     expect(view.container.querySelector('input[aria-label="Title"]').value).toBe('Made elsewhere');
   });
 
+  const boxes = (view) =>
+    ['loose', 'files'].filter((box) => view.container.querySelector(`[data-${box}]`));
+
+  it('shows the searches outside claims and the files only while there are some', async () => {
+    const file = { id: 'f1', name: 'style.md', bytes: 9, chunks: 1 };
+    const none = await mount(note({ claims: [] }));
+    expect(boxes(none)).toEqual([]);
+    await none.unmount();
+    const example = { doc: 'd1', sentence: 'd1-s1' };
+    const pinned = await mount(note({ loose: { searches: [], examples: [example] } }));
+    expect(boxes(pinned)).toEqual(['loose']);
+    await pinned.unmount();
+
+    const view = await mount(
+      note({ loose: { searches: [search(3, 's[]')], examples: [] }, files: [file] }),
+    );
+    expect(boxes(view)).toEqual(['loose', 'files']);
+    const confirm = () => [...document.querySelectorAll('[role="alertdialog"] button')].at(-1);
+    await view.step(() =>
+      button(view.container.querySelector('[data-search="q3"]'), 'Delete').click(),
+    );
+    await view.step(() => confirm().click());
+    await view.settle();
+    expect(boxes(view)).toEqual(['files']);
+    await view.step(() => button(view.container, 'Remove style.md').click());
+    await view.step(() => confirm().click());
+    await view.settle();
+    expect(boxes(view)).toEqual([]);
+  });
+
   it('draws no argument again for a key typed in a claim', async () => {
     const value = note();
     value.claims[0].argument = 'Of {q2} verbs, {q1}.';

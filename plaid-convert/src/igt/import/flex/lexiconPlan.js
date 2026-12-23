@@ -8,7 +8,8 @@
 // vocabulary had) is decided here over that read and the ids minted for the
 // new items.
 //
-//   planFlexLexicon(lexicon, opts) -> {items, fields, fieldsBefore, senseToItem, created}
+//   planFlexLexicon(lexicon, opts)
+//     -> {items, fields, fieldsBefore, senseToItem, entryToItem, created}
 
 import { entryForm } from '../../../client/entryForms.js';
 import { requireMint } from '../mint.js';
@@ -23,7 +24,7 @@ import { statusFieldSeed } from '../../domain/vocabDictionary.js';
 import { readVocabFields } from '../../domain/igtConfig.js';
 import { itemsBySourceKey } from '../lexicon.js';
 import { entryKey } from './config.js';
-import { pickEn } from './fwdataParser.js';
+import { pickEn, posName } from './fwdataParser.js';
 
 /**
  * The config a vocabulary setup makes starts with (executeSetup.js, step 8):
@@ -54,6 +55,26 @@ const VARIANT_FIELDS = {
 // so the bare key's language is known here and nowhere else.
 const BARE_PRIMARY = new Set(['gloss', 'definition']);
 
+// A value in the main writing system, else in another it has.
+const pickIn = (m, ws) => (m == null ? null : (m[ws] ?? pickEn(m)));
+
+/**
+ * An entry's headword in a project whose main writing system is `baselineWs`:
+ * its CITATION form (the dictionary headword) when one exists, else the lexeme
+ * form, each in that writing system before either in another (a citation form
+ * may be filled in an audio one alone). `{form, morphType}` without affix or clitic markers, FLEx's type kept
+ * (R38), and the `lexemeForm` as FLEx writes it.
+ */
+export function headwordOf(entry, baselineWs) {
+  const lexemeForm = pickIn(entry.forms, baselineWs);
+  const form =
+    entry.citationForm?.[baselineWs] ??
+    entry.forms?.[baselineWs] ??
+    pickEn(entry.citationForm) ??
+    lexemeForm;
+  return { ...entryForm(entry.morphType ?? null, form), lexemeForm };
+}
+
 /**
  * The items `lexicon` (the IR's) becomes, one per FLEx sense (an entry with
  * several senses is a container item with its senses under it), as the old
@@ -61,8 +82,10 @@ const BARE_PRIMARY = new Set(['gloss', 'definition']);
  *
  * - an item already in the vocabulary with the sense's guid as its
  *   `flexSense` is reused, not made again,
- * - multilingual values go per analysis writing system (`entryKey`), only
- *   those of `analysisWss` (null: all),
+ * - multilingual values go per analysis writing system (`entryKey`), all
+ *   but those of `leftOutWss` (the ones a person was offered and unticked),
+ * - an entry that had one sense when it was imported and has more now gets its
+ *   new senses under the item it is there, and no second headword,
  * - a sense the import makes under an entry with several senses carries
  *   `parent` and `senseOrder`, and with `variants` an entry the import makes
  *   carries its `variantOf`/`components` and their types, written into its
@@ -73,10 +96,11 @@ const BARE_PRIMARY = new Set(['gloss', 'definition']);
  * `existing` is the vocabulary as read, `{config, items}`, or null for one
  * this import makes. `mint` makes each new item's id, in creation order.
  *
- * Answers `{items, fields, fieldsBefore, senseToItem, created}`: the items to
- * make, in order, `{id, form, metadata}`, the field schema after, the one
- * before (null for a new vocabulary), the item of each sense or entry guid
- * (made or reused), and the ids made.
+ * Answers `{items, fields, fieldsBefore, senseToItem, entryToItem, created}`:
+ * the items to make, in order, `{id, form, metadata}`, the field schema after,
+ * the one before (null for a new vocabulary), the item of each sense guid
+ * (made or reused), the one that is each entry by its guid (the headword, or
+ * the one sense), and the ids made.
  */
 export function planFlexLexicon(
   lexicon,
@@ -85,7 +109,7 @@ export function planFlexLexicon(
     baselineWs,
     primaryAnalysisWs = 'en',
     posWs = 'en',
-    analysisWss = null,
+    leftOutWss = [],
     lexiconFields = [],
     customFieldWs = {},
     variants = false,
@@ -95,16 +119,19 @@ export function planFlexLexicon(
   requireMint(mint, 'planFlexLexicon');
   const senseToItem = itemsBySourceKey(existing?.items, 'flexSense');
 
-  const wsOk = analysisWss ? new Set(analysisWss) : null;
+  const leftOut = new Set(leftOutWss);
   // What this import knows of each key it writes, for the field schema: the
   // writing system of a per-language key, and the role of a gloss or a
   // definition. Never read back from the key's name.
   const keyLang = new Map();
-  const perWs = (base, m) => {
+  // `own` is the writing system the bare key is in, unless the lexicon being
+  // added to has a field of that name in another.
+  const fieldsBefore = existing ? readVocabFields(existing.config) : null;
+  const perWs = (base, m, own = primaryAnalysisWs) => {
     const out = {};
     for (const [ws, text] of Object.entries(m ?? {})) {
-      if (wsOk && !wsOk.has(ws)) continue;
-      const key = entryKey(base, ws, primaryAnalysisWs);
+      if (leftOut.has(ws)) continue;
+      const key = entryKey(base, ws, fieldsBefore?.[base]?.lang ?? own);
       out[key] = text;
       keyLang.set(key, ws);
     }
@@ -129,6 +156,36 @@ export function planFlexLexicon(
     return out;
   };
 
+  // An entry with several senses whose headword is not in the lexicon, though a
+  // sense of it is (it had one sense when it was imported, which was the entry
+  // then): that sense's item, or the one it was put under, is its headword.
+  const held = new Map((existing?.items ?? []).map((it) => [it.id, it]));
+  const rootOf = new Map();
+  for (const { guid, senses } of lexicon) {
+    if (senses.length < 2 || senseToItem.has(guid)) continue;
+    const here = senses.filter((s) => senseToItem.has(s.guid));
+    const sense = here.find((s) => !s.parentSense) ?? here[0];
+    if (!sense) continue;
+    const id = senseToItem.get(sense.guid);
+    rootOf.set(guid, held.get(id)?.metadata?.parent ?? id);
+  }
+
+  // An example holds one translation: the one in the primary analysis language,
+  // else in another that was not unticked.
+  const translationOf = ({ translations }) => {
+    const all = (translations ?? []).flatMap((m) => Object.entries(m));
+    const kept = all.filter(([ws]) => !leftOut.has(ws));
+    return (kept.find(([ws]) => ws === primaryAnalysisWs) ?? kept[0])?.[1];
+  };
+  const customs = (custom) => {
+    const out = {};
+    for (const [name, value] of Object.entries(custom ?? {})) {
+      if (typeof value === 'string') out[name] = value;
+      else Object.assign(out, perWs(name, value, customFieldWs[name]));
+    }
+    return out;
+  };
+
   const pending = [];
   // Every metadata key written, in first-seen order, for the field schema.
   // The settled core fields come first even when no item fills them.
@@ -136,17 +193,10 @@ export function planFlexLexicon(
   const note = (metadata) => {
     for (const k of Object.keys(metadata)) if (!isReservedFieldName(k)) fieldKeys.add(k);
   };
-  const pickWs = (m) => (m == null ? null : (m[baselineWs] ?? pickEn(m)));
   for (const entry of lexicon) {
-    // The item form is the entry's CITATION form (the dictionary headword)
-    // when one exists, else the lexeme form. When they differ, the lexeme
-    // form is kept as metadata.
-    const lexemeForm = pickWs(entry.forms);
-    // Stored without affix or clitic markers, FLEx's type kept (R38).
-    const { form, morphType } = entryForm(
-      entry.morphType ?? null,
-      pickWs(entry.citationForm) ?? lexemeForm,
-    );
+    // When the headword differs from the lexeme form, the lexeme form is kept
+    // as metadata.
+    const { form, morphType, lexemeForm } = headwordOf(entry, baselineWs);
     if (!form) continue;
     // FLEx custom-field values (entry-level + sense-level) become item
     // metadata under the custom field's own name, and so do the opt-in extra
@@ -156,8 +206,8 @@ export function planFlexLexicon(
       ...(morphType != null && { morphType }),
       ...(entry.homograph ? { homograph: entry.homograph } : {}),
       ...(lexemeForm != null && lexemeForm !== form && { lexemeForm }),
-      ...(entry.custom ?? {}),
-      ...(sense?.custom ?? {}),
+      ...customs(entry.custom),
+      ...customs(sense?.custom),
       ...extras(entry.extra),
       ...extras(sense?.extra),
       flexEntry: entry.guid,
@@ -166,17 +216,20 @@ export function planFlexLexicon(
     // An entry with more than one sense is a CONTAINER (its form and
     // entry-level fields, no gloss) with every FLEx sense under it, numbered
     // as FLEx numbered them. With one sense, the sense is the entry.
-    if (entry.senses.length > 1) {
+    if (entry.senses.length > 1 && !rootOf.has(entry.guid)) {
       const metadata = entryMeta(null);
       note(metadata);
       pending.push({ key: entry.guid, form, metadata });
     }
     for (const sense of entry.senses) {
       const examples = (sense.examples ?? [])
-        .map((ex) => ({
-          text: pickWs(ex.text),
-          ...(pickEn(ex.translations?.[0]) != null && { translation: pickEn(ex.translations[0]) }),
-        }))
+        .map((ex) => {
+          const translation = translationOf(ex);
+          return {
+            text: pickIn(ex.text, baselineWs),
+            ...(translation != null && { translation }),
+          };
+        })
         .filter((ex) => ex.text);
       const metadata = {
         // gloss first: the editor popover's no-config fallback shows the
@@ -185,7 +238,7 @@ export function planFlexLexicon(
         ...senseText('definition', sense.definition),
         // One category, named in each analysis writing system: the entry
         // takes it in the one the import reads, as the words do.
-        ...(sense.pos?.[posWs] != null && { pos: sense.pos[posWs] }),
+        ...(sense.pos && { pos: posName(sense.pos, posWs) }),
         ...(examples.length ? { examples } : {}),
         ...entryMeta(sense),
       };
@@ -209,7 +262,6 @@ export function planFlexLexicon(
   // declared with no language takes the primary one (the seeded fields of a
   // new lexicon are), and one that has a language keeps it: a lexicon
   // someone declared by hand is not this import's to relabel.
-  const fieldsBefore = existing ? readVocabFields(existing.config) : null;
   const fields = { ...((existing ? fieldsBefore : seededVocabConfig().fields) ?? {}) };
   for (const n of fieldKeys) {
     if (n in fields) {
@@ -251,7 +303,7 @@ export function planFlexLexicon(
   };
   for (const entry of lexicon) {
     if (entry.senses.length < 2) continue;
-    const root = senseToItem.get(entry.guid);
+    const root = senseToItem.get(entry.guid) ?? rootOf.get(entry.guid);
     if (!root) continue;
     for (const s of entry.senses) {
       const id = senseToItem.get(s.guid);
@@ -262,9 +314,20 @@ export function planFlexLexicon(
     }
   }
 
-  if (variants) planVariants(lexicon, { senseToItem, created, existing, fields, place });
+  // The item that IS an entry: its headword, or its only sense.
+  const entryToItem = new Map();
+  for (const { guid, senses } of lexicon) {
+    const id =
+      senseToItem.get(guid) ??
+      rootOf.get(guid) ??
+      (senses.length === 1 ? senseToItem.get(senses[0].guid) : undefined);
+    if (id) entryToItem.set(guid, id);
+  }
 
-  return { items, fields, fieldsBefore, senseToItem, created };
+  if (variants) {
+    planVariants(lexicon, { senseToItem, entryToItem, created, existing, fields, place });
+  }
+  return { items, fields, fieldsBefore, senseToItem, entryToItem, created };
 }
 
 /**
@@ -274,26 +337,15 @@ export function planFlexLexicon(
  * references, and the four fields are declared (appended to `fields`) only
  * if something landed in them.
  */
-function planVariants(lexicon, { senseToItem, created, existing, fields, place }) {
-  // The item that IS an entry: the container of a multi-sense entry, or a
-  // senseless entry's own item, else the item its first sense became.
-  const headOf = (entry) =>
-    senseToItem.get(entry.guid) ??
-    (entry.senses.length ? senseToItem.get(entry.senses[0].guid) : undefined);
-  const byGuid = new Map(lexicon.map((e) => [e.guid, e]));
+function planVariants(lexicon, { senseToItem, entryToItem, created, existing, fields, place }) {
   // A component is a LexEntry or a LexSense, and either way one of our items.
-  const itemFor = (guid) => {
-    const direct = senseToItem.get(guid);
-    if (direct) return direct;
-    const entry = byGuid.get(guid);
-    return entry ? headOf(entry) : undefined;
-  };
+  const itemFor = (guid) => senseToItem.get(guid) ?? entryToItem.get(guid);
   // A reference the entry already carries is somebody's edit and stays.
   const existingMeta = new Map((existing?.items || []).map((it) => [it.id, it.metadata || {}]));
   const patches = new Map();
   for (const entry of lexicon) {
     if (!entry.entryRefs?.length) continue;
-    const id = headOf(entry);
+    const id = entryToItem.get(entry.guid);
     if (!id || !created.has(id)) continue;
     const patch = patches.get(id) ?? {};
     for (const ref of entry.entryRefs) {

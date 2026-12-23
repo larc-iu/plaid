@@ -26,6 +26,7 @@ import {
   ReadingPanel,
 } from './ImportPanels';
 import { Notice } from '@ui/components/shared/Notice.jsx';
+import { sameNameIgnoringCase } from '@/domain/nameMatch';
 import { compareNames } from '@ui/domain/collation.js';
 import { useAuth } from '../../contexts/AuthContext';
 import { useClientApart } from '@/hooks/useClientApart';
@@ -92,8 +93,12 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
   // The run's own client, so a write made elsewhere in the tab meanwhile is
   // neither stamped with its document version nor filed under its operation.
   const client = useClientApart(session);
-  // {sourceName, fileCount, ir, build, analysisWssAvailable}
+  // {sourceName, fileCount, ir, build, analysisWssAvailable, mainWss}, the
+  // files as read: `build` below is theirs in the main writing system chosen.
   const [parsed, setParsed] = useState(null);
+  // The main writing system of texts whose paragraphs are in several, null
+  // until chosen. Nothing picks it for the person.
+  const [mainWs, setMainWs] = useState(null);
   const [projectName, setProjectName] = useState('');
   const [orthoNames, setOrthoNames] = useState({}); // ws → display name
   const [selectedTexts, setSelectedTexts] = useState(new Set()); // doc guids
@@ -116,6 +121,9 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
   const [mediaFiles, setMediaFiles] = useState([]);
   // The name of a chosen recording being converted to PCM WAV.
   const [decoding, setDecoding] = useState(null);
+  // Whether chosen recordings are being read: until they are in the list, a
+  // run or another file would leave them out.
+  const [readying, setReadying] = useState(false);
   const mediaInputRef = useRef(null);
 
   const {
@@ -154,7 +162,15 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
       const build = buildFlexDocuments(format, ir);
       // What the review starts from (flexDefaults says why each).
       const defaults = flexDefaults(ir, build);
-      setParsed({ sourceName, fileCount, ir, build, analysisWssAvailable: defaults.analysisWss });
+      setParsed({
+        sourceName,
+        fileCount,
+        ir,
+        build,
+        analysisWssAvailable: defaults.analysisWss,
+        mainWss: defaults.mainWss,
+      });
+      setMainWs(null);
       setMediaFiles(media);
       setProjectName(name);
       setOrthoNames(defaults.orthographyNames);
@@ -187,37 +203,53 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
     }
   };
 
+  const build = useMemo(
+    () => parsed && (mainWs ? buildFlexDocuments(format, parsed.ir, mainWs) : parsed.build),
+    [format, parsed, mainWs],
+  );
+  const ir = build?.ir;
+  const mainWsMissing = !!parsed?.mainWss.length && !mainWs;
+
+  // The orthographies whose name another has too. A box left empty keeps the
+  // writing system's tag.
+  const orthoName = (ws) => orthoNames[ws]?.trim() || ws;
+  const sameOrthoName = new Set(
+    (build?.orthographyWss ?? []).filter((ws, _, all) =>
+      all.some((other) => other !== ws && sameNameIgnoringCase(orthoName(other), orthoName(ws))),
+    ),
+  );
+
   const limits = useServerLimits();
   const maxBytes = limits?.mediaFileBytes ?? null;
   const recordings = useMemo(
     () =>
       matchRecordings({
-        documents: parsed?.build.documents ?? [],
+        documents: build?.documents ?? [],
         selected: selectedTexts,
         mediaFiles,
         maxBytes,
       }),
-    [parsed, mediaFiles, selectedTexts, maxBytes],
+    [build, mediaFiles, selectedTexts, maxBytes],
   );
   // The selection knobs (texts, analysis languages) feed straight into the
   // derived config so the review cards always show what will be created.
   const filteredBuild = useMemo(
-    () => parsed && selectedBuild(parsed.build, selectedTexts, recordings),
-    [parsed, selectedTexts, recordings],
+    () => build && selectedBuild(build, selectedTexts, recordings),
+    [build, selectedTexts, recordings],
   );
   const liveConfig = useMemo(
     () =>
-      parsed &&
-      deriveImportConfig(parsed.ir, filteredBuild, {
+      build &&
+      deriveImportConfig(ir, filteredBuild, {
         analysisWss: [...selectedWss],
         posWs,
         lexiconFields: [...selectedLexFields],
       }),
-    [parsed, filteredBuild, selectedWss, posWs, selectedLexFields],
+    [ir, build, filteredBuild, selectedWss, posWs, selectedLexFields],
   );
 
   // Entries FLEx marks as a variant of, or a complex form built from, others.
-  const variantEntryCount = (parsed?.ir.lexicon ?? []).filter((e) => e.entryRefs.length).length;
+  const variantEntryCount = (ir?.lexicon ?? []).filter((e) => e.entryRefs.length).length;
 
   const defaultLexiconName = lexiconNameFor(projectName);
   const effectiveLexiconName = lexiconName ?? defaultLexiconName;
@@ -239,7 +271,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
             ? await client.vocabLayers.get(existingVocab.id, true)
             : null;
         return planFlexProject(
-          { format, ir: parsed.ir, build: parsed.build },
+          { format, ir, build },
           {
             projectName,
             texts: selectedTexts,
@@ -264,24 +296,24 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
       explainError: flexRefusal,
     });
 
-  const totalWarnings = parsed?.build.stats.warnings ?? 0;
+  const totalWarnings = build?.stats.warnings ?? 0;
   const warningSamples = parsed
-    ? parsed.build.documents
+    ? build.documents
         .flatMap((d) => d.warnings.map((w) => t('{file}: {reason}', { file: d.name, reason: w })))
         .slice(0, 8)
     : [];
   // Parser-level warnings: references inside the backup that couldn't be
   // resolved (missing objects, unexpected analysis classes) — distinct from the
   // alignment warnings above, and a sign some data silently didn't come across.
-  const irWarnings = parsed?.ir.warnings ?? [];
+  const irWarnings = ir?.warnings ?? [];
   const irWarningSamples = irWarnings.slice(0, 8);
   // The answers lock while a stopped run's project is still there.
   const locked = stage !== 'review' || !!unfinished;
   // The texts to choose from in the screens' name order. The plan keeps the
   // converter's fixed one (its igt/view/order.js).
   const textsListed = useMemo(
-    () => [...(parsed?.build.documents ?? [])].sort((a, b) => compareNames(a.name, b.name)),
-    [parsed],
+    () => [...(build?.documents ?? [])].sort((a, b) => compareNames(a.name, b.name)),
+    [build],
   );
 
   return (
@@ -294,7 +326,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                 { code: (c) => <code>{c}</code> },
               )
             : tx(
-                "Create a project from a FieldWorks backup (<code>.fwbackup</code>). Texts, glosses, morpheme analyses, translations, and the full lexicon are imported. Choose a text's recording along with the backup and it is imported too, with the text's sentence times. Pictures are not imported.",
+                "Create a project from a FieldWorks backup (<code>.fwbackup</code>). Texts, glosses, morpheme analyses, translations, and the lexicon are imported. Choose a text's recording along with the backup and it is imported too, with the text's sentence times. Pictures are not imported.",
                 { code: (c) => <code>{c}</code> },
               )}
         </ImportHeader>
@@ -322,42 +354,45 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
               <div className="grid grid-cols-2 gap-x-8 gap-y-1 text-sm sm:grid-cols-3">
                 <p>
                   {t('{n, plural, one {# text} other {# texts}}', {
-                    n: parsed.build.stats.documents,
+                    n: build.stats.documents,
                   })}
                 </p>
                 <p>
                   {t('{n, plural, one {# sentence} other {# sentences}}', {
-                    n: parsed.build.stats.sentences,
+                    n: build.stats.sentences,
                   })}
                 </p>
-                <p>
-                  {t('{n, plural, one {# word} other {# words}}', { n: parsed.build.stats.words })}
-                </p>
+                <p>{t('{n, plural, one {# word} other {# words}}', { n: build.stats.words })}</p>
                 <p>
                   {t('{n, plural, one {# morpheme} other {# morphemes}}', {
-                    n: parsed.build.stats.morphemes,
+                    n: build.stats.morphemes,
                   })}
                 </p>
                 {!flextext && (
                   <>
                     <p>
                       {t('{n, plural, one {# lexicon entry} other {# lexicon entries}}', {
-                        n: parsed.build.stats.lexiconEntries,
+                        n: build.stats.lexiconEntries,
                       })}
                     </p>
                     <p>
                       {t('{n, plural, one {# sense} other {# senses}}', {
-                        n: parsed.build.stats.lexiconSenses,
+                        n: build.stats.lexiconSenses,
                       })}
                     </p>
                   </>
                 )}
               </div>
-              <NotImported unread={parsed.ir.unread} spellings={parsed.build.spellingsLeftOut} />
+              <NotImported
+                unread={ir.unread}
+                customFields={ir.customFieldsLeftOut}
+                spellings={build.spellingsLeftOut}
+              />
               {(recordings.wanted.length > 0 || mediaFiles.length > 0) && (
                 <RecordingsSummary
                   recordings={recordings}
                   locked={locked}
+                  readying={readying}
                   decoding={decoding}
                   onAdd={() => mediaInputRef.current?.click()}
                   onRemove={(file) => setMediaFiles((prev) => prev.filter((p) => p !== file))}
@@ -373,10 +408,12 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                   const chosen = [...(e.target.files ?? [])].filter(isMediaFile);
                   e.target.value = '';
                   let added;
+                  setReadying(true);
                   try {
                     added = await readyRecordings(chosen, { onConvert: setDecoding });
                   } finally {
                     setDecoding(null);
+                    setReadying(false);
                   }
                   // A file chosen again under a name already chosen replaces it.
                   setMediaFiles((prev) => [
@@ -390,10 +427,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
               {totalWarnings > 0 && (
                 <div className="mt-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
                   <p className="font-medium text-warning-foreground">
-                    {t(
-                      '{n, plural, one {# word} other {# words}} could not be aligned to the baseline and will be skipped:',
-                      { n: totalWarnings },
-                    )}
+                    {t('{n, plural, one {# warning} other {# warnings}}:', { n: totalWarnings })}
                   </p>
                   <ul className="mt-1 list-disc pl-5 text-warning-foreground">
                     {warningSamples.map((w, i) => (
@@ -438,13 +472,23 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
               disabled={locked}
             />
 
+            {parsed.mainWss.length > 0 && (
+              <MainWritingSystem
+                choices={parsed.mainWss}
+                value={mainWs}
+                onChange={setMainWs}
+                flextext={flextext}
+                disabled={locked}
+              />
+            )}
+
             {!flextext && (
               <div className="rounded-lg border bg-card p-4">
                 <p className="mb-1 font-medium">{t('Lexicon')}</p>
                 <p className="mb-3 text-sm text-muted-foreground">
                   {t(
                     'The FLEx lexicon ({n, plural, one {# entry} other {# entries}}) becomes the vocabulary the interlinear links to.',
-                    { n: parsed.ir.lexicon.length },
+                    { n: ir.lexicon.length },
                   )}
                 </p>
                 <div className="flex flex-col gap-3">
@@ -541,7 +585,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                 <p className="font-medium">
                   {tx('Texts <muted>({n} of {total} selected)</muted>', {
                     n: selectedTexts.size,
-                    total: parsed.build.documents.length,
+                    total: build.documents.length,
                     muted: (c) => <span className="font-normal text-muted-foreground">{c}</span>,
                   })}
                 </p>
@@ -550,9 +594,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                     <button
                       type="button"
                       className="text-muted-foreground hover:text-foreground hover:underline"
-                      onClick={() =>
-                        setSelectedTexts(new Set(parsed.build.documents.map((d) => d.guid)))
-                      }
+                      onClick={() => setSelectedTexts(new Set(build.documents.map((d) => d.guid)))}
                     >
                       {t('all')}
                     </button>
@@ -628,7 +670,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
               </div>
             )}
 
-            {(parsed.ir.posWss?.length ?? 0) > 1 && (
+            {(ir.posWss?.length ?? 0) > 1 && (
               <div className="rounded-lg border bg-card p-4">
                 <p className="mb-1 font-medium">{t('Part-of-speech language')}</p>
                 <p className="mb-3 text-sm text-muted-foreground">
@@ -637,7 +679,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                   )}
                 </p>
                 <div className="flex flex-wrap gap-4">
-                  {parsed.ir.posWss.map((ws) => (
+                  {ir.posWss.map((ws) => (
                     <label key={ws} className="flex cursor-pointer items-center gap-2 text-sm">
                       <input
                         type="radio"
@@ -653,16 +695,16 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
               </div>
             )}
 
-            {parsed.ir.lexiconFields.length > 0 && (
+            {ir.lexiconFields.length > 0 && (
               <div className="rounded-lg border bg-card p-4">
                 <p className="mb-1 font-medium">{t('Lexicon fields')}</p>
                 <p className="mb-3 text-sm text-muted-foreground">
                   {t(
-                    'Form, gloss, part of speech, definition, morph type, examples and custom fields are always imported. These other FLEx fields carry values too, and each becomes a field on the lexicon entries. Untick any you do not want.',
+                    'Form, gloss, part of speech, definition, morph type, examples and custom fields that hold text, a date or a number are always imported. These other FLEx fields carry values too, and each becomes a field on the lexicon entries. Untick any you do not want.',
                   )}
                 </p>
                 <div className="flex flex-col gap-2">
-                  {parsed.ir.lexiconFields.map((f) => {
+                  {ir.lexiconFields.map((f) => {
                     const where = [
                       f.entries > 0 &&
                         t('{n, plural, one {# entry} other {# entries}}', { n: f.entries }),
@@ -706,7 +748,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                 <p className="mb-3 text-sm text-muted-foreground">
                   {t(
                     'The baseline text is in {ws}. Other writing systems on words become orthographies.',
-                    { ws: parsed.build.baselineWs },
+                    { ws: build.baselineWs },
                   )}
                 </p>
                 <div className="flex flex-col gap-2">
@@ -720,10 +762,17 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                         onChange={(e) =>
                           setOrthoNames((prev) => ({ ...prev, [o.ws]: e.target.value }))
                         }
+                        aria-label={o.ws}
+                        aria-invalid={sameOrthoName.has(o.ws) || undefined}
                         disabled={locked}
                       />
                     </div>
                   ))}
+                  {sameOrthoName.size > 0 && (
+                    <p className="text-sm text-destructive">
+                      {t('An orthography with this name already exists')}
+                    </p>
+                  )}
                 </div>
               </div>
             )}
@@ -761,7 +810,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                     setParsed(null);
                     setStage('pick');
                   }}
-                  disabled={!!unfinished}
+                  disabled={!!unfinished || readying}
                 >
                   {t('Choose another file')}
                 </Button>
@@ -769,7 +818,12 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                   <Button
                     onClick={startImport}
                     disabled={
-                      !projectName.trim() || selectedTexts.size === 0 || !lexiconChoiceValid
+                      !projectName.trim() ||
+                      selectedTexts.size === 0 ||
+                      !lexiconChoiceValid ||
+                      mainWsMissing ||
+                      sameOrthoName.size > 0 ||
+                      readying
                     }
                   >
                     <FileUp className="h-4 w-4" />{' '}
@@ -810,12 +864,103 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
   );
 };
 
-// What the files hold that the import does not take: what a .flextext's reader
-// counts (`unread`, no list for a backup) and the words' spellings that are
+// The main writing system of texts whose paragraphs are in several, each with
+// what choosing it gives (mainWsChoices). Import waits for the choice.
+export const MainWritingSystem = ({ choices, value, onChange, flextext, disabled }) => (
+  <div
+    className="rounded-lg border bg-card p-4"
+    role="radiogroup"
+    aria-labelledby="flex-main-ws"
+    data-testid="flex-main-ws"
+  >
+    <p id="flex-main-ws" className="mb-1 font-medium">
+      {t('Main writing system')}
+    </p>
+    <p className="mb-3 text-sm text-muted-foreground">
+      {flextext
+        ? t(
+            'Paragraphs are in {n} writing systems. Words are read in the main one where they are spelled in it, and their other spellings become orthographies.',
+            { n: choices.length },
+          )
+        : t(
+            'Paragraphs are in {n} writing systems and stay as written. Headwords, morphemes and text names are read in the main one, and other spellings of words become orthographies.',
+            { n: choices.length },
+          )}
+    </p>
+    <div className="flex flex-col gap-3">
+      {choices.map(({ ws, paragraphs, sentence, headword }) => (
+        <label key={ws} className="flex cursor-pointer items-start gap-2 text-sm">
+          <input
+            type="radio"
+            name="flex-main-ws"
+            className="mt-0.5"
+            aria-label={ws}
+            checked={value === ws}
+            disabled={disabled}
+            onChange={() => onChange(ws)}
+          />
+          <span className="min-w-0 flex-1">
+            <code className="text-xs">{ws}</code>{' '}
+            <span className="text-muted-foreground">
+              · {t('{n, plural, one {# paragraph} other {# paragraphs}}', { n: paragraphs })}
+            </span>
+            <span className="mt-0.5 block text-muted-foreground">
+              {tx('Sentence: <v>{sentence}</v>', {
+                sentence,
+                v: (c) => (
+                  <bdi className="line-clamp-2 text-foreground" title={sentence}>
+                    {c}
+                  </bdi>
+                ),
+              })}
+            </span>
+            {headword != null && (
+              <span className="block text-muted-foreground">
+                {tx('Headword: <v>{headword}</v>', {
+                  headword,
+                  v: (c) => <bdi className="text-foreground">{c}</bdi>,
+                })}
+              </span>
+            )}
+          </span>
+        </label>
+      ))}
+    </div>
+    {value == null && (
+      <p className="mt-3 text-sm text-muted-foreground">{t('Choose one to import.')}</p>
+    )}
+  </div>
+);
+
+// What a backup's reader counts and does not read (`unread` of parseFwdata).
+const UNREAD_LABELS = {
+  allomorphs: msg('Allomorphs'),
+  semanticDomains: msg('Semantic domains of senses'),
+  senseStatus: msg('Status of senses'),
+  pronunciations: msg('Pronunciations'),
+  etymologies: msg('Etymologies'),
+  reversals: msg('Reversal entries'),
+  pictures: msg('Pictures'),
+  lexicalRelations: msg('Lexical relations'),
+  charts: msg('Constituent charts'),
+  mediaFiles: msg('Media files'),
+};
+
+// What the files hold that the import does not take: what their reader counts
+// (`unread`, a .flextext's with its labels), the custom fields of a backup
+// that hold a list choice or paragraphs (`customFieldsLeftOut`), and the words' spellings that are
 // neither in the text nor an orthography (build.spellingsLeftOut).
-export const NotImported = ({ unread, spellings }) => {
+export const NotImported = ({ unread, customFields = [], spellings }) => {
   const items = [
-    ...(Array.isArray(unread) ? unread : []),
+    ...(Array.isArray(unread)
+      ? unread
+      : Object.entries(unread)
+          .filter(([id, count]) => count > 0 && id !== 'customFields')
+          .map(([id, count]) => ({ label: t(UNREAD_LABELS[id]), count }))),
+    ...customFields.map(({ name, count }) => ({
+      label: t('Custom field “{name}”', { name }),
+      count,
+    })),
     ...spellings.map(({ ws, count }) => ({ label: t('Word spellings in {ws}', { ws }), count })),
   ];
   if (!items.length) return null;
@@ -831,7 +976,14 @@ export const NotImported = ({ unread, spellings }) => {
 };
 
 // The chosen texts FLEx timed against a recording, and which of those have one.
-export const RecordingsSummary = ({ recordings, locked, decoding = null, onAdd, onRemove }) => {
+export const RecordingsSummary = ({
+  recordings,
+  locked,
+  readying = false,
+  decoding = null,
+  onAdd,
+  onRemove,
+}) => {
   const { wanted, byFile, missing, tooLarge, unmatched, maxBytes } = recordings;
   const have = wanted.filter((d) => byFile.has(d.guid)).length;
   const overlapping = wanted.reduce((n, d) => n + (d.timeWarnings?.length ?? 0), 0);
@@ -908,7 +1060,14 @@ export const RecordingsSummary = ({ recordings, locked, decoding = null, onAdd, 
         </p>
       )}
       {!locked && (missing.length > 0 || tooLarge.length > 0) && (
-        <Button type="button" variant="outline" size="sm" className="mt-2" onClick={onAdd}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-2"
+          disabled={readying}
+          onClick={onAdd}
+        >
           {t('Add recordings')}
         </Button>
       )}

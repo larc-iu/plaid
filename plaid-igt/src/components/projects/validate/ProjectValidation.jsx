@@ -93,8 +93,13 @@ const DOUBLED = {
 
 const code = (c) => <code className="text-foreground">{c}</code>;
 
+// The parts of a value that its tagset does not list, each once.
+const unlistedParts = (violations) => [
+  ...new Set(violations.filter((v) => v.reason === 'unknown').map((v) => v.part)),
+];
+
 const reasonText = (violations) => {
-  const unknown = violations.filter((v) => v.reason === 'unknown').map((v) => v.part);
+  const unknown = unlistedParts(violations);
   if (unknown.length)
     return t('{parts} not in the tagset', { parts: unknown.map((u) => `"${u}"`).join(', ') });
   return t('a delimiter with nothing beside it');
@@ -186,6 +191,8 @@ export const ProjectValidation = ({ project, projectId, client, onProjectUpdate 
   // Which scan the opened rows belong to. A row opened before a re-check
   // lands nowhere once it answers.
   const scanRun = useRef(0);
+  // The last check of the fields' values failed.
+  const [failed, setFailed] = useState(false);
   const [zeros, setZeros] = useState(null);
   // The fields whose group of word-like values (an open list's) is open.
   const [wordsOpen, setWordsOpen] = useState({});
@@ -311,6 +318,16 @@ export const ProjectValidation = ({ project, projectId, client, onProjectUpdate 
     scanRun.current += 1;
     setHits({});
     setExpanded(null);
+    setFailed(false);
+    // A check that failed found nothing out, which is not a clean answer. The
+    // two are read apart, so one failing leaves the other's.
+    let told = false;
+    const refuse = (err) => {
+      console.error('Validation scan failed:', err);
+      if (told) return;
+      told = true;
+      notifyError(humanizeError(err), t('Failed to check the values'));
+    };
     try {
       const rows = await Promise.all(
         (governed || []).map(async (g) => {
@@ -319,27 +336,26 @@ export const ProjectValidation = ({ project, projectId, client, onProjectUpdate 
         }),
       );
       setFields(rows);
+    } catch (err) {
+      refuse(err);
+      setFailed(true);
+      setFields([]);
+    }
+    try {
       // Same two-phase trick as the tagset scan: one aggregate query brings
       // back every morpheme form in the project with its count, and the
       // comparison happens here. No document loads until a row is opened.
-      if (!morphemes) {
-        setZeros([]);
-        return;
-      }
-      const forms = await client.query(writtenFormsQuery(morphemes.domain));
+      const forms = morphemes ? await client.query(writtenFormsQuery(morphemes.domain)) : null;
       setZeros(
         (forms?.results || [])
           .filter(([v]) => typeof v === 'string' && looksLikeZeroMorph(v))
           .map(([value, n]) => ({ value, count: n || 0 })),
       );
     } catch (err) {
-      console.error('Validation scan failed:', err);
-      notifyError(humanizeError(err), t('Failed to check the values'));
-      setFields([]);
+      refuse(err);
       setZeros([]);
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   }, [client, governed, morphemes, projectId]);
 
   useEffect(() => {
@@ -355,11 +371,12 @@ export const ProjectValidation = ({ project, projectId, client, onProjectUpdate 
       return;
     }
     setExpanded(key);
-    if (hits[key]) return;
+    if (hits[key] && !hits[key].failed) return;
     const run = scanRun.current;
     const record = (res) => {
       if (scanRun.current === run) setHits((h) => ({ ...h, [key]: res }));
     };
+    record(undefined);
     try {
       // A metadata violation is a property of a whole document, so there is no
       // sentence to show in context: the answer is which documents hold it.
@@ -467,7 +484,7 @@ export const ProjectValidation = ({ project, projectId, client, onProjectUpdate 
     const key = `${g.key}:${row.value}`;
     const open = expanded === key;
     const res = hits[key];
-    const unknownParts = row.violations.filter((v) => v.reason === 'unknown').map((v) => v.part);
+    const unknownParts = unlistedParts(row.violations);
     // The scan's count reads each morpheme alone. Once the row is open
     // and lists every failing occurrence, their number replaces it.
     const count = listedCount(res) ?? row.count;
@@ -640,7 +657,9 @@ export const ProjectValidation = ({ project, projectId, client, onProjectUpdate 
         </Notice>
       )}
 
-      {totalBad === 0 && governed.length > 0 && (
+      {failed && <Notice tone="error">{t('The values could not be checked.')}</Notice>}
+
+      {!failed && totalBad === 0 && governed.length > 0 && (
         <Notice tone="success" icon={Check} className="items-center px-4 py-3">
           {t(
             'Every value is in its field’s tagset. {n, plural, one {# field has} other {# fields have}} one.',

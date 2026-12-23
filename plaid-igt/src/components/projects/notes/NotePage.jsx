@@ -6,6 +6,7 @@ import { Input } from '@ui/components/ui/input';
 import { SaveStatus } from '@ui/components/shared/SaveStatus.jsx';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { useUnsavedGuard } from '@ui/hooks/useUnsavedDraft.js';
+import { ACCEPT } from '@ui/components/assistant/attachments.js';
 import { uuidv7 } from '@larc-iu/plaid-client';
 import { copyText } from '@ui/lib/download.js';
 import { TYPE } from '@ui/lib/typeScale.js';
@@ -16,16 +17,16 @@ import { getIgtLayerInfo } from '@/domain/layerInfo';
 import { t } from '@ui/lib/i18n.js';
 import { AskAssistant } from './AskAssistant.jsx';
 import { ClaimCard } from './ClaimCard.jsx';
-import { CopyMenu } from './CopyMenu.jsx';
 import { DropLine } from './DragHandle.jsx';
 import { Evidence } from './Evidence.jsx';
 import { NoteFiles } from './NoteFiles.jsx';
+import { NoteMenu } from './NoteMenu.jsx';
 import { NoteText } from './NoteText.jsx';
 import { NoteSaved } from './NoteSaved.jsx';
 import { NoteProblem } from './NoteProblem.jsx';
 import { MoveDialog } from './MoveDialog.jsx';
 import { loadEditor } from './noteEditor.js';
-import { addSearchId, leaveOnEscape, openerOf } from './noteFocus.js';
+import { leaveOnEscape, openerOf } from './noteFocus.js';
 import { InsertPoint } from './InsertPoint.jsx';
 import { MachineMark } from './MachineMark.jsx';
 import { machineMade } from './noteMarks.js';
@@ -47,6 +48,7 @@ import { copyNote, noteFields } from './noteCopy.js';
 import { fillHandles, handleReader, handlesIn } from './noteHandles.js';
 import { useNoteLinks } from './noteLinks.js';
 import { noteDocuments, patternError, sentenceOf } from './noteSearches.js';
+import { useAddFiles } from './useAddFiles.js';
 import { useDragItem } from './useDragItem.js';
 import { useNoteCounts } from './useNoteCounts.js';
 
@@ -254,6 +256,9 @@ export const NotePage = ({
     (id, place) => change((n) => placeItem(n, id, place)),
   );
 
+  const files = useAddFiles(note, book, client);
+  const fileInput = useRef(null);
+
   const reload = async () => {
     if (!(await guard())) return;
     try {
@@ -331,6 +336,8 @@ export const NotePage = ({
     ],
   );
   const { loose } = note;
+  const addingLoose = editing?.at === LOOSE && editing.id === null;
+  const showLoose = loose.searches.length > 0 || loose.examples.length > 0 || addingLoose;
   const body = bodyOf(note);
   let number = 0;
   const problem = book.problemOf(note.id);
@@ -370,14 +377,25 @@ export const NotePage = ({
             )}
           />
           {machineMade(note.titleProv) && <MachineMark onAccept={() => change(acceptTitle)} />}
-          <CopyMenu
-            disabled={!body.length || counting(body)}
-            label={t('Copy note')}
-            onCopy={(f) => copy(body, f, note.title)}
+          <NoteMenu
+            onAddSearch={() => edit({ at: LOOSE, id: null })}
+            onAddFile={files.full || files.adding ? null : () => fileInput.current.click()}
+            onCopy={
+              !body.length || counting(body) ? null : (format) => copy(body, format, note.title)
+            }
+            onDelete={remove}
           />
-          <Button variant="outline" size="sm" onClick={remove}>
-            {t('Delete')}
-          </Button>
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            hidden
+            accept={ACCEPT.join(',')}
+            onChange={(e) => {
+              files.add([...e.target.files]);
+              e.target.value = '';
+            }}
+          />
         </div>
       </div>
 
@@ -433,30 +451,21 @@ export const NotePage = ({
         </div>
       </div>
 
-      <section className="mt-2 flex flex-col gap-3 rounded-lg border p-4" data-loose>
-        <div>
-          <h3 className="text-sm font-semibold">{t('Searches outside claims')}</h3>
-          <p className="text-xs text-muted-foreground">
-            {t('Searches and examples not tied to a claim yet.')}
-          </p>
-        </div>
-        <Evidence at={LOOSE} place={loose} page={page} />
-        {!(editing?.at === LOOSE && editing.id === null) && (
+      {showLoose && (
+        <section className="mt-2 flex flex-col gap-3 rounded-lg border p-4" data-loose>
           <div>
-            <Button
-              id={addSearchId(LOOSE)}
-              variant="outline"
-              size="sm"
-              onClick={() => edit({ at: LOOSE, id: null })}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              {t('Add search')}
-            </Button>
+            <h3 className="text-sm font-semibold">{t('Searches outside claims')}</h3>
+            <p className="text-xs text-muted-foreground">
+              {t('Searches and examples not tied to a claim yet.')}
+            </p>
           </div>
-        )}
-      </section>
+          <Evidence at={LOOSE} place={loose} page={page} />
+        </section>
+      )}
 
-      <NoteFiles note={note} book={book} client={client} />
+      {(note.files.length > 0 || files.adding) && (
+        <NoteFiles note={note} book={book} adding={files.adding} />
+      )}
 
       {moving && (
         <MoveDialog

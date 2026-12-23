@@ -225,3 +225,27 @@ describe('a rename refused', () => {
     );
   });
 });
+
+describe('a label typed while another is saved', () => {
+  it('stays in the box, and leaving asks about it', async () => {
+    const { hasUnsavedDraft } = await import('@ui/hooks/useUnsavedDraft.js');
+    let reloaded;
+    const view = await renderComponent(
+      <SentenceLinksSettings
+        project={projectWith(undefined)}
+        projectId="proj-1"
+        client={fakeClient({})}
+        onProjectUpdate={() => new Promise((r) => (reloaded = r))}
+      />,
+    );
+    const box = () => view.container.querySelector('input');
+    await view.step(() => type(box(), 'echo of'));
+    await view.step(async () => button(view.container, 'Add label').click());
+    expect(box().value).toBe('');
+    await view.step(() => type(box(), 'answer to'));
+    await view.step(async () => reloaded());
+    expect(box().value).toBe('answer to');
+    expect(hasUnsavedDraft()).toBe('Typed text here');
+    await view.unmount();
+  });
+});
