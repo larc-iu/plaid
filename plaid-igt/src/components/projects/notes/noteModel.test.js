@@ -42,6 +42,16 @@ describe('a grammar note', () => {
     expect(searchesOf(note).map((s) => s.handle)).toEqual(['q1', 'q3']);
   });
 
+  it('is the same note where an edit changes nothing', () => {
+    let { note, at } = oneClaim();
+    note = addText(note, null, 't1');
+    expect(changeClaim(note, at, { claim: '' })).toBe(note);
+    expect(changeClaim(note, at, { argument: '' })).toBe(note);
+    expect(changeText(note, 't1', '')).toBe(note);
+    const machine = { ...note, texts: [{ ...note.texts[0], prov: 'machine' }] };
+    expect(changeText(machine, 't1', '')).toBe(machine);
+  });
+
   it('leaves out an empty label and an unticked box', () => {
     const note = addSearch(newNote(), LOOSE, search('w[]', '', false));
     expect(Object.keys(note.loose.searches[0]).sort()).toEqual(['handle', 'id', 'pattern']);

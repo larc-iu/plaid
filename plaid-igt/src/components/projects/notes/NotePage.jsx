@@ -21,9 +21,10 @@ import { CopyMenu } from './CopyMenu.jsx';
 import { Evidence } from './Evidence.jsx';
 import { NoteFiles } from './NoteFiles.jsx';
 import { NoteText } from './NoteText.jsx';
+import { NoteSaved } from './NoteSaved.jsx';
 import { NoteProblem } from './NoteProblem.jsx';
 import { MoveDialog } from './MoveDialog.jsx';
-import { addSearchId, openerOf } from './noteFocus.js';
+import { addSearchId, leaveOnEscape, openerOf } from './noteFocus.js';
 import { InsertPoint } from './InsertPoint.jsx';
 import { MachineMark } from './MachineMark.jsx';
 import { machineMade } from './noteMarks.js';
@@ -80,7 +81,9 @@ export const NotePage = ({
   const patterns = useMemo(() => searches.map((s) => s.pattern), [searches]);
   const counts = useNoteCounts(client, project, layerInfo, patterns);
   // The one part being written: { at, id } a search (null a new one), or
-  // { at, argument: true } the argument of the claim, or the text block, `at`.
+  // { at, argument: true } the argument of the claim, or the text block, `at`,
+  // with `point` or `typed` where it was opened by a click or a key
+  // (GuidelineEditor's `autoFocus` and `typed`).
   const [editing, setEditing] = useState(null);
   // The loose { search } or { sentence } a claim is being chosen for.
   const [moving, setMoving] = useState(null);
@@ -102,9 +105,21 @@ export const NotePage = ({
       opener.current = !next && editing ? openerOf(editing) : null;
       change((n) => dropEmptyText(n, editing?.at));
       setEditing(next);
+      if (!next) book.flush();
     },
-    [editing, guard, change],
+    [editing, guard, change, book],
   );
+  // The person went on to another part, which has the keyboard already. `from`
+  // is the text left, unless that part has opened in its place.
+  const leave = useCallback(
+    (from) => {
+      setEditing((now) => (now === from ? null : now));
+      change((n) => dropEmptyText(n, from.at));
+      book.flush();
+    },
+    [book, change],
+  );
+  const save = useCallback(() => book.flush(), [book]);
   useEffect(() => {
     if (!editing && opener.current) document.getElementById(opener.current)?.focus();
   }, [editing]);
@@ -254,6 +269,8 @@ export const NotePage = ({
       noteNow,
       editing,
       setEditing: edit,
+      leave,
+      save,
       addText: newText,
       setMoving,
       newClaim,
@@ -277,6 +294,8 @@ export const NotePage = ({
       noteNow,
       editing,
       edit,
+      leave,
+      save,
       newText,
       newClaim,
     ],
@@ -286,7 +305,7 @@ export const NotePage = ({
   let number = 0;
   const problem = book.problemOf(note.id);
   return (
-    <div className="flex max-w-5xl flex-col gap-4" onCopy={copyInterlinear}>
+    <div className="flex max-w-5xl flex-col gap-4" data-note onCopy={copyInterlinear}>
       {problem && <NoteProblem problem={problem} onRetry={() => book.retry()} onReload={reload} />}
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
@@ -297,7 +316,10 @@ export const NotePage = ({
             <ArrowLeft className="h-3.5 w-3.5" />
             {t('Grammar notes')}
           </Link>
-          <SaveStatus doc={book} />
+          <div className="flex items-center">
+            <SaveStatus doc={book} />
+            <NoteSaved book={book} problem={problem} />
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <Input
@@ -309,6 +331,8 @@ export const NotePage = ({
               const title = e.target.value;
               change((n) => changeTitle(n, title));
             }}
+            onBlur={save}
+            onKeyDown={leaveOnEscape}
             className={cn(
               '-ms-2 h-10 border-transparent px-2 shadow-none hover:border-input',
               TYPE.section,

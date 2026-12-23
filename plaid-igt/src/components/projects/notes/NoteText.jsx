@@ -15,14 +15,16 @@ import { NoteArgument } from './NoteArgument.jsx';
 import { argumentId } from './noteFocus.js';
 import { machineMade } from './noteMarks.js';
 import { acceptText, changeText, moveItem, removeText } from './noteModel.js';
+import { useAfterMenu } from './useAfterMenu.js';
 
 /** A text block of a note, between its claims. One left with nothing in it is
  * deleted (NotePage.jsx). */
 export const NoteText = memo(({ block, first, last, page }) => {
   const { change, editing, setEditing } = page;
   const confirm = useConfirm();
+  const { later, onCloseAutoFocus } = useAfterMenu();
   const { id, text } = block;
-  const writing = editing?.at === id && editing.argument;
+  const writing = editing?.at === id && editing.argument ? editing : null;
   const remove = async () => {
     const ok = await confirm({
       title: t('Delete text?'),
@@ -37,10 +39,11 @@ export const NoteText = memo(({ block, first, last, page }) => {
       <div className="min-w-0 flex-1">
         <NoteArgument
           id={argumentId(id)}
+          label={t('Edit text')}
           value={text}
           writing={writing}
           page={page}
-          onWrite={(on) => setEditing(on ? { at: id, argument: true } : null)}
+          onWrite={(how) => setEditing(how && { ...how, at: id, argument: true })}
           onChange={(typed) => change((n) => changeText(n, id, typed))}
         />
       </div>
@@ -58,14 +61,14 @@ export const NoteText = memo(({ block, first, last, page }) => {
               <MoreHorizontal className="h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
             <DropdownMenuItem disabled={first} onSelect={() => change((n) => moveItem(n, id, -1))}>
               {t('Move up')}
             </DropdownMenuItem>
             <DropdownMenuItem disabled={last} onSelect={() => change((n) => moveItem(n, id, 1))}>
               {t('Move down')}
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => page.addText(id)}>
+            <DropdownMenuItem onSelect={later(() => page.addText(id))}>
               {t('Add text above')}
             </DropdownMenuItem>
             <DropdownMenuSeparator />

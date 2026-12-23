@@ -1454,7 +1454,10 @@ A note has a title, any number of claims, and text blocks between them.
 **Add claim** and **Add text** put a piece at the end of the note.
 Between two pieces, and above the first, a plus button shows under the pointer or on reaching it with the keyboard, and adds a claim or a text block there.
 Where an assistant is running, an empty note and an empty list of notes also have **Ask assistant**, which opens it with a request to finish and send.
-Changes are saved as they are made.
+Clicking the title, a claim, an argument or a text block puts the cursor there to edit it.
+On the keyboard, **Tab** moves from one to the next, and **Enter** or typing edits an argument or a text block at its end.
+Changes are saved as they are typed, and **Saved** shows above the note after them.
+Going on to another part of the note, or **Escape**, ends the editing and undoes nothing.
 A note the server could not save says **Not saved** and why, until **Try again** or the next change saves it.
 A note that was changed or deleted in another tab or browser is not saved over: the text typed here stays on screen to copy, and **Reload** replaces it with the newer note.
 
@@ -1494,7 +1497,7 @@ It says so when its search no longer finds it, and when the sentence no longer e
 
 == Argument
 
-**Add argument** opens the editor guidelines are written in.
+**Add argument** starts an argument, written as a guideline is, with the same toolbar under it.
 A handle in braces, `+{q1}+`, stands for the count of that search, and is replaced by the number while reading and in a copy.
 Any search of the note can be named.
 Typing `{` lists the searches and links of the note: the arrow keys choose one and **Enter** puts it in.

@@ -57,10 +57,18 @@ export const searchesOf = (note) => placesOf(note).flatMap((p) => p.searches);
 export const hasEvidence = (note) =>
   placesOf(note).some((p) => p.searches.length + p.examples.length > 0);
 
-const changePlace = (note, at, fn) =>
-  at === LOOSE
-    ? { ...note, loose: fn(note.loose) }
-    : { ...note, claims: note.claims.map((c) => (c.id === at ? fn(c) : c)) };
+// The list with `fn` made on the item `id`, the same list where that changes
+// nothing, so that a change of nothing is no change of the note.
+const changeItem = (list, id, fn) => {
+  const next = list.map((item) => (item.id === id ? fn(item) : item));
+  return next.every((item, i) => item === list[i]) ? list : next;
+};
+
+const changePlace = (note, at, fn) => {
+  if (at === LOOSE) return { ...note, loose: fn(note.loose) };
+  const claims = changeItem(note.claims, at, fn);
+  return claims === note.claims ? note : { ...note, claims };
+};
 
 const moved = (list, index, by) => {
   const to = index + by;
@@ -82,6 +90,7 @@ export const acceptTitle = (note) => ({ ...note, titleProv: accepted(note.titleP
 /** Change a claim. Its text or argument, once changed, is the person's. */
 export const changeClaim = (note, id, changes) =>
   changePlace(note, id, (c) => {
+    if (Object.keys(changes).every((key) => changes[key] === c[key])) return c;
     const own = 'claim' in changes && changes.claim !== c.claim ? asOwn(c) : c;
     const kept =
       'argument' in changes && changes.argument !== c.argument ? without(own, 'argumentProv') : own;
@@ -140,10 +149,10 @@ export const addText = (note, above = null, id = uuidv7()) =>
 /** Delete a text block with nothing in it. A claim's id is none. */
 export const dropEmptyText = (note, id) =>
   (note.texts ?? []).some((b) => b.id === id && !b.text.trim()) ? removeText(note, id) : note;
-const changeBlock = (note, id, fn) => ({
-  ...note,
-  texts: note.texts.map((b) => (b.id === id ? fn(b) : b)),
-});
+const changeBlock = (note, id, fn) => {
+  const texts = changeItem(note.texts, id, fn);
+  return texts === note.texts ? note : { ...note, texts };
+};
 /** Change a text block, which is then the person's. */
 export const changeText = (note, id, text) =>
   changeBlock(note, id, (b) => (b.text === text ? b : { ...asOwn(b), text }));

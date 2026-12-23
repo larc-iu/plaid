@@ -234,6 +234,8 @@ test('a refused write adds nothing, and what is added to a checked claim is not 
     await approve.click();
     await sent;
     await page.getByLabel('Title').fill('Prefixes, typed');
+    // Going to the title left the argument, which is opened again.
+    await claim.getByRole('button', { name: 'Add argument' }).click();
     go();
     await expect(page.getByText('Applied', { exact: true })).toBeVisible();
     await expect(editor).toHaveText('It stands first.');
