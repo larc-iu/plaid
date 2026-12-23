@@ -678,7 +678,7 @@ export const review = {
       if (!wordId) return;
       e.preventDefault();
       if (this._refuseEmptyDiscard(wordId)) return;
-      this.doc.discardWordAnalysis(wordId, { morphemes: this._morphemesShown() });
+      this.doc.discardWordAnalysis(wordId, this._wordKeyScope(wordId));
       return;
     }
     if (isEnter(e)) {

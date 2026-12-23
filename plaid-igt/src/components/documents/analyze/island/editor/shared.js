@@ -34,13 +34,13 @@ export const sameCell = (a, b) => {
   return isPendingId(made) || stableKey(made) !== made;
 };
 
+// Whether an element is drawn: a minimized row's cells stay in the DOM.
+export const isDrawn = (el) => el.getClientRects().length > 0;
+
 // The cell whose key is `key`, optionally among the elements `sel` matches.
 // A key carries its field's name, which is whatever a maintainer typed
 // ('Gloss "a"'), so it is compared as a value rather than put into a
 // selector, where a quote in it made querySelector throw.
-// Whether an element is drawn: a minimized row's cells stay in the DOM.
-export const isDrawn = (el) => el.getClientRects().length > 0;
-
 export const cellByKey = (root, key, sel = '') => {
   if (key == null) return null;
   for (const el of root.querySelectorAll(`${sel}[data-cell-key]`)) {
