@@ -91,5 +91,15 @@
   "Delete argument": "Supprimer l’argument",
   "Before": "Avant",
   "After": "Après",
-  "Empty": "Vide"
+  "Empty": "Vide",
+  "Add text": "Ajouter un texte",
+  "Add text above": "Ajouter un texte au-dessus",
+  "Text actions": "Actions sur le texte",
+  "Delete text": "Supprimer le texte",
+  "Delete text?": "Supprimer le texte ?",
+  "New text": "Nouveau texte",
+  "After claim {number}": "Après l’affirmation {number}",
+  "Before first claim": "Avant la première affirmation",
+  "The text no longer exists.": "Le texte n’existe plus.",
+  "The text was edited since this plan was made.": "Le texte a été modifié depuis la création de ce plan."
 }

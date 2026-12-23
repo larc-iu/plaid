@@ -26,7 +26,7 @@ const HANDLE_CLASS = {
 const handleTitle = (state, handle) =>
   ({ ok: handle, gone: t('No search {handle}', { handle }), error: t('No count') })[state];
 
-/** A claim's argument, read or written. Typing is kept as it is made. `read`
+/** A claim's argument or a text block, read or written. Typing is kept as it is made. `read`
  * answers what a handle in it stands for (handleReader), and `id` is the edit
  * button's. */
 export const NoteArgument = ({ id, value, writing, read, onWrite, onChange }) => {
@@ -71,9 +71,13 @@ export const NoteArgument = ({ id, value, writing, read, onWrite, onChange }) =>
   return (
     <div className="flex items-start gap-3">
       <div className="min-w-0 flex-1">
-        <SafeMarkdown className="max-w-3xl" markText={markText}>
-          {value}
-        </SafeMarkdown>
+        {value.trim() ? (
+          <SafeMarkdown className="max-w-3xl" markText={markText}>
+            {value}
+          </SafeMarkdown>
+        ) : (
+          <span className="text-sm text-muted-foreground">{t('Empty')}</span>
+        )}
       </div>
       <IconButton id={id} icon={Pencil} label={t('Edit')} onClick={() => onWrite(true)} />
     </div>

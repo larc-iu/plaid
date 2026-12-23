@@ -1450,7 +1450,7 @@ The **Grammar notes** tab, under **More**, holds claims about the grammar with t
 Notes are private: each person sees only their own, and nothing of them is written to the project or its exports.
 Anyone who can open the project can keep notes.
 
-A note has a title and any number of claims.
+A note has a title, any number of claims, and text blocks between them.
 Changes are saved as they are made.
 A note the server could not save says **Not saved** and why, until **Try again** or the next change saves it.
 A note that was changed or deleted in another tab or browser is not saved over: the text typed here stays on screen to copy, and **Reload** replaces it with the newer note.
@@ -1487,6 +1487,14 @@ A handle in braces, `+{q1}+`, stands for the count of that search, and is replac
 Any search of the note can be named.
 A handle whose search was deleted or has no count stays as typed, in red, and is listed before a copy.
 
+== Text blocks
+
+**Add text** puts a text block at the end of the note, and **Add text above**, in the menu of a claim or a text block, puts one before it.
+A text block is written in the same editor as an argument, and can name searches in the same way.
+**Move up** and **Move down** move claims and text blocks past one another.
+A text block closed with nothing in it is deleted.
+A copy of the note has each text block in its place.
+
 == Checked claims
 
 **Mark as checked** records that you have checked a claim, with the date.
@@ -1503,10 +1511,10 @@ The list of notes shows how many claims of each note are checked and how many ha
 Ask the assistant for a note or for a change to one, for instance "add a claim to my note Prefixes that the attributive prefix is always word-initial" or "reword claim 2".
 It can read the notes and their files, and it can propose:
 
-* a new note, with all its claims and their searches in the same plan.
-* more claims, searches for a claim, a sentence as an example, and an argument.
-* another title, another text for a claim or an argument, another pattern, label or **Expect no hits** for a search, and another sentence for an example.
-* the removal of a claim, a search, an example or an argument.
+* a new note, with all its claims, their searches and text blocks in the same plan.
+* more claims and text blocks, searches for a claim, a sentence as an example, and an argument.
+* another title, another text for a claim, an argument or a text block, another pattern, label or **Expect no hits** for a search, and another sentence for an example.
+* the removal of a claim, a search, an example, an argument or a text block.
 
 It writes to a note only when asked, and nothing is in the note before the plan is approved (see <<_plans>>).
 A plan is of one note.
@@ -1517,11 +1525,11 @@ Ask again for a plan made from the new text.
 
 A search it removes leaves the other searches of the claim in place, and the examples pinned from it.
 
-It does not delete notes, reorder claims or examples, or change loose evidence and files.
+It does not delete notes, reorder claims, text blocks or examples, or change loose evidence and files.
 
 What it wrote or changed is marked **Machine-made** in the note.
 **Mark as checked** on the claim accepts all of it, and **Accept** beside the mark accepts one part.
-A new title has a mark of its own.
+A new title and a text block have marks of their own, which checking a claim leaves.
 A part that is edited loses the mark.
 
 == Loose evidence

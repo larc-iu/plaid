@@ -211,7 +211,7 @@ def test_the_example_of_the_help_is_a_call_that_reads():
     example = json.loads(line.replace('gloss=', '`Morph Gloss`='))
     ws = _ws()
     out = call_tool(ws, 'grammar_note', example)
-    assert 'Planned 3 changes' in out, out
+    assert 'Planned 4 changes' in out, out
 
 
 def test_the_steps_say_what_was_done():
@@ -468,7 +468,7 @@ def test_a_part_only_planned_is_not_changed():
 
 
 def test_a_whole_note_is_not_deleted():
-    _refused(_read_note()[0], 'part is claim, search, example or argument', 'remove', note='Prefixes', claim=1,
+    _refused(_read_note()[0], 'part is claim, search, example, argument or text', 'remove', note='Prefixes', claim=1,
              part='note')
     assert 'You cannot delete a whole note' in _call(_ws(), 'help')
 
@@ -493,3 +493,62 @@ def test_the_approval_counts_each_kind_of_change():
     _store(ws, {**value, 'applied': [op['id'] for op in ws.ops]})
     service = AssistantService.__new__(AssistantService)
     assert service.page_wrote(ws.client, ws.project.id, ws.ops) == {'changed claims': 1, 'removals': 1}
+
+
+# --- text blocks ------------------------------------------------------------------
+
+def _with_texts():
+    value = _value()
+    value['texts'] = [{'id': 't1', 'text': 'On {q1}.', 'after': None}, {'id': 't2', 'text': 'Last.', 'after': CLAIM_ID}]
+    return _ws(value)
+
+
+def test_a_note_is_planned_whole_with_its_text_blocks_in_order():
+    ws = _ws()
+    rows = [{'prose': 'Opening.'}, {'text': 'It is gam.', 'searches': PAIR}, {'prose': '{q1} so far.'}, {'text': 'B.'}]
+    out = _call(ws, 'create_note', text='New', claims=rows)
+    assert 'Planned 5 changes' in out and 'Claim 1: q1' in out and 'Claim 2.' in out
+    _, opening, claim, middle, last = ws.ops
+    assert [op['kind'] for op in ws.ops[1:]] == ['note_text', 'note_claim', 'note_text', 'note_claim']
+    assert (opening['after'], middle['after']) == (None, claim['claim'])
+    rows = [r['detail'] for r in ws.plan_payload()['changes']]
+    assert rows[1] == {'block': opening['block'], 'text': 'Opening.'}
+    read = _call(ws, 'read', note='New')
+    parts = ['Text block 1 (planned):\nOpening.', 'Claim 1 (planned)', 'Text block 2 (planned):\n{q1} so far.', 'Claim 2']
+    assert [read.index(p) for p in parts] == sorted(read.index(p) for p in parts)
+
+
+def test_a_text_block_takes_no_other_keys():
+    _refused(_ws(), 'A text block has the key prose', 'add_claims', note='Prefixes',
+             claims=[{'prose': 'x', 'text': 'y'}])
+
+
+@pytest.mark.parametrize('after, place, claim', [(None, 1, CLAIM_ID), (0, 0, None), (1, 1, CLAIM_ID)])
+def test_a_text_block_is_added_at_a_place(after, place, claim):
+    ws = _ws()
+    assert 'Planned 1 change' in _call(ws, 'add_text', note='Prefixes', text='More.', after=after)
+    assert ws.ops[0]['after'] == claim
+    assert ws.plan_payload()['changes'][0]['detail']['after'] == place
+
+
+def test_a_text_block_is_changed_or_removed_as_it_was_read():
+    ws = _with_texts()
+    _refused(ws, 'Read the note first', 'change_text', note='Prefixes', block=1, text='New.')
+    read = _call(ws, 'read', note='Prefixes')
+    assert read.index('Text block 1:') < read.index('Claim 1') < read.index('Text block 2:')
+    _refused(ws, 'has 2 text blocks', 'change_text', note='Prefixes', block=3, text='New.')
+    _refused(ws, 'reads so already', 'change_text', note='Prefixes', block=2, text='Last.')
+    _call(ws, 'change_text', note='Prefixes', block=1, text='New.')
+    _call(ws, 'remove', note='Prefixes', part='text', block=2)
+    change, remove = (r['detail'] for r in ws.plan_payload()['changes'])
+    assert change == {'block': 't1', 'text': 'New.', 'was': 'On {q1}.'}
+    assert remove == {'block': 't2', 'removed': {'part': 'text', 'text': 'Last.'}}
+    assert 'already changes text block 1' in _call(ws, 'remove', note='Prefixes', part='text', block=1)
+    assert 'already removes text block 2' in _call(ws, 'change_text', note='Prefixes', block=2, text='x')
+
+
+def test_a_text_block_that_names_a_removed_search_is_said():
+    ws = _with_texts()
+    _call(ws, 'read', note='Prefixes')
+    out = _call(ws, 'remove', note='Prefixes', claim=1, part='search', search='q1')
+    assert 'Text block 1 still names q1' in out and 'The argument of claim 1 still names q1' in out

@@ -24,13 +24,14 @@ import {
   acceptClaim,
   changeClaim,
   hasUnexpectedHits,
-  moveClaim,
+  moveItem,
   removeClaim,
 } from './noteModel.js';
 import { checkOf, reviewOf } from './noteReview.js';
 import { WarningMark } from './WarningMark.jsx';
 
-/** One claim of a note: its text, its searches and examples, its argument. */
+/** One claim of a note: its text, its searches and examples, its argument.
+ * `first` and `last` are its place among the claims and text blocks. */
 export const ClaimCard = memo(({ claim, number, first, last, page }) => {
   const { change, editing, setEditing } = page;
   const confirm = useConfirm();
@@ -82,9 +83,9 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
           <ReviewState claim={claim} review={review} onCheck={check} />
           <CopyMenu
             iconOnly
-            disabled={page.counting([claim])}
+            disabled={page.counting([{ claim }])}
             label={t('Copy claim')}
-            onCopy={(format) => page.copy([claim], format)}
+            onCopy={(format) => page.copy([{ claim }], format)}
           />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -101,12 +102,15 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
             <DropdownMenuContent align="end">
               <DropdownMenuItem
                 disabled={first}
-                onSelect={() => change((n) => moveClaim(n, id, -1))}
+                onSelect={() => change((n) => moveItem(n, id, -1))}
               >
                 {t('Move up')}
               </DropdownMenuItem>
-              <DropdownMenuItem disabled={last} onSelect={() => change((n) => moveClaim(n, id, 1))}>
+              <DropdownMenuItem disabled={last} onSelect={() => change((n) => moveItem(n, id, 1))}>
                 {t('Move down')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => page.addText(id)}>
+                {t('Add text above')}
               </DropdownMenuItem>
               {claim.checked && (
                 <DropdownMenuItem

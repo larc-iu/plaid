@@ -3,14 +3,18 @@ import {
   LOOSE,
   addClaim,
   addSearch,
+  addText,
+  bodyOf,
+  changeText,
   changeSearch,
   hasUnexpectedHits,
-  moveClaim,
+  moveItem,
   moveExample,
   moveExampleBy,
   moveSearch,
   newNote,
   pin,
+  removeClaim,
   removeSearch,
   searchesOf,
   unpin,
@@ -102,8 +106,44 @@ describe('a grammar note', () => {
   it('reorders claims and stops at the ends', () => {
     let note = addClaim(addClaim(newNote()));
     const [a, b] = note.claims.map((c) => c.id);
-    note = moveClaim(note, b, -1);
+    note = moveItem(note, b, -1);
     expect(note.claims.map((c) => c.id)).toEqual([b, a]);
-    expect(moveClaim(note, a, 1).claims.map((c) => c.id)).toEqual([b, a]);
+    expect(moveItem(note, a, 1).claims.map((c) => c.id)).toEqual([b, a]);
+  });
+
+  it('holds text blocks before, between and after the claims, and moves them among them', () => {
+    let note = addClaim(addClaim(newNote()));
+    const [a, b] = note.claims.map((c) => c.id);
+    const names = { [a]: 'a', [b]: 'b' };
+    const add = (name, above) => {
+      note = addText(note, above);
+      const { id } = note.texts.find((x) => !(x.id in names));
+      names[id] = name;
+      return id;
+    };
+    const order = () => bodyOf(note).map(({ claim, block }) => names[(claim ?? block).id]);
+    add('end', null);
+    const mid = add('mid', b);
+    add('top', a);
+    expect(order().join(' ')).toBe('top a mid b end');
+    note = moveItem(note, mid, -1);
+    expect(order().join(' ')).toBe('top mid a b end');
+    note = moveItem(note, b, 1);
+    expect(order().join(' ')).toBe('top mid a end b');
+    // A claim that goes leaves the text after it in its place.
+    note = removeClaim(note, a);
+    expect(order().join(' ')).toBe('top mid end b');
+    note = addClaim(note);
+    expect(bodyOf(note).at(-1).claim).toBeDefined();
+  });
+
+  it('opens a note stored without text blocks, and makes one the person edits theirs', () => {
+    const { texts: _, ...stored } = addClaim(newNote());
+    expect(bodyOf(stored)).toHaveLength(1);
+    const note = addText(stored);
+    const [block] = note.texts;
+    const made = { ...note, texts: [{ ...block, text: 'x', prov: 'inferred' }] };
+    expect(changeText(made, block.id, 'x').texts[0].prov).toBe('inferred');
+    expect(changeText(made, block.id, 'y').texts[0]).toEqual({ ...block, text: 'y' });
   });
 });

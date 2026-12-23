@@ -18,6 +18,7 @@ import { ClaimCard } from './ClaimCard.jsx';
 import { CopyMenu } from './CopyMenu.jsx';
 import { Evidence } from './Evidence.jsx';
 import { NoteFiles } from './NoteFiles.jsx';
+import { NoteText } from './NoteText.jsx';
 import { NoteProblem } from './NoteProblem.jsx';
 import { MoveDialog } from './MoveDialog.jsx';
 import { addSearchId, openerOf } from './noteFocus.js';
@@ -27,12 +28,14 @@ import {
   LOOSE,
   acceptTitle,
   addClaim,
+  addText,
+  bodyOf,
   changeTitle,
   moveExample,
   moveSearch,
   searchesOf,
 } from './noteModel.js';
-import { copyClaims, noteFields } from './noteCopy.js';
+import { copyNote, noteFields } from './noteCopy.js';
 import { fillHandles, handleReader, handlesIn } from './noteHandles.js';
 import { noteDocuments, patternError, sentenceOf } from './noteSearches.js';
 import { useNoteCounts } from './useNoteCounts.js';
@@ -47,7 +50,8 @@ const useSameSearches = (note) => {
   return held.current;
 };
 
-const argumentsOf = (claims) => claims.map((c) => c.argument);
+// The Markdown of the items of a note's body.
+const proseOf = (body) => body.map(({ claim, block }) => (claim ? claim.argument : block.text));
 
 /** One grammar note, written in place: every change is kept as it is made. */
 export const NotePage = ({ note, book, client, project, projectId, userId, backTo, onDelete }) => {
@@ -58,7 +62,7 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
   const patterns = useMemo(() => searches.map((s) => s.pattern), [searches]);
   const counts = useNoteCounts(client, project, layerInfo, patterns);
   // The one part being written: { at, id } a search (null a new one), or
-  // { at, argument: true }.
+  // { at, argument: true } the argument of the claim, or the text block, `at`.
   const [editing, setEditing] = useState(null);
   // The loose { search } or { sentence } a claim is being chosen for.
   const [moving, setMoving] = useState(null);
@@ -90,13 +94,13 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
   const readHandle = useMemo(() => handleReader(searches, countFor), [searches, countFor]);
   // Copying waits for the counts its arguments name.
   const counting = useCallback(
-    (claims) => handlesIn(argumentsOf(claims), readHandle, ['loading']).length > 0,
+    (body) => handlesIn(proseOf(body), readHandle, ['loading']).length > 0,
     [readHandle],
   );
 
   const copy = useCallback(
-    async (claims, format, title) => {
-      const dead = handlesIn(argumentsOf(claims), readHandle, ['gone', 'error']);
+    async (body, format, title) => {
+      const dead = handlesIn(proseOf(body), readHandle, ['gone', 'error']);
       if (dead.length) {
         const ok = await confirm({
           title: t('Copy without these counts?'),
@@ -107,15 +111,19 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
       }
       try {
         const texts = await Promise.all(
-          claims.map(async (c) => ({
-            claim: c.claim,
-            argument: fillHandles(c.argument, readHandle),
-            sentences: (await Promise.all(c.examples.map((e) => sentenceOf(documents, e)))).flatMap(
-              (row) => (row ? [row.sentence] : []),
-            ),
-          })),
+          body.map(async ({ claim: c, block }) =>
+            block
+              ? { text: fillHandles(block.text, readHandle) }
+              : {
+                  claim: c.claim,
+                  argument: fillHandles(c.argument, readHandle),
+                  sentences: (
+                    await Promise.all(c.examples.map((e) => sentenceOf(documents, e)))
+                  ).flatMap((row) => (row ? [row.sentence] : [])),
+                },
+          ),
         );
-        const text = copyClaims(texts, { format, fields: noteFields(fields), title });
+        const text = copyNote(texts, { format, fields: noteFields(fields), title });
         if (await copyText(text, t('Failed to copy to the clipboard.'), t('Not copied'))) {
           notifySuccess(t('Copied'));
         }
@@ -124,6 +132,19 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
       }
     },
     [readHandle, confirm, documents, fields],
+  );
+
+  // A new text block opens to be written.
+  const newText = useCallback(
+    async (above) => {
+      if (editing && !(await guard())) return;
+      const next = addText(book.note(note.id), above);
+      const had = new Set((book.note(note.id).texts ?? []).map((b) => b.id));
+      change(() => next);
+      opener.current = null;
+      setEditing({ at: next.texts.find((b) => !had.has(b.id)).id, argument: true });
+    },
+    [book, note.id, change, editing, guard],
   );
 
   const reload = async () => {
@@ -166,6 +187,7 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
       readHandle,
       editing,
       setEditing: edit,
+      addText: newText,
       setMoving,
       newClaim,
     }),
@@ -186,10 +208,13 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
       readHandle,
       editing,
       edit,
+      newText,
       newClaim,
     ],
   );
   const { loose } = note;
+  const body = bodyOf(note);
+  let number = 0;
   const problem = book.problemOf(note.id);
   return (
     <div className="flex max-w-5xl flex-col gap-4" onCopy={copyInterlinear}>
@@ -210,7 +235,7 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
             value={note.title}
             aria-label={t('Title')}
             placeholder={t('Title')}
-            autoFocus={!note.title && !note.claims.length}
+            autoFocus={!note.title && !body.length}
             onChange={(e) => {
               const title = e.target.value;
               change((n) => changeTitle(n, title));
@@ -223,9 +248,9 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
           />
           {machineMade(note.titleProv) && <MachineMark onAccept={() => change(acceptTitle)} />}
           <CopyMenu
-            disabled={!note.claims.length || counting(note.claims)}
+            disabled={!body.length || counting(body)}
             label={t('Copy note')}
-            onCopy={(f) => copy(note.claims, f, note.title)}
+            onCopy={(f) => copy(body, f, note.title)}
           />
           <Button variant="outline" size="sm" onClick={remove}>
             {t('Delete')}
@@ -233,17 +258,13 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
         </div>
       </div>
 
-      {note.claims.map((claim, i) => (
-        <ClaimCard
-          key={claim.id}
-          claim={claim}
-          number={i + 1}
-          first={i === 0}
-          last={i === note.claims.length - 1}
-          page={page}
-        />
-      ))}
-      <div>
+      {body.map(({ claim, block }, i) => {
+        const place = { first: i === 0, last: i === body.length - 1, page };
+        if (block) return <NoteText key={block.id} block={block} {...place} />;
+        number += 1;
+        return <ClaimCard key={claim.id} claim={claim} number={number} {...place} />;
+      })}
+      <div className="flex flex-wrap gap-2">
         <Button
           size="sm"
           onClick={() => {
@@ -254,6 +275,10 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
         >
           <Plus className="h-4 w-4" />
           {t('Add claim')}
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => newText(null)}>
+          <Plus className="h-4 w-4" />
+          {t('Add text')}
         </Button>
       </div>
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { formatSentence } from '@/domain/igtExport';
-import { copyClaims, markdownToPlain, markdownToTex } from './noteCopy.js';
+import { copyNote, markdownToPlain, markdownToTex } from './noteCopy.js';
 
 const fields = {
   morphFields: ['Gloss'],
@@ -36,7 +36,7 @@ const CLAIMS = [
 
 describe('copying a note', () => {
   it('numbers the examples through the note, each as Copy as IGT writes it', () => {
-    const text = copyClaims(CLAIMS, { format: 'plain', fields, title: 'Negation' });
+    const text = copyNote(CLAIMS, { format: 'plain', fields, title: 'Negation' });
     const own = (s) => formatSentence(s, fields, 'plain').split('\n');
     const [a, b] = [own(S1), own(S2)];
     expect(text).toBe(
@@ -58,10 +58,22 @@ describe('copying a note', () => {
   });
 
   it.each(['gb4e', 'expex'])('writes %s examples as Copy as IGT does', (format) => {
-    const text = copyClaims(CLAIMS, { format, fields, title: 'A & B' });
+    const text = copyNote(CLAIMS, { format, fields, title: 'A & B' });
     expect(text.startsWith('\\section*{A \\& B}\n\n\\textbf{Negation is a prefix.}')).toBe(true);
     expect(text).toContain('See \\emph{me-}.');
     for (const s of [S1, S2]) expect(text).toContain(formatSentence(s, fields, format));
+  });
+});
+
+describe('text blocks', () => {
+  it('copies them in their place', () => {
+    const body = [{ text: 'One *way*.' }, CLAIMS[1], { text: 'Last & least.' }];
+    const plain = copyNote(body, { format: 'plain', fields });
+    expect(plain.startsWith('One way.\n\n(1) lem')).toBe(true);
+    expect(plain.endsWith('\n\nLast & least.\n')).toBe(true);
+    const tex = copyNote(body, { format: 'gb4e', fields });
+    expect(tex.startsWith('One \\emph{way}.')).toBe(true);
+    expect(tex).toContain('Last \\& least.');
   });
 });
 

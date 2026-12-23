@@ -121,12 +121,12 @@ const numbered = (n, text) => {
 };
 
 /**
- * Claims as text in one of NOTE_FORMATS, the examples numbered through all of
- * them. `claims` is [{ claim, argument, sentences }], the argument as it is to
- * read and the sentences those of the pinned examples still there. `title` is
- * the note's, left out for a claim alone.
+ * Claims and text blocks as text in one of NOTE_FORMATS, the examples numbered
+ * through all of them. `body` is [{ text } or { claim, argument, sentences }],
+ * the text and the argument as they are to read and the sentences those of the
+ * pinned examples still there. `title` is the note's, left out for a claim alone.
  */
-export function copyClaims(claims, { format, fields, title = '' }) {
+export function copyNote(body, { format, fields, title = '' }) {
   const plain = format === 'plain';
   let n = 0;
   const example = (sentence) => {
@@ -139,11 +139,18 @@ export function copyClaims(claims, { format, fields, title = '' }) {
   if (title.trim()) {
     parts.push(plain ? title.trim() : `\\section*{${texEscape(texLine(title))}}`);
   }
-  for (const { claim, argument, sentences } of claims) {
+  const prose = (text) => {
+    if (text.trim()) parts.push(plain ? markdownToPlain(text) : markdownToTex(text));
+  };
+  for (const { text, claim, argument, sentences } of body) {
+    if (text !== undefined) {
+      prose(text);
+      continue;
+    }
     if (claim.trim()) {
       parts.push(plain ? claim.trim() : `\\textbf{${texEscape(texLine(claim))}}`);
     }
-    if (argument.trim()) parts.push(plain ? markdownToPlain(argument) : markdownToTex(argument));
+    prose(argument);
     parts.push(...sentences.map(example));
   }
   return `${parts.join('\n\n')}\n`;

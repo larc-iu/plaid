@@ -679,11 +679,11 @@ Write a search the user asked to see or run: a pattern for the app's Search tab,
 
 PLAN: a new grammar note of the user's own or changes to one, only when they ask, or read their notes. Searches are checked and counted when added: no separate check. Call with action "help" first.
 
-- `action` (one of `help`, `read`, `read_file`, `create_note`, `add_claims`, `add_searches`, `pin_example`, `write_argument`, `change_title`, `change_claim`, `change_search`, `change_example`, `remove`, required)
+- `action` (one of `help`, `read`, `read_file`, `create_note`, `add_claims`, `add_searches`, `pin_example`, `write_argument`, `add_text`, `change_title`, `change_text`, `change_claim`, `change_search`, `change_example`, `remove`, required)
 - `note` (string)
 - `claim` (integer)
 - `text` (string)
-- `claims` (array of object {text: string (required), searches: array of object {pattern: string (required), label: string, expect_none: boolean}, argument: string})
+- `claims` (array of object {prose: string, text: string, searches: array of object {pattern: string (required), label: string, expect_none: boolean}, argument: string})
 - `searches` (array of object {pattern: string (required), label: string, expect_none: boolean})
 - `search` (string)
 - `pattern` (string)
@@ -691,6 +691,8 @@ PLAN: a new grammar note of the user's own or changes to one, only when they ask
 - `expect_none` (boolean)
 - `example` (integer)
 - `part` (string)
+- `block` (integer)
+- `after` (integer)
 - `document` (string): Document id or exact name (see project_overview).
 - `sentence` (string)
 - `name` (string)

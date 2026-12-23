@@ -336,8 +336,11 @@ def _own(name: str, a: Dict[str, Any]) -> Optional[str]:
         act, claim = _action(a), a.get('claim')
         # The note is left out where it is the one planned in the turn.
         note = q(a['note']) if a.get('note') else 'the new note'
-        new = len(a['claims']) if isinstance(a.get('claims'), list) else 1 if a.get('claims') else 0
-        claims = 'a claim' if new == 1 else f'{new} claims'
+        rows = a['claims'] if isinstance(a.get('claims'), list) else [a['claims']] if a.get('claims') else []
+        texts = sum(1 for r in rows if isinstance(r, dict) and 'prose' in r)
+        new = len(rows) - texts
+        claims = ' and '.join([*(['a claim' if new == 1 else f'{new} claims'] if new or not texts else []),
+                               *(['a text block' if texts == 1 else f'{texts} text blocks'] if texts else [])])
         if act == 'help':
             return 'Read how to help with a grammar note'
         if act == 'read':
@@ -347,9 +350,12 @@ def _own(name: str, a: Dict[str, Any]) -> Optional[str]:
         part = str(a.get('part') or '').strip().lower()
         what = {'claim': f'claim {claim}', 'search': f'{q(a.get("search"))} of claim {claim}',
                 'example': f'example {a.get("example")} of claim {claim}',
-                'argument': f'the argument of claim {claim}'}.get(part, f'a part of claim {claim}')
-        return {'create_note': f'Planned the new grammar note {q(a.get("text"))}{f" with {claims}" if new else ""}',
+                'argument': f'the argument of claim {claim}',
+                'text': f'text block {a.get("block")}'}.get(part, f'a part of claim {claim}')
+        return {'create_note': f'Planned the new grammar note {q(a.get("text"))}{f" with {claims}" if rows else ""}',
                 'change_title': f'Planned another title for the grammar note {note}',
+                'add_text': f'Planned a text block for {"the grammar note " + note if a.get("note") else note}',
+                'change_text': f'Planned another text for text block {a.get("block")} of {note}',
                 'change_claim': f'Planned another text for claim {claim} of {note}',
                 'change_search': f'Planned a change to search {q(a.get("search"))} of {note}',
                 'change_example': f'Planned another sentence for example {a.get("example")} of claim {claim} of {note}',

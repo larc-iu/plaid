@@ -9,9 +9,12 @@
 // write nothing twice.
 //
 // Op shape, as the record carries it (keys recased on the wire), beside
-// `{id, note}` and, for all but the first two, `claim`:
+// `{id, note}` and, for those of a claim, `claim`:
 //   note_create          {text}
 //   note_change_title    {text, was}
+//   note_text            {block, text, after}
+//   note_change_text     {block, text, was}
+//   note_remove          {part: 'text', block, was}
 //   note_claim           {text, searches}
 //   note_search          {searches}
 //   note_example         {example: {doc, sentence}}
@@ -20,7 +23,8 @@
 //   note_change_search   {search, handle, pattern, searchLabel, expectNone, was}
 //   note_change_example  {example: {doc, sentence}, was}
 //   note_remove          {part, search?, handle?, was}
-// A search is {id, handle, label?, expectNone?, pattern, found}.
+// A search is {id, handle, label?, expectNone?, pattern, found}. `after` is the
+// claim a new text block stands after, null for one before the first.
 //
 // `was` is the part as the assistant read it (WAS below). One edited since is
 // not changed and not removed, and nothing of the plan is written.
@@ -30,7 +34,7 @@ import { t } from '@ui/lib/i18n.js';
 import { noteBookFor } from '../notes/noteBook.js';
 import { renameHandles } from '../notes/noteHandles.js';
 import { asOwn } from '../notes/noteMarks.js';
-import { holds, removeSearch } from '../notes/noteModel.js';
+import { holds, removeClaim, removeSearch, removeText } from '../notes/noteModel.js';
 import { removedSince } from '../notes/noteReview.js';
 import { written } from '../ownEntries.js';
 
@@ -135,13 +139,32 @@ const ON_CLAIM = {
   },
   note_remove: (claim, op) => REMOVE[op.part](claim, op),
 };
+const textOf = (note, { block, was }) => {
+  const now = note.texts?.find((b) => b.id === block);
+  if (!now) refuse(t('The text no longer exists.'));
+  if (now.text !== was) refuse(t('The text was edited since this plan was made.'));
+  return now;
+};
 const ON_NOTE = {
+  note_text: (note, { block, text, after }, { stamp, handles }) => {
+    if (after && !note.claims.some((c) => c.id === after)) {
+      refuse(t('The claim no longer exists.'));
+    }
+    const added = { id: block, text: renameHandles(text, handles), after: after ?? null, ...stamp };
+    return { ...note, texts: [...(note.texts ?? []), added] };
+  },
+  note_change_text: (note, op, { stamp, handles }) => {
+    const now = textOf(note, op);
+    const next = { ...now, text: renameHandles(op.text, handles), ...stamp };
+    return { ...note, texts: swap(note.texts, now, next) };
+  },
   note_create: (note, { text }, { stamp }) => ({ ...note, title: text, titleProv: stamp }),
   note_change_title: (note, { text, was }, { stamp }) => {
     if (note.title !== was) refuse(t('The title was edited since this plan was made.'));
     return { ...note, title: text, titleProv: stamp };
   },
 };
+const removedText = (note, op) => removeText(note, textOf(note, op).id);
 const newClaim = ({ claim, text }, { stamp }) => ({
   id: claim,
   claim: text,
@@ -175,8 +198,9 @@ export const withPlan = (note, ops, stamp) => {
   let next = { ...note, claims: [...note.claims] };
   for (const op of left) {
     applied.add(op.id);
-    if (op.kind in ON_NOTE) {
-      next = ON_NOTE[op.kind](next, op, by);
+    const onNote = op.part === 'text' ? removedText : ON_NOTE[op.kind];
+    if (onNote) {
+      next = onNote(next, op, by);
       continue;
     }
     if (op.kind === 'note_claim') next.claims.push(newClaim(op, by));
@@ -190,7 +214,7 @@ export const withPlan = (note, ops, stamp) => {
       claim = { ...claim, searches: [...claim.searches, search] };
     }
     if (claim) next.claims[at] = claim;
-    else next.claims.splice(at, 1);
+    else next = removeClaim(next, op.claim);
   }
   return { ...next, applied: [...applied] };
 };

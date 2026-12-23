@@ -3,6 +3,7 @@
 //
 //   { id, title, nextHandle,
 //     claims: [{ id, claim, searches, examples, argument, checked }],
+//     texts: [{ id, text, after }],
 //     loose: { searches, examples }, applied,
 //     files: [{ id, name, bytes, chunks, bom }] }
 //
@@ -10,6 +11,10 @@
 // `expectNone` (true, on one expected to find nothing) absent where unset. An
 // example is { doc, sentence, search }: a document id and a sentence's token id,
 // never a copy of the text, and the search of its place it was pinned from.
+//
+// A text block is Markdown of its own between the claims. `after` is the id of
+// the claim it stands after, null before the first one, and blocks after the same
+// claim are in the order of `texts`. A note without any may lack the list.
 //
 // A part the assistant wrote carries the provenance keys (noteMarks.js), and
 // `applied` holds the ids of its changes written (assistant/notePlan.js).
@@ -26,6 +31,7 @@ export const newNote = () => ({
   title: '',
   nextHandle: 1,
   claims: [],
+  texts: [],
   loose: { searches: [], examples: [] },
   files: [],
 });
@@ -76,17 +82,57 @@ export const changeClaim = (note, id, changes) =>
 export const acceptClaim = (note, id) => changePlace(note, id, accepted);
 export const acceptArgument = (note, id) =>
   changePlace(note, id, (c) => ({ ...c, argumentProv: accepted(c.argumentProv) }));
-export const removeClaim = (note, id) => ({
+/** Delete a claim. The text blocks after it stay where they stand. */
+export const removeClaim = (note, id) =>
+  withBody(
+    note,
+    bodyOf(note).filter((item) => item.claim?.id !== id),
+  );
+
+// ---- the body: claims and text blocks in order --------------------------------
+
+/** The claims and text blocks of a note as they stand: [{ claim } or { block }]. */
+export const bodyOf = ({ claims, texts = [] }) => {
+  const after = (id) => texts.filter((b) => b.after === id).map((block) => ({ block }));
+  return [...after(null), ...claims.flatMap((claim) => [{ claim }, ...after(claim.id)])];
+};
+
+const withBody = (note, body) => {
+  const claims = [];
+  const texts = [];
+  for (const { claim, block } of body) {
+    if (claim) claims.push(claim);
+    else texts.push({ ...block, after: claims.at(-1)?.id ?? null });
+  }
+  return { ...note, claims, texts };
+};
+
+const itemId = ({ claim, block }) => (claim ?? block).id;
+
+/** Move a claim or a text block one place up or down among both. */
+export const moveItem = (note, id, by) => {
+  const body = bodyOf(note);
+  const at = body.findIndex((item) => itemId(item) === id);
+  return withBody(note, moved(body, at, by));
+};
+
+/** A new, empty text block above the claim or block `above`, or at the end. */
+export const addText = (note, above = null) => {
+  const body = bodyOf(note);
+  const at = above === null ? body.length : body.findIndex((item) => itemId(item) === above);
+  return withBody(note, body.toSpliced(at, 0, { block: { id: uuidv7(), text: '' } }));
+};
+const changeBlock = (note, id, fn) => ({
   ...note,
-  claims: note.claims.filter((c) => c.id !== id),
+  texts: note.texts.map((b) => (b.id === id ? fn(b) : b)),
 });
-export const moveClaim = (note, id, by) => ({
+/** Change a text block, which is then the person's. */
+export const changeText = (note, id, text) =>
+  changeBlock(note, id, (b) => (b.text === text ? b : { ...asOwn(b), text }));
+export const acceptText = (note, id) => changeBlock(note, id, accepted);
+export const removeText = (note, id) => ({
   ...note,
-  claims: moved(
-    note.claims,
-    note.claims.findIndex((c) => c.id === id),
-    by,
-  ),
+  texts: note.texts.filter((b) => b.id !== id),
 });
 
 // ---- searches --------------------------------------------------------------

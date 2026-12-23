@@ -5,6 +5,8 @@ import {
   addClaim,
   changeClaim,
   changeSearch,
+  bodyOf,
+  changeText,
   changeTitle,
   newNote,
 } from '../notes/noteModel.js';
@@ -91,6 +93,29 @@ describe('additions of the assistant to a note', () => {
     const edited = changeClaim(note, id, { argument: 'Mine' });
     expect(() => withPlan(edited, [op], MARK)).toThrow('edited since');
     expect(() => withPlan(newNote(), [op], MARK)).toThrow('no longer exists');
+  });
+
+  it('puts text blocks in their place, and refuses one edited or gone', () => {
+    const op = (kind, more) => ({ kind, id: `op-${kind}`, ...more });
+    const top = op('note_text', { block: 't1', text: 'First.', after: null });
+    const under = { ...top, id: 'u', block: 't2', text: '{q1} so far.', after: 'c-new' };
+    const start = { ...newNote(), nextHandle: 5 };
+    const note = withPlan(start, [top, claimOp(pair('q1', 'q2')), under], MARK);
+    expect(bodyOf(note).map(({ claim, block }) => claim?.claim ?? block.text)).toEqual([
+      'First.',
+      'New claim.',
+      '{q5} so far.',
+    ]);
+    expect(note.texts.every(machineMade)).toBe(true);
+    const change = op('note_change_text', { block: 't1', text: 'Now.', was: 'First.' });
+    const remove = op('note_remove', { part: 'text', block: 't1', was: 'First.' });
+    expect(withPlan(note, [change], MARK).texts[0].text).toBe('Now.');
+    expect(withPlan(note, [remove], MARK).texts.map((b) => b.id)).toEqual(['t2']);
+    const mine = changeText(note, 't1', 'Mine.');
+    for (const o of [change, remove]) {
+      expect(() => withPlan(mine, [o], MARK)).toThrow('edited since');
+      expect(() => withPlan(newNote(), [o], MARK)).toThrow('no longer exists');
+    }
   });
 
   it('loses the mark on the part a person edits, and all of them once checked', () => {

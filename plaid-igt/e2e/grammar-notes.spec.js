@@ -379,6 +379,55 @@ test('an argument shows the counts it names, and copies them', async ({ page, co
   expect(await copyAs(page, copy, 'Plain text')).toContain('3 of 7 verbs, see 7.');
 });
 
+test('text blocks stand between the claims, and move past them', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await seedAuth(page);
+  await newNote(page, 'Prose', 'First claim.');
+  await page.getByRole('button', { name: 'Add claim' }).click();
+  await claimAt(page, 1).getByLabel('Claim', { exact: true }).fill('Second claim.');
+  const blocks = page.locator('[data-text]');
+  const writing = page.locator('.guideline-editor__doc');
+  const body = page.locator('[data-claim], [data-text]');
+  const order = () =>
+    body.evaluateAll((all) =>
+      all.map((el) =>
+        el.dataset.text ? el.querySelector('.md-body')?.textContent.trim() : 'claim',
+      ),
+    );
+  const menu = async (of, item) => {
+    await of.getByRole('button', { name: /actions$/ }).click();
+    await page.getByRole('menuitem', { name: item, exact: true }).click();
+  };
+
+  await menu(claimAt(page, 1), 'Add text above');
+  await expect(writing).toBeFocused();
+  await page.keyboard.type('Between the two.');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect.poll(order).toEqual(['claim', 'Between the two.', 'claim']);
+  await page.getByRole('button', { name: 'Add text', exact: true }).click();
+  await expect(writing).toBeFocused();
+  await page.keyboard.type('Last of all.');
+  await page.getByRole('button', { name: 'Done' }).click();
+  // One closed with nothing in it is not kept.
+  await page.getByRole('button', { name: 'Add text', exact: true }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(blocks).toHaveCount(2);
+  await menu(blocks.first(), 'Move up');
+  await expect.poll(order).toEqual(['Between the two.', 'claim', 'claim', 'Last of all.']);
+  await saved(page);
+  await page.reload();
+  await expect.poll(order).toEqual(['Between the two.', 'claim', 'claim', 'Last of all.']);
+  await shot(page.locator('body'), '1-text-blocks');
+
+  const copy = page.getByRole('button', { name: 'Copy note' });
+  expect(await copyAs(page, copy, 'Plain text')).toMatch(
+    /^Prose\n\nBetween the two\.\n\nFirst claim\.\n\nSecond claim\.\n\nLast of all\.\n$/,
+  );
+  await menu(blocks.last(), 'Delete text');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(blocks).toHaveCount(1);
+});
+
 test('a checked claim shows what was edited since, and not a count that moved', async ({
   page,
 }) => {

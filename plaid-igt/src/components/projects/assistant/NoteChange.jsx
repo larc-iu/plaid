@@ -173,11 +173,12 @@ const REMOVED = {
   search: ({ searches }) => t('Delete search {handle}', { handle: searches[0].handle }),
   example: () => t('Remove example'),
   argument: () => t('Delete argument'),
+  text: () => t('Delete text'),
 };
 
 /** All the text that goes with a part of a note, struck through. */
 const Removed = ({ removed, claim, projectId }) => {
-  const { part, searches = [], examples = [], argument } = removed;
+  const { part, searches = [], examples = [], argument, text } = removed;
   return (
     <div
       className="flex flex-col gap-1.5 border-s-2 border-destructive/40 ps-2"
@@ -199,6 +200,11 @@ const Removed = ({ removed, claim, projectId }) => {
           </del>
         </Part>
       ))}
+      {text && (
+        <del className="whitespace-pre-wrap decoration-destructive/50" dir="auto">
+          {text}
+        </del>
+      )}
       {argument && (
         <Part label={part === 'claim' && t('Argument')}>
           <del className="whitespace-pre-wrap decoration-destructive/50" dir="auto">
@@ -236,12 +242,44 @@ const TitleChange = ({ detail, projectId, applied }) => (
   </div>
 );
 
+const Prose = ({ children }) => (
+  <p dir="auto" className="whitespace-pre-wrap">
+    {children}
+  </p>
+);
+
+/** A new, changed or removed text block. `after` is the number of the claim a new
+ * one goes after, 0 before the first, and absent in a note planned whole. */
+const TextBlockChange = ({ detail: { text, was, after, removed } }) => (
+  <div className="flex flex-col gap-1 py-1" data-testid="note-change">
+    {removed ? (
+      <Removed removed={removed} />
+    ) : (
+      <Part
+        label={
+          <>
+            {was === undefined ? t('New text') : t('Text')}
+            {after !== undefined && (
+              <span className="ms-2 font-normal text-muted-foreground">
+                {after ? t('After claim {number}', { number: after }) : t('Before first claim')}
+              </span>
+            )}
+          </>
+        }
+      >
+        {was === undefined ? <Prose>{text}</Prose> : <TextChange was={was} now={text} />}
+      </Part>
+    )}
+  </div>
+);
+
 /** A change to a grammar note on a plan card (`detail`, the service's): the
  * claim it is of, and each search with its label, pattern and count, the example
  * or the argument, before and after where it takes the place of what is there.
  * An argument planned with its claim (`withClaim`) stands right under it. */
 export const NoteChange = ({ detail, projectId, applied = false }) => {
   const { number, claim, was, searches = [], search, example, argument, removed } = detail;
+  if (detail.block) return <TextBlockChange detail={detail} />;
   if (number == null) {
     return <TitleChange detail={detail} projectId={projectId} applied={applied} />;
   }
@@ -287,13 +325,7 @@ export const NoteChange = ({ detail, projectId, applied = false }) => {
       )}
       {argument && (
         <Part label={t('Argument')}>
-          {was ? (
-            <TextChange was={was} now={argument} />
-          ) : (
-            <p dir="auto" className="whitespace-pre-wrap">
-              {argument}
-            </p>
-          )}
+          {was ? <TextChange was={was} now={argument} /> : <Prose>{argument}</Prose>}
         </Part>
       )}
       {removed && <Removed removed={removed} claim={claim} projectId={projectId} />}
