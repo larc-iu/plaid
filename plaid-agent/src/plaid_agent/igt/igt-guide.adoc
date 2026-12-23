@@ -1051,7 +1051,7 @@ Editing is paused while the run writes.
 A run can end early in three ways:
 
 * **Stop** on the banner ends the run at the step it is on, and what that step wrote stays.
-* Leaving the document ends the run after the step under way, and reopening it says which steps did not run.
+* Leaving the document ends the run after the step under way. A message on the page you are on then says how that step went and which steps did not run.
 * Closing or reloading the tab asks first.
 
 When the run finishes, a message says what was done.
@@ -2186,6 +2186,8 @@ A banner at the top of the document shows the run on every tab: its progress, wh
 A message says how the run ended.
 
 A run also outlives the page that started it: reopen the document and the run is picked up where it got to.
+When a run ends while you are on another page of the app, the message appears there, once, with a link to the document.
+A run that ends after the tab is closed is not announced, and its results are in the document.
 Speech detection is the exception.
 It writes nothing, so the document stays editable while it runs, and leaving the **Media** tab stops it.
 

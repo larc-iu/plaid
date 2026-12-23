@@ -90,6 +90,8 @@
   "Loading results…": "Chargement des résultats…",
   "Lost contact with the service.": "Contact perdu avec le service.",
   "Lost contact with the service. It is still running. Reload to pick it back up.": "Contact perdu avec le service. Il est toujours en cours. Rechargez pour le reprendre.",
+  "Lost contact with the service. It is still running.": "Contact perdu avec le service. Il est toujours en cours.",
+  "Open document": "Ouvrir le document",
   "Making analyses consistent": "Mise en cohérence des analyses",
   "Metadata": "Métadonnées",
   "Missing information": "Informations manquantes",

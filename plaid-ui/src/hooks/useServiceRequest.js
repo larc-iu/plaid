@@ -3,6 +3,8 @@ import { notifySuccess, notifyError, notifyInfo, notifyWarning } from '../lib/no
 import { CHANGED_ELSEWHERE, humanizeError } from '../lib/errors.js';
 import { showRunNotice } from '../lib/runNotice.js';
 import { discoverServices as readServices } from '../lib/discoverServices.js';
+import { attachRun } from '../lib/attachRun.js';
+import { seeRun } from '../domain/runRecord.js';
 import { uuidv4 } from '../../../plaid-client-js/src/ids.js';
 import { t } from '../lib/i18n.js';
 
@@ -264,9 +266,9 @@ export const useServiceRequest = (client) => {
         // lock's banner, which outlives the tab whose hook made the request.
         onProgress,
         // Read when the request settles: true says nothing out loud. For a
-        // page that was left while its request was out (Auto-analyze): the
-        // page that comes back to the document rejoins the request and is the
-        // one that says how it went (REV-RUN-1).
+        // page that was left while its request was out: the app's shell says
+        // how it went (useAwayRuns), or the document's page if it is open
+        // again by then (useResumedRun).
         quiet,
         // The run's own name ("Parse"), given by a run on one document: a
         // stopped or failed run then reads the document's version before and
@@ -284,6 +286,9 @@ export const useServiceRequest = (client) => {
       const requestId = uuidv4();
       const flight = { projectId, requestId, stopAsked: false };
       inFlight.current = flight;
+      // A run that is written down can be asked for its answer here
+      // (runRecord.js).
+      const run = onRequestId ? seeRun(requestId) : null;
       onRequestId?.(requestId);
 
       // The document's version as the run starts, or null when it is not
@@ -325,6 +330,7 @@ export const useServiceRequest = (client) => {
                 },
               },
             );
+        run?.resolve(result);
         if (!quiet?.()) {
           const stopped = result?.stopped === true;
           const changed = stopped ? !unsent && (await changedSince()) : null;
@@ -352,6 +358,7 @@ export const useServiceRequest = (client) => {
         if (error && typeof error === 'object') {
           error.said = failureWords(error, { errorMessage, lostMessage, serviceName });
         }
+        run?.reject(error);
         if (!quiet?.()) {
           const changed = error?.pending ? null : await changedSince();
           fail(
@@ -373,26 +380,22 @@ export const useServiceRequest = (client) => {
   );
 
   // Rejoin a request made earlier — by this page before a reload, or by this
-  // user in another tab. The server replays the latest progress and then
-  // delivers the result, or the stored result at once if it already finished.
+  // user in another tab (attachRun).
   // A 404 means it is gone (unknown, or finished and collected), which is not
   // an error worth showing: the caller just forgets it.
   const attachToRequest = useCallback(
-    async (projectId, requestId, { timeout = 20 * 60 * 1000, onProgress } = {}) => {
+    async (projectId, requestId, { timeout, onProgress, onEnded } = {}) => {
       inFlight.current = { projectId, requestId };
       try {
         begin();
-        return await client.messages.attachServiceRequest(
-          projectId,
-          requestId,
+        return await attachRun(client, projectId, requestId, {
           timeout,
-          onProgress
-            ? (payload) => {
-                applyProgress(payload);
-                onProgress(payload);
-              }
-            : applyProgress,
-        );
+          onEnded,
+          onProgress: (payload) => {
+            applyProgress(payload);
+            onProgress?.(payload);
+          },
+        });
       } finally {
         inFlight.current = null;
         setIsProcessing(false);

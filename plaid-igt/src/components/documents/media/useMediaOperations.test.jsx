@@ -11,7 +11,8 @@ import { useMediaOperations } from './useMediaOperations.js';
 import { createRunSlot } from '@ui/domain/runSlot.js';
 import { settle } from '@/domain/test-helpers.js';
 import { transcodeToMp3 } from '../../../domain/media/transcodeToMp3.js';
-import { readRunRecord } from '@ui/domain/runRecord.js';
+import { toast } from 'sonner';
+import { clearRunRecord, readRunRecord } from '@ui/domain/runRecord.js';
 
 vi.mock('@/utils/feedback', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -1344,6 +1345,41 @@ describe('useMediaOperations: transcribing', () => {
     expect(h.locks.acquire).not.toHaveBeenCalled();
     expect(client.messages.requestService).toHaveBeenCalledTimes(1);
     await h.unmount();
+  });
+});
+
+// The app's shell says how it went then, from the record (plaid-ui
+// useAwayRuns).
+describe('useMediaOperations: a transcription whose document is left', () => {
+  it.each([
+    ['ends', (answer) => answer.resolve({ segmentsAdded: 2 })],
+    ['fails', (answer) => answer.reject(new Error('no model'))],
+  ])('says nothing itself and keeps its record when it %s', async (_, settleRun) => {
+    const answer = {};
+    const client = fakeClient({
+      messages: {
+        discoverServices: vi.fn(async () => SERVICES),
+        requestService: vi.fn((...args) => {
+          args[6].onAccepted?.();
+          return new Promise((resolve, reject) => Object.assign(answer, { resolve, reject }));
+        }),
+      },
+    });
+    const doc = withMedia('/api/v1/documents/doc-1/media?v=a', { body: '' });
+    const h = await mountMedia({ doc, client });
+    await h.step(() => h.api.handleTranscribe());
+    const said = ['success', 'error', 'warning'].map((kind) => vi.spyOn(toast, kind));
+    const { options } = h.locks.state.held;
+    await h.unmount();
+    options.onLeave();
+    settleRun(answer);
+    await settle();
+    await settle();
+    for (const say of said) expect(say).not.toHaveBeenCalled();
+    for (const say of said) say.mockRestore();
+    expect(doc.reload).not.toHaveBeenCalled();
+    expect(readRunRecord('doc-1')).toMatchObject({ label: 'Transcribe' });
+    clearRunRecord('doc-1');
   });
 });
 

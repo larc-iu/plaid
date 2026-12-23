@@ -51,6 +51,116 @@ export function __resetUnloadingForTests() {
   unloading = false;
 }
 
+// ---- Who says how a run ended ---------------------------------------------
+//
+// A run's result is said once, on whatever page of the app its tab shows as it
+// ends (Luke, 2026-12-23). The document's own page says it while it is open
+// (useServiceRun, useResumedRun), and the app's shell anywhere else
+// (useAwayRuns). The record is what says it is still to be said: whoever says
+// it takes the record first (`claimRun`). A run that ended while no page of
+// the tab was there to see it is not announced later.
+
+// The requests this load of the page has made or rejoined: the promise of the
+// answer (null once contact was lost), and whether the page knows the request
+// to have been running (`live`). One rejoined is not known to be until it
+// reports, or answers as one still going (lib/attachRun.js).
+const requests = new Map();
+
+/** A request made here, or with `live` false, being rejoined. */
+export function seeRun(requestId, live = true) {
+  if (requests.has(requestId)) return requests.get(requestId);
+  const entry = { live };
+  entry.answer = new Promise((resolve, reject) => {
+    entry.resolve = resolve;
+    entry.reject = (error) => {
+      if (error?.pending) entry.answer = null;
+      reject(error);
+    };
+  });
+  entry.answer.catch(() => {}); // whoever wants it asks for it
+  requests.set(requestId, entry);
+  return entry;
+}
+/** The promise of the answer of a request known to have been running here. */
+export const runAnswer = (requestId) => {
+  const entry = requests.get(requestId);
+  return entry?.live ? entry.answer : null;
+};
+export const forgetRun = (requestId) => requests.delete(requestId);
+
+// The documents open in this tab, and who wants to know that a run may be the
+// shell's to follow: a document was left, or a run went on to another request.
+const openDocuments = new Map(); // document id -> pages open on it
+const listeners = new Set();
+const tellListeners = () => {
+  for (const listener of [...listeners]) listener();
+};
+export function onRunsChanged(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/**
+ * A document's page opened. Returns its closing, which counts a tick later:
+ * StrictMode closes and opens a page at once, and the write lock's own leave
+ * (useWriteLock), which settles the record, waits the same tick.
+ */
+export function documentOpened(documentId) {
+  openDocuments.set(documentId, (openDocuments.get(documentId) ?? 0) + 1);
+  return () =>
+    setTimeout(() => {
+      const left = openDocuments.get(documentId) - 1;
+      if (left) openDocuments.set(documentId, left);
+      else {
+        openDocuments.delete(documentId);
+        tellListeners();
+      }
+    }, 0);
+}
+export const isDocumentOpen = (documentId) => openDocuments.has(documentId);
+
+// The documents whose runs this TAB follows, which a reload keeps: the record
+// is every tab's, and the result is said in the tab the person ran it in.
+const followed = (documentId) => `${appPrefix()}_follows_${documentId}`;
+export function followInTab(documentId) {
+  try {
+    sessionStorage.setItem(followed(documentId), '1');
+  } catch {
+    /* a blocked store only costs the message after a reload */
+  }
+}
+const leaveToOthers = (documentId) => {
+  try {
+    sessionStorage.removeItem(followed(documentId));
+  } catch {
+    /* nothing to undo */
+  }
+};
+export function documentsFollowed() {
+  try {
+    const prefix = followed('');
+    return Object.keys(sessionStorage)
+      .filter((name) => name.startsWith(prefix))
+      .map((name) => name.slice(prefix.length));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Take the saying of how the run ended. False when another page has said it,
+ * or this page is going away. A run that has gone on to another request keeps
+ * its record, which names that one.
+ */
+export function claimRun(documentId, requestId) {
+  if (unloading) return false;
+  const record = readRunRecord(documentId);
+  if (!record) return false;
+  if (record.requestId === requestId) clearRunRecord(documentId);
+  else forgetRun(requestId);
+  return true;
+}
+
 // `stepsAfter` names the steps after this one of a run the browser was
 // ordering (Auto-analyze): rejoining reaches the step that was in flight and
 // NOT the steps after it, which the resume names as not run.
@@ -90,6 +200,8 @@ export function writeRunRecord(
   } catch {
     /* a blocked store only costs the resume */
   }
+  followInTab(documentId);
+  tellListeners();
 }
 
 // The page that orders a run's steps (Auto-analyze) holds a Web Lock for as
@@ -132,6 +244,8 @@ export function readRunRecord(documentId) {
 
 export function clearRunRecord(documentId) {
   if (!documentId || unloading) return;
+  forgetRun(readRunRecord(documentId)?.requestId);
+  leaveToOthers(documentId);
   try {
     localStorage.removeItem(key(documentId));
   } catch {

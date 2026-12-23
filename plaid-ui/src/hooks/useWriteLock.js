@@ -36,8 +36,8 @@ import { holderOf, startOf } from '../domain/runSlot.js';
 // (useSavingGuard's one leave question). Leaving the document inside the app
 // unmounts the page that owns the lock: the holder's `onLeave` is called and
 // the lock is let go. Auto-analyze stops after the step in flight then (Luke,
-// 2026-11-12), and a service step's run record stays for the page that comes
-// back to rejoin. Every other run is one request, which goes on regardless.
+// 2026-11-12), and a service step's run record stays for whoever says how it
+// went (useAwayRuns, useResumedRun). Every other run goes on regardless.
 //
 // `shown: false` holds the lock without the banner, for a run whose dialog is
 // still open waiting for it to start: a banner behind the modal would offer a

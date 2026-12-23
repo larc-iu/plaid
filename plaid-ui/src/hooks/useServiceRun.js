@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useServiceSpot } from './useServiceSpot.js';
-import { writeRunRecord, clearRunRecord } from '../domain/runRecord.js';
+import { writeRunRecord, clearRunRecord, holdRunPage } from '../domain/runRecord.js';
 import { reloadAfterRun } from '../lib/runReload.js';
 import { notifyError } from '../lib/notify.js';
 import { t } from '../lib/i18n.js';
@@ -58,16 +58,20 @@ export const useServiceRun = ({
       }
       if (!spot.service) return;
       // Set when the document is left inside the app. The service goes on, and
-      // the record stays for the page that comes back, which rejoins the run
-      // and is the one that says how it went.
+      // the record stays for whoever says how it went: the app's shell
+      // (useAwayRuns), or this document's page if it is open again by then.
       let left = false;
+      let releasePage = null;
       const lock = acquireWriteLock(label, {
         onCancel: cancelRequest,
         onLeave: () => {
           left = true;
+          releasePage?.();
         },
       });
       if (!lock) return;
+      // This page says how it ends: another tab on the document follows.
+      releasePage = holdRunPage(doc.id);
       lock.report({ message: t('Starting the service…') });
       let said = false; // how it went was said on this page
       try {
@@ -115,6 +119,7 @@ export const useServiceRun = ({
         }
       } finally {
         if (said) clearRunRecord(doc.id);
+        releasePage();
         lock.release();
       }
     },

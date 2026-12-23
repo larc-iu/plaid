@@ -1667,8 +1667,14 @@ export const useMediaOperations = () => {
       const detectFirst = before.length > 0;
       // The step a channel's request is, after the steps before it.
       const firstChannelStep = before.length;
+      // Set when the document is left inside the app. The run goes on, and
+      // the app's shell says how each request went (useAwayRuns).
+      let left = false;
       const lock = acquireWriteLock(t('Transcribe'), {
         onCancel: stopTranscribe,
+        onLeave: () => {
+          left = true;
+        },
         steps: detectFirst
           ? [...before.map((step) => step.label), ...(channelSteps ?? [t('Transcribe')])]
           : channelSteps,
@@ -1838,7 +1844,7 @@ export const useMediaOperations = () => {
                     },
                     // After detection the dialog has closed, so a refusal is
                     // said here.
-                    quiet: () => !accepted && !detectFirst,
+                    quiet: () => left || (!accepted && !detectFirst),
                     timeout: TRANSCRIBE_TIMEOUT_MS,
                     // The operation opened above, for this run.
                     inOperation: true,
@@ -1879,6 +1885,7 @@ export const useMediaOperations = () => {
             return;
           }
 
+          if (left) return;
           // A full reload of a freshly transcribed document is seconds of work
           // with nothing else on screen to show for it, so it is named like any
           // other step rather than left as dead air.
@@ -1904,12 +1911,12 @@ export const useMediaOperations = () => {
           // A run that failed partway may have written what it did before the
           // failure (the proposed segments transcribed so far, or the channels
           // before the one that failed), so the document is read again.
-          if (asked && !stillOut) {
+          if (asked && !stillOut && !left) {
             lock.report({ percent: null, message: t('Loading the transcript…') });
             await doc.reload().catch((e) => console.error('Could not reload after a run:', e));
           }
         } finally {
-          if (!stillOut) clearRunRecord(documentId);
+          if (!stillOut && !left) clearRunRecord(documentId);
           transcribeStopRef.current = null;
           transcribeShowRef.current = null;
           lock.release();
