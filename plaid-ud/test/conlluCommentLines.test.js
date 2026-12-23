@@ -151,3 +151,12 @@ test('a newdoc line with an empty id still begins a document', () => {
     [null, null],
   );
 });
+
+test('a tab in a comment value is exported as a tab', () => {
+  const lines = ['# gloss = the dog\tbarks', '# text = a', row(1, 'a')];
+  assert.ok(exported(lines).includes('# gloss = the dog\tbarks'));
+  assert.equal(
+    parseCoNLLU(exported(lines).join('\n')).sentences[0].metadata.gloss,
+    'the dog\tbarks',
+  );
+});

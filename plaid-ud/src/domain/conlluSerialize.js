@@ -138,8 +138,11 @@ export function buildConllu({ name, layerInfo: info, sentences: sentenceData }) 
   // the API, the assistant and a word carved over a tab in the Text Editor
   // all reach here. One space each, so the file always re-parses. The line
   // and paragraph separators (U+2028, U+2029) break a line for some readers.
-  // Every column and every comment line goes through these two, nothing else.
+  // Every column and every comment line goes through these, nothing else. A
+  // tab stands in a comment's value as it is (a gloss per word, between
+  // tabs), since only a row is cut at tabs.
   const flat = (v) => String(v).replace(/[\t\r\n\u2028\u2029]+/g, ' ');
+  const oneLine = (v) => String(v).replace(/[\r\n\u2028\u2029]+/g, ' ');
   const esc = (v) => (v == null || v === '' ? UNDERSCORE : flat(v));
   const serializeFeats = (feats) => {
     if (!feats || feats.length === 0) return UNDERSCORE;
@@ -247,7 +250,7 @@ export function buildConllu({ name, layerInfo: info, sentences: sentenceData }) 
         const value = sentMeta[key];
         if (key === 'text') hasTextMetadata = true;
         if (value === true) output.push(`# ${flat(key)}`);
-        else output.push(`# ${flat(key)} = ${flat(value)}`);
+        else output.push(`# ${flat(key)} = ${key === 'text' ? flat(value) : oneLine(value)}`);
       });
     if (!hasTextMetadata) {
       output.push(`# text = ${flat(own)}`);
