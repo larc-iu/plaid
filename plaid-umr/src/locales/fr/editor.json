@@ -92,6 +92,7 @@
   "No sentences. Import a .umr file, or add text to this document in Plaid IGT.": "Aucune phrase. Importez un fichier .umr, ou ajoutez du texte à ce document dans Plaid IGT.",
   "Non-participant": "Non-participant",
   "Not in the report": "Absent du rapport",
+  "Not read": "Non lu",
   "Not scored: {reason}": "Non évalué : {reason}",
   "Open this document in the editor": "Ouvrir ce document dans l’éditeur",
   "Paired from the nodes left once the rest were paired": "Apparié parmi les nœuds restants une fois les autres appariés",
