@@ -241,7 +241,7 @@ def test_the_query_help_gives_the_words_clause_that_leaves_ignored_tokens_out():
     out one short beside the Search tab's (the search benchmark's t36)."""
     project = project_raw()
     word = project['text_layers'][0]['token_layers'][1]
-    word['config']['plaid']['ignoredTokens'] = {'type': 'blacklist', 'blacklist': ['Gam-ar']}
+    word['config']['plaid']['ignoredTokens'] = {'type': 'blacklist', 'blacklist': ['gam']}
     w = ws(FakeClient(project=project))
     text = call_tool(w, 'query_help', {})
     assert '"precedes" and "seq" stop at a comma' in text
