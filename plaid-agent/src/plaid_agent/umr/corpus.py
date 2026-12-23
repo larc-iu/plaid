@@ -95,8 +95,8 @@ def t_find_nodes(ws: Workspace, concept: str = None, role: str = None, attribute
                  document: str = None, regex: bool = False, whole: bool = False,
                  case_sensitive: bool = False, limit: int = None) -> str:
     """Nodes by their concept, by a relation they carry, or by an attribute."""
-    if not any((concept, role, attribute)):
-        raise ToolError('Give concept, role or attribute: what to look for.', kind='invalid-argument')
+    if sum(map(bool, (concept, role, attribute))) != 1:
+        raise ToolError('Give one of concept, role and attribute: what to look for.', kind='invalid-argument')
     limit = clamp_limit(limit, *READ_LIMITS['search'])
     corpus = ws.corpus
     if concept:
@@ -179,14 +179,20 @@ def t_find_nodes(ws: Workspace, concept: str = None, role: str = None, attribute
                 line = f'{plain_quote(doc.name)} s{s.number}.{node.var}  ({node.concept}){extra}'
                 shown.append((not is_it[node.id], line))
     shown = [line for _later, line in sorted(shown, key=lambda x: x[0])]
+    # An attribute is matched in the documents read alone: the engine counted
+    # every node of them, not the ones that match.
+    partly = (f'Read {len(doc_ids)} of {len(totals)} documents. Name a document for a complete answer.'
+              if attribute and len(totals) > len(doc_ids) else '')
+    if attribute:
+        totals = {}
     total = sum(totals.values()) if totals else found
     ws.note_read(len(shown), 'node', of=max(total, found))
     if not shown:
-        return 'No node matched.'
+        return '\n'.join(filter(None, ('No node matched.', partly)))
     head = f'{found} node(s) shown from {len(doc_ids)} document(s)'
     if totals and len(totals) > len(doc_ids):
         head += f'; the corpus has {total} hit(s) in {len(totals)} documents'
-    out = [head + ':']
+    out = [head + ':', partly]
     if plain and 0 < itself < found:
         what = concept or role
         out.append(f'{itself} of the {found} are "{what}" itself, shown first, and {found - itself} only '

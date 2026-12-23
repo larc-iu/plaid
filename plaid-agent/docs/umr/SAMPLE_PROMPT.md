@@ -127,7 +127,7 @@ The whole document-level graph of one document: every temporal, modal and corefe
 
 ### find_nodes
 
-Nodes across the project, by the concept they carry, by a relation hanging off them, or by an attribute. Searches the whole project unless a document is named: the first line gives the total and how many documents have hits, and the hits shown come from several documents rather than all from one. Name a document to see every hit in it.
+Nodes across the project, by the concept they carry, by a relation hanging off them, or by an attribute. Searches the whole project unless a document is named: the first line gives the total and how many documents have hits, and the hits shown come from several documents rather than all from one. Name a document to see every hit in it. Give one of concept, role and attribute.
 
 - `concept` (string): Match the node's concept, e.g. "say-01".
 - `role` (string): Match a relation on the node, e.g. ":ARG0".
