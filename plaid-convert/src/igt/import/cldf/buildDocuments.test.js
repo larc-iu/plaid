@@ -130,6 +130,22 @@ describe('buildCldfDocuments', () => {
     expect(words('A\tB\tC', 'X\tY\tZ')).toEqual(right);
   });
 
+  it('says so when the glosses do not line up with the analyzed words', () => {
+    const { warnings } = buildCldfDocuments(
+      dataset(
+        'ID,Primary_Text,Analyzed_Word,Gloss\r\n' +
+          '1,the man saw dogs,the\tman\tsaw\tdog-s,DEF\tsee.PST\tdog-PL\r\n' +
+          '2,the man,the\tman,DEF\tman\tdog\r\n' +
+          '3,the man,the\tman,DEF\tman\r\n' +
+          '4,the man,the\tman,\r\n',
+        BASIC_COLUMNS,
+      ),
+    );
+    expect(warnings).toEqual([
+      '"Gloss" does not line up with the analyzed words on 2 examples. Its values there are read by position and may be shifted or missing.',
+    ]);
+  });
+
   it("reads a column's declared null as no value, with a CLDF term or without", () => {
     const na = { null: ['NA', ''] };
     const table = (url, component, columns) => ({

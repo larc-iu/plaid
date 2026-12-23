@@ -476,23 +476,29 @@ export function buildCldfDocuments(dataset, options = {}) {
     .filter(([, m]) => m && m.enabled !== false)
     .map(([column, m]) => ({ column, ...m }));
 
-  // A per-word tier is read by position, so on a row whose tag count does not
-  // match the analyzed words the tags shift or run out. tsezacp does this on 97
-  // of its 4948 rows. Nothing else notices, so say so once per column rather
-  // than let the tier look complete.
-  for (const c of custom) {
-    if (c.scope !== 'Word' && c.scope !== 'Morpheme') continue;
+  // A per-word tier, the gloss line among them, is read by position, so on a
+  // row whose tag count does not match the analyzed words the tags shift or
+  // run out. tsezacp does this on 97 of its 4948 rows. Nothing else notices,
+  // so say so once per column rather than let the tier look complete.
+  const perWord = custom.filter((c) => c.scope !== 'Sentence').map((c) => c.column);
+  const glossColumn = examples?.byTerm?.gloss;
+  if (glossColumn) perWord.unshift(glossColumn.name);
+  for (const column of perWord) {
     let off = 0;
     for (const row of examples?.rows || []) {
       const { analyzed, linesUp } = readWords(examples, row);
-      if (!analyzed.length || columnCell(examples, row, c.column) === '') continue;
-      if (!linesUp(columnList(examples, row, c.column))) off += 1;
+      const values =
+        column === glossColumn?.name
+          ? list(examples, row, 'gloss')
+          : columnList(examples, row, column);
+      if (!analyzed.length || values.every((v) => v === '')) continue;
+      if (!linesUp(values)) off += 1;
     }
     if (off) {
       warnings.push(
         message(
           '"{column}" does not line up with the analyzed words on {n, plural, one {# example} other {# examples}}. Its values there are read by position and may be shifted or missing.',
-          { column: c.column, n: off },
+          { column, n: off },
         ),
       );
     }
