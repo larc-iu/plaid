@@ -505,6 +505,7 @@ A proposal under a new segment is hidden, as under any segment, unless the two h
 The built-in detector runs in the browser and needs no service, and a speech detection service can be chosen instead as the method on the **Detect speech** line.
 
 A proposal is a stretch of time with no text, dashed in gray on the timeline and in the transcript, the way the Analyze grid shows a guess.
+Readers see the proposals too, and can play them.
 Type into one and it becomes an ordinary segment with those times.
 The **×** on its row or **Alt+Delete** in it discards it. **Discard** in the dialog, with **Transcribe** unticked, discards them all, as does **Proposed segments** under **Delete segments**.
 A proposal is selected, split, merged and trimmed by the same clicks, keys and buttons as a segment, and a trimmed proposal stays a proposal.
