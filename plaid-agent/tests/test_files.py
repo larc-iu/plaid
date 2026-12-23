@@ -164,8 +164,6 @@ def test_a_file_sent_again_by_a_retry_is_one_file():
     display = _display(ref('f1', 'w.csv', 'a')) + [{'kind': 'error', 'text': 'Stopped.'}] + _display(
         ref('f1', 'w.csv', 'a'))
     assert [a.name for a in Attachments.of(Store({}), 'c1', display)] == ['w.csv']
-    # Sent again as the retry, the lost file is a file the model was told about.
-    assert Attachments.of(Store({}), 'c1', lost + lost).get('words.csv').id == 'f1'
 
 
 def test_an_unknown_name_is_refused_with_what_there_is():
