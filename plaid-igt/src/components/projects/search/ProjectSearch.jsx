@@ -93,7 +93,8 @@ const CodePoints = ({ text }) => (
 );
 
 // A value of a count table, a button that narrows the search to its row. No
-// pattern asks for an empty value, so a row with one has none.
+// pattern asks for an empty value, nor for one of the copies of a repeated
+// unit, so a row with one has none.
 const CountedValue = ({ value, entry, onNarrow }) => {
   const read = entry ? <EntryName entry={entry} /> : <bdi>{value}</bdi>;
   const shown = isBlank(value) ? <CodePoints text={value} /> : read;
@@ -287,11 +288,17 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
     if ((result || busy) && current && current === ran.current) run(written(v), form.rows);
   };
 
-  // The hits of one row of a count table: the pattern narrowed to its values,
-  // which the form cannot show.
+  // Finds the hits of one row of a count table: the pattern narrowed to its
+  // values, which the form cannot show. Null for a row that cannot be asked for.
   const narrow = (row) => {
-    setOwnArrived(true);
-    run(refinePattern(result.pattern, row.wanted));
+    const narrowed = refinePattern(result.pattern, row.wanted);
+    return (
+      narrowed &&
+      (() => {
+        setOwnArrived(true);
+        run(narrowed);
+      })
+    );
   };
 
   const switchMode = (mode) => {
@@ -362,11 +369,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
             label: result.keys.length > 1 ? (result.places?.[i].label ?? k.label) : t('Value'),
             sort: (r) => r.values[i],
             render: (r) => (
-              <CountedValue
-                value={r.values[i]}
-                entry={r.entries?.[i]}
-                onNarrow={r.wanted.every(Boolean) ? () => narrow(r) : null}
-              />
+              <CountedValue value={r.values[i]} entry={r.entries?.[i]} onNarrow={narrow(r)} />
             ),
           })),
           {
