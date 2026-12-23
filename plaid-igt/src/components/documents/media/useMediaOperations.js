@@ -4,7 +4,13 @@ import { TASKS, serviceSource } from '@larc-iu/plaid-client';
 import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { transcribeNotice } from './transcribeNotice.js';
 import { regionsFor, regionsOf } from './transcribeRegions.js';
-import { offersSegments, offersSpeakers, offersTranscript } from './speechSteps.js';
+import {
+  needsSegments,
+  offersSegments,
+  offersSpeakers,
+  offersTranscript,
+  takesSegments,
+} from './speechSteps.js';
 import { useDocumentModel } from '@ui/domain/useDocumentModel.js';
 import {
   notifySuccess,
@@ -1595,6 +1601,13 @@ export const useMediaOperations = () => {
       // first puts its own in their place.
       let filling = proposals;
       const regionsOf = (run) => regionsFor(service, filling, run);
+      // A channel with no proposals is heard whole, except by a service that
+      // hears only inside segments, and after speech was detected in this run:
+      // no speech was found on it. Such a channel is not asked about.
+      const onlySegments = needsSegments(service) || (!!detectWith && takesSegments(service));
+      const isAsked = (run) => !onlySegments || regionsOf(run).length > 0;
+      if (needsSegments(service) && !detectWith && !runs.some(isAsked))
+        return Promise.resolve(t('The channels chosen have no proposed segments.'));
 
       const serviceId = service.serviceId;
       const documentId = doc.document.id;
@@ -1718,6 +1731,10 @@ export const useMediaOperations = () => {
             // the document, and move the version its writes are checked
             // against. The wait for edits below waits for this one too.
             vad.flush();
+            if (!runs.some(isAsked)) {
+              notifyInfo(t('The channels chosen have no proposed segments.'), t('Transcribe'));
+              return;
+            }
           }
           // Every write the ASR service makes is ONE logical operation in the
           // audit log: the open operation propagates to the service via the
@@ -1745,6 +1762,7 @@ export const useMediaOperations = () => {
 
               for (const [i, run] of runs.entries()) {
                 if (stopped) return;
+                if (!isAsked(run)) continue;
                 if (runs.length > 1) lock.step(firstChannelStep + i);
                 // A channel's notice names its speaker, since each channel is a
                 // run of its own and says its own counts.

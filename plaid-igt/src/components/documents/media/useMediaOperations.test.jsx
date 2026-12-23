@@ -1822,6 +1822,58 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
     await h.unmount();
   });
 
+  // Speech on Ana's channel only.
+  const ANA_ONLY = (over) => {
+    const client = labelling([]);
+    client.messages.discoverServices = vi.fn(async () => [
+      { ...WITH_REGIONS[0], extras: { ...WITH_REGIONS[0].extras, ...over } },
+      SERVICES[1],
+    ]);
+    client.messages.requestService = vi.fn(async (...args) => {
+      args[6]?.onAccepted?.(`req-${args[1]}`);
+      if (args[1] !== 'det-1') return { segmentsAdded: 1 };
+      return { segments: args[2].channel === 0 ? FOUND : [] };
+    });
+    return client;
+  };
+  const BOTH = [
+    { channel: 0, speaker: 'Ana' },
+    { channel: 1, speaker: 'Ben' },
+  ];
+
+  it('a channel speech was looked for on, with none found, is not transcribed whole', async () => {
+    const client = ANA_ONLY({});
+    const h = await mountMedia({ client });
+    await h.step(() => h.api.detectSpot.choose('service:det-1'));
+    await h.step(async () => {
+      await h.api.handleTranscribe({ channels: BOTH, detectWith: h.api.detectSpot });
+      await settle();
+    });
+    expect(handed(client, 'asr-r').map((input) => input.channel)).toEqual([0]);
+    // Without detection it is: the proposals say nothing of it.
+    await transcribe(h, BOTH);
+    const asked = handed(client, 'asr-r').slice(1);
+    expect(asked.map((input) => input.channel)).toEqual([0, 1]);
+    expect(asked[1]).not.toHaveProperty('regions');
+    await h.unmount();
+  });
+
+  it('a service that hears only inside segments is not asked about a channel with none', async () => {
+    const client = ANA_ONLY({ needs: ['segments'], accepts: [] });
+    const h = await mountMedia({ client });
+    await detect(h, BOTH);
+    await transcribe(h, BOTH);
+    expect(handed(client, 'asr-r').map((input) => input.channel)).toEqual([0]);
+    let said;
+    await h.step(async () => {
+      said = await h.api.handleTranscribe({ channels: [BOTH[1]] });
+      await settle();
+    });
+    expect(said).toBe('The channels chosen have no proposed segments.');
+    expect(handed(client, 'asr-r')).toHaveLength(1);
+    await h.unmount();
+  });
+
   it('is not asked about a channel it has no proposals for, nor at all with none', async () => {
     const client = labelling(FOUND);
     const h = await mountMedia({ client });

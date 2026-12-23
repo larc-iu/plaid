@@ -429,6 +429,7 @@ A proposal shorter than a second is not transcribed and stays a proposal, unless
 With no language chosen, the language is detected once, from the start of the recording or the channel, and every proposal is transcribed in it.
 
 On a recording with a speaker on each channel, each channel's run fills that channel's proposals, and a channel with none is transcribed whole.
+With **Detect speech** ticked, a channel no speech is found on is not transcribed.
 To transcribe the whole recording instead, discard the proposals first and untick **Detect speech**.
 If the run fails or is stopped partway, the proposals not yet transcribed stay proposals.
 Those transcribed before then are segments, except that a stop during one very long proposal can leave them all as proposals.
