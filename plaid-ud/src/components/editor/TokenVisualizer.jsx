@@ -507,6 +507,9 @@ export const TokenVisualizer = ({
     const display = displayOf(word);
     const isSentStart = sentenceInitialWordIds.has(word.id);
     const isMwt = isMwtWord(word);
+    // On a document that cannot be edited the panel has one thing to say: the
+    // words of a multi-word token.
+    if (!onSentenceToggle && !onSetWordMorphemes && !onWordDelete && !isMwt) return null;
     return (
       <Popover
         key={`p-${stableKey(word.id)}`}
@@ -608,8 +611,24 @@ export const TokenVisualizer = ({
               </>
             )}
 
-            <div className="border-t" />
-            <div className="flex items-center justify-between gap-2">
+            {!onSetWordMorphemes && isMwt && (
+              <>
+                <div className="border-t" />
+                <span className="text-xs text-muted-foreground">
+                  {t('Words (multi-word token)')}
+                </span>
+                <ul className="flex flex-col gap-1 font-text text-sm">
+                  {currentFormsOf(word).map((form, i) => (
+                    <li key={i} dir="auto">
+                      {form}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+
+            {(onWordDelete || onSetWordMorphemes) && <div className="border-t" />}
+            <div className="flex items-center justify-between gap-2 empty:hidden">
               {onWordDelete ? (
                 <Button
                   variant="outline"
@@ -621,7 +640,7 @@ export const TokenVisualizer = ({
                   {t('Delete')}
                 </Button>
               ) : (
-                <span />
+                onSetWordMorphemes && <span />
               )}
               {onSetWordMorphemes && (
                 <Button size="sm" className="h-7 px-3 text-xs" onClick={() => saveWords(word)}>
