@@ -571,6 +571,31 @@ test('apply: a word is deleted after the relations moved off it', async () => {
   assert.deepEqual(ops, ['relations.setSource', 'tokens.delete']);
 });
 
+// ud-grew-rewrite-r4#1
+test('plan: a preview that fails asks for no more documents and says nothing more', async () => {
+  const { client, project, layerInfo, raw } = setup();
+  const ids = Array.from({ length: 12 }, (_, i) => `d${i}`);
+  client.query = async () => ({ results: ids.map((id) => [id, 1]) });
+  let gets = 0;
+  client.documents.get = async (id) => {
+    gets += 1;
+    await new Promise((r) => setTimeout(r, 1));
+    if (id === 'd2') throw Object.assign(new Error('gone'), { status: 404 });
+    return { version: 7, ...structuredClone(raw), id };
+  };
+  const said = [];
+  const grs = parseGrs('pattern { X [upos=DET] } commands { X.upos = PRON }');
+  await assert.rejects(
+    planRewrite(client, { project, user: null, layerInfo, grs }, (m) => said.push(m)),
+    /gone/,
+  );
+  const [atFailure, saidByThen] = [gets, said.length];
+  await new Promise((r) => setTimeout(r, 40));
+  assert.ok(atFailure < 12);
+  assert.equal(gets, atFailure);
+  assert.equal(said.length, saidByThen);
+});
+
 test('apply: a document with no lemma to create is one batch, with no lock', async () => {
   const { client, project, layerInfo } = setup();
   const grs = parseGrs(`pattern { D [form="the"]; X [upos=DET, form="a"] }

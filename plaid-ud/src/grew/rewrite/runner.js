@@ -73,7 +73,22 @@ async function findDocs(client, grs, layerInfo, projectId) {
 // changes, error, writes, loss, nodes }, where `loss` counts what the words
 // it deletes take on the text's other layers ({ annotations, links }). `docs` maps document id to the
 // loaded ConlluDocument (the apply step writes as its `writer`).
-export async function planRewrite(client, { project, user, layerInfo, grs }, onProgress) {
+export async function planRewrite(client, options, onProgress) {
+  // A preview stopped by an error loads no more documents and reports nothing.
+  let over = false;
+  try {
+    return await plan(
+      client,
+      options,
+      (text) => over || onProgress?.(text),
+      () => over,
+    );
+  } finally {
+    over = true;
+  }
+}
+
+async function plan(client, { project, user, layerInfo, grs }, onProgress, isOver) {
   const projectId = project.id;
   const validators = makeValidators(layerInfo);
   grs.rules.forEach(checkRule);
@@ -87,12 +102,12 @@ export async function planRewrite(client, { project, user, layerInfo, grs }, onP
   const docs = new Map();
   const rows = [];
   let loaded = 0;
-  onProgress?.(t('Loading document 1 of {total}…', { total: docIds.length }));
-  const loading = mapPool(docIds, LOAD_CONCURRENCY, async (docId) => {
+  onProgress(t('Loading document 1 of {total}…', { total: docIds.length }));
+  const loading = mapPool(docIds, LOAD_CONCURRENCY, isOver, async (docId) => {
     const doc = await ConlluDocument.load(client, { projectId, documentId: docId, project, user });
     loaded += 1;
     if (loaded < docIds.length)
-      onProgress?.(t('Loading document {i} of {total}…', { i: loaded + 1, total: docIds.length }));
+      onProgress(t('Loading document {i} of {total}…', { i: loaded + 1, total: docIds.length }));
     return doc;
   });
   // Rewrite each document as soon as it arrives, in discovery order.
@@ -166,7 +181,7 @@ export async function planRewrite(client, { project, user, layerInfo, grs }, onP
       }
     });
   }
-  onProgress?.('');
+  onProgress('');
   return { rows, docs, documentsVisited: docIds.length };
 }
 
@@ -214,8 +229,9 @@ function offVocabulary(before, after, validators) {
 }
 
 // `fn` over `items` with at most `limit` in flight; one promise per item, in
-// order, so a consumer can await them as they come.
-function mapPool(items, limit, fn) {
+// order, so a consumer can await them as they come. None is begun once
+// `isOver` answers yes.
+function mapPool(items, limit, isOver, fn) {
   const results = [];
   let next = 0;
   const resolvers = items.map(
@@ -225,7 +241,7 @@ function mapPool(items, limit, fn) {
       }),
   );
   const worker = async () => {
-    while (next < items.length) {
+    while (next < items.length && !isOver()) {
       const i = next++;
       try {
         results[i].resolve(await fn(items[i]));
