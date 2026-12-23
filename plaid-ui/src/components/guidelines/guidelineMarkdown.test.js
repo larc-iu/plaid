@@ -201,6 +201,30 @@ describe('what is typed in the editor', () => {
   });
 });
 
+describe('an address with an underscore', () => {
+  const hrefs = (markdown) => {
+    const box = document.createElement('div');
+    box.innerHTML = markdownToSafeHtml(markdown);
+    return [...box.querySelectorAll('a')].map((a) => [a.getAttribute('href'), a.textContent]);
+  };
+
+  it.each([
+    ['See https://en.wikipedia.org/wiki/Noun_phrase.', 'https://en.wikipedia.org/wiki/Noun_phrase'],
+    ['See (https://x.org/a_b), then', 'https://x.org/a_b'],
+    ['https://x.org/a_(b)', 'https://x.org/a_(b)'],
+    ['at www.x.org/a_b.', 'www.x.org/a_b', 'http://www.x.org/a_b'],
+    ['ask a_b@x.org.', 'a_b@x.org', 'mailto:a_b@x.org'],
+  ])('%s', (typed, shown, href = shown) => {
+    const markdown = written(paragraph(text(typed)));
+    expect(hrefs(markdown)).toEqual([[href, shown]]);
+    expect(roundTrip(markdown).trim()).toBe(markdown);
+  });
+
+  it('is left as it is in code', () => {
+    expect(written(paragraph(text('https://x.org/a_b', 'code')))).toBe('`https://x.org/a_b`');
+  });
+});
+
 describe('a checklist', () => {
   it('shows its boxes as text in the editor, and as boxes to a reader', () => {
     const doc = parseMarkdown('- [x] done\n- [ ] *todo*');

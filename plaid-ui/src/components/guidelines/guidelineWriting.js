@@ -46,8 +46,39 @@ const withTags = (content) => {
   return out;
 };
 
+// An address in the text that is no link yet, as a link: its "_" would be
+// written with a backslash, which a reader's own reading of a bare address
+// takes into it. The punctuation after one is not part of it, nor is a bracket
+// that closes one opened before it.
+const ADDRESS = /\b(?:https?:\/\/|www\.)[^\s<]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/giu;
+const trimmed = (address) => {
+  const found = address.replace(/[?!.,:;*_~'"]+$/, '');
+  const unopened = found.endsWith(')') && found.split(')').length > found.split('(').length;
+  return unopened ? trimmed(found.slice(0, -1)) : found;
+};
+const hrefOf = (address) =>
+  /^https?:/i.test(address)
+    ? address
+    : `${address.includes('@') ? 'mailto:' : 'http://'}${address}`;
+
+const withAddresses = (content) =>
+  content.flatMap((node) => {
+    if (node.type !== 'text' || markOf(node, 'link') || markOf(node, 'code')) return [node];
+    const out = [];
+    let at = 0;
+    for (const { 0: found, index } of node.text.matchAll(ADDRESS)) {
+      const address = trimmed(found);
+      if (index > at) out.push({ ...node, text: node.text.slice(at, index) });
+      const link = { type: 'link', attrs: { href: hrefOf(address) } };
+      out.push({ ...node, text: address, marks: [link, ...(node.marks ?? [])] });
+      at = index + address.length;
+    }
+    if (at < node.text.length) out.push({ ...node, text: node.text.slice(at) });
+    return out;
+  });
+
 /** The document as `serializeMarkdown` hands it to Tiptap's writer. */
 export const asWritten = (node) => {
   if (!node.content || node.type === 'codeBlock') return node;
-  return { ...node, content: withTags(node.content.map(asWritten)) };
+  return { ...node, content: withTags(withAddresses(node.content.map(asWritten))) };
 };
