@@ -352,10 +352,16 @@
                            (not (let [k (aget oldpos p)]
                                   (and (= :s layer) (< k begin)
                                        (every? #(ws? (aget o %)) (range k begin))
-                                       ;; the next sentence left, after
-                                       ;; lines typed over whole ones before
-                                       ;; it, takes what is left of the line
-                                       (some (fn [{a :start b :end}] (and (or (= a b) (seq (:heads result))) (<= b k))) gaps)))))
+                                       ;; so does the first sentence left
+                                       ;; after lines typed over whole ones
+                                       ;; before it: no sentence between it
+                                       ;; and the lines has a letter left
+                                       (some (fn [{a :start b :end}]
+                                               (and (<= b k)
+                                                    (or (= a b)
+                                                        (and (seq (:heads result))
+                                                             (every? #(or (aget in-gap %) (ws? (aget o %))) (range b begin))))))
+                                             gaps)))))
                   (bad! id " took old text outside it at " p " (" (pr-str (text-of now)) ")")))
               (when (and (ws? (aget nw nb)) (not (ws? (aget o begin))))
                 (bad! id " begins on whitespace " (pr-str (text-of now))))
