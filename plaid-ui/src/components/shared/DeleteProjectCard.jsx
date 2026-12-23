@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/useAuth.js';
 import { appRoutes } from '../../lib/uiConfig.js';
 import { notifySuccess } from '../../lib/notify.js';
 import { DELETE_BUTTON_CLASS } from '../../lib/destructive.js';
+import { dropUnsavedDrafts } from '../../hooks/useUnsavedDraft.js';
 import { DeleteProjectDialog } from './DeleteProjectDialog.jsx';
 import { t, tx } from '../../lib/i18n.js';
 import { Button } from '../ui/button';
@@ -73,6 +74,9 @@ export const DeleteProjectCard = ({ project, note = null }) => {
         onDelete={async () => {
           await getClient().projects.delete(project.id);
           notifySuccess(t('Deleted “{name}”', { name: project.name }));
+          // Nothing to ask about a name or a setting typed for a project that
+          // is gone.
+          await dropUnsavedDrafts();
           navigate(appRoutes().projects);
         }}
       />

@@ -13,6 +13,7 @@ const { auth, notify } = vi.hoisted(() => ({
 vi.mock('../../contexts/useAuth.js', () => ({ useAuth: () => auth }));
 vi.mock('../../lib/notify.js', () => notify);
 
+const { hasUnsavedDraft } = await import('../../hooks/useUnsavedDraft.js');
 const { ProjectGeneralPage } = await import('./ProjectGeneralPage.jsx');
 
 const RESTORE = { appPrefix: 'plaid_igt', configNamespace: 'igt', appName: 'Plaid IGT' };
@@ -111,6 +112,32 @@ describe('ProjectGeneralPage', () => {
     await view.step(() => save.click());
     expect(client.projects.update).toHaveBeenCalledWith('p1', 'Lezgian texts');
     expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  // ui-shared-r5#3
+  it('keeps a typed name when the rename fails, and asks before it is left', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    client.projects.update = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await mount();
+    expect(hasUnsavedDraft()).toBe(null);
+    const field = view.container.querySelector('#project-name');
+    await view.step(() => typeInto(field, 'Lezgian texts'));
+    expect(hasUnsavedDraft()).not.toBe(null);
+    await view.step(() => saves(view.container)[0].click());
+    expect(notify.notifyError).toHaveBeenCalled();
+    expect(field.value).toBe('Lezgian texts');
+    expect(saves(view.container)[0].disabled).toBe(false);
+    vi.restoreAllMocks();
+  });
+
+  it('asks before a typed language tag is left', async () => {
+    await mount({ language: { namespace: 'ud', saved: 'lez' } });
+    expect(hasUnsavedDraft()).toBe(null);
+    const field = view.container.querySelector('[aria-label="Project language"]');
+    await view.step(() => typeInto(field, 'kbd'));
+    expect(hasUnsavedDraft()).not.toBe(null);
   });
 
   it('keeps the name Save disabled at rest when the stored name has surrounding space', async () => {

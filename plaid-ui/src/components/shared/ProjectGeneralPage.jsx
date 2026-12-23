@@ -8,6 +8,7 @@ import {
 import { useAuth } from '../../contexts/useAuth.js';
 import { humanizeError } from '../../lib/errors.js';
 import { expectStored, isConfigConflict } from '../../domain/configCells.js';
+import { useUnsavedDraft } from '../../hooks/useUnsavedDraft.js';
 import { notifySuccess, notifyError } from '../../lib/notify.js';
 import { t } from '../../lib/i18n.js';
 import { Button } from '../ui/button';
@@ -69,6 +70,9 @@ export const ProjectGeneralPage = ({
   // is not a change waiting to be saved.
   const nameChanged = trimmedName !== (project.name ?? '').trim();
   const nameValid = trimmedName.length > 0;
+  useUnsavedDraft(nameChanged && nameValid ? 'The name you have typed' : null, null, {
+    one: t('The name you have typed is not saved. Leaving loses it.'),
+  });
 
   const handleRename = async (event) => {
     event.preventDefault();
@@ -81,7 +85,6 @@ export const ProjectGeneralPage = ({
     } catch (err) {
       console.error('Error renaming project:', err);
       notifyError(humanizeError(err, t('Failed to rename the project.')));
-      setName(project.name ?? '');
     } finally {
       setSavingName(false);
     }
@@ -140,6 +143,9 @@ const LanguageCard = ({ project, onSaved, namespace, saved, description, note })
   useEffect(() => setTag(saved), [saved]);
 
   const changed = tag.trim() !== saved;
+  useUnsavedDraft(changed ? 'The language you have typed' : null, null, {
+    one: t('The language you have typed is not saved. Leaving loses it.'),
+  });
 
   const handleSave = async (event) => {
     event.preventDefault();

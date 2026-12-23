@@ -182,6 +182,7 @@
   "The change to the service settings is not saved. Leaving loses it.": "La modification des paramètres des services n’est pas enregistrée. Partir la fait perdre.",
   "The document has been edited since the restore. Going back to the state before it takes those edits too.": "Le document a été modifié depuis la restauration. Revenir à l’état d’avant emporte aussi ces modifications.",
   "The import is still running. Leaving loses its list of refused files and warnings.": "L’import est toujours en cours. Partir fait perdre sa liste des fichiers refusés et des avertissements.",
+  "The language you have typed is not saved. Leaving loses it.": "La langue que vous avez saisie n’est pas enregistrée. Partir la fait perdre.",
   "The last set-up for {app} stopped before it finished.": "La dernière configuration pour {app} s’est arrêtée avant la fin.",
   "The last set-up stopped before it finished.": "La dernière configuration s’est arrêtée avant la fin.",
   "The link stops working immediately. Accounts made with it are unchanged.": "Le lien cesse de fonctionner immédiatement. Les comptes créés avec lui ne changent pas.",
