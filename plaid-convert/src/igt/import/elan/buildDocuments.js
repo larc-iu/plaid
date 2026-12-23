@@ -93,6 +93,9 @@ const decodedName = (name) => {
 /** The last path segment of a media descriptor's URL, or '' when there is none. */
 const descriptorName = (d) => lastSegment(d?.relativeUrl || d?.url);
 
+/** A media descriptor's recording by its file name, its escapes read out, or '' for none. */
+export const recordingName = (d) => decodedName(descriptorName(d)) ?? descriptorName(d);
+
 /**
  * The recordings a file names that stand on their own: a descriptor whose
  * EXTRACTED_FROM names another descriptor is the audio already inside that

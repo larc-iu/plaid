@@ -19,6 +19,7 @@ import {
   markedTypeOf,
   mixesTracks,
   readMorphForm,
+  recordingName,
   trackSpeaker,
 } from './buildDocuments.js';
 import { readAffixMarkers } from '../../domain/affixMarkers.js';
@@ -27,6 +28,7 @@ import { tokenizeText } from '../../utils/tokenizationUtils.js';
 import { byCodePoint } from '../../view/order.js';
 import { cpLength, cpSlice } from '../../../client/codepoint.js';
 import { keepTimeRule } from '../../domain/alignmentTimes.js';
+import { nameKey } from '../../../ui/lib/nameKey.js';
 import { message } from '../../../messages.js';
 import { CHANGE, change } from './changes.js';
 import { namedFiles } from './counts.js';
@@ -426,8 +428,8 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
   // fills that field already (H2).
   let recorded = null;
   if (options.recordMediaName !== false && eaf.media.length && !(MEDIA_FILE_FIELD in metadata)) {
-    const name = eaf.media[0].relativeUrl || eaf.media[0].url;
-    if (name) recorded = metadata[MEDIA_FILE_FIELD] = String(name).split('/').pop();
+    const name = recordingName(eaf.media[0]);
+    if (name) recorded = metadata[MEDIA_FILE_FIELD] = name;
   }
 
   const timeWarnings = [];
@@ -514,13 +516,19 @@ function orderUtterances(utterances) {
 
 // ---- The recordings of a file ----------------------------------------------
 
+// The name a file gives a recording, its escapes read out, but where the file
+// chosen has them in its own name.
+const storedName = (t) =>
+  t.decoded && nameKey(t.file?.name ?? '') !== nameKey(t.name) ? t.decoded : t.name;
+
 /**
  * The recordings of one file as the import uploads them: `mediaTracks`
  * (`[{file, offset, speaker, name}]`) when they are mixed (mixesTracks), each
  * with a channel of one recording, its speaker among the tiers' speakers as
  * assigned under `settings`, else null and `mediaFile` as before.
  * `name` is the name the file gives the recording that was chosen (the first
- * of a mix), null with none chosen. `warnings` gets a line when some were
+ * of a mix), its escapes read out unless the chosen file has them in its
+ * name, null with none chosen. `warnings` gets a line when some were
  * not chosen or not used.
  */
 function documentMedia(eaf, settings, mediaByFile, mediaTracks, warnings) {
@@ -597,7 +605,7 @@ function documentMedia(eaf, settings, mediaByFile, mediaTracks, warnings) {
       mediaFile,
       mediaTracks: null,
       origin: mediaFile ? (own?.timeOrigin ?? 0) : 0,
-      name: (mediaFile && own?.name) || null,
+      name: (mediaFile && own && storedName(own)) || null,
     };
   }
   // The speakers as assigned (speakersOf), as the sentences have them.
@@ -611,7 +619,7 @@ function documentMedia(eaf, settings, mediaByFile, mediaTracks, warnings) {
       speaker: trackSpeaker(t.file.name, participants),
     })),
     origin: 0,
-    name: chosen[0].name,
+    name: storedName(chosen[0]),
   };
 }
 

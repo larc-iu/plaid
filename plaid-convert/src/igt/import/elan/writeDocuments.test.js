@@ -512,4 +512,16 @@ describe('the recordings of a file', () => {
     expect(two.doc.mediaTracks).toBe(null);
     expect(two.doc.mediaFile).toBe(two.recordings[0]);
   });
+
+  it('stores the recording’s name with its URL escapes read out, and never a path', () => {
+    const escaped = [['file:///x/Market%20talk%20%C3%A9.wav', 'audio/x-wav']];
+    const name = (media, given) => withMedia(media, given).doc.metadata['Media file'];
+    expect(name(escaped, [])).toBe('Market talk é.wav');
+    expect(name(escaped, ['Market talk é.wav'])).toBe('Market talk é.wav');
+    // A file really named with the escapes keeps them.
+    expect(name(escaped, ['Market%20talk%20%C3%A9.wav'])).toBe('Market%20talk%20%C3%A9.wav');
+    expect(name([['file:///C:\\x\\Talk.wav', 'audio/x-wav']], [])).toBe('Talk.wav');
+    // The name in the file stays where the recording was converted before it was chosen.
+    expect(name([['file:///x/s.mp4', 'video/mp4']], ['s.mp3'])).toBe('s.mp4');
+  });
 });
