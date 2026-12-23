@@ -288,6 +288,26 @@ describe('AssistantComposer attachments', () => {
     await m.unmount();
   });
 
+  // Chrome took two minutes over 2 MB of cells with the direction left open.
+  it('fixes the direction of the box while a long text is pasted, and only then', async () => {
+    const m = await mount({ onAttach: vi.fn() });
+    const paste = (text) =>
+      m.step(() => {
+        const e = new Event('paste', { bubbles: true, cancelable: true });
+        e.clipboardData = { files: [], getData: () => text };
+        m.box.dispatchEvent(e);
+      });
+    let during;
+    m.box.addEventListener('paste', () => queueMicrotask(() => (during = m.box.dir)));
+    await paste('ka\tgo\n'.repeat(20_000));
+    expect(during).toBe('ltr');
+    await m.step(() => new Promise((r) => setTimeout(r, 5)));
+    expect(m.box.dir).toBe('auto');
+    await paste('ka\tgo');
+    expect(during).toBe('auto');
+    await m.unmount();
+  });
+
   it('takes nothing while it cannot send', async () => {
     const onAttach = vi.fn();
     const m = await mount({ onAttach, canSend: false });

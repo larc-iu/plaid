@@ -14,6 +14,9 @@ import { chipRemoveLabels } from './projectReach.js';
 import { useMentions } from './useMentions.js';
 import { t, tx } from '../../lib/i18n.js';
 
+// Pasted text past this many characters goes in with the direction fixed.
+const LONG_PASTE = 50_000;
+
 // The foot of the chat: what has to be read before the next message is typed,
 // the box it is typed into, and the `@` list over it.
 //
@@ -284,12 +287,20 @@ export const AssistantComposer = ({
             // So are cells copied from a spreadsheet, which come as text with
             // a picture of themselves beside it.
             const files = Array.from(e.clipboardData?.files ?? []);
-            const picture =
-              files.every((f) => f.type?.startsWith('image/')) &&
-              !!e.clipboardData?.getData?.('text/plain');
+            const pasted = e.clipboardData?.getData?.('text/plain') ?? '';
+            const picture = files.every((f) => f.type?.startsWith('image/')) && !!pasted;
             if (canAttach && files.length && !picture) {
               e.preventDefault();
               onAttach(e.clipboardData.files);
+            } else if (pasted.length > LONG_PASTE) {
+              // Chrome reads the whole box again for each pasted line to find
+              // its direction (2 MB of cells took two minutes), so the
+              // direction is fixed while the text goes in.
+              const field = e.currentTarget;
+              field.dir = 'ltr';
+              setTimeout(() => {
+                field.dir = 'auto';
+              });
             }
           }}
           placeholder={
