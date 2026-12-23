@@ -10,7 +10,7 @@
 // and `oni-lifestory-ah-c.mp3` is still the recording `oni-lifestory-ah-c.mp4`
 // names.
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { notifyError, notifyWarning } from '@/utils/feedback';
 import { transcodeToMp3 } from '@/domain/media/transcodeToMp3';
 import { t } from '@ui/lib/i18n.js';
@@ -19,6 +19,16 @@ export function useRecordingConversion(setMediaFiles) {
   // {name, fraction, index, total, stopping} while a conversion runs, else null.
   const [converting, setConverting] = useState(null);
   const abortRef = useRef(null);
+  // Leaving the page stops the conversion, with nothing said: what it made
+  // went with the page.
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      abortRef.current?.abort();
+    };
+  }, []);
 
   /**
    * Convert `files` in place, one after another. Failures are reported and
@@ -49,6 +59,7 @@ export function useRecordingConversion(setMediaFiles) {
     }
     if (abortRef.current === controller) abortRef.current = null;
     setConverting(null);
+    if (left.current) return;
     if (failed.length) {
       notifyError(
         t('{n, plural, one {{names} was not converted.} other {{names} were not converted.}}', {

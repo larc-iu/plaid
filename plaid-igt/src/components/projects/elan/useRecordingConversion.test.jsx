@@ -60,4 +60,24 @@ describe('stopping a conversion', () => {
     );
     await view.unmount();
   });
+
+  it('stops where the page is left, and says nothing', async () => {
+    notifyWarning.mockClear();
+    pending.splice(0);
+    cancelled.splice(0);
+    let hook;
+    const view = await renderComponent(
+      <Probe setMediaFiles={vi.fn()} onReady={(h) => (hook = h)} />,
+    );
+    let run;
+    await view.step(() => {
+      run = hook.convertRecordings([new File(['y'], 'a'), new File(['y'], 'b')]);
+    });
+    await view.unmount();
+    expect(cancelled).toHaveLength(1);
+    cancelled.splice(0).forEach((answer) => answer());
+    await run;
+    expect(pending).toHaveLength(1); // a's only: b was never started
+    expect(notifyWarning).not.toHaveBeenCalled();
+  });
 });

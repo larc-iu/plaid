@@ -19,6 +19,7 @@ import {
   markedTypeOf,
   mixesTracks,
   readMorphForm,
+  recordingName,
   trackSpeaker,
 } from './buildDocuments.js';
 import { readAffixMarkers } from '../../domain/affixMarkers.js';
@@ -27,6 +28,7 @@ import { tokenizeText } from '../../utils/tokenizationUtils.js';
 import { byCodePoint } from '../../view/order.js';
 import { cpLength, cpSlice } from '../../../client/codepoint.js';
 import { keepTimeRule } from '../../domain/alignmentTimes.js';
+import { nameKey } from '../../../ui/lib/nameKey.js';
 import { message } from '../../../messages.js';
 import { CHANGE, change } from './changes.js';
 import { namedFiles } from './counts.js';
@@ -59,7 +61,8 @@ export function buildFromOutcomes(files, settings, options = {}) {
  * The documents the outcomes give, one per file, with the schema they need
  * and their stats. `options`: mediaByFile, mediaTracks, recordMediaName
  * (default true), keepProperties (default true), ignoredTokens (the rule
- * that makes words of a sentence no tier gives words to), glossField.
+ * that makes words of a sentence no tier gives words to), glossField
+ * and entryTies (fieldOf).
  */
 export function writeDocuments(files, outcomes, settings, options = {}) {
   const byFile = new Map(files.map((f) => [f.fileName, []]));
@@ -134,7 +137,8 @@ function noSentences(documents) {
  * The documents' warnings, one line for each kind: a message said in several
  * documents with the same values but its count `n` (a plural argument) is
  * one line whose count is their sum. Anything else is one line for each
- * distinct text. Each `{text, documents}`, the documents by name, in order.
+ * distinct text. Each `{text, documents, files}`, the documents by name and
+ * by their files' names, which are one of a kind, in order.
  */
 function lossLines(documents) {
   const lines = new Map();
@@ -142,15 +146,23 @@ function lossLines(documents) {
     for (const text of doc.warnings) {
       const plain = typeof text === 'string';
       const { n, ...rest } = plain ? {} : text.values;
-      const counted = !plain && typeof n === 'number' && text.message.includes('{n, plural');
-      // A kind counted once for each file, its message with no count of its
-      // own (placeholder times): the line's count is the files'.
+      // A count out of a file's own `total` is that file's, never summed: the
+      // line says it as each of its files has it.
+      const counted =
+        !plain &&
+        typeof n === 'number' &&
+        text.message.includes('{n, plural') &&
+        !('total' in rest);
+      // A kind counted once for each file, its message with no count to sum
+      // (placeholder times): the line's change has the files' count.
       const own = plain ? null : text.values.change;
       const perFile = !counted && typeof own?.n === 'number';
-      const values = perFile ? { ...text.values, change: { ...own, n: null } } : text.values;
-      const key = JSON.stringify(plain ? text : [text.message, counted ? rest : values]);
+      const values = counted ? rest : plain ? null : text.values;
+      const key = JSON.stringify(
+        plain ? text : [text.message, own ? { ...values, change: { ...own, n: null } } : values],
+      );
       const line = lines.get(key);
-      if (!line) lines.set(key, { text, documents: [doc.name] });
+      if (!line) lines.set(key, { text, documents: [doc.name], files: [doc.id] });
       else {
         if (counted) {
           const merged = message(text.message, { ...rest, n: line.text.values.n + n });
@@ -161,6 +173,7 @@ function lossLines(documents) {
           line.text = change(line.text, c.kind, { ...c, n: c.n + own.n });
         }
         if (!line.documents.includes(doc.name)) line.documents.push(doc.name);
+        if (!line.files.includes(doc.id)) line.files.push(doc.id);
       }
     }
   }
@@ -246,6 +259,14 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
   const alignments = [];
   const alignmentUtterances = [];
   let untimed = 0;
+  // The sentences of each tier by the annotation they have their times from.
+  // Several of one tier divide it, and its times are none of theirs. Those
+  // of two tiers, two speakers' of one annotation, each keep them.
+  const dividing = new Map();
+  const divided = (p) => `${p.o.tier}\u0000${p.source.id}`;
+  for (const p of pieces)
+    if (p.text && isTimed(p.source)) dividing.set(divided(p), (dividing.get(divided(p)) ?? 0) + 1);
+  let shared = 0;
   // Words found in their line only up to capitals, stored as the line
   // spells them (foldedSurfaces).
   let respelled = 0;
@@ -266,7 +287,8 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
     // have is said once, as such (M36).
     const slotted = p.source.slotIndex != null && p.source.endSlotIndex != null;
     if (p.text && slotted && !isTimed(p.source)) untimed += 1;
-    if (p.text && isTimed(p.source)) {
+    if (p.text && isTimed(p.source) && dividing.get(divided(p)) > 1) shared += 1;
+    else if (p.text && isTimed(p.source)) {
       alignments.push({
         begin: toCp(p.beginU16),
         end: toCp(p.endU16),
@@ -364,6 +386,18 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
       ),
     );
   }
+  if (shared) {
+    docWarnings.push(
+      change(
+        message(
+          '{n, plural, one {# sentence has no time of its own in the file, and is imported without a time.} other {# sentences have no times of their own in the file, and are imported without times.}}',
+          { n: shared },
+        ),
+        CHANGE.SHARED_TIMES,
+        { n: shared },
+      ),
+    );
+  }
   if (respelled) {
     docWarnings.push(
       message(
@@ -426,8 +460,8 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
   // fills that field already (H2).
   let recorded = null;
   if (options.recordMediaName !== false && eaf.media.length && !(MEDIA_FILE_FIELD in metadata)) {
-    const name = eaf.media[0].relativeUrl || eaf.media[0].url;
-    if (name) recorded = metadata[MEDIA_FILE_FIELD] = String(name).split('/').pop();
+    const name = recordingName(eaf.media[0]);
+    if (name) recorded = metadata[MEDIA_FILE_FIELD] = name;
   }
 
   const timeWarnings = [];
@@ -514,13 +548,19 @@ function orderUtterances(utterances) {
 
 // ---- The recordings of a file ----------------------------------------------
 
+// The name a file gives a recording, its escapes read out, but where the file
+// chosen has them in its own name.
+const storedName = (t) =>
+  t.decoded && nameKey(t.file?.name ?? '') !== nameKey(t.name) ? t.decoded : t.name;
+
 /**
  * The recordings of one file as the import uploads them: `mediaTracks`
  * (`[{file, offset, speaker, name}]`) when they are mixed (mixesTracks), each
  * with a channel of one recording, its speaker among the tiers' speakers as
  * assigned under `settings`, else null and `mediaFile` as before.
  * `name` is the name the file gives the recording that was chosen (the first
- * of a mix), null with none chosen. `warnings` gets a line when some were
+ * of a mix), its escapes read out unless the chosen file has them in its
+ * name, null with none chosen. `warnings` gets a line when some were
  * not chosen or not used.
  */
 function documentMedia(eaf, settings, mediaByFile, mediaTracks, warnings) {
@@ -597,7 +637,7 @@ function documentMedia(eaf, settings, mediaByFile, mediaTracks, warnings) {
       mediaFile,
       mediaTracks: null,
       origin: mediaFile ? (own?.timeOrigin ?? 0) : 0,
-      name: (mediaFile && own?.name) || null,
+      name: (mediaFile && own && storedName(own)) || null,
     };
   }
   // The speakers as assigned (speakersOf), as the sentences have them.
@@ -611,7 +651,7 @@ function documentMedia(eaf, settings, mediaByFile, mediaTracks, warnings) {
       speaker: trackSpeaker(t.file.name, participants),
     })),
     origin: 0,
-    name: chosen[0].name,
+    name: storedName(chosen[0]),
   };
 }
 

@@ -2527,7 +2527,7 @@ The **Import** card counts the tiers unassigned in all the patterns, such as "2 
 | Becomes | Meaning
 
 | **Sentences**
-| Each annotation becomes one sentence, and their text, joined in time order, becomes the document's text. A sentence keeps the time range of its own annotation. A tier that holds only each sentence's number, with the words under it, is **Sentences** too: each sentence's text is made from its words, and its number is kept in a sentence field.
+| Each annotation becomes one sentence, and their text, joined in time order, becomes the document's text. A sentence keeps the time range of its own annotation. Sentences that divide one timed annotation and have no times of their own are imported without a time. A tier that holds only each sentence's number, with the words under it, is **Sentences** too: each sentence's text is made from its words, and its number is kept in a sentence field.
 
 | **Words**, **Morphemes**
 | Each annotation becomes a word of the sentence it is in, or a morpheme of the word it is in.
@@ -2542,7 +2542,7 @@ The **Import** card counts the tiers unassigned in all the patterns, such as "2 
 | A morpheme field from which the import makes vocabulary entries.
 
 | **Vocabulary Field**
-| A value on each morpheme's vocabulary entry. Each vocabulary entry keeps the most frequent value of its morphemes in the entry field named under the menu. The box suggests the vocabulary's entry fields, among them `pos`, its part of speech.
+| A value on each morpheme's vocabulary entry. Each vocabulary entry keeps the most frequent value of its morphemes in the entry field named under the menu. The box suggests the vocabulary's entry fields, among them `pos`, its part of speech. An entry field that a morpheme field of the project is linked to is suggested under that field's name, such as **POS**, and either name fills that field.
 
 | **Orthography**, **Morpheme Type**
 | An alternate spelling of each word, or each morpheme's type in FLEx's terms.
@@ -2566,7 +2566,8 @@ Morphemes with the same form (capitals aside), morpheme type and gloss share one
 A morpheme written with a hyphen or an equals sign takes the type it gives, as everywhere in Plaid: `-s` is a suffix and `s-` a prefix, two entries. A morpheme with no type matches an entry of the same form and gloss whatever its type.
 In a project with a vocabulary of its own, the box reads **Add to** with its name, morphemes that match an entry there are linked to it, and only the rest make new entries.
 In a project with two or more vocabularies of its own, **Add to** has a menu of them. It starts on the first that holds the glosses of a morpheme field of the project, else the first, and the entries go into the one chosen only.
-**Import** waits while that vocabulary is read, and when it cannot be read, the card says so and the import makes no entries.
+**Import** waits while that vocabulary is read. When it cannot be read, the card says so, and **Import** reads it again and writes nothing where it still cannot.
+When the project has another vocabulary than the card shows, such as one made in another tab, the import writes nothing and the card shows the project's own.
 Under the box, **Entries**, folded, lists the entries the import makes, as the vocabulary page lists them: the form, with the number that tells it apart from an entry spelled the same, the gloss, the number of morphemes linked to it, and under it its morpheme type and the values of each **Vocabulary Field**.
 Then, under **Existing entries**, the entries already in the vocabulary that morphemes are linked to.
 Each list shows its first entries in the order the import makes them, 50 new and 10 existing, and says how many more.
@@ -2603,9 +2604,10 @@ It may give a speaker to a tier the file gives none, by the same rule: never to 
 An annotation that ends before or where it starts, or starts before 0, is read without its time, and the import says so.
 
 Each import is one request, or a few past the server's request size, and a request that fails writes nothing.
-If a request fails, the card names the documents written before it, and **Retry import** makes the rest.
+If a request fails, the card names the documents written before it, and **Retry import** makes the rest and adds the recordings of them all.
 Leaving before **Import** keeps the project the import created, empty.
-The browser's Back goes from the drawings to the Files step with the files still chosen, and Forward comes back as **Next** does. The browser's Back while the assistant reads stops its turn, as **Stop** does. A reload or a new tab starts the import over with no files, and the browser asks before a reload loses files chosen and not imported. A link that leaves the import, such as the breadcrumb, asks first too, and so does the browser's Back or Forward to another page. A second Back pressed at once may leave without asking, since the browser does not let the page hold it, and the files chosen are then lost.
+The browser's Back goes from the drawings to the Files step with the files still chosen, and Forward comes back as **Next** does. The browser's Back while the assistant reads stops its turn, as **Stop** does. A reload or a new tab starts the import over with no files, and the browser asks before a reload loses files chosen and not imported. While the import runs, leaving asks first too, and the import goes on to its end without the page, its result not shown.
+A link that leaves the import, such as the breadcrumb, asks first too, and so does the browser's Back or Forward to another page. A second Back pressed at once may leave without asking, since the browser does not let the page hold it, and the files chosen are then lost.
 
 [[_importing_from_praat]]
 === Importing from Praat
@@ -2621,6 +2623,7 @@ Each tier is placed by its times, whatever speaker each names. Once a tier is **
 Only intervals and points with text are read. A point tier, such as a tone tier, can be **Sentence Field** once a tier is **Sentences**, and **Word Field** or **Morpheme Field** once the words or morphemes are set, the points that fall in one sentence, word or morpheme joined. It is never a unit of its own.
 A tier named `name@Speaker` has the setting of the name `name@`, with that speaker, as in an ELAN file.
 A binary TextGrid is refused: save it from Praat as a text file.
+Praat's backslash codes, such as `\sw`, come in as they are written. To import the characters, first choose **Convert to Unicode** in Praat and save the file.
 Two tiers of one name come in as `words` and `words (2)`, and two of one speaker as `words@Ana` and `words (2)@Ana`.
 
 [[_importing_subtitles]]

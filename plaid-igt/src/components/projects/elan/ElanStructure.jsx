@@ -11,6 +11,7 @@ import { t } from '@ui/lib/i18n.js';
 import { BECOMES, KIND, fieldOf, tierKey, tierKeys } from '@/import/elan/settings';
 import { sentencesOf, stretchOf } from '@/import/elan/stretch';
 import { ElanDrawing } from './ElanDrawing.jsx';
+import { detectDirection, RTL } from '@ui/domain/textDirection.js';
 import { ElanPlaidPreview, PlaidHeading } from './ElanPlaidPreview.jsx';
 import { annotationOf, sentenceTiersOf } from './drawnFile.js';
 import { shortValue, valueTip } from './importSentences.js';
@@ -206,6 +207,12 @@ export const ElanStructure = ({
       : null;
 
   const doc = preview?.documents[0] ?? null;
+  // As the document will read once imported, by its whole text, and before
+  // it has one by the values drawn as its sentences.
+  const rtl = useMemo(
+    () => detectDirection(doc?.body || sentences.map((s) => s.value).join('\n')) === RTL,
+    [doc, sentences],
+  );
   const docIndex =
     doc && sentence ? doc.sentences.findIndex((s) => s.annotation === sentence.id) : -1;
   const [plaidOpen, setPlaidOpen] = useState(true);
@@ -271,6 +278,7 @@ export const ElanStructure = ({
         // One reason at a time: the one pointed at.
         saysWhy={saysWhy && !at?.ann}
         lit={lit?.anns}
+        rtl={rtl}
         onIndex={(i) => onView({ file: fileName, index: i, mark: null })}
         {...rest}
       />
@@ -302,6 +310,7 @@ export const ElanStructure = ({
             onSentences={onSentences}
             docFields={docFields}
             lit={lit?.parts}
+            rtl={rtl}
           />
         )}
       </div>

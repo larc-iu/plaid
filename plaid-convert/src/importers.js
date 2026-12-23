@@ -31,6 +31,7 @@ import {
   flexDefaults,
   readFlexFiles,
   selectedBuild,
+  isMediaFile,
 } from './igt/import/flex/choices.js';
 import { columnCell, readCldfDataset } from './igt/import/cldf/readDataset.js';
 import {
@@ -68,7 +69,7 @@ import {
   withRename,
   withSpeaker,
 } from './igt/import/elan/settings.js';
-import { countsOf, filesWithoutSentences } from './igt/import/elan/counts.js';
+import { countsOf, filesWithoutSentences, namedFiles } from './igt/import/elan/counts.js';
 import { buildFromOutcomes } from './igt/import/elan/writeDocuments.js';
 import {
   headerPropertiesOf,
@@ -106,10 +107,11 @@ import {
 import { planNewProject } from './igt/import/projectPlan.js';
 import { humanizeFieldName } from './igt/domain/vocabFields.js';
 import { setupDataFor } from './igt/import/projectSetup.js';
+import { formatBytes } from './igt/utils/formatBytes.js';
 import { decodeText } from './ui/lib/textFile.js';
 import { Answers, ChoiceError } from './choices.js';
 import { configAsRead } from './planReads.js';
-import { joined, message } from './messages.js';
+import { isMessage, joined, message } from './messages.js';
 
 /**
  * A file as `{name, bytes}`, from a File (or any Blob with a name) or from
@@ -140,6 +142,24 @@ const nameChoice = (value) => ({
 /** The warnings an import gave, as the loss report's "not read" entry. */
 export const messagesOf = (warnings) =>
   warnings.length ? [{ id: 'messages', count: warnings.length, details: warnings }] : [];
+
+// Whether `text` names `name`: a message by one of its values, text by itself.
+const names = (text, name) =>
+  isMessage(text)
+    ? Object.values(text.values).some((v) => (isMessage(v) ? names(v, name) : v === name))
+    : String(text).includes(name);
+
+/**
+ * The warnings of `structure`, a plan, as the converter says them: where it
+ * makes several documents, each under the names of the documents it is of,
+ * as the app heads them, unless it names them itself.
+ */
+export const planWarnings = ({ documents = [], warnings = [] }) =>
+  warnings.map((w) => {
+    const of = w.documents?.length ? w.documents : w.document ? [w.document] : [];
+    if (documents.length < 2 || !of.length || of.every((d) => names(w.text, d))) return w.text;
+    return joined([namedFiles(of), w.text], ': ');
+  });
 
 /** `{id, count, ...}` for each count above zero. */
 const counted = (entries) => entries.filter((e) => e.count > 0);
@@ -271,6 +291,16 @@ function reviewFlex(source, answers, { limits, mint }) {
   const notes = [];
   if (recordings.missing?.length) {
     notes.push(`No file was given for these recordings: ${recordings.missing.join(', ')}`);
+  }
+  if (recordings.tooLarge.length) {
+    notes.push(
+      `Over the ${formatBytes(recordings.maxBytes)} limit, and left out: ${recordings.tooLarge.map((f) => f.name).join(', ')}`,
+    );
+  }
+  if (recordings.unmatched.length) {
+    notes.push(
+      `No file names these recordings: ${recordings.unmatched.map((f) => f.name).join(', ')}`,
+    );
   }
   // The answers as a plan (import/flex/plan.js), with nothing written, its
   // warnings opened by what reading the files said.
@@ -487,9 +517,10 @@ function reviewCldf(source, answers, { mint }) {
     notRead,
     problems,
     // Planned as the screen plans it, and sent as it sends it. What reading
-    // the dataset said comes before the import's own warnings.
+    // the dataset said comes before the import's own warnings, which the
+    // build's are among.
     plan: () => planCldfProject(build, name.trim(), { mint }),
-    warningsBefore: [...(dataset.warnings || []), ...(build.warnings || [])],
+    warningsBefore: [...(dataset.warnings || [])],
     send: { via: 'cldf', dataset, build, name: name.trim() },
   };
 }
@@ -511,7 +542,12 @@ async function readElan(files) {
     );
   const parsed = [];
   for (const file of eafs) parsed.push(await readAnnotationFile(file));
-  return { parsed, media };
+  // Another file beside them, such as the .pfsx ELAN writes, is no recording.
+  return {
+    parsed,
+    media: media.filter(isMediaFile),
+    notRead: media.filter((f) => !isMediaFile(f)).map((f) => f.name),
+  };
 }
 
 // The labels of the twelve settings, as the screen names them.
@@ -728,6 +764,7 @@ function reviewElan(source, answers, { mint }) {
       );
     }
   }
+  if (source.notRead.length) notes.push(`Not read: ${source.notRead.join(', ')}`);
   if (media.unmatched?.length) {
     notes.push(`No file names these recordings: ${media.unmatched.map((f) => f.name).join(', ')}`);
   }
