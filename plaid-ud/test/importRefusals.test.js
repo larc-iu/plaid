@@ -184,6 +184,17 @@ test('an import refused as too large says so in the words of an import', async (
     importErrorText(err2),
     `${said} The partial document “m” was not deleted. Delete it by hand.`,
   );
+
+  // The name it is stored under, not the good document that holds the file's.
+  client.documents.create = async () => ({ id: 'doc-1', name: 'm (2)' });
+  const err3 = await ConlluDocument.importFromConllu(client, 'p1', 'm', input, info).then(
+    () => null,
+    (e) => e,
+  );
+  assert.equal(
+    importErrorText(err3),
+    `${said} The partial document “m (2)” was not deleted. Delete it by hand.`,
+  );
 });
 
 // H3-5-1: a sentence's comments are one value per name, and a second

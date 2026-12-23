@@ -639,7 +639,7 @@ async function importDocument(client, projectId, name, conlluText, precomputedLa
         const wrapped = new Error(
           t('{error} The partial document “{name}” was not deleted. Delete it by hand.', {
             error: importErrorText(err),
-            name: name.trim(),
+            name: (storedName ?? name).trim(),
           }),
         );
         wrapped.cause = err;
