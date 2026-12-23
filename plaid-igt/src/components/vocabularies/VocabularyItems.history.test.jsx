@@ -30,6 +30,7 @@ const auth = vi.hoisted(() => ({ client: null, user: { id: 'u', isAdmin: false }
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }));
 
 const { VocabularyItems } = await import('./VocabularyItems.jsx');
+const { CommentStore } = await import('@ui/domain/CommentStore.js');
 const { WriteQueue } = await import('@ui/domain/WriteQueue.js');
 const feedback = await import('@/utils/feedback');
 
@@ -218,6 +219,24 @@ describe('the Entries tab at a past state', () => {
     expect(message).toBe(`Restore entry “kai” to ${new Date(THEN).toLocaleString()}`);
     expect(onRestored).toHaveBeenCalled();
     await view.unmount();
+  });
+
+  // permissions-r3#2: core refuses a comment on an entry that is gone.
+  it('takes a comment on an entry that is still there, and none on one deleted since', async () => {
+    for (const [item, takes] of [
+      ['a', true],
+      ['b', false],
+    ]) {
+      const comments = new CommentStore({ client: {}, vocabId: 'v1', currentUserId: 'u' });
+      comments._loaded = true;
+      const view = await mount(makeClient(), `/vocabularies/v1?item=${item}&pane=comments`, {
+        comments,
+        canComment: true,
+      });
+      expect([item, document.body.textContent.includes('No comments')]).toEqual([item, true]);
+      expect([item, !!document.querySelector('textarea')]).toEqual([item, takes]);
+      await view.unmount();
+    }
   });
 
   it('brings a deleted entry back, and its Undo deletes it again', async () => {
