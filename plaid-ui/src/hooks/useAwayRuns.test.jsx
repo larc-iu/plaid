@@ -70,6 +70,8 @@ const makeServer = () => {
     client,
     finish: (result) => settle('resolve', result),
     fail: (error) => settle('reject', error),
+    // Reachable again, the request still running.
+    back: () => (over = null),
   };
 };
 
@@ -210,6 +212,33 @@ describe('a run whose document was left', () => {
     expect(toasts).toHaveLength(1);
   });
 
+  it.each([
+    ['ended', (server) => server.finish({ parsed: 3 }), 'success'],
+    ['failed', (server) => server.fail(new Error('The model is not loaded')), 'error'],
+  ])('is not said again when left as the results load: %s', async (_, end, kind) => {
+    const { server, show, step } = await setUp();
+    let loaded;
+    doc.reload.mockImplementationOnce(() => new Promise((resolve) => (loaded = resolve)));
+    await step(() => end(server));
+    expect(toasts).toMatchObject([{ kind }]);
+    await show(false);
+    await step(() => loaded());
+    expect(toasts).toHaveLength(1);
+    expect(readRunRecord('d1')).toBe(null);
+  });
+
+  it('is said once when left as a stopped run asks what it changed', async () => {
+    const { server, show, step } = await setUp();
+    let read;
+    server.client.documents.get.mockImplementationOnce(() => new Promise((r) => (read = r)));
+    await step(() => server.finish({ stopped: true }));
+    expect(toasts).toEqual([]);
+    await show(false);
+    await step(() => read({ version: 2 }));
+    expect(toasts).toHaveLength(1);
+    expect(drawn(toasts[0].description).links).toEqual([link]);
+  });
+
   it('says contact was lost, and keeps the record for the document', async () => {
     const { server, show, step } = await setUp();
     await show(false);
@@ -220,6 +249,37 @@ describe('a run whose document was left', () => {
       'Story 1',
     ]);
     expect(readRunRecord('d1')).toMatchObject({ label: 'Parse' });
+  });
+
+  it('is followed again when left again after contact was lost', async () => {
+    const { server, show, step } = await setUp();
+    await show(false);
+    await step(() => server.fail(Object.assign(new Error('silence'), { pending: true })));
+    server.back();
+    await show(true);
+    expect(page.held).toMatchObject({ label: 'Parse' });
+    await show(false);
+    await step(() => server.finish({ parsed: 3 }));
+    expect(toasts).toHaveLength(2);
+    expect(toasts[1]).toMatchObject({ kind: 'success', title: 'Parsed' });
+  });
+
+  it("names the part a request of several was, a channel's speaker", async () => {
+    const server = makeServer();
+    const view = await renderComponent(<App server={server} />);
+    const run = seeRun('r-anna');
+    await view.step(async () => {
+      writeRunRecord('d1', {
+        requestId: 'r-anna',
+        projectId: 'p1',
+        label: 'Transcribe',
+        task: 'parse',
+        part: 'Anna',
+      });
+      run.resolve({ parsed: 3 });
+      await tick();
+    });
+    expect(drawn(toasts[0].description).text).toEqual(['Anna: Parsed 3 sentences.', 'Story 1']);
   });
 
   it('is not announced for a document that is gone', async () => {
@@ -290,6 +350,14 @@ describe('after a reload', () => {
     await reloaded({ before: (server) => server.finish({ parsed: 3 }) });
     expect(toasts).toEqual([]);
     expect(readRunRecord('d1')).toBe(null);
+  });
+
+  it('a run of the person signed in here before is not announced to the next one', async () => {
+    localStorage.setItem('userId', 'b@x.org');
+    const { server, step } = await reloaded();
+    expect(server.client.messages.attachServiceRequest).not.toHaveBeenCalled();
+    await step(() => server.finish({ parsed: 3 }));
+    expect(toasts).toEqual([]);
   });
 
   it("another tab's run is left to it", async () => {

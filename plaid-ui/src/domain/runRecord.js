@@ -9,12 +9,14 @@
 // second — the alternative, learning the id from the server's `accepted` event,
 // loses exactly the window a reload is most likely to fall in.
 //
-// Per user, per browser, because that is who reloaded the tab. It is a
+// Per user, per browser, because that is who reloaded the tab: a record names
+// whose it is, and is nobody else's who signs in here after them. It is a
 // pointer, not data: losing it costs the progress display, never the work.
 
 import { appPrefix } from '../lib/uiConfig.js';
 
 const key = (documentId) => `${appPrefix()}_run_${documentId}`;
+const signedIn = () => localStorage.getItem('userId');
 
 // A page that is going away must NOT delete the pointer to a run that is still
 // going: the next page finding it is the entire point.
@@ -169,6 +171,8 @@ export function claimRun(documentId, requestId) {
 // a built-in step or between steps, whose `stepsAfter` did not run.
 // `task` is the run's task (TASKS), by which a rejoined run finds the app's
 // words for its result's counts (useResumedRun).
+// `part` names what this request of a run of several is about (a channel's
+// speaker), for its message to begin with.
 // `startedAt` is when the run began, now unless given: a later step of a run
 // the browser is ordering gives the run's.
 export function writeRunRecord(
@@ -180,6 +184,7 @@ export function writeRunRecord(
     task = null,
     step = null,
     stepsAfter = [],
+    part = null,
     startedAt = Date.now(),
   },
 ) {
@@ -194,7 +199,9 @@ export function writeRunRecord(
         task,
         step,
         stepsAfter,
+        part,
         startedAt,
+        user: signedIn(),
       }),
     );
   } catch {
@@ -235,7 +242,7 @@ export function readRunRecord(documentId) {
     const raw = localStorage.getItem(key(documentId));
     if (!raw) return null;
     const rec = JSON.parse(raw);
-    if (!rec?.projectId) return null;
+    if (!rec?.projectId || (rec.user ?? null) !== signedIn()) return null;
     return rec;
   } catch {
     return null;

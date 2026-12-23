@@ -28,7 +28,13 @@ const stepsNotRun = (record) =>
  * run's task to the app's words for its counts, the ones the page that
  * started it passes as `notice` (R18).
  */
-export function runEndWords(record, { result, error }, notices) {
+export function runEndWords(record, outcome, notices) {
+  const said = wordsOf(record, outcome, notices);
+  if (!record.part || !said?.message) return said;
+  return { ...said, message: t('{name}: {message}', { name: record.part, message: said.message }) };
+}
+
+function wordsOf(record, { result, error }, notices) {
   const title = record.label;
   const after = stepsNotRun(record);
   if (error) {

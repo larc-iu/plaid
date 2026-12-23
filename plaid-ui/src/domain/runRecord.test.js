@@ -93,6 +93,16 @@ describe('runRecord', () => {
     });
   });
 
+  it('is only for the person who started the run', () => {
+    localStorage.setItem('userId', 'a@x.org');
+    writeRunRecord('doc-1', { requestId: 'req-1', projectId: 'p', label: 'Parse' });
+    expect(readRunRecord('doc-1')).toMatchObject({ requestId: 'req-1' });
+    localStorage.setItem('userId', 'b@x.org');
+    expect(readRunRecord('doc-1')).toBe(null);
+    localStorage.setItem('userId', 'a@x.org');
+    expect(readRunRecord('doc-1')).toMatchObject({ requestId: 'req-1' });
+  });
+
   it('treats a malformed or half-written record as no record', () => {
     localStorage.setItem('plaid_igt_run_doc-1', 'not json');
     expect(readRunRecord('doc-1')).toBe(null);

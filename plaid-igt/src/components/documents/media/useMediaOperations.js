@@ -1836,6 +1836,7 @@ export const useMediaOperations = () => {
                         projectId: project.id,
                         label: t('Transcribe'),
                         task: TASKS.TRANSCRIBE,
+                        part: run ? channelName(run) : null,
                       }),
                     onAccepted: () => {
                       accepted = true;
@@ -1872,6 +1873,9 @@ export const useMediaOperations = () => {
                   asked = false;
                   return;
                 }
+                // Said on this page, so not still to be said by another one if
+                // the document is left while the transcript loads.
+                if (!left) clearRunRecord(documentId);
                 // A stopped channel ends the run: the channels after it are not asked.
                 if (!result || result.stopped === true) return;
               }
@@ -1912,6 +1916,7 @@ export const useMediaOperations = () => {
           // failure (the proposed segments transcribed so far, or the channels
           // before the one that failed), so the document is read again.
           if (asked && !stillOut && !left) {
+            clearRunRecord(documentId);
             lock.report({ percent: null, message: t('Loading the transcript…') });
             await doc.reload().catch((e) => console.error('Could not reload after a run:', e));
           }

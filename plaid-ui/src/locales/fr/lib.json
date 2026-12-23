@@ -245,6 +245,7 @@
   "{n, plural, one {{n} vocabulary link} other {{n} vocabulary links}}": "{n, plural, one {{n} lien de vocabulaire} other {{n} liens de vocabulaire}}",
   "{name} deactivated": "{name} désactivé",
   "{name} failed: {error}": "Échec de {name} : {error}",
+  "{name}: {message}": "{name} : {message}",
   "{name} finished.": "{name} a terminé.",
   "{name} holds a NUL character. Remove it, or save the file as UTF-8 if it is UTF-16, and import it again.": "{name} contient un caractère NUL. Supprimez-le, ou enregistrez le fichier en UTF-8 s’il est en UTF-16, et importez-le de nouveau.",
   "{name} is not UTF-8. Save it as UTF-8 and import it again.": "{name} n’est pas en UTF-8. Enregistrez-le en UTF-8 et importez-le de nouveau.",

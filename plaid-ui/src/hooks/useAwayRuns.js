@@ -82,7 +82,9 @@ export function useAwayRuns(client, notices) {
       }
       const { error } = outcome;
       if (error?.pending) {
-        // Still out there. The record stays, for the document to rejoin.
+        // Still out there. The record stays, for the document to rejoin, or
+        // this once the document is left again.
+        watching.delete(requestId);
         await say(documentId, record, {
           level: 'warning',
           title: record.label,
