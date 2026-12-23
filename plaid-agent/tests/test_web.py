@@ -211,7 +211,7 @@ def test_a_page_longer_than_the_cap_says_it_was_cut(monkeypatch):
     monkeypatch.setattr(web, 'MAX_BODY_BYTES', 200)
     page = b'<html><body><p>' + b'word ' * 200 + b'</p></body></html>'
     handler = lambda r: httpx.Response(200, headers={'content-type': 'text/html'}, content=page)  # noqa: E731
-    text = fetch('https://example.org/long', CFG, client=transport(handler)).text
+    text = fetch('https://example.org/long', CFG, client=transport(handler)).note
     assert text.endswith('[This page is longer than the tool reads; only the beginning was fetched.]')
 
 
@@ -403,8 +403,7 @@ def test_a_page_wholly_inside_a_form_is_read():
     title, text = extract('<title>T</title><body><form id="aspnetForm" method="post"><h1>Kuki-Chin</h1>'
                           '<select><option>All</option></select><button>Go</button>'
                           '<p>Verb stems alternate.</p></form></body>')
-    assert (title, text) == ('T', 'Kuki-Chin\n\nVerb stems alternate.') or text.split() == [
-        'Kuki-Chin', 'Verb', 'stems', 'alternate.']
+    assert title == 'T' and text.split() == ['Kuki-Chin', 'Verb', 'stems', 'alternate.']
 
 
 @pytest.mark.parametrize('head, encoding, header, words', [
@@ -423,3 +422,16 @@ def test_a_page_is_read_in_the_character_set_it_names(monkeypatch, head, encodin
     got = fetch('https://example.org/p', CFG, client=transport(lambda r: httpx.Response(
         200, headers={'content-type': header}, content=page.encode(encoding))))
     assert (got.title, got.text) == (words, f'{words} in Lezgi')
+
+
+def test_a_long_page_still_shows_its_pdf_links_and_closes_its_fence(monkeypatch):
+    from plaid_agent.core.limits import MAX_RESULT_CHARS
+    from plaid_agent.core.webtools import FENCE_END, t_read_url
+    page = ('<title>Long</title><body><p>' + 'word ' * 4000 + '</p><a href="paper.pdf">PDF</a></body>').encode()
+    w = ws_with_web(monkeypatch, lambda r: httpx.Response(200, headers={'content-type': 'text/html'}, content=page))
+    w.web.offer(['https://example.org/long'])
+    out = t_read_url(w, 'https://example.org/long')
+    assert len(out) <= MAX_RESULT_CHARS
+    assert "more characters of the page's text were not shown]" in out
+    assert out.endswith('PDF links on this page:\nhttps://example.org/paper.pdf\n' + FENCE_END)
+    assert w.web.allowed('https://example.org/paper.pdf')

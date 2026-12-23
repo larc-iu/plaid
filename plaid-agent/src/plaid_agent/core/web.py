@@ -388,7 +388,7 @@ def fetch(url: str, cfg: WebConfig, client=None, follow_pdf: bool = True) -> Pag
             # than let the model read a half page as a whole one.
             note = '\n\n[This page is longer than the tool reads; only the beginning was fetched.]' if capped else ''
             if kind == 'text/plain':
-                return Page(seen, '', text.strip() + note)
+                return Page(seen, '', text.strip(), note=note.strip())
             title, out = extract(text)
             citation_pdf, links = pdf_links(text, seen)
             if citation_pdf and follow_pdf and canonical(citation_pdf) != canonical(seen):
@@ -405,9 +405,7 @@ def fetch(url: str, cfg: WebConfig, client=None, follow_pdf: bool = True) -> Pag
                         return found
             if not out.strip():
                 raise WebError(f'{seen} has no readable text (it may be built entirely by scripts).')
-            if links:
-                out += '\n\nPDF links on this page:\n' + '\n'.join(links)
-            return Page(seen, title, out + note, links=links)
+            return Page(seen, title, out, links=links, note=note.strip())
         raise WebError(f'{url} redirected more than {MAX_REDIRECTS} times.')
     finally:
         if owned:

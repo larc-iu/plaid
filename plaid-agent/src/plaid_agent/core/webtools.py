@@ -17,7 +17,7 @@ app-shaped about either, which is why both live here rather than once per app.
 from typing import Any, Dict, List
 
 from .args import clamp_limit
-from .tools import ToolError, truncate
+from .tools import MAX_RESULT_CHARS, ToolError, note_cut, truncate
 from .web import MAX_RESULTS, WebError
 
 #: The web results a search returns when the model names no number.
@@ -119,6 +119,9 @@ def web_search(ws, query: str, limit: int = WEB_RESULTS) -> str:
     ])
 
 
+PAGE_CUT = '[truncated: {n} more characters of the page\'s text were not shown]'
+
+
 def read_url(ws, url: str) -> str:
     """Read one web page this conversation has already turned up. Raises WebError."""
     ws.on_progress(f'Reading {url}…')
@@ -129,7 +132,22 @@ def read_url(ws, url: str) -> str:
     # the fence as well. Only the URL, which `check_url` has already vouched
     # for, is stated outside it.
     body = f'Title: {page.title}\n\n{page.text}' if page.title else page.text
-    return '\n'.join([f'Web page: {page.url}. {WARNING}', '', fenced(body)])
+    head = f'Web page: {page.url}. {WARNING}\n\n'
+    after = []
+    if page.links:
+        after.append('PDF links on this page:\n' + '\n'.join(page.links))
+    if page.note:
+        after.append(page.note)
+    # What follows the text is kept whole and the text is cut to the room
+    # left, so a long page still shows its links and the closing marker.
+    whole = head + fenced('\n\n'.join([body, *after]))
+    over = len(whole) - MAX_RESULT_CHARS
+    if over > 0:
+        note_cut()
+        kept = max(0, len(body) - over - len(PAGE_CUT) - 12)
+        after.insert(0, PAGE_CUT.format(n=len(body) - kept))
+        whole = head + fenced('\n\n'.join([body[:kept], *after]))
+    return whole
 
 
 def read_pdf(ws, page) -> str:
