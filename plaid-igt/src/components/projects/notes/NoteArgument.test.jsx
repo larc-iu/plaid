@@ -63,7 +63,20 @@ const open = async (first, how = {}) => {
       expect(document.activeElement).toBe(doc());
     });
   };
-  return { ...view, stored, doc, type, stand };
+  const wait = () => view.step(() => new Promise((r) => setTimeout(r, 50)));
+  // The editor has come, to be used or to a text left already.
+  const come = async () => {
+    await view.step(arrive);
+    await wait();
+  };
+  const left = async () => {
+    await view.step(arrive);
+    await vi.waitFor(async () => {
+      await wait();
+      expect(view.container.querySelector('[data-writing]')).toBeNull();
+    });
+  };
+  return { ...view, stored, doc, type, stand, left, arrive: come };
 };
 
 it('keeps what is typed before the editor stands, once, and gives it the keyboard', async () => {
@@ -98,16 +111,65 @@ it('types it as the keyboard would, lists and new lines too', async () => {
   await unmount();
 });
 
-it('keeps it when the text is left before the editor stands', async () => {
-  const { stored, type, step, container, unmount } = await open('Old.');
-  await type(' New.');
+it('keeps it when the text is left before the editor stands, as the editor writes it', async () => {
+  const { stored, doc, type, step, left, container, unmount } = await open('Old.');
+  await type(' 5*3*2\nNew.');
   await step(() =>
     document.activeElement.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
     ),
   );
-  expect(container.querySelector('.md-body').textContent.trim()).toBe('Old. New.');
-  expect(stored.value).toBe('Old. New.');
+  expect(stored.value).toBe('Old. 5*3*2\nNew.');
+  await step(() => container.querySelector('[data-write]').focus());
+  await left();
+  expect(stored.value).toBe('Old. 5\\*3\\*2\n\nNew.');
+  expect(doc()).toBeNull();
+  expect(document.activeElement).toBe(container.querySelector('[data-reading] [data-write]'));
+  await unmount();
+});
+
+it('opens one left before the editor stands again, with the key pressed on it', async () => {
+  const { stored, type, step, stand, container, unmount } = await open('');
+  await type('ab');
+  const press = (on, key) =>
+    step(() =>
+      on.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })),
+    );
+  await press(document.activeElement, 'Escape');
+  await press(container.querySelector('[data-write]'), 'c');
+  await type('d');
+  await stand();
+  expect(stored.value).toBe('abcd');
+  await unmount();
+});
+
+it('takes a paste as the editor does', async () => {
+  const { stored, type, step, stand, unmount } = await open('');
+  await type('- ');
+  await step(() => {
+    const e = new Event('paste', { bubbles: true });
+    e.clipboardData = { getData: () => '' };
+    document.activeElement.dispatchEvent(e);
+  });
+  await type('1. one\n2. two');
+  await type(' *b* ');
+  await stand();
+  expect(stored.value).toBe('- 1\\. one\n\n  2\\. two *b*');
+  await unmount();
+});
+
+it('waits for a word being composed', async () => {
+  const { stored, doc, type, step, stand, arrive: come, unmount } = await open('');
+  const compose = (name) =>
+    step(() => document.activeElement.dispatchEvent(new Event(name, { bubbles: true })));
+  await compose('compositionstart');
+  await type('k');
+  await come();
+  expect(doc()).toBeNull();
+  await type('a');
+  await compose('compositionend');
+  await stand();
+  expect(stored.value).toBe('ka');
   await unmount();
 });
 

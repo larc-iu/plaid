@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Selection, TextSelection } from '@tiptap/pm/state';
 import { EditorContent, useEditor } from '@tiptap/react';
 import {
   Bold,
@@ -142,8 +143,13 @@ const docOf = (markdown, atoms) => {
 };
 
 // Types `text` at the cursor a key at a time, as the keyboard would, so that what
-// typing does ("- " begins a list) is done.
-const typeIn = (view, text) => {
+// typing does ("- " begins a list) is done. A paste goes in as the editor's own.
+const typeIn = (view, { text, pasted, html }) => {
+  if (pasted) {
+    if (html) view.pasteHTML(html);
+    else view.pasteText(text);
+    return;
+  }
   for (const key of text) {
     if (key === '\n') {
       const enter = new KeyboardEvent('keydown', { key: 'Enter' });
@@ -179,7 +185,8 @@ const nextMenu = (was, at, typed) => {
  * `autoFocus` puts the cursor at the end of the text, or at the point { x, y }
  * from the corner of the text. The editor stands some moments after it is drawn.
  * `takeTyped` is called once it does, just before it takes the keyboard, and
- * answers what was typed until then, which is typed at the cursor. `insertRef` is
+ * answers what was typed until then, [{ text, pasted, html }], which is typed at
+ * the cursor. Without `focuses` the keyboard stays where it is. `insertRef` is
  * given a function that puts a text at the cursor.
  *
  * `inPlace` is for a text edited where it is read: no box, the text at the top
@@ -198,6 +205,7 @@ export function GuidelineEditor({
   compact = false,
   autoFocus = false,
   takeTyped = null,
+  focuses = true,
   inPlace = false,
   insertRef = null,
   atoms = null,
@@ -269,22 +277,30 @@ export function GuidelineEditor({
   // The keyboard is taken here and at once. Tiptap's own way to it waits for the
   // next frame, and a key pressed until then would go elsewhere.
   const opening = useRef(null);
-  opening.current = { autoFocus, takeTyped };
+  opening.current = { autoFocus, takeTyped, focuses };
   const opened = useRef(false);
   useLayoutEffect(() => {
-    const { autoFocus: at, takeTyped: take } = opening.current;
+    const { autoFocus: at, takeTyped: take, focuses: takes } = opening.current;
     if (!editor || !at) return;
-    const typed = take?.() ?? '';
-    let place = 'end';
+    const typed = take?.() ?? [];
+    const { view } = editor;
+    const { doc, tr } = view.state;
+    let place = null;
     // The point was one of the text as it was read, which stood just here.
     if (at !== true && !opened.current) {
-      const { left, top } = editor.view.dom.getBoundingClientRect();
-      place = editor.view.posAtCoords({ left: left + at.x, top: top + at.y })?.pos ?? 'end';
+      const { left, top } = view.dom.getBoundingClientRect();
+      place = view.posAtCoords({ left: left + at.x, top: top + at.y });
     }
     opened.current = true;
-    editor.commands.focus(place);
-    editor.view.focus();
-    typeIn(editor.view, typed);
+    tr.setSelection(place ? TextSelection.near(doc.resolve(place.pos)) : Selection.atEnd(doc));
+    view.dispatch(takes ? tr.scrollIntoView() : tr);
+    if (takes) {
+      view.focus();
+      // React's development checks take the editor out and put it back once
+      // this is done, and the keyboard with it.
+      queueMicrotask(() => !editor.isDestroyed && view.focus());
+    }
+    for (const piece of typed) typeIn(view, piece);
   }, [editor]);
 
   const mark = atoms?.mark;

@@ -659,6 +659,63 @@ test('what is typed while the editor is still loading is kept', async ({ page })
   await expect(page.locator('[data-reading] .md-body')).toHaveText('Typed early, and on.');
 });
 
+test('what is typed goes where the text was clicked, though it is left before the editor is there', async ({
+  page,
+}) => {
+  await seedAuth(page);
+  await newNote(page, 'Left early');
+  const shown = page.locator('[data-text] .md-body');
+  await page.getByRole('button', { name: 'Add text', exact: true }).click();
+  await page.keyboard.type('The heron is **not** here.');
+  await page.keyboard.press('Escape');
+  await expect(shown).toHaveText('The heron is not here.');
+  await saved(page);
+
+  let load;
+  const loading = new Promise((resolve) => (load = resolve));
+  await page.route(/GuidelineEditor/, async (route) => {
+    await loading;
+    await route.continue();
+  });
+  await page.reload();
+  const { x, y } = await shown.evaluate((el) => {
+    const word = document.createRange();
+    word.setStart(el.querySelector('strong').nextSibling, 1);
+    word.setEnd(el.querySelector('strong').nextSibling, 2);
+    const at = word.getBoundingClientRect();
+    return { x: at.left + 1, y: at.top + at.height / 2 };
+  });
+  await page.mouse.click(x, y);
+  await page.keyboard.type('a_b ');
+  await page.getByLabel('Title').click();
+  load();
+  await expect(shown).toHaveText('The heron is not a_b here.');
+  await expect(page.getByLabel('Title')).toBeFocused();
+  await saved(page);
+  await page.reload();
+  await expect(shown).toHaveText('The heron is not a_b here.');
+});
+
+test('no key is lost as the editor takes over from the box', async ({ page }) => {
+  await seedAuth(page);
+  let load;
+  await page.route(/GuidelineEditor/, async (route) => {
+    await new Promise((resolve) => (load = resolve));
+    await route.continue();
+  });
+  const keys = 'abcdefghijklmnopqrstuvwxyz'.repeat(2);
+  for (const wait of [250, 330, 410]) {
+    load = null;
+    await page.goto('about:blank');
+    await newNote(page, `Taken over at ${wait}`);
+    await page.getByRole('button', { name: 'Add text', exact: true }).click();
+    await expect.poll(() => load).toBeTruthy();
+    setTimeout(load, wait);
+    await page.keyboard.type(keys, { delay: 40 });
+    await expect(page.locator('.guideline-editor__doc')).toHaveText(keys);
+  }
+});
+
 test('what is typed as soon as anything else is added is kept', async ({ page }) => {
   await seedAuth(page);
   await page.goto(tab());
