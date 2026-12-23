@@ -243,3 +243,43 @@
     (is (empty? @events/channel-mappings))
     (is (empty? (events/get-project-clients pid)))
     (is (empty? @events/heartbeat-registry))))
+
+(deftest a-stream-is-closed-only-after-the-pings-it-may-miss
+  ;; The first ping goes out one interval after the stream opens, so nothing
+  ;; was missed before it.
+  (events/reset-state!)
+  (let [pid (create-project!)
+        token (member! pid "readers" "pinged@example.com")
+        run (fn [answers?]
+              (let [closed (atom false)
+                    pings (atom 0)
+                    client-id (atom nil)
+                    ch (reify http-kit/Channel
+                         (open? [_] (not @closed))
+                         (websocket? [_] false)
+                         (close [_] (reset! closed true) true)
+                         (send! [_ _] true)
+                         (send! [_ data _]
+                           (when (string? data)
+                             (when-let [[_ id] (re-find #"\"client-id\":\"([^\"]+)\"" data)]
+                               (reset! client-id id))
+                             (when (re-find #"^event: heartbeat" data)
+                               (swap! pings inc)
+                               (when answers?
+                                 (future (Thread/sleep 10) (events/record-heartbeat! pid @client-id)))))
+                           true)
+                         (on-receive [_ _])
+                         (on-ping [_ _])
+                         (on-close [_ _]))]
+                (with-redefs [http-kit/as-channel (fn [_ {:keys [on-open]}] (on-open ch) {:status 200 :body ""})
+                              events/heartbeat-config (constantly {:interval-ms 100 :max-consecutive-misses 1})]
+                  (fix/rest-handler ((token-req-fn token) :get (str "/api/v1/projects/" pid "/listen")))
+                  (loop [i 0]
+                    (when (and (< i 100) (not @closed) (< @pings 5)) (Thread/sleep 50) (recur (inc i))))
+                  (let [r {:closed? @closed :pings @pings}]
+                    (events/cleanup-channel! ch)
+                    r))))]
+    (testing "one that answers each ping stays open, with one miss allowed"
+      (is (= {:closed? false :pings 5} (run true))))
+    (testing "a silent one is closed at the check after its first ping"
+      (is (= {:closed? true :pings 2} (run false))))))
