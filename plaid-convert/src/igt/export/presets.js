@@ -11,7 +11,7 @@ import { defaultElanOptions } from './elan.js';
 import { defaultLatexOptions } from './latexBook.js';
 import { defaultTextGridOptions } from './textgrid.js';
 import { defaultSubtitleOptions } from './subtitles.js';
-import { isLangTag, parseFieldName } from '../domain/fieldNames.js';
+import { isLangTag, parseFieldName, writingSystemTag } from '../domain/fieldNames.js';
 import { msg } from '../../messages.js';
 
 // Each export format and what the export does with it. Policy lives here, so
@@ -74,8 +74,8 @@ export const EXPORT_FORMATS = [
     zipNote: msg(
       'This format produces one .flextext for the whole run. With the lexicon included (set in the preset) it becomes a .zip pairing that file with the lexicon as LIFT.',
     ),
-    options: (layers, languages) => ({
-      langs: {
+    options: (layers, languages) => {
+      const langs = {
         // The writing-system tag is the fact itself; the ISO code and the
         // name are guesses at it, in that order.
         baseline:
@@ -88,14 +88,19 @@ export const EXPORT_FORMATS = [
           languages?.meta?.iso639P3 ||
           tagify(languages?.meta?.name) ||
           'en',
-        orthographies: Object.fromEntries(layers.orthographies.map((n) => [n, tagify(n) || 'und'])),
         fieldOverrides: {},
-      },
-      fieldMap: defaultFieldMap(layers),
-      metadataMap: proposeMetadataMap(layers.documentMetadata),
-      citationForms: true,
-      lexicon: true,
-    }),
+      };
+      return {
+        langs: {
+          ...langs,
+          orthographies: orthographyTags(layers.orthographies, langs.baseline),
+        },
+        fieldMap: defaultFieldMap(layers),
+        metadataMap: proposeMetadataMap(layers.documentMetadata),
+        citationForms: true,
+        lexicon: true,
+      };
+    },
   },
   {
     ...FORMAT_DEFAULTS,
@@ -237,6 +242,23 @@ const tagify = (name) =>
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, '')
     .slice(0, 30);
+
+/**
+ * The tag each orthography starts with: its name as a tag, or a private-use
+ * one by its place, `qaa-x-orth2`, when the name gives none (Кириллица) or one
+ * that is taken. FLEx keeps one value per writing system, so no two may share
+ * a tag, the baseline's included.
+ */
+function orthographyTags(names, baseline) {
+  const taken = new Set([writingSystemTag(baseline).toLowerCase()]);
+  const tags = {};
+  names.forEach((name, i) => {
+    const own = writingSystemTag(tagify(name));
+    tags[name] = !own || taken.has(own) ? `qaa-x-orth${i + 1}` : tagify(name);
+    taken.add(own);
+  });
+  return tags;
+}
 
 // Pre-fill the flextext field→item-type mapping from the fields' stored roles
 // (`layers.fieldRoles`, see exportLayers.js), the exact inverse of the FLEx

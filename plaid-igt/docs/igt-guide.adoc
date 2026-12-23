@@ -2686,6 +2686,7 @@ A README in the `.zip` repeats these steps.
 
 A FLEx preset also carries the writing-system tags FieldWorks will see, for the baseline text, each alternate orthography, and glosses and translations.
 Use the codes your FieldWorks project already uses, or FLEx will offer to add a new writing system when you import.
+An orthography with no tag is not exported, and two that share a tag overwrite each other in FLEx.
 
 [[_exporting_to_praat]]
 === Exporting to Praat

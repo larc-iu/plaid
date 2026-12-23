@@ -33,6 +33,8 @@
   "Document {i} of {n}": "Document {i} sur {n}",
   "Document {i} of {n}: {name}": "Document {i} sur {n} : {name}",
   "Don’t export": "Ne pas exporter",
+  "Not exported": "Non exportée",
+  "Word text (txt)": "Texte du mot (txt)",
   "Downloaded {filename}": "{filename} téléchargé",
   "Downloaded {filename} with {n, plural, one {# warning} other {# warnings}}": "{filename} téléchargé avec {n, plural, one {# avertissement} other {# avertissements}}",
   "Dropped": "Omis",
