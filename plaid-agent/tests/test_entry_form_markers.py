@@ -91,7 +91,7 @@ def test_a_respelling_carried_into_the_headwords_stores_them_as_bulk_edit_does()
 def test_a_respelling_stores_a_headword_without_outer_spaces():
     from fixtures import applied
     ws = _ws()
-    out = call_tool(ws, 'respell_all', {'lexicon': True, 'pattern': 'di', 'replacement': 'du ', 'whole': True,
+    out = call_tool(ws, 'respell_all', {'lexicon': True, 'pattern': '-di', 'replacement': 'du ', 'whole': True,
                                         'morpheme_forms': False})
     assert not out.startswith('Error'), out
     assert applied(ws).updates('vocab_items') == [('vi-erg', 'du')]
