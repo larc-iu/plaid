@@ -35,6 +35,7 @@ import {
   unapprovedStamp,
 } from './config.js';
 import { planFlexLexicon, seededVocabConfig } from './lexiconPlan.js';
+import { readAffixMarkers } from '../../domain/affixMarkers.js';
 import { pickEn } from './fwdataParser.js';
 import { FormatError, message } from '../../../messages.js';
 
@@ -301,14 +302,20 @@ function planFlexDocument(doc, ctx) {
   );
   morphemeLayer.tokens = morphemes.map(({ w, m, mi }) => {
     const metadata = { ...unapprovedStamp(w) };
-    const form = m.forms?.[config.baselineWs] ?? pickEn(m.forms);
+    // Stored without affix or clitic markers, as an entry's form is. A marker
+    // gives the type where FLEx names none.
+    const { form, morphType } = readAffixMarkers(
+      m.morphType,
+      m.forms?.[config.baselineWs] ?? pickEn(m.forms),
+    );
     if (form != null) metadata.form = form;
     // A morpheme linked to a typed entry goes by the entry's type and
     // stores none. The interlinear's own type is kept for a morpheme whose
     // entry has none, and for one linked to no entry.
     const linked = m.senseGuid && senseToItem.get(m.senseGuid);
     const entryType = linked ? senseTypes?.get(m.senseGuid) : null;
-    if (!entryType && m.morphType != null) metadata.morphType = m.morphType;
+    const type = m.morphType ?? morphType;
+    if (!entryType && type != null) metadata.morphType = type;
     return withMetadata({ id: mint(), begin: w.begin, end: w.end, precedence: mi + 1 }, metadata);
   });
   const morphemeIdOf = new Map();
