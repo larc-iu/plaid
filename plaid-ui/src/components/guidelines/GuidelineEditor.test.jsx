@@ -1,0 +1,31 @@
+import { expect, it, vi } from 'vitest';
+import { renderComponent } from '../../test/renderComponent.jsx';
+import { GuidelineEditor } from './GuidelineEditor.jsx';
+
+const settled = (v) => v.step(() => new Promise((r) => setTimeout(r, 50)));
+
+it.each([
+  'Plain.',
+  '',
+  '* a\n* b\n\n__bold__',
+  '## Last',
+  '| a | b |\n| - | - |\n| 1 | 22 |',
+  '> quoted\n\n1. one',
+  '```\ncode\n```',
+])('opening %j is no edit', async (value) => {
+  const onChange = vi.fn();
+  const v = await renderComponent(<GuidelineEditor value={value} onChange={onChange} autoFocus />);
+  await settled(v);
+  expect(v.container.querySelector('.guideline-editor__doc')).toBeTruthy();
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it('tells an edit', async () => {
+  const onChange = vi.fn();
+  const v = await renderComponent(<GuidelineEditor value="* a" onChange={onChange} />);
+  await settled(v);
+  const doc = v.container.querySelector('.guideline-editor__doc');
+  await v.step(() => doc.editor.commands.insertContentAt(2, 'x'));
+  expect(onChange).toHaveBeenCalledTimes(1);
+  expect(onChange.mock.lastCall[0]).toMatch(/^- .*x/);
+});

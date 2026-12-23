@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import {
   Bold,
@@ -19,7 +19,7 @@ import { Input } from '../ui/input.jsx';
 import { Textarea } from '../ui/textarea.jsx';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover.jsx';
 import { cn } from '../../lib/utils.js';
-import { GUIDELINE_EXTENSIONS, serializeMarkdown } from './guidelineMarkdown.js';
+import { GUIDELINE_EXTENSIONS, parseMarkdown, serializeMarkdown } from './guidelineMarkdown.js';
 import './guidelines.css';
 import { isEnter } from '../../lib/chords.js';
 import { t } from '../../lib/i18n.js';
@@ -137,6 +137,11 @@ const LinkButton = ({ editor }) => {
  */
 export function GuidelineEditor({ value, onChange, disabled, compact = false, autoFocus = false }) {
   const [source, setSource] = useState(false);
+  // The document as last told. The editor reports an update as it opens too,
+  // and the text it opens on, perhaps written another way ("* a" for "- a"), is
+  // no edit. Nor are the blank lines after it, which the editor adds itself.
+  const told = useRef(null);
+  told.current ??= serializeMarkdown(parseMarkdown(value)).trimEnd();
 
   const editor = useEditor(
     {
@@ -155,7 +160,12 @@ export function GuidelineEditor({ value, onChange, disabled, compact = false, au
           spellcheck: 'false',
         },
       },
-      onUpdate: ({ editor: ed }) => onChange(serializeMarkdown(ed.getJSON())),
+      onUpdate: ({ editor: ed }) => {
+        const markdown = serializeMarkdown(ed.getJSON());
+        if (markdown.trimEnd() === told.current) return;
+        told.current = markdown.trimEnd();
+        onChange(markdown);
+      },
     },
     // Rebuilt on `disabled` and `compact`. `value` is deliberately absent, since
     // reloading content on every keystroke would fight the cursor.
