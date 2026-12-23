@@ -52,6 +52,7 @@ import s45 from '../../../plaid-ui/src/lib/i18n.js?raw';
 import s46 from '../../../plaid-ui/src/lib/i18nMarkup.js?raw';
 import s47 from '../../../plaid-convert/src/igt/domain/iso639.js?raw';
 import s48 from './blankValue.js?raw';
+import s49 from './lowerForm.js?raw';
 
 export const SOURCE_TEXTS = {
   'plaid-client-js/src/ids.js': s0,
@@ -85,6 +86,7 @@ export const SOURCE_TEXTS = {
   'plaid-igt/src/domain/autoLink.js': s27,
   'plaid-igt/src/domain/blankValue.js': s48,
   'plaid-igt/src/domain/igtConfig.js': s28,
+  'plaid-igt/src/domain/lowerForm.js': s49,
   'plaid-igt/src/domain/mutations/analysisCopy.js': s29,
   'plaid-igt/src/domain/mutations/equalsRule.js': s30,
   'plaid-igt/src/domain/mutations/spans.js': s31,

@@ -391,6 +391,14 @@ def test_discard_analysis_does_to_a_words_morphemes_what_the_app_does(case):
     assert op['link_ids'] == [f'l-{i}' for i in gone['links']]
     assert op['reset_first_id'] == (case['reset'] and f"m-{case['reset']}")
     assert op['renumber'] == [{'id': f'm-{i}', 'precedence': p} for i, p in case['renumbered']]
+    # The entry is a suffix: a morpheme that stays keeps that type (ruling Q1).
+    typed = [{'id': f'm-{i}', 'type': 'suffix'} for i in case['typed']]
+    assert op.get('keep_types', []) == typed
+    from plaid_agent.igt.plan import execute_plan
+    c = FakeClient(documents={'d1': raw})
+    execute_plan(c, w.ops, source='s', label='l')
+    writes = [k for k in c.calls if k[0] == 'tokens.patch_metadata' and 'morphType' in str(k) and "'set'" in str(k)]
+    assert len(writes) == len(typed)
 
 
 def test_single_respell_carries_a_lone_matching_morpheme_form():

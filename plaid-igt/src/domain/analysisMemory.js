@@ -28,6 +28,7 @@ import { equalsRecords, EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY } from './mutations/e
 import { entryMorphTypesOf, itemsById } from './vocabLookup.js';
 import { morphemeMorphType } from '@ui/domain/morphemes.js';
 import { liftShownLink } from './wordLink.js';
+import { lowerForm } from './lowerForm.js';
 
 const recordsOf = (metadata) => {
   const r = equalsRecords(metadata);
@@ -77,6 +78,18 @@ export function isUnanalyzedWord(token, ignoredCfg = null) {
   return true;
 }
 
+// Whether an unanalyzed word can take `analysis`. A word whose morpheme stores
+// a form of its own (typed by a person, or brought by an import that split the
+// word) was left whole on purpose, so it takes only an analysis that is one
+// morpheme of that very form.
+export function takesAnalysis(token, analysis, ignoredCfg = null) {
+  if (!isUnanalyzedWord(token, ignoredCfg)) return false;
+  const own = token.morphemes[0].metadata?.form;
+  const slots = analysis?.morphemes || [];
+  if (!own || !slots.length) return true;
+  return slots.length === 1 && (slots[0].form == null || slots[0].form === own);
+}
+
 // Extract a copyable analysis from a derived word token, or null when the
 // word has nothing to copy or only pure-machine-unverified content.
 //
@@ -107,7 +120,9 @@ export function extractAnalysis(token, { machine = false } = {}) {
 
   const morphemes = ms.map((m) => {
     const entry = {
-      form: morphFormOf(m),
+      // A word's only morpheme with its form emptied stands for the word, as
+      // isUnanalyzedWord reads it: a copy never blanks a form.
+      form: morphFormOf(m) || (ms.length === 1 ? (token.content ?? '') : ''),
       // The type the morpheme holds of its own, which a copy writes and the
       // signature hashes, and the one it goes by (derive's, its entry's
       // else its own), which the cards and the tagset check read.
@@ -236,7 +251,7 @@ export function buildAnalysisTable(tally) {
 export function resolveAnalysisForForm(form, table) {
   const exact = table.get(form);
   if (exact) return exact.contested ? null : exact.analysis;
-  const folded = table.get(form.toLowerCase());
+  const folded = table.get(lowerForm(form));
   if (folded) return folded.contested ? null : folded.analysis;
   return null;
 }
@@ -275,7 +290,8 @@ export function computeAnalysisCopyProposals({
 export function suggestedAnalysis(token, table, { ignoredCfg = null, morphemes = true } = {}) {
   if (!table || !isUnanalyzedWord(token, ignoredCfg)) return null;
   const analysis = resolveAnalysisForForm(token.content ?? '', table);
-  return analysis ? filterAnalysis(analysis, { morphemes }) : null;
+  if (!analysis || !takesAnalysis(token, analysis, ignoredCfg)) return null;
+  return filterAnalysis(analysis, { morphemes });
 }
 
 // ---- the project's other documents ------------------------------------------
@@ -292,7 +308,7 @@ export function matchSpellings(targetForms) {
   const out = new Set();
   for (const f of targetForms) {
     out.add(f);
-    out.add(f.toLowerCase());
+    out.add(lowerForm(f));
   }
   return [...out];
 }

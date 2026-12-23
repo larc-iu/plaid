@@ -529,6 +529,9 @@ Text typed between two tokens of a `partitioning` layer, such as two sentences, 
 * After whitespace it joins the second sentence, which then begins at the typed text. In `The dog ran. The cat sat.`, `Then ` typed just before the second `The` gives the sentence `Then The cat sat.`.
 * Where no whitespace parts the two and the first ends on punctuation, as in `你好。我很好。`, it joins the second sentence.
 * Text holding a line break leaves the boundary where it was, so the new line can be split off as a sentence of its own.
+* Where it replaces the end of one sentence and the start of the next and its punctuation parts it between two words, the sentences part there too.
+
+Whole lines typed or pasted before the first sentence left become a sentence of their own, also when they replace the sentences before it.
 
 A sentence whose exact text is replaced keeps its place and its annotations on the new text.
 One that a replacement covers along with more text is deleted with its annotations.

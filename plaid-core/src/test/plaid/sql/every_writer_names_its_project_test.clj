@@ -8,7 +8,7 @@
     its project,
   - project History (`plaid.sql.audit`, by `project_id`) and per-document
     History and the per-user last-edited column (by `document_id`),
-  - the history purge of a deleted project (`plaid.sql.project/history-to-purge`
+  - the history purge of a deleted project (`plaid.sql.project-purge/history-to-purge`
     and `stranded-history-project-ids`, by `project_id`),
   - the operation-group grant rule (`ensure-group-row!`, D27), which treats a
     write naming no project otherwise."

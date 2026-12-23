@@ -3,7 +3,9 @@
             [buddy.sign.jwt :as jwt]
             [taoensso.timbre :as log]
             [plaid.server.events :as events]
+            [plaid.server.log-buffer :as log-buffer]
             [plaid.sql.api-token :as api-token]
+            [plaid.sql.operation :as op]
             [plaid.sql.operation-group :as og]
             [plaid.sql.project :as prj]
             [plaid.sql.service-registry :as service-registry]
@@ -992,7 +994,11 @@
                             body :body} :parameters
                            user-id :user/id
                            :as req}]
-                       (if (events/publish-message! id (:body body) user-id)
+                       (if (if (get req log-buffer/sub-request-key)
+                             ;; on a batch, once its writes are durable: a
+                             ;; batch refused sends nothing
+                             (op/after-commit! #(events/publish-message! id (:body body) user-id))
+                             (events/publish-message! id (:body body) user-id))
                          {:status 200
                           :body {:success true
                                  :message "Message sent to subscribers"}}

@@ -400,6 +400,7 @@ export const vocabMutations = {
       confirmValue = true,
       adopted = false,
       prob = null,
+      clear = false,
     },
   ) {
     const fields = [...(field ? [{ field, value, metadata, prob, main: true }] : []), ...fill];
@@ -443,7 +444,9 @@ export const vocabMutations = {
     // The values: each written, or confirmed when it stays.
     const spanPlans = [];
     fields.forEach((f, i) => {
-      if ((f.value ?? '') === '') return; // a pick never clears a value
+      // A pick clears no value of its own: only the cell it was picked in, when
+      // the person had emptied it (`clear`).
+      if ((f.value ?? '') === '' && !(f.main && clear)) return;
       const plan = planSpan(this, layers[i], id, f.value, f.metadata ?? null, f.prob ?? null);
       if (plan) {
         spanPlans.push({ layerId: layers[i].id, plan });
@@ -516,6 +519,8 @@ export const vocabMutations = {
                 const spanId = settledId(plan.span.id);
                 b.spans.update(spanId, plan.value);
                 if (plan.fragment) b.spans.patchMetadata(spanId, metadataOps(plan.fragment));
+              } else if (plan.kind === 'delete') {
+                b.spans.delete(settledId(plan.span.id));
               } else if (plan.kind === 'confirm') {
                 b.spans.patchMetadata(settledId(plan.span.id), metadataOps(plan.fragment));
               }

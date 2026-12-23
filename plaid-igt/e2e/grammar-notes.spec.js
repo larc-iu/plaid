@@ -53,8 +53,19 @@ const newNote = async (page, title, claim, of = corpus) => {
     await page.getByLabel('Claim', { exact: true }).last().fill(claim);
   }
 };
+// An item of the menu beside the title.
+const noteMenu = async (page, item) => {
+  await page.getByRole('button', { name: 'Note actions' }).click();
+  await page.getByRole('menuitem', { name: item, exact: true }).click();
+};
+const deleteNote = async (page) => {
+  await noteMenu(page, 'Delete note');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+};
+// `place` is a claim, or null for a search outside claims.
 const addSearch = async (page, place, pattern, { none, label } = {}) => {
-  await place.getByRole('button', { name: 'Add search' }).click();
+  if (place) await place.getByRole('button', { name: 'Add search' }).click();
+  else await noteMenu(page, 'Add search outside claims');
   const editor = page.locator('[data-search-editor]');
   await editor.getByLabel('Pattern', { exact: true }).fill(pattern);
   if (label) await editor.getByLabel('Label').fill(label);
@@ -232,13 +243,13 @@ test('the results page through every sentence once', async ({ page }) => {
 test('a loose search moves into a claim, and a handle is not used again', async ({ page }) => {
   await seedAuth(page);
   await newNote(page, 'Case', 'The locative is a suffix.');
-  await addSearch(page, loose(page), 'm[gloss="LOC"]', { none: true });
+  await addSearch(page, null, 'm[gloss="LOC"]', { none: true });
   await expect(count(page, 'q1')).toHaveText('2 morphemes, expected none');
   await pinFirst(page, 'q1');
   await loose(page).getByRole('button', { name: 'Move to claim' }).first().click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Move', exact: true }).click();
-  await expect(loose(page).locator('[data-search]')).toHaveCount(0);
+  await expect(loose(page)).toHaveCount(0);
   await expect(claimAt(page).locator('[data-unexpected]')).toHaveText('Unexpected hits: q1');
   await expect(claimAt(page).locator('[data-example]')).toHaveCount(1);
 
@@ -330,7 +341,11 @@ test('a claim copies with its examples as Copy as IGT writes them', async ({ pag
   await pinFirst(page, 'q1');
   const { id: docId, sentences } = corpus.documents[0];
   const own = {};
-  const plain = await copyAs(page, page.getByRole('button', { name: 'Copy note' }), 'Plain text');
+  const plain = await copyAs(
+    page,
+    page.getByRole('button', { name: 'Note actions' }),
+    'Plain text',
+  );
   await expect(page.getByText('Copied', { exact: true })).toHaveCount(0, { timeout: 15000 });
   const tex = await copyAs(page, page.getByRole('button', { name: 'Copy claim' }), /gb4e/);
   await saved(page);
@@ -357,7 +372,7 @@ test('an argument shows the counts it names, and copies them', async ({ page, co
   await newNote(page, 'Counts', 'Negation is a prefix.');
   const claim = claimAt(page);
   await addSearch(page, claim, NEGATED);
-  await addSearch(page, loose(page), 'w[`Part of Speech`="v"]');
+  await addSearch(page, null, 'w[`Part of Speech`="v"]');
   await expect(count(page, 'q2')).toHaveText('7 words');
   await claim.getByRole('button', { name: 'Add argument' }).click();
   const writing = page.locator('.guideline-editor__doc');
@@ -749,7 +764,7 @@ test('text blocks stand between the claims, and move past them', async ({ page, 
   await expect.poll(order).toEqual(['Between the two.', 'claim', 'claim', 'Last of all.']);
   await shot(page.locator('body'), '1-text-blocks');
 
-  const copy = page.getByRole('button', { name: 'Copy note' });
+  const copy = page.getByRole('button', { name: 'Note actions' });
   expect(await copyAs(page, copy, 'Plain text')).toMatch(
     /^Prose\n\nBetween the two\.\n\nFirst claim\.\n\nSecond claim\.\n\nLast of all\.\n$/,
   );
@@ -1012,8 +1027,7 @@ test('a note open in two tabs is not written over by the older one', async ({ pa
 
   // Deleted in one, it does not come back from the other.
   await page.reload();
-  await page.getByRole('button', { name: 'Delete', exact: true }).first().click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  await deleteNote(page);
   await saved(page);
   await older.getByLabel('Title').fill('Two tabs again');
   await expect(problem).toBeVisible();
@@ -1049,6 +1063,107 @@ test('writing a search or an argument starts and ends on the keyboard', async ({
   );
 });
 
+test('the buttons of a search show on the row pointed at or reached by the keyboard', async ({
+  page,
+  browser,
+}) => {
+  await seedAuth(page);
+  await newNote(page, 'Rows', 'The negative prefix is word-initial.');
+  const claim = claimAt(page);
+  await addSearch(page, claim, NEGATED);
+  await addSearch(page, claim, PAST, { label: 'Past verbs' });
+  await addSearch(page, claim, 'w[!`Part of Speech`]', { none: true });
+  await expect(count(page, 'q3')).toHaveText('1 word, expected none');
+  await addSearch(page, null, 'm[gloss="LOC"]');
+  await expect(count(page, 'q4')).toHaveText('2 morphemes');
+  const opacities = (of) =>
+    of
+      .locator('[data-row-actions]')
+      .evaluateAll((all) => all.map((el) => getComputedStyle(el).opacity));
+  const places = () =>
+    page
+      .locator('[data-search-row]')
+      .evaluateAll((all) =>
+        all.flatMap((row) =>
+          [row, row.querySelector('[data-count]')].map((el) =>
+            JSON.stringify(el.getBoundingClientRect()),
+          ),
+        ),
+      );
+  await page.getByLabel('Title').focus();
+  await page.mouse.move(0, 0);
+  await expect.poll(() => opacities(page)).toEqual(['0', '0', '0', '0']);
+  await view(page, 'B1-rows-at-rest');
+  const before = await places();
+
+  await search(page, 'q2').getByText('Past verbs').hover();
+  await expect.poll(() => opacities(page)).toEqual(['0', '1', '0', '0']);
+  expect(await places()).toEqual(before);
+  await view(page, 'B2-row-pointed-at');
+  await search(page, 'q4').locator('[data-search-row]').hover();
+  await expect.poll(() => opacities(page)).toEqual(['0', '0', '0', '1']);
+
+  // From the count of the first row on, by Tab alone.
+  await page.mouse.move(0, 0);
+  await count(page, 'q1').focus();
+  await expect.poll(() => opacities(page)).toEqual(['1', '0', '0', '0']);
+  await page.keyboard.press('Tab');
+  await expect(search(page, 'q1').getByRole('link', { name: 'Open in Search' })).toBeFocused();
+  for (const name of ['Edit', 'Delete']) {
+    await page.keyboard.press('Tab');
+    await expect(search(page, 'q1').getByRole('button', { name })).toBeFocused();
+  }
+  expect(await places()).toEqual(before);
+  await page.keyboard.press('Tab');
+  await expect(count(page, 'q2')).toBeFocused();
+  await expect.poll(() => opacities(page)).toEqual(['0', '1', '0', '0']);
+  await saved(page);
+
+  // Nothing hovers on a phone, so they always show there.
+  const touch = await browser.newContext({ hasTouch: true, isMobile: true });
+  try {
+    const phone = await touch.newPage();
+    await seedAuth(phone);
+    await phone.goto(page.url());
+    await expect(count(phone, 'q4')).toHaveText('2 morphemes');
+    expect(await opacities(phone)).toEqual(['1', '1', '1', '1']);
+  } finally {
+    await touch.close();
+  }
+});
+
+test('a new note has only its title and what adds a claim or a text', async ({ page }) => {
+  await seedAuth(page);
+  await newNote(page, 'Bare');
+  await expect(page.locator('[data-empty]').getByRole('button')).toHaveText([
+    'Add claim',
+    'Add text',
+  ]);
+  await expect(loose(page)).toHaveCount(0);
+  await expect(page.locator('[data-files]')).toHaveCount(0);
+  await view(page, 'A1-new-note');
+  const more = page.getByRole('button', { name: 'Note actions' });
+  await more.click();
+  await expect(page.getByRole('menuitem', { name: 'Plain text' })).toBeDisabled();
+  await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
+  await view(page, 'A2-note-menu');
+  await page.keyboard.press('Escape');
+
+  // The box comes with the search being written, and goes with it.
+  await noteMenu(page, 'Add search outside claims');
+  await expect(loose(page).getByLabel('Pattern', { exact: true })).toBeFocused();
+  await loose(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(loose(page)).toHaveCount(0);
+  await expect(more).toBeFocused();
+  await addSearch(page, null, PAST);
+  await expect(count(page, 'q1')).toHaveText('3 words');
+  await view(page, 'A3-search-outside-claims');
+  await search(page, 'q1').getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(loose(page)).toHaveCount(0);
+  await saved(page);
+});
+
 test('a file is kept with its note, and goes with it', async ({ page }) => {
   const parts = async () =>
     (
@@ -1060,7 +1175,12 @@ test('a file is kept with its note, and goes with it', async ({ page }) => {
   await seedAuth(page);
   await newNote(page, 'Reading', 'A claim.');
   const files = page.locator('[data-files]');
-  await files.locator('input[type="file"]').setInputFiles([
+  await expect(files).toHaveCount(0);
+  const choosing = page.waitForEvent('filechooser');
+  await noteMenu(page, 'Add file');
+  await (
+    await choosing
+  ).setFiles([
     { name: 'questionnaire.txt', mimeType: 'text/plain', buffer: QUESTIONS },
     { name: 'recording.wav', mimeType: 'audio/wav', buffer: Buffer.from('x') },
     { name: 'style.md', mimeType: 'text/markdown', buffer: Buffer.from('# Glosses') },
@@ -1086,9 +1206,18 @@ test('a file is kept with its note, and goes with it', async ({ page }) => {
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
   await expect(files.getByRole('listitem')).toHaveCount(1);
   await expect.poll(parts).toEqual(['# Glosses']);
+  await files.getByRole('button', { name: 'Remove style.md' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(files).toHaveCount(0);
+  const again = page.waitForEvent('filechooser');
+  await noteMenu(page, 'Add file');
+  await (
+    await again
+  ).setFiles([{ name: 'style.md', mimeType: 'text/markdown', buffer: Buffer.from('# Glosses') }]);
+  await expect(files).toBeInViewport();
+  await expect.poll(parts).toEqual(['# Glosses']);
 
-  await page.getByRole('button', { name: 'Delete', exact: true }).first().click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  await deleteNote(page);
   await expect.poll(parts).toEqual([]);
 });
 
@@ -1125,8 +1254,7 @@ test('a note is deleted', async ({ page }) => {
   await seedAuth(page);
   await newNote(page, 'Short-lived');
   await saved(page);
-  await page.getByRole('button', { name: 'Delete', exact: true }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  await deleteNote(page);
   await expect(page.getByRole('button', { name: 'New note' })).toBeVisible();
   await saved(page);
   await page.reload();

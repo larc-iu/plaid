@@ -77,7 +77,8 @@
                               (prm/op-error result {:extras? true}))))}}]
 
    (bulk/bulk-routes
-    {:create-summary (str "Create multiple tokens in a single operation. Provide an array of objects whose keys "
+    {:noun "Token"
+     :create-summary (str "Create multiple tokens in a single operation. Provide an array of objects whose keys "
                           "are:\n"
                           "<body>token-layer-id</body>, the token's layer\n"
                           "<body>text</body>, the ID of the token's text\n"

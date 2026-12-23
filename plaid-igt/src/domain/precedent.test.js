@@ -152,6 +152,8 @@ describe('queries', () => {
     const hasForm = morph.find((c) => c[0] === 'token' && c[2].metadata);
     expect(hasForm).toEqual(['token', '?m', { metadata: { form: { regex: '[\\s\\S]' } } }]);
     expect(word).toContainEqual(['not', hasForm.map((x) => (x === '?m' ? '?w' : x))]);
+    // An emptied form is no word's spelling: counted in neither.
+    expect(word).toContainEqual(['not', ['token', '?w', { metadata: { form: '' } }]]);
   });
 
   // H2-14-2: a multi-word expression linked to an entry with no phrase type
@@ -207,11 +209,16 @@ describe('queries', () => {
     ]);
     expect(qs[0].query.return.group[0]).toBe('?t.value');
     expect(qs[1].query.return.group).toEqual([
-      '?t.metadata.form',
+      '?m.metadata.form',
       '?s.value',
       '?s.metadata.prov',
       '?s.metadata.provConfirmed',
+      '?w.value',
     ]);
+    // A morpheme by its form, and one that stores none by its word's text.
+    const [morph, bare] = alternatives(qs[1].query);
+    expect(morph).toContainEqual(['token', '?m', { layer: 'morphL', doc: 'doc-1' }]);
+    expect(bare).toContainEqual(['token', '?w', { layer: 'morphL', doc: 'doc-1' }]);
     expect(valuePrecedentQueries({ spanLayers: { word: [{ id: 'x', name: 'X' }] } })).toEqual([]);
   });
 });
@@ -245,6 +252,15 @@ describe('value precedent', () => {
     expect(precedentCounts(t, 'word', 'perros', 'POS')).toEqual(new Map([['N', 3]]));
     expect(precedentCounts(t, 'word', 'perros', 'Gloss')).toBeNull();
     expect(precedentCounts(t, 'morpheme', 'perros', 'POS')).toEqual(new Map([['X', 1]]));
+  });
+
+  it('a gloss on an unsegmented word counts under the word', () => {
+    const tally = createTally();
+    foldValueRows(tally, KINDS.MORPHEME, 'Gloss', [
+      ['dog', 'DOG', null, null, null, 2],
+      [null, 'DOG', null, null, 'dog', 40],
+    ]);
+    expect(precedentCounts(tally, KINDS.MORPHEME, 'dog', 'Gloss').get('DOG')).toBe(42);
   });
 
   it('foldProject takes the editor fetch shape', () => {

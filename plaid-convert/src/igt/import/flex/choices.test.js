@@ -30,7 +30,7 @@ const file = (name, text = '') => new File([text], name);
 
 /** An IR with only what flexDefaults reads. */
 const ir = ({ analysis = ['en'], usage = {}, posWs = 'en', lexiconFields = [] } = {}) => ({
-  writingSystems: { analysis },
+  writingSystems: { vernacular: ['xx'], analysis },
   wsUsage: {
     wordGloss: [],
     morphGloss: [],

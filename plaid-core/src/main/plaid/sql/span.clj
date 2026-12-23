@@ -6,8 +6,7 @@
   span is being deleted are removed explicitly first (audited via
   delete-by-id!) so audit_writes captures them; FK ON DELETE CASCADE
   then sweeps the now-orphaned span_tokens rows."
-  (:require [taoensso.timbre :as log]
-            [plaid.sql.bulk :as bulk]
+  (:require [plaid.sql.bulk :as bulk]
             [plaid.sql.audit-write :as psaw]
             [plaid.sql.cascade-statistics :as cascade-stats]
             [plaid.sql.common :as psc]
@@ -404,7 +403,7 @@
                       :op-type :span/bulk-delete
                       :project-of (fn [db row]
                                     (:project_id (psc/fetch-by-id db :span_layers (:span_layer_id row))))
-                      :description (fn [eids _] (str "Delete " (psc/counted (count eids) "span")))
+                      :description (fn [rows] (str "Delete " (psc/counted (count rows) "span")))
                       :message "Not all spans belong to the same document"
                       :delete! delete-spans!}))
 
