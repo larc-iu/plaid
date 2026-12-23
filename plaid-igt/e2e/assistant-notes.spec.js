@@ -245,9 +245,20 @@ test('a refused write adds nothing, and what is added to a checked claim is not 
   }
 });
 
-test('a reader approves an addition to a note of their own', async ({ browser }) => {
+test('a reader has a note of their own added to, read and changed', async ({ browser }) => {
   skipUnlessAgent(test);
-  const service = await start();
+  // Their own token is what the service reads and plans with.
+  const other = 'The negative prefix is never inside a word.';
+  const note = (action, more) => ({
+    content: '',
+    calls: [{ name: 'grammar_note', arguments: { action, note: TITLE, ...more } }],
+  });
+  const service = await start([
+    ...SCRIPT,
+    note('read'),
+    note('change_claim', { claim: 2, text: other }),
+    { content: 'Another text is planned.' },
+  ]);
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
@@ -262,6 +273,31 @@ test('a reader approves an addition to a note of their own', async ({ browser })
     const added = page.locator('[data-claim]').nth(1);
     await expect(added.getByLabel('Claim', { exact: true })).toHaveValue(CLAIM);
     await expect(added.locator('[data-machine-made]')).toHaveCount(3);
+
+    await page.goto(`/#/projects/${corpus.projectId}?tab=assistant`);
+    // Typed once the conversation is on screen, which clears the box.
+    await expect(page.getByText('Three words support')).toBeVisible();
+    const message = page.getByRole('textbox', { name: 'Message' });
+    await expect(message).toBeEditable({ timeout: 60_000 });
+    await message.fill('Reword the claim you added.');
+    await message.press('Enter');
+    await expect(page.getByText('Another text is planned.')).toBeVisible({ timeout: 60_000 });
+    // What reading the note gave the model: its claims, with their live counts.
+    const read = service
+      .asked()
+      .at(-1)
+      .messages.filter((m) => m.role === 'tool')
+      .at(-2).content;
+    for (const said of ['Claim 1: Mine.', CLAIM, 'q1, evidence', '3 hits in 3 sentences']) {
+      expect(read).toContain(said);
+    }
+    await page.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(page.getByText('Applied', { exact: true })).toHaveCount(2);
+    await page
+      .getByRole('link', { name: `Grammar note: ${TITLE}` })
+      .last()
+      .click();
+    await expect(added.getByLabel('Claim', { exact: true })).toHaveValue(other);
   } finally {
     await context.close();
     await service.stop();
