@@ -12,7 +12,7 @@ import { useAfterMenu } from './useAfterMenu.js';
  * button, and shows while the pointer or the keyboard is on it, or always where
  * nothing can hover. */
 export const InsertPoint = ({ onClaim, onText }) => {
-  const { later, onCloseAutoFocus } = useAfterMenu();
+  const { later, content } = useAfterMenu();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -26,7 +26,7 @@ export const InsertPoint = ({ onClaim, onText }) => {
         </span>
         <span className="h-px flex-1 bg-border group-hover:bg-primary/40 group-focus-visible:bg-primary/40 group-data-[state=open]:bg-primary/40" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" onCloseAutoFocus={onCloseAutoFocus}>
+      <DropdownMenuContent align="start" {...content}>
         <DropdownMenuItem onSelect={later(onClaim)}>{t('Add claim')}</DropdownMenuItem>
         <DropdownMenuItem onSelect={later(onText)}>{t('Add text')}</DropdownMenuItem>
       </DropdownMenuContent>
