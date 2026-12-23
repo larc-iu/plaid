@@ -216,7 +216,7 @@ test('a refused edit says why and leaves the word as it was', async ({ page }) =
   // A “_” that would make one more piece is refused, and stays in the cell.
   await later.fill('a_n');
   await page.keyboard.press('Enter');
-  await expect(page.getByText('A piece of “ke_an” cannot hold “_”')).toBeVisible();
+  await expect(page.getByText('A piece of “ke_an” cannot hold “_”').first()).toBeVisible();
   await expect(later).toHaveValue('a_n');
   await holds(1, ['ke_an[1]', 'besar']);
   await later.click();
