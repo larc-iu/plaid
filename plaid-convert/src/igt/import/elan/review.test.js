@@ -598,6 +598,21 @@ it('places a word whose start slot is listed after its end slot', () => {
   expect(['w1', 'w2'].map((id) => r.of(id).unit)).toEqual(['s1', 's1']);
 });
 
+it('fills the project’s field tied to an entry key where a Vocabulary Field names the key', () => {
+  const tiers = [
+    { id: 'S', anns: [['s1', 'cat', 0, 1000]] },
+    { id: 'W', type: 'subdiv', parent: 'S', anns: [['w1', 'cat', 's1']] },
+    { id: 'M', type: 'subdiv', parent: 'W', anns: [['m1', 'ca', 'w1']] },
+    { id: 'P', type: 'assoc', parent: 'M', anns: [['p1', 'n', 'm1']] },
+  ];
+  const { doc } = build(
+    tiers,
+    { S: B.SENTENCES, W: B.WORDS, M: B.MORPHEMES, P: { becomes: B.ENTRY, field: 'pos' } },
+    { options: { entryTies: { pos: 'POS' } } },
+  );
+  expect(doc.words[0].morphemes[0].fields).toEqual({ POS: 'n' });
+});
+
 it('names the file a change is in where two files carry one document name', () => {
   const named = `<HEADER TIME_UNITS="milliseconds"><PROPERTY NAME="documentName">Story</PROPERTY></HEADER>`;
   const file = (name, second) =>

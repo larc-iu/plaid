@@ -30,7 +30,7 @@ import { useElanAssistant } from './useElanAssistant.js';
 import { useElanAdditionRun } from './useElanAdditionRun';
 import { useImportVocabulary } from './useImportVocabulary';
 import { VocabularyPreview } from './VocabularyPreview.jsx';
-import { entryFieldNames, glossFieldOf } from '@/import/analysisVocabulary';
+import { entryFieldNames, entryFieldTies, glossFieldOf } from '@/import/analysisVocabulary';
 import { AdditionStatus } from './ElanAdditionRun.jsx';
 import { ElanDone } from './ElanCleanup.jsx';
 import { useMediaDurations } from './useMediaDurations';
@@ -53,6 +53,7 @@ const setupOf = (project) => {
     ),
     entryFields: entryFieldNames(project),
     glossField: glossFieldOf(project),
+    entryTies: entryFieldTies(project),
   };
 };
 
@@ -89,12 +90,14 @@ export const ElanImport = ({ client, userId, project, onProject, newProject = fa
     ignoredTokens: getIgnoredTokensConfig(project),
     readRecordings: readyRecordings,
   });
-  const at = asked === 'table' && tbl.files.length ? 'table' : 'files';
   const startedOver = asked === 'table' && !tbl.files.length;
   const latest = useRef(tbl);
   latest.current = tbl;
   const limits = useServerLimits();
   const run = useElanAdditionRun({ client, projectId, onProject, limits });
+  // The browser's Back while the import runs stays on the table, which shows
+  // the run and its Stop.
+  const at = (run.running || asked === 'table') && tbl.files.length ? 'table' : 'files';
   const conversion = useRecordingConversion(tbl.setMediaFiles);
   const durations = useMediaDurations(tbl.mediaFiles);
   const sampleRates = useMediaSampleRates(tbl.mediaFiles);
@@ -179,7 +182,8 @@ export const ElanImport = ({ client, userId, project, onProject, newProject = fa
   }, [at, tbl.files.length, run.running, run.status, helper.firstRead]);
 
   const handleFiles = async (picked) => {
-    if (!picked || picked.length === 0) return;
+    // One choice is read at a time: a second would be mixed into the first.
+    if (reading || !picked || picked.length === 0) return;
     const kept = [...picked];
     setUnread([]);
     if (startedOver) setAt('files');
@@ -206,6 +210,10 @@ export const ElanImport = ({ client, userId, project, onProject, newProject = fa
     window.addEventListener('beforeunload', ask);
     return () => window.removeEventListener('beforeunload', ask);
   }, [unsaved]);
+  // A run goes on without the page, which leaving it says. A reload while it
+  // runs asks by itself (useElanAdditionRun, holdRun).
+  const { running } = run;
+  const guarded = unsaved || running;
   const importPath = useRef(location.pathname);
   importPath.current = location.pathname;
   // The question closes when the import is gone, such as after a second
@@ -219,13 +227,15 @@ export const ElanImport = ({ client, userId, project, onProject, newProject = fa
   const leave = () =>
     confirm({
       title: t('Leave import?'),
-      description: t('The files and tier assignments here will be lost.'),
+      description: running
+        ? t('The import continues. Its result will not be shown.')
+        : t('The files and tier assignments here will be lost.'),
       confirmLabel: t('Leave'),
-      destructive: true,
+      destructive: !running,
       signal: gone.current,
     });
   useEffect(() => {
-    if (!unsaved) return undefined;
+    if (!guarded) return undefined;
     const onClick = (e) => {
       if (e.defaultPrevented || e.button !== 0) return;
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -245,14 +255,14 @@ export const ElanImport = ({ client, userId, project, onProject, newProject = fa
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unsaved, confirm, navigate]);
+  }, [guarded, running, confirm, navigate]);
   // The browser's Back or Forward to another page is held before the router
   // hears of it, by the browser's navigation events, which come before the
   // history's (Chrome): Leave makes the same move again, Cancel stays. A move
   // the browser does not let the page hold goes through.
   useEffect(() => {
     const nav = window.navigation;
-    if (!unsaved || !nav) return undefined;
+    if (!guarded || !nav) return undefined;
     let letGo = false;
     const onNavigate = (e) => {
       if (letGo || e.navigationType !== 'traverse' || !e.cancelable) return;
@@ -268,13 +278,14 @@ export const ElanImport = ({ client, userId, project, onProject, newProject = fa
     nav.addEventListener('navigate', onNavigate);
     return () => nav.removeEventListener('navigate', onNavigate);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unsaved, confirm]);
+  }, [guarded, running, confirm]);
 
   // Import waits for the recordings to convert (B-H6).
   const converting = !!conversion.converting || !!tbl.decoding;
   // Ready but for the build of the last setting, which a press waits for
   // (useOnceBuilt): a box's blur on the press assigns what it held first.
-  const canPress = editable && screenSet(tbl) && !converting && !(makeVocab && vocab.reading);
+  const canPress =
+    editable && screenSet(tbl) && !converting && !reading && !(makeVocab && vocab.reading);
   const canRun = canPress && !tbl.building;
   const changes = useImportChanges(tbl);
 
@@ -392,7 +403,7 @@ export const ElanImport = ({ client, userId, project, onProject, newProject = fa
               editable={editable}
               converting={conversion.converting}
               documents={tbl.build?.documents ?? null}
-              onAddFiles={() => fileInputRef.current?.click()}
+              onAddFiles={reading ? null : () => fileInputRef.current?.click()}
               onRemoveEaf={tbl.removeEaf}
               onRemoveMedia={tbl.removeMedia}
               onConvert={conversion.convertRecordings}
@@ -402,7 +413,7 @@ export const ElanImport = ({ client, userId, project, onProject, newProject = fa
               keepProperties={tbl.keepProperties}
               onKeepProperties={tbl.setKeepProperties}
             />
-          ) : (
+          ) : reading ? null : (
             <FileDropZone
               onFiles={handleFiles}
               hint={t(

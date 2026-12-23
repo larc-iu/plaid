@@ -61,7 +61,8 @@ export function buildFromOutcomes(files, settings, options = {}) {
  * The documents the outcomes give, one per file, with the schema they need
  * and their stats. `options`: mediaByFile, mediaTracks, recordMediaName
  * (default true), keepProperties (default true), ignoredTokens (the rule
- * that makes words of a sentence no tier gives words to), glossField.
+ * that makes words of a sentence no tier gives words to), glossField
+ * and entryTies (fieldOf).
  */
 export function writeDocuments(files, outcomes, settings, options = {}) {
   const byFile = new Map(files.map((f) => [f.fileName, []]));
