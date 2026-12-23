@@ -344,6 +344,22 @@
                           {:plaid.batch/failure {:status status :body (:body response)}}))
           (recur (rest remaining) (conj responses response)))))))
 
+(defn run-keyed-tx
+  "Run `(f tx)`, a whole batch or import, in one transaction. A request sent
+  with an Idempotency-Key answers a repeat from what it stored, and stores its
+  own answer in the same transaction (`*pending-key*`). Layer constraints are
+  checked once, after `f`."
+  [db user-id f]
+  (let [pending *pending-key*]
+    (with-atomic-tx
+      db
+      (fn [tx]
+        (or (when pending ((:check pending) tx))
+            (let [response (binding [*pending-key* nil]
+                             (lc/check-batch! tx user-id #(f tx)))]
+              (when pending ((:store! pending) tx response))
+              response))))))
+
 (defn atomic-batch-handler
   "Execute multiple API operations atomically. All sub-requests run inside a
   single JDBC transaction; any sub-request returning status >= 300 causes
@@ -357,18 +373,7 @@
                                            " operations (received " (count raw-ops) ")")}}
                        (operation-refusal (::r/router request) raw-ops))]
       refused
-      (let [pending *pending-key*]
-        (with-atomic-tx
-          db
-          (fn [tx]
-            (or (when pending ((:check pending) tx))
-                (let [response (binding [*pending-key* nil]
-                                 ;; Layer constraints, checked once after
-                                 ;; the last operation.
-                                 (lc/check-batch! tx (:user/id request)
-                                                  #(run-operations request raw-ops tx)))]
-                  (when pending ((:store! pending) tx response))
-                  response))))))))
+      (run-keyed-tx db (:user/id request) #(run-operations request raw-ops %)))))
 
 (def batch-routes
   ["/batch"
