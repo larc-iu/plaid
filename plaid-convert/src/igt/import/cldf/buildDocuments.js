@@ -558,6 +558,12 @@ export function buildCldfDocuments(dataset, options = {}) {
   const examples = dataset.components?.ExampleTable;
   const contributions = dataset.components?.ContributionTable;
   const ownExamples = isOwnExport(examples);
+  // Each row's words, read once.
+  const readRows = new Map();
+  const wordsOf = (row) => {
+    if (!readRows.has(row)) readRows.set(row, readWords(examples, row, ownExamples));
+    return readRows.get(row);
+  };
   const warnings = [];
   // Custom columns whose field name another field of their scope has already
   // taken, as `{column, wanted, name}`.
@@ -579,7 +585,7 @@ export function buildCldfDocuments(dataset, options = {}) {
   for (const column of perWord) {
     let off = 0;
     for (const row of examples?.rows || []) {
-      const { analyzed, linesUp } = readWords(examples, row, ownExamples);
+      const { analyzed, linesUp } = wordsOf(row);
       const values =
         column === glossColumn?.name
           ? list(examples, row, 'gloss')
@@ -798,7 +804,7 @@ export function buildCldfDocuments(dataset, options = {}) {
     const parsed = [];
 
     for (const row of ordered) {
-      const { analyzed, beside } = readWords(examples, row, ownExamples);
+      const { analyzed, beside } = wordsOf(row);
       const primary = cell(examples, row, 'primaryText');
       // No primary text: synthesize one from the analyzed words. The original
       // spacing and punctuation are not recoverable, so say so.
