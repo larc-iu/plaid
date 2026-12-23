@@ -13,10 +13,17 @@ import { t } from '../../../plaid-ui/src/lib/i18n.js';
 const UNDERSCORE = '_';
 
 // The metadata of an imported multi-word token whose FORM is `form` and whose
-// text is `text`. Where the two differ (`Vámonos` over `Vamos nos`) the text is
+// text is `text`. Where the two differ (`Vámonos` over `Vamos`) the text is
 // kept beside the form, as the text the form was given for.
 export const tokenFormMetadata = (form, text) =>
   form.normalize('NFC') === text.normalize('NFC') ? { form } : { form, formText: text };
+
+// Whether a token's stored `form` is one an import gave it for `text`, its text
+// now. Such a form is the file's own and is not written over.
+export const formGivenFor = (metadata, text) => {
+  const { form, formText } = metadata || {};
+  return Boolean(form && formText) && formText.normalize('NFC') === text.normalize('NFC');
+};
 
 // The FORM of a multi-word token's row, or null for `_`. A token imported with
 // FORM `_` has no stored `form`. Any other is written as its text in the
@@ -25,10 +32,9 @@ export const tokenFormMetadata = (form, text) =>
 // its own `# text` did not hold. A form that never was the text is written as
 // it is for as long as the text is the one it was given for.
 const tokenRowForm = (entry) => {
-  const { form, formText } = entry.word?.metadata || {};
+  const form = entry.word?.metadata?.form;
   if (!form) return null;
-  const given = formText && formText.normalize('NFC') === entry.wordForm.normalize('NFC');
-  return given ? form : entry.wordForm;
+  return formGivenFor(entry.word.metadata, entry.wordForm) ? form : entry.wordForm;
 };
 
 /**
