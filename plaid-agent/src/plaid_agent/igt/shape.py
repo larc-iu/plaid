@@ -524,18 +524,19 @@ def split_mwe_note(doc, s: Sentence, n: int, planned: Sequence[tuple] = ()) -> s
     return f' ({" and ".join(said)} until the sentences are merged again)' if said else ''
 
 
-def link_merge(kept: Sentence, gone: Sentence) -> Optional[dict]:
+def link_merge(kept: Sentence, gone: Sentence, unlinked=frozenset()) -> Optional[dict]:
     """What a merge of ``gone`` into ``kept`` writes of their links, as the
     app's merge does (plaid-igt mutations/sentences.js planLinkMerge), so the
     merged sentence keeps the links of both: each relation on gone's end moves
     to kept's end, one that would join kept to itself or repeat one kept holds
     (same ends, same label) is deleted, and gone's end goes. None when either
-    has no end: the server moves a lone end with its links itself.
+    has no end: the server moves a lone end with its links itself. The
+    relations the plan removes (``unlinked``) are left out: they are gone by then.
     ``{gone_end, kept_end, moves: [{id, end}], drops: [id]}``."""
     if not gone.link_end or not kept.link_end:
         return None
     at = lambda e: kept.link_end if e == gone.link_end else e  # noqa: E731
-    seen = {l.id: l for l in [*kept.links, *gone.links]}
+    seen = {l.id: l for l in [*kept.links, *gone.links] if l.id not in unlinked}
     on_gone = [l for l in seen.values() if gone.link_end in (l.source_end, l.target_end)]
     held = {(l.source_end, l.target_end, l.label) for l in seen.values() if l not in on_gone}
     moves, drops = [], []
@@ -566,14 +567,18 @@ def t_merge_sentences(ws: Workspace, document: str, ref: str) -> str:
     _guard(ws, prev, f's{prev.index}', merging=True)
     spans = _joined_spans(_as_planned(ws, [prev, s]), ws.project)
     comb = _combined_values(spans, ws.project)
-    links = link_merge(prev, s)
+    links = link_merge(prev, s, {op['link_id'] for op in ws.ops if op.get('kind') == 'unlink_sentences'})
     op = {'kind': 'merge_sentences', 'sentence_id': prev.id, 'other_id': s.id, 'spans': spans,
           **held_of([prev.metadata, s.metadata], merge=True),
           **({'links': links} if links else {}),
           **labelled(ws.doc_label(doc.id), f'merge s{s.index} {qv(s.text[:30])} into s{prev.index} {qv(prev.text[:30])}'
                      + (f' (values combined: {comb})' if comb else ''))}
     refuse_rule_on_merged(ws, op)
-    ws.add_op(op)
+    with ws.staging():
+        # A link the merge removes takes no new label.
+        ws.take_back([o for o in ws.ops if o.get('kind') == 'relabel_sentence_link'
+                      and o['link_id'] in ((links or {}).get('drops') or [])])
+        ws.add_op(op)
     return ws.planned_note(1)
 
 

@@ -838,13 +838,14 @@ def analysis_op(ws: Workspace, head: str, surface: str, word_id: str, text_id: s
     return op, note
 
 
-def back_to_stored(ws: Workspace, ops: List[Dict[str, Any]], staged: int = 0) -> str:
+def back_to_stored(ws: Workspace, ops: List[Dict[str, Any]], staged: int = 0,
+                   stays: str = 'the stored value stays') -> str:
     """What a tool answers when it was asked for the value stored: each of
     ``ops``, changes of the plan that write another, is taken out of it.
     ``staged`` is how many changes the same call planned."""
     ws.take_back(list(ops))
     n = len({id(op) for op in ops})
-    return (f'Took back {n} planned change{"s" if n != 1 else ""}: the stored value stays. ' if n else '') \
+    return (f'Took back {n} planned change{"s" if n != 1 else ""}: {stays}. ' if n else '') \
         + ws.planned_note(staged)
 
 
