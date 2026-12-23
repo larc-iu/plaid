@@ -3,6 +3,19 @@ import { markdownToSafeHtml } from '../../lib/markdown.js';
 import { cn } from '../../lib/utils.js';
 import './markdown.css';
 
+// One part as a node. A link inside a link is not HTML, so there it is a span.
+const partNode = ({ text, parts, className, title, href, name, own }, inLink) => {
+  if (!className && !own) return text;
+  const el = document.createElement(own ? 'bdi' : href && !inLink ? 'a' : 'span');
+  if (className) el.className = className;
+  if (title) el.title = title;
+  if (name) el.dataset.part = name;
+  if (href && !inLink) el.href = href;
+  else if (name) el.tabIndex = 0;
+  el.append(...(parts ? parts.map((p) => partNode(p, true)) : [text]));
+  return el;
+};
+
 const withParts = (html, markText) => {
   const { body } = new DOMParser().parseFromString(html, 'text/html');
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
@@ -11,16 +24,7 @@ const withParts = (html, markText) => {
   for (const node of texts) {
     const parts = markText(node.data);
     if (!parts) continue;
-    node.replaceWith(
-      ...parts.map(({ text, className, title }) => {
-        if (!className) return text;
-        const span = document.createElement('span');
-        span.className = className;
-        if (title) span.title = title;
-        span.textContent = text;
-        return span;
-      }),
-    );
+    node.replaceWith(...parts.map((part) => partNode(part, !!node.parentElement.closest('a'))));
   }
   return body.innerHTML;
 };
@@ -39,7 +43,9 @@ const withParts = (html, markText) => {
 //
 // `markText(text)` answers a run of the text cut into parts, { text, className,
 // title }, or null to leave it alone. The parts go in as text, never as HTML,
-// so what is shown stays what was sanitized.
+// so what is shown stays what was sanitized. A part may instead hold `parts` of
+// its own, be a link (`href`, an address the app made), carry a `name` it is
+// found by (`[data-part]`), and run its own way (`own`).
 export function SafeMarkdown({
   children,
   className,

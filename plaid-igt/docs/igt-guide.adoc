@@ -1487,10 +1487,29 @@ A handle in braces, `+{q1}+`, stands for the count of that search, and is replac
 Any search of the note can be named.
 A handle whose search was deleted or has no count stays as typed, in red, and is listed before a copy.
 
+== Links to the data
+
+An argument or a text block can link to one sentence, word or morpheme.
+**Link**, beside a sentence found by a search, and the link button of a pinned example list the whole sentence and each word and morpheme in it.
+The link goes in at the cursor of the argument or text block being edited.
+When none is being edited, its handle, such as `+{r1}+`, is copied to paste.
+
+While reading, a link shows the form with its gloss, or the number and first words of a sentence.
+The gloss is that of the first morpheme field, or of the first word field in a project without morphemes.
+Pointing at a link, or moving to it with the keyboard, shows its sentence with the word or morpheme highlighted.
+Clicking it opens Analyze there.
+
+A link follows its word or morpheme, and shows it as it is now.
+One whose form or gloss is no longer the one linked says **changed**, and one that was deleted from its text says **deleted** and shows what it was.
+
+The links of the note are listed under the text while it is edited.
+Clicking one puts it in again at the cursor, **Accept** on a changed one takes the present form and gloss as the linked ones, and **Remove link** deletes one that no text of the note names.
+A link stays in the note until then.
+
 == Text blocks
 
 **Add text** puts a text block at the end of the note, and **Add text above**, in the menu of a claim or a text block, puts one before it.
-A text block is written in the same editor as an argument, and can name searches in the same way.
+A text block is written in the same editor as an argument, and can name searches and hold links in the same way.
 **Move up** and **Move down** move claims and text blocks past one another.
 A text block closed with nothing in it is deleted.
 A copy of the note has each text block in its place.
@@ -1513,6 +1532,7 @@ It can read the notes and their files, and it can propose:
 
 * a new note, with all its claims, their searches and text blocks in the same plan.
 * more claims and text blocks, searches for a claim, a sentence as an example, and an argument.
+* links to sentences, words and morphemes in an argument or a text block.
 * another title, another text for a claim, an argument or a text block, another pattern, label or **Expect no hits** for a search, and another sentence for an example.
 * the removal of a claim, a search, an example, an argument or a text block.
 
@@ -1548,10 +1568,12 @@ Deleting a note deletes its files.
 
 == Copying a note
 
-**Copy** at the top of a note copies all its claims, and the copy button of a claim copies that claim alone.
+**Copy** at the top of a note copies all its claims and text blocks, and the copy button of a claim copies that claim alone.
 The formats are plain text and LaTeX (gb4e or ExPex).
 Examples are numbered and written as <<_copying_a_sentence>> writes them.
 In plain text the argument is written as it reads on screen, without its formatting.
+A link to a word or morpheme copies as its form in italics and its gloss in quotation marks.
+A link to a sentence copies as the number of the example, such as (3), when the sentence is one of the copied examples, and otherwise as its document and number.
 Searches and loose evidence are not copied.
 
 = History

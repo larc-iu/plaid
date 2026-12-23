@@ -28,6 +28,7 @@ import {
   LOOSE,
   acceptTitle,
   addClaim,
+  addLink,
   addText,
   bodyOf,
   changeTitle,
@@ -37,6 +38,7 @@ import {
 } from './noteModel.js';
 import { copyNote, noteFields } from './noteCopy.js';
 import { fillHandles, handleReader, handlesIn } from './noteHandles.js';
+import { useNoteLinks } from './noteLinks.js';
 import { noteDocuments, patternError, sentenceOf } from './noteSearches.js';
 import { useNoteCounts } from './useNoteCounts.js';
 
@@ -49,6 +51,8 @@ const useSameSearches = (note) => {
   if (!same) held.current = now;
   return held.current;
 };
+
+const NO_LINKS = [];
 
 // The Markdown of the items of a note's body.
 const proseOf = (body) => body.map(({ claim, block }) => (claim ? claim.argument : block.text));
@@ -91,8 +95,33 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
   }, [editing]);
 
   const { countFor } = counts;
-  const readHandle = useMemo(() => handleReader(searches, countFor), [searches, countFor]);
-  // Copying waits for the counts its arguments name.
+  const links = note.links ?? NO_LINKS;
+  const standing = useNoteLinks(documents, links, fields);
+  const readHandle = useMemo(
+    () => handleReader(searches, countFor, links, standing),
+    [searches, countFor, links, standing],
+  );
+  // Puts a text at the caret of the argument or text block being written.
+  const insert = useRef(null);
+  const noteNow = useCallback(() => book.note(note.id), [book, note.id]);
+  // The handle of a link goes into the text being written, or is copied.
+  const link = useCallback(
+    (target) => {
+      const { handle } = addLink(noteNow(), target);
+      change((n) => addLink(n, target).note);
+      const typed = `{${handle}}`;
+      if (insert.current) {
+        insert.current(typed);
+        return true;
+      }
+      copyText(typed, t('Failed to copy to the clipboard.'), t('Not copied')).then(
+        (ok) => ok && notifySuccess(t('Copied {handle}', { handle: typed })),
+      );
+      return false;
+    },
+    [noteNow, change],
+  );
+  // Copying waits for the counts and links its texts name.
   const counting = useCallback(
     (body) => handlesIn(proseOf(body), readHandle, ['loading']).length > 0,
     [readHandle],
@@ -103,7 +132,7 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
       const dead = handlesIn(proseOf(body), readHandle, ['gone', 'error']);
       if (dead.length) {
         const ok = await confirm({
-          title: t('Copy without these counts?'),
+          title: t('Copy with these as typed?'),
           description: dead.map((handle) => `{${handle}}`).join(', '),
           confirmLabel: t('Copy'),
         });
@@ -123,7 +152,12 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
                 },
           ),
         );
-        const text = copyNote(texts, { format, fields: noteFields(fields), title });
+        const text = copyNote(texts, {
+          format,
+          fields: noteFields(fields),
+          title,
+          linkOf: (handle) => readHandle(handle).link,
+        });
         if (await copyText(text, t('Failed to copy to the clipboard.'), t('Not copied'))) {
           notifySuccess(t('Copied'));
         }
@@ -185,6 +219,9 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
       copy,
       counting,
       readHandle,
+      insert,
+      link,
+      noteNow,
       editing,
       setEditing: edit,
       addText: newText,
@@ -206,6 +243,8 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
       copy,
       counting,
       readHandle,
+      link,
+      noteNow,
       editing,
       edit,
       newText,

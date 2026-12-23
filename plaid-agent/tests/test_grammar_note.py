@@ -552,3 +552,67 @@ def test_a_text_block_that_names_a_removed_search_is_said():
     _call(ws, 'read', note='Prefixes')
     out = _call(ws, 'remove', note='Prefixes', claim=1, part='search', search='q1')
     assert 'Text block 1 still names q1' in out and 'The argument of claim 1 still names q1' in out
+
+
+# --- links ------------------------------------------------------------------------
+
+def _first_doc(ws):
+    return ws.doc(next(iter(ws.documents()))['id'])
+
+
+def _cite(doc, ref):
+    return f'<cite doc="{doc.name}" ref="{ref}"/>'
+
+
+def test_a_citation_in_prose_becomes_a_link_and_the_answer_says_to_what():
+    ws = _ws()
+    doc = _first_doc(ws)
+    s = doc.sentences[0]
+    word = s.words[0]
+    rows = [{'prose': f'See {_cite(doc, "s1.w1")} in {_cite(doc, "s1")}.'},
+            {'text': 'A.', 'argument': f'Again {_cite(doc, "s1.w1")}, {{q1}}.', 'searches': PAIR[:1]}]
+    out = _call(ws, 'create_note', text='New', claims=rows)
+    _, block, _, argument = ws.ops
+    assert block['text'] == 'See {r1} in {r2}.' and argument['argument'] == 'Again {r1}, {q1}.'
+    r1, r2 = block['links']
+    assert (r1['doc'], r1['sentence'], r1['token']) == (doc.id, s.id, word.id)
+    assert r1['was'] == {'text': word.surface, 'gloss': r1['was']['gloss'], 'document': doc.name, 'number': 1}
+    assert 'token' not in r2 and r2['was']['text'] == ' '.join(w.surface for w in s.words)
+    assert 'links' not in argument
+    assert 'Links: {r1} is ' in out and word.surface in out
+    assert ws.plan_payload()['changes'][1]['detail']['links'] == [r1, r2]
+    assert '{r1} (planned): ' in _call(ws, 'read', note='New')
+
+
+@pytest.mark.parametrize('ref, said', [('s999', 'sentences'), ('s1.w99', 'words'), ('s1.w1.m9', 'morphemes'),
+                                       ('s1.w1,w2', 'one item'), ('', 'one item')])
+def test_a_citation_that_names_nothing_is_refused_with_the_reason(ref, said):
+    ws = _ws()
+    cite = _cite(_first_doc(ws), ref)
+    for action, args in (('write_argument', {'claim': 1, 'text': cite}), ('add_text', {'text': cite}),
+                         ('add_claims', {'claims': [{'text': 'A.', 'argument': cite}]})):
+        out = _call(ws, action, note='Prefixes', **args)
+        assert said in out and 'Nothing was planned' in out, out
+        assert ws.ops == []
+    _refused(ws, 'no link {r7}', 'add_text', note='Prefixes', text='See {r7}.')
+    _refused(ws, 'Nothing was planned', 'add_text', note='Prefixes', text='<cite doc="Nowhere" ref="s1"/>')
+
+
+def test_a_link_reads_back_with_its_target_and_how_it_was():
+    ws = _ws()
+    doc = _first_doc(ws)
+    sentence, word = doc.sentences[0], doc.sentences[0].words[0]
+    was = {'text': 'old', 'gloss': 'OLD', 'document': 'Before', 'number': 4}
+    value = _value()
+    value['links'] = [{'handle': 'r2', 'doc': doc.id, 'sentence': sentence.id, 'token': word.id, 'was': was},
+                      {'handle': 'r3', 'doc': doc.id, 'sentence': sentence.id, 'token': 'gone', 'was': was}]
+    value['next_link'] = 4
+    value['claims'][0]['argument'] = 'See {r2} and {r3}.'
+    ws = _ws(value)
+    read = _call(ws, 'read', note='Prefixes', claim=1).replace('⁨', '').replace('⁩', '')
+    assert f'{{r2}}: "{doc.name}" s1.w1 "{word.surface}"' in read and 'linked when it was "old" "OLD"' in read
+    assert '{r3}: deleted from its text. It was "old" "OLD" in "Before" s4' in read
+    # The same item keeps its handle, another takes the next one.
+    _call(ws, 'write_argument', note='Prefixes', claim=1, text=f'{{r3}} {_cite(doc, "s1.w1")} {_cite(doc, "s1")}')
+    assert ws.ops[0]['argument'] == '{r3} {r2} {r4}'
+    assert [k['handle'] for k in ws.ops[0]['links']] == ['r4']

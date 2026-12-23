@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, PinOff } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { markingOf } from '@/components/shared/marking.js';
 import { t } from '@ui/lib/i18n.js';
+import { LinkMenu } from './LinkMenu.jsx';
 import { MachineMark } from './MachineMark.jsx';
 import { machineMade } from './noteMarks.js';
 import { sentenceOf } from './noteSearches.js';
@@ -23,6 +24,7 @@ export const NoteExample = ({
   fields,
   onAccept,
   onUnpin,
+  onLink,
   onMoveBy,
   onMove,
   first,
@@ -114,6 +116,7 @@ export const NoteExample = ({
             />
           </>
         )}
+        {row && <LinkMenu row={row} fields={fields} onLink={onLink} iconOnly />}
         {onMove && <MoveButton onClick={onMove} />}
         {row === null ? (
           <Button variant="outline" size="sm" className="h-7" onClick={onUnpin}>

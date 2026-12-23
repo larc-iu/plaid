@@ -144,7 +144,7 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
             id={argumentId(id)}
             value={claim.argument}
             writing={writing}
-            read={page.readHandle}
+            page={page}
             onWrite={(on) => setEditing(on ? { at: id, argument: true } : null)}
             onChange={(argument) => change((n) => changeClaim(n, id, { argument }))}
           />

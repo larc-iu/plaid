@@ -118,6 +118,29 @@ describe('additions of the assistant to a note', () => {
     }
   });
 
+  it('gives each link of a text the handle it gets in the note', () => {
+    const was = { text: 'a', gloss: '', document: 'T', number: 1 };
+    const to = (token, handle) => ({ handle, doc: 'd', sentence: 's', token, was });
+    const start = { ...newNote(), nextLink: 4, links: [{ ...to('w1', 'r2') }] };
+    const add = (id, text, links) => ({
+      kind: 'note_text',
+      id,
+      block: id,
+      text,
+      after: null,
+      links,
+    });
+    // The note took r3 for something else since, and links w1 already.
+    const ops = [add('b1', '{r3} {r4} {r2}', [to('w1', 'r3'), to('w2', 'r4')]), add('b2', '{r4}')];
+    const next = withPlan(start, ops, MARK);
+    expect(next.texts.map((b) => b.text)).toEqual(['{r2} {r4} {r2}', '{r4}']);
+    expect(next.links.map((l) => [l.handle, l.token])).toEqual([
+      ['r2', 'w1'],
+      ['r4', 'w2'],
+    ]);
+    expect(next.nextLink).toBe(5);
+  });
+
   it('loses the mark on the part a person edits, and all of them once checked', () => {
     const note = withPlan(newNote(), [claimOp(pair('q1', 'q2'))], MARK);
     const { id } = note.claims[0];

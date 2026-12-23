@@ -1,15 +1,23 @@
-// A search named in an argument, "{q3}" ("{ Q3 }" too), which stands for that search's count.
+// A handle named in an argument or a text block: "{q3}" ("{ Q3 }" too) stands
+// for the count of that search, and "{r1}" for a link (noteLinks.js).
 
-const HANDLE = /\{\s*(q\d+)\s*\}/gi;
+const HANDLE = /\{\s*([qr]\d+)\s*\}/gi;
 
 /**
  * What each handle of a note's `searches` stands for: a function from "q3" to
  * { state: 'ok', text } with the number as shown, { state: 'loading' }, or
- * { state: 'gone' } or { state: 'error' }, for which no number is to be had.
+ * { state: 'gone' } or { state: 'error' }, for which no number is to be had. A
+ * handle of a link, "r1", is { state: 'link', link } with what it links to
+ * (`standing`, useNoteLinks) once that is read.
  */
-export const handleReader = (searches, countFor) => {
+export const handleReader = (searches, countFor, links = [], standing = new Map()) => {
+  const linked = new Set(links.map((l) => l.handle));
   const patterns = new Map(searches.map((s) => [s.handle, s.pattern]));
   return (handle) => {
+    if (linked.has(handle)) {
+      const link = standing.get(handle);
+      return link ? { state: 'link', link } : { state: 'loading' };
+    }
     if (!patterns.has(handle)) return { state: 'gone' };
     const { state, total } = countFor(patterns.get(handle));
     return state === 'ok' ? { state, text: total.toLocaleString() } : { state };
@@ -45,11 +53,10 @@ export const renameHandles = (text, handles) =>
     return to ? `{${to}}` : typed;
   });
 
+/** Every handle named in some texts. */
+export const handlesNamed = (texts) =>
+  new Set(texts.flatMap((text) => [...text.matchAll(HANDLE)].map((m) => m[1].toLowerCase())));
+
 /** The handles named in some texts whose reading is one of `states`, once each. */
-export const handlesIn = (texts, read, states) => [
-  ...new Set(
-    texts
-      .flatMap((text) => [...text.matchAll(HANDLE)].map((m) => m[1].toLowerCase()))
-      .filter((handle) => states.includes(read(handle).state)),
-  ),
-];
+export const handlesIn = (texts, read, states) =>
+  [...handlesNamed(texts)].filter((handle) => states.includes(read(handle).state));

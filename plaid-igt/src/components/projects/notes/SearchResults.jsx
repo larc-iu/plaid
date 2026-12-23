@@ -8,11 +8,22 @@ import { TALL_LIST_PAGE_SIZE, pageSlice } from '@ui/hooks/usePagedList.js';
 import { markingOf } from '@/components/shared/marking.js';
 import { t } from '@ui/lib/i18n.js';
 import { hitSentences } from './noteSearches.js';
+import { LinkMenu } from './LinkMenu.jsx';
 import { SentenceLine } from './SentenceLine.jsx';
 
-/** The sentences a search finds, a page at a time, each with a Pin button.
+/** The sentences a search finds, a page at a time, each with the menu that links it or a piece
+ * of it in the note's prose, and a Pin button.
  * `count` is the search's, `held(sentenceId)` whether it is pinned already. */
-export const SearchResults = ({ client, projectId, documents, fields, count, held, onPin }) => {
+export const SearchResults = ({
+  client,
+  projectId,
+  documents,
+  fields,
+  count,
+  held,
+  onPin,
+  onLink,
+}) => {
   const source = useMemo(() => hitSentences(client, documents, count), [client, documents, count]);
   const marking = useMemo(() => markingOf(count.plan.elements), [count]);
   const [rows, setRows] = useState([]);
@@ -67,6 +78,7 @@ export const SearchResults = ({ client, projectId, documents, fields, count, hel
               marking={marking}
               entries={count.plan.entries}
             />
+            <LinkMenu row={row} fields={fields} onLink={onLink} />
             <Button
               variant="ghost"
               size="sm"

@@ -83,6 +83,7 @@ export const Evidence = memo(({ at, place, page }) => {
                 documents={page.documents}
                 fields={page.fields}
                 held={(sentence) => holds(place, sentence)}
+                onLink={page.link}
                 onPin={(hit) => change((n) => pin(n, at, { ...hit, search: search.id }))}
                 onRetry={() => counts.ask(search.pattern)}
                 onAccept={() => change((n) => acceptSearch(n, at, search.id))}
@@ -113,6 +114,7 @@ export const Evidence = memo(({ at, place, page }) => {
                   first={i === 0}
                   last={i === place.examples.length - 1}
                   onAccept={() => change((n) => acceptExample(n, at, example.sentence))}
+                  onLink={page.link}
                   onUnpin={() => change((n) => unpin(n, at, example.sentence))}
                   onMoveBy={(by) => change((n) => moveExampleBy(n, at, example.sentence, by))}
                   onMove={canMove ? () => setMoving({ sentence: example.sentence }) : null}

@@ -375,6 +375,10 @@ const call = (...rows) => ({
 });
 const to = { note: NOTE, claim: 1 };
 const READ = call({ action: 'read', note: NOTE });
+// The first sentence is "karu me-tol-a".
+const citeOf = (ref) => `<cite doc="${corpus.documents[0].name}" ref="${ref}"/>`;
+const MORPHEME = 'me ‘NEG’';
+const WORD = 'metola ‘NEG-come-PST’';
 const ask = async (page, answer) => {
   await page.getByRole('button', { name: 'Open the assistant' }).click();
   await page.getByRole('button', { name: 'New conversation' }).click();
@@ -405,13 +409,14 @@ test('a whole note is planned in one call, and says which search has unexpected 
       action: 'create_note',
       text: NOTE,
       claims: [
+        { prose: `Negation is marked on the verb, as in ${citeOf('s1.w2.m1')}.` },
         {
           text: CLAIM,
           searches: [
             { pattern: EVIDENCE, label: 'Prefix first in its word' },
             { pattern: COUNTER, label: 'Prefix after another morpheme', expect_none: true },
           ],
-          argument: 'All {q1} negated words begin with it.',
+          argument: `All {q1} negated words begin with it. See ${citeOf('s1.w2')} in ${citeOf('s1')}.`,
         },
         {
           text: 'Tense is never marked.',
@@ -426,12 +431,20 @@ test('a whole note is planned in one call, and says which search has unexpected 
     await expect(page.getByText('No grammar notes yet.')).toBeVisible();
     await ask(page, 'The note is planned.');
     const changes = page.getByTestId('note-change');
-    await expect(changes).toHaveCount(4);
+    await expect(changes).toHaveCount(5);
     await expect(changes.nth(0)).toHaveText(`New note${NOTE}`);
-    await expect(changes.nth(1)).toContainText(CLAIM);
-    await expect(changes.nth(1)).toContainText('No hits, as expected');
-    await expect(changes.nth(2)).toContainText('All {q1} negated words');
-    const odd = changes.nth(3);
+    const linked = corpus.documents[0].name;
+    await expect(changes.nth(1)).toHaveText(
+      `New textNegation is marked on the verb, as in ${MORPHEME}.`,
+    );
+    await expect(changes.nth(2)).toContainText(CLAIM);
+    await expect(changes.nth(2)).toContainText('No hits, as expected');
+    await expect(changes.nth(3)).toContainText('All {q1} negated words begin with it. See ');
+    await expect(changes.nth(3).getByRole('link', { name: WORD })).toHaveAttribute(
+      'title',
+      `${linked} #1`,
+    );
+    const odd = changes.nth(4);
     await expect(odd).toContainText('q3 · Past suffix');
     await expect(odd).toContainText('3 hits in 3 sentences');
     await expect(odd).toContainText('Expected none');
@@ -442,6 +455,7 @@ test('a whole note is planned in one call, and says which search has unexpected 
       .messages.filter((m) => m.role === 'tool')
       .at(-1).content;
     expect(said).toContain('HITS WHERE NONE ARE EXPECTED: q3 (3 hits)');
+    expect(said).toContain('Links: {r1} is ');
     // Not there yet, so nothing links to it.
     await expect(page.getByRole('link', { name: `Grammar note: ${NOTE}` })).toHaveCount(0);
     await approve(page).scrollIntoViewIfNeeded();
@@ -457,14 +471,20 @@ test('a whole note is planned in one call, and says which search has unexpected 
     const claims = page.locator('[data-claim]');
     await expect(claims.nth(0).locator('[data-search]')).toHaveCount(2);
     await expect(claims.nth(0)).toContainText('All 3 negated words begin with it.');
+    // The links read as they did for the assistant, so none says it changed.
+    await expect(page.locator('[data-text] [data-part="r1"]')).toHaveText(MORPHEME);
+    await expect(claims.nth(0).locator('[data-part="r2"]')).toHaveText(WORD);
+    await expect(claims.nth(0).locator('[data-part="r3"]')).toContainText('#1 ');
+    await expect(page.locator('[data-part]')).toHaveCount(3);
     await expect(claims.nth(0).locator('[data-unexpected]')).toHaveCount(0);
     const unexpected = claims.nth(1).locator('[data-unexpected]');
     await expect(unexpected).toHaveText('Unexpected hits: q3');
     await expect(claims.nth(1).locator('[data-count]')).toHaveText('3 words, expected none');
-    // The title, both claims, their three searches and the argument.
-    await expect(page.locator('[data-machine-made]')).toHaveCount(7);
+    // The title, the text, both claims, their three searches and the argument.
+    await expect(page.locator('[data-machine-made]')).toHaveCount(8);
     await shot(page, '5-created-note');
     await page.getByRole('button', { name: 'Accept' }).first().click();
+    await page.locator('[data-text]').getByRole('button', { name: 'Accept' }).click();
     for (const n of [0, 1]) {
       await claims.nth(n).getByRole('button', { name: 'Mark as checked' }).click();
     }

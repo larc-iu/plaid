@@ -133,9 +133,17 @@ const LinkButton = ({ editor }) => {
  * `value` is Markdown and `onChange` is handed Markdown. The component holds
  * the Tiptap document in between, so a parent never sees the editor's shape.
  * `compact` gives it a shorter box, for a form with other fields to show, and
- * `autoFocus` puts the cursor at the end of the text.
+ * `autoFocus` puts the cursor at the end of the text. `insertRef` is given a
+ * function that puts a text at the cursor.
  */
-export function GuidelineEditor({ value, onChange, disabled, compact = false, autoFocus = false }) {
+export function GuidelineEditor({
+  value,
+  onChange,
+  disabled,
+  compact = false,
+  autoFocus = false,
+  insertRef = null,
+}) {
   const [source, setSource] = useState(false);
   // The document as last told. The editor reports an update as it opens too,
   // and the text it opens on, perhaps written another way ("* a" for "- a"), is
@@ -177,6 +185,24 @@ export function GuidelineEditor({ value, onChange, disabled, compact = false, au
     editor.setEditable(!disabled);
   }, [editor, disabled]);
 
+  const sourceBox = useRef(null);
+  useEffect(() => {
+    if (!insertRef || !editor) return undefined;
+    insertRef.current = (text) => {
+      const box = sourceBox.current;
+      if (!box) {
+        editor.chain().focus().insertContent({ type: 'text', text }).run();
+        return;
+      }
+      box.setRangeText(text, box.selectionStart, box.selectionEnd, 'end');
+      onChange(box.value);
+      box.focus();
+    };
+    return () => {
+      insertRef.current = null;
+    };
+  }, [insertRef, editor, onChange]);
+
   // Coming back from the source view, the text typed there is the document.
   const leaveSource = useCallback(() => {
     setSource(false);
@@ -194,6 +220,7 @@ export function GuidelineEditor({ value, onChange, disabled, compact = false, au
           </Button>
         </div>
         <Textarea
+          ref={sourceBox}
           value={value ?? ''}
           disabled={disabled}
           spellCheck={false}

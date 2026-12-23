@@ -12,19 +12,20 @@
 // `{id, note}` and, for those of a claim, `claim`:
 //   note_create          {text}
 //   note_change_title    {text, was}
-//   note_text            {block, text, after}
-//   note_change_text     {block, text, was}
+//   note_text            {block, text, after, links}
+//   note_change_text     {block, text, was, links}
 //   note_remove          {part: 'text', block, was}
 //   note_claim           {text, searches}
 //   note_search          {searches}
 //   note_example         {example: {doc, sentence}}
-//   note_argument        {argument, was}
+//   note_argument        {argument, was, links}
 //   note_change_claim    {text, was}
 //   note_change_search   {search, handle, pattern, searchLabel, expectNone, was}
 //   note_change_example  {example: {doc, sentence}, was}
 //   note_remove          {part, search?, handle?, was}
 // A search is {id, handle, label?, expectNone?, pattern, found}. `after` is the
-// claim a new text block stands after, null for one before the first.
+// claim a new text block stands after, null for one before the first. `links` are
+// those its text names, each {handle, doc, sentence, token?, was} (noteLinks.js).
 //
 // `was` is the part as the assistant read it (WAS below). One edited since is
 // not changed and not removed, and nothing of the plan is written.
@@ -34,7 +35,7 @@ import { t } from '@ui/lib/i18n.js';
 import { noteBookFor } from '../notes/noteBook.js';
 import { renameHandles } from '../notes/noteHandles.js';
 import { asOwn } from '../notes/noteMarks.js';
-import { holds, removeClaim, removeSearch, removeText } from '../notes/noteModel.js';
+import { addLink, holds, removeClaim, removeSearch, removeText } from '../notes/noteModel.js';
 import { removedSince } from '../notes/noteReview.js';
 import { written } from '../ownEntries.js';
 
@@ -195,7 +196,14 @@ export const withPlan = (note, ops, stamp) => {
   const added = left.flatMap((op) => op.searches ?? []);
   const handles = new Map(added.map(({ handle }, i) => [handle, `q${note.nextHandle + i}`]));
   const by = { stamp, handles };
-  let next = { ...note, claims: [...note.claims] };
+  let next = note;
+  // A link likewise, or the handle of one the note has to the same target.
+  for (const { handle, ...target } of left.flatMap((op) => op.links ?? [])) {
+    const linked = addLink(next, target);
+    handles.set(handle, linked.handle);
+    next = linked.note;
+  }
+  next = { ...next, claims: [...next.claims] };
   for (const op of left) {
     applied.add(op.id);
     const onNote = op.part === 'text' ? removedText : ON_NOTE[op.kind];

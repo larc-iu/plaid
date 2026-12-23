@@ -365,7 +365,7 @@ test('an argument shows the counts it names, and copies them', async ({ page, co
   await copy.click();
   await page.getByRole('menuitem', { name: 'Plain text' }).click();
   const ask = page.getByRole('alertdialog');
-  await expect(ask).toContainText('Copy without these counts?');
+  await expect(ask).toContainText('Copy with these as typed?');
   await expect(ask).toContainText('{q9}');
   await ask.getByRole('button', { name: 'Cancel' }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('before');
@@ -377,6 +377,104 @@ test('an argument shows the counts it names, and copies them', async ({ page, co
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(argument).toHaveText('3 of 7 verbs, see 7.');
   expect(await copyAs(page, copy, 'Plain text')).toContain('3 of 7 verbs, see 7.');
+});
+
+test('an argument links to a morpheme, which opens in Analyze and says when it is deleted', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const own = await createNotesCorpus(client, `Grammar notes links ${Date.now()}`);
+  try {
+    await seedAuth(page);
+    await newNote(page, 'Links', 'Negation is a prefix.', own);
+    await addSearch(page, claimAt(page), NEGATED);
+    await pinFirst(page, 'q1');
+    await count(page, 'q1').click();
+    const linkTo = async (of, name) => {
+      await of.getByRole('button', { name: 'Link in text' }).first().click();
+      await page.getByRole('menuitem', { name, exact: true }).click();
+    };
+    await claimAt(page).getByRole('button', { name: 'Add argument' }).click();
+    const writing = page.locator('.guideline-editor__doc');
+    await expect(writing).toBeFocused();
+    await page.keyboard.type('Here  begins it.');
+    for (let i = 0; i < ' begins it.'.length; i += 1) await page.keyboard.press('ArrowLeft');
+    await search(page, 'q1').getByRole('button', { name: 'Link in text' }).first().click();
+    await shot(page.locator('body'), '2-link-menu');
+    await page.getByRole('menuitem', { name: 'me NEG', exact: true }).click();
+    await expect(writing).toHaveText('Here {r1} begins it.');
+    await expect(writing).toBeFocused();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' See ');
+    await linkTo(examples(page).first(), 'Whole sentence');
+    await expect(writing).toHaveText('Here {r1} begins it. See {r2}');
+    await expect(page.locator('[data-link]')).toHaveCount(2);
+    await shot(page.locator('body'), '3-links-while-writing');
+    await page.getByRole('button', { name: 'Done' }).click();
+    const chip = claimAt(page).locator('[data-part="r1"]');
+    await expect(chip).toHaveText('me ‘NEG’');
+    await expect(claimAt(page).locator('.md-body')).toHaveText(
+      'Here me ‘NEG’ begins it. See #1 karu metola',
+    );
+
+    // With nothing being written the handle is copied, the one the target has.
+    await linkTo(examples(page).first(), 'me NEG');
+    await expect(page.getByText('Copied {r1}')).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('{r1}');
+    expect(await copyAs(page, page.getByRole('button', { name: 'Copy claim' }), 'Plain')).toContain(
+      'Here me ‘NEG’ begins it. See (1)',
+    );
+
+    const card = page.locator('[data-link-card]');
+    await count(page, 'q1').click();
+    await chip.hover();
+    await expect(card).toContainText('The heron did not come.');
+    await expect(card.locator('mark')).toHaveText('metola');
+    await expect(card.locator('bdi.bg-highlight')).toHaveText('me');
+    await shot(page.locator('body'), '4-link-hover');
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    await saved(page);
+
+    const [tab] = await Promise.all([
+      context.waitForEvent('page'),
+      chip.click({ button: 'middle' }),
+    ]);
+    await tab.close();
+    const address = page.url();
+    await chip.click();
+    const cell = page.locator('.igt-morph-field:focus');
+    await expect(cell).toHaveAttribute('data-prec', '1');
+    const [text] = own.documents;
+    await expect(cell).toHaveAttribute('data-word', text.words[1].id);
+
+    // Another gloss is said until it is accepted, a deleted morpheme for good.
+    const raw = await client.documents.get(text.id, true);
+    const gloss = raw.textLayers[0].tokenLayers
+      .flatMap((l) => l.spanLayers)
+      .find((l) => l.name === 'Gloss')
+      .spans.find((s) => s.value === 'NEG');
+    await client.spans.update(gloss.id, 'not');
+    await page.goto(address);
+    await expect(chip).toHaveText('me ‘not’ changed');
+    await claimAt(page).getByRole('button', { name: 'Edit' }).last().click();
+    await page.locator('[data-link="r1"]').getByRole('button', { name: 'Accept' }).click();
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(chip).toHaveText('me ‘not’');
+    await saved(page);
+
+    await client.tokens.delete(text.morphemes[1].id);
+    await page.reload();
+    await expect(chip).toHaveText('me ‘not’ deleted');
+    await expect(chip).not.toHaveAttribute('href');
+    await chip.focus();
+    await expect(card).toContainText('Deleted from its text.');
+    await expect(card).toContainText('me ‘not’, The heron and the snail #1');
+    await shot(page.locator('body'), '5-gone-link');
+  } finally {
+    await client.projects.delete(own.projectId);
+  }
 });
 
 test('text blocks stand between the claims, and move past them', async ({ page, context }) => {
@@ -751,6 +849,23 @@ test('a right-to-left project shows its sentences from the right', async ({ page
       .locator('[data-word]')
       .evaluateAll((words) => words.map((w) => w.getBoundingClientRect().x));
     expect(verb).toBeGreaterThan(noun);
+
+    await claimAt(page).getByRole('button', { name: 'Add argument' }).click();
+    await expect(page.locator('.guideline-editor__doc')).toBeFocused();
+    await page.keyboard.type('The article is ');
+    await examples(page).getByRole('button', { name: 'Link in text' }).click();
+    await page.getByRole('menuitem', { name: 'ال DEF', exact: true }).click();
+    await page.keyboard.type(' before its noun.');
+    await page.getByRole('button', { name: 'Done' }).click();
+    const chip = page.locator('[data-part="r1"]');
+    await expect(chip).toHaveText('ال ‘DEF’');
+    const [form, gloss] = await chip
+      .locator('bdi')
+      .evaluateAll((all) => all.map((el) => el.getBoundingClientRect().x));
+    expect(form).toBeLessThan(gloss);
+    await chip.hover();
+    await expect(page.locator('[data-link-card] [dir="rtl"]')).toBeVisible();
+    await shot(page.locator('body'), '6-right-to-left');
   } finally {
     await client.projects.delete(own.projectId);
   }

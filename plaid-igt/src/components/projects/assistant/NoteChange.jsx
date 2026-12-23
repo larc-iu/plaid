@@ -3,6 +3,8 @@ import { cn } from '@ui/lib/utils';
 import { t } from '@ui/lib/i18n.js';
 import { APP_ROUTES } from '../../../appRoutes.js';
 import { AppLink } from '../jobs/jobLines.jsx';
+import { openingOf } from '../notes/linkPart.js';
+import { handleParts } from '../notes/noteHandles.js';
 import { WarningMark } from '../notes/WarningMark.jsx';
 import { PatternEntries } from '../search/PatternEntries.jsx';
 import { PatternText } from '../search/PatternText.jsx';
@@ -242,15 +244,48 @@ const TitleChange = ({ detail, projectId, applied }) => (
   </div>
 );
 
-const Prose = ({ children }) => (
-  <p dir="auto" className="whitespace-pre-wrap">
-    {children}
-  </p>
-);
+/** Text as written, each link in it as its chip. `links` are the plan's. */
+const Prose = ({ children, links = [], projectId }) => {
+  const parts = handleParts(children) ?? [{ text: children }];
+  return (
+    <p dir="auto" className="whitespace-pre-wrap leading-relaxed">
+      {parts.map(({ text, handle }, i) => {
+        const link = links.find((l) => l.handle === handle);
+        return link ? <PlannedLink key={i} link={link} projectId={projectId} /> : text;
+      })}
+    </p>
+  );
+};
+const PlannedLink = ({ link, projectId }) => {
+  const { text, gloss, document, number } = link.was;
+  return (
+    <AppLink
+      to={APP_ROUTES.sentence(projectId, link.doc, link.sentence)}
+      title={`${document} #${number}`}
+      className="rounded border bg-muted/60 px-1 py-px text-foreground [box-decoration-break:clone] hover:bg-accent"
+    >
+      {!link.token && <span className="text-muted-foreground">#{number} </span>}
+      <bdi className="font-text">{link.token ? text : openingOf(text)}</bdi>
+      {gloss && <bdi className="text-muted-foreground"> ‘{gloss}’</bdi>}
+    </AppLink>
+  );
+};
+/** The links a changed text gains, under it. */
+const PlannedLinks = ({ links = [], projectId }) =>
+  links.length > 0 && (
+    <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      {links.map((link) => (
+        <span key={link.handle}>
+          <code className="text-muted-foreground">{`{${link.handle}}`}</code>{' '}
+          <PlannedLink link={link} projectId={projectId} />
+        </span>
+      ))}
+    </span>
+  );
 
 /** A new, changed or removed text block. `after` is the number of the claim a new
  * one goes after, 0 before the first, and absent in a note planned whole. */
-const TextBlockChange = ({ detail: { text, was, after, removed } }) => (
+const TextBlockChange = ({ detail: { text, was, after, removed, links }, projectId }) => (
   <div className="flex flex-col gap-1 py-1" data-testid="note-change">
     {removed ? (
       <Removed removed={removed} />
@@ -267,7 +302,16 @@ const TextBlockChange = ({ detail: { text, was, after, removed } }) => (
           </>
         }
       >
-        {was === undefined ? <Prose>{text}</Prose> : <TextChange was={was} now={text} />}
+        {was === undefined ? (
+          <Prose links={links} projectId={projectId}>
+            {text}
+          </Prose>
+        ) : (
+          <>
+            <TextChange was={was} now={text} />
+            <PlannedLinks links={links} projectId={projectId} />
+          </>
+        )}
       </Part>
     )}
   </div>
@@ -279,7 +323,7 @@ const TextBlockChange = ({ detail: { text, was, after, removed } }) => (
  * An argument planned with its claim (`withClaim`) stands right under it. */
 export const NoteChange = ({ detail, projectId, applied = false }) => {
   const { number, claim, was, searches = [], search, example, argument, removed } = detail;
-  if (detail.block) return <TextBlockChange detail={detail} />;
+  if (detail.block) return <TextBlockChange detail={detail} projectId={projectId} />;
   if (number == null) {
     return <TitleChange detail={detail} projectId={projectId} applied={applied} />;
   }
@@ -325,7 +369,16 @@ export const NoteChange = ({ detail, projectId, applied = false }) => {
       )}
       {argument && (
         <Part label={t('Argument')}>
-          {was ? <TextChange was={was} now={argument} /> : <Prose>{argument}</Prose>}
+          {was ? (
+            <>
+              <TextChange was={was} now={argument} />
+              <PlannedLinks links={detail.links} projectId={projectId} />
+            </>
+          ) : (
+            <Prose links={detail.links} projectId={projectId}>
+              {argument}
+            </Prose>
+          )}
         </Part>
       )}
       {removed && <Removed removed={removed} claim={claim} projectId={projectId} />}

@@ -17,12 +17,14 @@ export const APP_ROUTES = {
   // or time to land on.
   media: (projectId, documentId) => `/projects/${projectId}/documents/${documentId}?tab=media`,
   // A sentence is reached on the tab that draws it, which is the grid, and
-  // `word` (a word's begin offset) puts the caret on that word. With no
+  // `word` (a word's begin offset) puts the caret on that word, and with it
+  // `morpheme` (an id) on that morpheme of the word. With no
   // sentence it is the document's Analyze tab.
-  sentence: (projectId, documentId, sentenceId, { word } = {}) =>
+  sentence: (projectId, documentId, sentenceId, { word, morpheme } = {}) =>
     `/projects/${projectId}/documents/${documentId}?tab=analyze` +
     (sentenceId == null ? '' : `&focusSentence=${encodeURIComponent(sentenceId)}`) +
-    (typeof word === 'number' ? `&focusWord=${word}` : ''),
+    (typeof word === 'number' ? `&focusWord=${word}` : '') +
+    (morpheme ? `&focusMorpheme=${encodeURIComponent(morpheme)}` : ''),
   // What kind of screen a path is, for a shell: whether a project is in scope,
   // whether the width belongs to a document, and whether the assistant already
   // has the whole screen.

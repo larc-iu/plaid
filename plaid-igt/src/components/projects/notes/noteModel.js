@@ -5,6 +5,7 @@
 //     claims: [{ id, claim, searches, examples, argument, checked }],
 //     texts: [{ id, text, after }],
 //     loose: { searches, examples }, applied,
+//     links: [{ handle, doc, sentence, token, was }], nextLink,
 //     files: [{ id, name, bytes, chunks, bom }] }
 //
 // A search is { id, handle, label, expectNone, pattern }, the label and
@@ -15,6 +16,9 @@
 // A text block is Markdown of its own between the claims. `after` is the id of
 // the claim it stands after, null before the first one, and blocks after the same
 // claim are in the order of `texts`. A note without any may lack the list.
+//
+// A link is what a handle "{r1}" in an argument or a text block stands for
+// (noteLinks.js). A note without any may lack `links` and `nextLink`.
 //
 // A part the assistant wrote carries the provenance keys (noteMarks.js), and
 // `applied` holds the ids of its changes written (assistant/notePlan.js).
@@ -33,6 +37,8 @@ export const newNote = () => ({
   claims: [],
   texts: [],
   loose: { searches: [], examples: [] },
+  links: [],
+  nextLink: 1,
   files: [],
 });
 
@@ -248,6 +254,31 @@ export const moveExample = (note, sentence, claimId) => {
     holds(c, sentence) ? c : { ...c, examples: [...c.examples, { doc: example.doc, sentence }] },
   );
 };
+
+// ---- links -----------------------------------------------------------------
+
+/** Link a target (targetOf), under the note's next link handle, which no link had
+ * before, or the one a link to it has: { note, handle }. */
+export const addLink = (note, target) => {
+  const links = note.links ?? [];
+  const held = links.find(
+    (l) => l.doc === target.doc && (l.token ?? l.sentence) === (target.token ?? target.sentence),
+  );
+  if (held) return { note, handle: held.handle };
+  const next = note.nextLink ?? 1;
+  const handle = `r${next}`;
+  const link = { ...target, handle };
+  return { note: { ...note, links: [...links, link], nextLink: next + 1 }, handle };
+};
+export const removeLink = (note, handle) => ({
+  ...note,
+  links: note.links.filter((l) => l.handle !== handle),
+});
+/** Take how a link's target reads now as how it was linked. */
+export const renewLink = (note, handle, was) => ({
+  ...note,
+  links: note.links.map((l) => (l.handle === handle ? { ...l, was } : l)),
+});
 
 // ---- files -----------------------------------------------------------------
 

@@ -15,6 +15,9 @@ describe('APP_ROUTES.sentence', () => {
     expect(APP_ROUTES.sentence('p1', 'd1', 's1', { word: 0 })).toBe(
       '/projects/p1/documents/d1?tab=analyze&focusSentence=s1&focusWord=0',
     );
+    expect(APP_ROUTES.sentence('p1', 'd1', 's1', { word: 12, morpheme: 'm 1' })).toBe(
+      '/projects/p1/documents/d1?tab=analyze&focusSentence=s1&focusWord=12&focusMorpheme=m%201',
+    );
     expect(APP_ROUTES.sentence('p1', 'd1', 's1', { word: null })).toBe(
       '/projects/p1/documents/d1?tab=analyze&focusSentence=s1',
     );

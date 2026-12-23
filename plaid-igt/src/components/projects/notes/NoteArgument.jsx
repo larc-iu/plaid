@@ -6,6 +6,9 @@ import { Suspended } from '@ui/components/shared/Suspended';
 import { lazyNamed } from '@ui/lib/lazyNamed';
 import { t, tx } from '@ui/lib/i18n.js';
 import { IconButton } from './NoteSearch.jsx';
+import { LinkCard } from './LinkCard.jsx';
+import { LinkList } from './LinkList.jsx';
+import { linkPart } from './linkPart.js';
 import { handleParts } from './noteHandles.js';
 
 // The guideline editor, and so its Markdown. It is the only thing here that
@@ -24,24 +27,31 @@ const HANDLE_CLASS = {
   error: 'text-destructive',
 };
 const handleTitle = (state, handle) =>
-  ({ ok: handle, gone: t('No search {handle}', { handle }), error: t('No count') })[state];
+  ({
+    ok: handle,
+    gone: handle.startsWith('r')
+      ? t('No link {handle}', { handle })
+      : t('No search {handle}', { handle }),
+    error: t('No count'),
+  })[state];
 
-/** A claim's argument or a text block, read or written. Typing is kept as it is made. `read`
- * answers what a handle in it stands for (handleReader), and `id` is the edit
- * button's. */
-export const NoteArgument = ({ id, value, writing, read, onWrite, onChange }) => {
+/** A claim's argument or a text block, read or written. Typing is kept as it is
+ * made. `id` is the edit button's, and `page` what NotePage hands all its parts. */
+export const NoteArgument = ({ id, value, writing, page, onWrite, onChange }) => {
+  const { readHandle: read, projectId } = page;
   const markText = useCallback(
     (text) =>
       handleParts(text)?.map((part) => {
         if (!part.handle) return part;
-        const { state, text: number } = read(part.handle);
+        const { state, text: number, link } = read(part.handle);
+        if (link) return linkPart(link, projectId);
         return {
           text: number ?? part.text,
           className: HANDLE_CLASS[state],
           title: handleTitle(state, part.handle),
         };
       }) ?? null,
-    [read],
+    [read, projectId],
   );
   // The editor holds its own text, so an argument the assistant's plan replaced
   // while it is open is opened again.
@@ -55,8 +65,16 @@ export const NoteArgument = ({ id, value, writing, read, onWrite, onChange }) =>
     return (
       <div className="flex flex-col gap-2">
         <Suspended>
-          <GuidelineEditor key={typed.opened} value={value} onChange={type} compact autoFocus />
+          <GuidelineEditor
+            key={typed.opened}
+            value={value}
+            onChange={type}
+            insertRef={page.insert}
+            compact
+            autoFocus
+          />
         </Suspended>
+        <LinkList page={page} />
         <div className="flex items-center gap-3">
           <Button size="sm" onClick={() => onWrite(false)}>
             {t('Done')}
@@ -72,9 +90,11 @@ export const NoteArgument = ({ id, value, writing, read, onWrite, onChange }) =>
     <div className="flex items-start gap-3">
       <div className="min-w-0 flex-1">
         {value.trim() ? (
-          <SafeMarkdown className="max-w-3xl" markText={markText}>
-            {value}
-          </SafeMarkdown>
+          <LinkCard page={page}>
+            <SafeMarkdown className="max-w-3xl" markText={markText}>
+              {value}
+            </SafeMarkdown>
+          </LinkCard>
         ) : (
           <span className="text-sm text-muted-foreground">{t('Empty')}</span>
         )}

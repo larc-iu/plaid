@@ -77,6 +77,31 @@ describe('text blocks', () => {
   });
 });
 
+describe('links', () => {
+  const at = (id) => ({ row: { sentence: { id } } });
+  const reads = { text: 'me_', gloss: 'NEG', document: 'Text & 1', number: 7 };
+  const LINKS = {
+    r1: { at: at('s2'), link: { token: 'm' }, reads },
+    r2: { at: at('s2'), link: {}, reads },
+    r3: { at: at('other'), link: {}, reads },
+    r4: { at: null, link: { token: 'm' }, reads: { ...reads, gloss: '' } },
+  };
+  const body = [
+    { text: 'See {r1}, {r2}, {r3}, {r4} and {r9}.' },
+    { claim: '', argument: '', sentences: [{ ...S1, id: 's1' }] },
+    { claim: '', argument: '', sentences: [{ ...S2, id: 's2' }] },
+  ];
+  const first = (format) =>
+    copyNote(body, { format, fields, linkOf: (handle) => LINKS[handle] }).split('\n')[0];
+
+  it('copies a form with its gloss, and a sentence by its example number or its place', () => {
+    expect(first('plain')).toBe('See me_ ‘NEG’, (2), Text & 1 #7, me_ and {r9}.');
+    expect(first('gb4e')).toBe(
+      'See \\emph{me\\_} ‘NEG’, (2), Text \\& 1 \\#7, \\emph{me\\_} and \\{r9\\}.',
+    );
+  });
+});
+
 describe('Markdown as LaTeX', () => {
   it.each([
     ['**a** and _b_', '\\textbf{a} and \\emph{b}'],

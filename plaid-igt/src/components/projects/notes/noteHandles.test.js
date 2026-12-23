@@ -37,6 +37,16 @@ describe('a count named in an argument', () => {
     expect(handleParts('{ Q1 }')).toEqual([{ text: '{ Q1 }', handle: 'q1' }]);
   });
 
+  it('tells what a link stands for from a count, and waits for one still read', () => {
+    const at = { state: 'ok' };
+    const links = [{ handle: 'r1' }, { handle: 'r2' }];
+    const both = handleReader(searches, (p) => counts[p], links, new Map([['r1', at]]));
+    expect(both('r1')).toEqual({ state: 'link', link: at });
+    expect(both('r2').state).toBe('loading');
+    expect(both('r3').state).toBe('gone');
+    expect(fillHandles('{q1} {r1}', both)).toBe('2,440 {r1}');
+  });
+
   it('tells a handle from the text around it', () => {
     expect(handleParts('no {x}')).toBeNull();
     expect(handleParts('a {q1}.')).toEqual([

@@ -43,7 +43,7 @@ export const NoteText = memo(({ block, first, last, page }) => {
           id={argumentId(id)}
           value={text}
           writing={writing}
-          read={page.readHandle}
+          page={page}
           onWrite={write}
           onChange={(typed) => change((n) => changeText(n, id, typed))}
         />

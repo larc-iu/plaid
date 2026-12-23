@@ -50,7 +50,6 @@
   "{handle}: count of q1": "{handle} : nombre de q1",
   "No search {handle}": "Aucune recherche {handle}",
   "No count": "Aucun nombre",
-  "Copy without these counts?": "Copier sans ces nombres ?",
   "Checked": "Contrôlées",
   "Checked {date}": "Contrôlée le {date}",
   "Changed since checked {date}": "Modifiée depuis le contrôle du {date}",
@@ -101,5 +100,15 @@
   "After claim {number}": "Après l’affirmation {number}",
   "Before first claim": "Avant la première affirmation",
   "The text no longer exists.": "Le texte n’existe plus.",
-  "The text was edited since this plan was made.": "Le texte a été modifié depuis la création de ce plan."
+  "The text was edited since this plan was made.": "Le texte a été modifié depuis la création de ce plan.",
+  "Copy with these as typed?": "Copier avec ces éléments tels que saisis ?",
+  "No link {handle}": "Aucun lien {handle}",
+  "Link in text": "Lier dans le texte",
+  "Whole sentence": "Phrase entière",
+  "Insert": "Insérer",
+  "Copied {handle}": "{handle} copié",
+  "changed": "modifié",
+  "deleted": "supprimé",
+  "Deleted from its text.": "Supprimé de son texte.",
+  "When linked:": "Au moment du lien :"
 }

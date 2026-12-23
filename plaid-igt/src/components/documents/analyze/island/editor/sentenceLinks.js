@@ -94,6 +94,7 @@ export const sentenceLinks = {
     const params = new URLSearchParams(m[2] || '');
     params.set('focusSentence', sentenceId);
     params.delete('focusWord');
+    params.delete('focusMorpheme');
     return `#${m[1]}?${params}`;
   },
 

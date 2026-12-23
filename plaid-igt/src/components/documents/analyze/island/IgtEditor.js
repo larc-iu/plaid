@@ -463,13 +463,16 @@ export class IgtEditor {
           (tok) => tok.begin <= req.begin && req.begin < tok.end,
         );
         const q = (sel) => this.container.querySelector(sel);
+        const piece = req.morpheme && word?.morphemes?.find((m) => m.id === req.morpheme);
         const cell =
           word &&
           (req.level === 'word'
             ? q(`.igt-field[data-cell-key^="wa:${word.id}:"]`) ||
               q(`.igt-field[data-cell-key^="or:${word.id}:"]`) ||
               q(`.igt-morph-field[data-word="${word.id}"]`)
-            : q(`.igt-morph-field[data-word="${word.id}"]`) ||
+            : (piece &&
+                q(`.igt-morph-field[data-word="${word.id}"][data-prec="${piece.precedence}"]`)) ||
+              q(`.igt-morph-field[data-word="${word.id}"]`) ||
               q(`.igt-field[data-confirm-word="${word.id}"]`));
         if (cell) {
           try {

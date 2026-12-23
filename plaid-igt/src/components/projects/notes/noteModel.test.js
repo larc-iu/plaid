@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   LOOSE,
   addClaim,
+  addLink,
   addSearch,
   addText,
   bodyOf,
@@ -15,6 +16,7 @@ import {
   newNote,
   pin,
   removeClaim,
+  removeLink,
   removeSearch,
   searchesOf,
   unpin,
@@ -135,6 +137,17 @@ describe('a grammar note', () => {
     expect(order().join(' ')).toBe('top mid end b');
     note = addClaim(note);
     expect(bodyOf(note).at(-1).claim).toBeDefined();
+  });
+
+  it('links a target once, and gives no handle again', () => {
+    const { links: _, nextLink: __, ...stored } = newNote();
+    const word = { doc: 'd', sentence: 's', token: 'w', was: {} };
+    const first = addLink(stored, word);
+    expect(first.handle).toBe('r1');
+    expect(addLink(first.note, { ...word, was: { text: 'x' } })).toEqual(first);
+    const second = addLink(first.note, { doc: 'd', sentence: 's', was: {} });
+    expect(second.handle).toBe('r2');
+    expect(addLink(removeLink(second.note, 'r2'), { ...word, token: 'm' }).handle).toBe('r3');
   });
 
   it('opens a note stored without text blocks, and makes one the person edits theirs', () => {

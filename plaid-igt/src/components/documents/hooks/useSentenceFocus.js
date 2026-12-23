@@ -26,6 +26,7 @@ export function useSentenceFocus({ documentId, onEditor }) {
   // A character offset in the text: an assistant citation names the word it
   // cites, so the link lands on the word and not just the sentence.
   const focusWordParam = Number.parseInt(searchParams.get('focusWord') ?? '', 10);
+  const morpheme = searchParams.get('focusMorpheme') ?? undefined;
   // The sentence last handed over: a later render does not re-arm a request
   // the island consumed, and a link to another sentence (the Comments tab's
   // jumps, with this screen kept mounted) is handed over again.
@@ -38,7 +39,7 @@ export function useSentenceFocus({ documentId, onEditor }) {
         existing && existing.docId === documentId && existing.sentenceId === focusParam;
       const begin = Number.isInteger(focusWordParam) ? focusWordParam : null;
       if (!sameTarget || begin !== null) {
-        analyzeFocus.write({ docId: documentId, sentenceId: focusParam, begin });
+        analyzeFocus.write({ docId: documentId, sentenceId: focusParam, begin, morpheme });
       }
     } catch {
       /* noop */

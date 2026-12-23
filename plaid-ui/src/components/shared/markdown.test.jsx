@@ -78,6 +78,28 @@ describe('SafeMarkdown', () => {
     expect(out.querySelector('strong').textContent).toBe('b');
   });
 
+  it('draws a part as a link by its name, its own parts as text, and none inside a link', async () => {
+    const markText = (text) =>
+      text.includes('{r1}')
+        ? [
+            {
+              name: 'r1',
+              href: '#/x',
+              className: 'chip',
+              parts: [{ own: true, text: '<b>me</b>' }, { text: ' x' }],
+            },
+          ]
+        : null;
+    mounted = await renderComponent(
+      <SafeMarkdown markText={markText}>{'{r1}\n\n[{r1}](https://example.org)'}</SafeMarkdown>,
+    );
+    const [chip, inside] = mounted.container.querySelectorAll('[data-part="r1"]');
+    expect([chip.tagName, chip.getAttribute('href')]).toEqual(['A', '#/x']);
+    expect(chip.querySelector('bdi').textContent).toBe('<b>me</b>');
+    expect(inside.tagName).toBe('SPAN');
+    expect(mounted.container.querySelector('a a')).toBeNull();
+  });
+
   it('renders nothing for empty input rather than stale markup', async () => {
     const out = await show('   ');
     expect(out.innerHTML).toBe('');

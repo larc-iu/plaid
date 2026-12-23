@@ -7,8 +7,8 @@
 // same way. Session storage, so the request survives the navigation that
 // mounts its reader and goes with the browser tab.
 //
-// A request is `{ docId, sentenceId, begin, level }`: `begin` is a word's start
-// in the text or null, and `level: 'word'` asks the grid for the word's own row
+// A request is `{ docId, sentenceId, begin, morpheme, level }`: `begin` is a word's start
+// in the text or null, `morpheme` the id of one of its morphemes, if any, and `level: 'word'` asks the grid for the word's own row
 // (from Tokenize) rather than its morphemes (from a search).
 //
 // Nothing here catches. Storage can throw (a denied site, a private window),

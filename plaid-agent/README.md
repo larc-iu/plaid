@@ -573,7 +573,8 @@ The modules below are `igt/` unless they say otherwise.
   when asked, plans a new note with its claims and text blocks in one call,
   more of either, searches, an example or an argument, another text for one that is there, or
   its removal. Every pattern is checked and counted in the call that adds it,
-  and a search may be marked as expected to find nothing. The page writes the
+  a search may be marked as expected to find nothing, and a `<cite>` tag in an
+  argument or a text block becomes a link of the note, checked in the same call. The page writes the
   note), and
   the escape hatch `query` + `query_help` (Plaid's query language,
   project-scoped, layers by name). Writes append resolved operations to the turn's plan:
