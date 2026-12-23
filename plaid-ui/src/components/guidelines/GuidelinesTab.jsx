@@ -196,6 +196,13 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
     };
   }, [beginBody, client, selectedId]);
 
+  // Back, or an address typed, away from the guideline being written closes its
+  // editor: what was typed has been asked about by then.
+  useEffect(() => {
+    setDraft((d) => (d && d.id !== selectedId ? null : d));
+    setOverwrite(false);
+  }, [selectedId]);
+
   const ordered = useMemo(() => inReadingOrder(entries), [entries]);
   const matched = useMemo(
     () =>
@@ -287,7 +294,11 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
       setOverwrite(false);
       await load();
       // Reopen so the pane shows what was saved rather than what was loaded.
-      if (draft.id) setOpened(await client.guidelines.get(draft.id));
+      // Not over another one opened meanwhile.
+      if (draft.id) {
+        const saved = await client.guidelines.get(draft.id);
+        if (selectedRef.current === draft.id) setOpened(saved);
+      }
       notifySuccess(draft.id ? t('Guideline saved.') : t('Guideline created.'));
     } catch (error) {
       if (statusOf(error) === 409) {

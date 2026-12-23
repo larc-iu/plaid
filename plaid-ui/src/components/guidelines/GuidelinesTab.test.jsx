@@ -585,4 +585,47 @@ describe('a guideline being written', () => {
     expect(hasUnsavedDraft()).toBe(null);
     await unmount();
   });
+
+  // The page with a Back of its own, as the browser's.
+  const withBack = async (client) => {
+    const Back = () => {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate(-1)}>Back</button>;
+    };
+    const view = await renderComponent(
+      <MemoryRouter>
+        <Back />
+        <GuidelinesTab client={client} projectId="p1" canWrite />
+      </MemoryRouter>,
+    );
+    const press = (tag, name) => view.step(() => byText(view.container, tag, name).click());
+    return { ...view, press };
+  };
+
+  it('closes when Back leaves for another guideline', async () => {
+    const { container, press, unmount } = await withBack(fakeClient());
+    await press('a', 'Zeta');
+    await press('a', 'Alpha');
+    await press('button', 'Edit');
+    await press('button', 'Back');
+    expect(container.querySelector('#guideline-title')).toBe(null);
+    expect(container.textContent).toContain('The zeta body.');
+    await unmount();
+  });
+
+  it('is not shown over another one opened while it was saved', async () => {
+    const client = fakeClient();
+    const { container, press, step, unmount } = await withBack(client);
+    await press('a', 'Zeta');
+    await press('a', 'Alpha');
+    await press('button', 'Edit');
+    let answer;
+    client.guidelines.list.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    await press('button', 'Save');
+    await press('button', 'Back');
+    await step(() => answer(INDEX));
+    expect(container.querySelector('h2').textContent).toBe('Zeta');
+    expect(container.textContent).toContain('The zeta body.');
+    await unmount();
+  });
 });
