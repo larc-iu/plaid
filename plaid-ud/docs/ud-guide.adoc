@@ -763,7 +763,7 @@ A run keeps going if you leave the document or close the tab, and reopening the 
 Closing or reloading the tab asks first.
 A message says how the run ended.
 When you are on another page of the app by then, the message appears there, once, with a link to the document.
-A run that ends after the tab is closed is not announced, and its results are in the document.
+When a run ends while the app is closed, the message appears when the document is next opened, for fifteen minutes after the run ended.
 
 **Stop** on the banner ends a run, and whatever it wrote stays.
 A parse that stops partway can be run again to finish.

@@ -59,19 +59,18 @@ export function __resetUnloadingForTests() {
 // ends (Luke, 2026-12-23). The document's own page says it while it is open
 // (useServiceRun, useResumedRun), and the app's shell anywhere else
 // (useAwayRuns). The record is what says it is still to be said: whoever says
-// it takes the record first (`claimRun`). A run that ended while no page of
-// the tab was there to see it is not announced later.
+// it takes the record first (`claimRun`). A run that ended while no page was
+// there to see it keeps its record, and is said when the document is next
+// opened.
 
-// The requests this load of the page has made or rejoined: the promise of the
-// answer (null once contact was lost), and whether the page knows the request
-// to have been running (`live`). One rejoined is not known to be until it
-// reports, or answers as one still going (lib/attachRun.js).
+// The requests this load of the page has made or rejoined, by id: the promise
+// of the answer, null once contact was lost.
 const requests = new Map();
 
-/** A request made here, or with `live` false, being rejoined. */
-export function seeRun(requestId, live = true) {
-  if (requests.has(requestId)) return requests.get(requestId);
-  const entry = { live };
+/** A request made here or being rejoined (lib/attachRun.js). */
+export function seeRun(requestId) {
+  if (runAnswer(requestId)) return requests.get(requestId);
+  const entry = {};
   entry.answer = new Promise((resolve, reject) => {
     entry.resolve = resolve;
     entry.reject = (error) => {
@@ -83,11 +82,8 @@ export function seeRun(requestId, live = true) {
   requests.set(requestId, entry);
   return entry;
 }
-/** The promise of the answer of a request known to have been running here. */
-export const runAnswer = (requestId) => {
-  const entry = requests.get(requestId);
-  return entry?.live ? entry.answer : null;
-};
+/** The promise of the answer of a request this page waits on, or null. */
+export const runAnswer = (requestId) => requests.get(requestId)?.answer ?? null;
 export const forgetRun = (requestId) => requests.delete(requestId);
 
 // The documents open in this tab, and who wants to know that a run may be the

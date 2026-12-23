@@ -24,7 +24,8 @@ const stepsNotRun = (record) =>
 /**
  * What a run came to, `{level, title, message, sticky?}`, or null when there
  * is nothing to say. `outcome` is `{result}`, `{error}` (the service's own
- * error) or `{}` for a run that ended between two steps. `notices` maps the
+ * error, or a 404 where the server no longer has the request) or `{}` for a
+ * run that ended between two steps. `notices` maps the
  * run's task to the app's words for its counts, the ones the page that
  * started it passes as `notice` (R18).
  */
@@ -37,6 +38,10 @@ export function runEndWords(record, outcome, notices) {
 function wordsOf(record, { result, error }, notices) {
   const title = record.label;
   const after = stepsNotRun(record);
+  // Nothing is known of how it went but which steps did not follow it.
+  if (!record.requestId || (error?.status === 404 && !error.said)) {
+    return after ? { level: 'warning', title, message: after } : null;
+  }
   if (error) {
     // `said` is the request hook's words, where the request was made here.
     const said = error.said ?? humanizeError(error, t('The service reported an error.'));
@@ -46,15 +51,9 @@ function wordsOf(record, { result, error }, notices) {
     });
     return { level: 'error', title, message: after ? `${failed} ${after}` : failed };
   }
-  if (!record.requestId) return after ? { level: 'warning', title, message: after } : null;
-  // Someone stopped it. Not a finish, and not a failure.
-  if (result?.stopped === true) {
-    return {
-      level: 'info',
-      title,
-      message: t('Stopped partway. Earlier results are in the document.'),
-    };
-  }
+  // Someone stopped it. Not a finish, and not a failure. Whether it wrote
+  // anything first is not known here.
+  if (result?.stopped === true) return { level: 'info', title, message: t('Stopped.') };
   // A run that failed every item still comes back a success, and only the
   // counts say so. A task the app words nothing for is said to have finished.
   const notice = record.task ? notices?.[record.task]?.(result) : null;
@@ -72,6 +71,18 @@ function wordsOf(record, { result, error }, notices) {
   }
   return { level: 'success', title, message: t('{name} finished.', { name: record.label }) };
 }
+
+/**
+ * Have a document say its refusals as `sayRunEnd` does, for a built-in run
+ * that goes on once its page was left.
+ */
+export const refuseElsewhere = (doc, place) => {
+  doc.onError = (message, error, title) =>
+    sayRunEnd(
+      { level: 'error', title, message: error ? humanizeError(error, message) : message },
+      place,
+    );
+};
 
 /** A document as `sayRunEnd` names it. `id` is the toast's. */
 export const documentPlace = (projectId, documentId, name, id = `run-${documentId}`) => ({

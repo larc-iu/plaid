@@ -41,7 +41,7 @@ const {
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 // A server holding one request, as core does: an attach to one still running
-// answers when it ends, and to one that is over at once, saying so.
+// answers when it ends, and to one that is over at once.
 const makeServer = () => {
   const answers = [];
   let over = null;
@@ -58,9 +58,8 @@ const makeServer = () => {
         args[6].onAccepted?.();
         return wait();
       }),
-      attachServiceRequest: vi.fn(async (_p, _r, _t, _progress, _signal, { onFinished }) => {
+      attachServiceRequest: vi.fn(async () => {
         if (!over) return wait();
-        onFinished();
         if (over[0] === 'reject') throw over[1];
         return over[1];
       }),
@@ -346,9 +345,10 @@ describe('after a reload', () => {
     expect(readRunRecord('d1')).toBe(null);
   });
 
-  it('a run that was over before is not announced late', async () => {
+  it('a run that ended as the page reloaded is announced once', async () => {
     await reloaded({ before: (server) => server.finish({ parsed: 3 }) });
-    expect(toasts).toEqual([]);
+    expect(toasts).toHaveLength(1);
+    expect(drawn(toasts[0].description).links).toEqual([link]);
     expect(readRunRecord('d1')).toBe(null);
   });
 

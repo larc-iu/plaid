@@ -2193,7 +2193,7 @@ A message says how the run ended.
 
 A run also outlives the page that started it: reopen the document and the run is picked up where it got to.
 When a run ends while you are on another page of the app, the message appears there, once, with a link to the document.
-A run that ends after the tab is closed is not announced, and its results are in the document.
+When a run ends while the app is closed, the message appears when the document is next opened, for fifteen minutes after the run ended.
 Speech detection is the exception.
 It writes nothing, so the document stays editable while it runs, and leaving the **Media** tab stops it.
 

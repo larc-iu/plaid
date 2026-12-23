@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
+import { drawn } from '@ui/test/toasts.jsx';
 
 // What is under test is ORDER. A run writes its record, sends its request,
 // reloads the document, clears the record and frees the lock, and every one of
@@ -660,6 +661,34 @@ describe('the built-in tokenizer', () => {
 
     expect(seq).toEqual(['lock:acquire(Tokenize)', 'doc:tokenize', 'lock:release']);
     expect(toasts).toEqual([]);
+    await view.unmount();
+  });
+
+  it('names the document it failed on once that was left', async () => {
+    const answer = deferred();
+    const doc = makeDoc({
+      name: 'Story 1',
+      tokenize: vi.fn(async () => {
+        await answer.promise;
+        doc.onError('Failed to create tokens: x', new Error('Offline'), 'Failed to create tokens');
+        return false;
+      }),
+    });
+    const view = await mount({ client: fakeClient({ services: [] }), doc });
+    let running;
+    await view.step(() => {
+      running = view.api().tokenize.start('some text');
+    });
+    acquireWriteLock.mock.calls[0][1].onLeave();
+    await view.step(async () => {
+      answer.resolve();
+      await running;
+    });
+    expect(toasts).toMatchObject([{ kind: 'error', title: 'Failed to create tokens' }]);
+    expect(drawn(toasts[0].message)).toEqual({
+      text: ['Offline', 'Story 1'],
+      links: [`#/projects/${PROJECT_ID}/documents/${DOC_ID}/annotate`],
+    });
     await view.unmount();
   });
 

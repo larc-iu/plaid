@@ -201,36 +201,38 @@ describe('useResumedRun', () => {
     stepsAfter: ['Copy previous analyses', 'Link to the lexicon'],
   };
 
-  // Expired, or the server restarted: it ended while nobody was here to see it.
-  it('says nothing of a run of several steps that is gone from the server', async () => {
+  it('names the steps that did not run when the step is gone from the server', async () => {
     await rejoin(null, { ...left, fails: Object.assign(new Error('gone'), { status: 404 }) });
-    for (const fn of Object.values(notify)) expect(fn).not.toHaveBeenCalled();
+    expect(notify.notifyWarning).toHaveBeenCalledWith(
+      'Copy previous analyses and Link to the lexicon did not run.',
+      'Auto-analyze',
+    );
+    expect(notify.notifyError).not.toHaveBeenCalled();
     expect(readRunRecord('d1')).toBe(null);
   });
 
-  // Luke, 2026-12-23: a run that ended with the app closed is not announced
-  // late. The document is read again, and shows what the run wrote.
-  it('says nothing of a run that was over before the page loaded', async () => {
-    for (const fails of [undefined, new Error('The model is not loaded')]) {
-      writeRunRecord('d1', { requestId: 'r1', projectId: 'p1', label: 'Draft' });
-      attach = async (_project, _id, { onEnded }) => {
-        onEnded();
-        if (fails) throw fails;
-        return { drafted: 3 };
-      };
+  // The person always learns how a run went: one that ended with the app
+  // closed is said as the document opens, and never a second time.
+  it.each([
+    ['finished', async () => ({ drafted: 3 }), 'notifySuccess'],
+    ['failed', () => Promise.reject(new Error('The model is not loaded')), 'notifyError'],
+    ['was stopped', async () => ({ stopped: true }), 'notifyInfo'],
+  ])('says once that a run %s while the app was closed', async (_, answer, say) => {
+    writeRunRecord('d1', { requestId: 'r1', projectId: 'p1', label: 'Draft' });
+    attach = answer;
+    for (let opened = 0; opened < 2; opened += 1) {
       const lock = { step: vi.fn(), report: vi.fn(), onProgress: vi.fn(), release: vi.fn() };
-      const reload = vi.fn(async () => {});
       const Probe = () => {
-        useResumedRun({}, { id: 'd1', _reload: reload }, () => lock);
+        useResumedRun({}, { id: 'd1', _reload: async () => {} }, () => lock);
         return null;
       };
       const view = await renderComponent(<Probe />);
-      await vi.waitFor(() => expect(lock.release).toHaveBeenCalled());
+      await view.step(() => new Promise((r) => setTimeout(r, 5)));
       await view.unmount();
-      expect(reload).toHaveBeenCalledTimes(1);
+      expect(notify[say]).toHaveBeenCalledTimes(1);
       expect(readRunRecord('d1')).toBe(null);
-      for (const fn of Object.values(notify)) expect(fn).not.toHaveBeenCalled();
     }
+    expect(Object.values(notify).flatMap((fn) => fn.mock.calls)).toHaveLength(1);
   });
 
   it('reads the document again when its run was announced while it loaded', async () => {
@@ -280,9 +282,8 @@ describe('useResumedRun', () => {
   });
 
   // REV-RUN-3: Auto-analyze left during a built-in step, or between steps,
-  // has nothing to rejoin. The shell says what did not run as the document is
-  // left (useAwayRuns). Found as a document opens, it ended with another page.
-  it('says nothing of a record with nothing to rejoin, and forgets it', async () => {
+  // has nothing to rejoin. Its record says only what did not run.
+  it('names the steps that did not run from a record with nothing to rejoin', async () => {
     writeRunRecord('d1', {
       projectId: 'p1',
       label: 'Auto-analyze',
@@ -296,13 +297,17 @@ describe('useResumedRun', () => {
     const view = await renderComponent(<Probe />);
     await view.unmount();
     expect(acquire).not.toHaveBeenCalled();
-    for (const fn of Object.values(notify)) expect(fn).not.toHaveBeenCalled();
+    expect(notify.notifyWarning).toHaveBeenCalledWith(
+      'Propose segmentation and glosses and Link to the lexicon did not run.',
+      'Auto-analyze',
+    );
     expect(readRunRecord('d1')).toBe(null);
   });
 
   it('says a stopped run stopped, whatever its counts', async () => {
     await rejoin({ stopped: true, drafted: 0 });
-    expect(notify.notifyInfo).toHaveBeenCalled();
+    // Not that earlier results are in the document: it may have none.
+    expect(notify.notifyInfo).toHaveBeenCalledWith('Stopped.', 'Draft');
     expect(notify.notifyWarning).not.toHaveBeenCalled();
   });
 

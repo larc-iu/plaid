@@ -385,13 +385,12 @@ export const useServiceRequest = (client) => {
   // A 404 means it is gone (unknown, or finished and collected), which is not
   // an error worth showing: the caller just forgets it.
   const attachToRequest = useCallback(
-    async (projectId, requestId, { timeout, onProgress, onEnded } = {}) => {
+    async (projectId, requestId, { timeout, onProgress } = {}) => {
       inFlight.current = { projectId, requestId };
       try {
         begin();
         return await attachRun(client, projectId, requestId, {
           timeout,
-          onEnded,
           onProgress: (payload) => {
             applyProgress(payload);
             onProgress?.(payload);

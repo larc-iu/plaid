@@ -5,7 +5,7 @@ import { useServiceRequest } from '@ui/hooks/useServiceRequest.js';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { lossPhrase } from '@ui/domain/annotationLoss.js';
 import { useServiceRun } from '@ui/hooks/useServiceRun.js';
-import { documentPlace, sayRunEnd } from '@ui/lib/runEnd.jsx';
+import { documentPlace, refuseElsewhere, sayRunEnd } from '@ui/lib/runEnd.jsx';
 import { TOKENIZE_BUILTINS, languageParamSeed } from '../../../utils/serviceDefaults.js';
 import { readProjectLanguage } from '../../../domain/udConfig.js';
 import { parseNotice } from '../../../domain/parseNotice.js';
@@ -97,20 +97,18 @@ export const useEditorServices = ({ client, projectId, doc, project, acquireWrit
   // page that started it.
   const runBuiltinTokenize = useCallback(
     async (textContent) => {
-      let left = false;
+      let place = null; // the document's, once it was left
       const lock = acquireWriteLock(t('Tokenize'), {
         onLeave: () => {
-          left = true;
+          place = documentPlace(projectId, doc.id, doc.name);
+          refuseElsewhere(doc, place);
         },
       });
       if (!lock) return;
       try {
         const ok = await doc.tokenize(textContent);
         if (ok) {
-          sayRunEnd(
-            { level: 'success', message: t('Tokenized') },
-            left ? documentPlace(projectId, doc.id, doc.name) : null,
-          );
+          sayRunEnd({ level: 'success', message: t('Tokenized') }, place);
         }
       } finally {
         lock.release();

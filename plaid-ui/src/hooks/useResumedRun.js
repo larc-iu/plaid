@@ -22,10 +22,9 @@ import { useServiceRequest } from './useServiceRequest.js';
 // thing the progress work was meant to prevent.
 //
 // Runs once per opened document. A record that names a request the server no
-// longer knows (404: expired, or finished and collected) is simply forgotten,
-// and so is a run that was over before this load of the page: it ended with
-// the app closed, and is not announced late (Luke, 2026-12-23). The document
-// is read again, so what it wrote shows. While the document is not open, the
+// longer knows (404: expired, or finished and collected) is forgotten, with
+// only the steps after it that did not run left to say. A run that ended while
+// the app was closed is said here, once. While the document is not open, the
 // app's shell says how a run ends (useAwayRuns).
 //
 // The page that orders a run's steps may still be open in another tab. This
@@ -77,7 +76,7 @@ export function useResumedRun(
     runPageOpen(documentId).then((open) => {
       if (open) return follow();
       const record = readRunRecord(documentId);
-      return record ? rejoin(record, true) : readAgain();
+      return record ? rejoin(record) : readAgain();
     });
 
     // Until the page that orders the run is done with it, or is closed.
@@ -117,17 +116,13 @@ export function useResumedRun(
       if (record) rejoin(record);
     };
 
-    // `atOpen` is a record found as the document opened, not one this page
-    // has followed.
-    const rejoin = (record, atOpen = false) => {
+    const rejoin = (record) => {
       const { requestId } = record;
       // Nothing to rejoin: the run stopped in this browser, and only what did
       // not run is left to say.
       if (!requestId) {
-        if (claimRun(documentId, null) && !atOpen) {
-          const said = runEndWords(record, {}, notices);
-          if (said) sayRunEnd(said);
-        }
+        const said = runEndWords(record, {}, notices);
+        if (claimRun(documentId, null) && said) sayRunEnd(said);
         return;
       }
       followInTab(documentId);
@@ -151,13 +146,12 @@ export function useResumedRun(
       lock.report({ message: t('Rejoining…') });
 
       let stillOut = false; // the request survived our giving up on it
-      let over = false; // it had ended before this page knew of it
       // How it went, said once, after the document shows what it wrote.
       const end = async (outcome) => {
         lock.report({ percent: null, message: t('Loading results…') });
         if (!left) await reloadAfterRun(() => doc._reload());
         if (left) return;
-        const said = over ? null : runEndWords(record, outcome, notices);
+        const said = runEndWords(record, outcome, notices);
         if (claimRun(documentId, requestId) && said) sayRunEnd(said);
       };
       (async () => {
@@ -166,9 +160,6 @@ export function useResumedRun(
           try {
             const result = await attachToRequest(record.projectId, requestId, {
               onProgress: lock.onProgress,
-              onEnded: () => {
-                over = true;
-              },
             });
             outcome = { result };
           } catch (error) {
@@ -176,8 +167,7 @@ export function useResumedRun(
             if (error?.status === 404) {
               // Gone: it expired, or the server restarted. Read again, so
               // anything it wrote is on screen. What it came to is lost.
-              over = true;
-              outcome = {};
+              outcome = { error };
             } else if (error?.pending) {
               // Still out there: we stopped waiting, it did not stop working. Keep
               // the record so the next reload rejoins it again. (attachToRequest

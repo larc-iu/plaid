@@ -1,7 +1,8 @@
 // A service run whose document is left, driven in whichever app is running it
 // (the hooks are plaid-ui's: useServiceRun, useAwayRuns, useResumedRun). The
 // result is said once, on the page the person is on as the run ends, with a
-// link to the document, and not again on the document (Luke, 2026-12-23).
+// link to the document, and not again on the document (Luke, 2026-12-23). One
+// that ends with the app closed is said once, as the document is next opened.
 //
 // The service is a stub this spec serves itself, which holds each request
 // until the test answers it. No model runs.
@@ -152,17 +153,40 @@ export const runElsewhereTests = ({
     await followed(page, said);
   });
 
-  test('a run that ended with the app closed is not said later', async ({ page }) => {
-    await startAndLeave(page);
-    await page.goto('about:blank');
-    answer((helper) => helper.complete(result));
-    await page.waitForTimeout(1000);
-    await go(page, elsewherePath);
-    await page.waitForTimeout(1500);
-    await expect(toasts(page)).toHaveCount(0);
-    await go(page, documentPath);
-    await expect(openerOn(page)).toBeVisible({ timeout: 20000 });
-    await page.waitForTimeout(1500);
-    await expect(toasts(page)).toHaveCount(0);
-  });
+  // Unobserved: the page that ran it is closed, and nothing else is open.
+  for (const [ends, settle, type, words] of [
+    ['ended', (helper) => helper.complete(result), 'success', said],
+    [
+      'failed',
+      (helper) => helper.error('The model is not loaded'),
+      'error',
+      `${failedName} failed: The model is not loaded.`,
+    ],
+  ]) {
+    test(`a run that ${ends} with the app closed is said once, as the document is opened`, async ({
+      page,
+      context,
+    }) => {
+      await startAndLeave(page);
+      await page.close();
+      answer(settle);
+      const next = await context.newPage();
+      await seedAuth(next);
+      await next.waitForTimeout(1000);
+      await go(next, elsewherePath);
+      await next.waitForTimeout(1500);
+      await expect(toasts(next)).toHaveCount(0);
+      await go(next, documentPath);
+      await expect(toasts(next)).toHaveCount(1, { timeout: 20000 });
+      await expect(toasts(next)).toHaveAttribute('data-type', type);
+      await expect(toasts(next)).toContainText(words);
+      await expect(toasts(next).getByRole('link')).toHaveCount(0);
+      await expect(banner(next)).toHaveCount(0);
+      await next.reload();
+      await expect(openerOn(next)).toBeEnabled({ timeout: 20000 });
+      await next.waitForTimeout(2000);
+      await expect(toasts(next)).toHaveCount(0);
+      await expect(banner(next)).toHaveCount(0);
+    });
+  }
 };
