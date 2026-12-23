@@ -224,6 +224,7 @@ class Workspace(BaseWorkspace):
         super().guard_op(op, replacing=replacing)
         self.refuse_scope_clash(op, replacing=replacing)
         self.refuse_reshape_clash(op, replacing=replacing)
+        self.refuse_split_stand_in(op, replacing=replacing)
         self.refuse_cycle(op, replacing=replacing)
 
     def staged_values(self, op: Dict[str, Any]) -> List[tuple]:
@@ -333,6 +334,25 @@ class Workspace(BaseWorkspace):
                             'its document, and the reshape deletes some of them. Keep one of the '
                             'two (discard_plan and stage the rest again), or plan them in separate turns.',
                             kind='conflict')
+
+    def refuse_split_stand_in(self, op: Dict[str, Any], replacing: Optional[int] = None) -> None:
+        """A split of a token no UD word is on beside a change that writes to
+        its stand-in, in either order. The change makes the word on the whole
+        token, which the split cuts. A stored word keeps its id through a
+        split, so only a stand-in is refused."""
+        def stand_ins(o: Dict[str, Any]) -> set:
+            if o.get('kind') == 'split_token':
+                return {i for i in o.get('existing_word_ids') or [] if is_virtual(i)}
+            if o.get('kind') in ('set_span', 'set_head'):
+                return {o[k] for k in ('token_id', 'word_id', 'head_id') if is_virtual(o.get(k))}
+            return set()
+        mine = stand_ins(op)
+        splits = op.get('kind') == 'split_token'
+        if mine and any((prev.get('kind') == 'split_token') != splits and mine & stand_ins(prev)
+                        for i, prev in enumerate(self.ops) if i != replacing):
+            raise ToolError('This plan both splits a token that has no UD word yet and annotates its word. '
+                            + PLANNED_WORDS_LATER + ' Or keep one of the two (discard_plan and stage the rest '
+                            'again).', kind='conflict')
 
     def refuse_scope_clash(self, op: Dict[str, Any], replacing: Optional[int] = None) -> None:
         """Two changes that cover a whole document, reaching one document,
