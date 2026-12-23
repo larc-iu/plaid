@@ -45,6 +45,11 @@ function wordsOf(record, { result, error }, notices) {
   if (error) {
     // `said` is the request hook's words, where the request was made here.
     const said = error.said ?? humanizeError(error, t('The service reported an error.'));
+    // The server forgot the request as it was waited on. The run may have
+    // finished, so it is not said to have failed.
+    if (error.requestGone) {
+      return { level: 'warning', title, message: after ? `${said} ${after}` : said };
+    }
     const failed = t('{name} failed: {error}', {
       name: record.step || record.label,
       error: /[.!?]$/.test(said) ? said : `${said}.`,
