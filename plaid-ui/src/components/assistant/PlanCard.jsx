@@ -117,6 +117,7 @@ export const PlanCard = ({
     () => new Map(groups.map((g) => [g.key, changeCount(g.rows)])),
     [groups],
   );
+  const drawnByApp = !!adapter.ChangeDetail && groups.some((g) => g.rows.some((r) => r.detail));
   const undecided = status === null;
   // Refused because what it changes has changed since: approving again would
   // only be refused again.
@@ -258,9 +259,14 @@ export const PlanCard = ({
       )}
       {/* A size container, so a row's place can be held to a share of the
           card's own width: the panel is narrow and the tab is wide, and a
-          fixed cap left the change itself one letter wide in the panel. */}
+          fixed cap left the change itself one letter wide in the panel. Rows
+          an app draws itself are texts to read before approving, so they are
+          shown whole. */}
       <div
-        className={cn('mt-1 overflow-auto [container-type:inline-size]', !exported && 'max-h-80')}
+        className={cn(
+          'mt-1 overflow-auto [container-type:inline-size]',
+          !exported && !drawnByApp && 'max-h-80',
+        )}
       >
         <table className="w-full border-collapse text-xs leading-5">
           <tbody>
@@ -319,6 +325,7 @@ export const PlanCard = ({
                             : undefined
                       }
                       nothingWritten={unwrittenRows.has(r.index)}
+                      applied={applied && !unwrittenRows.has(r.index)}
                     />
                   ))}
               </Fragment>
@@ -673,6 +680,7 @@ const ChangeRow = ({
   adapter,
   written,
   nothingWritten = false,
+  applied = false,
   indent = false,
   documentName = null,
 }) => {
@@ -682,7 +690,7 @@ const ChangeRow = ({
     return (
       <tr className={cn('align-top', written === false && 'text-muted-foreground')}>
         <td colSpan={2}>
-          <ChangeDetail detail={row.detail} projectId={projectId} />
+          <ChangeDetail detail={row.detail} projectId={projectId} applied={applied} />
         </td>
       </tr>
     );

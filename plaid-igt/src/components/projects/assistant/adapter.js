@@ -77,6 +77,8 @@ export const changeTitle = (where) => {
 
 // The heading a change is filed under: its document, or the lexicon for an
 // entry. Changes with no location share one untitled group.
+const noteHref = (projectId, noteId) => `#/projects/${projectId}?tab=notes&note=${noteId}`;
+
 const groupOf = (projectId, where) => {
   if (!where) return { key: 'other', title: t('Other changes'), href: null };
   if (where.kind === 'entry')
@@ -89,7 +91,8 @@ const groupOf = (projectId, where) => {
     return {
       key: `note:${where.noteId}`,
       title: t('Grammar note: {title}', { title: where.title || t('Untitled') }),
-      href: `#/projects/${projectId}?tab=notes&note=${where.noteId}`,
+      // A new note is there once the plan is applied, and its row links to it.
+      href: where.created ? null : noteHref(projectId, where.noteId),
     };
   return {
     key: `doc:${where.documentId}`,
@@ -157,7 +160,7 @@ export const IGT_ASSISTANT = {
   JobCard,
   // A search a reply wrote for the reader to run (SearchCard.jsx).
   SearchCard,
-  // An addition to a grammar note, on a plan card (NoteChange.jsx).
+  // A change to a grammar note, on a plan card (NoteChange.jsx).
   ChangeDetail: NoteChange,
   changePlace,
   groupOf,
@@ -178,7 +181,7 @@ export const IGT_ASSISTANT = {
   // A plan of new fields is settings too (domain/fieldPlan.js), written the
   // way the Fields settings write one, which then put every field's rules in
   // force.
-  // Additions to a grammar note go through the Grammar notes tab's own store,
+  // Changes to a grammar note go through the Grammar notes tab's own store,
   // on the client that tab reads with (notePlan.js).
   writesFirst: (plan) => isTagsetPlan(plan) || isFieldPlan(plan) || isNotePlan(plan),
   writeFirst: async ({ client, projectId, plan, operation, approval }) => {

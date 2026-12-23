@@ -1490,22 +1490,36 @@ A handle whose search was deleted or has no count stays as typed, in red, and is
 When the text or a search's pattern or role is edited, or a search is added or deleted, the claim says **Changed since checked** and lists what was edited, such as "q2: pattern edited".
 It counts as checked again after another **Mark as checked**, or when the edit is undone.
 A count that is no longer the same is not a change, and neither is an edited argument or label.
-An argument or example the assistant added is a change until it is accepted (see <<_additions_by_the_assistant>>).
+What the assistant wrote or changed since is a change until it is accepted, and an argument or example it removed is one until the next **Mark as checked** (see <<_changes_by_the_assistant>>).
 **Remove check** is in the claim's menu.
 
 The list of notes shows how many claims of each note are checked and how many have changed.
 
-== Additions by the assistant
+== Changes by the assistant
 
-Ask the assistant for an addition to a note, for instance "add a claim to my note Prefixes that the attributive prefix is always word-initial".
-It can read the notes and their files, and it can propose a claim, searches for a claim, a sentence as an example, and an argument.
-It adds nothing to a note unless asked, and nothing is in the note before the plan is approved (see <<_plans>>).
+Ask the assistant for a note or for a change to one, for instance "add a claim to my note Prefixes that the attributive prefix is always word-initial" or "reword claim 2".
+It can read the notes and their files, and it can propose:
 
-Every evidence search it proposes comes with a counterexample search for what would contradict the claim, and the plan shows both patterns with their counts.
-It does not create or delete notes, and it does not change the text of a claim or a search that is there.
+* a new note, with its first claims and their searches in the same plan.
+* a claim, searches for a claim, a sentence as an example, and an argument.
+* another title, another text for a claim or an argument, another pattern or label for a search, and another sentence for an example.
+* the removal of a claim, a search, an example or an argument.
 
-What it added is marked **Machine-made** in the note.
+It writes to a note only when asked, and nothing is in the note before the plan is approved (see <<_plans>>).
+A plan is of one note.
+It shows each change with the text before and after, a changed search with both patterns and their counts, and a removal with all the text that goes.
+When a part was edited after the assistant read it, the plan is refused and nothing of it is written.
+Ask again for a plan made from the new text.
+
+Every evidence search it proposes comes with a counterexample search for what would contradict the claim.
+It cannot remove the last counterexample search of a claim with evidence, or give evidence another pattern in a claim that has none.
+A search it removes leaves the other searches of the claim in place, and the examples pinned from it.
+
+It does not delete notes, change the role of a search, reorder claims or examples, or change loose evidence and files.
+
+What it wrote or changed is marked **Machine-made** in the note.
 **Mark as checked** on the claim accepts all of it, and **Accept** beside the mark accepts one part.
+A new title has a mark of its own.
 A part that is edited loses the mark.
 
 == Loose evidence

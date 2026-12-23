@@ -11,8 +11,8 @@
 // never a copy of the text. An example's role is its search's, and it holds one
 // of its own only where it has no search in the claim to take it from.
 //
-// A part the assistant added carries the provenance keys (noteMarks.js), and
-// `applied` holds the ids of the additions written (assistant/notePlan.js).
+// A part the assistant wrote carries the provenance keys (noteMarks.js), and
+// `applied` holds the ids of its changes written (assistant/notePlan.js).
 //
 // `at` names a place that holds searches and examples: a claim's id, or LOOSE.
 
@@ -61,6 +61,13 @@ const moved = (list, index, by) => {
   [next[index], next[to]] = [next[to], next[index]];
   return next;
 };
+
+// ---- title -----------------------------------------------------------------
+
+/** Change the title, which is then the person's. */
+export const changeTitle = (note, title) =>
+  title === note.title ? note : { ...without(note, 'titleProv'), title };
+export const acceptTitle = (note) => ({ ...note, titleProv: accepted(note.titleProv) });
 
 // ---- claims ----------------------------------------------------------------
 

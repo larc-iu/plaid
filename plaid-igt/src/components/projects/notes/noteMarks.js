@@ -1,8 +1,9 @@
-// The machine-made mark on a part of a note: what the assistant added and the
-// person approved as unverified (assistant/notePlan.js). A claim's text, each
+// The machine-made mark on a part of a note: what the assistant wrote or
+// changed and the person approved (assistant/notePlan.js). A claim's text, each
 // search and each example carry the provenance keys themselves, an argument's
-// are beside it in `argumentProv`. A part the person edits is theirs and loses
-// them. Checking the claim, or accepting the part, confirms them.
+// are beside it in `argumentProv` and the title's in the note's `titleProv`. A
+// part the person edits is theirs and loses them. Checking the claim, or
+// accepting the part, confirms them.
 
 import { PROV, PROVENANCE_KEYS, isMachine } from '@larc-iu/plaid-client';
 

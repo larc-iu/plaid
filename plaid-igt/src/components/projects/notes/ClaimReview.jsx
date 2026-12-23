@@ -9,8 +9,11 @@ const CHANGE = {
   deleted: ({ handle }) => t('{handle}: deleted', { handle }),
   pattern: ({ handle }) => t('{handle}: pattern edited', { handle }),
   role: ({ handle }) => t('{handle}: role changed', { handle }),
-  argument: () => t('Machine-made argument added'),
-  example: () => t('Machine-made example added'),
+  machine: ({ handle }) => t('{handle}: machine-made label', { handle }),
+  argument: () => t('Machine-made argument'),
+  example: () => t('Machine-made example'),
+  argumentRemoved: () => t('Argument removed by the assistant'),
+  exampleRemoved: () => t('Example removed by the assistant'),
 };
 
 /** The Mark as checked button of a claim, or the date it was checked. */

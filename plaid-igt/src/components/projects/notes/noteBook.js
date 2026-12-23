@@ -194,8 +194,9 @@ export class NoteBook {
   /** Change a note as the server has it now and store it: `fn(note)` answers the
    * new one, or throws to change nothing. Resolves once it is stored, and shows
    * it only then, so that nothing of one refused is left in the note to be
-   * written later. What is typed meanwhile keeps its place, `fn` made on it. */
-  async writeNow(id, fn) {
+   * written later. What is typed meanwhile keeps its place, `fn` made on it.
+   * With `create`, a note that is not there is made: `fn` gets an empty one. */
+  async writeNow(id, fn, { create = false } = {}) {
     await this.load();
     let from = null;
     let next = null;
@@ -212,7 +213,7 @@ export class NoteBook {
       async () => {
         // The same note when it goes again: the store knows its own write by it.
         if (!next) {
-          from = this.note(id);
+          from = this.note(id) ?? (create ? { ...newNote(), id } : null);
           const problem = this.problemOf(id);
           const reason = from ? null : t('The note no longer exists.');
           if (problem) failure = new Error(problem.message);
@@ -223,7 +224,7 @@ export class NoteBook {
         this._edits += 1;
         const version = await this._store.save(next, this._stored.get(id)?.version ?? 0);
         this._stored.set(id, { version, from: this.openedAt(id) });
-        const now = this.note(id);
+        const now = this.note(id) ?? (create ? from : null);
         if (!now) return;
         if (this._unsaved.has(id)) {
           const both = now === from ? next : attempt(now);

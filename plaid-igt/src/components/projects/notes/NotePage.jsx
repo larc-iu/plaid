@@ -21,7 +21,17 @@ import { NoteFiles } from './NoteFiles.jsx';
 import { NoteProblem } from './NoteProblem.jsx';
 import { MoveDialog } from './MoveDialog.jsx';
 import { addSearchId, openerOf } from './noteFocus.js';
-import { LOOSE, addClaim, moveExample, moveSearch, searchesOf } from './noteModel.js';
+import { MachineMark } from './MachineMark.jsx';
+import { machineMade } from './noteMarks.js';
+import {
+  LOOSE,
+  acceptTitle,
+  addClaim,
+  changeTitle,
+  moveExample,
+  moveSearch,
+  searchesOf,
+} from './noteModel.js';
 import { copyClaims, noteFields } from './noteCopy.js';
 import { fillHandles, handleReader, handlesIn } from './noteHandles.js';
 import { noteDocuments, patternError, sentenceOf } from './noteSearches.js';
@@ -203,13 +213,15 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
             autoFocus={!note.title && !note.claims.length}
             onChange={(e) => {
               const title = e.target.value;
-              change((n) => ({ ...n, title }));
+              change((n) => changeTitle(n, title));
             }}
             className={cn(
               '-ms-2 h-10 border-transparent px-2 shadow-none hover:border-input',
               TYPE.section,
+              machineMade(note.titleProv) && 'plaid-prov--machine',
             )}
           />
+          {machineMade(note.titleProv) && <MachineMark onAccept={() => change(acceptTitle)} />}
           <CopyMenu
             disabled={!note.claims.length || counting(note.claims)}
             label={t('Copy note')}

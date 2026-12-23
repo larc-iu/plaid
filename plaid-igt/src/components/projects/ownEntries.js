@@ -13,7 +13,7 @@ import { statusOf } from '@ui/lib/errors.js';
 const ANY_ID = [8, 4, 4, 4, 12].map((n) => '?'.repeat(n)).join('-');
 
 // A value as text, whatever order its keys are in.
-const written = (value) =>
+export const written = (value) =>
   JSON.stringify(value, (_key, v) =>
     v && typeof v === 'object' && !Array.isArray(v)
       ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))

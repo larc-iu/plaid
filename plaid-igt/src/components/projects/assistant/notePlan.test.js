@@ -1,7 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NoteBook } from '../notes/noteBook.js';
-import { addClaim, changeClaim, changeSearch, newNote } from '../notes/noteModel.js';
+import {
+  acceptTitle,
+  addClaim,
+  changeClaim,
+  changeSearch,
+  changeTitle,
+  newNote,
+} from '../notes/noteModel.js';
 import { acceptedClaim, machineMade } from '../notes/noteMarks.js';
+import { checkOf, reviewOf } from '../notes/noteReview.js';
 import { IGT_ASSISTANT } from './adapter.js';
 import { isNotePlan, markOf, withPlan } from './notePlan.js';
 
@@ -99,6 +107,9 @@ describe('additions of the assistant to a note', () => {
   });
 
   it('is written by the page, and goes under its note on the card', () => {
+    expect(IGT_ASSISTANT.groupOf('p1', { kind: 'note', noteId: 'n2', created: true }).href).toBe(
+      null,
+    );
     const plan = { ops: [claimOp()] };
     expect(isNotePlan(plan)).toBe(true);
     expect(IGT_ASSISTANT.writesFirst(plan)).toBe(true);
@@ -111,7 +122,166 @@ describe('additions of the assistant to a note', () => {
   });
 });
 
+describe('changes of the assistant to a note', () => {
+  const claim = {
+    id: 'c1',
+    claim: 'Old.',
+    argument: 'See {q1}.',
+    searches: [
+      { id: 's1', handle: 'q1', role: 'evidence', label: 'L', pattern: 'w[a]' },
+      { id: 's2', handle: 'q2', role: 'counter', pattern: 'w[b]' },
+    ],
+    examples: [
+      { doc: 'd', sentence: 'x1', search: 's1' },
+      { doc: 'd', sentence: 'x2', role: 'counter' },
+    ],
+  };
+  const kept = { ...claim, id: 'c2', claim: 'Another.' };
+  const note = { ...newNote(), id: 'n1', title: 'T', nextHandle: 3, claims: [claim, kept] };
+  const S1 = { role: 'evidence', label: 'L', pattern: 'w[a]' };
+  const S2 = { role: 'counter', label: '', pattern: 'w[b]' };
+  const X1 = { sentence: 'x1', role: 'evidence' };
+  const op = (kind, rest) => ({ kind, id: `${kind}-1`, claim: 'c1', ...rest });
+  const title = { kind: 'note_change_title', id: 't', text: 'New', was: 'T' };
+  const text = op('note_change_claim', { text: 'New.', was: 'Old.' });
+  const pattern = op('note_change_search', {
+    search: 's1',
+    handle: 'q1',
+    pattern: 'w[c]',
+    searchLabel: 'L',
+    was: S1,
+  });
+  const sentence = op('note_change_example', {
+    example: { doc: 'd', sentence: 'x3', role: 'evidence' },
+    was: X1,
+  });
+  const argument = op('note_argument', { argument: 'New.', was: 'See {q1}.' });
+  const remove = (part, rest) => op('note_remove', { part, ...rest });
+  const whole = remove('claim', {
+    // In another order of keys, as a record may bring them back.
+    was: {
+      examples: [X1, { role: 'counter', sentence: 'x2' }],
+      searches: [
+        { ...S1, id: 's1' },
+        { ...S2, id: 's2' },
+      ],
+      claim: 'Old.',
+      argument: 'See {q1}.',
+    },
+  });
+  const removals = {
+    search: remove('search', { search: 's1', handle: 'q1', was: S1 }),
+    example: remove('example', { was: X1 }),
+    argument: remove('argument', { was: 'See {q1}.' }),
+  };
+  const first = (ops, from = note) => withPlan(from, ops, MARK).claims[0];
+
+  it('makes a new note with its claims', () => {
+    const create = { kind: 'note_create', id: 'op0', text: 'Prefixes' };
+    const made = withPlan(newNote(), [create, claimOp(pair('q1', 'q2'))], MARK);
+    expect(made).toMatchObject({ title: 'Prefixes', applied: ['op0', 'op1'], nextHandle: 3 });
+    expect(machineMade(made.titleProv)).toBe(true);
+    expect(machineMade(acceptTitle(made).titleProv)).toBe(false);
+    expect(changeTitle(made, 'Mine')).not.toHaveProperty('titleProv');
+  });
+
+  it('changes a part in its place and marks that part alone', () => {
+    const next = withPlan(note, [title, text, pattern, sentence, argument], MARK);
+    expect([next.title, machineMade(next.titleProv)]).toEqual(['New', true]);
+    const [c, other] = next.claims;
+    expect(other).toBe(kept);
+    expect(c.claim).toBe('New.');
+    expect(c.searches[0]).toEqual({ ...claim.searches[0], pattern: 'w[c]', ...MARK });
+    expect(c.searches[1]).toBe(claim.searches[1]);
+    expect(c.examples).toEqual([
+      { doc: 'd', sentence: 'x3', role: 'evidence', ...MARK },
+      claim.examples[1],
+    ]);
+    expect([c.argument, c.argumentProv]).toEqual(['New.', MARK]);
+    // The mark goes again over one a person had accepted, whole.
+    const accepted = { ...claim, ...MARK, provConfirmed: true };
+    expect(machineMade(first([text], { ...note, claims: [accepted] }))).toBe(true);
+  });
+
+  it('removes a part and nothing else', () => {
+    expect(withPlan(note, [whole], MARK).claims).toEqual([kept]);
+    const c = first([removals.search]);
+    expect(c.searches).toEqual([claim.searches[1]]);
+    // The example pinned from it stays, under its role.
+    expect(c.examples[0]).toEqual({ doc: 'd', sentence: 'x1', role: 'evidence' });
+    expect(first([removals.example]).examples).toEqual([claim.examples[1]]);
+    expect(first([removals.argument]).argument).toBe('');
+  });
+
+  it.each([
+    ['The title was edited', title, { title: 'Mine' }],
+    ['The claim was edited', text, { claim: 'Mine.' }],
+    ['Search q1 was edited', pattern, { searches: [{ ...claim.searches[0], label: 'Mine' }] }],
+    ['Search q1 no longer exists', pattern, { searches: [claim.searches[1]] }],
+    ['no longer pinned', sentence, { examples: [] }],
+    ['pinned already', sentence, { examples: [claim.examples[0], { doc: 'd', sentence: 'x3' }] }],
+    ['The argument was edited', argument, { argument: 'Mine.' }],
+    ['The claim was edited', whole, { argument: 'Mine.' }],
+    ['The claim was edited', whole, { examples: [claim.examples[0]] }],
+    [
+      'Search q1 was edited',
+      removals.search,
+      { searches: [{ ...claim.searches[0], pattern: 'm' }] },
+    ],
+    ['The argument was edited', removals.argument, { argument: 'Mine.' }],
+  ])('refuses the whole plan: %s', (said, change, mine) => {
+    const edited = mine.title
+      ? { ...note, ...mine }
+      : { ...note, claims: [{ ...claim, ...mine }, kept] };
+    const other = { ...text, id: 'other', claim: 'c2', was: 'Another.' };
+    expect(() => withPlan(edited, [other, change], MARK)).toThrow(said);
+    expect(() => withPlan(note, [other, change], MARK)).not.toThrow();
+  });
+
+  it('refuses to leave evidence with no counterexample search', () => {
+    const counter = remove('search', { search: 's2', handle: 'q2', was: S2 });
+    const said = 'An evidence search has no counterexample search.';
+    expect(() => first([counter])).toThrow(said);
+    const alone = { ...note, claims: [{ ...claim, searches: [claim.searches[0]] }] };
+    expect(() => first([pattern], alone)).toThrow(said);
+    // Another label asks for none, and neither does evidence that goes with it.
+    const label = { ...pattern, pattern: 'w[a]', searchLabel: 'New' };
+    expect(first([label], alone).searches[0].label).toBe('New');
+    expect(first([removals.search, { ...counter, id: 'b' }]).searches).toEqual([]);
+    const another = op('note_search', {
+      searches: [{ id: 's3', handle: 'q3', role: 'counter', pattern: 'w[z]' }],
+    });
+    expect(first([counter, another]).searches.map((s) => s.handle)).toEqual(['q1', 'q3']);
+  });
+
+  it.each([
+    ['its text', text, 'claim'],
+    ['a pattern', pattern, 'pattern'],
+    ['a label', { ...pattern, pattern: 'w[a]', searchLabel: 'New' }, 'machine'],
+    ['an example', sentence, 'example'],
+    ['the argument', argument, 'argument'],
+    ['a search gone', removals.search, 'deleted'],
+    ['an example gone', removals.example, 'exampleRemoved'],
+    ['the argument gone', removals.argument, 'argumentRemoved'],
+  ])('leaves a checked claim changed since checked: %s', (_what, change, kind) => {
+    const checked = { ...claim, checked: checkOf(claim, 'ann') };
+    const c = first([change], { ...note, claims: [checked] });
+    expect(reviewOf(c)).toMatchObject({ state: 'changed', changes: [{ kind }] });
+    expect(reviewOf({ ...acceptedClaim(c), checked: checkOf(c, 'ann') }).state).toBe('checked');
+    expect(reviewOf(first([change]))).toMatchObject({ state: 'unchecked' });
+  });
+});
+
 describe('writing a note now', () => {
+  it('makes a note that is not there when it may', async () => {
+    const save = vi.fn(async () => 1);
+    const book = new NoteBook({ list: async () => [], save });
+    const create = { kind: 'note_create', id: 'op0', text: 'Prefixes' };
+    await book.writeNow('n9', (n) => withPlan(n, [create], MARK), { create: true });
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ id: 'n9', title: 'Prefixes' }), 0);
+    expect(book.notes.map((n) => n.title)).toEqual(['Prefixes']);
+  });
+
   const bookOf = (save) => {
     const note = { ...newNote(), id: 'n1', title: 'T' };
     return new NoteBook({ list: async () => [{ note, version: 1 }], save });
