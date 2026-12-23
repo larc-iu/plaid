@@ -220,10 +220,11 @@ def not_text(args: Optional[Dict[str, Any]], schema: Optional[Dict[str, Any]]) -
     """The first argument that is a list or an object where ``schema``
     declares a string, said for the model, or None. Asked before a tool runs:
     a value given as ``["dog"]`` would otherwise be planned as those very
-    characters, brackets and all."""
+    characters, brackets and all. ``document`` is left to the tools, which say
+    what to pass for one."""
     return mistyped({k: v for k, v in (args or {}).items() if isinstance(v, (list, dict))},
                     {'properties': {k: p for k, p in ((schema or {}).get('properties') or {}).items()
-                                    if p.get('type') == 'string'}})
+                                    if p.get('type') == 'string' and k != 'document'}})
 
 
 def run_tool(ws, name: str, fn_: Callable, args: Optional[Dict[str, Any]],

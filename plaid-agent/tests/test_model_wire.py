@@ -43,7 +43,7 @@ def test_a_call_whose_arguments_are_no_object_is_refused_and_never_run(monkeypat
     turn = run_turn(ModelConfig(model='fake/m', stream=False), _kit(), ws, 'system',
                     [{'role': 'user', 'content': 'hi'}])
     assert not ws.ops
-    assert 'arguments were not a valid JSON object' in turn.messages[1]['content']
+    assert 'arguments were not valid JSON for this tool' in turn.messages[1]['content']
 
 
 @pytest.mark.parametrize('raw', ['null', '[]', '"x"', '5'])
