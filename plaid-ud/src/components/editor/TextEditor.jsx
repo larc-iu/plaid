@@ -267,6 +267,11 @@ export const TextEditor = () => {
 
   const handleWordCreate = async (begin, end) => {
     if (!doc) return;
+    // The offsets are the box's, so they name other letters of the stored text.
+    if (isTextDirty) {
+      doc.refuse(t('Save the text first.'));
+      return;
+    }
     await doc.createWord(begin, end, rawText);
   };
 
