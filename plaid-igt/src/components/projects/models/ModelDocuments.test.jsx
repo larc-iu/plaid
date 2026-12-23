@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { renderComponent, all } from '@ui/test/renderComponent.jsx';
-import { TRAINED_MODELS_SPLIT_KEY } from '@/domain/trainedModels';
+import { TRAINED_MODELS_SPLIT_KEY } from '@/domain/igtConfig';
 import { notifyError } from '@ui/lib/notify.js';
 import { ModelDocuments } from './ModelDocuments.jsx';
 
