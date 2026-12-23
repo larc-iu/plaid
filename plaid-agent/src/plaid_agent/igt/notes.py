@@ -739,6 +739,9 @@ def _long_text(value: Any, most: int, what: str) -> str:
 def _claim_said(note, value: Any, claim: Optional[Dict[str, Any]] = None) -> str:
     """The text a call gives a new claim, or ``claim``, which no other claim has."""
     said = _long_text(value, CLAIM_MAX, 'the claim')
+    if TAG_RE.search(said):
+        raise ToolError(f'A claim is plain text and holds no links: cite in its argument or in a text block. {NOTHING}',
+                        kind='invalid-argument')
     for i, c in enumerate(note['claims'], 1):
         own = claim is not None and c['id'] == claim['id']
         same = c['claim'] == said if own else c['claim'].strip().casefold() == said.casefold()

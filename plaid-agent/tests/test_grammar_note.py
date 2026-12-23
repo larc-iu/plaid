@@ -614,6 +614,14 @@ def test_a_citation_that_names_nothing_is_refused_with_the_reason(ref, said):
     _refused(ws, 'Nothing was planned', 'add_text', note='Prefixes', text='<cite doc="Nowhere" ref="s1"/>')
 
 
+def test_a_claim_holds_no_citation():
+    ws = _ws()
+    text = f'As in {_cite(_first_doc(ws), "s1.w1")}.'
+    _call(ws, 'read', note='Prefixes')
+    _refused(ws, 'holds no links', 'change_claim', note='Prefixes', claim=1, text=text)
+    _refused(ws, 'holds no links', 'add_claims', note='Prefixes', claims=[{'text': text}])
+
+
 def test_a_link_reads_back_with_its_target_and_how_it_was():
     ws = _ws()
     doc = _first_doc(ws)
