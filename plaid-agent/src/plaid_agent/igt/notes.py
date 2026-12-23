@@ -786,7 +786,7 @@ def _claim_said(note, value: Any, claim: Optional[Dict[str, Any]] = None) -> str
                         kind='invalid-argument')
     for i, c in enumerate(note['claims'], 1):
         own = claim is not None and c['id'] == claim['id']
-        same = c['claim'] == said if own else c['claim'].strip().casefold() == said.casefold()
+        same = _reads_so(c['claim'], said) if own else c['claim'].strip().casefold() == said.casefold()
         if same and not c.get('gone'):
             raise ToolError(f'Claim {i} of the note says that already. Nothing was planned.', kind='conflict')
     return said
@@ -801,6 +801,12 @@ def _title(ws, value: Any, note_id: Optional[str] = None) -> str:
     return title
 
 
+def _reads_so(now: Any, given: Any) -> bool:
+    """Whether a part the note has is what a call gives. A text is given without the
+    white space around it, which the user's own may have."""
+    return (now or '').strip() == given if isinstance(given, str) else now == given
+
+
 def _stage(ws, note, kind: str, claim: Optional[Dict[str, Any]], label: str, **fields) -> Optional[str]:
     """Plans an operation. A change back to what the note has takes the one
     planned before it out of the plan instead, and the answer to that is
@@ -810,7 +816,7 @@ def _stage(ws, note, kind: str, claim: Optional[Dict[str, Any]], label: str, **f
           'title': (note.get('title_was') or note.get('title') or '').strip(), **where,
           'label': f'{_name(note)}, claim {claim["number"]}: {label}' if claim else f'{_name(note)}: {label}',
           **fields}
-    earlier = ws.replacing(op) if kind in _GIVES and _GIVES[kind](op) == op['was'] else None
+    earlier = ws.replacing(op) if kind in _GIVES and _reads_so(op['was'], _GIVES[kind](op)) else None
     if earlier is None:
         ws.add_op(op)
         return None
@@ -1120,7 +1126,7 @@ def _add_text(ws, held, text: Any, after: Optional[int]) -> str:
 def _change_text(ws, held, number: Any, text: Any) -> str:
     b = _block(held, number)
     said, links = _linked(ws, held, _long_text(text, ARGUMENT_MAX, 'the text'), [])
-    if said == b['text']:
+    if _reads_so(b['text'], said):
         raise ToolError(f'The text block reads so already. {NOTHING}', kind='conflict')
     was = _was(ws, held, _text_part, b['id'], what=f'Text block {number}')
     back = _stage(ws, held, CHANGE_TEXT, None, f'text {was} to {said}', block=b['id'], text=said, was=was,
@@ -1168,7 +1174,7 @@ def t_grammar_note(ws, action: str, note: str = None, claim: Any = None, text: s
     if act == 'change_title':
         was = _was(ws, held, _title_part, what='The title')
         title = _title(ws, text, held['id'])
-        if title == held['title']:
+        if _reads_so(held['title'], title):
             raise ToolError('The title reads so already. Nothing was planned.', kind='conflict')
         back = _stage(ws, held, CHANGE_TITLE, None, f'title {qv(was)} to {qv(title)}', text=title, was=was)
         return back or f'{ws.planned_note(1)} {UNTIL}'
@@ -1220,7 +1226,7 @@ def t_grammar_note(ws, action: str, note: str = None, claim: Any = None, text: s
     said, links = _linked(ws, held, _long_text(text, ARGUMENT_MAX, 'the argument'), [])
     if at.get('argument_gone'):
         raise ToolError(GONE.format(what='the argument'), kind='conflict')
-    if said == at['argument']:
+    if _reads_so(at['argument'], said):
         raise ToolError('The argument reads so already. Nothing was planned.', kind='conflict')
     # A new argument needs no reading of the note, another one for the argument
     # there does.

@@ -413,6 +413,24 @@ def test_a_part_put_back_to_what_the_note_has_is_no_change():
         assert ws.ops == []
 
 
+def test_white_space_around_a_text_of_the_user_is_no_change():
+    ws, value = _full()
+    value['title'] = 'Prefixes '
+    value['texts'] = [{'id': 't1', 'text': 'Block.\n\n', 'after': None}]
+    value['claims'][0].update(claim='Prefixes come first. ', argument='See {q1}. ')
+    _store(ws, value)
+    _call(ws, 'read', note='Prefixes')
+    on = {'note': 'Prefixes', 'claim': 1}
+    for action, args, text in [('change_title', {'note': NOTE_ID}, 'Prefixes'),
+                               ('change_text', {'note': 'Prefixes', 'block': 1}, 'Block.'),
+                               ('change_claim', on, 'Prefixes come first.'),
+                               ('write_argument', on, 'See {q1}.')]:
+        assert 'already' in _call(ws, action, **args, text=text)
+        assert 'Planned 1 change' in _call(ws, action, **args, text='X')
+        assert 'out of the plan again' in _call(ws, action, **args, text=text)
+        assert ws.ops == []
+
+
 def test_a_stored_search_that_counts_by_a_value_is_counted_and_keeps_its_pattern():
     """The user adds one in the app, where it shows its hits."""
     ws, value = _full()
