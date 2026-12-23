@@ -931,6 +931,7 @@ export const VocabularyItems = ({
     deleteRefsChanged,
     deleteHidden,
     deleteTypesLost,
+    deleting,
     openDelete,
     confirmDelete,
   } = useEntryDelete({
@@ -1402,6 +1403,7 @@ export const VocabularyItems = ({
         deleteRefsChanged={deleteRefsChanged}
         deleteHidden={deleteHidden?.id === selectedItem?.id ? deleteHidden : null}
         deleteTypesLost={deleteTypesLost}
+        deleting={deleting}
         onConfirmDelete={confirmDelete}
         focusAfterClose={focusEntryList}
       />
