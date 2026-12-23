@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { renderComponent } from '../test/renderComponent.jsx';
 import { useUserSearch } from './useUserSearch.js';
 
@@ -9,6 +9,7 @@ const Probe = ({ client, excludeIds }) => {
   useEffect(() => activate(), [activate]);
   return (
     <ul>
+      {search.failed && <li>failed</li>}
       {search.results.map((u) => (
         <li key={u.id}>{u.id}</li>
       ))}
@@ -41,5 +42,28 @@ describe('useUserSearch', () => {
       'ada@x.org',
     ]);
     await unmount();
+  });
+
+  // core-users-services-r6#4: a lost connection read as nobody of that name.
+  it('says a search failed, until one is answered', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const listPage = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    const client = { users: { listPage } };
+    let setIds;
+    const Host = () => {
+      const [ids, set] = useState([]);
+      setIds = set;
+      return <Probe client={client} excludeIds={ids} />;
+    };
+    const { container, step, unmount } = await renderComponent(<Host />);
+    const settle = () => step(() => new Promise((r) => setTimeout(r, 0)));
+    await settle();
+    expect(container.textContent).toBe('failed');
+    listPage.mockResolvedValue({ entries: [{ id: 'ada@x.org' }] });
+    await step(() => setIds(['bo@x.org']));
+    await settle();
+    expect(container.textContent).toBe('ada@x.org');
+    await unmount();
+    vi.restoreAllMocks();
   });
 });
