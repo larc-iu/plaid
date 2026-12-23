@@ -1,7 +1,7 @@
 import { createRef } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { renderComponent, all } from '@ui/test/renderComponent.jsx';
-import { type, press } from '../../../test/keyboard.js';
+import { type, press, blur } from '../../../test/keyboard.js';
 import { DependencyTree } from './DependencyTree.jsx';
 import { EditorSessionContext } from './editorSession.js';
 import { computeArcLayout } from '../../../utils/arcLayout.js';
@@ -240,5 +240,17 @@ describe('the walk through the labels of a right-to-left sentence', () => {
     expect(at()).toBe('root');
     await key(view, 'ArrowRight');
     expect(at()).toBe('nsubj');
+  });
+});
+
+describe('a label someone else changed while its editor was open', () => {
+  it('is kept when the editor is left with nothing typed', async () => {
+    const tree = await mount({ words: WORDS, relations: RELATIONS });
+    await tree.mouse(tree.label(1), 'click', 0, 0);
+    await tree.redraw([RELATIONS[0], rel('r1', 'chase', 'dogs', 'csubj'), RELATIONS[2]]);
+    const input = tree.container.querySelector('.deprel-edit input');
+    expect(input.value).toBe('nsubj');
+    await tree.step(async () => blur(input));
+    expect(tree.onRelationUpdate).not.toHaveBeenCalled();
   });
 });

@@ -595,7 +595,7 @@ export const DependencyTree = forwardRef(
       // A relabel writes to the enhanced graph and leaves the tree's label as
       // it was. The same label again is no relabel, so nothing is written.
       if (relabeling === relation.id) {
-        if (labelChanged(relation, label))
+        if (typed && labelChanged(relation, label))
           onEnhancedRelationCreate(relation.source, relation.target, label);
         return;
       }

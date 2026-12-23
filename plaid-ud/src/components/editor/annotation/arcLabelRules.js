@@ -33,14 +33,14 @@ export const trimLabel = (v) => (v || '').trim();
 export const labelChanged = (relation, t) => t !== (relation?.value || 'dep');
 
 /**
- * Whether leaving the editor writes anything. A changed label always commits;
- * an UNCHANGED one commits only when the human actually typed or picked it
- * (`typed`) over material still awaiting review — re-entering a machine's own
- * label is a confirmation of it (provenance write contract), while merely
- * opening the editor and leaving is not.
+ * Whether leaving the editor writes anything: only what the human typed or
+ * picked (`typed`), and of that a changed label, or the same one over material
+ * still awaiting review, since re-entering a machine's own label confirms it
+ * (provenance write contract). An editor opened and left writes nothing, also
+ * when the label it opened on was changed by someone else meanwhile.
  */
 export const commitsLabel = (relation, t, typed) =>
-  labelChanged(relation, t) || (typed && needsReview(relation?.metadata));
+  Boolean(typed) && (labelChanged(relation, t) || needsReview(relation?.metadata));
 
 /**
  * The next label along in reading order, wrapping at either end: what Tab and
