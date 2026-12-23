@@ -18,6 +18,7 @@ import { parseUmrFile, serializeUmrFile } from '../src/domain/format/umrFile.js'
 import { planImport } from '../src/domain/umrImport.js';
 import { UmrDocument } from '../src/domain/UmrDocument.js';
 import { valueGrammarProblem } from '../src/domain/format/validate.js';
+import { wordsLine } from '../src/domain/sentenceGraph.js';
 import { rawFromPlan } from './rawFromPlan.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -282,6 +283,7 @@ describe('the official validator on an export from the app', () => {
       if (untokenized) {
         plan.sentences.forEach((s, i) => {
           s.meta.text = texts[i].normalize('NFD');
+          s.meta.textWords = wordsLine(parsed.sentences[i].words);
         });
       }
       const doc = new UmrDocument({ raw: rawFromPlan(plan) });

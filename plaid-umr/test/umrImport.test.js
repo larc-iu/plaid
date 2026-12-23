@@ -609,3 +609,28 @@ test('a held relation is reported under the numbers of the file', () => {
     warnings.join('\n'),
   );
 });
+
+// umr-app-r6#1: a token block of the sentence id line alone, tokens on it,
+// came in with no words and every node unaligned.
+test('words on the sentence id line are read where there is no Words line', () => {
+  const text = file({
+    graph: '(s1l / leave-02\n    :ARG0 (s1p / person))',
+    alignment: 's1l: 2-2\ns1p: 1-1',
+  })
+    .replace('# :: snt1', '# :: snt1 He left .')
+    .replace(/Index:.*\nWords:.*\n/, '');
+  const { sentences } = parseUmrFile(text);
+  assert.deepEqual(sentences[0].words, ['He', 'left', '.']);
+  const warnings = [];
+  const plan = planImport(sentences, warnings);
+  assert.equal(plan.body, 'He left .\n');
+  assert.deepEqual(warnings, []);
+  const doc = new UmrDocument({ raw: rawFromPlan(plan) });
+  assert.deepEqual(
+    doc.sentence(1).nodes.map((n) => [n.var, n.alignment]),
+    [
+      ['s1p', [[1, 1]]],
+      ['s1l', [[2, 2]]],
+    ],
+  );
+});
