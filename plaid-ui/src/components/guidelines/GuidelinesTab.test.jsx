@@ -311,10 +311,15 @@ describe('a writer', () => {
     const id = create.mock.calls[0][2].id;
     const made = { id, title: 'Glossing', pinned: false, bodyChars: 0 };
     client.guidelines.list.mockResolvedValue([...INDEX, made]);
+    // The title typed since the first press is stored too.
+    await step(() => typeInto(container.querySelector('#guideline-title'), 'Glossing rules'));
     await step(() => byText(container, 'button', 'Save').click());
 
     expect(create).toHaveBeenCalledTimes(2);
     expect(create.mock.calls[1][2].id).toBe(id);
+    expect(client.guidelines.update.mock.calls).toEqual([
+      [id, { title: 'Glossing rules', body: '', pinned: false }],
+    ]);
     expect(container.querySelector('#guideline-title')).toBe(null);
     expect(rowTitles(container)).toContain('Glossing');
     expect(client.guidelines.get).toHaveBeenCalledWith(id);

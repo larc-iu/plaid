@@ -261,13 +261,26 @@ export function GuidelinesTab({ client, projectId, project, canWrite }) {
       } else {
         // The draft keeps the id of what it makes across presses, so Save
         // after an answer that never came cannot make a second.
-        const created = await createOnce(draft.mint, (id) =>
-          client.guidelines.create(projectId, title, {
+        let stored = false;
+        const created = await createOnce(draft.mint, async (id) => {
+          const row = await client.guidelines.create(projectId, title, {
             body: draft.body,
             pinned: draft.pinned,
             id,
-          }),
-        );
+          });
+          stored = true;
+          return row;
+        });
+        // An earlier press had made it, with the text of then. The draft is an
+        // edit of it from here on, so a Save after a refusal is one too.
+        if (!stored) {
+          setDraft((d) => ({ ...d, id: created.id }));
+          await client.guidelines.update(created.id, {
+            title,
+            body: draft.body,
+            pinned: draft.pinned,
+          });
+        }
         setSelectedId(created.id, { replace: true });
       }
       setDraft(null);
