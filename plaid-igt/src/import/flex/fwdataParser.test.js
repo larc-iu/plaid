@@ -449,6 +449,7 @@ describe('parseFwdata — what the import never reads', () => {
   it('counts it, and keeps none of it', () => {
     const ir = parseFwdata(UNREAD_FWDATA);
     expect(ir.unread).toEqual({
+      customFields: 0,
       allomorphs: 2,
       semanticDomains: 1,
       senseStatus: 1,

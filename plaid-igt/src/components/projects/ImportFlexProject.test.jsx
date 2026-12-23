@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { strToU8, zipSync } from 'fflate';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
-import { backupXml, ref, rt } from '../../../../plaid-convert/test/flexBackup.js';
+import { backupXml, entry, ref, rt } from '../../../../plaid-convert/test/flexBackup.js';
 
 const auth = vi.hoisted(() => ({
   client: { server: { limits: async () => ({ mediaFileBytes: 1000 }) } },
@@ -230,14 +230,51 @@ describe('the review screen of a backup', () => {
     const { view, text } = await reviewBackup({
       words: [{ form: 'kai' }],
       rts: [
-        rt('LexSense', 's1', `<Status>${ref('tentative')}</Status>`),
-        ...['LexPronunciation', 'LexEtymology', 'ReversalIndexEntry', 'CmPicture'],
-        ...['LexReference', 'DsConstChart', 'CmFile'],
-      ].map((x) => (x.startsWith('<') ? x : rt(x, `u-${x}`))),
+        rt('LexSense', 'k1', `<Status>${ref('tentative')}</Status>`),
+        ...[
+          'LexPronunciation',
+          'LexEtymology',
+          'ReversalIndexEntry',
+          'CmPicture',
+          'LexReference',
+          'DsConstChart',
+          'CmFile',
+        ].map((cls) => rt(cls, `u-${cls}`)),
+      ],
     });
     expect(text()).toContain(
       'Not imported: Status of senses (1), Pronunciations (1), Etymologies (1), Reversal entries (1), Pictures (1), Lexical relations (1), Constituent charts (1), Media files (1).',
     );
+    await view.unmount();
+  });
+
+  it('names the custom fields it leaves out', async () => {
+    const custom = (name, guid) => `<Custom name="${name}">${ref(guid)}</Custom>`;
+    const texts = [
+      rt('StText', 'st-filled', `<Paragraphs>${ref('p-filled', 'o')}</Paragraphs>`),
+      rt('StTxtPara', 'p-filled', '<Contents><Str><Run ws="en">Long.</Run></Str></Contents>'),
+      rt('StText', 'st-empty', `<Paragraphs>${ref('p-empty', 'o')}</Paragraphs>`),
+      rt('StTxtPara', 'p-empty', '<Contents><Str /></Contents>'),
+    ];
+    const { view, text } = await reviewBackup({
+      words: [{ form: 'kai' }],
+      rts: [
+        ...texts,
+        entry(
+          'e1',
+          { qaa: 'a' },
+          { k1: '' },
+          { inside: custom('Kin', 'l1') + custom('Story', 'st-filled') },
+        ),
+        entry(
+          'e2',
+          { qaa: 'b' },
+          { k2: custom('Kin', 'l2') },
+          { inside: custom('Story', 'st-empty') },
+        ),
+      ],
+    });
+    expect(text()).toContain('Not imported: Custom field “Kin” (2), Custom field “Story” (1).');
     await view.unmount();
   });
 

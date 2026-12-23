@@ -296,7 +296,8 @@ export const posName = (pos, posWs) => pos?.[posWs] ?? Object.values(pos ?? {})[
  * Returns {
  *   version, writingSystems: {vernacular, analysis},
  *   wsUsage: {wordForms, wordGloss, morphGloss, freeTranslation, literalTranslation, note},
- *   posWss, posWs, texts, lexicon, lexiconFields, customFields, warnings, unread
+ *   posWss, posWs, texts, lexicon, lexiconFields, customFields,
+ *   customFieldsLeftOut, warnings, unread
  * }
  */
 export function parseFwdata(xml) {
@@ -744,7 +745,27 @@ export function parseFwdata(xml) {
   // domains or a Status, and the objects of UNREAD_CLASSES (lexical relations, constituent
   // charts, the media files of pictures and pronunciations among them).
   // Nothing in the import reads it.
+  // The custom fields of entries and senses that hold a list choice or whole
+  // paragraphs, each with how many hold one: `[{name, count}]`.
+  const holds = (guid) => {
+    const held = byGuid.get(guid);
+    if (held?.attrs.class !== 'StText') return true;
+    return refGuids(held, 'Paragraphs').some((p) => {
+      const contents = byGuid.has(p) && child(byGuid.get(p), 'Contents');
+      const text = contents && child(contents, 'Str');
+      return !!text && runText(text).trim() !== '';
+    });
+  };
+  const leftOut = new Map();
+  for (const c of [...cls('LexEntry'), ...cls('LexSense')].flatMap((n) => n.children)) {
+    if (c.tag !== 'Custom' || !c.attrs.name) continue;
+    if (!c.children.some((o) => o.tag === 'objsur' && holds(o.attrs.guid))) continue;
+    leftOut.set(c.attrs.name, (leftOut.get(c.attrs.name) ?? 0) + 1);
+  }
+  const customFieldsLeftOut = [...leftOut].map(([name, count]) => ({ name, count }));
+
   const unread = {
+    customFields: customFieldsLeftOut.reduce((n, f) => n + f.count, 0),
     allomorphs: cls('LexEntry').reduce((n, e) => n + refGuids(e, 'AlternateForms').length, 0),
     semanticDomains: cls('LexSense').filter((s) => refGuids(s, 'SemanticDomains').length).length,
     senseStatus: cls('LexSense').filter((s) => refGuid(s, 'Status')).length,
@@ -767,6 +788,7 @@ export function parseFwdata(xml) {
     lexicon,
     lexiconFields,
     customFields,
+    customFieldsLeftOut,
     warnings,
     unread,
   };

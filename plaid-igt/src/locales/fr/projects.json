@@ -56,7 +56,6 @@
   "Failed to read the dataset": "Échec de la lecture du jeu de données",
   "Failed to read the files": "Échec de la lecture des fichiers",
   "Fields: {fields}": "Champs : {fields}",
-  "Form, gloss, part of speech, definition, morph type, examples and custom fields are always imported. These other FLEx fields carry values too, and each becomes a field on the lexicon entries. Untick any you do not want.": "La forme, la glose, la partie du discours, la définition, le type de morphe, les exemples et les champs personnalisés sont toujours importés. Ces autres champs FLEx ont aussi des valeurs, et chacun devient un champ des entrées du lexique. Décochez ceux dont vous ne voulez pas.",
   "General": "Général",
   "Glosses and translations exist in these languages. Each selected one gets its own annotation fields.": "Des gloses et des traductions existent dans ces langues. Chaque langue sélectionnée reçoit ses propres champs d’annotation.",
   "Grouping of examples into texts": "Répartition des exemples en textes",
@@ -225,5 +224,7 @@
   "Pictures": "Images",
   "Lexical relations": "Relations lexicales",
   "Constituent charts": "Tableaux de constituants",
-  "Status of senses": "Statut des sens"
+  "Status of senses": "Statut des sens",
+  "Custom field “{name}”": "Champ personnalisé « {name} »",
+  "Form, gloss, part of speech, definition, morph type, examples and custom fields that hold text, a date or a number are always imported. These other FLEx fields carry values too, and each becomes a field on the lexicon entries. Untick any you do not want.": "La forme, la glose, la partie du discours, la définition, le type de morphe, les exemples et les champs personnalisés contenant du texte, une date ou un nombre sont toujours importés. Ces autres champs FLEx ont aussi des valeurs, et chacun devient un champ des entrées du lexique. Décochez ceux dont vous ne voulez pas."
 }

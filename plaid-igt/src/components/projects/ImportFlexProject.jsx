@@ -383,7 +383,11 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                   </>
                 )}
               </div>
-              <NotImported unread={ir.unread} spellings={build.spellingsLeftOut} />
+              <NotImported
+                unread={ir.unread}
+                customFields={ir.customFieldsLeftOut}
+                spellings={build.spellingsLeftOut}
+              />
               {(recordings.wanted.length > 0 || mediaFiles.length > 0) && (
                 <RecordingsSummary
                   recordings={recordings}
@@ -696,7 +700,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                 <p className="mb-1 font-medium">{t('Lexicon fields')}</p>
                 <p className="mb-3 text-sm text-muted-foreground">
                   {t(
-                    'Form, gloss, part of speech, definition, morph type, examples and custom fields are always imported. These other FLEx fields carry values too, and each becomes a field on the lexicon entries. Untick any you do not want.',
+                    'Form, gloss, part of speech, definition, morph type, examples and custom fields that hold text, a date or a number are always imported. These other FLEx fields carry values too, and each becomes a field on the lexicon entries. Untick any you do not want.',
                   )}
                 </p>
                 <div className="flex flex-col gap-2">
@@ -943,15 +947,20 @@ const UNREAD_LABELS = {
 };
 
 // What the files hold that the import does not take: what their reader counts
-// (`unread`, a .flextext's with its labels) and the words' spellings that are
+// (`unread`, a .flextext's with its labels), the custom fields of a backup
+// that hold a list choice or paragraphs (`customFieldsLeftOut`), and the words' spellings that are
 // neither in the text nor an orthography (build.spellingsLeftOut).
-export const NotImported = ({ unread, spellings }) => {
+export const NotImported = ({ unread, customFields = [], spellings }) => {
   const items = [
     ...(Array.isArray(unread)
       ? unread
       : Object.entries(unread)
-          .filter(([, count]) => count > 0)
+          .filter(([id, count]) => count > 0 && id !== 'customFields')
           .map(([id, count]) => ({ label: t(UNREAD_LABELS[id]), count }))),
+    ...customFields.map(({ name, count }) => ({
+      label: t('Custom field “{name}”', { name }),
+      count,
+    })),
     ...spellings.map(({ ws, count }) => ({ label: t('Word spellings in {ws}', { ws }), count })),
   ];
   if (!items.length) return null;
