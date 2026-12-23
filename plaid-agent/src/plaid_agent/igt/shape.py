@@ -437,6 +437,16 @@ def t_delete_word(ws: Workspace, document: str, refs) -> str:
     return ws.planned_note(len(staged))
 
 
+def sentence_start_at(body: str, before: int, begin: int) -> int:
+    """Where a sentence starting with the word at ``begin`` starts, as a
+    Ctrl+click on it does (``sentenceStartAt``): the marks right against the
+    word go with it ("¿", an opening quote), unless they touch the word
+    before too, which ends at ``before``."""
+    between = body[before:begin]
+    marks = len(between) - max((i + 1 for i, ch in enumerate(between) if ch.isspace()), default=0)
+    return begin - marks if marks < len(between) else begin
+
+
 def t_split_sentence(ws: Workspace, document: str, ref: str, before_word: int) -> str:
     """PLAN: start a new sentence at a word of an existing one."""
     doc = ws.doc(document)
@@ -460,13 +470,14 @@ def t_split_sentence(ws: Workspace, document: str, ref: str, before_word: int) -
         raise ToolError(CUT_IN_MERGE.format(ref=ref), kind='conflict', code='text', advice=CUT_IN_MERGE_ADVICE)
     renumbered_cut(ws, s, w, f'{ws.doc_label(doc.id)} {ref}', n)
     refuse_cut_listed_otherwise(ws, doc, s, w, n, f'{ws.doc_label(doc.id)} {ref}')
-    left = doc.body[s.begin:w.begin].strip()
-    right = doc.body[w.begin:s.end].strip()
+    cut = sentence_start_at(doc.body, s.words[n - 2].end, w.begin)
+    left = doc.body[s.begin:cut].strip()
+    right = doc.body[cut:s.end].strip()
     note = ' (sentence values such as the translation stay with the first part)' if s.fields else ''
     # A relation a layer keeps inside one sentence goes when the cut leaves
     # its ends on two sides, in the split's own transaction.
     note += loss_note(len(other_layers_crossing(_other_layers(ws, doc), ws.project.sentence_layer_id,
-                                                s.id, w.begin)))
+                                                s.id, cut)))
     # A multi-word expression this plan links is cut by the split as one in
     # the document is (an expression never spans sentences), so it is told
     # the same. One that replaces an expression over the same words is that
@@ -474,7 +485,7 @@ def t_split_sentence(ws: Workspace, document: str, ref: str, before_word: int) -
     planned = [(op.get('existing_link_id') or f'planned {i}', op['token_ids'])
                for i, op in enumerate(ws.ops) if op.get('kind') == 'link_phrase']
     note += split_mwe_note(doc, s, n, planned)
-    ws.add_op({'kind': 'split_sentence', 'sentence_id': s.id, 'position': w.begin,
+    ws.add_op({'kind': 'split_sentence', 'sentence_id': s.id, 'position': cut,
                'token_at': {'begin': s.begin, 'end': s.end}, **held_of([s.metadata]),
                **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)}',
                           f'split before w{n} {qv(w.surface)} → {qv(left[:40])} | {qv(right[:40])}{note}')})
@@ -524,18 +535,19 @@ def split_mwe_note(doc, s: Sentence, n: int, planned: Sequence[tuple] = ()) -> s
     return f' ({" and ".join(said)} until the sentences are merged again)' if said else ''
 
 
-def link_merge(kept: Sentence, gone: Sentence) -> Optional[dict]:
+def link_merge(kept: Sentence, gone: Sentence, unlinked=frozenset()) -> Optional[dict]:
     """What a merge of ``gone`` into ``kept`` writes of their links, as the
     app's merge does (plaid-igt mutations/sentences.js planLinkMerge), so the
     merged sentence keeps the links of both: each relation on gone's end moves
     to kept's end, one that would join kept to itself or repeat one kept holds
     (same ends, same label) is deleted, and gone's end goes. None when either
-    has no end: the server moves a lone end with its links itself.
+    has no end: the server moves a lone end with its links itself. The
+    relations the plan removes (``unlinked``) are left out: they are gone by then.
     ``{gone_end, kept_end, moves: [{id, end}], drops: [id]}``."""
     if not gone.link_end or not kept.link_end:
         return None
     at = lambda e: kept.link_end if e == gone.link_end else e  # noqa: E731
-    seen = {l.id: l for l in [*kept.links, *gone.links]}
+    seen = {l.id: l for l in [*kept.links, *gone.links] if l.id not in unlinked}
     on_gone = [l for l in seen.values() if gone.link_end in (l.source_end, l.target_end)]
     held = {(l.source_end, l.target_end, l.label) for l in seen.values() if l not in on_gone}
     moves, drops = [], []
@@ -566,14 +578,18 @@ def t_merge_sentences(ws: Workspace, document: str, ref: str) -> str:
     _guard(ws, prev, f's{prev.index}', merging=True)
     spans = _joined_spans(_as_planned(ws, [prev, s]), ws.project)
     comb = _combined_values(spans, ws.project)
-    links = link_merge(prev, s)
+    links = link_merge(prev, s, {op['link_id'] for op in ws.ops if op.get('kind') == 'unlink_sentences'})
     op = {'kind': 'merge_sentences', 'sentence_id': prev.id, 'other_id': s.id, 'spans': spans,
           **held_of([prev.metadata, s.metadata], merge=True),
           **({'links': links} if links else {}),
           **labelled(ws.doc_label(doc.id), f'merge s{s.index} {qv(s.text[:30])} into s{prev.index} {qv(prev.text[:30])}'
                      + (f' (values combined: {comb})' if comb else ''))}
     refuse_rule_on_merged(ws, op)
-    ws.add_op(op)
+    with ws.staging():
+        # A link the merge removes takes no new label.
+        ws.take_back([o for o in ws.ops if o.get('kind') == 'relabel_sentence_link'
+                      and o['link_id'] in ((links or {}).get('drops') or [])])
+        ws.add_op(op)
     return ws.planned_note(1)
 
 
@@ -688,14 +704,25 @@ def t_append_text(ws: Workspace, document: str, text: str) -> str:
     at = len(doc.body)
     _guard_text_edit(ws, doc.text_id, at, at, f'{ws.doc_label(doc.id)}: append')
     sep = '' if not doc.body or doc.body.endswith('\n') else '\n'
+    # Every append stands at the end of the stored text, so a second one goes
+    # on from the text the plan already adds there.
+    earlier = next((op for op in ws.ops if op.get('kind') == 'edit_text' and op.get('text_id') == doc.text_id
+                    and op.get('sentence_id') is None and op['begin'] == op['end'] == at), None)
+    if earlier is not None:
+        text = earlier['new'][len(sep):] + '\n' + text
     sents = split_sentences(text)
     words = planned_word_count(ws.project, text)
-    ws.add_op({'kind': 'edit_text', 'document_id': doc.id, 'text_id': doc.text_id, 'sentence_id': None,
-               'begin': at, 'end': at, 'old': '', 'new': sep + text, 'word_ids': [], 'morpheme_ids': [],
-               'words_added': words, 'tokens_changed': 0,
-               **labelled(ws.doc_label(doc.id), f'append {len(sents)} sentence{"s" if len(sents) != 1 else ""} '
-                          f'({words} words): {qv(text[:60] + ("…" if len(text) > 60 else ""))}')})
-    return ws.planned_note(1)
+    op = {'kind': 'edit_text', 'document_id': doc.id, 'text_id': doc.text_id, 'sentence_id': None,
+          'begin': at, 'end': at, 'old': '', 'new': sep + text, 'word_ids': [], 'morpheme_ids': [],
+          'words_added': words, 'tokens_changed': 0,
+          **labelled(ws.doc_label(doc.id), f'append {len(sents)} sentence{"s" if len(sents) != 1 else ""} '
+                     f'({words} words): {qv(text[:60] + ("…" if len(text) > 60 else ""))}')}
+    with ws.staging():
+        if earlier is not None:
+            ws.take_back([earlier])
+        ws.add_op(op)
+    return ws.planned_note(1) + (' The text goes after the text this plan already adds at the end of the document, '
+                                 'as one change.' if earlier is not None else '')
 
 
 def t_retype_sentence(ws: Workspace, document: str, ref: str, text: str) -> str:

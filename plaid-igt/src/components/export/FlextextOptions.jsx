@@ -2,8 +2,8 @@ import { Input } from '@ui/components/ui/input';
 import { Label } from '@ui/components/ui/label';
 import { Switch } from '@ui/components/ui/switch';
 import { Notice } from '@ui/components/shared/Notice.jsx';
-import { resolveFieldLang } from '@/domain/fieldNames';
-import { listOf, msg, t, tx } from '@ui/lib/i18n.js';
+import { resolveFieldLang, writingSystemTag } from '@/domain/fieldNames';
+import { listOf, msg, t, tc, tx } from '@ui/lib/i18n.js';
 import {
   Select,
   SelectTrigger,
@@ -46,29 +46,42 @@ const LangInput = ({ id, label, value, onChange, placeholder }) => (
   </div>
 );
 
+const typeLabel = (types, id) => {
+  const type = types.find((it) => it.id === id);
+  return type ? t(type.label) : id;
+};
+
 // The scope a span layer records, from the key this UI groups by.
 const SCOPE_NAMES = { sentence: 'Sentence', word: 'Word', morpheme: 'Morpheme' };
 
-// Fields in one scope that go out as the same item type in the same writing
-// system. FLEx keeps one value per (type, writing system), so the second one
-// imported replaces the first: a real loss, and a silent one.
-const clashes = (fields, map, langs, scope) => {
+// What goes out as the same item type in the same writing system, among `rows`
+// ({name, type, lang}, `type` as shown). FLEx keeps one value per (type,
+// writing system), so the second one imported replaces the first: a real
+// loss, and a silent one.
+const ClashNotices = ({ rows }) => {
   const byTag = new Map();
-  for (const f of fields) {
-    const type = map[f];
-    if (!type) continue; // not exported
-    const key = `${type}|${resolveFieldLang(langs, SCOPE_NAMES[scope], f)}`;
+  for (const row of rows) {
+    const key = `${row.type}|${row.lang}`;
     if (!byTag.has(key)) byTag.set(key, []);
-    byTag.get(key).push(f);
+    byTag.get(key).push(row);
   }
-  return [...byTag.entries()]
-    .filter(([, fs]) => fs.length > 1)
-    .map(([key, fs]) => ({
-      fields: fs,
-      lang: key.split('|')[1],
-      label:
-        ITEM_TYPES[scope].find((it) => it.id === key.split('|')[0])?.label ?? key.split('|')[0],
-    }));
+  return [...byTag]
+    .filter(([, same]) => same.length > 1)
+    .map(([key, same]) => (
+      <Notice key={key} tone="warning" className="p-2 text-xs">
+        <span>
+          {tx(
+            '{fields} both go out as {type} in <code>{lang}</code>. FLEx keeps one value per writing system. Give one of them its own tag.',
+            {
+              fields: listOf(same.map((row) => row.name)),
+              type: same[0].type,
+              lang: same[0].lang,
+              code: (x) => <code>{x}</code>,
+            },
+          )}
+        </span>
+      </Notice>
+    ));
 };
 
 const FieldMapGroup = ({
@@ -125,21 +138,15 @@ const FieldMapGroup = ({
           </div>
         </div>
       ))}
-      {clashes(fields, map, langs, scope).map((c) => (
-        <Notice key={`${c.label}-${c.lang}`} tone="warning" className="p-2 text-xs">
-          <span>
-            {tx(
-              '{fields} both go out as {type} in <code>{lang}</code>. FLEx keeps one value per writing system. Give one of them its own tag.',
-              {
-                fields: listOf(c.fields),
-                type: t(c.label),
-                lang: c.lang,
-                code: (x) => <code>{x}</code>,
-              },
-            )}
-          </span>
-        </Notice>
-      ))}
+      <ClashNotices
+        rows={fields
+          .filter((f) => map[f]) // the rest are not exported
+          .map((f) => ({
+            name: f,
+            type: typeLabel(ITEM_TYPES[scope], map[f]),
+            lang: resolveFieldLang(langs, SCOPE_NAMES[scope], f),
+          }))}
+      />
     </div>
   );
 };
@@ -152,6 +159,14 @@ const METADATA_TYPES = [
   { id: 'comment', label: msg('Description') },
 ];
 const AS_COMMENT = '__comment__';
+
+// The tag a mapped metadata field goes out under: its own, else the
+// baseline's for a title and the analysis one for the rest.
+const metadataLang = (entry, langs) =>
+  writingSystemTag(entry.lang) ||
+  (entry.type === 'title'
+    ? writingSystemTag(langs.baseline) || 'und'
+    : writingSystemTag(langs.analysis) || 'en');
 
 const MetadataMapGroup = ({ fields, map, langs, onChange }) => {
   if (!fields.length) return null;
@@ -204,6 +219,24 @@ const MetadataMapGroup = ({ fields, map, langs, onChange }) => {
           </div>
         </div>
       ))}
+      <ClashNotices
+        rows={[
+          // The document's name is the text's title.
+          {
+            name: t('Document name'),
+            type: typeLabel(METADATA_TYPES, 'title'),
+            lang: writingSystemTag(langs.baseline) || 'und',
+          },
+          ...fields
+            // Descriptions of one language are joined into one.
+            .filter((f) => map[f]?.type && map[f].type !== 'comment')
+            .map((f) => ({
+              name: f,
+              type: typeLabel(METADATA_TYPES, map[f].type),
+              lang: metadataLang(map[f], langs),
+            })),
+        ]}
+      />
     </div>
   );
 };
@@ -249,10 +282,22 @@ export const FlextextOptions = ({ options, layers, onChange }) => {
             id={`ft-lang-orth-${name}`}
             label={t('Orthography: {name}', { name })}
             value={langs.orthographies?.[name] ?? ''}
-            placeholder="und" // i18n-ignore: a language tag
+            placeholder={tc('orthography', 'Not exported')}
             onChange={(v) => setLangs({ orthographies: { ...langs.orthographies, [name]: v } })}
           />
         ))}
+        <ClashNotices
+          rows={[
+            { name: t('Baseline text'), tag: langs.baseline || 'und' },
+            ...layers.orthographies.map((name) => ({ name, tag: langs.orthographies?.[name] })),
+          ]
+            .filter(({ tag }) => tag)
+            .map(({ name, tag }) => ({
+              name,
+              type: t('Word text (txt)'),
+              lang: writingSystemTag(tag),
+            }))}
+        />
         <LangInput
           id="ft-lang-analysis"
           label={t('Glosses and translations')}

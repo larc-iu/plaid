@@ -6,7 +6,7 @@ import { Button } from '@ui/components/ui/button';
 import { DeleteProjectDialog } from '@ui/components/shared/DeleteProjectDialog.jsx';
 import { DELETE_BUTTON_CLASS } from '@ui/lib/destructive.js';
 import { t, tx } from '@ui/lib/i18n.js';
-import { notifyError, notifySuccess } from '@/utils/feedback';
+import { notifyError, notifySuccess, notifyWarning } from '@/utils/feedback';
 import { importRanWhole, markImportFinished, readImportState } from '@/domain/igtConfig';
 
 // A vocabulary's name, or null when it cannot be read.
@@ -55,7 +55,8 @@ async function whatItLeft(client, project) {
  * `notFinished` replaces the line a maintainer reads, for a run that is not
  * an import (Copy project).
  * `onDeleted` runs once the project is gone, `onFinished` once Try again has
- * cleared the record (the page is loaded again when it is not given).
+ * cleared the record or Delete found it cleared (the page is loaded again when
+ * it is not given).
  */
 export const UnfinishedImport = ({
   client,
@@ -79,9 +80,22 @@ export const UnfinishedImport = ({
     };
   }, [client, project]);
 
+  // The project is whole: its page is read again.
+  const reopen = () => (onFinished ? onFinished() : window.location.reload());
+
   // A refusal throws, and the confirm shows it (core's 409 while another
   // project links one of its vocabularies) or reports it.
   const remove = async () => {
+    // The record is read again first: an import still running in another tab
+    // when this was drawn may have finished since, and its project is whole.
+    // So is one whose run was whole, though its record could not be cleared.
+    const record = readImportState((await client.projects.get(project.id))?.config);
+    if (!record || importRanWhole(record)) {
+      notifyWarning(t('The import has finished. Nothing was deleted.'));
+      setOpen(false);
+      reopen();
+      return;
+    }
     await client.projects.delete(project.id);
     notifySuccess(
       project.name != null
@@ -96,8 +110,7 @@ export const UnfinishedImport = ({
     setBusy(true);
     try {
       if (await markImportFinished(client, project.id)) {
-        if (onFinished) onFinished();
-        else window.location.reload();
+        reopen();
       } else {
         notifyError(t('The import could not be marked done.'), t('Try again'));
       }

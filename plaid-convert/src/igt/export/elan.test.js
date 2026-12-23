@@ -594,6 +594,102 @@ describe("EAF's base constraints", () => {
   });
 });
 
+describe('times that do not follow the text', () => {
+  const run = (alignment, perSpeaker = false) => {
+    const warnings = [];
+    const dom = parse(
+      buildEafDocument(
+        twoSentenceDoc(alignment),
+        { ...OPTIONS, perSpeaker },
+        { ...CONTEXT, onWarning: (m) => warnings.push(english(m)) },
+      ),
+    );
+    expectBaseConstraints(dom);
+    const slots = all(dom, 'TIME_SLOT')
+      .map((s) => s.getAttribute('TIME_VALUE'))
+      .filter((v) => v !== null)
+      .map(Number);
+    expect(slots).toEqual([...slots].sort((a, b) => a - b));
+    return { dom, warnings };
+  };
+  const spans = (dom, tier) => {
+    const slot = (id) => withAttr(dom, 'TIME_SLOT', 'TIME_SLOT_ID', id).getAttribute('TIME_VALUE');
+    return all(tierNamed(dom, tier), 'ALIGNABLE_ANNOTATION').map((a) => [
+      slot(a.getAttribute('TIME_SLOT_REF1')),
+      slot(a.getAttribute('TIME_SLOT_REF2')),
+    ]);
+  };
+
+  it('keeps the time of a sentence that is only earlier than the one before it', () => {
+    const { dom, warnings } = run([
+      makeAlignmentToken('a1', 0, 7, 5, 6),
+      makeAlignmentToken('a2', 8, 12, 1, 2),
+    ]);
+    expect(warnings).toEqual([]);
+    expect(spans(dom, 'Sentence')).toEqual([
+      ['5000', '6000'],
+      ['1000', '2000'],
+    ]);
+  });
+
+  it('checks the sentences of a document with one speaker', () => {
+    const { dom, warnings } = run(
+      [
+        makeAlignmentToken('a1', 0, 3, 1, 2, 'Ana'),
+        makeAlignmentToken('a2', 4, 7, 5, 6, 'Ana'),
+        makeAlignmentToken('a3', 8, 12, 3, 4, 'Ana'),
+      ],
+      true,
+    );
+    expect(spans(dom, 'Sentence@Ana')).toEqual([
+      ['1000', '6000'],
+      [null, null],
+    ]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/^1 sentence overlap/);
+  });
+
+  it('puts a sentence with no time after a long one that another speaker interrupts', () => {
+    const doc = threeSentenceDoc([
+      makeAlignmentToken('a1', 0, 3, 0, 5, 'Ana'),
+      makeAlignmentToken('a2', 4, 7, 1, 2, 'Bo'),
+    ]);
+    const dom = build(doc, { ...OPTIONS, perSpeaker: true });
+    expect(all(dom, 'TIME_SLOT').map((s) => s.getAttribute('TIME_VALUE'))).toEqual([
+      '0',
+      '1000',
+      '2000',
+      '5000',
+      null,
+      null,
+    ]);
+  });
+
+  it.each([false, true])(
+    'leaves out a segment overlapping another in its sentence (per speaker: %s)',
+    (perSpeaker) => {
+      const { dom, warnings } = run(
+        [
+          makeAlignmentToken('a1', 0, 3, 0, 3, 'Ana'),
+          makeAlignmentToken('a2', 4, 7, 1, 4, 'Bo'),
+          makeAlignmentToken('a3', 8, 12, 5, 6, 'Ana'),
+        ],
+        perSpeaker,
+      );
+      const segments = all(dom, 'TIER')
+        .map((t) => t.getAttribute('TIER_ID'))
+        .filter((id) => id.startsWith('Segment'));
+      expect(segments.flatMap((id) => spans(dom, id)).sort()).toEqual([
+        ['0', '3000'],
+        ['5000', '6000'],
+      ]);
+      expect(warnings).toEqual([
+        '1 segment overlapping another inside one sentence was left out of the Segment tier.',
+      ]);
+    },
+  );
+});
+
 describe('referential integrity', () => {
   const doc = twoSentenceDoc([
     makeAlignmentToken('a1', 0, 3, 0.5, 1.0),

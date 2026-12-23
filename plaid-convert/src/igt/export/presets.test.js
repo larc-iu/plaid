@@ -83,6 +83,30 @@ describe('newPreset', () => {
     });
   });
 
+  it('gives an orthography whose name makes no tag, or a taken one, a private-use tag', () => {
+    const tags = (orthographies, languages) =>
+      newPreset('flextext', { ...LAYERS, orthographies }, 'x', languages, 'p').options.langs;
+    expect(tags(['Кириллица', 'IPA', 'ဗမာ', 'ipa!'], { object: { name: 'Лезги' } })).toMatchObject({
+      baseline: 'und',
+      orthographies: {
+        Кириллица: 'qaa-x-orth1',
+        IPA: 'ipa',
+        ဗမာ: 'qaa-x-orth3',
+        'ipa!': 'qaa-x-orth4',
+      },
+    });
+    // A FLEx import names an orthography by its tag, one of these included.
+    expect(tags(['Кириллица', 'qaa-x-orth1', 'ဗမာ']).orthographies).toEqual({
+      Кириллица: 'qaa-x-orth2',
+      'qaa-x-orth1': 'qaa-x-orth1',
+      ဗမာ: 'qaa-x-orth3',
+    });
+    // Nor the baseline's own tag.
+    expect(tags(['Lez'], { object: { iso639P3: 'lez' } }).orthographies).toEqual({
+      Lez: 'qaa-x-orth1',
+    });
+  });
+
   it('builds a flextext preset with default langs and sanitized orthography tags', () => {
     const p = newPreset('flextext', LAYERS);
     expect(p.options.langs).toEqual({

@@ -58,20 +58,26 @@ export const userMetadata = (metadata) => {
 // this week. Listing them is cheaper than being wrong about the one that turns
 // up: a Plaid project is as likely to hold N'Ko or Adlam as Arabic, and the
 // historical scripts cost a line each.
-const RTL_SCRIPTS = [
-  'Adlam',
+// The order is the LaTeX book's (igt/export/latexBook.js): the first script that
+// matches a mark several share sets its font, so Arabic comes first.
+export const RTL_SCRIPTS = [
   'Arabic',
-  'Hanifi_Rohingya',
   'Hebrew',
-  'Mandaic',
-  'Mende_Kikakui',
-  'Nko',
-  'Old_Hungarian',
-  'Phoenician',
-  'Samaritan',
   'Syriac',
   'Thaana',
+  'Nko',
+  'Adlam',
+  'Samaritan',
+  'Mandaic',
+  'Hanifi_Rohingya',
+  'Mende_Kikakui',
   'Yezidi',
+  'Old_Hungarian',
+  'Phoenician',
+  'Imperial_Aramaic',
+  'Kharoshthi',
+  'Avestan',
+  'Old_Turkic',
 ];
 
 const RTL_CLASS = RTL_SCRIPTS.map((s) => `\\p{Script=${s}}`).join('');

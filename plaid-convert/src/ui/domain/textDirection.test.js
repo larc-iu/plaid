@@ -27,6 +27,10 @@ describe('detectDirection', () => {
     for (const s of [ARABIC, HEBREW, PERSIAN, THAANA, NKO, ADLAM]) {
       expect(detectDirection(s)).toBe(RTL);
     }
+    // Imperial Aramaic, Kharoshthi, Avestan and Old Turkic.
+    for (const letter of [0x10840, 0x10a10, 0x10b00, 0x10c00]) {
+      expect(detectDirection(String.fromCodePoint(letter).repeat(3))).toBe(RTL);
+    }
   });
 
   it('reads Latin as LTR', () => {

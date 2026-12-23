@@ -288,14 +288,35 @@ describe('buildCldfDataset — examples', () => {
     expect(table(files, 'examples.csv')[0].Primary_Text).toBe('perros corren.');
   });
 
-  it('can take Primary_Text from an orthography instead of the baseline', () => {
-    const { files } = build({ options: { ...OPTIONS, primaryText: 'Translit' } });
-    expect(table(files, 'examples.csv')[0].Primary_Text).toBe('perros-translit');
+  const withTranslit = (sentence) => ({
+    ...sentence,
+    tokens: sentence.tokens.map((t) => ({
+      ...t,
+      orthographies: { Translit: `${t.content}-translit` },
+    })),
   });
 
-  it('takes the baseline text for a sentence with no value in the orthography, and says how many', () => {
+  it('can take Primary_Text from an orthography instead of the baseline', () => {
     const doc = makeFixtureDoc();
     const [first] = doc.sortedSentences;
+    // Every word has a value. The punctuation seldom does.
+    const mark = { ...first.tokens[1], id: 'w3', content: '.', morphemes: [], orthographies: {} };
+    doc.sortedSentences = [
+      { ...withTranslit(first), tokens: [...withTranslit(first).tokens, mark] },
+    ];
+    const { files, warnings } = build({
+      documents: [{ igtDoc: doc }],
+      options: { ...OPTIONS, primaryText: 'Translit' },
+    });
+    expect(table(files, 'examples.csv')[0].Primary_Text).toBe('perros-translit corren-translit');
+    expect(warnings.join(' ')).not.toContain('orthography');
+  });
+
+  it('takes the baseline text for a sentence with a word that has no value in the orthography, and says how many', () => {
+    const doc = makeFixtureDoc();
+    const [first] = doc.sortedSentences;
+    // Its second word has no Translit.
+    const partly = { ...first, id: 's-partly' };
     const bare = {
       ...first,
       id: 's-bare',
@@ -307,17 +328,18 @@ describe('buildCldfDataset — examples', () => {
       { type: 'token', ...bare.tokens[1] },
       { type: 'gap', content: '.', isToken: false },
     ];
-    doc.sortedSentences = [first, bare];
+    doc.sortedSentences = [withTranslit(first), partly, bare];
     const { files, warnings } = build({
       documents: [{ igtDoc: doc }],
       options: { ...OPTIONS, primaryText: 'Translit' },
     });
     expect(table(files, 'examples.csv').map((r) => r.Primary_Text)).toEqual([
-      'perros-translit',
+      'perros-translit corren-translit',
+      'perros corren.',
       'perros corren.',
     ]);
     expect(warnings).toContain(
-      '1 sentence has no text in the Translit orthography, and its Primary_Text is the baseline text.',
+      '2 sentences have a word with no text in the Translit orthography, and their Primary_Text is the baseline text.',
     );
   });
 
@@ -959,6 +981,13 @@ describe('buildCldfDataset — metadata descriptor', () => {
       Contribution_ID: '1',
     });
   });
+
+  it('escapes the name of a recording in its Download_URL', () => {
+    const { files } = build({
+      documents: [{ igtDoc: makeFixtureDoc(), mediaFile: 'media/Story #3, 5%.wav' }],
+    });
+    expect(table(files, 'media.csv')[0].Download_URL).toBe('media/Story%20%233%2C%205%25.wav');
+  });
 });
 
 describe('defaultCldfOptions', () => {
@@ -1077,6 +1106,17 @@ describe('cldfLossSummary', () => {
         extras: { sentence: [], word: [], morpheme: [], orthographies: [] },
       }).dropped,
     ).toContain('Gloss (word)');
+  });
+
+  it('can see a word field that shares its name with the orthography of Primary_Text', () => {
+    const layers = { ...LAYERS, wordFields: ['Translit'] };
+    const summary = cldfLossSummary(layers, {
+      ...OPTIONS,
+      primaryText: 'Translit',
+      extras: { ...OPTIONS.extras, word: ['Translit'] },
+    });
+    expect(summary.custom).toEqual(['Translit (word)']);
+    expect(summary.dropped).toEqual([]);
   });
 
   it('names what the format cannot carry, whatever the preset says', () => {

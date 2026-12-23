@@ -710,6 +710,44 @@ describe('TranscriptList', () => {
     await r.unmount();
   });
 
+  it("a segment given another speaker lets go of the old speaker's proposals under it", async () => {
+    const tokens = [
+      { id: 'a', begin: 0, end: 3, metadata: { timeBegin: 1, timeEnd: 3, speaker: 'Ana' } },
+    ];
+    const kept = [
+      { timeBegin: 1, timeEnd: 3, speaker: 'Ana' },
+      { timeBegin: 2, timeEnd: 4, speaker: 'Ben' },
+      { timeBegin: 3, timeEnd: 5, speaker: 'Ana' },
+    ];
+    for (const [text, name] of [
+      [null, 'Cleo'],
+      ['dogs', ''],
+    ]) {
+      const doc = makeDoc({ body: 'the cat', tokens });
+      doc.dataVersion = 0;
+      doc.editAlignment = vi.fn(async () => {
+        doc.dataVersion += 1;
+        return true;
+      });
+      let regions = kept;
+      const vad = { proposals: [], reshape: vi.fn((edit) => (regions = edit(regions))) };
+      const r = await renderComponent(element(doc, makeOps({ vad })));
+      const speaker = r.container.querySelector('input[aria-label="Segment 1 speaker"]');
+      if (text) await r.step(() => setValue(rowTextareas(r.container)[0], text));
+      await r.step(() => setValue(speaker, name));
+      await r.step(async () => {
+        press(speaker, 'Enter');
+        await settle();
+      });
+      await r.step(async () => {
+        rowTextareas(r.container)[0].blur();
+        await settle();
+      });
+      expect(regions).toEqual(kept.slice(1));
+      await r.unmount();
+    }
+  });
+
   it('a speaker-only change relabels the segment without rewriting its text', async () => {
     const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
     const r = await renderComponent(element(doc, makeOps()));
@@ -876,6 +914,29 @@ describe('TranscriptList', () => {
       // outside the row puts it back.
       expect(timeGroup(r.container, 2, 'end')).toBeNull();
       expect(document.activeElement).toBe(rowTextareas(r.container)[1]);
+      await r.unmount();
+    });
+
+    it('a start typed as the end the row above shows is taken, for one speaker too', async () => {
+      const tokens = [
+        { id: 'a', begin: 0, end: 3, metadata: { timeBegin: 0, timeEnd: 1.49937, speaker: 'Ana' } },
+        { id: 'b', begin: 4, end: 7, metadata: { timeBegin: 1.6, timeEnd: 3, speaker: 'Ana' } },
+      ];
+      const doc = makeDoc({ body: 'the cat', tokens });
+      const r = await renderComponent(element(doc, makeOps()));
+      await r.step(() => clickTime(r.container, 2, 'start'));
+      const s = timeBox(r.container, 2, 'start', 'seconds');
+      const ms = timeBox(r.container, 2, 'start', 'milliseconds');
+      await r.step(() => setValue(s, '01'));
+      await r.step(() => setValue(ms, '499'));
+      await r.step(async () => {
+        press(ms, 'Enter');
+        await settle();
+      });
+      expect(doc.updateAlignmentBounds).toHaveBeenCalledWith('b', {
+        timeBegin: 1.49937,
+        timeEnd: 3,
+      });
       await r.unmount();
     });
 
@@ -1213,6 +1274,34 @@ describe('TranscriptList proposals', () => {
       timeEnd: 4.0,
       speaker: '',
     });
+  });
+
+  it('text typed before the speaker waits for it, and is saved with it when the row is left', async () => {
+    // A document of its own, so the speaker saved here is no default for the
+    // tests after it.
+    const doc = { ...makeDoc({ body: 'the cat', tokens: TOKENS }), id: 'waits-for-speaker' };
+    const r = await renderComponent(element(doc, withVad()));
+    const box = proposalText(r.container, 'vad-2');
+    const speaker = r.container.querySelector('[data-vad-proposal-row="vad-2"] input[list]');
+    await r.step(() => box.focus());
+    await r.step(() => setValue(box, 'yes'));
+    await r.step(async () => {
+      speaker.focus();
+      await settle();
+    });
+    expect(doc.createAlignment).not.toHaveBeenCalled();
+    await r.step(() => setValue(speaker, 'Ben'));
+    await r.step(async () => {
+      proposalText(r.container, 'vad-1').focus();
+      await settle();
+    });
+    expect(doc.createAlignment).toHaveBeenCalledExactlyOnceWith({
+      text: 'yes',
+      timeBegin: 3.2,
+      timeEnd: 4.0,
+      speaker: 'Ben',
+    });
+    await r.unmount();
   });
 
   it('hands what was played of a proposal to the segment it makes', async () => {

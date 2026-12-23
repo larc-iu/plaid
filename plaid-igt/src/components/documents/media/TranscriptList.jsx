@@ -38,7 +38,13 @@ import { PLAYBACK_RATE_STEP } from './useMediaOperations';
 import { useDocumentCtx, useUnsavedDraft } from '../contexts/DocumentContext.jsx';
 import { useDocumentModel } from '@ui/domain/useDocumentModel.js';
 import { formatTime } from '@/domain/media/formatTime.js';
-import { MIN_SEGMENT, mayOverlap, rangeProblem } from '../../../domain/alignmentTimes.js';
+import {
+  MIN_SEGMENT,
+  mayOverlap,
+  rangeProblem,
+  timesToStore,
+  toMs,
+} from '../../../domain/alignmentTimes.js';
 import { allAsLabelled } from '../../../domain/placeholderSpeakers.js';
 import { TimecodeField } from './TimecodeField.jsx';
 import { useRunningTime } from './playbackClock.js';
@@ -1059,6 +1065,14 @@ const ProposalRow = memo(function ProposalRow({
     return inFlight.current;
   };
   useSavedOnLeave(() => draftRef.current.trim() !== '', commit);
+  // Left for the row's other box, the row is still being filled in: saved now,
+  // its segment would have no speaker, or not the one about to be typed.
+  const onBoxBlur = (e) => {
+    const row = e.currentTarget.closest('[data-segment-id]');
+    const to = e.relatedTarget;
+    if (to?.matches?.('input, textarea') && row.contains(to)) return;
+    commit();
+  };
 
   // Split at playback or merge with the next row. With text typed, the row
   // is saved first, as a segment row is, and the segment it makes is what is
@@ -1168,7 +1182,7 @@ const ProposalRow = memo(function ProposalRow({
         // Focus in the speaker or the text is the row entered, as in a
         // segment's row. Its buttons enter nothing.
         onFocus={() => onFocusRow(proposal)}
-        onBlur={commit}
+        onBlur={onBoxBlur}
       />
       <Textarea
         ref={(el) => {
@@ -1194,7 +1208,7 @@ const ProposalRow = memo(function ProposalRow({
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={onKeyDown}
         onFocus={() => onFocusRow(proposal)}
-        onBlur={commit}
+        onBlur={onBoxBlur}
       />
       <div className={cn(ROW_BUTTONS, 'flex gap-1')}>
         <RowPlayButton playing={playing} onClick={() => onPlayToggle(proposal)} />
@@ -1242,27 +1256,38 @@ const NewSegmentRow = memo(function NewSegmentRow({
   documentId,
   onFocusRow,
   onHolds,
+  kept,
   segments,
 }) {
-  const [draft, setDraft] = useState('');
+  // What is typed, text and speaker (null when not typed), is the list's to
+  // hold (`kept`, a ref): the row is not drawn while the document is held for
+  // a service's run, and has it again after.
+  const [draft, showDraft] = useState(kept.current.text);
+  const setDraft = (text) => {
+    kept.current.text = text;
+    showDraft(text);
+  };
   // 'new' or 'align' (Existing text).
   const [mode, setMode] = useState('new');
   // A speaker typed into the box, held until the row makes its segment or is
   // emptied with Escape. A ref, read by the saves, and state, for `holds`.
-  const speakerTyped = useRef(false);
-  const [speakerHeld, setSpeakerHeld] = useState(false);
-  const setTyped = (typed) => {
+  const speakerTyped = useRef(kept.current.speaker !== null);
+  const [speakerHeld, setSpeakerHeld] = useState(speakerTyped.current);
+  const setTyped = (typed, name = '') => {
     speakerTyped.current = typed;
+    kept.current.speaker = typed ? name : null;
     setSpeakerHeld(typed);
   };
   // Whether the row holds typed text, a typed speaker, or Existing text
   // pressed (with the words picked in it), for the list, which draws it
-  // while it does.
-  const holds = draft !== '' || speakerHeld || mode === 'align';
-  useEffect(() => {
-    onHolds?.(holds);
-    return () => onHolds?.(false);
-  }, [onHolds, holds]);
+  // while it does, and asks before typed text is left ('text'). What it holds
+  // stands while the row is not drawn.
+  const holds = draft.trim()
+    ? 'text'
+    : draft !== '' || speakerHeld || mode === 'align'
+      ? 'held'
+      : '';
+  useEffect(() => onHolds(holds), [onHolds, holds]);
   // Existing text: the part of the free text picked so far, UTF-16 offsets
   // into it, as the box reports them.
   const [picked, setPicked] = useState(null);
@@ -1276,7 +1301,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
   // None over a stretch on a segment of that speaker (offeredSpeaker).
   const remembered = useStickySpeaker(documentId);
   const sticky = offeredSpeaker(remembered, segments, stretch);
-  const [speaker, setSpeaker] = useState(sticky);
+  const [speaker, setSpeaker] = useState(kept.current.speaker ?? sticky);
   useEffect(() => {
     if (!speakerTyped.current) setSpeaker(sticky);
   }, [sticky]);
@@ -1291,11 +1316,6 @@ const NewSegmentRow = memo(function NewSegmentRow({
   const aligning = mode === 'align' && canAlign;
   const pickedText = aligning && picked ? available.text.slice(picked.start, picked.end) : '';
   const holdsText = aligning ? !!picked : draft.trim().length > 0;
-  // Only Enter saves this row, so what it holds is asked about on every way
-  // out, as Baseline's edit box is.
-  useUnsavedDraft(draft.trim() ? 'The new segment you have typed' : null, null, {
-    one: t('The new segment you have typed is not saved. Leaving loses it.'),
-  });
 
   useLayoutEffect(() => autoGrow(ref.current), [draft, mode]);
   // Stable, so the running clock's re-renders do not hand the box over again
@@ -1524,7 +1544,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
         autoComplete="off"
         className="h-8 text-xs"
         onChange={(e) => {
-          setTyped(true);
+          setTyped(true, e.target.value);
           setSpeaker(e.target.value);
         }}
         onKeyDown={onKeyDown}
@@ -2101,6 +2121,20 @@ export const TranscriptList = memo(function TranscriptList({
   // by Enter, asks once and not twice. It covers that text and no more loss
   // than was asked about, and only while the edit waits for Enter.
   const answered = useRef(new Map());
+  // A segment of `token`'s times given another speaker, or none, no longer
+  // hides the proposals kept under it: the ones it was made from, by the
+  // speaker it had, are let go, or they would come back over it.
+  const letGoUnder = useCallback((token, speaker) => {
+    const was = token.metadata?.speaker || '';
+    if (!was || speaker === was) return;
+    const from = timeBeginOf(token);
+    const to = timeEndOf(token);
+    const under = (r) => r.speaker === was && r.timeBegin < to && r.timeEnd > from;
+    opsRef.current.vad?.reshape?.((regions) =>
+      regions.some(under) ? regions.filter((r) => !under(r)) : regions,
+    );
+  }, []);
+
   const handleCommit = useCallback(
     async (id, { text, speaker, edits, saved, what }) => {
       let token = doc.alignmentTokens.find((tok) => tok.id === id);
@@ -2148,7 +2182,9 @@ export const TranscriptList = memo(function TranscriptList({
             }
             // A speaker typed with the text is no part of the question.
             if (token && speaker !== (token.metadata?.speaker || '')) {
-              doc.updateAlignmentSpeaker(id, speaker);
+              shownOrRefused(doc, () => doc.updateAlignmentSpeaker(id, speaker)).then((shown) => {
+                if (shown) letGoUnder(token, speaker);
+              });
             }
             return CANCELLED;
           }
@@ -2178,6 +2214,7 @@ export const TranscriptList = memo(function TranscriptList({
           answered.current.delete(id);
           return (await outcome).landed;
         }
+        letGoUnder(token, speaker);
         const ticket = cells.sending(segmentKey(token), {
           saved: saved ?? storedText,
           typed: text,
@@ -2198,11 +2235,13 @@ export const TranscriptList = memo(function TranscriptList({
         return true;
       }
       if (speaker !== storedSpeaker) {
-        return shownOrRefused(doc, () => doc.updateAlignmentSpeaker(id, speaker));
+        const shown = await shownOrRefused(doc, () => doc.updateAlignmentSpeaker(id, speaker));
+        if (shown) letGoUnder(token, speaker);
+        return shown;
       }
       return true;
     },
-    [doc, cells, confirm, dismissSaved],
+    [doc, cells, confirm, dismissSaved, letGoUnder],
   );
 
   // A typed or nudged boundary. Legal when the segment keeps a positive length,
@@ -2218,8 +2257,10 @@ export const TranscriptList = memo(function TranscriptList({
       const i = sorted.findIndex((tok) => tok.id === id);
       if (i < 0) return false;
       const token = sorted[i];
-      const timeBegin = which === 'begin' ? seconds : timeBeginOf(token);
-      const timeEnd = which === 'end' ? seconds : timeEndOf(token);
+      const { timeBegin, timeEnd } = timesToStore(doc.alignmentTokens, id, {
+        timeBegin: which === 'begin' ? seconds : timeBeginOf(token),
+        timeEnd: which === 'end' ? seconds : timeEndOf(token),
+      });
       const problem = rangeProblem(allAsLabelled(doc.alignmentTokens), id, timeBegin, timeEnd, {
         duration: opsRef.current.duration,
         minWidth: MIN_SEGMENT,
@@ -2335,7 +2376,9 @@ export const TranscriptList = memo(function TranscriptList({
         // The one it made: its times and its speaker, as another speaker's
         // segment may stand over the same times (else the one at its times).
         const same = (doc.alignmentTokens || []).filter(
-          (tok) => timeBeginOf(tok) === proposal.timeBegin && timeEndOf(tok) === proposal.timeEnd,
+          (tok) =>
+            toMs(timeBeginOf(tok)) === proposal.timeBegin &&
+            toMs(timeEndOf(tok)) === proposal.timeEnd,
         );
         const made =
           same.find((tok) => (tok.metadata?.speaker || '') === speaker) ??
@@ -2443,7 +2486,13 @@ export const TranscriptList = memo(function TranscriptList({
   // is in the row, and while it holds typed text. Else it is not drawn. In a
   // document with no rows at all it always shows, as the way to start.
   const [newFocused, setNewFocused] = useState(false);
-  const [newHolds, setNewHolds] = useState(false);
+  const [newHolds, setNewHolds] = useState('');
+  const newKept = useRef({ text: '', speaker: null });
+  // Only Enter saves that row, so what it holds is asked about on every way
+  // out, as Baseline's edit box is.
+  useUnsavedDraft(newHolds === 'text' ? 'The new segment you have typed' : null, null, {
+    one: t('The new segment you have typed is not saved. Leaving loses it.'),
+  });
   const showNew = !readOnly && (!!stretch || newFocused || newHolds || rows.length === 0);
   // Reached by Enter in the last row while not drawn: drawn, then given the
   // caret once it is.
@@ -2950,6 +2999,7 @@ export const TranscriptList = memo(function TranscriptList({
             onStep={handleStep}
             onFocusRow={handleFocusNew}
             onHolds={setNewHolds}
+            kept={newKept}
             textRef={newTextRef}
             documentId={doc.id}
             segments={doc.alignmentTokens}

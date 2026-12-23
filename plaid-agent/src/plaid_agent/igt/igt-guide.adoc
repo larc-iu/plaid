@@ -429,6 +429,7 @@ A proposal shorter than a second is not transcribed and stays a proposal, unless
 With no language chosen, the language is detected once, from the start of the recording or the channel, and every proposal is transcribed in it.
 
 On a recording with a speaker on each channel, each channel's run fills that channel's proposals, and a channel with none is transcribed whole.
+With **Detect speech** ticked, a channel no speech is found on is not transcribed.
 To transcribe the whole recording instead, discard the proposals first and untick **Detect speech**.
 If the run fails or is stopped partway, the proposals not yet transcribed stay proposals.
 Those transcribed before then are segments, except that a stop during one very long proposal can leave them all as proposals.
@@ -2690,6 +2691,7 @@ A README in the `.zip` repeats these steps.
 
 A FLEx preset also carries the writing-system tags FieldWorks will see, for the baseline text, each alternate orthography, and glosses and translations.
 Use the codes your FieldWorks project already uses, or FLEx will offer to add a new writing system when you import.
+An orthography with no tag is not exported, and two that share a tag overwrite each other in FLEx.
 
 [[_exporting_to_praat]]
 === Exporting to Praat
@@ -4019,7 +4021,7 @@ When the import is complete, the changes on import are said again, with any the 
 | **Word tiers** writes the words as written, segmented into morphemes, or both. **One tier set per speaker** gives each speaker their own tiers, and without it a sentence that overlaps the one before is left out. With **Include media files** on, the TextGrid lasts as long as a WAV or MP4 recording. Otherwise it ends at the last segment. The export says how many sentences it left out.
 
 | **Subtitles**
-| **Cue text** writes each segment's text, or a sentence field such as the translation. With a field, a cue shows the field of every sentence its segment overlaps, so a sentence of two segments shows its translation under both. **Speaker** writes the segment's speaker, as `Ana:` before the text in SubRip and as a voice, `<v Ana>`, in WebVTT. It is off in a new SubRip preset, since an imported `.srt` keeps `Ana:` in the text, and on in a new WebVTT preset, whose voices import as speakers. Overlapping segments stay overlapping cues. A segment with no time or no text is left out, and the export says how many. A document with no segments gives an empty file, and the export says so. Text that looks like a tag, such as `<i>`, is written as it is in SubRip, and a video player reads it as one.
+| **Cue text** writes each segment's text, or a sentence field such as the translation. With a field, a cue shows the field of every sentence its segment overlaps, so a sentence of two segments shows its translation under both. **Speaker** writes the segment's speaker, as `Ana:` before the text in SubRip and as a voice, `<v Ana>`, in WebVTT. It is off in a new SubRip preset, since an imported `.srt` keeps `Ana:` in the text, and on in a new WebVTT preset, whose voices import as speakers. Overlapping segments stay overlapping cues. A segment with no time or no text is left out, and so is a sentence with no segment, and the export says how many. A document with no segments gives an empty file, and the export says so. Text that looks like a tag, such as `<i>`, is written as it is in SubRip, and a video player reads it as one.
 
 | **Plaid IGT JSON**
 | A project with two vocabularies of one name is refused: rename one first.

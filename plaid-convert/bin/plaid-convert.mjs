@@ -171,7 +171,7 @@ function reportLines(report) {
   const row = (count, sentence, id) => `    ${String(count).padStart(9)}  ${sentence}  [${id}]`;
   const where = (f) =>
     f.documents
-      ? `               in document${f.inDocuments === 1 ? '' : 's'} ${f.documents.map((d) => d.document).join(', ')}${f.inDocuments > f.documents.length ? ` and ${f.inDocuments - f.documents.length} more` : ''}`
+      ? `               in document${f.inDocuments === 1 ? '' : 's'} ${f.documents.map((d) => d.name).join(', ')}${f.inDocuments > f.documents.length ? ` and ${f.inDocuments - f.documents.length} more` : ''}`
       : null;
   const unread = report.notRead.filter((r) => r.kind === 'unread');
   const messages = report.notRead.filter((r) => r.kind === 'message');

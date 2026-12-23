@@ -56,7 +56,8 @@ export function matchesAt(body, at, form) {
   for (const fc of form) {
     if (i >= body.length) return false;
     const bc = String.fromCodePoint(body.codePointAt(i));
-    if (foldChar(bc) !== foldChar(fc)) return false;
+    // "I" is the capital of "i", and in Turkish and Azerbaijani of "ı".
+    if (foldChar(bc) !== foldChar(fc) && !(bc === 'I' && fc === 'ı')) return false;
     i += bc.length;
   }
   return i;
@@ -91,9 +92,99 @@ export const surfaceOf = (word) =>
     .map((p) => p.form)
     .join('');
 
+// An affix or clitic given as an item of its own, with its joint: "-s", "ge-".
+const LEADING_JOINT = /^\s*[-=]/;
+const TRAILING_JOINT = /[-=]\s*$/;
+const joinsBefore = (item) => LEADING_JOINT.test(item) && surfaceOf(item) !== '';
+const joinsAfter = (item) => TRAILING_JOINT.test(item) && surfaceOf(item) !== '';
+
+/**
+ * How analyzed items make up the words of `text`, as lists of their indexes:
+ * an item that begins with a joint goes with the item before it, and one that
+ * ends with a joint with the item after it ("baby", "-s" for *babies*). Only
+ * when there are more items than words in the text, which says that they are
+ * not all words: otherwise each item is one. Where that leaves fewer words than
+ * the text has, an affix the text writes as a word of its own ("koar teba" with
+ * "=teba") is one too.
+ */
+export function joinAffixes(text, items) {
+  const each = items.map((_, i) => [i]);
+  const isAffix = (s) => joinsBefore(s) || joinsAfter(s);
+  if (!items.some(isAffix)) return each;
+  const words = textRuns(text, 0, text.length).filter(
+    (r) => !allPunct(text.slice(r.beginU16, r.endU16)),
+  );
+  // An item may be several words itself ("Timi Nepnep").
+  const given = items
+    .flatMap((item) => item.trim().split(/\s+/))
+    .filter((w) => !allPunct(w) || isAffix(w));
+  if (given.length <= words.length) return each;
+  const joined = (stands) => {
+    const groups = [];
+    items.forEach((item, i) => {
+      const before = joinsBefore(item) && !stands[i];
+      const after = i > 0 && joinsAfter(items[i - 1]) && !stands[i - 1];
+      if (i > 0 && (before || after)) groups.at(-1).push(i);
+      else groups.push([i]);
+    });
+    return groups;
+  };
+  const all = joined([]);
+  if (all.filter((g) => g.some((i) => !allPunct(items[i]))).length >= words.length) return all;
+  // Fewer words than the text has: an affix that is one of the text's words,
+  // and none of the other items, stands there by itself.
+  const spare = new Map();
+  const count = (key, n) => spare.set(key, (spare.get(key) ?? 0) + n);
+  for (const run of textRuns(text, 0, text.length)) count(wordKey(text, run), 1);
+  const takes = (item) => {
+    const surface = surfaceOf(item);
+    const key = wordKey(surface, { beginU16: 0, endU16: surface.length });
+    const found = spare.get(key) > 0;
+    if (found) count(key, -1);
+    return found;
+  };
+  items.filter((item) => !isAffix(item)).forEach(takes);
+  return joined(items.map((item) => isAffix(item) && takes(item)));
+}
+
+/** A word as `joinAffixes` compares it: without case and edge punctuation. */
+function wordKey(text, run) {
+  const { beginU16, endU16 } = trimEdges(text, run);
+  return [...text.slice(beginU16, endU16)].map(foldChar).join('');
+}
+
+/**
+ * The items of one group of `joinAffixes` as one word, or the `values` beside
+ * them (their glosses) as one value, divided by the joints the items have.
+ */
+export function joinItems(items, values = items) {
+  let joined = values[0] ?? '';
+  for (let i = 1; i < items.length; i += 1) {
+    const joint = joinsBefore(items[i]) ? items[i].trim()[0] : items[i - 1].trim().at(-1);
+    const next = values[i] ?? '';
+    joined = `${joined.replace(TRAILING_JOINT, '')}${joint}${next.replace(LEADING_JOINT, '')}`;
+  }
+  return joined;
+}
+
 // Punctuation and symbols, minus emoji: the same rule the app's ignored-token
 // config applies to whole tokens (domain/igtConfig.js), from its table.
 const isPunct = (c) => isPunctOrSymbol(c) && !isPictograph(c);
+
+const allPunct = (s) => [...s].every(isPunct);
+
+const beginsWithLetter = (form) => {
+  const [first] = surfaceOf(form).trim();
+  return first !== undefined && !isPunct(first);
+};
+
+// The whole character that begins at, or ends at, a UTF-16 index: punctuation
+// outside the BMP (the Chakma danda) is two units, and neither is a mark.
+const charAt = (s, u) => String.fromCodePoint(s.codePointAt(u));
+const charBefore = (s, u) => {
+  const pair = u >= 2 ? s.slice(u - 2, u) : '';
+  return pair && pair.codePointAt(0) > 0xffff ? pair : s[u - 1];
+};
 
 /** The whitespace-delimited runs of body[begin, end), as UTF-16 spans. */
 function textRuns(body, begin, end) {
@@ -119,8 +210,8 @@ function trimEdges(body, run, keep = null) {
   let { beginU16: b, endU16: e } = run;
   const floor = keep ? keep.beginU16 : run.endU16;
   const ceiling = keep ? keep.endU16 : run.beginU16;
-  while (b < e && b < floor && isPunct(body[b])) b += 1;
-  while (e > b && e > ceiling && isPunct(body[e - 1])) e -= 1;
+  while (b < e && b < floor && isPunct(charAt(body, b))) b += charAt(body, b).length;
+  while (e > b && e > ceiling && isPunct(charBefore(body, e))) e -= charBefore(body, e).length;
   return b < e ? { beginU16: b, endU16: e } : run;
 }
 
@@ -164,6 +255,22 @@ function findIn(body, run, form, start) {
 }
 
 /**
+ * Where a form of several words ("gamba ʔass-itto") stands in the text, by
+ * the index of its first run, or none: all its words but the last are the
+ * text's own, one after another. The last one may be spelled another way, as
+ * any word may.
+ */
+function severalWords(keys, form) {
+  const words = surfaceOf(form).trim().split(/\s+/);
+  if (words.length < 2) return { size: 1, starts: [] };
+  const firsts = words.slice(0, -1).map((w) => wordKey(w, { beginU16: 0, endU16: w.length }));
+  const starts = keys
+    .map((_, k) => k)
+    .filter((k) => k + words.length <= keys.length && firsts.every((w, i) => keys[k + i] === w));
+  return { size: starts.length ? words.length : 1, starts };
+}
+
+/**
  * Align an ordered list of analyzed words against body[begin, end).
  *
  * CLDF calls Analyzed_Word "the sequence of words of the primary text to be
@@ -185,13 +292,16 @@ function findIn(body, run, form, start) {
  * and cannot drift.
  *
  * One run holds SEVERAL words when there are more words left than runs left and
- * the characters are there: "medio-día" is one run and two words wherever a
+ * the characters of the next one are there too: "medio-día" is one run and two words wherever a
  * tokenizer splits inside a run (a hyphen, an apostrophe, a clitic), and our
  * own exports write such words. Each of those takes only its own characters,
  * and what lies between them belongs to no word, which is where it was before
  * the export. Without this the extra words took later runs by position, so
  * every annotation after them landed on the wrong word and the last word of the
  * sentence lost its own.
+ *
+ * And one word may be SEVERAL runs, where the analysis gives it so ("gamba
+ * ʔass-itto") and the text has its words (severalWords).
  *
  * Returns {spans: [{beginU16, endU16} | null], warnings}.
  */
@@ -207,6 +317,12 @@ export function alignWords(body, begin, end, forms) {
   // took: what the warning at the end is about.
   let guessed = false;
   const claimed = new Set();
+  const noMarks = forms.every(beginsWithLetter);
+  const keys = forms.some((form) => /\s/.test(form)) ? runs.map((run) => wordKey(body, run)) : [];
+  const several = forms.map((form) => severalWords(keys, form));
+  // How many runs the forms from each one on need.
+  const need = several.map(({ size }) => size);
+  for (let i = need.length - 2; i >= 0; i -= 1) need[i] += need[i + 1];
 
   forms.forEach((form, fi) => {
     // Still inside a run an earlier word took only part of.
@@ -223,12 +339,12 @@ export function alignWords(body, begin, end, forms) {
     }
 
     // How many runs we may skip without starving the forms still to come.
-    const slack = Math.max(0, runs.length - ri - (forms.length - fi));
-    let hit = -1;
-    for (let j = ri; j <= Math.min(ri + slack, runs.length - 1); j += 1) {
+    const slack = Math.max(0, runs.length - ri - need[fi]);
+    const first = several[fi].starts.find((k) => k >= ri && k <= ri + slack);
+    let hit = first ?? -1;
+    for (let j = ri; hit < 0 && j <= Math.min(ri + slack, runs.length - 1); j += 1) {
       if (occursIn(body, runs[j], form)) {
         hit = j;
-        break;
       }
     }
     if (hit < 0 && ri >= runs.length) {
@@ -236,19 +352,39 @@ export function alignWords(body, begin, end, forms) {
       spans.push(null);
       return;
     }
-    const j = hit >= 0 ? hit : ri;
-    const run = runs[j];
+    // With no match it takes the next run, past punctuation standing free of
+    // any word that the analysis left out ("– Allahes"), unless it may itself
+    // stand for that mark: DoReCo's pause "<p:>" for a "/" in the text.
+    let j = hit >= 0 ? hit : ri;
+    if (hit < 0 && noMarks) {
+      while (j < ri + slack && allPunct(body.slice(runs[j].beginU16, runs[j].endU16))) j += 1;
+    }
+    let run = runs[j];
+    claimed.add(j);
+    if (first !== undefined) {
+      for (let k = 1; k < several[fi].size; k += 1) claimed.add((j += 1));
+      run = { beginU16: run.beginU16, endU16: runs[j].endU16 };
+    }
     // Where this form's own characters are in that run, when they are there.
     const own = hit >= 0 ? findIn(body, run, form, run.beginU16) : null;
-    // More words left than runs left: this run may hold several of them, each
-    // taking only its own characters.
-    const shared = forms.length - fi > runs.length - j ? own : null;
-    if (shared && shared.endU16 < run.endU16) {
-      spans.push(shared);
-      ri = j;
-      from = shared.endU16;
-      claimed.add(j);
-      return;
+    const whole = trimEdges(body, run, own);
+    // More words left than runs left: this run may hold several of them. A mark
+    // given as an item of its own ("y-egir-x" and "." for "yegirxo.") leaves the
+    // word all its letters where it stands after them. Any other item leaves this one its own characters,
+    // unless it is not here but in the next run, which leaves this one whole.
+    const next = forms[fi + 1];
+    if (next !== undefined && need[fi + 1] >= runs.length - j) {
+      const afterAll = allPunct(next) && findIn(body, run, next, whole.endU16);
+      const mine = afterAll ? whole : own;
+      const nextIsHere = mine && findIn(body, run, next, mine.endU16);
+      const nextIsLater = !!runs[j + 1] && occursIn(body, runs[j + 1], next);
+      if (mine && mine.endU16 < run.endU16 && (nextIsHere || (own && !nextIsLater))) {
+        if (hit < 0) guessed = true;
+        spans.push(mine);
+        ri = j;
+        from = mine.endU16;
+        return;
+      }
     }
     // Cover the whole run, not just the matched part. A run this word does not
     // share is consumed by it alone, so whatever the analysis does not account
@@ -259,8 +395,7 @@ export function alignWords(body, begin, end, forms) {
     // morpheme forms are unaffected, since they live in token metadata rather
     // than in the text extent.
     if (hit < 0) guessed = true;
-    spans.push(trimEdges(body, run, own));
-    claimed.add(j);
+    spans.push(whole);
     ri = j + 1;
     from = null;
   });
@@ -269,10 +404,9 @@ export function alignWords(body, begin, end, forms) {
   // letters in it went to no word at all. A run of punctuation the analysis
   // leaves out is neither, and counting words alone called that a mismatch.
   const leftOver = runs.filter(
-    (run, j) =>
-      !claimed.has(j) && [...body.slice(run.beginU16, run.endU16)].some((c) => !isPunct(c)),
+    (run, j) => !claimed.has(j) && !allPunct(body.slice(run.beginU16, run.endU16)),
   );
-  if (forms.length && runs.length !== forms.length && (guessed || leftOver.length)) {
+  if (forms.length && runs.length !== (need[0] ?? 0) && (guessed || leftOver.length)) {
     warnings.push(
       message(
         '{forms, plural, one {# analyzed word} other {# analyzed words}} for {runs, plural, one {# word of text} other {# words of text}}, aligned by position',
@@ -331,15 +465,20 @@ function findSurface(body, surface, at) {
  * inside "ama-ka", where the word tier left the clitic off.
  */
 export function cutsAWord(body, spans) {
-  const isLetter = (i) => !/\s/.test(body[i]) && !isPunct(body[i]);
   return spans.some((span, i) => {
     const floor = spans[i - 1]?.endU16 ?? 0;
-    for (let j = span.beginU16 - 1; j >= floor && !/\s/.test(body[j]); j -= 1) {
-      if (isLetter(j)) return true;
+    for (let j = span.beginU16; j > floor; ) {
+      const c = charBefore(body, j);
+      if (/\s/.test(c)) break;
+      if (!isPunct(c)) return true;
+      j -= c.length;
     }
     const ceiling = spans[i + 1]?.beginU16 ?? body.length;
-    for (let j = span.endU16; j < ceiling && !/\s/.test(body[j]); j += 1) {
-      if (isLetter(j)) return true;
+    for (let j = span.endU16; j < ceiling; ) {
+      const c = charAt(body, j);
+      if (/\s/.test(c)) break;
+      if (!isPunct(c)) return true;
+      j += c.length;
     }
     return false;
   });

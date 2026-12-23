@@ -207,7 +207,7 @@ def test_the_prompt_and_the_overview_mark_a_borrowed_lexicon():
     ('HM', None),
     ('HW', "The user is a Writer here: in this project's own lexicons they may add entries and change what is "
            'stored on them, and only a Maintainer of this project renames, merges, deletes or restores entries.'),
-    ('HR', 'The user is a Reader here: no change can be planned for them.'),
+    ('HR', 'The user is a Reader here: only changes to their own grammar notes can be planned for them.'),
 ])
 def test_the_overview_says_what_the_user_may_change_in_the_projects_lexicons(column, line):
     out = call_tool(_ws(column), 'project_overview', {})
