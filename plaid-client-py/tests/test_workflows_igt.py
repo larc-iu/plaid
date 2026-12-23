@@ -794,3 +794,26 @@ def test_choose_type_is_the_grids_type_list():
         {'morph_type': 'proclitic', 'type_from_equals': 'proclitic'}, {}, {}]
     linked = {'morph_type': 'stem', 'entry_type': 'stem'}
     assert choose_type([linked, house, {}], 0, None)[0] == {'morph_type': None, 'type_from_equals': None}
+
+
+def _analysis_of(surface, line):
+    [out] = align_words([surface], parse_interleaved(line))
+    return analysis_for(surface, out)
+
+
+def test_a_hyphen_inside_a_word_is_the_words_own_not_a_boundary():
+    # igt-services-jobs-r1#1: "e-mail" was cut at its own hyphen, and the word
+    # was left with one morpheme glossed "email(e-mail)".
+    def read(surface, line):
+        a = _analysis_of(surface, line)
+        return a['segments'], a['glosses'], a['degraded']
+
+    assert read('e-mail', 'email(e-mail)') == (['e-mail'], ['email'], False)
+    assert read('ex-wives', 'former.wife(ex-wive)-PL(s)') == (['ex-wive', 's'], ['former.wife', 'PL'], False)
+    assert read('mother-in-law', 'mother(mother)-in.law(in-law)') == (
+        ['mother', 'in-law'], ['mother', 'in.law'], False)
+    a = _analysis_of('evlerdir', 'house(ev)-PL(ler)=COP(dir)')
+    assert (a['segments'], a['joiners']) == (['ev', 'ler', 'dir'], ['-', '='])
+    # No parentheses at all is still one morpheme with the joined gloss.
+    out = parse_interleaved('house-PL')[0]
+    assert (out.malformed, analysis_for('evler', out)['glosses']) == (True, ['house-PL'])

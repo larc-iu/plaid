@@ -15,7 +15,9 @@ import re
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
-BOUNDARY_RE = re.compile(r'[-=]')
+# A "-" or "=" between two morphemes. One inside a parenthesis is the word's
+# own, as in ``email(e-mail)``.
+BOUNDARY_RE = re.compile(r'[-=](?![^()]*\))')
 MORPH_RE = re.compile(r'^(.*)\((.*)\)$')
 ALIGN_THRESHOLD = 0.5  # min surface similarity for an output word to count
 
