@@ -139,6 +139,13 @@ jobs:
           PLAID_VALIDATORS_REQUIRED: '1'
           PLAID_LATEX_REQUIRED: '1'
         run: bb fidelity
+      # The exported LaTeX book again, by the unit tests that compile it
+      # (its contents page, its links between examples and into the
+      # vocabulary). `bb test` above ran before the TeX install and skipped
+      # them. Under a minute.
+      - name: Compile the LaTeX book's unit tests
+        if: ${{ !cancelled() }}
+        run: bb latex-book
       # The converter's plan reader (plaid-convert) against a private core:
       # the same plans imported into core and read with no server, compared
       # by snapshot, warnings and every export. Nightly only, like the round trips above, since it

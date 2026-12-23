@@ -1,5 +1,7 @@
 // The LaTeX book compiled for real, when a TeX Live with LuaLaTeX is on PATH
-// or in PLAID_TEX_BIN (skipped otherwise, as the fidelity validator does).
+// or in PLAID_TEX_BIN (skipped otherwise, as the fidelity validator does, and
+// a failure under PLAID_LATEX_REQUIRED, which the nightly sets after
+// installing one: `bb latex-book`).
 // A person who runs lualatex by hand once gets an empty table of contents,
 // and the page has to say so. The second run fills it in.
 import { describe, it, expect } from 'vitest';
@@ -39,6 +41,12 @@ const LAYERS = {
   fieldLangs: {},
   fieldRoles: { 'Sentence:Translation': 'translation' },
 };
+
+describe.runIf(process.env.PLAID_LATEX_REQUIRED)('the TeX engine', () => {
+  it('is here, where PLAID_LATEX_REQUIRED asks for it', () => {
+    expect(haveTex, `${lualatex} does not run`).toBe(true);
+  });
+});
 
 describe.skipIf(!haveTex)('the LaTeX book compiled with LuaLaTeX', () => {
   it('fills in the table of contents on the second run, and says so on the first', () => {

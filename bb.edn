@@ -34,6 +34,11 @@
    :requires ([pipeline :as pl])
    :task (pl/run-fidelity!)}
 
+  latex-book
+  {:doc "Compile the exported LaTeX book with LuaLaTeX and check its table of contents, its links between examples and its links into the vocabulary (plaid-igt/src/export/latexBook.compile.test.js, which the unit suites skip where no TeX is installed). Needs plaid-igt installed and lualatex on PATH or in PLAID_TEX_BIN, and fails without it. No core. Nightly runs it after the fidelity round trips."
+   :requires ([pipeline :as pl])
+   :task (pl/run-latex-book!)}
+
   convert-parity
   {:doc "Run the converter's parity check: every import format's made-up fixture, and the fidelity kitchen sink's archives, planned, each plan imported into a private plaid-core (booted from source on its own port and database, as `bb fidelity` boots one) and read back, and read with no server by plaid-convert's plan reader, then compared by snapshot, import warnings and every export, with the scenarios of plaid-convert/test/planScenarios.js run on both. Fails on any difference plaid-convert/e2e/parity.mjs does not list with its reason. About a minute. Prereqs as for `bb fidelity`. Nightly runs it after the fidelity round trips."
    :requires ([pipeline :as pl])
