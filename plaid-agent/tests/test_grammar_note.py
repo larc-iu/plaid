@@ -60,6 +60,8 @@ def test_a_pair_is_refused_whole_when_one_half_does_not_hold():
     ws = _ws()
     same = {'pattern': EVIDENCE, 'counterexample': EVIDENCE}
     _refused(ws, 'same search as the evidence', 'add_claim', note='Prefixes', text='New.', evidence=[same])
+    respaced = {'pattern': EVIDENCE, 'counterexample': 'w[ form = "gam" ]'}
+    _refused(ws, 'same search as the evidence', 'add_claim', note='Prefixes', text='New.', evidence=[respaced])
     broken = {'pattern': EVIDENCE, 'counterexample': 'w[nofield="x"]'}
     _refused(ws, 'Line 1, column', 'add_claim', note='Prefixes', text='New.', evidence=[broken])
     _refused(ws, 'counts values', 'add_claim', note='Prefixes', text='New.',
@@ -100,6 +102,15 @@ def test_the_planned_claim_takes_more_parts_and_reads_back():
     assert [op['kind'] for op in ws.ops] == ['note_claim', 'note_search', 'note_argument', 'note_example']
     read = _call(ws, 'read', note='Prefixes')
     assert 'Claim 2 (planned): It is gam.' in read and '{q3} of them.' in read and 'q4, counterexample' in read
+
+
+def test_a_handle_is_planned_once_after_a_change_is_dropped():
+    ws = _ws()
+    _call(ws, 'add_searches', note='Prefixes', claim=1, evidence=[PAIR])
+    _call(ws, 'add_searches', note='Prefixes', claim=1,
+          searches=[{'role': 'not annotated', 'pattern': 'w[form="a"]'}])
+    del ws.ops[0]
+    assert 'q6 evidence' in _call(ws, 'add_searches', note='Prefixes', claim=1, evidence=[PAIR])
 
 
 def test_reading_lists_the_notes_and_reads_one_with_its_file():

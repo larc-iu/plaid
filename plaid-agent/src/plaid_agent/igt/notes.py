@@ -140,7 +140,10 @@ def _as_planned(ws, note: Dict[str, Any]) -> Dict[str, Any]:
         if claim is None:
             continue
         claim['searches'] += [{**s, 'planned': True} for s in op.get('searches') or []]
-        note['next_handle'] = (note.get('next_handle') or 1) + len(op.get('searches') or [])
+        # Past the last one planned: a change dropped from the plan leaves a gap,
+        # and no two searches of a plan have one handle.
+        note['next_handle'] = max([note.get('next_handle') or 1,
+                                   *(int(s['handle'][1:]) + 1 for s in op.get('searches') or [])])
         if op.get('argument'):
             claim['argument'] = op['argument']
         if op.get('example'):
@@ -281,6 +284,7 @@ def _searches(ws, note, claim: Optional[Dict[str, Any]], evidence: Any, searches
     will have. Each evidence row carries its counterexample (see the module's
     note)."""
     out: List[Dict[str, Any]] = []
+    asks: Dict[str, List[list]] = {}
     held = {s['pattern']: s['handle'] for s in (claim or {}).get('searches') or []}
 
     def add(role: str, pattern: str, label: str) -> str:
@@ -296,6 +300,7 @@ def _searches(ws, note, claim: Optional[Dict[str, Any]], evidence: Any, searches
         s = {'id': uuid7(), 'handle': f'q{(note.get("next_handle") or 1) + len(out)}', 'role': role,
              'pattern': pattern, 'found': count_card(ws, plan)[0], **({'label': label} if label else {})}
         held[pattern] = s['handle']
+        asks[s['id']] = plan.where
         out.append(s)
         return s['id']
 
@@ -307,14 +312,18 @@ def _searches(ws, note, claim: Optional[Dict[str, Any]], evidence: Any, searches
             raise ToolError(f'The evidence search {code(pattern)} has no counterexample search, so nothing was '
                             'planned. Give its row a counterexample: a pattern that finds what would contradict the '
                             'claim.', kind='invalid-argument')
+        same = ToolError('The counterexample is the same search as the evidence. It must find what would '
+                         'contradict the claim. Nothing was planned.', kind='invalid-argument')
         if counter == pattern:
-            raise ToolError('The counterexample is the same search as the evidence. It must find what would '
-                            'contradict the claim. Nothing was planned.', kind='invalid-argument')
+            raise same
         add('evidence', pattern, _text(row.get('label')))
         # One counterexample may answer several evidence rows of a call.
         mine = next((s['id'] for s in out if s['role'] == 'counter' and s['pattern'] == counter), None)
         at = next(s for s in out if s['pattern'] == pattern)
         at['counter'] = mine or add('counter', counter, _text(row.get('counterexample_label')))
+        if asks[at['id']] == asks[at['counter']]:
+            # The same search spaced or quoted another way.
+            raise same
     for row in _rows(searches, 'searches'):
         role = ROLES.get(_text(row.get('role')).lower())
         if role == 'evidence':
