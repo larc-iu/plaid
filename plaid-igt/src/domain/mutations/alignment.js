@@ -487,7 +487,9 @@ const rowPatch = (mine, was, stamp) => {
 // whitespace is swallowed, keeping ONE separator when text survives on both
 // sides so the neighbours do not run together. It is a line break when there
 // is one on either side, else the first whitespace there is, and none where
-// there is none (a script written without spaces). `ops` in the order they are
+// there is none (a script written without spaces). Whitespace the segment
+// itself holds at its ends counts: a segment may end in its line's break
+// (`rowText`). `ops` in the order they are
 // made, and `range`, the stretch of `body` they delete, or null. No op for a
 // segment with no text.
 //
@@ -503,7 +505,8 @@ const planDeleteText = (body, segment) => {
   const start = segment.begin - cpLength(spaceBefore);
   const end = segment.end + cpLength(spaceAfter);
   const both = start > 0 && end < cpLength(body);
-  const spaces = both ? spaceBefore + spaceAfter : '';
+  const own = endsOf(cpSlice(body, segment.begin, segment.end));
+  const spaces = both ? spaceBefore + own.lead + own.trail + spaceAfter : '';
   const separator = spaces.includes('\n') ? '\n' : spaces.slice(0, 1);
   const kept = both && spaceBefore ? 1 : 0;
   const index = start + kept;

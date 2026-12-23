@@ -71,6 +71,11 @@ describe('a segment deleted with its text', () => {
     expect((await remove(['foo.', 'bar.\n', 'baz'], [4, 8])).body).toBe('foo.\nbaz');
   });
 
+  it('that ends in the line break itself leaves the line break', async () => {
+    expect((await remove(['foo bar\n', 'baz'], [4, 8])).body).toBe('foo\nbaz');
+    expect((await remove(['foo.', 'bar\n', 'baz'], [4, 8])).body).toBe('foo.\nbaz');
+  });
+
   it('at either end of the text leaves no separator', async () => {
     expect((await remove(['foo\n', 'bar'], [0, 3])).body).toBe('bar');
     expect((await remove(['foo\n', 'bar\n'], [4, 7])).body).toBe('foo');
