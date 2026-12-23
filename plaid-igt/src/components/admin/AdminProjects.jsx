@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@ui/components/ui/button';
 import { Badge } from '@ui/components/ui/badge';
 import { DataTable } from '@ui/components/shared/data-table';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 import { timeAgo, fullTimestamp } from '@ui/lib/formatTime.js';
 import { ownerOf } from '@ui/domain/appOwners.js';
 import { notifySuccess, notifyError, humanizeError } from '@/utils/feedback';
@@ -100,7 +101,7 @@ export const AdminProjects = ({ client, currentUser }) => {
       sort: (p) => p.documentCount ?? null,
       align: 'right',
       className: 'tabular-nums',
-      render: (p) => (p.documentCount == null ? '' : p.documentCount.toLocaleString()),
+      render: (p) => (p.documentCount == null ? '' : formatNumber(p.documentCount)),
     },
     {
       key: 'updated',

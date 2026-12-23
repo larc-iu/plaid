@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DataTable } from './data-table.jsx';
 import { UserAvatar } from './UserAvatar.jsx';
+import { formatNumber } from '../../lib/formatNumber.js';
 import { timeAgo, fullTimestamp } from '../../lib/formatTime.js';
 import { notifyError } from '../../lib/notify.js';
 import { humanizeError } from '../../lib/errors.js';
@@ -163,7 +164,7 @@ export const ActivityPanel = ({
       sort: (row) => row.changes,
       align: 'right',
       className: 'tabular-nums',
-      render: (row) => row.changes.toLocaleString(),
+      render: (row) => formatNumber(row.changes),
     },
     {
       key: 'share',
@@ -184,7 +185,7 @@ export const ActivityPanel = ({
       sort: (row) => row.delegatedChanges,
       align: 'right',
       className: 'tabular-nums',
-      render: (row) => (row.delegatedChanges ? row.delegatedChanges.toLocaleString() : ''),
+      render: (row) => (row.delegatedChanges ? formatNumber(row.delegatedChanges) : ''),
     },
     {
       key: 'documents',
@@ -192,7 +193,7 @@ export const ActivityPanel = ({
       sort: (row) => row.documents,
       align: 'right',
       className: 'tabular-nums',
-      render: (row) => row.documents.toLocaleString(),
+      render: (row) => formatNumber(row.documents),
     },
     {
       key: 'lastChange',

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { DataTable } from './data-table';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip';
+import { formatNumber } from '../../lib/formatNumber.js';
 import { timeAgo, fullTimestamp } from '../../lib/formatTime.js';
 import { notifyWarning } from '../../lib/notify.js';
 import { compareNames, textIncludes } from '../../domain/collation.js';
@@ -156,7 +157,7 @@ export const DocumentTable = ({
   const renderWords = (documentId) => {
     if (wordsLoading) return <PendingCell />;
     if (!hasWordLayer) return '—';
-    return (wordCounts[documentId] ?? 0).toLocaleString();
+    return formatNumber(wordCounts[documentId] ?? 0);
   };
 
   const renderMine = (documentId) => {

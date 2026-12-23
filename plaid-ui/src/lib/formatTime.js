@@ -13,7 +13,7 @@ const DIVISIONS = [
 
 // The locale the formatters follow: the interface's language, or in English
 // the browser's own conventions, as before there was a choice of language.
-const locale = () => {
+export const locale = () => {
   const lng = language();
   return lng === 'en' ? undefined : lng;
 };
