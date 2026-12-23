@@ -45,6 +45,70 @@ it('tells an edit', async () => {
   expect(onChange.mock.lastCall[0]).toMatch(/^- .*x/);
 });
 
+// A character at a time, as the keyboard sends them.
+const typeIn = (editor, text) => {
+  for (const ch of text) {
+    const { from, to } = editor.state.selection;
+    if (!editor.view.someProp('handleTextInput', (f) => f(editor.view, from, to, ch))) {
+      editor.view.dispatch(editor.state.tr.insertText(ch, from, to));
+    }
+  }
+};
+
+it('links a typed address, and no gloss that ends like one', async () => {
+  const onChange = vi.fn();
+  const v = await renderComponent(<GuidelineEditor value="" onChange={onChange} />);
+  await settled(v);
+  const { editor } = v.container.querySelector('.guideline-editor__doc');
+  await v.step(() => typeIn(editor, 'Gloss it DEM.SG or DAT.PL, see https://a.org/x now'));
+  expect(onChange.mock.lastCall[0]).toBe(
+    'Gloss it DEM.SG or DAT.PL, see [https://a.org/x](https://a.org/x) now',
+  );
+});
+
+it('offers no table inside a table', async () => {
+  const v = await renderComponent(<GuidelineEditor value="Plain" onChange={() => {}} />);
+  await settled(v);
+  const button = () => v.container.querySelector('button[aria-label="Table"]');
+  expect(button().disabled).toBe(false);
+  await v.step(() => button().click());
+  expect(v.container.querySelectorAll('.guideline-editor__doc table')).toHaveLength(1);
+  expect(button().disabled).toBe(true);
+  // Out of the table again.
+  const { editor } = v.container.querySelector('.guideline-editor__doc');
+  await v.step(() => editor.commands.focus('start'));
+  expect(button().disabled).toBe(editor.isActive('table'));
+  await v.step(() => editor.commands.focus('end'));
+  expect(editor.isActive('table')).toBe(false);
+  expect(button().disabled).toBe(false);
+});
+
+it.each([
+  ['www.eva.mpg.de/lingua', 'https://www.eva.mpg.de/lingua'],
+  ['x.org:8080/a', 'https://x.org:8080/a'],
+  ['a@x.org', 'mailto:a@x.org'],
+  ['http://x.org', 'http://x.org'],
+  ['#/projects', '#/projects'],
+])('links %s to %s', async (typed, href) => {
+  const onChange = vi.fn();
+  const v = await renderComponent(<GuidelineEditor value="rules" onChange={onChange} />);
+  await settled(v);
+  await v.step(() =>
+    v.container.querySelector('.guideline-editor__doc').editor.commands.selectAll(),
+  );
+  await v.step(() => v.container.querySelector('button[aria-label="Link"]').click());
+  const box = document.querySelector('input[aria-label="Address"]');
+  await v.step(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, typed);
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await v.step(() =>
+    [...document.querySelectorAll('button')].find((b) => b.textContent === 'Apply').click(),
+  );
+  expect(onChange.mock.lastCall[0].trim()).toBe(`[rules](${href})`);
+  await v.unmount();
+});
+
 it('tells a list without the empty line that stands after it', async () => {
   const onChange = vi.fn();
   const v = await renderComponent(<GuidelineEditor value="- a" onChange={onChange} />);

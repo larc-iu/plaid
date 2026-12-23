@@ -426,17 +426,13 @@
    ["spans: empty, document-version=1"
     :keyed
     {:status 400,
-     :body
-     {:error
-      "document-version was provided but this request names no document."},
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty, document-version=1"
     :unkeyed
     {:status 400,
-     :body
-     {:error
-      "document-version was provided but this request names no document."},
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: one in P"
@@ -770,13 +766,13 @@
    ["vocab links: empty list"
     :keyed
     {:status 400,
-     :body {:error "Bulk create requires at least one vocab link"},
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: empty list"
     :unkeyed
     {:status 400,
-     :body {:error "Bulk create requires at least one vocab link"},
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["batch: spans in P, then spans with P's layer on Q's token"
@@ -895,20 +891,14 @@
      :omitted nil}]
    ["spans: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: P's layer, an unknown token"
@@ -1283,20 +1273,14 @@
      :omitted nil}]
    ["spans: empty, document-version=1"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty, document-version=1"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: one in P"
@@ -1435,20 +1419,14 @@
      :omitted nil}]
    ["relations: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: one in P"
@@ -1519,20 +1497,14 @@
      :omitted nil}]
    ["tokens: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: one in P"
@@ -1635,20 +1607,14 @@
      :omitted nil}]
    ["vocab links: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["batch: spans in P, then spans with P's layer on Q's token"
@@ -1796,20 +1762,14 @@
      :omitted nil}]
    ["spans: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: P's layer, an unknown token"
@@ -2198,20 +2158,14 @@
      :omitted nil}]
    ["spans: empty, document-version=1"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty, document-version=1"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: one in P"
@@ -2356,20 +2310,14 @@
      :omitted nil}]
    ["relations: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: one in P"
@@ -2428,20 +2376,14 @@
      :omitted nil}]
    ["tokens: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: one in P"
@@ -2574,20 +2516,14 @@
      :omitted nil}]
    ["vocab links: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["batch: spans in P, then spans with P's layer on Q's token"
@@ -2746,20 +2682,14 @@
      :omitted nil}]
    ["spans: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: P's layer, an unknown token"
@@ -3148,20 +3078,14 @@
      :omitted nil}]
    ["spans: empty, document-version=1"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty, document-version=1"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: one in P"
@@ -3306,20 +3230,14 @@
      :omitted nil}]
    ["relations: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: one in P"
@@ -3378,20 +3296,14 @@
      :omitted nil}]
    ["tokens: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: one in P"
@@ -3524,20 +3436,14 @@
      :omitted nil}]
    ["vocab links: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["batch: spans in P, then spans with P's layer on Q's token"
@@ -3662,20 +3568,14 @@
      :omitted nil}]
    ["spans: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: P's layer, an unknown token"
@@ -4050,20 +3950,14 @@
      :omitted nil}]
    ["spans: empty, document-version=1"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty, document-version=1"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: one in P"
@@ -4202,20 +4096,14 @@
      :omitted nil}]
    ["relations: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: one in P"
@@ -4286,20 +4174,14 @@
      :omitted nil}]
    ["tokens: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: one in P"
@@ -4402,20 +4284,14 @@
      :omitted nil}]
    ["vocab links: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["batch: spans in P, then spans with P's layer on Q's token"
@@ -4563,20 +4439,14 @@
      :omitted nil}]
    ["spans: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: P's layer, an unknown token"
@@ -4957,20 +4827,14 @@
      :omitted nil}]
    ["spans: empty, document-version=1"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty, document-version=1"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: one in P"
@@ -5115,20 +4979,14 @@
      :omitted nil}]
    ["relations: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: one in P"
@@ -5187,20 +5045,14 @@
      :omitted nil}]
    ["tokens: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: one in P"
@@ -5329,20 +5181,14 @@
      :omitted nil}]
    ["vocab links: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["batch: spans in P, then spans with P's layer on Q's token"
@@ -5463,20 +5309,14 @@
      :omitted nil}]
    ["spans: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: P's layer, an unknown token"
@@ -5843,20 +5683,14 @@
      :omitted nil}]
    ["spans: empty, document-version=1"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty, document-version=1"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: one in P"
@@ -5995,20 +5829,14 @@
      :omitted nil}]
    ["relations: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: one in P"
@@ -6079,20 +5907,14 @@
      :omitted nil}]
    ["tokens: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: one in P"
@@ -6191,20 +6013,14 @@
      :omitted nil}]
    ["vocab links: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["batch: spans in P, then spans with P's layer on Q's token"
@@ -6348,20 +6164,14 @@
      :omitted nil}]
    ["spans: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: P's layer, an unknown token"
@@ -6750,20 +6560,14 @@
      :omitted nil}]
    ["spans: empty, document-version=1"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty, document-version=1"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: one in P"
@@ -6908,20 +6712,14 @@
      :omitted nil}]
    ["relations: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: one in P"
@@ -6980,20 +6778,14 @@
      :omitted nil}]
    ["tokens: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: one in P"
@@ -7126,20 +6918,14 @@
      :omitted nil}]
    ["vocab links: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["batch: spans in P, then spans with P's layer on Q's token"
@@ -7264,20 +7050,14 @@
      :omitted nil}]
    ["spans: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User admin@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User admin@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: P's layer, an unknown token"
@@ -7644,20 +7424,14 @@
      :omitted nil}]
    ["spans: empty, document-version=1"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User admin@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty, document-version=1"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User admin@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: one in P"
@@ -7796,20 +7570,14 @@
      :omitted nil}]
    ["relations: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User admin@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User admin@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: one in P"
@@ -7880,20 +7648,14 @@
      :omitted nil}]
    ["tokens: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User admin@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User admin@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: one in P"
@@ -7992,20 +7754,14 @@
      :omitted nil}]
    ["vocab links: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User admin@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User admin@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["batch: spans in P, then spans with P's layer on Q's token"
@@ -8149,20 +7905,14 @@
      :omitted nil}]
    ["spans: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: P's layer, an unknown token"
@@ -8551,20 +8301,14 @@
      :omitted nil}]
    ["spans: empty, document-version=1"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["spans: empty, document-version=1"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Span list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: one in P"
@@ -8709,20 +8453,14 @@
      :omitted nil}]
    ["relations: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["relations: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Relation list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: one in P"
@@ -8781,20 +8519,14 @@
      :omitted nil}]
    ["tokens: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["tokens: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Token list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: one in P"
@@ -8927,20 +8659,14 @@
      :omitted nil}]
    ["vocab links: empty list"
     :keyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["vocab links: empty list"
     :unkeyed
-    {:status 403,
-     :body
-     {:error
-      "User user1@example.com lacks sufficient privileges to write for the project this entity belongs to",
-      :unresolved true},
+    {:status 400,
+     :body {:error "Vocab link list is empty"},
      :versions nil,
      :omitted nil}]
    ["batch: spans in P, then spans with P's layer on Q's token"

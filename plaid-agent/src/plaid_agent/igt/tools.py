@@ -1811,6 +1811,10 @@ def t_discard_analysis(ws: Workspace, document: str, refs) -> str:
         renumber = [{'id': m.id, 'precedence': i + 1} for i, m in enumerate(survivors) if m.index != i + 1]
         if not (link_ids or span_ids or morpheme_ids or reset_first):
             continue
+        # A morpheme that stays keeps the type its entry gave it (ruling Q1).
+        keep_types = [{'id': m.id, 'type': m.entry_type} for m in w.morphemes
+                      if m.link and m.link.id in link_ids and m.entry_type
+                      and m.id != reset_first and m.id not in morpheme_ids]
         bits = _pieces_label({'span_ids': span_ids, 'link_ids': link_ids, 'token_ids': []})
         if ws.project.morphemes_hidden:
             # The morpheme under the link the word shows, reset as the app's
@@ -1821,6 +1825,7 @@ def t_discard_analysis(ws: Workspace, document: str, refs) -> str:
             bits = (bits + ', ' if bits else '') + 'the segmentation'
         staged.append({'kind': 'discard_analysis', 'word_id': w.id, 'link_ids': link_ids, 'span_ids': span_ids,
                        'morpheme_ids': morpheme_ids, 'reset_first_id': reset_first, 'renumber': renumber,
+                       **({'keep_types': keep_types} if keep_types else {}),
                        **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)} {qv(w.surface)}', f'discard unverified {bits}')})
     # A value planned earlier on a span the discard deletes is taken out: the
     # discard, staged after it, is the last word, and the value's write would

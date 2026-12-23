@@ -392,23 +392,29 @@
         (conj! out (str id " ends at " (:token/end n) ", its last word at " (:token/end we)))))
     ;; a line typed before the first sentence (REV3 N1, REV4 R4 R5): the
     ;; new text before the first sentence's first letter left, when it holds
-    ;; a letter before its last line break, is a sentence of its own
-    (when-let [s0 (some #(when (zero? (:token/begin %)) %) sents)]
-      (let [in-gap? (fn [i] (some #(and (<= (:start %) i) (< i (:end %))) server))
-            q (first (filter #(and (not (ws? (aget o %))) (not (in-gap? %))) (range 0 (:token/end s0))))]
-        (when q
-          (let [p (+ q (reduce + 0 (map #(- (cp/cp-count (:value %)) (- (:end %) (:start %)))
-                                        (filter #(or (< (:start %) q) (and (= (:start %) (:end %)) (<= (:start %) q))) server))))
-                prefix (cp/cp-subs nb 0 p)
-                m (last (re-seq #"[\s\S]*[\n\r\u0085\u2028\u2029]" prefix))
-                k (some-> m cp/cp-count)
-                want (when (and m (re-find #"\S" m)
-                                ;; not over a word the edit kept (typed over)
-                                (not-any? #(and (= :w (:token/layer %)) (< (:token/begin %) k)) (:tokens r)))
-                       [0 k])
-                got (some-> (first heads) ((juxt :token/begin :token/end)))]
-            (when (not= want got)
-              (conj! out (str "head " (pr-str got) ", want " (pr-str want) " for " (pr-str prefix))))))))
+    ;; a letter before its last line break, is a sentence of its own. When
+    ;; the first sentence goes, the next one left stands in its place, unless
+    ;; the edit takes one of its letters
+    (let [in-gap? (fn [i] (some #(and (<= (:start %) i) (< i (:end %))) server))
+          letters (fn [t] (remove #(ws? (aget o %)) (range (:token/begin t) (:token/end t))))
+          s0 (some #(when (zero? (:token/begin %)) %) sents)
+          s0 (if (or (nil? s0) (by-id (:token/id s0)))
+               s0
+               (let [s (first (sort-by :token/begin (filter #(by-id (:token/id %)) sents)))]
+                 (when (and s (not-any? in-gap? (letters s))) s)))]
+      (when-let [q (when s0 (first (remove in-gap? (letters s0))))]
+        (let [p (+ q (reduce + 0 (map #(- (cp/cp-count (:value %)) (- (:end %) (:start %)))
+                                      (filter #(or (< (:start %) q) (and (= (:start %) (:end %)) (<= (:start %) q))) server))))
+              prefix (cp/cp-subs nb 0 p)
+              m (last (re-seq #"[\s\S]*[\n\r\u0085\u2028\u2029]" prefix))
+              k (some-> m cp/cp-count)
+              want (when (and m (re-find #"\S" m)
+                              ;; not over a word the edit kept (typed over)
+                              (not-any? #(and (= :w (:token/layer %)) (< (:token/begin %) k)) (:tokens r)))
+                     [0 k])
+              got (some-> (first heads) ((juxt :token/begin :token/end)))]
+          (when (not= want got)
+            (conj! out (str "head " (pr-str got) ", want " (pr-str want) " for " (pr-str prefix)))))))
     (persistent! out)))
 
 (deftest text-typed-where-two-sentences-meet-goes-to-the-next-past-the-whitespace

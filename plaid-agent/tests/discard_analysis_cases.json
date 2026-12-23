@@ -7,7 +7,8 @@
     ],
     "deleted": { "morphemes": [2], "glosses": [1], "links": [1] },
     "reset": 1,
-    "renumbered": []
+    "renumbered": [],
+    "typed": []
   },
   {
     "name": "every morpheme machine-made with a gloss a person typed",
@@ -17,7 +18,8 @@
     ],
     "deleted": { "morphemes": [], "glosses": [], "links": [] },
     "reset": null,
-    "renumbered": []
+    "renumbered": [],
+    "typed": []
   },
   {
     "name": "a person's gloss on the second",
@@ -27,7 +29,8 @@
     ],
     "deleted": { "morphemes": [], "glosses": [1], "links": [2] },
     "reset": null,
-    "renumbered": []
+    "renumbered": [],
+    "typed": [2]
   },
   {
     "name": "a confirmed gloss on the second",
@@ -37,7 +40,8 @@
     ],
     "deleted": { "morphemes": [], "glosses": [1], "links": [] },
     "reset": null,
-    "renumbered": []
+    "renumbered": [],
+    "typed": []
   },
   {
     "name": "a person's link on the second",
@@ -47,7 +51,8 @@
     ],
     "deleted": { "morphemes": [], "glosses": [1, 2], "links": [1] },
     "reset": null,
-    "renumbered": []
+    "renumbered": [],
+    "typed": [1]
   },
   {
     "name": "a person's gloss on the third",
@@ -58,7 +63,8 @@
     ],
     "deleted": { "morphemes": [2], "glosses": [1], "links": [] },
     "reset": null,
-    "renumbered": [[3, 2]]
+    "renumbered": [[3, 2]],
+    "typed": []
   },
   {
     "name": "a person's gloss on the first",
@@ -68,7 +74,8 @@
     ],
     "deleted": { "morphemes": [2], "glosses": [], "links": [] },
     "reset": 1,
-    "renumbered": []
+    "renumbered": [],
+    "typed": []
   },
   {
     "name": "a person's morpheme after a machine-made one",
@@ -78,7 +85,8 @@
     ],
     "deleted": { "morphemes": [], "glosses": [1], "links": [] },
     "reset": 1,
-    "renumbered": []
+    "renumbered": [],
+    "typed": []
   },
   {
     "name": "machine glosses on morphemes a person made",
@@ -88,7 +96,8 @@
     ],
     "deleted": { "morphemes": [], "glosses": [1, 2], "links": [] },
     "reset": null,
-    "renumbered": []
+    "renumbered": [],
+    "typed": []
   },
   {
     "name": "a person's work only",
@@ -98,6 +107,18 @@
     ],
     "deleted": { "morphemes": [], "glosses": [], "links": [] },
     "reset": null,
-    "renumbered": []
+    "renumbered": [],
+    "typed": []
+  },
+  {
+    "name": "a machine link on a person's morphemes, whose types come from it",
+    "morphemes": [
+      { "made": "person", "gloss": null, "link": "machine" },
+      { "made": "person", "gloss": "person", "link": "machine" }
+    ],
+    "deleted": { "morphemes": [], "glosses": [], "links": [1, 2] },
+    "reset": null,
+    "renumbered": [],
+    "typed": [1, 2]
   }
 ]

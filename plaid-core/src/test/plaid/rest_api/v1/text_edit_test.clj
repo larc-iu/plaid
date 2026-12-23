@@ -1001,3 +1001,36 @@
       (testing "a restore to after the split keeps them"
         (assert-ok (api-call admin-request {:method :post :path (str "/api/v1/documents/" doc "/restore?as-of=" ts)}))
         (is (= {"prov" "inferred"} (metadata-of made)))))))
+
+(deftest a-mark-typed-over-a-sentence-break-saves
+  ;; core-text-tokens-r1#1: this was a 409, the word left outside its sentence
+  (let [{:keys [text words sentences]} (setup "The dog.\nCat ran" :sents [[0 9] [9 16]]
+                                              :runs nil
+                                              :ignored {:type "unicodePunctuation" :whitelist [] :blacklist []})]
+    ;; `dog.` as the runs make it, so the mark is cut from the word first
+    (assert-ok (edit-text text {:edits [(del 7 1)]}))
+    (assert-ok (edit-text text {:edits [{:type "replace" :index 7 :length 2 :value ",c"}]}))
+    (is (= "The dog,cat ran" (-> (get-text admin-request text) :body :text/body)))
+    (is (= [[0 3 "The"] [4 7 "dog"] [8 11 "cat"] [12 15 "ran"]] (mapv extent words)))
+    (is (= [[0 8] [8 15]] (->> (psc/q db {:select [:begin :end_] :from [:tokens]
+                                          :where [:= :token_layer_id (str sentences)]})
+                               (map (juxt :begin :end_)) sort)))))
+
+(deftest lines-pasted-over-the-first-sentences-leave-the-next-one-its-place
+  ;; core-text-tokens-r6#1, in the stored rows and as of before the save
+  (let [{:keys [doc text sentences]} (setup "One.\nTwo.\nThree." :sents [[0 5] [5 10] [10 16]])
+        sents (fn [] (->> (psc/q db {:select [:id :begin :end_] :from [:tokens]
+                                     :where [:= :token_layer_id (str sentences)]})
+                          (sort-by :begin) (mapv (juxt (comp str :id) :begin :end_))))
+        before (sents)
+        third (first (last before))
+        at (:ts (psc/q1 db {:select [[[:max :ts] :ts]] :from [:operations]}))]
+    (assert-ok (edit-text text {:edits [{:type "replace" :index 0 :length 9 :value "Uno!\nDos!"}]}))
+    (let [[head s3 :as after] (sents)]
+      (is (= 2 (count after)))
+      (is (= [0 10] (subvec head 1)))
+      (is (not (some #{(first head)} (map first before))))
+      (is (= [third 10 16] s3)))
+    (is (= before (->> (hread/document-rows-at db (str doc) at) :tokens
+                       (filter #(= (str sentences) (str (:token_layer_id %))))
+                       (sort-by :begin) (mapv (juxt (comp str :id) :begin :end_)))))))

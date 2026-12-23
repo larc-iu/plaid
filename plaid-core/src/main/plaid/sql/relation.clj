@@ -3,8 +3,7 @@
   references onto `spans`. Relations have no junction tables — the FK CASCADE on
   spans deletes them when a parent span is removed (and the span
   module audits that cascade explicitly)."
-  (:require [taoensso.timbre :as log]
-            [plaid.sql.bulk :as bulk]
+  (:require [plaid.sql.bulk :as bulk]
             [plaid.sql.common :as psc]
             [plaid.sql.crud :as crud]
             [plaid.sql.operation :refer [submit-operation!]]
@@ -337,7 +336,7 @@
                       :op-type :relation/bulk-delete
                       :project-of (fn [db row]
                                     (:project_id (psc/fetch-by-id db :relation_layers (:relation_layer_id row))))
-                      :description (fn [eids _] (str "Delete " (psc/counted (count eids) "relation")))
+                      :description (fn [rows] (str "Delete " (psc/counted (count rows) "relation")))
                       :message "Not all relations belong to the same document"
                       :delete! delete-relations!}))
 

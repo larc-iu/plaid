@@ -21,7 +21,7 @@
   policy — here they simply ride FK CASCADE."
   (:require [clojure.test :refer :all]
             [plaid.sql.common :as psc]
-            [plaid.sql.project :as prj]
+            [plaid.sql.project-purge :as purge]
             [plaid.fixtures :refer [db with-db with-mount-states with-rest-handler
                                     admin-request with-admin assert-created assert-ok
                                     assert-no-content with-clean-db]]
@@ -123,7 +123,7 @@
     (is (pos? (count-audit a)) "A's audit_writes survive the delete itself")
     (let [b-ops (count-ops b)
           b-audit (count-audit b)
-          {:keys [audit-rows operations]} (prj/purge-deleted-project-history! db a)]
+          {:keys [audit-rows operations]} (purge/purge-deleted-project-history! db a)]
       (is (pos? operations) "purge reports operations deleted")
       (is (pos? audit-rows) "purge reports audit rows deleted")
       (is (= 1 (count-ops a)) "A's operations are purged, all but the delete's own")

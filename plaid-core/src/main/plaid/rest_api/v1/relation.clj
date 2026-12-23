@@ -72,7 +72,8 @@
                               (prm/op-error result {:extras? true}))))}}]
 
    (bulk/bulk-routes
-    {:create-summary (str "Create multiple relations in a single operation. Provide an array of objects whose keys "
+    {:noun "Relation"
+     :create-summary (str "Create multiple relations in a single operation. Provide an array of objects whose keys "
                           "are:\n"
                           "<body>relation-layer-id</body>, the relation's layer\n"
                           "<body>source</body>, the span id of the relation's source\n"

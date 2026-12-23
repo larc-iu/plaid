@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { useDocumentModel } from '@ui/domain/useDocumentModel.js';
 import { buildAnchorIndex } from '@/domain/commentAnchors';
+import { documentEntityIds } from '@ui/domain/commentAnchors';
 import { CommentsBrowser } from '@ui/components/shared/CommentsBrowser';
 import { APP_ROUTES } from '@/appRoutes';
 import { t } from '@ui/lib/i18n.js';
@@ -28,11 +29,15 @@ export const CommentsTab = () => {
   const version = doc?.dataVersion ?? 0;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const anchors = useMemo(() => buildAnchorIndex(doc), [doc, version]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const present = useMemo(() => documentEntityIds(doc?.raw), [doc, version]);
 
   return (
     <CommentsBrowser
       store={comments}
       anchors={anchors}
+      // A comment on a layer this app does not show is not outdated.
+      present={present}
       pinnedId={doc?.id ?? null}
       canWrite={canWrite}
       canDeleteAny={canManage}

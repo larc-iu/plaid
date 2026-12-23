@@ -2,6 +2,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderComponent } from '../../test/renderComponent.jsx';
 import { SentenceComments } from './SentenceComments.jsx';
 import { CommentStore } from '../../domain/CommentStore.js';
+import { useHoldCommentDrafts } from '../../hooks/useCommentDrafts.js';
+import { hasUnsavedDraft } from '../../hooks/useUnsavedDraft.js';
 
 // The Comment action under a sentence, shared by plaid-ud and plaid-umr: a
 // button with the count, a popover with the thread, a live claim while open.
@@ -148,5 +150,70 @@ describe('SentenceComments', () => {
     await view.step(() => new Promise((resolve) => setTimeout(resolve, 0)));
     expect(document.body.querySelector('[data-radix-popper-content-wrapper]')).toBeNull();
     expect(document.activeElement).toBe(button);
+  });
+});
+
+// The document's screen (DocumentEditorShell) holds what is typed while its tab
+// is open.
+describe('what is typed in a thread that is then closed', () => {
+  const Screen = ({ store }) => {
+    useHoldCommentDrafts(store, 'annotate');
+    return <SentenceComments sentenceId="s1" anchorLabel="Sentence 1" store={store} canWrite />;
+  };
+  const box = () => document.body.querySelector('[data-radix-popper-content-wrapper] textarea');
+  const type = (value) => {
+    const el = box();
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
+  it('is there when it opens again, and leaving asks meanwhile', async () => {
+    view = await renderComponent(<Screen store={await makeStore()} />);
+    const button = view.container.querySelector('button');
+    await view.step(() => button.click());
+    await view.step(() => type('half typed'));
+    await view.step(() => button.click());
+    expect(box()).toBeNull();
+    expect(hasUnsavedDraft()).toBe('The comment you have typed');
+    await view.step(() => button.click());
+    expect(box().value).toBe('half typed');
+  });
+
+  it('is dropped with the comment it edited', async () => {
+    const store = await makeStore([row('c1', 's1')]);
+    view = await renderComponent(<Screen store={store} />);
+    await view.step(() => view.container.querySelector('button').click());
+    await view.step(() => document.body.querySelector('[aria-label="Edit this comment"]').click());
+    await view.step(() => type('longer'));
+    expect(hasUnsavedDraft()).toBe('The comment you have typed');
+    await view.step(() => {
+      store._forget('c1');
+      store._emit();
+    });
+    expect(hasUnsavedDraft()).toBe(null);
+  });
+
+  it('comes back when a comment is refused after the thread closed', async () => {
+    const store = await makeStore();
+    let refuse;
+    store._client.comments.create.mockReturnValue(
+      new Promise((_, reject) => {
+        refuse = () => reject(Object.assign(new Error('HTTP 400'), { status: 400 }));
+      }),
+    );
+    view = await renderComponent(<Screen store={store} />);
+    const button = view.container.querySelector('button');
+    await view.step(() => button.click());
+    await view.step(() => type('to be refused'));
+    await view.step(() =>
+      [...document.body.querySelectorAll('[data-radix-popper-content-wrapper] button')]
+        .find((b) => b.textContent === 'Comment')
+        .click(),
+    );
+    await view.step(() => button.click());
+    expect(hasUnsavedDraft()).toBe('The comment you have typed');
+    await view.step(() => refuse());
+    await view.step(() => button.click());
+    expect(box().value).toBe('to be refused');
   });
 });

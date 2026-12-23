@@ -217,7 +217,14 @@ describe('an edit or a delete whose answer was lost', () => {
     });
     client.comments.delete = vi.fn(async (id) => {
       const i = client.state.rows.findIndex((x) => x.id === id);
-      if (i < 0) throw Object.assign(new Error('HTTP 404'), { status: 404 });
+      // An admin's answer is 404. A writer's is this one.
+      if (i < 0) {
+        throw Object.assign(new Error('HTTP 403'), {
+          status: 403,
+          method: 'DELETE',
+          responseData: { unresolved: true },
+        });
+      }
       client.state.rows.splice(i, 1);
     });
     const { store, errors } = open(client);
@@ -252,7 +259,7 @@ describe('an edit or a delete whose answer was lost', () => {
     expect(store.isSaving).toBe(false);
   });
 
-  it('a delete is sent again, and a 404 then is the delete landed', async () => {
+  it('a delete is sent again, and an answer that it is gone is the delete landed', async () => {
     vi.useFakeTimers();
     const { client, store, errors } = await withComment();
     client.comments.delete = loseFirstAnswer(client.comments.delete);
@@ -262,6 +269,14 @@ describe('an edit or a delete whose answer was lost', () => {
     expect(client.comments.delete).toHaveBeenCalledTimes(2);
     expect(store.threadFor('t1')).toEqual([]);
     expect(client.state.rows).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('a comment someone else deleted is deleted without an error', async () => {
+    const { client, store, errors } = await withComment();
+    client.state.rows = [];
+    expect(await store.remove('c1')).toBe(true);
+    expect(store.threadFor('t1')).toEqual([]);
     expect(errors).toEqual([]);
   });
 
@@ -285,6 +300,22 @@ describe('an edit or a delete whose answer was lost', () => {
 });
 
 describe('opening the live stream', () => {
+  it('reads again, once shown, the comments whose first read failed', async () => {
+    const client = fakeClient();
+    client.state.rows.push(row({ id: 'c1' }));
+    const { list } = client.comments;
+    client.comments.list = vi.fn().mockRejectedValueOnce(new Error('HTTP 500'));
+    client.messages = { listen: () => ({ readyState: 1, close: () => {} }) };
+    const { store } = open(client);
+    await store.load();
+    expect(store.loadError).not.toBe(null);
+    client.comments.list.mockImplementation(list);
+    const release = store.watchLive();
+    await vi.waitFor(() => expect(store.count).toBe(1));
+    expect(store.loadError).toBe(null);
+    release();
+  });
+
   it('reads in what was said while no stream was open', async () => {
     const client = fakeClient();
     const { store } = open(client);

@@ -10,9 +10,7 @@
             [plaid.server.locks :as locks]
             [plaid.sql.operation :as op]
             [reitit.coercion.malli]
-            [plaid.sql.document :as doc])
-  (:import (java.time Instant)
-           (java.time.format DateTimeParseException)))
+            [plaid.sql.document :as doc]))
 
 ;; Defined below; forward-declared so the auth-path history read in
 ;; get-project-id can be timeout-bounded like the GET handler's read.
@@ -247,23 +245,17 @@
                              {:keys [as-of dry-run]} :query} :parameters
                             db :db
                             user-id :user/id}]
-                        (let [ts (try (Instant/parse as-of)
-                                      (catch DateTimeParseException _ nil))]
+                        (let [ts (prm/parse-as-of as-of)]
                           (cond
                             (nil? ts)
                             {:status 400
-                             :body {:error (str "Invalid as-of value (expected ISO-8601 instant, e.g. "
-                                                "2026-05-28T09:00:00Z): " as-of)}}
+                             :body {:error (str prm/invalid-as-of as-of)}}
 
                             dry-run
                             (try
                               {:status 200 :body (restore/preview db document-id ts)}
                               (catch clojure.lang.ExceptionInfo e
-                                (let [{:keys [code type]} (ex-data e)]
-                                  (if (= type :history/pruned)
-                                    {:status 400 :body {:error (ex-message e)}}
-                                    {:status (or code 500)
-                                     :body {:error (if (and code (< code 500)) (ex-message e) "Internal error")}}))))
+                                (prm/history-error e)))
 
                             :else
                             (let [{:keys [success extra] :as result} (restore/restore db document-id ts user-id)]

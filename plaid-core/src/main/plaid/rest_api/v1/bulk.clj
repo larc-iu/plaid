@@ -9,6 +9,7 @@
 (defn bulk-routes
   "The `[\"/bulk\" ...]` route of one entity kind.
 
+    :noun           the kind's name, for the refusal of an empty list
     :create-summary, :create-entry  the POST's summary and its entry schema
     :->attrs        `(fn [entry])` -> the sql attrs of one entry, without its
                     metadata (added here when the entry has some)
@@ -21,7 +22,7 @@
     :delete-check   optional `(fn [request ids])`, as `:create-check`
     :project-fn, :document-fn  the create and delete resolvers
     :update-project-fn, :update-document-fn  the update resolvers"
-  [{:keys [create-summary create-entry ->attrs bulk-create create-check
+  [{:keys [noun create-summary create-entry ->attrs bulk-create create-check
            update-summary update-entry bulk-update
            delete-summary bulk-delete delete-check
            project-fn document-fn update-project-fn update-document-fn]}]
@@ -29,7 +30,8 @@
     ["/bulk"
      (cond-> {:conflicting true
               :post {:summary create-summary
-                     :middleware [[pra/wrap-writer-required project-fn]
+                     :middleware [[pra/wrap-bulk-of-something noun]
+                                  [pra/wrap-writer-required project-fn]
                                   [prm/wrap-document-version document-fn]
                                   metadata/wrap-inline-metadata-shape-guard]
                      :parameters {:query query
@@ -62,7 +64,8 @@
                                           (prm/op-error result)))))}}
        bulk-update
        (assoc :patch {:summary update-summary
-                      :middleware [[pra/wrap-writer-required update-project-fn]
+                      :middleware [[pra/wrap-bulk-of-something noun]
+                                   [pra/wrap-writer-required update-project-fn]
                                    [prm/wrap-document-version update-document-fn]
                                    metadata/wrap-inline-metadata-shape-guard]
                       :parameters {:query query
