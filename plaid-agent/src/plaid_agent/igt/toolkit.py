@@ -602,8 +602,9 @@ _IMPL['create_field'] = t_create_field
 # A search written for the user to see or run, behind one short schema and the
 # language's manual: few conversations ask for one (patterns.py).
 TOOLS += [_fn('search_pattern',
-              'Write a search the user asked to see or run: a pattern for the app\'s Search tab, put on your reply '
-              'with a link that runs it. Not for your own reading. Call with action "help" first.',
+              'Write a search the user asks for, to see or run: a pattern for the app\'s Search tab, put on your reply '
+              'with a link that runs it. A request for a search is answered with this, also when you could list the '
+              'answers yourself. Not for your own reading. Call with action "help" first.',
               {'action': {'type': 'string', 'enum': ['help', 'check', 'show']},
                'pattern': {'type': 'string'}}, ['action'])]
 _IMPL['search_pattern'] = t_search_pattern

@@ -670,7 +670,7 @@ PLAN: create a field the user asked for: a line on every word, morpheme or sente
 
 ### search_pattern
 
-Write a search the user asked to see or run: a pattern for the app's Search tab, put on your reply with a link that runs it. Not for your own reading. Call with action "help" first.
+Write a search the user asks for, to see or run: a pattern for the app's Search tab, put on your reply with a link that runs it. A request for a search is answered with this, also when you could list the answers yourself. Not for your own reading. Call with action "help" first.
 
 - `action` (one of `help`, `check`, `show`, required)
 - `pattern` (string)
