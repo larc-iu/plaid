@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { IgtDocument } from './IgtDocument.js';
 import { buildRawDoc } from './test-helpers.js';
 
@@ -46,6 +46,31 @@ function recordingClient() {
   };
   return client;
 }
+
+// A vocabulary that cannot be read again keeps the entries on screen, so a
+// link removed after it still leaves the morpheme its entry's type.
+describe('a reload that cannot read a vocabulary', () => {
+  it('keeps the entries it showed', async () => {
+    const client = recordingClient();
+    client.vocabLayers.get = async () => ({
+      ...structuredClone(VOCAB),
+      items: [{ id: 'i-s', form: 's', metadata: { morphType: 'suffix' } }],
+    });
+    const doc = await load(client, { projectId: 'proj-1', documentId: 'd1' });
+    const before = doc.vocabularies.v1.items.map((it) => it.id);
+    expect(before.length).toBeGreaterThan(0);
+    client.vocabLayers.get = async () => {
+      throw Object.assign(new Error('no'), { status: 500 });
+    };
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const said = [];
+    doc.onError = (message) => said.push(message);
+    await doc.reload();
+    expect(doc.vocabularies.v1.items.map((it) => it.id)).toEqual(before);
+    expect(said).toHaveLength(1);
+    vi.restoreAllMocks();
+  });
+});
 
 describe('IgtDocument.load', () => {
   it('reads the project, then the document, then the vocabularies', async () => {
