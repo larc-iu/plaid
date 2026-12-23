@@ -138,3 +138,26 @@ describe('a sentence whose final period no word holds', () => {
     await view.unmount();
   });
 });
+
+describe('letters deleted in the text box and not saved', () => {
+  it('shows each stretch of the text once', async () => {
+    const view = await renderComponent(
+      <TokenVisualizer
+        text={'bark.\nCats meow.'}
+        originalText={'Dogs bark.\nCats meow.'}
+        sentenceTokens={[
+          { id: 's1', begin: 0, end: 11 },
+          { id: 's2', begin: 11, end: 21 },
+        ]}
+        wordTokens={[
+          { id: 'w2', begin: 5, end: 9 },
+          { id: 'w3', begin: 9, end: 10 },
+          { id: 'w4', begin: 11, end: 15 },
+          { id: 'w5', begin: 16, end: 20 },
+        ]}
+      />,
+    );
+    const blocks = all(view.container, '[data-sentence-block]').map((b) => b.textContent);
+    expect(blocks.join('')).toBe('bark.\nCats meow');
+  });
+});
