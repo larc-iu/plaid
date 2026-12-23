@@ -318,3 +318,11 @@ test('a form found only past the next one is not placed there', () => {
 test('text no row spells is passed over, and the words after it are found', () => {
   assert.deepEqual(placed('Voy (hoy) al mar', ['Voy', 'al', 'mar']), ['Voy', 'al', 'mar']);
 });
+
+test('a direction mark no row spells is not reported as text left out', () => {
+  const rlm = String.fromCodePoint(0x200f);
+  const h = buildConlluHierarchy(
+    parseCoNLLU(conllu([`# text = ${rlm}a${rlm}`, `1\ta${'\t_'.repeat(8)}`])),
+  );
+  assert.equal(h.dropped.skippedTextSentences, 0);
+});

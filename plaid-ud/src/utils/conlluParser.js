@@ -7,6 +7,7 @@
 // (cpLength, and code-point offsets kept beside UTF-16 ones), not the UTF-16 indexOf / .length.
 import { composeText, cpLength } from '@larc-iu/plaid-client';
 import { parseDeps } from '../domain/enhancedGraph.js';
+import { isInvisible } from './basicTokenize.js';
 // By its real path: the `node --test` suite has no `@ui` alias.
 import { t } from '../../../plaid-ui/src/lib/i18n.js';
 
@@ -497,7 +498,7 @@ export function buildConlluHierarchy(parsedData) {
     let from16 = 0;
     let fromCp = 0;
     let warnedSyntheticOffsets = false;
-    // Text other than spaces passed over to reach a form, or left after the
+    // Text other than spaces and invisible marks passed over to reach a form, or left after the
     // last one: the rows do not spell it, and it lands in no token (H18-1).
     let skippedText = false;
     units.forEach((unit, k) => {
@@ -534,7 +535,7 @@ export function buildConlluHierarchy(parsedData) {
         fromCp = end;
         from16 = taken ? begin16 + taken.length : sentenceText.length + 1;
       } else {
-        if (/\S/u.test(sentenceText.slice(from16, at16))) skippedText = true;
+        if (!isInvisible(sentenceText.slice(from16, at16))) skippedText = true;
         const begin = fromCp + cpLength(sentenceText.slice(from16, at16));
         const end = begin + cpLength(form);
         positions.push({ begin, end });
@@ -545,7 +546,7 @@ export function buildConlluHierarchy(parsedData) {
     // `warnedSyntheticOffsets` is set the first (and only) time a unit needs a
     // synthetic placement, so it doubles as "this sentence used synthetic
     // offsets", surfaced to the caller so the lossy event is not silent.
-    if (/\S/u.test(sentenceText.slice(from16))) skippedText = true;
+    if (!isInvisible(sentenceText.slice(from16))) skippedText = true;
     return { positions, usedSynthetic: warnedSyntheticOffsets, skippedText };
   };
 
