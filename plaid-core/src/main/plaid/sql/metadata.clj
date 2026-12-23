@@ -50,7 +50,8 @@
       => {:set-metadata f :patch-metadata f :delete-metadata f}
       The three operation-level entry points every entity with metadata
       exposes. See its docstring."
-  (:require [clojure.string :as str]
+  (:require [clojure.set :as set]
+            [clojure.string :as str]
             [clojure.data.json]
             [plaid.sql.audit-write :as psaw]
             [plaid.sql.common :as psc]
@@ -59,10 +60,6 @@
             [plaid.util.storable-text :as storable])
   (:refer-clojure :exclude [get]))
 
-(def ^:private valid-entity-types
-  "The entity types that carry metadata."
-  #{"document" "text" "token" "span" "relation" "vocab-item" "vocab-link"})
-
 (def entity-type->table
   "Maps a metadata entity-type string to the parent row's SQL table.
   Used by the metadata mutators to fold the metadata change into a
@@ -70,13 +67,12 @@
   table is wide-narrow + has no audit of its own, so an ETL replayer
   that only sees parent audit rows would otherwise reconstruct entities
   with no metadata."
-  {"document"   :documents
-   "text"       :texts
-   "token"      :tokens
-   "span"       :spans
-   "relation"   :relations
-   "vocab-item" :vocab_items
-   "vocab-link" :vocab_links})
+  (set/map-invert (select-keys crud/entity-types [:documents :texts :tokens :spans :relations
+                                                  :vocab_items :vocab_links])))
+
+(def ^:private valid-entity-types
+  "The entity types that carry metadata."
+  (set (keys entity-type->table)))
 
 (defn validate-entity-type! [entity-type]
   (when-not (valid-entity-types entity-type)
@@ -496,8 +492,8 @@
                   are the same string at every call site, so it has one home.
     :noun         lowercase noun for the description and the 404, e.g.
                   \"vocab item\"
-    :project-fn   optional (fn [db eid]) -> the op's :project (vocab items
-                  are project-less)
+    :project-fn   optional (fn [db eid]) -> the op's :project (an entry's
+                  is its vocabulary's home)
     :doc-id-fn    optional (fn [db eid]) -> the op's :document (a document's
                   own id, the parent's document_id, or nothing)
     :after-fn     optional (fn [tx parent-row]) run inside the operation

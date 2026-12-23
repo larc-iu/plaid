@@ -74,14 +74,6 @@
   (when vocab-id
     (:project_id (psc/q1 db {:select [:project_id] :from [:vocab_layers] :where [:= :id vocab-id]}))))
 
-(defn homes-of
-  "The distinct home project ids of the vocab layers `vocab-ids` that exist."
-  [db vocab-ids]
-  (if-let [ids (seq (distinct (remove nil? vocab-ids)))]
-    (->> (psc/q db {:select-distinct [:project_id] :from [:vocab_layers] :where [:in :id (vec ids)]})
-         (mapv :project_id))
-    []))
-
 (defn hidden-home?
   "Is the home of `vocab-id` a project being deleted?"
   [db vocab-id]

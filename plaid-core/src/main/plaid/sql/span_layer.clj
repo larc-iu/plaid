@@ -2,8 +2,7 @@
   "Span layers: the `span_layers` table, ordered within a token layer by
   `order_idx`. Child rows (relation_layers, spans, span_tokens,
   relations) cascade-delete via FK ON DELETE CASCADE."
-  (:require [taoensso.timbre :as log]
-            [plaid.sql.cascade-statistics :as cascade-stats]
+  (:require [plaid.sql.cascade-statistics :as cascade-stats]
             [plaid.sql.common :as psc]
             [plaid.sql.crud :as crud]
             [plaid.sql.layer :as layer]

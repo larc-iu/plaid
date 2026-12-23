@@ -1435,3 +1435,73 @@
       (testing "a rule on a layer that is no word layer is not read"
         (is (nil? (:kept-out? (ta/layer-roles [(ta/layer-of :s "partitioning" nil {"plaid" {"ignoredTokens" {"type" "unicodePunctuation"}}})
                                                (ta/layer-of :w "non-overlapping" :s {})]))))))))
+
+(deftest a-mark-typed-over-a-sentence-break-parts-the-sentences-where-it-parts-the-words
+  ;; core-text-tokens-r1#1: the text was dealt out twice, by the stops of the
+  ;; words and by whitespace alone for the sentences, so a word began in the
+  ;; sentence before its own and the save was refused
+  (let [kept-out? (:kept-out? (ta/ignored-rule {"plaid" {"ignoredTokens" {"type" "unicodePunctuation" "whitelist" []}}}))
+        run (fn [s rows op]
+              (let [[nb at] (extents-after s rows [op] {:kept-out? kept-out? :exclusive #{:w :a}})]
+                [nb at]))]
+    (let [[nb at] (run "|The| |dog|.\n/|Cat| |ran|" [] (rep 7 3 ",c"))]
+      (is (= "The dog,cat ran" nb))
+      (is (= ["The dog," "cat ran"] [(at [:s 0]) (at [:s 1])]))
+      (is (= ["dog" "cat"] [(at [:w 1]) (at [:w 2])])))
+    (doseq [[v s0 s1 w0 w1] [["x,y" "abx," "ycd" "abx" "ycd"]
+                             [",x" "ab," "xcd" "ab" "xcd"]
+                             ["x," "abx," "cd" "abx" "cd"]]]
+      (let [[_ at] (run "|ab|/|cd|" [] (ins 2 v))]
+        (is (= [s0 s1 w0 w1] (mapv at [[:s 0] [:s 1] [:w 0] [:w 1]])) v))
+      (testing "where two rows of one sentence meet"
+        (let [row (fn [id b e] {:token/id id :token/layer :a :token/begin b :token/end e})
+              [_ at] (run "|ab||cd|" [(row :a0 0 2) (row :a1 2 4)] (ins 2 v))]
+          (is (= [s0 s1 w0 w1] (mapv at [:a0 :a1 [:w 0] [:w 1]])) v))))
+    (testing "the first or the last letter at the break typed over"
+      (let [[_ at] (run "|ab|/|cd|" [] (rep 2 1 "x,y"))]
+        (is (= ["abx" ",yd" "abx" "yd"] (mapv at [[:s 0] [:s 1] [:w 0] [:w 1]]))))
+      (let [[_ at] (run "|ab|/|cd|" [] (rep 1 1 "x,y"))]
+        (is (= ["ax," "ycd" "ax" "ycd"] (mapv at [[:s 0] [:s 1] [:w 0] [:w 1]])))))))
+
+(deftest text-typed-where-two-sentences-meet-joins-no-punctuation-token
+  ;; core-text-tokens-r2#1: a word made only of punctuation takes no text
+  ;; typed against it, where two sentences meet too, and neither does a
+  ;; token under it
+  (let [s "|你好||。|/|“||走||”||他说||。|"]
+    (let [[nb at] (extents-after s [] [(ins 3 "他")])]
+      (is (= "你好。他“走”他说。" nb))
+      (is (= ["。" "“" "“"] (mapv at [[:w 1] [:w 2] [:m 2]])))
+      (is (= "他“走”他说。" (at [:s 1]))))
+    (let [[nb at] (extents-after s [] [(assoc (ins 3 "了") :side "before")])]
+      (is (= "你好。了“走”他说。" nb))
+      (is (= ["。" "。" "“"] (mapv at [[:w 1] [:m 1] [:w 2]])))
+      (is (= "“走”他说。" (at [:s 1]))))
+    (testing "a word after the break still takes it"
+      (let [[_ at] (extents-after "|好||。|/|我||好|" [] [(ins 2 "他")])]
+        (is (= ["。" "他我"] (mapv at [[:w 1] [:w 2]])))))))
+
+(deftest lines-pasted-over-the-first-sentences-are-a-sentence-of-their-own
+  ;; core-text-tokens-r6#1: the sentences typed over go, and the next one,
+  ;; untouched, keeps its place and its annotations
+  (let [sents [[0 5] [5 10] [10 16]]
+        words [[0 3] [5 8] [10 15]]
+        rows [[0 4] [5 9] [10 16]]
+        body "One.\nTwo.\nThree."]
+    (is (= ["Uno!\nDos!\nThree." [[:a 0] [:a 1] [:s 0] [:s 1] [:w 0] [:w 1]]
+            {[:a 2] [10 16] [:s 2] [10 16] [:w 2] [10 15]}]
+           (edit-rows body sents words rows (rep 0 9 "Uno!\nDos!"))))
+    (let [[_ at r] (extents-after "|One|.\n/|Two|.\n/|Three|." [] [(rep 0 9 "Uno!\nDos!")])]
+      (is (= [{:token/layer :s :token/begin 0 :token/end 10}] (:heads r)))
+      (is (= "Three." (at [:s 2]))))
+    (testing "as the typing after the deletion, saved apart"
+      (let [[_ at r] (extents-after "\n|Three|." [] [(ins 0 "Uno!\nDos!")])]
+        (is (= [{:token/layer :s :token/begin 0 :token/end 10}] (:heads r)))
+        (is (= "Three." (at [:s 0])))))
+    (testing "a neighbour the paste cuts takes the new text"
+      (let [[_ at r] (extents-after "|One|.\n/|Two|.\n/|Three|." [] [(rep 0 12 "Uno!\nDos!")])]
+        (is (nil? (:heads r)))
+        (is (some? (at [:s 2])))))
+    (testing "text after the last line break joins the next sentence"
+      (let [[_ at r] (extents-after "|One|.\n/|Two|.\n/|Three|." [] [(rep 0 10 "Uno! ")])]
+        (is (nil? (:heads r)))
+        (is (= "Three." (at [:s 2])) "from where the gap fill takes it back to 0")))))

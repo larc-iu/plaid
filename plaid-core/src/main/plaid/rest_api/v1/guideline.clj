@@ -26,6 +26,7 @@
   `?as-of=` and restore are document-scoped, and these routes sit inside the
   `wrap-reject-as-of` group, so `?as-of=` here is a 400 and not a wrong answer."
   (:require [plaid.rest-api.v1.auth :as pra]
+            [plaid.rest-api.v1.middleware :as prm]
             [plaid.rest-api.v1.pagination :as pagination]
             [plaid.sql.guideline :as pgl]
             [reitit.coercion.malli]))
@@ -62,9 +63,7 @@
   [result on-success]
   (if (:success result)
     (on-success result)
-    {:status (or (:code result) 500)
-     :body   (merge {:error (or (:error result) "Internal server error")}
-                    (:error-body result))}))
+    (prm/op-error result {:extras? true})))
 
 (def guideline-routes
   [["/projects/:id/guidelines"

@@ -356,3 +356,24 @@
         p (parse-response-body (rest-handler (admin-request :get (str "/api/v1/projects/" project-id))))]
     (is (= 200 (:status r)))
     (is (false? (get-in (walk/stringify-keys (:config p)) ["plaid" "tartan"])))))
+
+(deftest a-message-in-a-refused-batch-is-not-sent
+  ;; core-batch-idempotency-r2#1: the message went out while the batch was
+  ;; still open, so a service started work on writes that were then undone
+  (let [project (h/create-test-project admin-request "Messages")
+        sent (atom [])
+        send {:path (str "/api/v1/projects/" project "/message") :method "post" :body {:body {:n 1}}}
+        create {:path "/api/v1/documents" :method "post" :body {:project-id project :name "D"}}
+        documents #(:n (psc/q1 fixtures/db {:select [[[:count :*] :n]] :from [:documents]}))]
+    (with-redefs [events/publish-message! (fn [_ msg _] (swap! sent conj [msg (documents)]) true)]
+      (testing "refused"
+        (is (= 404 (:status (make-batch-request
+                             [send {:path "/api/v1/users/nonexistent@example.com" :method "get"}] admin-token))))
+        (is (empty? @sent)))
+      (testing "committed: sent once, after every write of the batch"
+        (is (= 200 (:status (make-batch-request [send create] admin-token))))
+        (is (= [[{:n 1} 1]] @sent)))
+      (testing "on its own, at once"
+        (is (= 200 (:status (rest-handler (-> (admin-request :post (:path send))
+                                              (mock/json-body (:body send)))))))
+        (is (= 2 (count @sent)))))))
