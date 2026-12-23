@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { buildRawDoc } from '@/domain/test-helpers.js';
 import { readLayerIds } from '@/domain/documentReads';
 import { getIgtLayerInfo } from '@/domain/layerInfo.js';
-import { TooManyHitsError, downloadPattern, runPattern } from './patternRunner.js';
+import {
+  TooManyHitsError,
+  TooManyToCountError,
+  downloadPattern,
+  runPattern,
+} from './patternRunner.js';
 
 // "the cat sat", a morpheme on each word: a POS on the first two words, a
 // gloss on the cat's morpheme and a translation on the sentence.
@@ -150,6 +155,20 @@ describe('the hits of a pattern', () => {
     );
   });
 
+  it('are all shown when the last sentence passes five hundred', async () => {
+    const words = Array.from({ length: 501 }, (_, i) => ({
+      id: `w${i}`,
+      begin: i * 3,
+      end: i * 3 + 2,
+    }));
+    const body = Array.from({ length: 501 }, () => 'ka').join(' ');
+    const c = client({ counts: { d1: 501 }, ids: () => words.map((w) => [w.id]) });
+    c.documents.get = async (id) => ({ ...buildRawDoc({ body, words }), id });
+    const { groups } = await run(c, 'w[]');
+    expect(groups[0].rows.flatMap((r) => [...r.matched.keys()])).toHaveLength(501);
+    expect(groups[0].capped).toBe(false);
+  });
+
   it('are read in twelve documents at most, the ones with most hits, with one query', async () => {
     const c = client({ counts: many(15), sentences: 60 });
     const result = await run(c, 'w[]');
@@ -233,6 +252,14 @@ describe('the other outputs of a pattern', () => {
 });
 
 const linkOf = (docId, sentenceId) => `https://x/#${docId}/${sentenceId}`;
+
+// Core cuts a grouped answer at its cap, whose counts are then too low.
+it('a count of a part of the matches is refused', async () => {
+  const c = client({ counts: {}, groups: [['x', 1]] });
+  const { query } = c;
+  c.query = async (q) => ({ ...(await query(q)), truncated: true });
+  await expect(run(c, 'w[]@a count by a.form')).rejects.toBeInstanceOf(TooManyToCountError);
+});
 
 describe('the spreadsheet of a pattern', () => {
   const download = (c, pattern, opts) =>

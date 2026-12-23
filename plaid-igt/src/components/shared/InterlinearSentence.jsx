@@ -4,6 +4,7 @@ import { cliticSideOfJoint, equalsBefore, joinerBetween } from '@/domain/affixMa
 import { columnUnits } from '@/domain/columnUnits.js';
 import { morphFormOf } from '@/domain/igtExport.js';
 import { ENTRY, entryNumber, linkedEntries } from '@/domain/linkedEntries.js';
+import { shownWordLink } from '@/domain/wordLink.js';
 import { translationFieldOf } from '@/domain/sentenceRole.js';
 import { glossSmallCaps, morphemeGlossReading } from '@/domain/tagsets.js';
 import { elementsOfWord } from './marking.js';
@@ -66,17 +67,12 @@ const Label = ({ children }) => (
 );
 
 // The entries a word or morpheme is linked to, on one line, each with the
-// number it has now and highlighted by itself.
+// number it has now and highlighted by itself. `asked` is a mark's `entries`.
 const EntryLine = ({ entries, asked, marking, look = VALUE }) => (
-  <Line
-    field={t('Entry')}
-    look={look}
-    hit={!entries.length && asked?.entries.get(ENTRY)}
-    marking={marking}
-  >
+  <Line field={t('Entry')} look={look} hit={!entries.length && asked?.get(ENTRY)} marking={marking}>
     {entries.length > 0 &&
       entries.map((e, i) => {
-        const hit = asked?.entries.get(e.id);
+        const hit = asked?.get(e.id);
         return (
           <Fragment key={i}>
             {i > 0 && ' · '}
@@ -137,7 +133,7 @@ const Morphemes = ({ word, rows, matched, marking }) => {
             {entries && (
               <EntryLine
                 entries={entries[i]}
-                asked={asked}
+                asked={asked?.entries}
                 marking={marking}
                 look={i < morphemes.length - 1 ? `${VALUE} pe-1.5` : VALUE}
               />
@@ -199,9 +195,7 @@ const Word = ({ unit: { token: word, before, after }, rows, matched, marking }) 
         )}
         <Gaps pieces={after} />
       </span>
-      {rows.wordEntries && (
-        <EntryLine entries={rows.entriesOf(word)} asked={asked} marking={marking} />
-      )}
+      {rows.wordEntries && <EntryLine {...rows.entriesOfWord(word)} marking={marking} />}
       {rows.orthographies.map((name) => (
         <Line key={name} field={name} look={VALUE}>
           {word.orthographies?.[name]}
@@ -243,12 +237,21 @@ export const InterlinearSentence = memo((props) => {
     );
   const entriesOf = (token) =>
     linkedEntries(sentence, token).map((e) => ({ ...e, number: entryNumber(lexicons, e) }));
-  const linked = (on) =>
-    lexicons && on.some((x) => entriesOf(x).length || matched?.get(x.id)?.entries.has(ENTRY));
+  // With morphemes off, a link on a word's only morpheme is the word's, as in
+  // Analyze.
+  const entriesOfWord = (word) => {
+    const { tokenId, vocabItem } = shownWordLink(word, fields.morphemes);
+    const asked = [word.id, tokenId].flatMap((id) => [...(matched?.get(id)?.entries ?? [])]);
+    return { entries: entriesOf({ ...word, vocabItem }), asked: new Map(asked) };
+  };
+  const shows = ({ entries, asked }) => entries.length > 0 || Boolean(asked?.has(ENTRY));
   const rows = {
     entriesOf,
-    wordEntries: linked(words),
-    morphEntries: linked(morphemes),
+    entriesOfWord,
+    wordEntries: lexicons && words.some((w) => shows(entriesOfWord(w))),
+    morphEntries:
+      lexicons &&
+      morphemes.some((m) => shows({ entries: entriesOf(m), asked: matched?.get(m.id)?.entries })),
     orthographies: fields.orthographies.filter((n) => words.some((w) => w.orthographies?.[n])),
     wordFields: filled(fields.wordFields, words),
     morphemes: fields.morphemes && morphemes.some((m) => !m.virtual),

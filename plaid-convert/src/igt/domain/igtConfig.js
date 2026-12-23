@@ -263,7 +263,12 @@ export const wordValueSpec = (cfg) => {
     };
   }
   if (cfg?.type === 'blacklist' && (cfg.blacklist || []).length) {
-    const listed = cfg.blacklist.map((w) => [...w].map(cp).join(''));
+    // Each in NFC and in NFD: a pattern that names a mark is also matched
+    // against the text in NFD, where a composed letter in it finds nothing.
+    const spelled = cfg.blacklist.flatMap((w) => [
+      ...new Set([w.normalize('NFC'), w.normalize('NFD')]),
+    ]);
+    const listed = spelled.map((w) => [...w].map(cp).join(''));
     return { regex: `^(?!(?:${listed.join('|')})\\z)` };
   }
   return null;

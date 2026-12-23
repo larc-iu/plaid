@@ -43,12 +43,16 @@ const docOf = (over = {}, fill = {}) => {
   return makeIgtDoc({ raw });
 };
 
-const show = async (doc, matched, { sentence = doc.sentences[0], lexicons } = {}) => {
+const show = async (
+  doc,
+  matched,
+  { sentence = doc.sentences[0], lexicons, fields = interlinearFields(doc.layerInfo) } = {},
+) => {
   view = await renderComponent(
     <InterlinearSentence
       sentence={sentence}
       lexicons={lexicons}
-      fields={interlinearFields(doc.layerInfo)}
+      fields={fields}
       dir={doc.textDirection}
       matched={
         matched &&
@@ -308,6 +312,24 @@ describe('the entries of a sentence, for a search that asked about them', () => 
     const doc = docOf();
     const block = await show(doc, { 'w-1': ['x'] }, { sentence: linked(doc), lexicons });
     expect(highlighted(block)).toEqual(['cats', 'cat ran']);
+  });
+
+  it('stand under the word with morphemes off, where its only morpheme has the link', async () => {
+    const doc = docOf();
+    const [sentence] = doc.sentences;
+    const [cats, ran] = sentence.tokens;
+    const [cat] = cats.morphemes;
+    const word = { ...cats, morphemes: [{ ...cat, vocabItem: link('k2', 'cat') }] };
+    const one = {
+      ...sentence,
+      tokens: [word, ran],
+      pieces: sentence.pieces.map((p) => (p.id === 'w-1' ? { ...p, ...word } : p)),
+    };
+    const fields = { ...interlinearFields(doc.layerInfo), morphemes: false, morphFields: [] };
+    const block = await show(doc, { 'm-1': ['k2'] }, { sentence: one, lexicons, fields });
+    expect(labels(block)).toEqual(['Baseline', 'Entry', 'IPA', 'POS']);
+    expect(columns(block).map((c) => c[1])).toEqual(['cat2', '']);
+    expect(highlighted(block)).toEqual(['cats', 'cat2']);
   });
 
   it('are absent without them, and an empty one asked for has its place', async () => {

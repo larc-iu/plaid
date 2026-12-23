@@ -20,6 +20,7 @@ from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
 from plaid_client.workflows.igt.config import orthography_key
+from plaid_client.workflows.igt.glossing import is_zero_morph
 
 from ..core.bidi import plain_quote, qv
 from ..core.corpus import rx, spread
@@ -1753,6 +1754,45 @@ def respell_refusal(new: str, ignored_cfg: Optional[dict]) -> Optional[str]:
     return None
 
 
+#: On a respelling of a word whose morpheme forms it leaves (:func:`_forms_kept`).
+KEEPS_FORMS = 'keeps_forms'
+
+
+def _forms_kept(ws: Workspace, rep, spelled: Dict[str, Tuple[str, str]], changing: set, before_m) -> set:
+    """The words of ``changing`` whose morpheme forms a respelling leaves as
+    they are, as Bulk Edit's does (bulkPlan.js ``misspells``): each has a form
+    of its own, together they spell the word, and respelled they would not
+    spell the new one, as when ``^k`` matches at every form's start. A zero
+    morph spells nothing, and forms that spell the word but for capitals are
+    asked the same of the new one. ``spelled`` is each word's spelling before and after,
+    and a form an earlier rule sets (``before_m``) is read as it leaves it."""
+    c = ws.corpus
+    forms: Dict[str, Dict[str, str]] = defaultdict(dict)
+    for part in _chunks(sorted(changing)):
+        for m, w in c.entities([c.word('?w'), ['in', '?w.id', part], c.morph('?m')] + c.in_word('?m', '?w'),
+                               ['?m', '?w'], ROW_LIMIT, [['?w.doc'], ['?w.begin'], ['?m.precedence']]):
+            if isinstance(m, dict) and isinstance(w, dict):
+                was = before_m.get(m['id'])
+                forms[w['id']][m['id']] = (was['form'] if was else (m.get('metadata') or {}).get('form')) or ''
+
+    def nfc(s):
+        return unicodedata.normalize('NFC', s)
+
+    def any_case(s):
+        return nfc(s).lower()
+
+    def joined(parts):
+        return ''.join(f for f in parts if not is_zero_morph(f))
+    kept = set()
+    for wid, by_id in forms.items():
+        own = list(by_id.values())
+        old, new = spelled[wid]
+        read = next((r for r in (nfc, any_case) if all(own) and r(joined(own)) == r(old)), None)
+        if read and read(joined([rep(f) for f in own])) != read(new):
+            kept.add(wid)
+    return kept
+
+
 def q_respell_all(ws: Workspace, rep, spec: Dict[str, Any], morpheme_forms: bool, cap: int, earlier=()):
     """(word respell and morpheme form ops in text order, words, morpheme
     forms) for every word the pattern hits, read through what the plan's
@@ -1804,6 +1844,7 @@ def q_respell_all(ws: Workspace, rep, spec: Dict[str, Any], morpheme_forms: bool
                       '_pos': (doc, begin, 0, 0)})
     respell_guard(ws, words, before_w)
     morphs = []
+    kept = set()
     if morpheme_forms and c.M and words:
         mrows = c.entities([c.word('?w', value=spec), c.morph('?m', metadata={'form': spec})] + c.in_word('?m', '?w'),
                            ['?m', '?w'], cap + 1, [['?w.doc'], ['?w.begin'], ['?m.precedence']])
@@ -1834,9 +1875,14 @@ def q_respell_all(ws: Workspace, rep, spec: Dict[str, Any], morpheme_forms: bool
             stored = ((md or {}).get('form') or '') if isinstance(md, dict) else ''
             word = next(op for op in words if op[rules.FOUND_ON][1] == was[OF_WORD])
             found.append((mid, was[OF_WORD], was.get('doc'), word['begin'], 0, _place_of(was), stored, was['form']))
+        kept = _forms_kept(ws, rep, {wid: (old, rep(old)) for wid, *_x, old in seen if wid in respelled},
+                           {t[1] for t in found if rep(t[7]) != t[7]}, before_m)
+        for op in words:
+            if op[rules.FOUND_ON][1] in kept:
+                op[KEEPS_FORMS] = True
         for mid, wid, doc, begin, prec, head, stored, old in found:
             new = rep(old)
-            if new == old or not new.strip():
+            if wid in kept or new == old or not new.strip():
                 continue
             morphs.append({'kind': 'set_morpheme_form', 'morpheme_id': mid, 'form': new, 'doc': doc,
                            'respelled': True, **held_of([ws.metadata_of(mid)[1]]),

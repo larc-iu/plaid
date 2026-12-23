@@ -12,19 +12,11 @@
 // end, so it is read once for each item however many ways there are.
 
 import { PROV_STATES, provState } from '../../../plaid-convert/src/client/provenance.js';
-import { translatePattern } from '../../../plaid-ui/src/domain/javaRegex.js';
 import { isChoice, unitsOf } from './check.js';
 import { tokensWithin } from './documentTokens.js';
+import { valueMatches } from './values.js';
 
 const nfc = (value) => String(value).normalize('NFC');
-
-/** Whether a text is the value of a pattern (parser.js Value). */
-const tester = (v) => {
-  if (v.text != null) return (value) => nfc(value) === nfc(v.text);
-  const { source } = translatePattern(v.regex, { caseInsensitive: v.ignoreCase });
-  const regex = new RegExp(source, 'u');
-  return (value) => regex.test(value);
-};
 
 /** Whether what carries this metadata was made the way `.prov = state` says. */
 const madeBy = (state, metadata) => {
@@ -200,7 +192,6 @@ export function matcherOf({ seq, where }, tokens, { items, fieldOf, forReading }
       : [{ unit: unitsOf(part)[0], graph: graphOf(part) }],
   );
   const presentOf = kept((part) => ({ ...part, items: [{ ...part.items[0], absent: false }] }));
-  const testOf = kept(tester);
 
   // What a field of a token holds, each { value, metadata }.
   const valuesOf = (x, { kind, id }) => {
@@ -217,7 +208,7 @@ export function matcherOf({ seq, where }, tokens, { items, fieldOf, forReading }
     }
     const field = fieldOf(c.field, x.unit);
     const values = valuesOf(x, field);
-    const fits = (v) => testOf(c.value)(v.value);
+    const fits = (v) => valueMatches(c.value, v.value);
     // An empty value is one that `=` can ask for, and none to the rest, save
     // that a word and an entry always have their form.
     if (c.kind === 'test' && c.op === '=') return values.some(fits);

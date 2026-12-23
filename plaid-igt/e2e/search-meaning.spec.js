@@ -10,6 +10,7 @@ import {
   findResults,
   searchTarget,
 } from '../src/search/index.js';
+import { wordValueSpec } from '../../plaid-convert/src/igt/domain/igtConfig.js';
 import { unitsOf } from '../src/search/check.js';
 import { parse } from '../src/search/parser.js';
 
@@ -190,6 +191,62 @@ for (const pattern of [
     expect(got).toEqual(byHand(pattern));
   });
 }
+
+// What core decides of a mark, and that the same words are marked. The word
+// counts are of a project that ignores two words by a list, one with a mark no
+// letter takes in.
+test.describe('a word with marks', () => {
+  const WORDS = ['ká', 'to', 'ọ̀rẹ́', 'ɛ́', 'á'].map((w) => w.normalize('NFC'));
+  let marks;
+
+  test.beforeAll(async () => {
+    const { id } = await client.projects.create(`search marks ${Date.now()}`);
+    await initLayers(client, id);
+    const layers = resolveLayers(await client.projects.get(id));
+    const doc = await client.documents.create(id, 'Doc');
+    const text = await client.texts.create(layers.textLayerId, doc.id, WORDS.join(' '));
+    let begin = 0;
+    const words = WORDS.map((w) => {
+      const at = { begin, end: begin + [...w].length };
+      begin = at.end + 1;
+      return at;
+    });
+    const add = (tokenLayerId, list) =>
+      client.tokens.bulkCreate(list.map((at) => ({ tokenLayerId, text: text.id, ...at })));
+    await add(layers.sentenceLayerId, [{ begin: 0, end: begin - 1 }]);
+    const { ids } = await add(layers.wordLayerId, words);
+    const project = await client.projects.get(id);
+    marks = { id, doc, ids, target: { ...searchTarget(project), wordValue: null } };
+  });
+  test.afterAll(async () => {
+    if (marks) await client.projects.delete(marks.id);
+  });
+
+  const mark = String.fromCodePoint(0x301);
+  for (const [pattern, found, list] of [
+    ['w[form=/\\x{301}/]', [0, 2, 3, 4]],
+    [`w[form=/${mark}/i]`, [0, 2, 3, 4]],
+    ['w[form=/\\p{M}/]', [0, 2, 3, 4]],
+    [`w[form=/a${mark}/]`, [0, 4]],
+    ['w[form=/a/]', []],
+    ['w[form!=/\\x{301}/]', [1]],
+    ['w[]', [0, 1, 4], [WORDS[2], WORDS[3]]],
+    ['w[]', [0, 1, 2], [WORDS[3], WORDS[4]]],
+  ])
+    test(`${pattern}${list ? `, ${list.join(' ')} ignored` : ''}`, async () => {
+      const wordValue = list ? wordValueSpec({ type: 'blacklist', blacklist: list }) : null;
+      const plan = compileSearch(pattern, { ...marks.target, wordValue }, { limits });
+      const { byDoc } = await findResults(client, plan, [marks.doc.id]);
+      const wanted = found.map((i) => marks.ids[i]).sort();
+      expect(byDoc.get(marks.doc.id).flat().sort()).toEqual(wanted);
+      if (list || !found.length) return;
+      const raw = await client.documents.get(marks.doc.id, true);
+      const [sentence] = raw.textLayers[0].tokenLayers.find(
+        (l) => l.id === marks.target.layers.s,
+      ).tokens;
+      expect([...plan.matcher(raw)(sentence.id).keys()].sort()).toEqual(wanted);
+    });
+});
 
 // Three sentences, one a line, whose commas, brackets and full stops are
 // tokens the project ignores. Each is tagged, and so is every word but one.

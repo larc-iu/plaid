@@ -94,7 +94,8 @@ export const inOrder = (anns, timesOfAnn) => {
 /**
  * Every outcome of `files` under `settings` (Map of tier key to
  * `{becomes, field}`), files in order, then tiers and annotations in file
- * order. `options.glossField` is the field Glosses fill.
+ * order. `options.glossField` is the field Glosses fill, `options.entryTies`
+ * the fields tied to entry keys (fieldOf).
  */
 export const outcomesOf = (files, settings, options = {}) =>
   files.flatMap((file) => outcomesOfFile(file, settings, options));

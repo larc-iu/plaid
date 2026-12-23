@@ -9,15 +9,24 @@ import { serviceCache } from '@ui/components/assistant/jobs.js';
 // read the counts and the run plan from. Nothing is imported: the plan stops
 // the run.
 
-const project = vi.hoisted(() => ({ vocabs: [] }));
-const vocabularies = vi.hoisted(() => ({ byId: {}, reads: [] }));
+const project = vi.hoisted(() => ({ vocabs: [], documents: [], textLayers: undefined }));
+const vocabularies = vi.hoisted(() => ({ byId: {}, reads: [], down: false }));
 const auth = vi.hoisted(() => ({
   client: {
     server: { limits: async () => null },
-    projects: { get: async () => ({ id: 'p1', name: 'Corpus', vocabs: project.vocabs }) },
+    projects: {
+      get: async () => ({
+        id: 'p1',
+        name: 'Corpus',
+        vocabs: project.vocabs,
+        textLayers: project.textLayers,
+      }),
+      listDocuments: async () => project.documents,
+    },
     vocabLayers: {
       get: async (id) => {
         vocabularies.reads.push(id);
+        if (vocabularies.down) throw new Error('no connection');
         return vocabularies.byId[id];
       },
     },
@@ -37,15 +46,17 @@ vi.mock('@/utils/feedback', () => ({
 vi.mock('../useMaintainersOnly.js', () => ({ useMaintainersOnly: () => true }));
 // What each import was planned with. The plan stops the run there, unless
 // `partial.on`: then the run writes its first document, makes the
-// vocabulary `partial.made` and fails.
+// vocabulary `partial.made` and fails, with `partial.lost` before the answer
+// of its request arrives.
 const plans = vi.hoisted(() => []);
-const partial = vi.hoisted(() => ({ on: false, made: null }));
+const partial = vi.hoisted(() => ({ on: false, made: null, lost: false }));
 vi.mock('../../../import/elan/plan', async (real) => ({
   ...(await real()),
   planElanAddition: (build, snapshot, options) => {
     plans.push({ snapshot, options, reads: vocabularies.reads.length });
     if (!partial.on) throw new Error('planned');
     return {
+      project: { id: 'p1', vocabs: partial.made ? [{ id: partial.made.id }] : [] },
       documents: [{ id: 'd1' }, { id: 'd2' }],
       sources: ['s1', 's2'],
       warnings: [],
@@ -57,7 +68,8 @@ vi.mock('../../../import/ingest', async (real) => ({
   ...(await real()),
   splitForIngest: () => null,
   ingestStructure: async (client, structure, { onPart }) => {
-    onPart(0, { documents: [{ id: 'd1', name: 'a' }] });
+    project.documents = [{ id: 'd1', name: 'a' }];
+    if (!partial.lost) onPart(0, { documents: project.documents });
     project.vocabs = [partial.made];
     throw new Error('second request failed');
   },
@@ -125,6 +137,11 @@ beforeEach(() => {
   serviceCache.clear();
   plans.length = 0;
   partial.on = false;
+  partial.lost = false;
+  partial.made = null;
+  vocabularies.down = false;
+  project.documents = [];
+  project.textLayers = undefined;
   vocabularies.reads = [];
   vocabularies.byId = { v1: LEXICON, v2: OTHER };
   project.vocabs = [listed(LEXICON), listed(OTHER)];
@@ -251,6 +268,50 @@ describe('the vocabulary line of the Import card', () => {
     expect(offered()).not.toContain('register');
   });
 
+  it('shows the project’s own field where a Vocabulary Field is given the entry field it is tied to', async () => {
+    const withPos = {
+      ...LEXICON,
+      config: { igt: { fields: { gloss: { inline: true, role: 'gloss' }, pos: { role: 'pos' } } } },
+    };
+    vocabularies.byId = { v1: withPos };
+    project.vocabs = [listed(withPos)];
+    project.textLayers = [
+      {
+        id: 't',
+        name: 'Text',
+        config: { plaid: { role: 'baseline' } },
+        tokenLayers: [
+          {
+            id: 'm',
+            name: 'Morphemes',
+            config: { plaid: { role: 'morpheme' } },
+            spanLayers: [
+              { id: 's', name: 'POS', config: { igt: { scope: 'Morpheme', lexiconField: 'pos' } } },
+            ],
+          },
+        ],
+      },
+    ];
+    await open();
+    await onSelect(becomes('ge'), 'entry');
+    const box = view.container.querySelector(
+      '[data-row-name="ge"] input[aria-label^="Field name for"]',
+    );
+    expect(box.value).toBe('ge');
+    const type = async (typed) => {
+      await view.step(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, typed);
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await view.step(async () => box.dispatchEvent(new Event('focusout', { bubbles: true })));
+    };
+    await type('pos');
+    expect(box.value).toBe('POS');
+    // Another name is that name's, also after it.
+    await type('class');
+    expect(box.value).toBe('class');
+  });
+
   it('shows no menu with one vocabulary of the project’s own, or none', async () => {
     project.vocabs = [listed(LEXICON), { ...listed(OTHER), project: 'elsewhere' }];
     await open();
@@ -288,7 +349,9 @@ describe('the vocabulary line of the Import card', () => {
 describe('a retry after a run that made the vocabulary', () => {
   it('adds to the vocabulary the failed run made, and skips the document it wrote (H-WRITE-1, H-SHELL-1)', async () => {
     project.vocabs = [];
-    const made = vocab('v9', 'Vocabulary', [{ id: 'e-dog', form: 'perro', metadata: { gloss: 'dog' } }]);
+    const made = vocab('v9', 'Vocabulary', [
+      { id: 'e-dog', form: 'perro', metadata: { gloss: 'dog' } },
+    ]);
     vocabularies.byId = { v9: made };
     partial.on = true;
     partial.made = listed(made);
@@ -302,6 +365,54 @@ describe('a retry after a run that made the vocabulary', () => {
     await click(button('Retry import'));
     await wait(() => plans.length > 1);
     expect(plans[1].options.vocabulary.target).toBe('v9');
-    expect(plans[1].options.done).toEqual(['s1']);
+    expect(plans[1].options.done).toEqual([{ source: 's1', id: 'd1' }]);
+  });
+
+  it('counts a document whose answer was lost as written', async () => {
+    project.vocabs = [];
+    const made = vocab('v9', 'Vocabulary');
+    vocabularies.byId = { v9: made };
+    partial.on = true;
+    partial.lost = true;
+    partial.made = listed(made);
+    await open();
+    await click(importButton());
+    await wait(() => text().includes('1 document imported before the error: a.'));
+    await wait(() => !!button('Retry import') && !button('Retry import').disabled);
+    await click(button('Retry import'));
+    await wait(() => plans.length > 1);
+    expect(plans[1].options.vocabulary.target).toBe('v9');
+    expect(plans[1].options.done).toEqual([{ source: 's1', id: 'd1' }]);
+  });
+
+  it('stops where the project got a vocabulary the card did not show, and the next press adds to it', async () => {
+    project.vocabs = [];
+    await open();
+    expect(text()).toContain('Create vocabulary');
+    project.vocabs = [listed(LEXICON)];
+    await click(importButton());
+    await wait(() => text().includes('The project’s vocabularies have changed.'));
+    expect(plans).toEqual([]);
+    await wait(() => text().includes('Add to “Lexicon”'));
+    await wait(() => !!button('Retry import') && !button('Retry import').disabled);
+    await click(button('Retry import'));
+    await wait(() => plans.length > 0);
+    expect(plans[0].options.vocabulary.target).toBe('v1');
+  });
+
+  it('reads a vocabulary the card could not read, and imports nothing where it still cannot', async () => {
+    project.vocabs = [listed(LEXICON)];
+    vocabularies.down = true;
+    await open();
+    expect(text()).toContain('Could not read “Lexicon”. Import reads it again.');
+    await click(importButton());
+    await wait(() => text().includes('no connection'));
+    expect(plans).toEqual([]);
+    vocabularies.down = false;
+    await wait(() => !!button('Retry import') && !button('Retry import').disabled);
+    await click(button('Retry import'));
+    await wait(() => plans.length > 0);
+    expect(plans[0].snapshot.vocabularies).toEqual([LEXICON]);
+    expect(plans[0].options.vocabulary.target).toBe('v1');
   });
 });

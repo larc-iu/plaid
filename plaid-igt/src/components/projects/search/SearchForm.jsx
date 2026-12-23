@@ -67,7 +67,7 @@ const Swatch = ({ mark = null }) => (
 /** The form that writes the Search tab's pattern, row by row. `form` is
  * useSearchForm's, `onSubmit` runs on Enter and on the button, `max` is the
  * most rows it takes, and `children` stand before the button. `since` is the
- * last result (PatternEntries). `marks` is the mark of each row's hits, or [] when
+ * last result (PatternEntries, useFieldValues). `marks` is the mark of each row's hits, or [] when
  * there are none on screen or they are not told apart. */
 export const SearchForm = ({
   form,
@@ -81,7 +81,7 @@ export const SearchForm = ({
   marks = [],
   children,
 }) => {
-  const values = useFieldValues({ client, project, layerInfo });
+  const values = useFieldValues({ client, project, layerInfo, since });
   const boxes = useRef([]);
   // Whether a search was asked for while a row had no text.
   const [asked, setAsked] = useState(false);

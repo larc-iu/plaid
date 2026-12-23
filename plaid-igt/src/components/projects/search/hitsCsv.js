@@ -226,10 +226,24 @@ export function hitsRows(doc, domain, hitIds, { layerInfo, translation, linkOf }
 export const toSpreadsheetCsv = (header, rows) =>
   `${BOM}${[header, ...rows].map(csvLine).join('')}`;
 
+// A place of the form (searchDomains) as the form names it, in English like the
+// rest of a file.
+const PLACES = {
+  token: 'Words',
+  morpheme: 'Morphemes',
+  lexicon: 'Lexicon (linked entries)',
+};
+const placeName = ({ kind, field, scope }) => PLACES[kind] ?? `${field} (${scope})`;
+
 /** A `count by` table as a file: Value, Count, or a column for each of
- * several keys by its name ("a.form"). */
-export const countCsv = (keys, rows) =>
+ * several keys by its name ("a.form"), or by its place when the form asked. */
+export const countCsv = (keys, rows, places = null) =>
   toSpreadsheetCsv(
-    [...(keys.length > 1 ? keys.map((k) => k.label) : ['Value']), 'Count'],
+    [
+      ...(keys.length > 1
+        ? keys.map((k, i) => (places ? placeName(places[i]) : k.label))
+        : ['Value']),
+      'Count',
+    ],
     rows.map((r) => [...r.values, r.count]),
   );

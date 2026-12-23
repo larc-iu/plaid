@@ -15,7 +15,7 @@ const layerInfo = {
 };
 const project = { id: 'p1', vocabs: [] };
 const ran = vi.fn();
-const Box = () => {
+const Box = ({ since }) => {
   const [value, setValue] = useState('');
   return (
     <PatternBox
@@ -25,6 +25,7 @@ const Box = () => {
       client={{}}
       project={project}
       layerInfo={layerInfo}
+      since={since}
     />
   );
 };
@@ -96,6 +97,16 @@ describe('completion in the pattern box', () => {
     await press(view, 'Enter');
     expect(box().value).toBe('m[gloss="go"');
     expect(readValues).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again after another result, since a value may have been edited', async () => {
+    const view = await renderComponent(<Box />);
+    await type(view, 'm[gloss=');
+    readValues.mockResolvedValue([{ value: 'NEG', count: 9 }]);
+    await view.rerender(<Box since={{}} />);
+    await type(view, 'm[gloss="');
+    expect(readValues).toHaveBeenCalledTimes(2);
+    expect(options()).toEqual(['NEG9']);
   });
 
   it('says when values cannot be read, and asks again', async () => {

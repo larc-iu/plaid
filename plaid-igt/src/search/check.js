@@ -115,7 +115,8 @@ export function checkSearch(src, { seq, where, output }) {
   // `within`: the unit whose body this is, or null at the top level. `start`
   // and `end`: whether ^ and $ may stand at this sequence's own ends.
   // `nameless`: a message for a name in here, where it could match nothing.
-  function checkSequence(s, { within, start, end, nameless }) {
+  // `inGroup`: whether this is an alternative of a group in parentheses.
+  function checkSequence(s, { within, start, end, nameless, inGroup = false }) {
     const matches = s.items.filter(isMatch);
     const n = s.items.length;
 
@@ -228,6 +229,14 @@ export function checkSearch(src, { seq, where, output }) {
               example: code(unit === 'm' ? 's{ !m[...] }' : 's{ !w[...] }'),
             }),
           );
+        if (inGroup)
+          fail(
+            it.at,
+            t('{mark} stands directly in the braces, not in parentheses, such as {example}', {
+              mark: code('!'),
+              example: code(`${within}{ !${unit}[...] }`),
+            }),
+          );
         if (n > 1)
           fail(
             it.at,
@@ -300,6 +309,7 @@ export function checkSearch(src, { seq, where, output }) {
           start: start && isChoice(s),
           end: end && isChoice(s),
           nameless: no || (it.quant && it.quant.max !== 1 ? repeatedName() : null),
+          inGroup: true,
         }),
       );
       if (it.alts.length > 1) {
