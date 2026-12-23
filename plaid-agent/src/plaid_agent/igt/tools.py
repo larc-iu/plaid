@@ -21,6 +21,7 @@ from plaid_client.workflows.igt.ignored import is_ignorable_char
 from plaid_client.workflows.igt.interlinear import EQUALS_TYPE_KEY, choose_type, clitic_types
 
 from ..core import history, keep, opkind
+from ..core.args import read_bool
 from ..core.keep import is_keep
 from ..core.bidi import plain_quote, qv
 from ..core.workspace import name_fold
@@ -376,15 +377,44 @@ def in_place_form(place: str, held: Dict[str, Any], form: str) -> Dict[str, Any]
             **labelled(place, f'morpheme form = {qv(form)}')}
 
 
-def refuse_split_of_typed(own: Optional[str], forms: List[str]) -> Optional[str]:
+def fits_whole(own: Optional[str], forms: List[str]) -> bool:
+    """Whether an analysis in ``forms`` keeps the whole form a person gave the
+    word as ``own`` (:func:`typed_whole`, None for any other word): one
+    morpheme of the same spelling, letter case aside."""
+    return not own or (len(forms) == 1 and form_key(forms[0]) == form_key(own))
+
+
+def asked_to_replace(ws: Workspace, replace_typed) -> bool:
+    """Whether a whole form a person gave may go: in a chat, where the user
+    asked and the plan waits for their approval. A job has neither."""
+    return not ws.UNATTENDED and read_bool(replace_typed, 'replace_typed')
+
+
+def refuse_split_of_typed(ws: Workspace, own: Optional[str], forms: List[str]) -> Optional[str]:
     """What is wrong with an analysis in ``forms`` of a word whose whole form
-    a person gave as ``own`` (:func:`typed_whole`), or None: no machine splits
-    or respells it (Luke's ruling, 2026-12-23). One morpheme of the same
-    spelling, letter case aside, keeps it (:func:`in_place`)."""
-    if not own or (len(forms) == 1 and form_key(forms[0]) == form_key(own)):
+    a person gave as ``own``, or None (:func:`fits_whole`): no machine splits
+    or respells it (Luke's ruling, 2026-12-23)."""
+    if fits_whole(own, forms):
         return None
+    if ws.UNATTENDED:
+        return (f'a person gave this word the whole form {qv(own)}, and a job never splits or respells it: give it '
+                'as that one morpheme')
     return (f'a person gave this word the whole form {qv(own)}: give it as that one morpheme, or, only when the '
             'user asks to split or respell it, use set_analysis with replace_typed: true')
+
+
+#: What a change's line on the card says when it takes a whole form a person
+#: gave (:func:`said_of_typed`), so that approving it is an informed yes.
+SPLITS_TYPED = ' (splits a word a person typed or accepted whole)'
+RESPELLS_TYPED = ' (respells a word a person typed or accepted whole)'
+
+
+def said_of_typed(own: Optional[str], forms: List[str]) -> str:
+    """What the line of an analysis in ``forms`` says of the whole form a
+    person gave the word as ``own``, '' when it keeps it."""
+    if fits_whole(own, forms):
+        return ''
+    return SPLITS_TYPED if len(forms) > 1 else RESPELLS_TYPED
 
 
 def keep_typed(own: Optional[str], held: List[Dict[str, Any]],
@@ -405,7 +435,8 @@ def t_set_analysis(ws: Workspace, document: str, ref: str, morphemes: list, repl
     2026-11-14)."""
     doc = ws.doc(document)
     r = str(ref or '').strip()
-    staged = word_analysis_op(ws, doc, ref, parse_analysis(ws, morphemes), replace_typed is True)
+    staged = word_analysis_op(ws, doc, ref, parse_analysis(ws, morphemes),
+                              asked_to_replace(ws, replace_typed))
     with ws.staging():
         took = staged.stage(ws)
     what = ('analysis' if any(o.get('kind') in _ANALYSIS_KINDS for o in staged.back)
@@ -514,10 +545,11 @@ def word_analysis_op(ws: Workspace, doc: IgtDoc, ref: str, parsed: List[Dict[str
     if misfit:
         raise ToolError(f'{r} {qv(w.surface)}: {misfit}, too long for one word. Give the word\'s own morphemes: a '
                         'sentence or a run of words takes analyze_sentence.', kind='invalid-argument')
-    own = None if replace_typed else typed_whole(w)
-    wrong = refuse_split_of_typed(own, [m['form'] for m in parsed])
-    if wrong:
+    typed, forms = typed_whole(w), [m['form'] for m in parsed]
+    wrong = refuse_split_of_typed(ws, typed, forms)
+    if wrong and not replace_typed:
         raise ToolError(f'{r} {qv(w.surface)}: {wrong}.', kind='not-allowed')
+    own = None if wrong else typed
     held = held_chain(w)
     out, note = keep_typed(own, held, stage_equals(
         [(x.form, x.equals_before) for x in w.morphemes if not x.virtual], parsed))
@@ -538,7 +570,7 @@ def word_analysis_op(ws: Workspace, doc: IgtDoc, ref: str, parsed: List[Dict[str
                 if not m.virtual]
     had_values = sum(1 for m in w.morphemes for sp in m.fields.values() if sp.value != '')
     op, note = analysis_op(ws, f'{ws.doc_label(doc.id)} {r} {qv(w.surface)}', w.surface, w.id, w.text_id,
-                           w.begin, w.end, existing, segmentation(w) if existing else '', had_values, out)
+                           w.begin, w.end, existing, segmentation(w) if existing else '', had_values, out, typed)
     return Staged([op], [], True, note)
 
 
@@ -840,9 +872,11 @@ def plan_retypes(ws: Workspace, morpheme_ids: set) -> bool:
 
 
 def analysis_op(ws: Workspace, head: str, surface: str, word_id: str, text_id: str, begin: int, end: int,
-                existing: List[Dict[str, Any]], current_seg: str, had_values: int, out: List[Dict[str, Any]]):
+                existing: List[Dict[str, Any]], current_seg: str, had_values: int, out: List[Dict[str, Any]],
+                typed: Optional[str] = None):
     """A set_analysis op with its label, and the allomorphy note if the forms
-    do not add up to the surface."""
+    do not add up to the surface. ``typed`` is the whole form a person gave
+    the word (:func:`typed_whole`), which the label says is taken."""
     joined = ''.join(m['form'] for m in out)
     # Case and a hyphen the word itself has are no allomorphy (REV-LAS-7).
     word = trim_ignored_edges(surface, ws.project.ignored_cfg)
@@ -863,7 +897,7 @@ def analysis_op(ws: Workspace, head: str, surface: str, word_id: str, text_id: s
           **labelled(head, (f'{current_seg} → ' if current_seg else '')
                      + desc + (', ' + ', '.join(gloss_bits) if gloss_bits else '')
                      + (f' (replaces {had_values} existing morpheme value{"s" if had_values != 1 else ""})'
-                        if had_values else ''))}
+                        if had_values else '') + said_of_typed(typed, [m['form'] for m in out]))}
     return op, note
 
 
@@ -1940,15 +1974,19 @@ def t_set_morpheme(ws: Workspace, document: str, ref: str, form: Optional[str] =
     word_ref_ = ref.rsplit('.', 1)[0]
     w = resolve(doc, word_ref_)
     refuse_shape_and_analysis(ws, w.id, word_ref_, analysing=True)
-    if new is not None and new != m.form and typed_whole(w) and replace_typed is not True:
-        raise ToolError(f'{ref} (in {qv(w.surface)}): a person gave this word the whole form {qv(m.form)}. Only when '
-                        'the user asks to respell it, replace_typed: true.', kind='not-allowed')
+    respells = new is not None and new != m.form and typed_whole(w) is not None
+    if respells and not asked_to_replace(ws, replace_typed):
+        raise ToolError(f'{ref} (in {qv(w.surface)}): a person gave this word the whole form {qv(m.form)}'
+                        + (', and a job never respells it. Leave the form as it is.' if ws.UNATTENDED else
+                           '. Only when the user asks to respell it, replace_typed: true.'), kind='not-allowed')
     staged: List[Dict[str, Any]] = []
     dropped: List[Dict[str, Any]] = []
     if new is not None:
         # A correction of this one morpheme: stamped when applied, unlike a
         # respelling carried into the forms.
         op = {**morpheme_form_op(ws, doc, word_ref_, w, m, new), 'restamp': True}
+        if respells:
+            op['label'] += RESPELLS_TYPED
         if new != m.form:
             staged.append(op)
         else:

@@ -436,7 +436,7 @@ def _check(ws: Workspace, label: str, words, items: List[str], columns):
     bad: Dict[int, tuple] = {}
     for j, w in enumerate(words):
         morphs, wrong = _parse_item(items[j], names, w, cfg)
-        typed = refuse_split_of_typed(typed_whole(w), [f for f, _d, _c in morphs]) if morphs else None
+        typed = refuse_split_of_typed(ws, typed_whole(w), [f for f, _d, _c in morphs]) if morphs else None
         if typed:
             morphs, wrong = None, [typed]
         if wrong:

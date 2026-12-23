@@ -23,9 +23,10 @@ from .plan import KIND, REFS_READ, REPAIR_OF, SENSES_READ, SCOPES, analysed_morp
 from .project import join_morphemes, word_ref
 from ..core.tools import ADVICE, ToolError, next_step
 from .lexicon import _meta_patch, _refuse_doomed_entry, _refuse_removing_survivor
-from .tools import (back_to_stored, planned_instead, parse_analysis, analysis_op, ANALYSIS_OF, confirm_hint, entries_note, take_back, holds_nothing, in_place, in_place_back, keep_typed, refuse_split_of_typed, in_place_form, plan_retypes, value_op, surface_misfit, stage_equals, no_scope_reaches, refuse_shape_and_analysis,
+from .tools import (back_to_stored, planned_instead, parse_analysis, analysis_op, ANALYSIS_OF, confirm_hint, entries_note, take_back, holds_nothing, in_place, in_place_back, keep_typed, fits_whole, asked_to_replace, in_place_form, plan_retypes, value_op, surface_misfit, stage_equals, no_scope_reaches, refuse_shape_and_analysis,
                     edit_planned_morpheme, left_for_analysis, _planned_place)
 from .lexview import entry_line
+from .targets import typed_whole
 from .workspace import Workspace, _matcher, op_target
 from .vocab import (example_refs, item_ref_fields, merge_morph_type, morph_type_of, parent_of, plan_delete_refs, plan_merge_refs, ref_ids,
                     stored_entry_form)
@@ -1468,7 +1469,7 @@ def relabelled(ws: Workspace, op: Dict[str, Any], morphemes: List[Dict[str, Any]
     head = (op.get('label') or '')[:max(0, at - 2)]
     had_values = sum(1 for sm in w.morphemes for sp in sm.fields.values() if sp.value != '')
     rebuilt, _note = analysis_op(ws, head, w.surface, w.id, w.text_id, w.begin, w.end, op.get('existing') or [],
-                                 segmentation(w) if op.get('existing') else '', had_values, morphemes)
+                                 segmentation(w) if op.get('existing') else '', had_values, morphemes, typed_whole(w))
     return {**op, 'morphemes': morphemes, 'label': rebuilt['label'], 'change_at': rebuilt['change_at']}
 
 
@@ -1586,6 +1587,7 @@ def t_set_analysis_for_form(ws: Workspace, form: str, morphemes: list, document:
         raise ToolError('This project has no morpheme layer.', kind='not-found')
     ws.refuse_hidden_morphemes()
     out = parse_analysis(ws, morphemes)
+    replace = asked_to_replace(ws, replace_typed)
     misfit = surface_misfit(form, [m['form'] for m in out], ws.project.ignored_cfg)
     if misfit:
         raise ToolError(f'{misfit}, too long for one word. Give the word\'s own morphemes.', kind='invalid-argument')
@@ -1618,10 +1620,12 @@ def t_set_analysis_for_form(ws: Workspace, form: str, morphemes: list, document:
         refuse_shape_and_analysis(ws, w['id'], ref, analysing=True)
     for w in words:
         chain = sorted(chains.get(w['id']) or [], key=lambda m: (precedence(m), m.get('id')))
-        own = persons_form(chain[0].get('metadata')) if len(chain) == 1 and replace_typed is not True else None
-        if refuse_split_of_typed(own, [m['form'] for m in out]):
+        whole = persons_form(chain[0].get('metadata')) if len(chain) == 1 else None
+        fits = fits_whole(whole, [m['form'] for m in out])
+        if not fits and not replace:
             typed += 1
             continue
+        own = whole if fits else None
         existing = [{'id': m['id'], 'span_ids': spans.get(m['id']) or []} for m in chain]
         # A morpheme with no stored form beside others is a gap, as the editor shows it.
         seg = join_morphemes([((m.get('metadata') or {}).get('form')
@@ -1674,7 +1678,7 @@ def t_set_analysis_for_form(ws: Workspace, form: str, morphemes: list, document:
                                       'doc': w['document'], ANALYSIS_OF: w['id']})
             continue
         op, note = analysis_op(ws, head, w.get('value') or '', w['id'], w['text'], w['begin'], w['end'],
-                               existing, seg, had_values, staged_out)
+                               existing, seg, had_values, staged_out, whole)
         op['doc'] = w['document']
         staged.append(op)
         if not first_note and note:
@@ -1690,8 +1694,10 @@ def t_set_analysis_for_form(ws: Workspace, form: str, morphemes: list, document:
                       f'does not fit, e.g.{stays[0]}')
     if typed:
         back_said += (f' {typed} occurrence{"s" if typed != 1 else ""} left as {"they are" if typed != 1 else "it is"}: '
-                      'a person gave the whole form. Only when the user asks to split or respell '
-                      f'{"them" if typed != 1 else "it"}, replace_typed: true.')
+                      'a person gave the whole form'
+                      + (', which a job never splits or respells.' if ws.UNATTENDED else
+                         '. Only when the user asks to split or respell '
+                         f'{"them" if typed != 1 else "it"}, replace_typed: true.'))
     if untyped:
         back_said += (f' The type is not set on {untyped} occurrence{"s" if untyped != 1 else ""} whose form a person '
                       'gave. set_morpheme sets it.')

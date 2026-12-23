@@ -1430,12 +1430,18 @@ def _worded_for(ws, t: Dict[str, Any]) -> Dict[str, Any]:
     (``core.tools.next_step``): retype_sentence's, a later turn a job does
     not have (REV-DF5-3), analyze_sentence's in a piece in sentences, whose
     items take its own columns alone (``lines.piece_tool``), and create_entry's, which in a job is said to be
-    never to correct an existing entry (:data:`JOB_NEW_ENTRY`)."""
+    never to correct an existing entry (:data:`JOB_NEW_ENTRY`). A job is not
+    offered ``replace_typed``, which only a person's asking allows
+    (``tools.asked_to_replace``)."""
     from ..core.tools import next_step
     from .lines import job_columns, piece_tool
     if t['function']['name'] == 'analyze_sentence' and job_columns(ws):
         # Its items take the piece's columns and no other.
         return piece_tool(t, job_columns(ws))
+    given = t['function'].get('parameters') or {}
+    if 'replace_typed' in (given.get('properties') or {}):
+        kept = {k: v for k, v in given['properties'].items() if k != 'replace_typed'}
+        t = {**t, 'function': {**t['function'], 'parameters': {**given, 'properties': kept}}}
     if t['function']['name'] == 'create_entry':
         said = t['function']['description'] + next_step(ws, '', JOB_NEW_ENTRY)
         return {**t, 'function': {**t['function'], 'description': said}}
