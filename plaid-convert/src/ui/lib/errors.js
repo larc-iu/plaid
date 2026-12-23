@@ -57,6 +57,8 @@ const DATABASE_BUSY = msg('The server is busy with another change. Try again sho
 export const isUnreachable = (error) => {
   const s = statusOf(error);
   if (s === 0 || s === 502 || s === 503 || s === 504) return true;
+  // Any other answer below 500 came from a server that was reached.
+  if (s !== null && s < 500) return false;
   const text = String((error && error.message) || error || '');
   // fetch's TypeError, an aborted or timed-out request, or the dev proxy's
   // bodyless 500.
@@ -293,6 +295,9 @@ export const humanizeError = (
       // told to reload by hand.
       return message(CHANGED_ELSEWHERE);
     case 413:
+      if (/\/media(?:[?#]|$)/.test(urlOf(error))) {
+        return message('The recording is over the size limit.');
+      }
       // Over the server's cap on a request's body, or on the rows one import
       // takes. A document that long is to be split (the huge-documents
       // ruling), not sent in pieces.

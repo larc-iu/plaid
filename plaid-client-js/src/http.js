@@ -171,17 +171,19 @@ export function mergeVersions(held, learned, replayed = false) {
 }
 
 /**
- * Read a failed response's body as parsed JSON, falling back to text.
+ * Read a failed response's body as parsed JSON, falling back to its text. A
+ * proxy's page of HTML says nothing in words, so the status text stands
+ * (makeHttpError). A body that is empty or cannot be read says so.
  */
 export async function parseErrorBody(response) {
+  // A body can be read once, so the text is read from a copy.
+  const copy = response.clone?.() ?? response;
   try {
     return await response.json();
   } catch (_) {
-    return {
-      message: await response
-        .text()
-        .catch(() => "Unable to read error response"),
-    };
+    const text = await copy.text().catch(() => "");
+    if (!text.trim()) return { message: "Unable to read error response" };
+    return { message: /^\s*</.test(text) ? "" : text };
   }
 }
 

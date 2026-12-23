@@ -384,12 +384,14 @@ def short_error(error):
 
 
 def parse_error_body(response):
-    """Read a failed response's body as parsed JSON, falling back to text."""
+    """Read a failed response's body as parsed JSON, falling back to its text.
+    A proxy's page of HTML says nothing in words, so the status text stands."""
     try:
         return response.json()
     except Exception:
         try:
-            return {'message': response.text}
+            text = response.text
+            return {'message': '' if text.lstrip().startswith('<') else text}
         except Exception:
             return {'message': 'Unable to read error response'}
 
