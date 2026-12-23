@@ -85,3 +85,22 @@ test('a bare # text or # sent_id line imports as a sentence without one', async 
   assert.equal(body, 'Hi you');
   assert.deepEqual(metadata, [{}]);
 });
+
+test('a plain comment with an = in it is kept whole and exported as it was', () => {
+  const plain = [
+    '# = a heading =',
+    '# see http://x.org/?id=5',
+    '# text_en: to be sweet. (=She sweetened it)',
+  ];
+  const lines = [...plain, '#speaker=A', '# note = a=b', row(1, 'Hi')];
+  assert.deepEqual(parseCoNLLU(lines.join('\n')).sentences[0].metadata, {
+    '= a heading =': true,
+    'see http://x.org/?id=5': true,
+    'text_en: to be sweet. (=She sweetened it)': true,
+    speaker: 'A',
+    note: 'a=b',
+  });
+  const out = exported(lines);
+  for (const line of [...plain, '# speaker = A', '# note = a=b'])
+    assert.ok(out.includes(line), line);
+});

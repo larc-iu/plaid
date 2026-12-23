@@ -135,13 +135,15 @@ export function parseCoNLLU(text) {
       }
 
       // Parse other metadata
-      const metadataMatch = trimmedLine.match(/^#\s*([^=]+?)\s*=\s*(.*)$/);
-      if (metadataMatch) {
-        const [, key, value] = metadataMatch;
+      const [, key, space, value] = trimmedLine.match(/^#\s*([^=]*?)(\s*)=\s*(.*)$/) ?? [];
+      // A name and its value have a space before the `=`, or the name is one
+      // word (`#key=value`). An `=` elsewhere is part of a plain comment, such
+      // as a link.
+      if (key && (space || !/\s/u.test(key))) {
         // `# text_en =` says nothing, as a field cleared in the editor does.
-        if (value) comment(key.trim(), value.trim());
+        if (value) comment(key, value);
       } else {
-        // Handle metadata without = sign. A bare `# text` or `# sent_id`
+        // A plain comment, kept as a whole. A bare `# text` or `# sent_id`
         // has no value to give either.
         const cleanedLine = trimmedLine.substring(1).trim();
         if (cleanedLine && cleanedLine !== 'text' && cleanedLine !== 'sent_id') {
