@@ -35,9 +35,12 @@ import {
   removeLayers,
   removeRelations,
   removeSpans,
+  newKey,
   removeTokens,
   tokensIn,
+  wordsWithMorphemes,
 } from './snap.js';
+import { layoutPieces, pieceGapsOf } from '@ui/domain/pieces.js';
 
 /** An entry that says a key's loss is another key's removal. */
 export const coveredBy = (key, why) => ({ coveredBy: key, why });
@@ -478,6 +481,42 @@ export const STRIPS = {
   },
   'token.morphTypeOnMorpheme': (s) => {
     for (const d of docs(s)) for (const t of tokensIn(d, 'morpheme')) delete t.metadata.morphType;
+  },
+  // Each piece is a morpheme of its own in its place in the word, with the
+  // annotations and links of the morpheme it was a piece of.
+  'token.morphemeInPieces': (s) => {
+    for (const d of docs(s)) {
+      const gone = new Set();
+      for (const { morphemes } of wordsWithMorphemes(d)) {
+        if (!morphemes.some((m) => pieceGapsOf(m.metadata))) continue;
+        const said = layoutPieces(
+          morphemes.map((m) => ({ form: m.metadata.form, gaps: pieceGapsOf(m.metadata) })),
+        );
+        said.forEach((p, i) => {
+          const from = morphemes[p.morpheme];
+          const { pieceGaps: _gaps, equalsBefore, ...metadata } = structuredClone(from.metadata);
+          const key = newKey('morpheme');
+          d.tokens.push({
+            ...from,
+            key,
+            precedence: i + 1,
+            metadata: {
+              ...metadata,
+              ...('form' in metadata && { form: p.text }),
+              ...(equalsBefore !== undefined && !p.gapBefore && { equalsBefore }),
+            },
+          });
+          for (const sp of d.spans.filter((x) => x.tokens.includes(from.key))) {
+            d.spans.push({ ...structuredClone(sp), key: newKey('span'), tokens: [key] });
+          }
+          for (const l of d.links.filter((x) => x.tokens.includes(from.key))) {
+            d.links.push({ ...structuredClone(l), tokens: [key] });
+          }
+        });
+        for (const m of morphemes) gone.add(m.key);
+      }
+      removeTokens(s, d, (t) => gone.has(t.key));
+    }
   },
   'token.equalsTyped': (s) => {
     for (const d of docs(s))

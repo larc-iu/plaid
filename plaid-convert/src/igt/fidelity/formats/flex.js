@@ -594,6 +594,11 @@ export default {
       where:
         'flextext <morph type="proclitic"> whose txt ends in "=", followed by the next <morph> of the word',
     },
+    'token.morphemeInPieces': {
+      carried: 'changed',
+      drops: true,
+      how: 'One <morph> a piece in its place, as FLEx writes a circumfix: the first typed prefix, the last suffix, any between them infix, each with the morpheme’s gloss and its entry’s citation form. Plaid’s own .flextext import joins them again where the entry is a circumfix, whose form is written with "..." between its pieces. The pieces of any other morpheme, or with citation forms left out, come back as morphemes of their own.',
+    },
     'token.equalsTyped': {
       carried: 'changed',
       how: 'Written as "=" in front of the morph\'s txt, as FLEx writes an enclitic, so FLEx reads the morph as an enclitic. Before a morph typed as no clitic (a stem, a suffix) the "=" is not written, since FLEx cannot say it, and the morph keeps its own type and markers (REV-CLITIC CL-14, under the round-trip parity ruling).',

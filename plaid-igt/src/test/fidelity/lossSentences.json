@@ -680,6 +680,11 @@
     "This format keeps only 2 of 3 words with a proclitic before another morpheme.",
     "This format may not keep all of 3 words with a proclitic before another morpheme."
   ],
+  "token.morphemeInPieces": [
+    "This format does not keep 3 morphemes in several pieces as one morpheme each.",
+    "This format keeps only 2 of 3 morphemes in several pieces.",
+    "This format may not keep all of 3 morphemes in several pieces."
+  ],
   "token.equalsTyped": [
     "This format does not keep 3 morphemes after a typed \"=\" unchanged.",
     "This format keeps only 2 of 3 morphemes after a typed \"=\".",
