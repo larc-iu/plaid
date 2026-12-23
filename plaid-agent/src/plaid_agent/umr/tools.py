@@ -547,7 +547,13 @@ def t_add_triple(ws: Workspace, document: str = None, a: str = None, rel: str = 
         if group == 'coref':
             there.append((t_node, s_node, target, source))
         for a_node, b_node, a_end, b_end in there:
-            if any(t.target == b_node.id and t.rel == rel for t in a_node.doc_out):
+            stored = {t.id for t in a_node.doc_out if t.target == b_node.id and t.rel == rel}
+            if stored:
+                gone = [op for op in ws.ops if op.get('kind') == 'delete_triple' and op.get('relation_id') in stored]
+                if gone:
+                    ws.take_back(gone)
+                    return (f'Took back the planned removal of ({a_end["var"]} {rel} {b_end["var"]}): it stays in '
+                            'the document graph.')
                 return (f'Nothing to change: ({a_end["var"]} {rel} {b_end["var"]}) is already '
                         f'in the document graph.')
     # And the other way round in this plan: the same direction staged again
@@ -615,16 +621,32 @@ def t_add_triple(ws: Workspace, document: str = None, a: str = None, rel: str = 
             f'[{group}] in {plain_quote(doc.name)}.' + reading)
 
 
+def _untriple(ws: Workspace, op: Dict[str, Any]) -> None:
+    """Take a planned relation out of the plan, and with it a constant the
+    plan makes for it alone."""
+    ends = {op.get('source_var'), op.get('target_var')}
+    used = {v for o in ws.ops if o is not op and o.get('kind') == 'create_triple'
+            and o.get('document_id') == op.get('document_id') for v in (o.get('source_var'), o.get('target_var'))}
+    ws.take_back([op] + [o for o in ws.ops if o.get('kind') == 'create_node' and o.get('constant')
+                         and o.get('document_id') == op.get('document_id') and o.get('var') in ends - used])
+
+
 def t_delete_triple(ws: Workspace, document: str = None, a: str = None, rel: str = None,
                     b: str = None) -> str:
     doc = ws.doc(document)
     rel = (rel or '').strip()
     source = _end(ws, doc, a, 'source')
     target = _end(ws, doc, b, 'target')
+    planned = [op for op in ws.ops if op.get('kind') == 'create_triple' and op.get('document_id') == doc.id
+               and (op.get('source_var'), op.get('target_var')) == (source['var'], target['var'])
+               and (not rel or op.get('rel') == rel)]
+    if len(planned) == 1:
+        _untriple(ws, planned[0])
+        return f'Took back the planned document-level relation {planned[0]["label"]}.'
     if source['node'] is None or target['node'] is None:
         raise ToolError('Both ends of the triple have to exist. document_graph lists what is there.', kind='not-found')
-    found = next((t for t in source['node'].doc_out
-                  if t.target == target['node'].id and (not rel or t.rel == rel)), None)
+    joins = [t for t in source['node'].doc_out if t.target == target['node'].id and (not rel or t.rel == rel)]
+    found = joins[0] if joins else None
     if found is None:
         raise ToolError(f'No triple ({source["var"]} {rel or "…"} {target["var"]}) in '
                         f'{plain_quote(doc.name)}. document_graph lists what is there.', kind='not-found')

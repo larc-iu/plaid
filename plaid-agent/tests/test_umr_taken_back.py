@@ -32,3 +32,23 @@ def test_a_concept_wide_change_set_back_leaves_the_plan(ws):
     out = run(ws, 'set_attribute_for_concept', concept='run-01', rel=':aspect')
     assert out.startswith('Took back the planned :aspect change on concept "run-01"'), out
     assert ws.ops == []
+
+
+@pytest.mark.parametrize('a, b', [('s2t', 's1d'), ('s1d', 's2t')])
+def test_a_relation_removed_and_then_added_again_stays(ws, a, b):
+    """A coreference reads the same in either direction."""
+    run(ws, 'delete_triple', a='s2t', rel=':same-entity', b='s1d')
+    assert [op['kind'] for op in ws.ops] == ['delete_triple']
+    out = run(ws, 'add_triple', a=a, rel=':same-entity', b=b)
+    assert out.startswith('Took back the planned removal of (s2t :same-entity s1d)'), out
+    assert ws.ops == []
+
+
+def test_a_planned_relation_is_taken_back_by_its_removal(ws):
+    run(ws, 'add_triple', a='author', rel=':full-affirmative', b='s1b')
+    run(ws, 'add_triple', a='s1b', rel=':before', b='s2r')
+    assert len(ws.ops) == 3
+    out = run(ws, 'delete_triple', a='author', b='s1b')
+    assert out.startswith('Took back the planned document-level relation (author :full-affirmative s1b)'), out
+    # The constant the plan made for it alone goes too.
+    assert [op['label'] for op in ws.ops] == ['(s1b :before s2r)']
