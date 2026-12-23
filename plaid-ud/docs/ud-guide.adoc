@@ -1117,7 +1117,7 @@ The import says how many relations it dropped. It drops:
 === Comment lines
 
 * A comment line under `# newdoc id`, such as `# source = ...`, becomes a field of the document's first sentence, not of the document.
-* So does one above a file's first `# newdoc id`, such as a licence.
+* So does one above a file's first `# newdoc id`, such as a licence, or right above a later one.
 * A sentence holds one field of each name. Where a file repeats a comment line, such as a second `# comment = ...`, the first is kept, the repeat is dropped, and the import says how many.
 
 === Exported files

@@ -23,7 +23,10 @@ export function splitConlluByNewdoc(text) {
   for (const line of text.split('\n')) {
     const m = line.match(re);
     if (m) {
-      cur = { id: m[1] ? m[1].trim() : null, lines: [] };
+      // Comment lines right above the marker belong to the sentence below it.
+      const lines = [];
+      while (/^\s*#/.test(cur?.lines.at(-1) ?? '')) lines.unshift(cur.lines.pop());
+      cur = { id: m[1] ? m[1].trim() : null, lines };
       docs.push(cur);
       continue;
     }

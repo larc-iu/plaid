@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { ConlluDocument } from '../src/domain/ConlluDocument.js';
-import { parseCoNLLU } from '../src/utils/conlluParser.js';
+import { parseCoNLLU, splitConlluByNewdoc } from '../src/utils/conlluParser.js';
 import { getUdLayerInfo } from '../src/utils/udLayerUtils.js';
 import { rawDocFromConllu } from './helpers/rawDoc.js';
 
@@ -119,4 +119,27 @@ test('a comment the server cannot hold as a name does not stop the import', asyn
   assert.deepEqual(warnings, [
     '2 comment lines dropped: a comment with no value, or a comment’s name, holds at most 200 characters.',
   ]);
+});
+
+test('comment lines right above a later newdoc go with the sentence below it', () => {
+  const chunks = splitConlluByNewdoc(
+    [
+      '# newdoc id = d1',
+      '# sent_id = s1',
+      row(1, 'Hi'),
+      '',
+      '# sent_id = s2',
+      '# text_en = Bye',
+      '# newdoc id = d2',
+      '# text = Yo',
+      row(1, 'Yo'),
+    ].join('\n'),
+  );
+  assert.deepEqual(
+    chunks.map((c) => [c.id, parseCoNLLU(c.text).sentences.map((s) => s.metadata)]),
+    [
+      ['d1', [{ sent_id: 's1' }]],
+      ['d2', [{ sent_id: 's2', text_en: 'Bye', text: 'Yo' }]],
+    ],
+  );
 });
