@@ -2876,6 +2876,9 @@ class IgtRunner:
         #: the documents whose piece after a text edit was put off once: it
         #: goes back to be taken at the start of the walk once (REV-RPF3-5)
         self.after_text_put_off: set = set()
+        #: document id -> the sentences the job's text edits made whole, till
+        #: the piece after the edit has run (:meth:`close_made`)
+        self.text_made: Dict[str, set] = {}
         #: documents a piece of the whole document or of the selection has
         #: covered in this run: what remains of them is worked in stretches,
         #: never as the whole document again (BRIEF RW B1)
@@ -4482,12 +4485,35 @@ class IgtRunner:
         self.after_text_wrote = False
         try:
             self.after_text_piece(project, document_id, ids)
+            self.after_text_wrote = True
+            self.close_made(project, document_id)
         except (Deferred, Gone):
             raise
         except BaseException:
             if not self.after_text_wrote:
                 self.text_edited[document_id] = ids
             raise
+
+    def close_made(self, project: IgtProject, document_id: str) -> None:
+        """The sentences the job's text edit made, recorded as worked once the
+        piece after it has run (or had nothing to fill): the job wrote them,
+        and the walk never takes one as a sentence nobody has worked, to be
+        followed by the same text once more. The cursor stays: they may stand
+        after sentences still to work."""
+        ids = (self.text_made.get(document_id) or set()) - self.excluded(document_id)
+        doc = self.read(project, document_id) if ids else None
+        part = [s for s in doc.sentences if s.id in ids] if ids else []
+        if not part:
+            self.text_made.pop(document_id, None)
+            return
+        st = Stretch(doc, project, part, self.job.id, targets=[])
+        piece = piece_tag({'document': document_id, 'first': part[0].id, 'whole': False, 'after_text': True})
+        core_job.through_core(self.job, lambda: self.manifest(
+            Write(document_id, piece, st, [s.id for s in part], [], Counter(), doc)))
+        row = self.job.rows.get(document_id) or {}
+        core_job.through_core(self.job, lambda: self.job.update_row(
+            document_id, **self.tally(document_id, row.get('skipped'))))
+        self.text_made.pop(document_id, None)
 
     def after_text_piece(self, project: IgtProject, document_id: str, ids: set) -> None:
         """The one piece of :meth:`after_text`, over the sentences ``ids``."""
@@ -5713,6 +5739,12 @@ class IgtRunner:
                     had = {s.id: shape(s) for s in w.fresh.sentences}
                     self.text_edited.setdefault(document_id, set()).update(
                         s.id for s in after.sentences if had.get(s.id) != shape(s))
+                    # Those it made whole: a sentence that holds a word there
+                    # was before (a split's) is still its own piece's to work.
+                    words = {w.id for s in w.fresh.sentences for w in s.words}
+                    self.text_made.setdefault(document_id, set()).update(
+                        s.id for s in after.sentences if s.id not in had
+                        and not any(x.id in words for x in s.words))
             if put_off is not None:
                 self.settled.discard(document_id)
                 raise put_off

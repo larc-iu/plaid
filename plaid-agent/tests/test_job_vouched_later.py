@@ -23,8 +23,13 @@ class Story:
         def execute(c, ops, **kw):
             self.version += 1
             for o in ops:
-                if o['kind'] == 'edit_text':
-                    self.sentences[int(o['sentence_id'].split('-s')[1]) - 1] = o['new'].rstrip('.').split()
+                if o['kind'] == 'edit_text' and not o.get('sentence_id'):
+                    self.sentences.append(o['new'].strip().rstrip('.').split())
+                elif o['kind'] == 'edit_text':
+                    first, *made = o['new'].splitlines()
+                    self.sentences[int(o['sentence_id'].split('-s')[1]) - 1] = first.rstrip('.').split()
+                    # Added last here, wherever the text has them: their ids are new.
+                    self.sentences += [line.rstrip('.').split() for line in made]
                 elif o['kind'] == 'set_analysis':
                     self.glosses[o['word_id']] = o['morphemes'][0]['fields'][0]['value']
                 elif o['kind'] == 'set_span':
