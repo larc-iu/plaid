@@ -131,3 +131,35 @@ describe('a label typed and left by a press in the tree', () => {
     expect(tree.container.querySelector('.deprel-edit')).toBe(null);
   });
 });
+
+describe('the button that draws an arc', () => {
+  it('is the main one: a right press on a word or the ROOT bar starts nothing', async () => {
+    const tree = await mount({ words: WORDS, relations: RELATIONS });
+    await tree.mouse(tree.word(0), 'mousedown', 100, tree.wordY, { button: 2, buttons: 2 });
+    await tree.mouse(tree.word(2), 'mouseup', 300, tree.wordY, { button: 0, buttons: 0 });
+    await tree.mouse(tree.rootBar(), 'mousedown', 100, 30, { button: 2, buttons: 2 });
+    await tree.mouse(tree.word(2), 'mouseup', 300, tree.wordY, { button: 0, buttons: 0 });
+    expect(tree.onRelationCreate).not.toHaveBeenCalled();
+  });
+
+  it('ends the drag when it turns out to be up already', async () => {
+    const tree = await mount({ words: WORDS, relations: RELATIONS });
+    // Ctrl+click on a Mac: a press of the main button whose release goes to
+    // the browser's own menu.
+    await tree.mouse(tree.word(0), 'mousedown', 100, tree.wordY, { ctrlKey: true });
+    await tree.mouse(window, 'mousemove', 200, tree.wordY, { buttons: 0 });
+    expect(tree.dragging()).toBe(false);
+    await tree.mouse(tree.word(2), 'mouseup', 300, tree.wordY, { buttons: 0 });
+    expect(tree.onRelationCreate).not.toHaveBeenCalled();
+    expect(tree.onEnhancedRelationCreate).not.toHaveBeenCalled();
+  });
+
+  it('still draws an arc from one word to another', async () => {
+    const tree = await mount({ words: WORDS, relations: RELATIONS });
+    await tree.mouse(tree.word(0), 'mousedown', 100, tree.wordY);
+    await tree.mouse(window, 'mousemove', 200, tree.wordY);
+    expect(tree.dragging()).toBe(true);
+    await tree.mouse(tree.word(2), 'mouseup', 300, tree.wordY, { buttons: 0 });
+    expect(tree.onRelationCreate.mock.calls).toEqual([['dogs-l', 'cats-l', 'obj']]);
+  });
+});

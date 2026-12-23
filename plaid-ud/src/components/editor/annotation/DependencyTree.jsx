@@ -202,6 +202,9 @@ export const DependencyTree = forwardRef(
 
     // Handle mouse down on token (start drag)
     const handleTokenMouseDown = (e, position) => {
+      // The main button alone: the release of a right press goes to the
+      // browser's menu, and its arc would stay in the hand.
+      if (e.button !== 0) return;
       e.preventDefault();
       if (isReadOnly) return;
       if (editingRelation) {
@@ -291,6 +294,7 @@ export const DependencyTree = forwardRef(
 
     // Handle mouse down on ROOT (start drag from ROOT)
     const handleRootMouseDown = (e) => {
+      if (e.button !== 0) return;
       e.preventDefault();
       if (isReadOnly) return;
       if (editingRelation) {
@@ -354,6 +358,7 @@ export const DependencyTree = forwardRef(
     // always run this render's.
     const dragHandlersRef = useRef(null);
     dragHandlersRef.current = {
+      end: endDrag,
       move: (e) => {
         if (!svgRef.current) return;
         const rect = svgRef.current.getBoundingClientRect();
@@ -403,6 +408,12 @@ export const DependencyTree = forwardRef(
         if (scroller.scrollLeft !== before) dragHandlersRef.current.move(pointer);
       };
       const move = (e) => {
+        // The button came up where the page could not hear it, as Ctrl+click
+        // on a Mac does in the browser's menu.
+        if (!(e.buttons & 1)) {
+          dragHandlersRef.current.end();
+          return;
+        }
         pointer = { clientX: e.clientX, clientY: e.clientY };
         dragHandlersRef.current.move(e);
       };
