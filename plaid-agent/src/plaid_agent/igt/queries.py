@@ -856,11 +856,6 @@ def q_concordance_hits(ws: Workspace, where: List[Any], mvar: Optional[str], whe
 #: The most punctuation tokens in a row a concordance's neighbour is read past.
 PUNCT_RUN = 4
 
-#: The most words of a sequence read as one ``seq`` with a run of up to
-#: PUNCT_RUN punctuation tokens in each gap: the engine takes 128 branches in
-#: all, a gap is five, and a condition can double them.
-SEQ_WORDS = 3
-
 
 def q_concordance_tally(ws: Workspace, where: List[Any], wvar: str, mvar: Optional[str], top: int = 25):
     """The tallies a concordance gives over EVERY occurrence ``where`` finds,
@@ -1343,9 +1338,11 @@ def q_sequence(ws: Workspace, sequence: List[Dict[str, Any]], adjacent: bool, re
     # no token (REV8-PUNCT-4).
     skip = ignored_values(c)
     where: List[Any] = []
-    if adjacent and skip and n > SEQ_WORDS:
-        # Longer, and the engine refuses the gaps' combinations: each word
-        # after the one before it, with no word that is shown between them.
+    if adjacent and skip:
+        # Each word after the one before it, with no word that is shown
+        # between them, as a Search tab pattern reads adjacency. A `seq` with a
+        # run of punctuation in each gap ran out of the engine's time on two
+        # words of a 50,000-word project.
         for i, cons in enumerate(token_cons):
             where.append(c.word(wvars[i], **cons))
             if i:
@@ -1356,8 +1353,6 @@ def q_sequence(ws: Workspace, sequence: List[Dict[str, Any]], adjacent: bool, re
     elif adjacent:
         seq: List[Any] = ['seq', {'layer': c.W}]
         for i, cons in enumerate(token_cons):
-            if i and skip:
-                seq.append(['rep', 0, PUNCT_RUN, ['token', {'value': skip}]])
             seq.append(['token', cons, 'as', wvars[i]])
         where.append(seq)
     else:

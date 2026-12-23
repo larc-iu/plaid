@@ -53,3 +53,22 @@ def test_a_sequence_of_five_words_reads_past_punctuation_tokens(live_client):  #
         assert ask('gam', 'di', 'akuna', 'ar').startswith('1 sentence match')
     finally:
         s.delete()
+
+
+def test_two_and_three_words_are_found_past_any_run_of_punctuation_tokens(live_client):  # noqa: F811
+    """As the longer sequence and the Search tab read them. A run of marks in
+    each gap was spelled out, up to four, which ran out of the server's time
+    on two words of a project of 50,000."""
+    marks = [(x, '', [(x, '')]) for x in ('.', '.', '.', '!', '?', ',')]
+    words = [('ali', 'A', [('ali', '')]), *marks, ('gam', 'B', [('gam', '')]), (',', '', [(',', '')]),
+             ('di', '', [('di', '')])]
+    s, _ws = seeded(live_client, base_project(), [_doc('d0', 'A', words)], name='a long run of marks')
+    try:
+        def ask(*conditions):
+            return call_tool(workspace(live_client, s), 'sequence_search', {'sequence': list(conditions)})
+        assert ask({'form': 'ali'}, {'form': 'gam'}).startswith('1 sentence match')
+        assert ask({'Gloss': 'A'}, {'Gloss': 'B'}, {'form': 'di'}).startswith('1 sentence match')
+        assert ask({'form': 'ali'}, {'form': 'di'}).startswith('No sentence matches')
+        assert ask({'form': 'gam'}, {'form': 'ali'}).startswith('No sentence matches')
+    finally:
+        s.delete()
