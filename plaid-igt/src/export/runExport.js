@@ -69,6 +69,9 @@ export function clientSource(
   { project, live = project, asOf = null, reading, fetchMedia, onDocument = null },
 ) {
   const projectId = project.id;
+  // Each token layer's overlap mode and parent as a past state's document
+  // read has them: a layer deleted since cannot be read on its own.
+  const shapesThen = new Map();
   return {
     listDocuments: () => client.projects.listDocuments(projectId),
     async vocabularies() {
@@ -84,14 +87,24 @@ export function clientSource(
         asOf,
       );
       // A vocabulary taken off the project since may be closed to this person
-      // now: the past state goes out without its entries.
+      // now, or deleted: the past state goes out without its entries, and says
+      // so.
       const linked = new Set((live.vocabs || []).map((v) => v.id));
-      return { vocabularies, failed: failed.filter((id) => linked.has(id)) };
+      return {
+        vocabularies,
+        failed: failed.filter((id) => linked.has(id)),
+        leftOut: (project.vocabs || []).filter((v) => !vocabularies[v.id] && !linked.has(v.id)),
+      };
     },
     guidelines: () => reading(() => client.guidelines.list(projectId, { includeBodies: true })),
     async readDocument(id, { layers = null, comments = false } = {}) {
       const raw = await reading(() => client.documents.get(id, true, asOf || undefined, layers));
       onDocument?.(raw);
+      if (asOf) {
+        for (const tl of (raw.textLayers || []).flatMap((t) => t.tokenLayers || [])) {
+          shapesThen.set(tl.id, tl);
+        }
+      }
       let read = null;
       if (comments) {
         read = await reading(() => client.comments.list(projectId, { documentId: id })).then(
@@ -104,7 +117,7 @@ export function clientSource(
     media: (id) => reading(() => fetchMedia(client, id)),
     userName: (id) => client.users.get(id).then((u) => u?.displayName ?? null),
     vocabComments: (id) => reading(() => client.comments.listInVocab(id)),
-    tokenLayer: (id) => client.tokenLayers.get(id),
+    tokenLayer: (id) => shapesThen.get(id) ?? client.tokenLayers.get(id),
     exampleDocument: (id) => client.documents.get(id, true, asOf || undefined),
   };
 }

@@ -58,6 +58,7 @@
   "In the Lexicon area: File > Import > LIFT Lexicon, and choose the .lift. If there is a .lift-ranges file, keep it beside the .lift.": "Dans la zone Lexicon : File > Import > LIFT Lexicon, puis choisissez le .lift. S’il y a un fichier .lift-ranges, gardez-le à côté du .lift.",
   "In the Texts & Words area: File > Import > FLExText Interlinear, and choose the .flextext.": "Dans la zone Texts & Words : File > Import > FLExText Interlinear, puis choisissez le .flextext.",
   "Include the lexicon (.lift)": "Inclure le lexique (.lift)",
+  "The vocabulary \"{name}\" is no longer linked to the project and could not be read. Its entries were left out.": "Le vocabulaire « {name} » n’est plus lié au projet et n’a pas pu être lu. Ses entrées ont été omises.",
   "Invisible control characters were left out of the .lift file.": "Des caractères de contrôle invisibles ont été omis du fichier .lift.",
   "LaTeX book (.zip)": "Livre LaTeX (.zip)",
   "Language tag for {name}": "Étiquette de langue pour {name}",

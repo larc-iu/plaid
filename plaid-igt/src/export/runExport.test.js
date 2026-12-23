@@ -888,10 +888,39 @@ describe('runExport', () => {
     expect(schema.fields.word.map((f) => f.name)).toEqual(['Old', 'Kept']);
   });
 
+  it('describes a token layer of another app that was deleted since', async () => {
+    const then = projectWith([]);
+    then.textLayers[0].tokenLayers.push({ id: 'ud', name: 'Trees', config: {}, spanLayers: [] });
+    const doc = docWith([]);
+    // A document read has a layer's overlap mode and parent, a project's has not.
+    doc.textLayers[0].tokenLayers.push({
+      ...{ id: 'ud', name: 'Trees', config: {}, spanLayers: [], tokens: [] },
+      ...{ overlapMode: 'non-overlapping', parentTokenLayer: 'tkl-1' },
+    });
+    const client = stubClient({ docs: [doc], projectThen: then });
+    client.tokenLayers = {
+      get: async () => {
+        throw Object.assign(new Error('Token layer not found'), { status: 404 });
+      },
+    };
+    const archive = await runExport({
+      client,
+      project: projectWith([]),
+      preset: newPreset('plaid-igt-json', discoverExportLayers(then), 'n'),
+      scope: { type: 'document', id: 'd1' },
+      asOf: '2026-01-01T00:00:00Z',
+    });
+    const entries = await unzipBlob(archive.blob);
+    const { otherLayers } = JSON.parse(new TextDecoder().decode(entries['project.json']));
+    expect(otherLayers.tokenLayers).toMatchObject([
+      { id: 'ud', overlapMode: 'non-overlapping', parent: { role: 'sentence' } },
+    ]);
+  });
+
   it('goes without a vocabulary taken off the project since that cannot be read now', async () => {
     const options = {
       docs: [rawDoc('d1', 'A', 'hi')],
-      projectThen: projectWith([]),
+      projectThen: projectWith([], [{ id: 'v1', name: 'Lexicon' }]),
       vocabFails: true,
     };
     const run = (vocabs) =>
@@ -902,7 +931,11 @@ describe('runExport', () => {
         scope: { type: 'document', id: 'd1' },
         asOf: '2026-01-01T00:00:00Z',
       });
-    expect((await run([])).filename).toBe('A.txt');
+    const without = await run([]);
+    expect(without.filename).toBe('A.txt');
+    expect(english(without.warnings)).toEqual([
+      'The vocabulary "Lexicon" is no longer linked to the project and could not be read. Its entries were left out.',
+    ]);
     await expect(run([{ id: 'v1' }])).rejects.toThrow(/could not be read/);
   });
 });
