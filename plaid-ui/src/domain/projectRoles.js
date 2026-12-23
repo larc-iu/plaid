@@ -61,10 +61,9 @@ export const aclMemberIds = (project) => [
 /**
  * Move a user to `newRole` on a project, or off it with 'none'.
  *
- * The server has no single "set the role" call, so this is remove-then-add, and
- * both halves have to run in that order or a user briefly holds two roles. The
- * two are one operation with a label, so History shows one change of role.
- * Refuses to change the caller's own role: the Select is disabled on that row,
+ * A grant takes the place of the role held, so a move is the add alone. A
+ * remove is someone leaving the project, and the server then deletes their
+ * notifications about it, so it is sent for 'none' only. Refuses to change the caller's own role: the Select is disabled on that row,
  * but the search-to-add menu is another way in and a guard belongs where every
  * path reaches it.
  *
@@ -97,13 +96,13 @@ export const setProjectRole = async ({
   const label =
     newRole === 'none' ? `Remove ${userId} from the project` : `Make ${userId} a ${newRole}`; // i18n-ignore: an audit label
   await client.withOperation(label, async () => {
-    if (current === 'maintainer') await client.projects.removeMaintainer(projectId, userId);
-    else if (current === 'writer') await client.projects.removeWriter(projectId, userId);
-    else if (current === 'reader') await client.projects.removeReader(projectId, userId);
-
-    if (newRole === 'maintainer') await client.projects.addMaintainer(projectId, userId);
+    if (newRole === 'none') {
+      if (current === 'maintainer') await client.projects.removeMaintainer(projectId, userId);
+      else if (current === 'writer') await client.projects.removeWriter(projectId, userId);
+      else await client.projects.removeReader(projectId, userId);
+    } else if (newRole === 'maintainer') await client.projects.addMaintainer(projectId, userId);
     else if (newRole === 'writer') await client.projects.addWriter(projectId, userId);
-    else if (newRole === 'reader') await client.projects.addReader(projectId, userId);
+    else await client.projects.addReader(projectId, userId);
   });
 
   await onDataUpdate(); // re-resolves the members

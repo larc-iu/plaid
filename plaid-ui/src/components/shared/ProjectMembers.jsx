@@ -52,7 +52,7 @@ export const ProjectMembers = ({
   // the project, refetched, says the same (a role: until the project is read
   // again after the change, whatever it says). A refused change is taken out
   // again. `sendingRole` is the rows whose role change is on its way: a second
-  // change to the same row waits for it, since each is a remove then an add.
+  // change to the same row waits for it, so the two land in the order picked.
   const [shownRole, setShownRole] = useState(() => new Map());
   const [shownReview, setShownReview] = useState(() => new Map());
   const [sendingRole, setSendingRole] = useState(() => new Set());
@@ -175,8 +175,7 @@ export const ProjectMembers = ({
       console.error('Error updating role:', err);
       setShownRole((m) => withEntry(m, userId, undefined));
       notifyError(err, t('Failed to update permissions'));
-      // A role change is a remove then an add, and the add may be the half
-      // that was refused.
+      // Someone else may have changed the role meanwhile.
       await refetch();
     } finally {
       setSendingRole((s) => {
