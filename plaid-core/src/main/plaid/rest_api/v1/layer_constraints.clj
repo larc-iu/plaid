@@ -55,10 +55,6 @@
                                                    document)}})
       nil)))
 
-(defn- failure [{:keys [code error error-body]}]
-  {:status (or code 500)
-   :body (merge {:error (or error "Internal server error")} error-body)})
-
 (def ^:private changed
   {:status 409
    :body {:error "This namespace's constraints on the layer changed since they were read."
@@ -146,7 +142,7 @@
                                    (prm/assoc-document-versions-in-header
                                     {:status 200 :body (:extra result)} db
                                     (map (comp parse-uuid :document) (:repaired (:extra result))))
-                                   (failure result))))))}}]
+                                   (prm/op-error result {:extras? true}))))))}}]
      ["/:namespace"
       {:conflicting true
        :parameters {:path [:map [:namespace string?]]}
@@ -166,7 +162,7 @@
                           (cond
                             (slc/changed-result? result) changed
                             (:success result) {:status 200 :body {:constraints (:extra result)}}
-                            :else (failure result))))}
+                            :else (prm/op-error result {:extras? true}))))}
        :delete {:summary (str "Remove an app's namespace of constraints from this layer. Optional body {expected}, "
                               "as on PUT.")
                 :middleware maintainer
@@ -177,4 +173,4 @@
                              (cond
                                (slc/changed-result? result) changed
                                (:success result) {:status 204}
-                               :else (failure result))))}}]]))
+                               :else (prm/op-error result {:extras? true}))))}}]]))

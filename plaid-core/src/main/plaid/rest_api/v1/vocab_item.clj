@@ -257,14 +257,12 @@
               :handler (fn [{{{:keys [id]} :path {:keys [expected-link-count]} :query} :parameters
                              db :db
                              user-id :user/id :as req}]
-                         (let [{:keys [success code error documents links]}
+                         (let [{:keys [success documents] :as result}
                                (vocab-item/delete db id user-id expected-link-count)]
                            (if success
                              (prm/assoc-document-versions-in-header
                               {:status 204} db (pra/readable-document-ids req documents))
-                             {:status (or code 500)
-                              :body (cond-> {:error (or error "Internal server error")}
-                                      links (assoc :links links))})))}}]
+                             (prm/op-error result {:extras? true}))))}}]
 
    ["/:id/merge"
     {:conflicting true

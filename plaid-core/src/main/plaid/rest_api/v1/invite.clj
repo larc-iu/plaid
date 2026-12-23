@@ -117,7 +117,7 @@
                            db :db secret-key :secret-key :as request}]
                        ;; `status-code`, not `code` — the request body's :code is
                        ;; the invite code and the result's is an HTTP status.
-                       (let [{:keys [success extra error error-body] status-code :code}
+                       (let [{:keys [success extra] status-code :code :as result}
                              (invite/redeem! db code {:email email
                                                       :password password
                                                       :display-name display-name})]
@@ -138,8 +138,7 @@
                              ;; whole classroom's IP over it would be perverse.
                              (when (#{404 410} status-code)
                                (rl/record-invite-failure! request))
-                             {:status (or status-code 500)
-                              :body (merge {:error error} error-body)}))))}}]
+                             (prm/op-error result {:extras? true})))))}}]
 
    ["/accept"
     {:conflicting true
@@ -159,14 +158,13 @@
                           "named API token is refused (403).")
             :parameters {:body {:code string?}}
             :handler (fn [{{{:keys [code]} :body} :parameters db :db :as request}]
-                       (let [{:keys [success extra error error-body] status-code :code}
+                       (let [{:keys [success extra] status-code :code :as result}
                              (invite/accept! db code (pra/->user-id request))]
                          (if success
                            {:status 200 :body extra}
                            (do (when (#{404 410} status-code)
                                  (rl/record-invite-failure! request))
-                               {:status (or status-code 500)
-                                :body (merge {:error error} error-body)}))))}}]
+                               (prm/op-error result {:extras? true})))))}}]
 
    [""
     {:openapi {:security [{:auth []}]}
@@ -264,7 +262,7 @@
                                 [:project-role {:optional true} string?]
                                 [:target-user-id {:optional true} schema/user-id]]}
             :handler (fn [{{body :body} :parameters db :db :as request}]
-                       (let [{:keys [success extra error] status-code :code}
+                       (let [{:keys [success extra] :as result}
                              (invite/create! db
                                              {:note (:note body)
                                               :ttl-days (:ttl-days body)
@@ -278,7 +276,7 @@
                            {:status 201
                             :body (merge {:id (:id extra) :code (:code extra)}
                                          (->wire (invite/get db (:id extra))))}
-                           {:status (or status-code 500) :body {:error error}})))}}]
+                           (prm/op-error result {:extras? true}))))}}]
 
    ["/:id"
     {:conflicting true
