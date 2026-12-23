@@ -188,7 +188,6 @@
   "{n, plural, one {# failure} other {# failures}}": "{n, plural, one {# échec} other {# échecs}}",
   "{n, plural, one {# warning} other {# warnings}}:": "{n, plural, one {# avertissement} other {# avertissements}} :",
   "{n, plural, one {# word} other {# words}}": "{n, plural, one {# mot} other {# mots}}",
-  "{n, plural, one {# word} other {# words}} could not be aligned to the baseline and will be skipped:": "{n, plural, one {# mot n’a pas pu être aligné sur le texte de base et sera ignoré :} other {# mots n’ont pas pu être alignés sur le texte de base et seront ignorés :}}",
   "{name} ({scope, select, Sentence {Sentence} Word {Word} Morpheme {Morpheme} Orthography {Orthography} other {{scope}}})": "{name} ({scope, select, Sentence {Phrase} Word {Mot} Morpheme {Morphème} Orthography {Orthographe} other {{scope}}})",
   "{name} · {scope, select, Sentence {Sentence} Word {Word} Morpheme {Morpheme} other {{scope}}}": "{name} · {scope, select, Sentence {Phrase} Word {Mot} Morpheme {Morphème} other {{scope}}}",
   "{n} imported.": "{n, plural, one {{n} importé.} other {{n} importés.}}",

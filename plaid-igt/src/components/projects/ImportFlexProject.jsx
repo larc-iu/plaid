@@ -413,10 +413,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
               {totalWarnings > 0 && (
                 <div className="mt-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
                   <p className="font-medium text-warning-foreground">
-                    {t(
-                      '{n, plural, one {# word} other {# words}} could not be aligned to the baseline and will be skipped:',
-                      { n: totalWarnings },
-                    )}
+                    {t('{n, plural, one {# warning} other {# warnings}}:', { n: totalWarnings })}
                   </p>
                   <ul className="mt-1 list-disc pl-5 text-warning-foreground">
                     {warningSamples.map((w, i) => (

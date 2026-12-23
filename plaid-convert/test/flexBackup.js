@@ -48,6 +48,7 @@ export function backupXml({
   customFields = '',
   text = '',
   segment = '',
+  paragraph = words.map((w) => w.form).join(' '),
 } = {}) {
   const made = words.flatMap(({ form, bundles = [], category = '' }, i) => [
     rt('WfiWordform', `w${i}`, `<Form>${uni({ qaa: form })}</Form>`),
@@ -72,7 +73,7 @@ ${rt('StText', 'st1', `<Paragraphs>${ref('p1', 'o')}</Paragraphs>`, 't1')}
 ${rt(
   'StTxtPara',
   'p1',
-  `<Contents><Str><Run ws="qaa">${words.map((w) => w.form).join(' ')}</Run></Str></Contents><Segments>${ref('s1', 'o')}</Segments>`,
+  `<Contents><Str><Run ws="qaa">${paragraph}</Run></Str></Contents><Segments>${ref('s1', 'o')}</Segments>`,
   'st1',
 )}
 ${rt(

@@ -243,6 +243,19 @@ describe('the review screen of a backup', () => {
   });
 });
 
+describe('the warnings of the review screen', () => {
+  // A word that is not in its paragraph.
+  it('are counted as warnings, whatever each is about', async () => {
+    const { view, text } = await reviewBackup({
+      words: [{ form: 'kai' }],
+      paragraph: 'mo',
+    });
+    expect(text()).toMatch(/1 warning:Story: /);
+    expect(text()).not.toContain('skipped');
+    await view.unmount();
+  });
+});
+
 describe('the main writing system on the review screen', () => {
   const word = (ka, ipa) =>
     `<word><item type="txt" lang="ka">${ka}</item><item type="txt" lang="ipa">${ipa}</item></word>`;
