@@ -72,6 +72,7 @@ const TEST_HELPERS = new Set(
     'detectorCounts.json',
     'english.js',
     'elanOutcomes.js',
+    'flexBackup.js',
     'numberedEaf.js',
   ].map((f) => join(TEST, f)),
 );

@@ -740,11 +740,6 @@ export function parseFwdata(xml) {
     ...[...posWsSeen].filter((ws) => !writingSystems.analysis.includes(ws)),
   ];
 
-  // What the file holds that nothing here reads, counted for a conversion to
-  // report: allomorphs beyond the lexeme form, the senses that name semantic
-  // domains or a Status, and the objects of UNREAD_CLASSES (lexical relations, constituent
-  // charts, the media files of pictures and pronunciations among them).
-  // Nothing in the import reads it.
   // The custom fields of entries and senses that hold a list choice or whole
   // paragraphs, each with how many hold one: `[{name, count}]`.
   const holds = (guid) => {
@@ -764,6 +759,11 @@ export function parseFwdata(xml) {
   }
   const customFieldsLeftOut = [...leftOut].map(([name, count]) => ({ name, count }));
 
+  // What the file holds that nothing here reads, counted for the review and a
+  // conversion's report: allomorphs beyond the lexeme form, the senses that
+  // name semantic domains or a Status, and the objects of UNREAD_CLASSES
+  // (lexical relations, constituent charts, the media files of pictures and
+  // pronunciations among them).
   const unread = {
     customFields: customFieldsLeftOut.reduce((n, f) => n + f.count, 0),
     allomorphs: cls('LexEntry').reduce((n, e) => n + refGuids(e, 'AlternateForms').length, 0),
