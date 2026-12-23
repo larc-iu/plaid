@@ -89,8 +89,30 @@ export const plainLines = (markdown) =>
     .replace(/^([ \t]*\d{1,9})([.)])(?=[ \t]|$)/gm, '$1\\$2')
     .replace(/^([ \t]*)(?=[-=:|][-=:| \t]*$)/gm, '$1\\');
 
+// A table with each merged cell as its first position, the others it covered
+// empty: Markdown has no merged cells, and a row is written cell by cell.
+const unmerged = (table) => {
+  const rows = table.content.map(() => []);
+  table.content.forEach((row, r) => {
+    let c = 0;
+    for (const cell of row.content ?? []) {
+      while (rows[r][c]) c += 1;
+      const { colspan = 1, rowspan = 1, ...attrs } = cell.attrs ?? {};
+      for (let down = 0; down < rowspan && r + down < rows.length; down += 1) {
+        for (let across = 0; across < colspan; across += 1) {
+          const first = !down && !across;
+          rows[r + down][c + across] = first ? { ...cell, attrs } : { type: cell.type, attrs };
+        }
+      }
+      c += colspan;
+    }
+  });
+  return { ...table, content: table.content.map((row, r) => ({ ...row, content: rows[r] })) };
+};
+
 /** The document as `serializeMarkdown` hands it to Tiptap's writer. */
 export const asWritten = (node) => {
   if (!node.content || node.type === 'codeBlock') return node;
-  return { ...node, content: withTags(withAddresses(node.content.map(asWritten))) };
+  const { content } = node.type === 'table' ? unmerged(node) : node;
+  return { ...node, content: withTags(withAddresses(content.map(asWritten))) };
 };

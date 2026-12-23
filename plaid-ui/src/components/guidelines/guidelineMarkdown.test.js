@@ -306,6 +306,28 @@ describe('a table typed in the editor', () => {
   });
 });
 
+describe('a pasted table with merged cells', () => {
+  const merged = (w, attrs) => ({ ...cell('tableCell', text(w)), attrs });
+  const row = (...content) => ({ type: 'tableRow', content });
+
+  it('keeps each value under its own column', () => {
+    const doc = table(['Number', 'Person', 'Suffix']);
+    doc.content.push(
+      row(merged('SG', { rowspan: 3, colspan: 1 }), merged('1'), merged('-m')),
+      row(merged('2'), merged('-n')),
+      row(merged('3'), merged('-s')),
+      row(merged('all', { rowspan: 1, colspan: 2 }), merged('-z')),
+    );
+    expect(rowsRead(written(doc))).toEqual([
+      ['Number', 'Person', 'Suffix'],
+      ['SG', '1', '-m'],
+      ['', '2', '-n'],
+      ['', '3', '-s'],
+      ['all', '', '-z'],
+    ]);
+  });
+});
+
 describe('text outside the dialect is visible rather than lost', () => {
   it('keeps a pasted table, which without the table extension is dropped whole', () => {
     // Not a hypothetical: with StarterKit alone this input parses to an EMPTY
