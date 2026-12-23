@@ -18,14 +18,15 @@
   (:import (java.io File)))
 
 (defn- build-history!
-  "The tables the purge touches (and `vocab_layers`, `documents` and `projects`, which it reads), cut down to the columns it reads,
+  "The tables the purge touches (and `vocab_layers`, `documents` and
+  `projects`, which it reads), cut down to the columns it reads,
   statistics taken while each held one row, then `gone` ops for the deleted
   project and `kept` audit rows under a surviving one."
   [db-path gone kept]
   (with-open [c (jdbc/get-connection (str "jdbc:sqlite:" db-path))]
     (doseq [sql ["PRAGMA journal_mode=WAL"
                  "PRAGMA foreign_keys=ON"
-                 "CREATE TABLE operations (id TEXT PRIMARY KEY, op_type TEXT, project_id TEXT, group_id TEXT)"
+                 "CREATE TABLE operations (id TEXT PRIMARY KEY, op_type TEXT, project_id TEXT, group_id TEXT, document_id TEXT)"
                  "CREATE INDEX idx_operations_project ON operations(project_id)"
                  (str "CREATE TABLE audit_writes (id INTEGER PRIMARY KEY, "
                       "op_id TEXT NOT NULL REFERENCES operations(id) ON DELETE CASCADE, seq INTEGER, "
@@ -35,17 +36,18 @@
                  "CREATE TABLE projects (id TEXT PRIMARY KEY)"
                  "CREATE INDEX idx_audit_writes_target ON audit_writes (target_table, target_id, ts DESC, seq DESC)"
                  "CREATE INDEX idx_audit_writes_deleted ON audit_writes (target_table, target_id) WHERE change_type = 'delete'"
+                 "CREATE INDEX idx_audit_writes_document_ts ON audit_writes (document_id, ts, seq)"
                  "CREATE UNIQUE INDEX idx_audit_writes_op_seq ON audit_writes(op_id, seq)"
                  "CREATE TABLE operation_groups (id TEXT PRIMARY KEY)"
                  "CREATE TABLE saves (id INTEGER PRIMARY KEY, v TEXT)"
-                 "INSERT INTO operations VALUES ('seed', 'x', 'kept', NULL)"
+                 "INSERT INTO operations VALUES ('seed', 'x', 'kept', NULL, NULL)"
                  "INSERT INTO audit_writes (op_id, seq) VALUES ('seed', 0)"
                  "ANALYZE"
                  "BEGIN"
                  (str "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < " gone ") "
-                      "INSERT INTO operations SELECT 'gone-' || i, 'x', 'gone', NULL FROM n")
+                      "INSERT INTO operations SELECT 'gone-' || i, 'x', 'gone', NULL, NULL FROM n")
                  (str "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000) "
-                      "INSERT INTO operations SELECT 'kept-' || i, 'x', 'kept', NULL FROM n")
+                      "INSERT INTO operations SELECT 'kept-' || i, 'x', 'kept', NULL, NULL FROM n")
                  (str "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < " kept ") "
                       "INSERT INTO audit_writes (op_id, seq) SELECT 'kept-' || (1 + i % 20000), i FROM n")
                  "INSERT INTO audit_writes (op_id, seq) SELECT id, 0 FROM operations WHERE project_id = 'gone'"

@@ -163,6 +163,13 @@
           "CROSS JOIN operations o ON o.id = x.op_id CROSS JOIN projects p ON p.id = o.project_id "
           "WHERE x.target_table = 'documents' AND x.change_type = 'delete' AND p.id <> " [:lift (str project-id)] ")))"]]])
 
+(defn- own-documents
+  "The ids of the documents project `project-id` ever had. Every one was made
+  by an operation of the project that names it."
+  [db project-id]
+  (map :document_id (psc/q db {:select-distinct [:document_id] :from [:operations]
+                               :where [:and [:= :project_id project-id] [:<> :document_id nil]]})))
+
 (defn purge-deleted-project-history!
   "Reclaim the `operations` + `audit_writes` a project accumulated over its
   lifetime, all but the record of its deletion. Project delete is
@@ -187,9 +194,12 @@
   `:pause-ms` the purge stands off the database after each chunk for that
   long or for as long as the chunk took, whichever is more, so a writer
   parked in its busy_timeout retry loop (which polls at most 100 ms apart) is
-  certain to find the lock free. A chunk of operations loses its audit rows,
-  then its own rows, so a purge cut short leaves operations to find again.
-  Last go the operation_groups no operation names.
+  certain to find the lock free. The rows in the project's own documents go
+  first, whatever operation wrote them: one that stays, a rename of an entry
+  linked here and in another project, wrote the name of this project's
+  documents too. Then a chunk of operations loses its other audit rows and
+  goes itself, so a purge cut short leaves operations to find again. Last go
+  the operation_groups no operation names.
 
   Raw + unaudited: operations/audit_writes ARE the audit infrastructure, not
   audited entities, so this does not go through `submit-operation!`.
@@ -222,19 +232,24 @@
                       (recur (seq more) (+ total (f (vec chunk)))))
                     total)))
          audit-rows (atom 0)
+         ;; every audit row whose `col` is one of `ids`, which can be more
+         ;; than a chunk, read through `index`
+         delete-rows! (fn [col index ids]
+                        (loop []
+                          (let [n (delete! {:delete-from :audit_writes
+                                            :where [:in :id
+                                                    {:select [:id]
+                                                     :from [[[:raw (str "audit_writes INDEXED BY " index)]]]
+                                                     :where [:in col ids]
+                                                     :limit @rows}]})]
+                            (swap! audit-rows + n)
+                            (if (pos? n) (recur) 0))))
+         _ (over (own-documents datasource project-id)
+                 #(delete-rows! :document_id "idx_audit_writes_document_ts" %))
          operations (over (map :id (psc/q datasource {:select [:id] :from [:operations]
                                                       :where (history-to-purge project-id)}))
                           (fn [ops]
-                            ;; an operation can hold more rows than a chunk
-                            (loop []
-                              (let [n (delete! {:delete-from :audit_writes
-                                                :where [:in :id
-                                                        {:select [:id]
-                                                         :from [[[:raw "audit_writes INDEXED BY idx_audit_writes_op_seq"]]]
-                                                         :where [:in :op_id ops]
-                                                         :limit @rows}]})]
-                                (swap! audit-rows + n)
-                                (when (pos? n) (recur))))
+                            (delete-rows! :op_id "idx_audit_writes_op_seq" ops)
                             (delete! {:delete-from :operations :where [:in :id ops]})))
          ;; The operation_groups rows no operation names any more. The
          ;; grouped audit read folds FROM operations, so an orphan would never

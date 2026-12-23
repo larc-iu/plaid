@@ -176,6 +176,33 @@
         (is (= #{"project/delete"} (set (map :op_type (psc/q fix/db {:select [:op_type] :from [:operations] :where [:in :project_id [p q]]})))))))
     (finally (reset! removal/purge-history? false))))
 
+(deftest a-kept-operation-says-nothing-of-the-deleted-projects-documents
+  ;; a rename in a vocabulary that has moved away since stays with it, and
+  ;; wrote the documents of its first home too
+  (reset! removal/purge-history? true)
+  (try
+    (let [p (h/create-test-project admin-request "P")
+          q (h/create-test-project admin-request "Q")
+          v (vocab! p "Lex")
+          kai (id (call admin-request :post "/api/v1/vocab-items" {:vocab-layer-id v :form "kai"}))
+          {:keys [doc token]} (word! p)
+          _ (h/create-vocab-link admin-request kai [token])
+          _ (h/update-vocab-item admin-request kai "kaj")
+          of-doc #(n :audit_writes [:= :document_id doc])]
+      (is (= 200 (:status (call admin-request :post (str "/api/v1/vocab-layers/" v "/move") {:project-id q}))))
+      (fix/assert-no-content (h/unlink-vocab-from-project admin-request p v))
+      (is (pos? (of-doc)))
+      (fix/assert-no-content (call admin-request :delete (str "/api/v1/projects/" p)))
+      (removal/sweep-stranded-history! fix/db)
+      (is (zero? (of-doc)))
+      (is (= 404 (:status (call admin-request :get (str "/api/v1/documents/" doc "/audit")))))
+      (is (= ["kai" "kaj"] (map #(:form (psc/read-json (:post_image %)))
+                                (psc/q fix/db {:select [:post_image] :from [:audit_writes]
+                                               :where [:and [:= :target_table "vocab_items"] [:= :target_id (str kai)]]
+                                               :order-by [:ts :seq]})))
+          "the entry's own history stays"))
+    (finally (reset! removal/purge-history? false))))
+
 (deftest a-moved-vocabulary-deleted-later-stays-in-the-documents-past
   ;; core-audit-history-r5#1: its entries were made under the project that is
   ;; gone, and the sweep took them once the vocabulary was no more
