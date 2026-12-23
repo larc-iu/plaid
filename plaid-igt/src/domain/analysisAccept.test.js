@@ -184,3 +184,26 @@ describe('what the word already holds', () => {
     expect(callsOf(client, 'batch.submit')).toHaveLength(0);
   });
 });
+
+describe('a pick from a cell the person emptied', () => {
+  it('takes the stored value out in the batch that links the entry', async () => {
+    const raw = buildRawDoc({
+      body: 'dogs cat',
+      words: [{ id: 'w-1', begin: 0, end: 4 }],
+      morphemes: [{ id: 'm-1', text: 'text-1', begin: 0, end: 4, precedence: 1, metadata: {} }],
+    });
+    raw.textLayers[0].tokenLayers[2].spanLayers[0].spans = [
+      { id: 'g-0', tokens: ['m-1'], value: 'DOG' },
+    ];
+    const client = makeFakeClient();
+    const project = { id: 'proj-1', vocabs: [{ id: 'v1' }], config: { plaid: {} } };
+    const doc = makeIgtDoc({ raw, project, vocabularies: VOCABS(), client });
+    const pick = { field: 'Gloss', value: '', itemId: 'i-dog' };
+    expect(await doc.setMorphemePair('m-1', pick)).toBe(true);
+    expect(callsOf(client, 'spans.delete')).toHaveLength(0);
+    expect(await doc.setMorphemePair('m-1', { ...pick, itemId: 'i-cat', clear: true })).toBe(true);
+    expect(callsOf(client, 'spans.delete').map((c) => c.args[0])).toEqual(['g-0']);
+    const [m] = doc.sentences[0].tokens[0].morphemes;
+    expect([m.annotations.Gloss, m.vocabItem.id]).toEqual([null, 'i-cat']);
+  });
+});
