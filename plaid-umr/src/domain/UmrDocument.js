@@ -1702,10 +1702,13 @@ export class UmrDocument extends DocumentModel {
     // is counted as deleteNode counts it, the target aside.
     const below = doomed.filter((n) => n.id !== edge.target).length;
     const operation = `Delete ${edge.role} ${this._ends(edge)}${below ? ` and ${below} below it` : ''}`;
+    // The relations held for a graph kept as text go with them, as deleteNode's do.
+    const records = this._heldFollowing(spanIds);
     this._applyRawPatch((next, infoNext) => {
       const L = this._layers(infoNext);
       infoNext.relationLayer.relations = L.relations.filter((r) => r.id !== edge.id);
       if (spanIds.length) this._dropSpans(infoNext, spanIds);
+      this._patchRecords(infoNext, records);
     });
     const ok = await this._queueWrite(
       label,
@@ -1713,6 +1716,7 @@ export class UmrDocument extends DocumentModel {
         this._client.batched(async (b) => {
           b.relations.delete(settledId(edge.id));
           if (tokenIds.length) b.tokens.bulkDelete(tokenIds.map(settledId));
+          records.forEach(([id, ops]) => b.tokens.patchMetadata(settledId(id), ops));
         }),
       operation,
     );
@@ -1882,23 +1886,41 @@ export class UmrDocument extends DocumentModel {
 
   // What confirming `nodes` stamps, as `[kind, id, fragment]`: each node and
   // every in-sentence edge into it, since a node's relation to its parent is
-  // read with the node. Only what this writer may confirm (the writer
+  // read with the node, and then each of `relations`. Only what this writer may confirm (the writer
   // policy's `confirmStamp`): a verifier's machine and contributed material,
   // a contributor's machine material.
-  _confirmations(nodes) {
+  _confirmations(nodes, relations = []) {
     const out = [];
     const seen = new Set();
+    const confirm = (relation) => {
+      if (seen.has(relation.id)) return;
+      seen.add(relation.id);
+      const stamp = this.writer.confirmStamp(relation.metadata);
+      if (stamp) out.push(['relation', relation.id, stamp]);
+    };
     nodes.forEach((node) => {
       const stamp = this.writer.confirmStamp(node.metadata);
       if (stamp) out.push(['span', node.id, stamp]);
       node.in.forEach((edge) => {
-        if (seen.has(edge.id) || this.node(edge.source)?.sentence !== node.sentence) return;
-        seen.add(edge.id);
-        const edgeStamp = this.writer.confirmStamp(edge.metadata);
-        if (edgeStamp) out.push(['relation', edge.id, edgeStamp]);
+        if (this.node(edge.source)?.sentence === node.sentence) confirm(edge);
       });
     });
+    relations.forEach(confirm);
     return out;
+  }
+
+  // The relations that are a sentence's own, which accepting its graph
+  // accepts and discarding it deletes: its edges, and the document-level
+  // relations no other sentence's block writes too.
+  _ownRelations(sentence) {
+    // By id: a sentence an edit left as it was keeps its objects from the
+    // version before (see `graph`), so a triple two blocks write is not one
+    // object in both.
+    const others = this.sentences.filter((s) => s !== sentence);
+    const triples = sentence.triples.filter(
+      (t) => !others.some((s) => s.triples.some((x) => x.id === t.id)),
+    );
+    return [...sentence.edges, ...triples];
   }
 
   /** Whether confirming this node would confirm anything. */
@@ -1910,11 +1932,12 @@ export class UmrDocument extends DocumentModel {
   /** Whether confirming this sentence's graph would confirm anything. */
   canConfirmSentence(sentenceIndex) {
     const sentence = this.sentence(sentenceIndex);
-    return !!sentence && this._confirmations(sentence.nodes).length > 0;
+    if (!sentence) return false;
+    return this._confirmations(sentence.nodes, this._ownRelations(sentence)).length > 0;
   }
 
-  _confirm(nodes, label, operation) {
-    const stamps = this._confirmations(nodes);
+  _confirm(nodes, label, operation, relations = []) {
+    const stamps = this._confirmations(nodes, relations);
     if (!stamps.length) return Promise.resolve(false);
     if (!this._canWrite(label)) return Promise.resolve(false);
     return this._stampRows(stamps, label, operation, { kind: 'review' });
@@ -1932,7 +1955,10 @@ export class UmrDocument extends DocumentModel {
     return this._confirm([node], msg('Failed to accept the node'), `Accept ${node.var}`);
   }
 
-  /** Every node and edge of a sentence's graph, as `confirmNode` does one. */
+  /**
+   * Every node and relation of a sentence's graph, as `confirmNode` does one,
+   * the document-level relations its block writes among them.
+   */
   confirmSentence(sentenceIndex) {
     const sentence = this.sentence(sentenceIndex);
     if (!sentence) return Promise.resolve(false);
@@ -1940,6 +1966,7 @@ export class UmrDocument extends DocumentModel {
       sentence.nodes,
       msg('Failed to accept the graph'),
       `Accept the graph of sentence ${sentence.number ?? sentenceIndex}`, // i18n-ignore: an audit label
+      this._ownRelations(sentence),
     );
   }
 
@@ -1968,15 +1995,9 @@ export class UmrDocument extends DocumentModel {
         .map((e) => e.id),
     );
     const drafted = (x) => machine(x) && !keptEdges.has(x.id);
-    const others = this.sentences.filter((s) => s !== sentence);
-    // By id: a sentence an edit left as it was keeps its objects from the
-    // version before (see `graph`), so a triple two blocks write is not one
-    // object in both.
-    const ownTriples = sentence.triples.filter(
-      (t) => !others.some((s) => s.triples.some((x) => x.id === t.id)),
-    );
+    const ownRelations = this._ownRelations(sentence);
     const relations = new Map();
-    [...sentence.edges, ...ownTriples].filter(drafted).forEach((r) => relations.set(r.id, r));
+    ownRelations.filter(drafted).forEach((r) => relations.set(r.id, r));
     const nodes = sentence.nodes.filter(
       (n) =>
         !n.constant && drafted(n) && [...n.in, ...n.out, ...n.docIn, ...n.docOut].every(drafted),
@@ -1991,7 +2012,7 @@ export class UmrDocument extends DocumentModel {
     );
     // The relations that go and are not this sentence's own: another
     // sentence's edge or triple onto a node that goes.
-    const own = new Set([...sentence.edges, ...ownTriples].map((r) => r.id));
+    const own = new Set(ownRelations.map((r) => r.id));
     const otherRelations = [...relations.keys()].filter((id) => !own.has(id)).length;
     return { nodes, relations: [...relations.values()], explicit, otherRelations };
   }
@@ -2030,11 +2051,13 @@ export class UmrDocument extends DocumentModel {
     const spanIds = nodes.map((n) => n.id);
     const tokenIds = nodes.flatMap((n) => n.tokenIds);
     const relationIds = new Set(explicit.map((r) => r.id));
+    const records = this._heldFollowing(spanIds);
     this._applyRawPatch((next, infoNext) => {
       const L = this._layers(infoNext);
       infoNext.relationLayer.relations = L.relations.filter((r) => !relationIds.has(r.id));
       infoNext.documentGraphLayer.relations = L.triples.filter((r) => !relationIds.has(r.id));
       if (spanIds.length) this._dropSpans(infoNext, spanIds);
+      this._patchRecords(infoNext, records);
     });
     return this._queueWrite(
       label,
@@ -2042,6 +2065,7 @@ export class UmrDocument extends DocumentModel {
         this._client.batched(async (b) => {
           explicit.forEach((r) => b.relations.delete(settledId(r.id)));
           if (tokenIds.length) b.tokens.bulkDelete(tokenIds.map(settledId));
+          records.forEach(([id, ops]) => b.tokens.patchMetadata(settledId(id), ops));
         }),
       `Discard the drafted graph of sentence ${sentence.number ?? sentenceIndex}`, // i18n-ignore: an audit label
     );

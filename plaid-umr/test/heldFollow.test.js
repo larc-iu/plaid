@@ -180,3 +180,37 @@ test('the open drops a held relation naming a node another writer deleted, and k
     },
   ]);
 });
+
+// umr-app-r3#3: an edge deleted with its subtree, and a drafted graph
+// discarded, left the held relations naming the nodes they took, and the next
+// node given such a name took them up in the file.
+test('an edge deleted with its subtree takes the held relations of what went', async () => {
+  const { doc, calls } = open(rawOf());
+  const edge = byVar(doc, 's3g').out[0];
+  assert.ok(await doc.deleteEdge(edge.id));
+  assert.deepEqual(held(doc), ['s4x :subset-of s2p']);
+  assert.equal(heldPatches(calls).length, 1);
+  assert.ok(
+    await doc.createNode({
+      sentenceIndex: 3,
+      concept: 'place',
+      parentId: byVar(doc, 's3g').id,
+      role: ':place',
+    }),
+  );
+  assert.ok(byVar(doc, 's3p'), 'the name is free again');
+  assert.doesNotMatch(doc.toUmr(), /:same-entity s3p/);
+});
+
+test('a drafted graph discarded takes the held relations of its nodes', async () => {
+  const raw = rawOf();
+  const { concepts, relations } = layersOf(raw);
+  [...concepts.spans, ...relations.relations].forEach((x) => {
+    x.metadata = { prov: 'inferred', ...x.metadata };
+  });
+  const { doc, calls } = open(raw);
+  assert.ok(await doc.discardSentence(3));
+  assert.equal(doc.sentence(3).nodes.length, 0);
+  assert.deepEqual(held(doc), ['s4x :subset-of s2p']);
+  assert.equal(heldPatches(calls).length, 1);
+});
