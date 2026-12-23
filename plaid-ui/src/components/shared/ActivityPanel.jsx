@@ -88,6 +88,7 @@ export const ActivityPanel = ({
   const sparkDays = range === 'all' ? 30 : Number(range);
   const [tally, setTally] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const begin = useLatestCall();
 
   const load = useCallback(async () => {
@@ -95,6 +96,9 @@ export const ActivityPanel = ({
     // project just left can land after the one just opened.
     const isCurrent = begin();
     setLoading(true);
+    setLoadFailed(false);
+    // What is on screen is the last window's, and would stand under this one.
+    setTally([]);
     try {
       const rows =
         (await client.audit.tally({ projectId, startTime: startFor(range), daily: true })) || [];
@@ -103,6 +107,7 @@ export const ActivityPanel = ({
     } catch (err) {
       if (!isCurrent()) return;
       console.error('Error loading activity:', err);
+      setLoadFailed(true);
       notifyError(humanizeError(err), t('Failed to load the activity'));
     } finally {
       if (isCurrent()) setLoading(false);
@@ -272,11 +277,12 @@ export const ActivityPanel = ({
         }}
         countLabel={peopleCount}
         noMatch={t('No people match.')}
-        empty={t('Nothing in this window.')}
+        empty={loadFailed ? t('Not loaded.') : t('Nothing in this window.')}
         loading={loading}
       />
 
-      {quiet.length > 0 && (
+      {/* Who is quiet is known only once the window has been read. */}
+      {!loading && !loadFailed && quiet.length > 0 && (
         <DataTable
           title={t('No changes in this window')}
           rows={quiet}
