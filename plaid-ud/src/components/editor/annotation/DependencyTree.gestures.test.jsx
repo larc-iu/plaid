@@ -173,3 +173,20 @@ describe('an enhanced arc let go above the ROOT bar', () => {
     expect(tree.onEnhancedRelationCreate.mock.calls).toEqual([['dogs-l', 'dogs-l', 'root']]);
   });
 });
+
+describe('Ctrl+D after the selected label is gone', () => {
+  it('enters the labels of the tree, not the band under the words', async () => {
+    const onEnterLowerBand = vi.fn(() => true);
+    const tree = await mount({ words: WORDS, relations: RELATIONS, onEnterLowerBand });
+    await tree.step(async () => tree.treeRef.current.focusRelationForToken('dogs'));
+    expect(document.activeElement.textContent).toBe('nsubj');
+    // A new head for the word: another relation in the old one's place.
+    await tree.redraw([RELATIONS[0], rel('r9', 'cats', 'dogs', 'nsubj'), RELATIONS[2]]);
+    document.activeElement?.blur?.();
+    await tree.step(async () =>
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ctrlKey: true })),
+    );
+    expect(onEnterLowerBand).not.toHaveBeenCalled();
+    expect(document.activeElement.classList.contains('tree-deprel-text')).toBe(true);
+  });
+});

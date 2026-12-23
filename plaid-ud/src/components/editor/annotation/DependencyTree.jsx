@@ -97,7 +97,10 @@ export const DependencyTree = forwardRef(
     const [hoveredToken, setHoveredToken] = useFollowedState(null);
     const [editingRelation, setEditingRelation] = useFollowedState(null);
     const [hoveredRelation, setHoveredRelation] = useFollowedState(null);
-    const [focusedRelation, setFocusedRelation] = useFollowedState(null);
+    const [selectedId, setFocusedRelation] = useFollowedState(null);
+    // The selected label, while its relation is there: a new head for its word
+    // or an edit made elsewhere can take the relation away.
+    const focusedRelation = relations.some((rel) => rel.id === selectedId) ? selectedId : null;
     const [dragOrigin, setDragOrigin] = useState(null);
     const [dragCurrent, setDragCurrent] = useState(null);
     const [dragSourceId, setDragSourceId] = useFollowedState(null);
