@@ -91,7 +91,12 @@ export const PlanCard = ({
   // The web page export shows every change, unscrolled: it has no button to
   // show the rest and may be printed.
   const exported = !!useExport();
-  const [expanded, setExpanded] = useState(exported || allRows.length <= ROWS_COLLAPSED);
+  // Rows an app draws itself are texts to read before approving, so none of
+  // them is folded or scrolled away.
+  const drawnByApp = !!adapter.ChangeDetail && groups.some((g) => g.rows.some((r) => r.detail));
+  const [expanded, setExpanded] = useState(
+    exported || drawnByApp || allRows.length <= ROWS_COLLAPSED,
+  );
   // Rewriting the text is not the same kind of act as annotating it: an
   // annotation can be set again, a transcription that has been retyped is
   // gone. The summary counts a text edit alongside a field value, which reads
@@ -117,7 +122,6 @@ export const PlanCard = ({
     () => new Map(groups.map((g) => [g.key, changeCount(g.rows)])),
     [groups],
   );
-  const drawnByApp = !!adapter.ChangeDetail && groups.some((g) => g.rows.some((r) => r.detail));
   const undecided = status === null;
   // Refused because what it changes has changed since: approving again would
   // only be refused again.
@@ -259,9 +263,7 @@ export const PlanCard = ({
       )}
       {/* A size container, so a row's place can be held to a share of the
           card's own width: the panel is narrow and the tab is wide, and a
-          fixed cap left the change itself one letter wide in the panel. Rows
-          an app draws itself are texts to read before approving, so they are
-          shown whole. */}
+          fixed cap left the change itself one letter wide in the panel. */}
       <div
         className={cn(
           'mt-1 overflow-auto [container-type:inline-size]',

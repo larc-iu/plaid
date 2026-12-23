@@ -96,6 +96,26 @@ describe('PlanCard and a change to the baseline', () => {
     await unmount();
   });
 
+  it('folds away no change to a grammar note, however many there are', async () => {
+    const removal = (n) => ({
+      label: `Prefixes, claim ${n}: remove argument Text ${n}.`,
+      where: { kind: 'note', noteId: 'n1', title: 'Prefixes' },
+      change: null,
+      count: 1,
+      detail: {
+        number: n,
+        claim: 'A claim.',
+        removed: { part: 'argument', argument: `Text ${n}.` },
+      },
+    });
+    const { container, unmount } = await render(
+      Array.from({ length: 14 }, (_, i) => removal(i + 1)),
+    );
+    expect(container.querySelectorAll('[data-testid="note-removed"]')).toHaveLength(14);
+    expect(container.textContent).toContain('Text 14.');
+    await unmount();
+  });
+
   it('pluralizes the count', async () => {
     const { container, unmount } = await render([
       retype,
