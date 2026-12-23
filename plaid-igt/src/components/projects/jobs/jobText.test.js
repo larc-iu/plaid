@@ -42,6 +42,18 @@ describe('a document with sentences too long for a job (D11)', () => {
     expect(documentSentencesText(d)).toBe('2 of 5, 3 skipped, 4 too long');
   });
 
+  it('counts none of them in a document the job did not reach', () => {
+    const d = {
+      state: 'not-reached',
+      targets: 1,
+      done: 0,
+      skipped: [{ sentence: 's2', sentenceId: 'x', reason: 'too-long' }],
+      counts: { tooLongMore: 2 },
+    };
+    expect(documentSentencesText(d)).toBe('0 of 1');
+    expect(documentSentencesText({ ...d, state: 'waiting' })).toBe('0 of 1, 3 too long');
+  });
+
   it('keeps a document whose every target was worked out of the skipped ones', () => {
     const d = { state: 'done', done: 3, targets: 3, skipped: tooLong(3), counts: {} };
     expect(allSkipped(d)).toBe(false);

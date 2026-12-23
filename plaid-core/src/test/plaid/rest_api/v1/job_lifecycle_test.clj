@@ -432,12 +432,17 @@
     (doseq [state ["running" "stopping"]]
       (testing (str "a " state " job with a lapsed lease is cancelled by core, with a report")
         (let [j (job-id (start! st p))
-              d (-> (get-job j) :job/documents first :document-id)]
+              [d later] (->> (get-job j) :job/documents (map :document-id))]
           (claim! jh/worker-b)
+          ;; The checks list a document's sentences too long before any work.
+          (fix/assert-ok (call admin-request :put (str "/api/v1/jobs/" j "/documents/" later)
+                               {:worker-id jh/worker-b :state "waiting" :counts {:too-long-more 7}
+                                :skipped [{:sentence "s1" :sentence-id "w" :reason "too-long" :kind nil}]}))
           (fix/assert-ok (call admin-request :put (str "/api/v1/jobs/" j "/documents/" d)
                                {:worker-id jh/worker-b :state "done" :sentences 10 :targets 8 :done 8
                                 :counts {:words 30 :links 12 :changes 40 :deletions 3 :repeated 2 :skipped-more 4
-                                         :analyzed 6 :peoples-values-changed 3 :text-changes 1}
+                                         :analyzed 6 :peoples-values-changed 3 :peoples-outside 2 :text-changes 1
+                                         :words-added 25 :tokens-changed 2 :too-long-more 5}
                                 :skipped [{:sentence "s4" :sentence-id "x" :reason "too-long" :kind nil}
                                           {:sentence "s5" :sentence-id "y" :reason "interrupted" :kind nil}
                                           {:sentence "s6" :sentence-id "z" :reason "no-answer" :kind nil}]}))
@@ -456,12 +461,16 @@
             (is (= 1 (-> report :totals :documents-not-reached)))
             (is (= 6 (-> report :totals :sentences)) "the sentences written in, never those done")
             (is (= 30 (-> report :totals :words)))
-            (is (= 1 (-> report :totals :skipped-too-long)))
+            (is (= 1 (-> report :totals :skipped-too-long)) "not those of a document the job never reached")
+            (is (= [3 0] (mapv (comp count :skipped) (:documents report))))
+            (is (= [5 nil] (mapv (comp :too-long-more :counts) (:documents report))))
             (is (= {:changes 40 :deletions 3 :repeated 2 :skipped-more 4 :skipped-interrupted 1
-                    :skipped-no-answer 1 :peoples-values-changed 3 :text-changes 1}
+                    :skipped-no-answer 1 :peoples-values-changed 5 :peoples-outside 2 :text-changes 1
+                    :words-added 25 :tokens-changed 2 :too-long-more 5}
                    (select-keys (:totals report) [:changes :deletions :repeated :skipped-more
                                                   :skipped-interrupted :skipped-no-answer
-                                                  :peoples-values-changed :text-changes]))
+                                                  :peoples-values-changed :peoples-outside :text-changes
+                                                  :words-added :tokens-changed :too-long-more]))
                 "every total the worker's report holds")
             (is (not (contains? (:entries report) :deleted)) "a job lists no deleted entries")
             (is (= ["done" "not-reached"] (mapv :state (:documents report))))))))

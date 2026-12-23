@@ -973,10 +973,16 @@ def _give_up(job: Job, e: BaseException) -> None:
         # people's values changed is kept.
         def row_report(d: str) -> Dict[str, Any]:
             row = job.rows.get(d) or {}
+            counts, skipped = row.get('counts') or empty_counts(), list(row.get('skipped') or [])
+            if row.get('state') != 'done' or counts.get('matched') == 0:
+                # The checks list a document's sentences too long before any
+                # work: none counts where the job did not get to it.
+                counts = {k: v for k, v in counts.items() if k != TOO_LONG_MORE}
+                skipped = [s for s in skipped if s.get('reason') != 'too-long']
             return {'document_id': d, 'name': row.get('name'),
                     'state': row.get('state') if row.get('state') in ROW_FINAL else 'not-reached',
                     'sentences': row.get('sentences'), 'targets': row.get('targets'), 'done': row.get('done'),
-                    'counts': row.get('counts') or empty_counts(), 'skipped': list(row.get('skipped') or [])}
+                    'counts': counts, 'skipped': skipped}
         report = build_report(job, 'failed', WORKER_ERROR, [row_report(d) for d in job.order], {}, {})
     except Exception as bad:  # noqa: BLE001 - the smallest report rather than none
         logger.warning('Job %s: its documents could not be counted for the report: %s', job.id, bad)

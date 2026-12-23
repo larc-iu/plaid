@@ -586,8 +586,13 @@ export const whoText = (userId, job, user, names = {}) =>
 // does not count it: counted apart (D11).
 const skippedCount = (d) =>
   (d?.skipped ?? []).filter((s) => s.reason !== 'too-long').length + (d?.counts?.skippedMore ?? 0);
+// Those too long for a job, which its checks list before any work: none is
+// counted in a document the job did not reach, as in the report.
 const tooLongCount = (d) =>
-  (d?.skipped ?? []).filter((s) => s.reason === 'too-long').length + (d?.counts?.tooLongMore ?? 0);
+  d?.state === 'not-reached'
+    ? 0
+    : (d?.skipped ?? []).filter((s) => s.reason === 'too-long').length +
+      (d?.counts?.tooLongMore ?? 0);
 
 // Whether the job finished a document by skipping every sentence of it:
 // nothing in it was worked, so it never reads "Done" (REV-RPF-P-9).

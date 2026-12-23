@@ -504,6 +504,18 @@
                     :where [:and [:= :job_id (str job-id)]
                             [:in :state ["waiting" "working" "deferred"]]]}))
 
+(defn- without-unreached-skips
+  "Document row `d` with its sentences too long for the job left out, unless
+  the job got to it: the checks list them on every row before any work, and
+  the worker's report drops them where the job ended before the document or
+  its search matched nothing there."
+  [d]
+  (if (and (= "done" (:state d)) (not= 0 (:matched (:counts d))))
+    d
+    (-> d
+        (update :skipped #(filterv (fn [s] (not= "too-long" (:reason s))) %))
+        (update :counts dissoc :too-long-more))))
+
 (defn- core-report
   "The report core writes for a job no worker finished (CONTRACT 5.3): the
   counts are the document rows', harmonize and entries are empty, and the
@@ -511,7 +523,7 @@
   are settled."
   [tx job-id stopped]
   (let [row (psc/q1 tx {:select [:*] :from [:jobs] :where [:= :id (str job-id)]})
-        docs (mapv row->document (document-rows tx job-id))
+        docs (mapv (comp without-unreached-skips row->document) (document-rows tx job-id))
         count-of (fn [k] (reduce + 0 (keep #(clojure.core/get (:counts %) k) docs)))
         skipped (mapcat :skipped docs)
         skipped-of (fn [reason] (count (filter #(= reason (:reason %)) skipped)))
@@ -545,13 +557,19 @@
               :skipped-interrupted (skipped-of "interrupted")
               :skipped-no-answer (skipped-of "no-answer")
               :skipped-more (count-of :skipped-more)
+              :too-long-more (count-of :too-long-more)
               :changed (count-of :changed)
               :proposed (count-of :proposed)
               :changes (count-of :changes)
               :deletions (count-of :deletions)
               :repeated (count-of :repeated)
-              :peoples-values-changed (count-of :peoples-values-changed)
-              :text-changes (count-of :text-changes)}
+              ;; People's links a lexicon change took outside the job's
+              ;; documents are a part of the people's work changed.
+              :peoples-values-changed (+ (count-of :peoples-values-changed) (count-of :peoples-outside))
+              :peoples-outside (count-of :peoples-outside)
+              :text-changes (count-of :text-changes)
+              :words-added (count-of :words-added)
+              :tokens-changed (count-of :tokens-changed)}
      :documents (mapv #(select-keys % [:document-id :name :state :sentences :targets :done
                                        :counts :skipped :gloss-group :harmonize-group])
                       docs)

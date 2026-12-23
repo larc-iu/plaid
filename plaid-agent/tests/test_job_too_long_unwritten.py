@@ -97,3 +97,18 @@ def test_a_too_long_sentence_of_a_document_a_search_matched_nothing_in_is_not_sk
     assert d2['state'] == 'done' and (d2['counts'] or {}).get('matched') == 0, d2
     assert d2['skipped'] == [], d2
     assert finished['report']['totals']['skipped_too_long'] == 0
+
+
+def test_the_smallest_report_skips_nothing_in_a_document_not_reached():
+    """A job the worker gives up on, with the rows as they are."""
+    from plaid_agent.core.job import _give_up
+    client = JobClient({'d1': document('d1', 'Story 1', [{'words': ['ka']}]),
+                        'd2': document('d2', 'Story 2', [{'words': ['ta']}])})
+    job = start(client)
+    long = [{'sentence': 's1', 'sentence_id': 'x', 'reason': 'too-long', 'kind': None}]
+    for d, state in (('d1', 'done'), ('d2', 'working')):
+        job.update_row(d, state=state, skipped=long, counts={'too_long_more': 3})
+    _give_up(job, RuntimeError('broken'))
+    report = _report_of(client, job)
+    assert [len(d['skipped']) for d in report['documents']] == [1, 0]
+    assert (report['totals']['skipped_too_long'], report['totals']['too_long_more']) == (1, 3)
