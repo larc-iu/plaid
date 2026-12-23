@@ -29,7 +29,6 @@ const CONV = {
   ],
 };
 
-const thread = (m) => m.container.querySelector('.overflow-y-auto')?.textContent ?? '';
 const sends = (client) => client.assistant.ops.filter((o) => o.op === 'send');
 
 beforeEach(() => {
