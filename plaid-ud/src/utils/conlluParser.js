@@ -17,7 +17,7 @@ import { t } from '../../../plaid-ui/src/lib/i18n.js';
 // sentence metadata). A file with no marker yields a single `{ id: null }` chunk.
 // Returns: [{ id: string|null, text: string }] with empty chunks removed.
 export function splitConlluByNewdoc(text) {
-  const re = /^#\s*newdoc(?:\s+id\s*=\s*(.+?))?\s*$/;
+  const re = /^#\s*newdoc(?:\s+id\s*=\s*(.*?))?\s*$/;
   const docs = [];
   let cur = null;
   for (const line of text.split('\n')) {

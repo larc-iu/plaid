@@ -143,3 +143,11 @@ test('comment lines right above a later newdoc go with the sentence below it', (
     ],
   );
 });
+
+test('a newdoc line with an empty id still begins a document', () => {
+  const block = ['# newdoc id =', row(1, 'Hi'), ''];
+  assert.deepEqual(
+    splitConlluByNewdoc([...block, ...block].join('\n')).map((c) => c.id),
+    [null, null],
+  );
+});
