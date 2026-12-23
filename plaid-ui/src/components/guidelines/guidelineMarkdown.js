@@ -53,6 +53,9 @@ const OWN = {
   bold: taggedMark('**', 'strong'),
   italic: taggedMark('*', 'em'),
   strike: taggedMark('~~', 'del'),
+  // Numbered lists are read as marked reads them, which is how a reader sees
+  // them. Tiptap's own reading adds a space to each line of a code block in one.
+  orderedList: { markdownTokenizer: null },
   table: {
     // A "|" in a cell is not the end of it.
     renderMarkdown(node, h) {

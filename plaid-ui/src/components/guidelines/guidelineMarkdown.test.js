@@ -60,6 +60,9 @@ const SAMPLES = {
     '| \\*k   | k     | "hand"  |',
     '| \\*q   | q     | "stone" |',
   ].join('\n'),
+  numberedCode: '1. a\n   ```\n   kitab-ta\n     book\n   ```\n2. c',
+  numberedFrom: '3. three\n4. four\n   1. inner\n   2. inner\n5. five',
+  numberedParagraphs: '1. one\n\n   more\n2. two',
   tablePipe: [
     '| Form \\| gloss | Note   |',
     '| ------------- | ------ |',
