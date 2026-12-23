@@ -310,6 +310,25 @@ describe('the previews read what they need', () => {
     expect(client.reads.map((r) => r.layers)).toEqual([substrate, substrate]);
   });
 
+  // Planned without a vocabulary, a re-analysis would take the old links away
+  // and write none, and a respell would leave its entries out unsaid.
+  it('a preview that cannot read a vocabulary fails, and plans nothing', async () => {
+    const client = readClient();
+    client.vocabLayers.get = async () => {
+      throw Object.assign(new Error('HTTP 502'), { status: 502 });
+    };
+    const p = { ...project(), vocabs: [{ id: 'v-unread' }] };
+    const said = '1 vocabulary could not be read. Preview again.';
+    await expect(planReanalyze(client, p, getIgtLayerInfo(p), 'ka')).rejects.toThrow(said);
+    await expect(
+      planRespell(client, p, getIgtLayerInfo(p), {
+        find: 'ka',
+        matchType: 'exact',
+        apply: replace.apply,
+      }),
+    ).rejects.toThrow(said);
+  });
+
   // A project the pattern language reads, and the documents it matches in.
   const patternClient = (results) => {
     const client = readClient();

@@ -99,6 +99,20 @@ async function loadDocs(client, project, docEntries, vocabularies, onProgress, l
   );
 }
 
+// The project's vocabularies, all of them or an error: a preview planned
+// without one would miss its entries, or write an analysis without its links.
+async function readVocabularies(client, project) {
+  const { vocabularies, failedCount } = await loadProjectVocabularies(client, project);
+  if (failedCount)
+    throw new Error(
+      t(
+        '{n, plural, one {# vocabulary} other {# vocabularies}} could not be read. Preview again.',
+        { n: failedCount },
+      ),
+    );
+  return vocabularies;
+}
+
 // The version each document had when the preview read it: { [docId]: version }.
 const versionsOf = (docs) => Object.fromEntries(docs.map((d) => [d.id, d.raw?.version]));
 
@@ -178,9 +192,9 @@ export async function planRespell(
   onProgress,
 ) {
   const domain = { kind: 'token', layerId: layerInfo.primaryTokenLayer.id };
-  const [docEntries, { vocabularies }] = await Promise.all([
+  const [docEntries, vocabularies] = await Promise.all([
     findDocs(client, domain, buildMatchSpec(find, matchType)),
-    loadProjectVocabularies(client, project),
+    readVocabularies(client, project),
   ]);
   // The text, the words and the morphemes: no annotation field.
   const layers = readLayerIds(project, { spans: [] });
@@ -442,8 +456,7 @@ export async function planField(
   );
   const { byDoc, truncated } = await findTargets(client, search);
   if (truncated) throw new TooManyMatchesError();
-  const vocabularies =
-    entryTypes && byDoc.size ? (await loadProjectVocabularies(client, project)).vocabularies : {};
+  const vocabularies = entryTypes && byDoc.size ? await readVocabularies(client, project) : {};
   // The field changed and the fields the pattern reads.
   const spans = new Set(search.reads.layers);
   if (target.kind === 'span') spans.add(target.layerId);
@@ -800,9 +813,9 @@ export async function applySheet(
 
 export async function planReanalyze(client, project, layerInfo, form, onProgress) {
   const domain = { kind: 'token', layerId: layerInfo.primaryTokenLayer.id };
-  const [docEntries, { vocabularies }] = await Promise.all([
+  const [docEntries, vocabularies] = await Promise.all([
     findDocs(client, domain, form),
-    loadProjectVocabularies(client, project),
+    readVocabularies(client, project),
   ]);
   // These documents will be MUTATED (bulkReplaceAnalyses), so they need the
   // real item tables to resolve the analysis's vocab links, and every field
