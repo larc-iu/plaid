@@ -270,3 +270,16 @@ test('comment lines before the first newdoc go with the first document', () => {
     [null, 'd'],
   );
 });
+
+test('a row with nothing in its last columns has ten columns all the same', () => {
+  const file = (end) =>
+    ['1\ta\t_\tX\t_\t_\t0\troot\t_\t_', `2\tb\t_\tX\t_\t_\t1\tdep${end}`].join('\n');
+  for (const end of ['\t_\t', '\t\t', '\t_\t\r', '\t_\t_\t']) {
+    const [chunk] = splitConlluByNewdoc(file(end));
+    const { sentences, dropped } = parseCoNLLU(chunk.text);
+    assert.equal(sentences[0].tokens.length, 2, JSON.stringify(end));
+    assert.equal(sentences[0].tokens[1].deps, null);
+    assert.equal(dropped.miscTokens, 0);
+  }
+  assert.throws(() => parseCoNLLU(file('\t_')), /Expected 10 columns, found 9/);
+});

@@ -42,9 +42,13 @@ export function splitConlluByNewdoc(text) {
   if (docs.length > 1 && docs[0].id === null && docs[0].lines.every((l) => /^\s*(#|$)/.test(l))) {
     docs[1].lines.unshift(...docs.shift().lines);
   }
-  return docs
-    .map((d) => ({ id: d.id, text: d.lines.join('\n').trim() }))
-    .filter((d) => d.text.length > 0);
+  return (
+    docs
+      // Line breaks alone are cut off: a row can end in the tab before an empty
+      // last column.
+      .map((d) => ({ id: d.id, text: d.lines.join('\n').replace(/^[\r\n]+|[\r\n]+$/g, '') }))
+      .filter((d) => d.text.trim().length > 0)
+  );
 }
 
 // Where a refusal points: the sentence's number in the document and its
@@ -166,6 +170,9 @@ export function parseCoNLLU(text) {
 
     // Parse token lines
     const columns = trimmedLine.split('\t');
+    // Trimming took the tabs before empty columns at the row's end.
+    const endTabs = line.slice(line.trimEnd().length).split('\t').length - 1;
+    for (let k = 0; k < endTabs && columns.length < 10; k += 1) columns.push('');
     if (columns.length !== 10) {
       throw new Error(
         t('Invalid CoNLL-U format: Expected 10 columns, found {found} in line: {line}', {
