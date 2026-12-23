@@ -84,7 +84,8 @@ wire's key recasing):
                   awaiting review, any origin. `on` says which token each span and link sits on. `named` marks
                   one the model named by reference, which writes to what it names; without it the op covers
                   whatever a document has awaiting review, and what the plan deletes is left out at approval)
-  discard_analysis {word_id, link_ids, span_ids, morpheme_ids, reset_first_id|null, renumber: [{id, precedence}]}
+  discard_analysis {word_id, link_ids, span_ids, morpheme_ids, reset_first_id|null, renumber: [{id, precedence}],
+                    gaps?: [{id, gaps}]}
   link_phrase     {token_ids: [word ids], item_id|null, new_entry_key|null, existing_link_id|null}
                   (a multi-word expression: one link over two or more words, and unlink with token_ids is one too)
   set_morph_type  {morpheme_id, morph_type|null}   (stamped as every rewrite is)
@@ -129,6 +130,7 @@ from plaid_client.provenance import (FORM_PROBS_KEY, is_machine, project_role, r
                                      same_stored_value, surviving_provenance)
 from plaid_client.workflows.igt.derive import persons_form
 from plaid_client.workflows.igt.interlinear import EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY
+from plaid_client.workflows.igt.pieces import PIECE_GAPS_KEY
 
 from plaid_client.service import requester_message
 
@@ -442,6 +444,8 @@ def _apply_set_analysis(ctx: Context, op) -> int:
         b.add(lambda batch, mid=m0['id'], f=first: batch.tokens.patch_metadata(
             mid, metadata_ops({'form': f['form'], 'morphType': f.get('morph_type'),
                                EQUALS_TYPE_KEY: f.get('type_from_equals'), EQUALS_BEFORE_KEY: None,
+                               # The gap list is the new form's, or gone.
+                               PIECE_GAPS_KEY: f.get('gaps') or None,
                                **ctx.restamp()})))
         # Keep the chain's numbering contiguous from 1 whatever the
         # first morpheme's precedence was before.
@@ -463,6 +467,8 @@ def _apply_set_analysis(ctx: Context, op) -> int:
             meta[EQUALS_BEFORE_KEY] = True
         if m.get('type_from_equals'):
             meta[EQUALS_TYPE_KEY] = m['type_from_equals']
+        if m.get('gaps'):
+            meta[PIECE_GAPS_KEY] = m['gaps']
         made = b.new_id()
         b.add(lambda batch, j=j, meta=meta, i=made: batch.tokens.create(
             layer, text_id, begin, end, precedence=j + 1, metadata=meta, id=i))
@@ -1036,7 +1042,9 @@ def _apply_discard_analysis(ctx: Context, op) -> int:
         ctx.drop('tokens', mid)
     if op.get('reset_first_id'):
         ctx.b.add(lambda batch, i=op['reset_first_id']: batch.tokens.patch_metadata(
-            i, metadata_ops({'form': None, 'morphType': None, **CLEAR_PROV})))
+            i, metadata_ops({'form': None, 'morphType': None, PIECE_GAPS_KEY: None, **CLEAR_PROV})))
+    for g in op.get('gaps') or []:
+        ctx.b.update('tokens', g['id'], metadata=metadata_ops({PIECE_GAPS_KEY: g['gaps']}))
     for k in op.get('keep_types') or []:
         _keep_type(ctx, k['id'], k['type'])
     for r in op.get('renumber') or []:

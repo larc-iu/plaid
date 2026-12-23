@@ -884,3 +884,68 @@ def test_train_model_stages_the_encoder_without_the_run_folders(tmp_path, monkey
     assert (encoder / 'modules.json').read_text() == ('best' if best_saved else 'final')
     assert (encoder / '1_Pooling').is_dir()
     assert not any((encoder / d).exists() for d in ('final_model', 'checkpoints', 'runs', 'eval'))
+
+
+# --- a morpheme in several pieces ------------------------------------------------
+
+def _katab(gaps=((1, 1), (1,))):
+    w = _linked('katab', [('k_t_b', {}), ('a_a', {})], [('item-ktb', {}), None])
+    for m, g in zip(w['morphs'], gaps):
+        m['metadata']['pieceGaps'] = list(g)
+    return w
+
+
+def test_a_morpheme_in_pieces_is_learned_piece_by_piece_and_reads_back_whole():
+    """Each piece is an entry with the morpheme's gloss, in the order it is
+    said, and the entries make the same morphemes again."""
+    O = cwomp.OPEN
+    entries = cwomp.trusted_analysis(_katab(), 'glossL')
+    assert entries == [(f'k{O}', 'g0'), (f'a{O}', 'g1'), (f'{O}t{O}', 'g0'), (f'{O}a', 'g1'), (f'{O}b', 'g0')]
+    a = cwomp.decode_pieces(entries)
+    assert (a['segments'], a['glosses'], a['gaps']) == (['k_t_b', 'a_a'], ['g0', 'g1'], [[1, 1], [1]])
+    assert cwomp.sentence_record({'id': 's', 'translation': '', 'words': [_katab()]}, 'glossL')['g'] == 'g0-g1-g0-g1-g0'
+    # The report and the scores read the pieces.
+    assert cwomp.readable(entries)[2] == {'morphemes': 'k-a-t-a-b', 'glosses': 'g0-g1-g0-g1-g0'}
+    c = cwomp.Confirmed()
+    c.add_word(_katab(), 'glossL')
+    assert c.link_for((f'k{O}', 'g0')) == c.link_for((f'{O}b', 'g0')) == 'item-ktb'
+    # A "_" of a form's own is no gap, and a piece with no partner is a form.
+    plain = _word('x', [('ge_', {}), ('sag', {}), ('_t', {})], [('a', {}), ('b', {}), ('a', {})])
+    entries = cwomp.trusted_analysis(plain, 'glossL')
+    assert [f for f, _ in entries] == ['ge_', 'sag', '_t'] and cwomp.decode_pieces(entries) is None
+    assert cwomp.decode_pieces([(f'ge{O}', 'a'), ('x_', 'b')])['segments'] == ['ge', 'x_']
+    both = cwomp.decode_pieces([(f'ge{O}', 'a'), ('x_', 'b'), ('_y', 'c'), (f'{O}t', 'a')])
+    assert (both['segments'], both['gaps']) == (['ge_t', 'x_', '_y'], [[2], None, None])
+
+
+def test_a_circumfix_is_written_as_one_morpheme_with_one_gloss_one_link_and_its_least_probability():
+    O = cwomp.OPEN
+    service, _ = _service([(f'ge{O}', 'PTCP', 0.9), ('gel', 'come', 0.8), (f'{O}iyor', 'PTCP', 0.7)])
+    links = service.confirmed_for('p', 'Gloss', None, print).links
+    links[(f'ge{O}', 'PTCP')] = links[(f'{O}iyor', 'PTCP')] = cwomp.Counter({'item-gel': 2})
+    servicetest.run(service, REQUEST)
+    ge, gel = _written_chains(service)[0]
+    assert (ge['form'], ge['pieceGaps'], ge['provProb'], ge['provDetail']['form']) == ('ge_iyor', [1], 0.7, 'ge_iyor')
+    assert gel['form'] == 'gel' and 'pieceGaps' not in gel
+    glosses = [(c['args'][2], c['args'][3]['provProb']) for kind, c in service.client.calls if kind == 'spans.create']
+    assert glosses == [('PTCP', 0.7), ('come', 0.8)] * 2
+    assert len([c for kind, c in service.client.calls if kind == 'vocab_links.create']) == 4
+
+
+def test_a_circumfix_is_linked_to_the_entry_people_linked_all_its_pieces_to():
+    """German ge_t and ge_en share the piece ge."""
+    O = cwomp.OPEN
+    ge, t, en, st = (f'ge{O}', 'PTCP'), (f'{O}t', 'PTCP'), (f'{O}en', 'PTCP'), (f'{O}st', 'PTCP')
+    c = cwomp.Confirmed()
+    c.links = {ge: cwomp.Counter({'ge_t': 2}), t: cwomp.Counter({'ge_t': 2})}
+
+    def linked(*entries):
+        a = cwomp.analysis_of([{'form': f, 'gloss': g, 'prob': 1.0, 'form_prob': 1.0, 'alternatives': {}}
+                               for f, g in entries], c, lambda es, prob: c.link_for(*es))
+        return a['links']
+    assert linked(ge, ('sag', 'say'), t) == ['ge_t', None]
+    assert linked(ge, ('sag', 'say'), en) == [None, None]
+    c.links.update({ge: cwomp.Counter({'ge_t': 2, 'ge_en': 1}), en: cwomp.Counter({'ge_en': 1})})
+    assert linked(ge, ('sag', 'say'), t) == ['ge_t', None]
+    assert linked(ge, ('sag', 'say'), en) == ['ge_en', None]
+    assert linked(ge, ('sag', 'say'), st) == [None, None]

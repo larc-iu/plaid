@@ -36,7 +36,15 @@ record, when its entry goes by one, as igt's link takes them off (vocab.js
 the analysis gives, which the analyze services all give as the "=" rule's
 with its record (``types_from_equals``, R47 to R49), so the app's own link
 would keep it too. An analysis
-may also carry ``gloss_details``, one dict or None per segment, merged into
+may also carry ``gaps``, the gap list of each segment or None: a segment with
+one is a morpheme in several pieces (:mod:`~.pieces`), one token with one
+gloss and one link like any other. The lists of an old analysis go with it.
+A word given as one whole segment that differs from it in letter case alone
+is stored in the word's own spelling, as the app's own suggestion is
+(analysisMemory.js ``resolveAnalysisForForm``), and ``provDetail.form`` keeps
+what the model gave. An analysis with ``as_typed`` is one people gave this very
+spelling, and is stored as they typed it. An analysis may carry
+``gloss_details``, one dict or None per segment, merged into
 the gloss span's ``provDetail`` (``valueProbs``, the alternatives a model
 weighed, which igt lists under Alt+Down). Callers are expected to
 have applied the write contract already (:func:`select_targets`).
@@ -46,8 +54,9 @@ from plaid_client.ids import uuid7
 from plaid_client.metadata_ops import metadata_ops
 from plaid_client.provenance import PROV_CONFIRMED_KEY, PROV_PROB_KEY, is_probability, stamp_inferred
 
-from .derive import fits_typed, typed_whole, word_state
+from .derive import fits_typed, lower_form, typed_whole, word_state
 from .interlinear import EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY
+from .pieces import PIECE_GAPS_KEY
 
 BATCH_OP_BUDGET = 800  # the server caps one atomic batch at 1000 ops
 
@@ -64,6 +73,17 @@ def writable_plans(plans, overwrite=False):
     kept = [p for p in plans
             if overwrite or fits_typed(typed_whole(p['word']), p['analysis']['segments'])]
     return kept, len(plans) - len(kept)
+
+
+def _forms_of(w, a):
+    """The form each segment of analysis ``a`` is stored in: as given, and a
+    whole word in the word's own letter case, unless people typed it
+    (``as_typed``)."""
+    segments = a['segments']
+    if a.get('as_typed'):
+        return segments
+    whole = len(segments) == 1 and not (a.get('gaps') or [None])[0]
+    return [w['surface']] if whole and lower_form(segments[0]) == lower_form(w['surface']) else segments
 
 
 def _held_on(w, mid, gloss_layer_id):
@@ -152,16 +172,18 @@ def write_analyses(client, plans, gloss_layer_id, morph_layer_id, source, detail
                 links = a.get('links') or [None] * len(a['segments'])
                 form_probs = a.get('form_probs') or probs
                 gloss_details = a.get('gloss_details') or [None] * len(a['segments'])
-                for j, segment in enumerate(a['segments']):
+                piece_gaps = a.get('gaps') or [None] * len(a['segments'])
+                for j, segment in enumerate(_forms_of(w, a)):
                     prob = probs[j]
                     form_prob = form_probs[j]
-                    form_detail = {**detail, 'form': segment}
+                    form_detail = {**detail, 'form': a['segments'][j]}
                     if j == 0:
                         form_detail.update({
                             'boundaries': ''.join(a['joiners']),
                             **({'surfaceMismatch': True} if a['surface_mismatch'] else {}),
                             **({'degraded': True} if a['degraded'] else {})})
-                    meta = {'form': segment, **stamp_inferred(source, prob=form_prob, detail=form_detail)}
+                    meta = {'form': segment, **({PIECE_GAPS_KEY: piece_gaps[j]} if piece_gaps[j] else {}),
+                            **stamp_inferred(source, prob=form_prob, detail=form_detail)}
                     # A type the "=" rule gave carries its record, and a "=" the
                     # proposer wrote its key on the morpheme after it (R47).
                     from_equals = a['types'][j] if a.get('types_from_equals') else None
@@ -176,6 +198,7 @@ def write_analyses(client, plans, gloss_layer_id, morph_layer_id, source, detail
                     elif j == 0 and keep:
                         mid = keep
                         b.tokens.patch_metadata(mid, metadata_ops({
+                            **({PIECE_GAPS_KEY: None} if PIECE_GAPS_KEY in (stored[0].get('metadata') or {}) else {}),
                             **meta, 'morphType': morph_type, EQUALS_TYPE_KEY: from_equals,
                             EQUALS_BEFORE_KEY: None,
                             PROV_CONFIRMED_KEY: None,

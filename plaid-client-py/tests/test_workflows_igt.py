@@ -15,13 +15,13 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
-from plaid_client import testing  # noqa: E402
+from plaid_client import apply_metadata_ops, testing  # noqa: E402
 
 from plaid_client.workflows.igt import (
     field_layer_id,
     ParsedWord, parse_interleaved, align_words, analysis_for, clitic_types,
     derive, word_state, select_targets, is_token_ignored, chunk_plans, write_analyses, virtual_morpheme,
-    fits_typed, persons_form, typed_whole,
+    fits_typed, in_pieces, persons_form, pieces_said, typed_whole,
     normalize_tagset, read_tagsets, tagset_for, vocab_tagset_for, governed_fields, mode_rule, value_lines,
 )
 
@@ -776,10 +776,16 @@ def test_clitic_types_agree_with_the_grid_on_every_short_chain():
 def test_equals_of_clitic_names_the_key_that_types_a_piece():
     """plaid-igt's equalsOfClitic: the keys a clear of piece k takes away."""
     from plaid_client.workflows.igt.interlinear import equals_of_clitic
-    assert equals_of_clitic([False, True], 1) == [1]  # two pieces: the enclitic
-    assert equals_of_clitic([False, True], 0) == []
-    assert equals_of_clitic([False, True, False], 0) == [1]  # the proclitic's key is after it
-    assert equals_of_clitic([False, False, True, False], 2) == []  # interior: types nothing
+
+    def typed(*befores):
+        return [{'equals_before': b} for b in befores]
+    assert equals_of_clitic(typed(False, True), 1) == [1]  # two pieces: the enclitic
+    assert equals_of_clitic(typed(False, True), 0) == []
+    assert equals_of_clitic(typed(False, True, False), 0) == [1]  # the proclitic's key is after it
+    assert equals_of_clitic(typed(False, False, True, False), 2) == []  # interior: types nothing
+    # ge-sag-t=ni: the third morpheme stored is said last (ui/domain/pieces.js).
+    circumfix = [{'form': 'ge_t', 'gaps': [1]}, {'form': 'sag'}, {'form': 'ni', 'equals_before': True}]
+    assert equals_of_clitic(circumfix, 2) == [2]
 
 
 def test_choose_type_is_the_grids_type_list():
@@ -923,3 +929,106 @@ def test_the_result_counts_a_split_not_written_as_a_word_left_alone():
                     service_id='x', label='X', stamp_detail={})
     assert run.held.result['words_written'] == run.held.result['words_replaced'] == 2
     assert run.held.result['skipped']['protected'] == 3
+
+
+# --- morphemes in several pieces (workflows/igt/pieces.py) ----------------------
+
+def _circumfix(meta=None, sag=None):
+    """"gesagt" as ge-sag-t, two stored morphemes, with the marks given."""
+    return _word('gesagt', [{'id': 'm0', 'precedence': 1, 'metadata': {'form': 'ge_t', 'pieceGaps': [1], **(meta or {})}},
+                            {'id': 'm1', 'precedence': 2, 'metadata': {'form': 'sag', **(sag or meta or {})}}],
+                 morph_spans={'m0': [('glossL', {'id': 'g0', 'value': 'PTCP', 'metadata': meta or {}})],
+                              'm1': [('glossL', {'id': 'g1', 'value': 'say', 'metadata': sag or meta or {}})]})
+
+
+def _written(word, reply, pieces=True, **kw):
+    """The word's metadata after a write of ``reply``, by new morpheme in
+    order, with the glosses each got."""
+    word = {**word, 'text_id': 't1', 'token': {'id': 'w1', 'begin': 0, 'end': len(word['surface'])}}
+    client = testing.FakeClient([])
+    write_analyses(client, [{'word': word, 'analysis': analysis_for(word['surface'], ParsedWord(reply), pieces)}],
+                   'glossL', 'morphL', 'service:x', {}, **kw)
+    log = [c for b in _batch_log(client) for c in b]
+    made = [(c[3]['id'], c[3]['precedence'], c[3]['metadata']) for c in log if c[:2] == ('tokens', 'create')]
+    held = {m['id']: m.get('metadata') or {} for m in word['morphs']}
+    made += [(c[2][0], 1, apply_metadata_ops(held[c[2][0]], c[2][1])) for c in log
+             if c[:2] == ('tokens', 'patch_metadata')]
+    glosses = [(c[2][1][0], c[2][2]) for c in log if c[:2] == ('spans', 'create')]
+    return ([(m['form'], m.get('pieceGaps'), [g for t, g in glosses if t == i])
+             for i, _, m in sorted(made, key=lambda x: x[1])],
+            [c[2][0] for c in log if c[:2] == ('tokens', 'delete')])
+
+
+def test_a_word_in_pieces_is_read_in_the_order_it_is_said():
+    assert [(p['m']['id'], p['spelled'], p['text']) for p in pieces_said(_circumfix())] == [
+        ('m0', 'ge_', 'ge'), ('m1', 'sag', 'sag'), ('m0', '_t', 't')]
+    plain = _word('dogs', [{'id': 'm0', 'metadata': {}}, {'id': 'm1', 'metadata': {'form': 'a_b'}}])
+    assert [p['spelled'] for p in pieces_said(plain)] == ['dogs', 'a_b']
+    assert in_pieces(_circumfix()) and not in_pieces(plain)
+
+
+def test_a_circumfix_a_model_spells_is_one_morpheme_with_one_gloss_and_its_gaps():
+    bare = _word('gesagt', [virtual_morpheme({'id': 'w1', 'begin': 0, 'end': 6})])
+    assert _written(bare, 'PTCP(ge_)-say(sag)-PTCP(_t)')[0] == [('ge_t', [1], ['PTCP']), ('sag', None, ['say'])]
+    # The first piece's gloss is the morpheme's, and a later one fills in an empty one.
+    assert _written(bare, 'PTCP(ge_)-say(sag)-PST(_t)')[0][0] == ('ge_t', [1], ['PTCP'])
+    assert _written(bare, '(ge_)-say(sag)-PST(_t)')[0][0] == ('ge_t', [1], ['PST'])
+    # Pieces that interleave go by their glosses.
+    katab = _word('katab', [virtual_morpheme({'id': 'w1', 'begin': 0, 'end': 5})])
+    assert _written(katab, 'write(k_)-PFV(a_)-write(_t_)-PFV(_a)-write(_b)')[0] == [
+        ('k_t_b', [1, 1], ['write']), ('a_a', [1], ['PFV'])]
+    # Pieces that touch.
+    assert _written(_word('get', bare['morphs']), 'PTCP(ge_)-PTCP(_t)')[0] == [('ge_t', [0], ['PTCP'])]
+    # A "_" with no partner, and any "_" of a model that was not told the spelling, is a character.
+    assert _written(bare, 'PTCP(ge_)-say(sagt)')[0] == [('ge_', None, ['PTCP']), ('sagt', None, ['say'])]
+    assert [m[0] for m in _written(bare, 'PTCP(ge_)-say(sag)-PTCP(_t)', pieces=False)[0]] == ['ge_', 'sag', '_t']
+
+
+def test_a_rewrite_leaves_no_old_gap_list():
+    # Every stored morpheme goes, and its list with it.
+    machine = _circumfix(MACHINE)
+    assert _written(machine, 'PTCP(ge)-say(sagt)') == (
+        [('ge', None, ['PTCP']), ('sagt', None, ['say'])], ['m0', 'm1'])
+    assert _written(machine, 'PTCP(ge_)-say(sa)-X(g)-PTCP(_t)')[0][0] == ('ge_t', [2], ['PTCP'])
+    # One morpheme kept in place, whose form the word is ("ge_t" the word).
+    kept = _word('ge_t', [{'id': 'm0', 'precedence': 1, 'metadata': {'form': 'ge_t', 'pieceGaps': [0], **MACHINE}}])
+    assert _written(kept, 'A(ge)-B(t)') == ([('ge', None, ['A']), ('t', None, ['B'])], [])
+
+
+def test_a_persons_circumfix_is_left_alone_unless_the_run_overwrites():
+    for mark in ({}, VERIFIED, {'prov': 'contributed', 'provSource': 'user:c'}):
+        # A stem or a gloss a machine made beside it makes no difference.
+        for word in (_circumfix(mark), _circumfix(mark, sag=MACHINE)):
+            sentences = [{'id': 's1', 'words': [word]}]
+            targets, skipped = select_targets(sentences)
+            assert not targets and skipped['protected'] == 1
+            assert select_targets(sentences, overwrite=True)[0]
+    touching = _word('get', [{'id': 'm0', 'metadata': {'form': 'ge_t', 'pieceGaps': [0]}}])
+    assert word_state(touching) == 'protected'
+
+
+@pytest.mark.parametrize('given, stored', [('cats', 'Cats'), ('CATS', 'Cats'), ('Cats', 'Cats'), ('cat', 'cat')])
+def test_a_whole_word_keeps_its_own_letter_case(given, stored):
+    """As the app's own suggestion does (resolveAnalysisForForm). A split
+    stays as the model gave it."""
+    for word in (_word('Cats', [virtual_morpheme({'id': 'w1', 'begin': 0, 'end': 4})]),
+                 _word('Cats', [{'id': 'm0', 'metadata': {}}]),
+                 _word('Cats', [{'id': 'm0', 'metadata': {'form': 'cat', **MACHINE}}])):
+        assert _written(word, f'CAT({given})')[0] == [(stored, None, ['CAT'])]
+        assert [m[0] for m in _written(word, 'cat(cat)-PL(s)')[0]] == ['cat', 's']
+
+
+def test_a_form_people_typed_for_the_word_is_stored_as_they_typed_it():
+    """The app suggests "der" for "Der" where people analyzed "Der" so."""
+    word = {**_word('Der', [virtual_morpheme({'id': 'w1', 'begin': 0, 'end': 3})]), 'text_id': 't1',
+            'token': {'id': 'w1', 'begin': 0, 'end': 3}}
+    analysis = analysis_for('Der', ParsedWord('the(der)'))
+
+    def stored():
+        client = testing.FakeClient([])
+        write_analyses(client, [{'word': word, 'analysis': analysis}], 'glossL', 'morphL', 'service:x', {})
+        [made] = [c for b in _batch_log(client) for c in b if c[:2] == ('tokens', 'create')]
+        return made[3]['metadata']['form']
+    assert stored() == 'Der'
+    analysis['as_typed'] = True
+    assert stored() == 'der'

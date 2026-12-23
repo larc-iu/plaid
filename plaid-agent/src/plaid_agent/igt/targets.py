@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from plaid_client.workflows.igt.derive import persons_form, word_state as _stored_word_state
+from plaid_client.workflows.igt.pieces import piece_gaps_of
 
 from .project import SCOPES, Field, IgtProject, Morpheme, Sentence, Word
 
@@ -98,6 +99,32 @@ def typed_whole(w: Word) -> Optional[str]:
     person's that :func:`word_state` does not tell."""
     morphs = [m for m in w.morphemes if not m.virtual]
     return persons_form(morphs[0].metadata) if len(morphs) == 1 else None
+
+
+@dataclass(frozen=True)
+class Kept:
+    """What of a word's segmentation a person made that no machine undoes
+    unasked (:func:`kept_of`): ``whole``, the form they gave the word as its
+    one morpheme, and ``chain``, its morphemes as ``(form, gap list)`` when
+    they made one of them a morpheme in several pieces. False when neither."""
+    whole: Optional[str] = None
+    chain: Optional[tuple] = None
+
+    def __bool__(self) -> bool:
+        return bool(self.whole or self.chain)
+
+
+def kept_of(stored) -> Kept:
+    """:class:`Kept` of a word's stored morphemes in order, each its metadata."""
+    stored = [md or {} for md in stored]
+    in_pieces = any(piece_gaps_of(md) and persons_form(md) for md in stored)
+    return Kept(persons_form(stored[0]) if len(stored) == 1 else None,
+                tuple((md.get('form') or '', piece_gaps_of(md)) for md in stored) if in_pieces else None)
+
+
+def kept_segmentation(w: Word) -> Kept:
+    """:func:`kept_of` a parsed word."""
+    return kept_of([m.metadata for m in w.morphemes if not m.virtual])
 
 
 def _target(project: IgtProject, f: Field) -> Target:

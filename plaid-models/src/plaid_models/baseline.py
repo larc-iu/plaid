@@ -18,9 +18,12 @@ count by that rule on the model's answers, and
 For each test word, the baseline answers the analysis (morphemes and their
 glosses) its form has most often among the words of the training sentences.
 Only a plurality answers: when two analyses of a form are equally frequent,
-it gives none. The exact form is looked up first, and its lowercase only when
-the exact form was never seen, as the app's rule does. A form seen in neither
-spelling gets none. A word with no answer counts wrong.
+it gives none. The exact form is looked up first. When it was never seen, all
+the spellings that differ from it in letter case alone are counted together,
+their pieces in small letters, and an analysis in one piece that is the word
+takes the word's own spelling, as the app's rule does
+(``resolveAnalysisForForm`` in plaid-igt's ``analysisMemory.js``). A form seen
+in no letter case gets none. A word with no answer counts wrong.
 
 The training sentences are the ones the scored model trained on (its run's
 ``trained_on``), as they read today, all of them: CWoMP's calibration
@@ -47,7 +50,9 @@ it.
 """
 
 from collections import Counter
-from typing import Callable, Dict, Hashable, Iterable, List, Optional, Tuple
+from typing import Callable, Dict, Hashable, Iterable, List, NamedTuple, Optional, Tuple
+
+from plaid_client.workflows.igt import lower_form
 
 Word = Tuple[str, Optional[Hashable]]
 
@@ -75,30 +80,77 @@ def tag_units(example: dict) -> List[Word]:
     return [(u['form'], u['value']) for u in example['units']]
 
 
+def lookup_small(analysis: str) -> str:
+    from .plugins.lookup import in_small_letters
+    return in_small_letters(analysis)
+
+
+def lookup_own(analysis: str, form: str) -> str:
+    from .plugins.lookup import in_own_case
+    return in_own_case(analysis, form)
+
+
+def cwomp_small(analysis: tuple) -> tuple:
+    return tuple((lower_form(f), gloss) for f, gloss in analysis)
+
+
+def cwomp_own(analysis: tuple, form: str) -> tuple:
+    from .plugins.cwomp_model import encode_piece
+    whole = encode_piece(form)
+    return ((whole, analysis[0][1]),) if [f for f, _ in analysis] == [lower_form(whole)] else analysis
+
+
+def as_it_is(analysis: Hashable, *_form) -> Hashable:
+    return analysis
+
+
+class Reader(NamedTuple):
+    """How a plug-in's examples are read into words, and how an analysis is
+    written in small letters (``small``) and, found from another letter case,
+    for a word of its own spelling (``own``). A tag unit's value holds no
+    form."""
+    words: Callable[[dict], List[Word]]
+    small: Callable[[Hashable], Hashable] = as_it_is
+    own: Callable[[Hashable, str], Hashable] = as_it_is
+
+
 #: Each word-analysis or tag plug-in's reader, by the plug-in's name.
-READERS: Dict[str, Callable[[dict], List[Word]]] = {'lookup': lookup_words, 'cwomp': cwomp_words,
-                                                    'crf': tag_units}
+READERS: Dict[str, Reader] = {'lookup': Reader(lookup_words, lookup_small, lookup_own),
+                              'cwomp': Reader(cwomp_words, cwomp_small, cwomp_own),
+                              'crf': Reader(tag_units)}
 
 
-def build_table(words: Iterable[Word]) -> Dict[str, Optional[Hashable]]:
-    """{form: its most frequent analysis, or None on a tie}."""
-    counts: Dict[str, Counter] = {}
+class Table(NamedTuple):
+    """{form: its most frequent analysis, or None on a tie}, by the exact
+    spelling and by the spelling in small letters."""
+    exact: Dict[str, Optional[Hashable]]
+    folded: Dict[str, Optional[Hashable]]
+
+
+def build_table(words: Iterable[Word], small: Callable = as_it_is) -> Table:
+    exact: Dict[str, Counter] = {}
+    folded: Dict[str, Counter] = {}
     for form, analysis in words:
         if analysis is not None:
-            counts.setdefault(form, Counter())[analysis] += 1
-    table = {}
-    for form, c in counts.items():
-        top = c.most_common(2)
-        table[form] = None if len(top) > 1 and top[0][1] == top[1][1] else top[0][0]
-    return table
+            exact.setdefault(form, Counter())[analysis] += 1
+            folded.setdefault(lower_form(form), Counter())[small(analysis)] += 1
+
+    def winners(counts):
+        table = {}
+        for form, c in counts.items():
+            top = c.most_common(2)
+            table[form] = None if len(top) > 1 and top[0][1] == top[1][1] else top[0][0]
+        return table
+    return Table(winners(exact), winners(folded))
 
 
-def answer(table: Dict[str, Optional[Hashable]], form: str) -> Optional[Hashable]:
-    """The baseline's answer for ``form``, or None: the exact form first, its
-    lowercase only when the exact form has no entry. A tie answers nothing."""
-    if form in table:
-        return table[form]
-    return table.get(form.lower())
+def answer(table: Table, form: str, own: Callable = as_it_is) -> Optional[Hashable]:
+    """The baseline's answer for ``form``, or None: the exact form first, any
+    letter case only when the exact form has no entry. A tie answers nothing."""
+    if form in table.exact:
+        return table.exact[form]
+    found = table.folded.get(lower_form(form))
+    return None if found is None else own(found, form)
 
 
 def baseline_scores(plugin_name: str, train: Iterable[dict], held_out: Iterable[dict],
@@ -109,13 +161,13 @@ def baseline_scores(plugin_name: str, train: Iterable[dict], held_out: Iterable[
     read = READERS.get(plugin_name)
     if read is None:
         return {}
-    if read is tag_units:
+    if read.words is tag_units:
         return tag_baseline_scores(train, held_out, rows)
-    table = build_table(w for ex in train for w in read(ex))
-    tested = [w for ex in held_out for w in read(ex)]
+    table = build_table((w for ex in train for w in read.words(ex)), read.small)
+    tested = [w for ex in held_out for w in read.words(ex)]
     right, unanswered = 0, []
     for i, (form, expected) in enumerate(tested):
-        got = answer(table, form)
+        got = answer(table, form, read.own)
         if got is None:
             unanswered.append(i)
         elif got == expected:

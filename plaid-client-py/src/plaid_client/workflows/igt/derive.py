@@ -19,6 +19,7 @@ from plaid_client.workflows.messages import setup_incomplete
 
 from .config import orthography_key, read_scope
 from .ignored import is_token_ignored
+from .pieces import layout_pieces, piece_gaps_of, spelled_piece
 from .senses import entry_morph_types, morpheme_morph_type
 
 
@@ -232,6 +233,22 @@ def gloss_of(w, m, layer_id):
         if sl == layer_id and sp.get('value'):
             return sp
     return None
+
+
+def pieces_said(w) -> List[dict]:
+    """Derived word ``w`` in the order it is said, one entry a piece
+    (:func:`~.pieces.layout_pieces`), each with its morpheme under ``m`` and
+    under ``spelled`` the piece as a model reads it (``ge_``, ``sag``, ``_t``).
+    A word with no morpheme in several pieces is its morphemes in order. A
+    morpheme that stores no form, or an emptied one, is the word."""
+    said = layout_pieces([{'form': (m.get('metadata') or {}).get('form') or w['surface'],
+                           'gaps': piece_gaps_of(m.get('metadata'))} for m in w['morphs']])
+    return [{**p, 'm': w['morphs'][p['morpheme']], 'spelled': spelled_piece(p)} for p in said]
+
+
+def in_pieces(w) -> bool:
+    """Whether derived word ``w`` holds a morpheme in several pieces."""
+    return any(piece_gaps_of(m.get('metadata')) for m in w['morphs'])
 
 
 # --- the write contract, per word ----------------------------------------------

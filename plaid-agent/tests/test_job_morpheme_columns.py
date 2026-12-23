@@ -264,7 +264,7 @@ def test_a_value_holding_a_delimiter_is_said_to_take_set_analysis(monkeypatch):
     _client, model, finished, _written = _job(monkeypatch, ('segmentation', MPOS),
                                               [{'ref': 's1', 'words': ['ka-ta V-SFX', 'mo N']}])
     said = _tool(model, 'analyze_sentence')['function']['description']
-    assert 'A form or value holding a space, "-", "=" or "_" cannot be written here' in said, said
+    assert 'A form or value holding a space, "-" or "=" cannot be written here' in said, said
 
 
 # --- the report shows every morpheme field value a change writes ------------------------------------------

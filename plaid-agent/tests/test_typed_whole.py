@@ -16,9 +16,9 @@ from test_set_morpheme_stamp import CHECKED, MACHINE, SOURCE, _one_morpheme
 from plaid_agent.igt import job, targets, toolkit
 from plaid_agent.igt.plan import execute_plan
 from plaid_agent.igt.project import load_project
+from plaid_agent.igt.targets import kept_of
 from plaid_agent.igt.toolkit import call_tool
-from plaid_agent.igt.tools import fits_whole
-from plaid_client.workflows.igt import persons_form
+from plaid_agent.igt.tools import fits_kept
 
 SPLIT = [{'form': 'Ali', 'fields': {'Morph Gloss': 'Ali'}}, {'form': 'di', 'fields': {'Morph Gloss': 'ERG'}}]
 
@@ -159,7 +159,7 @@ def test_a_job_never_splits_or_respells_a_typed_whole_word():
         out = toolkit.job_piece_call(w, 'set_morpheme', {'document': 'd1', 'ref': 's1.w1.m1', 'form': 'Ali', **more})
         assert out.startswith('Error') and 'a job never respells it' in out, out
         out = toolkit.job_piece_call(w, 'set_analysis_for_form', {'form': 'Ali-di', 'morphemes': SPLIT, **more})
-        assert 'Nothing staged.' in out and 'which a job never splits or respells' in out, out
+        assert 'Nothing staged.' in out and 'which a job never changes' in out, out
         assert w.ops == []
     out = toolkit.job_piece_call(w, 'set_analysis', {
         'document': 'd1', 'ref': 's1.w1', 'morphemes': [{'form': 'Ali-di', 'fields': {'Morph Gloss': 'by.Ali'}}]})
@@ -172,6 +172,6 @@ def test_the_assistant_keeps_a_whole_form_as_the_services_and_the_app_do():
     key for forms, which keeps the dot, so it asks for the spelling given."""
     cases = json.loads((Path(__file__).parents[2] / 'plaid-client-py/tests/persons_form_cases.json')
                        .read_text(encoding='utf-8'))
-    got = {c['name']: fits_whole(persons_form(c['metadata']), c['pieces']) for c in cases}
+    got = {c['name']: fits_kept(kept_of([c['metadata']]), [{'form': f} for f in c['pieces']]) for c in cases}
     want = {c['name']: c['fits'] for c in cases}
     assert {k for k in got if got[k] != want[k]} == {'a dotted capital I is a small i'}

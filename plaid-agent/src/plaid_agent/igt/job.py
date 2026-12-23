@@ -69,7 +69,7 @@ from ..core.version import agent_sources, agent_version
 from . import evidence, jobapply, similar, targets as tg, toolkit
 from .lines import COLUMNS as ITEM_COLUMNS, columns_of, filled_columns
 from .plan import LEXICON_MAINTAINER, REPAIR_OF, PlanOutOfDate, check_entries, execute_plan
-from .project import (VIRTUAL_PREFIX, IgtProject, Sentence, Word, is_virtual, load_project, parse_document,
+from .project import (VIRTUAL_PREFIX, IgtProject, Sentence, Word, chain_of, is_virtual, load_project, parse_document, said,
                       render_sentence)
 from .prompt import JOB_SYSTEM, build_job_prompt
 from .tools import trim_ignored_edges
@@ -890,12 +890,15 @@ def analysis_holds_jobs(w: Word, job_id: str) -> bool:
 
 def word_analysis(w: Word, made: frozenset = frozenset()) -> Dict[str, Any]:
     """A word's analysis as CONTRACT 5.1 shapes it: its morphemes in order
-    (form, type, "=", each field's value, the linked entry, ``made`` when the
+    (form, type, "=", its gap list when it is in several pieces, each field's value, the linked entry, ``made`` when the
     job created that entry here) and its word fields' values."""
     morphemes = []
     for m in w.morphemes:
         entry = m.link.item_id if m.link is not None else None
         morphemes.append({'form': _nfc(m.form), 'type': m.morph_type or None, 'equals': m.equals_before,
+                          # Only on a morpheme in several pieces: any other
+                          # keeps the shape and the key it had.
+                          **({'gaps': m.gaps} if m.gaps else {}),
                           'fields': {n: _nfc(sp.value) for n, sp in sorted(m.fields.items())
                                      if sp.value not in (None, '')},
                           'entry': entry, 'made': bool(entry and entry in made)})
@@ -945,22 +948,17 @@ def chosen_word_fields(people: Counter, job: Counter) -> Dict[str, Any]:
 
 def rendering(analysis: Dict[str, Any], gloss: Optional[str], entries: Optional[Dict[str, str]] = None,
               others: Iterable[str] = ()) -> str:
-    """An analysis in one short readable line, ``ka-n=da ‘go-PST=3SG’``: the
+    """An analysis in one short readable line, ``ka-n=da ‘go-PST=3SG’``, in
+    the order it is said (``similar.in_order``: ``ge-sag-t ‘PTCP-say-PTCP’``): the
     gloss (``gloss``, the field's name) quoted when a morpheme holds one,
     then each morpheme field of ``others`` a morpheme holds, by its name,
     ``[Morph POS: v-sfx=pro; Note: _-a=_]`` ("_" for a morpheme with none),
     and the entries it links where ``entries`` names them."""
     ms = analysis.get('morphemes') or []
 
-    def joined(parts):
-        out = ''
-        for i, (m, p) in enumerate(zip(ms, parts)):
-            out += ('' if i == 0 else '=' if m.get('equals') else '-') + p
-        return out
-
     def values(f):
-        return joined([(m.get('fields') or {}).get(f) or '_' for m in ms])
-    line = joined([m.get('form') or '_' for m in ms])
+        return similar.in_order(ms, [(m.get('fields') or {}).get(f) or '_' for m in ms])
+    line = similar.in_order(ms, missing='_')
     if gloss and any(gloss in (m.get('fields') or {}) for m in ms):
         line += ' ‘' + values(gloss) + '’'
     named = [f'{f}: {values(f)}' for f in others if f != gloss and any(f in (m.get('fields') or {}) for m in ms)]
@@ -5341,7 +5339,7 @@ class IgtRunner:
                 stored = [m for m in w.morphemes if not m.virtual]
                 if old is None or old.surface == w.surface or not stored:
                     continue
-                if ''.join(m.form or '' for m in stored) == w.surface:
+                if ''.join(p['text'] for p in said(chain_of(stored))) == w.surface:
                     continue
                 text = canonical({'document': document_id, 'sentence_id': s.id, 'sentence': f's{s.index}',
                                   'ref': f's{s.index}.w{w.index}', 'form': w.surface, 'old': old.surface,
@@ -6277,6 +6275,7 @@ class IgtRunner:
             if hit is not None and hit[1] is not None and holds_analysis(hit[1]):
                 before = rendering(word_analysis(hit[1]), gloss, others=others)
             after = rendering({'morphemes': [{'form': m.get('form'), 'equals': m.get('equals_before'),
+                                              'gaps': m.get('gaps'),
                                               'fields': {by_layer[f.get('layer_id')]: f.get('value')
                                                          for f in m.get('fields') or []
                                                          if by_layer.get(f.get('layer_id')) in [gloss, *others]}}
@@ -7129,6 +7128,7 @@ class IgtRunner:
         held = sorted({n for m in w.morphemes for n, sp in m.fields.items() if sp.value not in (None, '')})
         calls = [('set_analysis', {'document': name, 'ref': ref, 'morphemes': [
             {'form': m['form'], **({'type': m['type']} if m.get('type') else {}), 'equals': bool(m.get('equals')),
+             **({'gaps': m['gaps']} if m.get('gaps') else {}),
              'fields': {**{n: '' for n in held}, **dict(m.get('fields') or {})}} for m in to['morphemes']]})]
         calls += [('link_entry', {'document': name, 'refs': [f'{ref}.m{i}'], 'entry_id': m['entry']})
                   for i, m in enumerate(to['morphemes'], start=1) if m.get('entry')]

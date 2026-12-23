@@ -114,9 +114,16 @@ const formUnder = (metadata, apply) => {
 };
 
 // Whether a morpheme in several pieces has another number of them as `next`
-// (null for no change). Its gap list counts the "_" of its form.
-const changesPieces = (metadata, next) =>
-  next != null && !!pieceGapsOf(metadata) && separatorsIn(next) !== separatorsIn(metadata.form);
+// (null for no change), or one with nothing left of it. Its gap list counts
+// the "_" of its form.
+const changesPieces = (metadata, next) => {
+  const gaps = pieceGapsOf(metadata);
+  return (
+    next != null &&
+    !!gaps &&
+    (separatorsIn(next) !== separatorsIn(metadata.form) || piecesOfForm(next, gaps).some(blank))
+  );
+};
 
 const sentenceContext = (doc, s, idx, marks) => ({
   docId: doc.id,
@@ -334,7 +341,7 @@ const glossReadingAfter = (morphemes, m, field, change, ids) =>
 // (readingTagset). An annotation left with nothing is cleared (the runner
 // deletes it, since an annotation is never stored as ''), and a morpheme form
 // left with nothing is `invalid: 'empty'`. A form in several pieces that
-// would have more or fewer of them is `invalid: 'pieces'`.
+// would have more or fewer of them, or an empty one, is `invalid: 'pieces'`.
 export function collectFieldRows(doc, target, change, ids) {
   const rows = [];
   const field = fieldNameIn(doc, target);

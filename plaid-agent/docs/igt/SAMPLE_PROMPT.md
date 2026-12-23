@@ -145,7 +145,7 @@ Read chosen sentences of SEVERAL documents in one call, e.g. the hits of a searc
 Find words, morphemes, field values, or lexicon entries matching a pattern (case-insensitive substring, or a regex). Returns positional references with each hit's word line and sentence. Scans every document unless one is named. (For items LACKING a value use worklist; for aligned context use concordance.) Every value a field holds, with counts, is frequency_list's job, not one search per value.
 
 - `pattern` (string, required)
-- `where` (string): "baseline" (word forms, default), "morpheme" (morpheme forms), "lexicon" (entries), or a field name (e.g. "Gloss", "Translation").
+- `where` (string): "baseline" (word forms, default), "morpheme" (morpheme forms, a circumfix as "ge_t"), "lexicon" (entries), or a field name (e.g. "Gloss", "Translation").
 - `document` (string): Document id or exact name (see project_overview).
 - `regex` (boolean): Treat pattern as a regular expression.
 - `case_sensitive` (boolean): Match case too (off by default: "ar" finds "Ar").
@@ -196,12 +196,12 @@ PLAN: substitute inside every value of a field, project-wide or in one document:
 
 ### set_analysis
 
-PLAN: replace a word's morpheme segmentation and morpheme-level fields. Morphemes are given in order; each has a form, an optional type (stem, root, prefix, suffix, infix, enclitic, proclitic, ...), and fields mapping morpheme field names to values, e.g. [{"form":"kitab","type":"stem","fields":{"Gloss":"book"}}, {"form":"lar","type":"suffix","fields":{"Gloss":"PL"}}]. Morphemes as many as the word holds, of the same forms, joints and types: only the values given that differ are written, and every other value and link stays. Otherwise it REPLACES the word's whole chain: every existing morpheme field value on it, human-made ones included, is dropped. To change one morpheme's form or type, set_morpheme. One word per call: a sentence or a run of its words takes analyze_sentence. Once it is planned, sN.wN.mN of that word names a morpheme of the PLANNED analysis in set_field, set_morpheme, link_entry and unlink_entry, so its new morphemes can be glossed, retyped or linked in the same plan. One analysis on every occurrence of a word form, in one call: set_analysis_for_form.
+PLAN: replace a word's morpheme segmentation and morpheme-level fields. Morphemes are given in order; each has a form, an optional type (stem, root, prefix, suffix, infix, enclitic, proclitic, ...), and fields mapping morpheme field names to values, e.g. [{"form":"kitab","type":"stem","fields":{"Gloss":"book"}}, {"form":"lar","type":"suffix","fields":{"Gloss":"PL"}}]. Morphemes as many as the word holds, of the same forms, joints and types: only the values given that differ are written, and every other value and link stays. Otherwise it REPLACES the word's whole chain: every existing morpheme field value on it, human-made ones included, is dropped. To change one morpheme's form or type, set_morpheme. One word per call: a sentence or a run of its words takes analyze_sentence. Once it is planned, sN.wN.mN of that word names a morpheme of the PLANNED analysis in set_field, set_morpheme, link_entry and unlink_entry, so its new morphemes can be glossed, retyped or linked in the same plan. A circumfix is given piece by piece, "ge_", "sag", "_t": analyze_sentence help. One analysis on every occurrence of a word form, in one call: set_analysis_for_form.
 
 - `document` (string, required): Document id or exact name (see project_overview).
 - `ref` (string, required): The word, sN.wN.
 - `morphemes` (array of object {form: string (required), type: string, equals: boolean, fields: object of string}, required)
-- `replace_typed` (boolean): true only when the user asks to split or respell a word whose whole form a person gave. Such a word is refused otherwise.
+- `replace_typed` (boolean): true only when the user asks to split or respell a word whose whole form a person gave, or where a person made a morpheme in several pieces. Such a word is refused otherwise.
 
 ### set_analysis_for_form
 
@@ -211,7 +211,7 @@ PLAN: apply one analysis (same shape as set_analysis's morphemes) to every occur
 - `morphemes` (array of object {form: string (required), type: string, fields: object of string}, required)
 - `document` (string): Document id or exact name (see project_overview).
 - `skip_analyzed` (boolean)
-- `replace_typed` (boolean): true only when the user asks to split or respell a word whose whole form a person gave. Such a word is refused otherwise.
+- `replace_typed` (boolean): true only when the user asks to split or respell a word whose whole form a person gave, or where a person made a morpheme in several pieces. Such a word is refused otherwise.
 
 ### analyze_sentence
 
@@ -231,7 +231,7 @@ PLAN: change one morpheme's stored form and/or type in place, keeping the chain 
 - `ref` (string, required): The morpheme, sN.wN.mN.
 - `form` (string)
 - `type` (string)
-- `replace_typed` (boolean): true only when the user asks to split or respell a word whose whole form a person gave. Such a word is refused otherwise.
+- `replace_typed` (boolean): true only when the user asks to split or respell a word whose whole form a person gave, or where a person made a morpheme in several pieces. Such a word is refused otherwise.
 
 ### set_orthography
 
@@ -334,7 +334,7 @@ PLAN: set a field (e.g. gloss) on a lexicon entry. A field that holds a referenc
 Every occurrence of a morpheme form (default), word form, or field value (whole-form match, case-insensitive; regex=true for partial matches), with aligned context: the word's segmentation and morpheme glosses with the hit in [brackets], the neighbouring words, and a tally of the distinct word patterns the hit appears in. Use this for morphotactic and distributional questions (what precedes/follows X, does X vary by context) instead of reading whole documents.
 
 - `pattern` (string, required)
-- `where` (string): "morpheme" (default), "baseline" (word forms), or a Word/Morpheme field name.
+- `where` (string): "morpheme" (default, a circumfix as "ge_t"), "baseline" (word forms), or a Word/Morpheme field name.
 - `document` (string): Document id or exact name (see project_overview).
 - `regex` (boolean)
 - `case_sensitive` (boolean): Match case too (off by default: "ar" finds "Ar").

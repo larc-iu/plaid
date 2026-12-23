@@ -13,7 +13,9 @@ gloss rather than being lost.
 import difflib
 import re
 import unicodedata
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from .pieces import joined_pieces, layout_pieces
 
 # A "-" or "=" between two morphemes. One inside a parenthesis is the word's
 # own, as in ``email(e-mail)``.
@@ -47,34 +49,40 @@ EQUALS_TYPE_KEY = 'morphTypeFromEquals'
 EQUALS_BEFORE_KEY = 'equalsBefore'
 
 
-def equals_of_clitic(befores, k):
+def _clitic_reader(pieces):
+    """A reader of a word's "=" boundaries (plaid-igt's cliticReader): for the
+    key on morpheme ``j``, ``(k, side)``, the morpheme the rule types and the
+    side of the "=" it is on, or None. Position is where a piece is SAID
+    (:func:`~.pieces.layout_pieces`): in ge-sag=ni-t, ni is the last morpheme
+    stored and does not end the word. A morpheme in several pieces is never
+    the clitic."""
+    said = layout_pieces(pieces)
+    first = {p['morpheme']: at for at, p in enumerate(said) if p['piece'] == 0}
+
+    def clitic(j):
+        right = first[j]
+        side = clitic_side_of_boundary(right - 1, len(said))
+        p = said[right - 1 if side == 'left' else right] if side else None
+        return None if p is None or p['gap_before'] or p['gap_after'] else (p['morpheme'], side)
+    return clitic
+
+
+def equals_of_clitic(pieces, k):
     """The pieces whose "=" key types piece ``k`` (plaid-igt's
-    equalsOfClitic): ``befores`` says, per piece of a word, whether a "=" was
-    typed before it. Clearing a clitic's type takes these keys away."""
-    n = len(befores)
-    out = []
-    for j in range(1, n):
-        if not befores[j]:
-            continue
-        side = clitic_side_of_boundary(j - 1, n)
-        if (side == 'left' and j - 1 == k) or (side == 'right' and j == k):
-            out.append(j)
-    return out
+    equalsOfClitic). ``pieces`` as for :func:`reread_equals`. Clearing a
+    clitic's type takes these keys away."""
+    clitic = _clitic_reader(pieces)
+    return [j for j in range(1, len(pieces))
+            if pieces[j].get('equals_before') and (clitic(j) or (None,))[0] == k]
 
 
-def clitic_types(joiners, glosses):
-    """morphType per piece of a chain (None = untyped) from its '=' boundaries.
-    ``glosses`` gives the piece count. The rule reads none of them."""
-    n = len(glosses)
-    types: List[Optional[str]] = [None] * n
-    for i, j in enumerate(joiners):
-        if j != '=':
-            continue
-        side = clitic_side_of_boundary(i, n)
-        if side is None:
-            continue
-        types[i if side == 'left' else i + 1] = CLITIC_TYPE_BY_SIDE[side]
-    return types
+def clitic_types(joiners, forms, gaps=None):
+    """morphType per morpheme of a chain (None = untyped) from its '='
+    boundaries. ``forms`` are the morphemes' forms and ``gaps`` their gap
+    lists, None for a word with no morpheme in several pieces."""
+    pieces = [{'form': f, 'gaps': g, 'equals_before': k > 0 and joiners[k - 1] == '='}
+              for k, (f, g) in enumerate(zip(forms, gaps or [None] * len(forms)))]
+    return [c[0] if c else None for c in reread_equals(pieces)]
 
 
 def _type(t):
@@ -89,16 +97,18 @@ def reread_equals(pieces):
     """plaid-igt's rereadEquals: what the "=" rule writes on each piece of a
     word, from the typed "=" before each. ``pieces`` are dicts with
     ``morph_type``, ``type_from_equals``, ``equals_before`` and
-    ``entry_type``. Per piece None, or the ``(type, record)`` the rule writes
+    ``entry_type``, and in a word that holds a morpheme in several pieces
+    ``form`` and ``gaps`` (:func:`~.pieces.piece_gaps_of`), since the rule
+    goes by where each piece is said. Per piece None, or the ``(type, record)`` the rule writes
     (``(None, None)`` takes its own away). A piece that goes by a type the rule
     did not set, its entry's included, is left alone."""
     n = len(pieces)
     want: List[Optional[str]] = [None] * n
+    clitic = _clitic_reader(pieces)
     for j in range(1, n):
-        if pieces[j].get('equals_before'):
-            side = clitic_side_of_boundary(j - 1, n)
-            if side:
-                want[j - 1 if side == 'left' else j] = CLITIC_TYPE_BY_SIDE[side]
+        typed = clitic(j) if pieces[j].get('equals_before') else None
+        if typed:
+            want[typed[0]] = CLITIC_TYPE_BY_SIDE[typed[1]]
     out = []
     for k, p in enumerate(pieces):
         own, entry = _type(p.get('morph_type')), _type(p.get('entry_type'))
@@ -122,7 +132,7 @@ def choose_type(pieces, k, morph_type):
         return changes
     after = [dict(p) for p in pieces]
     if _is_clitic(pieces[k].get('morph_type')):
-        for j in equals_of_clitic([bool(p.get('equals_before')) for p in pieces], k):
+        for j in equals_of_clitic(pieces, k):
             after[j]['equals_before'] = False
             changes[j]['equals_before'] = None
     after[k].update(morph_type=None, type_from_equals=None)
@@ -239,20 +249,29 @@ def align_words(surfaces: List[str], outputs: List[ParsedWord]) -> List[Optional
     return result
 
 
-def analysis_for(surface: str, out: ParsedWord) -> Dict[str, Any]:
+def analysis_for(surface: str, out: ParsedWord, pieces: bool = False) -> Dict[str, Any]:
     """The analysis to write for one word. A malformed word degrades to a
     single morpheme carrying the joined gloss, so the model's gloss is still
-    reviewable and a person can split by hand."""
+    reviewable and a person can split by hand.
+
+    ``pieces`` says that the model was told the spelling of a morpheme in
+    several pieces (``PTCP(ge_)-say(sag)-PTCP(_t)``), so its answer is read by
+    it (:func:`~.pieces.joined_pieces`): one morpheme with one gloss and
+    ``gaps``. A model that was not told means nothing by a "_"."""
     if out.malformed or len(out.glosses) != len(out.segments):
         gloss = ''.join(g + (out.joiners[k] if k < len(out.joiners) else '') for k, g in enumerate(out.glosses))
         return {'segments': [surface], 'glosses': [gloss], 'types': [None], 'joiners': [],
                 'degraded': True, 'surface_mismatch': False}
+    a = joined_pieces(out.segments, out.glosses, out.joiners) if pieces else None
+    a = a or {'segments': list(out.segments), 'glosses': list(out.glosses), 'gaps': None,
+              'joiners': list(out.joiners)}
     return {
-        'segments': list(out.segments),
-        'glosses': list(out.glosses),
-        'types': clitic_types(out.joiners, out.glosses),
+        'segments': a['segments'],
+        'glosses': a['glosses'],
+        'gaps': a['gaps'],
+        'types': clitic_types(a['joiners'], a['segments'], a['gaps']),
         'types_from_equals': True,
-        'joiners': list(out.joiners),
+        'joiners': a['joiners'],
         'degraded': False,
         'surface_mismatch': _norm(out.surface) != _norm(surface),
     }

@@ -110,7 +110,7 @@ def test_confirm_and_discard_analysis_ops():
     assert 'l-d' in c.payloads('vocab_links.delete') and 'sp-gone2' in c.payloads('spans.delete')
     assert 'm-4b' in c.payloads('tokens.delete')
     reset = [ops for tid, ops in c.patches('tokens') if tid == 'm-4a'][0]
-    assert as_fragment(reset) == {'form': None, 'morphType': None, 'prov': None, 'provSource': None, 'provConfirmed': None,
+    assert as_fragment(reset) == {'form': None, 'morphType': None, 'pieceGaps': None, 'prov': None, 'provSource': None, 'provConfirmed': None,
                      'provProb': None, 'provDetail': None}
     assert c.payloads('tokens.update') == [{'args': ('m-4c',), 'kwargs': {'precedence': 2}}]
     import pytest

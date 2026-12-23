@@ -21,6 +21,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from plaid_client.workflows.igt.config import orthography_key
 from plaid_client.workflows.igt.glossing import is_zero_morph
+from plaid_client.workflows.igt.pieces import (PIECE_SEPARATOR, layout_pieces, piece_gaps_of, pieces_of_form,
+                                               separators_in)
 
 from ..core.bidi import plain_quote, qv
 from ..core.corpus import rx, spread
@@ -1758,22 +1760,36 @@ def respell_refusal(new: str, ignored_cfg: Optional[dict]) -> Optional[str]:
 KEEPS_FORMS = 'keeps_forms'
 
 
+def respelled_form(rep, form: str, gaps) -> str:
+    """``form`` as ``rep`` respells it: a morpheme in several pieces piece by
+    piece, each as it is said, as Bulk Edit does (bulkPlan.js ``formUnder``)."""
+    return PIECE_SEPARATOR.join(rep(piece) for piece in pieces_of_form(form, gaps))
+
+
+def _loses_pieces(form: str, gaps, new: str) -> bool:
+    """Whether a new form gives a morpheme in several pieces more or fewer of
+    them (bulkPlan.js ``changesPieces``), or an empty one."""
+    return bool(gaps) and (separators_in(new) != separators_in(form) or '' in pieces_of_form(new, gaps))
+
+
 def _forms_kept(ws: Workspace, rep, spelled: Dict[str, Tuple[str, str]], changing: set, before_m) -> set:
     """The words of ``changing`` whose morpheme forms a respelling leaves as
     they are, as Bulk Edit's does (bulkPlan.js ``misspells``): each has a form
     of its own, together they spell the word, and respelled they would not
-    spell the new one, as when ``^k`` matches at every form's start. A zero
+    spell the new one, as when ``^k`` matches at every form's start. So is a
+    word where a morpheme in several pieces would have more or fewer of them. A zero
     morph spells nothing, and forms that spell the word but for capitals are
     asked the same of the new one. ``spelled`` is each word's spelling before and after,
     and a form an earlier rule sets (``before_m``) is read as it leaves it."""
     c = ws.corpus
-    forms: Dict[str, Dict[str, str]] = defaultdict(dict)
+    forms: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     for part in _chunks(sorted(changing)):
         for m, w in c.entities([c.word('?w'), ['in', '?w.id', part], c.morph('?m')] + c.in_word('?m', '?w'),
                                ['?m', '?w'], ROW_LIMIT, [['?w.doc'], ['?w.begin'], ['?m.precedence']]):
             if isinstance(m, dict) and isinstance(w, dict):
                 was = before_m.get(m['id'])
-                forms[w['id']][m['id']] = (was['form'] if was else (m.get('metadata') or {}).get('form')) or ''
+                forms[w['id']].append({'form': (was['form'] if was else (m.get('metadata') or {}).get('form')) or '',
+                                       'gaps': piece_gaps_of(m.get('metadata'))})
 
     def nfc(s):
         return unicodedata.normalize('NFC', s)
@@ -1784,11 +1800,13 @@ def _forms_kept(ws: Workspace, rep, spelled: Dict[str, Tuple[str, str]], changin
     def joined(parts):
         return ''.join(f for f in parts if not is_zero_morph(f))
     kept = set()
-    for wid, by_id in forms.items():
-        own = list(by_id.values())
+    for wid, chain in forms.items():
+        # The forms as they spell the word: each piece where it is said.
+        own = [p['text'] for p in layout_pieces(chain)]
         old, new = spelled[wid]
         read = next((r for r in (nfc, any_case) if all(own) and r(joined(own)) == r(old)), None)
-        if read and read(joined([rep(f) for f in own])) != read(new):
+        if (read and read(joined([rep(f) for f in own])) != read(new)) or any(
+                _loses_pieces(m['form'], m['gaps'], respelled_form(rep, m['form'], m['gaps'])) for m in chain):
             kept.add(wid)
     return kept
 
@@ -1865,7 +1883,7 @@ def q_respell_all(ws: Workspace, rep, spec: Dict[str, Any], morpheme_forms: bool
             found.append((m['id'], w['id'], m['document'], m['begin'], m.get('precedence') or 0,
                           _place_of(was) if was else f'{c.label_ref(m["document"], m["id"], budget)} '
                                                       f'(in {qv(w.get("value"))})',
-                          stored, was['form'] if was else stored))
+                          stored, was['form'] if was else stored, piece_gaps_of(m.get('metadata'))))
         have = {t[0] for t in found}
         # A form an earlier rule left on a word this one respells.
         for mid, was in before_m.items():
@@ -1874,14 +1892,15 @@ def q_respell_all(ws: Workspace, rep, spec: Dict[str, Any], morpheme_forms: bool
             _, md = ws.metadata_of(mid)
             stored = ((md or {}).get('form') or '') if isinstance(md, dict) else ''
             word = next(op for op in words if op[rules.FOUND_ON][1] == was[OF_WORD])
-            found.append((mid, was[OF_WORD], was.get('doc'), word['begin'], 0, _place_of(was), stored, was['form']))
+            found.append((mid, was[OF_WORD], was.get('doc'), word['begin'], 0, _place_of(was), stored, was['form'],
+                          piece_gaps_of(md if isinstance(md, dict) else None)))
         kept = _forms_kept(ws, rep, {wid: (old, rep(old)) for wid, *_x, old in seen if wid in respelled},
-                           {t[1] for t in found if rep(t[7]) != t[7]}, before_m)
+                           {t[1] for t in found if respelled_form(rep, t[7], t[8]) != t[7]}, before_m)
         for op in words:
             if op[rules.FOUND_ON][1] in kept:
                 op[KEEPS_FORMS] = True
-        for mid, wid, doc, begin, prec, head, stored, old in found:
-            new = rep(old)
+        for mid, wid, doc, begin, prec, head, stored, old, gaps in found:
+            new = respelled_form(rep, old, gaps)
             if wid in kept or new == old or not new.strip():
                 continue
             morphs.append({'kind': 'set_morpheme_form', 'morpheme_id': mid, 'form': new, 'doc': doc,
@@ -1893,6 +1912,12 @@ def q_respell_all(ws: Workspace, rep, spec: Dict[str, Any], morpheme_forms: bool
     for op in ordered:
         op.pop('_pos', None)
     return ordered, len(words), len(morphs)
+
+
+def refuse_lost_pieces(head: str, form: str, gaps, new: str) -> None:
+    if _loses_pieces(form, gaps, new):
+        raise ToolError(f'{head}: "{form}" is one morpheme in {len(gaps) + 1} pieces and would become "{new}". '
+                        'Narrow the pattern.', kind='invalid-argument')
 
 
 def q_morpheme_forms(ws: Workspace, rep, spec: Dict[str, Any], cap: int,
@@ -1922,12 +1947,14 @@ def q_morpheme_forms(ws: Workspace, rep, spec: Dict[str, Any], cap: int,
         seen.add(m['id'])
         stored = (m.get('metadata') or {}).get('form') or ''
         old = (before[m['id']].get('form') or '') if m['id'] in before else stored
-        new = rep(old)
+        gaps = piece_gaps_of(m.get('metadata'))
+        new = respelled_form(rep, old, gaps)
         if new == old:
             continue
         head = c.label_ref(m['document'], m['id'], budget)
         if not new.strip():
             raise ToolError(f'{head}: "{old}" would become empty', kind='invalid-argument')
+        refuse_lost_pieces(head, old, gaps, new)
         ws.note_metadata(m['id'], m.get('metadata'))
         staged.append({'kind': 'set_morpheme_form', 'morpheme_id': m['id'], 'form': new, 'doc': m['document'],
                        'respelled': True, **held_of([m.get('metadata')]),
@@ -1943,13 +1970,15 @@ def q_morpheme_forms(ws: Workspace, rep, spec: Dict[str, Any], cap: int,
         if meets is not None and mid not in meets:
             continue
         old = op.get('form') or ''
-        new = rep(old)
+        hit, md = ws.metadata_of(mid)
+        gaps = piece_gaps_of(md if isinstance(md, dict) else None)
+        new = respelled_form(rep, old, gaps)
         if new == old or not old:
             continue
         head = _place_of(op)
         if not new.strip():
             raise ToolError(f'{head}: "{old}" would become empty', kind='invalid-argument')
-        hit, md = ws.metadata_of(mid)
+        refuse_lost_pieces(head, old, gaps, new)
         stored = ((md or {}).get('form') if hit else None) or old
         staged.append({**{k: v for k, v in op.items() if k not in ('label', 'change_at')}, 'form': new,
                        **labelled(head, f'morpheme form {qv(stored)} → {qv(new)}')})
