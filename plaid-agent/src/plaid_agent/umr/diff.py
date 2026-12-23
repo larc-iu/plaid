@@ -36,7 +36,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from plaid_client.workflows.umr import Graph, cycle_edges, parse_penman, words_under
 from plaid_client.workflows.umr.graph import CYCLE_ROLES, next_order
 
-from .plan import attr_line
+from .plan import attr_line, placed_key
 from .project import Sentence, UmrDoc, UmrProject, attrs_change, penman_of, reachable_from_root
 
 
@@ -55,11 +55,6 @@ def _children(node) -> Tuple[List[dict], List[dict]]:
 
 def _attr_key(attrs) -> str:
     return '\n'.join(f'{a.get("rel")} {a.get("value")}' for a in attrs)
-
-
-def _placed_key(attrs) -> list:
-    """Attributes with their places, in place order, for comparing two sets."""
-    return sorted((a.get('order') or 0, str(a.get('rel')), str(a.get('value'))) for a in attrs)
 
 
 def _keep_places(old, node, old_edge_order: Dict[str, int],
@@ -468,12 +463,12 @@ def plan_penman(doc: UmrDoc, sentence: Sentence, text: str, project: UmrProject,
                 freed.setdefault(name_of(doc.nodes_by_id[edge.target]), []).append(edge.order or 0)
         if reorder:
             changed_attrs = _attr_key(old.attrs) != _attr_key(attrs) or \
-                _placed_key(old.attrs) != _placed_key(attrs)
+                placed_key(old.attrs) != placed_key(attrs)
             new_edge_order = {f'{e["role"]} {e["target"]}': e['order'] for e in edges}
         else:
             stored_order = {key: e.order for e, key in old_edges}
             attrs, new_edge_order = _keep_places(old, node, stored_order, freed)
-            changed_attrs = _placed_key(old.attrs) != _placed_key(attrs)
+            changed_attrs = placed_key(old.attrs) != placed_key(attrs)
             if _order_differs(old, node, stored_order):
                 order_kept.append(var)
 

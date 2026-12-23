@@ -24,7 +24,7 @@ from plaid_client.workflows.umr.inventory import ATTRIBUTE_RELATIONS, ATTRIBUTE_
 from ..core.limits import SAMPLE_LINES
 from ..core.tools import ToolError, overview_documents, truncate
 from .diff import plan_penman
-from .plan import KIND, attr_line, attrs_scope_held, attrs_scope_targets, holds, replacing_phrase
+from .plan import KIND, attr_line, attrs_scope_held, attrs_scope_targets, holds, placed_key, replacing_phrase
 from .project import (DOC_CONSTANTS, GNode, GROUPS, Sentence, UmrDoc, attrs_change,
                       gloss_headers, group_of, node_ref, place_attributes,
                       numbering, render_document_graph)
@@ -281,7 +281,7 @@ def t_set_attributes(ws: Workspace, document: str = None, sentence=None, var: st
     if problems:
         raise ToolError('The attribute line could not be read. ' + problems[0], kind='invalid-argument')
     placed = place_attributes(node, attrs)
-    if [(a.get('rel'), a.get('value')) for a in node.attrs] == [(a['rel'], a['value']) for a in placed]:
+    if placed_key(node.attrs) == placed_key(placed):
         return f'Nothing to change: {node.var} already has those attributes.'
     shown = ' '.join(f'{a["rel"]} {a["value"]}' for a in placed) or '(none)'
     # The one key that changes, never the composed namespace: a second op on

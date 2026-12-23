@@ -352,6 +352,12 @@ def holds(node, rel: str) -> List[str]:
     return [str(a.get('value')) for a in node.attrs if a.get('rel') == rel]
 
 
+def placed_key(attrs) -> list:
+    """Attributes with their places, in place order, for comparing two sets:
+    the list itself may hold them in any sequence."""
+    return sorted((a.get('order') or 0, str(a.get('rel')), str(a.get('value'))) for a in attrs)
+
+
 def attrs_scope_targets(doc, op: Dict[str, Any]):
     """The nodes in ``doc`` this scope changes, with the attributes each ends
     up with. One reader, because the tool previews the count on the card and
@@ -369,8 +375,7 @@ def attrs_scope_targets(doc, op: Dict[str, Any]):
             if value and not op.get('overwrite') and holds(node, rel):
                 continue
             placed = with_attribute(node, rel, value)
-            if [(a.get('rel'), a.get('value')) for a in node.attrs] \
-                    == [(a['rel'], a['value']) for a in placed]:
+            if placed_key(node.attrs) == placed_key(placed):
                 continue
             yield s, node, placed
 
