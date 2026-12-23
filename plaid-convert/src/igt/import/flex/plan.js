@@ -15,7 +15,7 @@
 import { confirmedInferred, stampInferred } from '../../../client/provenance.js';
 import { requireMint } from '../mint.js';
 import { sameConfig } from '../../../ui/domain/configCells.js';
-import { IGT_NAMESPACE, orthographyKey } from '../../domain/igtConfig.js';
+import { IGT_NAMESPACE, orthographyKey, readVocabFields } from '../../domain/igtConfig.js';
 import { languagesToRecord } from '../projectLanguages.js';
 import { resolveIgtTargets } from '../projectSetup.js';
 import { planNewProject } from '../projectPlan.js';
@@ -100,6 +100,7 @@ export function flexRunConfig(source, answers) {
     analysisWss: answers.analysisWss,
     posWs: answers.posWs,
     lexiconFields: answers.lexiconFields,
+    lexiconGlossWs: readVocabFields(answers.lexicon?.existing?.config)?.gloss?.lang,
   });
   return { build, config: runConfig(live, answers.orthographyNames, answers.variants) };
 }

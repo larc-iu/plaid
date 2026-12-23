@@ -209,3 +209,35 @@ describe('the languages of lexicon fields', () => {
     expect(Object.values(items[0].metadata)).not.toContain('old');
   });
 });
+
+describe('a backup added to a lexicon whose Gloss is in another language', () => {
+  it('writes each gloss to the field in its language, and pairs the annotation fields so', () => {
+    const sense = `<Gloss>${uni({ pt: 'casa', en: 'house' })}</Gloss><Definition>${str({ pt: 'uma casa' })}</Definition>`;
+    const ir = backup({
+      analysis: 'pt en',
+      words: [{ form: 'kai', bundles: [`<Sense>${ref('k1')}</Sense>`] }],
+      rts: [entry('kai', { qaa: 'kai' }, { k1: sense })],
+    });
+    const gloss = { inline: true, lang: 'en' };
+    const existing = { id: 'v', items: [], config: { igt: { fields: { gloss } } } };
+    const { plan, items, fields } = planned(ir, { lexicon: { existing } });
+    expect(items[0].metadata).toMatchObject({
+      gloss: 'house',
+      'gloss (pt)': 'casa',
+      definition: 'uma casa',
+    });
+    expect(fields).toMatchObject({
+      gloss,
+      'gloss (pt)': { lang: 'pt' },
+      definition: { lang: 'pt' },
+    });
+    const pairs = plan.project.textLayers[0].tokenLayers
+      .flatMap((l) => l.spanLayers)
+      .filter((l) => l.config.igt.lexiconField)
+      .map((l) => [l.name, l.config.igt.lexiconField]);
+    expect(pairs).toEqual([
+      ['Gloss (pt)', 'gloss (pt)'],
+      ['Gloss (en)', 'gloss'],
+    ]);
+  });
+});

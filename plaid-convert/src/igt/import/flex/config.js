@@ -87,6 +87,8 @@ export const entryKey = (base, ws, primaryWs) =>
  * opts.lexiconFields: names of the other FLEx lexicon fields (Comment,
  * GeneralNote and so on, listed in ir.lexiconFields) to import as vocab item fields
  * (default: none).
+ * opts.lexiconGlossWs: the language of the Gloss field of the lexicon being
+ * added to, where it records one (default: the primary analysis language).
  * opts.posWs: which of ir.posWss the parts of speech are read in (default:
  * the one the file names its own categories in).
  */
@@ -164,7 +166,7 @@ export function deriveImportConfig(ir, build, opts = {}) {
   // the lexicon import writes it under, and each POS field with `pos`.
   const lexiconFieldOf = ({ kind, ws }) =>
     kind === 'wordGloss' || kind === 'morphGloss'
-      ? entryKey('gloss', ws, primaryAnalysisWs)
+      ? entryKey('gloss', ws, opts.lexiconGlossWs ?? primaryAnalysisWs)
       : kind === 'wordPos' || kind === 'morphPos'
         ? 'pos'
         : null;

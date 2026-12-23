@@ -121,12 +121,14 @@ export function planFlexLexicon(
   // writing system of a per-language key, and the role of a gloss or a
   // definition. Never read back from the key's name.
   const keyLang = new Map();
-  // `own` is the writing system the bare key is in.
+  // `own` is the writing system the bare key is in, unless the lexicon being
+  // added to has a field of that name in another.
+  const fieldsBefore = existing ? readVocabFields(existing.config) : null;
   const perWs = (base, m, own = primaryAnalysisWs) => {
     const out = {};
     for (const [ws, text] of Object.entries(m ?? {})) {
       if (leftOut.has(ws)) continue;
-      const key = entryKey(base, ws, own);
+      const key = entryKey(base, ws, fieldsBefore?.[base]?.lang ?? own);
       out[key] = text;
       keyLang.set(key, ws);
     }
@@ -247,7 +249,6 @@ export function planFlexLexicon(
   // declared with no language takes the primary one (the seeded fields of a
   // new lexicon are), and one that has a language keeps it: a lexicon
   // someone declared by hand is not this import's to relabel.
-  const fieldsBefore = existing ? readVocabFields(existing.config) : null;
   const fields = { ...((existing ? fieldsBefore : seededVocabConfig().fields) ?? {}) };
   for (const n of fieldKeys) {
     if (n in fields) {
