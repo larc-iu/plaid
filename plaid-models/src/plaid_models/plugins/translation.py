@@ -31,7 +31,7 @@ from plaid_client import Param
 from plaid_client.metadata_ops import metadata_ops
 from plaid_client.provenance import HUMAN, MACHINE, PROVENANCE_KEYS, VERIFIED, prov_state, stamp_inferred
 from plaid_client.service import PhasedProgress, held_run, machine_detail, service_source
-from plaid_client.workflows.igt import NoGlossField, derive, field_layer_id, gloss_of
+from plaid_client.workflows.igt import NoGlossField, derive, field_layer_id, gloss_of, pieces_said
 from plaid_client.workflows.requester import requester_of
 
 from ..metrics import sentence_chrf, translation_scores
@@ -61,14 +61,16 @@ def gloss_field_of(shape):
 
 
 def gloss_line(sentence, gloss_layer_id) -> Optional[str]:
-    """A sentence's glosses as one line, or None when no morpheme has one."""
+    """A sentence's glosses as one line, or None when no morpheme has one. A
+    morpheme in several pieces has its gloss where each piece is said
+    (``PTCP-say-PTCP``)."""
     if not gloss_layer_id:
         return None
     words, any_gloss = [], False
     for w in sentence['words']:
         pieces = []
-        for m in w['morphs']:
-            gloss = ((gloss_of(w, m, gloss_layer_id) or {}).get('value') or '').strip()
+        for p in pieces_said(w):
+            gloss = ((gloss_of(w, p['m'], gloss_layer_id) or {}).get('value') or '').strip()
             any_gloss = any_gloss or bool(gloss)
             pieces.append(gloss or '?')
         words.append(join_morphemes(pieces, ['-'] * (len(pieces) - 1)) if pieces else '?')
