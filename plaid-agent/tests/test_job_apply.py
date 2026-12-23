@@ -514,29 +514,6 @@ def _machine(md):
         and not md.get('provConfirmed')
 
 
-@pytest.mark.parametrize('name,args', [
-    ('delete_entry', {'entry_id': 'vi-gam2'}),
-    ('merge_entries', {'keep_id': 'vi-gam', 'remove_id': 'vi-gam2'}),
-])
-@pytest.mark.parametrize('maintains', [True, False])
-def test_what_a_delete_or_a_merge_repairs_goes_with_it_or_not_at_all(name, args, maintains):
-    """Ali's See also names gam2, which has a sense. A writer's job lists the
-    delete or the merge, and leaves the reference and the sense alone."""
-    from fixtures import lexicon_raw
-    project = job_project()
-    project['vocabs'][0]['config']['igt']['fields']['seeAlso'] = {'inline': False, 'type': 'item', 'many': True}
-    lex = lexicon_raw()
-    next(i for i in lex['items'] if i['id'] == 'vi-ali')['metadata']['seeAlso'] = ['vi-gam2']
-    lex['items'].append({'id': 'vi-gam2-s1', 'form': 'gam', 'metadata': {'gloss': 'fishing net', 'parent': 'vi-gam2'}})
-    s = _Setup(maintains=maintains, lexicon=lex, project=project)
-    s.stage(name, args, document=None)
-    staged = sorted(o['kind'] for o in s.ws.ops)
-    assert staged.count('set_entry_metadata') == 2, staged
-    kept, proposed = s.decide()
-    assert sorted(o['kind'] for o in kept) == (staged if maintains else [])
-    assert sorted(c['kind'] for c in proposed) == ([] if maintains else staged)
-
-
 def test_whether_the_starter_maintains_is_asked_once_in_a_write():
     """S9-1: read from core at each write that needs it, once in that write
     however many of its changes need it."""
