@@ -60,5 +60,16 @@
   "Remove file?": "Retirer le fichier ?",
   "Failed to add {name}.": "Échec de l’ajout de {name}.",
   "Failed to delete the file.": "Échec de la suppression du fichier.",
-  "At most {max, plural, one {# file} other {# files}} a note. Not added: {names}.": "Au plus {max, plural, one {# fichier} other {# fichiers}} par note. Non ajoutés : {names}."
+  "At most {max, plural, one {# file} other {# files}} a note. Not added: {names}.": "Au plus {max, plural, one {# fichier} other {# fichiers}} par note. Non ajoutés : {names}.",
+  "Accept": "Accepter",
+  "An evidence search has no counterexample search.": "Une recherche de preuve n’a pas de recherche de contre-exemple.",
+  "Argument, in place of the present one": "Argument, à la place de l’actuel",
+  "Claim {number}": "Affirmation {number}",
+  "Example": "Exemple",
+  "Grammar note: {title}": "Note de grammaire : {title}",
+  "Machine-made": "Produit par machine",
+  "New claim": "Nouvelle affirmation",
+  "The argument was edited since this plan was made.": "L’argument a été modifié depuis la création de ce plan.",
+  "The claim no longer exists.": "L’affirmation n’existe plus.",
+  "The note no longer exists.": "La note n’existe plus."
 }

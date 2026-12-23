@@ -10,6 +10,8 @@ import { PatternEntries } from '@/components/projects/search/PatternEntries.jsx'
 import { PatternText } from '@/components/projects/search/PatternText.jsx';
 import { searchPath } from '@/components/projects/search/searchTotals.js';
 import { editId } from './noteFocus.js';
+import { MachineMark } from './MachineMark.jsx';
+import { machineMade } from './noteMarks.js';
 import { roleLabel } from './noteModel.js';
 import { SearchResults } from './SearchResults.jsx';
 
@@ -53,6 +55,7 @@ export const NoteSearch = ({
   count,
   hasExamples,
   onRetry,
+  onAccept,
   onEdit,
   onDelete,
   onMove,
@@ -86,6 +89,7 @@ export const NoteSearch = ({
             client={results.client}
             since={count.plan}
           />
+          {machineMade(search) && <MachineMark onAccept={onAccept} />}
           {count.state === 'error' && (
             <p className="mt-1 break-words text-xs text-destructive" role="alert">
               {unreadable ? count.error.message : humanizeError(count.error, t('Failed to search'))}

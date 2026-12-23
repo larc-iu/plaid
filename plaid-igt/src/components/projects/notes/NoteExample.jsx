@@ -3,6 +3,8 @@ import { ArrowDown, ArrowUp, PinOff } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { markingOf } from '@/components/shared/marking.js';
 import { t } from '@ui/lib/i18n.js';
+import { MachineMark } from './MachineMark.jsx';
+import { machineMade } from './noteMarks.js';
 import { roleLabel } from './noteModel.js';
 import { sentenceOf } from './noteSearches.js';
 import { IconButton, MoveButton } from './NoteSearch.jsx';
@@ -21,6 +23,7 @@ export const NoteExample = ({
   documents,
   projectId,
   fields,
+  onAccept,
   onUnpin,
   onMoveBy,
   onMove,
@@ -101,6 +104,7 @@ export const NoteExample = ({
         </p>
       )}
       <div className="flex shrink-0 items-center">
+        {machineMade(example) && <MachineMark onAccept={onAccept} />}
         {!(first && last) && (
           <>
             <IconButton

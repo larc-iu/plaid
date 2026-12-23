@@ -3,6 +3,8 @@ import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { t } from '@ui/lib/i18n.js';
 import {
   LOOSE,
+  acceptExample,
+  acceptSearch,
   addSearch,
   changeSearch,
   exampleRole,
@@ -86,6 +88,7 @@ export const Evidence = memo(({ at, place, page }) => {
                 held={(sentence) => holds(place, sentence)}
                 onPin={(hit) => change((n) => pin(n, at, { ...hit, search: search.id }))}
                 onRetry={() => counts.ask(search.pattern)}
+                onAccept={() => change((n) => acceptSearch(n, at, search.id))}
                 onEdit={() => setEditing({ at, id: search.id })}
                 onDelete={() => remove(search)}
                 onMove={canMove ? () => setMoving({ search: search.id }) : null}
@@ -113,6 +116,7 @@ export const Evidence = memo(({ at, place, page }) => {
                   fields={page.fields}
                   first={i === 0}
                   last={i === place.examples.length - 1}
+                  onAccept={() => change((n) => acceptExample(n, at, example.sentence))}
                   onUnpin={() => change((n) => unpin(n, at, example.sentence))}
                   onMoveBy={(by) => change((n) => moveExampleBy(n, at, example.sentence, by))}
                   onMove={canMove ? () => setMoving({ sentence: example.sentence }) : null}

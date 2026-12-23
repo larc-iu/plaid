@@ -38,6 +38,13 @@ export const fillHandles = (text, read) =>
     return state === 'ok' ? number : typed;
   });
 
+/** Text with each handle in `handles`, a map, replaced by the one it goes to. */
+export const renameHandles = (text, handles) =>
+  text.replace(HANDLE, (typed, handle) => {
+    const to = handles.get(handle.toLowerCase());
+    return to ? `{${to}}` : typed;
+  });
+
 /** The handles named in some texts whose reading is one of `states`, once each. */
 export const handlesIn = (texts, read, states) => [
   ...new Set(

@@ -3,7 +3,7 @@
 //
 //   { id, title, nextHandle,
 //     claims: [{ id, claim, searches, examples, argument, checked }],
-//     loose: { searches, examples },
+//     loose: { searches, examples }, applied,
 //     files: [{ id, name, bytes, chunks, bom }] }
 //
 // A search is { id, handle, role, label, pattern } and an example
@@ -11,10 +11,14 @@
 // never a copy of the text. An example's role is its search's, and it holds one
 // of its own only where it has no search in the claim to take it from.
 //
+// A part the assistant added carries the provenance keys (noteMarks.js), and
+// `applied` holds the ids of the additions written (assistant/notePlan.js).
+//
 // `at` names a place that holds searches and examples: a claim's id, or LOOSE.
 
 import { uuidv7 } from '@larc-iu/plaid-client';
 import { msg } from '@ui/lib/i18n.js';
+import { accepted, asOwn } from './noteMarks.js';
 
 export const LOOSE = 'loose';
 
@@ -61,8 +65,18 @@ const moved = (list, index, by) => {
 // ---- claims ----------------------------------------------------------------
 
 export const addClaim = (note) => ({ ...note, claims: [...note.claims, newClaim()] });
+/** Change a claim. Its text or argument, once changed, is the person's. */
 export const changeClaim = (note, id, changes) =>
-  changePlace(note, id, (c) => ({ ...c, ...changes }));
+  changePlace(note, id, (c) => {
+    const own = 'claim' in changes && changes.claim !== c.claim ? asOwn(c) : c;
+    const kept =
+      'argument' in changes && changes.argument !== c.argument ? without(own, 'argumentProv') : own;
+    return { ...kept, ...changes };
+  });
+/** Accept the machine-made text of a claim, or its argument. */
+export const acceptClaim = (note, id) => changePlace(note, id, accepted);
+export const acceptArgument = (note, id) =>
+  changePlace(note, id, (c) => ({ ...c, argumentProv: accepted(c.argumentProv) }));
 export const removeClaim = (note, id) => ({
   ...note,
   claims: note.claims.filter((c) => c.id !== id),
@@ -102,13 +116,24 @@ export const changeSearch = (note, at, id, { role, label, pattern }) =>
     searches: p.searches.map((s) =>
       s.id === id
         ? {
-            ...without(s, 'label'),
+            ...without(
+              pattern === s.pattern && role === s.role && (label || '') === (s.label ?? '')
+                ? s
+                : asOwn(s),
+              'label',
+            ),
             ...(at === LOOSE ? {} : { role }),
             ...(label ? { label } : {}),
             pattern,
           }
         : s,
     ),
+  }));
+
+export const acceptSearch = (note, at, id) =>
+  changePlace(note, at, (p) => ({
+    ...p,
+    searches: p.searches.map((s) => (s.id === id ? accepted(s) : s)),
   }));
 
 /** Delete a search. The examples pinned from it stay, with its role. */
@@ -156,6 +181,11 @@ export const unpin = (note, at, sentence) =>
   changePlace(note, at, (p) => ({
     ...p,
     examples: p.examples.filter((e) => e.sentence !== sentence),
+  }));
+export const acceptExample = (note, at, sentence) =>
+  changePlace(note, at, (p) => ({
+    ...p,
+    examples: p.examples.map((e) => (e.sentence === sentence ? accepted(e) : e)),
   }));
 export const moveExampleBy = (note, at, sentence, by) =>
   changePlace(note, at, (p) => ({

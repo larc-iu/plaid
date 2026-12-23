@@ -464,7 +464,9 @@ export const PlanCard = ({
           <Button type="button" size="sm" variant="outline" onClick={onDiscard} disabled={busy}>
             <X className="h-4 w-4" /> {t('Discard')}
           </Button>
-          {canWrite && !contributor && (
+          {/* What goes into a person's own notes is marked there as the
+              assistant's until they check it. */}
+          {canWrite && !contributor && !plan.own && (
             <label
               htmlFor={humanId}
               className="ml-auto flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground"
@@ -675,6 +677,16 @@ const ChangeRow = ({
   documentName = null,
 }) => {
   const place = adapter.changePlace(projectId, row.where);
+  const { ChangeDetail } = adapter;
+  if (row.detail && ChangeDetail) {
+    return (
+      <tr className={cn('align-top', written === false && 'text-muted-foreground')}>
+        <td colSpan={2}>
+          <ChangeDetail detail={row.detail} projectId={projectId} />
+        </td>
+      </tr>
+    );
+  }
   return (
     <tr
       className={cn('align-top', written === false && 'text-muted-foreground')}

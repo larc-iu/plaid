@@ -10,13 +10,16 @@ import {
   DropdownMenuTrigger,
 } from '@ui/components/ui/dropdown-menu';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
+import { cn } from '@ui/lib/utils';
 import { t } from '@ui/lib/i18n.js';
 import { ReviewChanges, ReviewState } from './ClaimReview.jsx';
 import { CopyMenu } from './CopyMenu.jsx';
 import { Evidence, PartHeading } from './Evidence.jsx';
 import { NoteArgument } from './NoteArgument.jsx';
 import { addSearchId, argumentId } from './noteFocus.js';
-import { changeClaim, moveClaim, removeClaim } from './noteModel.js';
+import { MachineMark } from './MachineMark.jsx';
+import { acceptedClaim, machineMade } from './noteMarks.js';
+import { acceptArgument, acceptClaim, changeClaim, moveClaim, removeClaim } from './noteModel.js';
 import { checkOf, reviewOf } from './noteReview.js';
 
 /** One claim of a note: its text, its searches and examples, its argument. */
@@ -29,8 +32,12 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
 
   const review = reviewOf(claim);
   const check = () => {
+    // Checking accepts what the assistant added to it.
     const checked = checkOf(claim, page.userId);
-    change((n) => changeClaim(n, id, { checked }));
+    change((n) => ({
+      ...n,
+      claims: n.claims.map((c) => (c.id === id ? { ...acceptedClaim(c), checked } : c)),
+    }));
   };
 
   const remove = async () => {
@@ -54,9 +61,13 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
           placeholder={t('Claim')}
           autoFocus={page.newClaim === id}
           onChange={(e) => change((n) => changeClaim(n, id, { claim: e.target.value }))}
-          className="min-h-0 flex-1 resize-none border-transparent px-2 py-1 text-base font-medium shadow-none [field-sizing:content] hover:border-input"
+          className={cn(
+            'min-h-0 flex-1 resize-none border-transparent px-2 py-1 text-base font-medium shadow-none [field-sizing:content] hover:border-input',
+            machineMade(claim) && 'plaid-prov--machine',
+          )}
         />
         <div className="flex shrink-0 items-center">
+          {machineMade(claim) && <MachineMark onAccept={() => change((n) => acceptClaim(n, id))} />}
           <ReviewState claim={claim} review={review} onCheck={check} />
           <CopyMenu
             iconOnly
@@ -103,7 +114,12 @@ export const ClaimCard = memo(({ claim, number, first, last, page }) => {
       <Evidence at={id} place={claim} page={page} />
       {(claim.argument || writing) && (
         <section className="flex flex-col gap-1">
-          <PartHeading>{t('Argument')}</PartHeading>
+          <div className="flex items-center gap-2">
+            <PartHeading>{t('Argument')}</PartHeading>
+            {machineMade(claim.argumentProv) && (
+              <MachineMark onAccept={() => change((n) => acceptArgument(n, id))} />
+            )}
+          </div>
           <NoteArgument
             id={argumentId(id)}
             value={claim.argument}

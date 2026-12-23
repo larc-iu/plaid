@@ -645,11 +645,11 @@ export const planOperation = (convId, plan, serviceId) => {
 
 // Messages: the toast calls t() on them.
 export const WROTE_GONE = msg(
-  'The settings were written. The conversation was deleted, so the approval was not recorded.',
+  'The changes were written. The conversation was deleted, so the approval was not recorded.',
 );
 
 export const WROTE_FIRST = msg(
-  'The settings were written, but the approval was not recorded. Approve again to record it.',
+  'The changes were written, but the approval was not recorded. Approve again to record it.',
 );
 
 export const applyToasts = (j, summary, { docked = false } = {}) => {

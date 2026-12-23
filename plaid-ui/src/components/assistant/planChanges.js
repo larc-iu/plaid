@@ -229,6 +229,9 @@ export const planRows = (plan) => {
       // thing, the count for a corpus-wide replace, 0 for none. Such a change
       // is never folded into a group, service side or here.
       replacesWork: Number(c.replacesWork) || 0,
+      // What a change is made of, for the app's own drawing of it
+      // (`adapter.ChangeDetail`).
+      ...(c.detail ? { detail: c.detail } : {}),
       // One stored change standing for many (core/rules.py in plaid-agent):
       // its tool and arguments, total, count per document and a sample.
       rule: c.rule || null,

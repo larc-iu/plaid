@@ -61,6 +61,12 @@ export const ADAPTER_MEMBERS = [
 // service opens one for a plan, `planOperation`), on `client`, one of its own. It returns at once for any
 // other plan, and an error it throws is the approval's, with nothing sent. It
 // resolves true when it wrote something.
+// Its `approval` ({client, userId, serviceId}) is the page's shared client, the
+// approver and the assistant that proposed the plan, for a plan of the
+// approver's own things (the plan's `own`: igt's grammar notes).
+// Optional: `ChangeDetail`, the component drawing a plan row that has a
+// `detail` (what the service says of a change one line does not hold), given
+// `{detail, projectId}`.
 // Optional: `JobCard`, the component drawing a job card a reply carries (an
 // unattended job the app's assistant drafted), given `{card, projectId, client,
 // conversationId, readOnly, busy, onSettle}`, `conversationId` the

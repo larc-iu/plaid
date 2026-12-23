@@ -135,11 +135,12 @@ const RESHAPE = {
   'plaid-ud/src/domain/ConlluDocument.js': 2, // a sentence merge's survivor, a split's right half
 };
 // stampInferred and confirmedInferred stamp a write as a machine's. Only the
-// in-page machine writers call them, and an import of what another tool
-// guessed.
+// in-page machine writers call them, an import of what another tool guessed,
+// and the page's own write of a plan the assistant made.
 const MACHINE = {
   'plaid-convert/src/igt/import/flex/config.js': 1, // a FLEx analysis nobody approved, under FLEx's name
   'plaid-convert/src/igt/import/flex/plan.js': 2, // the import's own link from a FLEx sense, confirmed when FLEx approved it
+  'plaid-igt/src/components/projects/assistant/notePlan.js': 1, // the assistant's additions to a grammar note
   'plaid-igt/src/domain/mutations/analysisCopy.js': 2, // Accept suggestions: the analysis suggestions, and the link suggestions in the same operation
   'plaid-ud/src/domain/newUdWord.js': 1, // the lemma rule: a new word's lemma read off its form
 };

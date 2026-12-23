@@ -191,6 +191,34 @@ export class NoteBook {
     if (next && next !== note) this._put(next);
   }
 
+  /** Change a note as the server has it now and store it: `fn(note)` answers the
+   * new one, or throws to change nothing. Resolves once it is stored. One that
+   * could not be stored is put back as it was, unless it was changed since. */
+  async writeNow(id, fn) {
+    await this.load();
+    const note = this.note(id);
+    if (!note)
+      throw new Error(
+        t('{reason} Nothing was written.', { reason: t('The note no longer exists.') }),
+      );
+    const before = this.problemOf(id);
+    if (before) throw new Error(before.message);
+    const next = fn(note);
+    if (next === note) return;
+    this._put(next);
+    this.flush();
+    await this._queue.whenIdle();
+    const problem = this.problemOf(id);
+    if (!problem) return;
+    if (this._unsaved.get(id) === next) {
+      this._unsaved.delete(id);
+      this._setProblem(id, null);
+      this._notes = new Map(this._notes).set(id, note);
+      this._changed();
+    }
+    throw new Error(problem.message);
+  }
+
   /** Write what waits, now. */
   flush() {
     clearTimeout(this._timer);

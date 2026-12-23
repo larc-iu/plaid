@@ -154,7 +154,7 @@ export const AssistantTab = ({
             )}
             {!canWrite && (
               <span className="text-xs text-muted-foreground">
-                {t('Read-only access: plans cannot be applied.')}
+                {t('Read-only access: changes to the project cannot be applied.')}
               </span>
             )}
           </>

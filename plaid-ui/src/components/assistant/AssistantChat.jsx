@@ -941,6 +941,11 @@ export const AssistantChat = ({
                   projectId,
                   plan,
                   operation: planOperation(conv.id, plan, proposer || service.serviceId),
+                  approval: {
+                    client,
+                    userId,
+                    serviceId: proposer || service.serviceId,
+                  },
                 })
             : null,
       }),

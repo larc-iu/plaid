@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { Pencil } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { SafeMarkdown } from '@ui/components/shared/markdown.jsx';
@@ -43,11 +43,19 @@ export const NoteArgument = ({ id, value, writing, read, onWrite, onChange }) =>
       }) ?? null,
     [read],
   );
+  // The editor holds its own text, so an argument the assistant's plan replaced
+  // while it is open is opened again.
+  const [typed, setTyped] = useState({ value, opened: 0 });
+  if (typed.value !== value) setTyped({ value, opened: typed.opened + 1 });
+  const type = (next) => {
+    setTyped((was) => ({ ...was, value: next }));
+    onChange(next);
+  };
   if (writing) {
     return (
       <div className="flex flex-col gap-2">
         <Suspended>
-          <GuidelineEditor value={value} onChange={onChange} compact autoFocus />
+          <GuidelineEditor key={typed.opened} value={value} onChange={type} compact autoFocus />
         </Suspended>
         <div className="flex items-center gap-3">
           <Button size="sm" onClick={() => onWrite(false)}>

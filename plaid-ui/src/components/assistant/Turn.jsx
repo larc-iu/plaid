@@ -545,8 +545,11 @@ export const Turn = ({
             applying={applying}
             projectId={projectId}
             adapter={adapter}
-            canWrite={canWrite}
-            contributor={contributor}
+            // A plan of the reader's own things (their notes) is theirs to
+            // approve, whatever they may write in the project, and nobody
+            // reviews it.
+            canWrite={item.plan.own ? !readOnly : canWrite}
+            contributor={contributor && !item.plan.own}
             busy={busy}
             onApprove={onApprove}
             onDiscard={onDiscard}

@@ -11,7 +11,9 @@ import { isFieldPlan, writeFieldPlan } from '../../../domain/fieldPlan.js';
 import { putRulesInForce } from '../settings/putRulesInForce.js';
 import { ExampleCard } from './ExampleCard.jsx';
 import { JobCard } from './JobCard.jsx';
+import { NoteChange } from './NoteChange.jsx';
 import { SearchCard } from './SearchCard.jsx';
+import { isNotePlan, writeNotePlan } from './notePlan.js';
 import { citationToMarkdown } from './citationMarkdown.js';
 import { citationHighlights, citationRows, citationTitle, sentenceHref } from './cite.js';
 import { msg, t } from '@ui/lib/i18n.js';
@@ -83,6 +85,12 @@ const groupOf = (projectId, where) => {
       title: where.vocabName || t('Lexicon'),
       href: changeHref(projectId, where),
     };
+  if (where.kind === 'note')
+    return {
+      key: `note:${where.noteId}`,
+      title: t('Grammar note: {title}', { title: where.title || t('Untitled') }),
+      href: `#/projects/${projectId}?tab=notes&note=${where.noteId}`,
+    };
   return {
     key: `doc:${where.documentId}`,
     title: where.documentName || where.documentId,
@@ -149,6 +157,8 @@ export const IGT_ASSISTANT = {
   JobCard,
   // A search a reply wrote for the reader to run (SearchCard.jsx).
   SearchCard,
+  // An addition to a grammar note, on a plan card (NoteChange.jsx).
+  ChangeDetail: NoteChange,
   changePlace,
   groupOf,
   parseCitationHref,
@@ -168,8 +178,11 @@ export const IGT_ASSISTANT = {
   // A plan of new fields is settings too (domain/fieldPlan.js), written the
   // way the Fields settings write one, which then put every field's rules in
   // force.
-  writesFirst: (plan) => isTagsetPlan(plan) || isFieldPlan(plan),
-  writeFirst: async ({ client, projectId, plan, operation }) => {
+  // Additions to a grammar note go through the Grammar notes tab's own store,
+  // on the client that tab reads with (notePlan.js).
+  writesFirst: (plan) => isTagsetPlan(plan) || isFieldPlan(plan) || isNotePlan(plan),
+  writeFirst: async ({ client, projectId, plan, operation, approval }) => {
+    if (isNotePlan(plan)) return writeNotePlan({ ...approval, projectId, plan });
     if (isFieldPlan(plan)) {
       const wrote = await writeFieldPlan(client, projectId, plan, operation);
       if (wrote) await putRulesInForce(client, projectId);
