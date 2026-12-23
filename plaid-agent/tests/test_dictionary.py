@@ -374,8 +374,9 @@ def test_promote_and_remove_an_example():
     assert 'usage example "Text 1" s1.w2 "gam"' in w.ops[-1]['label']
     # It shows up numbered, and that number is what removes it.
     assert '[0] "Text 1" s1.w2' in call_tool(w, 'lexicon_entry', {'entry_form': 'phika'})
+    # Promoted by this plan alone, so nothing is left to write.
     call_tool(w, 'senses', {'action': 'remove_example', 'entry_form': 'phika', 'index': 0})
-    assert w.ops[-1]['metadata'] == {'examples': None}
+    assert w.ops == []
 
 
 def test_a_duplicate_example_is_ignored_and_a_bad_index_says_the_range():

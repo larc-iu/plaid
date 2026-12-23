@@ -191,3 +191,31 @@ def test_values_that_differ_in_a_vowel_sign_a_tone_or_a_symbol_are_not_one_value
     for values in (['का', 'की', 'कि'], ['ɔ́', 'ɔ̀'], ['?', '.', '+', '-']):
         assert len({_norm_value(v) for v in values}) == len(values), values
     assert _norm_value('N.PL') == _norm_value('n pl')
+
+
+def _ex(n):
+    return {'document': 'd1', 'token': f'w-{n}'}
+
+
+def test_two_changes_to_the_usage_examples_are_one_that_names_both(written):
+    items = [item('v-phika', 'phika', examples=[_ex(1), _ex(2), _ex(3)])]
+    w = lex_ws(items)
+    plan(w, 'senses', action='remove_example', entry_form='phika', index=0)
+    out = plan(w, 'senses', action='remove_example', entry_form='phika', index=0)
+    [op] = w.ops
+    assert 'drop usage example [0]' in op['label'] and 'drop usage example [1]' in op['label'], op['label']
+    assert 'superseded' not in out and lexicon_after(written(w), items)['v-phika'] == {'examples': [_ex(3)]}
+    # Added and dropped again: nothing is left of it.
+    w = lex_ws(items := [item('v-phika', 'phika')])
+    plan(w, 'senses', action='promote_example', entry_form='phika', document='Text 1', ref='s1.w1')
+    assert 'Took back' in plan(w, 'senses', action='remove_example', entry_form='phika', index=0) and w.ops == []
+
+
+def test_a_field_set_twice_shows_the_stored_value_and_set_back_leaves_nothing():
+    w = lex_ws([item('v-ali', 'ali', gloss='Ali')])
+    for value in ('B', 'C'):
+        plan(w, 'set_entry_field', entry_form='ali', field='gloss', value=value)
+    [op] = w.ops
+    assert 'gloss "Ali" → "C"' in op['label'], op['label']
+    assert 'Took back' in plan(w, 'set_entry_field', entry_form='ali', field='gloss', value='Ali') and w.ops == []
+    assert 'gloss=Ali' in call_tool(w, 'read_lexicon', {})
