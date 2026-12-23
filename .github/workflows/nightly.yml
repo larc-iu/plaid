@@ -2,7 +2,8 @@ name: Nightly Tests
 
 # Every night master moved: `bb test` (every unit suite in one job), the
 # fidelity round trips (`bb fidelity`), the LaTeX book's compile tests
-# (`bb latex-book`), and, in a job of its own, the
+# (`bb latex-book`), exported UMR files read by the official UMR validator,
+# and, in a job of its own, the
 # Playwright suites of igt, ud and umr, each on a private core with a fresh
 # database (`bb e2e`) and their smoke specs over the built apps
 # (`bb e2e-built`), and the converter's npm package installed and checked
@@ -98,8 +99,9 @@ jobs:
           pip install -e './plaid-agent[dev]'
           # plaid-umr's comparison service scores with the ancast package, and
           # its tests run the real metric. plaid-models' tagger tests train a
-          # real CRF (python-crfsuite, its `crf` extra).
-          pip install ancast 'python-crfsuite>=0.9'
+          # real CRF (python-crfsuite, its `crf` extra). nltk is for the
+          # client's Punkt helper, as in ci.yml.
+          pip install ancast 'python-crfsuite>=0.9' nltk==3.10.3
       # `bb test` is every suite: the Clojure core, all three SPAs, and the
       # Python assistant and services. Shared with ci.yml and local dev
       # (bb/pipeline.clj), so the gate can't drift. The assistant's suite boots
@@ -108,7 +110,25 @@ jobs:
       - name: Run tests
         env:
           PLAID_PYTHON: python
+          PLAID_NLTK_REQUIRED: '1'
         run: bb test
+      # The UMR files plaid-umr writes, read by the official validator
+      # (ufal/umrtools), which `bb test` above skipped for want of it. One
+      # file of one commit, checked by its sha256: to move to a newer one,
+      # change both. With UMR_VALIDATOR set, a missing validator or a Python
+      # without `regex` (its one dependency) fails the tests.
+      - name: Check exported UMR files with the official validator
+        if: ${{ !cancelled() }}
+        env:
+          UMRTOOLS_COMMIT: 6c5ee8e93ec3eb1ad7070b458830188f8da9b37a
+          UMRTOOLS_SHA256: 136b3c5f65d6061df424daf43e2f7d11a24ffb60e2521620e7aa6dffc1c727f1
+          UMR_VALIDATOR: ${{ runner.temp }}/umrtools/validate.py
+          UMR_PYTHON: python
+        run: |
+          pip install regex==2026.9.10
+          curl -fsSL --retry 3 --create-dirs -o "$UMR_VALIDATOR" "https://raw.githubusercontent.com/ufal/umrtools/$UMRTOOLS_COMMIT/validate.py"
+          echo "$UMRTOOLS_SHA256  $UMR_VALIDATOR" | sha256sum --check --strict
+          cd plaid-umr && node --test test/format-fixtures.test.js
       # The fidelity round trips: the kitchen sink built on a core of their
       # own (their own port and database, booted from source), exported and
       # read back through every format that can, then handed to each format's

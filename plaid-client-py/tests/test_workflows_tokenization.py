@@ -325,6 +325,16 @@ def test_spans_from_tokens_walks_forward_and_drops_what_it_cannot_place():
     assert spans[-1].start > spans[0].start
 
 
+def _nltk_or_skip():
+    """The helper's word tokenizer is nltk's, and the package does not depend
+    on it. CI installs it and sets PLAID_NLTK_REQUIRED, so there a missing
+    nltk fails, where a skip would go unseen."""
+    if os.environ.get('PLAID_NLTK_REQUIRED'):
+        import nltk  # noqa: F401
+    else:
+        pytest.importorskip('nltk')
+
+
 class _FakePunkt:
     """A Punkt model stands for its span_tokenize, which is all the converter
     asks it for. The Treebank word tokenizer beneath it is the real one."""
@@ -337,8 +347,7 @@ class _FakePunkt:
 
 
 def test_spans_from_nltk_punkt_makes_the_sentences_tile_the_whole_text():
-    # The helper's word tokenizer is nltk's; the package does not depend on it.
-    pytest.importorskip('nltk')
+    _nltk_or_skip()
     # The sentence layer is partitioning, so the converter that feeds it must
     # leave no gap: the first sentence is pulled back to 0, each one runs to
     # where the next begins, and the last runs to the end of the text.
@@ -352,8 +361,7 @@ def test_spans_from_nltk_punkt_makes_the_sentences_tile_the_whole_text():
 
 
 def test_text_punkt_finds_no_sentence_in_is_one_sentence():
-    # The helper's word tokenizer is nltk's; the package does not depend on it.
-    pytest.importorskip('nltk')
+    _nltk_or_skip()
     text = 'no boundaries here'
     sentences, words = helpers.spans_from_nltk_punkt(text, _FakePunkt([]))
     assert [(s.start, s.end) for s in sentences] == [(0, len(text))]
