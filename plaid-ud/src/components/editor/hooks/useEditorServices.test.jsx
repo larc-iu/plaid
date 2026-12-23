@@ -213,7 +213,7 @@ beforeEach(() => {
 afterEach(() => restoreStorage?.());
 
 describe('a parse run that finishes', () => {
-  it('writes its record before the request goes out and clears it after the reload', async () => {
+  it('writes its record before the request goes out and clears it once its end is announced', async () => {
     const view = await mount({
       client: fakeClient({ services: [parseService()], answer: () => ({ parsedSentences: 3 }) }),
     });
@@ -225,8 +225,8 @@ describe('a parse run that finishes', () => {
       'record:write',
       'request:send',
       'toast:success',
-      'reload',
       'record:clear',
+      'reload',
       'lock:release',
     ]);
     // Not just written first: written with the id of the very request that
@@ -367,8 +367,8 @@ describe('a parse run that fails outright', () => {
       'record:write',
       'request:send',
       'toast:error',
-      'reload',
       'record:clear',
+      'reload',
       'lock:release',
     ]);
     expect(toasts).toEqual([
@@ -419,8 +419,8 @@ describe('a run someone stopped', () => {
       'record:write',
       'request:send',
       'toast:info',
-      'reload',
       'record:clear',
+      'reload',
       'lock:release',
     ]);
     // "Parsed. Stopped." is the contradiction this copy exists to prevent: the
@@ -483,8 +483,8 @@ describe('a run someone stopped', () => {
       'request:send',
       'cancel:the request in flight',
       'toast:info',
-      'reload',
       'record:clear',
+      'reload',
       'lock:release',
     ]);
     await view.unmount();
