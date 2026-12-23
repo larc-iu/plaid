@@ -188,8 +188,9 @@
     (swap! attempt-buckets dissoc k)))
 
 (defn clear-user!
-  "Clear `username`'s bucket at every address, once an admin has given the
-  account a new password: the failures were guesses at the old one. The per-ip
+  "Clear `username`'s bucket at every address, once an admin or a
+  reset link has given the account a new password: the failures were guesses at
+  the old one. The per-ip
   buckets stay, as in `clear!`."
   [username]
   (swap! attempt-buckets

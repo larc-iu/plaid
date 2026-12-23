@@ -11,6 +11,7 @@
                      admin-request user1-request user2-request
                      assert-ok assert-created assert-no-content assert-forbidden
                      assert-not-found assert-bad-request assert-status]]
+            [plaid.rest-api.v1.rate-limit :as rl]
             [plaid.sql.common :as psc]
             [plaid.sql.invite :as invite]
             [plaid.test-helpers :as h]))
@@ -671,3 +672,19 @@
     (testing "other accounts' links and signup links stay"
       (is (= "active" (status-of theirs)))
       (is (= "active" (status-of signup))))))
+
+(deftest a-password-set-through-a-reset-link-signs-in-at-once
+  (rl/reset-all!)
+  (let [[target _] (throwaway-user! "locked@example.com")
+        code (-> (mint! admin-request {:target-user-id target}) :body :code)]
+    (dotimes [_ 10] (login! target "not-the-password"))
+    (rl/record-failure! {:remote-addr "10.0.0.9"} "someone-else@example.com")
+    (is (= 429 (:status (login! target good-password))))
+    (testing "a refused password lifts nothing and spends nothing"
+      (assert-bad-request (redeem! {:code code :password "short"}))
+      (is (= "active" (-> (lookup! code) :body :status)))
+      (is (= 429 (:status (login! target good-password)))))
+    (assert-ok (redeem! {:code code :password "from-the-reset-link"}))
+    (is (= 200 (:status (login! target "from-the-reset-link"))))
+    (is (= ["someone-else@example.com"] (map :user-id (:logins (rl/snapshot))))))
+  (rl/reset-all!))

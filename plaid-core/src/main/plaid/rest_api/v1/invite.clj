@@ -123,6 +123,9 @@
                                                       :display-name display-name})]
                          (if success
                            (let [user-id (:user-id extra)]
+                             ;; Wrong guesses at the old password do not hold
+                             ;; up the new one.
+                             (when (:reset? extra) (rl/clear-user! user-id))
                              {:status 200
                               :body (cond-> {:token (pra/issue-session-token! db secret-key user-id)
                                              :user-id user-id
