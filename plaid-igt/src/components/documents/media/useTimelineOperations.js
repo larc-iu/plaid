@@ -5,6 +5,7 @@ import { readPlaybackPosition, readTimelineView, writeTimelineView } from './tim
 import { clampProposalEdge, retimeRegion } from './proposalReshape.js';
 import { proposalId } from '../../../domain/media/keptProposals.js';
 import { proposalSelection } from './selectionRow.js';
+import { anchorScroll, anchorTime } from './zoomAnchor.js';
 
 // Constants
 const TIMELINE_HEIGHT = 100;
@@ -25,6 +26,8 @@ const leaveTextBox = () => {
 // millisecond by eye, as the time boxes place it by hand.
 export const MIN_ZOOM = 4;
 export const MAX_ZOOM = 1000;
+// What one step of the wheel multiplies or divides the zoom by.
+const WHEEL_ZOOM_STEP = 1.1;
 // How long a zoom or a scroll rests before the view is kept.
 const VIEW_SAVE_DELAY_MS = 400;
 // How far a press may move and still be a click on the track.
@@ -35,6 +38,10 @@ const DRAWN_SCREENS_MAX = 3;
 // What is drawn either side of the screen, in screens: enough that a scroll
 // does not reach the stretch's end before the next frame draws more.
 const DRAWN_MARGIN = 0.5;
+
+// Whether `position`, in pixels on the track, is in the scrolling box's view.
+const inView = (box, position) =>
+  position >= box.scrollLeft && position <= box.scrollLeft + box.clientWidth;
 
 export const clampZoom = (px) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, px));
 // The zoom a document's timeline first opens at: wide enough for a segment's
@@ -102,10 +109,17 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
   // events, and the release must commit what the last move worked out rather
   // than what the handler was created with.
   const resizeRef = useRef({ id: null, handle: null, bounds: null, offset: 0 });
-  // Pending zoom-to-pointer anchor. Set by the ctrl+wheel handler, consumed by a
-  // layout effect once the new pixelsPerSecond (and thus the timeline width) has
-  // committed — see the wheel handler below.
+  // The zoom asked for and not yet drawn: `{ time, x, pixelsPerSecond }`, the
+  // time to have at `x` pixels into the view, taken by a layout effect once the
+  // new zoom, and so the track's width, is on the page. `follow`: whether the
+  // playhead goes on being followed after it.
   const zoomAnchorRef = useRef(null);
+  // The last one taken, with the scroll it came to (zoomAnchor.js).
+  const lastAnchorRef = useRef(null);
+  // Set by a zoom while playing: the view stays where the zoom put it until
+  // the playhead next runs out of it, or playback is moved or started.
+  // `{ seen }`: whether the playhead has been in the view since.
+  const heldRef = useRef(null);
 
   // Zoom and timeline calculations
   const timelineWidth = mediaOps.duration * mediaOps.pixelsPerSecond;
@@ -131,8 +145,9 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
         const needleX = mediaOps.clock.get() * old - container.scrollLeft;
         const anchorX = needleX >= 0 && needleX <= width ? needleX : width / 2;
         zoomAnchorRef.current = {
-          timeAtPointer: (container.scrollLeft + anchorX) / old,
-          pointerX: anchorX,
+          time: (container.scrollLeft + anchorX) / old,
+          x: anchorX,
+          pixelsPerSecond: newPixelsPerSecond,
         };
       }
       handlePixelsPerSecondChange(newPixelsPerSecond);
@@ -155,7 +170,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     const width = container.clientWidth - FIT_MARGIN;
     if (width <= 0) return null;
     const next = clampZoom(width / duration);
-    zoomAnchorRef.current = { timeAtPointer: 0, pointerX: 0 };
+    zoomAnchorRef.current = { time: 0, x: 0, pixelsPerSecond: next, follow: true };
     handlePixelsPerSecondChange(next);
     return next;
   }, [mediaOps.duration, handlePixelsPerSecondChange]);
@@ -184,7 +199,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
       // scroll back: put it back here.
       container.scrollLeft = left * chosen;
     } else {
-      zoomAnchorRef.current = { timeAtPointer: left, pointerX: 0 };
+      zoomAnchorRef.current = { time: left, x: 0, pixelsPerSecond: chosen, follow: true };
       handlePixelsPerSecondChange(chosen);
     }
     openedRef.current = true;
@@ -642,27 +657,28 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
       event.preventDefault();
 
       if (zoom) {
-        // CTRL+scroll: zoom in/out (modify pixels per second)
-        const oldPixelsPerSecond = mediaOps.pixelsPerSecond;
-        const delta = event.deltaY > 0 ? -1 : 1; // Reverse for natural zooming
-        const zoomFactor = 1.1;
-        const newPixelsPerSecond =
-          delta > 0
-            ? clampZoom(oldPixelsPerSecond * zoomFactor)
-            : clampZoom(oldPixelsPerSecond / zoomFactor);
-        if (newPixelsPerSecond !== oldPixelsPerSecond) {
-          // Zoom anchored at the pointer: remember the time step currently under
-          // the cursor and its pixel offset inside the scroll viewport. The
-          // layout effect below restores that time step to the same offset once
-          // the new width has committed, so the cursor stays put while zooming.
-          const rect = container.getBoundingClientRect();
-          const pointerX = event.clientX - rect.left;
-          zoomAnchorRef.current = {
-            timeAtPointer: (container.scrollLeft + pointerX) / oldPixelsPerSecond,
-            pointerX,
-          };
-          handlePixelsPerSecondChange(newPixelsPerSecond);
-        }
+        // Ctrl+scroll, or a pinch on a trackpad: a step in or out about the
+        // pointer. A wheel that turned sideways only is neither.
+        if (!event.deltaY) return;
+        // The zoom drawn, which the scroll is in, and the one already asked
+        // for, which this step goes on from: a trackpad sends steps faster
+        // than they are drawn. Both from refs, since this handler is put on
+        // again only some time after a zoom is drawn, and a step in between
+        // read the new scroll with the old zoom and the view jumped.
+        const drawnAt = pixelsPerSecondRef.current;
+        const from = zoomAnchorRef.current?.pixelsPerSecond ?? drawnAt;
+        const next = clampZoom(event.deltaY > 0 ? from / WHEEL_ZOOM_STEP : from * WHEEL_ZOOM_STEP);
+        if (next === from) return;
+        const rect = container.getBoundingClientRect();
+        const x = Math.min(
+          container.clientWidth,
+          Math.max(0, event.clientX - rect.left - container.clientLeft),
+        );
+        const view = { scrollLeft: container.scrollLeft, pixelsPerSecond: drawnAt };
+        const time = anchorTime(view, x, lastAnchorRef.current);
+        // Back at the zoom drawn, there is nothing to draw.
+        zoomAnchorRef.current = next === drawnAt ? null : { time, x, pixelsPerSecond: next };
+        handlePixelsPerSecondChange(next);
       } else {
         // Pan left/right by the distance the gesture reports.
         //
@@ -686,25 +702,32 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     return () => {
       area.removeEventListener('wheel', handleWheel);
     };
-  }, [timelineContainer, wheelArea, mediaOps.pixelsPerSecond, handlePixelsPerSecondChange]);
+  }, [timelineContainer, wheelArea, handlePixelsPerSecondChange]);
 
-  // Apply a pending zoom-to-pointer anchor after the new pixelsPerSecond (and
-  // therefore the timeline width) has committed to the DOM. Keeping the time
-  // step that was under the cursor pinned to the same viewport offset makes
-  // ctrl+wheel zoom feel anchored instead of jumping back toward t=0.
+  const isPlayingRef = useRef(mediaOps.isPlaying);
+  isPlayingRef.current = mediaOps.isPlaying;
+
+  // The scroll of a zoom, once the zoom is on the page. Past either end of the
+  // recording it stops at the end, and the next step starts from there.
   useLayoutEffect(() => {
     const anchor = zoomAnchorRef.current;
     if (!anchor) return;
     zoomAnchorRef.current = null;
     const container = timelineContainerRef.current;
     if (!container) return;
-    const nextScrollLeft = Math.max(
-      0,
-      anchor.timeAtPointer * mediaOps.pixelsPerSecond - anchor.pointerX,
-    );
-    container.scrollLeft = nextScrollLeft;
+    const { time, x } = anchor;
+    const pps = mediaOps.pixelsPerSecond;
+    const wanted = anchorScroll(time, x, pps);
+    container.scrollLeft = wanted;
+    const { scrollLeft } = container;
+    lastAnchorRef.current =
+      Math.abs(scrollLeft - wanted) < 1 ? { time, x, scrollLeft, pixelsPerSecond: pps } : null;
+    heldRef.current =
+      isPlayingRef.current && !anchor.follow
+        ? { seen: inView(container, mediaOps.clock.get() * pps) }
+        : null;
     updateDrawn();
-  }, [mediaOps.pixelsPerSecond, updateDrawn]);
+  }, [mediaOps.pixelsPerSecond, mediaOps.clock, updateDrawn]);
 
   // The needle follows the clock, every frame while playing, without a
   // render. It moves by a transform on a layer of its own, so a frame of
@@ -712,8 +735,6 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
   // repainted every frame, a thousand dashed proposal outlines included. React
   // never sets its position, since a render with the tab's
   // few-times-a-second time would pull it back.
-  const isPlayingRef = useRef(mediaOps.isPlaying);
-  isPlayingRef.current = mediaOps.isPlaying;
   const { clock } = mediaOps;
   useLayoutEffect(() => {
     const place = (time, seeked = true) => {
@@ -732,8 +753,17 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
       if (!box || !seeked) return;
       const position = time * pixelsPerSecondRef.current;
       const width = box.clientWidth;
+      const held = heldRef.current;
+      if (held) {
+        const seen = inView(box, position);
+        if (seen || !held.seen) {
+          held.seen = seen;
+          return;
+        }
+        heldRef.current = null;
+      }
       if (!isPlayingRef.current) {
-        if (position < box.scrollLeft || position > box.scrollLeft + width) {
+        if (!inView(box, position)) {
           box.scrollLeft = Math.max(0, position - width * 0.25);
         }
         return;
@@ -745,8 +775,23 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     };
     // Drawn where the clock is, leaving the view the timeline opened on.
     place(clock.get(), false);
-    return clock.subscribe((time) => place(time));
-  }, [clock, mediaOps.duration, mediaOps.pixelsPerSecond]);
+    const unsubscribe = clock.subscribe((time) => place(time));
+    // Playback moved: the playhead is followed again.
+    const moved = () => {
+      if (!heldRef.current) return;
+      heldRef.current = null;
+      place(mediaElement.currentTime);
+    };
+    mediaElement?.addEventListener('seeked', moved);
+    return () => {
+      unsubscribe();
+      mediaElement?.removeEventListener('seeked', moved);
+    };
+  }, [clock, mediaElement, mediaOps.duration, mediaOps.pixelsPerSecond]);
+  // Or started.
+  useLayoutEffect(() => {
+    if (mediaOps.isPlaying) heldRef.current = null;
+  }, [mediaOps.isPlaying]);
 
   // The waveform's envelope: the recording decoded once, by the media hook,
   // which also reads the channel count off it.

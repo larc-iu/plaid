@@ -28,7 +28,13 @@ afterEach(() => {
 });
 
 // A recording the hook can read a clock off and seek.
-const fakeMediaElement = (over = {}) => ({ currentTime: 0, duration: 60, ...over });
+const fakeMediaElement = (over = {}) => ({
+  currentTime: 0,
+  duration: 60,
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
+  ...over,
+});
 
 // The media tab's operations object, as the timeline sees it. A fresh one per
 // render in the app, so nothing here may depend on its identity.
@@ -471,6 +477,120 @@ describe('useTimelineOperations: the wheel', () => {
     expect(box.scrollLeft).toBe(120);
     expect(wheel(true).defaultPrevented).toBe(true);
     expect(ops.setPixelsPerSecond).toHaveBeenCalled();
+    await h.unmount();
+  });
+});
+
+// Ctrl+wheel zooms about the pointer. The view is 1000 px wide from x = 200,
+// inside a 1 px border, on a 60 s recording at 100 px/s, scrolled to 20 s.
+describe('useTimelineOperations: Ctrl+wheel holds the time under the pointer', () => {
+  const setup = async (over = {}) => {
+    const ops = makeOps({ pixelsPerSecond: 100, ...over });
+    const h = await mount(ops);
+    const box = h.container.firstChild;
+    Object.defineProperty(box, 'clientWidth', { value: 1000 });
+    Object.defineProperty(box, 'clientLeft', { value: 1 });
+    box.getBoundingClientRect = () => ({ left: 199, right: 1201, width: 1002 });
+    box.scrollLeft = 2000;
+    let pps = 100;
+    const send = (deltaY, clientX, { meta = false } = {}) => {
+      const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY });
+      Object.defineProperty(e, meta ? 'metaKey' : 'ctrlKey', { value: true });
+      Object.defineProperty(e, 'clientX', { value: clientX });
+      box.dispatchEvent(e);
+      return e;
+    };
+    // The zoom last asked for, drawn, as the tab's state draws it.
+    const draw = async (more = {}) => {
+      pps = ops.setPixelsPerSecond.mock.lastCall?.[0] ?? pps;
+      await h.setInputs({ args: [{ ...ops, ...more, pixelsPerSecond: pps }] });
+      return pps;
+    };
+    const timeAt = (clientX) => (box.scrollLeft + clientX - 200) / pps;
+    return { h, ops, box, send, draw, timeAt };
+  };
+
+  for (const [where, clientX, time] of [
+    ['left edge', 200, 20],
+    ['middle', 700, 25],
+    ['right edge', 1200, 30],
+  ]) {
+    it(`at the ${where}, step by step and back out`, async () => {
+      const { h, box, send, draw, timeAt } = await setup();
+      for (let i = 0; i < 10; i++) {
+        send(-100, clientX, { meta: i % 2 === 1 });
+        await draw();
+        expect(timeAt(clientX)).toBeCloseTo(time, 6);
+      }
+      for (let i = 0; i < 10; i++) {
+        send(100, clientX);
+        await draw();
+      }
+      expect(timeAt(clientX)).toBeCloseTo(time, 6);
+      expect(box.scrollLeft).toBeCloseTo(2000, 6);
+      await h.unmount();
+    });
+  }
+
+  it('counts every step sent before the zoom is drawn', async () => {
+    const { h, send, draw, timeAt } = await setup();
+    for (let i = 0; i < 3; i++) send(-100, 700);
+    expect(await draw()).toBeCloseTo(133.1, 6);
+    expect(timeAt(700)).toBeCloseTo(25, 6);
+    await h.unmount();
+  });
+
+  it('moves nothing at the ends of the zoom, or for a wheel turned sideways', async () => {
+    const { h, ops, box, send } = await setup({ pixelsPerSecond: 1000 });
+    expect(send(-100, 700).defaultPrevented).toBe(true);
+    expect(send(0, 700).defaultPrevented).toBe(true);
+    expect(ops.setPixelsPerSecond).not.toHaveBeenCalled();
+    expect(box.scrollLeft).toBe(2000);
+    await h.unmount();
+  });
+
+  // The playhead at 21 s, the pointer at 29 s: zoomed in, the playhead is out
+  // of the view, and the next frame of playback pulled the view back to it.
+  it('is not undone by playback, which is followed again once it is moved', async () => {
+    const heard = {};
+    const media = fakeMediaElement({
+      addEventListener: (type, fn) => {
+        heard[type] = fn;
+      },
+    });
+    const { h, ops, box, send, draw, timeAt } = await setup({
+      isPlaying: true,
+      mediaElement: media,
+    });
+    ops.clock.set(21);
+    for (let i = 0; i < 5; i++) {
+      send(-100, 1100);
+      await draw();
+      ops.clock.set(21 + (i + 1) / 60);
+    }
+    expect(timeAt(1100)).toBeCloseTo(29, 6);
+    // Paused there, the view stays too.
+    await draw({ isPlaying: false });
+    ops.clock.set(21.2);
+    expect(timeAt(1100)).toBeCloseTo(29, 6);
+    media.currentTime = 40;
+    ops.clock.set(40);
+    heard.seeked();
+    expect(box.scrollLeft).toBeCloseTo(40 * 161.051 - 250, 3);
+    await h.unmount();
+  });
+
+  it('follows the playhead again when it runs out of the view the zoom left', async () => {
+    const { h, ops, box, send, draw } = await setup({ isPlaying: true });
+    ops.clock.set(25);
+    send(-100, 700);
+    const pps = await draw();
+    const { scrollLeft } = box;
+    // Near the right edge, still in view: the view stays.
+    ops.clock.set((scrollLeft + 990) / pps);
+    expect(box.scrollLeft).toBe(scrollLeft);
+    ops.clock.set((scrollLeft + 1010) / pps);
+    expect(box.scrollLeft).toBeCloseTo(scrollLeft + 1010 - 900, 6);
     await h.unmount();
   });
 });
