@@ -474,6 +474,18 @@ describe('buildCldfDocuments — grouping and ordering', () => {
     expect(documents[1].metadata).toEqual({ Description: 'A story' });
   });
 
+  it('keeps the lines of each contribution together in one text for everything', () => {
+    const ds = dataset(
+      'ID,Primary_Text,Analyzed_Word,Gloss,Contribution_ID,Position\r\n' +
+        'b2,B two,,,B,2\r\na1,A one,,,A,1\r\nb1,B one,,,B,1\r\na2,A two,,,A,2\r\n',
+      columns,
+      [contribTable],
+      { 'contributions.csv': 'ID,Name,Description\r\nA,Alpha,\r\nB,Beta,\r\n' },
+    );
+    const { documents } = buildCldfDocuments(ds, { groupBy: SINGLE_TEXT });
+    expect(documents.map((d) => d.body)).toEqual(['B one\nB two\nA one\nA two']);
+  });
+
   it('falls back to file order when Position is absent', () => {
     const ds = dataset(
       'ID,Primary_Text,Analyzed_Word,Gloss\r\nb,beta,beta,b\r\na,alpha,alpha,a\r\n',

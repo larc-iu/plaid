@@ -702,10 +702,17 @@ export function buildCldfDocuments(dataset, options = {}) {
 
   for (const [key, rows] of groups) {
     // Position orders a text's lines when the dataset states it; file order
-    // otherwise (which is what a dataset without Position is asserting).
+    // otherwise (which is what a dataset without Position is asserting). It
+    // counts within a contribution, so where a document takes the lines of
+    // several, one contribution's lines all come before the next one's.
+    const textOf = (r) => cell(examples, r, 'contributionReference');
+    const textOrder = [...new Set(rows.map(textOf))];
+    const rank = new Map(textOrder.map((t, i) => [t, i]));
     const ordered = rows.every((r) => asInt(cell(examples, r, 'position')) !== null)
       ? [...rows].sort(
-          (a, b) => asInt(cell(examples, a, 'position')) - asInt(cell(examples, b, 'position')),
+          (a, b) =>
+            rank.get(textOf(a)) - rank.get(textOf(b)) ||
+            asInt(cell(examples, a, 'position')) - asInt(cell(examples, b, 'position')),
         )
       : rows;
 
