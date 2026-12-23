@@ -2439,6 +2439,10 @@ To bring the recordings too, choose them together with the backup, and each goes
 A FLEx part of speech has a name in each analysis language, `v` in English and `kt.kerja` in Indonesian, and only one of them is imported.
 Choose which under **Part-of-speech language** on the review screen.
 
+When the paragraphs of the texts are in more than one writing system, the review screen asks for the **Main writing system**, and Import waits for the choice.
+The paragraphs stay as written.
+Headwords and morphemes are read in the main writing system, and the other spellings of words become orthographies.
+
 === Importing from ELAN
 
 **New project → Import from ELAN** asks for the project's name and creates the project empty.
