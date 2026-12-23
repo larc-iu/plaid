@@ -911,7 +911,8 @@ def request_service(client, project_id, service_id, data, timeout=10.0, on_progr
                         (lambda: on_accepted(request_id)) if on_accepted else None))
 
 
-def attach_service_request(client, project_id, request_id, timeout=10.0, on_progress=None):
+def attach_service_request(client, project_id, request_id, timeout=10.0, on_progress=None, *,
+                           on_finished=None):
     """Rejoin a request made earlier (by this user) and await its result:
     the latest progress is replayed, then the result comes, or at once if the
     request already finished. Raises :class:`PlaidAPIError` with status 404
@@ -920,11 +921,13 @@ def attach_service_request(client, project_id, request_id, timeout=10.0, on_prog
     service reported an error, ``TimeoutError`` on timeout. As with
     :func:`request_service`, ``timeout`` is how long the service may be silent
     (None, 0 or a negative number: no limit), and an error carrying ``pending = True`` means the request is still there
-    to rejoin again."""
-    return _attach(client, project_id, request_id, timeout, on_progress)
+    to rejoin again. ``on_finished`` is called with the request id, before the
+    result or error comes, when the request had already finished as it was
+    rejoined."""
+    return _attach(client, project_id, request_id, timeout, on_progress, on_finished=on_finished)
 
 
-def _attach(client, project_id, request_id, timeout, on_progress, on_opened=None):
+def _attach(client, project_id, request_id, timeout, on_progress, on_opened=None, on_finished=None):
     """The attach, with ``on_opened`` called once the server has answered it
     with the request's stream, which says the server has the request."""
     url = (f'{client.base_url}/api/v1/projects/{segment(project_id)}/service-requests/'
@@ -940,7 +943,7 @@ def _attach(client, project_id, request_id, timeout, on_progress, on_opened=None
             on_opened()
         except Exception:
             pass
-    return _await_stream(resp, timeout, on_progress, None)
+    return _await_stream(resp, timeout, on_progress, None, on_finished)
 
 
 def cancel_service_request(client, project_id, request_id):
@@ -1037,10 +1040,11 @@ def _rejoin_lost(submit, attach):
     raise last
 
 
-def _await_stream(resp, timeout, on_progress, on_accepted):
+def _await_stream(resp, timeout, on_progress, on_accepted, on_finished=None):
     """Read a request stream to its terminal event (shared by submit and
     attach): the `accepted` event names the request, `progress` events are
-    handed to ``on_progress``, and `result` / `error` end it."""
+    handed to ``on_progress``, `finished` says an attach found it over, and
+    `result` / `error` end it."""
     result = {'value': None, 'error': None, 'code': None, 'resolved': False, 'pending': False}
     done = threading.Event()
     # When the service last said anything. The deadline below is measured from
@@ -1073,6 +1077,12 @@ def _await_stream(resp, timeout, on_progress, on_accepted):
                         if on_progress:
                             try:
                                 on_progress(payload.get('progress'))
+                            except Exception:
+                                pass
+                    elif event_type == 'finished':
+                        if on_finished:
+                            try:
+                                on_finished(payload.get('request_id'))
                             except Exception:
                                 pass
                     elif event_type == 'result':

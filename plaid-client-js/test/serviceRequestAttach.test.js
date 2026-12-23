@@ -92,6 +92,27 @@ test('attach replays progress and delivers the result over a GET', async () => {
   assert.equal(client.fetchCalls[0].opts.body, undefined, 'a GET carries no body');
 });
 
+test('attach says when the request had already finished, before its result', async () => {
+  for (const over of [true, false]) {
+    const client = fakeClient(
+      [
+        'event: accepted\ndata: {"request-id":"r1"}\n\n',
+        ...(over ? ['event: finished\ndata: {"request-id":"r1"}\n\n'] : []),
+        'event: result\ndata: {"data":{"kind":"turn"}}\n\n',
+      ],
+      new Promise(() => {}),
+    );
+    const finished = [];
+    await withFetch(client, async () => {
+      const value = await attachServiceRequest(client, 'p1', 'r1', 60000, undefined, undefined, {
+        onFinished: (id) => finished.push(id),
+      });
+      assert.deepEqual(value, { kind: 'turn' });
+    });
+    assert.deepEqual(finished, over ? ['r1'] : []);
+  }
+});
+
 test("a refusal's code reaches the requester's error beside its sentence, as in Python", async () => {
   const client = fakeClient(
     ['event: error\ndata: {"error":"Only a maintainer may.","code":"not-a-maintainer"}\n\n'],

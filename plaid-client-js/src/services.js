@@ -682,15 +682,18 @@ export function requestService(client, projectId, serviceId, data, timeout = 100
  *   (0, a negative number or null: no limit)
  * @param {function} [onProgress] - Called with each progress payload {percent, message}
  * @param {AbortSignal} [signal] - Abort to stop waiting; rejects with an AbortError
+ * @param {Object} [opts]
+ * @param {function} [opts.onFinished] - Called with the request id, before the result or
+ *   error comes, when the request had already finished as it was rejoined
  * @returns {Promise<any>} The service's result
  */
-export function attachServiceRequest(client, projectId, requestId, timeout = 10000, onProgress, signal) {
-  return attachStream(client, projectId, requestId, timeout, onProgress, signal);
+export function attachServiceRequest(client, projectId, requestId, timeout = 10000, onProgress, signal, opts = {}) {
+  return attachStream(client, projectId, requestId, timeout, onProgress, signal, undefined, opts.onFinished);
 }
 
 // The attach, with `onOpened` called once the server has answered it with the
 // request's stream, which says the server has the request.
-function attachStream(client, projectId, requestId, timeout, onProgress, signal, onOpened) {
+function attachStream(client, projectId, requestId, timeout, onProgress, signal, onOpened, onFinished) {
   return streamServiceRequest(
     client,
     {
@@ -698,6 +701,7 @@ function attachStream(client, projectId, requestId, timeout, onProgress, signal,
       method: 'GET',
       what: 'Attach to service request',
       onOpened,
+      onFinished,
     },
     timeout,
     onProgress,
@@ -867,9 +871,10 @@ async function rejoinLost(submit, attach, signal) {
 /**
  * Open a request stream (submit or attach) and read it to its terminal
  * event: `accepted` names the request, `progress` events go to `onProgress`,
- * and `result` / `error` settle the promise.
+ * `finished` says an attach found it over, and `result` / `error` settle the
+ * promise.
  */
-function streamServiceRequest(client, { url, method, body, onStatus, what, onOpened }, timeout, onProgress, signal, onAccepted) {
+function streamServiceRequest(client, { url, method, body, onStatus, what, onOpened, onFinished }, timeout, onProgress, signal, onAccepted) {
   return new Promise((resolve, reject) => {
     const abortController = new AbortController();
     let settled = false;
@@ -987,6 +992,8 @@ function streamServiceRequest(client, { url, method, body, onStatus, what, onOpe
                 if (onAccepted) { try { onAccepted(payload.requestId); } catch (_) { /* ignore */ } }
               } else if (eventType === 'progress') {
                 if (onProgress) { try { onProgress(payload.progress); } catch (_) { /* ignore */ } }
+              } else if (eventType === 'finished') {
+                if (onFinished) { try { onFinished(payload.requestId); } catch (_) { /* ignore */ } }
               } else if (eventType === 'result') {
                 finish(resolve, payload.data);
                 return;

@@ -2610,7 +2610,8 @@ class MessagesResource(_Resource):
             no_operation=no_operation)
 
     def attach_service_request(self, project_id: str, request_id: str,
-                               timeout: float = 10.0, on_progress=None) -> Any:
+                               timeout: float = 10.0, on_progress=None, *,
+                               on_finished=None) -> Any:
         """Rejoin a service request made earlier and await its result: the
         latest progress is replayed, then the result comes, or at once if the
         request already finished. Only the user who submitted it (or an
@@ -2623,8 +2624,12 @@ class MessagesResource(_Resource):
             request_id: The request id (from ``on_accepted`` or your own)
             timeout: Timeout in seconds (default: 10.0)
             on_progress: Optional callback invoked with each progress payload
+            on_finished: Optional callback invoked with the request id, before
+                the result or error, when the request had already finished as
+                it was rejoined
         """
-        return svc.attach_service_request(self._client, project_id, request_id, timeout, on_progress)
+        return svc.attach_service_request(self._client, project_id, request_id, timeout, on_progress,
+                                          on_finished=on_finished)
 
     def cancel_service_request(self, project_id: str, request_id: str) -> Any:
         """Ask the service to stop a request made earlier. The request still

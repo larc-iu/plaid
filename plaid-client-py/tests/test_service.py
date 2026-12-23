@@ -1030,6 +1030,37 @@ def test_request_id_rides_the_url_and_accepted_reaches_the_caller(monkeypatch):
     assert calls[-1] == ('GET', 'http://plaid.test/api/v1/projects/p1/service-requests/abc')
 
 
+@pytest.mark.parametrize('over', [True, False])
+def test_attach_says_when_the_request_had_already_finished(monkeypatch, over):
+    # The JS client's twin is `onFinished` (serviceRequestAttach.test.js).
+    from plaid_client import services as svc_mod
+
+    class FakeResponse:
+        status_code = 200
+        ok = True
+        raw = None
+
+        def iter_lines(self, decode_unicode=True):
+            yield from ('event: accepted', 'data: {"request-id":"abc"}', '')
+            if over:
+                yield from ('event: finished', 'data: {"request-id":"abc"}', '')
+            yield from ('event: result', 'data: {"data":{"kind":"turn"}}', '')
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(svc_mod.requests, 'get', lambda url, **kw: FakeResponse())
+
+    class Client:
+        base_url = 'http://plaid.test'
+        token = 't'
+
+    finished = []
+    out = svc_mod.attach_service_request(Client(), 'p1', 'abc', timeout=5, on_finished=finished.append)
+    assert out == {'kind': 'turn'}
+    assert finished == (['abc'] if over else [])
+
+
 def test_a_service_id_is_one_path_segment_however_it_is_spelled(monkeypatch):
     """An operator's ``--service-id`` may hold a slash, a question mark or a
     hash. Unquoted, the channel registers and a request goes at another path."""

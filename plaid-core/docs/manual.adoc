@@ -2501,6 +2501,7 @@ If you need a request to survive a service being briefly unavailable, you would 
 The requester's connection is a different matter, because a request outlives it.
 If a browser tab is reloaded during a long run, the service carries on, and its result is kept on the server for fifteen minutes.
 The requester picks it up by request id with `attachServiceRequest` / `attach_service_request`, which replays the latest progress and then the result.
+When the request had already finished, the `onFinished` / `on_finished` option is called before the result, so a page can tell a run that ended while it was away from one it saw end.
 
 A client that wants to be able to come back mints the request id itself (the `requestId` / `request_id` option), so it can save the id before the request starts.
 Sending the same id again rejoins the request rather than starting another, so retrying is safe.
