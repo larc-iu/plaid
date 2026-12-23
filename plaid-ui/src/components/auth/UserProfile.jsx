@@ -219,8 +219,6 @@ export const UserProfile = ({ className, children }) => {
       notifySuccess(t('Profile updated'));
       setIsEditing(false);
       setFields(EMPTY(updatedUserData.displayName));
-      localStorage.setItem('displayName', updatedUserData.displayName);
-      localStorage.setItem('isAdmin', (updatedUserData.isAdmin || false).toString());
       updateUser({
         displayName: updatedUserData.displayName,
         isAdmin: updatedUserData.isAdmin || false,
@@ -244,6 +242,13 @@ export const UserProfile = ({ className, children }) => {
     const first = location.key === 'default' || window.history.state?.idx === 0;
     if (first) navigate(appRoutes().projects);
     else navigate(-1);
+  };
+
+  // From the account as it is now, which the page's own read may have changed
+  // since this screen was opened.
+  const startEditing = () => {
+    setFields(EMPTY(user?.displayName));
+    setIsEditing(true);
   };
 
   const handleCancel = () => {
@@ -319,7 +324,7 @@ export const UserProfile = ({ className, children }) => {
                 <p className="text-sm font-medium text-muted-foreground">{t('Email address')}</p>
                 <p className="text-lg">{user?.id}</p>
               </div>
-              <Button className="self-start" onClick={() => setIsEditing(true)}>
+              <Button className="self-start" onClick={startEditing}>
                 {t('Edit profile')}
               </Button>
             </div>

@@ -4,6 +4,15 @@ import { humanizeError, signInError, statusOf } from '../lib/errors.js';
 import { AuthContext } from './useAuth.js';
 import { t } from '../lib/i18n.js';
 
+// What sign-in cached of the account, changed since. The store is shared by
+// every tab, and another may have signed someone else in: theirs stays.
+const storeAccount = (userId, account) => {
+  if (localStorage.getItem('userId') !== userId) return;
+  if ('displayName' in account) localStorage.setItem('displayName', account.displayName);
+  if ('isAdmin' in account) localStorage.setItem('isAdmin', String(!!account.isAdmin));
+  if ('avatarHash' in account) localStorage.setItem('avatarHash', account.avatarHash || '');
+};
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -13,15 +22,20 @@ export const AuthProvider = ({ children }) => {
     const currentUser = authService.getCurrentUser();
     if (currentUser) {
       setUser(currentUser);
-      // isAdmin was cached at sign-in. An admin switched off since must lose
-      // the admin screens on the next load, not at the next sign-in. A read
-      // that fails, or is not made, keeps the cached value.
+      // The account was cached at sign-in. An admin switched off since must
+      // lose the admin screens on the next load, not at the next sign-in, and
+      // a name or picture changed in another browser shows here. A read that
+      // fails, or is not made, keeps the cached values.
       authService.refreshAccount(currentUser.id).then((account) => {
         if (!account) return;
-        const isAdmin = !!account.isAdmin;
-        if (isAdmin === !!currentUser.isAdmin) return;
-        localStorage.setItem('isAdmin', isAdmin.toString());
-        setUser((u) => (u?.id === currentUser.id ? { ...u, isAdmin } : u));
+        const now = {
+          displayName: account.displayName,
+          isAdmin: !!account.isAdmin,
+          avatarHash: account.avatarHash || null,
+        };
+        if (Object.keys(now).every((k) => now[k] === currentUser[k])) return;
+        storeAccount(currentUser.id, now);
+        setUser((u) => (u?.id === currentUser.id ? { ...u, ...now } : u));
       });
     }
     setLoading(false);
@@ -63,18 +77,12 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   };
 
+  // Onto the account as it is now, not as the caller's render had it: a name
+  // can be saved while a picture uploads.
   const updateUser = (updates) => {
-    if (user) {
-      const updatedUser = { ...user, ...updates };
-      setUser(updatedUser);
-      // Also update localStorage if isAdmin changes
-      if ('isAdmin' in updates) {
-        localStorage.setItem('isAdmin', (updates.isAdmin || false).toString());
-      }
-      if ('avatarHash' in updates) {
-        localStorage.setItem('avatarHash', updates.avatarHash || '');
-      }
-    }
+    if (!user) return;
+    storeAccount(user.id, updates);
+    setUser((u) => (u?.id === user.id ? { ...u, ...updates } : u));
   };
 
   const client = user ? authService.getClient() : null;
