@@ -132,8 +132,13 @@ export const openedAt = ({ selection }) => {
   return m && { from: $from.pos - m[0].length, to: $from.pos, query: m[1].trim().toLowerCase() };
 };
 
-/** The options that have what is typed in them. */
-export const matching = (options, query) =>
-  options.filter(({ text, label, hint }) =>
-    [text, label, hint].some((s) => s?.toLowerCase().includes(query)),
-  );
+/** The options that have what is typed in them, those whose own text begins with
+ * it first. */
+export const matching = (options, query) => {
+  const begins = ({ text }) => text.toLowerCase().startsWith(`{${query}`);
+  const holds = ({ label, hint }) => [label, hint].some((s) => s?.toLowerCase().includes(query));
+  return [
+    ...options.filter(begins),
+    ...options.filter((option) => !begins(option) && holds(option)),
+  ];
+};

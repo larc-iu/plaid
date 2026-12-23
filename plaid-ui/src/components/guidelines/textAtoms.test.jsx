@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderComponent } from '../../test/renderComponent.jsx';
 import { GuidelineEditor } from './GuidelineEditor.jsx';
 import { parseMarkdown, serializeMarkdown } from './guidelineMarkdown.js';
-import { withAtoms, withoutAtoms } from './textAtoms.js';
+import { matching, withAtoms, withoutAtoms } from './textAtoms.js';
 
 const pattern = '\\{\\s*(q\\d+)\\s*\\}';
 const settled = (v) => v.step(() => new Promise((r) => setTimeout(r, 50)));
@@ -76,6 +76,16 @@ describe('text atoms', () => {
     const { from } = doc.editor.state.selection;
     await v.step(() => doc.editor.commands.deleteRange({ from: from - 1, to: from }));
     expect(onChange.mock.lastCall[0].trim()).toBe('All');
+  });
+
+  it('lists the options that begin with what is typed first', () => {
+    const [q1, q2] = atoms.options;
+    const r1 = { text: '{r1}', label: 'me', hint: '‘NEG’' };
+    const texts = (query) => matching([q1, q2, r1], query).map((o) => o.text);
+    expect(texts('r')).toEqual(['{r1}', '{q1}']);
+    expect(texts('neg')).toEqual(['{r1}']);
+    expect(texts('q2')).toEqual(['{q2}']);
+    expect(texts('zz')).toEqual([]);
   });
 
   it('offers the options at a brace, and the keyboard picks one', async () => {
