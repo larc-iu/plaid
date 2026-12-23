@@ -260,9 +260,9 @@ def _lexicon_renames(ws: Workspace, rep, earlier=()) -> List[Dict[str, Any]]:
             if spelled == old or not spelled.strip():
                 continue
             # Stored as every entry writer stores it (R27, Bulk Edit's
-            # collectLexiconRows): without markers, the type they name where
-            # the entry has none (R38).
-            new, typed = stored_entry_form(spelled, own)
+            # collectLexiconRows): without outer spaces or markers, the type
+            # they name where the entry has none (R38).
+            new, typed = stored_entry_form(spelled.strip(), own)
             extra = {'morph_type': typed} if typed and typed != own else {}
             if new == old and not extra:
                 continue

@@ -192,8 +192,8 @@ describe('collectRespellRows / respellOps', () => {
       },
     };
     const { apply } = buildReplacer('^s$', 'regex', '-s');
+    // The stem reads as it is stored, so it is no row.
     expect(collectLexiconRows(vocabs, apply)).toEqual([
-      { id: 'i1', kind: 'lexicon', vocabId: 'v1', vocabName: 'Lex', old: 's', new: 's' },
       {
         id: 'i2',
         kind: 'lexicon',
@@ -204,6 +204,27 @@ describe('collectRespellRows / respellOps', () => {
         morphType: 'suffix',
       },
     ]);
+  });
+
+  it('writes an entry with no outer spaces, and none that reads as it is stored', () => {
+    const vocabs = {
+      v1: {
+        id: 'v1',
+        name: 'Lex',
+        items: [
+          { id: 'i1', form: 'la casa' },
+          { id: 'i2', form: 'casa' },
+        ],
+      },
+    };
+    const formsAfter = (find, matchType, repl) =>
+      collectLexiconRows(vocabs, buildReplacer(find, matchType, repl).apply).map((r) => [
+        r.id,
+        r.new,
+      ]);
+    expect(formsAfter('^la', 'regex', '')).toEqual([['i1', 'casa']]);
+    expect(formsAfter('casa', 'exact', 'kasa ')).toEqual([['i2', 'kasa']]);
+    expect(formsAfter('casa', 'exact', 'casa ')).toEqual([]);
   });
 
   // Renaming an entry needs a maintainer of its vocabulary's project. The

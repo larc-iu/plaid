@@ -180,8 +180,9 @@ export function chainText(chain, includeMorphemes) {
 
 // Lexicon entries whose form changes under `apply`. `vocabularies` is the
 // { [vocabId]: { id, name, items } } table IgtDocument uses. The new form is
-// the one an entry stores (entryForm), and a row of an untyped entry whose
-// markers name a type carries it as `morphType`.
+// the one an entry stores (entryForm, no outer spaces), and a row of an untyped
+// entry whose markers name a type carries it as `morphType`. An entry stored as
+// it would be written is no row.
 export function collectLexiconRows(vocabularies, apply, canRespellIn = () => true) {
   const rows = [];
   for (const vocab of Object.values(vocabularies || {})) {
@@ -191,12 +192,14 @@ export function collectLexiconRows(vocabularies, apply, canRespellIn = () => tru
     for (const it of vocab.items || []) {
       const respelled = apply(it.form);
       if (respelled == null) continue;
-      // Stored without affix or clitic markers, which type an untyped entry.
+      // Stored without outer spaces and without affix or clitic markers, which
+      // type an untyped entry.
       const own = it.metadata?.morphType ?? null;
       const read = blank(respelled)
         ? { form: respelled, morphType: own }
-        : entryForm(own, respelled);
+        : entryForm(own, respelled.trim());
       const next = read.form;
+      if (next === it.form && read.morphType === own) continue;
       rows.push({
         id: it.id,
         kind: 'lexicon',
