@@ -207,7 +207,8 @@ export function useVocabEntries({
     recordSettled(known);
     setItems((prev) => followIds(prev));
     const open = selectedIdRef.current;
-    if (open && known.has(open)) goItem(known.get(open), { replace: true });
+    if (open && known.has(open) && known.get(open) !== open)
+      goItem(known.get(open), { replace: true });
   };
   // Closing the tab asks first while a write is still on its way, and keeps
   // asking after this screen is left, since the writes go on without it.

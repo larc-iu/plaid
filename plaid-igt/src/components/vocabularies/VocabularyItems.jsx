@@ -117,6 +117,9 @@ export const VocabularyItems = ({
   canComment = false,
   past = null,
   historyPending = false,
+  // Reads the vocabulary's fields and tagsets again, after an assistant plan
+  // that may have changed them.
+  onSettingsApplied = null,
   canRestore = false,
   onRestored = null,
   onOpenHistory = null,
@@ -305,6 +308,9 @@ export const VocabularyItems = ({
   useEffect(() => {
     if (!emptyField || emptyCount === 0) dispatch({ type: 'scope/clearEmptyOnly' });
   }, [emptyField, emptyCount]);
+  useEffect(() => {
+    if (offTagsetIds.size === 0) dispatch({ type: 'scope/clearOffTagsetOnly' });
+  }, [offTagsetIds]);
   const emptyOnly = scope.emptyOnly && !!emptyField && emptyCount > 0;
 
   // The machine drafts (Status `machine`, what a job writes on the entries it
@@ -545,6 +551,17 @@ export const VocabularyItems = ({
   // there: a refusal can arrive first.
   const creatingRef = useRef(null);
   if (creatingRef.current === selectedId) creatingRef.current = null;
+  // A write that lands or is refused after this screen is left moves no one:
+  // `goItem` would replace the address of the page they went to.
+  useEffect(() => {
+    selectedIdRef.current = selectedId;
+    return () => {
+      selectedIdRef.current = null;
+      creatingRef.current = null;
+    };
+    // The ref follows every render, so only leaving matters here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // The draft as of the latest render, for the async writes below that finish
   // a round trip later and need to know what the form was filled from.
   const draftRef = useRef(draft);
@@ -681,7 +698,9 @@ export const VocabularyItems = ({
       !!assistantProject &&
       !!user &&
       isReviewed(assistantProject, user.id, { isAdmin: !!user.isAdmin }),
-    onApplied: handleImported,
+    onApplied: async () => {
+      await Promise.all([onSettingsApplied?.(), handleImported()]);
+    },
     // What `@` offers in the composer: this vocabulary's entries, by the
     // reference `find_entry` takes (the form, and its homograph number after a
     // "#"). The label writes the number out, the way the screen does. This is

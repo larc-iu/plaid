@@ -1651,6 +1651,7 @@ export const VocabularyDetail = () => {
                 canComment={canComment}
                 past={history.past}
                 historyPending={viewingPast && !history.past}
+                onSettingsApplied={updateVocabulary}
                 canRestore={canManage}
                 onRestored={history.backToNow}
                 onOpenHistory={history.openHistory}

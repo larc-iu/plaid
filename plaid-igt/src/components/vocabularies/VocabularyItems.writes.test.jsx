@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { renderComponent, all } from '@ui/test/renderComponent.jsx';
 import { settle } from '@/domain/test-helpers.js';
 import { applyMetadataOps } from '@larc-iu/plaid-client';
@@ -975,6 +975,58 @@ describe('a refused entry write', () => {
     expect(calls.map(([kind]) => kind)).toEqual(['create', 'create']);
     // A create that lands says nothing: the list already shows it.
     expect(feedback.notifySuccess).not.toHaveBeenCalled();
+  });
+
+  // r4#2: the create names its own id, and landing it replaced the address of
+  // whatever page the person had gone to by then.
+  it('leaves a person who went to another page there, landed or refused', async () => {
+    for (const landed of [true, false]) {
+      const { client, holds } = stub([{ id: 'a', form: 'uno' }]);
+      const held = deferred();
+      holds.push(held);
+      auth.client = client;
+      const Elsewhere = () => {
+        const { pathname, search } = useLocation();
+        return <p id="at">{pathname + search}</p>;
+      };
+      const view = (mounted = await renderComponent(
+        <MemoryRouter initialEntries={['/vocabularies/v1?item=new']}>
+          <Link to="/projects/p1">Project</Link>
+          <Routes>
+            <Route
+              path="/vocabularies/v1"
+              element={
+                <VocabularyItems
+                  vocabularyId="v1"
+                  vocabulary={{ id: 'v1' }}
+                  client={client}
+                  fields={FIELDS}
+                  writes={new WriteQueue()}
+                />
+              }
+            />
+            <Route path="*" element={<Elsewhere />} />
+          </Routes>
+        </MemoryRouter>,
+      ));
+      for (let i = 0; i < 3; i += 1) await view.step(async () => {});
+      await view.step(() => setValue(formInput(), 'nuevo'));
+      await view.step(() => button('Create').click());
+      await view.step(() =>
+        all(document.body, 'a')
+          .find((a) => a.textContent === 'Project')
+          .click(),
+      );
+      expect(document.querySelector('#at').textContent).toBe('/projects/p1');
+      await view.step(async () => {
+        if (landed) held.resolve();
+        else held.reject(new Error('refused'));
+        await settle(5);
+      });
+      expect(document.querySelector('#at')?.textContent).toBe('/projects/p1');
+      await view.unmount();
+      mounted = null;
+    }
   });
 
   // REV4 J2, J4: homonyms are ordinary in a lexicon, so each Create is an
