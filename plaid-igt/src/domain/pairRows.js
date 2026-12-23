@@ -20,7 +20,7 @@
 // takes a link off. Unlinking is the chip's.
 
 import { PROV, PROV_STATES, provState, readValueProbs } from '@larc-iu/plaid-client';
-import { collationKey } from '@ui/domain/collation.js';
+import { collationKey, compareText } from '@ui/domain/collation.js';
 import {
   isTrustedLink,
   PRECEDENT_SOURCE,
@@ -55,6 +55,11 @@ export const pickerLexicon = (vocab) => {
     const k = collationKey(it.form);
     if (!byForm.has(k)) byForm.set(k, []);
     byForm.get(k).push(it);
+  }
+  // Entries spelled alike read in the order of their numbers.
+  for (const group of byForm.values()) {
+    if (group.length < 2) continue;
+    group.sort((a, b) => compareText(view.numbers.get(a.id) ?? '', view.numbers.get(b.id) ?? ''));
   }
   return { id: vocab?.id, name: vocab?.name ?? '', items, ...view, byForm };
 };
@@ -267,6 +272,9 @@ export function pairRows({
   // entries spelled like it.
   const lexRows = [];
   const linkCounts = precedentCounts(precedent, KINDS.MORPHEME, form, SLOT_LINK);
+  // While searching, one headword's rows with the rank of its best match:
+  // the best match of every vocabulary comes first, whichever holds it.
+  const groups = [];
   for (const lx of lexicons) {
     let entries;
     if (searching) {
@@ -274,14 +282,25 @@ export function pairRows({
         lx.items.map((it) => ({
           ...it,
           _detail: detailOf ? detailOf(it, lx) : senseValue(it),
+          _sub: lx.numbers.get(it.id),
         })),
         { form: lexiconForm, search: search.trim() },
       );
-      entries = groupRankedByHeadword(ranked, lx.items, lx.tree).map((g) => ({
-        item: lx.byId.get(g.item.id) ?? g.item,
-        depth: g.depth,
-        context: !!g.context,
-      }));
+      entries = [];
+      for (const g of groupRankedByHeadword(ranked, lx.items, lx.tree)) {
+        if (g.depth === 0) groups.push({ tier: Infinity, dist: Infinity, rows: [] });
+        const group = groups[groups.length - 1];
+        const { _tier: tier, _dist: dist } = g.item;
+        if (!g.context && (tier < group.tier || (tier === group.tier && dist < group.dist))) {
+          Object.assign(group, { tier, dist });
+        }
+        group.rows.push({
+          id: g.item.id,
+          value: senseValue(lx.byId.get(g.item.id) ?? g.item),
+          depth: g.depth,
+          context: !!g.context,
+        });
+      }
     } else {
       const roots = [];
       const seen = new Set();
@@ -314,10 +333,12 @@ export function pairRows({
     for (const e of entries) {
       const value = senseValue(e.item);
       // A headword with senses and no value of its own is there to group them.
-      const context = e.context || (!searching && e.depth === 0 && !value && e.hasKids);
+      const context = e.context || (e.depth === 0 && !value && e.hasKids);
       lexRows.push({ id: e.item.id, value, depth: e.depth, context });
     }
   }
+  groups.sort((a, b) => a.tier - b.tier || a.dist - b.dist);
+  for (const g of groups) lexRows.push(...g.rows);
   for (const e of lexRows) {
     const r = addPair(e.id, e.value, T.LEXICON, {
       lexicon: true,
