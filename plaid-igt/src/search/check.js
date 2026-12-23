@@ -72,6 +72,41 @@ export const eachOf = (it) => {
   return each.every((x) => x && isUnit(x) && !x.quant) ? each : null;
 };
 
+/** A place `at` of the pattern as an index in its code points. */
+const indexOf = (src, { line, col }) =>
+  src
+    .split('\n')
+    .slice(0, line - 1)
+    .reduce((n, text) => n + [...text].length + 1, col - 1);
+
+/**
+ * The pattern with a comma between the items of a part of a sentence that
+ * cannot stand side by side: of two kinds of unit, or one of them absent. Null
+ * where commas alone do not put it right.
+ */
+const withCommas = (src, { items }) => {
+  const matches = items.filter(isMatch);
+  const kinds = (...its) => unitsOf({ items: its }).length;
+  const holds = (it) =>
+    kinds(it) === 1 || (!it.quant && it.alts.every((a) => unitsOf(a).length === 1));
+  const apart = matches.filter(
+    (it, i) => i > 0 && (it.absent || matches[i - 1].absent || kinds(matches[i - 1], it) > 1),
+  );
+  if (!matches.every(holds) || apart.some((it) => it.loose)) return null;
+  const chars = [...src];
+  let out = '';
+  let from = 0;
+  for (const it of apart) {
+    const to = indexOf(src, it.at);
+    const before = chars.slice(from, to).join('');
+    // A line before may end in a comment, which a comma would go into.
+    const kept = /\n\s*$/.test(before) ? before : before.trimEnd();
+    out += `${kept}, `;
+    from = to;
+  }
+  return out + chars.slice(from).join('');
+};
+
 export function checkSearch(src, { seq, where, output }) {
   const fail = (at, message) => {
     throw errorAt(src, at, message);
@@ -119,6 +154,18 @@ export function checkSearch(src, { seq, where, output }) {
     let unit = null;
     const oneUnit = (inner, at) => {
       if (!unit) unit = inner;
+      else if (unit !== inner && within === 's')
+        fail(
+          at,
+          t(
+            'Parts of a sentence are separated by commas, and {a} and {b} are two kinds of unit. Write {example}',
+            {
+              a: code(unit),
+              b: code(inner),
+              example: code(withCommas(src, s) ?? `s{ ${unit}[...], ${inner}[...] }`),
+            },
+          ),
+        );
       else if (unit !== inner)
         fail(
           at,

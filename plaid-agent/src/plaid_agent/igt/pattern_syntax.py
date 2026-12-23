@@ -16,6 +16,7 @@ place are counted in code points.
 """
 
 import unicodedata
+import re
 from typing import Any, Dict, List, Optional
 
 from plaid_client.workflows.igt.word_breaks import is_js_space
@@ -775,6 +776,35 @@ def each_of(it) -> Optional[list]:
 REPEATED_NAME = 'Something inside a repeated unit has no name'
 
 
+def _index_of(src: str, at: Dict[str, Any]) -> int:
+    """A place ``at`` of the pattern as an index in it."""
+    return sum(len(text) + 1 for text in src.split('\n')[:at['line'] - 1]) + at['col'] - 1
+
+
+def _with_commas(src: str, seq) -> Optional[str]:
+    """The pattern with a comma between the items of a part of a sentence that
+    cannot stand side by side: of two kinds of unit, or one of them absent.
+    None where commas alone do not put it right."""
+    matches = [it for it in seq['items'] if _is_match(it)]
+
+    def kinds(*items):
+        return len(units_of({'items': items}))
+
+    def holds(it):
+        return kinds(it) == 1 or (not it['quant'] and all(len(units_of(a)) == 1 for a in it['alts']))
+    apart = [it for prev, it in zip(matches, matches[1:]) if it['absent'] or prev['absent'] or kinds(prev, it) > 1]
+    if not all(holds(it) for it in matches) or any(it['loose'] for it in apart):
+        return None
+    out, start = '', 0
+    for it in apart:
+        to = _index_of(src, it['at'])
+        before = src[start:to]
+        # A line before may end in a comment, which a comma would go into.
+        out += (before if re.search(r'\n\s*$', before) else before.rstrip()) + ', '
+        start = to
+    return out + src[start:]
+
+
 def check_search(src: str, tree: Dict[str, Any]) -> None:
     def fail(at, message):
         raise error_at(src, at, message)
@@ -807,6 +837,10 @@ def check_search(src: str, tree: Dict[str, Any]) -> None:
             nonlocal unit
             if not unit:
                 unit = inner
+            elif unit != inner and within == 's':
+                example = _with_commas(src, s) or f's{{ {unit}[...], {inner}[...] }}'
+                fail(at, f'Parts of a sentence are separated by commas, and {code(unit)} and {code(inner)} are two '
+                         f'kinds of unit. Write {code(example)}')
             elif unit != inner:
                 example = f'{inner}{{ {unit}[...] }}' if unit in HOLDS[inner] else f'{unit}{{ {inner}[...] }}'
                 fail(at, f'A sequence holds one kind of unit, and {code(unit)} and {code(inner)} are two kinds. For '

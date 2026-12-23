@@ -6,6 +6,7 @@
   "A search stays inside one sentence, so one sentence cannot follow another": "Une recherche reste dans une seule phrase, donc une phrase ne peut pas en suivre une autre",
   "A sentence has no field {name}. The fields of a sentence are {fields}": "Une phrase n’a pas de champ {name}. Les champs d’une phrase : {fields}",
   "A sentence has no fields in this project": "Une phrase n’a aucun champ dans ce projet",
+  "Parts of a sentence are separated by commas, and {a} and {b} are two kinds of unit. Write {example}": "Les parties d’une phrase sont séparées par des virgules, et {a} et {b} sont deux sortes d’unité. Écrivez {example}",
   "A sequence holds one kind of unit, and {a} and {b} are two kinds. For one inside the other write {example}": "Une suite ne contient qu’une sorte d’unité, et {a} et {b} en sont deux. Pour l’une à l’intérieur de l’autre, écrivez {example}",
   "A sequence in parentheses is repeated at most {max} times. Write {example}": "Une suite entre parenthèses se répète au plus {max} fois. Écrivez {example}",
   "A unit with {marks} may match nothing, so it has no name": "Une unité avec {marks} peut ne rien trouver, donc elle n’a pas de nom",
