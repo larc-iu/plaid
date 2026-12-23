@@ -276,10 +276,11 @@ def load_lexicon(client, project, on_progress=None, gloss_lexicon_field=None,
     return entries
 
 
-def matching_entries(entries, words, budget=DEFAULT_LEXICON_BUDGET) -> List[dict]:
+def matching_entries(entries, words, budget=DEFAULT_LEXICON_BUDGET, pieces=False) -> List[dict]:
     """Entries whose form occurs inside one of the words (casefolded), most
-    linked first, then longest form first. A form with "_" (a circumfix,
-    ge_t) occurs in a word that holds its parts in order."""
+    linked first, then longest form first. In a run that reads a "_" as a gap
+    (``pieces``), a form with one (a circumfix, ge_t) also occurs in a word
+    that holds its parts in order."""
     folded = [w.casefold() for w in words]
     hits = []
     for e in entries:
@@ -287,7 +288,7 @@ def matching_entries(entries, words, budget=DEFAULT_LEXICON_BUDGET) -> List[dict
         if not f:
             continue
         parts = f.split(PIECE_SEPARATOR)
-        spread = re.compile('.*'.join(map(re.escape, parts)), re.DOTALL) if all(parts) else None
+        spread = re.compile('.*'.join(map(re.escape, parts)), re.DOTALL) if pieces and all(parts) else None
         if any(f in w or (spread and spread.search(w)) for w in folded):
             hits.append(e)
     hits.sort(key=lambda e: (-e['count'], -len(e['form']), e['form']))
@@ -527,7 +528,7 @@ class LLMAnalyzeService(BaseService):
                 said = f'Glossing sentences ({n + 1}/{total})…'
                 progress.count(AnalyzeProgress.GLOSS, n, total, said)
                 words = [w['surface'] for w in s['words']]
-                entries = matching_entries(lexicon, words)
+                entries = matching_entries(lexicon, words, pieces=pieces)
                 examples = rank_examples(pool, index, words, n_examples) if n_examples else []
                 whole = [] if request.overwrite else [i for i in idxs if typed_whole(s['words'][i])]
                 prompt = build_user_prompt(language, metalanguage, words, (s['translation'] or '').strip(),

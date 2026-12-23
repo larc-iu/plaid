@@ -426,7 +426,9 @@ def test_a_morpheme_in_pieces_is_shown_piece_by_piece_with_its_gloss_under_each(
 
 def test_a_circumfix_entry_is_found_in_a_word_that_holds_its_pieces_in_order():
     entries = [entry('ge_t', 'PTCP', type_='circumfix'), entry('t_ge', 'X'), entry('_', 'Y'), entry('sag', 'say')]
-    assert [e['form'] for e in llm.matching_entries(entries, ['gesagt'])] == ['ge_t', 'sag']
+    assert [e['form'] for e in llm.matching_entries(entries, ['gesagt'], pieces=True)] == ['ge_t', 'sag']
+    # Where no "_" is a gap it is a character, and the prompt is as it was.
+    assert [e['form'] for e in llm.matching_entries(entries, ['gesagt'])] == ['sag']
 
 
 def _forms_written(service):
