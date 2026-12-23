@@ -108,3 +108,30 @@ describe('the token panel and help line', () => {
     await view.unmount();
   });
 });
+
+describe('a press and release inside one token', () => {
+  const pressAndRelease = (view, from, to) =>
+    view.step(async () => {
+      const at = (kind, x) =>
+        badge(view, 'w2').dispatchEvent(
+          new MouseEvent(kind, { bubbles: true, clientX: x, clientY: 10 }),
+        );
+      at('mousedown', from);
+      at('mouseup', to);
+      at('click', to);
+    });
+
+  it('toggles the sentence boundary when it is a click', async () => {
+    const props = editing();
+    const view = await mount(props);
+    await pressAndRelease(view, 20, 21);
+    expect(props.onSentenceToggle).toHaveBeenCalledWith(5);
+  });
+
+  it('leaves the sentence alone when it selects some of the letters', async () => {
+    const props = editing();
+    const view = await mount(props);
+    await pressAndRelease(view, 20, 40);
+    expect(props.onSentenceToggle).not.toHaveBeenCalled();
+  });
+});

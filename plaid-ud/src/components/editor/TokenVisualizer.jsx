@@ -14,6 +14,10 @@ import { useFollowedState } from '@ui/hooks/useFollowedState.js';
 import { t } from '@ui/lib/i18n.js';
 import classes from './TokenVisualizer.module.css';
 
+// How far, in pixels, the mouse may move between press and release and still
+// have clicked.
+const CLICK_SLOP = 4;
+
 // Raw-text overlay editor for the three-layer token hierarchy. The editable
 // surface is the TOKEN layer (rendered as badges over the document text); a
 // token split into more than one word is a multi-word token (teal). Sentences
@@ -428,7 +432,15 @@ export const TokenVisualizer = ({
   // The badges carry no handlers of their own: the container hears every
   // badge's click and pointer, so a hover or an open panel never draws the
   // badges again (REV8-APPS note: 10,000 of them took 600 ms a hover).
+  // Where the mouse went down: letting go somewhere else is a selection of
+  // text, not a click on the token.
+  const pressedAt = useRef(null);
+  const onPress = (e) => {
+    pressedAt.current = { x: e.clientX, y: e.clientY };
+  };
   const onBadgeClick = (e) => {
+    const from = pressedAt.current;
+    if (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > CLICK_SLOP) return;
     const badge = badgeAt(e.target);
     const id = idOfBadge(badge);
     if (id === undefined) return;
@@ -763,6 +775,7 @@ export const TokenVisualizer = ({
         ref={textContainerRef}
         dir={textDirection}
         className={classes.container}
+        onMouseDown={onPress}
         onMouseUp={handleTextSelection}
         onClick={onBadgeClick}
         onMouseOver={onBadgeOver}
