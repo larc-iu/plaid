@@ -559,11 +559,19 @@ def _gloss(project, item) -> str:
     return join_morphemes([(v, m.goes_by, m.equals_before) for v, m in zip(values, parts)])
 
 
+def _stored_form(doc, morpheme: Morpheme) -> str:
+    """``morphFormOf`` in igtExport.js: the form, though it is empty, and the
+    word of a morpheme that stores none."""
+    if 'form' in morpheme.metadata:
+        return morpheme.metadata['form'] or ''
+    return doc.find(morpheme.id)[1].surface
+
+
 def _link_was(ws, doc, sentence: Sentence, item) -> Dict[str, Any]:
     """How a link's target reads (``readingOf`` in noteLinks.js)."""
     whole_one = isinstance(item, Sentence)
     text = (' '.join(w.surface for w in sentence.words) if whole_one else
-            item.surface if isinstance(item, Word) else item.form)
+            item.surface if isinstance(item, Word) else _stored_form(doc, item))
     return {'text': text, 'gloss': '' if whole_one else _gloss(ws.project, item), 'document': doc.name,
             'number': ws.sentence_shown(doc, sentence)}
 

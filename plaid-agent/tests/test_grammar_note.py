@@ -614,6 +614,15 @@ def test_a_citation_that_names_nothing_is_refused_with_the_reason(ref, said):
     _refused(ws, 'Nothing was planned', 'add_text', note='Prefixes', text='<cite doc="Nowhere" ref="s1"/>')
 
 
+@pytest.mark.parametrize('metadata, text', [({'form': 'ar'}, 'ar'), ({'form': ''}, ''), ({}, 'Gam-ar')])
+def test_a_link_keeps_the_form_as_the_note_reads_it(metadata, text):
+    ws = _ws()
+    doc = _first_doc(ws)
+    doc.sentences[1].words[0].morphemes[1].metadata = metadata
+    _call(ws, 'add_text', note='Prefixes', text=_cite(doc, 's2.w1.m2'))
+    assert ws.ops[0]['links'][0]['was']['text'] == text
+
+
 def test_a_claim_holds_no_citation():
     ws = _ws()
     text = f'As in {_cite(_first_doc(ws), "s1.w1")}.'
