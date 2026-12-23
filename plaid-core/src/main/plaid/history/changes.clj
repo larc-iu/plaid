@@ -49,13 +49,15 @@
             [plaid.sql.audit :as audit]
             [plaid.sql.audit-write :as psaw]
             [plaid.sql.common :as psc]
+            [plaid.sql.crud :as crud]
             [plaid.sql.document-rows :as drows]
             [plaid.sql.pagination :as pagination]))
 
-(def ^:private kind-of
-  {"documents" "document" "texts" "text" "tokens" "token" "spans" "span"
-   "relations" "relation" "vocab_links" "vocab-link" "vocab_items" "vocab-item"
-   "vocab_layers" "vocab-layer"})
+(def kind-of
+  "The kind of thing a row of each table whose changes an entry shows is."
+  (into {"vocab_layers" "vocab-layer"}
+        (map (fn [[table kind]] [(name table) kind]))
+        (select-keys crud/entity-types [:documents :texts :tokens :spans :relations :vocab_links :vocab_items])))
 
 (def ^:private tables (vec (keys kind-of)))
 
