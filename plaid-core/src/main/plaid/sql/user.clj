@@ -348,6 +348,19 @@
                       :where [:and [:= :is_admin 1] [:<> :id eid] [:= :deactivated_at nil]]}))
       0))
 
+(defn- revoke-reset-links!
+  "Revoke `eid`'s unused password reset links, in the caller's op tx: each was
+  made for a password that has since been set another way."
+  [tx eid]
+  (let [ts (psc/now-iso)]
+    (doseq [{:keys [id]} (psc/q tx {:select [:id]
+                                    :from [:invites]
+                                    :where [:and
+                                            [:= :target_user_id eid]
+                                            [:= :uses 0]
+                                            [:= :revoked_at nil]]})]
+      (crud/update-by-id! tx :invites id {:revoked_at ts}))))
+
 (defn merge
   "Update mutable fields on a user. `m` may include :user/display-name,
   :user/is-admin, and/or :password (raw, which gets hashed).
@@ -396,6 +409,8 @@
                                      (assoc :is_admin (if (:user/is-admin m) 1 0)))]
                          (when (seq attrs)
                            (crud/update-by-id! tx :users eid attrs))
+                         (when (some? (:password m))
+                           (revoke-reset-links! tx eid))
                          eid))))
 
 (defn set-password-in-tx!
@@ -408,7 +423,8 @@
   redemption needs it because the reset has to be atomic with consuming the
   invite: opening a second operation would allow a password change that the
   invite's use-count bump never recorded, leaving a single-use reset link
-  live after it had already worked.
+  live after it had already worked. It revokes the account's other reset
+  links, so the caller records the use of its own link first.
 
   404s if the user is missing. Returns `eid`."
   [tx eid password]
@@ -419,6 +435,7 @@
     (crud/update-by-id! tx :users eid
                         {:password_hash    (hashers/derive password)
                          :password_changes (inc (or (:user/password-changes intern) 0))})
+    (revoke-reset-links! tx eid)
     eid))
 
 ;; Profile pictures.

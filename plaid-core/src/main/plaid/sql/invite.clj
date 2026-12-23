@@ -115,6 +115,11 @@
 
 (declare authority-holds?)
 
+(defn- target-deactivated?
+  "Whether `row` is a password reset for an account that is deactivated."
+  [db row]
+  (boolean (some->> (:target_user_id row) (user/get-internal db) :user/deactivated-at)))
+
 (defn- status
   "Which of the five states an invite is in, most decisive first. The REST
   layer surfaces this verbatim so a holder is told WHY a dead link is dead
@@ -123,15 +128,17 @@
 
   `:inactive` is a link whose minter no longer holds the authority it
   grants (removed or demoted from the project, deactivated, or no longer an
-  admin for an admin grant or a password reset). It is derived, not stored:
-  the link comes back to life if the authority does, exactly as redemption
-  would decide."
+  admin for an admin grant or a password reset), or a password reset for an
+  account that is deactivated. It is derived, not stored: the link comes back
+  to life if the authority or the account does, exactly as redemption would
+  decide."
   [db row now]
   (cond
     (some? (:revoked_at row))            :revoked
     (>= (long (:uses row)) (long (:max_uses row))) :used
     (expired? row now)                   :expired
-    (not (authority-holds? db row))      :inactive
+    (or (target-deactivated? db row)
+        (not (authority-holds? db row))) :inactive
     :else                                :active))
 
 (defn- row->invite
@@ -431,7 +438,9 @@
                              {:code 410 :plaid/body {:status "used"}}))
     :expired (throw (ex-info "That invite has expired. Ask for a new link."
                              {:code 410 :plaid/body {:status "expired"}}))
-    :inactive (throw (ex-info "That invite no longer works. Ask for a new link."
+    :inactive (throw (ex-info (if (target-deactivated? db row)
+                                "That account has been deactivated. Ask an administrator to reactivate it."
+                                "That invite no longer works. Ask for a new link.")
                               {:code 410 :plaid/body {:status "inactive"}}))
     :active  true))
 
@@ -495,23 +504,20 @@
                        ;; serialize here and exactly one of them gets it.
                        ;; The minter's authority is rechecked here too, as
                        ;; part of the status, so a link that outlived it dies.
-                       (let [row (psc/fetch-by-id tx :invites (:id invite-row))]
+                       ;; So is a reset's target, which could have been
+                       ;; deactivated since the link was made.
+                       (let [row (psc/fetch-by-id tx :invites (:id invite-row))
+                             post (update row :uses inc)]
                          (assert-redeemable! tx row)
-                         ;; Checked here, not just at mint: the target could
-                         ;; have been deactivated in between. Without this the
-                         ;; reset would "succeed" and hand back a token that
-                         ;; wrap-read-jwt rejects on the very next request,
-                         ;; which reads as the app being broken rather than as
-                         ;; the account being closed.
-                         (when reset?
-                           (let [target (user/get-internal tx (:target_user_id row))]
-                             (when (nil? target)
-                               (throw (ex-info "That account no longer exists."
-                                               {:code 410})))
-                             (when (some? (:user/deactivated-at target))
-                               (throw (ex-info (str "That account has been deactivated. "
-                                                    "Ask an administrator to reactivate it.")
-                                               {:code 403})))))
+                         (when (and reset? (nil? (user/get-internal tx (:target_user_id row))))
+                           (throw (ex-info "That account no longer exists."
+                                           {:code 410})))
+                         ;; Before the password: setting one revokes the
+                         ;; account's unused reset links, and this one is used.
+                         (psc/execute! tx {:update :invites
+                                           :set {:uses (:uses post)}
+                                           :where [:= :id (:id row)]})
+                         (audit-invite-row! tx (:id row) :update row post)
                          (let [user-id
                                (if reset?
                                  (user/set-password-in-tx! tx (:target_user_id row) password)
@@ -524,11 +530,6 @@
                                                         display-name))]
                            (when (and (not reset?) (:project_id row))
                              (prj/add-role! tx (:project_id row) user-id (:project_role row)))
-                           (let [post (update row :uses inc)]
-                             (psc/execute! tx {:update :invites
-                                               :set {:uses (:uses post)}
-                                               :where [:= :id (:id row)]})
-                             (audit-invite-row! tx (:id row) :update row post))
                            (cond-> {:user-id user-id :invite-id (:id row) :reset? reset?}
                              (and (not reset?) (:project_id row))
                              (assoc :project-id (:project_id row))))))))

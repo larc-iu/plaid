@@ -106,7 +106,8 @@
                           "and <body>project-id</body> when the invite joined a project. "
                           "409 if an account already exists for that email, 410 if the invite "
                           "is spent, expired, revoked, or inactive (its creator can no longer "
-                          "grant what it grants), with that <body>status</body> in the body.")
+                          "grant what it grants, or the account a reset link is for is "
+                          "deactivated), with that <body>status</body> in the body.")
             :parameters {:body [:map
                                 [:code string?]
                                 [:email {:optional true} schema/user-id]

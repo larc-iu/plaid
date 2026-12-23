@@ -11,6 +11,7 @@
                      admin-request user1-request user2-request
                      assert-ok assert-created assert-no-content assert-forbidden
                      assert-not-found assert-bad-request assert-status]]
+            [plaid.sql.common :as psc]
             [plaid.sql.invite :as invite]
             [plaid.test-helpers :as h]))
 
@@ -477,8 +478,12 @@
   (let [[target _] (throwaway-user! "closed@example.com")
         code (-> (mint! admin-request {:target-user-id target}) :body :code)]
     (api-call admin-request {:method :delete :path (str "/api/v1/users/" target)})
+    (is (= "inactive" (-> (lookup! code) :body :status)) "the page does not offer the form")
+    (is (= ["inactive"] (->> (api-call admin-request {:method :get :path "/api/v1/invites"})
+                             :body :entries (filter #(= target (:target-user-id %))) (map :status))))
     (let [r (redeem! {:code code :password "a-brand-new-password"})]
-      (assert-forbidden r)
+      (assert-status 410 r)
+      (is (= "inactive" (-> r :body :status)))
       (is (re-find #"deactivated" (-> r :body :error))))
     (testing "and works again once the account is reactivated"
       (api-call admin-request {:method :post :path (str "/api/v1/users/" target "/activate")})
@@ -632,3 +637,37 @@
         (let [code (-> (mint! admin-request {:project-id pid :project-role "writer"}) :body :code)]
           (assert-ok (accept! you-request code))
           (is (= "writer" (project-role-of pid you))))))))
+
+(deftest a-reset-link-ends-when-the-password-is-set-another-way
+  (let [[target _] (throwaway-user! "twice@example.com")
+        [bystander _] (throwaway-user! "bystander@example.com")
+        reset-link! (fn [user-id] (:body (mint! admin-request {:target-user-id user-id})))
+        status-of (fn [link] (-> (lookup! (:code link)) :body :status))
+        one (reset-link! target)
+        two (reset-link! target)
+        theirs (reset-link! bystander)
+        signup (:body (mint! admin-request {}))]
+    (testing "through another link"
+      (assert-ok (redeem! {:code (:code two) :password "from-the-second-link"}))
+      (is (= "used" (status-of two)))
+      (is (= "revoked" (status-of one)))
+      (assert-status 410 (redeem! {:code (:code one) :password "from-the-first-link"}))
+      (is (= 200 (:status (login! target "from-the-second-link")))))
+    (testing "by an admin"
+      (let [three (reset-link! target)]
+        (assert-ok (api-call admin-request {:method :patch :path (str "/api/v1/users/" target)
+                                            :body {:display-name "Twice"}}))
+        (is (= "active" (status-of three)) "a new name leaves the link alone")
+        (assert-ok (api-call admin-request {:method :patch :path (str "/api/v1/users/" target)
+                                            :body {:password "set-by-an-admin"}}))
+        (is (= "revoked" (status-of three)))
+        (testing "and the audit log says so, without the code's digest"
+          (let [images (keep :post_image (psc/q db {:select [:post_image] :from [:audit_writes]
+                                                    :where [:and [:= :target_table "invites"]
+                                                            [:= :target_id (str (:id three))]]}))]
+            (is (= 2 (count images)))
+            (is (some #(clojure.string/includes? % "revoked_at") images))
+            (is (not-any? #(clojure.string/includes? % "code_hash") images))))))
+    (testing "other accounts' links and signup links stay"
+      (is (= "active" (status-of theirs)))
+      (is (= "active" (status-of signup))))))
