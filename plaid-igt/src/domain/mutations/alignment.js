@@ -675,6 +675,24 @@ export const recordingRefusalText = (what, replaced) => {
 };
 
 export const alignmentMutations = {
+  // What a segment write works on: the document's layers, the segments' layer
+  // and the text's id (null without `needText` when there is no text yet), or
+  // null, refused, when one is missing.
+  _segmentTarget({ needText = true, needSentences = true } = {}) {
+    const info = this.layerInfo;
+    const { primaryTextLayer, alignmentTokenLayer, sentenceTokenLayer } = info;
+    if (!primaryTextLayer || !alignmentTokenLayer || (needSentences && !sentenceTokenLayer)) {
+      this.refuse(notSetUp('Required layers not found'));
+      return null;
+    }
+    const textId = primaryTextLayer.text?.id ?? null;
+    if (needText && !textId) {
+      this.refuse(notSetUp('Text layer not found'));
+      return null;
+    }
+    return { info, textId, alignmentTokenLayer };
+  },
+
   // Create a new alignment by inserting `text` into the body at a position
   // chosen to preserve temporal ordering, then creating the alignment token
   // over the inserted range with `{timeBegin, timeEnd}` metadata. The text is
@@ -692,18 +710,13 @@ export const alignmentMutations = {
       this.refuse(t('Invalid time range: end must be at or after start'));
       return false;
     }
-    const info = this.layerInfo;
-    const primaryTextLayer = info.primaryTextLayer;
-    const alignmentTokenLayer = info.alignmentTokenLayer;
-    const sentenceTokenLayer = info.sentenceTokenLayer;
-    if (!primaryTextLayer || !alignmentTokenLayer || !sentenceTokenLayer) {
-      this.refuse(notSetUp('Required layers not found'));
-      return false;
-    }
+    const target = this._segmentTarget({ needText: false });
+    if (!target) return false;
+    const { info, textId: storedTextId } = target;
     // A document with no text yet gets one with its first segment
     // (`_ensureText`), under an id minted here.
-    const newText = primaryTextLayer.text?.id ? null : pendingId();
-    const textId = primaryTextLayer.text?.id ?? newText;
+    const newText = storedTextId ? null : pendingId();
+    const textId = storedTextId ?? newText;
     const overlap = crossTalkProblem(info, { timeBegin, timeEnd, speaker }, null, {
       labelling: true,
     });
@@ -787,19 +800,9 @@ export const alignmentMutations = {
       this.refuse(t('Invalid time range: end must be at or after start'));
       return false;
     }
-    const info = this.layerInfo;
-    const primaryTextLayer = info.primaryTextLayer;
-    const alignmentTokenLayer = info.alignmentTokenLayer;
-    const sentenceTokenLayer = info.sentenceTokenLayer;
-    if (!primaryTextLayer || !alignmentTokenLayer || !sentenceTokenLayer) {
-      this.refuse(notSetUp('Required layers not found'));
-      return false;
-    }
-    const textId = primaryTextLayer.text?.id;
-    if (!textId) {
-      this.refuse(notSetUp('Text layer not found'));
-      return false;
-    }
+    const target = this._segmentTarget();
+    if (!target) return false;
+    const { info, textId, alignmentTokenLayer } = target;
     const alignmentTokens = alignmentTokenLayer.tokens || [];
     const existingAlignment = alignmentTokens.find((tok) => tok.id === existingAlignmentId);
     if (!existingAlignment) {
@@ -896,19 +899,9 @@ export const alignmentMutations = {
       this.refuse(t('Invalid time range: end must be at or after start'));
       return false;
     }
-    const info = this.layerInfo;
-    const primaryTextLayer = info.primaryTextLayer;
-    const alignmentTokenLayer = info.alignmentTokenLayer;
-    const sentenceTokenLayer = info.sentenceTokenLayer;
-    if (!primaryTextLayer || !alignmentTokenLayer || !sentenceTokenLayer) {
-      this.refuse(notSetUp('Required layers not found'));
-      return false;
-    }
-    const textId = primaryTextLayer.text?.id;
-    if (!textId) {
-      this.refuse(notSetUp('Text layer not found'));
-      return false;
-    }
+    const target = this._segmentTarget();
+    if (!target) return false;
+    const { info, textId, alignmentTokenLayer } = target;
 
     const fullText = this.body;
     const bodyLength = cpLength(fullText);
@@ -1028,18 +1021,9 @@ export const alignmentMutations = {
   // `asked`, the loss the trash asked about (or found and asked nothing
   // about), as for `editAlignment`.
   async deleteAlignment(alignmentId, { deleteText = false, asked = null } = {}) {
-    const info = this.layerInfo;
-    const primaryTextLayer = info.primaryTextLayer;
-    const alignmentTokenLayer = info.alignmentTokenLayer;
-    if (!primaryTextLayer || !alignmentTokenLayer) {
-      this.refuse(notSetUp('Required layers not found'));
-      return false;
-    }
-    const textId = primaryTextLayer.text?.id;
-    if (!textId) {
-      this.refuse(notSetUp('Text layer not found'));
-      return false;
-    }
+    const target = this._segmentTarget({ needSentences: false });
+    if (!target) return false;
+    const { textId, alignmentTokenLayer } = target;
     const existingAlignment = (alignmentTokenLayer.tokens || []).find(
       (tok) => tok.id === alignmentId,
     );
