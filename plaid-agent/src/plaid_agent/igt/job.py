@@ -1142,6 +1142,21 @@ def removes_people(op: Dict[str, Any], doc) -> int:
 
 
 def text_removes(op: Dict[str, Any], doc) -> Tuple[List[Sentence], List[Word], List[Word]]:
+def sentence_links_removed(ops: List[Dict[str, Any]], doc) -> set:
+    """The ids of the links between sentences that ``ops`` take away, which
+    only people make: those of each sentence deleted, and those a merge drops
+    as repeated or joining a sentence to itself. A set, as a link lies on two
+    sentences."""
+    links = {s.id: [l.id for l in s.links] for s in doc.sentences}
+    out: set = set()
+    for o in ops:
+        if o.get('kind') == 'delete_sentence':
+            out.update(links.get(o.get('sentence_id')) or ())
+        elif o.get('kind') == 'merge_sentences':
+            out.update((o.get('links') or {}).get('drops') or ())
+    return out
+
+
     """What a text op takes away in ``doc``, as :func:`removes_people` counts
     it: the sentences it removes, the words it removes (a deleted sentence's
     with it), and the words whose morpheme analyses it deletes (a split or a
@@ -2470,6 +2485,7 @@ class Write:
         return Counter({'peoples_values_changed': sum(replaces_people(o, doc, self.st.project) for o in ops)
                         + sum(removes_people(o, doc) for o in ops if o.get('kind') in jobapply.TEXT_KINDS)
                         + taken.pop(self.document_id, 0),
+                        + len(sentence_links_removed(ops, doc))
                         'peoples_outside': sum(n for d, n in taken.items()
                                                if self.inside is not None and d not in self.inside),
                         'text_changes': sum(1 for o in ops if o.get('kind') in jobapply.TEXT_KINDS)})

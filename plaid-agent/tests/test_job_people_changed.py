@@ -206,3 +206,23 @@ def test_a_machines_link_unlinked_leaves_a_persons_link_of_the_entry_counted():
     delete = {'kind': 'delete_entry', 'item_id': 'vi-x', 'links': ['wl1', 'wl2']}
     w = _with_people(_linked_write('svc'), {'wl2': 'd1'})
     assert w.of_people_and_text([unlink, delete])['peoples_values_changed'] == 1
+
+
+def test_a_deleted_or_merged_sentence_counts_the_links_between_sentences_it_takes():
+    """A link lies on both its sentences and counts once, also when both go.
+    A merge moves the links of the sentence merged away but those it drops."""
+    from plaid_agent.igt.project import SentenceLink
+
+    def count(ops):
+        write = _write()
+        link = SentenceLink('sl1', 2, 1, 'paraphrase of', 'e2', 'e1')
+        for s in write.fresh.sentences:
+            s.links.append(link)
+        return write.of_people_and_text(ops)['peoples_values_changed'] \
+            - _counted([{**o, 'links': None} for o in ops])[0]
+    first, second = ({'kind': 'delete_sentence', 'sentence_id': f'd1-s{n}'} for n in (1, 2))
+    merge = {'kind': 'merge_sentences', 'sentence_id': 'd1-s1', 'other_id': 'd1-s2'}
+    assert count([second]) == 1
+    assert count([first, second]) == 1
+    assert count([{**merge, 'links': {'drops': ['sl1'], 'moves': []}}]) == 1
+    assert count([merge]) == 0
