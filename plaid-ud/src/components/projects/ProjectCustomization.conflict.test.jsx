@@ -26,13 +26,21 @@ vi.mock('../../utils/udLayerUtils.js', async (orig) => ({
 const { ProjectCustomization } = await import('./ProjectCustomization.jsx');
 const { notifyError } = await import('../../utils/feedback.jsx');
 
+const DEPRELS = ['dep', 'nsubj', 'root'];
+const INVENTORY = [{ key: 'Number', values: ['Sing'] }];
+
 const infoWith = (uposColors) => ({
   isConfigured: true,
   uposLayer: layer('upos', { vocab: ['NOUN', 'VERB'], colors: uposColors }),
   xposLayer: layer('xpos', {}),
-  featuresLayer: layer('feats', {}),
-  relationLayer: layer('deprel', { vocab: ['nsubj'] }),
-  vocab: { upos: ['NOUN', 'VERB'], xpos: [], deprel: ['nsubj'], featureInventory: { list: [] } },
+  featuresLayer: layer('feats', { inventory: INVENTORY }),
+  relationLayer: layer('deprel', { vocab: DEPRELS }),
+  vocab: {
+    upos: ['NOUN', 'VERB'],
+    xpos: [],
+    deprel: DEPRELS,
+    featureInventory: { list: INVENTORY },
+  },
   colors: { upos: uposColors, deprel: {} },
   modes: {},
   descriptions: { upos: {}, xpos: {}, deprel: {}, feats: {} },

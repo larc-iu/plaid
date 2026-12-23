@@ -857,6 +857,8 @@ A value off a closed list is refused where you type it.
 Values that arrive another way, such as from an import or as a parser's unconfirmed predictions, are kept, and the **Validation** tab lists them (see <<_validation>>).
 **Accept predictions** skips a prediction that is off the list and names it.
 
+A closed relation list has to contain `dep` and `root`, the labels a relation gets when you draw it.
+
 A UPOS, XPOS or relation list cannot be closed while the project holds a value off it that a person entered or confirmed.
 The message names one such value.
 Change those values first, or add them to the list.

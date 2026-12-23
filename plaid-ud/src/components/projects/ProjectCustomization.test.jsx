@@ -191,4 +191,44 @@ describe('UD customization', () => {
     expect(messages.some((m) => m.includes('is not a color'))).toBe(false);
     await view.unmount();
   });
+
+  const saveAndRead = async (view) => {
+    feedback.notifyError.mockClear();
+    await view.step(() => button(view.container, 'Save').click());
+    expect(managed.current.fetchProject).not.toHaveBeenCalled();
+    return feedback.notifyError.mock.calls[0];
+  };
+
+  // core-layers-constraints-r2#2: as an emptied tag list, it came back whole.
+  it('refuses to save an empty feature inventory', async () => {
+    const view = await mount();
+    await view.step(() => view.container.querySelector('[aria-label="Remove Number"]').click());
+    expect(await saveAndRead(view)).toEqual([
+      'Feature inventory: the list is empty.',
+      'UD settings not saved',
+    ]);
+  });
+
+  // core-layers-constraints-r2#1: only one of the two rows was read back.
+  it('refuses to save a feature listed twice, and says which', async () => {
+    const view = await mount();
+    await view.step(() => button(view.container, 'Add feature').click());
+    const names = view.container.querySelectorAll('[aria-label="Feature name"]');
+    await view.step(() => type(names[names.length - 1], ' Number '));
+    expect(await saveAndRead(view)).toEqual([
+      'Feature inventory: Number is listed twice.',
+      'UD settings not saved',
+    ]);
+  });
+
+  // ud-editor-r1#3: a new relation is `dep`, or `root` on the root, so a
+  // closed list without one of them refused every relation drawn.
+  it('refuses to close a relation list without dep or root, and says which', async () => {
+    const view = await mount();
+    await view.step(() => view.container.querySelector('#deprel-closed').click());
+    const [message] = await saveAndRead(view);
+    expect(message).toBe(
+      'Dependency relations: a closed list needs dep, the label a new relation gets.',
+    );
+  });
 });

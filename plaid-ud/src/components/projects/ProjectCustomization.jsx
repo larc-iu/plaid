@@ -278,12 +278,37 @@ export const ProjectCustomization = () => {
     }
     // An empty list is stored as no list, and the shipped one stands in for
     // it (readVocab), so the page would say saved and show it emptied (H3-7-2).
+    const features = featureInventory.map((e) => e.key.trim()).filter(Boolean);
     const empty = [
       [uposVocab, () => t('UPOS tags: the list is empty.')],
       [deprelVocab, () => t('Dependency relations: the list is empty.')],
+      [features, () => t('Feature inventory: the list is empty.')],
     ].find(([list]) => !list.length);
     if (empty) {
       notifyError(empty[1](), t('UD settings not saved'));
+      return;
+    }
+    // Two rows of one feature: the readers keep the values of one of them.
+    const twice = features.find((key, i) => features.indexOf(key) !== i);
+    if (twice) {
+      notifyError(
+        t('Feature inventory: {feature} is listed twice.', { feature: twice }),
+        t('UD settings not saved'),
+      );
+      return;
+    }
+    // Drawing a relation makes a `dep` or a `root`, which a closed list
+    // without it refuses, so no relation could be drawn.
+    const bases = new Set(deprelVocab.map(baseRel));
+    const needed =
+      modes.deprel === MODES.CLOSED && ['dep', 'root'].find((label) => !bases.has(label));
+    if (needed) {
+      notifyError(
+        t('Dependency relations: a closed list needs {relation}, the label a new relation gets.', {
+          relation: needed,
+        }),
+        t('UD settings not saved'),
+      );
       return;
     }
     setSaving(true);
@@ -309,7 +334,6 @@ export const ProjectCustomization = () => {
         (c) => !sameConfig(c.value, loaded.get(c.id)?.value),
       );
       await client.batched((b) => queueVocabCells(b, project, changed));
-
       await fetchProject();
       notifySuccess(t('UD settings saved'));
     } catch (err) {
