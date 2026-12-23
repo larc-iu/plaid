@@ -856,13 +856,17 @@ export async function planReanalyze(client, project, layerInfo, form, onProgress
   return { rows, docs, itemFormById };
 }
 
-// The signature of the analysis a word carries in `doc` now, machine work
-// included, null when it carries none (or is gone), as collectOccurrenceRows'
-// `shownSignature`.
-const signatureNow = (doc, wordId) => {
-  const token = doc.tokenLookup?.get(wordId);
-  const analysis = token ? extractAnalysis(token, { machine: true }) : null;
-  return analysis ? analysisSignature(analysis) : null;
+// Whether a word is in `doc` as the preview's row had it: the analysis it
+// carries, machine work included (collectOccurrenceRows' `shownSignature`), and
+// the one it can lend (`signature`), which a machine analysis has once somebody
+// accepted it, unchanged in what it says.
+const asPreviewed = (doc, r) => {
+  const token = doc.tokenLookup?.get(r.id);
+  const now = (options) => {
+    const analysis = extractAnalysis(token, options);
+    return analysis ? analysisSignature(analysis) : null;
+  };
+  return !!token && now({ machine: true }) === r.shownSignature && now() === r.signature;
 };
 
 // Apply one analysis to the selected occurrences, document by document, all
@@ -941,9 +945,7 @@ export async function applyReanalyze(
         n = await replace(targets);
       }
       if (n === false && refused) {
-        targets = docRows.filter(
-          (r) => doc.tokenLookup?.has(r.id) && signatureNow(doc, r.id) === r.shownSignature,
-        );
+        targets = docRows.filter((r) => asPreviewed(doc, r));
         skipped += docRows.length - targets.length;
         refused = false;
         n = targets.length ? await replace(targets) : 0;
