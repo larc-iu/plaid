@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // A request whose answer is lost says only `pending`, whether it reached the
 // server or not. The record read after it says which: "It is still working."
-// is said only of work the record names, or when the record cannot be read.
+// is said only of work the record names. When the record cannot be read either,
+// the page says neither.
 
 vi.mock('../../lib/notify.js', () => ({
   notifySuccess: vi.fn(),
@@ -91,6 +92,9 @@ describe('a message whose answer was lost', () => {
     await j.promise;
     expect(notifyWarning.mock.calls[0][0]).toContain('It is still working.');
     expect(notifyError).not.toHaveBeenCalled();
+    // The record names the request, so it has the message: sent again from the
+    // composer it would be asked twice.
+    expect(j.unsent).toBe(null);
   });
 
   it('that was answered meanwhile says nothing, and its text does not come back', async () => {
@@ -113,9 +117,14 @@ describe('a message whose answer was lost', () => {
     expect(j.unsent).toBe(null);
   });
 
-  it('is still working for all the page knows when the record cannot be read', async () => {
-    await send(setup({ readFails: true })).promise;
-    expect(notifyWarning.mock.calls[0][0]).toContain('It is still working.');
+  it('is said neither sent nor not sent when the record cannot be read', async () => {
+    const j = send(setup({ readFails: true }));
+    await j.promise;
+    expect(notifyWarning.mock.calls[0][0]).toBe(
+      'Lost contact with the server. Reload to check whether the message was sent.',
+    );
+    expect(notifyError).not.toHaveBeenCalled();
+    expect(j.unsent).toBe('and this');
   });
 
   it('and was the first of its conversation leaves a new conversation, not a deleted one', async () => {
@@ -124,11 +133,25 @@ describe('a message whose answer was lost', () => {
     expect(conv).toMatchObject({ id: 'c1', draft: true, display: [] });
     expect(j.gone).toBeFalsy();
     expect(j.unsent).toBe('and this');
-    expect(notifyError).toHaveBeenCalledWith('The message was not sent.');
+    // The service may have it all the same.
+    expect(notifyWarning.mock.calls[0][0]).toBe(
+      'Lost contact with the server. Reload to check whether the message was sent.',
+    );
+    expect(notifyError).not.toHaveBeenCalled();
   });
 });
 
 describe('an approval whose answer was lost', () => {
+  it('is said neither applied nor not applied when the record cannot be read', async () => {
+    const j = approve(setup({ readFails: true }));
+    await j.promise;
+    expect(notifyWarning.mock.calls[0][0]).toBe(
+      'Lost contact with the server. Reload to check whether the changes were applied.',
+    );
+    expect(notifyError).not.toHaveBeenCalled();
+    expect(changesTheView(j)).toBe(false);
+  });
+
   it('that never reached the server was not applied', async () => {
     await approve(setup()).promise;
     expect(notifyWarning).not.toHaveBeenCalled();

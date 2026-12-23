@@ -104,6 +104,8 @@
   "Looking for an assistant…": "Recherche d’un assistant…",
   "Looking…": "Recherche…",
   "Lost contact with the assistant. It is still working. Reload to pick it back up.": "Contact perdu avec l’assistant. Il travaille toujours. Rechargez la page pour reprendre.",
+  "Lost contact with the server. Reload to check whether the changes were applied.": "Contact perdu avec le serveur. Rechargez la page pour vérifier si les modifications ont été appliquées.",
+  "Lost contact with the server. Reload to check whether the message was sent.": "Contact perdu avec le serveur. Rechargez la page pour vérifier si le message a été envoyé.",
   "Matches {mode}": "Correspondance : {mode}",
   "Message": "Message",
   "Message as received": "Message tel que reçu",

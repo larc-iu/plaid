@@ -37,6 +37,15 @@ const LOST_CONTACT = msg(
   'Lost contact with the assistant. It is still working. Reload to pick it back up.',
 );
 
+// Said instead when the record could not be read either, so nothing here knows
+// whether the request reached the server.
+const UNKNOWN_SENT = msg(
+  'Lost contact with the server. Reload to check whether the message was sent.',
+);
+const UNKNOWN_APPLIED = msg(
+  'Lost contact with the server. Reload to check whether the changes were applied.',
+);
+
 // Said where a conversation that was deleted elsewhere was asked for.
 // A message: the place that shows it calls t() on it.
 export const DELETED = msg('This conversation was deleted.');
@@ -422,7 +431,6 @@ const finishJob = async (j, store) => {
     j.gone = refused.why === 'gone';
   }
   let result;
-  let unread = false;
   try {
     result = await readConv(store, j.id);
   } catch (e) {
@@ -447,9 +455,10 @@ const finishJob = async (j, store) => {
     } else if (j.create && !j.recorded) {
       // Not known, and nothing said the service took it: a new one again too,
       // or it would read as a conversation deleted.
+      j.unread = true;
       result = { conv: { id: j.id, messages: [], display: [], draft: true }, meta: null };
     } else {
-      unread = true;
+      j.unread = true;
       result = { conv: j.conv, meta: null };
     }
   }
@@ -484,14 +493,15 @@ const finishJob = async (j, store) => {
   if (j.error?.pending) {
     // Contact was lost, which alone does not say whether the request ever
     // reached the server. The record does: it names the request while the work
-    // is under way.
+    // is under way, and then holds the message.
     const p = result.meta?.pending;
-    j.lost =
-      unread || p?.requestId === j.requestId || (!!j.planId && p?.planId === j.planId) || false;
+    const named = p?.requestId === j.requestId;
+    j.lost = !!j.unread || named || (!!j.planId && p?.planId === j.planId);
     if (j.kind === 'turn') {
-      if (j.lost) notifyWarning(t(LOST_CONTACT), t('Assistant'));
-      else if (inRecord(j, result.conv)) j.recorded = true;
-      else if (!j.gone) notifyError(t('The message was not sent.'));
+      if (named || (!j.unread && inRecord(j, result.conv))) j.recorded = true;
+      if (j.unread && !j.recorded) notifyWarning(t(UNKNOWN_SENT), t('Assistant'));
+      else if (j.lost) notifyWarning(t(LOST_CONTACT), t('Assistant'));
+      else if (!j.recorded && !j.gone) notifyError(t('The message was not sent.'));
     }
   }
   // A send the record never took: the text goes back to the composer.
@@ -739,7 +749,7 @@ export const applyToasts = (j, summary, { docked = false } = {}) => {
   // We stopped waiting, the service did not stop working. Nothing has failed
   // and nothing needs approving again, so say what actually happened.
   if (j.lost) {
-    notifyWarning(t(LOST_CONTACT), t('Assistant'));
+    notifyWarning(t(j.unread ? UNKNOWN_APPLIED : LOST_CONTACT), t('Assistant'));
   } else if (j.outcome?.kind === 'refused') {
     notifyWarning(j.outcome.message, t('Not applied'));
   } else if (j.error?.notLive) {
