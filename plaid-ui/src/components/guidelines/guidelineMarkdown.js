@@ -30,7 +30,9 @@ export const GUIDELINE_EXTENSIONS = [
     underline: false,
     // The editor is the document, not a page in a site: a link opens in a new
     // tab the same way the renderer's afterSanitizeAttributes hook makes it.
-    link: { openOnClick: false },
+    // Only what is written as an address becomes a link while typing or pasting:
+    // DEM.SG and DAT.PL end in a real top-level domain and are glosses.
+    link: { openOnClick: false, shouldAutoLink: (text) => /^(https?:\/\/|www\.)|@/i.test(text) },
   }),
   TableKit,
   Markdown,

@@ -42,3 +42,24 @@ it('tells an edit', async () => {
   expect(onChange).toHaveBeenCalledTimes(1);
   expect(onChange.mock.lastCall[0]).toMatch(/^- .*x/);
 });
+
+// A character at a time, as the keyboard sends them.
+const typeIn = (editor, text) => {
+  for (const ch of text) {
+    const { from, to } = editor.state.selection;
+    if (!editor.view.someProp('handleTextInput', (f) => f(editor.view, from, to, ch))) {
+      editor.view.dispatch(editor.state.tr.insertText(ch, from, to));
+    }
+  }
+};
+
+it('links a typed address, and no gloss that ends like one', async () => {
+  const onChange = vi.fn();
+  const v = await renderComponent(<GuidelineEditor value="" onChange={onChange} />);
+  await settled(v);
+  const { editor } = v.container.querySelector('.guideline-editor__doc');
+  await v.step(() => typeIn(editor, 'Gloss it DEM.SG or DAT.PL, see https://a.org/x now'));
+  expect(onChange.mock.lastCall[0]).toBe(
+    'Gloss it DEM.SG or DAT.PL, see [https://a.org/x](https://a.org/x) now',
+  );
+});
