@@ -291,8 +291,16 @@ describe('AssistantComposer attachments', () => {
   it('takes nothing while it cannot send', async () => {
     const onAttach = vi.fn();
     const m = await mount({ onAttach, canSend: false });
-    await m.step(() => fire(m.box, 'drop', 'dataTransfer', [FILE]));
+    let over;
+    let drop;
+    await m.step(() => {
+      over = fire(m.box, 'dragover', 'dataTransfer', [FILE]);
+      drop = fire(m.box, 'drop', 'dataTransfer', [FILE]);
+    });
     expect(onAttach).not.toHaveBeenCalled();
+    // Nor is the file the browser's, which would open it over the page.
+    expect(over.defaultPrevented && drop.defaultPrevented).toBe(true);
+    expect(over.dataTransfer.dropEffect).toBe('none');
     expect(m.container.querySelector('[aria-label="Attach a file"]').disabled).toBe(true);
     await m.unmount();
   });

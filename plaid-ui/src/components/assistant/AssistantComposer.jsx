@@ -116,9 +116,10 @@ export const AssistantComposer = ({
   // A drop anywhere on the composer, not only on a target drawn for it: the
   // box IS the target, and a reader dragging a file at a chat box aims at the
   // box. `dragover` has to be prevented or the browser opens the file instead.
+  // So also while no file can be attached, where the drop does nothing.
   const onDrop = (e) => {
+    if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
     if (!canAttach) return;
-    e.preventDefault();
     setOver(false);
     if (e.dataTransfer?.files?.length) onAttach(e.dataTransfer.files);
   };
@@ -127,9 +128,10 @@ export const AssistantComposer = ({
     <div
       className={cn('border-t', compact ? 'px-3 py-2' : 'px-4 py-3')}
       onDragOver={(e) => {
-        if (!canAttach || !e.dataTransfer?.types?.includes('Files')) return;
+        if (!e.dataTransfer?.types?.includes('Files')) return;
         e.preventDefault();
-        setOver(true);
+        if (canAttach) setOver(true);
+        else e.dataTransfer.dropEffect = 'none';
       }}
       onDragLeave={(e) => {
         // Only the drag actually leaving the composer, not one crossing from
