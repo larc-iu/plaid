@@ -307,3 +307,25 @@
     (testing "removed as a maintainer: released"
       (api-call admin-request {:method :delete :path (str "/api/v1/projects/" other "/maintainers/user1@example.com")})
       (is (nil? (holder other))))))
+
+(deftest losing-admin-status-releases-an-accounts-ids-where-it-has-no-role
+  (events/reset-state!)
+  (let [stranger (h/create-test-project admin-request "Claims A1")
+        written (h/create-test-project admin-request "Claims A2")
+        email "runner@example.com"
+        user-path (str "/api/v1/users/" email)
+        _ (api-call admin-request {:method :post :path "/api/v1/users"
+                                   :body {:email email :password "a-long-password" :is-admin true}})
+        _ (writer! written email)
+        _ (maintainer! stranger "user1@example.com")
+        token (:token (:body (api-call admin-request {:method :post :path (str user-path "/tokens")
+                                                      :body {:name "svc"}})))
+        holder (fn [p] (:claimed-by (first (services-list fix/admin-token p))))]
+    (doseq [p [stranger written]]
+      (is (= 200 (:status (:resp (open! token p "svc"))))))
+    (api-call admin-request {:method :patch :path user-path :body {:display-name "Runner"}})
+    (is (= email (holder stranger)) "another change of the account releases nothing")
+    (is (= 200 (:status (api-call admin-request {:method :patch :path user-path :body {:is-admin false}}))))
+    (is (nil? (holder stranger)))
+    (is (= email (holder written)) "a writer's claim stays")
+    (is (= 200 (:status (:resp (open! fix/user1-token stranger "svc")))) "another account may run it")))

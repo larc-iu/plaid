@@ -7,6 +7,7 @@
 // bound by config.plaid.role, annotation layers by config.ud.* flags.
 import { cpSlice } from '@larc-iu/plaid-client';
 import { parseCoNLLU, buildConlluHierarchy } from '../../src/utils/conlluParser.js';
+import { tokenFormMetadata } from '../../src/domain/conlluSerialize.js';
 import { planEnhancedRow } from '../../src/domain/enhancedGraph.js';
 
 // Every UD project has the enhanced relation layer. `enhanced: true` gives it
@@ -68,7 +69,10 @@ export function rawDocFromConllu(conlluText, name = 'doc', { enhanced = false } 
     s.words.forEach((w) => {
       const wordToken = { id: id('word'), begin: w.begin, end: w.end };
       const meta = {};
-      if (w.isMwt && w.hasExplicitForm && w.surfaceForm) meta.form = w.surfaceForm;
+      if (w.isMwt && w.hasExplicitForm && w.surfaceForm) {
+        const text = cpSlice(hierarchy.text, w.begin, w.end);
+        Object.assign(meta, tokenFormMetadata(w.surfaceForm, text));
+      }
       if (Object.keys(meta).length > 0) wordToken.metadata = meta;
       wordTokens.push(wordToken);
 

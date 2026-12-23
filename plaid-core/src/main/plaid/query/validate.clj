@@ -85,16 +85,11 @@
         (when-let [dotted (seq (filter #(str/includes? (name %) ".") (:find ast)))]
           (err! :validate (str ":find takes entity variables, not field paths: " (vec dotted)
                                " — use return \"entities\" to get full entities")))
-        ;; ?__-prefixed names are reserved for internal columns (e.g. order-by's
-        ;; hidden __ord_N projections); reject them to avoid alias collisions.
+        ;; ?__-prefixed names are the desugarer's own (`desugar/fresh!`).
         (when-let [reserved (seq (filter #(str/starts-with? (name %) "?__") (:find ast)))]
           (err! :validate (str "Variable names beginning with ?__ are reserved: " (vec reserved))))
-        ;; Find vars become SQL column aliases — the ONLY user-derived
-        ;; identifier the compiler ever emits. Constrain the charset so a
-        ;; hostile or typo'd name is a structured 400 HERE, instead of
-        ;; relying on HoneySQL's suspicious-entity-check deep in the
-        ;; compiler (an opaque 500 — and the only line of defense should
-        ;; format options ever change).
+        ;; Find vars name the result's columns, so a typo'd one is a 400
+        ;; here. None becomes an SQL identifier (`compile/find-column`).
         (when-let [bad (seq (remove #(re-matches #"\?[A-Za-z][A-Za-z0-9_-]*" (name %))
                                     (:find ast)))]
           (err! :validate (str ":find variable names must start with a letter and use only "
@@ -432,6 +427,18 @@
       (when (and ordering? (= :ref (:type res)))
         (err! :validate (str "Field " (clauses/field->str fr) " is a reference id with no order; use = / != (not < > <= >=)"))))))
 
+(defn- id-field?
+  "Whether a resolved field holds an id: a reference, a `doc`, or an entity's or
+  a layer's own `id`. A name compared with one silently matches nothing."
+  [{:keys [type attr]}]
+  (or (= :ref type)
+      (and (#{:core :layer-attr} type) (contains? clauses/unordered-field-attrs attr))))
+
+(defn- by-name-hint [{:keys [attr]}]
+  (if (= :doc attr)
+    "To match a document by its name, bind it with [\"document\", \"?d\", {\"name\": \"…\"}]."
+    "To match by a name or value, constrain the clause of what it names, such as [\"span-layer\", \"?l\", {\"name\": \"…\"}]."))
+
 (defn- validate-predicates!
   "Check the predicate clauses of one conjunction, and of each :not in it. A
   term may use a var the conjunction binds, and inside a :not one bound outside
@@ -474,12 +481,11 @@
         ;; wrong-kind var as a kind conflict — so reject both loudly here too.
         (doseq [[t other] [[a b] [b a]] :when (clauses/field-ref? t)]
           (let [res (clauses/field-resolve (get kinds (clauses/field-var t)) (clauses/field-path t))]
-            (when (= :ref (:type res))
+            (when (id-field? res)
               (when (and (not (var? other)) (not (clauses/field-ref? other)) (not (clauses/uuid-like? other)))
-                (err! :validate (str "Field " (clauses/field->str t) " is a layer/entity reference; compare it to a "
-                                     "variable or an id, not " (pr-str other)
-                                     " — use a layer id or a layer-var clause for matching by name")))
-              (when (var? other)
+                (err! :validate (str "Field " (clauses/field->str t) " is an id; compare it to a "
+                                     "variable or an id, not " (pr-str other) ". " (by-name-hint res))))
+              (when (and (= :ref (:type res)) (var? other))
                 (let [want (case (:attr res)
                              :layer (clauses/entity->layer-kind (get kinds (clauses/field-var t)))
                              (:source :target) :span
@@ -511,9 +517,9 @@
                        (err! :validate (str "in references unbound var " lhs))))
         (when (clauses/field-ref? lhs)
           (let [res (clauses/field-resolve (get kinds (clauses/field-var lhs)) (clauses/field-path lhs))]
-            (when (and (= :ref (:type res)) (not (every? clauses/uuid-like? members)))
-              (err! :validate (str "in on reference field " (clauses/field->str lhs)
-                                   " requires layer/entity ids (UUIDs), not names")))))
+            (when (and (id-field? res) (not (every? clauses/uuid-like? members)))
+              (err! :validate (str "in on id field " (clauses/field->str lhs)
+                                   " requires ids (UUIDs), not names. " (by-name-hint res))))))
         ;; the same rule for a bare entity/layer var, which `in` compares on its
         ;; id exactly as `=` does. This is the other route into the footgun the
         ;; `=` guard above closes.

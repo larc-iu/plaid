@@ -13,7 +13,12 @@ const unreachable = () =>
     new Error('HTTP 503 Service Unavailable at http://localhost:8085/api/v1/documents/d1'),
     { status: 503 },
   );
-const loads = vi.hoisted(() => ({ delay: 0, live: 0, mostLive: 0 }));
+const loads = vi.hoisted(() => ({ delay: 0, live: 0, mostLive: 0, losses: null }));
+const saved = vi.hoisted(() => []);
+vi.mock('@ui/lib/download.js', async (actual) => ({
+  ...(await actual()),
+  saveBlob: (_blob, name) => saved.push(name),
+}));
 // The import stands in for the real one: it reports half and then all of
 // each document written, waiting for the test to look after each report.
 const imports = vi.hoisted(() => ({ configured: false, next: null, seen: [] }));
@@ -35,7 +40,9 @@ vi.mock('../../domain/ConlluDocument.js', () => ({
       }
       return { documentId: `id-${name}`, name, importWarnings: [] };
     },
-    load: async () => {
+    load: async (_client, { documentId }) => {
+      const losses = loads.losses?.[documentId];
+      if (losses) return { toConllu: () => '# newdoc id = d\n', conlluLosses: () => losses };
       loads.live += 1;
       loads.mostLive = Math.max(loads.mostLive, loads.live);
       await new Promise((r) => setTimeout(r, loads.delay));
@@ -111,6 +118,41 @@ describe('the skipped-document rows after an export', () => {
 
     const row = view.container.querySelector('li')?.textContent ?? '';
     expect(row).toBe('Doc one: Failed to reach the server. Check your connection and try again.');
+    await view.unmount();
+  });
+});
+
+// The document's own Export tab names what its file leaves out. The project's
+// export said nothing of it.
+describe('a project export with sentences left out', () => {
+  it('lists the documents whose files leave something out, and what', async () => {
+    const docs = ['whole', 'part', 'many'].map((id) => ({ id, name: `Doc ${id}` }));
+    auth.getClient.mockReturnValue({
+      projects: {
+        get: async () => ({ id: 'A', name: 'Ay', maintainers: ['u'], writers: [], readers: [] }),
+        listDocuments: async () => docs,
+      },
+    });
+    loads.losses = { whole: [], part: ['a'], many: ['b', 'c', 'd', 'e', 'f'] };
+    const view = await renderComponent(app);
+    await view.step(settle);
+    const button = [...view.container.querySelectorAll('button')].find(
+      (b) => b.textContent.trim() === 'Export',
+    );
+    await view.step(async () => {
+      button.click();
+      await vi.waitFor(() => expect(saved).toEqual(['Ay.zip']));
+    });
+    const said = view.container.querySelector('[data-tone="warning"]');
+    expect(said.querySelector('p').textContent).toBe(
+      '2 files cannot say everything their documents do',
+    );
+    expect([...said.querySelectorAll('li li')].map((li) => li.textContent)).toEqual([
+      ...['a', 'b', 'c', 'd'],
+      '2 more on its Export tab',
+    ]);
+    expect(said.textContent).not.toContain('Doc whole');
+    loads.losses = null;
     await view.unmount();
   });
 });

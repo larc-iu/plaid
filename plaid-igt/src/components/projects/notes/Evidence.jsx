@@ -23,7 +23,7 @@ export const PartHeading = ({ children }) => (
 
 /**
  * The searches and the pinned examples of one place of a note, a claim or the
- * loose evidence (`at`, `place`). `page` is what NotePage hands all of them.
+ * those outside claims (`at`, `place`). `page` is what NotePage hands all of them.
  */
 export const Evidence = memo(({ at, place, page }) => {
   const { change, editing, setEditing, counts, setMoving } = page;

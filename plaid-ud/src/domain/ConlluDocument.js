@@ -70,7 +70,7 @@ import {
   readProjectVocabularies,
   vocabEntryTypes,
 } from '../../../plaid-ui/src/domain/interlinear.js';
-import { buildConllu, conlluLosses } from './conlluSerialize.js';
+import { buildConllu, conlluLosses, formGivenFor } from './conlluSerialize.js';
 import { gapTokenize, newlineSentenceRanges } from '../utils/basicTokenize.js';
 import { normalizeFeature, featureRefusal, spaceRefusal } from '../utils/feats.js';
 import { fieldName } from '../utils/fieldNames.js';
@@ -1005,16 +1005,24 @@ export class ConlluDocument extends DocumentModel {
     const wordSubstring = cpSlice(body, word.begin, word.end);
     const isMwt = cleanForms.length > 1;
     const existingMeta = word.metadata || {};
-    // Decide whether the word's `form` needs to change. Only that key is
-    // written, so the word's other metadata is never sent from this copy.
-    let wordFormOps = null;
+    // Decide whether the word's `form` needs to change. Only that key and
+    // `formText`, the text an imported form was given for, are written, so the
+    // word's other metadata is never sent from this copy. A form given for the
+    // text as it is now stays: how the token divides into words says nothing
+    // of it. Any other goes with its `formText`, which would vouch for the new
+    // form once an edit put that text back.
+    const formOps = [];
     if (isMwt) {
-      if (existingMeta.form !== wordSubstring) {
-        wordFormOps = [{ op: 'set', path: ['form'], value: wordSubstring }];
+      if (existingMeta.form !== wordSubstring && !formGivenFor(existingMeta, wordSubstring)) {
+        formOps.push({ op: 'set', path: ['form'], value: wordSubstring });
       }
     } else if (existingMeta.form != null) {
-      wordFormOps = [{ op: 'delete', path: ['form'] }];
+      formOps.push({ op: 'delete', path: ['form'] });
     }
+    if (formOps.length && existingMeta.formText != null) {
+      formOps.push({ op: 'delete', path: ['formText'] });
+    }
+    const wordFormOps = formOps.length ? formOps : null;
 
     const existing = morphemeTokens.filter((m) => containsToken(word, m));
     if (existing.length === cleanForms.length) {
@@ -2532,6 +2540,7 @@ export class ConlluDocument extends DocumentModel {
         ? conlluLosses({
             sentences: this.sentences,
             sentenceTokens: this.layerInfo.sentenceTokenLayer?.tokens,
+            body: this.body,
           })
         : [],
     );

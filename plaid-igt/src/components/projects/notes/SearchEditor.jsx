@@ -91,10 +91,15 @@ export const SearchEditor = ({
           className="bg-background"
         />
       </div>
-      <label className="flex items-center gap-2 self-start text-sm">
-        <Checkbox checked={expectNone} onChange={setExpectNone} />
-        {t('Expect no hits')}
-      </label>
+      <div className="flex flex-col gap-0.5">
+        <label className="flex items-center gap-2 self-start text-sm">
+          <Checkbox checked={expectNone} onChange={setExpectNone} />
+          {t('Expect no hits')}
+        </label>
+        <p className="ps-6 text-xs text-muted-foreground">
+          {t('For something the claim rules out. A hit is then marked.')}
+        </p>
+      </div>
       <div className="flex items-center gap-2">
         <Button size="sm" onClick={save} disabled={busy || !pattern.trim()}>
           {t('Save')}

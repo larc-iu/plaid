@@ -13,7 +13,8 @@ export const inviteLinkFor = (code) => {
 // What each status looks like. Colour rather than a shadcn variant, because the
 // five are read at a glance down a column and "active" and "revoked" are the
 // two that matter. "inactive" is a link whose creator no longer has the access
-// it grants: dead for now, alive again if they get it back.
+// it grants, or a reset link for a deactivated account: dead for now, alive
+// again if that changes back.
 export const INVITE_STATUS_CLASS = {
   active: 'border-success/40 bg-success/10 text-success-foreground',
   used: 'border-border bg-muted text-muted-foreground',
@@ -25,7 +26,9 @@ export const INVITE_STATUS_CLASS = {
 /** The hover text a status badge carries, where the word alone does not say
  * it. Messages: the badge calls t(). */
 export const INVITE_STATUS_TITLE = {
-  inactive: msg('Creator no longer has the access this link grants'),
+  inactive: msg(
+    'Creator no longer has the access this link grants, or the account it resets is deactivated',
+  ),
 };
 
 /** Whether a link can still be revoked: one that works, or one that could again. */

@@ -2,6 +2,7 @@
   (:require [clojure.pprint :refer [pprint]]
             [mount.core :refer [defstate]]
             [org.httpkit.server :as http-kit]
+            [plaid.rest-api.v1.imports :as imports]
             [plaid.server.config :as server-config :refer [config]]
             [plaid.server.media-maintenance :as media-maintenance]
             [plaid.server.middleware :refer [middleware]]
@@ -23,11 +24,10 @@
         media-config (:plaid.media/config config)
         max-file-size-mb (:max-file-size-mb media-config)
         ;; http-kit's `:max-body` is a per-CONNECTION cap (one number
-        ;; for every inbound request), so we sit it at the LARGER of
-        ;; the two limits (multipart uploads) and rely on the
-        ;; `wrap-json-body-cap` middleware in plaid.server.middleware
-        ;; to enforce the smaller JSON-only cap.
-        max-body-bytes (* max-file-size-mb 1024 1024)
+        ;; for every inbound request), so it is the largest any route
+        ;; takes. `wrap-json-body-cap` in plaid.server.middleware holds
+        ;; JSON and imports to theirs, and the upload route recordings.
+        max-body-bytes (server-config/max-body-bytes config imports/max-import-body-bytes)
         http-kit-config-with-max-body (assoc http-kit-config :max-body max-body-bytes)
         port (:port http-kit-config-with-max-body)]
     (when (nil? port)

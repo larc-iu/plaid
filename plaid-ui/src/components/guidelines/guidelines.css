@@ -36,6 +36,17 @@
   box-shadow: 0 0 0 1px hsl(var(--ring));
 }
 
+/* A text edited where it is read, in the box its caller draws around it. */
+.guideline-editor__doc--in-place,
+.guideline-editor__doc--in-place:focus {
+  min-height: 1.5em;
+  max-width: 48rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 /* ProseMirror puts the placeholder on an empty doc via a pseudo-element. */
 .guideline-editor__doc p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);

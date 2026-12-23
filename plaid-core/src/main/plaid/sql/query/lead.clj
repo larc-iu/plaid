@@ -143,7 +143,7 @@
   [clauses outside]
   (let [positive (remove #(= :not (first %)) clauses)
         relations (filter #(= :relation (first %)) positive)
-        ends (fn [[_ _ cmap]] (filter clauses/var? (keep cmap [:source :target])))
+        ends (fn [[_ _ cmap]] (filter clauses/var? (keep #(get cmap %) [:source :target])))
         seeks (concat (for [[head a b] positive :when (#{:covers :source :target} head)] [a b])
                       (for [[_ r :as c] relations, end (ends c)] [r end]))
         in (distinct (filter #(= :within (first %)) positive))

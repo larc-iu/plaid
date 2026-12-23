@@ -147,10 +147,11 @@
 
   Deliberately a NOTIFICATION, not the comment itself: it carries only what
   a client needs to invalidate precisely (which entity's thread changed) and
-  to ignore the echo of its own write (`author-id`). A client that cares
-  re-reads that one thread. Keeping bodies off the bus means there is no
-  second serialization shape of a comment to keep in sync with the REST one,
-  and no partial-update merge for clients to get wrong.
+  to ignore the echo of its own write (`author-id`, who made the change: for a
+  delete that can be a maintainer). A client that cares re-reads that one
+  thread. Keeping bodies off the bus means there is no second serialization
+  shape of a comment to keep in sync with the REST one, and no partial-update
+  merge for clients to get wrong.
 
   A comment on a vocabulary entry is not published (streams are per
   project, and the entry is read from every project that links its
@@ -158,7 +159,7 @@
 
   Published once the change commits: inside a batch, or a write sent with an
   Idempotency-Key, the transaction is still open here and may roll back."
-  [action {:comment/keys [id project-id document-id entity-type entity-id author-id]}]
+  [action actor-id {:comment/keys [id project-id document-id entity-type entity-id]}]
   (when project-id
     (op/after-commit!
      #(events/publish-message! project-id
@@ -168,8 +169,8 @@
                                 :document-id document-id
                                 :entity-type entity-type
                                 :entity-id   entity-id
-                                :author-id   author-id}
-                               author-id))))
+                                :author-id   actor-id}
+                               actor-id))))
 
 ;; ============================================================
 ;; Routes
@@ -280,7 +281,7 @@
              :handler (fn [{{body :body} :parameters db :db user-id :user/id}]
                         (try
                           (let [created (pcm/create! db body user-id)]
-                            (announce! "created" created)
+                            (announce! "created" (:comment/author-id created) created)
                             {:status 201 :body created})
                           (catch clojure.lang.ExceptionInfo e
                             {:status (or (:code (ex-data e)) 500)
@@ -306,7 +307,7 @@
                :handler (fn [{{{:keys [comment-id]} :path {new-body :body} :body} :parameters db :db}]
                           (try
                             (if-let [updated (pcm/update! db comment-id new-body)]
-                              (do (announce! "updated" updated)
+                              (do (announce! "updated" (:comment/author-id updated) updated)
                                   {:status 200 :body updated})
                               (not-found comment-id))
                             (catch clojure.lang.ExceptionInfo e
@@ -317,11 +318,11 @@
                               "its project, or of its vocabulary's project (or an admin), may delete any.")
                 :middleware [[wrap-owner-writer-required comment-owner]
                              wrap-author-or-maintainer-required]
-                :handler (fn [{{{:keys [comment-id]} :path} :parameters db :db}]
+                :handler (fn [{{{:keys [comment-id]} :path} :parameters db :db :as request}]
                            ;; Read before deleting: the announcement needs the
                            ;; anchor, which is gone once the row is.
                            (let [existing (pcm/get db comment-id)]
                              (if (pcm/delete! db comment-id)
-                               (do (announce! "deleted" existing)
+                               (do (announce! "deleted" (pra/->user-id request) existing)
                                    {:status 204})
                                (not-found comment-id))))}}]]]])
