@@ -177,8 +177,9 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        // Another search opens on its first page.
-        if (prev.get('q') !== source) next.delete('page');
+        // Another search opens on its first page, and a replacement a link filled
+        // in for Bulk Edit was of the pattern before.
+        if (prev.get('q') !== source) ['page', 'find', 'repl'].forEach((k) => next.delete(k));
         next.set('q', source);
         next.delete('mode');
         putRows(next, keptRows(rows));

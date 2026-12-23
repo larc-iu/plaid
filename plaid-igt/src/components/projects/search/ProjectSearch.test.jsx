@@ -913,6 +913,20 @@ describe('the results', () => {
     await view.unmount();
   });
 
+  it('leave no replacement of the pattern before in the address, and keep it for the same one', async () => {
+    runPattern.mockResolvedValue(hits(1));
+    const view = await mount('/?q=x&find=gato&repl=perro');
+    await settle(view);
+    expect(seen.url).toMatchObject({ q: 'x', find: 'gato', repl: 'perro' });
+    await type(view, box(view), 'w[form="b"]');
+    await enter(view, box(view), { ctrlKey: true });
+    await settle(view);
+    expect(seen.url.q).toBe('w[form="b"]');
+    expect(seen.url.find).toBeUndefined();
+    expect(seen.url.repl).toBeUndefined();
+    await view.unmount();
+  });
+
   it('counts sentences alone as documents hold them, and shows count alone', async () => {
     runPattern.mockResolvedValue({ ...hits(4), mode: 'count', totalSentences: null, groups: null });
     const view = await mount('/?q=x');
