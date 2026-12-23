@@ -3434,6 +3434,15 @@ class IgtRunner:
             findings=ws.reply if nothing else None))
         core_job.through_core(job, lambda: self.record_refusals(ws, None))
         by_doc = self.ops_by_document(ws, live)
+        # A tool that finds its words by a query stages changes in documents
+        # the piece never opened: opened now, so each is written as any other.
+        for d in [d for d in live if d in by_doc and d not in ws._docs]:
+            try:
+                ws._docs[d] = core_job.through_core(job, lambda: self.read(project, d))
+                ws.doc(d)
+            except Gone:
+                core_job.through_core(job, lambda: job.update_row(d, state='gone'))
+                del by_doc[d]
         # Changes no document holds (a lexicon change, a guideline) go with
         # the first document's write that lands: the rule applies the
         # lexicon's and proposes project setup. A document put off or gone

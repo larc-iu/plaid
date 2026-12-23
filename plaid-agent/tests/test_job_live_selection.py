@@ -3,6 +3,8 @@ to the model, never what a tool loaded (REV-JG3-1).
 
 Runs on the session's core (``live.py``), or the one PLAID_TEST_URL names."""
 
+import pytest
+
 from fixtures import MORPH_LAYER
 from job_fixtures import Model, call, document, reply, use
 
@@ -95,3 +97,28 @@ def test_a_rename_by_the_step_over_all_documents_walks_nothing_after_it(world, m
     assert {name: d['counts']['changes'] for name, d in docs.items()} == {'Alpha': 1, 'Beta': 0, 'Gamma': 1}
     assert finished['report']['plan']['fallback'] == []
     assert _gloss_of(admin, s, 'dA', 'dA-s1w1') == ['be.3AUGII'] == _gloss_of(admin, s, 'dC', 'dC-s1w1')
+
+
+@pytest.mark.parametrize('opened', [0, 2])
+def test_changes_in_more_documents_than_a_tool_opens_are_all_written(world, monkeypatch, opened):
+    """set_analysis_for_form finds its words by a query and stages a change in
+    each of 12 texts, more than it opens to word its answer. The step opened
+    none of them, or two: every one is written, and none is left out unsaid."""
+    admin, writer, make = world
+    s = make({f'd{i}': document(f'd{i}', f'Text {i}', [{'words': ['ka']}]) for i in range(1, 13)})
+
+    def answer(asked, n, kwargs):
+        if n == 1:
+            reads = [call(i, 'read_document', {'document': f'Text {i}'}) for i in range(1, opened + 1)]
+            return reply(calls=[*reads, call(20, 'set_analysis_for_form', {'form': 'ka', 'morphemes': [
+                {'form': 'ka', 'fields': {'Morph Gloss': 'go'}}]})])
+        return reply('Glossed ka.')
+    use(monkeypatch, Model(answer))
+    job = _job(admin, writer, s, 'selection')
+    finished = run_job(job, _runner(job))
+    assert finished['state'] == 'done', (finished.get('reason'), job.status.get('message'))
+    glosses = [_gloss_of(admin, s, f'd{i}', f'd{i}-s1w1') for i in range(1, 13)]
+    assert glosses == [['go']] * 12, glosses
+    assert finished['report']['totals']['changes'] == 12 and not finished['report'].get('proposed')
+    assert finished['report']['notice'].startswith('The job worked on all 12 documents in one step and changed 12'), \
+        finished['report']['notice']
