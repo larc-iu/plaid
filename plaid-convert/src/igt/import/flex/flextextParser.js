@@ -204,6 +204,15 @@ function readMorph(m, census) {
     else census.skip(message('“{type}” on morphemes', { type }));
   }
   if (lexical) census.skip(message('Lex. Entries'));
+  // The entry's own form, with its homograph number, which is all a .flextext
+  // says of the entry: the pieces of a circumfix are known by it
+  // (joinPieces.js).
+  const citation = kids(m, 'item')
+    .filter((item) => item.attrs.type === 'cf' && valueOf(item).trim())
+    .map((item) => valueOf(item).trim());
+  const homographs = kids(m, 'item')
+    .filter((item) => item.attrs.type === 'hn')
+    .map((item) => valueOf(item).trim());
   const { form, morphType } = readAffixMarkers(m.attrs.type, raw);
   return {
     morph: {
@@ -213,6 +222,7 @@ function readMorph(m, census) {
       morphType,
       senseGuid: null,
       entryGuid: null,
+      ...(citation.length && { citation: { form: citation[0], homograph: homographs[0] ?? '' } }),
     },
     guessed,
   };

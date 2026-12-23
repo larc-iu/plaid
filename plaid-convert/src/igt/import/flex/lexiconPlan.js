@@ -22,6 +22,7 @@ import {
 } from '../../domain/vocabFields.js';
 import { statusFieldSeed } from '../../domain/vocabDictionary.js';
 import { readVocabFields } from '../../domain/igtConfig.js';
+import { formFromFlex } from '../../domain/flexPieces.js';
 import { itemsBySourceKey } from '../lexicon.js';
 import { entryKey } from './config.js';
 import { pickEn, posName } from './fwdataParser.js';
@@ -63,7 +64,8 @@ const pickIn = (m, ws) => (m == null ? null : (m[ws] ?? pickEn(m)));
  * its CITATION form (the dictionary headword) when one exists, else the lexeme
  * form, each in that writing system before either in another (a citation form
  * may be filled in an audio one alone). `{form, morphType}` without affix or clitic markers, FLEx's type kept
- * (R38), and the `lexemeForm` as FLEx writes it.
+ * (R38), and the `lexemeForm` as FLEx writes it. A circumfix's form is its
+ * pieces with "_" between them (flexPieces.js).
  */
 export function headwordOf(entry, baselineWs) {
   const lexemeForm = pickIn(entry.forms, baselineWs);
@@ -72,7 +74,10 @@ export function headwordOf(entry, baselineWs) {
     entry.forms?.[baselineWs] ??
     pickEn(entry.citationForm) ??
     lexemeForm;
-  return { ...entryForm(entry.morphType ?? null, form), lexemeForm };
+  return {
+    ...entryForm(entry.morphType ?? null, formFromFlex(entry.morphType, form)),
+    lexemeForm,
+  };
 }
 
 /**
