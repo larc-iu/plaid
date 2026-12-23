@@ -309,7 +309,8 @@ export const MergePanel = ({ project, client }) => {
           {vocabs.length > 1 && (
             <div className="flex flex-col gap-1">
               <Label>{t('Vocabulary')}</Label>
-              <Select value={vocabId} onValueChange={setVocabId}>
+              {/* The entries on screen are the ones a run is merging. */}
+              <Select value={vocabId} onValueChange={setVocabId} disabled={r.busy}>
                 <SelectTrigger className="w-[220px]">
                   <SelectValue />
                 </SelectTrigger>

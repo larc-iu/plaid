@@ -72,7 +72,7 @@ const makeClient = ({ merged, refuse = null, links = LINKS } = {}) => {
   return client;
 };
 
-const mount = async (client) => {
+const mount = async (client, vocabs = [{ id: 'v1', name: 'Lexicon', project: 'p1' }]) => {
   const view = await renderComponent(
     <MemoryRouter>
       <MergePanel
@@ -80,7 +80,7 @@ const mount = async (client) => {
           id: 'p1',
           name: 'Story',
           maintainers: ['u1'],
-          vocabs: [{ id: 'v1', name: 'Lexicon', project: 'p1' }],
+          vocabs,
         }}
         client={client}
       />
@@ -122,6 +122,29 @@ describe('Merge', () => {
     expect(
       all(document.body, 'input[type="checkbox"]').map((b) => b.getAttribute('aria-label')),
     ).toEqual(['Merge cat', 'Merge dog 1', 'Merge dog 2']);
+    await view.unmount();
+  });
+
+  it('keeps the vocabulary while a merge runs', async () => {
+    const client = makeClient({ merged: { moved: 1, duplicates: 0, removed: ['d2'] } });
+    const view = await mount(client, [
+      { id: 'v1', name: 'Lexicon', project: 'p1' },
+      { id: 'v2', name: 'Names', project: 'p1' },
+    ]);
+    const picker = () => document.body.querySelector('[role="combobox"]');
+    await previewDogs(view);
+    expect(picker().disabled).toBe(false);
+    let finish;
+    const { batched } = client;
+    client.batched = async (fn) => {
+      await new Promise((resolve) => (finish = resolve));
+      return batched(fn);
+    };
+    await apply(view);
+    expect(picker().disabled).toBe(true);
+    await view.step(() => finish());
+    await settle(view);
+    expect(picker().disabled).toBe(false);
     await view.unmount();
   });
 
