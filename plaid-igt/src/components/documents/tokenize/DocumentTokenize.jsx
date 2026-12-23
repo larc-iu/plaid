@@ -114,6 +114,7 @@ export function DocumentTokenize() {
     sentences: sentences || [],
     words: (sentences || []).flatMap((s) => s.tokens || []),
     alignments: doc.alignmentTokens || [],
+    body: doc.body,
   });
   const splitBlocked = segmentSplits.positions.length
     ? null
