@@ -325,14 +325,12 @@ class Attachments:
     the name the model is told, because the model never sees an id. So each is
     given a name of its own when the conversation is read, the way a file
     manager names a second copy: ``words.csv``, then ``words (2).csv``. The
-    names go by the order the model was told about the files, and nothing
+    names go by the order of the messages that carry the files, and nothing
     later changes an earlier one, so the note written into an old message still
     names the file it was written about.
 
-    A message whose turn failed, was stopped or was lost never reached the
-    model, so neither did its note. Its files are named after every file the model has
-    been told about: a corrected ``words.csv`` sent as a new message after a
-    failed one is the ``words.csv`` the model hears of, not ``words (2).csv``.
+    Every file counts, a failed, stopped or lost turn's too: a stopped turn's
+    question and its note stay in the transcript, so the name in it is taken.
     """
 
     def __init__(self, items: List[Attachment]):
@@ -346,30 +344,14 @@ class Attachments:
         text when something asks. A conversation with files in it that no turn
         ever reads costs one list walk.
         """
-        told: Dict[str, Dict[str, Any]] = {}
-        untold: Dict[str, Dict[str, Any]] = {}
-        items_ = [d for d in display or [] if isinstance(d, dict)]
-        for i, item in enumerate(items_):
-            if item.get('kind') == 'assistant':
-                # What a turn fetched and stored, which the model has read.
-                for ref in item.get('files') or []:
-                    if isinstance(ref, dict) and ref.get('id'):
-                        told[str(ref['id'])] = ref
+        seen: Dict[str, Dict[str, Any]] = {}
+        for item in display or []:
+            if not isinstance(item, dict) or item.get('kind') not in ('user', 'assistant'):
                 continue
-            if item.get('kind') != 'user':
-                continue
-            # The model read this message only if the assistant answered it,
-            # or it is the last one, the turn being sent. One followed by an
-            # error (a failed or stopped turn) or by another user message (a
-            # lost turn, whose request went away) never reached it.
-            answer = items_[i + 1] if i + 1 < len(items_) else None
-            into = told if answer is None or answer.get('kind') == 'assistant' else untold
+            # A user's attachments, and what a turn fetched and stored.
             for ref in item.get('files') or []:
                 if isinstance(ref, dict) and ref.get('id'):
-                    into[str(ref['id'])] = ref
-        seen = dict(told)
-        for file_id, ref in untold.items():
-            seen.setdefault(file_id, ref)
+                    seen.setdefault(str(ref['id']), ref)
 
         def read_part(file_id: str, n: int) -> Optional[str]:
             key = f'{file_key(store.app, store.project_id, conv_id, file_id)}:part:{n}'

@@ -137,42 +137,33 @@ def test_a_later_file_does_not_rename_an_earlier_one():
     assert [a.name for a in Attachments.of(Store({}), 'c1', later)] == ['w.csv', 'w (2).csv']
 
 
-def test_a_file_from_a_turn_that_failed_does_not_take_the_name_the_model_hears():
-    """The turn that carried the first words.csv failed, so the model never
-    read its note. The corrected words.csv sent as a new message is the one it
-    hears of, and it answers to the plain name."""
-    failed = _display(ref('f1', 'words.csv', 'a')) + [{'kind': 'error', 'text': 'Failed.'}]
-    display = failed + _display(ref('f2', 'words.csv', 'a'))
+@pytest.mark.parametrize('between', [[{'kind': 'error', 'text': 'Failed.'}],
+                                     [{'kind': 'error', 'text': 'Stopped.', 'stopped': True}],
+                                     []])
+def test_a_file_of_a_failed_stopped_or_lost_turn_keeps_its_name(between):
+    """The question of a stopped or failed turn stays in the transcript with
+    its note, so a second words.csv takes the next name and its note says so."""
+    display = _display(ref('f1', 'words.csv', 'a')) + between + _display(ref('f2', 'words.csv', 'a'))
     files = Attachments.of(Store({}), 'c1', display)
-    assert files.get('words.csv').id == 'f2'
-    assert files.get('words (2).csv').id == 'f1'
-    note = filetools.note(files.named(display[-1]['files']))
-    assert '"words.csv"' in note and 'words (2)' not in note
+    assert files.get('words.csv').id == 'f1'
+    assert files.get('words (2).csv').id == 'f2'
+    assert '"words (2).csv"' in filetools.note(files.named(display[-1]['files']))
 
 
-def test_a_stopped_turn_counts_as_unread_and_a_retried_one_as_read():
-    stopped = _display(ref('f1', 'w.csv', 'a')) + [
-        {'kind': 'error', 'text': 'Stopped.', 'stopped': True}]
-    later = stopped + _display(ref('f2', 'w.csv', 'a')) + [{'kind': 'assistant', 'text': 'ok'}]
-    assert [a.name for a in Attachments.of(Store({}), 'c1', later)] == ['w.csv', 'w (2).csv']
-    assert Attachments.of(Store({}), 'c1', later).get('w.csv').id == 'f2'
-    # The same file sent again (a retry) is a file the model was told about.
-    retried = stopped + _display(ref('f1', 'w.csv', 'a'))
-    assert Attachments.of(Store({}), 'c1', retried).get('w.csv').id == 'f1'
-
-
-def test_a_file_from_a_lost_turn_does_not_take_the_name_the_model_hears():
-    """A lost turn (its request went away) leaves the message unanswered, with
-    no error after it, and the next message goes in right behind it. The model
-    never read the lost message's note, so the corrected words.csv on the new
-    message is the one it hears of."""
-    lost = _display(ref('f1', 'words.csv', 'a'))
-    display = lost + _display(ref('f2', 'words.csv', 'a'))
+def test_a_file_the_assistant_saved_after_a_stopped_turn_keeps_the_name_it_was_told():
+    display = (_display(ref('f1', 'words.csv', 'a')) + [{'kind': 'error', 'text': 'Stopped.', 'stopped': True}]
+               + [{'kind': 'user', 'text': 'go on'},
+                  {'kind': 'assistant', 'text': 'ok', 'files': [{**ref('m', 'words (2).csv', 'b'), 'made': True}]},
+                  {'kind': 'user', 'text': 'and now?'}])
     files = Attachments.of(Store({}), 'c1', display)
-    assert files.get('words.csv').id == 'f2'
-    assert files.get('words (2).csv').id == 'f1'
-    note = filetools.note(files.named(display[-1]['files']))
-    assert '"words.csv"' in note and 'words (2)' not in note
+    assert files.get('words.csv').id == 'f1'
+    assert files.get('words (2).csv').id == 'm'
+
+
+def test_a_file_sent_again_by_a_retry_is_one_file():
+    display = _display(ref('f1', 'w.csv', 'a')) + [{'kind': 'error', 'text': 'Stopped.'}] + _display(
+        ref('f1', 'w.csv', 'a'))
+    assert [a.name for a in Attachments.of(Store({}), 'c1', display)] == ['w.csv']
     # Sent again as the retry, the lost file is a file the model was told about.
     assert Attachments.of(Store({}), 'c1', lost + lost).get('words.csv').id == 'f1'
 
