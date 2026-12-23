@@ -1276,6 +1276,32 @@ describe('TranscriptList proposals', () => {
     });
   });
 
+  it('text typed before the speaker waits for it, and is saved with it when the row is left', async () => {
+    const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+    const r = await renderComponent(element(doc, withVad()));
+    const box = proposalText(r.container, 'vad-2');
+    const speaker = r.container.querySelector('[data-vad-proposal-row="vad-2"] input[list]');
+    await r.step(() => box.focus());
+    await r.step(() => setValue(box, 'yes'));
+    await r.step(async () => {
+      speaker.focus();
+      await settle();
+    });
+    expect(doc.createAlignment).not.toHaveBeenCalled();
+    await r.step(() => setValue(speaker, 'Ben'));
+    await r.step(async () => {
+      proposalText(r.container, 'vad-1').focus();
+      await settle();
+    });
+    expect(doc.createAlignment).toHaveBeenCalledExactlyOnceWith({
+      text: 'yes',
+      timeBegin: 3.2,
+      timeEnd: 4.0,
+      speaker: 'Ben',
+    });
+    await r.unmount();
+  });
+
   it('hands what was played of a proposal to the segment it makes', async () => {
     const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
     doc.createAlignment = vi.fn(async ({ timeBegin, timeEnd }) => {

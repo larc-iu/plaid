@@ -1065,6 +1065,14 @@ const ProposalRow = memo(function ProposalRow({
     return inFlight.current;
   };
   useSavedOnLeave(() => draftRef.current.trim() !== '', commit);
+  // Left for the row's other box, the row is still being filled in: saved now,
+  // its segment would have no speaker, or not the one about to be typed.
+  const onBoxBlur = (e) => {
+    const row = e.currentTarget.closest('[data-segment-id]');
+    const to = e.relatedTarget;
+    if (to?.matches?.('input, textarea') && row.contains(to)) return;
+    commit();
+  };
 
   // Split at playback or merge with the next row. With text typed, the row
   // is saved first, as a segment row is, and the segment it makes is what is
@@ -1174,7 +1182,7 @@ const ProposalRow = memo(function ProposalRow({
         // Focus in the speaker or the text is the row entered, as in a
         // segment's row. Its buttons enter nothing.
         onFocus={() => onFocusRow(proposal)}
-        onBlur={commit}
+        onBlur={onBoxBlur}
       />
       <Textarea
         ref={(el) => {
@@ -1200,7 +1208,7 @@ const ProposalRow = memo(function ProposalRow({
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={onKeyDown}
         onFocus={() => onFocusRow(proposal)}
-        onBlur={commit}
+        onBlur={onBoxBlur}
       />
       <div className={cn(ROW_BUTTONS, 'flex gap-1')}>
         <RowPlayButton playing={playing} onClick={() => onPlayToggle(proposal)} />
