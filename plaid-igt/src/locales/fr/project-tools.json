@@ -31,6 +31,7 @@
   "Convert {n} to MP3": "Convertir {n} en MP3",
   "Convert {n} to MP3 (about {size})": "Convertir {n} en MP3 (environ {size})",
   "Converted {done} of {total} recordings.": "{done} enregistrements sur {total} convertis.",
+  "The values could not be checked.": "Les valeurs n’ont pas pu être vérifiées.",
   "{n, plural, one {Converted # recording.} other {Converted # recordings.}}": "{n, plural, one {# enregistrement converti.} other {# enregistrements convertis.}}",
   "Converting {name} ({i} of {total}).": "Conversion de {name} ({i} sur {total}).",
   "Converting {name}.": "Conversion de {name}.",
