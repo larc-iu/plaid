@@ -150,6 +150,7 @@
   "{mark} needs a place where the unit is absent, such as {example}": "{mark} demande un endroit d’où l’unité est absente, par exemple {example}",
   "{mark} needs a word or sentence around it, such as {example}": "{mark} demande un mot ou une phrase autour, par exemple {example}",
   "{mark} stands alone in its part. Set it off with a comma, or negate the condition, such as {example}": "{mark} reste seul dans sa partie. Séparez-le par une virgule, ou niez la condition, par exemple {example}",
+  "{mark} stands directly in the braces, not in parentheses, such as {example}": "{mark} se place directement dans les accolades, pas entre parenthèses, par exemple {example}",
   "{mark} stands at the end of a part of a body": "{mark} se place à la fin d’une partie entre accolades",
   "{mark} stands at the start of a part of a body": "{mark} se place au début d’une partie entre accolades",
   "{n, plural, one {# hit} other {# hits}} in {sentences, plural, one {# sentence} other {# sentences}} in {docs, plural, one {# document} other {# documents}}": "{n, plural, one {# résultat} other {# résultats}} dans {sentences, plural, one {# phrase} other {# phrases}} de {docs, plural, one {# document} other {# documents}}",
