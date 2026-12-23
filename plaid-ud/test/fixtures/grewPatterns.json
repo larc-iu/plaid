@@ -510,5 +510,6 @@
   "pattern { X [] } global { text = re\"[$]\\$|cat$\" }",
   "pattern { X [form=𞤢] }",
   "pattern { X [] } global { meta.genre = \"news\" }",
-  "pattern { e: X -> Y; f: Z -> W; e >< f }"
+  "pattern { e: X -> Y; f: Z -> W; e >< f }",
+  "pattern { X [] } global { text = re\"[^.?!]$\" }"
 ]

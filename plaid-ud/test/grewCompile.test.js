@@ -227,6 +227,8 @@ test('a $ in a regex over the sentence text is the end of its words', () => {
     assert.equal(find(String.raw`\?$`, text), true);
     assert.equal(find('^ok[?$]$', text), true);
   }
+  for (const text of ['ok.', 'ok. ', 'ok.\n']) assert.equal(find('[^.?!]$', text), false);
+  assert.equal(find('[^.?!]$', 'ok '), true);
   assert.equal(find(String.raw`\?$`, 'ok? yes'), false);
   assert.equal(find(String.raw`\$`, 'ok? '), false);
   const sent = (src) =>

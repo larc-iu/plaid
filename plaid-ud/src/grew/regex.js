@@ -41,8 +41,9 @@ export const featValueRegex = (name, pattern) => {
 
 // A user's regex over a sentence's text, whose `$` means the end of what a
 // person reads: the text runs on over the space or line break before the next
-// sentence, as sentenceTextRegex has it.
-export const textRegex = (pattern) => valueAnchors(pattern, '^', '(?=\\s*$)');
+// sentence, as sentenceTextRegex has it. Right after a character and not after
+// that space, or `[^.]$` would find the space after a full stop.
+export const textRegex = (pattern) => valueAnchors(pattern, '^', '(?<=\\S)(?=\\s*$)');
 
 // `pattern` with every `^` that is an anchor replaced by `start`, and every
 // `$` by `end`. Escapes,

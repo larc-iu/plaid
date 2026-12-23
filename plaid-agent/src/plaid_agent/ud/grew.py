@@ -96,8 +96,10 @@ def feat_value_regex(name: str, pattern: str) -> str:
 def text_regex(pattern: str) -> str:
     """A person's regex over a sentence's text, whose ``$`` means the end of
     what a person reads: the text runs on over the space or line break before
-    the next sentence, as :func:`sentence_text_regex` has it."""
-    return _value_anchors(pattern, '^', '(?=\\s*$)')
+    the next sentence, as :func:`sentence_text_regex` has it. Right after a
+    character and not after that space, or ``[^.]$`` would find the space after
+    a full stop."""
+    return _value_anchors(pattern, '^', '(?<=\\S)(?=\\s*$)')
 
 
 def _value_anchors(pattern: str, start: str, stop: str = '$') -> str:
