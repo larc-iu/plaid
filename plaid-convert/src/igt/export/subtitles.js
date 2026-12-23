@@ -15,7 +15,8 @@
 // translations.
 //
 // WHAT IS LEFT OUT, and counted: a segment with no time, one whose time is
-// no length once written to the millisecond, and one with no text to show.
+// no length once written to the millisecond, one with no text to show, and a
+// sentence that no segment touches.
 // A document with no segments at all is written empty, with a warning.
 // Overlapping cues are written as they are: both formats allow them, and
 // that is how two people talking at once are shown.
@@ -95,10 +96,13 @@ function subtitleCues(igtDoc, options = {}, context = {}) {
   const body = [...(igtDoc.body ?? '')];
   const field = options.sentField || null;
   const sentences = igtDoc.sortedSentences || [];
+  const segments = igtDoc.alignmentTokens || [];
+  const touch = (s, seg) => s.begin < seg.end && s.end > seg.begin;
+  const bodyText = (t) => oneLine(body.slice(t.begin, t.end).join(''));
   const textOf = (seg) => {
-    if (!field) return oneLine(body.slice(seg.begin, seg.end).join(''));
+    if (!field) return bodyText(seg);
     return sentences
-      .filter((s) => s.begin < seg.end && s.end > seg.begin)
+      .filter((s) => touch(s, seg))
       .map((s) => oneLine(s.annotations?.[field]?.value))
       .filter((v) => v !== '')
       .join(' ');
@@ -108,7 +112,7 @@ function subtitleCues(igtDoc, options = {}, context = {}) {
   let empty = 0;
   let textless = 0;
   const cues = [];
-  for (const seg of igtDoc.alignmentTokens || []) {
+  for (const seg of segments) {
     // A negative time is no time a subtitle can hold.
     if (!hasValidTimes(seg) || seg.metadata.timeBegin < 0) {
       untimed += 1;
@@ -134,8 +138,22 @@ function subtitleCues(igtDoc, options = {}, context = {}) {
   cues.sort((a, b) => a.beginMs - b.beginMs || a.endMs - b.endMs || a.at - b.at);
 
   if (onWarning) {
-    if (!(igtDoc.alignmentTokens || []).length) {
+    if (!segments.length) {
       onWarning(message('The document has no segments. Its subtitle file is empty.'));
+    } else {
+      const n = sentences.filter(
+        (s) =>
+          (field ? oneLine(s.annotations?.[field]?.value) : bodyText(s)) !== '' &&
+          !segments.some((seg) => touch(s, seg)),
+      ).length;
+      if (n) {
+        onWarning(
+          message(
+            '{n, plural, one {# sentence with no segment was left out.} other {# sentences with no segment were left out.}}',
+            { n },
+          ),
+        );
+      }
     }
     if (untimed) {
       onWarning(

@@ -411,9 +411,9 @@ they behave unlike everything else here.
   (`plaid.sql.comment`), so there is no state at `asOf` to read; today's comments
   in a time-travelled archive would carry today's dates and could anchor to
   entities that did not yet exist.
-- **A historical (`asOf`) export carries today's vocabularies.** A vocabulary
-  read has no `as-of` form, so the documents are as they were at `asOf` and the
-  vocabulary files are as they are now.
+- **A historical (`asOf`) export carries the project and its vocabularies as
+  they were at `asOf`**, like its documents. A vocabulary taken off the project
+  since that the person can no longer read is left out, and the export says so.
 
 ### Attribution does not survive re-import
 

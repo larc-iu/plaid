@@ -207,8 +207,8 @@ export class IgtDocument extends DocumentModel {
   // Beside the document (DocumentModel.load): the project, read here when the
   // caller has not, and the project's vocabularies.
   // A past state reads the document and its vocabularies at the same time,
-  // so a gloss shows as it read then. The project has no past state (a
-  // project read refuses as-of), and its layers never change.
+  // so a gloss shows as it read then. The project is read as it is now, for
+  // its settings: the past document brings the layers it had.
   // The vocabularies need only the project, so they download alongside the
   // document instead of after it (a large document is seconds of transfer).
   static async _loadBeside(client, { projectId, asOf, project: projectRead }) {
@@ -222,8 +222,8 @@ export class IgtDocument extends DocumentModel {
 
   // The document as it was at `asOf`, beside its vocabularies as they were
   // then (a gloss changed since reads as it did), reusing the project already
-  // in memory, since a project's layers never change. The two reads go out
-  // together. Returns a NEW IgtDocument. `this` is left untouched so the
+  // in memory for its settings: the past document brings the layers it had.
+  // The two reads go out together. Returns a NEW IgtDocument. `this` is left untouched so the
   // caller can keep rendering it until it swaps.
   //
   // A vocabulary that did not exist at `asOf` is left out: nothing in the

@@ -59,7 +59,7 @@ import {
   morphTypeOf,
   refIds,
 } from '../domain/vocabDictionary.js';
-import { detectDirection, userMetadata, RTL } from '../../ui/domain/textDirection.js';
+import { detectDirection, userMetadata, RTL, RTL_SCRIPTS } from '../../ui/domain/textDirection.js';
 import { phraseSpeakerFor } from '../domain/sentenceSegments.js';
 
 // ---- the preset: which lines, in which order ------------------------------
@@ -181,29 +181,11 @@ export const defaultLatexOptions = (layers) => {
 
 // ---- one cell -------------------------------------------------------------
 
-// Scripts written right to left. A value in one is set in that script's own
-// font, named in the preamble (\\PlaidScriptFont), not left to the fallback
-// list: LuaTeX shapes a fallback font's right-to-left run backwards more often
-// than not, and an explicit font it shapes correctly.
-const RTL_SCRIPTS = [
-  'Arabic',
-  'Hebrew',
-  'Syriac',
-  'Thaana',
-  'Nko',
-  'Adlam',
-  'Samaritan',
-  'Mandaic',
-  'Hanifi_Rohingya',
-  'Mende_Kikakui',
-  'Yezidi',
-  'Old_Hungarian',
-  'Phoenician',
-  'Imperial_Aramaic',
-  'Kharoshthi',
-  'Avestan',
-  'Old_Turkic',
-];
+// A value in a script written right to left (RTL_SCRIPTS) is set in that
+// script's own font, named in the preamble (\\PlaidScriptFont), not left to the
+// fallback list: LuaTeX shapes a fallback font's right-to-left run backwards
+// more often than not, and an explicit font it shapes correctly.
+//
 // A character of one of those scripts, or one the scripts share that no
 // script of the main font uses: the Arabic comma, question mark, semicolon and
 // tatweel belong to the Common script and the Arabic vowel marks and hamza to
@@ -513,7 +495,7 @@ const hasValue = (cells) => cells.some((c) => texLine(c) !== '');
  * can come first and a field's line can sit anywhere. A line with nothing in
  * it in this sentence is left out, and so is the morpheme line when every
  * word in the sentence is its own single morpheme, which would only print the
- * words a second time. `glossTags` (a Set) is given the small-caps
+ * words of the Words line a second time. `glossTags` (a Set) is given the small-caps
  * abbreviations of every line but the parts of speech.
  */
 function glossLines(columns, selection, docDir, entries, glossTags) {
@@ -528,7 +510,8 @@ function glossLines(columns, selection, docDir, entries, glossTags) {
   };
   const morphemeLine =
     selection.rows.some((r) => r.kind === ROW_KINDS.MORPHEMES) &&
-    columns.some((c) => c.segmented !== '' && c.segmented !== c.word);
+    (!selection.rows.some((r) => r.kind === ROW_KINDS.WORDS) ||
+      columns.some((c) => c.segmented !== '' && c.segmented !== c.word));
   const index = { orthography: 0, wordField: 0, morphemeField: 0 };
   for (const row of selection.rows) {
     if (row.kind === ROW_KINDS.WORDS) {
