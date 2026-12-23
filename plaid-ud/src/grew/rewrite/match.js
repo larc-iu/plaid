@@ -380,8 +380,9 @@ const compare = (x, op, n) =>
 const isFeatsWhole = (name) => String(name).toLowerCase() === 'feats';
 
 function checkFeatsWhole(node, fi) {
-  const pairs = [...node.feats.keys()].flatMap((key) =>
-    getFeats(node, key).map((value) => `${key}=${value}`),
+  // Read as FEATS and not by name: a feature called `Form` is not the form.
+  const pairs = [...node.feats].flatMap(([key, value]) =>
+    [value, ...(node.moreFeats.get(key) || []).map((m) => m.value)].map((v) => `${key}=${v}`),
   );
   switch (fi.op) {
     case 'defined':

@@ -293,64 +293,90 @@ test('strategies: default Onf(Alt), main strat, Seq, Alt, Try, Empty, Iter', () 
       ),
     (e) => e instanceof GrewRuntimeError && /Unknown rule or strategy 'nope'/.test(e.message),
   );
-  // ud-grew-rewrite-r1#2 and r1#4: an unchanged graph was read as a rule that
-  // matched, which blamed a rule that had not, or crashed with none to blame.
-  test('iterating over a strategy that never fails stops once no rule matches', () => {
-    const rules = `
+});
+
+// ud-grew-rewrite-r1#2 and r1#4: an unchanged graph was read as a rule that
+// matched, which blamed a rule that had not, or crashed with none to blame.
+test('iterating over a strategy that never fails stops once no rule matches', () => {
+  const rules = `
     rule a { pattern { X [upos=DET] } commands { X.upos = D } }
     rule b { pattern { X [upos=NOUN] } commands { X.upos = N } }
     rule n { pattern { X [upos=ZZZ] } commands { X.upos = Q } }`;
-    const names = (strat) =>
-      rewrite(`${rules} strat main { ${strat} }`).applications.map((x) => x.rule);
-    assert.deepEqual(names('Onf(Seq(Onf(a), Onf(b)))'), ['a', 'a', 'b', 'b']);
-    assert.deepEqual(names('Onf(Onf(n))'), []);
-    assert.deepEqual(names('Iter(Try(n))'), []);
-    assert.deepEqual(names('Iter(Try(Seq(a, n)))'), []);
-    assert.deepEqual(names('Alt(Seq(a, n), b)'), ['b']);
-    // A rule that matches and changes nothing is still named.
-    assert.throws(
-      () =>
-        rewrite(
-          'rule s { pattern { X [upos=DET] } commands { X.upos = DET } } strat main { Iter(s) }',
-        ),
-      /'s' matched but changed nothing/,
+  const names = (strat) =>
+    rewrite(`${rules} strat main { ${strat} }`).applications.map((x) => x.rule);
+  assert.deepEqual(names('Onf(Seq(Onf(a), Onf(b)))'), ['a', 'a', 'b', 'b']);
+  assert.deepEqual(names('Onf(Onf(n))'), []);
+  assert.deepEqual(names('Iter(Try(n))'), []);
+  assert.deepEqual(names('Iter(Try(Seq(a, n)))'), []);
+  assert.deepEqual(names('Alt(Seq(a, n), b)'), ['b']);
+  // A rule that matches and changes nothing is still named.
+  assert.throws(
+    () =>
+      rewrite(
+        'rule s { pattern { X [upos=DET] } commands { X.upos = DET } } strat main { Iter(s) }',
+      ),
+    /'s' matched but changed nothing/,
+  );
+});
+
+// ud-grew-rewrite-r5#3
+test('a strategy that names no rule is refused before any sentence is read', () => {
+  const grs = (strat) =>
+    parseGrs(
+      `rule a { pattern { X [upos=XX] } commands { X.upos = D } } strat s { a } strat main { ${strat} }`,
     );
-  });
+  assert.throws(() => checkStrats(grs('Seq(a, Onf(b))')), /Unknown rule or strategy 'b'/);
+  checkStrats(grs('Seq(a, Onf(s))'));
+});
 
-  // ud-grew-rewrite-r5#3
-  test('a strategy that names no rule is refused before any sentence is read', () => {
-    const grs = (strat) =>
-      parseGrs(
-        `rule a { pattern { X [upos=XX] } commands { X.upos = D } } strat s { a } strat main { ${strat} }`,
-      );
-    assert.throws(() => checkStrats(grs('Seq(a, Onf(b))')), /Unknown rule or strategy 'b'/);
-    checkStrats(grs('Seq(a, Onf(s))'));
-  });
-
-  // ud-grew-rewrite-r1#3
-  test('delta and length count the words an earlier rule left', () => {
-    const { applications } = rewrite(`
+// ud-grew-rewrite-r1#3
+test('delta and length count the words an earlier rule left', () => {
+  const { applications } = rewrite(`
     rule d { pattern { X [form="dog"] } commands { del_node X } }
     rule q { pattern { X [form="the"]; Y [form="saw"]; delta(X,Y) = 1; length(X,Y) = 1 } commands { X.upos = Q } }
     strat main { Seq(d, q) }`);
-    assert.deepEqual(
-      applications.map((a) => a.rule),
-      ['d', 'q'],
-    );
-  });
+  assert.deepEqual(
+    applications.map((a) => a.rule),
+    ['d', 'q'],
+  );
+});
 
-  // ud-grew-rewrite-r5#1: the list was dropped, so the rule matched less, or a
-  // `without` protected nothing.
-  test('a lexicon field inside a list of values is refused', () => {
-    const lines = ['commands { X.Done = Yes }', '#BEGIN lex', 'w', 'dog', '#END'];
-    for (const pattern of [
-      'pattern { X [lemma=lex.w|"cat"] }',
-      'pattern { X [upos=NOUN] } without { X [lemma=lex.w|"cat"] }',
-    ]) {
-      const { rules } = parseGrs([pattern, ...lines].join('\n'));
-      assert.throws(() => rules.forEach(checkRule), /one of several values/, pattern);
-    }
-  });
+// ud-grew-rewrite-r5#1: the list was dropped, so the rule matched less, or a
+// `without` protected nothing.
+test('a lexicon field inside a list of values is refused', () => {
+  const lines = ['commands { X.Done = Yes }', '#BEGIN lex', 'w', 'dog', '#END'];
+  for (const pattern of [
+    'pattern { X [lemma=lex.w|"cat"] }',
+    'pattern { X [upos=NOUN] } without { X [lemma=lex.w|"cat"] }',
+  ]) {
+    const { rules } = parseGrs([pattern, ...lines].join('\n'));
+    assert.throws(() => rules.forEach(checkRule), /one of several values/, pattern);
+  }
+});
+
+// ud-grew-rewrite-r5#2
+test('add_edge over an edge that is there gives its name to that edge', () => {
+  const { graph } = once(`pattern { e: V -[obj]-> W; V -[nsubj:pass]-> S }
+    commands { add_edge e: V -[nsubj:pass]-> S; e.2 = "outer" }`);
+  assert.deepEqual(
+    edgeList(graph).filter((e) => e.startsWith('saw-') && !e.includes('root')),
+    ['saw-nsubj:outer->dog', 'saw-obj->cat'],
+  );
+});
+
+// ud-grew-rewrite-r6#1: a feature called Form was read and written as the
+// word's form.
+test('append_feats copies a feature called Form as a feature', () => {
+  const conllu = CONLLU.replace('Definite=Ind', 'Definite=Ind|Form=Len');
+  const g = graphFromSentence(new ConlluDocument({ raw: rawDocFromConllu(conllu) }).sentences[0]);
+  const { graph } = once(
+    'pattern { D [FEATS="Form=Len"]; N [form="cat"] } commands { append_feats D ==> N }',
+    g,
+  );
+  const cat = byForm(graph, 'cat');
+  assert.ok(cat, 'the form is as it was');
+  assert.equal(cat.feats.get('Form'), 'Len');
+  assert.equal(cat.feats.get('Definite'), 'Ind');
 });
 
 test('an inline lexicon narrows the match and supplies command values', () => {
