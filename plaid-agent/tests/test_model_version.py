@@ -24,6 +24,7 @@ from plaid_agent.core import turn as turn_mod
 from plaid_agent.core.agent import TurnCancelled, TurnResult
 from plaid_agent.core.plan import Stamps
 from plaid_agent.core.version import AGENT_VERSION, agent_sources, agent_version
+from plaid_agent.igt.job import job_version
 from plaid_agent.igt.service import AssistantService as IgtService
 from plaid_agent.ud.service import AssistantService as UdService
 from plaid_agent.umr.service import AssistantService as UmrService
@@ -90,7 +91,8 @@ def _versions_from(src) -> list:
     code = ('from plaid_agent.igt.service import AssistantService as A; '
             'from plaid_agent.ud.service import AssistantService as B; '
             'from plaid_agent.umr.service import AssistantService as C; '
-            'print(A().version, B().version, C().version)')
+            'from plaid_agent.igt.job import job_version; '
+            'print(A().version, B().version, C().version, job_version())')
     env = {**os.environ, 'PYTHONPATH': os.pathsep.join([str(src), os.environ.get('PYTHONPATH', '')])}
     return subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
                           env=env, check=True, cwd=str(src)).stdout.split()
@@ -99,7 +101,7 @@ def _versions_from(src) -> list:
 def test_the_version_changes_with_what_the_harness_tells_the_model_and_not_with_line_endings(tmp_path):
     # The guidelines paragraph is written by core code, not by an app's
     # template, and every project with guidelines sends it: a change to it is
-    # a new version of all three assistants. A CRLF checkout of the same code
+    # a new version of all three assistants and of the job worker. A CRLF checkout of the same code
     # is the same version.
     import shutil
     import plaid_agent
@@ -107,7 +109,7 @@ def test_the_version_changes_with_what_the_harness_tells_the_model_and_not_with_
     src = tmp_path / 'src'
     shutil.copytree(here, src / 'plaid_agent', ignore=shutil.ignore_patterns('__pycache__'))
     before = _versions_from(src)
-    assert before == [cls().version for cls in SERVICES]
+    assert before == [*(cls().version for cls in SERVICES), job_version()]
     for f in (src / 'plaid_agent').rglob('*.py'):
         f.write_bytes(f.read_bytes().replace(b'\n', b'\r\n'))
     assert _versions_from(src) == before

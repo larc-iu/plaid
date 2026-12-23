@@ -26,6 +26,7 @@ The worker's loop, the heartbeat, the budgets and the halving are
 
 import calendar
 import dataclasses
+import functools
 import json
 import logging
 import os
@@ -64,7 +65,7 @@ from ..core.prompt import (JOB_ANSWER_AGAIN, JOB_FINDINGS_ANSWER_AGAIN, JOB_FIND
                            JOB_WRITTEN_CALL_NEXT)
 from ..core.provenance import Requester
 from ..core.tools import Refusal, ToolError
-from ..core.version import agent_version
+from ..core.version import agent_sources, agent_version
 from . import evidence, jobapply, similar, targets as tg, toolkit
 from .lines import COLUMNS as ITEM_COLUMNS, columns_of, filled_columns
 from .plan import LEXICON_MAINTAINER, REPAIR_OF, PlanOutOfDate, check_entries, execute_plan
@@ -1141,7 +1142,6 @@ def removes_people(op: Dict[str, Any], doc) -> int:
     return n + sum(peoples_on_word(w) for w in gone_words)
 
 
-def text_removes(op: Dict[str, Any], doc) -> Tuple[List[Sentence], List[Word], List[Word]]:
 def sentence_links_removed(ops: List[Dict[str, Any]], doc) -> set:
     """The ids of the links between sentences that ``ops`` take away, which
     only people make: those of each sentence deleted, and those a merge drops
@@ -1157,6 +1157,7 @@ def sentence_links_removed(ops: List[Dict[str, Any]], doc) -> set:
     return out
 
 
+def text_removes(op: Dict[str, Any], doc) -> Tuple[List[Sentence], List[Word], List[Word]]:
     """What a text op takes away in ``doc``, as :func:`removes_people` counts
     it: the sentences it removes, the words it removes (a deleted sentence's
     with it), and the words whose morpheme analyses it deletes (a split or a
@@ -2484,8 +2485,8 @@ class Write:
         taken = self.taken_by_document(ops)
         return Counter({'peoples_values_changed': sum(replaces_people(o, doc, self.st.project) for o in ops)
                         + sum(removes_people(o, doc) for o in ops if o.get('kind') in jobapply.TEXT_KINDS)
-                        + taken.pop(self.document_id, 0),
                         + len(sentence_links_removed(ops, doc))
+                        + taken.pop(self.document_id, 0),
                         'peoples_outside': sum(n for d, n in taken.items()
                                                if self.inside is not None and d not in self.inside),
                         'text_changes': sum(1 for o in ops if o.get('kind') in jobapply.TEXT_KINDS)})
@@ -7730,7 +7731,15 @@ UNIT = {'Word': 'word', 'Morpheme': 'morpheme', 'Sentence': 'sentence'}
 def job_version() -> str:
     """Which version of the igt job runner this is, as each job's writes
     stamp it and the worker's claim says it."""
-    return agent_version([JOB_SYSTEM], toolkit.TOOLS)
+    return _job_version()
+
+
+@functools.lru_cache(maxsize=None)
+def _job_version() -> str:
+    # The code too, as each assistant's version (:func:`agent_sources`): most
+    # of what a job tells the model is written by it. Once per process, which
+    # runs the code it was started with.
+    return agent_version([JOB_SYSTEM], toolkit.TOOLS, agent_sources(IgtRunner))
 
 
 def runner_factory(cfg: ModelConfig, trace_dir: Optional[str] = None, count=None,
