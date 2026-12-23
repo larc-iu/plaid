@@ -371,16 +371,23 @@ async function applyToDocument(client, docId, doc, rows) {
 
   // Past MAX_BATCH_OPS the requests before a refused one landed: the client
   // counts what they stored (`committed`). A first request refused leaves the
-  // document unchanged.
-  await client.documents.locked(docId, async () => {
-    try {
-      await client.batched(queueChanges);
-    } catch (e) {
-      e.partial = (e.committed ?? 0) > 0;
-      e.unsure = !e.partial && isUnknownOutcome(e);
-      throw e;
-    }
-  });
+  // document unchanged. A lock found lost after the last request landed is no
+  // failure: every change is stored.
+  let landed = false;
+  try {
+    await client.documents.locked(docId, async () => {
+      try {
+        await client.batched(queueChanges);
+        landed = true;
+      } catch (e) {
+        e.partial = (e.committed ?? 0) > 0;
+        e.unsure = !e.partial && isUnknownOutcome(e);
+        throw e;
+      }
+    });
+  } catch (e) {
+    if (!landed) throw e;
+  }
 }
 
 // The order the writes go in: every relation delete before any relation is

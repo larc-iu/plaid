@@ -722,6 +722,23 @@ for (const [what, refusal, partial, unsure] of [
   });
 }
 
+// clients-parity-r4#2: `locked` throws the loss once the block is done. Every
+// change had landed, and the summary said "doc1 is unchanged".
+test('apply past the batch limit: a lock lost once everything landed is no failure', async () => {
+  const { client, project, layerInfo } = bigSetup({});
+  client.refuse = null;
+  client.documents.locked = async (id, fn) => {
+    await fn();
+    throw Object.assign(new Error('The lock lapsed'), { name: 'DocumentLockLost', status: 423 });
+  };
+  const grs = parseGrs('pattern { X [upos=DET] } commands { X.upos = PRON }');
+  const plan = await planRewrite(client, { project, user: null, layerInfo, grs });
+  const out = await applyRewrite(client, { rows: plan.rows, docs: plan.docs, label: 'Rewrite' });
+  assert.equal(client.batches.flat().length, 1100);
+  assert.equal(out.failed, null);
+  assert.equal(out.docsChanged, 1);
+});
+
 // A moved head makes the relation the person's, as a re-point in the editor
 // does: a parser's arc a rule re-attaches is no longer the parser's to
 // replace, and no longer a guess to review.
