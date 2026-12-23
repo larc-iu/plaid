@@ -133,7 +133,7 @@ def read_url(ws, url: str) -> str:
     # the fence as well. Only the URL, which `check_url` has already vouched
     # for, is stated outside it.
     body = f'Title: {page.title}\n\n{page.text}' if page.title else page.text
-    head = f'Web page: {page.url}. {WARNING}\n\n'
+    opening = f'Web page: {page.url}. {WARNING}\n\n'
     after = []
     if page.links:
         after.append('PDF links on this page:\n' + '\n'.join(page.links))
@@ -141,13 +141,13 @@ def read_url(ws, url: str) -> str:
         after.append(page.note)
     # What follows the text is kept whole and the text is cut to the room
     # left, so a long page still shows its links and the closing marker.
-    whole = head + fenced('\n\n'.join([body, *after]))
+    whole = opening + fenced('\n\n'.join([body, *after]))
     over = len(whole) - MAX_RESULT_CHARS
     if over > 0:
         note_cut()
         kept = max(0, len(body) - over - len(PAGE_CUT) - 12)
         after.insert(0, PAGE_CUT.format(n=len(body) - kept))
-        whole = head + fenced('\n\n'.join([body[:kept], *after]))
+        whole = opening + fenced('\n\n'.join([body[:kept], *after]))
     return whole
 
 

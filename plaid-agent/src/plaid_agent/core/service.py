@@ -397,7 +397,7 @@ class BaseAssistantService(ServiceCli, RecordOps, Approving, PageWrites, Turn, B
 
         def meta_of(conv, prev):
             mine = self.service_id, model, self.version
-            if not answered and (prev or {}).get('service_id'):
+            if not answered and (prev or {}).get('service_id') not in (None, self.service_id):
                 mine = prev['service_id'], prev.get('model'), prev.get('version')
             return build_meta(prev, conv_id, conv, *mine[:2], pending=pending_kept(prev, request_id, pending),
                               version=mine[2])
