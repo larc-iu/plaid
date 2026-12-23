@@ -172,6 +172,7 @@
   "SubRip subtitles (.srt)": "Sous-titres SubRip (.srt)",
   "WebVTT subtitles (.vtt)": "Sous-titres WebVTT (.vtt)",
   "The document has no segments. Its subtitle file is empty.": "Le document n’a aucun segment. Son fichier de sous-titres est vide.",
+  "{n, plural, one {# sentence with no segment was left out.} other {# sentences with no segment were left out.}}": "{n, plural, one {# phrase sans segment a été omise.} other {# phrases sans segment ont été omises.}}",
   "{n, plural, one {# segment with no time was left out.} other {# segments with no time were left out.}}": "{n, plural, one {# segment sans temps a été omis.} other {# segments sans temps ont été omis.}}",
   "{n, plural, one {# segment shorter than a millisecond was left out.} other {# segments shorter than a millisecond were left out.}}": "{n, plural, one {# segment de moins d’une milliseconde a été omis.} other {# segments de moins d’une milliseconde ont été omis.}}",
   "{n, plural, one {# segment with no {field} was left out.} other {# segments with no {field} were left out.}}": "{n, plural, one {# segment sans {field} a été omis.} other {# segments sans {field} ont été omis.}}",

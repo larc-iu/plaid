@@ -188,7 +188,28 @@ describe('buildSubtitles', () => {
       { sentField: 'Translation' },
       context,
     );
-    expect(english(warnings)).toEqual(['1 segment with no Translation was left out.']);
+    expect(english(warnings)).toEqual([
+      '2 sentences with no segment were left out.',
+      '1 segment with no Translation was left out.',
+    ]);
+  });
+
+  it('counts the sentences no segment touches, when they have something to show', () => {
+    const some = [makeAlignmentToken('a', 0, 7, 1, 2)];
+    const heard = (options, body) => {
+      const { warnings, context } = warned();
+      buildSubtitles(doc(some, body), 'srt', options, context);
+      return english(warnings);
+    };
+    expect(heard({})).toEqual(['2 sentences with no segment were left out.']);
+    // "cuatro" has no Translation to leave out.
+    expect(heard({ sentField: 'Translation' })).toEqual([
+      '1 sentence with no segment was left out.',
+    ]);
+    // A blank sentence says nothing.
+    expect(heard({}, 'uno dos\ntres\n      ')).toEqual([
+      '1 sentence with no segment was left out.',
+    ]);
   });
 
   it('writes the header alone for a document with no segments', () => {
