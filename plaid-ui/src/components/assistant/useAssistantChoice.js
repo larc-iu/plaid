@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { assistantsAmong } from './useAssistantAvailable.js';
 import { onAssistantGone, serviceCache } from './jobs.js';
 import { saveChoice, useRememberedChoice } from './rememberedChoice.js';
@@ -32,16 +32,20 @@ export const useAssistantChoice = ({ client, userId, projectId, app, meta }) => 
   const [discovering, setDiscovering] = useState(true);
   const [standIn, setStandIn] = useState(null); // {convId, serviceId}
 
+  // The project on screen: an answer about the one just left is only cached.
+  const projectRef = useRef(projectId);
+  projectRef.current = projectId;
   const discover = useCallback(async () => {
+    const here = () => projectRef.current === projectId;
     try {
       const found = (await discoverServices(client, projectId)) || [];
       serviceCache.set(projectId, found);
-      setServices(found);
+      if (here()) setServices(found);
     } catch (e) {
       console.error('[Assistant] discovery failed', e);
-      if (!serviceCache.has(projectId)) setServices([]);
+      if (here() && !serviceCache.has(projectId)) setServices([]);
     } finally {
-      setDiscovering(false);
+      if (here()) setDiscovering(false);
     }
   }, [client, projectId]);
 

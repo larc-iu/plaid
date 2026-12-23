@@ -152,7 +152,7 @@ describe('conversationToMarkdown', () => {
     };
     const md = conversationToMarkdown(
       conv,
-      { title: 'Gloss gam', model: 'openai/x', createdAt: '2026-08-30T01:02:03Z' },
+      { title: 'Gloss gam', model: 'openai/x', createdAt: '2026-08-30T12:02:03Z' },
       ctx,
     );
     expect(md).toBe(

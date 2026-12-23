@@ -179,7 +179,7 @@ export const AssistantTab = ({
             )}
           </>
         )}
-        renderEmpty={({ choice, canSend, busy, send }) => (
+        renderEmpty={({ choice, canSend, busy, typing, send }) => (
           <div className="mt-10 flex flex-col items-center gap-4 text-center">
             {/* No disc around it: the mark is already a rounded square, so a
                 grey circle behind it was a container around a container. */}
@@ -205,7 +205,7 @@ export const AssistantTab = ({
                 <button
                   key={ex}
                   type="button"
-                  disabled={!canSend}
+                  disabled={!canSend || typing}
                   onClick={() => send(t(ex))}
                   className="rounded-full border px-3 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                 >

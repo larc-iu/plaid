@@ -22,9 +22,11 @@ import { msg, t } from '@ui/lib/i18n.js';
 // Cite tags, plus the older `{{Doc sN}}` braces and bare "s3.s3e" references
 // (the service resolves those only when the turn read a single document). A
 // lone "s3" is deliberately NOT matched: it would turn every sentence number
-// in a sentence of prose into a link.
+// in a sentence of prose into a link. A variable's letters may be any
+// script's (`s2ł`), as the service matches them (plaid-agent's
+// umr/citations.py, whose `\w` takes no combining marks).
 const CITE_RE =
-  /<\s*cite\b[^<>]*?\/?\s*>(?:[ \t]*<\s*\/\s*cite\s*>)?|\{\{?\s*[^{}\n]+?\s+s\d+(?:\.[A-Za-z][\w-]*)?(?:\s*,\s*[A-Za-z][\w-]*)*\s*\}\}?|(?<![\w{.])s\d+\.[A-Za-z][\w-]*\b/g;
+  /<\s*cite\b[^<>]*?\/?\s*>(?:[ \t]*<\s*\/\s*cite\s*>)?|\{\{?\s*[^{}\n]+?\s+s\d+(?:\.[A-Za-z][\p{L}\p{N}_-]*)?(?:\s*,\s*[A-Za-z][\p{L}\p{N}_-]*)*\s*\}\}?|(?<![\p{L}\p{N}_{.])s\d+\.[A-Za-z][\p{L}\p{N}_-]*(?<=[\p{L}\p{N}_])(?![\p{L}\p{N}_])/gu;
 
 // Where a citation opens and what it is called (cite.js, shared with the card).
 export { citationTitle, sentenceHref };

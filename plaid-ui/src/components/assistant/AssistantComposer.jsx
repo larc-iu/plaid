@@ -14,6 +14,9 @@ import { chipRemoveLabels } from './projectReach.js';
 import { useMentions } from './useMentions.js';
 import { t, tx } from '../../lib/i18n.js';
 
+// Pasted text past this many characters goes in with the direction fixed.
+const LONG_PASTE = 50_000;
+
 // The foot of the chat: what has to be read before the next message is typed,
 // the box it is typed into, and the `@` list over it.
 //
@@ -116,9 +119,10 @@ export const AssistantComposer = ({
   // A drop anywhere on the composer, not only on a target drawn for it: the
   // box IS the target, and a reader dragging a file at a chat box aims at the
   // box. `dragover` has to be prevented or the browser opens the file instead.
+  // So also while no file can be attached, where the drop does nothing.
   const onDrop = (e) => {
+    if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
     if (!canAttach) return;
-    e.preventDefault();
     setOver(false);
     if (e.dataTransfer?.files?.length) onAttach(e.dataTransfer.files);
   };
@@ -127,9 +131,10 @@ export const AssistantComposer = ({
     <div
       className={cn('border-t', compact ? 'px-3 py-2' : 'px-4 py-3')}
       onDragOver={(e) => {
-        if (!canAttach || !e.dataTransfer?.types?.includes('Files')) return;
+        if (!e.dataTransfer?.types?.includes('Files')) return;
         e.preventDefault();
-        setOver(true);
+        if (canAttach) setOver(true);
+        else e.dataTransfer.dropEffect = 'none';
       }}
       onDragLeave={(e) => {
         // Only the drag actually leaving the composer, not one crossing from
@@ -279,9 +284,23 @@ export const AssistantComposer = ({
           onPaste={(e) => {
             // A file pasted from the desktop. Pasted TEXT is left alone: it is
             // already in the box, which is where someone pasting it wants it.
-            if (canAttach && e.clipboardData?.files?.length) {
+            // So are cells copied from a spreadsheet, which come as text with
+            // a picture of themselves beside it.
+            const files = Array.from(e.clipboardData?.files ?? []);
+            const pasted = e.clipboardData?.getData?.('text/plain') ?? '';
+            const picture = files.every((f) => f.type?.startsWith('image/')) && !!pasted;
+            if (canAttach && files.length && !picture) {
               e.preventDefault();
               onAttach(e.clipboardData.files);
+            } else if (pasted.length > LONG_PASTE) {
+              // Chrome reads the whole box again for each pasted line to find
+              // its direction (2 MB of cells took two minutes), so the
+              // direction is fixed while the text goes in.
+              const field = e.currentTarget;
+              field.dir = 'ltr';
+              setTimeout(() => {
+                field.dir = 'auto';
+              });
             }
           }}
           placeholder={

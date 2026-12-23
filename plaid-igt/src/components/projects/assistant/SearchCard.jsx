@@ -5,7 +5,8 @@ import { t } from '@ui/lib/i18n.js';
 import { AppLink } from '../jobs/jobLines.jsx';
 import { PatternEntries } from '../search/PatternEntries.jsx';
 import { PatternText } from '../search/PatternText.jsx';
-import { OPEN, hitsLine, searchPath, valuesLine } from '../search/searchTotals.js';
+import { OPEN, searchPath } from '../search/searchTotals.js';
+import { searchLine } from './searchLine.js';
 
 /** A search the assistant wrote for the reader: the pattern to copy, how much
  * it found when it was written, and a link that runs it in the Search tab.
@@ -30,7 +31,7 @@ export const SearchCard = ({ card }) => (
             {' · '}
           </>
         )}
-        {card.kind === 'values' ? valuesLine(card) : hitsLine(card)}
+        {searchLine(card)}
       </p>
       <Button asChild variant="outline" size="sm" className="h-7 text-xs">
         <AppLink to={searchPath(card.project, card.pattern)} state={OPEN}>
