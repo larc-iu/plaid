@@ -1386,6 +1386,70 @@ describe('buildCldfDocuments — per-example media', () => {
     expect(warnings.join(' ')).toMatch(/one document per example/);
   });
 
+  describe('lines that all name one recording', () => {
+    const contributions = {
+      url: 'contributions.csv',
+      'dc:conformsTo': `${TERMS}ContributionTable`,
+      tableSchema: { columns: [col('ID', 'id'), col('Name', 'name')] },
+    };
+    const text = (rows) =>
+      dataset(
+        `ID,Primary_Text,Analyzed_Word,Gloss,Audio,Contribution_ID\r\n${rows}`,
+        [
+          ...BASIC_COLUMNS,
+          col('Audio', 'mediaReference'),
+          col('Contribution_ID', 'contributionReference'),
+        ],
+        [mediaTable, contributions],
+        {
+          'contributions.csv': 'ID,Name\r\nc1,Story\r\nc2,Song\r\n',
+          'media.csv':
+            'ID,Media_Type,Download_URL\r\nm1,audio/mpeg,a.mp3\r\nm2,audio/mpeg,b.mp3\r\n',
+          'a.mp3': 'ID3a',
+          'b.mp3': 'ID3b',
+        },
+      );
+
+    it('are one text with that recording', () => {
+      const built = buildCldfDocuments(
+        text('1,uno,,,m1,c1\r\n2,dos,,,m1,c1\r\n3,tres,,,m2,c2\r\n4,seis,,,m2,c2\r\n'),
+      );
+      expect(built.documents.map((d) => [d.name, d.sentences.length, d.mediaName])).toEqual([
+        ['Story', 2, 'a.mp3'],
+        ['Song', 2, 'b.mp3'],
+      ]);
+      expect(built.warnings).toEqual([]);
+    });
+
+    it('are one text also beside a text of one line with a recording', () => {
+      const built = buildCldfDocuments(
+        text('1,uno,,,m1,c1\r\n2,dos,,,m1,c1\r\n3,tres,,,m2,c2\r\n'),
+      );
+      expect(built.documents.map((d) => [d.name, d.mediaName])).toEqual([
+        ['Story', 'a.mp3'],
+        ['Song', 'b.mp3'],
+      ]);
+    });
+
+    it('are a document each where the lines of a text name different ones, or one line names none', () => {
+      for (const rows of [
+        '1,uno,,,m1,c1\r\n2,dos,,,m1,c1\r\n3,tres,,,m1,c2\r\n4,seis,,,m2,c2\r\n',
+        '1,uno,,,m1,c1\r\n2,dos,,,,c1\r\n',
+      ]) {
+        expect(deriveImportOptions(text(rows)).groupBy).toBe(PER_EXAMPLE);
+      }
+    });
+
+    it('count as kept in the warning about the others', () => {
+      const built = buildCldfDocuments(
+        text('1,uno,,,m1,c1\r\n2,dos,,,m1,c1\r\n3,tres,,,m1,c2\r\n4,seis,,,m2,c2\r\n'),
+        { groupBy: BY_CONTRIBUTION },
+      );
+      expect(built.documents.map((d) => d.mediaName)).toEqual(['a.mp3', null]);
+      expect(built.warnings.join(' ')).toMatch(/2 examples have their own media file/);
+    });
+  });
+
   it('says nothing when no example carries media', () => {
     const plain = dataset(
       'ID,Primary_Text,Analyzed_Word,Gloss\r\n1,hola,hola,hi\r\n',

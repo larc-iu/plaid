@@ -202,6 +202,59 @@ const textIdColumnOf = (examples) =>
   customColumnsOf(examples).find((n) => /text[_ ]?id$/i.test(n)) ??
   null;
 
+// The rows of the example table by the text each is a line of, under a
+// grouping, in first-seen order. Every mode is spelled out. Letting one of
+// them ride on a falsy groupBy made "one text for everything" and "by the
+// dataset's own text ids" the same value, so the two collided in the review UI
+// and the first silently did the second's job.
+const groupRows = (examples, rows, groupBy) => {
+  const keyOf = (row) => {
+    if (groupBy === PER_EXAMPLE) return cell(examples, row, 'id');
+    if (groupBy === BY_CONTRIBUTION) return cell(examples, row, 'contributionReference') || '';
+    if (groupBy === SINGLE_TEXT || !groupBy) return '';
+    return columnCell(examples, row, groupBy);
+  };
+  const groups = new Map();
+  for (const row of rows) {
+    const key = keyOf(row);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  return groups;
+};
+
+// The media ids an example names, which may be a list.
+const mediaIdsOf = (examples, row) => list(examples, row, 'mediaReference').filter((id) => id);
+
+// The media ids the lines of a text name, when they all name the same: the
+// text's recording. Null otherwise: a clip on one line of several, or a clip on
+// each, is not.
+const sharedMedia = (examples, rows) => {
+  const named = rows.map((r) => mediaIdsOf(examples, r));
+  const [first] = named;
+  const same = (ids) => ids.length === first.length && ids.every((id, i) => id === first[i]);
+  return first.length > 0 && named.every(same) ? first : null;
+};
+
+// The rows that are lines of a text, as opposed to alternative translations of
+// a line. The TextCorpus spec uses exampleReference for "linking alternative
+// translations", and tsezacp writes every line twice, once with an English
+// Translated_Text and once with a Russian one pointing back at the first.
+// Taken literally that doubles the corpus and buries half of it in an untitled
+// document. A row carrying its OWN analysis is still a line, so the test is a
+// reference plus no analysis. A row whose reference leads to no line is a line
+// too, or its text would be nowhere.
+const alternativeTest = (examples) => {
+  const exampleById = new Map((examples?.rows || []).map((r) => [cell(examples, r, 'id'), r]));
+  const refersOnly = (row) =>
+    !!cell(examples, row, 'exampleReference') && list(examples, row, 'analyzedWord').length === 0;
+  return (row) => {
+    if (!refersOnly(row)) return false;
+    const line = exampleById.get(cell(examples, row, 'exampleReference'));
+    return !!line && !refersOnly(line);
+  };
+};
+
 /**
  * Heuristic import options for a dataset: whether the gloss is morpheme- or
  * word-scoped, and what to do with each custom column.
@@ -238,14 +291,20 @@ export function deriveImportOptions(dataset) {
   // An example with its own media is a self-contained unit, so it gets its own
   // document. That is the only grouping under which the media survives, since
   // a Plaid document holds one file for the whole text.
-  const hasPerExampleMedia = rows.some((r) => mediaIdsOf(examples, r).length > 0);
-  const groupBy = !examples
-    ? SINGLE_TEXT
-    : hasPerExampleMedia
-      ? PER_EXAMPLE
-      : examples.byTerm?.contributionReference
-        ? BY_CONTRIBUTION
-        : (textIdColumnOf(examples) ?? SINGLE_TEXT);
+  // Lines that all name one recording are the lines of its text, not such
+  // units: the text keeps it.
+  const byText = examples?.byTerm?.contributionReference
+    ? BY_CONTRIBUTION
+    : (textIdColumnOf(examples) ?? SINGLE_TEXT);
+  const isAlternative = alternativeTest(examples);
+  const lines = rows.filter((r) => !isAlternative(r));
+  const withMedia = [...groupRows(examples, lines, byText).values()].filter((group) =>
+    group.some((r) => mediaIdsOf(examples, r).length > 0),
+  );
+  const isOneRecording =
+    withMedia.some((group) => group.length > 1) &&
+    withMedia.every((group) => sharedMedia(examples, group));
+  const groupBy = withMedia.length && !isOneRecording ? PER_EXAMPLE : byText;
 
   const own = isOwnExport(examples);
   const customColumns = {};
@@ -435,9 +494,6 @@ const withoutDotSegments = (p) => {
   return out.join('/');
 };
 
-// The media ids an example names, which may be a list.
-const mediaIdsOf = (examples, row) => list(examples, row, 'mediaReference').filter((id) => id);
-
 // The MediaTable row for ids an example names: the first typed audio or
 // video, else the first there is a row for.
 const mediaRowOf = (index, ids) => {
@@ -590,23 +646,8 @@ export function buildCldfDocuments(dataset, options = {}) {
   }
 
   // --- alternative translations ---
-  // A row with an exampleReference is not a line of its own: the TextCorpus
-  // spec uses it for "linking alternative translations", and tsezacp writes
-  // every line twice, once with an English Translated_Text and once with a
-  // Russian one pointing back at the first. Taken literally that doubles the
-  // corpus and buries half of it in an untitled document. A row carrying its
-  // OWN analysis is still a line, so the test is a reference plus no analysis.
-  // A row whose reference leads to no line is a line too, or its text would be
-  // nowhere.
   const alternativesFor = new Map();
-  const exampleById = new Map((examples?.rows || []).map((r) => [cell(examples, r, 'id'), r]));
-  const refersOnly = (row) =>
-    !!cell(examples, row, 'exampleReference') && list(examples, row, 'analyzedWord').length === 0;
-  const isAlternative = (row) => {
-    if (!refersOnly(row)) return false;
-    const line = exampleById.get(cell(examples, row, 'exampleReference'));
-    return !!line && !refersOnly(line);
-  };
+  const isAlternative = alternativeTest(examples);
   // Alternative translations whose line has another one in the same field.
   let unkeptTranslations = 0;
   const languageLabel = (id) => languageById.get(id)?.name || id;
@@ -657,23 +698,11 @@ export function buildCldfDocuments(dataset, options = {}) {
 
   // --- group example rows into documents ---
   const mediaIndex = makeMediaIndex(dataset);
-  const groups = new Map();
-  // Every mode is spelled out. Letting one of them ride on a falsy groupBy
-  // made "one text for everything" and "by the dataset's own text ids" the
-  // same value, so the two collided in the review UI and the first silently
-  // did the second's job.
-  const keyOf = (row) => {
-    if (o.groupBy === PER_EXAMPLE) return cell(examples, row, 'id');
-    if (o.groupBy === BY_CONTRIBUTION) return cell(examples, row, 'contributionReference') || '';
-    if (o.groupBy === SINGLE_TEXT || !o.groupBy) return '';
-    return columnCell(examples, row, o.groupBy);
-  };
-  for (const row of examples?.rows || []) {
-    if (isAlternative(row)) continue;
-    const key = keyOf(row);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(row);
-  }
+  const groups = groupRows(
+    examples,
+    (examples?.rows || []).filter((row) => !isAlternative(row)),
+    o.groupBy,
+  );
   if (!groups.size) groups.set('', []);
 
   const objectLanguageIds = new Set();
@@ -727,6 +756,8 @@ export function buildCldfDocuments(dataset, options = {}) {
   // The words whose value in a Morpheme column does not divide as they do, by
   // column.
   const undivided = new Map();
+  // Examples naming media that is not their document's.
+  let unkeptMedia = 0;
   // Analyzed words with no text left to place them in.
   let unalignedWords = 0;
 
@@ -963,14 +994,20 @@ export function buildCldfDocuments(dataset, options = {}) {
       });
     });
 
-    const media = resolveMedia(
-      dataset,
+    // The text's recording is the one its contribution names, else the one all
+    // its lines name.
+    const lineMedia = mediaRowOf(
       mediaIndex,
-      o.groupBy === PER_EXAMPLE
-        ? mediaRowOf(mediaIndex, mediaIdsOf(examples, ordered[0]))
-        : mediaIndex.byContribution.get(contributionId),
-      docWarnings,
+      (o.groupBy === PER_EXAMPLE
+        ? mediaIdsOf(examples, ordered[0])
+        : sharedMedia(examples, ordered)) ?? [],
     );
+    const mediaRow = mediaIndex.byContribution.get(contributionId) ?? lineMedia;
+    unkeptMedia += ordered.filter((r) => {
+      const own = mediaRowOf(mediaIndex, mediaIdsOf(examples, r));
+      return own && own !== mediaRow;
+    }).length;
+    const media = resolveMedia(dataset, mediaIndex, mediaRow, docWarnings);
     // Composed as the server stores it with these tokens on it: a line read
     // decomposed keeps only the character a word edge falls inside so.
     const composed = composeOnEdges(
@@ -1024,12 +1061,11 @@ export function buildCldfDocuments(dataset, options = {}) {
       ),
     );
   }
-  const perExampleMedia = naming.length;
-  if (perExampleMedia && o.groupBy !== PER_EXAMPLE) {
+  if (unkeptMedia && o.groupBy !== PER_EXAMPLE) {
     warnings.push(
       message(
         '{n, plural, one {# example has} other {# examples have}} their own media file, which only "one document per example" can keep: a Plaid document holds one media file for the whole text.',
-        { n: perExampleMedia },
+        { n: unkeptMedia },
       ),
     );
   }
