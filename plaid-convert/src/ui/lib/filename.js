@@ -3,6 +3,10 @@
 // converter) reaches neither the toast library nor React. download.js
 // re-exports it.
 
+const utf8 = new TextEncoder();
+const MAX_CHARS = 120;
+const MAX_BYTES = 200;
+
 /**
  * `name` as a file name every system takes (no extension handling): the
  * characters a path or a zip entry may not hold, and control characters, made
@@ -11,10 +15,6 @@
  * and the rest is for what a caller puts after it. `untitled` when nothing is
  * left.
  */
-const utf8 = new TextEncoder();
-const MAX_CHARS = 120;
-const MAX_BYTES = 200;
-
 export function sanitizeFilename(name) {
   const cleaned = String(name ?? '')
     // eslint-disable-next-line no-control-regex
