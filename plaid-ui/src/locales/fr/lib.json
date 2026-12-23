@@ -150,7 +150,7 @@
   "The server did not answer in time. This change may or may not have been saved.": "Le serveur n’a pas répondu à temps. Cette modification a pu être enregistrée ou non.",
   "The server hit an unexpected error. Try again in a moment.": "Le serveur a rencontré une erreur inattendue. Réessayez dans un instant.",
   "The server is busy. Try again in a moment.": "Le serveur est occupé. Réessayez dans un instant.",
-  "The server no longer has this request.": "Le serveur n’a plus cette demande.",
+  "The server no longer has this request. How it ended is not known.": "Le serveur n’a plus cette demande. On ne sait pas comment elle s’est terminée.",
   "The server's answer was lost. Reload to check the document again.": "La réponse du serveur a été perdue. Rechargez pour vérifier de nouveau le document.",
   "The service is not running on this project.": "Le service ne fonctionne pas sur ce projet.",
   "The service reported an error.": "Le service a signalé une erreur.",

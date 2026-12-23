@@ -53,6 +53,14 @@ describe('applyToasts', () => {
     expect(notifySuccess).not.toHaveBeenCalled();
   });
 
+  it('does not say Not applied of an approval the server forgot, which may have been written', () => {
+    applyToasts({ error: { requestGone: true, message: 'gone' }, planId: 'p1' }, 'x');
+    expect(notifyError).not.toHaveBeenCalled();
+    expect(notifyWarning.mock.calls[0][0]).toBe(
+      'The server no longer has this request. How it ended is not known.',
+    );
+  });
+
   it('still reports a failure in the docked panel', () => {
     applyToasts({ error: { status: 500, message: 'boom' } }, 'x', { docked: true });
     expect(notifyError).toHaveBeenCalledTimes(1);
