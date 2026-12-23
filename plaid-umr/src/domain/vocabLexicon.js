@@ -14,6 +14,7 @@
 // is offered first. The rest of the lexicon is reachable by typing.
 
 import { argsOf, argSummary } from './lexicon.js';
+import { collationKey } from '../../../plaid-ui/src/domain/collation.js';
 import { liveParents, vocabEntryTypes } from '../../../plaid-ui/src/domain/interlinear.js';
 
 const uniqBy = (list, key) => {
@@ -110,13 +111,11 @@ export const linkedEntries = (lexicon, links, tokenIds) =>
 // The entries whose form starts with what was typed, capped: a picker asks
 // on every keystroke.
 export function entriesStartingWith(lexicon, prefix, limit = 40) {
-  const p = String(prefix || '')
-    .trim()
-    .toLowerCase();
+  const p = collationKey(String(prefix || '').trim());
   if (!p) return [];
   const out = [];
   for (const e of lexicon.entries) {
-    if (e.form.toLowerCase().startsWith(p) || e.concept.toLowerCase().startsWith(p)) {
+    if (collationKey(e.form).startsWith(p) || collationKey(e.concept).startsWith(p)) {
       out.push(e);
       if (out.length >= limit) break;
     }
