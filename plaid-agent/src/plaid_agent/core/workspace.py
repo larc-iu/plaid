@@ -800,6 +800,11 @@ class BaseWorkspace:
             elif not plain and did in listed:
                 out.append({'id': did, 'name': listed[did].get('name'), 'version': listed[did].get('version'),
                             'rule': True})
+            elif doc is not None and self._staged_versions.get(did, doc.version) != doc.version:
+                # A query of this turn saw it before someone else's edit and
+                # the turn read it after: pinned to what the query saw, so
+                # approval refuses the plan.
+                out.append({'id': did, 'name': doc.name, 'version': self._staged_versions[did]})
             elif doc is not None:
                 out.append(self.pinned({'id': did, 'name': doc.name, 'version': doc.version}, doc, plain))
             elif did in listed:

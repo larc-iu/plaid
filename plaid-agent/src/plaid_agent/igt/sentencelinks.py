@@ -26,6 +26,7 @@ from ..core.bidi import qv
 from ..core.plan import labelled
 from ..core.tools import ToolError
 from .project import Sentence, SentenceLink, resolve
+from .tools import back_to_stored
 
 LINK, RELABEL, UNLINK = 'link_sentences', 'relabel_sentence_link', 'unlink_sentences'
 KINDS = (LINK, RELABEL, UNLINK)
@@ -79,7 +80,6 @@ def t_sentence_links(ws, action: str, document: Optional[str] = None, sentence: 
     if held and any(op.get('kind') == UNLINK and op.get('link_id') == held.id for op in ws.ops):
         held = None if act == 'link' else held
     planned = _planned(ws, a, b)
-    place = f'{ws.doc_label(doc.id)} s{a.index}'
     if act == 'link':
         lab = _label(ws, label)
         if held or (planned and planned.get('kind') == LINK):
@@ -87,14 +87,27 @@ def t_sentence_links(ws, action: str, document: Optional[str] = None, sentence: 
                             'label, or "unlink".', kind='conflict')
         ws.add_op({'kind': LINK, 'document_id': doc.id, 'source_id': a.id, 'target_id': b.id, 'value': lab,
                    'source_end': a.link_end, 'target_end': b.link_end,
-                   **labelled(place, f'link to s{b.index} as {qv(lab)} (s{a.index} is {lab} s{b.index})')})
+                   **_link_label(ws, doc, a, b, lab)})
+        return ws.planned_note(1)
+    if planned:
+        # The link this plan makes, or makes again: corrected or taken out of
+        # the plan, which is all there is of it.
+        if act == 'unlink':
+            return back_to_stored(ws, [planned], stays='the link is not made')
+        lab = _label(ws, label)
+        src, tgt = (a, b) if planned['source_id'] == a.id else (b, a)
+        ws.add_op({**planned, 'value': lab, **_link_label(ws, doc, src, tgt, lab)})
         return ws.planned_note(1)
     if not held:
         raise ToolError(f's{a.index} and s{b.index} are not linked.', kind='not-found')
+    if any(held.id in ((op.get('links') or {}).get('drops') or []) for op in ws.ops):
+        raise ToolError(f'The merge this plan makes already removes the link of s{a.index} and s{b.index}.',
+                        kind='conflict')
     if act == 'relabel':
         lab = _label(ws, label)
         if held.label == lab:
-            return ws.planned_note(0)
+            return back_to_stored(ws, [op for op in ws.ops if op.get('kind') in (RELABEL, UNLINK)
+                                       and op.get('link_id') == held.id])
         src, tgt = (a, b) if held.source == a.index else (b, a)
         ws.add_op({'kind': RELABEL, 'document_id': doc.id, 'link_id': held.id, 'value': lab, 'was': held.label,
                    'sentence_id': src.id,
@@ -110,6 +123,12 @@ def t_sentence_links(ws, action: str, document: Optional[str] = None, sentence: 
                **labelled(f'{ws.doc_label(doc.id)} s{src.index}',
                           f'remove the link to s{tgt.index} ({qv(held.label)})')})
     return ws.planned_note(1)
+
+
+def _link_label(ws, doc, a: Sentence, b: Sentence, lab: str) -> dict:
+    """The card line of a link from ``a`` to ``b``."""
+    return labelled(f'{ws.doc_label(doc.id)} s{a.index}',
+                    f'link to s{b.index} as {qv(lab)} (s{a.index} is {lab} s{b.index})')
 
 
 def _need(value, name: str) -> str:

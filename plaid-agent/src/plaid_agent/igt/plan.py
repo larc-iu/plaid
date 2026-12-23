@@ -680,10 +680,28 @@ def _apply_set_entry_metadata(ctx: Context, op) -> int:
     return 1
 
 
-def _write_entry_metadata(ctx: Context, op) -> None:
+def _write_entry_metadata(ctx: Context, op, without=frozenset()) -> None:
     # A patch, so a null clears that key and the rest of the entry's metadata
     # is left alone.
-    ctx.b.add(lambda batch, o=op: batch.vocab_items.patch_metadata(o['item_id'], metadata_ops(o['patch'])))
+    patch = {k: v for k, v in op['metadata'].items() if k not in without}
+    if patch:
+        ctx.b.add(lambda batch, i=op['item_id'], p=patch: batch.vocab_items.patch_metadata(i, metadata_ops(p)))
+
+
+def _written_after(ops, repair) -> frozenset:
+    """The metadata keys of ``repair``'s entry that a change standing after
+    it in the plan writes. That change was worked out over the repair, and
+    the repair is written in the plan's last batch, so it would put its own
+    value over the later one."""
+    at = next((i for i, o in enumerate(ops) if o is repair), len(ops))
+    keys = set()
+    for o in ops[at + 1:]:
+        if o.get('item_id') == repair['item_id']:
+            if o.get('kind') == 'set_entry_field':
+                keys.add(o['field'])
+            elif o.get('kind') == 'set_entry_metadata':
+                keys.update(o['metadata'])
+    return frozenset(keys)
 
 
 def _apply_set_doc_metadata(ctx: Context, op) -> int:
@@ -1062,7 +1080,7 @@ def _create_entry_writes(op):
 def _sense_moved_under(op):
     """The entry a structure change puts a sense under, named inside the
     patch it writes."""
-    return [parent_of({'metadata': op.get('patch') or {}})]
+    return [parent_of({'metadata': op.get('metadata') or {}})]
 
 
 def _confirm_writes(op):
@@ -1343,13 +1361,13 @@ KIND = ok.registry([
            target=lambda op: ('entry_field', op.get('item_id'), op.get('field')),
            extra={'names_entry': ('item_id',), 'pins_entry': 'item_id', 'lexicon_right': LEXICON_WRITER}),
     OpKind('set_entry_metadata', ('entry structure change', 'entry structure changes'), replaces=None,
-           required=('item_id', 'patch'), apply=_apply_set_entry_metadata, at=('item_id',), at_kind=ENTRY,
+           required=('item_id', 'metadata'), apply=_apply_set_entry_metadata, at=('item_id',), at_kind=ENTRY,
            token_keys=('item_id',), extra={'names_entry': ('item_id',), 'hangs_off': _sense_moved_under,
                                             'pins_entry': 'item_id', 'lexicon_right': LEXICON_WRITER},
            # Keyed by the keys it writes, so renumbering a sense and promoting
            # an example on one entry are two changes rather than one replacing
            # the other.
-           target=lambda op: ('entry_meta', op.get('item_id'), tuple(sorted((op.get('patch') or {}).keys())))),
+           target=lambda op: ('entry_meta', op.get('item_id'), tuple(sorted((op.get('metadata') or {}).keys())))),
     OpKind('set_doc_metadata', ('document metadata value', 'document metadata values'), replaces=None,
            required=('document_id', 'field'), apply=_apply_set_doc_metadata,
            target=lambda op: ('doc_meta', op.get('document_id'), op.get('field')), stamped=False),
@@ -2431,6 +2449,19 @@ def _write_lexicon(ctx: Context, ops) -> None:
     repairs: Dict[str, List[Dict[str, Any]]] = {}
     for op in ctx.repairs:
         repairs.setdefault(op[REPAIR_OF], []).append(op)
+    # The types the deletes leave on their morphemes are written before
+    # anything here moves a document's version: a rename, a merge or another
+    # delete does, and a type written to that document after it is refused.
+    # A plan too big for one batch keeps each delete whole instead, so no type
+    # stands where the delete is then refused.
+    types_first = (sum(1 + len(op.get('keep_on') or []) for op, _n in deletes) + len(ctx.pending_renames)
+                   + len(ctx.pending_merges) + len(ctx.repairs)) < b.budget
+    if types_first:
+        for op, _n in deletes:
+            with b.writing_for(op):
+                for mid in op.get('keep_on') or []:
+                    _keep_type(ctx, mid, op['keep_type'], bulk=True)
+        b.drain()
     for op in ctx.pending_renames:
         with b.writing_for(op):
             _write_rename_entry(ctx, op)
@@ -2441,7 +2472,7 @@ def _write_lexicon(ctx: Context, ops) -> None:
         merged.add(op['remove_id'])
         with b.writing_for(op):
             for r in repairs.pop(op['remove_id'], ()):
-                _write_entry_metadata(ctx, r)
+                _write_entry_metadata(ctx, r, _written_after(ops, r))
             b.add(lambda batch, k=op['keep_id'], r=op['remove_id']: batch.vocab_items.merge(k, [r]))
     try:
         # A delete's change can fill a batch, which is then sent as its
@@ -2453,8 +2484,8 @@ def _write_lexicon(ctx: Context, ops) -> None:
         for op, n in deletes:
             with b.writing_for(op):
                 for r in repairs.pop(op['item_id'], ()):
-                    _write_entry_metadata(ctx, r)
-                for mid in op.get('keep_on') or []:
+                    _write_entry_metadata(ctx, r, _written_after(ops, r))
+                for mid in (op.get('keep_on') or []) if not types_first else []:
                     _keep_type(ctx, mid, op['keep_type'], bulk=True)
                 # Before the delete, which moves the versions of the
                 # documents its links are in.
@@ -2466,7 +2497,7 @@ def _write_lexicon(ctx: Context, ops) -> None:
         # A repair whose delete or merge the plan no longer holds.
         for r in [r for rs in repairs.values() for r in rs]:
             with b.writing_for(r):
-                _write_entry_metadata(ctx, r)
+                _write_entry_metadata(ctx, r, _written_after(ops, r))
         b.flush()
     except PlaidAPIError as e:
         # Every link it has in this project is one the plan read, so the
@@ -2708,7 +2739,8 @@ def _write_text_edit(client, project, op: Dict[str, Any], new_id, values=(),
     new_body, at = composed
     region_end = at(b + len(new))
     b = at(b)
-    forms = _followed_forms(project, before, stored_tl, people_kept=stamps is not None and stamps.machine)
+    forms = _followed_forms(project, before, stored_tl, people_kept=stamps is not None and stamps.machine,
+                            stamps=stamps)
     sents = sorted((t['begin'], t['end'], t['id']) for t in (sent_layer or {}).get('tokens') or [])
     sent_marks = {t['id']: t.get('metadata') for t in (sent_layer or {}).get('tokens') or []}
     seeded: List[Dict[str, Any]] = []
@@ -2937,10 +2969,12 @@ def _sole_forms(tl, project, body: str) -> Dict[str, tuple]:
     return out
 
 
-def _followed_forms(project, before: Dict[str, tuple], tl, people_kept: bool = False) -> List[Dict[str, Any]]:
+def _followed_forms(project, before: Dict[str, tuple], tl, people_kept: bool = False,
+                    stamps: Optional[Stamps] = None) -> List[Dict[str, Any]]:
     """The writes that respell, with its word, the form of a word's one
     morpheme that spelled the whole word, the word respelled by the edit
-    (Luke, H17), unstamped as the app's Baseline save writes it. ``tl`` is
+    (Luke, H17), stamped as the app's Baseline save stamps it, the approver's
+    edit of the value (``Stamps.value_edit_stamp``). ``tl`` is
     the text layer as stored after the edit. A new spelling holding
     whitespace is not followed: a morpheme form never holds a space. Mirror
     of ``followedForms``.
@@ -2967,7 +3001,9 @@ def _followed_forms(project, before: Dict[str, tuple], tl, people_kept: bool = F
             continue
         if people_kept and not is_machine(ms[0].get('metadata') or {}):
             continue
-        writes.append({'id': was[0], 'metadata': metadata_ops({'form': text})})
+        stamp = (stamps.value_edit_stamp(ms[0].get('metadata'), changes=True, value=text,
+                                         probs_key=FORM_PROBS_KEY) if stamps is not None else None) or {}
+        writes.append({'id': was[0], 'metadata': metadata_ops({'form': text, **stamp})})
     return writes
 
 
