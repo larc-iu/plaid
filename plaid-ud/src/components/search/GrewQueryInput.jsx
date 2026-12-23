@@ -25,6 +25,7 @@ export const GrewQueryInput = ({
   onChange,
   onRun,
   running,
+  disabled = false,
   error,
   action = t('Search'),
 }) => {
@@ -52,7 +53,7 @@ export const GrewQueryInput = ({
         />
       </div>
       <div>
-        <Button onClick={onRun} disabled={running}>
+        <Button onClick={onRun} disabled={running || disabled}>
           <Search className="h-4 w-4" />
           {running ? t('Running…') : action}
         </Button>
