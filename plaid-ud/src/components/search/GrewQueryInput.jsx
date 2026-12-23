@@ -3,6 +3,7 @@ import { Button } from '@ui/components/ui/button';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { highlightGrew } from './grewSyntax.js';
 import { CodeEditor } from '@ui/components/shared/CodeEditor.jsx';
+import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 
 // The query editor: a syntax-highlighted code box (CodeEditor + our tolerant
@@ -24,11 +25,12 @@ export const GrewQueryInput = ({
   onChange,
   onRun,
   running,
+  disabled = false,
   error,
   action = t('Search'),
 }) => {
   const onKeyDown = (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    if ((e.metaKey || e.ctrlKey) && isEnter(e)) {
       e.preventDefault();
       onRun();
     }
@@ -51,7 +53,7 @@ export const GrewQueryInput = ({
         />
       </div>
       <div>
-        <Button onClick={onRun} disabled={running}>
+        <Button onClick={onRun} disabled={running || disabled}>
           <Search className="h-4 w-4" />
           {running ? t('Running…') : action}
         </Button>

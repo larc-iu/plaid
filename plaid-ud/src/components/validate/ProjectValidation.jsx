@@ -103,13 +103,14 @@ const Occurrences = ({ found, projectId }) => (
         <p key={doc.docId} className="mb-1 flex flex-wrap items-center gap-1.5 text-xs last:mb-0">
           <FileText className="h-3.5 w-3.5 text-muted-foreground" />
           <span className="font-medium">{doc.docName}</span>
-          {doc.sentences.map((sentId, i) => (
+          {doc.sentences.map(([sentId, count], i) => (
             <Link
               key={sentId}
               to={APP_ROUTES.sentence(projectId, doc.docId, sentId)}
               className="rounded bg-background px-1.5 py-0.5 hover:underline"
             >
               {t('occurrence {n}', { n: i + 1 })}
+              {count > 1 && ` (${t('{n, plural, one {# time} other {# times}}', { n: count })})`}
             </Link>
           ))}
         </p>
@@ -198,8 +199,14 @@ export const ProjectValidation = () => {
   const locate = useCallback(
     async (field, value) => {
       const key = `${field.key}:${value}`;
-      setExpanded((prev) => (prev === key ? null : key));
-      if (where[key]) return;
+      if (expanded === key) {
+        setExpanded(null);
+        return;
+      }
+      setExpanded(key);
+      if (Array.isArray(where[key])) return;
+      // A search that failed is made again.
+      setWhere((prev) => ({ ...prev, [key]: undefined }));
       try {
         const sentenceLayerId = layerInfo.sentenceTokenLayer.id;
         const byDoc = new Map();
@@ -209,11 +216,11 @@ export const ProjectValidation = () => {
               ? relationValueSentences(projectId, sentenceLayerId, layerId, value)
               : spanValueSentences(projectId, sentenceLayerId, layerId, value);
           const res = await client.query(query);
-          for (const [docId, sentId] of res?.results || []) {
+          for (const [docId, sentId, count] of res?.results || []) {
             const id = String(docId);
-            if (!byDoc.has(id)) byDoc.set(id, []);
+            if (!byDoc.has(id)) byDoc.set(id, new Map());
             const sentences = byDoc.get(id);
-            if (!sentences.includes(String(sentId))) sentences.push(String(sentId));
+            sentences.set(String(sentId), (sentences.get(String(sentId)) ?? 0) + (count ?? 1));
           }
         }
         const docs = await client.projects.listDocuments(projectId);
@@ -223,7 +230,7 @@ export const ProjectValidation = () => {
           [key]: [...byDoc.entries()].map(([docId, sentences]) => ({
             docId,
             docName: nameOf.get(docId) || t('(untitled)'),
-            sentences,
+            sentences: [...sentences],
           })),
         }));
       } catch (err) {
@@ -231,7 +238,7 @@ export const ProjectValidation = () => {
         setWhere((prev) => ({ ...prev, [key]: 'failed' }));
       }
     },
-    [client, layerInfo, projectId, where],
+    [client, layerInfo, projectId, expanded, where],
   );
 
   // Adopt every off-list value into the vocabulary. Offered, never imposed: a

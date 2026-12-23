@@ -567,6 +567,43 @@ test('discarding a machine relation takes the suppressor lying over it', async (
   );
 });
 
+// ud-editor-r3#1: Stanza's enhanced processor stores a relabel as a suppressor
+// and an extra. Discarding the extra left the suppressor, and the word was out
+// of the enhanced graph and of the exported DEPS.
+test('discarding the only extra over a pair takes the suppressor, and one standing alone stays', async () => {
+  const machine = { prov: 'inferred', provSource: 'service:stanza-parser' };
+  const { doc, basic, rows, graph } = open();
+  const relabel = async (label, enhanced) => {
+    const rel = basic(label);
+    await doc.setRelationSuppressed(rel.id, true);
+    const id = await doc.createEnhancedRelation(rel.source, rel.target, enhanced);
+    return rows().find((r) => r.id === id);
+  };
+  (await relabel('obj', 'obj:extra')).metadata = machine;
+  // The second label over "she" is a person's, so the pair keeps its relabel.
+  (await relabel('nsubj', 'nsubj:xsubj')).metadata = machine;
+  await doc.createEnhancedRelation(basic('nsubj').source, basic('nsubj').target, 'nsubj:kept');
+  // "and" was left out of the graph by a person.
+  await doc.setRelationSuppressed(basic('cc').id, true);
+
+  const words = doc.layerInfo.lemmaLayer.spans.map((s) => s.tokens[0]);
+  assert.equal(await doc.discardTokens(words), true);
+
+  assert.equal(rows().filter(isSuppressor).length, 2);
+  assert.deepEqual(graph(), [
+    'ROOT>come:root',
+    'come>leave:conj',
+    'come>she:nsubj:kept',
+    'leave>home:obj',
+  ]);
+  const deps = doc
+    .toConllu()
+    .split('\n')
+    .find((l) => l.startsWith('5\t'))
+    .split('\t')[8];
+  assert.equal(deps, '4:obj');
+});
+
 test("a sentence split leaves the edges it cuts to the server's rule, and takes them off the screen", async () => {
   const { client } = relationClient();
   const deleted = [];

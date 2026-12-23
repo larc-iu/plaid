@@ -3,6 +3,7 @@ import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { Input } from '@ui/components/ui/input';
 import { Label } from '@ui/components/ui/label';
+import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 
 // One metadata field: its name and its value, committed on blur or Enter. Each
@@ -21,6 +22,11 @@ const Field = ({ name, declared, value, readOnly, onCommit, onRemove }) => {
     setDraft(stored);
   }, [stored]);
 
+  // The value stored by now, for a commit answered after another user's value
+  // has come in.
+  const storedRef = useRef(stored);
+  storedRef.current = stored;
+
   // Escape blurs the input, and that blur fires synchronously inside the key
   // handler with the typed text still in `draft`, so without this the cancel
   // saved exactly what it was cancelling. The annotation cells carry the same
@@ -37,7 +43,7 @@ const Field = ({ name, declared, value, readOnly, onCommit, onRemove }) => {
     // A write the document refuses (it says why) leaves the stored value, and
     // the box shows it again.
     Promise.resolve(onCommit(name, draft.trim())).then((saved) => {
-      if (saved === false) setDraft(stored);
+      if (saved === false) setDraft(storedRef.current);
     });
   };
 
@@ -67,7 +73,7 @@ const Field = ({ name, declared, value, readOnly, onCommit, onRemove }) => {
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (isEnter(e)) {
               e.preventDefault();
               e.currentTarget.blur();
             } else if (e.key === 'Escape') {
@@ -170,7 +176,7 @@ const AddField = ({ taken, validateName, onAdd }) => {
         }}
         onBlur={submit}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') {
+          if (isEnter(e)) {
             e.preventDefault();
             e.currentTarget.blur();
           } else if (e.key === 'Escape') {

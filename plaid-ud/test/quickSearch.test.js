@@ -75,7 +75,7 @@ test('a relation search finds the DEPENDENT, which is the word to land on', () =
   // called e, so it searches for a FEATS span reading `label=subj` on a word:
   // no error, no warning, no matches. Found by running one.
   assert.equal(quickPattern('deprel', 'contains', 'subj'), 'pattern { * -[re"subj"]-> W }');
-  assert.equal(quickPattern('deprel', 'regex', '^nsubj'), 'pattern { * -[re"^nsubj"]-> W }');
+  assert.equal(quickPattern('deprel', 'regex', '^nsubj'), 'pattern { * -[re"(?:^nsubj)"]-> W }');
 });
 
 test('a relation search actually compiles to a RELATION constraint', () => {
@@ -108,11 +108,28 @@ test('a deprel label that is not bare-safe still produces a pattern that parses'
   }
 });
 
-test('an exact deprel search stays exact when it takes the regex route', () => {
-  // The fallback has to mean the same thing, so it is anchored: `nsubj` must
-  // not start matching `xnsubjy`.
-  const pattern = quickPattern('deprel', 'exact', 'a b');
-  assert.match(pattern, /\^a b\$/);
+// ud-grew-search-r1#1, r3#1 and r3#2.
+test('every relation search looks in both graphs, whatever the label', () => {
+  // A layer of its own names one graph, a variable any layer of relations.
+  const layerOf = (pattern) =>
+    parseAndCompile(pattern, LAYERS, { projectId: 'p' }).query.where.find(
+      (c) => c[0] === 'relation',
+    )[2].layer;
+  for (const [match, needle] of [
+    ['exact', 'nsubj'],
+    ['exact', 'conj:\u0438'],
+    ['exact', 'a b'],
+    ['exact', 'nmod:'],
+    ['exact', 'conj:2'],
+    ['exact', 'obl::arg'],
+    ['contains', 'nsubj'],
+    ['regex', 'nsubj'],
+    ['regex', '^nsubj'],
+    ['regex', '^nsubj$|^obj$'],
+  ])
+    assert.match(layerOf(quickPattern('deprel', match, needle)), /^\?/, `${match} ${needle}`);
+  assert.equal(quickPattern('deprel', 'regex', '^E:nsubj'), 'pattern { * -[re"^E:nsubj"]-> W }');
+  assert.equal(quickPattern('deprel', 'exact', 'a b'), 'pattern { * -["a b"|"E:a b"]-> W }');
 });
 
 test('the common labels keep the bare form', () => {
@@ -132,7 +149,7 @@ test('a search for root compiles, and asks nothing of the head', () => {
   for (const [match, needle, expected] of [
     ['exact', 'root', 'pattern { * -[root|E:root]-> W }'],
     ['contains', 'root', 'pattern { * -[re"root"]-> W }'],
-    ['regex', '^root$', 'pattern { * -[re"^root$"]-> W }'],
+    ['regex', '^root$', 'pattern { * -[re"(?:^root$)"]-> W }'],
   ]) {
     const pattern = quickPattern('deprel', match, needle);
     assert.equal(pattern, expected);

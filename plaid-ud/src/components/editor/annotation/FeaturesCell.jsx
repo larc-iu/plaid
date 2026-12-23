@@ -5,6 +5,7 @@ import { notifyWarning } from '../../../utils/feedback.jsx';
 import { provDoubtful, provMark } from '../../../utils/provenanceUi.js';
 import { NO_OPTIONS, tabTooSoon } from './cellInput.js';
 import { useEditorSession } from './editorSession.js';
+import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 
 // Features cell component with hover-only delete buttons
@@ -50,6 +51,9 @@ export const FeaturesCell = React.memo(
     const [text, setText] = useState('');
     const [selectedPill, setSelectedPill] = useState(null); // index into features, or null
     const [isEditing, setIsEditing] = useState(false);
+    // Mirrors `isEditing`, set on render, for what reads it outside one.
+    const isEditingRef = useRef(false);
+    isEditingRef.current = isEditing;
     const [hoveredFeatureIndex, setHoveredFeatureIndex] = useState(null);
     // The pairs Alt+Down found, `[{value, count}]`, or null for the ordinary
     // suggestions. Each FEATS span holds one pair, so each row is one chip.
@@ -145,7 +149,10 @@ export const FeaturesCell = React.memo(
     // ordinary suggestions in place.
     const askPrecedent = async () => {
       if (!onPrecedent) return;
+      const asked = inputRef.current?.value;
       const rows = await onPrecedent('feats');
+      // As in EditableCell: not for a cell left or typed in meanwhile.
+      if (!isEditingRef.current || inputRef.current?.value !== asked) return;
       if (rows?.length) setPrecedent(rows);
     };
 
@@ -154,7 +161,7 @@ export const FeaturesCell = React.memo(
       // Ctrl/Cmd+Shift+Up/Down) own these chords. Enter is the exception: it is
       // let through below so the cell can decline to commit a half-typed
       // feature on its way out.
-      if ((e.ctrlKey || e.metaKey) && e.key !== 'Enter') return;
+      if ((e.ctrlKey || e.metaKey) && !isEnter(e)) return;
       if (e.key === 'Tab') {
         if (tabTooSoon(e)) e.preventDefault();
         return;
@@ -174,7 +181,7 @@ export const FeaturesCell = React.memo(
         return;
       }
 
-      if (e.key === 'Enter') {
+      if (isEnter(e)) {
         // Ctrl/Cmd+Enter confirms the whole token, handled by the one onKeyDown
         // above the whole sentence list (useReviewGestures). Don't also commit a
         // half-typed feature: returning without preventDefault handed the key to

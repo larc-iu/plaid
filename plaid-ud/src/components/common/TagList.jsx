@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { Input } from '@ui/components/ui/input';
+import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 
 // An editable list of short strings: the current values as removable chips, and
@@ -11,13 +12,30 @@ import { t } from '@ui/lib/i18n.js';
 // tags, a feature's values), a duplicate is silently ignored rather than
 // rejected with a message, and Backspace on an empty box removes the last chip
 // the way every tag field does.
-export const TagList = ({ value, onChange, placeholder = t('Add and press Enter'), label }) => {
+//
+// With `validate(next, values)` a value can be refused, as a metadata field's
+// name is (a dot breaks it for the query engine). The reason it answers stays
+// under the box until the text changes, a duplicate has one too, and Backspace
+// removes nothing.
+export const TagList = ({
+  value,
+  onChange,
+  validate,
+  placeholder = t('Add and press Enter'),
+  label,
+}) => {
   const [draft, setDraft] = useState('');
+  const [error, setError] = useState(null);
   const tags = value || [];
 
   const add = () => {
     const next = draft.trim();
     if (!next) return;
+    const why = validate?.(next, tags);
+    if (why) {
+      setError(why);
+      return;
+    }
     if (!tags.includes(next)) onChange([...tags, next]);
     setDraft('');
   };
@@ -51,17 +69,21 @@ export const TagList = ({ value, onChange, placeholder = t('Add and press Enter'
         spellCheck={false}
         placeholder={placeholder}
         aria-label={label}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setError(null);
+        }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') {
+          if (isEnter(e)) {
             e.preventDefault();
             add();
-          } else if (e.key === 'Backspace' && !draft && tags.length) {
+          } else if (e.key === 'Backspace' && !validate && !draft && tags.length) {
             onChange(tags.slice(0, -1));
           }
         }}
         onBlur={add}
       />
+      {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
   );
 };

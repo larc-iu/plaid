@@ -23,6 +23,7 @@
 // Nothing here writes. A pure function of the rows and the layer info, kept
 // per sentence while what it read is the same.
 import { cpSlicer } from '@larc-iu/plaid-client';
+import { displayWidth } from '../../../plaid-ui/src/lib/displayWidth.js';
 import { byPosition, tokensWithin } from './sentenceRows.js';
 // By its real path: the `node --test` suite has no `@ui` alias.
 import { igtLines, linkedEntries, readMorpheme } from '../../../plaid-ui/src/domain/interlinear.js';
@@ -140,18 +141,17 @@ export function keptInterlinear(
 // side with the joints between them, whichever is wider.
 export const interlinearChars = (gloss, wordIndex) => {
   if (!gloss || wordIndex < 0) return 0;
-  const len = (s) => [...String(s ?? '')].length;
   let widest = 0;
   const morphemeLines = gloss.lines.filter((l) => l.kind !== 'word');
   gloss.lines
     .filter((l) => l.kind === 'word')
-    .forEach((l) => (widest = Math.max(widest, len(l.perWord[wordIndex].join(' ')))));
+    .forEach((l) => (widest = Math.max(widest, displayWidth(l.perWord[wordIndex].join(' ')))));
   if (morphemeLines.length) {
     const columns = Math.max(...morphemeLines.map((l) => l.perWord[wordIndex].length));
     let sum = 0;
     for (let ci = 0; ci < columns; ci++) {
-      sum += Math.max(...morphemeLines.map((l) => len(l.perWord[wordIndex][ci])));
-      if (ci > 0) sum += Math.max(1, len(gloss.joiners[wordIndex]?.[ci]));
+      sum += Math.max(...morphemeLines.map((l) => displayWidth(l.perWord[wordIndex][ci])));
+      if (ci > 0) sum += Math.max(1, displayWidth(gloss.joiners[wordIndex]?.[ci]));
     }
     widest = Math.max(widest, sum);
   }

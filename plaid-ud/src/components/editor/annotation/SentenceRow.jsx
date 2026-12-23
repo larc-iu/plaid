@@ -17,6 +17,7 @@ import { SentenceActions } from './SentenceActions.jsx';
 import { TokenColumn } from './TokenColumn.jsx';
 import { useEditorSession } from './editorSession.js';
 import { arrowStep } from '@ui/lib/bidi.js';
+import { displayWidth } from '@ui/lib/displayWidth.js';
 import { multiWordTokens, widenForLabels, bracketWidth } from './multiWordTokens.js';
 import { glossBlockHeight, interlinearChars } from '../../../domain/interlinearRows.js';
 import { t } from '@ui/lib/i18n.js';
@@ -56,26 +57,22 @@ export const SentenceRow = React.memo(
     // Calculate column widths based on max content width
     const columnWidths = useMemo(() => {
       const widths = tokenData.map((data, index) => {
-        const charWidth = 8; // Approximate width per character
         const padding = 16; // Account for padding
+        // About 8px a character, and two characters' worth for a Chinese,
+        // Japanese or Korean one.
+        const widthOf = (text) => displayWidth(text) * 8 + padding;
         const minWidth = 40; // Minimum width
 
         // Token form row is always shown, so it always contributes width.
-        const candidates = [minWidth, data.tokenForm.length * charWidth + padding];
+        const candidates = [minWidth, widthOf(data.tokenForm)];
 
         // Only let a field widen the column when it's actually visible — hiding
         // FEATS in particular collapses the over-wide columns it would force.
-        if (visibleFields.lemma)
-          candidates.push((data.lemma?.value || data.tokenForm).length * charWidth + padding);
-        if (visibleFields.xpos)
-          candidates.push((data.xpos?.value || '').length * charWidth + padding);
-        if (visibleFields.upos)
-          candidates.push((data.upos?.value || '').length * charWidth + padding);
+        if (visibleFields.lemma) candidates.push(widthOf(data.lemma?.value || data.tokenForm));
+        if (visibleFields.xpos) candidates.push(widthOf(data.xpos?.value));
+        if (visibleFields.upos) candidates.push(widthOf(data.upos?.value));
         if (visibleFields.feats) {
-          const longestFeature = data.feats.reduce((longest, feat) => {
-            return feat.value && feat.value.length > longest.length ? feat.value : longest;
-          }, '');
-          candidates.push(longestFeature ? longestFeature.length * charWidth + padding : minWidth);
+          for (const feat of data.feats) candidates.push(widthOf(feat.value));
         }
         // The gloss line's glosses are set a size smaller than the cells.
         if (gloss && visibleFields.gloss) {

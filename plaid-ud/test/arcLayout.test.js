@@ -499,6 +499,11 @@ test('the labels are walked left to right, a root over its own word', () => {
     sortByLabelX(rels, xOf).map((r) => r.id),
     ['root', 'far', 'near'],
   );
+  // A sentence drawn right to left begins on the right.
+  assert.deepEqual(
+    sortByLabelX(rels, xOf, true).map((r) => r.id),
+    ['near', 'far', 'root'],
+  );
   // An endpoint with no measured word yet counts as 0 rather than throwing.
   assert.equal(labelXOf({ source: 'gone', target: 'gone' }, xOf), 0);
 });
