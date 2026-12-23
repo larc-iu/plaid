@@ -6,11 +6,11 @@
  *
  * All offsets (begin/end) are 0-based Unicode CODE POINTS, matching Plaid's
  * canonical token-offset unit. JS strings are UTF-16, so we iterate/measure in
- * code points (Array.from / cpLength / cpSlice / utf16ToCp) rather than `[i]` /
+ * code points (Array.from / cpLength / cpSlicer) rather than `[i]` /
  * `.length` / `.slice`, which would mis-place tokens around astral characters.
  */
 
-import { cpSlice, cpLength, utf16ToCp } from '../../client/codepoint.js';
+import { cpSlicer, cpLength } from '../../client/codepoint.js';
 import {
   isInvisible,
   isTokenIgnored,
@@ -181,7 +181,7 @@ export function tokenizeText(text, config, untokenizedRanges) {
  */
 export function lineSentenceRanges(text) {
   if (!text) return [];
-  const starts = [0]; // UTF-16 indices, converted once at the end
+  const starts = [0]; // UTF-16 indices, converted in one pass at the end
   const lineBreak = /\n\s*/g;
   let match;
   while ((match = lineBreak.exec(text)) !== null) {
@@ -191,10 +191,12 @@ export function lineSentenceRanges(text) {
     if (text.slice(starts[starts.length - 1], match.index).trim() === '') continue;
     starts.push(next);
   }
-  return starts.map((start, i) => ({
-    begin: utf16ToCp(text, start),
-    end: i + 1 < starts.length ? utf16ToCp(text, starts[i + 1]) : cpLength(text),
-  }));
+  let begin = 0;
+  return starts.map((start, i) => {
+    const sentence = { begin, end: begin + cpLength(text.slice(start, starts[i + 1])) };
+    begin = sentence.end;
+    return sentence;
+  });
 }
 
 /**
@@ -220,6 +222,8 @@ export function validateTokenization(tokens, text) {
   // Overlap is enforced server-side by the word token layer's :non-overlapping mode.
   // We only check out-of-bounds and text-mismatch here.
   const len = cpLength(text);
+  // One slicer for every token: cpSlice spreads the whole text on each call.
+  const slice = cpSlicer(text);
   tokens.forEach((token, index) => {
     if (token.begin < 0 || token.end > len) {
       errors.push(`Token ${index} out of bounds: ${token.begin}-${token.end}`);
@@ -229,7 +233,7 @@ export function validateTokenization(tokens, text) {
       errors.push(`Invalid token range at ${index}: ${token.begin}-${token.end}`);
     }
 
-    const expectedText = cpSlice(text, token.begin, token.end);
+    const expectedText = slice(token.begin, token.end);
     if (token.text !== expectedText) {
       errors.push(
         `Token text mismatch at ${index}: expected "${expectedText}", got "${token.text}"`,
