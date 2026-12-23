@@ -52,8 +52,9 @@ export const withPlan = (note, ops, stamp) => {
   const left = ops.filter((op) => !applied.has(op.id));
   if (!left.length) return note;
   // A search takes the note's next handle, which may no longer be the one an
-  // argument of the plan names it by.
-  const handles = new Map();
+  // argument of the plan, before or after it, names it by.
+  const added = left.flatMap((op) => op.searches ?? []);
+  const handles = new Map(added.map(({ handle }, i) => [handle, `q${note.nextHandle + i}`]));
   const next = { ...note, claims: [...note.claims] };
   for (const op of left) {
     if (!paired(op)) refuse(t('An evidence search has no counterexample search.'));
@@ -70,13 +71,12 @@ export const withPlan = (note, ops, stamp) => {
     const at = next.claims.findIndex((c) => c.id === op.claim);
     if (at < 0) refuse(t('The claim no longer exists.'));
     const claim = { ...next.claims[at] };
-    for (const { id, handle, role, label, pattern } of op.searches ?? []) {
-      const own = `q${next.nextHandle}`;
+    for (const { id, role, label, pattern } of op.searches ?? []) {
+      const handle = `q${next.nextHandle}`;
       next.nextHandle += 1;
-      handles.set(handle, own);
       claim.searches = [
         ...claim.searches,
-        { id, handle: own, role, ...(label ? { label } : {}), pattern, ...stamp },
+        { id, handle, role, ...(label ? { label } : {}), pattern, ...stamp },
       ];
     }
     if (op.example && !holds(claim, op.example.sentence)) {

@@ -63,6 +63,14 @@ describe('additions of the assistant to a note', () => {
     expect(machineMade(next.claims[0].argumentProv)).toBe(true);
   });
 
+  it('names it so too where the argument comes before the searches in the plan', () => {
+    const note = { ...addClaim(newNote()), nextHandle: 5 };
+    const claim = note.claims[0].id;
+    const argument = { kind: 'note_argument', id: 'op1', claim, argument: '{q4}', was: '' };
+    const searches = { kind: 'note_search', id: 'op2', claim, searches: pair('q4', 'q5') };
+    expect(withPlan(note, [argument, searches], MARK).claims[0].argument).toBe('{q5}');
+  });
+
   it('refuses an argument edited since, and a claim that is gone', () => {
     const note = addClaim(newNote());
     const { id } = note.claims[0];
