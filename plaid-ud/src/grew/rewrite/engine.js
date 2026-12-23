@@ -84,9 +84,14 @@ export function rewriteSentence(grs, graph, { maxApplications = MAX_APPLICATIONS
         return run(expr.args[0], g, depth + 1) ?? g;
       case 'Seq': {
         let cur = g;
+        const applied = applications.length;
         for (const a of expr.args) {
           cur = run(a, cur, depth + 1);
-          if (cur == null) return null;
+          if (cur == null) {
+            // What the members before it did is thrown away with it.
+            applications.length = applied;
+            return null;
+          }
         }
         return cur;
       }
@@ -101,8 +106,11 @@ export function rewriteSentence(grs, graph, { maxApplications = MAX_APPLICATIONS
       case 'Onf': {
         let cur = g;
         for (;;) {
+          const applied = applications.length;
           const r = run(expr.args[0], cur, depth + 1);
           if (r == null) return cur;
+          // No rule matched under a strategy that never fails (Try, Iter).
+          if (applications.length === applied) return cur;
           if (fingerprint(r) === fingerprint(cur)) {
             const last = applications[applications.length - 1];
             throw new GrewRuntimeError(

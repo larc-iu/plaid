@@ -272,7 +272,7 @@ test('strategies: default Onf(Alt), main strat, Seq, Alt, Try, Empty, Iter', () 
   `);
   assert.deepEqual(
     r.applications.map((a) => a.rule),
-    ['det'],
+    [], // thrown away with the change (ud-grew-rewrite-r1#4)
   );
   assert.equal(byForm(r.graph, 'the').upos, 'DET'); // Try returned the input graph
   r = rewrite(`
@@ -292,6 +292,29 @@ test('strategies: default Onf(Alt), main strat, Seq, Alt, Try, Empty, Iter', () 
       ),
     (e) => e instanceof GrewRuntimeError && /Unknown rule or strategy 'nope'/.test(e.message),
   );
+  // ud-grew-rewrite-r1#2 and r1#4: an unchanged graph was read as a rule that
+  // matched, which blamed a rule that had not, or crashed with none to blame.
+  test('iterating over a strategy that never fails stops once no rule matches', () => {
+    const rules = `
+    rule a { pattern { X [upos=DET] } commands { X.upos = D } }
+    rule b { pattern { X [upos=NOUN] } commands { X.upos = N } }
+    rule n { pattern { X [upos=ZZZ] } commands { X.upos = Q } }`;
+    const names = (strat) =>
+      rewrite(`${rules} strat main { ${strat} }`).applications.map((x) => x.rule);
+    assert.deepEqual(names('Onf(Seq(Onf(a), Onf(b)))'), ['a', 'a', 'b', 'b']);
+    assert.deepEqual(names('Onf(Onf(n))'), []);
+    assert.deepEqual(names('Iter(Try(n))'), []);
+    assert.deepEqual(names('Iter(Try(Seq(a, n)))'), []);
+    assert.deepEqual(names('Alt(Seq(a, n), b)'), ['b']);
+    // A rule that matches and changes nothing is still named.
+    assert.throws(
+      () =>
+        rewrite(
+          'rule s { pattern { X [upos=DET] } commands { X.upos = DET } } strat main { Iter(s) }',
+        ),
+      /'s' matched but changed nothing/,
+    );
+  });
 });
 
 test('an inline lexicon narrows the match and supplies command values', () => {
