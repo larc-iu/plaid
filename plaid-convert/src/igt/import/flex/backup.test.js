@@ -141,7 +141,7 @@ describe('the custom fields of a lexicon', () => {
     `<CustomField class="LexEntry" name="${name}" type="${type}" ${more}/>`;
   const custom = (name, val) => `<Custom name="${name}" val="${val}" />`;
 
-  it('are left empty where a date or number is not filled, a date written as one', () => {
+  it('are left empty where a date or number is not filled, a date written as one with no word for how exact it is', () => {
     const customFields = field('Seen', 'GenDate') + field('Count', 'Integer');
     const stored = (seen, count) =>
       planned(
@@ -162,10 +162,10 @@ describe('the custom fields of a lexicon', () => {
     expect(stored('0', '0')).not.toHaveProperty('Count');
     expect(stored('-000000000', '0')).not.toHaveProperty('Seen');
     expect(stored('201108281', '1971')).toMatchObject({ Seen: '2011-08-28', Count: '1971' });
-    expect(stored('201108283', '3').Seen).toBe('after 2011-08-28');
-    expect(stored('193500002', '3').Seen).toBe('about 1935');
-    expect(stored('199612000', '3').Seen).toBe('before 1996-12');
-    expect(stored('-070000002', '3').Seen).toBe('about 0700 BC');
+    expect(stored('201108283', '3').Seen).toBe('2011-08-28');
+    expect(stored('193500002', '3').Seen).toBe('1935');
+    expect(stored('199612000', '3').Seen).toBe('1996-12');
+    expect(stored('-070000002', '3').Seen).toBe('0700 BC');
   });
 });
 

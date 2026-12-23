@@ -117,15 +117,16 @@ function str(n, tag) {
 }
 
 // A FLEx date (GenDate) as text: the digits YYYYMMDDP, a month or day not
-// known 00, a leading "-" for BC, and P how exact it is. Null for an empty one.
-const DATE_PRECISION = ['before ', '', 'about ', 'after '];
+// known 00, and a leading "-" for BC. Null for an empty one. P says how exact
+// the date is and is not read: real files show only 1, on whole dates, so
+// which digit means before, about or after is not known here.
 function dateText(val) {
-  const m = /^(-?)(\d{1,5})(\d\d)(\d\d)(\d)$/.exec(val);
+  const m = /^(-?)(\d{1,5})(\d\d)(\d\d)\d$/.exec(val);
   if (!m || !Number(m[2])) return null;
-  const [, bc, year, month, day, precision] = m;
+  const [, bc, year, month, day] = m;
   const known = [year.padStart(4, '0'), month, day];
   while (known.at(-1) === '00') known.pop();
-  return `${DATE_PRECISION[precision] ?? ''}${known.join('-')}${bc ? ' BC' : ''}`;
+  return `${known.join('-')}${bc ? ' BC' : ''}`;
 }
 
 /**
