@@ -129,7 +129,10 @@ const LinkButton = ({ editor }) => {
   );
 };
 
-const docWithAtoms = (markdown, { pattern }) => withAtoms(parseMarkdown(markdown), pattern);
+const docOf = (markdown, atoms) => {
+  const doc = parseMarkdown(markdown);
+  return atoms ? withAtoms(doc, atoms.pattern) : doc;
+};
 
 // The list "{" opens over the text, `null` while it is shut: { from, to, query,
 // active, closed }, `closed` once Escape shut it for the "{" it is at.
@@ -194,9 +197,7 @@ export function GuidelineEditor({
   const editor = useEditor(
     {
       extensions,
-      ...(atoms
-        ? { content: docWithAtoms(value, atoms) }
-        : { content: value ?? '', contentType: 'markdown' }),
+      content: docOf(value, atoms),
       editable: !disabled,
       autofocus: autoFocus === true ? 'end' : false,
       // The editor mounts in an effect rather than during render, which is what
@@ -305,9 +306,7 @@ export function GuidelineEditor({
   // Coming back from the source view, the text typed there is the document.
   const leaveSource = useCallback(() => {
     setSource(false);
-    if (!editor) return;
-    if (atomsNow.current) editor.commands.setContent(docWithAtoms(value, atomsNow.current));
-    else editor.commands.setContent(value ?? '', { contentType: 'markdown' });
+    editor?.commands.setContent(docOf(value, atomsNow.current));
   }, [editor, value]);
 
   if (source) {

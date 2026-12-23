@@ -11,6 +11,7 @@ it.each([
   '## Last',
   '| a | b |\n| - | - |\n| 1 | 22 |',
   '> quoted\n\n1. one',
+  '1. one\n2. ',
   '```\ncode\n```',
 ])('opening %j is no edit', async (value) => {
   const onChange = vi.fn();
