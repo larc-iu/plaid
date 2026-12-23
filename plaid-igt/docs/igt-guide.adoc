@@ -1575,13 +1575,15 @@ A part that is edited loses the mark.
 
 == Searches outside claims
 
-Searches and examples that belong to no claim yet go under **Searches outside claims**.
+Searches and examples that belong to no claim yet go under **Searches outside claims**, which shows while there are any.
+**Add search outside claims**, in the menu beside the title of the note, adds one.
 **Move to claim** puts one under a claim.
 A search takes its pinned examples with it.
 
 == Files
 
-**Add file** keeps the text of a paper, a style guide or a questionnaire with the note.
+**Add file**, in the menu beside the title of the note, keeps the text of a paper, a style guide or a questionnaire with the note.
+The files show under **Files**, at the end of the note.
 The kinds and limits are those of a file attached to an assistant message (see <<_files_and_pdfs>>), with at most 5 files a note.
 Clicking a file downloads it.
 The text is kept and not the file itself, so a PDF downloads as its text.
@@ -1589,7 +1591,7 @@ Deleting a note deletes its files.
 
 == Copying a note
 
-**Copy** at the top of a note copies all its claims and text blocks, and the copy button of a claim copies that claim alone.
+**Copy note**, in the menu beside the title, copies all its claims and text blocks, and the copy button of a claim copies that claim alone.
 The formats are plain text and LaTeX (gb4e or ExPex).
 Examples are numbered and written as <<_copying_a_sentence>> writes them.
 In plain text the argument is written as it reads on screen, without its formatting, but struck-through words stay between `+~~+`.
