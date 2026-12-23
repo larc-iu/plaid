@@ -8,7 +8,7 @@ import re
 from collections import defaultdict
 from typing import Dict, List, Optional
 
-from .corpus import RENDER_DOC_BUDGET, Corpus, rx
+from .corpus import ANY_VALUE, RENDER_DOC_BUDGET, Corpus, rx
 from ..core.bidi import plain_quote
 from ..core.history import doc_label
 from .grew_syntax import grew_string
@@ -16,6 +16,7 @@ from .project import FEATURES, Sentence, UdDoc, Word, feats_order, kwic, word_re
 from ..core.corpus import spread
 from ..core.java_regex import matcher
 from ..core.tools import ToolError, truncate
+from .review import REVIEW_FIELDS
 from .tools import FIELDS, Workspace
 from ..core.args import clamp_limit, read_int
 from ..core.limits import GROUP_LIMIT, NGRAM_MAX, READ_LIMITS
@@ -44,11 +45,14 @@ def _spread(docs: List[tuple], limit: int):
 
 
 def _hits_in(doc: UdDoc, field: str, matches) -> List[tuple]:
-    """[(sentence, word)] in one document whose ``field`` matches."""
+    """[(sentence, word)] in one document whose ``field`` matches. A word's
+    features are matched one ``Key=Value`` at a time, as each is stored and as
+    the engine reads them, and not on the bundle they print as."""
     out = []
     for s in doc.sentences:
         for w in s.words:
-            if matches(_value(w, field)):
+            values = [str(sp.value or '') for sp in w.spans(field)] if field == FEATURES else [_value(w, field)]
+            if any(map(matches, values or [''])):
                 out.append((s, w))
     return out
 
@@ -506,6 +510,15 @@ def _deprel_upos_pairs(c: Corpus) -> Dict[tuple, int]:
     return out
 
 
+def _summed(*reads: List[tuple]) -> List[tuple]:
+    """Counts by document added up, most first."""
+    counts: Dict[str, int] = {}
+    for docs in reads:
+        for did, n in docs:
+            counts[did] = counts.get(did, 0) + int(n or 0)
+    return sorted(counts.items(), key=lambda d: -d[1])
+
+
 WORKLIST_KINDS = ('unverified', 'contributed', 'missing')
 
 
@@ -532,10 +545,16 @@ def _worklist(ws: Workspace, kind: str, field: Optional[str], document: Optional
     # every read that branch made.
     # deprel is the tree: the column the parser is least reliable on, and the
     # one this tool could not see until it was added here.
-    fields = [field] if field else list(FIELDS) + ['deprel']
+    # A word without a Form value reads as its token's text, so none is
+    # missing one.
+    offered = FIELDS + ('deprel',) if kind == 'missing' else REVIEW_FIELDS
+    if field == 'form' and kind == 'missing':
+        raise ToolError('No word is missing a form: one without its own reads as its token\'s text. Give another '
+                        'field.', kind='invalid-argument')
+    fields = [field] if field else list(offered)
     for f in fields:
-        if f not in FIELDS + ('deprel',):
-            raise ToolError(f'Unknown field "{f}". One of: ' + ', '.join(FIELDS + ('deprel',)), kind='invalid-argument')
+        if f not in offered:
+            raise ToolError(f'Unknown field "{f}". One of: ' + ', '.join(offered), kind='invalid-argument')
     out: List[str] = []
 
     if kind == 'missing':
@@ -560,6 +579,7 @@ def _worklist(ws: Workspace, kind: str, field: Optional[str], document: Optional
                     out.append(f'  … and {len(hits) - limit} more (raise limit)')
             return truncate('\n'.join(out))
 
+        bare = c.bare_tokens()
         for f in fields:
             if f == 'deprel':
                 # A word with no head: no relation lands on its lemma span (a
@@ -567,8 +587,8 @@ def _worklist(ws: Workspace, kind: str, field: Optional[str], document: Optional
                 where = [c.word('?t'), ['not', c.field('lemma', '?l'), c.on('?l'), c.dep('?r', target='?l')]]
             else:
                 where = [c.word('?t'),
-                         ['not', ['span', '?s', {'layer': c.p.layer(f)}], c.on('?s')]]
-            docs = c.documents_with(where, '?t')
+                         ['not', c.field(f, '?s', value=ANY_VALUE), c.on('?s')]]
+            docs = _summed(c.documents_with(where, '?t'), bare)
             total = sum(n for _, n in docs)
             out.append(f'{f}: {total} word(s) with none, in {len(docs)} document(s)')
             listed[0] += min(len(docs), limit)
@@ -586,6 +606,7 @@ def _worklist(ws: Workspace, kind: str, field: Optional[str], document: Optional
     if document:
         doc = ws.doc(document)
         state = 'contributed' if kind == 'contributed' else 'machine'
+        from plaid_client.provenance import prov_state
         for f in fields:
             hits = _awaiting_in(doc, f, state)
             if not hits:
@@ -593,13 +614,19 @@ def _worklist(ws: Workspace, kind: str, field: Optional[str], document: Optional
                 # reachable. Appending "none waiting" per field made it dead,
                 # and a clean document was told to go and confirm things.
                 continue
-            out.append(f'{f}: {len(hits)} {word} value(s) in {_named(ws, doc.id)}')
+            # A word has one feature value per key, so the values the
+            # project-wide count and a confirmation give can be more than the
+            # words listed here.
+            n = len(hits) if f == 'deprel' else sum(1 for _s, w in hits for sp in w.spans(f)
+                                                    if prov_state(sp.metadata) == state)
+            out.append(f'{f}: {n} {word} value(s)' + (f' on {len(hits)} word(s)' if n != len(hits) else '')
+                       + f' in {_named(ws, doc.id)}')
             listed[0] += min(len(hits), limit)
             listed[1] += len(hits)
             for sent, w in hits[:limit]:
                 out.append(_hit_line(doc, sent, w, _value(w, f)))
             if len(hits) > limit:
-                out.append(f'  … and {len(hits) - limit} more (raise limit)')
+                out.append(f'  … and {len(hits) - limit} more ' + ('words ' if n != len(hits) else '') + '(raise limit)')
         if not out:
             return f'Nothing is waiting for review in {_named(ws, doc.id)} ({kind}).'
         out.append('')
@@ -613,7 +640,7 @@ def _worklist(ws: Workspace, kind: str, field: Optional[str], document: Optional
                      ['not', ['relation', '?r', {'metadata': {'provConfirmed': True}}]]]
             docs = c.documents_with(where, '?r')
         else:
-            where = [c.field(f, '?s', metadata=stamp), c.unconfirmed('?s')]
+            where = [c.field(f, '?s', metadata=stamp, value=ANY_VALUE), c.unconfirmed('?s')]
             docs = c.documents_with(where, '?s')
         total = sum(n for _, n in docs)
         if not total:

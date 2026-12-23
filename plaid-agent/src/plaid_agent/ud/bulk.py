@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ..core import opkind, rules, work
 from ..core.bidi import qname, qrx, qv
+from ..core.keep import is_keep
 from ..core.limits import SAMPLE_LINES
 from ..core.provenance import unmark
 from ..core.history import doc_label
@@ -98,11 +99,25 @@ def root_rule(found: List[Dict[str, Any]]) -> Optional[str]:
     return None
 
 
+def _replacer(field: str, *args) -> Callable[[str], str]:
+    """What a replacement makes of one value of ``field``. A feature it
+    changes is written as every writer of one writes it, ``Key=Value`` with
+    no space around either half."""
+    rep = replacer(*args)
+    if field != FEATURES:
+        return rep
+
+    def pair(value: str) -> str:
+        new = rep(value)
+        return value if new == value else (normalize_feature(new) or (None, None, new))[2]
+    return pair
+
+
 def spec_of(op: Dict[str, Any]) -> Tuple[Dict[str, Any], Callable[[str], str]]:
     spec = rx(op['pattern'], regex=bool(op.get('regex')), whole=bool(op.get('whole')),
               case_sensitive=bool(op.get('case_sensitive')))
-    rep = replacer(op['pattern'], op.get('replacement') or '', bool(op.get('regex')),
-                   bool(op.get('whole')), bool(op.get('case_sensitive')))
+    rep = _replacer(op.get('field'), op['pattern'], op.get('replacement') or '', bool(op.get('regex')),
+                    bool(op.get('whole')), bool(op.get('case_sensitive')))
     return spec, rep
 
 
@@ -164,7 +179,7 @@ def t_replace_in_field(ws: Workspace, field: str = None, pattern: str = None, re
     if field == 'deprel' and not (replacement or '').strip():
         raise ToolError('A dependency cannot have an empty label. del_relation removes a head outright.',
                         kind='invalid-argument')
-    rep = replacer(pattern, replacement, bool(regex), bool(whole), bool(case_sensitive))
+    rep = _replacer(field, pattern, replacement, bool(regex), bool(whole), bool(case_sensitive))
     spec = rx(pattern, regex=bool(regex), whole=bool(whole), case_sensitive=bool(case_sensitive))
     document_id = ws.resolve_document_id(document) if document else None
     c = ws.corpus
@@ -179,7 +194,9 @@ def t_replace_in_field(ws: Workspace, field: str = None, pattern: str = None, re
                 else f'Nothing to change: {len(rows)} {field} value(s) match "{pattern}", but the '
                      f'replacement leaves every one of them as it is')
     if field == FEATURES:
-        _check_features(ws, c, found, document_id)
+        _check_features(ws, c, found, document_id, opkind.target_of(KIND, {
+            'kind': 'replace_scope', 'field': field, 'pattern': pattern, 'replacement': replacement,
+            'document_id': document_id}))
     elif field == 'deprel' and root_rule(found):
         raise ToolError(root_rule(found), kind='invalid-argument')
     # Every change found changes its value, so a space in a replacement is
@@ -299,12 +316,50 @@ def _ref_of(ws: Workspace, field: str, ch: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+def renames(found: List[Dict[str, Any]]) -> List[Tuple[Dict[str, Any], str, str]]:
+    """The changes a features replacement makes that give the word another
+    feature than it had: ``(change, the old name, the new one)``."""
+    out = []
+    for ch in found:
+        old, new = feature_key(FEATURES, ch['old']), (normalize_feature(ch['new']) or (None,))[0]
+        if new and new != old:
+            out.append((ch, old, new))
+    return out
+
+
+def named_pairs(ws: Workspace) -> Dict[tuple, str]:
+    """``{(word id, feature): value}`` for each pair the plan names itself,
+    '' for one it removes or keeps as it is."""
+    out = {}
+    for op in ws.ops:
+        if op.get('field') != FEATURES:
+            continue
+        if op.get('kind') == 'set_span':
+            out[(op.get('token_id'), op.get('feature'))] = op.get('value') or ''
+        elif is_keep(op):
+            out[tuple(op['kept'][2:])] = ''
+    return out
+
+
+def planned_renames(ws: Workspace, less: Any = None) -> List[Tuple[Dict[str, Any], str, str]]:
+    """:func:`renames` of every features replacement in the plan, but the one
+    whose target is ``less``, and but those of a pair the plan names itself,
+    which it then leaves alone."""
+    from .settle import _replace_found
+    named = named_pairs(ws)
+    return [(ch, old, new) for op in ws.ops
+            if op.get('kind') == 'replace_scope' and op.get('field') == FEATURES and ws.op_target(op) != less
+            for ch, old, new in renames(_replace_found(ws, op)) if (ch['token_id'], old) not in named]
+
+
 def _check_features(ws: Workspace, c: Corpus, found: List[Dict[str, Any]],
-                    document_id: Optional[str]) -> None:
+                    document_id: Optional[str], target: Any) -> None:
     """Each feature is its own span, holding one ``Feature=Value``. A
     replacement may change the value or the name, or clear the pair, but
     what it leaves must be one pair, and a name it changes to must not be one
-    the word already holds: the word would then have two values of it."""
+    the word already holds, or gets from another change of this plan: the word
+    would then have two values of it. ``target`` is what the replacement
+    supersedes by."""
     renamed: Counter = Counter()
     for ch in found:
         if not ch['new']:
@@ -317,8 +372,14 @@ def _check_features(ws: Workspace, c: Corpus, found: List[Dict[str, Any]],
         if refusal:
             raise ToolError(f'"{ch["old"]}" would become "{ch["new"]}". {refusal}', kind='invalid-argument')
         _check_feature(ws, pair[0], pair[1])
-        if pair[0] != feature_key(FEATURES, ch['old']):
-            renamed[(ch['token_id'], pair[0])] += 1
+    planned = named_pairs(ws)
+    ids = {ch['id'] for ch in found}
+    given = {(ch['token_id'], new) for ch, _old, new in planned_renames(ws, less=target) if ch['id'] not in ids}
+    given |= {on for on, value in planned.items() if value}
+    for ch, old, new in renames(found):
+        # A pair the plan changes by name is not this replacement's to rename.
+        if (ch['token_id'], old) not in planned:
+            renamed[(ch['token_id'], new)] += 1
     for key in sorted({k for _t, k in renamed}):
         where = [c.field(FEATURES, '?s', value=rx(f'^{escape_regex(key)}\\s*=', regex=True,
                                                   case_sensitive=True)),
@@ -326,7 +387,7 @@ def _check_features(ws: Workspace, c: Corpus, found: List[Dict[str, Any]],
         if document_id:
             where.append(['in', '?s.doc', [document_id]])
         holding = {row[0] for row in c.group(where, ['?t'])}
-        twice = [t for (t, k), n in renamed.items() if k == key and (n > 1 or t in holding)]
+        twice = [t for (t, k), n in renamed.items() if k == key and (n > 1 or t in holding or (t, k) in given)]
         if twice:
             raise ToolError(f'This would give {len(twice)} word(s) a second {key}. Narrow the '
                             f'pattern, or change those words with set_feature.', kind='conflict')

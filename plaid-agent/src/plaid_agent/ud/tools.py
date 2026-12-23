@@ -503,6 +503,8 @@ def _feature_ops(ws: Workspace, doc: UdDoc, layer_id: str, w: Word,
     planned = _planned_features(ws, layer_id, w)
     sentence = ws.sentence_of(doc, w)
     ref = word_ref(sentence, w)
+    from .bulk import planned_renames
+    renamed = [r for r in planned_renames(ws) if r[0]['token_id'] == w.id]
     stage, drop = [], []
     for key, value in want.items():
         sp = w.feature_span(key)
@@ -521,6 +523,11 @@ def _feature_ops(ws: Workspace, doc: UdDoc, layer_id: str, w: Word,
             continue
         if (planned.get(key) or None) == (value or None):
             continue
+        made = next((old for ch, old, new in renamed if value and new == key and old not in want), None)
+        if made is not None:
+            raise ToolError(f'This plan already turns {made} into {key} on {ref}, so this would give it a second '
+                            f'{key}. Keep one of the two (discard_plan and stage the rest again), or plan them '
+                            'in separate turns.', kind='conflict')
         stage.append({'kind': 'set_span', 'layer_id': layer_id, 'token_id': w.id,
                       'span_id': sp.id if sp else None, 'value': f'{key}={value}' if value else '',
                       'field': FEATURES, 'feature': key, 'document_id': doc.id, 'ref': ref,
@@ -841,6 +848,9 @@ def _restated_head(ws: Workspace, doc: UdDoc, word: Word, sentence: Sentence, op
         # Nothing left to keep it out of: it planned nothing to take back.
         ws.take_back([ws.ops[at]])
     elif at is not None:
+        # The stored head may close a cycle with the heads the plan gives
+        # other words, as one half of a root swap does without the other.
+        ws.refuse_cycle(op, replacing=at)
         ws.take_back([ws.ops[at]])
         ws.step_label = f'Took back the planned change to the head of {ref}'
         return f'Took back the planned change to the head of {ref} ("{word.form}"): it stays {stays}.'
@@ -851,18 +861,33 @@ def t_del_relation(ws: Workspace, document: str = None, refs=None) -> str:
     doc = ws.doc(document)
     words = _words(ws, doc, refs)
     headless = [w for w in words if not w.relation_id]
+
+    def named(some) -> str:
+        return ', '.join(word_ref(ws.sentence_of(doc, w), w) for w in some)
+    # A word with no stored head may have one planned: that goes.
+    ids = {w.id for w in headless}
+    planned = [op for op in ws.ops if op.get('kind') == 'set_head' and op.get('word_id') in ids]
+    took = ''
+    if planned:
+        gone = {op['word_id'] for op in planned}
+        took = f'Took back the head this plan gives {named([w for w in headless if w.id in gone])}.'
     if len(headless) == len(words):
-        return 'Nothing to remove: ' + ', '.join(
-            word_ref(ws.sentence_of(doc, w), w) for w in words) + ' already have no head.'
-    ws.add_ops([{'kind': 'del_relation', 'word_id': w.id, 'relation_id': w.relation_id,
-                 'document_id': doc.id,
-                 # The suppressor over it goes with it (see Word.suppressor_id).
-                 'suppressor_ids': [w.suppressor_id] if w.suppressor_id else [],
-                 'label': f'remove the head of {word_ref(ws.sentence_of(doc, w), w)}',
-                 'ref': word_ref(ws.sentence_of(doc, w), w)}
-                for w in words if w.relation_id])
+        if not planned:
+            return 'Nothing to remove: ' + named(words) + ' already have no head.'
+        ws.take_back(planned)
+        ws.step_label = took.rstrip('.')
+        return took
+    with ws.staging():
+        ws.take_back(planned)
+        ws.add_ops([{'kind': 'del_relation', 'word_id': w.id, 'relation_id': w.relation_id,
+                     'document_id': doc.id,
+                     # The suppressor over it goes with it (see Word.suppressor_id).
+                     'suppressor_ids': [w.suppressor_id] if w.suppressor_id else [],
+                     'label': f'remove the head of {word_ref(ws.sentence_of(doc, w), w)}',
+                     'ref': word_ref(ws.sentence_of(doc, w), w)}
+                    for w in words if w.relation_id])
     n = len(words) - len(headless)
-    return f'Planned removing the head of {n} word(s).'
+    return f'Planned removing the head of {n} word(s).' + (f' {took}' if took else '')
 
 
 # --- review -------------------------------------------------------------------
@@ -912,6 +937,7 @@ def _scope_documents(ws: Workspace, documents, kind: str, fields: List[str]) -> 
     every document with something waiting when ``documents`` is "all"
     (core.scope.is_all)."""
     def waiting() -> List[str]:
+        from .corpus import ANY_VALUE
         c = ws.corpus
         stamps = [{'prov': 'inferred'}] + ([{'prov': 'contributed'}] if kind == 'confirm' else [])
         ids: List[str] = []
@@ -923,7 +949,7 @@ def _scope_documents(ws: Workspace, documents, kind: str, fields: List[str]) -> 
                 if f == 'deprel':
                     where = [c.dep('?s', metadata=stamp), c.unconfirmed_relation('?s')]
                 else:
-                    where = [c.field(f, '?s', metadata=stamp), c.unconfirmed('?s')]
+                    where = [c.field(f, '?s', metadata=stamp, value=ANY_VALUE), c.unconfirmed('?s')]
                 for did, _n in c.documents_with(where, '?s'):
                     if did not in ids:
                         ids.append(did)
@@ -943,24 +969,50 @@ def _many(ws: Workspace, documents, field: str, one) -> str:
     fields = _review_fields(field)
     kind = 'confirm' if one is t_confirm else 'discard'
     ids = _scope_documents(ws, documents, kind, fields)
+    from .settle import settle_scopes
     planned = 0
     theirs = 0
+    widened = held = moot = False
     per_doc: List[str] = []  # one name per value, for the exact count by document
+
+    def covering(did: str) -> Optional[Dict[str, Any]]:
+        return next((op for op in ws.ops if op.get('kind') == f'{kind}_scope' and op.get('document_id') == did), None)
     with ws.staging():
         for did in ids:
-            before = len(ws.ops)
+            # A second call over a document widens the change already planned
+            # for it in place (``_scope_fields``), so what this call did is
+            # read off that change and not off the length of the plan.
+            settle_scopes(ws)
+            before = covering(did)
             one(ws, document=did, field=field)
-            if len(ws.ops) > before:
-                n = ws.ops[-1].get('count') or 0
-                theirs += ws.ops[-1].get('contributed_count') or 0
-                planned += n
-                per_doc += [doc_label(ws, did)] * n
+            # Counted as the card counts it, less what the plan changes itself.
+            settle_scopes(ws)
+            op = covering(did)
+            if op is None:
+                moot = moot or (kind == 'confirm' and bool(
+                    confirm_targets(_whole_document(ws, ws.doc(did)), fields, ws.project)[0]))
+                continue
+            if before is not None and op.get('per_field') == before.get('per_field'):
+                held = True
+                continue
+            widened = widened or before is not None
+            n = op.get('count') or 0
+            theirs += op.get('contributed_count') or 0
+            planned += n
+            per_doc += [doc_label(ws, did)] * n
     if not per_doc:
+        if held:
+            return (f'Nothing more is waiting for review in the {len(ids)} document(s) named: '
+                    'the plan already covers what is.')
+        if moot:
+            return (f'Nothing more to confirm in the {len(ids)} document(s) named: '
+                    'this plan changes or confirms every value waiting there itself.')
         return f'Nothing is waiting for review in the {len(ids)} document(s) named.'
     verb = 'confirming' if kind == 'confirm' else 'discarding'
     reviewed = (confirm_preview(planned - theirs, theirs) + ' '
                 if kind == 'confirm' and ws.requester_reviewed() else '')
-    return (f'Planned {verb} {planned} value(s), one planned change per document. ' + reviewed
+    return (f'Planned {verb} {planned} value(s), one planned change per document. '
+            + ('That counts what the plan already covered in those documents. ' if widened else '') + reviewed
             + by_document(per_doc))
 
 
@@ -983,6 +1035,9 @@ def t_confirm(ws: Workspace, document: str = None, refs=None, field: str = None,
         if not targets:
             return (' '.join(x for x in (left_phrase(left), 'Nothing else to confirm.') if x) if left
                     else 'Nothing to confirm: every value named is already a person\'s work or confirmed.')
+        targets, own = _still_to_confirm(ws, targets, planned=True)
+        if not targets:
+            return own
         staged = []
         for sentence, w, f, span_id, relation_id, state in targets:
             ref = word_ref(sentence, w)
@@ -991,24 +1046,61 @@ def t_confirm(ws: Workspace, document: str = None, refs=None, field: str = None,
                            **contributed_work(state),
                            'label': f'confirm the head of {ref}' if f == 'deprel' else f'confirm {f} on {ref}'})
         ws.add_ops(staged)
-        return (f'Planned confirming {len(targets)} value(s).' + _reviewed_phrase(ws, targets)
+        return (f'Planned confirming {len(targets)} value(s).' + _reviewed_phrase(ws, targets) + own
                 + (f' {left_phrase(left)}' if left else ''))
     fields = _scope_fields(ws, 'confirm_scope', doc, fields)
     targets, left = confirm_targets(_whole_document(ws, doc), fields, ws.project)
     if not targets:
         return (f'{left_phrase(left)} Nothing else in {doc_label(ws, doc.id, qname)} is waiting for review.' if left
                 else f'Nothing in {doc_label(ws, doc.id, qname)} is waiting for review.')
-    counts = per_field(targets)
-    off = f', {len(left)} off the list left unconfirmed' if left else ''
-    from .settle import as_rule
-    ws.add_op(as_rule(ws, {
+    found = targets
+    targets, own = _still_to_confirm(ws, targets)
+    if not targets:
+        return own
+    # Staged with all it finds, which is what approval checks. The plan
+    # counts it less what `_still_to_confirm` left out (settle_scopes).
+    # It covers the confirmations by name of the same values, which go.
+    counts = per_field(found)
+    from .plan import confirmed_id
+    from .settle import as_rule, confirm_label
+    ids = {t[3] or t[4] for t in found}
+    scope = as_rule(ws, {
         'kind': 'confirm_scope', 'document_id': doc.id, 'fields': fields,
-        'count': len(targets), 'per_field': counts, 'ref': None,
-        **({'contributed_count': k} if (k := sum(1 for t in targets if t[5] == 'contributed')) else {}),
-        'label': f'confirm {len(targets)} values in {doc_label(ws, doc.id, qname)} ({counts_phrase(counts)}{off})'}))
+        'count': len(found), 'per_field': counts, 'ref': None,
+        **({'contributed_count': k} if (k := sum(1 for t in found if t[5] == 'contributed')) else {}),
+        'label': confirm_label(ws, doc.id, len(found), counts, len(left))})
+    with ws.staging():
+        ws.take_back([op for op in ws.ops if op.get('kind') == 'confirm' and confirmed_id(op) in ids])
+        ws.add_op(scope)
+    counts = per_field(targets)
     return (f'Planned confirming {len(targets)} value(s) in {doc_label(ws, doc.id, qname)}: {counts_phrase(counts)}. '
-            f'That is one planned change covering the whole document.' + _reviewed_phrase(ws, targets)
+            f'That is one planned change covering the whole document.' + _reviewed_phrase(ws, targets) + own
             + (f' {left_phrase(left)}' if left else ''))
+
+
+def _still_to_confirm(ws: Workspace, targets, planned: bool = False) -> tuple:
+    """``targets`` less the values this plan changes itself, which are the
+    assistant's and nobody has reviewed, and with ``planned`` less those it
+    confirms already. Returns ``(the rest, a sentence on what was left
+    out)``."""
+    from .plan import confirmed_id
+    from .settle import rewritten_ids
+    written = rewritten_ids(ws, removed=not planned)
+    named = {confirmed_id(op) for op in ws.ops if op.get('kind') == 'confirm'} if planned else set()
+    wide = {op.get('document_id'): op.get('fields') or [] for op in ws.ops if op.get('kind') == 'confirm_scope'} \
+        if planned else {}
+    for did, fields in wide.items():
+        named |= {t[3] or t[4] for t in confirm_targets(all_words(ws.doc(did)), fields, ws.project)[0]}
+    ids = [t[3] or t[4] for t in targets]
+    said = []
+    if (n := sum(1 for i in ids if i in written)):
+        said.append(f'{n} value(s) left out: this plan changes them itself, and nobody has reviewed what it writes.')
+    if (n := sum(1 for i in ids if i in named and i not in written)):
+        said.append(f'{n} value(s) left out: this plan confirms them already.')
+    rest = [t for t, i in zip(targets, ids) if i not in written and i not in named]
+    if not rest:
+        return [], 'Nothing more to confirm. ' + ' '.join(said)
+    return rest, ''.join(f' {s}' for s in said)
 
 
 def _reviewed_phrase(ws: Workspace, targets) -> str:

@@ -72,7 +72,8 @@ TOOLS = [
         'Nodes across the project, by the concept they carry, by a relation hanging off them, or '
         'by an attribute. Searches the whole project unless a document is named: the first line '
         'gives the total and how many documents have hits, and the hits shown come from several '
-        'documents rather than all from one. Name a document to see every hit in it.',
+        'documents rather than all from one. Name a document to see every hit in it. Give one of '
+        'concept, role and attribute.',
         {'concept': {'type': 'string', 'description': 'Match the node\'s concept, e.g. "say-01".'},
          'role': {'type': 'string', 'description': 'Match a relation on the node, e.g. ":ARG0".'},
          'attribute': {'type': 'string',
