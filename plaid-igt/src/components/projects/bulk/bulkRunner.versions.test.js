@@ -578,6 +578,40 @@ describe('Re-analyze checks the version the preview read', () => {
     expect(out).toEqual({ changed: 0, skipped: 1, failedDoc: null });
   });
 
+  it.each(['the version read', 'the read again'])(
+    'a later document that cannot be read (%s) stops the run, which says what was re-analyzed',
+    async (which) => {
+      const { server, client } = serverAndClient({ a: 2, b: 2 });
+      const t1 = token('w1', 'KITTY');
+      const a = fakeDoc(client, server, 'a', [t1]);
+      const b = fakeDoc(client, server, 'b', [t1]);
+      const down = Object.assign(new Error('HTTP 502'), { status: 502, method: 'GET' });
+      const get = client.documents.get;
+      if (which === 'the version read')
+        client.documents.get = async (id) => {
+          if (id === 'b') throw down;
+          return get(id);
+        };
+      else {
+        b.raw = { version: 1 };
+        b.reload = async () => {
+          throw down;
+        };
+      }
+      const row = (docId) => ({ docId, id: 'w1', shownSignature: signature(t1) });
+      const errors = [];
+      const opts = { analysis: target, label: 'Re-analyze', onError: (m) => errors.push(m) };
+      const out = await applyReanalyze(client, { rows: [row('a'), row('b')], docs: [a, b] }, opts);
+      expect(out).toEqual({ changed: 1, skipped: 0, failedDoc: 'b' });
+      expect(errors).toHaveLength(1);
+      expect(b.sends).toEqual([]);
+      // With nothing written yet, the run fails with the error.
+      await expect(applyReanalyze(client, { rows: [row('b')], docs: [b] }, opts)).rejects.toBe(
+        down,
+      );
+    },
+  );
+
   it('another failure still stops the run and is shown', async () => {
     const { server, client } = serverAndClient({ a: 2, b: 2 });
     const t1 = token('w1', 'KITTY');

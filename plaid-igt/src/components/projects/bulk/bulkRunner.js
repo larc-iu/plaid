@@ -24,7 +24,7 @@ import { planSheetDoc, repeatedIds, valuesNow, wouldWrite } from './sheetPlan.js
 import { dropPrecedent } from '@/domain/precedentCache';
 import { readVocabulary } from '@/domain/vocabCache';
 import { extractAnalysis, analysisSignature } from '@/domain/analysisMemory';
-import { isChangedElsewhere, statusOf } from '@ui/lib/errors.js';
+import { humanizeError, isChangedElsewhere, statusOf } from '@ui/lib/errors.js';
 import { atVersion } from '@ui/domain/atVersion.js';
 import { t } from '@ui/lib/i18n.js';
 import {
@@ -908,18 +908,33 @@ export async function applyReanalyze(
         atVersion(client, docId, doc.raw?.version, () =>
           doc.bulkReplaceAnalyses(targets.map((r) => ({ wordTokenId: r.id, analysis }))),
         );
+      // A read that failed after an earlier document landed stops the run and
+      // says so. With nothing written, its error is thrown.
+      const stopAt = (e) => {
+        if (!changed) throw e;
+        onError?.(humanizeError(e), e);
+        failedDoc = doc.document?.name || docId;
+      };
       let targets = docRows;
       let n;
       let head;
       try {
         head = await client.documents.get(docId);
       } catch (e) {
-        if (!unreadable(e)) throw e;
-        skipped += docRows.length;
-        continue;
+        if (unreadable(e)) {
+          skipped += docRows.length;
+          continue;
+        }
+        stopAt(e);
+        break;
       }
       if (head?.version !== doc.raw?.version) {
-        await doc.reload();
+        try {
+          await doc.reload();
+        } catch (e) {
+          stopAt(e);
+          break;
+        }
         refused = true;
         n = false;
       } else {
