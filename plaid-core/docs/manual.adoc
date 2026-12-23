@@ -490,6 +490,7 @@ Tokens follow the text by fixed rules, the same for every save:
 Tokens under a word, such as morphemes, follow the same rules, and are deleted when none of their letters is left.
 
 What counts as punctuation follows the word layer's `ignoredTokens` rule in the `plaid` namespace.
+Under a rule that lists tokens, a listed character counts only when it is punctuation, so a listed letter cuts no word.
 A project that spells words with an apostrophe, for example, can list it there as a letter.
 A word layer with no rule leaves nothing out of a word.
 
@@ -563,6 +564,7 @@ They are made after the old tokens are placed by the rules above, so a new word 
 A stretch no token of the layer covers is cut into words at whitespace and at punctuation, inside each sentence.
 What counts as punctuation follows the layer's `ignoredTokens` rule, as above.
 No word is made for a script written without spaces between words, such as Han, kana or Thai.
+No word is made of characters that show nothing, such as a direction mark standing alone.
 The new words come in the answer's `reshape.tokens` with their `layer` and `text`.
 
 [,js]

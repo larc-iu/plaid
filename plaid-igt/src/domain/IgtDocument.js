@@ -178,6 +178,12 @@ export class IgtDocument extends DocumentModel {
     return super._canWrite(shownLabel(label));
   }
 
+  // The version the server holds of the document on screen, moved on by this
+  // page's own writes. `version` counts the page's redraws.
+  get storedVersion() {
+    return this._shownVersion;
+  }
+
   // Whether an edit of the text (editBaselineText) is on its way. The text here
   // is the one before it until it is answered.
   get savingBaseline() {
@@ -687,13 +693,16 @@ export class IgtDocument extends DocumentModel {
     if (!this._project) return;
     const at = this._asOf || undefined;
     try {
-      const [project, { vocabularies: reloaded, failedCount }] = await Promise.all([
+      const [project, { vocabularies: reloaded, failedCount, failed }] = await Promise.all([
         this._readProject(),
         loadProjectVocabularies(this._client, this._project, at),
       ]);
       // Told to the screen now: a refetch after a refusal can end without a
       // raw swap, and the minute's read would then find nothing new.
       this._takeProject(project);
+      // One that could not be read keeps the entries on screen, as `atAsOf`.
+      const now = rebaseVocabLinks(this._vocabularies);
+      for (const id of failed) if (now[id]) reloaded[id] = now[id];
       this._vocabularies = keepRead(foldDocumentLinks(updated, reloaded), this._vocabularies);
       this._vocabsUnread = failedCount > 0;
       if (failedCount > 0 && this.onError) {

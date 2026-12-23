@@ -192,6 +192,33 @@ describe('an analysis suggestion', () => {
     expect(chip('m-2').textContent.trim()).toBe('kai');
   });
 
+  it('a refused form typed over it waits in its cell, and is no one else’s change', async () => {
+    const { doc, client } = mount();
+    await settle(6);
+    const stored = structuredClone(doc.raw);
+    client.documents.get = async () => structuredClone(stored);
+    client.tokens.patchMetadata = async () => {
+      throw Object.assign(new Error('HTTP 500 refused'), { status: 500 });
+    };
+    const form = cell('mf:m-3');
+    form.focus();
+    expect(form.value).toBe('');
+    form.value = 'dogz';
+    form.dispatchEvent(new Event('input', { bubbles: true }));
+    cell('ma:m-2:Gloss').focus();
+    await settle(20);
+    expect(w3(doc).morphemes[0].metadata.form).toBeUndefined();
+    expect(host.querySelector('.igt-field-conflict')).toBeNull();
+    expect(cell('mf:m-3').value).toBe('dogz');
+    expect(cell('mf:m-3').classList.contains('igt-field--unsent')).toBe(true);
+    // Escape lets it go, and the suggestion is back.
+    cell('mf:m-3').focus();
+    key(cell('mf:m-3'), 'Escape');
+    await settle(6);
+    expect(cell('mf:m-3').value).toBe('');
+    expect(cell('mf:m-3').placeholder).toBe('dog-s');
+  });
+
   it('Enter in a gray cell writes the whole analysis as an adopted guess, and moves on', async () => {
     const { doc, client } = mount({ local: false, remote: remoteDoc() });
     await settle(6);
@@ -233,6 +260,23 @@ describe('an analysis suggestion', () => {
     key(chip('m-3'), 'Enter');
     await settle(10);
     expect(glosses(w3(doc))).toEqual(['DOG', 'PL']);
+  });
+
+  it('Ctrl+Enter on its chip writes it too', async () => {
+    const { doc } = mount();
+    await settle(6);
+    chip('m-3').focus();
+    key(chip('m-3'), 'Enter', { ctrlKey: true });
+    await settle(10);
+    expect(glosses(w3(doc))).toEqual(['DOG', 'PL']);
+  });
+
+  it('names its gloss cell by the word’s whole form', async () => {
+    mount();
+    await settle(6);
+    const gloss = cell('ma:m-3:Gloss');
+    expect(gloss.placeholder).toBe('DOG-PL');
+    expect(gloss.getAttribute('aria-label')).toBe('Gloss for morpheme dogs');
   });
 
   it('typing in a gray cell writes only what is typed, and the suggestion is gone', async () => {

@@ -44,9 +44,7 @@ from .tools import ValueRefusal
 # except JSON, which is a table when it parses as a list of objects.
 TABLE_SUFFIXES = ('.csv', '.tsv', '.tab')
 
-# What a sniffed delimiter may be. Restricted on purpose: given free rein the
-# sniffer picks a letter that happens to recur, and a one-column file comes
-# back cut into pieces.
+# What the delimiter of a .csv may be, in the order that settles a tie.
 DELIMITERS = ',\t;|'
 
 # Rows shown wherever a file is previewed rather than read.
@@ -101,18 +99,22 @@ def _name_columns(raw: List[str]) -> List[str]:
 
 
 def _delimiter(name: str, text: str) -> str:
-    """The delimiter of a separated-values file: what the suffix promises,
-    checked against the text, and sniffed when the suffix says nothing."""
-    lower = name.lower()
-    if lower.endswith(('.tsv', '.tab')):
+    """The delimiter of a separated-values file: a tab where the suffix says
+    so, else the one of :data:`DELIMITERS` that cuts the header into the most
+    cells, and a comma when none cuts it. One that leaves a quoted cell of the
+    header with text after its closing mark is not the one the file was
+    written with. The header decides alone (its line breaks inside quotation
+    marks included): what a cell further down holds never does."""
+    if name.lower().endswith(('.tsv', '.tab')):
         return '\t'
-    sample = text[:8192]
-    try:
-        return csv.Sniffer().sniff(sample, delimiters=DELIMITERS).delimiter
-    except csv.Error:
-        # A single column, or a file too odd to sniff. A comma still reads it
-        # as one column, which is what it is.
-        return ','
+    text = text.lstrip('\r\n')
+
+    def cells(delimiter: str) -> Tuple[bool, int]:
+        try:
+            return True, len(next(csv.reader(io.StringIO(text, newline=''), delimiter=delimiter, strict=True), []))
+        except csv.Error:
+            return False, re.split(r'[\r\n]', text, maxsplit=1)[0].count(delimiter) + 1
+    return max(DELIMITERS, key=cells)
 
 
 # A header row of Column1 .. ColumnN is what Excel writes over a table it
@@ -122,6 +124,34 @@ def _delimiter(name: str, text: str) -> str:
 _PLACEHOLDER = re.compile(r'column\s*\d+', re.I)
 PLACEHOLDER_NOTE = ('[its first line, Column1 to ColumnN, is a placeholder header a spreadsheet wrote, so the '
                     'columns are named by the second line and the rows start after it]')
+
+
+# An opening quotation mark with no closing one runs a cell on to the end of
+# the file, past what the reader takes in one cell, or to the next stray mark.
+UNCLOSED_NOTE = ('[a quotation mark in this file is never closed, so the file is read with its quotation marks as '
+                 'plain characters: each line is one row, and the marks stay in the cells]')
+_UNCLOSED = re.compile(r'unexpected end of data|field larger than field limit')
+
+
+def _cells(name: str, text: str) -> Tuple[List[List[str]], bool]:
+    """Every line of a separated-values file as its cells, and whether they
+    were read with quotation marks as plain characters, because one is never
+    closed (:data:`UNCLOSED_NOTE`)."""
+    delimiter = _delimiter(name, text)
+    try:
+        return list(csv.reader(io.StringIO(text, newline=''), delimiter=delimiter, strict=True)), False
+    except csv.Error as e:
+        if not _UNCLOSED.search(str(e)):
+            try:
+                rows = list(csv.reader(io.StringIO(text, newline=''), delimiter=delimiter))
+            except csv.Error:
+                rows = None
+            # Two unclosed marks close each other, with the rows between them
+            # in one cell: marks that are not well formed never join lines.
+            if rows is not None and not any('\n' in c or '\r' in c for row in rows for c in row):
+                return rows, False
+    lines = re.split(r'\r\n|\r|\n', text)
+    return [line.split(delimiter) if line else [] for line in lines], True
 
 
 def _placeholders(cells: List[str]) -> bool:
@@ -143,7 +173,7 @@ def read_table(name: str, text: str) -> Optional[Tuple[List[str], List[Dict[str,
         return _read_json_table(text)
     if not lower.endswith(TABLE_SUFFIXES):
         return None
-    reader = csv.reader(io.StringIO(text, newline=''), delimiter=_delimiter(name, text))
+    reader = iter(_cells(name, text)[0])
     try:
         header = next(reader)
         if _placeholders(header):
@@ -267,6 +297,9 @@ class Attachment:
         lines = [line[:200] for line in self.text().split('\n')[:rows]]
         if self.placeholder_header():
             lines.append(PLACEHOLDER_NOTE)
+        # name-ok: a file extension, of an attached file's name
+        if self.name.lower().endswith(TABLE_SUFFIXES) and _cells(self.name, self.text())[1]:
+            lines.append(UNCLOSED_NOTE)
         return '\n'.join(lines)
 
     def placeholder_header(self) -> bool:
@@ -276,8 +309,7 @@ class Attachment:
         # name-ok: a file extension, of an attached file's name
         if not table or self.name.lower().endswith('.json'):
             return False
-        first = next(csv.reader(io.StringIO(self.text(), newline=''),
-                                delimiter=_delimiter(self.name, self.text())), [])
+        first = next(iter(_cells(self.name, self.text())[0]), [])
         return _placeholders(first) and table[0] != _name_columns(first)
 
 
@@ -299,14 +331,12 @@ class Attachments:
     the name the model is told, because the model never sees an id. So each is
     given a name of its own when the conversation is read, the way a file
     manager names a second copy: ``words.csv``, then ``words (2).csv``. The
-    names go by the order the model was told about the files, and nothing
+    names go by the order of the messages that carry the files, and nothing
     later changes an earlier one, so the note written into an old message still
     names the file it was written about.
 
-    A message whose turn failed, was stopped or was lost never reached the
-    model, so neither did its note. Its files are named after every file the model has
-    been told about: a corrected ``words.csv`` sent as a new message after a
-    failed one is the ``words.csv`` the model hears of, not ``words (2).csv``.
+    Every file counts, a failed, stopped or lost turn's too: a stopped turn's
+    question and its note stay in the transcript, so the name in it is taken.
     """
 
     def __init__(self, items: List[Attachment]):
@@ -320,30 +350,14 @@ class Attachments:
         text when something asks. A conversation with files in it that no turn
         ever reads costs one list walk.
         """
-        told: Dict[str, Dict[str, Any]] = {}
-        untold: Dict[str, Dict[str, Any]] = {}
-        items_ = [d for d in display or [] if isinstance(d, dict)]
-        for i, item in enumerate(items_):
-            if item.get('kind') == 'assistant':
-                # What a turn fetched and stored, which the model has read.
-                for ref in item.get('files') or []:
-                    if isinstance(ref, dict) and ref.get('id'):
-                        told[str(ref['id'])] = ref
+        seen: Dict[str, Dict[str, Any]] = {}
+        for item in display or []:
+            if not isinstance(item, dict) or item.get('kind') not in ('user', 'assistant'):
                 continue
-            if item.get('kind') != 'user':
-                continue
-            # The model read this message only if the assistant answered it,
-            # or it is the last one, the turn being sent. One followed by an
-            # error (a failed or stopped turn) or by another user message (a
-            # lost turn, whose request went away) never reached it.
-            answer = items_[i + 1] if i + 1 < len(items_) else None
-            into = told if answer is None or answer.get('kind') == 'assistant' else untold
+            # A user's attachments, and what a turn fetched and stored.
             for ref in item.get('files') or []:
                 if isinstance(ref, dict) and ref.get('id'):
-                    into[str(ref['id'])] = ref
-        seen = dict(told)
-        for file_id, ref in untold.items():
-            seen.setdefault(file_id, ref)
+                    seen.setdefault(str(ref['id']), ref)
 
         def read_part(file_id: str, n: int) -> Optional[str]:
             key = f'{file_key(store.app, store.project_id, conv_id, file_id)}:part:{n}'
@@ -512,9 +526,8 @@ class FileKeeper:
         a = Attachment(ref, lambda fid, n: None)
         a._text = text
         files.add(a)
-        # The name the model is told, which `Attachments.of` gives it again
-        # from the same order when the conversation is next read.
-        self.refs.append({**ref, 'name': name})
+        # Under the name the model is told, which is also the download's.
+        self.refs.append({**ref, 'name': a.name})
         return a
 
     def _store_parts(self, client, base: str, text: str, budget: int) -> Tuple[List[str], List[str]]:

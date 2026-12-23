@@ -1,4 +1,5 @@
 import { html, nothing } from 'lit-html';
+import { entryForm } from '@larc-iu/plaid-client';
 import { live } from 'lit-html/directives/live.js';
 import { readVocabFields, trimIgnoredEdges } from '@/domain/igtConfig';
 import { morphTypeOptions } from '@/domain/affixMarkers';
@@ -344,10 +345,13 @@ export const vocabPopover = {
     // entry, as the sense tree reads it.
     const liveParent =
       canCreate && effectiveForm ? this._senseTreeFor(activeVocab.id).parentOf : null;
+    // Compared as it would be stored, without its affix mark (`asEntry`).
+    const newForm = liveParent
+      ? entryForm(createMetaFor(effectiveForm).morphType ?? null, effectiveForm).form
+      : effectiveForm;
     const newFormDupes = liveParent
-      ? (activeVocab.items || []).filter(
-          (it) => it.form === effectiveForm && !liveParent.get(it.id),
-        ).length
+      ? (activeVocab.items || []).filter((it) => it.form === newForm && !liveParent.get(it.id))
+          .length
       : 0;
     const newFormSub = newFormDupes >= 1 ? String(newFormDupes + 1) : null;
     // Rows on a WORD's popover for its multi-word expressions: one per MWE it
@@ -398,8 +402,11 @@ export const vocabPopover = {
     if (this._popoverActiveIndex == null) {
       // A pair list may start on no row (pairPicker.js _pairDefaultRow), an
       // entry list whose form chose no entry on "+ Create" (_entryList).
+      // A search with no match and no "+" row starts on none: the rows left
+      // are other actions.
+      const typed = !!search.trim() && (limited.length > 0 || canCreate);
       this._popoverActiveIndex =
-        best >= 0 || search.trim() ? Math.max(0, best) : pairs || !canCreate ? -1 : limited.length;
+        best >= 0 || typed ? Math.max(0, best) : pairs || !canCreate ? -1 : limited.length;
       this._popoverPickedIndex = this._popoverActiveIndex;
     }
     const activeIdx = Math.min(this._popoverActiveIndex ?? 0, Math.max(0, total - 1));
@@ -462,7 +469,8 @@ export const vocabPopover = {
       } else if (activeIdx < limited.length) {
         const it = limited[activeIdx];
         const linked = currentItem && it.id === currentItem.id;
-        if (linked && inferredCurrent) act.confirm(true);
+        // Asked to take the others along, the row does what its chip does.
+        if (linked && inferredCurrent && !(all && canTakeAll)) act.confirm(true);
         else act.toggle(it, linked, true, all);
       } else if (canCreate && activeIdx === limited.length) {
         // Enter on the create row opens the inline editor (edit the form
@@ -661,7 +669,9 @@ export const vocabPopover = {
                   // Shift+click is the chip's gesture on the whole row, as
                   // Shift+Enter is from the keyboard.
                   onClick: (e) =>
-                    confirmable ? act.confirm() : act.toggle(it, linked, false, e.shiftKey),
+                    confirmable && !(e.shiftKey && canTakeAll)
+                      ? act.confirm()
+                      : act.toggle(it, linked, false, e.shiftKey),
                   main: html`<span class="igt-vocab-pop__main" dir="auto">
                       ${linked
                         ? html`<a
@@ -688,7 +698,7 @@ export const vocabPopover = {
                         ? html`<span class="igt-vocab-pop__ok">${t('accept')}</span>`
                         : nothing}
                       ${canTakeAll && i === activeIdx
-                        ? this._takeAllMark(allTitle, others.length + 1, () =>
+                        ? this._takeAllMark(allTitle, allCount, () =>
                             act.toggle(it, false, false, true),
                           )
                         : nothing}
@@ -1112,6 +1122,12 @@ export const vocabPopover = {
     `;
   },
 
+  // A choice that changes nothing ("—" on a sense, which then goes by its
+  // headword's type) draws nothing again, so the type box is put back by hand.
+  _showTypeInForce(select, { vocabId, id }) {
+    select.value = this._vocabMemoFor(vocabId).morphTypeOf(id) ?? '';
+  },
+
   // Morpheme type editor (popover footer row): metadata.morphType from FLEx's
   // exact inventory, or "—" for untyped. Pure metadata — geometry, precedence,
   // and the form are untouched; the display-only affix joints ("-"/"=") react
@@ -1150,9 +1166,10 @@ export const vocabPopover = {
           @change=${(e) => {
             e.stopPropagation();
             const value = e.target.value || null;
-            if (editsEntry)
+            if (editsEntry) {
               this.doc.setVocabItemMorphType(currentItem.vocabId, currentItem.id, value);
-            else this.doc.setMorphemeType(morphemeId, value);
+              this._showTypeInForce(e.target, currentItem);
+            } else this.doc.setMorphemeType(morphemeId, value);
           }}
         >
           <option value="" ?selected=${current === ''}>—</option>

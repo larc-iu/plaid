@@ -530,3 +530,57 @@ describe('senseFills', () => {
     ).toEqual([]);
   });
 });
+
+describe('a typed search over several vocabularies', () => {
+  const vocab = (id, forms) => ({
+    id,
+    name: id,
+    items: forms.map((form, i) => ({ id: `${id}-${i}`, form, metadata: { gloss: `${form}!` } })),
+  });
+  const search = (vocabs, text) =>
+    pairRows({
+      morph: morph(),
+      field: 'Gloss',
+      form: 'zzz',
+      lexicons: lexicons(...vocabs),
+      search: text,
+      cap: 30,
+    });
+
+  it('puts the best match first, whichever vocabulary holds it', () => {
+    const { rows } = search([vocab('a', ['kaikai', 'makai']), vocab('b', ['kai'])], 'kai');
+    expect(rows.map((r) => r.itemId)).toEqual(['b-0', 'a-0', 'a-1']);
+  });
+
+  it('keeps an exact entry of the second one when the first fills the list', () => {
+    const many = Array.from({ length: 35 }, (_, i) => `na${i}`);
+    const { rows, more } = search([vocab('a', many), vocab('b', ['na'])], 'na');
+    expect(rows[0].itemId).toBe('b-0');
+    expect(rows).toHaveLength(30);
+    expect(more).toBe(6);
+  });
+
+  it('keeps a headword with its senses', () => {
+    const { rows } = search([vocab('a', ['selsel']), LEX], 'sel');
+    expect(rows.map((r) => r.itemId)).toEqual(['h', 's1', 's2', 'o', 'a-0']);
+  });
+});
+
+describe('entries spelled alike', () => {
+  const HOMONYMS = {
+    id: 'v1',
+    items: [
+      { id: 'a1', form: 'kai', metadata: { gloss: 'c', homograph: 3 } },
+      { id: 'a2', form: 'kai', metadata: { gloss: 'a', homograph: 1 } },
+      { id: 'a3', form: 'kai', metadata: { gloss: 'b', homograph: 2 } },
+    ],
+  };
+  it('come in the order of their numbers, typed for or not', () => {
+    const of = (args) =>
+      pairRows({ morph: morph(), field: 'Gloss', lexicons: lexicons(HOMONYMS), ...args }).rows.map(
+        (r) => r.itemId,
+      );
+    expect(of({ form: 'kai' })).toEqual(['a2', 'a3', 'a1']);
+    expect(of({ form: 'x', search: 'kai' })).toEqual(['a2', 'a3', 'a1']);
+  });
+});

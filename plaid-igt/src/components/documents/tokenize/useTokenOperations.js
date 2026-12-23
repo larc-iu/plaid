@@ -273,12 +273,16 @@ export const useTokenOperations = () => {
         notifyError(missing[0], t('Missing required option'));
         return;
       }
+      // What is counted, and the version it is counted on, are the stored
+      // document's, with every edit made here in it.
+      await doc.whenSaved();
+      const version = doc.storedVersion;
       const loss = countReTokenizeLoss(doc.layerInfo, doc.vocabularies);
       // The new sentence breaks can also cut relations a layer keeps inside
       // one sentence, which the reset itself leaves (REV-N5-CORE F3).
       const cut = countReTokenizeCut(doc.layerInfo).annotations;
       if (loss.annotations + loss.links + cut > 0) {
-        setPendingTokenize({ ...loss, cut, version: doc.version });
+        setPendingTokenize({ ...loss, cut, version });
         return; // the dialog decides
       }
       return runServiceTokenize(false);

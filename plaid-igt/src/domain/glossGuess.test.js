@@ -25,6 +25,25 @@ const morph = (form, annotations = {}, metadata = null) => ({
 // The editor's tally for a document with these fields.
 const tallyOf = (sentences, fields) => foldDocumentValues(createTally(), sentences, fields);
 
+describe('letter case', () => {
+  const t = createTally();
+  addPrecedent(t, 'morpheme', 'dogs', 'Gloss', 'DOG', 3);
+  addPrecedent(t, 'morpheme', 'Dogs', 'Gloss', 'NAME', 1);
+  const guess = (form) => precedentGuessSource(t).guessFor('morpheme', form, 'Gloss')?.value;
+  const listed = (form) =>
+    listAlternatives({ precedent: t, kind: 'morpheme', form, field: 'Gloss' }).map((r) => r.value);
+
+  it('is ignored for a form never glossed as it is spelled', () => {
+    expect(guess('DOGS')).toBe('DOG');
+    expect(listed('DOGS')).toEqual(['DOG', 'NAME']);
+  });
+
+  it('leaves a form its own gloss first, in the guess and in the list', () => {
+    expect(guess('Dogs')).toBe('NAME');
+    expect(listed('Dogs')).toEqual(['NAME', 'DOG']);
+  });
+});
+
 describe('precedentGuessSource', () => {
   it('guesses the value used by same-form morphemes', () => {
     const g = precedentGuessSource(

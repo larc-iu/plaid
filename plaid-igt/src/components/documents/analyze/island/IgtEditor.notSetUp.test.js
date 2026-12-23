@@ -78,3 +78,24 @@ it('says words are missing when the sentences are there', () => {
     'No words. Split the text into words on the Tokenize tab.',
   );
 });
+
+it('gives a reader the fact alone, with no button', () => {
+  for (const [over, line] of [
+    [{ body: '', sentences: [] }, 'No text.'],
+    [{ body: 'ab cd', sentences: [] }, 'No sentences.'],
+    [{ body: 'ab cd' }, 'No words.'],
+  ]) {
+    resetIds();
+    const doc = makeIgtDoc({
+      raw: buildRawDoc({ words: [], morphemes: [], ...over }),
+      client: makeFakeClient(),
+    });
+    ({ host, editor } = mountIsland(doc, { readOnly: true }));
+    const empty = host.querySelector('.igt-island__empty');
+    expect(empty.textContent.trim()).toBe(line);
+    expect(empty.querySelector('button')).toBeNull();
+    editor.destroy();
+    host.remove();
+    editor = null;
+  }
+});

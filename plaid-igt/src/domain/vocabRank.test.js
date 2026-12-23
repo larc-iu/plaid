@@ -42,4 +42,28 @@ describe('rankVocabItems', () => {
     expect(forms(r)[0]).toBe('lar');
     expect(r[0]._prec).toBeNull();
   });
+
+  it('finds an affix by its form with the mark, and a form stored with one', () => {
+    const affixes = [
+      { id: 'a', form: 's', _detail: '' },
+      { id: 'b', form: 'na', _detail: '' },
+      { id: 'c', form: '-du, du-', _detail: '' },
+    ];
+    expect(forms(rankVocabItems(affixes, { search: '-s' }))).toEqual(['s']);
+    expect(forms(rankVocabItems(affixes, { search: '=na' }))).toEqual(['na']);
+    expect(forms(rankVocabItems(affixes, { search: '-du' }))).toEqual(['-du, du-']);
+  });
+
+  it('lists entries spelled alike in the order of their numbers', () => {
+    const alike = [
+      { id: 'a1', form: 'kai', _sub: '3' },
+      { id: 'a2', form: 'kai', _sub: '1' },
+      { id: 'a3', form: 'kai', _sub: '2' },
+      { id: 'a4', form: 'kai', _sub: '10' },
+    ];
+    const subs = (o) => rankVocabItems(alike, o).map((it) => it._sub);
+    expect(subs({ form: 'kai' })).toEqual(['1', '2', '3', '10']);
+    expect(subs({ search: 'ka' })).toEqual(['1', '2', '3', '10']);
+    expect(subs({ form: 'kai', precedent: new Map([['a1', 2]]) })).toEqual(['3', '1', '2', '10']);
+  });
 });

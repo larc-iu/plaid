@@ -11,6 +11,7 @@ case table and compares.
 from bisect import bisect_right
 
 from ...constraints import JS_TRIMMED
+from .ignored import is_punct_char
 from .punctuation_classes import WORD_BREAK
 
 _BREAK_STARTS = [a for a, _ in WORD_BREAK]
@@ -28,14 +29,15 @@ def is_unicode_punctuation(c: str) -> bool:
 def _is_break_char(c: str, cfg) -> bool:
     """Does this character end a word (the editor's shouldTokenizeCharacter,
     with its exact punctuation class)? Unless whitelisted; or, under a
-    blacklist config, exactly the listed characters."""
+    blacklist config, a listed character that is punctuation. A listed letter
+    ignores the token that is that letter, and cuts no word."""
     punct = is_unicode_punctuation(c)
     if not cfg:
         return punct
     if cfg.get('type') == 'unicodePunctuation':
         return punct and c not in (cfg.get('whitelist') or [])
     if cfg.get('type') == 'blacklist':
-        return c in (cfg.get('blacklist') or [])
+        return c in (cfg.get('blacklist') or []) and (punct or is_punct_char(c))
     return punct
 
 

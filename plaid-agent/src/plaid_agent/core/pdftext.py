@@ -739,6 +739,13 @@ def _title_number(title: str) -> str:
     return words[0].rstrip('.').lstrip('§') if words else ''
 
 
+def _named_number(title: str) -> str:
+    """The number a title gives after one word: 3 of "Chapter 3 Phonology"
+    and of "Part 3: Verbs"."""
+    words = title.split(None, 2)
+    return words[1].rstrip('.:') if len(words) > 1 else ''
+
+
 def _successors(number: str) -> List[str]:
     """The numbers of the headings that can follow section ``number`` and end
     it: its next sibling, and the next sibling of each section above it."""
@@ -769,8 +776,10 @@ def section_span(lines: Sequence[str], section: str) -> Tuple[int, int, str]:
         hit = None
         if number:
             hit = next((m for m in sections if _title_number(m.label) == number), None)
-        if hit is None:
-            hit = next((m for m in sections if q.casefold().lstrip('§ ') in m.label.casefold()), None)
+            if hit is None:
+                hit = next((m for m in sections if _named_number(m.label) == number), None)
+        else:
+            hit = next((m for m in sections if q.casefold() in m.label.casefold()), None)
         if hit is None:
             listed = '; '.join(m.label for m in sections if m.depth == 1)[:600]
             raise ValueError(f'no section matches "{q}". Its top-level sections: {listed}')

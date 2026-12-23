@@ -76,3 +76,38 @@ it('says in both clear questions that a maintainer can restore the document', as
   }
   await m.unmount();
 });
+
+// igt-baseline-text-r2#1: each segment of a transcription starts one space
+// into its own sentence. The button cut that space off as a sentence.
+it('offers no split where only a space lies before each segment', async () => {
+  const segments = [token('a1', 0, 3), token('a2', 4, 7)];
+  const doc = twoSentences({ alignmentTokens: segments });
+  const [one, two] = doc.sentences;
+  Object.assign(one, { end: 3 });
+  Object.assign(two, { begin: 3 });
+  const m = await mount(doc);
+  const button = all(m.container, 'button').find((b) =>
+    b.textContent.includes('Split at segments'),
+  );
+  expect(button.disabled).toBe(true);
+  await m.unmount();
+});
+
+// x-permissions-reader-r2#2: a Reader saw an empty card.
+it('says a document is empty to a Reader too, without telling them to add text', async () => {
+  const said = async (text, readOnly) => {
+    const doc = fakeDocument({ body: text, sentences: [], document: { text: { body: text } } });
+    const m = await mountDocumentHook(() => null, {
+      doc,
+      ctx: { readOnly, canWrite: !readOnly },
+      render: () => <DocumentTokenize />,
+    });
+    const line = m.container.querySelector('.sentence-container').textContent;
+    await m.unmount();
+    return line;
+  };
+  expect(await said('', true)).toBe('No text.');
+  expect(await said('uno', true)).toBe('No sentences.');
+  expect(await said('', false)).toBe('No text. Add it on the Baseline tab.');
+  expect(await said('uno', false)).toContain('Save it again on the Baseline tab.');
+});

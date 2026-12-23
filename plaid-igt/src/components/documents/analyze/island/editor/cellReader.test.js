@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cellKeyParts } from './cellReader.js';
+import { cellKeyParts } from './cellKeys.js';
 
 // The one parser of a grid cell key. A row id may be `virtual:<word>`, and a
 // field name is whatever a maintainer typed, colons included.

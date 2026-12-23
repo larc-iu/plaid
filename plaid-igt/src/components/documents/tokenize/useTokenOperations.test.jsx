@@ -52,7 +52,10 @@ vi.mock('@/utils/feedback', () => ({
 const mount = async () => {
   const doc = {
     id: 'd1',
-    version: 41,
+    // The page's own count of its redraws, and the version the server holds.
+    version: 7,
+    storedVersion: 41,
+    whenSaved: vi.fn(async () => {}),
     document: { id: 'd1' },
     project: { id: 'p1' },
     layerInfo: {
@@ -118,8 +121,9 @@ describe('a Tokenize run whose new breaks can cut relations', () => {
     requestService.mockReset();
     requestService.mockResolvedValue({});
     cut.annotations = 3;
-    const { view, ops } = await mount();
+    const { doc, view, ops } = await mount();
     await view.step(() => ops().handleTokenize());
+    expect(doc.whenSaved).toHaveBeenCalled();
     expect(requestService).not.toHaveBeenCalled();
     expect(ops().pendingTokenize).toMatchObject({ cut: 3, annotations: 0, links: 0 });
     await view.step(() => ops().confirmPendingTokenize());

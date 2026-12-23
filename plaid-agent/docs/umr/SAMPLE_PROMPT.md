@@ -261,13 +261,14 @@ No parameters.
 
 ### guidelines
 
-PLAN: the project's guidelines, the conventions its people wrote down about this corpus: how this project annotates, and what it has decided about hard cases. Action "read" with title gives one in full. Call with action "help" before adding, revising or rewriting one.
+PLAN: the project's guidelines, the conventions its people wrote down about this corpus: how this project annotates, and what it has decided about hard cases. Action "read" with title gives one in full, a long one in parts. Call with action "help" before adding, revising or rewriting one.
 
 - `action` (one of `help`, `read`, `add`, `revise`, `rewrite`, required)
 - `title` (string)
 - `body` (string)
 - `find` (string)
 - `replace` (string)
+- `part` (integer)
 
 ### web_search
 
@@ -280,7 +281,7 @@ Search the WEB (not this project) for background the project cannot answer: what
 
 ### read_url
 
-Read one web page in full. Only a link that web_search returned in this conversation, or one the user pasted, can be opened. HTML, plain text and PDF. A PDF (or a DOI or landing page that leads to one) is stored with the conversation as a file and this returns its sections: read it with read_file by section or page. A scanned PDF has no text to read: say so rather than guess at its contents.
+Read one web page in full. Only a link that web_search returned in this turn, or one the user pasted, can be opened: search again for one an earlier turn found. HTML, plain text and PDF. A PDF (or a DOI or landing page that leads to one) is stored with the conversation as a file and this returns its sections: read it with read_file by section or page. A scanned PDF has no text to read: say so rather than guess at its contents.
 
 *Offered only when the operator started the service with `--web-search`.*
 

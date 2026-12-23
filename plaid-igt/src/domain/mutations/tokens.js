@@ -57,6 +57,7 @@ import {
   RESPELL_UNCHANGED,
   respellIgnoredRule,
   respellOps,
+  RESPELL_IGNORED,
   respellRefusal,
   respelling,
 } from '../respell.js';
@@ -69,6 +70,7 @@ import { t, msg } from '@ui/lib/i18n.js';
 import { writeLabel } from '../writeLabel.js';
 import { builtinRun } from '../builtinVersion.js';
 import { isTokenIgnored, orthographyKey, readIgnoredTokens } from '../igtConfig.js';
+import { isInvisible } from '@ui/domain/igtWordBreaks.js';
 import { cpSlice, cpSlicer } from '@larc-iu/plaid-client';
 import { BUILTIN_TOKENIZE_RULE_BASED } from '../serviceDefaults.js';
 
@@ -485,7 +487,9 @@ export const tokenMutations = {
   },
 
   // Create a word token at character range [begin, end). When sentences
-  // exist, the range must fit inside one (sentences partition the doc).
+  // exist, the range must fit inside one (sentences partition the doc). Text
+  // the ignored-tokens rule reads as no word is refused, as Respell refuses it:
+  // the word would be stored and never shown.
   async createToken(begin, end) {
     const info = this.layerInfo;
     const primaryTokenLayer = info.primaryTokenLayer;
@@ -501,6 +505,11 @@ export const tokenMutations = {
         this.refuse(t('Selection must be inside an existing sentence'));
         return false;
       }
+    }
+    const typed = cpSlice(this.body, begin, end);
+    if (isInvisible(typed) || isTokenIgnored(typed, readIgnoredTokens(primaryTokenLayer.config))) {
+      this.refuse(t(RESPELL_IGNORED));
+      return false;
     }
     const label = msg('Failed to create token');
     if (!this._canWrite(label)) return false;
@@ -547,7 +556,11 @@ export const tokenMutations = {
     const label = msg('Failed to tokenize');
     if (!this._canWrite(label)) return null;
     const ignoredTokensConfig = getIgnoredTokensConfig(this.project);
-    const untokenizedRanges = findUntokenizedRanges(body, primaryTokenLayer.tokens || []);
+    const untokenizedRanges = findUntokenizedRanges(
+      body,
+      primaryTokenLayer.tokens || [],
+      info.sentenceTokenLayer?.tokens || [],
+    );
     const newTokens = tokenizeText(body, ignoredTokensConfig, untokenizedRanges);
     const validation = validateTokenization(newTokens, body);
     if (!validation.isValid) {

@@ -33,6 +33,7 @@ import {
   virtualMorphemeId,
   virtualMorphemeWordId,
 } from '../virtualMorpheme.js';
+import { recordMade } from '../madeMorphemes.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
 
@@ -276,6 +277,7 @@ export const morphemeMutations = {
         }
       : resolved.token;
     const [firstForm, ...restForms] = segments.map((s) => blankAsEmpty(s).normalize('NFC'));
+    if (resolved.virtual) recordMade(target.id, virtualMorphemeId(resolved.word.id));
     const siblings = resolved.virtual
       ? [target]
       : sortByPrecedence(morphemesInWord(morphemeLayer.tokens, target));

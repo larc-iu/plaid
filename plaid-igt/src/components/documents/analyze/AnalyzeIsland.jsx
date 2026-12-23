@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavigationType, useSearchParams } from 'react-router-dom';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { heldBy } from '@ui/components/services/runHeld.js';
@@ -31,7 +31,7 @@ export const AnalyzeIsland = () => {
   const {
     doc,
     client,
-    readOnly,
+    readOnly: noWrites,
     comments,
     canWrite,
     canManage,
@@ -39,6 +39,14 @@ export const AnalyzeIsland = () => {
     goToTab,
     writeLock,
   } = useDocumentCtx();
+  // The text here is the one before a Baseline save until the save is
+  // answered, and an edit planned on it would land at the word's old place, so
+  // the grid is read-only until then. The Tokenize tab refuses the same.
+  const savingBaseline = useSyncExternalStore(
+    useCallback((fn) => doc?.subscribe?.(fn) ?? (() => {}), [doc]),
+    () => !!doc?.savingBaseline,
+  );
+  const readOnly = noWrites || savingBaseline;
   const hostRef = useRef(null);
   const editorRef = useRef(null);
   // The island's Auto-analyze toolbar button opens this React-side modal

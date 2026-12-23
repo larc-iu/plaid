@@ -35,10 +35,11 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence
 
+from .args import read_int
 from .bidi import qv
-from .limits import GUIDELINES_INLINE_CHARS
+from .limits import GUIDELINES_INLINE_CHARS, MAX_RESULT_CHARS, note_cut
 from .opkind import PROSE
-from .tools import ToolError, truncate
+from .tools import ToolError
 
 FENCE_TOP = '--- the project\'s guidelines begin ---'
 FENCE_END = '--- the project\'s guidelines end ---'
@@ -81,15 +82,11 @@ def load(client, project_id: str) -> List[Guideline]:
     a guideline's ``read`` is a lookup in memory and not a second round trip in
     the middle of a turn.
 
-    A project whose server is older than this feature, or a reader who somehow
-    cannot see them, gets an empty manual rather than a failed turn: guidelines
-    are something a project may not have, and not having any must look the same
-    as not having written any yet.
+    A read that fails raises, as the project's own read beside it does: an
+    empty manual would tell the assistant that the project has none, and it
+    would work against conventions nobody showed it.
     """
-    try:
-        rows = client.guidelines.list(project_id, include_bodies=True)
-    except Exception:
-        return []
+    rows = client.guidelines.list(project_id, include_bodies=True)
     out = [
         Guideline(
             id=row.get('id'),
@@ -283,18 +280,18 @@ def schemas(subject: str) -> List[Dict[str, Any]]:
         {'type': 'function', 'function': {
             'name': TOOL,
             'description': ('PLAN: the project\'s guidelines, the conventions its people wrote down about '
-                            f'{subject}. Action "read" with title gives one in full. Call with action "help" '
+                            f'{subject}. Action "read" with title gives one in full, a long one in parts. Call with action "help" '
                             'before adding, revising or rewriting one.'),
             'parameters': {'type': 'object', 'properties': {
                 'action': {'type': 'string', 'enum': ['help', 'read', 'add', 'revise', 'rewrite']},
                 'title': {'type': 'string'}, 'body': {'type': 'string'}, 'find': {'type': 'string'},
-                'replace': {'type': 'string'}},
+                'replace': {'type': 'string'}, 'part': {'type': 'integer'}},
                 'required': ['action']}}},
     ]
 
 
 HELP = '''The guidelines tool, by action. title is a guideline's title as your instructions list it.
-- read (title): one guideline in full. Every guideline's title is already in your instructions, and most of \
+- read (title, part): one guideline in full. A long one comes in parts, and each says which part is next. Every guideline's title is already in your instructions, and most of \
 their text is too: this is for one whose text was held back there, shown by its opening line only.
 - add (title, body): PLAN a new guideline, recording one of this project's conventions for everyone and for \
 later, when the user asks for one. Where they state a convention without asking, offer it in your reply \
@@ -319,7 +316,7 @@ see what was there. For anything smaller use revise, which shows them the change
 
 
 def t_guidelines(ws, action: str, title: Optional[str] = None, body: Optional[str] = None,
-                 find: Optional[str] = None, replace: Optional[str] = None) -> str:
+                 find: Optional[str] = None, replace: Optional[str] = None, part: Optional[int] = None) -> str:
     """Every guideline action, behind one argument (see :data:`HELP`)."""
     act = (action or '').strip().lower() if isinstance(action, str) else ''
     if act == 'help':
@@ -329,7 +326,7 @@ def t_guidelines(ws, action: str, title: Optional[str] = None, body: Optional[st
     if title is None:
         raise ToolError(f'Action "{act}" needs title.', kind='invalid-argument')
     if act == 'read':
-        return t_read_guideline(ws, title)
+        return t_read_guideline(ws, title, part)
     if act == 'revise':
         if find is None or replace is None:
             raise ToolError('Action "revise" needs find and replace.', kind='invalid-argument')
@@ -346,14 +343,31 @@ def _one(g: Guideline) -> str:
     return f'{named}\n\n{FENCE_TOP}\n{_fenced(g.body)}\n{FENCE_END}'
 
 
-def t_read_guideline(ws, title: str) -> str:
-    """Read the project's guideline with this title, in full.
+def _parts(text: str, size: int) -> List[str]:
+    """``text`` cut into pieces of at most ``size`` characters, at the ends of
+    lines where a line fits."""
+    out, at = [], 0
+    while len(text) - at > size:
+        end = text.rfind('\n', at, at + size) + 1 or at + size
+        out.append(text[at:end])
+        at = end
+    return [*out, text[at:]]
+
+
+# What a part leaves of a tool answer for its own lines around the text.
+PART_ROOM = 600
+
+
+def t_read_guideline(ws, title: str, part: Optional[int] = None) -> str:
+    """Read the project's guideline with this title, in full, a long one a
+    ``part`` at a time.
 
     EVERY match, not the first. Titles are not unique (the server does not
     police them and the editor only warns), so picking one would silently show
     half of what the project said on a subject, with no sign that the other
     half existed. Two are short and the answer says plainly that there were
     two."""
+    n = read_int(part, 'part', 1)
     guidelines = in_reading_order(getattr(ws.project, 'guidelines', None) or [])
     if not guidelines:
         raise ToolError('This project has no guidelines.', kind='not-found')
@@ -362,10 +376,23 @@ def t_read_guideline(ws, title: str) -> str:
     if not found:
         have = ', '.join(f'"{g.title}"' for g in guidelines)
         raise ToolError(f'No guideline is titled "{title}". This project has: {have}.', kind='not-found')
-    if len(found) == 1:
-        return truncate(_one(found[0]))
-    preamble = f'This project has {len(found)} guidelines titled "{found[0].title}". All of them:'
-    return truncate('\n\n'.join([preamble, *(_one(g) for g in found)]))
+    preamble = (f'This project has {len(found)} guidelines titled "{found[0].title}". All of them:'
+                if len(found) > 1 else '')
+    whole = '\n\n'.join([*([preamble] if preamble else []), *(_one(g) for g in found)])
+    if len(whole) <= MAX_RESULT_CHARS:
+        if n != 1:
+            raise ToolError(f'"{found[0].title}" is one part. Read it without part.', kind='invalid-argument')
+        return whole
+    parts = _parts('\n\n'.join(f'{TITLE_MARK} {g.title}\n\n{_fenced(g.body)}' for g in found),
+                   MAX_RESULT_CHARS - PART_ROOM)
+    if not 1 <= n <= len(parts):
+        raise ToolError(f'"{found[0].title}" has parts 1 to {len(parts)}.', kind='invalid-argument')
+    lines = [*([preamble] if preamble else []), f'Part {n} of {len(parts)}.', '', FENCE_TOP,
+             parts[n - 1].strip('\n'), FENCE_END]
+    if n < len(parts):
+        note_cut()
+        lines += ['', f'The text goes on: read part {n + 1}.']
+    return '\n'.join(lines)
 
 
 # ============================================================
@@ -482,7 +509,8 @@ def t_revise_guideline(ws, title: str, find: str, replace: str) -> str:
     if not str(find or ''):
         raise ToolError('Say which text to change. To replace the whole guideline, use action "rewrite".',
                         kind='invalid-argument')
-    body = g.body or ''
+    planned = _planned_for(ws, g)
+    body = (planned['body'] if planned else g.body) or ''
     hits = body.count(find)
     if hits == 0:
         raise ToolError(f'That text is not in "{g.title}". Read it first and quote it exactly, '
@@ -492,25 +520,48 @@ def t_revise_guideline(ws, title: str, find: str, replace: str) -> str:
                         f'change. Quote more around it until it is unique.', kind='ambiguous')
     if find == replace:
         return 'That guideline already says this. Nothing planned.'
-    _check_draft(ws, None, body.replace(find, replace))
-    ws.add_ops([{'kind': 'revise_guideline', **_staged_against(g),
-                 # The RESULT, worked out here rather than at approval, so the
-                 # write is the same one a rewrite makes and the plan cannot
-                 # mean something different by the time it is applied.
-                 'body': body.replace(find, replace),
-                 'label': f'Guideline {qv(g.title)}: {qv(_shown(find))} → {qv(_shown(replace))}'}])
-    return ws.planned_note(1)
+    # The RESULT, worked out here rather than at approval, so the write is the
+    # same one a rewrite makes and the plan cannot mean something different by
+    # the time it is applied.
+    return _stage_body(ws, g, planned, 'revise_guideline', body.replace(find, replace),
+                       f'{qv(_shown(find))} → {qv(_shown(replace))}')
 
 
 def t_rewrite_guideline(ws, title: str, body: str) -> str:
     """PLAN: replace a guideline's text wholesale."""
     g = _resolve_one(ws, title)
-    _check_draft(ws, None, body)
-    if str(body) == g.body:
+    return _stage_body(ws, g, _planned_for(ws, g), 'rewrite_guideline', str(body), 'new text')
+
+
+def _planned_for(ws, g) -> Optional[Dict[str, Any]]:
+    """The change the plan already holds for this guideline."""
+    return next((op for op in ws.ops if op.get('guideline_id') == g.id), None)
+
+
+def _stage_body(ws, g, planned: Optional[Dict[str, Any]], kind: str, body: str, change: str) -> str:
+    """Stage ``body`` as the guideline's text. The plan holds one change per
+    guideline, with its whole resulting text: a passage changed after another
+    is worked out on the text the plan already has for it, and joins that
+    change, whose line then names both."""
+    stored = g.body or ''
+    # A person's own long guideline may be corrected and cut.
+    if len(body) > len(stored):
+        _check_draft(ws, None, body)
+    if body == (planned['body'] if planned else stored):
         return 'That guideline already says this. Nothing planned.'
-    ws.add_ops([{'kind': 'rewrite_guideline', **_staged_against(g),
-                 'body': str(body),
-                 'label': f'Guideline {qv(g.title)}: new text'}])
+    label = f'Guideline {qv(g.title)}: {change}'
+    if planned:
+        ws.refuse_web_read()
+        if body == stored:
+            ws.take_back([planned])
+            return 'That is the text the guideline has now, so the change planned for it was taken out of the plan.'
+        if kind == 'revise_guideline':
+            kind, label = planned['kind'], f'{planned["label"]}; {change}'
+    op = {'kind': kind, **_staged_against(g), 'body': body, 'label': label}
+    if planned:
+        ws.replace_op(next(i for i, o in enumerate(ws.ops) if o is planned), op)
+    else:
+        ws.add_ops([op])
     return ws.planned_note(1)
 
 
