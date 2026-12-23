@@ -9,6 +9,12 @@ import { cellKeyParts } from './cellKeys.js';
 import { keys } from '@/lib/keymap.js';
 import { isEnter } from '@ui/lib/chords.js';
 
+// "-" and "=" out of splitChainText's sight, as two private-use characters,
+// and back.
+const HELD = { '-': String.fromCharCode(0xe000), '=': String.fromCharCode(0xe001) };
+const held = (text) => text.replace(/[-=]/g, (c) => HELD[c]);
+const unheld = (text) => text.replaceAll(HELD['-'], '-').replaceAll(HELD['='], '=');
+
 // The morpheme form field: split, merge, and delete from the keyboard, paste
 // that splits, and the commit of a form.
 export const morphForm = {
@@ -349,14 +355,20 @@ export const morphForm = {
   _onMorphPaste(morph, word) {
     return async (e) => {
       if (this.readOnly) return;
-      const text = e.clipboardData?.getData('text/plain') ?? '';
+      // Line breaks go, as the browser drops them from any other paste into a
+      // one-line box.
+      const text = (e.clipboardData?.getData('text/plain') ?? '').replace(/[\r\n]+/g, '');
       if (!/[-=]/.test(text)) return;
       e.preventDefault();
       const el = e.target;
       const s = el.selectionStart ?? el.value.length;
       const en = el.selectionEnd ?? s;
-      const combined = el.value.slice(0, s) + text + el.value.slice(en);
-      const { segments, joiners } = splitChainText(combined);
+      // Only the pasted text's own boundaries split. A hyphen the cell held
+      // already is part of a form ("wiki-wiki", typed with Alt+-).
+      const combined = held(el.value.slice(0, s)) + text + held(el.value.slice(en));
+      const chain = splitChainText(combined);
+      const { joiners } = chain;
+      const segments = chain.segments.map(unheld);
       if (segments.length <= 1) {
         // All boundaries were leading/trailing/doubled — just insert the cleaned text.
         el.value = segments[0] ?? '';
