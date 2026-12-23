@@ -82,15 +82,11 @@ def load(client, project_id: str) -> List[Guideline]:
     a guideline's ``read`` is a lookup in memory and not a second round trip in
     the middle of a turn.
 
-    A project whose server is older than this feature, or a reader who somehow
-    cannot see them, gets an empty manual rather than a failed turn: guidelines
-    are something a project may not have, and not having any must look the same
-    as not having written any yet.
+    A read that fails raises, as the project's own read beside it does: an
+    empty manual would tell the assistant that the project has none, and it
+    would work against conventions nobody showed it.
     """
-    try:
-        rows = client.guidelines.list(project_id, include_bodies=True)
-    except Exception:
-        return []
+    rows = client.guidelines.list(project_id, include_bodies=True)
     out = [
         Guideline(
             id=row.get('id'),

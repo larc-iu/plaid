@@ -15,6 +15,8 @@ import sys
 
 import pytest
 
+from plaid_client import PlaidAPIError
+
 sys.path.insert(0, 'tests')
 
 from plaid_agent.core.guidelines import (  # noqa: E402
@@ -258,13 +260,14 @@ def test_load_reads_one_request_with_the_bodies_on_it():
     assert got[0].updated_at == '2026-09-10T09:00:00Z'
 
 
-def test_a_server_that_cannot_answer_leaves_the_project_without_a_manual():
-    # An older server, or a reader who cannot see them. Not having any has to
-    # look the same as not having written any yet, rather than failing the turn.
-    old = FakeClient()
-    del old.guidelines
+def test_a_manual_that_could_not_be_read_is_not_an_empty_one(monkeypatch):
+    c = FakeClient()
 
-    assert load(old, PID) == []
+    def away(*a, **k):
+        raise PlaidAPIError('Internal server error', 500, 'http://x', 'GET')
+    monkeypatch.setattr(c.guidelines, 'list', away)
+    with pytest.raises(PlaidAPIError):
+        load(c, PID)
 
 
 # --- drafting one ------------------------------------------------------------

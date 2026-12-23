@@ -30,7 +30,7 @@ def _approve(svc, client, rid):
     return helper
 
 
-@pytest.mark.parametrize('read', ['projects'])
+@pytest.mark.parametrize('read', ['projects', 'guidelines'])
 def test_an_approval_that_could_not_read_the_project_can_be_pressed_again(monkeypatch, read):
     client = FakeClient()
     store = _seed_plan(client)
