@@ -18,7 +18,7 @@
 // where `precedent` is the precedent.js tally the editor maintains.
 
 import { PROV, PROV_STATES, readValueProbs } from '@larc-iu/plaid-client';
-import { precedentCounts, pickMajority } from './precedent.js';
+import { precedentCounts, precedentCountsAnyCase, pickMajority } from './precedent.js';
 import { compareValues, isValueAllowed, scanValue, tagsetEnforces } from './tagsets.js';
 
 const PROV_DETAIL_KEY = PROV.detailKey;
@@ -27,7 +27,8 @@ const PROV_SOURCE_KEY = PROV.sourceKey;
 export const PRECEDENT_SOURCE = 'gloss:precedent';
 
 // Built-in provider: the value this form was given before for this field,
-// project-wide, when one value holds a strict majority. Ties produce NO
+// project-wide, when one value holds a strict majority. A form never given one
+// goes by its spellings in other letter case, counted together. Ties produce NO
 // guess (ambiguous forms stay blank rather than guessing wrong half the
 // time). Machine-unverified values DO count (ruling A1-11): a guess is only
 // a placeholder, and adopting it is a human act, so there is no cascade to
@@ -36,7 +37,9 @@ export function precedentGuessSource(precedent) {
   return {
     id: PRECEDENT_SOURCE,
     guessFor(kind, form, field) {
-      const counts = precedentCounts(precedent, kind, form, field);
+      const counts =
+        precedentCounts(precedent, kind, form, field) ??
+        precedentCountsAnyCase(precedent, kind, form, field);
       const value = pickMajority(counts);
       // The count rides along so the cell can say what the suggestion stands
       // on rather than only what it is.
@@ -169,8 +172,10 @@ export function listAlternatives({
       );
     return r;
   };
-  const counts = precedentCounts(precedent, kind, form, field);
+  // Every letter case of the form, what this very spelling was given first.
+  const counts = precedentCountsAnyCase(precedent, kind, form, field);
   if (counts) for (const [v, n] of counts) row(v).count += n;
+  const exact = precedentCounts(precedent, kind, form, field);
   const e = vocabEntryGuessSource().guessFor(kind, form, field, {
     vocabItem,
     lexiconField,
@@ -253,6 +258,7 @@ export function listAlternatives({
     (a, b) =>
       Number(b.entryTrusted) - Number(a.entryTrusted) ||
       (b.prob ?? -1) - (a.prob ?? -1) ||
+      Number(!!exact?.has(b.value)) - Number(!!exact?.has(a.value)) ||
       b.count - a.count ||
       (b.prob ?? -1) - (a.prob ?? -1) ||
       Number(b.entry) - Number(a.entry) ||

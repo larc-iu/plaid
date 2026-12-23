@@ -459,6 +459,8 @@ describe('changedForms and formsOfSentence', () => {
         },
       ],
     };
-    expect(formsOfSentence(sentence, ignored)).toEqual(new Set(['kari', 'ka']));
+    expect(formsOfSentence(sentence, ignored)).toEqual(
+      new Set(['kari', 'Kari', 'KARI', 'ka', 'Ka', 'KA']),
+    );
   });
 });

@@ -4,7 +4,7 @@
 //
 // The other documents: one read (core's token profiles) answers how every
 // other document's words spelled as one of the open document's unanalyzed
-// forms or its lowercase (analysisMemory.js matchSpellings) are analyzed, one
+// forms in any letter case (analysisMemory.js matchSpellings) are analyzed, one
 // row per distinct spelling and analysis with how many words have it, so
 // every document counts whatever the project's size. Each spelling is asked
 // about once per document model: those there on open, then any a later edit
@@ -38,6 +38,7 @@ import {
   tallyProfiles,
   mergeTallies,
   buildAnalysisTable,
+  anyCase,
   matchSpellings,
   profilesRequest,
 } from './analysisMemory.js';
@@ -177,7 +178,10 @@ export function analysisTable(doc, ignoredCfg = null) {
   const local = (sentences || []).map((s) => tallyOf(s, ignoredCfg, cfgKey));
   const table = buildAnalysisTable(mergeTallies(rec.remote, ...local));
   // Undecided, as a tie is: the open document's count alone is no answer.
-  for (const form of rec.unread) table.set(form, { analysis: null, sig: null, contested: true });
+  for (const form of rec.unread) {
+    const undecided = { analysis: null, sig: null, contested: true };
+    table.set(form, undecided).set(anyCase(form), undecided);
+  }
   tables.set(doc, { sentences, cfgKey, remote: rec.remote, unread: rec.unread, table });
   return table;
 }
@@ -185,7 +189,7 @@ export function analysisTable(doc, ignoredCfg = null) {
 /**
  * The forms whose suggested analysis differs between two tables (either may
  * be null): what a redraw has to draw again outside the sentences that
- * changed.
+ * changed. A change to the count over every letter case is under `anyCase`.
  */
 export function changedAnalysisForms(before, after) {
   const out = new Set();

@@ -194,7 +194,7 @@ describe('a whole form a person typed', () => {
     const client = makeFakeClient();
     const doc = makeIgtDoc({
       raw: buildRawDoc({
-        body: 'dogs cat',
+        body: 'Dogs cat',
         words: [{ id: 'w-1', begin: 0, end: 4 }],
         morphemes: [],
       }),
@@ -202,7 +202,7 @@ describe('a whole form a person typed', () => {
       vocabularies: VOCABS(),
       client,
     });
-    await doc.updateMorphemeForm('virtual:w-1', 'dogs');
+    await doc.updateMorphemeForm('virtual:w-1', 'Dogs');
     return { doc, client };
   };
   const morphemes = (doc) => doc.sentences[0].tokens[0].morphemes;
@@ -211,7 +211,7 @@ describe('a whole form a person typed', () => {
     const { doc } = await typed();
     await doc.adoptWordAnalysis('w-1', analysis, doc.adoptStamp(ANALYSIS_COPY_SOURCE, {}));
     const [m] = morphemes(doc);
-    expect(m.metadata).toEqual({ form: 'dogs', morphType: 'stem' });
+    expect(m.metadata).toEqual({ form: 'Dogs', morphType: 'stem' });
     expect(m.annotations.Gloss.value).toBe('DOG');
   });
 
@@ -225,10 +225,10 @@ describe('a whole form a person typed', () => {
         linkRule: rule,
       });
     await accept(DOGS);
-    expect(morphemes(doc).map((m) => m.metadata)).toEqual([{ form: 'dogs' }]);
+    expect(morphemes(doc).map((m) => m.metadata)).toEqual([{ form: 'Dogs' }]);
     await accept(analysis);
     const [m] = morphemes(doc);
-    expect(m.metadata).toEqual({ form: 'dogs' });
+    expect(m.metadata).toEqual({ form: 'Dogs' });
     expect(m.annotations.Gloss).toMatchObject({ value: 'DOG', metadata: { prov: 'inferred' } });
   });
 });

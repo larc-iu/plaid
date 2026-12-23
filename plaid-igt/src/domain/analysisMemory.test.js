@@ -325,11 +325,14 @@ describe('computeAnalysisCopyProposals', () => {
 });
 
 describe('the spellings asked about', () => {
-  it('are each form and its lowercase, once', () => {
+  it('are each form in each letter case, once', () => {
     expect(matchSpellings(new Set(['Perros', 'perros', 'gatos']))).toEqual([
       'Perros',
       'perros',
+      'PERROS',
       'gatos',
+      'Gatos',
+      'GATOS',
     ]);
   });
 });
@@ -366,11 +369,42 @@ describe('a form the word stores of its own', () => {
     expect(suggestedAnalysis(typed, table(glossed('dogs')))).not.toBe(null);
   });
 
+  const forms = (analysis) => analysis?.morphemes.map((m) => m.form);
   const typedAs = (form, metadata = {}) =>
     word({
       content: form,
       morphemes: [{ ...morph({ content: form }), metadata: { form, ...metadata } }],
     });
+
+  it('ignores letter case, and keeps the word as it is spelled', () => {
+    for (const [target, source] of [
+      ['Dogs', 'dogs'],
+      ['dogs', 'Dogs'],
+      ['dogs', 'DOGS'],
+    ]) {
+      const found = suggestedAnalysis(typedAs(target), table(glossed(source)));
+      expect(forms(found)).toEqual([target]);
+      expect(found.morphemes[0].fields.Gloss).toBe('DOG');
+      expect(forms(suggestedAnalysis(word({ content: target }), table(glossed(source))))).toEqual([
+        target,
+      ]);
+    }
+  });
+
+  it('goes by its own spelling first, and counts the other cases together', () => {
+    const as = (form, gloss) =>
+      word({
+        content: form,
+        morphemes: [morph({ content: form, annotations: { Gloss: span(gloss) } })],
+      });
+    const t = table(as('mark', 'sign'), as('mark', 'sign'), as('Mark', 'NAME'), as('MARK', 'NAME'));
+    const gloss = (form) =>
+      suggestedAnalysis(word({ content: form }), t)?.morphemes[0].fields.Gloss;
+    expect(gloss('Mark')).toBe('NAME');
+    expect(gloss('mark')).toBe('sign');
+    // Two against two.
+    expect(gloss('mARK')).toBeUndefined();
+  });
 
   it('is a person’s unless its provenance is an unverified machine’s', () => {
     const split = table(
@@ -383,6 +417,8 @@ describe('a form the word stores of its own', () => {
 
   it('a sentence-initial İ word follows its lowercase word', () => {
     expect(suggestedAnalysis(word({ content: 'İki' }), table(glossed('iki')))).not.toBe(null);
-    expect(matchSpellings(['İki'])).toEqual(['İki', 'iki']);
+    expect(matchSpellings(['İki'])).toEqual(['İki', 'iki', 'Iki', 'IKI']);
+    expect(suggestedAnalysis(word({ content: 'iki' }), table(glossed('İki')))).not.toBe(null);
+    expect(matchSpellings(['iki'])).toContain('İki');
   });
 });

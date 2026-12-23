@@ -27,7 +27,7 @@ import {
   TAGSET_SOURCE,
   VOCAB_ENTRY_SOURCE,
 } from './glossGuess.js';
-import { KINDS, precedentCounts, SLOT_LINK } from './precedent.js';
+import { KINDS, precedentCounts, precedentCountsAnyCase, SLOT_LINK } from './precedent.js';
 import { compareValues, isValueAllowed, tagsetEnforces } from './tagsets.js';
 import { groupRankedByHeadword, lexiconView } from './vocabDictionary.js';
 import { rankVocabItems } from './vocabRank.js';
@@ -261,11 +261,14 @@ export function pairRows({
     }
   }
 
-  // Values the project gave this form.
-  const counts = field ? precedentCounts(precedent, KINDS.MORPHEME, form, field) : null;
+  // Values the project gave this form, in any letter case, what this very
+  // spelling was given first (as listAlternatives).
+  const counts = field ? precedentCountsAnyCase(precedent, KINDS.MORPHEME, form, field) : null;
   for (const [v, n] of counts || []) {
     if (n > 0) addPair(currentId, v, T.PRECEDENT, { count: n, source: PRECEDENT_SOURCE });
   }
+
+  const exactCounts = field ? precedentCounts(precedent, KINDS.MORPHEME, form, field) : null;
 
   // The lexicon: a typed search ranks every entry against the text, else the
   // trees of the linked entry, the entries this form was linked to and the
@@ -432,7 +435,12 @@ export function pairRows({
       if (d) return d;
       return compareValues(a.value, b.value) || a.order - b.order;
     }
-    if (a.tier === T.PRECEDENT) return b.count - a.count || compareValues(a.value, b.value);
+    if (a.tier === T.PRECEDENT)
+      return (
+        Number(!!exactCounts?.has(b.value)) - Number(!!exactCounts?.has(a.value)) ||
+        b.count - a.count ||
+        compareValues(a.value, b.value)
+      );
     if (a.tier === T.TAGSET) return compareValues(a.value, b.value);
     return a.order - b.order;
   });
