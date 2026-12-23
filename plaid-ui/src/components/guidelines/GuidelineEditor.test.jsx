@@ -25,7 +25,7 @@ it.each([
 it('opens in place with the toolbar under the text, and a key typed on the text at its end', async () => {
   const onChange = vi.fn();
   const v = await renderComponent(
-    <GuidelineEditor value="Plain" onChange={onChange} inPlace autoFocus typed="s" />,
+    <GuidelineEditor value="Plain" onChange={onChange} inPlace autoFocus takeTyped={() => 's'} />,
   );
   await settled(v);
   const doc = v.container.querySelector('.guideline-editor__doc');

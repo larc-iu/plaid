@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import {
   Bold,
@@ -141,6 +141,23 @@ const docOf = (markdown, atoms) => {
   return atoms ? withAtoms(doc, atoms.pattern) : doc;
 };
 
+// Types `text` at the cursor a key at a time, as the keyboard would, so that what
+// typing does ("- " begins a list) is done.
+const typeIn = (view, text) => {
+  for (const key of text) {
+    if (key === '\n') {
+      const enter = new KeyboardEvent('keydown', { key: 'Enter' });
+      view.someProp('handleKeyDown', (handle) => handle(view, enter));
+      continue;
+    }
+    const { from, to } = view.state.selection;
+    const insert = () => view.state.tr.insertText(key, from, to);
+    if (!view.someProp('handleTextInput', (handle) => handle(view, from, to, key, insert))) {
+      view.dispatch(insert());
+    }
+  }
+};
+
 // The list "{" opens over the text, `null` while it is shut: { from, to, query,
 // active, closed }, `closed` once Escape shut it for the "{" it is at.
 const nextMenu = (was, at, typed) => {
@@ -160,8 +177,10 @@ const nextMenu = (was, at, typed) => {
  * the Tiptap document in between, so a parent never sees the editor's shape.
  * `compact` gives it a shorter box, for a form with other fields to show, and
  * `autoFocus` puts the cursor at the end of the text, or at the point { x, y }
- * from the corner of the text. `typed` goes in at its end. `insertRef` is given a function that puts a text
- * at the cursor.
+ * from the corner of the text. The editor stands some moments after it is drawn.
+ * `takeTyped` is called once it does, just before it takes the keyboard, and
+ * answers what was typed until then, which is typed at the cursor. `insertRef` is
+ * given a function that puts a text at the cursor.
  *
  * `inPlace` is for a text edited where it is read: no box, the text at the top
  * and the toolbar under it, so that nothing moves as it opens.
@@ -178,7 +197,7 @@ export function GuidelineEditor({
   disabled,
   compact = false,
   autoFocus = false,
-  typed = '',
+  takeTyped = null,
   inPlace = false,
   insertRef = null,
   atoms = null,
@@ -206,7 +225,6 @@ export function GuidelineEditor({
       extensions,
       content: docOf(value, atoms),
       editable: !disabled,
-      autofocus: autoFocus === true ? 'end' : false,
       // The editor mounts in an effect rather than during render, which is what
       // React 19's stricter double-render wants.
       immediatelyRender: false,
@@ -248,20 +266,25 @@ export function GuidelineEditor({
     editor.setEditable(!disabled);
   }, [editor, disabled]);
 
-  // The point was one of the text as it was read, which stood just here.
-  const point = useRef(typeof autoFocus === 'object' ? autoFocus : null);
-  useEffect(() => {
-    if (!editor || !point.current) return;
-    const { x, y } = point.current;
-    point.current = null;
-    const { left, top } = editor.view.dom.getBoundingClientRect();
-    editor.commands.focus(editor.view.posAtCoords({ left: left + x, top: top + y })?.pos ?? 'end');
-  }, [editor]);
-  const first = useRef(typed);
-  useEffect(() => {
-    if (!editor || !first.current) return;
-    editor.chain().focus('end').insertContent({ type: 'text', text: first.current }).run();
-    first.current = '';
+  // The keyboard is taken here and at once. Tiptap's own way to it waits for the
+  // next frame, and a key pressed until then would go elsewhere.
+  const opening = useRef(null);
+  opening.current = { autoFocus, takeTyped };
+  const opened = useRef(false);
+  useLayoutEffect(() => {
+    const { autoFocus: at, takeTyped: take } = opening.current;
+    if (!editor || !at) return;
+    const typed = take?.() ?? '';
+    let place = 'end';
+    // The point was one of the text as it was read, which stood just here.
+    if (at !== true && !opened.current) {
+      const { left, top } = editor.view.dom.getBoundingClientRect();
+      place = editor.view.posAtCoords({ left: left + at.x, top: top + at.y })?.pos ?? 'end';
+    }
+    opened.current = true;
+    editor.commands.focus(place);
+    editor.view.focus();
+    typeIn(editor.view, typed);
   }, [editor]);
 
   const mark = atoms?.mark;

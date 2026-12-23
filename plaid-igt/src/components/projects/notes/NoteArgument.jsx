@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { SafeMarkdown } from '@ui/components/shared/markdown.jsx';
 import { Suspended } from '@ui/components/shared/Suspended';
 import { isEnter, isImeKey } from '@ui/lib/chords.js';
@@ -52,6 +52,85 @@ const TextEditor = (props) => {
   return <Editor {...props} />;
 };
 
+// What is typed before the editor stands, at the end of the text.
+const withTyped = (text, typed) => text.trimEnd() + typed;
+
+// The text being written. The editor stands some moments after it is asked for,
+// later still where it is not loaded yet, so a plain box has the keyboard until
+// then. What is typed there is kept in the note as it is typed, and the editor,
+// opened on the text as it was, types it again where the caret is.
+const WrittenText = ({ value, label, writing, read, onChange, ...props }) => {
+  // The editor holds its own text, so an argument the assistant's plan replaced
+  // while it is open is opened again.
+  const [told, setTold] = useState({ value, opened: 0 });
+  // { base, typed }, null once the editor has the keyboard.
+  const [early, setEarly] = useState({ base: value, typed: writing.typed ?? '' });
+  if (told.value !== value) {
+    setTold({ value, opened: told.opened + 1 });
+    setEarly(early && { base: value, typed: '' });
+  }
+  const tell = (next) => {
+    setTold((was) => ({ ...was, value: next }));
+    onChange(next);
+  };
+  const typeEarly = (typed) => {
+    setEarly({ ...early, typed });
+    tell(withTyped(early.base, typed));
+  };
+
+  const before = useRef(null);
+  const box = useRef(null);
+  useLayoutEffect(() => {
+    // The key that opened the text.
+    if (writing.typed) typeEarly(writing.typed);
+    box.current.focus({ preventScroll: true });
+    box.current.setSelectionRange(box.current.value.length, box.current.value.length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const takeTyped = () => {
+    if (!early) return '';
+    // Out of the way now, since the editor finds the caret's place by where its
+    // text stands.
+    before.current.style.display = 'none';
+    setEarly(null);
+    return early.typed;
+  };
+
+  return (
+    <>
+      {early && (
+        <div ref={before}>
+          {early.base.trim() && read(early.base)}
+          <textarea
+            ref={box}
+            rows={1}
+            aria-label={label}
+            value={early.typed}
+            spellCheck={false}
+            dir="auto"
+            onChange={(e) => typeEarly(e.target.value)}
+            className={cn(
+              'block w-full resize-none bg-transparent text-sm outline-none [field-sizing:content]',
+              early.base.trim() && !early.typed && 'sr-only',
+            )}
+          />
+        </div>
+      )}
+      <Suspended fallback={null}>
+        <TextEditor
+          {...props}
+          key={told.opened}
+          value={early ? early.base : value}
+          onChange={tell}
+          takeTyped={takeTyped}
+          inPlace
+          autoFocus={writing.point ?? true}
+        />
+      </Suspended>
+    </>
+  );
+};
+
 // The box of a text, the same read and written, so that nothing moves as it
 // opens.
 const BOX = '-mx-2 rounded-md border px-2 py-1';
@@ -79,15 +158,6 @@ export const NoteArgument = ({ id, label, value, writing, page, onWrite, onChang
       }) ?? null,
     [read, projectId],
   );
-  // The editor holds its own text, so an argument the assistant's plan replaced
-  // while it is open is opened again.
-  const [typed, setTyped] = useState({ value, opened: 0 });
-  if (typed.value !== value) setTyped({ value, opened: typed.opened + 1 });
-  const type = (next) => {
-    setTyped((was) => ({ ...was, value: next }));
-    onChange(next);
-  };
-
   const box = useRef(null);
   const text = useRef(null);
   const isWriting = !!writing;
@@ -128,14 +198,12 @@ export const NoteArgument = ({ id, label, value, writing, page, onWrite, onChang
     };
   }, [isWriting, writing, leave]);
 
-  const reading = value.trim() ? (
+  const reading = (markdown) => (
     <LinkCard page={page}>
       <SafeMarkdown className="max-w-3xl" markText={markText}>
-        {value}
+        {markdown}
       </SafeMarkdown>
     </LinkCard>
-  ) : (
-    <span className="text-sm text-muted-foreground">{t('Empty')}</span>
   );
 
   if (isWriting) {
@@ -151,18 +219,15 @@ export const NoteArgument = ({ id, label, value, writing, page, onWrite, onChang
           if (e.key === 'Escape' && !e.defaultPrevented && !isImeKey(e)) onWrite(null);
         }}
       >
-        <Suspended fallback={value.trim() ? reading : null}>
-          <TextEditor
-            key={typed.opened}
-            value={value}
-            onChange={type}
-            insertRef={page.insert}
-            atoms={{ pattern: HANDLE_PATTERN, mark: markText, options: optionsOf(note, read) }}
-            inPlace
-            autoFocus={writing.point ?? true}
-            typed={typed.opened ? '' : writing.typed}
-          />
-        </Suspended>
+        <WrittenText
+          value={value}
+          label={label}
+          writing={writing}
+          read={reading}
+          onChange={onChange}
+          insertRef={page.insert}
+          atoms={{ pattern: HANDLE_PATTERN, mark: markText, options: optionsOf(note, read) }}
+        />
         <LinkList page={page} />
         {hasEvidence(note) && (
           <p className="text-xs text-muted-foreground">
@@ -207,7 +272,13 @@ export const NoteArgument = ({ id, label, value, writing, page, onWrite, onChang
         onKeyDown={key}
         onClick={() => onWrite({})}
       />
-      <div ref={text}>{reading}</div>
+      <div ref={text}>
+        {value.trim() ? (
+          reading(value)
+        ) : (
+          <span className="text-sm text-muted-foreground">{t('Empty')}</span>
+        )}
+      </div>
     </div>
   );
 };
