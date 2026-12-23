@@ -44,6 +44,20 @@ describe('TextDirectionField', () => {
     await unmount();
   });
 
+  // x-i18n-rtl-r2#1
+  it('says in the menu what automatic would come out as, not what is set', async () => {
+    const doc = new Doc({ id: 'd1', metadata: { plaid: { textDirection: 'rtl' } } }, 'the cat sat');
+    const { container, step, unmount } = await mount(doc);
+    await step(() =>
+      container
+        .querySelector('#text-direction')
+        .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+    );
+    const options = all(document.body, '[role="option"]').map((o) => o.textContent);
+    expect(options).toContain('Automatic (left to right)');
+    await unmount();
+  });
+
   it('is disabled for a reader', async () => {
     const doc = new Doc({ id: 'd1', metadata: {} }, ARABIC);
     const { container, unmount } = await mount(doc, { disabled: true });

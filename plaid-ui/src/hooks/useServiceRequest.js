@@ -174,6 +174,14 @@ export const useServiceRequest = (client) => {
       return;
     }
     const said = failureWords(error, copy);
+    // Nor does `requestGone` say it failed: the server restarted, or the run
+    // ended while this page slept. A service may still be in its writes, so an
+    // unchanged document is not called unwritten.
+    if (error?.requestGone) {
+      setProgressMessage(said);
+      notifyWarning(changed ? `${said} ${changedLine(true)}` : said, copy.stoppedTitle);
+      return;
+    }
     // A run the server stopped because the document changed under it
     // (H3-10-4): no edit of the person's to redo, and maybe nothing written.
     if (said === t(CHANGED_ELSEWHERE)) {

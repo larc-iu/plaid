@@ -42,14 +42,14 @@ def violation_count_of(err):
 # What JavaScript's String.prototype.trim trims: Unicode White_Space and the
 # byte order mark. Python's own str.strip() also strips U+001C to U+001F and
 # U+0085, which the server and the apps keep.
-_JS_SPACE = ''.join(map(chr, [
+JS_TRIMMED = ''.join(map(chr, [
     0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0xA0, 0x1680,
     *range(0x2000, 0x200B), 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF,
 ]))
 
 
 def _trim(s):
-    return s.strip(_JS_SPACE)
+    return s.strip(JS_TRIMMED)
 
 
 def _split_parts(value, delimiters):

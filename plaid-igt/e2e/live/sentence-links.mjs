@@ -408,6 +408,11 @@ try {
           msgs.join(' | '),
         );
       }
+      // And one in the project's, naming both documents.
+      const entry = (await client.projects.audit(projectId)).find(
+        (e) => e.message === 'Rename a sentence link label',
+      );
+      assert.deepEqual(entry.documents.map((d) => d.id).sort(), [a, b].sort());
       // Onto a listed label: refused, nothing written.
       const again = await renameLinkLabel(client, after, 'answer to', 'Variant Of');
       assert.equal(again.refused, 'This label is listed already.');

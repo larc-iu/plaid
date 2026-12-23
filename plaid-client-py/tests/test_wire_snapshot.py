@@ -64,7 +64,8 @@ def _request_of(method, url, *, data=None, json_body=None, files=None, headers=N
         for k, v in pairs:
             query.setdefault(k, []).append(v)
         out['query'] = {k: (vs[0] if len(vs) == 1 else vs) for k, vs in sorted(query.items())}
-    if files is not None:
+    form = CaseInsensitiveDict(headers or {}).get('content-type', '').startswith('multipart/form-data')
+    if files is not None or form:
         out['body'] = {'$form': True}
     elif json_body is not None:
         out['body'] = json_body

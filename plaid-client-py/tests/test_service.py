@@ -483,6 +483,7 @@ def test_permanent_registration_failure_is_reported_once(capsys):
     svc._sync_served_projects()
     assert capsys.readouterr().out.count('lacks write access') == 1
 
+    svc.REFUSED_RETRY_INTERVAL_S = 0
     state['fail'] = False
     svc._sync_served_projects()
     assert set(svc._registrations_by_project) == {'p1'}
@@ -771,7 +772,8 @@ def test_a_request_the_server_no_longer_knows_is_stopped():
         real = svc_mod._report_event
         svc_mod._report_event = refuse
         try:
-            gone.progress(10, 'Writing')
+            with pytest.raises(ServiceCancelled):
+                gone.progress(10, 'Writing')
             alive.progress(10, 'Writing')
         finally:
             svc_mod._report_event = real
@@ -803,11 +805,71 @@ def _refusing(statuses):
     return report, sent
 
 
+def _answering(monkeypatch, *statuses):
+    """``_report_event`` answering each send with the next status (0 for no
+    answer, 200 once they run out), resends going at once, and what was
+    sent."""
+    import plaid_client.http as http
+    import plaid_client.services as svc_mod
+    from plaid_client.http import PlaidAPIError
+    monkeypatch.setattr(http, 'UNKNOWN_RETRY_DELAYS_S', (0, 0, 0))
+    left, sent = list(statuses), []
+
+    def report(client, project_id, req_id, body):
+        sent.append(body)
+        status = left.pop(0) if left else 200
+        if status != 200:
+            raise PlaidAPIError(f'HTTP {status}', status=status)
+    monkeypatch.setattr(svc_mod, '_report_event', report)
+    return sent
+
+
+@pytest.mark.parametrize('send, body', [
+    (lambda h: h.complete({'n': 3}), {'status': 'completed', 'data': {'n': 3}}),
+    (lambda h: h.stopped(), {'status': 'completed', 'data': {'stopped': True}}),
+    (lambda h: h.error('No words.'), {'status': 'error', 'data': {'error': 'No words.'}}),
+], ids=['result', 'stop', 'error'])
+def test_a_last_word_whose_answer_goes_missing_is_sent_again(monkeypatch, caplog, send, body):
+    # clients-parity-r4#1: dropped, the requester waited out its whole
+    # silence timeout on work that had ended.
+    seen = []
+    on_event, _reported, reg = _serve_with_capture(lambda data, helper: seen.append(helper))
+    try:
+        on_event('service_request', {'request_id': 'r1', 'data': {}})
+        sent = _answering(monkeypatch, 502, 0)
+        send(seen[0])
+        assert sent == [body] * 3
+        assert not caplog.records
+    finally:
+        reg.stop()
+
+
+def test_a_resent_last_word_answered_404_landed_and_ends_quietly(monkeypatch, caplog):
+    seen = []
+    on_event, _reported, reg = _serve_with_capture(lambda data, helper: seen.append(helper))
+    try:
+        for rid in ('r1', 'r2', 'r3'):
+            on_event('service_request', {'request_id': rid, 'data': {}})
+        sent = _answering(monkeypatch, 504, 404)
+        seen[0].complete({})
+        assert len(sent) == 2 and not caplog.records
+        # Progress is sent once, and a refusal is not sent again.
+        sent = _answering(monkeypatch, 502)
+        seen[1].progress(5, 'Working')
+        assert len(sent) == 1
+        sent = _answering(monkeypatch, 403)
+        seen[2].complete({})
+        assert len(sent) == 1
+    finally:
+        reg.stop()
+
+
 def test_a_request_the_server_lost_ends_as_gone_not_as_a_stop(monkeypatch):
     # The server answering 404 on a progress report no longer knows the
     # request (its service channel dropped and core ended it). Nobody stopped
-    # it: it ends at the next checkpoint as gone, its own condition, which is
-    # still a ServiceCancelled for a service that only catches that.
+    # it: that report raises, before the service can go on to its writes, as
+    # gone, its own condition, which is still a ServiceCancelled for a service
+    # that only catches that. Inside critical() the block is finished first.
     import plaid_client.services as svc_mod
     from plaid_client.services import ServiceCancelled, ServiceRequestGone
     seen = []
@@ -818,7 +880,10 @@ def test_a_request_the_server_lost_ends_as_gone_not_as_a_stop(monkeypatch):
         lost, asked = seen
         report, _sent = _refusing({'lost': 404})
         monkeypatch.setattr(svc_mod, '_report_event', report)
-        lost.progress(10, 'Writing')
+        with lost.critical():
+            lost.progress(5, 'Writing')
+        with pytest.raises(ServiceRequestGone):
+            lost.progress(10, 'Writing')
         on_event('service_cancel', {'request_id': 'asked'})
         assert lost.gone is True and lost.cancelled is True
         assert asked.gone is False and asked.cancelled is True
@@ -836,6 +901,30 @@ def test_a_request_the_server_lost_ends_as_gone_not_as_a_stop(monkeypatch):
             pass
         else:
             raise AssertionError('a stop raises ServiceCancelled')
+    finally:
+        reg.stop()
+
+
+def test_the_report_that_finds_a_request_lost_ends_the_work_there(monkeypatch):
+    # A model that answered after a restart: its last report before the writes
+    # was the one that met the 404, and the document was written after the
+    # requester had been told the run was lost.
+    import plaid_client.services as svc_mod
+    report, _sent = _refusing({'lost': 404})
+    monkeypatch.setattr(svc_mod, '_report_event', report)
+    written = []
+
+    def handler(data, helper):
+        helper.progress(88, 'Writing analyses')
+        with helper.critical():
+            written.append('analyses')
+
+    on_event, _reported, reg = _serve_with_capture(handler)
+    try:
+        on_event('service_request', {'request_id': 'lost', 'data': {}})
+        assert written == []
+        on_event('service_request', {'request_id': 'fine', 'data': {}})
+        assert written == ['analyses']
     finally:
         reg.stop()
 
@@ -1810,6 +1899,7 @@ def test_a_registration_that_ended_itself_is_served_again_once_access_returns(ca
     assert capsys.readouterr().out.strip().endswith('An admin can release it.')
     assert svc._registrations_by_project == {}
 
+    svc.REFUSED_RETRY_INTERVAL_S = 0
     state['fail'] = False
     svc._sync_served_projects()
     assert set(svc._registrations_by_project) == {'p1'} and len(made) == 2
@@ -1948,3 +2038,61 @@ def test_a_forked_child_names_a_process_of_its_own():
     os.waitpid(child, 0)
     assert seen and seen != parent
     assert svc_mod.INSTANCE_ID == parent
+
+
+def test_a_project_refused_for_good_is_asked_again_once_a_minute(monkeypatch):
+    # core-users-services-r5#2: every pass, five seconds apart, asked again.
+    asked = []
+
+    def serve(project_id, service_info, handler, extras, on_status=None):
+        asked.append(project_id)
+        if project_id == 'refused':
+            raise ServiceRegistrationError('lacks write access', status=403)
+        raise RuntimeError('connection refused')
+
+    now = [1000.0]
+    monkeypatch.setattr('plaid_client.service.time.monotonic', lambda: now[0])
+    svc = _make_sync_service(serve=serve)
+    svc.client.projects.current = [{'id': 'refused'}, {'id': 'down'}]
+    for _ in range(12):
+        svc._sync_served_projects()
+        now[0] += 5
+    assert (asked.count('refused'), asked.count('down')) == (1, 12)
+    svc._sync_served_projects()
+    assert asked.count('refused') == 2
+
+
+def test_a_running_service_whose_token_is_revoked_says_so_and_stops(capsys):
+    # core-users-services-r6#2: it said the server could not be reached, and
+    # waited for it forever.
+    svc = _make_sync_service()
+    svc.client.projects.current = [{'id': 'p1', 'name': 'One'}]
+    svc._sync_served_projects()
+    [registration] = svc.service_registrations
+    svc.client.projects.fail = True
+    svc.client.projects.error = PlaidAPIError('HTTP 401 Unauthorized', status=401)
+    svc.PROJECT_SYNC_INTERVAL_S = 0.01
+    with pytest.raises(SystemExit) as stopped:
+        svc.run_service_loop()
+    assert stopped.value.code == 1 and registration.stopped
+    out = capsys.readouterr().out
+    assert "Plaid rejected this service's token" in out
+    assert 'Cannot reach the Plaid server' not in out
+
+
+def test_a_service_of_named_projects_whose_token_is_revoked_stops_too(capsys):
+    # It lists no projects, so the refused channel is what tells it. A
+    # refusal of one project (403) stops nothing.
+    def serve(project_id, service_info, handler, extras, on_status=None):
+        raise ServiceRegistrationError('refused', status=refused[project_id])
+
+    refused = {'p1': 403, 'p2': 403}
+    svc = _make_sync_service(serve=serve)
+    svc._target_projects = ['p1', 'p2']
+    svc.REFUSED_RETRY_INTERVAL_S = 0
+    assert svc._sync_served_projects() is True
+    refused['p2'] = 401
+    with pytest.raises(SystemExit) as stopped:
+        svc._sync_served_projects()
+    assert stopped.value.code == 1
+    assert "Plaid rejected this service's token" in capsys.readouterr().out

@@ -1,6 +1,7 @@
 // A service request whose answer went missing (a proxy's 502 or 504, a
 // dropped connection) may well have been taken and run. It is not reported
 // failed: it is still running, and a request whose id is known is rejoined.
+// One the server answers it does not have is over (core-users-services-r5#1).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -36,6 +37,7 @@ const withServer = async (answers, fn) => {
     calls.push(kind);
     const answer = answers[kind].shift();
     if (answer instanceof Error) throw answer;
+    if (answer?.body) return answer;
     if (typeof answer === 'number') return { ok: false, status: answer, statusText: 'Bad Gateway' };
     return streamOf(answer);
   };
@@ -105,12 +107,51 @@ test('a rejoined request says it was accepted, since its submit\'s word was lost
   assert.deepEqual(accepted, ['r1']);
 });
 
-test('a request the server never had (404 on rejoin) gives the first error, still pending', async () => {
-  await withServer({ submit: [502], attach: [404] }, async () => {
+const known = (client_, opts) =>
+  requestService(client_, 'p1', 's1', {}, 60000, undefined, undefined, { requestId: 'r1', ...opts });
+
+test('a request the server never had gives the first error, as the end of it', { timeout: 30000 }, async () => {
+  await withServer({ submit: [502], attach: [404, 404, 404] }, async (calls) => {
     await assert.rejects(
-      requestService(client, 'p1', 's1', {}, 60000, undefined, undefined, { requestId: 'r1' }),
-      (e) => e.status === 502 && e.pending === true,
+      known(client),
+      (e) => e.status === 502 && !e.pending && !e.lostAnswer && !e.requestGone,
     );
+    assert.deepEqual(calls, ['submit', 'attach', 'attach', 'attach'], 'it may still be on its way in');
+  });
+});
+
+test('a request found on a later rejoin, having still been on its way in, gives its result', async () => {
+  await withServer(
+    { submit: [new TypeError('Failed to fetch')], attach: [404, [sse('result', { data: { ok: true } })]] },
+    async () => assert.deepEqual(await known(client), { ok: true }),
+  );
+});
+
+test('a request still unanswered at the end stays pending, whatever came between', { timeout: 30000 }, async () => {
+  await withServer({ submit: [502], attach: [404, 404, 504] }, async () => {
+    await assert.rejects(known(client), (e) => e.status === 504 && e.pending === true);
+  });
+});
+
+test('a request the server took and then forgot (a restart) is over at the first 404', async () => {
+  // The stream names the request, then ends with no result.
+  const cut = { ...streamOf([]) };
+  const encoder = new TextEncoder();
+  const chunks = [sse('accepted', { 'request-id': 'r1' })];
+  cut.body = {
+    getReader: () => ({
+      read: async () =>
+        chunks.length ? { done: false, value: encoder.encode(chunks.shift()) } : { done: true },
+    }),
+  };
+  const accepted = [];
+  await withServer({ submit: [cut], attach: [404] }, async (calls) => {
+    await assert.rejects(
+      known(client, { onAccepted: (id) => accepted.push(id) }),
+      (e) => e.requestGone === true && !e.pending && e.status === undefined,
+    );
+    assert.deepEqual(calls, ['submit', 'attach']);
+    assert.deepEqual(accepted, ['r1']);
   });
 });
 

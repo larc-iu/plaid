@@ -22,6 +22,9 @@ import { createContext, useContext, useEffect, useRef } from 'react';
 //                            Only kinds the assistant has TOOLS for are worth
 //                            naming: telling the model the reader is on the
 //                            export screen invites it to claim it can export.
+//   viewingPast              whether a past version is on screen, over which
+//                            no plan is approved. The screen's, where the two
+//                            below are the project's
 //   canWrite, contributor    what this reader may do here, which decides
 //                            whether a plan can be applied and how its writes
 //                            are attributed.
@@ -93,6 +96,7 @@ export const useAssistantSubject = ({
   id = null,
   name = null,
   canWrite = false,
+  viewingPast = false,
   contributor = false,
   onApplied,
   onFocusHere,
@@ -115,6 +119,7 @@ export const useAssistantSubject = ({
       id,
       name,
       canWrite,
+      viewingPast,
       contributor,
       onApplied: () => handlers.current.onApplied?.(),
       onFocusHere: (arg) => handlers.current.onFocusHere?.(arg) ?? false,
@@ -132,5 +137,5 @@ export const useAssistantSubject = ({
       // one way or the other.
       setSubject((cur) => (cur === mine ? null : cur));
     };
-  }, [setSubject, projectId, projectName, kind, id, name, canWrite, contributor]);
+  }, [setSubject, projectId, projectName, kind, id, name, canWrite, viewingPast, contributor]);
 };

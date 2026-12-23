@@ -46,8 +46,14 @@ const deadMessageFor = (preview) => {
  * `projectPath(id)` is where the app opens a project, for an invite that
  * joined one.
  */
-export const RedeemInvite = ({ loginPath, homePath, projectPath }) => {
+export const RedeemInvite = (props) => {
   const { code } = useParams();
+  // A page per link: pasting another link into the tab starts over, with
+  // nothing of what the last one said or was typed for it.
+  return <RedeemCode key={code} code={code} {...props} />;
+};
+
+const RedeemCode = ({ code, loginPath, homePath, projectPath }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { redeemInvite, user, client } = useAuth();
@@ -119,7 +125,10 @@ export const RedeemInvite = ({ loginPath, homePath, projectPath }) => {
         isReset ? t('Your password has been changed.') : t('Your account is ready.'),
         t('Welcome'),
       );
-      navigate(result.projectId && projectPath ? projectPath(result.projectId) : homePath);
+      // The spent invite leaves the history, so Back does not land on it.
+      navigate(result.projectId && projectPath ? projectPath(result.projectId) : homePath, {
+        replace: true,
+      });
       return;
     }
     // A link spent, expired or revoked while the form was open says why it

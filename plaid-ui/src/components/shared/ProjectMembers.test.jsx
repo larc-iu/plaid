@@ -107,7 +107,7 @@ describe('ProjectMembers', () => {
     await unmount();
   });
 
-  it('takes a role away before granting the next one, then refetches', async () => {
+  it('changes a role with the grant alone, then refetches', async () => {
     const onDataUpdate = vi.fn(async () => {});
     const { client, unmount } = await mount({ onDataUpdate });
     const { setProjectRole } = await import('../../domain/projectRoles.js');
@@ -122,11 +122,8 @@ describe('ProjectMembers', () => {
       onDataUpdate,
     });
 
-    expect(client.projects.removeWriter).toHaveBeenCalledWith('p1', 'ada@example.com');
+    expect(client.projects.removeWriter).not.toHaveBeenCalled();
     expect(client.projects.addMaintainer).toHaveBeenCalledWith('p1', 'ada@example.com');
-    const removedAt = client.projects.removeWriter.mock.invocationCallOrder[0];
-    const addedAt = client.projects.addMaintainer.mock.invocationCallOrder[0];
-    expect(removedAt).toBeLessThan(addedAt);
     expect(onDataUpdate).toHaveBeenCalled();
     await unmount();
   });
@@ -210,7 +207,7 @@ describe('ProjectMembers', () => {
     expect(toast.error).toHaveBeenCalledWith('Failed to update permissions', {
       description: "You don't have permission to do that.",
     });
-    // The remove half may have landed: the project is read again.
+    // Someone else may have changed the role: the project is read again.
     expect(onDataUpdate).toHaveBeenCalled();
     await unmount();
   });
@@ -223,12 +220,11 @@ describe('ProjectMembers', () => {
     const onDataUpdate = failedReread();
     const { container, step, client, unmount } = await mount({ onDataUpdate });
     await pickRole(step, container, 'Ada', 'Reader');
-    expect(client.projects.removeWriter).toHaveBeenCalledTimes(1);
-    expect(client.projects.addReader).toHaveBeenCalledTimes(1);
+    expect(client.server.readers).toEqual(['ada@example.com']);
     await pickRole(step, container, 'Ada', 'Maintainer');
     // Ada is a reader now, whatever the project read last says.
-    expect(client.projects.removeReader).toHaveBeenCalledTimes(1);
-    expect(client.projects.removeWriter).toHaveBeenCalledTimes(1);
+    expect(client.server.maintainers).toContain('ada@example.com');
+    expect(client.server.readers).toEqual([]);
     expect(client.projects.addMaintainer).toHaveBeenCalledTimes(1);
     await unmount();
   });

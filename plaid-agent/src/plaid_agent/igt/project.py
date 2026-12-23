@@ -35,12 +35,10 @@ from plaid_client.workflows.igt.senses import morpheme_morph_type
 # Which tokens are left out of annotation is plaid_client's, the one Python copy
 # of igtConfig.js's rule. Re-exported for the modules that read it from here.
 from plaid_client.workflows.igt.ignored import is_token_ignored  # noqa: F401
-# So is the editor's word splitter (plaid-igt's tokenizationUtils.js), which
-# the ASR transcription reads too. Word numbering depends on it agreeing with
-# the editor exactly, and tests/test_igt_tokens_mirror.py runs the app's over
-# the same cases.
-from plaid_client.workflows.igt.word_breaks import (is_js_space, is_unicode_punctuation,  # noqa: F401
-                                                    split_words)
+# So are the characters the editor's tokenizer breaks a word at (plaid-igt's
+# tokenizationUtils.js), compared with the app's by
+# tests/test_igt_tokens_mirror.py.
+from plaid_client.workflows.igt.word_breaks import is_js_space, is_unicode_punctuation  # noqa: F401
 from .vocab import CORE_VOCAB_FIELDS, ROLE_GLOSS, fields_with_role, normalize_vocab_fields, vocab_field_summary
 from ..core.tools import ValueRefusal, overview_documents
 

@@ -51,6 +51,8 @@ export const ProjectTabStrip = ({
   // The screen under the tabs publishes a subject of its own (plaid-igt's job
   // page, which is a place the assistant reads), so the strip publishes none.
   screenSubject = false,
+  // Reads the project again in place, for a plan approved beside these tabs.
+  onApplied,
 }) => {
   const location = useLocation();
   const navigate = useNavigate();
@@ -69,6 +71,7 @@ export const ProjectTabStrip = ({
     projectName: project?.name,
     canWrite: canEditProject(project, user),
     contributor: !!project && !!user && isReviewed(project, user.id, { isAdmin: !!user.isAdmin }),
+    onApplied,
   });
 
   const p = location.pathname;

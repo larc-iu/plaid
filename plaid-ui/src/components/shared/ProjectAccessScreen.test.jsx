@@ -186,3 +186,38 @@ describe('creating an account from the access screen', () => {
     await view.unmount();
   });
 });
+
+describe('editing an account from the access screen', () => {
+  // ui-shared-r4#1: the row kept the old Admin state, so turning Admin off
+  // again compared equal, sent nothing, and still said "User updated".
+  it('shows the saved Admin state, and takes it away again on the next save', async () => {
+    const stored = { id: 'u', displayName: 'You', isAdmin: false };
+    const client = fakeClient({
+      get: vi.fn(async () => ({ ...stored })),
+      update: vi.fn(async (_id, _password, _name, isAdmin) => {
+        if (isAdmin !== undefined) stored.isAdmin = isAdmin;
+      }),
+    });
+    const view = await mount(client);
+    const saveWithAdmin = async (on) => {
+      const menu = view.container.querySelector('button[aria-label="User actions"]');
+      await view.step(() =>
+        menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+      );
+      await view.step(() => click(byText(document.body, '[role="menuitem"]', 'Edit user')));
+      const box = field('edit-admin');
+      if ((box.getAttribute('aria-checked') === 'true') !== on) await view.step(() => click(box));
+      await view.step(async () => {
+        click(byText(document.querySelector('[role="dialog"]'), 'button', 'Save'));
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    };
+
+    await saveWithAdmin(true);
+    expect(view.container.querySelector('tbody tr').textContent).toContain('Admin');
+    await saveWithAdmin(false);
+    expect(stored.isAdmin).toBe(false);
+    expect(view.container.querySelector('tbody tr').textContent).not.toContain('Admin');
+    await view.unmount();
+  });
+});

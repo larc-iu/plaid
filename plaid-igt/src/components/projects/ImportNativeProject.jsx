@@ -28,17 +28,17 @@ import { ingestLimitsFor } from '../../import/ingest';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
 import { useServerLimits } from '@/hooks/useServerLimits';
 import { t, tm } from '@ui/lib/i18n.js';
-import { fullTimestamp } from '@ui/lib/formatTime.js';
 
 import { plannedImportProgress } from '../../import/progress';
+import { dateTime } from '@ui/lib/formatTime.js';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
 import { NATIVE_IMPORT_KIND } from '@/domain/importFinish';
 
 // When the archive was exported, and the past state it holds if it holds one.
 const exportedLine = (manifest) => {
-  const when = fullTimestamp(manifest.exportedAt);
-  const asOf = fullTimestamp(manifest.asOf);
+  const when = dateTime(manifest.exportedAt);
+  const asOf = dateTime(manifest.asOf);
   if (when && asOf) return t('exported {when} (as of {asOf})', { when, asOf });
   if (when) return t('exported {when}', { when });
   if (asOf) return t('exported unknown (as of {asOf})', { asOf });

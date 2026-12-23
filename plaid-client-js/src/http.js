@@ -171,17 +171,19 @@ export function mergeVersions(held, learned, replayed = false) {
 }
 
 /**
- * Read a failed response's body as parsed JSON, falling back to text.
+ * Read a failed response's body as parsed JSON, falling back to its text. A
+ * proxy's page of HTML says nothing in words, so the status text stands
+ * (makeHttpError). A body that is empty or cannot be read says so.
  */
 export async function parseErrorBody(response) {
+  // A body can be read once, so the text is read from a copy.
+  const copy = response.clone?.() ?? response;
   try {
     return await response.json();
   } catch (_) {
-    return {
-      message: await response
-        .text()
-        .catch(() => "Unable to read error response"),
-    };
+    const text = await copy.text().catch(() => "");
+    if (!text.trim()) return { message: "Unable to read error response" };
+    return { message: /^\s*</.test(text) ? "" : text };
   }
 }
 
@@ -773,6 +775,108 @@ export function noteAuthError(client, error) {
 }
 
 /**
+ * What a write about to go out needs to tell the lock keepers it renewed:
+ * each held document's keeper, its version now and the send time. Empty when
+ * no `documents.locked()` block on `client` keeps a lock. The server renews a
+ * live lock on every write its holder makes to the document, so a write that
+ * moved the held document's version renewed it (`writesLanded`).
+ * @private
+ */
+export function writesStarted(client) {
+  const keepers = client.lockKeepers;
+  if (!keepers || keepers.size === 0) return [];
+  return [...keepers.entries()].map(([docId, keeper]) => [
+    keeper,
+    client.documentVersions?.[docId],
+    keeper.now(),
+  ]);
+}
+
+/**
+ * The write `started` was read before has been taken, and its answer's
+ * versions learned. A held document whose version it moved was written by
+ * this run. A replayed answer was not taken again, and renewed nothing.
+ * @private
+ */
+export function writesLanded(client, started, replayed = false) {
+  if (replayed || !started?.length) return;
+  for (const [keeper, before, sent] of started) {
+    const after = client.documentVersions?.[keeper.documentId];
+    if (before != null && after != null && after !== before) {
+      keeper.noteWrite(sent);
+    }
+  }
+}
+
+// An error a caller's own callback threw inside the request's guarded part,
+// carried past the catch that calls anything else there a network error
+// (REV-LO-3), and thrown as it was.
+class CallerError {
+  constructor(error) {
+    this.error = error;
+  }
+}
+
+// The pieces a body's reader gives, `onPiece` given each as it arrives. What
+// it throws is a CallerError.
+async function readPieces(reader, onPiece) {
+  const parts = [];
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return parts;
+    parts.push(value);
+    try {
+      onPiece(value);
+    } catch (e) {
+      throw new CallerError(e);
+    }
+  }
+}
+
+// A response's body as an ArrayBuffer, `onChunk` given each piece as it
+// arrives.
+async function readChunks(response, onChunk) {
+  const reader = response.body?.getReader?.();
+  if (!reader) {
+    const whole = await response.arrayBuffer();
+    try {
+      onChunk(new Uint8Array(whole));
+    } catch (e) {
+      throw new CallerError(e);
+    }
+    return whole;
+  }
+  const parts = await readPieces(reader, onChunk);
+  const whole = new Uint8Array(parts.reduce((n, part) => n + part.byteLength, 0));
+  let at = 0;
+  for (const part of parts) {
+    whole.set(part, at);
+    at += part.byteLength;
+  }
+  return whole.buffer;
+}
+
+/**
+ * A response's body as a Blob typed by its Content-Type, `onProgress` told
+ * `{ loaded, total }` after each piece when given (total null when the
+ * response has no Content-Length).
+ * @private
+ */
+async function readBlob(response, onProgress) {
+  const type = response.headers.get("content-type") ?? "";
+  const reader = onProgress ? response.body?.getReader?.() : null;
+  if (!reader) return new Blob([await response.arrayBuffer()], { type });
+  const length = Number(response.headers.get("content-length"));
+  const total = length > 0 ? length : null;
+  let loaded = 0;
+  const parts = await readPieces(reader, (piece) => {
+    loaded += piece.byteLength;
+    onProgress({ loaded, total });
+  });
+  return new Blob(parts, { type });
+}
+
+/**
  * Generic request method handling all fetch logic.
  *
  * Options:
@@ -823,112 +927,6 @@ export function noteAuthError(client, error) {
  *                     off and never sent again, and the call rejects with the
  *                     signal's reason (an AbortError).
  */
-/**
- * What a write about to go out needs to tell the lock keepers it renewed:
- * each held document's keeper, its version now and the send time. Empty when
- * no `documents.locked()` block on `client` keeps a lock. The server renews a
- * live lock on every write its holder makes to the document, so a write that
- * moved the held document's version renewed it (`writesLanded`).
- * @private
- */
-export function writesStarted(client) {
-  const keepers = client.lockKeepers;
-  if (!keepers || keepers.size === 0) return [];
-  return [...keepers.entries()].map(([docId, keeper]) => [
-    keeper,
-    client.documentVersions?.[docId],
-    keeper.now(),
-  ]);
-}
-
-/**
- * The write `started` was read before has been taken, and its answer's
- * versions learned. A held document whose version it moved was written by
- * this run. A replayed answer was not taken again, and renewed nothing.
- * @private
- */
-export function writesLanded(client, started, replayed = false) {
-  if (replayed || !started?.length) return;
-  for (const [keeper, before, sent] of started) {
-    const after = client.documentVersions?.[keeper.documentId];
-    if (before != null && after != null && after !== before) {
-      keeper.noteWrite(sent);
-    }
-  }
-}
-
-/**
- * A response's body as a Blob typed by its Content-Type, `onProgress` told
- * `{ loaded, total }` after each piece when given (total null when the
- * response has no Content-Length).
- * @private
- */
-// An error a caller's own callback threw inside the request's guarded part,
-// carried past the catch that calls anything else there a network error
-// (REV-LO-3), and thrown as it was.
-class CallerError {
-  constructor(error) {
-    this.error = error;
-  }
-}
-
-// A response's body as an ArrayBuffer, `onChunk` given each piece as it
-// arrives.
-async function readChunks(response, onChunk) {
-  const reader = response.body?.getReader?.();
-  if (!reader) {
-    const whole = await response.arrayBuffer();
-    try {
-      onChunk(new Uint8Array(whole));
-    } catch (e) {
-      throw new CallerError(e);
-    }
-    return whole;
-  }
-  const parts = [];
-  let loaded = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value);
-    loaded += value.byteLength;
-    try {
-      onChunk(value);
-    } catch (e) {
-      throw new CallerError(e);
-    }
-  }
-  const whole = new Uint8Array(loaded);
-  let at = 0;
-  for (const part of parts) {
-    whole.set(part, at);
-    at += part.byteLength;
-  }
-  return whole.buffer;
-}
-
-async function readBlob(response, onProgress) {
-  const type = response.headers.get("content-type") ?? "";
-  const reader = onProgress ? response.body?.getReader?.() : null;
-  if (!reader) return new Blob([await response.arrayBuffer()], { type });
-  const length = Number(response.headers.get("content-length"));
-  const total = length > 0 ? length : null;
-  const parts = [];
-  let loaded = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value);
-    loaded += value.byteLength;
-    try {
-      onProgress({ loaded, total });
-    } catch (e) {
-      throw new CallerError(e);
-    }
-  }
-  return new Blob(parts, { type });
-}
-
 export async function makeRequest(client, method, path, options = {}) {
   const {
     formData,

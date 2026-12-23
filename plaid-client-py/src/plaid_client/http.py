@@ -384,12 +384,14 @@ def short_error(error):
 
 
 def parse_error_body(response):
-    """Read a failed response's body as parsed JSON, falling back to text."""
+    """Read a failed response's body as parsed JSON, falling back to its text.
+    A proxy's page of HTML says nothing in words, so the status text stands."""
     try:
         return response.json()
     except Exception:
         try:
-            return {'message': response.text}
+            text = response.text
+            return {'message': '' if text.lstrip().startswith('<') else text}
         except Exception:
             return {'message': 'Unable to read error response'}
 
@@ -788,9 +790,8 @@ def make_request(client, method, path, *, body=None, raw_body=None, form_data=Fa
             queue.
         on_upload_progress: For a multipart upload, called with
             ``{'loaded': bytes_sent, 'total': body_bytes}`` as the body goes
-            up (the JS client's ``on_upload_progress``). The body is then
-            encoded up front and streamed from memory, which is what
-            ``requests`` does for ``files=`` anyway.
+            up (the JS client's ``on_upload_progress``), which is then
+            streamed from memory in blocks.
         signal: For a multipart upload, a ``threading.Event``. Once it is set
             the body stops between two blocks, the call raises
             :class:`UploadAborted`, and nothing is sent again. The body is
@@ -839,16 +840,15 @@ def make_request(client, method, path, *, body=None, raw_body=None, form_data=Fa
             # request_body is a dict of {field: file_tuple} for multipart
             kwargs.pop('headers', None)
             kwargs['headers'] = {k: v for k, v in headers.items() if k != 'Content-Type'}
-            if on_upload_progress is not None or signal is not None:
-                # requests' own encoder for ``files=``, so the body is byte
-                # for byte what the plain path would have sent; only the
-                # transport differs (a file-like body read in blocks).
-                from requests.models import RequestEncodingMixin
-                encoded_upload, content_type = RequestEncodingMixin._encode_files(
-                    request_body, None)
-                kwargs['headers']['Content-Type'] = content_type
-            else:
-                kwargs['files'] = request_body
+            # Encoded once, by requests' own encoder for ``files=``, and the
+            # same bytes sent on every attempt: a file handed over open is at
+            # its end after the first send, so a retry that read it again
+            # sent an empty file (clients-parity-r1#1).
+            from requests.models import RequestEncodingMixin
+            encoded_upload, content_type = RequestEncodingMixin._encode_files(
+                request_body, None)
+            kwargs['headers']['Content-Type'] = content_type
+            kwargs['data'] = encoded_upload
         else:
             # Here, not at the top: batch.py imports this module.
             from plaid_client.batch import _unsendable
@@ -861,7 +861,7 @@ def make_request(client, method, path, *, body=None, raw_body=None, form_data=Fa
     def attempt():
         if signal is not None and signal.is_set():
             raise UploadAborted('The upload was stopped')
-        if encoded_upload is not None:
+        if encoded_upload is not None and (on_upload_progress is not None or signal is not None):
             # A fresh body per attempt: a retried upload must start over.
             kwargs['data'] = _ProgressBody(encoded_upload, on_upload_progress, signal)
         try:

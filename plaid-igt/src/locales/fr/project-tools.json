@@ -243,7 +243,7 @@
   "{name}, sentence {sentence}, word {word}, morpheme {morpheme}": "{name}, phrase {sentence}, mot {word}, morphème {morpheme}",
   "{name}, sentence {sentence}, words {words}": "{name}, phrase {sentence}, mots {words}",
   "{n} mixes are larger.": "{n} mixages sont plus gros.",
-  "{n} more not shown.": "{n} autres non affichés.",
+  "{n} more not shown.": "{n, plural, one {# autre non affiché.} other {# autres non affichés.}}",
   "{n} not in the tagset": "{n} absentes du jeu d’étiquettes",
   "{n} not written in capitals": "{n} non écrites en majuscules",
   "{on} of {n, plural, one {# entry} other {# entries}} selected": "{on} sur {n, plural, one {# entrée} other {# entrées}} {on, plural, one {sélectionnée} other {sélectionnées}}",

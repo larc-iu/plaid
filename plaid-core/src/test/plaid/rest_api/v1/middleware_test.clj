@@ -465,20 +465,25 @@
         (is (= {} (psc/document-versions fix/db [])))
         (is (zero? @queries))))))
 
-(deftest a-version-on-a-request-that-names-no-document-says-so
-  ;; The refusal used to read "no document was found with the provided
-  ;; version", which describes the 409 next to it. The resolver found no
-  ;; document at all, at any version.
-  (let [proj (create-test-project admin-request "NoDocumentVersionProj")
+(deftest an-empty-bulk-write-with-a-version-is-answered-for-its-empty-list
+  ;; An empty list names no document to check the version of. It used to
+  ;; answer "document-version was provided but this request names no
+  ;; document", true but not what is wrong with it. Every other route that
+  ;; takes a version requires an id in its path or body.
+  (let [proj (create-test-project admin-request "EmptyBulkVersionProj")
         _ (create-test-document admin-request proj "Doc")
-        res (api-call admin-request {:method :post
-                                     :path "/api/v1/spans/bulk?document-version=1"
-                                     :body []})
-        error (-> res :body :error)]
-    (is (= 400 (:status res)))
-    (is (clojure.string/includes? error "names no document"))
-    (is (not (clojure.string/includes? error "with the provided version"))
-        "that phrasing belongs to the 409, where a document was found")))
+        send (fn [method path] (api-call admin-request {:method method
+                                                        :path (str "/api/v1/" path "/bulk?document-version=1")
+                                                        :body []}))]
+    (doseq [[path noun updates?] [["spans" "Span" true]
+                                  ["relations" "Relation" true]
+                                  ["tokens" "Token" true]
+                                  ["vocab-links" "Vocab link" false]]]
+      (testing path
+        (doseq [method (cond-> [:post] updates? (conj :patch))
+                :let [res (send method path)]]
+          (is (= [400 (str noun " list is empty")] [(:status res) (-> res :body :error)]) method))
+        (is (= 204 (:status (send :delete path))) "a bulk delete of nothing is no refusal")))))
 
 (deftest a-versioned-write-naming-what-was-deleted-is-a-conflict
   ;; A first gloss on a word another user just deleted used to answer 400
@@ -531,7 +536,7 @@
                                            :path (str "/api/v1/spans/bulk?document-version=" v)
                                            :body []})]
         (is (= 400 (:status r)))
-        (is (clojure.string/includes? (-> r :body :error) "names no document"))))))
+        (is (= "Span list is empty" (-> r :body :error)))))))
 
 (deftest a-bulk-create-naming-one-deleted-thing-keeps-its-answer
   ;; REV-CA-1: the gate refusing a create whose parent lies in another

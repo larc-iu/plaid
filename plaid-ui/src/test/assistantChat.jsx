@@ -82,7 +82,10 @@ export function chatClient({
           .filter(([key]) => (prefix ? key.startsWith(prefix) : key.includes(':meta:')))
           .map(([key, value]) => ({ key, value })),
       ),
-      get: vi.fn(async (userId, key) => (records.has(key) ? { value: records.get(key) } : null)),
+      get: vi.fn(async (userId, key) => {
+        if (!records.has(key)) throw Object.assign(new Error('not found'), { status: 404 });
+        return { value: records.get(key) };
+      }),
       put: vi.fn(async (userId, key, value) => {
         records.set(key, value);
       }),

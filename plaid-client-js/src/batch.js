@@ -46,6 +46,17 @@ export const MAX_BATCH_OPS = 1000;
  */
 export function openBatch(client, { timeout } = {}) {
   const batch = Object.create(client);
+  // Strict mode and the open logical operation are the client's, so entering
+  // either through the batch (`batch.enterStrictMode`, `batch.withOperation`)
+  // holds for the client's writes too, not for a copy on the batch.
+  for (const key of ["strictModeDocumentId", "operationGroup", "_openedFrame"]) {
+    Object.defineProperty(batch, key, {
+      get: () => client[key],
+      set: (value) => {
+        client[key] = value;
+      },
+    });
+  }
   batch.client = client;
   // This batch's own timeout per request, in place of the client's
   // `batchTimeout` (undefined: the client's).
@@ -159,6 +170,9 @@ export async function sendChunks(
     );
   }
   for (let c = 0; c < chunks.length; c++) {
+    // A lock lost since the ops were queued stops the rest, as it stops any
+    // other write (prepareRequest).
+    if (client.documentLockLost) throw client.documentLockLost;
     const i = c * MAX_BATCH_OPS;
     let chunk = chunks[c];
     // One Idempotency-Key per request, minted as the request is formed, so a

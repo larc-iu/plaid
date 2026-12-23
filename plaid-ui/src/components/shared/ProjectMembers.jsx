@@ -29,7 +29,9 @@ import { t } from '../../lib/i18n.js';
  *
  * `roleOptions` is the app's, because two of the four hints are written in the
  * app's own vocabulary. `headerAction` and `renderActions` are the app's
- * account administration, which differs between them.
+ * account administration, which differs between them. `accountsChanged` is a
+ * count raised when that administration changed an account, whose name and
+ * Admin state no project read carries.
  *
  * `onDataUpdate` reads the project again and answers it, or null when the read
  * failed (useProject's reload, through ProjectAccessSettings' `changed`, never
@@ -42,6 +44,7 @@ export const ProjectMembers = ({
   currentUser,
   onDataUpdate,
   roleOptions,
+  accountsChanged = 0,
   headerAction = null,
   renderActions = null,
 }) => {
@@ -52,7 +55,7 @@ export const ProjectMembers = ({
   // the project, refetched, says the same (a role: until the project is read
   // again after the change, whatever it says). A refused change is taken out
   // again. `sendingRole` is the rows whose role change is on its way: a second
-  // change to the same row waits for it, since each is a remove then an add.
+  // change to the same row waits for it, so the two land in the order picked.
   const [shownRole, setShownRole] = useState(() => new Map());
   const [shownReview, setShownReview] = useState(() => new Map());
   const [sendingRole, setSendingRole] = useState(() => new Set());
@@ -75,7 +78,7 @@ export const ProjectMembers = ({
   const reviewWritten = useRef(null);
 
   // Resolve ACL member ids to user objects (project-sized, so per-id GETs are
-  // fine). Keyed on WHO is on the ACL, not on the project object: a refetch
+  // fine). Keyed on WHO is on the ACL and on `accountsChanged`, not on the project object: a refetch
   // that changed only config (the review mark) or the name must neither
   // re-resolve nor blank the table. Roles are read off the project at render
   // (see `rows`), so a role change shows the moment the project refreshes.
@@ -94,7 +97,15 @@ export const ProjectMembers = ({
       try {
         const resolved = await Promise.all(
           ids.map((id) =>
-            client.users.get(id).catch(() => ({ id, displayName: id, isAdmin: false })),
+            // A person already in the table keeps their row when the read fails.
+            client.users.get(id).catch(
+              () =>
+                membersRef.current.find((m) => m.id === id) ?? {
+                  id,
+                  displayName: id,
+                  isAdmin: false,
+                },
+            ),
           ),
         );
         resolved.sort((a, b) => (a.displayName || '').localeCompare(b.displayName || ''));
@@ -109,7 +120,7 @@ export const ProjectMembers = ({
     return () => {
       cancelled = true;
     };
-  }, [aclKey, projectLoaded, client]);
+  }, [aclKey, accountsChanged, projectLoaded, client]);
 
   // Drop what the refetched project now agrees with. A review mark that
   // landed gives way to any new read.
@@ -175,8 +186,7 @@ export const ProjectMembers = ({
       console.error('Error updating role:', err);
       setShownRole((m) => withEntry(m, userId, undefined));
       notifyError(err, t('Failed to update permissions'));
-      // A role change is a remove then an add, and the add may be the half
-      // that was refused.
+      // Someone else may have changed the role meanwhile.
       await refetch();
     } finally {
       setSendingRole((s) => {

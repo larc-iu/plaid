@@ -71,6 +71,9 @@ export const ProjectDocumentsPage = ({
   const info = layerInfo(project);
   const canManage = canManageProject(project, user);
 
+  // An assistant plan approved beside the list may have made or renamed one.
+  const applied = () => reload({ quiet: true });
+
   const handleSetUp = async () => {
     try {
       setSettingUp(true);
@@ -108,7 +111,7 @@ export const ProjectDocumentsPage = ({
     const blocked = canManage ? setup.blocked?.(info, projectId, project) : null;
     return (
       <>
-        <Tabs projectId={projectId} project={project} />
+        <Tabs projectId={projectId} project={project} onApplied={applied} />
         <div className="flex justify-center py-16">
           {blocked ? (
             <SetupBlocked blocked={blocked} className="max-w-lg gap-3 p-4" />
@@ -142,7 +145,7 @@ export const ProjectDocumentsPage = ({
 
   return (
     <>
-      <Tabs projectId={projectId} project={project} />
+      <Tabs projectId={projectId} project={project} onApplied={applied} />
 
       {canManage && setup.unfinished?.(project) && (
         <div className="flex justify-center pt-4">

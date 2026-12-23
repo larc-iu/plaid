@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { renderComponent, texts, all } from '../../test/renderComponent.jsx';
 import { DocumentTable } from './DocumentTable.jsx';
@@ -105,6 +106,52 @@ describe('DocumentTable', () => {
     );
     const { container, unmount } = await mount({ seedLayerId: 'tl', client: client({ query }) });
     expect(wordCells(container)).toEqual(['3', '16']);
+    await unmount();
+  });
+
+  // igt-services-jobs-r4#1: the list is read again when an assistant plan was
+  // approved beside it, and the columns are part of the list.
+  it('reads both columns again with the list, keeping the cells meanwhile', async () => {
+    let count = 1;
+    let hold = null;
+    const query = vi.fn(async () => {
+      await hold;
+      return { results: [['d1', count]] };
+    });
+    const myLastEdits = vi.fn(async () => ({}));
+    const one = client({ query, projects: { myLastEdits } });
+    let setDocs;
+    const Host = () => {
+      const [docs, set] = useState(DOCS);
+      setDocs = set;
+      return (
+        <MemoryRouter>
+          <DocumentTable
+            documents={docs}
+            client={one}
+            projectId="p1"
+            wordLayerId="wl"
+            href={(id) => `/projects/p1/documents/${id}`}
+            defaultSort={{ key: 'name', dir: 'asc' }}
+          />
+        </MemoryRouter>
+      );
+    };
+    const { container, step, unmount } = await renderComponent(<Host />);
+    expect(wordCells(container)).toEqual(['1', '0']);
+    let release;
+    hold = new Promise((r) => {
+      release = r;
+    });
+    count = 5;
+    await step(() => setDocs([...DOCS]));
+    expect(wordCells(container)).toEqual(['1', '0']);
+    await step(async () => {
+      release();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(wordCells(container)).toEqual(['5', '0']);
+    expect(myLastEdits).toHaveBeenCalledTimes(2);
     await unmount();
   });
 

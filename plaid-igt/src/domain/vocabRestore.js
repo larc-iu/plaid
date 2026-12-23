@@ -8,7 +8,7 @@
 // what, is read here from the two entries the screen already holds: the one
 // at that time and the one now.
 
-import { fullTimestamp } from '@ui/lib/formatTime.js';
+import { auditTime } from '@ui/lib/formatTime.js';
 import { isolate } from '@ui/lib/bidi.js';
 import { t, msg } from '@ui/lib/i18n.js';
 import { FIELD_TYPES } from './vocabFields.js';
@@ -90,7 +90,7 @@ export function entryRestoreLines(summary, past, live, fields = []) {
  * the audit log's, in English, which every reader of the history shares.
  */
 export const entryRestoreMessage = (label, asOf) =>
-  `Restore entry “${label}” to ${fullTimestamp(asOf)}`;
+  `Restore entry “${label}” to ${auditTime(asOf)}`;
 
 /**
  * The newest history entry of the vocabulary, or with `itemId` of that one
