@@ -116,13 +116,26 @@ function str(n, tag) {
   return el ? nfc(runText(el)) : null;
 }
 
+// A FLEx date (GenDate) as text: the digits YYYYMMDDP, a month or day not
+// known 00, a leading "-" for BC, and P how exact it is. Null for an empty one.
+const DATE_PRECISION = ['before ', '', 'about ', 'after '];
+function dateText(val) {
+  const m = /^(-?)(\d{1,5})(\d\d)(\d\d)(\d)$/.exec(val);
+  if (!m || !Number(m[2])) return null;
+  const [, bc, year, month, day, precision] = m;
+  const known = [year.padStart(4, '0'), month, day];
+  while (known.at(-1) === '00') known.pop();
+  return `${DATE_PRECISION[precision] ?? ''}${known.join('-')}${bc ? ' BC' : ''}`;
+}
+
 /**
  * <Custom name="Plural"><Str>…</Str></Custom> values on an object →
  * {name: string}, or null. Handles the value shapes FLEx uses for custom
  * fields (Str / AStr / AUni / val attribute); reference-typed custom fields
- * (objsur) are skipped.
+ * (objsur) are skipped. `types` is each field's type by name: FLEx writes 0
+ * for a date or a number nobody filled.
  */
-function customValues(n) {
+function customValues(n, types) {
   let out = null;
   for (const c of n.children) {
     if (c.tag !== 'Custom' || !c.attrs.name) continue;
@@ -134,7 +147,11 @@ function customValues(n) {
       const aUni = c.children.find((x) => x.tag === 'AUni');
       if (aStr) value = nfc(runText(aStr));
       else if (aUni) value = nfc(aUni.text);
-      else if (c.attrs.val != null) value = c.attrs.val;
+      else if (c.attrs.val != null) {
+        const type = types.get(c.attrs.name);
+        if (type === 'GenDate') value = dateText(c.attrs.val);
+        else if (type !== 'Integer' || c.attrs.val !== '0') value = c.attrs.val;
+      }
     }
     if (value != null && String(value).trim() !== '') {
       (out ??= {})[c.attrs.name] = value;
@@ -327,6 +344,11 @@ export function parseFwdata(xml) {
     analysis: wsList('CurAnalysisWss', 'AnalysisWss'),
   };
 
+  const customTypes = (cl) =>
+    new Map(customFields.filter((f) => f.class === cl).map((f) => [f.name, f.type]));
+  const entryCustom = customTypes('LexEntry');
+  const senseCustom = customTypes('LexSense');
+
   // Shared lookups
   // A category is ONE object with a name in each analysis writing system, so
   // its label is kept per writing system and the import reads the one it is
@@ -471,7 +493,7 @@ export function parseFwdata(xml) {
       gloss: multiUni(s, 'Gloss'),
       definition: multiStr(s, 'Definition'),
       pos: msaPos(refGuid(s, 'MorphoSyntaxAnalysis')),
-      custom: customValues(s),
+      custom: customValues(s, senseCustom),
       extra: extraFields(s, SENSE_HANDLED),
       examples,
     };
@@ -699,7 +721,7 @@ export function parseFwdata(xml) {
       morphType: lf?.morphType ?? null,
       homograph: Number(valAttr(e, 'HomographNumber') ?? 0),
       entryRefs: entryRefsByOwner.get(e.attrs.guid) ?? [],
-      custom: customValues(e),
+      custom: customValues(e, entryCustom),
       extra,
       senses,
     });

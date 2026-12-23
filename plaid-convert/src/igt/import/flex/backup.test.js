@@ -135,3 +135,36 @@ describe('the category of a derivational affix', () => {
     expect(items.map((i) => i.metadata.pos)).toEqual(['v>n', 'n']);
   });
 });
+
+describe('the custom fields of a lexicon', () => {
+  const field = (name, type, more = '') =>
+    `<CustomField class="LexEntry" name="${name}" type="${type}" ${more}/>`;
+  const custom = (name, val) => `<Custom name="${name}" val="${val}" />`;
+
+  it('are left empty where a date or number is not filled, a date written as one', () => {
+    const customFields = field('Seen', 'GenDate') + field('Count', 'Integer');
+    const stored = (seen, count) =>
+      planned(
+        backup({
+          customFields,
+          words: [{ form: 'kai' }],
+          rts: [
+            entry(
+              'kai',
+              { qaa: 'kai' },
+              { k1: '' },
+              { inside: custom('Seen', seen) + custom('Count', count) },
+            ),
+          ],
+        }),
+      ).items[0].metadata;
+    expect(stored('0', '0')).not.toHaveProperty('Seen');
+    expect(stored('0', '0')).not.toHaveProperty('Count');
+    expect(stored('-000000000', '0')).not.toHaveProperty('Seen');
+    expect(stored('201108281', '1971')).toMatchObject({ Seen: '2011-08-28', Count: '1971' });
+    expect(stored('201108283', '3').Seen).toBe('after 2011-08-28');
+    expect(stored('193500002', '3').Seen).toBe('about 1935');
+    expect(stored('199612000', '3').Seen).toBe('before 1996-12');
+    expect(stored('-070000002', '3').Seen).toBe('about 0700 BC');
+  });
+});
