@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { compareNames } from '../../domain/collation.js';
 import { flattenOptions, normalizeOptions } from '../shared/comboboxOptions.js';
 import { activeMention, filterMentions, insertMention, withMentionIds } from './mentions.js';
@@ -89,17 +90,18 @@ export const useMentions = ({ client, projectId, enabled, text, setText, inputRe
   const pick = (item) => {
     const next = insertMention(text, caret, item.value);
     pickedAt.current = next.text[next.caret - 1] === ' ' ? next.caret : null;
-    setText(next.text);
-    setDismissed(-1);
-    // After the paint, or the caret is set against the old value and the
-    // browser puts it back at the end.
-    requestAnimationFrame(() => {
-      const el = inputRef.current;
-      if (!el) return;
-      el.focus();
-      el.setSelectionRange(next.caret, next.caret);
+    // Drawn first, or the caret is set against the old value and the browser
+    // puts it back at the end. And not left to the next frame: letters typed
+    // right after the pick on a busy page went in at the end of the message.
+    flushSync(() => {
+      setText(next.text);
+      setDismissed(-1);
       setCaret(next.caret);
     });
+    const el = inputRef.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(next.caret, next.caret);
   };
 
   // The list takes the keys it needs BEFORE the composer sees them, which is
