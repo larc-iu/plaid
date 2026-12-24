@@ -47,7 +47,9 @@ export const tokenFixtures = (tokenPath) => {
   // Plays the role of authService.login(): primes localStorage so AuthContext
   // considers us logged in without going through the UI. Must run BEFORE the
   // app boots, because AuthProvider only reads localStorage in its mount
-  // effect.
+  // effect. It is written again at every load, so a second person needs a
+  // context of their own (`browser.newContext()`): two in one context sign
+  // each other out, and a page comes up as the other person.
   const seedAuth = async (page, { token, userId, displayName, isAdmin = true } = {}) => {
     if (!token) {
       const fromFile = readToken();
