@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { flushSync } from 'react-dom';
 
 /** For a menu whose items open something to be written. `later(fn)` is an item's
@@ -8,20 +8,18 @@ import { flushSync } from 'react-dom';
  * closes at once, not fading, or it would still be there. */
 export const useAfterMenu = () => {
   const [open, setOpen] = useState(false);
-  const chosen = useRef(false);
   return {
     later: (fn) => () => {
-      chosen.current = true;
       flushSync(() => setOpen(false));
       fn();
     },
     menu: { open, onOpenChange: setOpen },
     content: {
       className: 'data-[state=closed]:!animate-none',
-      // The keyboard is where `fn` put it by now.
+      // Called some moments later. What has the keyboard by then keeps it, and it
+      // goes back to the menu's button when nothing has.
       onCloseAutoFocus: (e) => {
-        if (chosen.current) e.preventDefault();
-        chosen.current = false;
+        if (document.activeElement !== document.body) e.preventDefault();
       },
     },
   };

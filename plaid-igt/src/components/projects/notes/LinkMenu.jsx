@@ -1,4 +1,4 @@
-import { Fragment, useRef } from 'react';
+import { Fragment } from 'react';
 import { Link2 } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import {
@@ -9,7 +9,9 @@ import {
   DropdownMenuTrigger,
 } from '@ui/components/ui/dropdown-menu';
 import { t } from '@ui/lib/i18n.js';
+import { cn } from '@ui/lib/utils';
 import { morphemesOf, readingOf, targetOf } from './noteLinks.js';
+import { useAfterMenu } from './useAfterMenu.js';
 
 const Reading = ({ reads }) => (
   <>
@@ -22,19 +24,15 @@ const Reading = ({ reads }) => (
  * link in the note's prose. `onLink(target)` answers whether the link went into a
  * text being written, which the keyboard is then in. */
 export const LinkMenu = ({ row, fields, onLink, iconOnly = false }) => {
-  // Linked once the menu is gone: while it closes it takes the keyboard back
-  // from the text.
-  const chosen = useRef(null);
-  const link = (at) => {
-    chosen.current = targetOf({ row, ...at }, fields);
-  };
+  const { later, menu, content } = useAfterMenu();
+  const link = (at) => later(() => onLink(targetOf({ row, ...at }, fields)));
   const item = (at, className = '') => (
-    <DropdownMenuItem className={`items-baseline ${className}`} onSelect={() => link(at)}>
+    <DropdownMenuItem className={`items-baseline ${className}`} onSelect={link(at)}>
       <Reading reads={readingOf({ row, ...at }, fields)} />
     </DropdownMenuItem>
   );
   return (
-    <DropdownMenu>
+    <DropdownMenu {...menu}>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
@@ -52,14 +50,10 @@ export const LinkMenu = ({ row, fields, onLink, iconOnly = false }) => {
       <DropdownMenuContent
         align="end"
         dir={row.doc.textDirection}
-        className="max-h-80 max-w-sm overflow-y-auto"
-        onCloseAutoFocus={(e) => {
-          const target = chosen.current;
-          chosen.current = null;
-          if (target && onLink(target)) e.preventDefault();
-        }}
+        {...content}
+        className={cn(content.className, 'max-h-80 max-w-sm overflow-y-auto')}
       >
-        <DropdownMenuItem onSelect={() => link({})}>{t('Whole sentence')}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={link({})}>{t('Whole sentence')}</DropdownMenuItem>
         <DropdownMenuSeparator />
         {(row.sentence.tokens ?? []).map((word) => (
           <Fragment key={word.id}>

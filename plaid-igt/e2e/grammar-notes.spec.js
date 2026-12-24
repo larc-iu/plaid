@@ -763,6 +763,47 @@ test('what is typed as soon as anything else is added is kept', async ({ page })
   await expect(page.locator('[data-text] .md-body')).toHaveText([typed, typed]);
 });
 
+test('what is typed as soon as a link is put in, or a button of the text is pressed, is kept', async ({
+  page,
+}) => {
+  await seedAuth(page);
+  await newNote(page, 'Typed after a link', 'Negation is a prefix.');
+  await addSearch(page, claimAt(page), NEGATED);
+  await count(page, 'q1').click();
+  await claimAt(page).getByRole('button', { name: 'Add argument' }).click();
+  const writing = page.locator('.guideline-editor__doc');
+  await expect(writing).toBeFocused();
+  await page.keyboard.type('See ');
+  // A slow machine, where a timer and a frame come long after the keys.
+  await page.evaluate(() => {
+    const { setTimeout } = window;
+    window.setTimeout = (fn, ms = 0, ...args) => setTimeout(fn, ms + 1000, ...args);
+    window.requestAnimationFrame = (fn) => setTimeout(() => fn(performance.now()), 1000);
+  });
+  const opener = search(page, 'q1').getByRole('button', { name: 'Link in text' }).first();
+  const whole = page.getByRole('menuitem', { name: 'Whole sentence', exact: true });
+  await opener.click();
+  await whole.click();
+  await page.keyboard.type(' by mouse ');
+  await opener.focus();
+  await page.keyboard.press('Enter');
+  await expect(whole).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type(' by key ');
+  await page.getByRole('button', { name: 'Bold', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('bold');
+  const kept = 'See #1 karu metola by mouse #1 karu metola by key bold';
+  await expect(writing).toHaveText(kept);
+  await expect(writing.locator('strong')).toHaveText('bold');
+  // What was put off takes the keyboard from nothing.
+  await page.waitForTimeout(1500);
+  await expect(writing).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(claimAt(page).locator('.md-body')).toHaveText(kept);
+  await saved(page);
+});
+
 test('a text refused for a change in another tab stays to be copied', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await seedAuth(page);
