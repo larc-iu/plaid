@@ -53,7 +53,12 @@ test('a non-admin is not offered it', async ({ page }) => {
   await seedAuth(page, { token, userId: READER.email, isAdmin: false });
   await page.goto('/#/projects');
 
-  await page.locator('header').getByRole('button', { name: READER.email }).click();
+  // The account button says the email until the profile has loaded, and the
+  // name the server made from it ("admin-link-reader") after.
+  await page
+    .locator('header')
+    .getByRole('button', { name: READER.email.split('@')[0] })
+    .click();
   const menu = page.getByRole('menu');
   await expect(menu.getByRole('menuitem', { name: 'Profile' })).toBeVisible({ timeout: 15000 });
   await expect(menu.getByRole('menuitem', { name: 'Admin' })).toHaveCount(0);
