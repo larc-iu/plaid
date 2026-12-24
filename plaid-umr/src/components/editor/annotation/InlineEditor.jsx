@@ -238,13 +238,11 @@ export function InlineEditor({
         }}
         onFocus={(e) => {
           setPristine(true);
-          // Deferred, and only while the caret is still here: Chromium's select()
-          // focuses the input, so a late one pulls the caret back from wherever
-          // it went in the meantime.
-          const el = e.target;
-          setTimeout(() => {
-            if (document.activeElement === el) el.select?.();
-          }, 0);
+          // At once, before any key can arrive: the editor opens with the caret
+          // already in it, after the click or key that opened it. Left to a
+          // timer, a busy page typed letters first, and the late select took
+          // them for the next letter to replace.
+          e.target.select();
         }}
         onBlur={blurred}
         onSubmit={(v, option) => attempt({ text: v, option })}

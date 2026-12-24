@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { InlineEditor } from './InlineEditor.jsx';
 import { keys } from '../../../lib/keymap.js';
@@ -391,8 +391,35 @@ describe('InlineEditor', () => {
     await r.unmount();
   });
 
-  // Chromium's select() focuses the input, so a deferred select-on-arrival that
-  // fires after the caret has left pulls it back from wherever it went.
+  // The page can be busy as the editor opens, and the first keys then come
+  // before any timer. A select left to a timer took the letters typed so far,
+  // and the next one replaced them.
+  it('selects the value as it opens, and nothing typed after', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    onTestFinished(() => vi.useRealTimers());
+    const r = await renderComponent(
+      <InlineEditor
+        x={0}
+        y={0}
+        value="lunch"
+        options={options}
+        onCommit={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+    const input = r.container.querySelector('input');
+    expect(document.activeElement).toBe(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 'lunch'.length]);
+
+    const select = vi.spyOn(input, 'select');
+    await type(r, input, 'din');
+    await r.step(() => vi.runAllTimers());
+    expect(select).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  // Chromium's select() focuses the input, so one that comes after the caret
+  // has left pulls it back from wherever it went.
   it('never selects the value once the caret has left it', async () => {
     const r = await renderComponent(
       <InlineEditor
@@ -414,6 +441,7 @@ describe('InlineEditor', () => {
     await r.step(() => {
       input.focus();
       elsewhere.focus();
+      select.mockClear();
     });
     await r.step(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
