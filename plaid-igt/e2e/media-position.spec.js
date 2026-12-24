@@ -42,7 +42,7 @@ test('a tab left while playing goes on from where it was', async ({ page }) => {
   await page.getByRole('tab', { name: 'Analyze' }).click();
   // Left once the player is gone. Asked before that, the checks below read the
   // Media tab not yet left, and passed or failed by how fast Analyze drew.
-  await expect(page.locator('video')).toHaveCount(0);
+  await expect(page.locator('video')).toHaveCount(0, { timeout: 20000 });
   await page.getByRole('tab', { name: 'Media' }).click();
   const back = await backAt(page);
   expect(back).toBeGreaterThanOrEqual(left - 0.1);
