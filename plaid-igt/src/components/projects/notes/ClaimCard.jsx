@@ -39,7 +39,7 @@ import { WarningMark } from './WarningMark.jsx';
 export const ClaimCard = memo(({ claim, number, first, last, dragged, page }) => {
   const { change, editing, setEditing } = page;
   const confirm = useConfirm();
-  const { later, content } = useAfterMenu();
+  const { later, menu, content } = useAfterMenu();
   const { id } = claim;
   const writing = editing?.at === id && editing.argument ? editing : null;
   const adding = editing?.at === id && editing.id === null;
@@ -101,7 +101,7 @@ export const ClaimCard = memo(({ claim, number, first, last, dragged, page }) =>
             label={t('Copy claim')}
             onCopy={(format) => page.copy([{ claim }], format)}
           />
-          <DropdownMenu>
+          <DropdownMenu {...menu}>
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"

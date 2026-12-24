@@ -12,9 +12,9 @@ import { useAfterMenu } from './useAfterMenu.js';
  * button, and shows while the pointer or the keyboard is on it, or always where
  * nothing can hover. */
 export const InsertPoint = ({ onClaim, onText }) => {
-  const { later, content } = useAfterMenu();
+  const { later, menu, content } = useAfterMenu();
   return (
-    <DropdownMenu>
+    <DropdownMenu {...menu}>
       <DropdownMenuTrigger
         aria-label={t('Add here')}
         title={t('Add here')}

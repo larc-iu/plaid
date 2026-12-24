@@ -24,7 +24,7 @@ import { useAfterMenu } from './useAfterMenu.js';
 export const NoteText = memo(({ block, first, last, dragged, page }) => {
   const { change, editing, setEditing } = page;
   const confirm = useConfirm();
-  const { later, content } = useAfterMenu();
+  const { later, menu, content } = useAfterMenu();
   const { id, text } = block;
   const writing = editing?.at === id && editing.argument ? editing : null;
   const remove = async () => {
@@ -56,7 +56,7 @@ export const NoteText = memo(({ block, first, last, dragged, page }) => {
       </div>
       <div className="flex shrink-0 items-center">
         {machineMade(block) && <MachineMark onAccept={() => change((n) => acceptText(n, id))} />}
-        <DropdownMenu>
+        <DropdownMenu {...menu}>
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"

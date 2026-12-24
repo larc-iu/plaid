@@ -17,9 +17,9 @@ import { useAfterMenu } from './useAfterMenu.js';
 /** The actions on a whole note. Its button is the one that opens a new search
  * outside claims, which the keyboard goes back to. */
 export const NoteMenu = ({ onAddSearch, onAddFile, onCopy, onDelete }) => {
-  const { later, content } = useAfterMenu();
+  const { later, menu, content } = useAfterMenu();
   return (
-    <DropdownMenu>
+    <DropdownMenu {...menu}>
       <DropdownMenuTrigger asChild>
         <Button
           id={addSearchId(LOOSE)}

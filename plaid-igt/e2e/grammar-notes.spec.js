@@ -739,13 +739,19 @@ test('what is typed as soon as anything else is added is kept', async ({ page })
   await expect(pattern).toHaveValue(typed);
   await cancel.click();
 
-  // From a menu too.
+  // From a menu too, also where a timer comes long after the keys, as it does on
+  // a slow machine.
+  await page.evaluate(() => {
+    const { setTimeout } = window;
+    window.setTimeout = (fn, ms = 0, ...args) => setTimeout(fn, ms + 1000, ...args);
+  });
   const insert = async (item) => {
     await page.getByRole('button', { name: 'Add here' }).first().click();
     await page.getByRole('menuitem', { name: item, exact: true }).click();
     await page.keyboard.type(typed);
   };
   await insert('Add claim');
+  await expect(page.locator('[data-claim]')).toHaveCount(2);
   await expect(page.getByLabel('Claim', { exact: true }).first()).toHaveValue(typed);
   await insert('Add text');
   await page.keyboard.press('Escape');
