@@ -15,9 +15,9 @@ import { EditorSessionContext } from './editorSession.js';
 
 const SESSION = { isReadOnly: false, onAnnotationUpdate: () => Promise.resolve() };
 
-const cell = (tokenId, field) => (
+const cell = (tokenId, field, value = 'x') => (
   <EditableCell
-    value="x"
+    value={value}
     tokenId={tokenId}
     tokenIndex={0}
     field={field}
@@ -71,6 +71,35 @@ describe('EditableCell select on arrival', () => {
       });
       await unmount();
     });
+
+    // Backspace took one letter out of the middle of the value, a paste and an
+    // input method went in there, and leaving the cell saved the mixture.
+    for (const [what, act] of [
+      ['Backspace', (el) => press(el, 'Backspace')],
+      ['Delete', (el) => press(el, 'Delete')],
+      ['a paste', (el) => el.dispatchEvent(new Event('paste', { bubbles: true }))],
+      [
+        'an input method',
+        (el) => el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })),
+      ],
+    ]) {
+      it(`selects a ${field} cell before ${what} on arrival`, async () => {
+        const { container, step, unmount } = await renderComponent(
+          <EditorSessionContext.Provider value={{ ...SESSION, vocab: { upos: ['NOUN'] } }}>
+            {cell('a', field, 'dog')}
+          </EditorSessionContext.Provider>,
+        );
+        const [a] = all(container, 'input');
+
+        await step(async () => {
+          a.focus();
+          a.setSelectionRange(1, 1);
+          act(a);
+          expect([a.selectionStart, a.selectionEnd]).toEqual([0, 'dog'.length]);
+        });
+        await unmount();
+      });
+    }
   }
 });
 

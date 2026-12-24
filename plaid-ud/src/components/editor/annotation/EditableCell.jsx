@@ -135,16 +135,20 @@ export const EditableCell = React.memo(
       const el = inputRef.current;
       if (el && document.activeElement === el) el.select();
     };
-    // Only a key that types: an arrow pressed at once still reads the caret
-    // where the arrival left it. A key that places the caret calls the
+    // Only a key that types or deletes (a paste and an input method come by
+    // `arrivalInput`): an arrow pressed at once still reads the caret where the
+    // arrival left it. A key that places the caret calls the
     // select-all off instead, as a click does: selecting after Home would undo
     // it, and the arrow that follows would find a selection where it needs a
     // caret at the edge and stay in the cell.
     const CARET_KEYS = ['Home', 'End', 'ArrowLeft', 'ArrowRight'];
     const settleArrivalFor = (e) => {
-      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) settleArrival();
+      const edits = e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete';
+      if (edits && !e.ctrlKey && !e.metaKey && !e.altKey) settleArrival();
       else if (CARET_KEYS.includes(e.key)) selectPendingRef.current = false;
     };
+    // The other two ways text goes in, on both inputs a cell can be.
+    const arrivalInput = { onPaste: settleArrival, onCompositionStart: settleArrival };
     const selectOnArrival = () => {
       selectPendingRef.current = true;
       setTimeout(settleArrival, 0);
@@ -558,6 +562,7 @@ export const EditableCell = React.memo(
           }}
           onFocus={handleFocus}
           onBlur={handleBlur}
+          {...arrivalInput}
           onSubmit={takeOption}
           onKeyDown={(e, combo) => {
             settleArrivalFor(e);
@@ -667,6 +672,7 @@ export const EditableCell = React.memo(
         value={displayValue}
         onChange={handleChange}
         onBlur={handleBlur}
+        {...arrivalInput}
         onKeyDown={handleKeyDown}
         onFocus={handleFocus}
         className={fieldClass}

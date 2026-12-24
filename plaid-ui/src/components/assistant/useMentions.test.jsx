@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { renderComponent } from '../../test/renderComponent.jsx';
 import { useMentions } from './useMentions.js';
 import { mentionsClient as fakeClient } from '../../test/fakeClient.js';
@@ -170,6 +170,50 @@ describe('useMentions', () => {
     await m.step(() => expect(m.box.mentions.handleKeyDown(enter)).toBe(true));
     expect(enter.wasPrevented()).toBe(true);
     expect(m.box.text).toBe('Text 2 ');
+    await m.unmount();
+  });
+
+  // On a busy page the next letters come before any frame, and they went in at
+  // the end of the message, where the new text had left the caret.
+  it('has the caret after the mention before the next key', async () => {
+    const Box = () => {
+      const [text, setText] = useState('see @Te for more');
+      const inputRef = useRef(null);
+      const client = useRef(fakeClient([{ name: 'Text 1' }])).current;
+      const mentions = useMentions({
+        client,
+        projectId: 'p1',
+        enabled: true,
+        text,
+        setText,
+        inputRef,
+      });
+      return (
+        <textarea
+          ref={inputRef}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onSelect={mentions.trackCaret}
+          onKeyDown={mentions.handleKeyDown}
+        />
+      );
+    };
+    const m = await renderComponent(<Box />);
+    const box = m.container.querySelector('textarea');
+    await m.step(() => {
+      box.focus();
+      box.setSelectionRange('see @Te'.length, 'see @Te'.length);
+      // React's onSelect answers a key let go.
+      box.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
+    });
+    await m.step(() => {
+      box.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      );
+      const at = 'see Text 1'.length;
+      expect(box.value).toBe('see Text 1 for more');
+      expect([box.selectionStart, box.selectionEnd]).toEqual([at, at]);
+    });
     await m.unmount();
   });
 

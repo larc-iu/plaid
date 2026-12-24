@@ -199,6 +199,25 @@ test('a right-click on a word leaves no arc in the hand', async ({ page }) => {
   await nothingWritten(page);
 });
 
+// The keys of a quick hand on a busy page come before the page has settled the
+// editor they go to. The label is selected by then, so they replace it whole.
+test('a label typed the moment its editor opens loses no letter on a slow page', async ({
+  page,
+}) => {
+  await open(page);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  const conj = page.locator('.tree-svg').nth(0).locator('.tree-deprel-text', { hasText: /^conj/ });
+  await page.mouse.click(...(await centre(conj)));
+  // Sent without waiting for the page to answer each, as a hand sends them.
+  await Promise.all([...'xcomp'].map((key) => page.keyboard.press(key)));
+  const box = page.locator('.deprel-edit-input');
+  await expect(box).toHaveValue('xcomp');
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  await nothingWritten(page);
+});
+
 // Last, since they change the labels the tests above read (ud-editor-r1#1).
 test('a label typed is saved by a press in the tree, and not after Escape', async ({ page }) => {
   await open(page);
