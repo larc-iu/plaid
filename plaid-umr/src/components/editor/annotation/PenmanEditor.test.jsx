@@ -169,6 +169,19 @@ describe('Tab and Shift+Tab', () => {
     );
   });
 
+  // On a busy page the next letters come before any frame, and they went in
+  // after the graph, where the new text had left the caret.
+  it('has the caret back in its line before the next key', async () => {
+    const box = await open();
+    const at = GRAPH.indexOf(':ARG1');
+    box.setSelectionRange(at, at);
+    await view.step(() => {
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+      expect(box.value).toBe(`${GRAPH.slice(0, at)}    ${GRAPH.slice(at)}`);
+      expect([box.selectionStart, box.selectionEnd]).toEqual([at + 4, at + 4]);
+    });
+  });
+
   it('indents at the caret with Tab, and shows the key to Apply', async () => {
     const box = await open();
     await press(box, { at: 1 });

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Button } from '@ui/components/ui/button';
 import { useUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 import { chordText } from '@ui/lib/chords.js';
@@ -99,8 +100,11 @@ export function PenmanEditor({
       const { selectionStart: a, selectionEnd: b } = el;
       const edit = shiftLines(text, a, b, e.shiftKey ? -1 : 1);
       if (!edit) return;
-      setText(edit.text);
-      requestAnimationFrame(() => el.setSelectionRange(edit.start, edit.end));
+      // The new text puts the caret at its end, so it is drawn and the caret put
+      // back before this key is over. Left to the next frame, letters typed
+      // right after Tab on a busy page went in after the graph.
+      flushSync(() => setText(edit.text));
+      el.setSelectionRange(edit.start, edit.end);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       onCancel(dirty);
