@@ -6,7 +6,7 @@ It has no dependencies and runs in browsers and in Node.
 ## From npm
 
 ```sh
-npm install @larc-iu/plaid-client@alpha
+npm install @larc-iu/plaid-client@beta
 ```
 
 ```js

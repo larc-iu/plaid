@@ -22,13 +22,13 @@ Windows, macOS or Linux. `npx` runs the command line without installing it,
 and `npm install -g` installs it as the command `plaid-convert`:
 
 ```
-npx @larc-iu/plaid-convert@alpha --help
-npm install -g @larc-iu/plaid-convert@alpha
+npx @larc-iu/plaid-convert@beta --help
+npm install -g @larc-iu/plaid-convert@beta
 ```
 
 A program that calls the converter installs it in its own folder with
-`npm install @larc-iu/plaid-convert@alpha`. Releases are alphas for now,
-published on the `alpha` dist-tag at the same version as Plaid and its
+`npm install @larc-iu/plaid-convert@beta`. Releases are betas for now,
+published on the `beta` dist-tag at the same version as Plaid and its
 client, `@larc-iu/plaid-client`. The package brings no dependency of its
 own. In a browser it needs ES modules and Web Workers.
 
@@ -101,7 +101,7 @@ says what the conversion lost. Inputs may be `{name, bytes}` objects with
 
 Installed with `npm install -g`, the command is `plaid-convert`. Installed
 in a folder, `npx plaid-convert` runs it there, and with no install,
-`npx @larc-iu/plaid-convert@alpha` does the same.
+`npx @larc-iu/plaid-convert@beta` does the same.
 
 ```
 plaid-convert describe eaf story.eaf story.wav > choices.json
