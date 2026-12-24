@@ -41,6 +41,15 @@ import { t } from '../../lib/i18n.js';
 // reader. `guidelineMarkdown.js` explains why those two have to agree and
 // `guidelineMarkdown.test.js` holds them to it.
 
+// The start of a change made from outside the text, which takes the keyboard back
+// at once: Tiptap's own way to it waits for the next frame, and a key pressed
+// until then would go elsewhere.
+const changeIn = (editor) => {
+  if (editor.view.hasFocus()) return editor.chain();
+  editor.view.focus();
+  return editor.chain().scrollIntoView();
+};
+
 /** One toolbar button. `active` draws the pressed state, for a mark that is on. */
 const ToolButton = ({ icon: Icon, label, active, disabled, onClick }) => (
   <Button
@@ -77,7 +86,7 @@ const LinkButton = ({ editor }) => {
   const apply = () => {
     const url = fullAddress(href.trim());
     if (!url) return;
-    editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
+    changeIn(editor).extendMarkRange('link').setLink({ href: url }).run();
     setOpen(false);
   };
 
@@ -130,7 +139,7 @@ const LinkButton = ({ editor }) => {
         <ToolButton
           icon={Link2Off}
           label={t('Remove link')}
-          onClick={() => editor.chain().focus().extendMarkRange('link').unsetLink().run()}
+          onClick={() => changeIn(editor).extendMarkRange('link').unsetLink().run()}
         />
       )}
     </>
@@ -274,8 +283,7 @@ export function GuidelineEditor({
     editor.setEditable(!disabled);
   }, [editor, disabled]);
 
-  // The keyboard is taken here and at once. Tiptap's own way to it waits for the
-  // next frame, and a key pressed until then would go elsewhere.
+  // The keyboard is taken here and at once, as in changeIn.
   const opening = useRef(null);
   opening.current = { autoFocus, takeTyped, focuses };
   const opened = useRef(false);
@@ -309,9 +317,7 @@ export function GuidelineEditor({
   }, [redraw, mark]);
 
   const pick = ({ text }) => {
-    editor
-      .chain()
-      .focus()
+    changeIn(editor)
       .insertContentAt({ from: menu.from, to: menu.to }, { type: 'text', text })
       .run();
   };
@@ -340,7 +346,7 @@ export function GuidelineEditor({
     insertRef.current = (text) => {
       const box = sourceBox.current;
       if (!box) {
-        editor.chain().focus().insertContent({ type: 'text', text }).run();
+        changeIn(editor).insertContent({ type: 'text', text }).run();
         return;
       }
       box.setRangeText(text, box.selectionStart, box.selectionEnd, 'end');
@@ -366,7 +372,9 @@ export function GuidelineEditor({
     viewed.current = source;
     const box = sourceBox.current;
     if (!box) {
-      editor?.commands.focus('end');
+      if (!editor) return;
+      editor.view.focus();
+      editor.commands.focus('end');
       return;
     }
     box.focus();
@@ -407,7 +415,7 @@ export function GuidelineEditor({
     );
   }
 
-  const chain = () => editor.chain().focus();
+  const chain = () => changeIn(editor);
 
   const toolbar = (
     <div className="flex flex-wrap items-center gap-0.5 rounded-md border bg-muted/40 p-1">

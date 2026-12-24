@@ -171,3 +171,42 @@ it('gives the keyboard to the view switched to, at its end', async () => {
   await settled(v);
   expect(document.activeElement.className).toContain('guideline-editor__doc');
 });
+
+// A slow machine draws its next frame long after the next keys.
+it.each([
+  ['a text put in', (v, insert) => insert('{q1}')],
+  ['a button', (v) => v.container.querySelector('button[aria-label="Bold"]').click()],
+])('has the keyboard again at once after %s', async (_, act) => {
+  const insertRef = { current: null };
+  const v = await renderComponent(
+    <>
+      <GuidelineEditor value="Plain" onChange={() => {}} autoFocus insertRef={insertRef} />
+      <input />
+    </>,
+  );
+  await settled(v);
+  await v.step(() => v.container.querySelector('input').focus());
+  const frame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(0);
+  await v.step(() => act(v, (text) => insertRef.current(text)));
+  const doc = v.container.querySelector('.guideline-editor__doc');
+  expect(document.activeElement).toBe(doc);
+  await v.step(() => typeIn(doc.editor, 'x'));
+  expect(doc.textContent).toMatch(/^Plain(\{q1\})?x$/);
+  frame.mockRestore();
+  await v.unmount();
+});
+
+it('has the keyboard at once in the view switched back to', async () => {
+  const v = await renderComponent(<GuidelineEditor value="Plain" onChange={() => {}} />);
+  await settled(v);
+  const button = (name) =>
+    [...v.container.querySelectorAll('button')].find((b) => b.textContent.trim() === name);
+  await v.step(() => button('Markdown').click());
+  const frame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(0);
+  await v.step(() => button('Rich text').click());
+  const doc = v.container.querySelector('.guideline-editor__doc');
+  expect(document.activeElement).toBe(doc);
+  expect(doc.editor.state.selection.from).toBe('Plain'.length + 1);
+  frame.mockRestore();
+  await v.unmount();
+});
