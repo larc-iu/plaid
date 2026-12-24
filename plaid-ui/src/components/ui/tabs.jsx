@@ -29,6 +29,8 @@ const PressContext = React.createContext(null);
 // through here.
 const Tabs = React.forwardRef(({ value, onValueChange, guard, ...props }, ref) => {
   const sentRef = React.useRef(null);
+  // Counts the presses, so a guard's answer knows whether its own is the last.
+  const pressRef = React.useRef(0);
   React.useEffect(() => {
     sentRef.current = null;
   }, [value]);
@@ -37,13 +39,16 @@ const Tabs = React.forwardRef(({ value, onValueChange, guard, ...props }, ref) =
     (next) => {
       if (!onValueChange || next === (sentRef.current ?? value)) return;
       sentRef.current = next;
+      const press = ++pressRef.current;
       if (!guard || next === value) {
         onValueChange(next);
         return;
       }
       Promise.resolve(guard(next, value)).then((ok) => {
         // Asked and refused: the group stays where it is, and the next click
-        // on the same tab asks again.
+        // on the same tab asks again. Another tab pressed before the answer
+        // is the one that counts.
+        if (press !== pressRef.current) return;
         if (ok) onValueChange(next);
         else if (sentRef.current === next) sentRef.current = null;
       });

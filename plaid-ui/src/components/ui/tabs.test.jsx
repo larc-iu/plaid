@@ -88,6 +88,9 @@ describe('a tab group whose new tab is not drawn yet', () => {
               <TabsTrigger value="two" to={linked ? '/x?tab=two' : undefined}>
                 Two
               </TabsTrigger>
+              <TabsTrigger value="three" to={linked ? '/x?tab=three' : undefined}>
+                Three
+              </TabsTrigger>
             </TabsList>
           </Tabs>
         </MemoryRouter>
@@ -103,7 +106,13 @@ describe('a tab group whose new tab is not drawn yet', () => {
         tab(name).focus();
       });
     const focus = (name) => view.step(() => tab(name).focus());
-    return { asked, click, focus, show: (v) => view.step(() => show(v)) };
+    return {
+      asked,
+      click,
+      focus,
+      flush: () => view.step(() => {}),
+      show: (v) => view.step(() => show(v)),
+    };
   };
 
   it.each([true, false])('goes back to the tab still showing (a link: %s)', async (linked) => {
@@ -127,6 +136,33 @@ describe('a tab group whose new tab is not drawn yet', () => {
     await click('One');
     expect(asked).toEqual(['two', 'one']);
     expect(guard).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the first tab alone when the guard says yes after the way back', async () => {
+    let yes;
+    const { asked, click, flush } = await mountSlow({
+      guard: () => new Promise((resolve) => (yes = () => resolve(true))),
+    });
+    await click('Two');
+    await click('One');
+    yes();
+    await flush();
+    expect(asked).toEqual(['one']);
+  });
+
+  it('goes to the last tab pressed when an earlier one is drawn before the guard answers', async () => {
+    const answers = [];
+    const { asked, click, flush, show } = await mountSlow({
+      guard: () => new Promise((resolve) => answers.push(resolve)),
+    });
+    await click('Two');
+    answers[0](true);
+    await flush();
+    await click('Three');
+    await show('two');
+    answers[1](true);
+    await flush();
+    expect(asked).toEqual(['two', 'three']);
   });
 
   it('asks for nothing on a press of the tab showing', async () => {
