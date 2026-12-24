@@ -675,6 +675,7 @@ test('a maintainer sets a document to always test and back to automatic', async 
 
 test("a maintainer confirms the translation field's language, then switches each field", async ({
   page,
+  browser,
 }) => {
   await seedAuth(page);
   const fieldRow = (id) => page.locator(`[data-field="${id}"]`);
@@ -742,13 +743,24 @@ test("a maintainer confirms the translation field's language, then switches each
     'Training is off for this field.',
   );
 
-  // A reader now reads the field as off, with no switch.
-  const readerPage = await page.context().newPage();
-  await asReader(readerPage);
-  await readerPage.goto(`/#/projects/${projectId}?tab=models&models=gloss`);
-  await expect(gloss(readerPage).getByTestId('training-off')).toBeVisible();
-  await expect(readerPage.getByRole('switch')).toHaveCount(0);
-  await readerPage.close();
+  // A reader now reads the field as off, with no switch, and the server
+  // refuses them the write. In a browser of their own: one browser holds one
+  // sign-in, and a second person's ends the first's in every tab.
+  const theirs = await browser.newContext();
+  try {
+    const readerPage = await theirs.newPage();
+    await asReader(readerPage);
+    await readerPage.goto(`/#/projects/${projectId}?tab=models&models=gloss`);
+    await expect(gloss(readerPage).getByTestId('training-off')).toBeVisible();
+    await expect(readerPage.getByRole('switch')).toHaveCount(0);
+  } finally {
+    await theirs.close();
+  }
+  const reader = await PlaidClient.login(CORE, READER.email, READER.password);
+  await expect(
+    reader.projects.setConfig(projectId, 'igt', 'trainedModels', { fields: { [glossId]: true } }),
+  ).rejects.toMatchObject({ status: 403 });
+  expect(await stored()).toEqual({ fields: { [translationId]: true } });
 
   await glossSwitch.click();
   await expect(glossSwitch).toBeChecked();
@@ -794,6 +806,7 @@ test('Auto-analyze starts on the service that asks to be preferred', async ({ pa
 test('a member reads the speech-to-text section and a training, then a maintainer switches it on', async ({
   page,
   context,
+  browser,
 }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await asReader(page);
@@ -827,22 +840,26 @@ test('a member reads the speech-to-text section and a training, then a maintaine
   await segments.first().getByRole('link').click();
   await expect(page).toHaveURL(new RegExp(`/documents/${frogId}\\?tab=media`));
 
-  // A maintainer switches it on, under the layer's id.
-  const admin = await context.newPage();
-  await seedAuth(admin);
-  await admin.goto(`/#/projects/${projectId}?tab=models&models=speech-to-text`);
-  const toggle = admin.locator(`[data-unit-id="${alignmentId}"]`).getByRole('switch');
-  await toggle.click();
-  await expect(toggle).toBeChecked();
-  await expect
-    .poll(async () => (await client.projects.get(projectId)).config?.igt?.trainedModels?.fields)
-    .toMatchObject({ [alignmentId]: true });
-  await expect(
-    admin.locator(`[data-unit-id="${alignmentId}"]`).getByTestId('model-in-use'),
-  ).toContainText(
-    'character error rate (CER) 18.3% and word error rate (WER) 47.2%. Lower is better.',
-  );
-  await admin.close();
+  // A maintainer switches it on, under the layer's id, in a browser of their own.
+  const theirs = await browser.newContext();
+  try {
+    const admin = await theirs.newPage();
+    await seedAuth(admin);
+    await admin.goto(`/#/projects/${projectId}?tab=models&models=speech-to-text`);
+    const toggle = admin.locator(`[data-unit-id="${alignmentId}"]`).getByRole('switch');
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect
+      .poll(async () => (await client.projects.get(projectId)).config?.igt?.trainedModels?.fields)
+      .toMatchObject({ [alignmentId]: true });
+    await expect(
+      admin.locator(`[data-unit-id="${alignmentId}"]`).getByTestId('model-in-use'),
+    ).toContainText(
+      'character error rate (CER) 18.3% and word error rate (WER) 47.2%. Lower is better.',
+    );
+  } finally {
+    await theirs.close();
+  }
 });
 
 test('a project with nothing switched on shows the switches while a server runs', async ({
