@@ -214,7 +214,8 @@ test('Escape closes the list alone, in Search, Bulk Edit and a note', async ({ p
   await page.goto(`/#/projects/${corpus.projectId}?tab=notes`);
   await page.getByRole('button', { name: 'New note' }).click();
   await page.getByLabel('Title').fill('A note');
-  await page.getByRole('button', { name: 'Add search' }).first().click();
+  await page.getByRole('button', { name: 'Add claim' }).click();
+  await page.getByRole('button', { name: 'Add search' }).click();
   await box(page).pressSequentially('w[');
   await expect(chosen(page)).toHaveText('`Part of Speech`');
   await shot(page, '8-note');
