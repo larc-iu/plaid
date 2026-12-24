@@ -1,4 +1,12 @@
-import { useEffect, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { TASKS, serviceSource } from '@larc-iu/plaid-client';
 import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
@@ -2634,8 +2642,10 @@ export const useMediaOperations = () => {
     }
   }, [playbackRate]);
 
-  // Hotkeys, ignoring events from form fields.
-  useEffect(() => {
+  // Hotkeys, ignoring events from form fields. Attached before the browser
+  // paints, so a key pressed as soon as the page shows a new selection acts
+  // on that selection and not on the one before it.
+  useLayoutEffect(() => {
     const onKeyDown = (e) => {
       // Every key here acts only from the tab's own area or the page itself,
       // never from the app's header, the assistant's panel, a menu or another
