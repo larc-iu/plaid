@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import { renderComponent, all } from '@ui/test/renderComponent.jsx';
 import { type, focus, blur, press } from '../../../test/keyboard.js';
 import { DeprelEditor } from './DeprelEditor.jsx';
@@ -235,8 +235,26 @@ describe('DeprelEditor', () => {
     await unmount();
   });
 
-  // Chromium's select() focuses the input, so a deferred select-on-arrival that
-  // fires after the caret has left pulls it back (see EditableCell.arrival).
+  // The page can be busy as the editor opens, and the first keys then come
+  // before any timer. A select left to a timer took the letters typed so far,
+  // and the next one replaced them: "xcomp" was saved as "mp".
+  it('selects the label as it opens, and nothing typed after', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    onTestFinished(() => vi.useRealTimers());
+    const { container, step, unmount } = await mount();
+    const input = all(container, 'input')[0];
+    expect(document.activeElement).toBe(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 'nsubj'.length]);
+
+    const select = vi.spyOn(input, 'select');
+    await step(async () => type(input, 'xco'));
+    await step(async () => vi.runAllTimers());
+    expect(select).not.toHaveBeenCalled();
+    await unmount();
+  });
+
+  // Chromium's select() focuses the input, so one that comes after the caret
+  // has left pulls it back (see EditableCell.arrival).
   it('never selects the label once the caret has left it', async () => {
     const { container, step, unmount } = await mount();
     const input = all(container, 'input')[0];
@@ -249,6 +267,7 @@ describe('DeprelEditor', () => {
     await step(async () => {
       input.focus();
       elsewhere.focus();
+      select.mockClear();
     });
     await step(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
