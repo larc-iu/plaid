@@ -7,6 +7,13 @@ import { cn } from '../../lib/utils.js';
 import { NO_EDGES, hiddenEdges, sameEdges, fadeStyle } from '../../lib/scrollEdges.js';
 import { ScrollEdgeCue } from '../shared/ScrollEdgeCue.jsx';
 
+// The router draws a new tab a moment after the click, and a press on the tab
+// still showing, made in that moment, means going back to it. Radix drops a
+// press on the value it was given, so the triggers hand theirs over themselves
+// (`PressContext`), and it is measured against what was last forwarded. The
+// guard is not asked: nothing has been left yet.
+const PressContext = React.createContext(null);
+
 // Radix fires `onValueChange` twice for a single trigger click (once when the
 // trigger takes focus, once for the click). That was harmless while handlers
 // only set React state, but every tab group here now writes the URL, and the
@@ -28,9 +35,9 @@ const Tabs = React.forwardRef(({ value, onValueChange, guard, ...props }, ref) =
 
   const handleValueChange = React.useCallback(
     (next) => {
-      if (!onValueChange || next === value || next === sentRef.current) return;
+      if (!onValueChange || next === (sentRef.current ?? value)) return;
       sentRef.current = next;
-      if (!guard) {
+      if (!guard || next === value) {
         onValueChange(next);
         return;
       }
@@ -45,12 +52,14 @@ const Tabs = React.forwardRef(({ value, onValueChange, guard, ...props }, ref) =
   );
 
   return (
-    <TabsPrimitive.Root
-      ref={ref}
-      value={value}
-      onValueChange={onValueChange && handleValueChange}
-      {...props}
-    />
+    <PressContext.Provider value={handleValueChange}>
+      <TabsPrimitive.Root
+        ref={ref}
+        value={value}
+        onValueChange={onValueChange && handleValueChange}
+        {...props}
+      />
+    </PressContext.Provider>
   );
 });
 Tabs.displayName = TabsPrimitive.Root.displayName;
@@ -231,9 +240,20 @@ const TabsTrigger = React.forwardRef(({ className, to, children, ...props }, ref
   // trigger has no destination.
   const href = useHref(to || '.');
   const variant = React.useContext(VariantContext);
+  const press = React.useContext(PressContext);
+  // An arrow key moves the focus, and the focus is the press.
+  const onFocus = () => press?.(props.value);
   if (!to) {
     return (
-      <TabsPrimitive.Trigger ref={ref} className={triggerClasses(variant, className)} {...props}>
+      <TabsPrimitive.Trigger
+        ref={ref}
+        className={triggerClasses(variant, className)}
+        onMouseDown={(e) => {
+          if (!isModified(e)) press?.(props.value);
+        }}
+        onFocus={onFocus}
+        {...props}
+      >
         {children}
       </TabsPrimitive.Trigger>
     );
@@ -248,7 +268,9 @@ const TabsTrigger = React.forwardRef(({ className, to, children, ...props }, ref
       // one.
       onMouseDown={(e) => {
         if (isModified(e)) e.preventDefault();
+        else press?.(props.value);
       }}
+      onFocus={onFocus}
       {...props}
     >
       <a
