@@ -7,7 +7,8 @@ import {
   useCallback,
   useReducer,
 } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { useAddressParams } from '@ui/hooks/useAddressParams.js';
 import { useDetailParam } from '@ui/hooks/useDetailParam.js';
 import { createdId, isReviewed } from '@larc-iu/plaid-client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -146,7 +147,7 @@ export const VocabularyItems = ({
   const [itemParam, setItemParam, itemHref] = useDetailParam('item', {
     companions: ITEM_COMPANIONS,
   });
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useAddressParams();
   const selectedId = itemParam === 'new' ? NEW_ID : itemParam;
   const isNew = selectedId === NEW_ID;
   const newParent = itemParam === 'new' ? searchParams.get('parent') : null;

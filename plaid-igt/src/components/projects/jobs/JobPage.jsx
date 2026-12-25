@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { useAddressParams } from '@ui/hooks/useAddressParams.js';
 import { ArrowLeft } from 'lucide-react';
 import { useAuth } from '../../../contexts/AuthContext';
 import { notifyError } from '@/utils/feedback';
@@ -89,7 +90,7 @@ import {
 export const JobPage = ({ project, projectId, jobId, client }) => {
   const { user } = useAuth();
   const confirm = useConfirm();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useAddressParams();
   const [job, setJob] = useState(null);
   // When the job shown was read, which is as far as its elapsed time runs.
   const [readAt, setReadAt] = useState(null);
@@ -774,7 +775,7 @@ const count = (row, key) => (row.counts?.[key] ?? 0).toLocaleString();
 // (`CHECK_KINDS`), which a To check row of the Overview opens.
 // `plan`: the report's, or while there is none the plan row's.
 const JobDocuments = ({ job, projectId, plan }) => {
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useAddressParams();
   const ended = !isJobActive(job);
   const leftOut = new Set((job.report?.plan?.leftOut || []).map((d) => d.documentId));
   const reported = new Map((job.report?.documents || []).map((d) => [d.documentId, d]));

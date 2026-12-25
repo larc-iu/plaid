@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { useAddressParams } from '@ui/hooks/useAddressParams.js';
 import { Button } from '@ui/components/ui/button';
 import { ListHint, ListPager } from '@ui/components/shared/list-search.jsx';
 import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
@@ -50,7 +51,7 @@ const byDocument = (rows, job) => {
 };
 
 export const JobActivity = ({ job, projectId, pieces }) => {
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useAddressParams();
   const active = isJobActive(job);
   const order = !active && params.get('order') === 'document' ? 'document' : 'time';
   const { page, rows } = pieces;

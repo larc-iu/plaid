@@ -206,6 +206,21 @@ describe('the document details screen', () => {
     expect(hasUnsavedDraft()).toBe('The name you have typed');
   });
 
+  it('keeps what was typed after the save when the rename is refused', async () => {
+    editor.doc = new RefusingDoc({ id: 'd1', name: 'One', metadata: {} });
+    const view = await mount();
+    await typeAName(view);
+    const input = view.container.querySelector('#document-name');
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    await view.step(async () => {
+      click(button(view.container, 'Save'));
+      setter.call(input, 'Two and more');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await editor.doc.renaming;
+    });
+    expect(input.value).toBe('Two and more');
+  });
+
   it('shows the document’s name, its id and what it can do', async () => {
     const view = await mount();
     expect(view.container.querySelector('#document-name').value).toBe('One');

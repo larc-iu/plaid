@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import { Input } from '@ui/components/ui/input';
 import { Button } from '@ui/components/ui/button';
@@ -56,6 +56,8 @@ export const SentenceLinksSettings = ({ project, client, onProjectUpdate }) => {
   const [saving, setSaving] = useState(false);
   // The label being renamed and what is typed for it, or null.
   const [renaming, setRenaming] = useState(null);
+  // Labels added and not sent yet: each goes once the save before it is over.
+  const [waiting, setWaiting] = useState([]);
   const inputId = useId();
   // Typed and not added: leaving asks first.
   useUnsavedDraft(
@@ -63,8 +65,6 @@ export const SentenceLinksSettings = ({ project, client, onProjectUpdate }) => {
     null,
     { one: t('Typed text here is not saved. Leaving loses it.') },
   );
-  if (!sentenceLayer) return null;
-
   const reload = () =>
     Promise.resolve(onProjectUpdate?.()).catch((err) =>
       console.error('Failed to reload the project:', err),
@@ -152,14 +152,26 @@ export const SentenceLinksSettings = ({ project, client, onProjectUpdate }) => {
   };
 
   const name = draft.trim();
-  const duplicate = !!name && labels.some((l) => sameNameIgnoringCase(l, name));
-  const add = async () => {
-    if (!name || duplicate || saving) return;
-    // Emptied at once, so what is typed while the save is out is the next
-    // label. A refused one comes back if nothing has been typed since.
-    setDraft('');
-    if (!(await save([...labels, name]))) setDraft((now) => now || name);
+  const listed = (label, among) => among.some((l) => sameNameIgnoringCase(l, label));
+  const duplicate = !!name && listed(name, [...labels, ...waiting]);
+  const send = async (label) => {
+    if (!(await save([...labels, label]))) setDraft((now) => now || label);
   };
+  // Emptied at once, so what is typed while the save is out is the next
+  // label. A refused one comes back if nothing has been typed since.
+  const add = () => {
+    if (!name || duplicate) return;
+    setDraft('');
+    setWaiting((now) => [...now, name]);
+  };
+  useEffect(() => {
+    if (saving || !waiting.length) return;
+    const [next] = waiting;
+    setWaiting((now) => now.slice(1));
+    if (!listed(next, labels)) send(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saving, waiting]);
+  if (!sentenceLayer) return null;
 
   return (
     <div className="flex flex-col gap-4" data-sentence-links-settings>
@@ -247,7 +259,7 @@ export const SentenceLinksSettings = ({ project, client, onProjectUpdate }) => {
               }}
               className="flex-1"
             />
-            <Button onClick={add} disabled={!name || duplicate || saving}>
+            <Button onClick={add} disabled={!name || duplicate}>
               <Plus className="h-4 w-4" /> {t('Add label')}
             </Button>
           </div>

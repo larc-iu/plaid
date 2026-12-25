@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
+import { useAddressParams } from '@ui/hooks/useAddressParams.js';
 import { APP_ROUTES } from '../../appRoutes.js';
 import { Loading } from '@ui/components/shared/Loading.jsx';
 import { Notice } from '@ui/components/shared/Notice.jsx';
@@ -63,7 +64,7 @@ const ProjectSearch = () => {
   // The request last run lives in the URL (`?q=`, written with replace), so a
   // reload, a bookmark or a shared link runs it again. A rewrite is the same
   // box's text, so it travels the same way and opens on its preview.
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useAddressParams();
   const linked = searchParams.get('q') || '';
   const [queryText, setQueryText] = useState(linked);
   // The address's request as last looked at, and the request last run.

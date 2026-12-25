@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useAddressParams } from './useAddressParams.js';
 
 // Keeps a tab group's selection in the URL query string (`?tab=analyze`) so a
 // refresh, a shared link, and the browser back button all land on the same tab.
@@ -46,7 +46,7 @@ export const useTabParam = (
   fallback,
   { param = 'tab', writeFallback = false, aliases, ready = true, clears } = {},
 ) => {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useAddressParams();
   const raw = searchParams.get(param);
   // An alias only counts when what it names is a tab of this group. A group
   // that narrows by the reader's rights does not carry every slug its aliases

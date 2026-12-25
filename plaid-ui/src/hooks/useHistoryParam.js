@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useAddressParams } from './useAddressParams.js';
 
 // The history entry open on a screen with a History rail, kept in the URL
 // (`?history=<entry id>`), and how it is shown (nothing for the state after
@@ -33,7 +33,7 @@ const write = (prev, id) => {
 };
 
 export function useHistoryParam({ selectedId, ready, open }) {
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useAddressParams();
   const wanted = params.get(HISTORY_PARAM);
   const view = params.get(HISTORY_VIEW_PARAM) === 'changes' ? 'changes' : 'document';
   const seen = useRef({ wanted: undefined, selected: undefined });
@@ -55,10 +55,8 @@ export function useHistoryParam({ selectedId, ready, open }) {
 
   const select = useCallback((id) => setParams((p) => write(p, id)), [setParams]);
   const clear = useCallback(() => setParams((p) => write(p, null), { replace: true }), [setParams]);
-  // The view of the entry on screen, named with it. `p` is the address as of
-  // this render, and the address of a pick just made can still be on its way
-  // (the router commits it in a transition): without the entry, a click on
-  // Changes then dropped the pick or put back the entry before it.
+  // The view of the entry on screen, named with it, since the address may name
+  // the entry before, or none, while a pick is on its way.
   const setView = useCallback(
     (next) =>
       setParams((p) => {

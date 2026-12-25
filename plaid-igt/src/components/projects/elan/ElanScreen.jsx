@@ -243,13 +243,18 @@ export const ElanScreen = ({
   // The foot's last button, with no structure after it, hands the focus to
   // the host's action (`data-screen-action`) once it is on, else to the tab
   // shown (the tiers where there are no tabs), once the build has caught up.
-  const focusAction = useRef(false);
+  // Not where the person has gone on to another control meanwhile. `focusAction`
+  // holds what had the focus as the button was pressed.
+  const focusAction = useRef(null);
   useEffect(() => {
     if (!focusAction.current || tbl.building) return;
-    focusAction.current = false;
+    const { from } = focusAction.current;
+    focusAction.current = null;
     const ready = screenReady(tbl);
     // After the host's own effects, which turn its action on.
     setTimeout(() => {
+      const now = document.activeElement;
+      if (now && now !== document.body && now !== from) return;
       const action = document.querySelector('[data-screen-action]');
       if (ready && action && !action.disabled) action.focus();
       else
@@ -331,7 +336,7 @@ export const ElanScreen = ({
             onClick={() => {
               tbl.leaveOut(structures[i].files);
               if (after >= 0) toStructure(after);
-              else focusAction.current = true;
+              else focusAction.current = { from: document.activeElement };
             }}
           >
             {after >= 0

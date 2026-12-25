@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { flushSync } from 'react-dom';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { ConfirmProvider } from '@ui/components/shared/ConfirmProvider.jsx';
@@ -843,6 +844,20 @@ describe('the ELAN import', () => {
     expect(document.activeElement).toBe(importButton());
     expect(view.container.querySelector('[data-next-structure]')).toBeNull();
     expect(becomes('wd').value).toBe('out');
+  });
+
+  it('leaves the focus where the person went before the import was ready', async () => {
+    await open(undefined, { pick: {} });
+    await onSelect(becomes('utt'), 'sentences');
+    const foot = view.container.querySelector('[data-leave-out]');
+    foot.focus();
+    await view.step(() => {
+      flushSync(() => foot.click());
+      becomes('wd').focus();
+    });
+    await wait(() => !importButton().disabled);
+    await view.step(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(document.activeElement).toBe(becomes('wd'));
   });
 
   it('leaves out only the tiers of the pattern shown, then goes to the next pattern open', async () => {
