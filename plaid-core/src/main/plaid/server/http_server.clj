@@ -3,6 +3,7 @@
             [mount.core :refer [defstate]]
             [org.httpkit.server :as http-kit]
             [plaid.rest-api.v1.imports :as imports]
+            [plaid.server.boot :as boot]
             [plaid.server.config :as server-config :refer [config]]
             [plaid.server.media-maintenance :as media-maintenance]
             [plaid.server.middleware :refer [middleware]]
@@ -47,7 +48,7 @@
     (log/info "Starting server on port" port "with max body size" max-body-bytes "bytes")
     (some-> (server-config/media-heap-warning max-file-size-mb (.maxMemory (Runtime/getRuntime)))
             log/warn)
-    (let [stop-server (http-kit/run-server middleware http-kit-config-with-max-body)]
+    (let [stop-server (boot/listen! port #(http-kit/run-server middleware http-kit-config-with-max-body))]
       (fn []
         (stop-server)
         (last-seen/stop! sql/datasource))))
