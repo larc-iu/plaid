@@ -6,15 +6,7 @@
 // it. A project zip can add the vocabularies as TSV files, and the vocabTsv list answers for
 // those, so here every vocabulary feature is outside the format.
 
-const PARITY_RULING =
-  'user, 2026-09-17: only the native archive must round-trip, and a loss in another format is a wart to record, not a bug to chase';
-
-const inherent = (why) => ({ carried: false, kind: 'inherent', why });
-const foreign = (why) => ({ carried: false, kind: 'foreign', why });
-const ruled = (why, ruling) => ({ carried: false, kind: 'ruled', why, ruling });
-// A loss the 2026-09-17 ruling accepts as a wart: whatever the import gives back
-// passes, so the comparison takes it out of both sides (expect/index.js).
-const wart = (why) => ({ carried: false, kind: 'ruled', why, ruling: PARITY_RULING, wart: true });
+import { COMMENTS, GUIDELINES, foreign, inherent, ruled, wart } from '../entries.js';
 
 const PROJECT_CONFIG = inherent(
   'The file is one document, its header and its sentences. Project configuration is not written.',
@@ -24,14 +16,6 @@ const VOCABULARY = inherent(
 );
 const PROVENANCE = inherent(
   'Values are written without any mark of who or what made them. Plain text has no place for provenance.',
-);
-const COMMENTS = ruled(
-  'Comments go into no interchange format, only the native archive.',
-  'plaid_comments.md, ruled out 2026-08-31 in commit 87cb70e3. A non-native preset says so in ExportPresetEditor.jsx: "Comments left on a document (the Comments tab) are not exported." runExport.js loads comments for the native archive only.',
-);
-const GUIDELINES = ruled(
-  'Guidelines go into the native archive only.',
-  'runExport.js: "The project\'s annotation manual, on the same terms as comments: the native archive only." plaid_guidelines.md, 2026-09-15.',
 );
 const ENTRY_TIER = wart(
   "No line names the entry a word or morpheme is linked to, and nothing marks a multi-word expression. A plain-text interlinear could print such a line, as .flextext carries each morph's entry, and nothing says it should not.",

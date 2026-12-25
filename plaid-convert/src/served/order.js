@@ -21,6 +21,8 @@
 // order it is filled in, and the client's JSON.parse does the same to core's
 // answer, so both sides agree on those too.
 
+import { byUtf8 } from './server.js';
+
 const imul = Math.imul;
 const rotl = (x, r) => (x << r) | (x >>> (32 - r));
 
@@ -87,19 +89,6 @@ const rebuild = (v, keys, inner) => {
 
 /** Up to eight keys keep `filled`, more go in string-hash order. */
 const asRead = (filled) => (filled.length > 8 ? hashOrder(filled, stringHash) : filled);
-
-const utf8 = new TextEncoder();
-/** SQLite's BINARY collation: the UTF-8 bytes compared. */
-// UTF-16 order is UTF-8 byte order but where a surrogate meets a character
-// from U+E000 up, so the bytes are compared only for such strings.
-const WIDE = /[\uD800-\uFFFF]/;
-const byUtf8 = (a, b) => {
-  if (!WIDE.test(a) && !WIDE.test(b)) return a < b ? -1 : a > b ? 1 : 0;
-  const x = utf8.encode(a);
-  const y = utf8.encode(b);
-  for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i] - y[i];
-  return x.length - y.length;
-};
 
 /** A value as jsonista decodes it from a request: every map in keyword-hash order. */
 export const decoded = (v) => {

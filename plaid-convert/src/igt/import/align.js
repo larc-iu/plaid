@@ -8,7 +8,7 @@
 
 import { composeText } from '../../client/codepoint.js';
 import { message } from '../../messages.js';
-import { isPictograph, isPunctOrSymbol } from '../../ui/domain/punctuationClasses.js';
+import { isPunctNotEmoji } from '../../ui/domain/igtWordBreaks.js';
 import { escapeJsRegex } from '../../ui/lib/jsRegex.js';
 
 /**
@@ -167,15 +167,11 @@ export function joinItems(items, values = items) {
   return joined;
 }
 
-// Punctuation and symbols, minus emoji: the same rule the app's ignored-token
-// config applies to whole tokens (domain/igtConfig.js), from its table.
-const isPunct = (c) => isPunctOrSymbol(c) && !isPictograph(c);
-
-const allPunct = (s) => [...s].every(isPunct);
+const allPunct = (s) => [...s].every(isPunctNotEmoji);
 
 const beginsWithLetter = (form) => {
   const [first] = surfaceOf(form).trim();
-  return first !== undefined && !isPunct(first);
+  return first !== undefined && !isPunctNotEmoji(first);
 };
 
 // The whole character that begins at, or ends at, a UTF-16 index: punctuation
@@ -210,8 +206,9 @@ function trimEdges(body, run, keep = null) {
   let { beginU16: b, endU16: e } = run;
   const floor = keep ? keep.beginU16 : run.endU16;
   const ceiling = keep ? keep.endU16 : run.beginU16;
-  while (b < e && b < floor && isPunct(charAt(body, b))) b += charAt(body, b).length;
-  while (e > b && e > ceiling && isPunct(charBefore(body, e))) e -= charBefore(body, e).length;
+  while (b < e && b < floor && isPunctNotEmoji(charAt(body, b))) b += charAt(body, b).length;
+  while (e > b && e > ceiling && isPunctNotEmoji(charBefore(body, e)))
+    e -= charBefore(body, e).length;
   return b < e ? { beginU16: b, endU16: e } : run;
 }
 
@@ -470,14 +467,14 @@ export function cutsAWord(body, spans) {
     for (let j = span.beginU16; j > floor; ) {
       const c = charBefore(body, j);
       if (/\s/.test(c)) break;
-      if (!isPunct(c)) return true;
+      if (!isPunctNotEmoji(c)) return true;
       j -= c.length;
     }
     const ceiling = spans[i + 1]?.beginU16 ?? body.length;
     for (let j = span.endU16; j < ceiling; ) {
       const c = charAt(body, j);
       if (/\s/.test(c)) break;
-      if (!isPunct(c)) return true;
+      if (!isPunctNotEmoji(c)) return true;
       j += c.length;
     }
     return false;

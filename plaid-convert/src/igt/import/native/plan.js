@@ -30,6 +30,7 @@ import { IGNORED_TOKENS_KEY, PLAID_NAMESPACE, ROLES } from '../../../client/role
 import { applyMetadataOps } from '../../../client/metadataOps.js';
 import { cpLength } from '../../../client/codepoint.js';
 import { entryForm } from '../../../client/entryForms.js';
+import { METADATA_KEY_COUNT } from '../coreLimits.js';
 import { requireMint } from '../mint.js';
 import { importStamp } from '../stamps.js';
 import { sameConfig } from '../../../ui/domain/configCells.js';
@@ -194,16 +195,14 @@ const dictSlug = (config) => {
 
 const isMap = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
-// Core refuses a metadata map holding more than this many keys, counted at
-// every level of nesting (plaid.sql.metadata/max-metadata-key-count). An
+// Core refuses a metadata map holding more than METADATA_KEY_COUNT keys. An
 // entry already at the cap has no room for the import's stamp.
-const MAX_METADATA_KEYS = 500;
 const keyCount = (v) => {
   if (Array.isArray(v)) return v.reduce((n, x) => n + keyCount(x), 0);
   if (v == null || typeof v !== 'object') return 0;
   return Object.values(v).reduce((n, x) => n + 1 + keyCount(x), 0);
 };
-const fitsCap = (metadata) => keyCount(metadata) <= MAX_METADATA_KEYS;
+const fitsCap = (metadata) => keyCount(metadata) <= METADATA_KEY_COUNT;
 
 // Reconstitute token metadata from a word node: stored metadata ∪ the lifted
 // orthography values (unset orthographies stay unset).

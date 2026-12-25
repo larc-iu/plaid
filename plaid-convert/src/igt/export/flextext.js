@@ -57,7 +57,7 @@ import { resolveFieldLang, writingSystemTag } from '../domain/fieldNames.js';
 import { userMetadata } from '../../ui/domain/textDirection.js';
 import { provState } from '../../client/provenance.js';
 import { xmlEscape } from './xml.js';
-import { isPictograph, isPunctOrSymbol } from '../../ui/domain/punctuationClasses.js';
+import { isPunctNotEmoji } from '../../ui/domain/igtWordBreaks.js';
 import {
   containedIn,
   phraseTimingFor,
@@ -340,10 +340,6 @@ function wordXml(indent, token, options, lex) {
   return lines;
 }
 
-// Punctuation and symbols, minus emoji: the app's rule for a word it skips
-// (domain/igtConfig.js), from its table.
-const isPunct = (c) => isPunctOrSymbol(c) && !isPictograph(c);
-
 /**
  * Text no word covers, written as one trimmed <item type="punct"> (FLEx's
  * spacing rule and our reader join it to its neighbours), with one exception.
@@ -385,9 +381,9 @@ function gapXml(indent, content, options, { atStart, atEnd, hasWords }) {
     // The run without its leading and trailing punctuation, by UTF-16 offset.
     const cps = chars(run[0]);
     let lead = 0;
-    while (lead < cps.length && isPunct(cps[lead])) lead++;
+    while (lead < cps.length && isPunctNotEmoji(cps[lead])) lead++;
     let trail = cps.length;
-    while (trail > lead && isPunct(cps[trail - 1])) trail--;
+    while (trail > lead && isPunctNotEmoji(cps[trail - 1])) trail--;
     const core = cps.slice(lead, trail);
     if (!core.some((c) => !/\p{Cf}/u.test(c))) continue;
     const coreBegin = begin + cps.slice(0, lead).join('').length;

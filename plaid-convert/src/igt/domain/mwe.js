@@ -92,13 +92,6 @@ export function assignLanes(spans) {
   return lanes;
 }
 
-/** Are the sorted member positions one unbroken run? */
-export const isContiguous = (memberIdx) => {
-  if (!Array.isArray(memberIdx) || memberIdx.length === 0) return true;
-  const sorted = [...memberIdx].sort((a, b) => a - b);
-  return sorted[sorted.length - 1] - sorted[0] === sorted.length - 1;
-};
-
 /**
  * The morph type a new MWE entry gets: FieldWorks' `phrase`, whatever the
  * words' spacing. Whether an expression skips a word is plain from its

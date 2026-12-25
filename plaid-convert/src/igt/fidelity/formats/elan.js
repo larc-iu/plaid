@@ -7,10 +7,7 @@
 // rebuilds the baseline from the sentence annotations (token.sentence says how) and every offset
 // is compared against that rebuilt text. The 'changed' entries say exactly how.
 
-// A loss the 2026-09-17 ruling accepts as a wart: whatever the import gives back
-// passes, so the comparison takes it out of both sides (expect/index.js).
-const PARITY_RULING =
-  'user, 2026-09-17: only the native archive must round-trip, and a loss in another format is a wart to record, not a bug to chase';
+import { PARITY_RULING } from '../entries.js';
 
 const carried = { carried: true };
 

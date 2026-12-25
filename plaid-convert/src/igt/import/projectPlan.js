@@ -213,7 +213,8 @@ function planSubstrateOnly(setupData, roles, mint) {
   };
 }
 
-const withMetadata = (row, metadata) =>
+/** `row` with `metadata`, or as it is where there is none. */
+export const withMetadata = (row, metadata) =>
   metadata && Object.keys(metadata).length ? { ...row, metadata } : row;
 
 /**

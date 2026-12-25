@@ -9,15 +9,7 @@
 // existing fields and never creates one. "Carried" means an entry and its value come back
 // identical. Only a vocabulary's entries are in the file, so everything else is outside it.
 
-const PARITY_RULING =
-  'user, 2026-09-17: only the native archive must round-trip, and a loss in another format is a wart to record, not a bug to chase';
-
-const inherent = (why) => ({ carried: false, kind: 'inherent', why });
-const foreign = (why) => ({ carried: false, kind: 'foreign', why });
-const ruled = (why, ruling) => ({ carried: false, kind: 'ruled', why, ruling });
-// A loss the 2026-09-17 ruling accepts as a wart: whatever the import gives back
-// passes, so the comparison takes it out of both sides (expect/index.js).
-const wart = (why) => ({ carried: false, kind: 'ruled', why, ruling: PARITY_RULING, wart: true });
+import { foreign, inherent, ruled, wart } from '../entries.js';
 
 const carried = { carried: true };
 

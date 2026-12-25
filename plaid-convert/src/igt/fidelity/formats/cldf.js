@@ -7,10 +7,7 @@
 // wrote for it (Surface_Word), and it reads the fields bound to CLDF terms back under the names the
 // export records for them. The 'changed' entries say exactly how.
 
-// A loss the 2026-09-17 ruling accepts as a wart: whatever the import gives back
-// passes, so the comparison takes it out of both sides (expect/index.js).
-const PARITY_RULING =
-  'user, 2026-09-17: only the native archive must round-trip, and a loss in another format is a wart to record, not a bug to chase';
+import { PARITY_RULING } from '../entries.js';
 
 const COMMENTS_RULED = {
   carried: false,

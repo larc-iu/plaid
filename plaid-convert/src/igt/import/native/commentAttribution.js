@@ -9,8 +9,7 @@
 // It goes in as a Markdown blockquote, which renders as a note ABOVE the
 // comment rather than as the comment's own first sentence.
 
-/** Mirrors `plaid.sql.comment/max-body-length`. */
-export const MAX_BODY_LENGTH = 10000;
+import { COMMENT_BODY_LENGTH } from '../coreLimits.js';
 
 // i18n-ignore: written into the comment on the server, and matched by NOTE_RE
 const OPENING = '> Imported from an archive.';
@@ -73,6 +72,6 @@ export function attributedBody(comment) {
     : `${OPENING} Originally posted by ${author}.`; // i18n-ignore: stored data
   const withNote = `${note}\n\n${original}`;
   if (!original) return { body: note, attributed: true };
-  if (withNote.length > MAX_BODY_LENGTH) return { body: original, attributed: false };
+  if (withNote.length > COMMENT_BODY_LENGTH) return { body: original, attributed: false };
   return { body: withNote, attributed: true };
 }

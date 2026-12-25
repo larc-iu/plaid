@@ -6,10 +6,7 @@
 // hold the information where FLEx reads it back from, which a later check confirms by
 // parsing them and validating against FlexInterlinear.xsd and the LIFT schema.
 
-// A loss the 2026-09-17 ruling accepts as a wart: whatever the import gives back
-// passes, so the comparison takes it out of both sides (expect/index.js).
-const PARITY_RULING =
-  'user, 2026-09-17: only the native archive must round-trip, and a loss in another format is a wart to record, not a bug to chase';
+import { PARITY_RULING } from '../entries.js';
 
 const TAGSET_RULING =
   'user, 2026-09-17: tagsets go to FLEx as lists where they can reasonably be seen as FLEx lists, and not where that takes a lot of coercion';

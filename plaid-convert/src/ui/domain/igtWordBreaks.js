@@ -123,6 +123,12 @@ export function shouldTokenizeCharacter(char, config) {
 const isPunctChar = (c) => isPunctOrSymbol(c) && !isPictograph(c) && c !== ZERO_MORPH;
 
 /**
+ * Is this character punctuation or a symbol, emoji left out? The zero morph
+ * is one here, where the ignore rule above leaves it out too.
+ */
+export const isPunctNotEmoji = (c) => isPunctOrSymbol(c) && !isPictograph(c);
+
+/**
  * Has the project declared this character LETTER-LIKE?
  *
  * The `unicodePunctuation` rule's exception list is a list of single

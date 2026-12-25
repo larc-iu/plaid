@@ -18,7 +18,7 @@ import { sameConfig } from '../../../ui/domain/configCells.js';
 import { IGT_NAMESPACE, orthographyKey, readVocabFields } from '../../domain/igtConfig.js';
 import { languagesToRecord } from '../projectLanguages.js';
 import { resolveIgtTargets } from '../projectSetup.js';
-import { planNewProject } from '../projectPlan.js';
+import { planNewProject, withMetadata } from '../projectPlan.js';
 import {
   FLEX_FORMATS,
   buildFlexDocuments,
@@ -245,9 +245,6 @@ export function planFlexProject(given, choices = {}, { mint, sentenceLinks } = {
   }
   return out;
 }
-
-const withMetadata = (row, metadata) =>
-  metadata && Object.keys(metadata).length ? { ...row, metadata } : row;
 
 /**
  * One built FLEx document as a planned document, with its ids minted in the

@@ -27,10 +27,12 @@ import { IGT_NAMESPACE, readVocabFields } from '../../domain/igtConfig.js';
 import { ENTRY_ROLES, isReservedFieldName } from '../../domain/vocabFields.js';
 import { languagesToRecord } from '../projectLanguages.js';
 import {
+  additionLayers,
   planNewFields,
   planOrthographies,
   resolveIgtTargets,
   setupDataFor,
+  withFields,
 } from '../projectSetup.js';
 import { planBuiltDocument, planNewProject } from '../projectPlan.js';
 import { missingFields } from '../elan/fieldTargets.js';
@@ -428,58 +430,4 @@ export function planCldfAddition(build, snapshot, { mint } = {}) {
     results: { imported: documents.length },
     added: { fields: added.map((a) => a.layer.name), orthographies: orthographies?.missing ?? [] },
   };
-}
-
-// The two below are the ELAN addition's (elan/plan.js), for a project read.
-
-/** `project` with each of `added` (`planNewFields`) under its parent. */
-function withFields(project, added) {
-  return {
-    ...project,
-    textLayers: (project.textLayers || []).map((tl) => ({
-      ...tl,
-      tokenLayers: (tl.tokenLayers || []).map((kl) => ({
-        ...kl,
-        spanLayers: [
-          ...(kl.spanLayers || []),
-          ...added.filter((a) => a.parentLayerId === kl.id).map((a) => a.layer),
-        ],
-      })),
-    })),
-  };
-}
-
-/**
- * The existing layers an addition writes under or on, named by id: the new
- * fields' parents with the fields, and the word layer with its orthography
- * list when one is added.
- */
-function additionLayers(project, added, orthographies) {
-  const out = [];
-  for (const tl of project.textLayers || []) {
-    const tokenLayers = [];
-    for (const kl of tl.tokenLayers || []) {
-      const spanLayers = added.filter((a) => a.parentLayerId === kl.id).map((a) => a.layer);
-      const orth = orthographies?.layerId === kl.id ? orthographies : null;
-      if (!spanLayers.length && !orth) continue;
-      tokenLayers.push({
-        id: kl.id,
-        ...(orth
-          ? {
-              setConfig: [
-                {
-                  namespace: IGT_NAMESPACE,
-                  key: 'orthographies',
-                  value: orth.value,
-                  expected: orth.expected,
-                },
-              ],
-            }
-          : {}),
-        spanLayers,
-      });
-    }
-    if (tokenLayers.length) out.push({ id: tl.id, tokenLayers });
-  }
-  return out;
 }
