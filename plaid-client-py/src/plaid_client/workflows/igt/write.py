@@ -54,7 +54,7 @@ from plaid_client.ids import uuid7
 from plaid_client.metadata_ops import metadata_ops
 from plaid_client.provenance import PROV_CONFIRMED_KEY, PROV_PROB_KEY, is_probability, stamp_inferred
 
-from .derive import fits_typed, lower_form, typed_whole, word_state
+from .derive import fits_typed, same_but_for_case, typed_whole, word_state
 from .interlinear import EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY
 from .pieces import PIECE_GAPS_KEY
 
@@ -83,7 +83,7 @@ def _forms_of(w, a):
     if a.get('as_typed'):
         return segments
     whole = len(segments) == 1 and not (a.get('gaps') or [None])[0]
-    return [w['surface']] if whole and lower_form(segments[0]) == lower_form(w['surface']) else segments
+    return [w['surface']] if whole and same_but_for_case(segments[0], w['surface']) else segments
 
 
 def _held_on(w, mid, gloss_layer_id):

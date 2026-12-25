@@ -18,16 +18,17 @@ has. The scores and the report read such a word piece by piece as it is said
 import json
 from collections import Counter
 from pathlib import Path
-from typing import Dict, List, NamedTuple, Optional, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
 
 from plaid_client import TASKS, Param
 from plaid_client.provenance import HUMAN, VERIFIED, prov_state
 from plaid_client.service import machine_detail
-from plaid_client.workflows.igt import (clitic_types, derive, gloss_of, layout_pieces, lower_form, morph_type,
-                                        piece_gaps_of, pieces_said)
+from plaid_client.workflows.igt import (clitic_types, derive, gloss_of, layout_pieces, morph_type,
+                                        piece_gaps_of, pieces_said, small_letterings)
 from plaid_client.workflows.igt.analyze import begin_analysis, finish_analysis, read_analysis_request
 from plaid_client.workflows.igt.glossing import is_clitic
 
+from ..baseline import any_case_counts
 from ..metrics import analysis_scores
 from ..reports import join_morphemes
 from . import FieldContext, RequestContext
@@ -102,25 +103,27 @@ def of_key(key: str) -> dict:
     return {'segments': segments, 'glosses': glosses, 'joiners': joiners, **({'gaps': gaps[0]} if gaps else {})}
 
 
-def in_small_letters(key: str) -> str:
-    """The analysis of ``key`` with its forms in small letters, as the app
-    counts the spellings of a word that differ in letter case alone."""
+def in_small_letters(key: str, write: Callable[[str], str]) -> str:
+    """The analysis of ``key`` with its forms in small letters, each written
+    by ``write`` (``small_letterings``), as the app counts the spellings of a
+    word that differ in letter case alone."""
     a = of_key(key)
-    return key_of({**a, 'segments': [lower_form(s) for s in a['segments']]})
+    return key_of({**a, 'segments': [write(s) for s in a['segments']]})
 
 
 def in_own_case(key: str, form: str) -> str:
     """An analysis found from another letter case for the word ``form``: one
     that is the whole word in one piece takes the word's own spelling."""
     a = of_key(key)
-    return key_of({**a, 'segments': [form]}) if a['segments'] == [lower_form(form)] else key
+    return key_of({**a, 'segments': [form]}) if a['segments'] in [[f] for f in small_letterings(form)] else key
 
 
 class Learned(NamedTuple):
-    """``{form: (analysis key, its share of the form's analyses)}``, by the
-    exact spelling and by the spelling in small letters."""
+    """``{form: (analysis key, its share of the form's analyses)}`` by the
+    exact spelling, and ``{small: {form: the count of each analysis key}}``
+    by each spelling in small letters a form can stand for."""
     exact: Dict[str, Tuple[str, float]]
-    folded: Dict[str, Tuple[str, float]]
+    folded: Dict[str, Dict[str, Counter]]
 
 
 def answer_for(model: Learned, form: str) -> Optional[Tuple[dict, float]]:
@@ -130,8 +133,9 @@ def answer_for(model: Learned, form: str) -> Optional[Tuple[dict, float]]:
     if form in model.exact:
         key, share = model.exact[form]
         return {**of_key(key), 'as_typed': True}, share
-    if lower_form(form) in model.folded:
-        key, share = model.folded[lower_form(form)]
+    counts = any_case_counts(model.folded, form)
+    if counts:
+        key, share = _most_frequent({form: counts})[form]
         return of_key(in_own_case(key, form)), share
     return None
 
@@ -197,11 +201,13 @@ class LookupPlugin:
 
     def load(self, artifact: Path) -> Learned:
         counts = json.loads((Path(artifact) / ARTIFACT_FILE).read_text(encoding='utf-8'))
-        folded: Dict[str, Counter] = {}
+        folded: Dict[str, Dict[str, Counter]] = {}
         for form, c in counts.items():
-            for key, n in c.items():
-                folded.setdefault(lower_form(form), Counter())[in_small_letters(key)] += n
-        return Learned(_most_frequent(counts), _most_frequent(folded))
+            for small, write in small_letterings(form).items():
+                own = folded.setdefault(small, {}).setdefault(form, Counter())
+                for key, n in c.items():
+                    own[in_small_letters(key, write)] += n
+        return Learned(_most_frequent(counts), folded)
 
     def score(self, artifact: Path, examples, log) -> dict:
         model = self.load(artifact)

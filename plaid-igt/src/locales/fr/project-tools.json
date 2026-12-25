@@ -88,6 +88,7 @@
   "Morpheme form {form}": "Forme du morphème {form}",
   "Morpheme type": "Type de morphème",
   "Needs a maintainer of “{name}”.": "Il faut un mainteneur de « {name} ».",
+  "Saved searches and grammar notes that name a merged entry by its id will no longer find it.": "Les recherches enregistrées et les notes de grammaire qui nomment une entrée fusionnée par son identifiant ne la trouveront plus.",
   "Show next sentence": "Afficher la phrase suivante",
   "No entries.": "Aucune entrée.",
   "No field uses a tagset yet. Assign one under Settings → Annotation, and this tab will list any values outside it.": "Aucun champ n’utilise encore de jeu d’étiquettes. Attribuez-en un sous Paramètres → Annotation, et cet onglet listera les valeurs qui n’y sont pas.",

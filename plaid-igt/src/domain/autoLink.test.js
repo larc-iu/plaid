@@ -5,7 +5,7 @@ import {
   linkSuggestionsForWord,
   suggestEntry,
 } from './autoLink.js';
-import { createTally, foldLinkRows, KINDS } from './precedent.js';
+import { addPrecedent, createTally, foldLinkRows, KINDS, SLOT_LINK } from './precedent.js';
 
 const res = (rows) => ({ results: rows });
 // Project link precedent, as the editor's tally folds it.
@@ -228,6 +228,30 @@ describe('a form written either way is one form', () => {
         precedent,
       }),
     ).toEqual([['m1', 'i-prec']]);
+  });
+});
+
+describe('a form in capitals that can stand for two words', () => {
+  const vocab = (...forms) => ({
+    v1: { id: 'v1', items: forms.map((form) => ({ id: form, form })) },
+  });
+  const links = (form, vocabularies) =>
+    suggest({ sentences: sentence([word('w1', form)]), vocabularies }).map(([, id]) => id);
+
+  it('is suggested the one the lexicon has, and none when it has both', () => {
+    expect(links('ISI', vocab('ısı'))).toEqual(['ısı']);
+    expect(links('STRASSE', vocab('straße'))).toEqual(['straße']);
+    expect(links('straße', vocab('STRASSE'))).toEqual(['STRASSE']);
+    expect(links('KIR', vocab('kır', 'kir'))).toEqual([]);
+    expect(links('kir', vocab('kır'))).toEqual([]);
+  });
+
+  it('is suggested an entry that begins with a capital I, and the entry people linked', () => {
+    expect(links('IVAN', vocab('Ivan'))).toEqual(['Ivan']);
+    const tally = createTally();
+    addPrecedent(tally, KINDS.WORD, 'in', SLOT_LINK, 'in');
+    const items = buildItemIndex(vocab('In', 'in'));
+    expect(suggestEntry('IN', KINDS.WORD, tally, items)?.vocabItemId).toBe('in');
   });
 });
 

@@ -52,7 +52,7 @@ it.
 from collections import Counter
 from typing import Callable, Dict, Hashable, Iterable, List, NamedTuple, Optional, Tuple
 
-from plaid_client.workflows.igt import lower_form
+from plaid_client.workflows.igt import small_letterings
 
 Word = Tuple[str, Optional[Hashable]]
 
@@ -80,9 +80,9 @@ def tag_units(example: dict) -> List[Word]:
     return [(u['form'], u['value']) for u in example['units']]
 
 
-def lookup_small(analysis: str) -> str:
+def lookup_small(analysis: str, write: Callable[[str], str]) -> str:
     from .plugins.lookup import in_small_letters
-    return in_small_letters(analysis)
+    return in_small_letters(analysis, write)
 
 
 def lookup_own(analysis: str, form: str) -> str:
@@ -90,17 +90,17 @@ def lookup_own(analysis: str, form: str) -> str:
     return in_own_case(analysis, form)
 
 
-def cwomp_small(analysis: tuple) -> tuple:
-    return tuple((lower_form(f), gloss) for f, gloss in analysis)
+def cwomp_small(analysis: tuple, write: Callable[[str], str]) -> tuple:
+    return tuple((write(f), gloss) for f, gloss in analysis)
 
 
 def cwomp_own(analysis: tuple, form: str) -> tuple:
     from .plugins.cwomp_model import encode_piece
     whole = encode_piece(form)
-    return ((whole, analysis[0][1]),) if [f for f, _ in analysis] == [lower_form(whole)] else analysis
+    return ((whole, analysis[0][1]),) if [f for f, _ in analysis] in [[f] for f in small_letterings(whole)] else analysis
 
 
-def as_it_is(analysis: Hashable, *_form) -> Hashable:
+def as_it_is(analysis: Hashable, *_) -> Hashable:
     return analysis
 
 
@@ -110,7 +110,7 @@ class Reader(NamedTuple):
     for a word of its own spelling (``own``). A tag unit's value holds no
     form."""
     words: Callable[[dict], List[Word]]
-    small: Callable[[Hashable], Hashable] = as_it_is
+    small: Callable[..., Hashable] = as_it_is
     own: Callable[[Hashable, str], Hashable] = as_it_is
 
 
@@ -121,35 +121,48 @@ READERS: Dict[str, Reader] = {'lookup': Reader(lookup_words, lookup_small, looku
 
 
 class Table(NamedTuple):
-    """{form: its most frequent analysis, or None on a tie}, by the exact
-    spelling and by the spelling in small letters."""
-    exact: Dict[str, Optional[Hashable]]
-    folded: Dict[str, Optional[Hashable]]
+    """{form: the count of each of its analyses} by the exact spelling, and
+    {small: {form: the same count}} by each spelling in small letters a form
+    can stand for."""
+    exact: Dict[str, Counter]
+    folded: Dict[str, Dict[str, Counter]]
+
+
+def winner(counts: Counter) -> Optional[Hashable]:
+    """The most frequent analysis, or None on a tie."""
+    top = counts.most_common(2)
+    return None if len(top) > 1 and top[0][1] == top[1][1] else top[0][0]
+
+
+def any_case_counts(folded: Dict[str, Dict[str, Counter]], form: str) -> Counter:
+    """The counts of every spelling in small letters ``form`` can stand for,
+    together. One whose words are all counted under another too is left out:
+    "Ivan" alone is under "ivan" and "ıvan", and is one word, not a tie of two
+    (plaid-igt's ``toldApart``, analysisMemory.js)."""
+    read = [folded[f] for f in small_letterings(form) if f in folded]
+    apart = [e for i, e in enumerate(read) if not any(
+        e.keys() < other.keys() or (e.keys() == other.keys() and j < i) for j, other in enumerate(read))]
+    return sum((c for e in apart for c in e.values()), Counter())
 
 
 def build_table(words: Iterable[Word], small: Callable = as_it_is) -> Table:
     exact: Dict[str, Counter] = {}
-    folded: Dict[str, Counter] = {}
+    folded: Dict[str, Dict[str, Counter]] = {}
     for form, analysis in words:
         if analysis is not None:
             exact.setdefault(form, Counter())[analysis] += 1
-            folded.setdefault(lower_form(form), Counter())[small(analysis)] += 1
-
-    def winners(counts):
-        table = {}
-        for form, c in counts.items():
-            top = c.most_common(2)
-            table[form] = None if len(top) > 1 and top[0][1] == top[1][1] else top[0][0]
-        return table
-    return Table(winners(exact), winners(folded))
+            for f, write in small_letterings(form).items():
+                folded.setdefault(f, {}).setdefault(form, Counter())[small(analysis, write)] += 1
+    return Table(exact, folded)
 
 
 def answer(table: Table, form: str, own: Callable = as_it_is) -> Optional[Hashable]:
     """The baseline's answer for ``form``, or None: the exact form first, any
     letter case only when the exact form has no entry. A tie answers nothing."""
     if form in table.exact:
-        return table.exact[form]
-    found = table.folded.get(lower_form(form))
+        return winner(table.exact[form])
+    counts = any_case_counts(table.folded, form)
+    found = winner(counts) if counts else None
     return None if found is None else own(found, form)
 
 

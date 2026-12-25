@@ -140,6 +140,15 @@ def _lemma(ref, value='x'):
     return 'set_field', {'document': 'Viaje', 'refs': [ref], 'field': 'lemma', 'value': value}
 
 
+def test_a_number_seen_only_in_a_search_result_is_held_to_the_sentence_as_searched(monkeypatch):
+    c = Conversation(monkeypatch)
+    found, = c.turn(('search', {'field': 'form', 'pattern': 'mar', 'document': 'Viaje'}))
+    assert 's1.w' in found, found
+    c.edit(_join_al)
+    out, = c.turn(_lemma('s1.w4'))
+    assert out == f'Error: {MOVED}'
+
+
 def test_a_sentence_a_person_retokenized_since_the_last_read_is_refused_by_number(monkeypatch):
     c = Conversation(monkeypatch)
     c.turn(READ_S1)

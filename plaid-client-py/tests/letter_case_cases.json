@@ -1,0 +1,19 @@
+[
+  { "a": "Dogs", "b": "dogs", "same": true },
+  { "a": "IVAN", "b": "Ivan", "same": true },
+  { "a": "ISI", "b": "ısı", "same": true },
+  { "a": "Isı", "b": "ısı", "same": true },
+  { "a": "KIR", "b": "kır", "same": true },
+  { "a": "KIR", "b": "kir", "same": true },
+  { "a": "kir", "b": "kır", "same": false },
+  { "a": "Kır", "b": "kir", "same": false },
+  { "a": "KİR", "b": "kir", "same": true },
+  { "a": "KİR", "b": "kır", "same": false },
+  { "a": "İyi", "b": "iyi", "same": true },
+  { "a": "STRASSE", "b": "straße", "same": true },
+  { "a": "STRASSE", "b": "strasse", "same": true },
+  { "a": "STRAẞE", "b": "straße", "same": true },
+  { "a": "Masse", "b": "Maße", "same": false },
+  { "a": "ΟΔΟΣ", "b": "οδός", "same": false },
+  { "a": "ΛΟΓΟΣ", "b": "λογος", "same": true }
+]

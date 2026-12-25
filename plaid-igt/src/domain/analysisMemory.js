@@ -30,7 +30,7 @@ import { entryMorphTypesOf, itemsById } from './vocabLookup.js';
 import { morphemeMorphType } from '@ui/domain/morphemes.js';
 import { PIECE_GAPS_KEY, pieceGapsOf } from '@ui/domain/pieces.js';
 import { liftShownLink } from './wordLink.js';
-import { caseSpellings, lowerForm } from './lowerForm.js';
+import { caseSpellings, sameButForCase, smallForms, smallLetterings } from './lowerForm.js';
 
 const recordsOf = (metadata) => {
   const r = equalsRecords(metadata);
@@ -96,7 +96,7 @@ export function analysisFor(token, analysis, ignoredCfg = null) {
   if (!own || !slots.length) return analysis;
   if (slots.length > 1) return null;
   if (slots[0].form == null || slots[0].form === own) return analysis;
-  if (lowerForm(slots[0].form) !== lowerForm(own)) return null;
+  if (!sameButForCase(slots[0].form, own)) return null;
   return { ...analysis, morphemes: [{ ...slots[0], form: own }] };
 }
 
@@ -247,59 +247,88 @@ export function mergeTallies(...tallies) {
 // when no other was seen as often (pickMajority with no tie break, a
 // plurality): a tie marks the form contested, which suggests nothing. `sig`
 // tells whether a form's winner changed between two tables. The spellings that
-// differ in letter case alone are also counted together, under `anyCase(form)`.
-export const anyCase = (form) => `\u0000${lowerForm(form)}`;
+// differ in letter case alone are also counted together, under each spelling
+// in small letters they can stand for (`anyCaseKeys`), with their counts kept
+// for a form that can stand for several.
+export const anyCaseKeys = (form) => smallForms(form).map((small) => `\u0000${small}`);
 
-const lowerPieces = (analysis) => ({
+const piecesWritten = (analysis, write) => ({
   ...analysis,
-  morphemes: analysis.morphemes.map((m) => ({ ...m, form: lowerForm(m.form) })),
+  morphemes: analysis.morphemes.map((m) => ({ ...m, form: write(m.form) })),
 });
 
 function foldTally(tally) {
   const out = new Map();
   for (const [form, bySig] of tally) {
-    const key = anyCase(form);
-    let target = out.get(key);
-    if (!target) out.set(key, (target = new Map()));
-    for (const { count, analysis } of bySig.values()) {
-      const lowered = lowerPieces(analysis);
-      const sig = analysisSignature(lowered);
-      const entry = target.get(sig);
-      if (entry) entry.count += count;
-      else target.set(sig, { count, analysis: lowered });
+    for (const [small, write] of smallLetterings(form)) {
+      const key = `\u0000${small}`;
+      let target = out.get(key);
+      if (!target) out.set(key, (target = { bySig: new Map(), forms: new Set() }));
+      target.forms.add(form);
+      for (const { count, analysis } of bySig.values()) {
+        const lowered = piecesWritten(analysis, write);
+        const sig = analysisSignature(lowered);
+        const entry = target.bySig.get(sig);
+        if (entry) entry.count += count;
+        else target.bySig.set(sig, { count, analysis: lowered });
+      }
     }
   }
   return out;
 }
 
+const winnerOf = (bySig) => {
+  const counts = new Map();
+  for (const [sig, entry] of bySig) counts.set(sig, entry.count);
+  const sig = pickMajority(counts);
+  return sig
+    ? { analysis: bySig.get(sig).analysis, sig, contested: false }
+    : { analysis: null, sig: null, contested: true };
+};
+
 export function buildAnalysisTable(tally) {
   const table = new Map();
-  for (const [form, bySig] of [...tally, ...foldTally(tally)]) {
-    const counts = new Map();
-    for (const [sig, entry] of bySig) counts.set(sig, entry.count);
-    const sig = pickMajority(counts);
-    table.set(
-      form,
-      sig
-        ? { analysis: bySig.get(sig).analysis, sig, contested: false }
-        : { analysis: null, sig: null, contested: true },
-    );
-  }
+  for (const [form, bySig] of tally) table.set(form, winnerOf(bySig));
+  for (const [key, { bySig, forms }] of foldTally(tally))
+    table.set(key, { ...winnerOf(bySig), bySig, forms });
   return table;
 }
+
+// Of the spellings a form can stand for, those that some word tells apart. One
+// whose words are all counted under another too is left out: "Ivan" alone is
+// under "ivan" and "ıvan", and is one word, not a tie of two.
+const toldApart = (entries) =>
+  entries.filter(
+    (e, i) =>
+      !entries.some(
+        (other, j) =>
+          (other.forms.size > e.forms.size || (other.forms.size === e.forms.size && j < i)) &&
+          [...e.forms].every((form) => other.forms.has(form)),
+      ),
+  );
+
+const countedTogether = (entries) =>
+  mergeTallies(...entries.map((e) => new Map([['', e.bySig]]))).get('');
 
 // Exact form first, then its spellings in any letter case. A contested entry at
 // the consulted tier SKIPS rather than falling through (same shape as
 // autoLink.resolveForm). An analysis found in another case has its pieces in
-// small letters, and one in a single piece keeps the word's own spelling.
+// small letters, and one in a single piece keeps the word's own spelling. A form
+// that can stand for several spellings in small letters counts them together.
 export function resolveAnalysisForForm(form, table) {
   const exact = table.get(form);
   if (exact) return exact.contested ? null : exact.analysis;
-  const folded = table.get(anyCase(form));
-  if (!folded || folded.contested) return null;
+  const read = anyCaseKeys(form)
+    .map((key) => table.get(key))
+    .filter(Boolean);
+  // One with no counts could not be read (analysisSuggest.js), so none is known.
+  if (!read.length || read.some((e) => !e.bySig)) return null;
+  const apart = toldApart(read);
+  const folded = apart.length > 1 ? winnerOf(countedTogether(apart)) : apart[0];
+  if (folded.contested) return null;
   const { analysis } = folded;
   const [only, ...rest] = analysis.morphemes;
-  return only && !rest.length && only.form === lowerForm(form)
+  return only && !rest.length && smallForms(form).includes(only.form)
     ? { ...analysis, morphemes: [{ ...only, form }] }
     : analysis;
 }

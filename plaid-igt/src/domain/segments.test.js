@@ -91,4 +91,22 @@ describe('splitPointsFromSegments', () => {
       splitPointsFromSegments({ sentences: one, ...at(3, 4, 7, 12), body: `${text}\n` }).positions,
     ).toEqual([3, 7]);
   });
+
+  it('takes no cut that leaves a sentence showing nothing: a next-line character, direction marks', () => {
+    for (const mark of ['\u0085', '\u200f', '\u200e \u202b']) {
+      const text = `${mark}ta mo${mark}`;
+      const n = text.length;
+      const cuts = splitPointsFromSegments({
+        sentences: [{ id: 's', begin: 0, end: n }],
+        words: [],
+        alignments: [
+          seg('a', mark.length, n),
+          seg('b', n - 2 - mark.length, n),
+          seg('c', n - mark.length, n),
+        ],
+        body: text,
+      });
+      expect(cuts.positions).toEqual([n - 2 - mark.length]);
+    }
+  });
 });

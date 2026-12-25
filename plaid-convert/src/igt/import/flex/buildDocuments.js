@@ -334,12 +334,26 @@ export function buildDocuments(ir, opts = {}) {
         leftOutByWs.set(ws, (leftOutByWs.get(ws) ?? 0) + 1);
       }
     }
+    // Words with a circumfix whose pieces differ in what they say.
+    const differing = [];
     const cpWords = words.map(({ beginU16, endU16, kind: _kind, surface: _surface, ...w }) => ({
       ...w,
-      ...(w.morphemes && { morphemes: joinCircumfixes(w.morphemes, circumfixes, baselineWs) }),
+      ...(w.morphemes && {
+        morphemes: joinCircumfixes(w.morphemes, circumfixes, baselineWs, () =>
+          differing.push(body.slice(beginU16, endU16)),
+        ),
+      }),
       begin: toCp(beginU16),
       end: toCp(endU16),
     }));
+    if (differing.length) {
+      warnings.push(
+        message(
+          '{n, plural, one {# circumfix has pieces that differ in sense, gloss or category. The first piece’s are imported and the others’ left out: {words}} other {# circumfixes have pieces that differ in sense, gloss or category. The first piece’s are imported and the others’ left out: {words}}}',
+          { n: differing.length, words: [...new Set(differing)].join(', ') },
+        ),
+      );
+    }
     // Composed as the server stores it with these tokens on it: a paragraph
     // read decomposed keeps only the character a word edge falls inside so.
     const composed = composeOnEdges(

@@ -7,7 +7,7 @@ import {
   changedAnalysisForms,
 } from './analysisSuggest.js';
 import {
-  anyCase,
+  anyCaseKeys,
   resolveAnalysisForForm,
   tallyAnalyses,
   tallyProfiles,
@@ -367,7 +367,7 @@ describe('the analysis suggestion sources', () => {
     expect(asked).toHaveLength(1);
     const [layer, values, options] = asked[0];
     expect(layer).toBe('wordL');
-    expect(values).toEqual(['kai', 'Kai', 'KAI', 'tolu', 'Tolu', 'TOLU']);
+    expect(values).toEqual(['kai', 'Kai', 'KAI', 'KAİ', 'tolu', 'Tolu', 'TOLU']);
     expect(options).toMatchObject({
       spanLayers: ['wsl-0', 'msl-0'],
       childLayers: ['morphL'],
@@ -397,7 +397,7 @@ describe('the analysis suggestion sources', () => {
     kai.profiles = [];
     await p;
     expect(asked.map((a) => a[1])).toEqual([
-      ['kai', 'Kai', 'KAI', 'tolu', 'Tolu', 'TOLU'],
+      ['kai', 'Kai', 'KAI', 'KAİ', 'tolu', 'Tolu', 'TOLU'],
       ['Maka', 'maka', 'MAKA'],
     ]);
     await openAnalysisSources(doc);
@@ -455,7 +455,7 @@ describe('the analysis suggestion sources', () => {
       await doc.updateMorphemeSpan('virtual:w-2', 'Gloss', 'one');
       await doc.updateMorphemeSpan('virtual:w-3', 'Gloss', 'one');
       await openAnalysisSources(doc);
-      expect(asked[0][1]).toEqual(['kai', 'Kai', 'KAI']);
+      expect(asked[0][1]).toEqual(['kai', 'Kai', 'KAI', 'KAİ']);
       const span = doc.sentences[0].tokens[2].morphemes[0];
       await doc.updateMorphemeSpan(span.id, 'Gloss', '');
       await openAnalysisSources(doc);
@@ -478,7 +478,7 @@ describe('the analysis suggestion sources', () => {
     const after = analysisTable(doc);
     expect(after).not.toBe(before);
     expect(resolveAnalysisForForm('kai', after).morphemes[0].fields.Gloss).toBe('walk');
-    expect([...changedAnalysisForms(before, after)]).toEqual(['kai', anyCase('kai')]);
+    expect([...changedAnalysisForms(before, after)]).toEqual(['kai', ...anyCaseKeys('kai')]);
     expect(analysisTable(doc)).toBe(after);
   });
 

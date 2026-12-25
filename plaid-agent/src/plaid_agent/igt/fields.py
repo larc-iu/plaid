@@ -85,6 +85,21 @@ def same_name(a: str, b: str) -> bool:
     return unicodedata.normalize('NFC', a).lower() == unicodedata.normalize('NFC', b).lower()
 
 
+#: The app's own entry fields: the key each is stored under and the label its
+#: screens show it by (plaid-igt ``domain/vocabFieldLabels.js`` ``SHOWN``).
+OWN_ENTRY_FIELDS = {'morphType': 'Morph Type', 'pos': 'POS', 'gloss': 'Gloss', 'definition': 'Definition',
+                    'lexemeForm': 'Lexeme Form'}
+
+
+def own_field_named(typed: str) -> Optional[str]:
+    """The key of the app's own entry field that ``typed`` names, by its key
+    or its label, in any case, or None: "POS" adds the field ``pos``, as in
+    the lexicon's Fields table. Mirror of plaid-igt's ``ownFieldNamed``, in
+    English."""
+    return next((key for key, label in OWN_ENTRY_FIELDS.items()
+                 if same_name(key, typed) or same_name(label, typed)), None)
+
+
 #: The refusal of a new field beside other changes, and its chat step.
 FIELDS_APART = 'A new field is a plan of its own: this plan already holds other changes.'
 FIELDS_APART_NEXT = 'Finish this plan with the user first (approve or discard), then plan the field.'
@@ -157,12 +172,16 @@ def _entry_field(ws, name: str, lexicon: Optional[str]) -> str:
     if is_reserved_field_name(name):
         raise ToolError(f'{qv(name)} is a reserved name, which no entry field may take. Nothing was planned.',
                         kind='invalid-argument')
-    same = next((f['name'] for f in v.get('fields') or [] if same_name(f['name'], name)), None)
+    # Under the key the app stores its own fields by. The name as typed is
+    # asked about too: a field already here can go by it under another key.
+    key = own_field_named(name) or name
+    same = next((f['name'] for f in v.get('fields') or [] if same_name(f['name'], name) or same_name(f['name'], key)),
+                None)
     if same is not None:
         raise ToolError(f'The lexicon {qv(v["name"])} already has an entry field {qv(same)}. Nothing was planned.',
                         kind='conflict')
-    ws.add_op({'kind': KIND, 'owner': v['id'], 'scope': None, 'name': name,
-               'label': f'New entry field {qv(name)} in the lexicon {qv(v["name"])}'})
+    ws.add_op({'kind': KIND, 'owner': v['id'], 'scope': None, 'name': key,
+               'label': f'New entry field {qv(OWN_ENTRY_FIELDS.get(key, key))} in the lexicon {qv(v["name"])}'})
     return _planned(ws)
 
 

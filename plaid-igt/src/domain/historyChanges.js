@@ -671,11 +671,26 @@ export function sentenceChanges({ raw, vocabularies }, rows) {
 // ---------------------------------------------------------------------------
 // The document's own row
 
+// The segments before the entry: those of `after` with the entry's rows on
+// them taken back. An entry that restores a whole document changes them with
+// the document's own row.
+const segmentsBefore = (rows, after, segmentLayerId) => {
+  const segments = new Map(after.map((tok) => [tok.id, tok]));
+  for (const r of rows) {
+    if (r.kind !== 'token' || !segmentLayerId || r.layer !== segmentLayerId) continue;
+    if (r.before) segments.set(r.id, r.before);
+    else segments.delete(r.id);
+  }
+  return [...segments.values()];
+};
+
 /**
  * The document's name and each metadata key the entry changed
- * (documentDetails.js, which reads the segments, `alignmentTokens`).
+ * (documentDetails.js, which reads the segments of either side).
+ * `alignmentTokens` are the segments after the entry, of the layer
+ * `segmentLayerId`.
  */
-export function documentRowChanges(rows, alignmentTokens = []) {
+export function documentRowChanges(rows, alignmentTokens = [], segmentLayerId = null) {
   const r = rows.find((x) => x.kind === 'document' && x.before && x.after);
   if (!r) return [];
   const out = [];
@@ -684,8 +699,12 @@ export function documentRowChanges(rows, alignmentTokens = []) {
   }
   const b = r.before.metadata || {};
   const a = r.after.metadata || {};
+  const segments = {
+    before: segmentsBefore(rows, alignmentTokens, segmentLayerId),
+    after: alignmentTokens,
+  };
   for (const key of [...new Set([...Object.keys(b), ...Object.keys(a)])].sort()) {
-    out.push(...detailChanges(key, b[key], a[key], alignmentTokens));
+    out.push(...detailChanges(key, b[key], a[key], segments));
   }
   return out;
 }

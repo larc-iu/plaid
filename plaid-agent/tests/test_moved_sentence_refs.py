@@ -135,6 +135,38 @@ def test_a_sentence_a_person_changed_since_the_last_read_is_refused_by_number(mo
     assert c.last_item()['plan'] is None
 
 
+@pytest.mark.parametrize('search', [
+    ('concordance', {'pattern': 'gam', 'where': 'baseline'}),
+    ('sequence_search', {'sequence': [{'form': 'gam'}]}),
+    ('search', {'pattern': 'gam', 'where': 'baseline'}),
+    ('query', {'query': {'find': ['?w'], 'where': [['token', '?w', {'layer': 'Words', 'value': 'gam'}]]}}),
+])
+def test_a_number_seen_only_in_a_search_result_is_held_to_the_sentence_as_searched(monkeypatch, search):
+    c = Conversation(monkeypatch)
+    found, = c.turn(search)
+    assert 's1' in found and 'w2' in found, found
+    out, = c.turn(_gloss('s1.w2'))
+    assert out.startswith('Planned') and c.planned_on() == ['w-2']
+    c.edit(_insert_word)
+    out, = c.turn(_gloss('s1.w2'))
+    assert out == f'Error: {MOVED}'
+    # Searched again, the hit shows one number, not the others of the
+    # sentence: it is still asked, until the sentence is read.
+    _found, out = c.turn(search, _gloss('s1.w2'))
+    assert out == f'Error: {MOVED}'
+    _read, out = c.turn(READ_S1, _gloss('s1.w3'))
+    assert out.startswith('Planned') and c.planned_on() == ['w-2']
+
+
+def test_a_search_after_a_read_does_not_replace_what_was_read(monkeypatch):
+    c = Conversation(monkeypatch)
+    c.turn(READ_S1)
+    c.edit(_insert_word)
+    c.turn(('concordance', {'pattern': 'gam', 'where': 'baseline'}))
+    out, = c.turn(_gloss('s1.w2'))
+    assert out == f'Error: {MOVED}'
+
+
 def test_read_again_in_the_turn_the_same_number_is_planned(monkeypatch):
     c = Conversation(monkeypatch)
     c.turn(READ_S1)

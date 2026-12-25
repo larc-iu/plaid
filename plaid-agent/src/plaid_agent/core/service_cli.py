@@ -47,7 +47,8 @@ class ServiceCli:
                             help='How many tokens the model can be sent. The conversation gauge shows '
                                  'how full a conversation is against it and warns near the limit. '
                                  'Without it the model library\'s figure is used, and a model it does '
-                                 'not know shows a count with no percentage.')
+                                 'not know shows a count with no percentage. When it is given, one model '
+                                 'call may write at most half of it, unless --max-output-tokens says otherwise.')
         parser.add_argument('--no-stream', action='store_true',
                             help='Do not stream the reply as it is written (for a provider that misbehaves '
                                  'under streaming); the reply then arrives whole')

@@ -36,9 +36,9 @@ describe('detailChanges', () => {
   // Every stretch found stays kept, and the Media tab hides those with a segment.
   it('counts no proposal that meets a segment, unless the two are two speakers', () => {
     const said = (speakers, speaker) =>
-      detailChanges('speechDetection', null, cuts(speakers), [
-        { metadata: { timeBegin: 1.356, timeEnd: 2.868, speaker } },
-      ])[0].after;
+      detailChanges('speechDetection', null, cuts(speakers), {
+        after: [{ metadata: { timeBegin: 1.356, timeEnd: 2.868, speaker } }],
+      })[0].after;
     expect(said({}, 'Ana')).toBe(
       '1 proposed segment from “Default”, 0 discarded, 0:00.980 of speech',
     );

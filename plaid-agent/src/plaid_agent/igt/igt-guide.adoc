@@ -1091,6 +1091,7 @@ A word whose morpheme form you typed as the whole word shows only an analysis th
 Plaid IGT looks at the other occurrences of the same form, in the document and in other documents of the project.
 It suggests the analysis given most often, when no other analysis was given as often.
 When the form was never analyzed as it is spelled, capitals and small letters count as the same: `Dogs` shows what `dogs` was given.
+A capital `I` counts as `i` and as the dotless `ı`, and `SS` as `ss` and as `ß`: `STRASSE` shows what `straße` was given.
 A tie suggests nothing.
 Only analyses a person made or confirmed count, so one machine pass never feeds the next.
 
@@ -1284,7 +1285,7 @@ There are five operations:
 * **Respell words**: change the spelling of a word everywhere it occurs, keeping its morphemes, glosses, links, and other annotations. Optionally respell the same string inside morpheme forms and lexicon entry forms too.
 * **Replace in a field**: replace, set, or clear the values of one field, or morpheme forms, wherever a search pattern matches (see <<_replace_in_a_field>>).
 * **Re-analyze a word**: give every occurrence of a word the same analysis, chosen from the analyses it already has in the project.
-* **Merge lexicon entries**: fold duplicate entries into one, moving every link and reference to the survivor.
+* **Merge lexicon entries**: fold duplicate entries into one, moving every link and reference to the survivor. Saved searches and grammar notes that name a merged entry by its id no longer find it.
 * **Update from a spreadsheet**: write the values of a downloaded hits file back to its words, morphemes, or sentences.
 
 Respelling and replacing match the way Search does: a match **contains** the text, **is exactly** it, or **matches** a regular expression.

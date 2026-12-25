@@ -368,6 +368,31 @@ def test_text_punkt_finds_no_sentence_in_is_one_sentence():
     assert [w.text for w in words] == ['no', 'boundaries', 'here']
 
 
+def test_where_the_real_punkt_splitter_ends_a_sentence():
+    """NLTK's own Punkt, over parameters learned here: the pretrained ones
+    (``punkt_tab``) are a download. A full stop ends a sentence but not after a
+    known abbreviation, a mark in quotes or brackets goes with its sentence,
+    and a line break alone ends none."""
+    _nltk_or_skip()
+    from nltk.tokenize.punkt import PunktParameters, PunktSentenceTokenizer
+    params = PunktParameters()
+    params.abbrev_types = {'dr', 'e.g'}
+    punkt = PunktSentenceTokenizer(params)
+
+    def cut(text):
+        sentences, words = helpers.spans_from_nltk_punkt(text, punkt)
+        assert all(text[s.start:s.end] == s.text for s in [*sentences, *words])
+        assert ''.join(s.text for s in sentences) == text
+        return [s.text for s in sentences]
+
+    assert cut('Dr. Smith came. He sat down.  Then? Yes!') == [
+        'Dr. Smith came. ', 'He sat down.  ', 'Then? ', 'Yes!']
+    assert cut('She said "Go." Ana left (at last.) They ate.') == [
+        'She said "Go." ', 'Ana left (at last.) ', 'They ate.']
+    assert cut('It cost 3.50 there, e.g. in Rome.\nNo stop here\nNor here') == [
+        'It cost 3.50 there, e.g. in Rome.\n', 'No stop here\nNor here']
+
+
 def test_the_words_of_a_long_document_go_in_batches_the_server_takes():
     """One batch of every word of a long document passed the server's JSON
     body cap and was refused whole with a 413 (conc-2026-09-29 W-PY2, the

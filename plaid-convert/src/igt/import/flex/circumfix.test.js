@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { backup, entry, planned, ref, uni } from '../../../../test/flexBackup.js';
 import { buildFlextextDocument } from '../../export/flextext.js';
 import { FLEXTEXT_OPTIONS, makeSentence } from '../../export/testFixtures.js';
+import { formatMessage } from '../../../messages.js';
 import { buildFlexDocuments } from './choices.js';
 import { parseFlextextFiles } from './flextextParser.js';
 
@@ -52,6 +53,23 @@ describe('a circumfix in a backup', () => {
 
   it('keeps the first piece’s sense where the two name different ones', () => {
     expect(read(GE, SAG, bundle('-t', 'g2')).values('Morpheme', 'Gloss')).toEqual(['PTCP', 'say']);
+  });
+
+  it('says in the document’s warnings that the other piece’s sense is left out', () => {
+    const warningsOf = (...words) =>
+      buildFlexDocuments(
+        'fwbackup',
+        backup({ rts: RTS, words: words.map((bundles) => ({ form: 'gesagt', bundles })) }),
+      ).documents[0].warnings.map((w) => formatMessage(w));
+    const other = [GE, SAG, bundle('-t', 'g2')];
+    expect(warningsOf(other)).toEqual([
+      '1 circumfix has pieces that differ in sense, gloss or category. The first piece’s are imported and the others’ left out: gesagt',
+    ]);
+    expect(warningsOf(other, [GE, SAG, T], other)).toEqual([
+      '2 circumfixes have pieces that differ in sense, gloss or category. The first piece’s are imported and the others’ left out: gesagt',
+    ]);
+    // Nothing is left out where the pieces agree, or are not joined.
+    expect(warningsOf([GE, SAG, T], [GE, bundle('-t', 'g2'), T])).toEqual([]);
   });
 
   it('stays separate at any other count', () => {

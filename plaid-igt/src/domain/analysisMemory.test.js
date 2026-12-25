@@ -14,6 +14,8 @@ import {
   analysisFor,
   personsForm,
 } from './analysisMemory.js';
+import { caseSpellings, sameButForCase } from './lowerForm.js';
+import letterCaseCases from '../../../plaid-client-py/tests/letter_case_cases.json';
 import personsFormCases from '../../../plaid-client-py/tests/persons_form_cases.json';
 
 const MACHINE = { prov: 'inferred', provSource: 'rule:test' };
@@ -340,6 +342,70 @@ describe('the spellings asked about', () => {
   });
 });
 
+describe('letter case where one capital is the capital of two small letters', () => {
+  const pieces = (...forms) => forms.map((form) => morph({ form, annotations: { G: span(form) } }));
+  const table = (...tokens) => buildAnalysisTable(tallyAnalyses(new Map(), sentences(...tokens)));
+  const forms = (content, t) => {
+    const found = suggestedAnalysis(word({ content }), t);
+    return found && found.morphemes.map((m) => m.form);
+  };
+
+  // plaid_client's same_but_for_case is held to the same cases
+  // (tests/test_workflows_igt.py).
+  it.each(letterCaseCases)('$a and $b: $same', ({ a, b, same }) => {
+    expect(sameButForCase(a, b)).toBe(same);
+    expect(sameButForCase(b, a)).toBe(same);
+    // What the counts of other documents are asked for goes by the same rule.
+    expect(caseSpellings(a).includes(b.normalize('NFC'))).toBe(same);
+    expect(caseSpellings(b).includes(a.normalize('NFC'))).toBe(same);
+    // And so does the suggested analysis.
+    const t = table(word({ content: b, morphemes: pieces(b[0], b.slice(1)) }));
+    expect(forms(a, t) != null).toBe(same);
+  });
+
+  it('writes the pieces with the letters the analyzed word has', () => {
+    const t = table(
+      word({ content: 'ışıklar', morphemes: pieces('ışık', 'lar') }),
+      word({ content: 'straße', morphemes: pieces('straß', 'e') }),
+      word({ content: 'KIZLAR', morphemes: pieces('KIZ', 'LAR') }),
+    );
+    expect(forms('IŞIKLAR', t)).toEqual(['ışık', 'lar']);
+    expect(forms('Işıklar', t)).toEqual(['ışık', 'lar']);
+    expect(forms('STRASSE', t)).toEqual(['straß', 'e']);
+    expect(forms('kızlar', t)).toEqual(['kız', 'lar']);
+    expect(forms('kizlar', t)).toEqual(['kiz', 'lar']);
+    expect(forms('işiklar', t)).toBe(null);
+  });
+
+  it('counts a word that begins with a capital I once', () => {
+    const ivans = word({ content: 'Ivans', morphemes: pieces('Ivan', 's') });
+    expect(forms('IVANS', table(ivans))).toEqual(['ivan', 's']);
+    expect(forms('ILGAZ', table(word({ content: 'Ilgaz', morphemes: pieces('Ilgaz') })))).toEqual([
+      'ILGAZ',
+    ]);
+    // The one spelling a word in small letters has is the one it is read as.
+    const place = (...split) => split.map((form) => morph({ form, annotations: { G: span('x') } }));
+    const t = table(
+      word({ content: 'Isparta', morphemes: place('Ispar', 'ta') }),
+      word({ content: 'ısparta', morphemes: place('ıspar', 'ta') }),
+    );
+    expect(forms('ISPARTA', t)).toEqual(['ıspar', 'ta']);
+  });
+
+  it('keeps a whole word as it is spelled', () => {
+    const t = table(word({ content: 'ısı', morphemes: pieces('ısı') }));
+    expect(forms('ISI', t)).toEqual(['ISI']);
+  });
+
+  it('counts the two words a form in capitals can stand for together', () => {
+    const kir = word({ content: 'kir', morphemes: pieces('ki', 'r') });
+    const kır = word({ content: 'kır', morphemes: pieces('kı', 'r') });
+    expect(forms('KIR', table(kir, kır))).toBe(null);
+    expect(forms('KIR', table(kir, kır, kır))).toEqual(['kı', 'r']);
+    expect(forms('Kir', table(kir, kır, kır))).toEqual(['ki', 'r']);
+  });
+});
+
 describe('a form the word stores of its own', () => {
   const table = (...tokens) => buildAnalysisTable(tallyAnalyses(new Map(), sentences(...tokens)));
   const glossed = (form, ...rest) =>
@@ -432,7 +498,7 @@ describe('a form the word stores of its own', () => {
 
   it('a sentence-initial İ word follows its lowercase word', () => {
     expect(suggestedAnalysis(word({ content: 'İki' }), table(glossed('iki')))).not.toBe(null);
-    expect(matchSpellings(['İki'])).toEqual(['İki', 'iki', 'Iki', 'IKI']);
+    expect(matchSpellings(['İki'])).toEqual(['İki', 'iki', 'Iki', 'IKI', 'İKİ']);
     expect(suggestedAnalysis(word({ content: 'iki' }), table(glossed('İki')))).not.toBe(null);
     expect(matchSpellings(['iki'])).toContain('İki');
   });

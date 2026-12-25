@@ -245,7 +245,9 @@ window and warns near the limit. The window is litellm's figure for the model
 name, and a model litellm does not know (a name served by your own endpoint,
 such as `openai/gpt-oss-120b`) shows a token count with no percentage and no
 warning. State the window with `--context-window TOKENS`, which is used
-instead of litellm's figure. The startup log says which figure is in use.
+instead of litellm's figure. When it is given, one model call may write at most
+half of it, unless `--max-output-tokens` says otherwise. The startup log says
+which figure is in use.
 
 Each instance registers as `igt:assist:<model>` (override with `--service-id`
 and `--service-name`), so several assistants with different models can be
@@ -685,7 +687,8 @@ Its flags, as `plaid-job-worker --help` gives them:
 - `--model MODEL` (required): a litellm model string, such as `openai/<name>`
   with `--api-base`. `--api-base` and `--api-key` as for the assistants.
 - `--context-window TOKENS`: how many tokens the model can be sent, used in
-  place of litellm's figure.
+  place of litellm's figure. When it is given, one model call may write at most
+  half of it, unless `--max-output-tokens` says otherwise.
 - `--max-output-tokens N`: the most one model call may write, its reasoning
   included (default 65536, or less for a model litellm knows to write less, and
   at most half of `--context-window`).
