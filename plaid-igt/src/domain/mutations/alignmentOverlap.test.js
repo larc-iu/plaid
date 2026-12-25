@@ -4,7 +4,8 @@
 // speaker box, a row edit that changes the speaker with the text) and a new
 // segment have to refuse it too, or the next open reports the document broken.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { buildRawDoc, resetIds, makeIgtDoc, makeFakeClient } from '../test-helpers.js';
+import { buildRawDoc, resetIds, makeIgtDoc, makeFakeClient, settle } from '../test-helpers.js';
+import { segmentServer } from '../../test/segmentServer.js';
 import { overlapProblem } from '../alignmentTimes.js';
 import { alignableRange } from './alignment.js';
 
@@ -446,5 +447,73 @@ describe('a new segment tied with an existing one', () => {
         4,
       ),
     ).toBe('bbb ccc NEW untimed tail');
+  });
+});
+
+// The times and the text of a segment, on every path that writes them: no end
+// before its start, no start on the other side of a neighbour's, and text that
+// grows past where the next segment began moves that segment along.
+describe('times that run backwards, and text that outgrows its segment', () => {
+  // "the" from 1 to 2 s and "cat" from 3 to 4 s, with untimed text after.
+  const two = () =>
+    segmentServer(
+      buildRawDoc({
+        body: 'the cat sat',
+        alignmentTokens: [
+          { id: 'a-1', text: 'text-1', begin: 0, end: 3, metadata: { timeBegin: 1, timeEnd: 2 } },
+          { id: 'a-2', text: 'text-1', begin: 4, end: 7, metadata: { timeBegin: 3, timeEnd: 4 } },
+        ],
+      }),
+    );
+  const open = (server) =>
+    makeIgtDoc({ raw: structuredClone(server.stored), client: server.client });
+
+  it.each([
+    ['a new segment', (doc) => doc.createAlignment({ text: 'dog', timeBegin: 9, timeEnd: 4 })],
+    ['a row edit', (doc) => doc.editAlignment('a-2', { text: 'cot', timeBegin: 9, timeEnd: 4 })],
+    [
+      'a segment over existing text',
+      (doc) => doc.alignBaseline({ begin: 8, end: 11, timeBegin: 9, timeEnd: 4 }),
+    ],
+    ['a time edit', (doc) => doc.updateAlignmentBounds('a-2', { timeBegin: 9, timeEnd: 4 })],
+  ])('%s that ends before it starts is refused and sends nothing', async (_, write) => {
+    const server = two();
+    const doc = open(server);
+    expect(await write(doc)).toBe(false);
+    expect(doc.error).toBe('Invalid time range: end must be at or after start');
+    expect(server.sent).toEqual([]);
+  });
+
+  it('a start moved to the other side of a neighbour is refused, and one that keeps the order is saved', async () => {
+    const server = two();
+    const doc = open(server);
+    // The neighbour is named by where it comes in time: "cat" would come
+    // before "the", and then "the" after "cat".
+    expect(await doc.updateAlignmentBounds('a-1', { timeBegin: 100, timeEnd: 101 })).toBe(false);
+    expect(doc.error).toBe(
+      'The new time range would put this segment out of order with the previous segment.',
+    );
+    expect(await doc.updateAlignmentBounds('a-2', { timeBegin: 0, timeEnd: 0.5 })).toBe(false);
+    expect(doc.error).toBe(
+      'The new time range would put this segment out of order with the next segment.',
+    );
+    expect(server.sent).toEqual([]);
+    expect(await doc.updateAlignmentBounds('a-1', { timeBegin: 1, timeEnd: 2.5 })).toBe(true);
+    while (doc.isSaving) await settle();
+    expect(server.segments().find((t) => t.id === 'a-1').metadata.timeEnd).toBe(2.5);
+  });
+
+  it('a row that grows past where the next segment began is saved, the next one moved along', async () => {
+    const server = two();
+    const doc = open(server);
+    expect(await doc.editAlignment('a-1', { text: 'BROWNISHWORD', timeBegin: 1, timeEnd: 2 })).toBe(
+      true,
+    );
+    while (doc.isSaving) await settle();
+    expect(server.body).toBe('BROWNISHWORD cat sat');
+    expect(server.segments().map((t) => [t.id, t.begin, t.end])).toEqual([
+      ['a-1', 0, 12],
+      ['a-2', 13, 16],
+    ]);
   });
 });
