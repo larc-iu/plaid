@@ -807,6 +807,54 @@ describe('documentRowChanges', () => {
       { label: 'speaker', before: 'A', after: 'B' },
     ]);
   });
+
+  // A whole document restored: the segments change in the entry that changes
+  // the proposals, and each side is counted beside its own segments.
+  it('counts the proposals of each side beside the segments of that side', () => {
+    const kept = (dismissed) => ({
+      media: '4096:abc',
+      regions: [1, 2, 3, 4, 5, 6],
+      dismissed,
+    });
+    const segment = (id, timeBegin, timeEnd) => ({
+      id,
+      begin: 0,
+      end: 3,
+      metadata: { timeBegin, timeEnd },
+    });
+    const doc = (before, after) => ({
+      kind: 'document',
+      id: 'doc-1',
+      before: { name: 'Text', metadata: { speechDetection: before } },
+      after: { name: 'Text', metadata: { speechDetection: after } },
+    });
+    // Before: segments over the first two proposals. After: over the third,
+    // and one kept throughout away from all of them.
+    const rows = [
+      { kind: 'token', id: 'a1', layer: 'alignL', before: segment('a1', 1, 2) },
+      {
+        kind: 'token',
+        id: 'a2',
+        layer: 'alignL',
+        before: segment('a2', 3, 4),
+        after: segment('a2', 5, 6),
+      },
+      { kind: 'token', id: 'w1', layer: 'wordL', before: segment('w1', 5, 6) },
+    ];
+    const now = [segment('a2', 5, 6), segment('a3', 8, 9)];
+    const [row] = documentRowChanges(
+      [doc(kept([]), kept(['vad-1.000-2.000'])), ...rows],
+      now,
+      'alignL',
+    );
+    expect(row).toEqual({
+      label: 'Speech detection',
+      before: '1 proposed segment, 0 discarded, 0:01.000 of speech',
+      after: '1 proposed segment, 1 discarded, 0:01.000 of speech',
+    });
+    // The segments alone are no change to the proposals kept.
+    expect(documentRowChanges([doc(kept([]), kept([])), ...rows], now, 'alignL')).toEqual([]);
+  });
 });
 
 describe('entryChanges', () => {

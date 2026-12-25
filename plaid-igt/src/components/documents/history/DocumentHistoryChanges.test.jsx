@@ -480,6 +480,31 @@ describe('DocumentHistoryChanges', () => {
     ]);
   });
 
+  it('counts the proposals before the entry beside the segments it deleted', async () => {
+    const cuts = (dismissed) => ({ media: '4096:abc', regions: [1, 2, 3, 4], dismissed });
+    const row = {
+      kind: 'document',
+      id: 'doc-1',
+      before: { name: 'Doc', metadata: { speechDetection: cuts([]) } },
+      after: { name: 'Doc', metadata: { speechDetection: cuts(['vad-3.000-4.000']) } },
+    };
+    const gone = {
+      kind: 'token',
+      id: 'a1',
+      layer: 'alignL',
+      text: 'text-1',
+      before: { id: 'a1', begin: 0, end: 7, metadata: { timeBegin: 1, timeEnd: 2 } },
+    };
+    await mount(after(), clientOf({ document: [[row, gone]] }));
+    expect(details()).toEqual([
+      [
+        'Speech detection',
+        '1 proposed segment, 1 discarded, 0:01.000 of speech',
+        '1 proposed segment, 0 discarded, 0:01.000 of speech',
+      ],
+    ]);
+  });
+
   it('counts another app’s change on a shared word, never "No changes to show."', async () => {
     const udSpan = (value) => ({ id: 'ud1', value, tokens: ['w-1'], metadata: {} });
     const client = clientOf({

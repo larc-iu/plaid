@@ -75,8 +75,8 @@ const raw = (key, before, after) => {
 };
 
 // A row in words, or the stored value when either side cannot be said.
-const inWords = (key, label, said, before, after) => {
-  const [was, now] = [said(before), said(after)];
+const inWords = (key, label, saidBefore, saidAfter, before, after) => {
+  const [was, now] = [saidBefore(before), saidAfter(after)];
   if (was === null || now === null) return raw(key, before, after);
   // Proposals changed in a way their summary does not count (an edge moved
   // with another, a speaker): the one summary, and that they changed.
@@ -92,15 +92,18 @@ const inWords = (key, label, said, before, after) => {
 /**
  * What an entry changed under the metadata key `key`, from `before` to
  * `after` as stored: rows of `{label, before, after}`, none when they read
- * the same. `alignmentTokens` are the document's segments as of `after`.
+ * the same. `segments` are the document's segments as of each side,
+ * `{before, after}`.
  */
-export function detailChanges(key, before, after, alignmentTokens = []) {
+export function detailChanges(key, before, after, segments = {}) {
   if (key === VAD_METADATA_KEY) {
-    const said = (kept) => proposalsSaid(kept, alignmentTokens);
-    return inWords(key, t('Speech detection'), said, before, after);
+    // The segments changing alone is no change to what is kept.
+    if (JSON.stringify(before) === JSON.stringify(after)) return [];
+    const said = (side) => (kept) => proposalsSaid(kept, segments[side] ?? []);
+    return inWords(key, t('Speech detection'), said('before'), said('after'), before, after);
   }
   if (key === CHANNEL_SPEAKERS_KEY) {
-    return inWords(key, t('Speakers per channel'), channelsSaid, before, after);
+    return inWords(key, t('Speakers per channel'), channelsSaid, channelsSaid, before, after);
   }
   if (key === 'plaid') {
     // The apps' shared settings under one key, of which the direction is the

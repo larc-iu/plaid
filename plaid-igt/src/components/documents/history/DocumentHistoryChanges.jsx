@@ -92,7 +92,11 @@ export const DocumentHistoryChanges = ({ context, user = null }) => {
       [...entryRows, ...docRows.filter((r) => r.kind === 'vocab-link')],
       after.vocabularies,
     );
-    const documentFields = documentRowChanges(docRows, after.alignmentTokens);
+    const documentFields = documentRowChanges(
+      docRows,
+      after.alignmentTokens,
+      after.layerInfo?.alignmentTokenLayer?.id,
+    );
     const changes =
       sentences.reduce((n, s) => n + s.changes, 0) +
       entries.length +
