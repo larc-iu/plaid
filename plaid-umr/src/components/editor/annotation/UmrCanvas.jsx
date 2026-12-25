@@ -185,17 +185,25 @@ export const UmrCanvas = ({
     [pageOfSentence, page, setPage, guard],
   );
 
-  // A selector, or a list of them tried in turn.
+  // A selector, or a list of them tried in turn. At once where the target is
+  // drawn: left to the next frame, a key typed right after the one that asked
+  // was still the last sentence's, and Enter opened an editor there.
   const [linkAnswered, setLinkAnswered] = useState(null);
-  useEffect(() => {
-    if (!pending) return;
-    const raf = requestAnimationFrame(() => {
+  useLayoutEffect(() => {
+    if (!pending) return undefined;
+    const attempt = () => {
       const selectors = [pending.selector].flat();
       const el = selectors.map((one) => window.document.querySelector(one)).find(Boolean);
       focusElement(el);
+      if (el) answer();
+      return !!el;
+    };
+    const answer = () => {
       setPending(null);
       if (pending.deepLink) setLinkAnswered(pending.nonce);
-    });
+    };
+    if (attempt()) return undefined;
+    const raf = requestAnimationFrame(() => attempt() || answer());
     return () => cancelAnimationFrame(raf);
   }, [pending, page]);
 
