@@ -30,7 +30,7 @@ def _piece(only_new=None):
 def _write(client, doc_id, ops, within=None):
     project = load_project(client, 'p1')
     doc = igt_job.parse_document(client.documents.get(doc_id, include_body=True), project)
-    st = Stretch(doc, project, list(doc.sentences), J)
+    st = Stretch(doc, project, list(doc.sentences))
     return Write(doc_id, '', st, [s.id for s in doc.sentences], ops, Counter(), doc, within=within), doc
 
 

@@ -226,10 +226,10 @@ def test_a_later_pieces_deletion_of_a_recorded_sentence_that_landed_before_a_cra
         job = _job(admin, writer, s, 'Delete the line before each line reading sa.', 'sentences')
         real_record, s3 = IgtRunner.record, s.ids['dA-s3']
 
-        def record(self, project, document_id, doc, part, *a, **kw):
+        def record(self, document_id, doc, part, *a, **kw):
             if s3 in [x.id for x in part]:
                 raise Crash()
-            return real_record(self, project, document_id, doc, part, *a, **kw)
+            return real_record(self, document_id, doc, part, *a, **kw)
         monkeypatch.setattr(IgtRunner, 'record', record)
         with pytest.raises(Crash):
             run_job(job, _runner(job))

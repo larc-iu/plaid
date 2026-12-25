@@ -34,7 +34,7 @@ def _write(morph_type=None):
     client = JobClient({'d1': raw})
     project = load_project(client, 'p1')
     doc = parse_document(client.documents.get('d1', include_body=True), project)
-    return igt_job.Write('d1', '', Stretch(doc, project, doc.sentences, J), [], [], Counter(), doc)
+    return igt_job.Write('d1', '', Stretch(doc, project, doc.sentences), [], [], Counter(), doc)
 
 
 def _gloss(word, value):
@@ -129,7 +129,7 @@ def _linked_write(who):
     client = JobClient({'d1': raw})
     project = load_project(client, 'p1')
     doc = parse_document(client.documents.get('d1', include_body=True), project)
-    return igt_job.Write('d1', '', Stretch(doc, project, doc.sentences, J), [], [], Counter(), doc)
+    return igt_job.Write('d1', '', Stretch(doc, project, doc.sentences), [], [], Counter(), doc)
 
 
 def test_a_word_link_people_made_replaced_or_removed_counts_and_a_machines_does_not():

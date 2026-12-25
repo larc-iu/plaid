@@ -68,9 +68,9 @@ def test_the_one_rule_for_each_kind_of_target():
     assert [(m.form, tg.empty(mgloss, m=m), tg.empty(mpos, m=m)) for w in s1.words for m in w.morphemes] == [
         ('ka', True, True), ('pa', False, True), ('ta', True, True), ('sa', True, True)]
     assert tg.empty(_target(project, NOTE), s=s1) and tg.empty(_target(project, TRANS), s=s1)
-    words, fields = sentence_targets(s1, project, J, targets=[seg])
+    words, fields = sentence_targets(s1, project, targets=[seg])
     assert [w.surface for w in words] == ['ka', 'sa'] and fields == []
-    words, fields = sentence_targets(s1, project, J, targets=[_target(project, NOTE)])
+    words, fields = sentence_targets(s1, project, targets=[_target(project, NOTE)])
     assert words == [] and [t.name for t in fields] == ['Note']
     assert tg.empty(_target(project, TRANS), s=s2)
 

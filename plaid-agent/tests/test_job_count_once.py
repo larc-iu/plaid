@@ -23,7 +23,7 @@ def _write(ops):
         {'words': [('gam', [('gam', 'fish')], 'human'), 'ka']}])})
     project = load_project(client, 'p1')
     doc = parse_document(client.documents.get('d1', include_body=True), project)
-    st = Stretch(doc, project, doc.sentences, J)
+    st = Stretch(doc, project, doc.sentences)
     return igt_job.Write('d1', '', st, [s.id for s in doc.sentences], ops, Counter(), doc)
 
 
@@ -66,7 +66,7 @@ def test_the_values_an_analysis_carries_count_under_their_field_and_say_so():
     twice in the changes."""
     w = _write([ANALYSE, SET_FIELD])
     assert w.fields_of([ANALYSE, SET_FIELD]) == {MGLOSS: 3}
-    row = w._sentence_row('d1-s1', 'seed', [ANALYSE, SET_FIELD], None)
+    row = w._sentence_row('d1-s1', 'seed', [ANALYSE, SET_FIELD])
     assert [(f['id'], f['values'], f.get('in_analyses')) for f in row['fields']] == [(MGLOSS, 3, 2)]
     assert row['parts'] == {'analyses': 1, 'values': 1, 'analyses_morphemes': 3, 'analyses_values': 2}
     assert row['counts']['changes'] == 2

@@ -468,7 +468,7 @@ def t_split_sentence(ws: Workspace, document: str, ref: str, before_word: int) -
     if any(w.id in (op.get('other_ids') or []) for op in ws.ops if op.get('kind') == 'merge_words'):
         raise ToolError(CUT_IN_MERGE.format(ref=ref), kind='conflict', code='text', advice=CUT_IN_MERGE_ADVICE)
     renumbered_cut(ws, s, w, f'{ws.doc_label(doc.id)} {ref}', n)
-    refuse_cut_listed_otherwise(ws, doc, s, w, n, f'{ws.doc_label(doc.id)} {ref}')
+    refuse_cut_listed_otherwise(ws, s, w, n, f'{ws.doc_label(doc.id)} {ref}')
     cut = sentence_start_at(doc.body, s.words[n - 2].end, w.begin)
     left = doc.body[s.begin:cut].strip()
     right = doc.body[cut:s.end].strip()

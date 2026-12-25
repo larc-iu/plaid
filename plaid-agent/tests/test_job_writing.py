@@ -85,10 +85,10 @@ def _crash_at_record(monkeypatch, job, sentence=None):
     write of ``sentence``'s piece, when given)."""
     real = igt_job.IgtRunner.record
 
-    def record(self, project, document_id, doc, part, *a, **kw):
+    def record(self, document_id, doc, part, *a, **kw):
         if sentence is None or sentence in [s.id for s in part]:
             raise Crash()
-        return real(self, project, document_id, doc, part, *a, **kw)
+        return real(self, document_id, doc, part, *a, **kw)
     monkeypatch.setattr(igt_job.IgtRunner, 'record', record)
     try:
         runner(job).document('d1')
@@ -415,7 +415,7 @@ def test_a_writing_row_whose_answer_is_lost_sends_nothing_and_the_walk_takes_the
     assert not _skipped(job) and job.rows['d1']['counts']['words'] == 3
     assert len(_rows(client, 'd1-s1')) == 2, 'the rows of both tries'
     again = _resume(client, job)
-    again.settle(again.project(), 'd1', again.read(again.project(), 'd1'))
+    again.settle('d1')
     assert job.rows['d1']['counts']['words'] == 3 and job.rows['d1']['done'] == 2
 
 

@@ -224,7 +224,7 @@ def t_search(ws: Workspace, pattern: str = '', where: str = 'baseline', document
                         # headword (bench glm53-stretch-3,
                         # igt-migrate-glosses-hard). Matched as before.
                         out.append(f'{entry_line(it, view)} ({v["name"]})')
-        return _finish(ws, out, total, limit, 'lexicon entries', 'entry')
+        return _finish(ws, out, total, 'lexicon entries', 'entry')
 
     field = None
     if where_l not in ('baseline', 'morpheme'):
@@ -244,7 +244,7 @@ def t_search(ws: Workspace, pattern: str = '', where: str = 'baseline', document
         out, shown, total, morphs = q_search(ws, pattern, where_l, field, bool(regex), limit, bool(case_sensitive))
         why = [] if total else q_empty_hint(ws, pattern, where_l, field, bool(regex), bool(case_sensitive), False)
     empty = ' '.join([f'No hits in {where_label(where_l, field)}.'] + why)
-    return _finish(ws, out, total, limit, 'hits', 'match', morphs, empty=empty, shown=shown)
+    return _finish(ws, out, total, 'hits', 'match', morphs, empty=empty, shown=shown)
 
 
 def search_where(ws: Workspace, pattern: str, where: Optional[str], regex: bool, case_sensitive: bool):
@@ -287,7 +287,7 @@ def _merge_notes(ws, start):
                  of=sum(of) if all(o is not None for o in of) else None)
 
 
-def _finish(ws, out, total, limit, noun, unit, morphs=None, empty=None, shown=None):
+def _finish(ws, out, total, noun, unit, morphs=None, empty=None, shown=None):
     """The hits found, with the count of those shown out of all found noted
     for the step's label (`BaseWorkspace.note_read`). A morpheme search's
     hits are words, and ``morphs`` the morphemes in them that match: "14

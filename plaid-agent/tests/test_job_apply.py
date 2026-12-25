@@ -67,7 +67,7 @@ class _Setup:
         # As run_piece sets it from the job's plan.
         self.ws.edits_text = self.runner.edits_text()
         self.doc = self.ws.doc('d1')
-        self.st = Stretch(self.doc, self.project, self.doc.sentences, J)
+        self.st = Stretch(self.doc, self.project, self.doc.sentences)
         self.ws.stretch = self.st
 
     def stage(self, name, args, document='Story'):

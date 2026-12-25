@@ -839,7 +839,7 @@ def numbered_otherwise(s) -> str:
             'in a new conversation. Discarding that retype\'s plan does not change this.')
 
 
-def refuse_cut_listed_otherwise(ws, doc, s, w, n: int, where: str) -> None:
+def refuse_cut_listed_otherwise(ws, s, w, n: int, where: str) -> None:
     """split_sentence's ``before_word`` ``n`` (word ``w`` of ``s`` as read)
     refused where a retype the conversation showed listed ``s`` with another
     word at that number and is not in the plan (discard_plan dropped it, or
@@ -855,7 +855,7 @@ def refuse_cut_listed_otherwise(ws, doc, s, w, n: int, where: str) -> None:
                     advice=numbered_otherwise(s), sentence_id=s.id)
 
 
-def run_listed_otherwise(ws, doc, s, words) -> Optional[Tuple[str, bool]]:
+def run_listed_otherwise(ws, s, words) -> Optional[Tuple[str, bool]]:
     """What analyze_sentence says of ``words`` of ``s`` (those its items
     write), named by number alone, when a retype the conversation showed
     listed ``s`` with other words at some of those numbers and is not in the

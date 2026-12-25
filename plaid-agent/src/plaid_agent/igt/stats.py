@@ -454,7 +454,7 @@ def t_check_lexicon(ws: Workspace, lexicon: Optional[str] = None, section: Optio
              + (f' ({not_shown_said(not_shown)})' if not_shown else '')
              + (f'; section "{only}"' if only else '; each section capped, ask for one section for the full list') + '.']
 
-    def listing(title, forms, noun='entries'):
+    def listing(title, forms):
         forms = list(forms)
         lines.append(f'{len(forms)} {title}' + (': ' + ', '.join(forms[:cap]) + (f' … ({len(forms) - cap} more)' if len(forms) > cap else '') if forms else '.'))
 

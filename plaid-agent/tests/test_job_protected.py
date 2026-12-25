@@ -28,7 +28,7 @@ def _ws(sentences=None):
     project = load_project(client, 'p1')
     ws = JobWorkspace(client, project)
     doc = ws.doc('d1')
-    ws.stretch = Stretch(doc, project, doc.sentences[1:], 'J1')
+    ws.stretch = Stretch(doc, project, doc.sentences[1:])
     return ws
 
 
@@ -72,7 +72,7 @@ def test_a_word_a_person_analysed_is_analysed_again_under_the_lock():
     project = load_project(client, 'p1')
     ws = JobWorkspace(client, project)
     doc = ws.doc('d1')
-    st = Stretch(doc, project, doc.sentences, job.id)
+    st = Stretch(doc, project, doc.sentences)
     ws.stretch = st
     toolkit.job_piece_call(ws, 'set_analysis', {'document': 'Story', 'ref': 's1.w1', 'morphemes': [{'form': 'b'}]})
     fresh = parse_document(_job_doc([{'words': [('blank', [('blank', 'B')], 'human')]}]), project)

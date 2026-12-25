@@ -57,7 +57,7 @@ def test_km2_1_peoples_analysis_beside_a_machine_word_field_is_peoples_precedent
 
 def igt_job_stretch(doc, project, r):
     from plaid_agent.igt.job import Stretch
-    return Stretch(doc, project, doc.sentences, J, targets=r.targets(project))
+    return Stretch(doc, project, doc.sentences, targets=r.targets(project))
 
 
 def test_km2_1_a_piece_is_shown_that_precedent():

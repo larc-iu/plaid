@@ -683,14 +683,14 @@ def _assign(ws, field: str, tagset: str, lexicon: Optional[str]) -> str:
             raise ToolError(f'{qv(name)} does not list {qv(missing)}, a reserved Status value, so the '
                             f'Status field cannot use it. Add {qv(missing)} to it first. Nothing planned.',
                             kind='not-allowed')
-    stored = _stored_field_tagset(ws, owner, f)
+    stored = _stored_field_tagset(ws, f)
     ws.add_op({'kind': 'assign_tagset', 'owner': owner, 'field_kind': f['kind'], 'key': f['key'],
                'before': stored, 'after': name,
                'label': f'{f["name"]}: ' + (f'tagset {qv(name)}' if name else 'no tagset')})
     return _planned(ws, owner, [])
 
 
-def _stored_field_tagset(ws, owner: str, f: dict) -> Optional[str]:
+def _stored_field_tagset(ws, f: dict) -> Optional[str]:
     if f['kind'] == SPAN:
         return f['field'].tagset_name
     if f['kind'] == METADATA:
