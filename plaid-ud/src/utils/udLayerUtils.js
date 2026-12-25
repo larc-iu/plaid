@@ -239,6 +239,17 @@ export const getUdLayerInfo = (document) => {
 export const dependencyRelationLayers = (layerInfo) =>
   [layerInfo?.relationLayer, layerInfo?.enhancedRelationLayer].filter(Boolean);
 
+// The layers UD's own annotations on a word live in, in the order of
+// CoNLL-U's columns. A review (accept, discard) goes over each of these.
+export const annotationSpanLayers = (layerInfo) =>
+  [
+    layerInfo?.formLayer,
+    layerInfo?.lemmaLayer,
+    layerInfo?.uposLayer,
+    layerInfo?.xposLayer,
+    layerInfo?.featuresLayer,
+  ].filter(Boolean);
+
 export const missingUdLayerLabels = (missingKeys) => {
   if (!Array.isArray(missingKeys)) return [];
   return missingKeys.map((key) => (UD_LAYER_LABELS[key] ? t(UD_LAYER_LABELS[key]) : key));
