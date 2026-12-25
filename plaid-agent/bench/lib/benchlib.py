@@ -14,11 +14,11 @@ is not code lives in the data directory, `$PLAID_BENCH_DATA` (default
 fixtures/snapshot, fixtures/build), the runs (runs/) and the gate's slot
 files (.llm-slots/).
 """
+import importlib.util
 import json
 import os
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import time
@@ -58,39 +58,13 @@ def use_code(sha=None) -> Path:
     return d
 
 
-def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(('127.0.0.1', 0))
-        return s.getsockname()[1]
-
-
-def listens(pid: int, port: int) -> bool:
-    """Whether process `pid` holds the socket listening on `port`, read from
-    Linux's /proc. Where there is no /proc this cannot be told, and a server
-    answering on the port is taken as the one started."""
-    if not Path('/proc/net/tcp').exists():
-        return True
-    inodes = set()
-    for table in ('/proc/net/tcp', '/proc/net/tcp6'):
-        try:
-            rows = Path(table).read_text().splitlines()[1:]
-        except OSError:
-            continue
-        for row in rows:
-            f = row.split()
-            if f[3] == '0A' and int(f[1].rsplit(':', 1)[1], 16) == port:
-                inodes.add(f'socket:[{f[9]}]')
-    try:
-        fds = os.listdir(f'/proc/{pid}/fd')
-    except OSError:
-        return False
-    for fd in fds:
-        try:
-            if os.readlink(f'/proc/{pid}/fd/{fd}') in inodes:
-                return True
-        except OSError:
-            pass
-    return False
+# How a free port is found, and how the core started is told from another
+# process's server on the same port, are the private test core's.
+_spec = importlib.util.spec_from_file_location('plaid_agent_private_core',
+                                               BENCH.parent / 'tests' / 'private_core.py')
+_private_core = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_private_core)
+free_port, listens = _private_core._free_port, _private_core.listens
 
 
 # Launches on a fresh port after the one handed out was taken before the core
