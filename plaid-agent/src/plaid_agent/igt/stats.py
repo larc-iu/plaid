@@ -537,7 +537,7 @@ def t_check_lexicon(ws: Workspace, lexicon: Optional[str] = None, section: Optio
                 near.append(f'{fm} / {other}')
     if want('near'):
         listing('pairs of forms one character apart, a replaced one only in forms of five or more characters (possible '
-                'variants or duplicates)', near, 'pairs')
+                'variants or duplicates)', near)
 
     if want('refs'):
         # A reference that resolves to nothing: an entry deleted through the
