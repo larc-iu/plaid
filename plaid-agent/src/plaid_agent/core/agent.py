@@ -878,6 +878,9 @@ EMPTY_REPLY = 'The model returned an empty reply.'
 #: The line of a model call that failed in a way with no line of its own
 #: (`keep_the_plan`, which keeps the plan of a turn whose later call failed).
 NO_ANSWER = 'The model did not answer.'
+#: What the model is sent for its reply once a turn has used its step budget.
+STEP_LIMIT_NUDGE = ('(system) You have used the tool budget for this turn. '
+                    'Reply now with what you found and what remains to do.')
 #: The line added under the reply of a turn that used its step budget.
 STEP_LIMIT_STOP = '*(Stopped at the step limit.)*'
 #: The line added under the reply of a turn whose same call failed, or was
@@ -1878,13 +1881,18 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
         return TurnResult(text, new, trace, spend.usage(), reply_round, thought,
                           failure=ended['failure'], partial=ended['partial'])
 
+    def messages() -> List[Dict[str, Any]]:
+        """What a call of this turn is sent: a new list each time, since a
+        later one holds more."""
+        return [{'role': 'system', 'content': system}] + history + sent(new)
+
     def nudged(nudge: str) -> List[Dict[str, Any]]:
         """The transcript with ``nudge`` after it. After a note sent back
         (a reply that did not match, a call written as text) the transcript
         already ends in a user message, and the nudge joins it with a blank
         line: some chat templates refuse two user messages in a row
         (REV-REPLY S1)."""
-        msgs = [{'role': 'system', 'content': system}] + history + sent(new)
+        msgs = messages()
         last = msgs[-1]
         if last.get('role') == 'user' and isinstance(last.get('content'), str):
             return msgs[:-1] + [{**last, 'content': f'{last["content"]}\n\n{nudge}'}]
@@ -2147,6 +2155,16 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
     # asked again), kept as the call's round's ``asked`` so the trace shows
     # every message the model was given (BRIEF RW B3).
     carried: Optional[str] = None
+
+    def out_of_steps(kwargs: Dict[str, Any]) -> TurnResult:
+        """The turn's end once its step budget is spent: the reply asked for
+        with no tool. The limit counts model calls, not steps (one call may
+        take several), so the line under it gives no number the trace would
+        contradict. Raising it is the operator's `--max-steps`, which is not
+        named to the reader."""
+        text, thinking = ask_for_the_reply(kwargs, STEP_LIMIT_NUDGE)
+        return done(text + '\n\n' + STEP_LIMIT_STOP, *reply_round_of(rounds + 1, thinking))
+
     while True:
         if cancelled():
             raise TurnCancelled()
@@ -2154,7 +2172,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
         ws.model_round = {'n': rounds + 1, 'began': now_iso(), 'waiting': False}
         on_progress(min(85, 8 + rounds * 5), 'Thinking…' if rounds == 0 else 'Thinking more…')
         kwargs: Dict[str, Any] = dict(**_provider_kwargs(cfg), tools=kit.tools_for(ws), tool_choice='auto',
-                                      messages=[{'role': 'system', 'content': system}] + history + sent(new))
+                                      messages=messages())
         if cfg.temperature is not None:
             kwargs['temperature'] = cfg.temperature
         if cfg.max_tokens:
@@ -2164,7 +2182,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             if note:
                 told_now = note if told_now is None else f'{told_now}\n\n{note}'
                 new.append({'role': 'user', 'content': note})
-                kwargs['messages'] = [{'role': 'system', 'content': system}] + history + sent(new)
+                kwargs['messages'] = messages()
                 kwargs['tools'] = kit.tools_for(ws)
             if not kwargs['tools']:
                 # A job's context with no tools (the report's prose, a piece's
@@ -2178,7 +2196,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                 # (BRIEF RW B2).
                 told_now = closing if told_now is None else f'{told_now}\n\n{closing}'
                 new.append({'role': 'user', 'content': closing})
-                kwargs['messages'] = [{'role': 'system', 'content': system}] + history + sent(new)
+                kwargs['messages'] = messages()
                 kwargs.pop('tools', None)
                 kwargs.pop('tool_choice', None)
                 pace.sending(kwargs)
@@ -2187,7 +2205,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
         # fail or come back empty with nothing planned (`keep_the_plan`).
         instead, sent_back = sent_back, None
         try:
-            resp = ask(kwargs, lambda: [{'role': 'system', 'content': system}] + history + sent(new))
+            resp = ask(kwargs, messages)
         except TurnCancelled:
             raise
         except Exception as e:  # noqa: BLE001 - a provider failure, a timeout, a cut reply
@@ -2326,10 +2344,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                     _unstored(trace, rnd)
                 rounds += 1
                 if rounds >= cfg.max_steps:
-                    text, thinking = ask_for_the_reply(kwargs, '(system) You have used the tool budget for this '
-                                                               'turn. Reply now with what you found and what '
-                                                               'remains to do.')
-                    return done(text + '\n\n' + STEP_LIMIT_STOP, *reply_round_of(rounds + 1, thinking))
+                    return out_of_steps(kwargs)
                 continue
             # The reply's own round holds something only on a turn that
             # called no tool (the question as received) or when the model
@@ -2499,10 +2514,4 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             return done(text + '\n\n' + REPEAT_STOP.format(how=line, times=REPEATED_FAILURES),
                         *reply_round_of(rounds + 1, thinking))
         if rounds >= cfg.max_steps:
-            text, thinking = ask_for_the_reply(kwargs, '(system) You have used the tool budget for this turn. '
-                                                       'Reply now with what you found and what remains to do.')
-            # The limit counts model calls, not steps (one call may take
-            # several), so the line gives no number the trace would contradict.
-            # Raising it is the operator's `--max-steps`, which is not named to
-            # the reader.
-            return done(text + '\n\n' + STEP_LIMIT_STOP, *reply_round_of(rounds + 1, thinking))
+            return out_of_steps(kwargs)
