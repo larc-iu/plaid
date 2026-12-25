@@ -147,8 +147,8 @@
                              :where [:and [:= :token_layer_id layer] [:= :document_id doc]]}))
         text (nth (first toks) 2 nil)
         body (or (when text
-                           (ffirst (rest (rows db {:select [:body] :from [:texts] :where [:= :id text]}))))
-                         "")
+                   (ffirst (rest (rows db {:select [:body] :from [:texts] :where [:= :id text]}))))
+                 "")
         cut (cp/slicer body)]
     (reduce (fn [acc [begin end]]
               (if (matches? (cut (long begin) (long end))) (inc acc) acc))
