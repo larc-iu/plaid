@@ -629,7 +629,7 @@ export const ProjectValidation = ({ project, projectId, client, onProjectUpdate 
                   </ul>
                   {count > rows.length && (
                     <p className="text-xs text-muted-foreground">
-                      {t('{n} more not shown.', { n: count - rows.length })}
+                      {t('{n, number} more not shown.', { n: count - rows.length })}
                     </p>
                   )}
                 </div>
@@ -786,11 +786,13 @@ const FieldCount = ({ bad }) => {
       {flagged > 0 && (
         <span className="flex items-center gap-1.5 font-medium text-destructive">
           <AlertTriangle className="h-4 w-4" />
-          {t('{n} outside the tagset', { n: flagged })}
+          {t('{n, number} outside the tagset', { n: flagged })}
         </span>
       )}
       {unlisted > 0 && (
-        <span className="text-muted-foreground">{t('{n} not in the tagset', { n: unlisted })}</span>
+        <span className="text-muted-foreground">
+          {t('{n, number} not in the tagset', { n: unlisted })}
+        </span>
       )}
     </span>
   );
@@ -808,7 +810,7 @@ const WordsGroup = ({ rows, open, onToggle, children }) => (
       onClick={onToggle}
     >
       {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-      {t('{n} not written in capitals', { n: rows.length })}
+      {t('{n, number} not written in capitals', { n: rows.length })}
     </button>
     {open && <div className="border-t">{children}</div>}
   </div>

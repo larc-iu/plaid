@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { DocumentMetadataManager } from './DocumentMetadataManager.jsx';
 import { notifyError } from '@/utils/feedback';
@@ -16,6 +16,24 @@ import { t, tm } from '@ui/lib/i18n.js';
 // tagsets it points them at.
 const isStale = (error) => isConfigConflict(error) || !!error?.tagsetsChanged;
 
+// The tagset of each built-in field switched off in this browser tab, by name,
+// put back when it is switched on again. Only fields that are on are stored.
+const offKey = (projectId) => `igt:metadata-switched-off:${projectId}`;
+const readSwitchedOff = (projectId) => {
+  try {
+    return new Map(Object.entries(JSON.parse(sessionStorage.getItem(offKey(projectId)) || '{}')));
+  } catch {
+    return new Map();
+  }
+};
+const keepSwitchedOff = (projectId, switchedOff) => {
+  try {
+    sessionStorage.setItem(offKey(projectId), JSON.stringify(Object.fromEntries(switchedOff)));
+  } catch {
+    // No storage here: the page remembers until it is reloaded.
+  }
+};
+
 // What DocumentMetadataManager shows, read off a project's config. Null means
 // "use the defaults".
 const extractMetadata = (project, switchedOff) => {
@@ -30,8 +48,8 @@ const extractMetadata = (project, switchedOff) => {
   // A predefined field absent from the config is switched off, not gone: keep
   // it in the table so it can be switched back on. (Only enabled fields are
   // stored, so these used to vanish from the table on reload.)
-  // With the tagset it had when it was switched off on this page, which is
-  // stored again if it is switched back on.
+  // With the tagset it had when it was switched off, which is stored again if it
+  // is switched back on.
   const tagsets = readTagsets(project?.config);
   const tagsetOf = (name) => {
     const tagset = switchedOff.get(name);
@@ -61,7 +79,7 @@ export const DocumentMetadataSettings = ({
   // re-syncs whenever the project changes under it — in particular after the
   // Tagsets section renames a tagset and repoints the fields that used it. A
   // table still holding the old name would write it back on its next save.
-  const switchedOff = useRef(new Map()).current;
+  const [switchedOff] = useState(() => readSwitchedOff(projectId));
   const initialData = useMemo(() => extractMetadata(project, switchedOff), [project, switchedOff]);
   // Each write expects the fields this page last read or wrote, so a page
   // opened before another maintainer's save is refused rather than writing
@@ -78,6 +96,7 @@ export const DocumentMetadataSettings = ({
       for (const field of data.enabledFields) {
         if (!field.enabled) switchedOff.set(field.name, field.tagset ?? null);
       }
+      keepSwitchedOff(projectId, switchedOff);
       const apiConfig = enabledFields.map((field) => ({
         name: field.name,
         // Only stored when set, so a field with no tagset stays a bare {name}.

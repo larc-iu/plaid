@@ -4,6 +4,7 @@ import { AuthContext } from '@ui/contexts/useAuth.js';
 import { jobStateText } from '@ui/domain/jobs.js';
 import { t, tx } from '@ui/lib/i18n.js';
 import { instructionsLength, jobPath } from './jobText.js';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 
 // The lines Start job says wherever a job is started: the Start job dialog and
 // the assistant's job card.
@@ -92,6 +93,6 @@ export const InstructionsCount = ({ text, max }) =>
       data-testid="job-instructions-count"
       className={`text-right text-xs ${instructionsLength(text) > max ? 'text-destructive' : 'text-muted-foreground'}`}
     >
-      {instructionsLength(text).toLocaleString()} / {max.toLocaleString()}
+      {formatNumber(instructionsLength(text))} / {formatNumber(max)}
     </p>
   );

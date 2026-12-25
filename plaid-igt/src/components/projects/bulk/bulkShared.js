@@ -155,8 +155,8 @@ export const useRun = (inputs) => {
         typeof done === 'string'
           ? done
           : applying
-            ? t('Applying to document {done} of {total}…', { done, total })
-            : t('Loading document {done} of {total}…', { done, total }),
+            ? t('Applying to document {done, number} of {total, number}…', { done, total })
+            : t('Loading document {done, number} of {total, number}…', { done, total }),
       );
     try {
       const out = await fn(onProgress);

@@ -58,8 +58,7 @@ describe('markdownToSafeHtml', () => {
 
   it('strips script tags and event handlers', () => {
     const out = draw('hello <script>alert(1)</script> <img src=x onerror="alert(2)">');
-    expect(out.querySelector('script')).toBeNull();
-    expect(out.innerHTML).not.toContain('onerror');
+    expect(out.querySelector('script, img, [onerror]')).toBeNull();
     expect(out.textContent).toContain('hello');
   });
 
@@ -112,8 +111,38 @@ describe('markdownToSafeHtml', () => {
 
   it('does not let raw HTML in a comment become markup', () => {
     const out = draw('<b>not bold</b> <div onclick="x()">nope</div>');
-    expect(out.querySelector('div[onclick]')).toBeNull();
-    expect(out.innerHTML).not.toContain('onclick');
+    expect(out.querySelector('b, div, [onclick]')).toBeNull();
+  });
+
+  // A gloss, a letter or a phoneme, which went as an unknown tag and took the
+  // word with it.
+  it.each([
+    ['Gloss it as <SG>, not <PL>.', 'Gloss it as <SG>, not <PL>.'],
+    ['<k>', '<k>'],
+    ['The letters <p>, <em> and <a>', 'The letters <p>, <em> and <a>'],
+    ['<style> then more', '<style> then more'],
+    ['# <SG>', '<SG>'],
+    ['**<SG>**', '<SG>'],
+    ['`<SG>`', '<SG>'],
+    ['<p dir="rtl">x <SG></p>', 'x <SG>'],
+  ])('shows text in angle brackets as typed: %s', (typed, read) => {
+    expect(draw(typed).textContent.trim()).toBe(read);
+  });
+
+  it('reads the Markdown after a line that is text in angle brackets', () => {
+    const out = draw('<SG>\n**x**\n- <PL>');
+    expect(out.querySelector('strong').textContent).toBe('x');
+    expect(out.querySelector('li').textContent).toBe('<PL>');
+  });
+
+  it('keeps the tags the editor writes', () => {
+    const out = draw(
+      'kitab<strong>-ta</strong> <em>a</em><del>b</del>\n\n| a |\n|---|\n| b<br>c |',
+    );
+    expect(out.querySelector('strong').textContent).toBe('-ta');
+    expect(out.querySelector('em').textContent).toBe('a');
+    expect(out.querySelector('del').textContent).toBe('b');
+    expect(out.querySelectorAll('td br')).toHaveLength(1);
   });
 
   // Direction, block by block. Everything written in this app that holds prose

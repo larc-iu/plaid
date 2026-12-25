@@ -44,6 +44,7 @@ import { SaveSearch } from './SaveSearch.jsx';
 import { AddToNote } from '../notes/AddToNote.jsx';
 import { SavedSearchList } from './SavedSearchList.jsx';
 import { useSavedSearches } from './useSavedSearches.js';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 
 const isBoolean = (v) => typeof v === 'boolean';
 
@@ -361,11 +362,13 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
   // Every hit of the search on screen as a spreadsheet, for a maintainer.
   const downloadHits = async () => {
     if (downloading || !result) return;
-    setDownloading(t('Reading {done} of {total}…', { done: 0, total: result.totalDocs }));
+    setDownloading(
+      t('Reading {done, number} of {total, number}…', { done: 0, total: result.totalDocs }),
+    );
     try {
       const { header, rows } = await downloadPattern(client, project, layerInfo, result.pattern, {
         onProgress: (done, total) =>
-          setDownloading(t('Reading {done} of {total}…', { done, total })),
+          setDownloading(t('Reading {done, number} of {total, number}…', { done, total })),
         linkOf: sentenceHref(projectId),
       });
       saveCsv(toSpreadsheetCsv(header, rows), 'hits', result.pattern);
@@ -408,7 +411,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
             align: 'right',
             className: 'tabular-nums text-muted-foreground',
             headerClassName: 'w-28',
-            render: (r) => r.count.toLocaleString(),
+            render: (r) => formatNumber(r.count),
           },
         ]
       : [];

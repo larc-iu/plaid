@@ -348,7 +348,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
             <div className="rounded-lg border bg-card p-4">
               <p className="mb-2 font-medium">
                 {parsed.fileCount > 1
-                  ? t('Contents of {n} files', { n: parsed.fileCount })
+                  ? t('Contents of {n, number} files', { n: parsed.fileCount })
                   : t('Contents of “{name}”', { name: parsed.sourceName })}
               </p>
               <div className="grid grid-cols-2 gap-x-8 gap-y-1 text-sm sm:grid-cols-3">
@@ -434,7 +434,9 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                       <li key={i}>{tm(w)}</li>
                     ))}
                     {totalWarnings > warningSamples.length && (
-                      <li>{t('…and {n} more', { n: totalWarnings - warningSamples.length })}</li>
+                      <li>
+                        {t('…and {n, number} more', { n: totalWarnings - warningSamples.length })}
+                      </li>
                     )}
                   </ul>
                 </div>
@@ -457,7 +459,9 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                     ))}
                     {irWarnings.length > irWarningSamples.length && (
                       <li>
-                        {t('…and {n} more', { n: irWarnings.length - irWarningSamples.length })}
+                        {t('…and {n, number} more', {
+                          n: irWarnings.length - irWarningSamples.length,
+                        })}
                       </li>
                     )}
                   </ul>
@@ -583,7 +587,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
             <div className="rounded-lg border bg-card p-4">
               <div className="mb-2 flex items-center justify-between">
                 <p className="font-medium">
-                  {tx('Texts <muted>({n} of {total} selected)</muted>', {
+                  {tx('Texts <muted>({n, number} of {total, number} selected)</muted>', {
                     n: selectedTexts.size,
                     total: build.documents.length,
                     muted: (c) => <span className="font-normal text-muted-foreground">{c}</span>,
@@ -842,7 +846,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
             {stage === 'done' && (
               <Notice tone="success" className="p-4">
                 <p className="font-medium">{t('Import complete')}</p>
-                <p className="mt-1">{t('{n} imported.', { n: results?.imported ?? 0 })}</p>
+                <p className="mt-1">{t('{n, number} imported.', { n: results?.imported ?? 0 })}</p>
                 {results?.warnings?.length > 0 && (
                   <ul className="mt-2 list-disc ps-5">
                     {results.warnings.map((w, i) => (

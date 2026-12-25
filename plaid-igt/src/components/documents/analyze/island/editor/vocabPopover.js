@@ -584,7 +584,7 @@ export const vocabPopover = {
             e.stopPropagation();
             if (effectiveForm) act.create(effectiveForm, false, true);
           }}
-          >${t('all ×{n}', { n: others.length + 1 })}</span
+          >${t('all ×{n, number}', { n: others.length + 1 })}</span
         >`
       : nothing}
     ${newFormSub != null
@@ -962,7 +962,7 @@ export const vocabPopover = {
         e.stopPropagation();
         onClick();
       }}
-      >${t('all ×{n}', { n: count })}</span
+      >${t('all ×{n, number}', { n: count })}</span
     >`;
   },
 

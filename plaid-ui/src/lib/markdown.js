@@ -7,13 +7,13 @@
 // `dangerouslySetInnerHTML` here).
 //
 // The pipeline is marked -> DOMPurify. Sanitizing is MANDATORY, not
-// belt-and-braces: marked passes raw HTML in its input straight through, and
-// every caller renders the result as real markup. Two of the three inputs are
-// not written by the person reading them (a service supplies its own summary,
-// a model writes the assistant's answers), so this is the boundary that makes
-// them safe to display.
+// belt-and-braces: marked passes some raw HTML in its input through, and every
+// caller renders the result as real markup. Two of the three inputs are not
+// written by the person reading them (a service supplies its own summary, a
+// model writes the assistant's answers), so this is the boundary that makes them
+// safe to display.
 
-import { marked } from 'marked';
+import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { htmlText } from './html.js';
 
@@ -101,13 +101,38 @@ function ensureHook() {
   });
 }
 
-marked.setOptions({
+// The tags a text may use, all of them ones the editor writes or `dir` needs:
+// the line break of a table's cell, bold, italic and strikethrough on a part of
+// a word, and the paragraph that states its direction. Any other is what
+// somebody typed, a gloss or a letter in angle brackets (<SG>, <p>), and is
+// shown as typed: as markup it would be taken out below, and the word with it.
+const KEPT_TAG = String.raw`br\s*/?>|(strong|em|del)>(?=[^]*</\1>)|/(?:strong|em|del|p)>|p\s+dir=["']?\w+["']?\s*>`;
+const STARTS_KEPT = new RegExp(`^ {0,3}<(?:${KEPT_TAG})`);
+const OTHER_BRACKET = new RegExp(`<(?!${KEPT_TAG})`, 'g');
+
+// An instance of its own: the editor's package reads with the shared one.
+const marked = new Marked({
   // A single newline is a line break by default. People type comments the way
   // they type chat messages, not the way they write Markdown documents, and
   // model output is written the same way. Text written as a Markdown file is,
   // hard-wrapped, and passes `breaks: false` (a service's summary).
   breaks: true,
   gfm: true,
+});
+marked.use({
+  tokenizer: {
+    // `false` leaves it to marked, and nothing makes the line a paragraph.
+    html: (src) => (STARTS_KEPT.test(src) ? false : undefined),
+    tag(src) {
+      const raw = this.rules.inline.tag.exec(src)?.[0];
+      if (!raw) return undefined;
+      return STARTS_KEPT.test(src) ? false : { type: 'text', raw, text: raw };
+    },
+  },
+  renderer: {
+    // A kept tag opens a block that can hold others.
+    html: ({ block, text }) => (block ? text.replace(OTHER_BRACKET, '&lt;') : text),
+  },
 });
 
 // A run in double quotes or guillemets, the way a reply quotes a form or a

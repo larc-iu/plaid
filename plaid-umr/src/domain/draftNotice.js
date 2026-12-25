@@ -65,7 +65,7 @@ const failureLine = (failures) => {
   const groups = [...byReason].map(([reason, numbers]) =>
     t('{label}: {error}', { label: sentences(numbers), error: reason }),
   );
-  return [t('Failed to draft {n} sentences.', { n: failures.length }), ...groups].join(' ');
+  return [t('Failed to draft {n, number} sentences.', { n: failures.length }), ...groups].join(' ');
 };
 
 export const draftNotice = (summary) => {
@@ -80,7 +80,7 @@ export const draftNotice = (summary) => {
   const same = unchanged
     ? [
         t(
-          '{n, plural, one {{n} sentence was drafted as the graph it already has.} other {{n} sentences were drafted as the graphs they already have.}}',
+          '{n, plural, one {# sentence was drafted as the graph it already has.} other {# sentences were drafted as the graphs they already have.}}',
           { n: unchanged },
         ),
       ]
@@ -152,7 +152,7 @@ export const draftNotice = (summary) => {
             { n: skipped },
           )
         : t(
-            '{n, plural, one {{n} sentence already has a graph. Turn on “Overwrite existing graphs” to draft over it.} other {{n} sentences already have graphs. Turn on “Overwrite existing graphs” to draft over them.}}',
+            '{n, plural, one {# sentence already has a graph. Turn on “Overwrite existing graphs” to draft over it.} other {# sentences already have graphs. Turn on “Overwrite existing graphs” to draft over them.}}',
             { n: skipped },
           );
     return notice('warning', t('Document not modified'), [overwrite, ...same, ...held, ...failed]);

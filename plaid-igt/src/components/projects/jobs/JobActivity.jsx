@@ -148,8 +148,7 @@ export const JobActivity = ({ job, projectId, pieces }) => {
 const Ended = ({ piece }) => (
   <span className="whitespace-nowrap text-muted-foreground">
     {piece.endedAt && <span title={fullTimestamp(piece.endedAt)}>{timeAgo(piece.endedAt)}</span>}
-    {piece.steps > 0 &&
-      ` · ${t('{n, plural, one {{n} step} other {{n} steps}}', { n: piece.steps })}`}
+    {piece.steps > 0 && ` · ${t('{n, plural, one {# step} other {# steps}}', { n: piece.steps })}`}
   </span>
 );
 

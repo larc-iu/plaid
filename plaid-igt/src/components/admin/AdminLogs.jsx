@@ -17,7 +17,7 @@ import { formatNumber } from '@ui/lib/formatNumber.js';
 import { fullTimestamp } from '@ui/lib/formatTime.js';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import { readFilters, withFilters, withoutMalformed } from './logFilters';
-import { t } from '@ui/lib/i18n.js';
+import { locale, t } from '@ui/lib/i18n.js';
 
 // What the server is doing right now, and what went wrong. Requests and
 // events are buffered apart on the server, so a bulk import cannot push the
@@ -35,7 +35,7 @@ const LIVE_MS = 5000;
 const clockTime = (ts) => {
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return '';
-  return `${d.toLocaleTimeString(undefined, { hour12: false })}.${String(d.getMilliseconds()).padStart(3, '0')}`;
+  return `${d.toLocaleTimeString(locale(), { hour12: false })}.${String(d.getMilliseconds()).padStart(3, '0')}`;
 };
 
 // A status wears the colour of the level its line was logged at, so the two

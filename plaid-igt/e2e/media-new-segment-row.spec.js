@@ -60,6 +60,37 @@ test('says why Enter saves nothing, and Shift+Space plays from its start', async
 
 // T2 M3: five segments typed in a row, and one made by a drag in the middle:
 // each is the one selected once saved, and its row is in view.
+test('what is typed as soon as Existing text is pressed goes in its box', async ({ page }) => {
+  await seedAuth(page);
+  const own = await mediaProject({
+    name: 'existing text at once',
+    body: 'uno dos tres',
+    segments: [{ text: 'uno', b: 1, e: 2 }],
+    seconds: 20,
+  });
+  try {
+    await openMedia(page, own.projectId, own.documentId);
+    await page.getByLabel('Segment 1 text').press('Enter');
+    const fresh = page.getByLabel('New segment text');
+    await fresh.fill('cuatro');
+    // A slow machine, where a frame comes long after the keys.
+    await page.evaluate(() => {
+      window.requestAnimationFrame = (fn) => setTimeout(() => fn(performance.now()), 1000);
+    });
+    const existing = page.getByRole('button', { name: 'Existing text' });
+    await existing.click();
+    await page.keyboard.press('Shift+End');
+    const picked = page.getByLabel('Baseline text');
+    await expect(picked).toBeFocused();
+    expect(await picked.evaluate((el) => [el.selectionStart, el.selectionEnd])).toEqual([0, 9]);
+    await existing.click();
+    await page.keyboard.type(' cinco');
+    await expect(fresh).toHaveValue('cuatro cinco');
+  } finally {
+    await own.client.projects.delete(own.projectId).catch(() => {});
+  }
+});
+
 test('shows and selects the segment just saved', async ({ page }) => {
   const texts = Array.from({ length: 24 }, (_, i) => `w${i}x`);
   const long = await mediaProject({

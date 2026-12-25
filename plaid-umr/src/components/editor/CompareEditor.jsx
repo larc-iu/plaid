@@ -32,6 +32,7 @@ import {
 } from '../../domain/adjudication.js';
 import { humanizeError } from '../../utils/feedback.jsx';
 import { t, tx } from '@ui/lib/i18n.js';
+import { fullTimestamp } from '@ui/lib/formatTime.js';
 
 // The document scored against another document of the same text: two
 // annotators' copies, or a draft against a corrected one. The score is
@@ -228,10 +229,7 @@ const annotateHref = (projectId, documentId) => (index, variable) => {
 const changedSince = (row, left, right) =>
   !!row && (row.thisGraph !== left || (right != null && row.otherGraph !== right));
 
-const formatWhen = (iso) => {
-  const d = iso ? new Date(iso) : null;
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleString() : t('undated');
-};
+const formatWhen = (iso) => fullTimestamp(iso) || t('undated');
 
 // One sentence: its scores, and the two graphs side by side. On each side
 // the variables of the nodes that disagree are marked, and the pairs are

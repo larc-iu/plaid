@@ -323,7 +323,7 @@
   "{n, plural, one {# word} other {# words}} added": "{n, plural, one {# mot ajouté} other {# mots ajoutés}}",
   "{n, plural, one {# word} other {# words}} not segmented, {target} left blank": "{n, plural, one {# mot non segmenté} other {# mots non segmentés}}, {target} laissé vide",
   "{n, plural, one {# word} other {# words}} respelled, analysis kept": "{n, plural, one {# mot réorthographié} other {# mots réorthographiés}}, analyse conservée",
-  "{n, plural, one {{n} step} other {{n} steps}}": "{n, plural, one {{n} étape} other {{n} étapes}}",
+  "{n, plural, one {# step} other {# steps}}": "{n, plural, one {# étape} other {# étapes}}",
   "{places} and {n, plural, one {# word} other {# words}} not segmented": "{places} et {n, plural, one {# mot non segmenté} other {# mots non segmentés}}",
   "{places} left blank": "Laissés vides : {places}",
   "{places} with {target} blank in sentences the job did not change, in {docs, plural, one {# document} other {# documents}}": "{places} avec {target} vide dans des phrases que la tâche n’a pas modifiées, dans {docs, plural, one {# document} other {# documents}}",

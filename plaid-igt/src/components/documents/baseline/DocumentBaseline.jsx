@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Info, Pencil, Save, X } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { Label } from '@ui/components/ui/label';
@@ -36,23 +36,19 @@ export function DocumentBaseline() {
   // Fit the box to the text the editor opens with, and give it the caret:
   // Edit text is gone once the editor is open, and a blank document opens
   // straight into it. Closed by Save or Cancel, which go with it, the caret
-  // goes back to Edit text.
+  // goes back to Edit text. In the same press, for the key that comes next.
   const editButtonRef = useRef(null);
   const wasEditing = useRef(editing);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const opened = editing && !wasEditing.current;
     const closed = !editing && wasEditing.current;
     wasEditing.current = editing;
     const lost = () => !document.activeElement || document.activeElement === document.body;
     if (opened) {
-      requestAnimationFrame(() => {
-        autoGrow();
-        textareaRef.current?.focus();
-      });
+      autoGrow();
+      textareaRef.current?.focus();
     } else if (closed) {
-      requestAnimationFrame(() => {
-        if (lost()) editButtonRef.current?.focus();
-      });
+      if (lost()) editButtonRef.current?.focus();
     }
   }, [editing]);
 

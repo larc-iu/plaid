@@ -24,6 +24,7 @@ import {
 import { useExport } from './exportContext.js';
 import { t, tx } from '../../lib/i18n.js';
 import { humanizeError } from '../../lib/errors.js';
+import { formatNumber } from '../../lib/formatNumber.js';
 
 // A proposed change set, row by row, with its apply controls.
 // A proposed plan: what it does in one line, every change as a row under the
@@ -308,7 +309,7 @@ export const PlanCard = ({
                         <span className="ml-1.5 font-normal text-muted-foreground">
                           {omitted > 0
                             ? t('{n, number} shown', { n: groupChanges.get(g.key) })
-                            : groupChanges.get(g.key).toLocaleString('en-US')}
+                            : formatNumber(groupChanges.get(g.key))}
                         </span>
                       )}
                     </th>
@@ -585,7 +586,7 @@ const RuleRow = ({ row, projectId, adapter, open: openFirst = false, written }) 
             <bdi>&quot;{tr.from}&quot;</bdi> → <bdi>&quot;{tr.to}&quot;</bdi>
           </td>
           <td className="py-0.5 text-muted-foreground">
-            {tr.count.toLocaleString('en-US')}
+            {formatNumber(tr.count)}
             {tr.notes.length > 0 && (
               <span className="ml-1.5 font-medium text-warning-foreground">
                 {tr.notes.join(', ')}
@@ -619,7 +620,7 @@ const RuleRow = ({ row, projectId, adapter, open: openFirst = false, written }) 
                   <span className="font-medium">{title}</span>
                 )}
               </td>
-              <td className="py-0.5 text-muted-foreground">{d.count.toLocaleString('en-US')}</td>
+              <td className="py-0.5 text-muted-foreground">{formatNumber(d.count)}</td>
             </tr>
           );
         })}

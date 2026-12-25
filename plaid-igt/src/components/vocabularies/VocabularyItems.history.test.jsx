@@ -240,6 +240,21 @@ describe('the Entries tab at a past state', () => {
     }
   });
 
+  it('leaves one’s own comment on a deleted entry to be edited and deleted', async () => {
+    const comments = new CommentStore({ client: {}, vocabId: 'v1', currentUserId: 'u' });
+    comments._loaded = true;
+    const own = { id: 'c1', entityId: 'b', authorId: 'u', body: 'Mine', createdAt: THEN };
+    comments._byEntity.set('b', [own]);
+    const view = await mount(makeClient(), '/vocabularies/v1?item=b&pane=comments', {
+      comments,
+      canComment: true,
+    });
+    expect(document.querySelector('textarea')).toBeNull();
+    expect(document.querySelector('[aria-label="Edit this comment"]')).not.toBeNull();
+    expect(document.querySelector('[aria-label="Delete this comment"]')).not.toBeNull();
+    await view.unmount();
+  });
+
   it('brings a deleted entry back, and its Undo deletes it again', async () => {
     const client = makeClient();
     const view = await mount(client, '/vocabularies/v1?item=b');

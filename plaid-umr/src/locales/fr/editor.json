@@ -207,7 +207,7 @@
   "{nodes, plural, one {# node} other {# nodes}}.": "{nodes, plural, one {# nœud} other {# nœuds}}.",
   "{n} graphs are not saved. Leaving loses them.": "{n} graphes ne sont pas enregistrés. Partir les fait perdre.",
   "{n} more document relations": "{n} relations de document de plus",
-  "{n} more.": "{n} de plus.",
+  "{n, number} more.": "{n, number} de plus.",
   "{n} unconnected graphs": "{n} graphes non reliés",
   "{one} {all} the new concept of a changed vocabulary entry, for the node or every node picked from it": "{one} {all} le nouveau concept d’une entrée de vocabulaire modifiée, pour le nœud ou pour chaque nœud qui en a été choisi",
   "{origin, select, contributed {Contributed} other {Machine-made}}, {verified, select, yes {confirmed} other {unverified}}": "{origin, select, contributed {Contribué} other {Produit par machine}}, {verified, select, yes {confirmé} other {non vérifié}}",
@@ -217,5 +217,6 @@
   "{role} of {name}": "{role} de {name}",
   "{shift}+{tab} out of the sentence": "{shift}+{tab} hors de la phrase",
   "{tab} child of the focused node": "{tab} enfant du nœud sélectionné",
-  "{up} {down} parent / first child": "{up} {down} parent / premier enfant"
+  "{up} {down} parent / first child": "{up} {down} parent / premier enfant",
+  "The document could not be read again. Recent changes may not be in this file.": "Le document n’a pas pu être relu. Des modifications récentes peuvent manquer dans ce fichier."
 }

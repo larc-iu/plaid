@@ -9,6 +9,7 @@ import { hasUnexpectedHits, searchesOf } from './noteModel.js';
 import { reviewOf } from './noteReview.js';
 import { useNoteCounts } from './useNoteCounts.js';
 import { WarningMark } from './WarningMark.jsx';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 
 /** The notes with how many claims each has, how many are checked and how many
  * have changed since, and any that is not saved or has a search with hits where
@@ -55,7 +56,7 @@ export const NoteList = ({ notes, problemOf, client, project, applied, hrefOf })
     align: 'right',
     headerClassName: width,
     className: 'tabular-nums',
-    render: (row) => cell(row, row[key].toLocaleString()),
+    render: (row) => cell(row, formatNumber(row[key])),
     sort: (row) => row[key],
   });
   const columns = [

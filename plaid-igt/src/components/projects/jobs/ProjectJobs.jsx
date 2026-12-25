@@ -7,6 +7,7 @@ import { fullTimestamp, timeAgo } from '@ui/lib/formatTime.js';
 import { JOB_ACTIVE_POLL_MS, JOB_POLL_MS, isJobActive, jobStateText } from '@ui/domain/jobs.js';
 import { t } from '@ui/lib/i18n.js';
 import { jobPath } from './jobText.js';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 
 /**
  * The project's Jobs tab: every job of the project, newest first, each row a
@@ -95,7 +96,7 @@ export const ProjectJobs = ({ projectId, client, actions = null, assistant = nul
       key: 'documents',
       label: t('Documents'),
       align: 'right',
-      render: (j) => cell(j, j.documentCount.toLocaleString()),
+      render: (j) => cell(j, formatNumber(j.documentCount)),
       sort: (j) => j.documentCount,
     },
     {

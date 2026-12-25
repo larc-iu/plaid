@@ -98,6 +98,6 @@
   "{n, plural, one {# file cannot say everything its document does} other {# files cannot say everything their documents do}}": "{n, plural, one {# fichier ne peut pas dire tout ce que dit son document} other {# fichiers ne peuvent pas dire tout ce que disent leurs documents}}",
   "{n, plural, one {# time} other {# times}}": "{n, plural, one {# fois} other {# fois}}",
   "{name} values": "Valeurs de {name}",
-  "{n} more on its Export tab": "{n} de plus dans son onglet Export",
+  "{n, number} more on its Export tab": "{n, number} de plus dans son onglet Export",
   "{tag}: \"{color}\" is not a color of the form #RGB or #RRGGBB.": "{tag} : « {color} » n’est pas une couleur de la forme #RGB ou #RRGGBB."
 }

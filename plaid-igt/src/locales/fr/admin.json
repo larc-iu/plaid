@@ -243,7 +243,7 @@
   "{n} MB per value": "{n} Mo par valeur",
   "{n} could not be removed: {names}": "{n, plural, one {{n} n’a pas pu être retirée} other {{n} n’ont pas pu être retirées}} : {names}",
   "{n} days": "{n, plural, one {{n} jour} other {{n} jours}}",
-  "{n} files, {size}, collected at next restart": "{n, plural, one {{n} fichier} other {{n} fichiers}}, {size}, supprimés au prochain redémarrage",
+  "{n, number} files, {size}, collected at next restart": "{n, plural, one {# fichier} other {# fichiers}}, {size}, supprimés au prochain redémarrage",
   "{n} most recent": "{n, plural, one {la plus récente} other {les {n} plus récentes}}",
   "{n}s": "{n} s",
   "{online} of {total}": "{online} sur {total}",

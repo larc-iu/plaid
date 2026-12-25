@@ -382,19 +382,19 @@ export const ProjectImportExportPage = ({ tabs: Tabs, setupHref, format }) => {
             <Progress value={importPct} label={t('Import progress')} />
             <p className="text-sm text-muted-foreground">
               {importProgress.current
-                ? t('{i} of {n}: {name}', {
+                ? t('{i, number} of {n, number}: {name}', {
                     i: Math.min(importProgress.done + 1, importProgress.total),
                     n: importProgress.total,
                     name: importProgress.current,
                   })
-                : t('{i} of {n}', {
+                : t('{i, number} of {n, number}', {
                     i: Math.min(importProgress.done + 1, importProgress.total),
                     n: importProgress.total,
                   })}
             </p>
             {part?.total > 1 && (
               <p className="text-sm text-muted-foreground">
-                {t('Document {i} of {n}: {name}', {
+                {t('Document {i, number} of {n, number}: {name}', {
                   i: part.index + 1,
                   n: part.total,
                   name: part.name,
@@ -498,18 +498,26 @@ export const ProjectImportExportPage = ({ tabs: Tabs, setupHref, format }) => {
                       >
                         {importing
                           ? rejectedCount
-                            ? t('Importing, {imported} imported, {rejected} rejected', {
+                            ? t(
+                                'Importing, {imported, number} imported, {rejected, number} rejected',
+                                {
+                                  imported: importedCount,
+                                  rejected: rejectedCount,
+                                },
+                              )
+                            : t('Importing, {imported, number} imported', {
                                 imported: importedCount,
-                                rejected: rejectedCount,
                               })
-                            : t('Importing, {imported} imported', { imported: importedCount })
                           : rejectedCount
-                            ? t('Imported {imported} of {n}, {rejected} rejected', {
-                                imported: importedCount,
-                                n: results.length,
-                                rejected: rejectedCount,
-                              })
-                            : t('Imported {imported} of {n}', {
+                            ? t(
+                                'Imported {imported, number} of {n, number}, {rejected, number} rejected',
+                                {
+                                  imported: importedCount,
+                                  n: results.length,
+                                  rejected: rejectedCount,
+                                },
+                              )
+                            : t('Imported {imported, number} of {n, number}', {
                                 imported: importedCount,
                                 n: results.length,
                               })}
@@ -610,7 +618,10 @@ export const ProjectImportExportPage = ({ tabs: Tabs, setupHref, format }) => {
                   label={t('Export progress')}
                 />
                 <p className="text-xs text-muted-foreground">
-                  {t('{i} of {n}', { i: exportProgress.done, n: exportProgress.total })}
+                  {t('{i, number} of {n, number}', {
+                    i: exportProgress.done,
+                    n: exportProgress.total,
+                  })}
                 </p>
               </div>
             )}

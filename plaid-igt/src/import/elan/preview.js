@@ -129,20 +129,19 @@ export const elanCounts = (build) => {
   if (!build) return '';
   const written = build.documents;
   const stats = build.stats;
-  // Each count is its own phrase, and `{n}` inside the plural writes the
-  // number as it is, with no grouping.
+  // Each count is its own phrase.
   return [
-    t('{n, plural, one {{n} document} other {{n} documents}}', { n: written.length }),
-    t('{n, plural, one {{n} sentence} other {{n} sentences}}', { n: stats.sentences }),
+    t('{n, plural, one {# document} other {# documents}}', { n: written.length }),
+    t('{n, plural, one {# sentence} other {# sentences}}', { n: stats.sentences }),
     // The words of the tiers and those made from the sentences' text.
-    t('{n, plural, one {{n} word} other {{n} words}}', {
+    t('{n, plural, one {# word} other {# words}}', {
       n: stats.words + (stats.wordsFromText ?? 0),
     }),
     stats.morphemes
-      ? t('{n, plural, one {{n} morpheme} other {{n} morphemes}}', { n: stats.morphemes })
+      ? t('{n, plural, one {# morpheme} other {# morphemes}}', { n: stats.morphemes })
       : null,
     stats.alignments
-      ? t('{n, plural, one {{n} time-aligned segment} other {{n} time-aligned segments}}', {
+      ? t('{n, plural, one {# time-aligned segment} other {# time-aligned segments}}', {
           n: stats.alignments,
         })
       : null,

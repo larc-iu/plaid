@@ -62,6 +62,17 @@
   font-display: swap;
 }
 
+/* Charis with no italic of its own, for text that loses its italic where it
+   stands: the browser slants the upright letters, which keep their widths, so
+   the lines break at the same words either way. */
+@font-face {
+  font-family: 'Charis Plaid Upright';
+  src: url('./fonts/charis/Charis-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* Source Sans 3, for the chrome: every label, button, heading and menu that
    is not language data. One face on every system, where the browser's own
    sans was Noto on Linux, SF on a Mac and Segoe on Windows. The files are
@@ -310,6 +321,12 @@ body {
   text-decoration-style: dashed;
   text-decoration-color: var(--plaid-contributed-soft);
   text-underline-offset: 3px;
+}
+
+/* With either mark, in a box of running text whose mark goes when the text is
+   accepted (a transcript's row): see 'Charis Plaid Upright' above. */
+.font-text.plaid-prov--same-width {
+  font-family: 'Charis Plaid Upright', var(--plaid-font-text);
 }
 
 /* The same marks on a graph node, where an underline cannot sit: a dashed

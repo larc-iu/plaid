@@ -4,6 +4,7 @@ import { cn } from '@ui/lib/utils.js';
 import { scrollThroughLock } from '@ui/lib/scrollThroughLock.js';
 import { t } from '@ui/lib/i18n.js';
 import { EntryName } from './EntryName.jsx';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 
 /** The height of a full list, in px. */
 const TALLEST = 250;
@@ -99,7 +100,7 @@ export const CompletionList = ({
                       {option.entry ? <EntryName entry={option.entry} /> : option.text}
                     </span>
                     <span className="tabular-nums text-xs text-muted-foreground">
-                      {option.count.toLocaleString()}
+                      {formatNumber(option.count)}
                     </span>
                   </>
                 )}

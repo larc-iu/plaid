@@ -1,7 +1,8 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { DocumentFileExport } from '@ui/components/shared/DocumentFileExport.jsx';
 import { useDocumentEditor } from '@ui/hooks/useDocumentEditor.js';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
+import { LoadError } from '@ui/components/shared/LoadError.jsx';
 import { Loading } from '@ui/components/shared/Loading.jsx';
 import { DOC_GUTTER } from '@ui/lib/pageWidth.js';
 import { useRepairOnOpen } from './hooks/useRepairOnOpen.js';
@@ -18,8 +19,10 @@ export const ExportEditor = () => {
   const reconciling = useRepairOnOpen();
   // The file is written from this page's copy, so it is read again once the
   // repair has ended: an edit saved elsewhere is not in it.
+  const [unread, setUnread] = useState(false);
+  const readAgain = useCallback(async () => setUnread((await reload?.()) === false), [reload]);
   useEffect(() => {
-    if (!reconciling) reload?.();
+    if (!reconciling) readAgain();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reconciling]);
   // The vocabularies, for the type each linked morpheme goes by, which sets
@@ -41,11 +44,18 @@ export const ExportEditor = () => {
       name={doc?.name}
       content={problems.length ? '' : doc.toUmr()}
       notice={
-        problems.length > 0 ? (
-          <ExportProblems problems={problems} />
-        ) : (
-          leftOut.length > 0 && <LeftOutOfExport parts={leftOut} />
-        )
+        <>
+          {unread && (
+            <LoadError onRetry={readAgain}>
+              {t('The document could not be read again. Recent changes may not be in this file.')}
+            </LoadError>
+          )}
+          {problems.length > 0 ? (
+            <ExportProblems problems={problems} />
+          ) : (
+            leftOut.length > 0 && <LeftOutOfExport parts={leftOut} />
+          )}
+        </>
       }
       refused={problems.length > 0}
     />

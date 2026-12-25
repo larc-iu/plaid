@@ -38,6 +38,7 @@ import { readVocabulary } from '@/domain/vocabCache';
 import { Loading } from '@ui/components/shared/Loading.jsx';
 import { skippedNote } from '../projects/bulk/bulkShared.js';
 import { replaceLabel } from '@/domain/editLabels.js';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 
 // The search tab's kinds, plus filling a blank. That last one is Replace's
 // alone: the search tab queries the server, which has no way to ask for the
@@ -231,8 +232,8 @@ export const ReplaceDialog = ({
             done += body.length;
             setProgress(
               t('{done} of {total}', {
-                done: done.toLocaleString(),
-                total: total.toLocaleString(),
+                done: formatNumber(done),
+                total: formatNumber(total),
               }),
             );
           }
@@ -300,8 +301,8 @@ export const ReplaceDialog = ({
           humanizeError(
             error,
             t('Replaced {done} of {total}.', {
-              done: done.toLocaleString(),
-              total: total.toLocaleString(),
+              done: formatNumber(done),
+              total: formatNumber(total),
             }),
           ),
           t('Failed to replace'),

@@ -12,7 +12,7 @@ export const plannedImportProgress = (setProgress) => (p) => {
   if (p.phase === 'ingest') {
     setProgress({
       label: p.doc
-        ? t('{doc}: {step} ({n}/{total})', {
+        ? t('{doc}: {step} ({n, number}/{total, number})', {
             doc: p.doc,
             step: t(p.step),
             n: p.part + 1,
@@ -24,7 +24,12 @@ export const plannedImportProgress = (setProgress) => (p) => {
   } else if (p.phase === 'media') {
     const n = (p.index ?? 0) + 1;
     setProgress({
-      label: t('{doc}: {step} ({n}/{total})', { doc: p.doc, step: t(p.step), n, total: p.total }),
+      label: t('{doc}: {step} ({n, number}/{total, number})', {
+        doc: p.doc,
+        step: t(p.step),
+        n,
+        total: p.total,
+      }),
       pct: 85 + (n / p.total) * 15,
     });
   }

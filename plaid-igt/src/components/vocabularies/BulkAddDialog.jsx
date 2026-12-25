@@ -70,6 +70,7 @@ import { ingestLimitsFor, ingestStructure } from '@/import/ingest';
 import { msg, t, tx, tc, tm } from '@ui/lib/i18n.js';
 import { isEnter } from '@ui/lib/chords.js';
 import { holdReload } from '@ui/lib/holdReload.js';
+import { formatNumber as n } from '@ui/lib/formatNumber.js';
 
 // What a plan writes, as the server gets it: pending ids named by the ids the
 // server gave them. Two plans that write the same are the same import.
@@ -242,8 +243,6 @@ const SUMMARY = [
 
 const selectClass =
   'h-8 rounded-md border border-input bg-background px-2 text-sm disabled:cursor-not-allowed disabled:opacity-60';
-
-const n = (x) => x.toLocaleString();
 
 // Whether two values are the same as far as the merge is concerned. Mirrors the
 // planner's comparison so the highlighting agrees with the decision.

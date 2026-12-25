@@ -7,6 +7,7 @@ import { isJobActive, jobReasonText, planEndedText, workerSeen } from '@ui/domai
 import { createOnce } from '@ui/lib/createOnce.js';
 import { statusOf } from '@ui/lib/errors.js';
 import { listOf, msg, t } from '@ui/lib/i18n.js';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 
 // Instructions a job can start from, which fill the Start job dialog's box
 // and can be edited there. Plain text: nothing knows them once the job is
@@ -164,7 +165,7 @@ export const changesText = (n, parts) => {
   const analysed = shown.some((p) => p.kind === 'analyses');
   const said = shown.map((p) => {
     // A kind the worker added since: its own code, after the count.
-    if (!CHANGE_PART_WORDS[p.kind]) return `${p.n.toLocaleString()} ${p.kind}`;
+    if (!CHANGE_PART_WORDS[p.kind]) return `${formatNumber(p.n)} ${p.kind}`;
     if (p.kind === 'values' && analysed) {
       return t('{n, plural, one {# value on its own} other {# values on their own}}', { n: p.n });
     }
@@ -186,7 +187,7 @@ export const changesText = (n, parts) => {
     }
     return t(CHANGE_PART_WORDS[p.kind], { n: p.n });
   });
-  const total = (n ?? 0).toLocaleString();
+  const total = formatNumber(n ?? 0);
   return said.length ? t('{total} ({parts})', { total, parts: listOf(said) }) : total;
 };
 
@@ -529,7 +530,7 @@ export const pieceWrittenText = (piece) => {
       .map(([k, label]) =>
         labelled(
           t(label),
-          k === 'changes' ? changesText(counts[k], piece.changesParts) : counts[k].toLocaleString(),
+          k === 'changes' ? changesText(counts[k], piece.changesParts) : formatNumber(counts[k]),
         ),
       );
   // A target written outside the setup reads its outside row's count, as the

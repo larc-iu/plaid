@@ -205,12 +205,12 @@ export const ExportRunner = ({
               ? t('Writing the file…')
               : progress?.total
                 ? progress.name
-                  ? t('Document {i} of {n}: {name}', {
+                  ? t('Document {i, number} of {n, number}: {name}', {
                       i: Math.min(progress.done + 1, progress.total),
                       n: progress.total,
                       name: progress.name,
                     })
-                  : t('Document {i} of {n}', {
+                  : t('Document {i, number} of {n, number}', {
                       i: Math.min(progress.done + 1, progress.total),
                       n: progress.total,
                     })

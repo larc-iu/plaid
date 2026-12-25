@@ -141,13 +141,13 @@ export function InlineEditor({
   };
   // A refused blur: the canvas ignores keys while an editor is open, so focus
   // left on it or on the page would leave nothing that answers the keyboard.
-  const blurred = () => {
+  // At once, before the next key: a moment later, a key typed straight after the
+  // click went to the page.
+  const blurred = (e) => {
     if (attempt(chosen(null))) return;
-    setTimeout(() => {
-      const root = rootRef.current;
-      if (!root || doneRef.current || !fellToPage(document.activeElement)) return;
-      root.querySelector('input')?.focus();
-    }, 0);
+    // The window losing focus leaves the box its own.
+    if (document.activeElement === e.target || !fellToPage(e.relatedTarget)) return;
+    e.target.focus();
   };
   // Escape wherever focus is, while a refusal shows: focus may have gone to
   // another field, which the input's own keys do not reach.

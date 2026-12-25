@@ -15,6 +15,7 @@ import {
   readSplitOverrides,
 } from '@/domain/trainedModels';
 import { unitName } from './labels.js';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 
 // What a document is used for, as of the last training: the "side" of the
 // split.
@@ -231,7 +232,10 @@ export const ModelDocuments = ({
           sort: (r) => r.counts?.get(u.unitId) ?? null,
           align: 'right',
           className: 'tabular-nums',
-          render: (r) => r.counts?.get(u.unitId)?.toLocaleString() ?? '',
+          render: (r) => {
+            const n = r.counts?.get(u.unitId);
+            return n == null ? '' : formatNumber(n);
+          },
         }))
       : []),
   ];

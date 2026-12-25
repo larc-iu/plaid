@@ -1459,8 +1459,8 @@ const NewSegmentRow = memo(function NewSegmentRow({
       // its place: a removed box has no blur, and the list would go on
       // drawing the row as if it had the focus.
       const hadCaret = ref.current && ref.current === document.activeElement;
-      leaveAlign();
-      if (hadCaret) requestAnimationFrame(() => ref.current?.focus({ preventScroll: true }));
+      flushSync(leaveAlign);
+      if (hadCaret) ref.current?.focus({ preventScroll: true });
     } finally {
       setSaving(false);
     }
@@ -1675,17 +1675,15 @@ const NewSegmentRow = memo(function NewSegmentRow({
                   aria-pressed={aligning}
                   disabled={!canAlign}
                   onClick={() => {
-                    if (aligning) leaveAlign();
-                    else setMode('align');
-                    // The box the row now shows takes the caret: the existing
-                    // text at its start, where the next words usually are.
-                    requestAnimationFrame(() => {
-                      const el = ref.current;
-                      if (!el) return;
-                      el.focus({ preventScroll: true });
-                      const n = aligning ? el.value.length : 0;
-                      el.setSelectionRange(n, n);
-                    });
+                    // The box the row now shows takes the caret in the same
+                    // press, for the key that comes next: the existing text at
+                    // its start, where the next words usually are.
+                    flushSync(aligning ? leaveAlign : () => setMode('align'));
+                    const el = ref.current;
+                    if (!el) return;
+                    el.focus({ preventScroll: true });
+                    const n = aligning ? el.value.length : 0;
+                    el.setSelectionRange(n, n);
                   }}
                 >
                   {t('Existing text')}
@@ -2162,14 +2160,14 @@ export const TranscriptList = memo(function TranscriptList({
   useUnsavedDraft(
     unsaved.length
       ? t(
-          '{n, plural, one {The text of a transcript line} other {The text of {n} transcript lines}}',
+          '{n, plural, one {The text of a transcript line} other {The text of # transcript lines}}',
           { n: unsaved.length },
         )
       : null,
     null,
     {
       one: t(
-        '{n, plural, one {The text of a transcript line is not saved. Leaving loses it.} other {The text of {n} transcript lines is not saved. Leaving loses it.}}',
+        '{n, plural, one {The text of a transcript line is not saved. Leaving loses it.} other {The text of # transcript lines is not saved. Leaving loses it.}}',
         { n: unsaved.length },
       ),
     },

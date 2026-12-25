@@ -450,11 +450,11 @@ export function DocumentTokenize() {
               {' '}
               {ops.pendingTokenize.annotations || ops.pendingTokenize.links
                 ? tx(
-                    'New sentence breaks delete up to <strong>{n, plural, one {{n} more annotation} other {{n} more annotations}}</strong>.',
+                    'New sentence breaks delete up to <strong>{n, plural, one {# more annotation} other {# more annotations}}</strong>.',
                     { n: ops.pendingTokenize.cut, strong },
                   )
                 : tx(
-                    'New sentence breaks delete up to <strong>{n, plural, one {{n} annotation} other {{n} annotations}}</strong>.',
+                    'New sentence breaks delete up to <strong>{n, plural, one {# annotation} other {# annotations}}</strong>.',
                     { n: ops.pendingTokenize.cut, strong },
                   )}
             </>

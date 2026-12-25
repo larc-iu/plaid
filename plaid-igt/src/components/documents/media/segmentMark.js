@@ -1,3 +1,4 @@
+import { cn } from '@ui/lib/utils';
 import { PROV_STATES, provOrigin } from '@larc-iu/plaid-client';
 import {
   ACCEPTS_SEGMENT,
@@ -17,6 +18,9 @@ import {
 // row is touched, and a mark on nearly everything marks nothing (the rule the
 // link chips follow).
 //
+// Its letters are as wide as a checked segment's, so a long text does not break
+// its lines anew when it is accepted.
+//
 // Null for a person's segment and a checked one. `threshold` is the project's
 // (DocumentModel.confidenceThreshold), `contributor` whether the person
 // looking is one (IgtDocument.isContributor), `readOnly` that they cannot
@@ -26,12 +30,11 @@ export function segmentMark(metadata, text, { threshold, contributor, readOnly =
   if (state !== PROV_STATES.MACHINE && state !== PROV_STATES.CONTRIBUTED) return null;
   const { doubtful, note } = provConfidence(metadata, threshold);
   return {
-    className:
-      state === PROV_STATES.MACHINE
-        ? doubtful
-          ? 'plaid-prov--machine plaid-prov--doubtful'
-          : 'plaid-prov--machine'
-        : 'plaid-prov--contributed',
+    className: cn(
+      'plaid-prov--same-width',
+      state === PROV_STATES.MACHINE ? 'plaid-prov--machine' : 'plaid-prov--contributed',
+      state === PROV_STATES.MACHINE && doubtful && 'plaid-prov--doubtful',
+    ),
     title: provTitle(
       text,
       state,

@@ -281,7 +281,7 @@ export const TokenVisualizer = ({
     if (empty > 0 && forms.length === 0) notifyInfo(t('No words. Nothing saved.'));
     else if (empty > 0) {
       notifyInfo(
-        t('{n, plural, one {Empty word left out.} other {{n} empty words left out.}}', {
+        t('{n, plural, one {Empty word left out.} other {# empty words left out.}}', {
           n: empty,
         }),
       );
@@ -729,7 +729,7 @@ export const TokenVisualizer = ({
       blocks.push(
         <p key="invalid" dir="ltr" className="mt-2 text-xs text-warning-foreground">
           {t(
-            '{n, plural, one {{n} token} other {{n} tokens}} no longer match the edited text. Save and re-tokenize to resync.',
+            '{n, plural, one {# token} other {# tokens}} no longer match the edited text. Save and re-tokenize to resync.',
             { n: invalid.length },
           )}
         </p>,

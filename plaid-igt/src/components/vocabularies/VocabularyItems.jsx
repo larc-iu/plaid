@@ -90,6 +90,7 @@ import { AssistantMark } from '@ui/components/assistant/PlaidMarks.jsx';
 import { IGT_ASSISTANT, assistantTabPath } from '../projects/assistant/adapter.js';
 import { Loading } from '@ui/components/shared/Loading.jsx';
 import { EntryRestoreDialog } from './EntryRestoreDialog';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 
 // The params that ride with one open entry (useDetailParam's `companions`).
 const ITEM_COMPANIONS = ['parent'];
@@ -1241,7 +1242,7 @@ export const VocabularyItems = ({
                     {t('Concordance')}
                     {conc.concPlan && (
                       <span className="rounded-full bg-muted px-1.5 text-[10px] leading-4 tabular-nums">
-                        {conc.concPlan.totalHits.toLocaleString()}
+                        {formatNumber(conc.concPlan.totalHits)}
                       </span>
                     )}
                   </TabsTrigger>
@@ -1379,8 +1380,9 @@ export const VocabularyItems = ({
                         label: selectedItem.form,
                         detail: hasGloss ? selectedItem.metadata?.gloss || '' : '',
                       })}
+                      canWrite={canComment}
                       // An entry deleted since takes no comment.
-                      canWrite={canComment && !(past && !liveItem)}
+                      canPost={canComment && !(past && !liveItem)}
                       canDeleteAny={canManage}
                     />
                   </div>

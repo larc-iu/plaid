@@ -72,6 +72,30 @@ i18next.use(ICU).init({
   },
 });
 
+/**
+ * The locale of numbers and dates: the interface's language, or in English
+ * the browser's own conventions (undefined).
+ */
+export const locale = () => (i18next.language === 'en' ? undefined : i18next.language);
+
+// What a message formats its numbers with. One of each is kept, since making
+// one is slow. A plural's rule is the language's own.
+const madeOnce = (make) => {
+  const made = new Map();
+  return (lng, options) => {
+    const key = `${lng}|${JSON.stringify(options ?? {})}`;
+    if (!made.has(key)) made.set(key, make(lng, options));
+    return made.get(key);
+  };
+};
+const numbers = madeOnce((lng, options) => new Intl.NumberFormat(lng, options));
+const dates = madeOnce((lng, options) => new Intl.DateTimeFormat(lng, options));
+export const formatters = {
+  getNumberFormat: (_, options) => numbers(locale(), options),
+  getDateTimeFormat: (_, options) => dates(locale(), options),
+  getPluralRules: madeOnce((lng, options) => new Intl.PluralRules(lng, options)),
+};
+
 // Each message's compiled form in the language in use, by its English. t()
 // formats with it directly: a redraw of Analyze asks for a few labels per
 // cell, thousands in all, and i18next's own lookup on every call was a
@@ -88,7 +112,7 @@ const formatted = (key, values) => {
     const pattern = i18next.getResource(lng, NAMESPACE, key) ?? key;
     try {
       // Tags are text here, as in i18next. tx() is the one that renders them.
-      format = new IntlMessageFormat(pattern, lng, undefined, { ignoreTag: true });
+      format = new IntlMessageFormat(pattern, lng, undefined, { ignoreTag: true, formatters });
     } catch {
       format = null;
     }

@@ -3,7 +3,7 @@ import { Button } from '@ui/components/ui/button';
 import { DataTable } from '@ui/components/shared/data-table';
 import { TALL_LIST_PAGE_SIZE } from '@ui/hooks/usePagedList.js';
 import { dateTime, dateTimeSeconds } from '@ui/lib/formatTime.js';
-import { language, listOf, msg, t, tx } from '@ui/lib/i18n.js';
+import { listOf, msg, t, tx } from '@ui/lib/i18n.js';
 import { HOST_ACTIVITY } from '@/domain/trainedModels';
 import {
   TASK_LABELS,
@@ -14,6 +14,7 @@ import {
 } from '../projects/models/labels.js';
 import { ProjectLink } from './ProjectLink';
 import { passState, sectionId } from './modelServerHealth.js';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 
 // One model server as the Model server tab shows it, from its `host` answer:
 // since when it runs, its problems, its last training pass, the requests its
@@ -35,7 +36,7 @@ const fieldLabel = (e) =>
   (e.task ? unitName({ task: e.task, name: e.fieldName }) : e.fieldName) || '';
 const timeOf = (iso) => (iso ? dateTime(iso) : '');
 const sortTime = (iso) => (iso ? Date.parse(iso) : null);
-const n = (v) => (v === null ? '' : new Intl.NumberFormat(language()).format(v));
+const n = (v) => (v === null ? '' : formatNumber(v));
 
 /** The tasks a request may be for, in the order of the Models tab. */
 const REQUEST_TASKS = ['speech-to-text', 'translation', 'gloss', 'tag'];

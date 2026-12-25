@@ -67,6 +67,7 @@ import {
   documentSentencesText,
   nothingFound,
 } from './jobText.js';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 
 /**
  * A job's own page, `/projects/:projectId/jobs/:jobId`: its actions (Undo
@@ -375,7 +376,7 @@ export const JobPage = ({ project, projectId, jobId, client }) => {
                 {s.label}
                 {s.count !== undefined && (
                   <span className="text-xs tabular-nums text-muted-foreground">
-                    {s.count.toLocaleString()}
+                    {formatNumber(s.count)}
                   </span>
                 )}
               </TabsTrigger>
@@ -736,7 +737,7 @@ const JobFacts = ({ job, readAt, plan }) => {
           <PlannedInstructions text={job.report.plan.pieceInstructions} />
         </Fact>
       )}
-      <Fact label={t('Documents')}>{(job.documents || []).length.toLocaleString()}</Fact>
+      <Fact label={t('Documents')}>{formatNumber((job.documents || []).length)}</Fact>
       <Fact label={t('Initiated by')}>{job.startedByName}</Fact>
       {/* A job waits from its start until a worker takes it: never
           "Started" before then (RPF-P5). */}
@@ -765,7 +766,7 @@ const JobFacts = ({ job, readAt, plan }) => {
   );
 };
 
-const count = (row, key) => (row.counts?.[key] ?? 0).toLocaleString();
+const count = (row, key) => formatNumber(row.counts?.[key] ?? 0);
 
 // A row per document of the job, searchable by name and sortable. Once the job
 // has a report, how many places each document's Left blank lists stands
@@ -832,7 +833,7 @@ const JobDocuments = ({ job, projectId, plan }) => {
       label: '#',
       align: 'right',
       sort: (d) => order.get(d.documentId),
-      render: (d) => order.get(d.documentId).toLocaleString(),
+      render: (d) => formatNumber(order.get(d.documentId)),
     },
     {
       key: 'name',
@@ -875,7 +876,7 @@ const JobDocuments = ({ job, projectId, plan }) => {
       label: t('Translations'),
       align: 'right',
       sort: (d) => (d.counts?.translations ?? 0) + (d.counts?.refreshed ?? 0),
-      render: (d) => ((d.counts?.translations ?? 0) + (d.counts?.refreshed ?? 0)).toLocaleString(),
+      render: (d) => formatNumber((d.counts?.translations ?? 0) + (d.counts?.refreshed ?? 0)),
     });
   }
   // Each pass's History entry in the document: what the job changed there.
@@ -957,14 +958,14 @@ const JobDocuments = ({ job, projectId, plan }) => {
             value={filter}
             onChange={setFilter}
             options={[
-              { value: 'all', label: t('All'), count: rows.length.toLocaleString() },
-              { value: 'check', label: t('To check'), count: toCheck.length.toLocaleString() },
+              { value: 'all', label: t('All'), count: formatNumber(rows.length) },
+              { value: 'check', label: t('To check'), count: formatNumber(toCheck.length) },
               ...(CHECK_KINDS[filter]
                 ? [
                     {
                       value: filter,
                       label: t(CHECK_KINDS[filter]),
-                      count: ofKind(filter).length.toLocaleString(),
+                      count: formatNumber(ofKind(filter).length),
                     },
                   ]
                 : []),

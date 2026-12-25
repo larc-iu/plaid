@@ -16,7 +16,7 @@ const FileTable = ({ file, table }) => (
       <Table2 className="h-3 w-3" />
       <span>
         <bdi>{file.name}</bdi>
-        {`, ${t('{n, plural, one {{n} row} other {{n} rows}}', { n: table.rows.length })}`}
+        {`, ${t('{n, plural, one {# row} other {# rows}}', { n: table.rows.length })}`}
       </span>
     </summary>
     <div className="mt-1 max-h-96 overflow-auto rounded border">
