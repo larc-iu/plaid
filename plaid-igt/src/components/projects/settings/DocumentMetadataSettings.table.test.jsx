@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
@@ -14,17 +14,17 @@ vi.mock('@/utils/feedback', () => ({
 
 // The settings table over a store that keeps, as core does, only what is
 // written: the fields that are on.
-const mount = async (documentMetadata) => {
-  const store = {
-    id: 'p1',
-    textLayers: [],
-    config: {
-      igt: {
-        tagsets: { Genres: { mode: 'suggest', delimiters: '', values: [] } },
-        documentMetadata,
-      },
+const storeOf = (documentMetadata) => ({
+  id: 'p1',
+  textLayers: [],
+  config: {
+    igt: {
+      tagsets: { Genres: { mode: 'suggest', delimiters: '', values: [] } },
+      documentMetadata,
     },
-  };
+  },
+});
+const mount = async (documentMetadata, store = storeOf(documentMetadata)) => {
   const setConfig = (_id, _ns, key, value) => (store.config.igt[key] = value);
   const client = {
     projects: { get: async () => structuredClone(store), setConfig },
@@ -53,8 +53,10 @@ const mount = async (documentMetadata) => {
       control(label).click();
       await new Promise((r) => setTimeout(r, 0));
     });
-  return { ...view, control, press, stored: () => store.config.igt.documentMetadata };
+  return { ...view, store, control, press, stored: () => store.config.igt.documentMetadata };
 };
+
+beforeEach(() => sessionStorage.clear());
 
 describe('Settings > Document metadata', () => {
   it('gives a built-in field switched off and on again its tagset back', async () => {
@@ -64,6 +66,22 @@ describe('Settings > Document metadata', () => {
     await page.press('Enable Genre');
     expect(page.stored()).toEqual([{ name: 'Genre', tagset: 'Genres' }]);
     await page.unmount();
+  });
+
+  it('gives it back after a reload of the page too, while the tagset is there', async () => {
+    const before = await mount([{ name: 'Genre', tagset: 'Genres' }]);
+    await before.press('Disable Genre');
+    await before.unmount();
+    const page = await mount(null, before.store);
+    await page.press('Enable Genre');
+    expect(page.stored()).toEqual([{ name: 'Genre', tagset: 'Genres' }]);
+    await page.press('Disable Genre');
+    await page.unmount();
+    page.store.config.igt.tagsets = {};
+    const later = await mount(null, page.store);
+    await later.press('Enable Genre');
+    expect(later.stored()).toEqual([{ name: 'Genre' }]);
+    await later.unmount();
   });
 
   it('moves a field only among those that are on', async () => {
