@@ -10,12 +10,9 @@ const text = (v) => (typeof v === 'string' ? v : '');
 const analysis = (a) =>
   isObject(a) ? { morphemes: text(a.morphemes), glosses: text(a.glosses) } : null;
 
-/**
- * A report page's sentences, read: words with their analyses, nothing
- * malformed. `position` is the sentence's number in its document, or null
- * where the report does not give it.
- */
-export const reportSentences = (page) =>
+// The sentences of a page whose words carry a checked and a model answer, each
+// answer read by `read`.
+const wordSentences = (page, read) =>
   list(page?.sentences)
     .filter(isObject)
     .map((s) => ({
@@ -26,21 +23,31 @@ export const reportSentences = (page) =>
         .filter(isObject)
         .map((w) => ({
           form: text(w.form),
-          expected: analysis(w.expected),
-          predicted: analysis(w.predicted),
+          expected: read(w.expected),
+          predicted: read(w.predicted),
           correct: w.correct === true,
         })),
     }));
 
-/** A report page's mix-ups, read. */
-export const reportMixUps = (page) =>
+// The mix-ups of such a page.
+const mixUpsOf = (page, read) =>
   list(page?.mixUps)
     .filter((m) => isObject(m) && count(m.count) !== null)
-    .map((m) => ({
-      expected: analysis(m.expected),
-      predicted: analysis(m.predicted),
-      count: m.count,
-    }));
+    .map((m) => ({ expected: read(m.expected), predicted: read(m.predicted), count: m.count }));
+
+// The tab-separated text of `rows` (each a list of values) under `header`.
+const tsv = (header, rows) =>
+  `${[header, ...rows.map((row) => row.map(cell))].map((row) => row.join('\t')).join('\n')}\n`;
+
+/**
+ * A report page's sentences, read: words with their analyses, nothing
+ * malformed. `position` is the sentence's number in its document, or null
+ * where the report does not give it.
+ */
+export const reportSentences = (page) => wordSentences(page, analysis);
+
+/** A report page's mix-ups, read. */
+export const reportMixUps = (page) => mixUpsOf(page, analysis);
 
 /**
  * The tab-separated copy of a report's sentences, one line per word after a
@@ -61,27 +68,22 @@ const REPORT_TSV_HEADER = [
   'wrong',
 ];
 
-export const reportTsv = (sentences, documentName) => {
-  const lines = [REPORT_TSV_HEADER.join('\t')];
-  sentences.forEach((s, i) => {
-    for (const w of s.words)
-      lines.push(
-        [
-          documentName(s.documentId),
-          s.position ?? i + 1,
-          w.form,
-          w.expected?.morphemes,
-          w.expected?.glosses,
-          w.predicted?.morphemes,
-          w.predicted?.glosses,
-          w.correct ? '' : 'wrong',
-        ]
-          .map(cell)
-          .join('\t'),
-      );
-  });
-  return `${lines.join('\n')}\n`;
-};
+export const reportTsv = (sentences, documentName) =>
+  tsv(
+    REPORT_TSV_HEADER,
+    sentences.flatMap((s, i) =>
+      s.words.map((w) => [
+        documentName(s.documentId),
+        s.position ?? i + 1,
+        w.form,
+        w.expected?.morphemes,
+        w.expected?.glosses,
+        w.predicted?.morphemes,
+        w.predicted?.glosses,
+        w.correct ? '' : 'wrong',
+      ]),
+    ),
+  );
 
 /** Whether a report page is a tag model's (the channel says so by `task`). */
 export const isTagReport = (page) => page?.task === TAG_TASK;
@@ -90,28 +92,10 @@ export const isTagReport = (page) => page?.task === TAG_TASK;
  * A tag report page's sentences, read as a gloss report's are, each word's
  * `expected` and `predicted` its value, '' for no value.
  */
-export const tagSentences = (page) =>
-  list(page?.sentences)
-    .filter(isObject)
-    .map((s) => ({
-      documentId: str(s.documentId),
-      sentenceId: str(s.sentenceId),
-      position: Number.isInteger(s.position) && s.position > 0 ? s.position : null,
-      words: list(s.words)
-        .filter(isObject)
-        .map((w) => ({
-          form: text(w.form),
-          expected: text(w.expected),
-          predicted: text(w.predicted),
-          correct: w.correct === true,
-        })),
-    }));
+export const tagSentences = (page) => wordSentences(page, text);
 
 /** A tag report page's mix-ups, read: `{expected, predicted, count}`, values '' for none. */
-export const tagMixUps = (page) =>
-  list(page?.mixUps)
-    .filter((m) => isObject(m) && count(m.count) !== null)
-    .map((m) => ({ expected: text(m.expected), predicted: text(m.predicted), count: m.count }));
+export const tagMixUps = (page) => mixUpsOf(page, text);
 
 /**
  * The tab-separated copy of a tag report's sentences, one line per word or
@@ -121,25 +105,20 @@ export const tagMixUps = (page) =>
  */
 const TAG_TSV_HEADER = ['document', 'sentence', 'form', 'correct value', 'model value', 'wrong'];
 
-export const tagTsv = (sentences, documentName) => {
-  const lines = [TAG_TSV_HEADER.join('\t')];
-  sentences.forEach((s, i) => {
-    for (const w of s.words)
-      lines.push(
-        [
-          documentName(s.documentId),
-          s.position ?? i + 1,
-          w.form,
-          w.expected,
-          w.predicted,
-          w.correct ? '' : 'wrong',
-        ]
-          .map(cell)
-          .join('\t'),
-      );
-  });
-  return `${lines.join('\n')}\n`;
-};
+export const tagTsv = (sentences, documentName) =>
+  tsv(
+    TAG_TSV_HEADER,
+    sentences.flatMap((s, i) =>
+      s.words.map((w) => [
+        documentName(s.documentId),
+        s.position ?? i + 1,
+        w.form,
+        w.expected,
+        w.predicted,
+        w.correct ? '' : 'wrong',
+      ]),
+    ),
+  );
 
 /** Whether a report page is a translation's (the channel says so by `task`). */
 export const isTranslationReport = (page) => page?.task === 'translation';
@@ -198,24 +177,19 @@ const TRANSLATION_TSV_HEADER = [
   'chrF',
 ];
 
-export const translationTsv = (sentences, documentName) => {
-  const lines = [TRANSLATION_TSV_HEADER.join('\t')];
-  for (const s of sentences)
-    lines.push(
-      [
-        documentName(s.documentId),
-        s.position,
-        s.source,
-        s.glosses,
-        s.reference,
-        s.prediction,
-        s.chrf === null ? '' : s.chrf.toFixed(1),
-      ]
-        .map(cell)
-        .join('\t'),
-    );
-  return `${lines.join('\n')}\n`;
-};
+export const translationTsv = (sentences, documentName) =>
+  tsv(
+    TRANSLATION_TSV_HEADER,
+    sentences.map((s) => [
+      documentName(s.documentId),
+      s.position,
+      s.source,
+      s.glosses,
+      s.reference,
+      s.prediction,
+      s.chrf === null ? '' : s.chrf.toFixed(1),
+    ]),
+  );
 
 /** Whether a report page is a speech-to-text model's (the channel says so by `task`). */
 export const isSpeechReport = (page) => page?.task === SPEECH_TASK;
@@ -260,25 +234,21 @@ const SPEECH_TSV_HEADER = [
   'CER',
 ];
 
-export const speechTsv = (segments, documentName, ignoreCase = false) => {
-  const lines = [SPEECH_TSV_HEADER.join('\t')];
-  for (const s of segments) {
-    const cer = ignoreCase ? s.cerIgnoringCase : s.cer;
-    lines.push(
-      [
+export const speechTsv = (segments, documentName, ignoreCase = false) =>
+  tsv(
+    SPEECH_TSV_HEADER,
+    segments.map((s) => {
+      const cer = ignoreCase ? s.cerIgnoringCase : s.cer;
+      return [
         documentName(s.documentId),
         s.start === null ? '' : s.start.toFixed(2),
         s.end === null ? '' : s.end.toFixed(2),
         s.reference,
         s.prediction,
         cer === null ? '' : (cer * 100).toFixed(1),
-      ]
-        .map(cell)
-        .join('\t'),
-    );
-  }
-  return `${lines.join('\n')}\n`;
-};
+      ];
+    }),
+  );
 
 // Past this many cells the character table is not drawn: the texts are shown
 // plain. A segment is at most 30 seconds, so a real one never comes near it.
