@@ -6,6 +6,7 @@ import { useEditorSession } from './editorSession.js';
 import { ARC_BASE, arcHeight, bandArc, sortByLabelX } from '../../../utils/arcLayout.js';
 import { positionMatchesSpanId } from './treePositions.js';
 import { stableKey } from '@ui/domain/pendingIds.js';
+import { chordsOf } from '@ui/lib/chords.js';
 import { useFollowedState } from '@ui/hooks/useFollowedState.js';
 import './DependencyTree.css';
 
@@ -150,7 +151,7 @@ export const EnhancedArcs = forwardRef(
           }}
           onEscape={() => setFocusedId(null)}
           onChord={(e) => {
-            if ((e.key !== 'd' && e.key !== 'D') || !(e.ctrlKey || e.metaKey)) return false;
+            if (!chordsOf(e.nativeEvent).includes('Mod+d')) return false;
             // Back up to the tree. Kept from the document, where every
             // sentence's tree listens for this chord as its way IN.
             e.preventDefault();

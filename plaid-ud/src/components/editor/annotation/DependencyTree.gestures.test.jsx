@@ -191,6 +191,30 @@ describe('Ctrl+D after the selected label is gone', () => {
   });
 });
 
+// в and у are what the D and E keys type on a Russian keyboard.
+describe('the shortcuts on a keyboard without Latin letters', () => {
+  const session = { enhancedDeps: true, canEnhance: true };
+  const onKey = (key, code) =>
+    new KeyboardEvent('keydown', { key, code, ctrlKey: true, bubbles: true, cancelable: true });
+
+  it('goes to the labels and on to the band with Ctrl+D', async () => {
+    const onEnterLowerBand = vi.fn(() => true);
+    const tree = await mount({ words: WORDS, relations: RELATIONS, onEnterLowerBand });
+    await tree.step(async () => document.dispatchEvent(onKey('в', 'KeyD')));
+    expect(document.activeElement.classList.contains('tree-deprel-text')).toBe(true);
+    await tree.step(async () => document.activeElement.dispatchEvent(onKey('в', 'KeyD')));
+    expect(onEnterLowerBand).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes Ctrl+E on a label', async () => {
+    const tree = await mount({ words: WORDS, relations: RELATIONS, session });
+    await tree.step(async () => tree.treeRef.current.focusRelationForToken('dogs'));
+    const e = onKey('у', 'KeyE');
+    await tree.step(async () => document.activeElement.dispatchEvent(e));
+    expect(e.defaultPrevented).toBe(true);
+  });
+});
+
 describe('a press where the reach of two words overlaps', () => {
   // The wide word's box is painted last, so it is on top 20px right of the
   // short word, which is the nearer.

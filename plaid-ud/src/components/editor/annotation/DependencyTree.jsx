@@ -28,6 +28,7 @@ import {
 } from '../../../utils/arcLayout.js';
 import { suppressedBasicIds } from '../../../domain/enhancedGraph.js';
 import { stableKey } from '@ui/domain/pendingIds.js';
+import { chordsOf } from '@ui/lib/chords.js';
 import { useFollowedState } from '@ui/hooks/useFollowedState.js';
 import { getEffectiveSpanId, positionMatchesSpanId } from './treePositions.js';
 import { edgeScrollStep } from './edgeScroll.js';
@@ -483,14 +484,14 @@ export const DependencyTree = forwardRef(
         return;
       }
       if (!inThisSentence(e)) return;
-      if (e.key === 'd' && (e.ctrlKey || e.metaKey) && !focusedRelation && !editingRelation) {
+      if (chordsOf(e).includes('Mod+d') && !focusedRelation && !editingRelation) {
         e.preventDefault();
         focusFirstRelation();
         return;
       }
       // The same chord from INSIDE this tree's labels goes on down to the
       // enhanced edges under the words, when the sentence has any.
-      if (e.key === 'd' && (e.ctrlKey || e.metaKey) && focusedRelation && !editingRelation) {
+      if (chordsOf(e).includes('Mod+d') && focusedRelation && !editingRelation) {
         e.preventDefault();
         if (onEnterLowerBand?.()) setFocusedRelation(null);
         return;
@@ -740,7 +741,7 @@ export const DependencyTree = forwardRef(
           }}
           onEscape={() => setFocusedRelation(null)}
           onChord={(e) => {
-            if ((e.key !== 'e' && e.key !== 'E') || !isEnhancedGesture(e)) return false;
+            if (!chordsOf(e.nativeEvent).includes('Mod+e')) return false;
             // Taken whether or not it applies here, so the browser's own
             // Ctrl/Cmd+E never fires from inside the tree.
             e.preventDefault();
