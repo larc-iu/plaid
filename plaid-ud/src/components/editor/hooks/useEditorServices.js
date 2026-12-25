@@ -9,7 +9,7 @@ import { documentPlace, refuseElsewhere, sayRunEnd } from '@ui/lib/runEnd.jsx';
 import { TOKENIZE_BUILTINS, languageParamSeed } from '../../../utils/serviceDefaults.js';
 import { readProjectLanguage } from '../../../domain/udConfig.js';
 import { parseNotice } from '../../../domain/parseNotice.js';
-import { tokenizeNotice } from '../../../domain/tokenizeNotice.js';
+import { tokenizeNotice } from '@ui/domain/tokenizeNotice.js';
 
 // How long a service may say NOTHING, not a cap on the run: the client
 // restarts this clock on every progress event. A model load plus a neural

@@ -1,6 +1,6 @@
 import { TASKS } from '@larc-iu/plaid-client';
 import { transcribeNotice } from './media/transcribeNotice.js';
-import { tokenizeNotice } from './tokenize/tokenizeNotice.js';
+import { tokenizeNotice } from '@ui/domain/tokenizeNotice.js';
 import { analyzeNotice, tagNotice, translateNotice } from './analyze/analyzeNotice.js';
 
 // The words for a service run's counts by its task, for a run that another page

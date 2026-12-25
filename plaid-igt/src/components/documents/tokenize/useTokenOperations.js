@@ -13,7 +13,7 @@ import {
   countReTokenizeCut,
 } from '../../../domain/annotationLoss.js';
 import { BUILTIN_TOKENIZE_RULE_BASED } from '../../../domain/serviceDefaults.js';
-import { tokenizeNotice } from './tokenizeNotice.js';
+import { tokenizeNotice } from '@ui/domain/tokenizeNotice.js';
 import { notifySuccess, notifyError, notifyInfo, humanizeError } from '@/utils/feedback';
 import { hasLoss } from '@ui/domain/annotationLoss.js';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';

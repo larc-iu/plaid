@@ -3,7 +3,7 @@
 // the fixed copy (null).
 //
 // Pure, so it is tested on its own.
-import { t, msg } from '@ui/lib/i18n.js';
+import { msg, t } from '../lib/i18n.js';
 
 const NOTHING = {
   'no-text': msg('The document has no text.'),
