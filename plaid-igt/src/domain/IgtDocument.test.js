@@ -426,9 +426,9 @@ describe('morph type from the linked lexicon entry', () => {
 });
 
 describe('morpheme structural ops', () => {
-  it('createMorpheme appends with precedence = count + 1', async () => {
+  it('createMorphemes appends with precedence = count + 1', async () => {
     const doc = makeDoc();
-    await doc.createMorpheme('w-1', 'ka');
+    await doc.createMorphemes('w-1', ['ka']);
     const ms = doc.sentences[0].tokens[0].morphemes;
     expect(ms).toHaveLength(2);
     expect(ms[1].precedence).toBe(2);
