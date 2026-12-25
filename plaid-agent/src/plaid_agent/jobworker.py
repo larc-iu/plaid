@@ -191,7 +191,7 @@ def main(argv=None) -> int:
         # real one does (REV-JR1-1).
         print(f'Model: scripted, from {args.scripted_model}')
     cfg = ModelConfig(model=args.model, api_base=args.api_base, api_key=args.api_key, max_steps=1000,
-                      max_tokens=output_cap(args.model, args.max_tokens), timeout=args.timeout,
+                      max_tokens=output_cap(args.model, args.max_tokens, args.context_window), timeout=args.timeout,
                       context_window=args.context_window, stream=not args.scripted_model,
                       reasoning_effort=args.reasoning_effort)
     if not args.scripted_model:

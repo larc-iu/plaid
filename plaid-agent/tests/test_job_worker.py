@@ -337,6 +337,24 @@ def test_a_scripted_worker_starts_without_the_providers_banner(tmp_path, capsys,
     assert 'Provider List' not in capsys.readouterr().out
 
 
+@pytest.mark.parametrize('flags, cap', [
+    (['--context-window', '32000'], 16000),
+    (['--context-window', '32000', '--max-output-tokens', '20000'], 20000),
+], ids=['half the window', 'as stated'])
+def test_a_worker_told_a_small_window_asks_for_at_most_half_of_it(monkeypatch, flags, cap):
+    """As the assistants do and the README says: a server that counts the
+    message and the reply together refuses every call otherwise."""
+    asked = []
+
+    def ping(cfg):
+        asked.append(cfg.max_tokens)
+        raise SystemExit(0)
+    monkeypatch.setattr(jobworker, 'ping_model', ping)
+    with pytest.raises(SystemExit):
+        jobworker.main(['--url', 'http://localhost:1', '--model', 'openai/m', '--api-base', 'http://x', *flags])
+    assert asked == [cap]
+
+
 # --- the worker's start (BRIEF PF, C) -------------------------------------------------
 
 def _start(monkeypatch, failures, once=False):
