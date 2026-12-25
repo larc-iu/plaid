@@ -7,7 +7,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, Square } from 'lucide-react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useAddressParams } from '@ui/hooks/useAddressParams.js';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider.jsx';
 import { Button } from '@ui/components/ui/button';
 import { cn } from '@ui/lib/utils';
@@ -74,7 +75,7 @@ export const ElanImport = ({ client, userId, project, onProject, newProject = fa
   // The step is in the address (`?step=table`), so the browser's Back from
   // the table goes to the Files step with the files still there. The table
   // needs files: an address naming it with none is the Files step.
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useAddressParams();
   const asked = searchParams.get('step') === 'table' ? 'table' : 'files';
   const setAt = (step) =>
     setSearchParams((prev) => {

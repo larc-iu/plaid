@@ -7,7 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useAddressParams } from '@ui/hooks/useAddressParams.js';
 import { SentenceBlock } from './SentenceBlock.jsx';
 import { CrossLinks } from './CrossLinks.jsx';
 import { RunBarPager } from '@ui/components/shared/RunBar.jsx';
@@ -281,7 +281,7 @@ export const UmrCanvas = ({
   // reached it: the URL then names the page the reader is on, and a reload,
   // a bookmark or Back after a page turn reopens that page, not the linked
   // sentence's.
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useAddressParams();
   const pageInUrl = params.get('page');
   useEffect(() => {
     if (!sentParam || linkAnswered == null) return;

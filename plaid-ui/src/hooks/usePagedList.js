@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useAddressParams } from './useAddressParams.js';
 import { listPrefKey, useStickyState } from './useStickyState.js';
 
 // Rows per page. There are two sizes and no others: a call site picks one of
@@ -96,7 +96,7 @@ export const usePagedList = (
   { pageSize = LIST_PAGE_SIZE, resetKey, storageKey, urlParam } = {},
 ) => {
   const [remembered, setRemembered] = useStickyState(storageKey ?? null, 0, isPage);
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useAddressParams();
   const inUrl = urlParam ? fromParam(params.get(urlParam)) : null;
   // The key the remembered page has been restored under, once it has: until
   // then a bare URL means the remembered page, after it page 1.

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigationType } from 'react-router-dom';
+import { useAddressParams } from '@ui/hooks/useAddressParams.js';
 import { Download } from 'lucide-react';
 import { cpSlice } from '@larc-iu/plaid-client';
 import { Button } from '@ui/components/ui/button';
@@ -127,7 +128,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
 
   // The pattern that ran lives in the URL, so a search can be linked, and
   // leaving for another tab and coming back runs it again.
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useAddressParams();
   const inUrl = params.get('q') || '';
   // The form writes a pattern into the box and runs it, so there is one
   // search. The rows that wrote one are in the URL too, and open in the form.

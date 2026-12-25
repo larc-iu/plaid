@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useParams, useLocation, Outlet, useSearchParams } from 'react-router-dom';
+import { useParams, useLocation, Outlet } from 'react-router-dom';
+import { useAddressParams } from '../../hooks/useAddressParams.js';
 import { History } from 'lucide-react';
 import { isReviewed } from '@larc-iu/plaid-client';
 import { Button } from '../ui/button';
@@ -151,7 +152,7 @@ const DocumentEditor = ({ app, documentClient }) => {
   const { projectId, documentId } = useParams();
   const { pathname } = useLocation();
   const { getClient, logout, user } = useAuth();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useAddressParams();
 
   const [doc, setDoc] = useState(null);
   // The document now, for the comment store's error channel, which is set once.

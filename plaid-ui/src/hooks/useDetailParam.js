@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useAddressParams } from './useAddressParams.js';
 
 // The open item of a master-detail screen, kept in the URL (`?user=<id>`,
 // `?guideline=<id>`) beside every other param, so a row can be a real link,
@@ -16,7 +16,7 @@ import { useSearchParams } from 'react-router-dom';
 // new entry is made under (`?item=new&parent=<id>`). They are dropped
 // whenever the detail changes, unless `extra` sets them again.
 export const useDetailParam = (name, { companions } = {}) => {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useAddressParams();
   const set = useCallback(
     (id, options, extra) =>
       setSearchParams((prev) => writeDetail(prev, name, id, companions, extra), options),
