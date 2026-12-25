@@ -51,11 +51,13 @@ export const SentenceLinkPopover = ({ doc, request, onClose }) => {
     getBoundingClientRect: () => anchorRef.current.getBoundingClientRect(),
   });
   const close = () => {
+    // Back to the control that opened it, when it is still there and focus is
+    // in the popover going away. At once, not a frame later: a click on a cell
+    // closes the popover too, and the cell takes the focus after this.
+    const at = document.activeElement;
+    const mine = !at || at === document.body || at.closest('[data-sentence-link-popover]');
     onClose();
-    // Back to the control that opened it, when it is still there.
-    requestAnimationFrame(() => {
-      if (request.anchor?.isConnected) request.anchor.focus();
-    });
+    if (mine && request.anchor?.isConnected) request.anchor.focus();
   };
   return (
     <Popover open onOpenChange={(open) => !open && close()}>
