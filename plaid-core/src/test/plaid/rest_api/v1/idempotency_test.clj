@@ -238,8 +238,25 @@
                                {:entity-type "document" :entity-id doc :body "hi"}))
         (is (= 1 (count @published)))))))
 
+(deftest a-kept-fingerprint-is-no-quick-hash-of-a-password
+  ;; Both clients key a password write. The row it leaves is in the database
+  ;; and in every backup, so its fingerprint must not let whoever holds the
+  ;; file test a guessed password without the server's secret.
+  (let [path "/api/v1/users"
+        body {:email "fp@example.com" :password "correct horse battery" :is-admin false}
+        k (new-key)
+        r (keyed admin-request k :post path body)
+        stored (:fingerprint (idem/lookup db "admin@example.com" k))
+        req {:request-method :post :uri path :body-params body}]
+    (assert-created r)
+    (is (= stored (idem-mw/fingerprint (assoc req :secret-key "fake-secret") false)))
+    (is (not= stored (idem-mw/fingerprint (assoc req :secret-key "a guess") false))
+        "without the server's secret the fingerprint cannot be computed")
+    (testing "a resend is still answered from the row"
+      (is (= "true" (get-in (keyed admin-request k :post path body) [:headers "Idempotent-Replayed"]))))))
+
 (deftest fingerprint-ignores-labels-only
-  (let [req (fn [qs body] {:request-method :post :uri "/api/v1/spans" :query-string qs :body-params body})]
+  (let [req (fn [qs body] {:secret-key "s" :request-method :post :uri "/api/v1/spans" :query-string qs :body-params body})]
     (is (= (idem-mw/fingerprint (req "group-id=a&document-version=3" {:a 1 :b 2}) false)
            (idem-mw/fingerprint (req "document-version=3&audit-message=x" {:b 2 :a 1}) false)))
     (is (not= (idem-mw/fingerprint (req "document-version=3" {:a 1}) false)
