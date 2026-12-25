@@ -19,7 +19,12 @@ import {
   survivorPatch,
 } from '@larc-iu/plaid-client';
 import { DocumentModel } from '../../../plaid-ui/src/domain/DocumentModel.js';
-import { getUdLayerInfo, containsToken, dependencyRelationLayers } from '../utils/udLayerUtils.js';
+import {
+  annotationSpanLayers,
+  getUdLayerInfo,
+  containsToken,
+  dependencyRelationLayers,
+} from '../utils/udLayerUtils.js';
 import { readTokenizerLocale } from './udConfig.js';
 import {
   SUPPRESS_KEY,
@@ -85,6 +90,28 @@ import { msg, t } from '../../../plaid-ui/src/lib/i18n.js';
 // The rows of an edit, each made under the id this page minted for it, as
 // `_settle` takes them.
 const madeAsMinted = (...rows) => new Map(rows.flat().map((r) => [r.id, r.id]));
+
+// Rows made under ids this page minted, as `tokens.bulkCreate` takes them. A
+// row's place among its token's words is sent only where it has one.
+const tokenSpecs = (layer, textId, rows) =>
+  rows.map(({ id, begin, end, precedence }) => ({
+    id,
+    tokenLayerId: layer.id,
+    text: textId,
+    begin,
+    end,
+    ...(precedence != null ? { precedence } : {}),
+  }));
+
+// And as `spans.bulkCreate` takes them, metadata only where there is any.
+const spanSpecs = (layer, rows) =>
+  rows.map(({ id, tokens, value, metadata }) => ({
+    id,
+    spanLayerId: layer.id,
+    tokens,
+    value,
+    ...(metadata ? { metadata } : {}),
+  }));
 
 // What a text save whose draft cannot be put onto the stored text is refused with.
 const TEXT_CONFLICT = msg(
@@ -209,9 +236,9 @@ export class ConlluDocument extends DocumentModel {
     return this._entryTypesRead;
   }
 
-  // The rows `buildSentenceRows` gives, which need nothing but the body and
-  // the layer info, worked out again only where an edit changed what they
-  // read (`keptSentenceRows`).
+  // The sentence rows, which need nothing but the body and the layer info,
+  // worked out again only where an edit changed what they read
+  // (`keptSentenceRows`).
   _buildSentences() {
     this._rowMemo ??= sentenceRowMemo();
     return keptSentenceRows(this.body, this.layerInfo, this._rowMemo);
@@ -598,33 +625,17 @@ export class ConlluDocument extends DocumentModel {
     // to fit the server's cap on a request's body. A refusal of the second
     // refetches the document, which shows the words without their lemmas.
     return this._queueWrite(label, async () => {
-      const bulk = (layer, rows) =>
-        rows.map(({ id, begin, end }) => ({
-          id,
-          tokenLayerId: layer.id,
-          text: text.id,
-          begin,
-          end,
-        }));
       await this._client.batched(async (b) => {
-        if (sentences.length > 0) b.tokens.bulkCreate(bulk(sentenceTokenLayer, sentences));
+        if (sentences.length > 0) {
+          b.tokens.bulkCreate(tokenSpecs(sentenceTokenLayer, text.id, sentences));
+        }
         if (words.length > 0) {
-          b.tokens.bulkCreate(bulk(wordTokenLayer, words));
-          b.tokens.bulkCreate(bulk(morphemeTokenLayer, morphemes));
+          b.tokens.bulkCreate(tokenSpecs(wordTokenLayer, text.id, words));
+          b.tokens.bulkCreate(tokenSpecs(morphemeTokenLayer, text.id, morphemes));
         }
       });
       await this._client.batched(async (b) => {
-        if (lemmas.length) {
-          b.spans.bulkCreate(
-            lemmas.map((span) => ({
-              id: span.id,
-              spanLayerId: lemmaLayer.id,
-              tokens: span.tokens,
-              value: span.value,
-              metadata: span.metadata,
-            })),
-          );
-        }
+        if (lemmas.length) b.spans.bulkCreate(spanSpecs(lemmaLayer, lemmas));
       });
       this._settle(madeAsMinted(sentences, words, morphemes, lemmas));
     });
@@ -1081,29 +1092,12 @@ export class ConlluDocument extends DocumentModel {
     // left without its Lemma span (which its relations hang on). The spans
     // name the morphemes by the ids this page minted.
     return this._queueWrite(label, async () => {
-      const ops = (spanLayer, spans) =>
-        spans.map((s) => ({
-          id: s.id,
-          spanLayerId: spanLayer.id,
-          tokens: s.tokens,
-          value: s.value,
-          ...(s.metadata ? { metadata: s.metadata } : {}),
-        }));
       await this._client.batched(async (b) => {
         if (existing.length) b.tokens.bulkDelete(existing.map((m) => settledId(m.id)));
-        b.tokens.bulkCreate(
-          morphemes.map(({ id, begin, end, precedence }) => ({
-            id,
-            tokenLayerId: morphemeTokenLayer.id,
-            text: text.id,
-            begin,
-            end,
-            precedence,
-          })),
-        );
+        b.tokens.bulkCreate(tokenSpecs(morphemeTokenLayer, text.id, morphemes));
         if (wordFormOps) b.tokens.patchMetadata(settledId(word.id), wordFormOps);
-        if (formSpans.length) b.spans.bulkCreate(ops(formLayer, formSpans));
-        if (lemmaSpans.length) b.spans.bulkCreate(ops(lemmaLayer, lemmaSpans));
+        if (formSpans.length) b.spans.bulkCreate(spanSpecs(formLayer, formSpans));
+        if (lemmaSpans.length) b.spans.bulkCreate(spanSpecs(lemmaLayer, lemmaSpans));
       });
       this._settle(madeAsMinted(morphemes, formSpans, lemmaSpans));
     });
@@ -1375,33 +1369,11 @@ export class ConlluDocument extends DocumentModel {
     return this._queueWrite(label, async () => {
       await this._client.batched(async (b) => {
         if (sentences.length) {
-          b.tokens.bulkCreate(
-            sentences.map((sentence) => ({
-              id: sentence.id,
-              tokenLayerId: sentenceTokenLayer.id,
-              text: text.id,
-              begin: sentence.begin,
-              end: sentence.end,
-            })),
-          );
+          b.tokens.bulkCreate(tokenSpecs(sentenceTokenLayer, text.id, sentences));
         }
-        b.tokens.bulkCreate([
-          { id: wordRow.id, tokenLayerId: wordTokenLayer.id, text: text.id, begin, end },
-        ]);
-        b.tokens.bulkCreate([
-          { id: morpheme.id, tokenLayerId: morphemeTokenLayer.id, text: text.id, begin, end },
-        ]);
-        if (lemma) {
-          b.spans.bulkCreate([
-            {
-              id: lemma.id,
-              spanLayerId: lemmaLayer.id,
-              tokens: lemma.tokens,
-              value: lemma.value,
-              metadata: lemma.metadata,
-            },
-          ]);
-        }
+        b.tokens.bulkCreate(tokenSpecs(wordTokenLayer, text.id, [wordRow]));
+        b.tokens.bulkCreate(tokenSpecs(morphemeTokenLayer, text.id, [morpheme]));
+        if (lemma) b.spans.bulkCreate(spanSpecs(lemmaLayer, [lemma]));
       });
       this._settle(madeAsMinted(sentences, [wordRow, morpheme], lemma ? [lemma] : []));
     });
@@ -1805,27 +1777,8 @@ export class ConlluDocument extends DocumentModel {
   _queueNewWords(b, made) {
     if (!made) return;
     const { morphemeTokenLayer, lemmaLayer, textLayer } = this.layerInfo;
-    b.tokens.bulkCreate(
-      made.words.map(({ id, begin, end, precedence }) => ({
-        id,
-        tokenLayerId: morphemeTokenLayer.id,
-        text: textLayer.text.id,
-        begin,
-        end,
-        precedence,
-      })),
-    );
-    if (made.lemmas.length) {
-      b.spans.bulkCreate(
-        made.lemmas.map(({ id, tokens, value, metadata }) => ({
-          id,
-          spanLayerId: lemmaLayer.id,
-          tokens,
-          value,
-          metadata,
-        })),
-      );
-    }
+    b.tokens.bulkCreate(tokenSpecs(morphemeTokenLayer, textLayer.text.id, made.words));
+    if (made.lemmas.length) b.spans.bulkCreate(spanSpecs(lemmaLayer, made.lemmas));
   }
 
   // The rows `made` names, for `_settle`.
@@ -2258,13 +2211,6 @@ export class ConlluDocument extends DocumentModel {
     const label = msg('Failed to accept annotations');
     if (!this._canWrite(label)) return false;
     const info = this.layerInfo;
-    const spanLayers = [
-      info.formLayer,
-      info.lemmaLayer,
-      info.uposLayer,
-      info.xposLayer,
-      info.featuresLayer,
-    ].filter(Boolean);
 
     // A value off a closed list is exempt from the list while it is the
     // machine's, and refused once it is accepted, which refused the whole
@@ -2278,7 +2224,7 @@ export class ConlluDocument extends DocumentModel {
 
     // Machine-unverified spans on the target tokens.
     const spanPatchById = new Map();
-    for (const layer of spanLayers) {
+    for (const layer of annotationSpanLayers(info)) {
       const [label, refuse] = closedField.get(layer.id) || [];
       for (const span of layer.spans || []) {
         if (Array.isArray(span.tokens) && span.tokens.some((tok) => idSet.has(tok))) {
@@ -2413,13 +2359,7 @@ export class ConlluDocument extends DocumentModel {
     // Machine-made spans on the target tokens, minus any lemma span a
     // surviving relation still hangs on.
     const spanIds = new Set();
-    for (const layer of [
-      info.formLayer,
-      info.lemmaLayer,
-      info.uposLayer,
-      info.xposLayer,
-      info.featuresLayer,
-    ].filter(Boolean)) {
+    for (const layer of annotationSpanLayers(info)) {
       const isLemma = layer.id === info.lemmaLayer?.id;
       for (const span of layer.spans || []) {
         if (!Array.isArray(span.tokens) || !span.tokens.some((tok) => idSet.has(tok))) continue;
@@ -2449,14 +2389,8 @@ export class ConlluDocument extends DocumentModel {
     // Optimistic: a delete, so the grid empties now and the queue
     // reloads on failure.
     this._applyRawPatch((next, infoNext) => {
-      for (const layer of [
-        infoNext.formLayer,
-        infoNext.lemmaLayer,
-        infoNext.uposLayer,
-        infoNext.xposLayer,
-        infoNext.featuresLayer,
-      ]) {
-        if (layer && Array.isArray(layer.spans)) {
+      for (const layer of annotationSpanLayers(infoNext)) {
+        if (Array.isArray(layer.spans)) {
           layer.spans = layer.spans.filter((span) => !spanIds.has(span.id));
         }
       }

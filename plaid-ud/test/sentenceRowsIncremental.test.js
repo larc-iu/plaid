@@ -3,13 +3,13 @@
 // as it was (`sentenceRowMemo`). The property: over thousands of random
 // edits, made as every edit is made (a patch, which keeps every row it did
 // not change the object it was), the kept rows read exactly as a build from
-// nothing (`buildSentenceRows` with no memo), and an edit to one sentence
+// nothing (`keptSentenceRows` with a fresh memo), and an edit to one sentence
 // leaves the other sentences' rows the objects they were.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { ConlluDocument } from '../src/domain/ConlluDocument.js';
-import { buildSentenceRows } from '../src/domain/sentenceRows.js';
+import { keptSentenceRows, sentenceRowMemo } from '../src/domain/sentenceRows.js';
 import { rawDocFromConllu } from './helpers/rawDoc.js';
 
 const rng = (seed) => {
@@ -201,7 +201,7 @@ test('kept rows read exactly as rows built from nothing, over thousands of rando
     for (let step = 0; step < 150; step += 1) {
       doc._applyRawPatch(randomEdit(r));
       const rows = doc.sentences;
-      const fromNothing = buildSentenceRows(doc.body, doc.layerInfo);
+      const fromNothing = keptSentenceRows(doc.body, doc.layerInfo, sentenceRowMemo());
       assert.deepStrictEqual(rows, fromNothing, `seed ${seed} step ${step}`);
       assert.equal(JSON.stringify(rows), JSON.stringify(fromNothing), `seed ${seed} step ${step}`);
       const before = new Set(last);
