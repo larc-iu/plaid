@@ -71,6 +71,27 @@ const RESET_MORPHEME_OPS = [
   path: [key],
 }));
 
+// Merge the writer's confirm stamp onto the links, spans and tokens named, in
+// a document's own copy of them.
+const showConfirmed = (info, vocabs, { spanIds, tokenIds, linkIds }, confirm) => {
+  const stamp = (ids) => {
+    const named = new Set(ids);
+    return (row) => {
+      if (named.has(row.id)) row.metadata = mergeMetadata(row.metadata, confirm);
+    };
+  };
+  const token = stamp(tokenIds);
+  const span = stamp(spanIds);
+  const link = stamp(linkIds);
+  for (const layer of [info.primaryTokenLayer, info.morphemeTokenLayer]) {
+    (layer?.tokens || []).forEach(token);
+  }
+  for (const scope of ['word', 'morpheme']) {
+    (info.spanLayers?.[scope] || []).forEach((sl) => (sl.spans || []).forEach(span));
+  }
+  Object.values(vocabs || {}).forEach((vocab) => (vocab.vocabLinks || []).forEach(link));
+};
+
 // Entities one word's copy writes: the default-morpheme patch, a create per
 // extra morpheme, and a link + fields for every slot and the word. Words are
 // packed into chunks by this, and a chunk boundary never falls inside a word.
@@ -1106,28 +1127,9 @@ export const analysisCopyMutations = {
     const { spanIds, tokenIds, linkIds } = this._reviewableIdsOf(words, options);
     if (!spanIds.length && !tokenIds.length && !linkIds.length) return null;
     const confirm = this.writer.confirmFragment();
-    const spanSet = new Set(spanIds);
-    const tokenSet = new Set(tokenIds);
-    const linkSet = new Set(linkIds);
-    this._applyRawPatch((next, infoNext, vocabs) => {
-      for (const layer of [infoNext.primaryTokenLayer, infoNext.morphemeTokenLayer]) {
-        (layer?.tokens || []).forEach((tok) => {
-          if (tokenSet.has(tok.id)) tok.metadata = mergeMetadata(tok.metadata, confirm);
-        });
-      }
-      for (const scope of ['word', 'morpheme']) {
-        (infoNext.spanLayers?.[scope] || []).forEach((sl) => {
-          (sl.spans || []).forEach((s) => {
-            if (spanSet.has(s.id)) s.metadata = mergeMetadata(s.metadata, confirm);
-          });
-        });
-      }
-      Object.values(vocabs || {}).forEach((vocab) => {
-        (vocab.vocabLinks || []).forEach((l) => {
-          if (linkSet.has(l.id)) l.metadata = mergeMetadata(l.metadata, confirm);
-        });
-      });
-    });
+    this._applyRawPatch((next, infoNext, vocabs) =>
+      showConfirmed(infoNext, vocabs, { spanIds, tokenIds, linkIds }, confirm),
+    );
     return { spanIds, tokenIds, linkIds, ops: metadataOps(confirm) };
   },
 
@@ -1190,7 +1192,6 @@ export const analysisCopyMutations = {
     }
     // One writer, one stamp: what it merges does not depend on the entity.
     const confirm = this.writer.confirmFragment();
-    const confirmOps = metadataOps(confirm);
     const { spanIds, tokenIds, linkIds: own } = this._reviewableIdsOf([token], options);
     const linkIds = [...new Set([...own, ...this._reviewableMweLinkIdsOf(token)])];
 
@@ -1229,22 +1230,13 @@ export const analysisCopyMutations = {
     const over = live.filter((w) => w.spanId);
     const fresh = live.filter((w) => !w.spanId);
 
-    const spanSet = new Set(spanIds);
-    const tokenSet = new Set(tokenIds);
-    const linkSet = new Set(linkIds);
     this._applyRawPatch((next, infoNext, vocabs) => {
       this._showMorphemes(infoNext, creates);
       this._showLinks(infoNext, vocabs, linkPlan);
-      for (const layer of [infoNext.primaryTokenLayer, infoNext.morphemeTokenLayer]) {
-        (layer?.tokens || []).forEach((tok) => {
-          if (tokenSet.has(tok.id)) tok.metadata = mergeMetadata(tok.metadata, confirm);
-        });
-      }
+      showConfirmed(infoNext, vocabs, { spanIds, tokenIds, linkIds }, confirm);
+      // After the confirm: a guess over a stored empty value keeps its own stamp.
       for (const scope of ['word', 'morpheme']) {
         (infoNext.spanLayers?.[scope] || []).forEach((sl) => {
-          (sl.spans || []).forEach((s) => {
-            if (spanSet.has(s.id)) s.metadata = mergeMetadata(s.metadata, confirm);
-          });
           over
             .filter((w) => w.layerId === sl.id)
             .forEach((w) => {
@@ -1266,11 +1258,6 @@ export const analysisCopyMutations = {
             });
         });
       }
-      Object.values(vocabs || {}).forEach((vocab) => {
-        (vocab.vocabLinks || []).forEach((l) => {
-          if (linkSet.has(l.id)) l.metadata = mergeMetadata(l.metadata, confirm);
-        });
-      });
     });
 
     // An accept that adopts a guess is a guess adoption in the audit log. One
@@ -1286,9 +1273,7 @@ export const analysisCopyMutations = {
         const results = await this._client.batched(async (b) => {
           morphemes = this._queueMorphemes(b, creates);
           readLinks = this._queueLinks(b, linkPlan, morphemes.tokenRef);
-          tokenIds.forEach((id) => b.tokens.patchMetadata(settledId(id), confirmOps));
-          linkIds.forEach((id) => b.vocabLinks.patchMetadata(settledId(id), confirmOps));
-          spanIds.forEach((id) => b.spans.patchMetadata(settledId(id), confirmOps));
+          this._sendConfirm(b, { spanIds, tokenIds, linkIds, ops: metadataOps(confirm) });
           over.forEach((w) => {
             b.spans.update(settledId(w.spanId), w.value);
             if (w.metadata) b.spans.patchMetadata(settledId(w.spanId), metadataOps(w.metadata));
