@@ -84,3 +84,24 @@
         (is (= 1 (-> r1 :body :count)))
         (is (= 1 (-> r2 :body :count)))
         (is (not= (-> r1 :body :results) (-> r2 :body :results)))))))
+
+(deftest a-keyword-in-a-query-is-refused-and-never-becomes-sql
+  (let [mine (h/create-test-project user1-request "Mine")
+        theirs (h/create-test-project user2-request "Theirs")
+        _ (h/create-test-document user1-request mine "D")
+        _ (h/create-test-document user2-request theirs "Secret")
+        send! (fn [content-type body]
+                (fix/rest-handler (-> (user1-request :post "/api/v1/query")
+                                      (mock/content-type content-type)
+                                      (mock/body body))))
+        injection "'d_1.name) UNION SELECT id FROM documents WHERE (1=1"]
+    (testing "in EDN and in transit, the two formats that can carry one"
+      (is (= 400 (:status (send! "application/transit+json"
+                                 (str "[\"^ \",\"find\",[\"?d\"],\"where\",[[\"document\",\"?d\",[\"^ \",\"name\",\"~:"
+                                      injection "\"]]]]")))))
+      (is (= 400 (:status (send! "application/edn"
+                                 "{:find [\"?d\"] :where [[:document \"?d\" {:name :d_1.name}]]}")))))
+    (testing "the same words in JSON are a name nothing has"
+      (is (= 0 (-> (api-call user1-request {:method :post :path "/api/v1/query"
+                                            :body {:find ["?d"] :where [["document" "?d" {:name injection}]]}})
+                   :body :count))))))

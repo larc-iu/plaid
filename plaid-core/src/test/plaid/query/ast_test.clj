@@ -892,3 +892,17 @@
       #(let [e (try (ast/expand q) (catch clojure.lang.ExceptionInfo e e))]
          (is (= 400 (:code (ex-data e))))
          (is (re-find #"more than 128 branches" (ex-message e)))))))
+
+(deftest a-constraint-holds-a-literal-never-a-keyword-or-a-symbol
+  ;; HoneySQL writes a keyword or a symbol into the statement as SQL, so one
+  ;; that reached the compiler read whatever its author named.
+  (doseq [v [:d.name (keyword "'d_1.name) UNION SELECT id FROM documents WHERE (1=1") :%lower.d_1.name 'd_1.name #{:a}]
+          clause [["document" "?x" {"name" v}]
+                  ["vocab" "?x" {"form" v}]
+                  ["text" "?x" {"body" v}]
+                  ["token" "?x" {"begin" v}]
+                  ["token" "?x" {"value" v}]
+                  ["not" ["token" "?x" {"end" v}]]]]
+    (let [e (try (ast/expand {"find" ["?y"] "where" [["document" "?y"] clause]})
+                 (catch clojure.lang.ExceptionInfo e e))]
+      (is (= 400 (:code (ex-data e))) (pr-str clause)))))
