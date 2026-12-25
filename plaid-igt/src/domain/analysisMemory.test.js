@@ -377,6 +377,21 @@ describe('letter case where one capital is the capital of two small letters', ()
     expect(forms('işiklar', t)).toBe(null);
   });
 
+  it('counts a word that begins with a capital I once', () => {
+    const ivans = word({ content: 'Ivans', morphemes: pieces('Ivan', 's') });
+    expect(forms('IVANS', table(ivans))).toEqual(['ivan', 's']);
+    expect(forms('ILGAZ', table(word({ content: 'Ilgaz', morphemes: pieces('Ilgaz') })))).toEqual([
+      'ILGAZ',
+    ]);
+    // The one spelling a word in small letters has is the one it is read as.
+    const place = (...split) => split.map((form) => morph({ form, annotations: { G: span('x') } }));
+    const t = table(
+      word({ content: 'Isparta', morphemes: place('Ispar', 'ta') }),
+      word({ content: 'ısparta', morphemes: place('ıspar', 'ta') }),
+    );
+    expect(forms('ISPARTA', t)).toEqual(['ıspar', 'ta']);
+  });
+
   it('keeps a whole word as it is spelled', () => {
     const t = table(word({ content: 'ısı', morphemes: pieces('ısı') }));
     expect(forms('ISI', t)).toEqual(['ISI']);

@@ -5,7 +5,7 @@ import {
   linkSuggestionsForWord,
   suggestEntry,
 } from './autoLink.js';
-import { createTally, foldLinkRows, KINDS } from './precedent.js';
+import { addPrecedent, createTally, foldLinkRows, KINDS, SLOT_LINK } from './precedent.js';
 
 const res = (rows) => ({ results: rows });
 // Project link precedent, as the editor's tally folds it.
@@ -244,6 +244,14 @@ describe('a form in capitals that can stand for two words', () => {
     expect(links('straße', vocab('STRASSE'))).toEqual(['STRASSE']);
     expect(links('KIR', vocab('kır', 'kir'))).toEqual([]);
     expect(links('kir', vocab('kır'))).toEqual([]);
+  });
+
+  it('is suggested an entry that begins with a capital I, and the entry people linked', () => {
+    expect(links('IVAN', vocab('Ivan'))).toEqual(['Ivan']);
+    const tally = createTally();
+    addPrecedent(tally, KINDS.WORD, 'in', SLOT_LINK, 'in');
+    const items = buildItemIndex(vocab('In', 'in'));
+    expect(suggestEntry('IN', KINDS.WORD, tally, items)?.vocabItemId).toBe('in');
   });
 });
 

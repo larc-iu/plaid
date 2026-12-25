@@ -1,5 +1,6 @@
 [
   { "a": "Dogs", "b": "dogs", "same": true },
+  { "a": "IVAN", "b": "Ivan", "same": true },
   { "a": "ISI", "b": "ısı", "same": true },
   { "a": "Isı", "b": "ısı", "same": true },
   { "a": "KIR", "b": "kır", "same": true },

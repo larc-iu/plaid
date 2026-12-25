@@ -263,13 +263,14 @@ function foldTally(tally) {
     for (const [small, write] of smallLetterings(form)) {
       const key = `\u0000${small}`;
       let target = out.get(key);
-      if (!target) out.set(key, (target = new Map()));
+      if (!target) out.set(key, (target = { bySig: new Map(), forms: new Set() }));
+      target.forms.add(form);
       for (const { count, analysis } of bySig.values()) {
         const lowered = piecesWritten(analysis, write);
         const sig = analysisSignature(lowered);
-        const entry = target.get(sig);
+        const entry = target.bySig.get(sig);
         if (entry) entry.count += count;
-        else target.set(sig, { count, analysis: lowered });
+        else target.bySig.set(sig, { count, analysis: lowered });
       }
     }
   }
@@ -288,9 +289,23 @@ const winnerOf = (bySig) => {
 export function buildAnalysisTable(tally) {
   const table = new Map();
   for (const [form, bySig] of tally) table.set(form, winnerOf(bySig));
-  for (const [key, bySig] of foldTally(tally)) table.set(key, { ...winnerOf(bySig), bySig });
+  for (const [key, { bySig, forms }] of foldTally(tally))
+    table.set(key, { ...winnerOf(bySig), bySig, forms });
   return table;
 }
+
+// Of the spellings a form can stand for, those that some word tells apart. One
+// whose words are all counted under another too is left out: "Ivan" alone is
+// under "ivan" and "ıvan", and is one word, not a tie of two.
+const toldApart = (entries) =>
+  entries.filter(
+    (e, i) =>
+      !entries.some(
+        (other, j) =>
+          (other.forms.size > e.forms.size || (other.forms.size === e.forms.size && j < i)) &&
+          [...e.forms].every((form) => other.forms.has(form)),
+      ),
+  );
 
 const countedTogether = (entries) =>
   mergeTallies(...entries.map((e) => new Map([['', e.bySig]]))).get('');
@@ -308,7 +323,8 @@ export function resolveAnalysisForForm(form, table) {
     .filter(Boolean);
   // One with no counts could not be read (analysisSuggest.js), so none is known.
   if (!read.length || read.some((e) => !e.bySig)) return null;
-  const folded = read.length > 1 ? winnerOf(countedTogether(read)) : read[0];
+  const apart = toldApart(read);
+  const folded = apart.length > 1 ? winnerOf(countedTogether(apart)) : apart[0];
   if (folded.contested) return null;
   const { analysis } = folded;
   const [only, ...rest] = analysis.morphemes;

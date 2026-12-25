@@ -28,6 +28,7 @@ from plaid_client.workflows.igt import (clitic_types, derive, gloss_of, layout_p
 from plaid_client.workflows.igt.analyze import begin_analysis, finish_analysis, read_analysis_request
 from plaid_client.workflows.igt.glossing import is_clitic
 
+from ..baseline import any_case_counts
 from ..metrics import analysis_scores
 from ..reports import join_morphemes
 from . import FieldContext, RequestContext
@@ -119,10 +120,10 @@ def in_own_case(key: str, form: str) -> str:
 
 class Learned(NamedTuple):
     """``{form: (analysis key, its share of the form's analyses)}`` by the
-    exact spelling, and ``{form: the count of each analysis key}`` by each
-    spelling in small letters it can stand for."""
+    exact spelling, and ``{small: {form: the count of each analysis key}}``
+    by each spelling in small letters a form can stand for."""
     exact: Dict[str, Tuple[str, float]]
-    folded: Dict[str, Counter]
+    folded: Dict[str, Dict[str, Counter]]
 
 
 def answer_for(model: Learned, form: str) -> Optional[Tuple[dict, float]]:
@@ -132,7 +133,7 @@ def answer_for(model: Learned, form: str) -> Optional[Tuple[dict, float]]:
     if form in model.exact:
         key, share = model.exact[form]
         return {**of_key(key), 'as_typed': True}, share
-    counts = sum((model.folded.get(f, Counter()) for f in small_letterings(form)), Counter())
+    counts = any_case_counts(model.folded, form)
     if counts:
         key, share = _most_frequent({form: counts})[form]
         return of_key(in_own_case(key, form)), share
@@ -200,11 +201,12 @@ class LookupPlugin:
 
     def load(self, artifact: Path) -> Learned:
         counts = json.loads((Path(artifact) / ARTIFACT_FILE).read_text(encoding='utf-8'))
-        folded: Dict[str, Counter] = {}
+        folded: Dict[str, Dict[str, Counter]] = {}
         for form, c in counts.items():
             for small, write in small_letterings(form).items():
+                own = folded.setdefault(small, {}).setdefault(form, Counter())
                 for key, n in c.items():
-                    folded.setdefault(small, Counter())[in_small_letters(key, write)] += n
+                    own[in_small_letters(key, write)] += n
         return Learned(_most_frequent(counts), folded)
 
     def score(self, artifact: Path, examples, log) -> dict:

@@ -53,6 +53,12 @@ def test_a_capital_that_two_small_letters_have_answers_for_either():
     assert [answer(table, f) for f in ('KIR', 'Kir', 'Kır', 'KİR')] == [4, 3, 4, 3]
 
 
+def test_a_word_that_begins_with_a_capital_i_is_counted_once():
+    train = [sentence('t1', word('Ivans', ['Ivan', 's'], ['Ivan', 'PL']))]
+    held = [sentence('h1', word('IVANS', ['ivan', 's'], ['Ivan', 'PL']))]
+    assert baseline_scores('lookup', train, held)['baseline_correct'] == 1
+
+
 def test_an_analysis_found_in_another_letter_case_has_small_pieces_and_a_whole_word_its_own_spelling():
     train = [sentence('t1', word('Evler', ['Ev', 'ler'], ['house', 'PL']), word('Su', ['Su'], ['water']))]
     held = [sentence('h1', word('evler', ['ev', 'ler'], ['house', 'PL']), word('SU', ['SU'], ['water']),

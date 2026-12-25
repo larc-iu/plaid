@@ -122,22 +122,25 @@ function dropCoveredHeadwords(maps, parentOf) {
 const fits = (items, kind, id) =>
   items.known.has(id) && !(kind === KINDS.WORD && items.bound.has(id)) && !items.phrase.has(id);
 
-// One form through the two steps: `{ vocabItemId, count }` (count null when
+// One form, in each of the spellings `forms`, through the two steps: `{ vocabItemId, count }` (count null when
 // the entry is the only one with the form), NONE for a tie or several
 // entries, or null when neither step has anything to say.
 const NONE = Symbol('no suggestion');
-function step(form, kind, tally, entries, items) {
-  const counts = precedentCounts(tally, kind, form, SLOT_LINK, { excludeMachine: true });
-  if (counts) {
+function step(forms, kind, tally, index, items) {
+  const fit = new Map();
+  for (const form of forms) {
+    const counts = precedentCounts(tally, kind, form, SLOT_LINK, { excludeMachine: true });
     // An entry deleted since the counts were read, or one this kind of token
     // never takes, is no candidate and makes no tie.
-    const fit = new Map([...counts].filter(([id]) => fits(items, kind, id)));
-    if (fit.size) {
-      const id = pickMajority(fit);
-      return id ? { vocabItemId: id, count: fit.get(id) } : NONE;
-    }
+    for (const [id, n] of counts || [])
+      if (fits(items, kind, id)) fit.set(id, (fit.get(id) || 0) + n);
   }
-  const ids = (entries || []).filter((id) => fits(items, kind, id));
+  if (fit.size) {
+    const id = pickMajority(fit);
+    return id ? { vocabItemId: id, count: fit.get(id) } : NONE;
+  }
+  const entries = new Set(forms.flatMap((form) => index.get(form) || []));
+  const ids = [...entries].filter((id) => fits(items, kind, id));
   if (ids.length > 1) return NONE;
   return ids.length ? { vocabItemId: ids[0], count: null } : null;
 }
@@ -149,16 +152,12 @@ function step(form, kind, tally, entries, items) {
  */
 export function suggestEntry(form, kind, tally, items) {
   if (!form || isZeroMorph(form)) return null;
-  const exact = step(form, kind, tally, items.exact.get(nfc(form)), items);
+  const exact = step([nfc(form)], kind, tally, items.exact, items);
   if (exact) return exact === NONE ? null : exact;
-  // Then in small letters. A form that can stand for two such spellings takes
-  // an entry they agree on.
-  const found = smallForms(form)
-    .map((small) => step(small, kind, tally, items.folded.get(small), items))
-    .filter(Boolean);
-  const [folded] = found;
-  if (!folded || found.some((f) => f === NONE || f.vocabItemId !== folded.vocabItemId)) return null;
-  return folded;
+  // Then in small letters, every such spelling the form can stand for counted
+  // together.
+  const folded = step(smallForms(form), kind, tally, items.folded, items);
+  return folded && folded !== NONE ? folded : null;
 }
 
 /**

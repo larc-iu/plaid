@@ -121,10 +121,11 @@ READERS: Dict[str, Reader] = {'lookup': Reader(lookup_words, lookup_small, looku
 
 
 class Table(NamedTuple):
-    """{form: the count of each of its analyses}, by the exact spelling and by
-    each spelling in small letters it can stand for."""
+    """{form: the count of each of its analyses} by the exact spelling, and
+    {small: {form: the same count}} by each spelling in small letters a form
+    can stand for."""
     exact: Dict[str, Counter]
-    folded: Dict[str, Counter]
+    folded: Dict[str, Dict[str, Counter]]
 
 
 def winner(counts: Counter) -> Optional[Hashable]:
@@ -133,14 +134,25 @@ def winner(counts: Counter) -> Optional[Hashable]:
     return None if len(top) > 1 and top[0][1] == top[1][1] else top[0][0]
 
 
+def any_case_counts(folded: Dict[str, Dict[str, Counter]], form: str) -> Counter:
+    """The counts of every spelling in small letters ``form`` can stand for,
+    together. One whose words are all counted under another too is left out:
+    "Ivan" alone is under "ivan" and "ıvan", and is one word, not a tie of two
+    (plaid-igt's ``toldApart``, analysisMemory.js)."""
+    read = [folded[f] for f in small_letterings(form) if f in folded]
+    apart = [e for i, e in enumerate(read) if not any(
+        e.keys() < other.keys() or (e.keys() == other.keys() and j < i) for j, other in enumerate(read))]
+    return sum((c for e in apart for c in e.values()), Counter())
+
+
 def build_table(words: Iterable[Word], small: Callable = as_it_is) -> Table:
     exact: Dict[str, Counter] = {}
-    folded: Dict[str, Counter] = {}
+    folded: Dict[str, Dict[str, Counter]] = {}
     for form, analysis in words:
         if analysis is not None:
             exact.setdefault(form, Counter())[analysis] += 1
             for f, write in small_letterings(form).items():
-                folded.setdefault(f, Counter())[small(analysis, write)] += 1
+                folded.setdefault(f, {}).setdefault(form, Counter())[small(analysis, write)] += 1
     return Table(exact, folded)
 
 
@@ -149,7 +161,7 @@ def answer(table: Table, form: str, own: Callable = as_it_is) -> Optional[Hashab
     letter case only when the exact form has no entry. A tie answers nothing."""
     if form in table.exact:
         return winner(table.exact[form])
-    counts = sum((table.folded.get(f, Counter()) for f in small_letterings(form)), Counter())
+    counts = any_case_counts(table.folded, form)
     found = winner(counts) if counts else None
     return None if found is None else own(found, form)
 
