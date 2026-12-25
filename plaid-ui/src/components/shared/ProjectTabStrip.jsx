@@ -112,13 +112,13 @@ export const ProjectTabStrip = ({
           it in a new browser tab; a plain click is Radix's, and this navigates
           on its behalf. The shared trigger already swallows Radix's double
           fire. The underline is the box's, so it runs under More too. */}
-      <div className="inline-flex max-w-full items-center border-b align-top">
-        <Tabs
-          value={active}
-          onValueChange={(v) => navigate(to[v])}
-          guard={guard}
-          className="min-w-0"
-        >
+      <Tabs
+        value={active}
+        onValueChange={(v) => navigate(to[v])}
+        guard={guard}
+        className="inline-flex max-w-full items-center border-b align-top"
+      >
+        <div className="min-w-0">
           <TabsList className="border-b-0">
             {row.map((tab) => (
               <TabsTrigger key={tab.value} value={tab.value} to={tab.to}>
@@ -126,9 +126,9 @@ export const ProjectTabStrip = ({
               </TabsTrigger>
             ))}
           </TabsList>
-        </Tabs>
-        <MoreTabsMenu tabs={menu} guard={guard} />
-      </div>
+        </div>
+        <MoreTabsMenu tabs={menu} />
+      </Tabs>
     </div>
   );
 };

@@ -12,7 +12,12 @@ import { ScrollEdgeCue } from '../shared/ScrollEdgeCue.jsx';
 // press on the value it was given, so the triggers hand theirs over themselves
 // (`PressContext`), and it is measured against what was last forwarded. The
 // guard is not asked: nothing has been left yet.
+//
+// `usePressTab` gives that same press to a control inside the group that is no
+// trigger (the More menu), so a pick there and a press on a tab are measured
+// against each other, and the guard is asked once for each.
 const PressContext = React.createContext(null);
+const usePressTab = () => React.useContext(PressContext);
 
 // Radix fires `onValueChange` twice for a single trigger click (once when the
 // trigger takes focus, once for the click). That was harmless while handlers
@@ -306,4 +311,4 @@ const TabsContent = React.forwardRef(({ className, ...props }, ref) => (
 ));
 TabsContent.displayName = TabsPrimitive.Content.displayName;
 
-export { Tabs, TabsList, TabsTrigger, TabsContent, isModified };
+export { Tabs, TabsList, TabsTrigger, TabsContent, isModified, usePressTab };

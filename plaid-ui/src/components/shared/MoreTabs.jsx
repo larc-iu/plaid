@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useHref, useNavigate } from 'react-router-dom';
+import { useHref } from 'react-router-dom';
 import { ChevronDown } from 'lucide-react';
 import {
   DropdownMenu,
@@ -7,7 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
-import { isModified } from '../ui/tabs';
+import { isModified, usePressTab } from '../ui/tabs';
 import { cn } from '../../lib/utils.js';
 import { t } from '../../lib/i18n.js';
 
@@ -22,10 +22,11 @@ export const TabCount = ({ count }) =>
 /**
  * The More trigger and its menu. Each item is a real anchor, as a tab is, so
  * middle-click and cmd-click open it in a new browser tab, and a plain click
- * is asked about by the same `guard` as a tab before it navigates. `onPick`
- * hears every pick, as the strip's own does.
+ * is a press on that tab, so it stands inside the strip's `Tabs`: the same guard
+ * is asked, and a press on another tab before this one is drawn is the one that
+ * counts. `onPick` hears every pick, as the strip's own does.
  */
-export const MoreTabsMenu = ({ tabs, guard, onPick, disabled = false }) => {
+export const MoreTabsMenu = ({ tabs, onPick, disabled = false }) => {
   // Held here because a plain click closes the menu itself: the item cancels
   // the anchor's own navigation, and Radix then skips its close as well.
   const [open, setOpen] = useState(false);
@@ -51,28 +52,22 @@ export const MoreTabsMenu = ({ tabs, guard, onPick, disabled = false }) => {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {tabs.map((tab) => (
-          <MoreItem
-            key={tab.value}
-            tab={tab}
-            guard={guard}
-            onPick={onPick}
-            close={() => setOpen(false)}
-          />
+          <MoreItem key={tab.value} tab={tab} onPick={onPick} close={() => setOpen(false)} />
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 };
 
-const MoreItem = ({ tab, guard, onPick, close }) => {
+const MoreItem = ({ tab, onPick, close }) => {
   const href = useHref(tab.to);
-  const navigate = useNavigate();
+  const press = usePressTab();
   return (
     <DropdownMenuItem asChild>
       <a
         href={href}
         className="no-underline"
-        // The page's own guard on links stands aside: this asks itself, once.
+        // The page's own guard on links stands aside: the tab group asks its own.
         data-guarded="true"
         // A middle click opens a new browser tab with no click event, so it
         // closes the menu here, as a cmd-click does.
@@ -83,7 +78,7 @@ const MoreItem = ({ tab, guard, onPick, close }) => {
           if (isModified(e)) return;
           e.preventDefault();
           close();
-          Promise.resolve(guard ? guard() : true).then((ok) => ok && navigate(tab.to));
+          press(tab.value);
         }}
       >
         {tab.label}

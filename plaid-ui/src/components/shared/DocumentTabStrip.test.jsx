@@ -355,6 +355,19 @@ describe('More, on the document band', () => {
   });
 
   // Cmd-click is the browser's: a new browser tab, and this one stays.
+  // The router draws the picked tab a moment later, and a click on the tab
+  // still showing, made in that moment, means going back to it.
+  it('goes back to the tab still showing when it is pressed right after a pick', async () => {
+    await mount({ document: { name: 'One' }, tabs: MORE_TABS }, '/projects/p1/documents/d1/edit');
+    await openMore();
+    const showing = all(view.container, '[role="tab"]')[0];
+    await view.step(() => {
+      menuItems()[1].click();
+      showing.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    });
+    expect(path).toBe('/projects/p1/documents/d1/edit');
+  });
+
   it('leaves a modified click on an item to the browser', async () => {
     await mount({ document: { name: 'One' }, tabs: MORE_TABS }, '/projects/p1/documents/d1/edit');
     await openMore();

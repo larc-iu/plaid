@@ -186,15 +186,13 @@ export const DocumentTabStrip = ({
           </h1>
         </div>
 
-        <div className="flex min-w-0 max-w-full items-center gap-1">
-          <Tabs
-            value={active}
-            onValueChange={(v) => !disabled && navigate(to[v])}
-            guard={guard}
-            onPointerDown={onPick}
-            onKeyDown={onPick}
-            className="min-w-0"
-          >
+        <Tabs
+          value={active}
+          onValueChange={(v) => !disabled && navigate(to[v])}
+          guard={guard}
+          className="flex min-w-0 max-w-full items-center gap-1"
+        >
+          <div className="min-w-0" onPointerDown={onPick} onKeyDown={onPick}>
             <TabsList variant="segmented">
               {row.map((tab) => (
                 <TabsTrigger key={tab.value} value={tab.value} {...target(tab.value)}>
@@ -203,9 +201,9 @@ export const DocumentTabStrip = ({
                 </TabsTrigger>
               ))}
             </TabsList>
-          </Tabs>
-          <MoreTabsMenu tabs={menu} guard={guard} onPick={onPick} disabled={disabled} />
-        </div>
+          </div>
+          <MoreTabsMenu tabs={menu} onPick={onPick} disabled={disabled} />
+        </Tabs>
 
         {(status || actions) && (
           <div className="ms-auto flex shrink-0 items-center gap-3">
