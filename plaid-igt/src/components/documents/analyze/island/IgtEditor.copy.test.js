@@ -97,6 +97,35 @@ describe('copying a sentence', () => {
   });
 });
 
+describe('focus after a copy from the format menu', () => {
+  const copyFromMenu = async (meanwhile) => {
+    mount();
+    let answer;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: () => new Promise((resolve) => (answer = resolve)) },
+    });
+    host.querySelector('.igt-copy__caret').click();
+    const row = host.querySelector('.igt-copy__menu button');
+    row.focus();
+    expect(document.activeElement).toBe(row);
+    const done = editor._copySentence(doc.sentences[0], FIELDS, 'plain');
+    meanwhile?.();
+    answer();
+    await done;
+  };
+
+  it('goes back to the menu’s button', async () => {
+    await copyFromMenu();
+    expect(document.activeElement).toBe(host.querySelector('.igt-copy__caret'));
+  });
+
+  it('stays on a cell taken before the clipboard answered', async () => {
+    await copyFromMenu(() => host.querySelector('.igt-field').focus());
+    expect(document.activeElement).toBe(host.querySelector('.igt-field'));
+  });
+});
+
 describe('copy as gb4e', () => {
   it('takes the free translation from the translation field, not the first filled one', async () => {
     resetIds();
