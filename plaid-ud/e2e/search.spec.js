@@ -107,3 +107,30 @@ test('reports a clear error for an unsupported feature', async ({ page }) => {
   // is_cyclic is constant-folded to empty under the UD tree invariant.
   await expect(page.getByText('No matching sentences.')).toBeVisible();
 });
+
+// The box was off while a search ran, so a second word typed at once was lost.
+test('a quick search typed while another runs is run after it', async ({ page }) => {
+  await seedAuth(page);
+  await page.goto(`/#/projects/${PID}/search`);
+  const box = page.getByLabel('Text to find');
+  await expect(box).toBeEnabled({ timeout: 15000 });
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route('**/api/v1/query*', async (route) => {
+    await held;
+    return route.continue();
+  });
+  await box.fill('do');
+  await box.press('Enter');
+  await expect(page.getByRole('button', { name: 'Running…' })).toBeVisible();
+  await page.keyboard.type('g');
+  await page.keyboard.press('Enter');
+  await expect(box).toHaveValue('dog');
+  const second = page.waitForRequest(
+    (r) => /\/query/.test(r.url()) && (r.postData() || '').includes('dog'),
+  );
+  release();
+  await second;
+  await expect(page.locator('#grew-query')).toHaveValue(/dog/);
+  await expect(page.getByRole('button', { name: 'Running…' })).toHaveCount(0);
+});

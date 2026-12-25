@@ -271,20 +271,26 @@ const ProjectSearch = () => {
     [patternParts],
   );
 
+  // A run asked for while one is on its way waits for it, and runs what the
+  // box holds by then. Dropped, it left the results of the request before
+  // under the new pattern.
   useEffect(() => {
-    if (!pendingRun) return;
+    if (!pendingRun || busy) return;
     setPendingRun(null);
     run({ fromLink: pendingRun === 'link' });
     // `run` is rebuilt whenever the text changes, which is exactly when this
     // should fire; depending on it would re-run on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingRun]);
+  }, [pendingRun, busy]);
 
   // A linked request runs once the project it names is read, and so does one
   // that comes with a new address (a pasted link, Back). An address with none
   // leaves the page as it is.
   const configured = layerInfo.isConfigured;
   useEffect(() => {
+    // The address this page wrote for its own run is not a new one, whatever
+    // is run after it.
+    if (linked === lastRun.current) seenLink.current = linked;
     if (loading || !configured || busy || seenLink.current === linked) return;
     seenLink.current = linked;
     if (!linked || linked === lastRun.current) return;
@@ -370,7 +376,7 @@ const ProjectSearch = () => {
                 searching on its own, so a quick search is the first draft of a
                 real one and there is only ever one compiler. */}
             <QuickSearch
-              disabled={busy}
+              disabled={applying}
               onSearch={(pattern) => {
                 setQueryText(pattern);
                 setPendingRun('box');
@@ -380,7 +386,7 @@ const ProjectSearch = () => {
             <GrewQueryInput
               value={queryText}
               onChange={setQueryText}
-              onRun={() => run()}
+              onRun={() => (running ? setPendingRun('box') : run())}
               disabled={applying}
               running={running}
               error={error}
