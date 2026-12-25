@@ -114,3 +114,34 @@ describe('fieldRolesOf', () => {
     expect(fieldRolesOf(project)).toEqual({ Sentence: { Libre: 'translation', Obs: 'note' } });
   });
 });
+
+// A layer's settings are whatever its project's maintainer or an archive wrote.
+describe('a scope that is none of the three', () => {
+  it.each(['__proto__', 'constructor'])('%s is no field, and writes nothing elsewhere', (scope) => {
+    const project = {
+      vocabs: [],
+      textLayers: [
+        {
+          id: 'tl1',
+          config: role('baseline'),
+          tokenLayers: [
+            {
+              id: 'sent',
+              config: role('sentence'),
+              spanLayers: [
+                { id: 'f1', name: 'planted', config: { igt: { scope, lexiconField: 'gloss' } } },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const roles = fieldRolesOf(project);
+    const planted = [{}.planted, Object.planted];
+    delete Object.prototype.planted;
+    delete Object.planted;
+    expect(planted).toEqual([undefined, undefined]);
+    expect(roles).toEqual({});
+    expect(existingFields(project)).toEqual({ Sentence: [], Word: [], Morpheme: [] });
+  });
+});

@@ -71,7 +71,9 @@ const withMetadata = (out, m) => {
  * null), composed and decoded as the request is, then stored and read back.
  */
 export const configAsRead = (c) => {
-  const cells = {};
+  // No prototype, so a namespace named `__proto__` or `constructor` is a key
+  // and never reaches the one every object shares.
+  const cells = Object.create(null);
   for (const [ns, values] of Object.entries(c ?? {})) {
     for (const [key, value] of Object.entries(values ?? {})) {
       if (value !== null && value !== undefined) (cells[ns] ??= {})[key] = value;

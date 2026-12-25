@@ -322,7 +322,8 @@ export const analysisViolations = (analysis, tagsetFor) => {
 
 /** `governedFields` grouped by tagset name: { name: [record, ...] }. */
 export const byTagsetName = (governed) => {
-  const out = {};
+  // A tagset may be named `constructor`.
+  const out = Object.create(null);
   for (const g of governed || []) (out[g.tagsetName] ||= []).push(g);
   return out;
 };
