@@ -205,6 +205,10 @@
                                     "where" [["seq" {"layer" "w"}
                                               ["relation" {"layer" "dep"} "as" "?s"]]]})))
         "non span/token seq element rejected")
+    (doseq [element [["words" {}] ["words" {"value" "x"}]]]
+      (is (= 400 (code-of #(branches {"find" ["?t"]
+                                      "where" [["token" "?t"] ["seq" {"layer" "w"} element]]})))
+          "an element that names no pattern and no quantifier"))
     (is (= 400 (code-of #(branches {"find" ["?s"]
                                     "where" [["seq" {"layer" "w" "bogus" 1}
                                               ["span" {"layer" "pos"} "as" "?s"]]]})))

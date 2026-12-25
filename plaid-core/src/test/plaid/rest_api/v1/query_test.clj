@@ -95,11 +95,11 @@
                                       (mock/content-type content-type)
                                       (mock/body body))))
         injection "'d_1.name) UNION SELECT id FROM documents WHERE (1=1"]
-    (testing "in EDN and in transit, the two formats that can carry one"
-      (is (= 400 (:status (send! "application/transit+json"
+    (testing "EDN and transit, the two formats that can carry one, are not read"
+      (is (= 415 (:status (send! "application/transit+json"
                                  (str "[\"^ \",\"find\",[\"?d\"],\"where\",[[\"document\",\"?d\",[\"^ \",\"name\",\"~:"
                                       injection "\"]]]]")))))
-      (is (= 400 (:status (send! "application/edn"
+      (is (= 415 (:status (send! "application/edn"
                                  "{:find [\"?d\"] :where [[:document \"?d\" {:name :d_1.name}]]}")))))
     (testing "the same words in JSON are a name nothing has"
       (is (= 0 (-> (api-call user1-request {:method :post :path "/api/v1/query"

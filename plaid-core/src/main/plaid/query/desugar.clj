@@ -129,9 +129,11 @@
         (err! :validate (str ":seq config has unknown key(s) " (vec bad) " (allowed: :layer, :doc)"))))
     (when (empty? elements)
       (err! :validate ":seq needs at least one element"))
-    (doseq [e elements]
-      (validate-seq-atom! (seq-element-atom e) (not (seq-atom? e))))
+    ;; The counts first: they refuse an element that is neither a pattern nor a
+    ;; quantifier, whose last item is no pattern to validate.
     (let [counts (mapv element-counts elements)]
+      (doseq [e elements]
+        (validate-seq-atom! (seq-element-atom e) (not (seq-atom? e))))
       ;; before they are built: a few wide gaps make millions
       (check-branches! (reduce *' (map count counts)))
       (mapv (fn [combo] (seq-fragment config (vec elements) combo counter))

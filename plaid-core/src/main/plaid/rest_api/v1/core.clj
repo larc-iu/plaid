@@ -217,9 +217,16 @@
   (keyword nil k))
 
 (defn rest-handler [db secret-key]
-  (let [;; Create custom muuntaja instance that preserves fractional seconds
+  (let [;; JSON that preserves fractional seconds. It is the only format a
+        ;; request body is read in (see `prm/json-body-only`). An answer is
+        ;; still written as EDN or transit for a caller whose Accept asks.
         muuntaja-instance (m/create
                            (-> m/default-options
+                               (m/transform-formats (fn [format coder]
+                                                      (if (= format "application/json")
+                                                        ;; a media type is read in any letter case
+                                                        (assoc coder :matches #"(?i)^\s*application/json\s*$")
+                                                        (dissoc coder :decoder))))
                                (assoc-in [:formats "application/json" :opts :date-format] "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
                                (assoc-in [:formats "application/json" :opts :decode-key-fn] json-key->keyword)))
         handler (ring/ring-handler
@@ -246,6 +253,9 @@
                                        ;; Same place: a busy thrown by any
                                        ;; route is the retryable 503.
                                        prm/wrap-sqlite-busy-503
+                                       ;; Before the body is decoded: a body that
+                                       ;; is not JSON is refused, never read.
+                                       prm/json-body-only
                                        muuntaja/format-request-middleware
                                        ;; After the body is decoded, before
                                        ;; coercion reads it: text is stored

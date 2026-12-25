@@ -109,6 +109,50 @@
           {:status 400 :body {:error (or (ex-message e) "Malformed request body.")}}
           (throw e))))))
 
+(defn- sends-body?
+  "Whether the request came with a body, by the two headers that say so in
+  HTTP/1.1. The stream itself does not: a form post's is already read by
+  `wrap-params` when the router sees it."
+  [{:keys [headers]}]
+  (let [length (get headers "content-length")]
+    (or (contains? headers "transfer-encoding")
+        (and (some? length) (not (re-matches #"\s*0*\s*" length))))))
+
+(def json-body-only
+  "Refuse a request body that is not JSON with 415, on every route. The two
+  upload routes, which declare `multipart/form-data` in their `:openapi` data,
+  take that and nothing else.
+
+  JSON holds text, numbers, booleans, null, lists and objects. EDN and transit
+  also hold keywords and symbols, which HoneySQL writes into a statement as
+  SQL, so a query sent in either could read the whole database. The decoders
+  for both are gone too (`plaid.rest-api.v1.core/rest-handler`). A body with
+  no Content-Type is refused as well: it would be dropped unread.
+
+  Placement: inside `format-negotiate-middleware`, whose reading of the
+  Content-Type it uses, and `format-response-middleware`, which encodes the
+  answer, and outside `format-request-middleware`, so nothing refused is
+  decoded. A batch's operations carry no body of their own to read."
+  {:name ::json-body-only
+   :compile
+   (fn [route-data _]
+     (let [upload? (contains? (get-in route-data [:openapi :requestBody :content]) "multipart/form-data")
+           ;; `:format` is what muuntaja will decode the body as.
+           accepted? (if upload?
+                       #(= "multipart/form-data" (some-> (:raw-format %) str/trim str/lower-case))
+                       #(= "application/json" (:format %)))
+           refusal {:status 415
+                    :body {:error (if upload?
+                                    "The request body must be a file upload, sent with Content-Type multipart/form-data."
+                                    "The request body must be JSON, sent with Content-Type application/json.")}}]
+       {:name ::json-body-only
+        :wrap (fn [handler]
+                (fn [request]
+                  (if (or (not (sends-body? request))
+                          (accepted? (:muuntaja/request request)))
+                    (handler request)
+                    refusal)))}))})
+
 (defn wrap-sqlite-busy-503
   "Answer any route whose write found SQLite's write lock held past
   busy_timeout with the retryable 503 that `submit-operation*` and the batch
