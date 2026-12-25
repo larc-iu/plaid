@@ -521,7 +521,7 @@ export async function readPlan(structure, { where = {}, checked = false, split =
               if (!tok) throw refused(400, { error: 'Not all token IDs are valid.' });
               if (tok.layer !== tl.id) {
                 throw refused(400, {
-                  error: `Token layer ${tok.layer} is not linked to span layer ${sl.id}`,
+                  error: `The tokens are not in the token layer of span layer ${sl.id}`,
                 });
               }
             }
