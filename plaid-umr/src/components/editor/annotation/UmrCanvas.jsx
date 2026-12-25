@@ -195,8 +195,11 @@ export const UmrCanvas = ({
       const selectors = [pending.selector].flat();
       const el = selectors.map((one) => window.document.querySelector(one)).find(Boolean);
       focusElement(el);
-      if (el) answer();
-      return !!el;
+      // It can take no focus yet just after a page turn, and is asked again
+      // in a frame.
+      if (!el || window.document.activeElement !== el) return false;
+      answer();
+      return true;
     };
     const answer = () => {
       setPending(null);

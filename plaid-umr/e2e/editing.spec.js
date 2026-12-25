@@ -401,16 +401,13 @@ test.describe('editing', () => {
       await expect(editor(page)).toHaveValue('s1p');
       await page.keyboard.press('Escape');
 
-      // Another node's ⋯ clicked while the menu is open closes it, as the
-      // modal menu did, and the next click opens it there with the keys
-      // reaching it.
+      // Another node's ⋯ clicked while the menu is open moves it there, with
+      // the keys reaching it, however soon the click comes.
       await person.click({ button: 'right' });
       await expect(menu).toBeVisible();
       await leave.hover();
       await leave.locator('.umr-more').click();
-      await expect(menu).toHaveCount(0);
-      await leave.locator('.umr-more').click();
-      await expect(menu).toBeVisible();
+      await expect(menu.getByRole('menuitem', { name: /Make this the root/ })).toBeDisabled();
       await page.keyboard.press('ArrowDown');
       await expect(menu.locator('[role="menuitem"]:focus')).toHaveCount(1);
       await page.keyboard.press('Escape');
