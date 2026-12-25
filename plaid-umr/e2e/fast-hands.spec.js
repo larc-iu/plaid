@@ -152,6 +152,13 @@ test('letters typed right after a row of the node menu go into its editor', asyn
   await expect(node(page, 'dog')).toBeVisible();
 });
 
+test('a key right after Escape closes the attribute picker goes to the node', async ({ page }) => {
+  await node(page, 'cat').click();
+  await rush(page, ['a', 'Enter', 'Escape', 'Enter', 'd', 'o', 'g', 'Enter']);
+  await expect(node(page, 'dog')).toBeVisible();
+  await expect(node(page, 'dog').locator('.umr-chip-value')).toHaveCount(1);
+});
+
 test('a key right after going to the next sentence goes to that sentence', async ({ page }) => {
   await node(page, 'sleep-01').click();
   await rush(page, ['Escape', 'Tab', 'Enter', 'd', 'o', 'g', 'Enter']);

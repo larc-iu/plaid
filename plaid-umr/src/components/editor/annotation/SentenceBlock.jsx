@@ -663,17 +663,17 @@ export const SentenceBlock = React.memo(function SentenceBlock({
   // the same task as the key: a tick later, a key typed straight after
   // Enter went to the page. The editor has already committed or cancelled
   // by then, so the blur this causes does nothing.
+  // The attribute picker is such an editor too, portaled out of the canvas.
   const closeEditor = () => {
     setEditor(null);
+    const inEditor = !!document.activeElement?.closest?.('.umr-inline-editor, .umr-attr-popover');
     if (!focusedId) {
       // An editor opened with no node focused (`n` on an empty sentence, a
       // double-click on empty space) hands focus back to where it came from.
-      if (document.activeElement?.closest?.('.umr-inline-editor')) restFocus();
+      if (inEditor) restFocus();
       return;
     }
-    if (document.activeElement?.closest?.('.umr-inline-editor')) {
-      nodeRefs.current.get(followIds(focusedId))?.focus();
-    }
+    if (inEditor) nodeRefs.current.get(followIds(focusedId))?.focus();
     setTimeout(() => {
       const now = document.activeElement;
       if (now && now !== document.body) return;

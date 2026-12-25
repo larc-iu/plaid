@@ -127,6 +127,37 @@ describe('AttributePopover', () => {
   // A line the file cannot hold is not dropped on the way out either: the
   // picker stays with the reason, by a click outside or by focus leaving,
   // and Escape is what gives the line up.
+  // The block takes focus back to the node as Escape closes the picker, and the
+  // blur that makes is not the reader leaving the line.
+  it('writes nothing of the typed line when Escape closes it', async () => {
+    const onChange = vi.fn();
+    const node = document.body.appendChild(document.createElement('button'));
+    const onClose = vi.fn(() => node.focus());
+    const r = await renderComponent(
+      <AttributePopover
+        attrs={[]}
+        relationProblem={unknownRelationProblem}
+        onChange={onChange}
+        onClose={onClose}
+      />,
+    );
+    const other = document.body.querySelector('.umr-attr-other');
+    await r.step(() => {
+      other.focus();
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(other, ':quant 2');
+      other.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await r.step(() =>
+      other.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    );
+    expect(document.activeElement).toBe(node);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+    node.remove();
+    await r.unmount();
+  });
+
   it('stays open with the reason when a refused line is left', async () => {
     const onChange = vi.fn();
     const onClose = vi.fn();

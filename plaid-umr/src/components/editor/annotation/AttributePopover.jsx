@@ -45,6 +45,13 @@ export function AttributePopover({
   onClose,
 }) {
   const rootRef = useRef(null);
+  // Closed: the block takes focus back to the node in the same task, and the
+  // blur that makes is not the reader leaving. Escape writes no typed line.
+  const closedRef = useRef(false);
+  const close = () => {
+    closedRef.current = true;
+    onClose();
+  };
   const place = usePlacement(nodeId, width);
   const byRel = useMemo(() => new Map(attrs.map((a) => [a.rel, a])), [attrs]);
   const rows = useMemo(
@@ -152,8 +159,9 @@ export function AttributePopover({
   // ref, since the document's listener is added once.
   const leaveRef = useRef(null);
   leaveRef.current = () => {
+    if (closedRef.current) return true;
     if (!commitOthers()) return false;
-    onClose();
+    close();
     return true;
   };
   const leave = () => leaveRef.current();
@@ -177,7 +185,7 @@ export function AttributePopover({
     e.stopPropagation();
     if (e.key === 'Escape') {
       e.preventDefault();
-      onClose();
+      close();
       return;
     }
     if (e.target.tagName === 'INPUT') return;
@@ -278,7 +286,7 @@ export function AttributePopover({
             dirtyRef.current = true;
             setProblem(null);
           }}
-          onBlur={commitOthers}
+          onBlur={() => closedRef.current || commitOthers()}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
