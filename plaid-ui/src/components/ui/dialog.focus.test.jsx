@@ -1,6 +1,6 @@
 // A dialog opened from a plain button (no Radix Trigger) sends focus back to
 // that button when it closes, instead of leaving it on the page's body.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { act, useState } from 'react';
 import { renderComponent } from '../../test/renderComponent.jsx';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from './dialog.jsx';
@@ -68,6 +68,29 @@ describe('Dialog focus return', () => {
     await escape();
     expect(document.body.querySelector('[role=dialog]')).toBe(null);
     expect(document.activeElement).toBe(document.body.querySelector('[data-id=opener]'));
+    await view.unmount();
+  });
+
+  // Radix says it closed from a timer, and the next key can come before that.
+  it('has focus back on the button before any timer runs', async () => {
+    const view = await renderComponent(<PlainDialog />);
+    await press('[data-id=opener]');
+    const content = document.body.querySelector('[role=dialog]');
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        content.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      expect(document.activeElement).toBe(document.body.querySelector('[data-id=opener]'));
+      // The timer, once it runs, takes nothing back from where focus went next.
+      const next = document.body.appendChild(document.createElement('input'));
+      next.focus();
+      await act(async () => vi.runAllTimers());
+      expect(document.activeElement).toBe(next);
+      next.remove();
+    } finally {
+      vi.useRealTimers();
+    }
     await view.unmount();
   });
 
