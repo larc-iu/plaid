@@ -95,15 +95,6 @@
   [value]
   (psc/validate-atomic-value! "Span" value))
 
-(defn- fetch-tokens-by-ids
-  "Return a vector of token rows matching `token-ids`, preserving the
-  input order. Missing ids show up as `nil` slots so the caller can
-  detect them."
-  [tx token-ids]
-  (let [rows (psc/fetch-ids tx :tokens token-ids)
-        by-id (into {} (map (juxt :id identity)) rows)]
-    (mapv #(clojure.core/get by-id %) token-ids)))
-
 (defn- check-tokens!
   "Schema check used by create + bulk-create.
 
@@ -146,15 +137,6 @@
                            :span-layer-id span-layer-id
                            :code 400}))))
       (psc/one-document! (map :document_id token-rows) "Not all token IDs belong to the same document."))))
-
-(defn- insert-span-tokens!
-  "Insert the ordered join rows linking `span-id` to `token-ids`."
-  [tx span-id token-ids]
-  (doseq [[idx tid] (map-indexed vector token-ids)]
-    (crud/add-join! tx :span_tokens
-                    {:span_id span-id
-                     :token_id tid
-                     :order_idx idx})))
 
 ;; ============================================================
 ;; Create
@@ -214,7 +196,7 @@
                                        :value (psc/write-json (:value r))})
                                     records)})
     (doseq [r records]
-      (insert-span-tokens! tx (:id r) (:tokens r))
+      (crud/add-token-list! tx :spans (:id r) (:tokens r))
       (metadata/insert-metadata! tx "span" (:id r) (:metadata r)
                                  {:skip-parent-audit? true}))
     ;; One folded :insert each, the row read whole as a lazy row's image is.
@@ -438,7 +420,7 @@
                (throw (ex-info (psc/err-msg-not-found "Span" eid) {:code 404 :id eid})))
            layer-id (:span_layer_id span-row)
            span-doc-id (:document_id span-row)
-           token-rows (fetch-tokens-by-ids tx new-token-ids)]
+           token-rows (crud/fetch-tokens-by-ids tx new-token-ids)]
        (check-tokens! tx layer-id new-token-ids token-rows)
        ;; Cross-document guard: even though check-tokens! enforces a
        ;; single document among the new tokens, that document must also
@@ -457,7 +439,7 @@
        (let [pre-tokens (crud/junction-token-ids tx :spans eid)]
          (psc/execute! tx {:delete-from :span_tokens
                            :where [:= :span_id eid]})
-         (insert-span-tokens! tx eid new-token-ids)
+         (crud/add-token-list! tx :spans eid new-token-ids)
          (let [post-tokens (crud/junction-token-ids tx :spans eid)
                pre-image (assoc span-row :tokens pre-tokens)
                post-image (assoc span-row :tokens post-tokens)]

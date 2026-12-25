@@ -85,15 +85,6 @@
 ;; Internal helpers
 ;; ============================================================
 
-(defn- fetch-tokens-by-ids
-  "Return a vector of token rows matching `token-ids`, preserving the
-  input order. Missing ids show up as `nil` slots so the caller can
-  detect them."
-  [tx token-ids]
-  (let [rows (psc/fetch-ids tx :tokens token-ids)
-        by-id (into {} (map (juxt :id identity)) rows)]
-    (mapv #(clojure.core/get by-id %) token-ids)))
-
 (defn- check-vocab-link-invariants!
   "Validates:
    - vocab-item exists
@@ -152,15 +143,6 @@
                            :vocab-layer-id vocab-layer-id})))
         {:doc-id doc-id :project-id project-id}))))
 
-(defn- insert-vocab-link-tokens!
-  "Insert the ordered join rows linking `vl-id` to `token-ids`."
-  [tx vl-id token-ids]
-  (doseq [[idx tid] (map-indexed vector token-ids)]
-    (crud/add-join! tx :vocab_link_tokens
-                    {:vocab_link_id vl-id
-                     :token_id tid
-                     :order_idx idx})))
-
 ;; ============================================================
 ;; Create
 ;; ============================================================
@@ -201,7 +183,7 @@
                  (fn [a]
                    (let [vocab-item (:vocab-link/vocab-item a)
                          tokens (:vocab-link/tokens a)
-                         token-rows (fetch-tokens-by-ids tx tokens)
+                         token-rows (crud/fetch-tokens-by-ids tx tokens)
                          {:keys [doc-id]} (check-vocab-link-invariants!
                                            tx vocab-item tokens token-rows)]
                      {:id (or (:vocab-link/id a) (::new-id a) (psc/new-uuid))
@@ -221,7 +203,7 @@
                                        :document_id (:doc-id r)})
                                     records)})
     (doseq [r records]
-      (insert-vocab-link-tokens! tx (:id r) (:tokens r))
+      (crud/add-token-list! tx :vocab_links (:id r) (:tokens r))
       (metadata/insert-metadata! tx "vocab-link" (:id r) (:metadata r)
                                  {:skip-parent-audit? true}))
     ;; One folded :insert each, the row read whole as a lazy row's image is.

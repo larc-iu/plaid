@@ -59,7 +59,7 @@
   ;; span via FK CASCADE only — no audit row — so the audit log was not
   ;; row-complete and as-of reconstruction would see the stale :tokens
   ;; vector. multi-delete! now emits a synthetic :update audit row on
-  ;; :spans (trim-span-tokens!), same shape as span/set-tokens'.
+  ;; :spans (trim-tokens!), same shape as span/set-tokens'.
   (let [proj (create-test-project admin-request "SpanTrimAuditProj")
         doc (create-test-document admin-request proj "SpanTrimAuditDoc")
         tl  (-> (create-text-layer admin-request proj "TTL") :body :id)
