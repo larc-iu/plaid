@@ -189,7 +189,9 @@ const namesAService = (root, ids) => {
 describe('no app code names a bundled service', () => {
   it('reads every bundled service’s id', () => {
     const ids = bundledServiceIds(repoRoot());
-    expect(ids).toEqual(expect.arrayContaining(['stanza-parser', 'polygloss-analyzer', 'umr-ancast']));
+    expect(ids).toEqual(
+      expect.arrayContaining(['stanza-parser', 'polygloss-analyzer', 'umr-ancast']),
+    );
   });
 
   it('holds over every app and plaid-ui', () => {

@@ -200,7 +200,8 @@ describe('Dialog focus return', () => {
   it('leaves a popover opened again at once alone', async () => {
     const onClose = vi.fn((event) => {
       event.preventDefault();
-      document.body.querySelector('[data-id=opener]').focus();
+      // Also called as the harness unmounts, when the button is gone.
+      document.body.querySelector('[data-id=opener]')?.focus();
     });
     const Harness = () => {
       const [open, setOpen] = useState(false);
