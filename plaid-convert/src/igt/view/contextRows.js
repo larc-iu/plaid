@@ -5,13 +5,8 @@
 
 import { cpSlice } from '../../client/codepoint.js';
 import { translationFieldOf, translationFieldsOf } from '../domain/sentenceRole.js';
+import { morphFormOf } from '../domain/morphForm.js';
 import { message } from '../../messages.js';
-
-const morphFormOf = (m) => {
-  const meta = m?.metadata;
-  if (meta && Object.prototype.hasOwnProperty.call(meta, 'form')) return meta.form ?? '';
-  return m?.content ?? '';
-};
 
 // Locate hit entity ids inside one derived document. Returns sentence-grouped
 // rows: { sentenceId, sentenceIndex, marks: [{begin,end}], notes: [parts] }.

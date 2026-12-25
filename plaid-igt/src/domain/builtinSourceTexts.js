@@ -56,6 +56,7 @@ import s49 from './lowerForm.js?raw';
 import s50 from '../../../plaid-convert/src/ui/domain/pieces.js?raw';
 import s51 from './mutations/morphemeRows.js?raw';
 import s52 from '../../../plaid-ui/src/domain/pieces.js?raw';
+import s53 from '../../../plaid-convert/src/igt/domain/morphForm.js?raw';
 
 export const SOURCE_TEXTS = {
   'plaid-client-js/src/ids.js': s0,
@@ -67,6 +68,7 @@ export const SOURCE_TEXTS = {
   'plaid-convert/src/igt/domain/fieldNames.js': s6,
   'plaid-convert/src/igt/domain/iso639.js': s47,
   'plaid-convert/src/igt/domain/igtConfig.js': s7,
+  'plaid-convert/src/igt/domain/morphForm.js': s53,
   'plaid-convert/src/igt/domain/mutations/equalsRule.js': s8,
   'plaid-convert/src/igt/domain/mwe.js': s9,
   'plaid-convert/src/igt/domain/tagsets.js': s10,

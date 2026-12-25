@@ -37,15 +37,10 @@ import { isZeroMorph } from './zeroMorph.js';
 import { shownWordLink } from './wordLink.js';
 import { KINDS, SLOT_LINK, precedentCounts, pickMajority } from './precedent.js';
 import { isMweType } from './mwe.js';
+import { morphFormOf } from '../../../plaid-convert/src/igt/domain/morphForm.js';
 
 // The source an accepted suggestion names (provSource).
 export const AUTO_LINK_SOURCE = 'rule:precedent-or-unique';
-
-const morphFormOf = (m) => {
-  const meta = m?.metadata;
-  if (meta && Object.prototype.hasOwnProperty.call(meta, 'form')) return meta.form ?? '';
-  return m?.content ?? '';
-};
 
 // Keys go in NFC on both sides, so a dot below typed as a compose code matches
 // the same word imported precomposed from FLEx.

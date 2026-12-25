@@ -8,6 +8,7 @@
 // hits in M more documents" accounting from the grouped-by-doc counts.
 
 import { morphemeGlossReading } from '@/domain/tagsets';
+import { morphFormOf } from '@/domain/igtExport.js';
 import { IgtDocument, loadProjectVocabularies, rebaseVocabLinks } from '@/domain/IgtDocument';
 import { buildMatchSpec, hitsQueries, hitsByDocQueries } from './searchQueries.js';
 import { readLayerIds } from '@/domain/documentReads';
@@ -15,12 +16,6 @@ import { buildContextRows, locateHits } from '@/view/contextRows.js';
 import { isMessage, tm } from '@ui/lib/i18n.js';
 
 const MAX_DOCS = 12;
-
-const morphFormOf = (m) => {
-  const meta = m?.metadata;
-  if (meta && Object.prototype.hasOwnProperty.call(meta, 'form')) return meta.form ?? '';
-  return m?.content ?? '';
-};
 
 /**
  * How the Analyze grid reads `morph`'s `field` cell under a tagset
