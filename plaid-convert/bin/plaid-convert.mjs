@@ -230,7 +230,7 @@ try {
 }
 for (const f of result.files) {
   if (existsSync(join(out, f.name)) && !force) {
-    fail(`${join(out, f.name)} exists. Give --force to replace it.`);
+    fail(`${join(out, f.name)} exists. Give --force to replace it, or another folder with --out.`);
   }
 }
 for (const f of result.files) {
