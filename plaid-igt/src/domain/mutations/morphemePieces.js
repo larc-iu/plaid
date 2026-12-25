@@ -29,7 +29,7 @@ import {
 import { equalsBefore } from '@ui/domain/morphemes.js';
 import { pendingId, settledId } from '@ui/domain/pendingIds.js';
 import { blankAsEmpty } from '../blankValue.js';
-import { lowerForm } from '../lowerForm.js';
+import { sameButForCase } from '../lowerForm.js';
 import { removeTokensLocally } from '../textEdits.js';
 import { isZeroMorph } from '../zeroMorph.js';
 import { recordMade } from '../madeMorphemes.js';
@@ -477,7 +477,7 @@ export const pieceReaders = {
     const word = this._wordPieces(morphemeId);
     if (!word || several(word.pieces, word.row)) return [];
     const same = (p, text) =>
-      !several(word.pieces, p.row) && lowerForm(blankAsEmpty(p.text)) === lowerForm(text);
+      !several(word.pieces, p.row) && sameButForCase(blankAsEmpty(p.text), text);
     if (!same(word.pieces[word.at], head)) return [];
     const found = [];
     let from = word.at + 2;

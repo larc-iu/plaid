@@ -21,7 +21,7 @@ from plaid_client.workflows.igt import (
     field_layer_id,
     ParsedWord, parse_interleaved, align_words, analysis_for, clitic_types,
     derive, word_state, select_targets, is_token_ignored, chunk_plans, write_analyses, virtual_morpheme,
-    fits_typed, in_pieces, persons_form, pieces_said, typed_whole,
+    fits_typed, in_pieces, persons_form, pieces_said, same_but_for_case, typed_whole,
     normalize_tagset, read_tagsets, tagset_for, vocab_tagset_for, governed_fields, mode_rule, value_lines,
 )
 
@@ -856,6 +856,17 @@ def test_the_rule_for_a_whole_form_a_person_gave_is_igts(case):
     assert fits_typed(own, case['pieces']) is case['fits']
 
 
+LETTER_CASE_CASES = json.loads((Path(__file__).parent / 'letter_case_cases.json').read_text(encoding='utf-8'))
+
+
+@pytest.mark.parametrize('case', LETTER_CASE_CASES, ids=lambda c: f"{c['a']} {c['b']}")
+def test_two_spellings_are_the_same_but_for_case_as_in_igt(case):
+    """plaid-igt's analysisMemory.test.js reads the same cases."""
+    assert same_but_for_case(case['a'], case['b']) is case['same']
+    assert same_but_for_case(case['b'], case['a']) is case['same']
+    assert fits_typed(case['a'], [case['b']]) is case['same']
+
+
 def _typed(gloss=None, link=None, pos=None, **meta):
     """"dogs" typed whole by a person, with what its morpheme holds."""
     spans = [(layer, {'id': i, 'value': v, 'metadata': m}) for layer, i, v, m in
@@ -1016,6 +1027,13 @@ def test_a_whole_word_keeps_its_own_letter_case(given, stored):
                  _word('Cats', [{'id': 'm0', 'metadata': {'form': 'cat', **MACHINE}}])):
         assert _written(word, f'CAT({given})')[0] == [(stored, None, ['CAT'])]
         assert [m[0] for m in _written(word, 'cat(cat)-PL(s)')[0]] == ['cat', 's']
+
+
+@pytest.mark.parametrize('surface, given, stored', [
+    ('ISI', '\u0131s\u0131', 'ISI'), ('STRASSE', 'stra\u00dfe', 'STRASSE'), ('kir', 'k\u0131r', 'k\u0131r'), ('Masse', 'ma\u00dfe', 'ma\u00dfe')])
+def test_a_whole_word_in_capitals_keeps_its_own_spelling_with_letters_that_share_one(surface, given, stored):
+    word = _word(surface, [virtual_morpheme({'id': 'w1', 'begin': 0, 'end': len(surface)})])
+    assert _written(word, f'X({given})')[0] == [(stored, None, ['X'])]
 
 
 def test_a_form_people_typed_for_the_word_is_stored_as_they_typed_it():

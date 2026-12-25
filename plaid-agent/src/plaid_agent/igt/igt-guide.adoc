@@ -1091,6 +1091,7 @@ A word whose morpheme form you typed as the whole word shows only an analysis th
 Plaid IGT looks at the other occurrences of the same form, in the document and in other documents of the project.
 It suggests the analysis given most often, when no other analysis was given as often.
 When the form was never analyzed as it is spelled, capitals and small letters count as the same: `Dogs` shows what `dogs` was given.
+A capital `I` counts as `i` and as the dotless `ı`, and `SS` as `ss` and as `ß`: `STRASSE` shows what `straße` was given.
 A tie suggests nothing.
 Only analyses a person made or confirmed count, so one machine pass never feeds the next.
 

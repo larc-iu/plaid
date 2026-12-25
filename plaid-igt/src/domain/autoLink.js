@@ -27,7 +27,7 @@
 // has the same form (dropCoveredHeadwords).
 
 import { nfc } from '@ui/domain/collation';
-import { lowerForm } from './lowerForm.js';
+import { smallForms } from './lowerForm.js';
 
 import { lexiconView } from './vocabDictionary.js';
 
@@ -79,7 +79,7 @@ export function buildItemIndex(vocabularies) {
       if (!it.form) continue;
       formOf.set(it.id, it.form);
       add(exact, nfc(it.form), it.id);
-      add(folded, lowerForm(it.form), it.id);
+      for (const small of smallForms(it.form)) add(folded, small, it.id);
       const type = view.morphTypeOf(it.id);
       if (isBoundType(type)) bound.add(it.id);
       if (isMweType(type)) phrase.add(it.id);
@@ -151,9 +151,14 @@ export function suggestEntry(form, kind, tally, items) {
   if (!form || isZeroMorph(form)) return null;
   const exact = step(form, kind, tally, items.exact.get(nfc(form)), items);
   if (exact) return exact === NONE ? null : exact;
-  const lower = lowerForm(form);
-  const folded = step(lower, kind, tally, items.folded.get(lower), items);
-  return folded && folded !== NONE ? folded : null;
+  // Then in small letters. A form that can stand for two such spellings takes
+  // an entry they agree on.
+  const found = smallForms(form)
+    .map((small) => step(small, kind, tally, items.folded.get(small), items))
+    .filter(Boolean);
+  const [folded] = found;
+  if (!folded || found.some((f) => f === NONE || f.vocabItemId !== folded.vocabItemId)) return null;
+  return folded;
 }
 
 /**

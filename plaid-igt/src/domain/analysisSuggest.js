@@ -38,7 +38,7 @@ import {
   tallyProfiles,
   mergeTallies,
   buildAnalysisTable,
-  anyCase,
+  anyCaseKeys,
   matchSpellings,
   profilesRequest,
 } from './analysisMemory.js';
@@ -180,7 +180,7 @@ export function analysisTable(doc, ignoredCfg = null) {
   // Undecided, as a tie is: the open document's count alone is no answer.
   for (const form of rec.unread) {
     const undecided = { analysis: null, sig: null, contested: true };
-    table.set(form, undecided).set(anyCase(form), undecided);
+    for (const key of [form, ...anyCaseKeys(form)]) table.set(key, undecided);
   }
   tables.set(doc, { sentences, cfgKey, remote: rec.remote, unread: rec.unread, table });
   return table;
@@ -189,7 +189,8 @@ export function analysisTable(doc, ignoredCfg = null) {
 /**
  * The forms whose suggested analysis differs between two tables (either may
  * be null): what a redraw has to draw again outside the sentences that
- * changed. A change to the count over every letter case is under `anyCase`.
+ * changed. A change to the count over every letter case is under
+ * `anyCaseKeys`.
  */
 export function changedAnalysisForms(before, after) {
   const out = new Set();

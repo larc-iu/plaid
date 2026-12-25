@@ -10,7 +10,7 @@ the ignored-token rule is :mod:`.ignored`.
 
 import math
 import unicodedata
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from plaid_client.provenance import prov_state, MACHINE
 from plaid_client.roles import read_ignored_tokens
@@ -284,11 +284,40 @@ def lower_form(form) -> str:
     return unicodedata.normalize('NFC', form or '').replace('\u0130', 'i').lower()
 
 
+#: One rule for every language, since a word does not say which it is in: a
+#: capital I is the capital of i and of the dotless ı, and capital SS of ss and
+#: of ß. Small letters never stand for one another: "kir" is not "kır", and
+#: "Masse" is not "Maße". plaid-igt's ``READINGS`` (lowerForm.js) is the same
+#: rule, and ``tests/letter_case_cases.json`` holds both to it.
+_READINGS = (('', ''), ('I', 'ı'), ('SS', 'ß'))
+
+
+def small_letterings(form) -> Dict[str, Callable[[Optional[str]], str]]:
+    """The spellings in small letters ``form`` can stand for, each with the
+    function that writes a piece of the form the same way."""
+    def writer(old, new):
+        def write(f):
+            composed = unicodedata.normalize('NFC', f or '')
+            return lower_form(composed.replace(old, new) if old else composed)
+        return write
+    out: Dict[str, Callable[[Optional[str]], str]] = {}
+    for old, new in _READINGS:
+        write = writer(old, new)
+        out.setdefault(write(form), write)
+    return out
+
+
+def same_but_for_case(a, b) -> bool:
+    """Whether two forms are spelled the same, letter case aside. plaid-igt's
+    ``sameButForCase`` (lowerForm.js)."""
+    return not small_letterings(a).keys().isdisjoint(small_letterings(b))
+
+
 def fits_typed(own: Optional[str], segments: Sequence[str]) -> bool:
     """Whether a machine's analysis in ``segments`` may be written on a word
     whose whole form a person gave as ``own`` (None for any other word): in one
     piece, spelled the same, letter case aside. plaid-igt's ``analysisFor``."""
-    return not own or (len(segments) == 1 and lower_form(segments[0]) == lower_form(own))
+    return not own or (len(segments) == 1 and same_but_for_case(segments[0], own))
 
 
 def word_state(w):

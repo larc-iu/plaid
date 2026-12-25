@@ -231,6 +231,22 @@ describe('a form written either way is one form', () => {
   });
 });
 
+describe('a form in capitals that can stand for two words', () => {
+  const vocab = (...forms) => ({
+    v1: { id: 'v1', items: forms.map((form) => ({ id: form, form })) },
+  });
+  const links = (form, vocabularies) =>
+    suggest({ sentences: sentence([word('w1', form)]), vocabularies }).map(([, id]) => id);
+
+  it('is suggested the one the lexicon has, and none when it has both', () => {
+    expect(links('ISI', vocab('ısı'))).toEqual(['ısı']);
+    expect(links('STRASSE', vocab('straße'))).toEqual(['straße']);
+    expect(links('straße', vocab('STRASSE'))).toEqual(['STRASSE']);
+    expect(links('KIR', vocab('kır', 'kir'))).toEqual([]);
+    expect(links('kir', vocab('kır'))).toEqual([]);
+  });
+});
+
 describe('a word form loses edge punctuation by the ignore rule', () => {
   it('suggests `derechos` for `derechos.` when a unicodePunctuation config is given', () => {
     const cfg = { type: 'unicodePunctuation', whitelist: [] };

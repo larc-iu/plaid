@@ -28,11 +28,13 @@ MARKS = [{}, {'prov': 'inferred', 'provSource': 'service:x'},
 #: word in other letter case, another form.
 WORDS = [('dogs', [None, '', 'dogs', 'Dogs', 'dog']), ('Dogs', [None, 'Dogs', 'dogs']),
          ('\u0130yi', ['\u0130yi', 'iyi']), ('\u039f\u0394\u039f\u03a3', ['\u039f\u0394\u039f\u03a3', '\u03bf\u03b4\u03bf\u03c2']),
+         ('ISI', ['ISI', '\u0131s\u0131']), ('Stra\u00dfe', ['Stra\u00dfe', 'STRASSE']),
          ('caf\u00e9', ['cafe\u0301', 'cafe'])]
 TYPES = [None, 'stem']
 #: Analyses a machine may give: a split, and one piece of each spelling.
 PIECES = [['dog', 's'], ['dogs', ''], ['dogs'], ['Dogs'], ['DOGS'], ['dog'], [''], ['iyi'], ['\u0130Y\u0130'],
-          ['IYI'], ['\u03bf\u03b4\u03bf\u03c2'], ['\u03bf\u03b4\u03bf\u03c3'], ['caf\u00e9'], ['CAFE\u0301'], ['cafe']]
+          ['IYI'], ['\u03bf\u03b4\u03bf\u03c2'], ['\u03bf\u03b4\u03bf\u03c3'], ['caf\u00e9'], ['CAFE\u0301'], ['cafe'],
+          ['isi'], ['\u0131s\u0131'], ['ISI'], ['stra\u00dfe'], ['strasse'], ['STRASSE']]
 
 
 def _span(value, mark):

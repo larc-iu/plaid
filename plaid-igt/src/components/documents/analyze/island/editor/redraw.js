@@ -1,5 +1,5 @@
 import { changedForms, formsOfSentence } from '@/domain/precedent';
-import { anyCase } from '@/domain/analysisMemory.js';
+import { anyCaseKeys } from '@/domain/analysisMemory.js';
 import { keys } from '@/lib/keymap.js';
 import { language } from '@ui/lib/i18n.js';
 
@@ -160,7 +160,9 @@ export const redraw = {
       else if (
         analysisForms.size &&
         (s.tokens || []).some(
-          (t) => analysisForms.has(t.content ?? '') || analysisForms.has(anyCase(t.content ?? '')),
+          (t) =>
+            analysisForms.has(t.content ?? '') ||
+            anyCaseKeys(t.content ?? '').some((key) => analysisForms.has(key)),
         )
       )
         ids.push(s.id);
