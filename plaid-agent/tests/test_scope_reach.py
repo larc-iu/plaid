@@ -332,6 +332,32 @@ def test_ud_keeping_a_value_typed_after_a_replacement_leaves_the_card_counting_w
     assert rule['total'] == 2 and rule['transitions'][0]['count'] == 2
 
 
+def test_ud_a_label_moved_to_another_dependency_refuses_the_replacement(replanned):
+    """The person takes the label off one dependency and gives it to another
+    in the same document: as many are found as the card counts, saying the
+    same change, and one of them was never on it."""
+    from plaid_agent.ud.toolkit import call_tool
+    client, ws = _ud_ws()
+
+    def engine(relation):
+        client.query = lambda body: (
+            {'return': 'entities', 'results': [[{'id': relation, 'value': 'obl', 'document': 'ud1',
+                                                 'source': 'sp-l1', 'target': 'sp-l3'}]]}
+            if body.get('return') == 'entities' else {'return': 'aggregate', 'results': []})
+    engine('r-3')
+    call_tool(ws, 'replace_in_field', {'field': 'deprel', 'pattern': 'obl', 'replacement': 'nmod'})
+    assert [op['count'] for op in ws.ops] == [1]
+    plan = _store(ws, client, ud_fx.PID, 'ud')
+    engine('r-2b')
+    client._documents['ud1']['version'] += 1
+    before = len(client.calls)
+    helper = _approve(APPS['ud'](), client, plan)
+    assert _writes(client, before) == []
+    [said] = said_by(helper)
+    assert 'matches other values than the 1 shown (other values in "Viaje")' in said, said
+    assert replanned == [True]
+
+
 # --- the same steps against the other corpus-wide changes -------------------------
 
 def test_ud_a_machine_value_made_after_a_discard_is_not_discarded_beside_a_keep(replanned):
