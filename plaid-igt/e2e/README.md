@@ -56,8 +56,7 @@ not clobber each other's and fail with `browserContext.close: ENOENT`.
   `node --import ./e2e/live/aliases.mjs <script>`: app code is written against
   Vite's `@/` and `@ui/` aliases, and node resolves neither, so without it a
   script dies at import the moment it reaches a module using one.
-- `scripts/`: seeders, demos, and screenshots. `uxseed.mjs` and `uxshot.mjs` seed
-  and screenshot the grid headlessly. `reset-fixture.mjs` reports and removes
+- `scripts/`: seeders and demos. `reset-fixture.mjs` reports and removes
   anything the shared fixture document carries that `fixtureProject.js` did not
   seed, and takes `--dry-run`.
 - `bugbash/`: the headless integrity fuzzer and its harness (`harness.mjs` is
