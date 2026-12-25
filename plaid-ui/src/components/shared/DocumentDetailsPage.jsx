@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Copy, Trash2 } from 'lucide-react';
 import { useAuth } from '../../contexts/useAuth.js';
@@ -73,6 +73,8 @@ export const DocumentDetailsPage = ({
 
   const readOnly = !canEditProject(project, user) || !!pastEntry || !!writeLockHeld;
   const [name, setName] = useState(doc.name || '');
+  // What was typed last, for a rename refused after more was typed.
+  const typed = useRef(name);
   const [copyOpen, setCopyOpen] = useState(false);
   const [copyName, setCopyName] = useState('');
   const [copyTaken, setCopyTaken] = useState(null);
@@ -101,14 +103,14 @@ export const DocumentDetailsPage = ({
 
   const handleRename = async () => {
     if (!dirty) return;
-    const typed = name;
-    if (await doc.rename(typed)) {
+    typed.current = name;
+    if (await doc.rename(name)) {
       notifySuccess(t('Document renamed'));
       return;
     }
     // Refused: the reload put the saved name back, and the field followed it.
     // What was typed goes back in the field, still unsaved, for another try.
-    setName(typed);
+    setName(typed.current);
   };
 
   // The dialog opens with its name already in the field, and nothing writes
@@ -218,7 +220,10 @@ export const DocumentDetailsPage = ({
               <Input
                 id="document-name"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  typed.current = e.target.value;
+                  setName(e.target.value);
+                }}
                 onKeyDown={(e) => isEnter(e) && handleRename()}
                 disabled={readOnly || doc.isSaving}
               />
