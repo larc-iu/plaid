@@ -8,16 +8,11 @@
 // `records` is the Map the fake client's `userData` reads. Each op is logged
 // in `ops`, newest last, with what it was sent.
 
+import { LEASE_MS } from '../components/assistant/hold.js';
+import { answeredLast } from '../components/assistant/resume.js';
 import { RECORD_PROTOCOL } from '../components/assistant/useAssistantAvailable.js';
 
-export const LEASE_MS = 5 * 60 * 1000;
-
 const now = () => new Date().toISOString();
-
-const answeredLast = (display) => {
-  const i = display.map((d) => d.kind).lastIndexOf('user');
-  return i >= 0 && display.slice(i + 1).some((d) => d.kind === 'assistant');
-};
 
 const isMessage = (m, text) =>
   m?.role === 'user' &&
@@ -80,6 +75,14 @@ export const fakeAssistantService = (
       };
       const held = (m) => ({ ...m, holder: { tab, at: now() } });
       if (op === 'delete') {
+        // An approval under way is waited for, whichever tab asks. A turn is
+        // stopped by the delete.
+        if (meta?.pending?.requestId && meta.pending.kind === 'apply') {
+          return refused(
+            'busy',
+            'That conversation is still applying changes. Delete it once they finish.',
+          );
+        }
         for (const key of [...records.keys()]) {
           if (key.startsWith(`${app}:assistant:${pid}:file:${id}:`)) records.delete(key);
         }
@@ -88,6 +91,8 @@ export const fakeAssistantService = (
         return { kind: 'done', meta: null };
       }
       if (op === 'attach') {
+        if (meta && !holdFree())
+          return refused('held', 'This conversation is open in another tab.');
         data.file.parts.forEach((part, n) =>
           records.set(`${app}:assistant:${pid}:file:${id}:${data.file.id}:part:${n}`, part),
         );
@@ -115,6 +120,10 @@ export const fakeAssistantService = (
       if (op === 'discard') {
         const i = conv.display.findIndex((d) => d.plan?.id === data.planId);
         const d = conv.display[i];
+        // Already as asked: nothing is written.
+        if (d.status === 'discarded' || (d.status === 'stale' && d.dismissed)) {
+          return { kind: 'done', meta };
+        }
         if (d.status != null && d.status !== 'stale') {
           return refused('decided', 'This plan was already decided.');
         }
