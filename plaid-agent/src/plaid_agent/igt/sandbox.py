@@ -16,6 +16,7 @@ from ..core import filetools, sandbox
 from ..core.tools import ToolError
 from .lexview import LexView
 from .project import IgtDoc, IgtProject, shown_link_holder, word_ref
+from .prompt import without_morphemes
 from .targets import unsegmented
 from .vocab import PARENT_KEY, RESERVED_ITEM_KEYS, item_ref_fields, morph_type_of, ref_ids
 from .workspace import Workspace
@@ -44,7 +45,7 @@ def _shape(ws: Workspace) -> str:
     example = (f'm["fields"].get({json.dumps(m.name)})' if m
                else f'w["fields"].get({json.dumps(w.name)})' if w else 'w["fields"].get("Gloss")')
     out = IGT_SHAPE.replace('{example}', example).replace('{fields}', project.field_list())
-    return _without_morphemes(out, project, SHAPE_MORPHEMES_OFF)
+    return without_morphemes(out, project, SHAPE_MORPHEMES_OFF)
 
 
 #: What the short shape says instead with morphemes off, where view() lists
@@ -55,15 +56,6 @@ SHAPE_MORPHEMES_OFF = (
      '  # an unsegmented word still lists one morpheme, its whole form: test w["segmented"], not the list\n', ''))
 assert all(said in IGT_SHAPE for said, _ in SHAPE_MORPHEMES_OFF)
 
-
-def _without_morphemes(out: str, project: IgtProject, cuts) -> str:
-    """``out`` with ``cuts`` made when ``project`` has morphemes off."""
-    if not project.morphemes_hidden:
-        return out
-    for said, instead in cuts:
-        assert said in out, said
-        out = out.replace(said, instead)
-    return out
 
 # What lexicon() returns, in the help and in the answer to code that reads it
 # as a dict (twice on the bench: lexicon()["entries"]).
@@ -394,5 +386,5 @@ assert all(said in IGT_HELP for said, _ in HELP_MORPHEMES_OFF)
 
 
 def t_code_help(ws: Workspace) -> str:
-    app_half = _without_morphemes(_lexicon_help(ws), ws.project, HELP_MORPHEMES_OFF)
+    app_half = without_morphemes(_lexicon_help(ws), ws.project, HELP_MORPHEMES_OFF)
     return sandbox.help_text(app_half, filetools.code_help(ws), ws, _shape(ws))
