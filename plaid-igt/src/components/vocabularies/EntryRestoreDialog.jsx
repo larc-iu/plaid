@@ -139,7 +139,7 @@ export const EntryRestoreDialog = ({
           title: t('Delete “{label}” again?', { label }),
           description: links
             ? t(
-                '{n, plural, one {{n} word or morpheme is} other {{n} words and morphemes are}} linked to it now. Their links are deleted too.',
+                '{n, plural, one {# word or morpheme is} other {# words and morphemes are}} linked to it now. Their links are deleted too.',
                 { n: links },
               )
             : t('It has been edited since the restore.'),

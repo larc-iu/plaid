@@ -205,7 +205,7 @@ export const AuditFeed = ({
                   </Fragment>
                 );
               })}
-              {rest > 0 && ` ${t('+{n} more', { n: rest })}`}
+              {rest > 0 && ` ${t('+{n, number} more', { n: rest })}`}
             </span>
           );
         }

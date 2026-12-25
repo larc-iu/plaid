@@ -13,6 +13,7 @@ import { APP_ROUTES } from '@/appRoutes.js';
 import { EntryChangeList } from '../documents/history/EntryChangeList.jsx';
 import { useChangeRows } from '../documents/history/useChangeRows.js';
 import { UndoDialog } from '../documents/history/UndoDialog.jsx';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 
 // How many documents the links list names, of an entry that moved links in
 // more (a merge of a common entry reaches every document of a corpus).
@@ -108,7 +109,7 @@ export const VocabHistoryChanges = ({
 
   if (!past) return <Loading label={t('Loading changes…')} />;
   if (data.reading) {
-    return <Loading label={t('Reading changes, {n} so far', { n: data.read.toLocaleString() })} />;
+    return <Loading label={t('Reading changes, {n} so far', { n: formatNumber(data.read) })} />;
   }
   if (errors.length) {
     return (

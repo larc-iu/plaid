@@ -451,7 +451,7 @@ export const AdminServer = ({ client }) => {
               [
                 t('Unreferenced'),
                 media.orphans
-                  ? t('{n} files, {size}, collected at next restart', {
+                  ? t('{n, number} files, {size}, collected at next restart', {
                       n: media.orphans,
                       size: formatBytes(media.orphanBytes),
                     })

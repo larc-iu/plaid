@@ -999,21 +999,21 @@ export const VocabularyDetail = () => {
       if (cost.cleared && choice.type === FIELD_TYPES.ITEM)
         lines.push(
           t(
-            '{n, plural, one {{n} entry holds a value} other {{n} entries hold values}} in {field} that {type} cannot hold.',
+            '{n, plural, one {# entry holds a value} other {# entries hold values}} in {field} that {type} cannot hold.',
             { n: cost.cleared, field: label, type: t(choice.label) },
           ),
         );
       if (cost.cleared && choice.type !== FIELD_TYPES.ITEM)
         lines.push(
           t(
-            '{n, plural, one {{n} entry holds a reference in {field}. Changing the type to {type} clears it.} other {{n} entries hold references in {field}. Changing the type to {type} clears them.}}',
+            '{n, plural, one {# entry holds a reference in {field}. Changing the type to {type} clears it.} other {# entries hold references in {field}. Changing the type to {type} clears them.}}',
             { n: cost.cleared, field: label, type: t(choice.label) },
           ),
         );
       if (cost.trimmed)
         lines.push(
           t(
-            '{n, plural, one {{n} entry holds} other {{n} entries hold}} more than one reference in {field}. Only the first is kept.',
+            '{n, plural, one {# entry holds} other {# entries hold}} more than one reference in {field}. Only the first is kept.',
             { n: cost.trimmed, field: label },
           ),
         );

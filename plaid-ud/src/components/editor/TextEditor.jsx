@@ -7,7 +7,7 @@ import { cpSlice } from '@larc-iu/plaid-client';
 import { useEditLog } from '@ui/hooks/useEditLog.js';
 import { removedStretches } from '@ui/lib/editLog.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
-import { t, tc, listOf } from '@ui/lib/i18n.js';
+import { t, tc, listOf, locale } from '@ui/lib/i18n.js';
 import { lossPhrase } from '@ui/domain/annotationLoss.js';
 import { containsToken } from '../../utils/udLayerUtils.js';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
@@ -287,10 +287,10 @@ export const TextEditor = () => {
     // Counted as `${n}` always printed them, with no digit grouping.
     const parts = listed([
       annotations > 0 &&
-        t('{n, plural, one {{n} annotation} other {{n} annotations}}', { n: annotations }),
-      relations > 0 && t('{n, plural, one {{n} relation} other {{n} relations}}', { n: relations }),
+        t('{n, plural, one {# annotation} other {# annotations}}', { n: annotations }),
+      relations > 0 && t('{n, plural, one {# relation} other {# relations}}', { n: relations }),
       other.links > 0 &&
-        t('{n, plural, one {{n} vocabulary link} other {{n} vocabulary links}}', {
+        t('{n, plural, one {# vocabulary link} other {# vocabulary links}}', {
           n: other.links,
         }),
     ]);
@@ -591,7 +591,7 @@ export const TextEditor = () => {
 
             <span className="ms-auto whitespace-nowrap text-sm font-medium text-muted-foreground">
               {t(
-                '{tokens, plural, one {{tokens} token} other {{tokens} tokens}}, {sentences, plural, one {{sentences} sentence} other {{sentences} sentences}}',
+                '{tokens, plural, one {# token} other {# tokens}}, {sentences, plural, one {# sentence} other {# sentences}}',
                 { tokens: wordTokens.length, sentences: sentenceTokens.length },
               )}
             </span>
@@ -604,7 +604,7 @@ export const TextEditor = () => {
             )}
             {!saving && lastSaved && (
               <span className="text-success-foreground">
-                {t('Saved: {time}', { time: lastSaved.toLocaleTimeString() })}
+                {t('Saved: {time}', { time: lastSaved.toLocaleTimeString(locale()) })}
               </span>
             )}
             {!saving && !lastSaved && textContent && isTextDirty && (

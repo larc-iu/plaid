@@ -35,6 +35,7 @@ import {
 } from '@ui/components/shared/legend.js';
 import { t } from '@ui/lib/i18n.js';
 import { PAGE_SIZES, writePageSize } from './pageSize.js';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 
 // The grid's frame: the page template, the pager and toolbar, the legend,
 // the tooltips' wording, and one sentence's block.
@@ -388,7 +389,11 @@ export const chrome = {
         ${btn(FIRST, 0, t('First page'), this._page === 0)}
         ${btn(PREV, this._page - 1, t('Previous page'), this._page === 0)}
         <span class="igt-pager__label ${PAGER_LABEL}"
-          >${t('{start}–{end} of {total}', { start: start + 1, end, total })}</span
+          >${t('{start}–{end} of {total}', {
+            start: formatNumber(start + 1),
+            end: formatNumber(end),
+            total: formatNumber(total),
+          })}</span
         >
         ${btn(NEXT, this._page + 1, t('Next page'), this._page >= pageCount - 1)}
         ${btn(LAST, pageCount - 1, t('Last page'), this._page >= pageCount - 1)}

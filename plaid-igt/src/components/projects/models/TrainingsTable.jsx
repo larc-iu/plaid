@@ -4,6 +4,9 @@ import { fullTimestamp } from '@ui/lib/formatTime.js';
 import { t, tc } from '@ui/lib/i18n.js';
 import { SPEECH_TASK, scoreOf } from '@/domain/trainedModels';
 import { resultLabel, scoreName, scoreValue, startedBy, trainingTime } from './labels.js';
+import { formatNumber } from '@ui/lib/formatNumber.js';
+
+const sentences = (n) => (n == null ? '' : formatNumber(n));
 
 const when = (e) => e.finishedAt ?? e.startedAt;
 
@@ -62,7 +65,7 @@ export const TrainingsTable = ({ unit, rows = unit.history, scope, href }) => {
       sort: (e) => e.trainSentences,
       align: 'right',
       className: 'p-0 tabular-nums',
-      render: linked((e) => e.trainSentences?.toLocaleString() ?? ''),
+      render: linked((e) => sentences(e.trainSentences)),
     },
     {
       key: 'heldOut',
@@ -70,7 +73,7 @@ export const TrainingsTable = ({ unit, rows = unit.history, scope, href }) => {
       sort: (e) => e.heldOutSentences,
       align: 'right',
       className: 'p-0 tabular-nums',
-      render: linked((e) => e.heldOutSentences?.toLocaleString() ?? ''),
+      render: linked((e) => sentences(e.heldOutSentences)),
     },
     unit.mainScore
       ? {

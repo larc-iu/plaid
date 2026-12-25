@@ -13,6 +13,7 @@ import {
   sumParts,
   unitCount,
 } from './jobText.js';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 
 // What is still blank of each thing the job fills (the plan's targets, by
 // name): the totals' rows, or, when the totals hold none, the documents' rows
@@ -230,7 +231,7 @@ export const totalRows = (report) => {
   );
   return rows.map(([label, n, group = WRITTEN]) => [
     label,
-    typeof n === 'string' ? n : (n ?? 0).toLocaleString(),
+    typeof n === 'string' ? n : formatNumber(n ?? 0),
     group,
   ]);
 };

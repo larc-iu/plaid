@@ -1,3 +1,5 @@
+import { formatNumber } from '@ui/lib/formatNumber.js';
+
 // A handle named in an argument or a text block: "{q3}" ("{ Q3 }" too) stands
 // for the count of that search, and "{r1}" for a link (noteLinks.js).
 
@@ -22,7 +24,7 @@ export const handleReader = (searches, countFor, links = [], standing = new Map(
     }
     if (!patterns.has(handle)) return { state: 'gone' };
     const { state, total } = countFor(patterns.get(handle));
-    return state === 'ok' ? { state, text: total.toLocaleString() } : { state };
+    return state === 'ok' ? { state, text: formatNumber(total) } : { state };
   };
 };
 

@@ -395,7 +395,7 @@ export const ComposeSettings = ({ project, projectId, client, onProjectUpdate })
           />
           {changedCount > 0 && (
             <span className="whitespace-nowrap text-xs text-muted-foreground">
-              · {t('{n} changed by this project', { n: changedCount })}
+              · {t('{n, number} changed by this project', { n: changedCount })}
             </span>
           )}
           <div className="ml-auto flex items-center gap-2">

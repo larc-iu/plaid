@@ -1,5 +1,5 @@
 // Small time formatters. Ported from plaid-ud.
-import { language } from './i18n.js';
+import { locale } from './i18n.js';
 
 const DIVISIONS = [
   { amount: 60, unit: 'second' },
@@ -10,13 +10,6 @@ const DIVISIONS = [
   { amount: 12, unit: 'month' },
   { amount: Number.POSITIVE_INFINITY, unit: 'year' },
 ];
-
-// The locale the formatters follow: the interface's language, or in English
-// the browser's own conventions, as before there was a choice of language.
-export const locale = () => {
-  const lng = language();
-  return lng === 'en' ? undefined : lng;
-};
 
 // One formatter per locale, made when first asked for: the language is not
 // known when this module loads.

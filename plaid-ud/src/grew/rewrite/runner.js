@@ -102,12 +102,17 @@ async function plan(client, { project, user, layerInfo, grs }, onProgress, isOve
   const docs = new Map();
   const rows = [];
   let loaded = 0;
-  onProgress(t('Loading document 1 of {total}…', { total: docIds.length }));
+  onProgress(t('Loading document 1 of {total, number}…', { total: docIds.length }));
   const loading = mapPool(docIds, LOAD_CONCURRENCY, isOver, async (docId) => {
     const doc = await ConlluDocument.load(client, { projectId, documentId: docId, project, user });
     loaded += 1;
     if (loaded < docIds.length)
-      onProgress(t('Loading document {i} of {total}…', { i: loaded + 1, total: docIds.length }));
+      onProgress(
+        t('Loading document {i, number} of {total, number}…', {
+          i: loaded + 1,
+          total: docIds.length,
+        }),
+      );
     return doc;
   });
   // Rewrite each document as soon as it arrives, in discovery order.
@@ -277,7 +282,12 @@ export async function applyRewrite(client, { rows, docs, label }, onProgress) {
     label,
     async () => {
       for (const [docId, docRows] of byDoc) {
-        onProgress?.(t('Applying to document {i} of {total}…', { i: done + 1, total: byDoc.size }));
+        onProgress?.(
+          t('Applying to document {i, number} of {total, number}…', {
+            i: done + 1,
+            total: byDoc.size,
+          }),
+        );
         const doc = docs.get(docId);
         try {
           await atVersion(client, docId, doc.raw?.version, () =>

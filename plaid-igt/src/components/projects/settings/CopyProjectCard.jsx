@@ -125,7 +125,11 @@ export const CopyProjectCard = ({ project }) => {
         onProgress: ({ done: n, total, name: docName }) =>
           setReading({
             label: docName
-              ? t('Reading “{name}” ({done}/{total})', { name: docName, done: n + 1, total })
+              ? t('Reading “{name}” ({done, number}/{total, number})', {
+                  name: docName,
+                  done: n + 1,
+                  total,
+                })
               : t('Reading the project…'),
             pct: total ? (n / total) * READ_SHARE : 0,
           }),

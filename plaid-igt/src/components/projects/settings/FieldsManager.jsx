@@ -851,7 +851,7 @@ export const FieldsManager = ({
                         title={t('Show these in the Validation tab')}
                       >
                         <AlertTriangle className="h-3 w-3" />
-                        {t('{n} outside the tagset', {
+                        {t('{n, number} outside the tagset', {
                           n: violations[`${record.scope.toLowerCase()}:${record.name}`],
                         })}
                       </Link>

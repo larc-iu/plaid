@@ -1,5 +1,5 @@
-import { dateTime } from '@ui/lib/formatTime.js';
-import { language, listOf, msg, t } from '@ui/lib/i18n.js';
+import { dateTime, dateTimeSeconds } from '@ui/lib/formatTime.js';
+import { listOf, locale, msg, t } from '@ui/lib/i18n.js';
 
 // The words the Models page puts on its codes, in one place so the unit block,
 // the trainings table and a training's page say the same thing.
@@ -461,7 +461,7 @@ export const scoreDefinition = (key) => (SCORE_LABELS[key] ? t(SCORE_LABELS[key]
  * percentage, any other as it comes (chrF and BLEU run 0 to 100).
  */
 export const scoreValue = (value, key) =>
-  new Intl.NumberFormat(language(), {
+  new Intl.NumberFormat(locale(), {
     style: SCORE_LABELS[key]?.percent ? 'percent' : 'decimal',
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
@@ -571,7 +571,5 @@ export const trainingTime = (entry, history = []) => {
   const shared =
     minute !== null &&
     history.some((e) => e !== entry && minuteOf(e.finishedAt ?? e.startedAt) === minute);
-  return shared
-    ? new Date(iso).toLocaleString(language(), { dateStyle: 'medium', timeStyle: 'medium' })
-    : dateTime(iso);
+  return shared ? dateTimeSeconds(iso) : dateTime(iso);
 };

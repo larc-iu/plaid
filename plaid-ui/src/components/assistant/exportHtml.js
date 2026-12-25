@@ -29,6 +29,7 @@ import { roundPrefix, roundsInHand } from './rounds.js';
 import { usedCss } from './exportCss.js';
 import { msg, t } from '../../lib/i18n.js';
 import { parseDelimited } from '../../lib/delimited.js';
+import { fullDate } from '../../lib/formatTime.js';
 
 const TOOL_OUTPUT_CHARS = 4000;
 const TOOL_OUTPUT_TOTAL = 1_000_000;
@@ -216,18 +217,11 @@ const readTables = async (display, store, convId, closedFiles) => {
   return { tables, notShown };
 };
 
-const day = (iso) => {
-  const at = iso ? new Date(iso) : null;
-  return at && !Number.isNaN(at.getTime())
-    ? at.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
-    : null;
-};
-
 // When the conversation ran, as one day or a range.
 const span = (display, meta) => {
   const times = display.map((d) => d.createdAt).filter(Boolean);
-  const first = day(times[0] || meta?.createdAt);
-  const last = day(times.at(-1) || meta?.updatedAt);
+  const first = fullDate(times[0] || meta?.createdAt);
+  const last = fullDate(times.at(-1) || meta?.updatedAt);
   if (!first) return last;
   return !last || last === first ? first : t('{first} to {last}', { first, last });
 };
@@ -268,14 +262,14 @@ export const leftOutLine = (left, notShown) => {
   if (left.shortened)
     out.push(
       t(
-        '{n, plural, one {{n} long tool output is shortened.} other {{n} long tool outputs are shortened.}}',
+        '{n, plural, one {# long tool output is shortened.} other {# long tool outputs are shortened.}}',
         { n: left.shortened },
       ),
     );
   if (left.thinkingShortened)
     out.push(
       t(
-        '{n, plural, one {{n} long Thinking section is shortened.} other {{n} long Thinking sections are shortened.}}',
+        '{n, plural, one {# long Thinking section is shortened.} other {# long Thinking sections are shortened.}}',
         { n: left.thinkingShortened },
       ),
     );
@@ -390,8 +384,8 @@ export const conversationToHtml = async (
     // Model ids, listed as they are written.
     ran.length && t('Assistant: {names}', { names: ran.join(', ') }),
     exporter
-      ? t('Exported by {name} on {date}', { name: exporter, date: day(now.toISOString()) })
-      : t('Exported on {date}', { date: day(now.toISOString()) }),
+      ? t('Exported by {name} on {date}', { name: exporter, date: fullDate(now.toISOString()) })
+      : t('Exported on {date}', { date: fullDate(now.toISOString()) }),
   ].filter(Boolean);
   const body = markupOf(
     createElement(ExportPage, {

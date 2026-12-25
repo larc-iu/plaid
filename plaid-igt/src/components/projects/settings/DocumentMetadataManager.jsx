@@ -232,7 +232,9 @@ export const DocumentMetadataManager = ({
                         title={t('Show these in the Validation tab')}
                       >
                         <AlertTriangle className="h-3 w-3" />
-                        {t('{n} outside the tagset', { n: violations[`document:${record.name}`] })}
+                        {t('{n, number} outside the tagset', {
+                          n: violations[`document:${record.name}`],
+                        })}
                       </Link>
                     )}
                   </td>

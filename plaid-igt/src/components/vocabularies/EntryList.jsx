@@ -28,6 +28,7 @@ import { FormLabel } from './FormLabel';
 import { NEW_ID } from './vocabItemsState';
 import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
 import { t, tc } from '@ui/lib/i18n.js';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 
 // The left pane: the search box and its scope, the view toggle, the paged
 // rows, and the footer's bulk actions. `list` is a useEntryList; `scope` and
@@ -157,7 +158,7 @@ export const EntryList = ({
             )}
           >
             {t('{n} without {field}', {
-              n: emptyCount.toLocaleString(),
+              n: formatNumber(emptyCount),
               field: fieldDisplayName(emptyField),
             })}
           </button>
@@ -178,7 +179,7 @@ export const EntryList = ({
             )}
           >
             <AlertTriangle className="h-3 w-3" />
-            {t('{n} outside tagset', { n: offTagsetIds.size.toLocaleString() })}
+            {t('{n} outside tagset', { n: formatNumber(offTagsetIds.size) })}
           </button>
         )}
         {machineCount > 0 && machineTo && (

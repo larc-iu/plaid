@@ -36,6 +36,7 @@ import {
   undoneToast,
 } from '@/domain/undoSummary.js';
 import { t, tx, msg } from '@ui/lib/i18n.js';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 
 const UNKNOWN_UNDO = msg(
   'The server did not answer. The undo may have been made. History shows whether it was.',
@@ -188,7 +189,7 @@ export const UndoDialog = ({
               <p className="mb-1 text-sm font-medium">
                 {t('Left as they are')}
                 <span className="ms-2 font-normal tabular-nums text-muted-foreground">
-                  {left.total.toLocaleString()}
+                  {formatNumber(left.total)}
                 </span>
               </p>
               <ul className="flex flex-col gap-1 text-sm">
@@ -200,7 +201,7 @@ export const UndoDialog = ({
                         <span className="ms-2 tabular-nums text-muted-foreground">
                           {left.unlisted
                             ? t('{n, number} listed', { n: g.count })
-                            : g.count.toLocaleString()}
+                            : formatNumber(g.count)}
                         </span>
                       </summary>
                       <ul className="ms-5 mt-1 flex flex-col gap-0.5">

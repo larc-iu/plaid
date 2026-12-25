@@ -13,6 +13,7 @@ import {
   PAGER_LABEL,
   PAGER_FOOT,
 } from './runBar.js';
+import { formatNumber } from '../../lib/formatNumber.js';
 
 /**
  * The row over an annotation surface, the same in every app: what the row
@@ -105,7 +106,7 @@ export function RunBarPager({
   if (pageCount <= 1) {
     if (position === 'bottom') return null;
     return (
-      <span className={RUN_COUNT}>{countLabel({ n: total, total: total.toLocaleString() })}</span>
+      <span className={RUN_COUNT}>{countLabel({ n: total, total: formatNumber(total) })}</span>
     );
   }
   const pager = (
@@ -115,9 +116,9 @@ export function RunBarPager({
           return (
             <span key="label" className={PAGER_LABEL}>
               {t('{start}–{end} of {total}', {
-                start: rangeStart.toLocaleString(),
-                end: rangeEnd.toLocaleString(),
-                total: total.toLocaleString(),
+                start: formatNumber(rangeStart),
+                end: formatNumber(rangeEnd),
+                total: formatNumber(total),
               })}
             </span>
           );

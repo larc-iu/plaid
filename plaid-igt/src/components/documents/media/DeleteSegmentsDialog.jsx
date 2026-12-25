@@ -82,15 +82,14 @@ export function DeleteSegmentsDialog({
     notifySuccess(
       n && p
         ? t(
-            '{n, plural, one {Deleted {n} segment} other {Deleted {n} segments}} and {p, plural, one {{p} proposed segment} other {{p} proposed segments}}',
+            '{n, plural, one {Deleted # segment} other {Deleted # segments}} and {p, plural, one {# proposed segment} other {# proposed segments}}',
             { n, p },
           )
         : p
-          ? t(
-              '{p, plural, one {Deleted {p} proposed segment} other {Deleted {p} proposed segments}}',
-              { p },
-            )
-          : t('{n, plural, one {Deleted {n} segment} other {Deleted {n} segments}}', { n }),
+          ? t('{p, plural, one {Deleted # proposed segment} other {Deleted # proposed segments}}', {
+              p,
+            })
+          : t('{n, plural, one {Deleted # segment} other {Deleted # segments}}', { n }),
       t('Segments deleted'),
     );
   };
@@ -98,27 +97,27 @@ export function DeleteSegmentsDialog({
   const confirmLabel =
     n && p
       ? t(
-          '{n, plural, one {Delete {n} segment} other {Delete {n} segments}} and {p, plural, one {{p} proposed segment} other {{p} proposed segments}}',
+          '{n, plural, one {Delete # segment} other {Delete # segments}} and {p, plural, one {# proposed segment} other {# proposed segments}}',
           { n, p },
         )
       : p
-        ? t('{p, plural, one {Delete {p} proposed segment} other {Delete {p} proposed segments}}', {
+        ? t('{p, plural, one {Delete # proposed segment} other {Delete # proposed segments}}', {
             p,
           })
         : n
-          ? t('{n, plural, one {Delete {n} segment} other {Delete {n} segments}}', { n })
+          ? t('{n, plural, one {Delete # segment} other {Delete # segments}}', { n })
           : t('Delete');
   const description =
     n && p
       ? t(
-          '{n, plural, one {{n} segment} other {{n} segments}} and {p, plural, one {{p} proposed segment} other {{p} proposed segments}}. Times and speakers are removed. The baseline text is unchanged.',
+          '{n, plural, one {# segment} other {# segments}} and {p, plural, one {# proposed segment} other {# proposed segments}}. Times and speakers are removed. The baseline text is unchanged.',
           { n, p },
         )
       : p
-        ? t('{p, plural, one {{p} proposed segment} other {{p} proposed segments}}.', { p })
+        ? t('{p, plural, one {# proposed segment} other {# proposed segments}}.', { p })
         : n
           ? t(
-              '{n, plural, one {{n} segment} other {{n} segments}}. Times and speakers are removed. The baseline text is unchanged.',
+              '{n, plural, one {# segment} other {# segments}}. Times and speakers are removed. The baseline text is unchanged.',
               { n },
             )
           : scope === 'proposals'

@@ -18,7 +18,7 @@ export const ExportProblems = ({ problems }) => (
       ))}
     </ul>
     {problems.length > SHOWN && (
-      <p className="mt-1">{t('{n} more.', { n: problems.length - SHOWN })}</p>
+      <p className="mt-1">{t('{n, number} more.', { n: problems.length - SHOWN })}</p>
     )}
   </Notice>
 );
@@ -53,7 +53,7 @@ export const LeftOutOfExport = ({ parts }) => {
         ))}
       </ul>
       {parts.length > SHOWN && (
-        <p className="mt-1">{t('{n} more.', { n: parts.length - SHOWN })}</p>
+        <p className="mt-1">{t('{n, number} more.', { n: parts.length - SHOWN })}</p>
       )}
     </Notice>
   );

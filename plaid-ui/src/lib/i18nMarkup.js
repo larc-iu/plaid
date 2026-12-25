@@ -9,7 +9,7 @@ import { Fragment, createElement } from 'react';
 import i18next from 'i18next';
 import { IntlMessageFormat } from 'intl-messageformat';
 import { valuesShown } from '../../../plaid-convert/src/messages.js';
-import { tm } from './i18n.js';
+import { formatters, tm } from './i18n.js';
 
 // i18n.js's namespace, the one every catalog is added under.
 const NAMESPACE = 'translation';
@@ -27,7 +27,7 @@ export const tx = (message, values) => {
   const cacheKey = `${lng}\u0000${pattern}`;
   let format = formats.get(cacheKey);
   if (!format) {
-    format = new IntlMessageFormat(pattern, lng);
+    format = new IntlMessageFormat(pattern, lng, undefined, { formatters });
     formats.set(cacheKey, format);
   }
   const parts = format.format(valuesShown(values, tm));

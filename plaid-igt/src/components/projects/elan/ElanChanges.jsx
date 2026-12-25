@@ -5,10 +5,11 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { language, listOf, t, tm } from '@ui/lib/i18n.js';
+import { listOf, t, tm } from '@ui/lib/i18n.js';
 import { CHANGE } from '@/import/elan/changes';
 import { fromWordsSentence, notImportedSentence } from './importSentences.js';
 import { useHostWords } from './hostWords.js';
+import { formatNumber } from '@ui/lib/formatNumber.js';
 
 // One line for each kind, its count first. The kinds of a value not inside
 // a unit come with the unit's level (screenState.js useImportChanges).
@@ -106,7 +107,7 @@ const Kind = ({ c }) => {
                 x.names.join(', '),
                 // Every line that names tiers its count, one tier or several.
                 c.n != null && x.n != null && (x.names.length || c.items.length > 1)
-                  ? new Intl.NumberFormat(language()).format(x.n)
+                  ? formatNumber(x.n)
                   : null,
                 // A few files by name, the rest counted: the card stays short.
                 x.files.length ? filesText(x.files) : null,

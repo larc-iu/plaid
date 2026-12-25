@@ -129,7 +129,9 @@ const PartialFiles = ({ documents }) => (
               <li key={line}>{line}</li>
             ))}
             {losses.length > LOSSES_SHOWN && (
-              <li>{t('{n} more on its Export tab', { n: losses.length - LOSSES_SHOWN })}</li>
+              <li>
+                {t('{n, number} more on its Export tab', { n: losses.length - LOSSES_SHOWN })}
+              </li>
             )}
           </ul>
         </li>

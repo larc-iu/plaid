@@ -566,12 +566,10 @@ export const applyTokenDelete = (tokenLayers, tokenIds, { vocabs = null } = {}) 
 export const lossPhrase = ({ annotations = 0, links = 0 } = {}) => {
   const parts = [];
   if (annotations) {
-    parts.push(t('{n, plural, one {{n} annotation} other {{n} annotations}}', { n: annotations }));
+    parts.push(t('{n, plural, one {# annotation} other {# annotations}}', { n: annotations }));
   }
   if (links) {
-    parts.push(
-      t('{n, plural, one {{n} vocabulary link} other {{n} vocabulary links}}', { n: links }),
-    );
+    parts.push(t('{n, plural, one {# vocabulary link} other {# vocabulary links}}', { n: links }));
   }
   return parts.length ? listOf(parts) : '';
 };

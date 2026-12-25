@@ -798,7 +798,7 @@ export const TagsetsManager = ({
                             seedWith(name, [...seedPending.tags, ...seedPending.lexical])
                           }
                         >
-                          {t('Add all {n}', {
+                          {t('Add all {n, number}', {
                             n: seedPending.tags.length + seedPending.lexical.length,
                           })}
                         </Button>

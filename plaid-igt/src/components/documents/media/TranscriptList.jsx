@@ -2163,14 +2163,14 @@ export const TranscriptList = memo(function TranscriptList({
   useUnsavedDraft(
     unsaved.length
       ? t(
-          '{n, plural, one {The text of a transcript line} other {The text of {n} transcript lines}}',
+          '{n, plural, one {The text of a transcript line} other {The text of # transcript lines}}',
           { n: unsaved.length },
         )
       : null,
     null,
     {
       one: t(
-        '{n, plural, one {The text of a transcript line is not saved. Leaving loses it.} other {The text of {n} transcript lines is not saved. Leaving loses it.}}',
+        '{n, plural, one {The text of a transcript line is not saved. Leaving loses it.} other {The text of # transcript lines is not saved. Leaving loses it.}}',
         { n: unsaved.length },
       ),
     },

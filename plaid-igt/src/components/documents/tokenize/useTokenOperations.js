@@ -306,7 +306,7 @@ export const useTokenOperations = () => {
       // null = failure (already toasted by the domain via doc.onError); 0 = nothing
       // to do; N = created.
       if (created === null) return;
-      if (created > 0) say('success', t('Created {n} tokens', { n: created }));
+      if (created > 0) say('success', t('Created {n, number} tokens', { n: created }));
       else say('info', t('Text is already fully tokenized'));
     } catch (error) {
       console.error('Tokenization failed:', error);

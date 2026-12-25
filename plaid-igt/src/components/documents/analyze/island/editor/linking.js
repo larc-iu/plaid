@@ -46,7 +46,7 @@ export const linking = {
     ).then((ok) => {
       if (ok) {
         notifyInfo(
-          t('Linked {n} more “{form}” to {entry}', {
+          t('Linked {n, number} more “{form}” to {entry}', {
             n: ids.length,
             form: formText,
             entry: this._entryLabel(currentItem),
@@ -69,7 +69,7 @@ export const linking = {
     ).then((ok) => {
       if (ok) {
         notifyInfo(
-          t('Linked {n} “{form}” to {entry}', {
+          t('Linked {n, number} “{form}” to {entry}', {
             n: count,
             form: formText,
             entry: this._entryLabel(item),
@@ -107,7 +107,10 @@ export const linking = {
     ).then((count) => {
       if (count) {
         notifyInfo(
-          t('Analyzed {n} more “{form}” like this one', { n: count, form: like.word.content }),
+          t('Analyzed {n, number} more “{form}” like this one', {
+            n: count,
+            form: like.word.content,
+          }),
           t('Analyzed in this text'),
         );
       }
@@ -163,7 +166,7 @@ export const linking = {
         if (linked) {
           const n = others.length + (row.linkChange ? 1 : 0);
           notifyInfo(
-            t('Linked {n} “{form}” to {entry}', {
+            t('Linked {n, number} “{form}” to {entry}', {
               n,
               form: formText,
               entry: this._entryLabel(row.item, row.vocabId),
@@ -279,7 +282,7 @@ export const linking = {
     );
     if (ok && all?.ids.length) {
       notifyInfo(
-        t('Linked {n} “{form}” to {entry}', {
+        t('Linked {n, number} “{form}” to {entry}', {
           n: all.ids.length + 1,
           form: all.formText,
           entry: form,

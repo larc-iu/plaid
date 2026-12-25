@@ -123,7 +123,7 @@ export function reportOf(doc) {
         ? {
             ...row.problem,
             message: t(
-              'No graph. {n, plural, one {{n} word is} other {{n} words are}} not aligned to any node.',
+              'No graph. {n, plural, one {# word is} other {# words are}} not aligned to any node.',
               { n: row.count },
             ),
           }

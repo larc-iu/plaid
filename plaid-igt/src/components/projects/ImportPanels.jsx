@@ -180,7 +180,7 @@ const LogPanel = ({ log, tone, title, copied }) => {
         ))}
         {hidden > 0 && (
           <p className="mt-2 text-xs font-medium">
-            {t('and {n} more, which Copy includes.', { n: hidden })}
+            {t('and {n, number} more, which Copy includes.', { n: hidden })}
           </p>
         )}
       </div>
