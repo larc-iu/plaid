@@ -167,6 +167,33 @@ def test_a_sentence_ending_in_its_line_break_leaves_the_break_to_the_sentence_be
         s.delete()
 
 
+def test_two_sentences_in_a_row_go_from_either_end_and_the_rest_keeps_its_text():
+    """The lines end in CRLF, and the text holds a letter outside the BMP."""
+    admin = _admin()
+    email, writer = _user(admin, 'del-row')
+    for refs, body, left in ((('s1', 's2'), 'sa.', ['dA-s3']), (('s2', 's3'), 'ka ta.', ['dA-s1'])):
+        s = seed(admin, _project(), {'dA': document('dA', 'Alpha', SENTENCES)}, LEXICON,
+                 name=f'delete row {uuid.uuid4().hex[:6]}')
+        try:
+            admin.projects.add_writer(s.project_id, email)
+            text = admin.documents.get(s.ids['dA'], include_body=True)['text_layers'][0]['text']
+            admin.texts.edit(text['id'], [{'type': 'delete', 'index': 13, 'value': 1},
+                                          {'type': 'insert', 'index': 13, 'value': '\r\n'},
+                                          {'type': 'delete', 'index': 6, 'value': 1},
+                                          {'type': 'insert', 'index': 6, 'value': '\r\n'},
+                                          {'type': 'insert', 'index': 1, 'value': chr(0x1D4B3)}])
+            before = _state(admin, s)
+            _p, h = _approve(writer, email, s.project_id, _stage(writer, s, refs))
+            assert not h.errors, h.errors
+            after = _state(admin, s)
+            assert after['body'] == body.replace('k', 'k' + chr(0x1D4B3))
+            assert after['sentences'] == [s.ids[k] for k in left]
+            for tid in after['words'] + after['morphemes']:
+                assert after['texts'][tid] == before['texts'][tid]
+        finally:
+            s.delete()
+
+
 def test_the_only_sentences_go_and_the_document_stays_with_an_empty_text():
     admin = _admin()
     email, writer = _user(admin, 'del-all')
