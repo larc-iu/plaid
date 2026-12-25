@@ -7,7 +7,7 @@ import { t } from '@ui/lib/i18n.js';
 // One vocabulary entry's thread, for the entry panel on the vocabulary page.
 // Keyed by the entry, so a half-typed comment is never carried into another
 // entry's thread.
-export const EntryComments = ({ store, itemId, caption, canWrite, canDeleteAny }) => {
+export const EntryComments = ({ store, itemId, caption, canWrite, canPost, canDeleteAny }) => {
   useCommentStore(store);
   if (!itemId) return null;
   if (!store.isLoaded && store.error)
@@ -40,6 +40,7 @@ export const EntryComments = ({ store, itemId, caption, canWrite, canDeleteAny }
         store={store}
         comments={store.threadFor(itemId)}
         canWrite={canWrite}
+        canPost={canPost}
         canDeleteAny={canDeleteAny}
         entityType="vocab-item"
         entityId={itemId}

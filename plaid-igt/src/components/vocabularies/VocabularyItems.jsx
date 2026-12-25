@@ -1360,8 +1360,9 @@ export const VocabularyItems = ({
                         label: selectedItem.form,
                         detail: hasGloss ? selectedItem.metadata?.gloss || '' : '',
                       })}
+                      canWrite={canComment}
                       // An entry deleted since takes no comment.
-                      canWrite={canComment && !(past && !liveItem)}
+                      canPost={canComment && !(past && !liveItem)}
                       canDeleteAny={canManage}
                     />
                   </div>
