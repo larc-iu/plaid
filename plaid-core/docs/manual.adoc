@@ -71,7 +71,16 @@ This allows you to use Plaid from any programming language with an HTTP client l
 
 Additionally, we provide official clients for two programming languages, in `plaid-client-py/` (Python) and `plaid-client-js/` (JavaScript).
 These clients provide an API for interacting with Plaid that is idiomatic for each programming language and frees you from concern about low-level details of HTTP requests.
-Here is an example of how to use the Python client:
+They are installed from PyPI and npm:
+
+[source,console]
+----
+$ pip install --pre larc-plaid-client
+$ npm install @larc-iu/plaid-client@beta
+----
+
+`<SECRET_TOKEN>` in the examples is an API token, which you make on the profile page of any app (see <<Tokens and sign-out>>).
+Here is an example of how to use the Python client, on a server with at least one project and one document:
 
 [,python]
 ----
@@ -92,7 +101,7 @@ first_document = client.documents.get(first_document_id, include_body=True)
 print("First document:", first_document)
 ----
 
-The same, in JavaScript:
+The same, in JavaScript, in a file whose name ends in `.mjs`:
 
 [,javascript]
 ----
@@ -2701,6 +2710,7 @@ Plaid is one process with one SQLite database, so a small machine that stays on 
 
 Everything Plaid stores lives in one directory, `data/`, in the directory Plaid is started from: the database, uploaded recordings, nightly backups, the configuration file and the signing secret.
 Keep that directory private to the account that runs Plaid.
+Beside it, Plaid writes `services/`, the bundled Python services (see <<_assistants_and_services>>).
 
 == First launch
 
@@ -2715,6 +2725,7 @@ $ cd /srv/plaid && sudo -u plaid java -jar plaid.jar
 
 On first launch Plaid writes `data/config.toml` and asks for the administrator's email address and password, which the administrator signs in with.
 It then starts listening on port 8080.
+Where there is no terminal to ask on, as in a container, set the environment variables `PLAID_ADMIN_EMAIL` and `PLAID_ADMIN_PASSWORD` for the first launch instead.
 Stop it with Ctrl+C once you have seen it start, and let a service manager run it from here on.
 
 == Running it as a service
@@ -2897,6 +2908,45 @@ A student who already has an account signs in from the link and joins with the s
 A student who forgets a password gets a password-reset link from the administrator, made in **Settings > Access**.
 The IGT guide's link:igt-guide.html#_sharing_and_permissions[Sharing and Permissions] section covers the roles.
 
+== Assistants and services
+
+The assistant, the job worker and the bundled services are Python programs that an operator starts, on the server or on any machine that can reach it.
+The apps offer them only while they run.
+Each needs Python 3.11 or later and a named API token (see <<Tokens and sign-out>>) of an account with at least the writer role on the projects it serves.
+It asks for the token the first time it starts and keeps it in the file `.token` in the folder it was started from.
+
+The assistants are installed from the source of the same version as the server:
+
+[source,console]
+----
+$ git clone --branch v<version> --depth 1 https://github.com/larc-iu/plaid
+$ pip install ./plaid/plaid-client-py ./plaid/plaid-agent
+$ export OPENAI_API_KEY=...
+$ plaid-igt-agent --url https://plaid.example.edu --model openai/gpt-4o
+----
+
+`plaid-ud-agent` and `plaid-umr-agent` are the assistants of the other two apps, and `plaid-job-worker`, which needs an administrator's token, runs <<Assistant jobs>>.
+`--model` takes the name of any model https://docs.litellm.ai/docs/providers[litellm] supports, and the key goes in that provider's own environment variable.
+For a model server of your own, give its address with `--api-base`, and `--api-key none` when it asks for no key.
+
+The bundled services are the scripts in `services/`, in the directory Plaid is started from.
+Each is started as `python services/<script> --url https://plaid.example.edu`, with `--help` for its options, and needs `larc-plaid-client` and the packages below.
+
+[cols="2,3,2"]
+|===
+| Script | What it does | `pip install`
+
+| `igt_tokenize_punkt.py` | Splits a text into sentences and words, in Plaid IGT | `nltk`
+| `igt_transcribe_whisper.py` | Transcribes recordings with Whisper | `openai-whisper`, and the program `ffmpeg`
+| `igt_analyze_llm.py` | Segments and glosses with a language model | `litellm`
+| `igt_translate_llm.py` | Translates sentences with a language model | `litellm`
+| `igt_analyze_polygloss.py` | Segments and glosses with PolyGloss | `torch transformers`
+| `ud_parse_stanza.py` | Parses a text with Stanza, in Plaid UD | `stanza`
+| `umr_draft_llm.py` | Drafts UMR graphs with a language model | `litellm`
+| `umr_bootstrap_igt.py` | Drafts UMR graphs from glosses | none
+| `umr_ancast.py` | Compares two annotations of a text, in Plaid UMR | `ancast`
+|===
+
 == Trained models
 
 The IGT app can offer each project models trained on its own checked analyses, translations, transcriptions and field values (see the IGT guide's chapter on trained models).
@@ -2928,15 +2978,17 @@ To move a project to another account's server, the account whose server held it 
 === Installing plaid-models
 
 The model, CWoMP, needs PyTorch and a few other libraries, which come with the package's `cwomp` extra.
-In a Python 3.11 or later environment of its own, from a Plaid checkout:
+In a Python 3.11 or later environment of its own:
 
 [source,console]
 ----
-$ pip install -e plaid-client-py -e 'plaid-models[cwomp]'
+$ pip install --pre 'larc-plaid-models[cwomp]'
 ----
 
+From a Plaid checkout, `pip install -e plaid-client-py -e 'plaid-models[cwomp]'` installs the same.
+
 Without the extra, `train` and `serve` stop at once and say what to install.
-A machine without a GPU, or one for trying plaid-models out, may install it without the extra, as `pip install -e plaid-client-py -e plaid-models`, and train gloss fields with `--plugin lookup`, a small model that runs on a CPU in a moment and needs no download.
+A machine without a GPU, or one for trying plaid-models out, may install it without the extra, as `pip install --pre larc-plaid-models`, and train gloss fields with `--plugin lookup`, a small model that runs on a CPU in a moment and needs no download.
 It gives each word form the analysis people gave it most often, so its score is the baseline a learned model should beat.
 `--plugin none` trains no gloss field, for a server that trains only translation or speech-to-text.
 The first training downloads CWoMP's base model, LaBSE, from Hugging Face, so the machine needs to reach it then.
@@ -3234,7 +3286,7 @@ A pass trains tag models only when it is given `--tag-plugin crf`, and `serve` n
 
 [source,console]
 ----
-$ pip install -e plaid-client-py -e 'plaid-models[crf]'
+$ pip install --pre 'larc-plaid-models[crf]'
 $ python -m plaid_models train --url https://plaid.example.org --token-file ~/plaid-models.token \
     --home ~/plaid-models --cwomp-device cuda:0 --tag-plugin crf
 ----
