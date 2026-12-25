@@ -1,51 +1,43 @@
 import { useEffect, useRef, useState } from 'react';
 import { markImportFinished } from '@/domain/igtConfig';
-import { runPlannedImport, runProjectImport } from '@/import/runProjectImport';
+import { runPlannedImport } from '@/import/runProjectImport';
 import { ImportCancelled } from '@/import/stamps';
 import { notifyError, notifySuccess, notifyWarning, humanizeError } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
 import { holdReload } from '@ui/lib/holdReload.js';
 
-// The run of a project import, shared by the four wizards that make a project
-// from a file (FLEx, CLDF, ELAN, the archive). A wizard reads its file, shows
-// a review, and then calls `start` with what differs: the setup-wizard input
-// its file implies and the engine call. Everything around that is the same
-// for all of them and lives here: the stages, the progress bar, the stop
-// flag, the import record on the project, and the finished-and-warnings
-// toasts.
+// The run of a project import, shared by the screens that make a project whole
+// from what they read (FLEx, CLDF, the archive, Copy project). A screen shows
+// its review, and then calls `start` with what differs: the import structure
+// it planned. Everything around that is the same for all of them and lives
+// here: the stages, the progress bar, the stop flag, and the
+// finished-and-warnings toasts.
 //
-// The record goes on the project the moment it exists and is removed once
-// the whole run is over, so a run that stops, fails or is closed leaves a
-// project that does not open (`readImportState`). Such a project is never
-// finished: `unfinished` names it, and the screen offers to delete it
-// (`clearUnfinished` once it is gone), after which `start` makes a new one.
-// The record names each vocabulary setup made, as soon as it exists, for that
-// Delete to take with the project. A record that cannot be written stops the
-// import there. A whole run whose record clear keeps failing is done but
-// `finishPending`, and `retryFinish` tries the clear again.
+// A run with more than one request to send, rules to put in force or
+// recordings carries an import record on the project it makes
+// (runPlannedImport), removed once the whole run is over, so a run that
+// stops, fails or is closed leaves a project that does not open
+// (`readImportState`). Such a project is never finished: `unfinished` names
+// it, and the screen offers to delete it (`clearUnfinished` once it is gone),
+// after which `start` makes a new one. The record names each vocabulary the
+// import made, for that Delete to take with the project. A whole run whose
+// record clear keeps failing is done but `finishPending`, and `retryFinish`
+// tries the clear again.
 //
 //   client, kind:  the app client and the record's kind ("FLEx")
 //   notify:        false for a screen that says how the run went itself (Copy
 //                  project): no toast at the end of a run
-//   start({ source, setupData, setupShare, vocabId, requireVocab, run })
 //   start({ source, planned, operation, limits, mix, mixQuality, onWarning, onProgress, explainError })
-//     the run of a planned import instead (runPlannedImport): `planned()`
-//     makes the import structure (or a promise of it), sent under `operation` in requests of at
-//     most `limits` (ingestLimitsFor), with progress told to
-//     `onProgress(event, setProgress)`. `explainError(e)` gives the screen's
-//     own sentence for a refusal it knows, or null.
 //     source:       what the record names as the file (or null)
-//     setupData:    the setup-wizard input, or a function that makes it
-//     setupShare:   how much of the bar setup takes, 0.15 unless said
-//     vocabId:      the lexicon the run writes into: an id, null, or an async
-//                   function of { projectId, setup }
-//     requireVocab: the error to raise when no lexicon could be found
-//     run:          ({ projectId, vocabId, shouldStop, setProgress,
-//                   onEntriesMade }) => the engine's result, with `imported`
-//                   and maybe `warnings`. `onEntriesMade(vocabId, n)` is
-//                   awaited after each chunk of entries the engine makes.
+//     planned:      makes the import structure (or a promise of it), sent by
+//                   runPlannedImport under `operation` in requests of at most
+//                   `limits` (ingestLimitsFor)
+//     onProgress:   (event, setProgress) => void
+//     explainError: (e) => the screen's own sentence for a refusal it knows,
+//                   or null
 //   `start` answers the run's result with `finishPending`, or null when the
 //   run stopped or failed.
+
 // How long the run waits before each further try of the record clear, in ms.
 const RETRY_WAITS = [500, 1500, 3000];
 
@@ -80,13 +72,8 @@ export function useProjectImportRun({ client, kind, notify = true }) {
 
   const start = async ({
     source = null,
-    setupData,
-    setupShare = 0.15,
-    vocabId = null,
-    requireVocab = null,
-    run,
-    planned = null,
-    operation = null,
+    planned,
+    operation,
     limits = undefined,
     mix = null,
     mixQuality = 'full',
@@ -105,44 +92,24 @@ export function useProjectImportRun({ client, kind, notify = true }) {
     setFinishPending(false);
     let name = null;
     try {
-      const onProjectCreated = (id) => {
-        projectIdRef.current = id;
-      };
-      let ran;
-      if (planned) {
-        const structure = await planned();
-        name = structure.project.name ?? null;
-        ran = await runPlannedImport({
-          client,
-          kind,
-          source,
-          structure,
-          operation,
-          limits,
-          onProjectCreated,
-          onProgress: (event) => onProgress(event, setProgress),
-          onWarning,
-          shouldStop: () => stopRef.current,
-          mix,
-          mixQuality,
-        });
-      } else {
-        const data = typeof setupData === 'function' ? setupData() : setupData;
-        name = data?.basicInfo?.projectName ?? null;
-        ran = await runProjectImport({
-          client,
-          kind,
-          source,
-          setupData: data,
-          vocabId,
-          requireVocab,
-          run,
-          onSetupProgress: (pct, msg) => setProgress({ label: msg, pct: pct * setupShare }),
-          onProjectCreated,
-          shouldStop: () => stopRef.current,
-          setProgress,
-        });
-      }
+      const structure = await planned();
+      name = structure.project.name ?? null;
+      const ran = await runPlannedImport({
+        client,
+        kind,
+        source,
+        structure,
+        operation,
+        limits,
+        onProjectCreated: (id) => {
+          projectIdRef.current = id;
+        },
+        onProgress: (event) => onProgress(event, setProgress),
+        onWarning,
+        shouldStop: () => stopRef.current,
+        mix,
+        mixQuality,
+      });
       const { projectId, result: res, cleared: clearedFirst } = ran;
       projectIdRef.current = projectId;
       // The import is whole whatever this answers: the clear is tried again,

@@ -2,9 +2,9 @@
 // set up from the wizard's input, the import record written the moment the
 // project exists and named for each vocabulary setup makes, the engine run,
 // then IGT's rules put in force and the record cleared (`finishImport`).
-// useProjectImportRun runs this for the four wizards, and the fidelity
-// drivers and the converter run it with no React. Relative imports only: the
-// drivers run it from plain node.
+// plaid-convert's tool runs it for a lexicon project. The wizards
+// (useProjectImportRun) and the fidelity drivers send a planned import with
+// runPlannedImport, below. Relative imports only: both run from plain node.
 //
 //   runProjectImport({ client, kind, source, setupData, vocabId, requireVocab, run,
 //                      onSetupProgress, onProjectCreated, shouldStop, setProgress })
