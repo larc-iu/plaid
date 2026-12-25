@@ -35,10 +35,10 @@ the settled-row cap.
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import fingerprint as fp
-from . import opkind
+from . import opkind, work
 from .bidi import qname, qrx, qv
 from .limits import PLAN_MAX_CHANGES, PLAN_MAX_DOCUMENTS, SAMPLE_LINES
-from .plan import PlanOutOfDate, change_of
+from .plan import PlanOutOfDate, Resolution, change_of, document_names
 
 #: The key on a card row that makes it a rule's row.
 RULE = 'rule'
@@ -121,6 +121,56 @@ def matched(reg, ops: Iterable[Dict[str, Any]], doc_of: Callable[[Dict[str, Any]
         by.setdefault(doc_of(op), []).append(_fact(reg, op, replaces))
     return [[d, len(facts), fp.fingerprint(sorted(facts))]
             for d, facts in sorted(by.items(), key=lambda kv: (kv[0] is None, kv[0] or ''))]
+
+
+def matched_in_documents(reg, ops: Iterable[Dict[str, Any]]) -> List[list]:
+    """:func:`matched` for changes that name their document (``document_id``)
+    and whether they replace a person's work (``work.FLAG``, set by the
+    resolver from what it read)."""
+    return matched(reg, ops, lambda o: o.get('document_id'), lambda o: int(o.get(work.FLAG) or 0))
+
+
+def resolve_scopes(reg, client, project, ops: List[Dict[str, Any]], load: Callable,
+                   digest: Callable[[List[Dict[str, Any]]], List[list]], needs_project: str, *,
+                   target: Optional[Callable[[Dict[str, Any]], Any]] = None,
+                   kept: Optional[Callable[[List[Dict[str, Any]]], set]] = None,
+                   final: Optional[Callable[[Resolution, List[Dict[str, Any]]], List[Dict[str, Any]]]] = None):
+    """The ops a scope stands for, read from the document NOW, for an app whose
+    scopes each find changes in documents. Returns (ops, notes).
+
+    Each scope kind declares its own resolver and this dispatches on that, so
+    a kind added later is resolved without being named here.
+
+    A scope is a rule: what it finds here is compared with what it found when
+    it was staged (``digest``), and the plan is refused whole when anything
+    differs, so what is written is what the card counted. Nothing is written:
+    this only reads, and a document that cannot be read refuses the whole plan
+    before any batch opens.
+
+    ``load`` is the app's document reader, and ``needs_project`` what it says
+    without a project to read with. ``target(op)`` is what an op writes to
+    (by default its kind's own declaration), and ``kept(ops)`` the targets the
+    plan keeps out of every scope, which no digest counts. ``final(res, ops)``
+    is the app's last word over the whole result."""
+    notes: List[str] = []
+    if not any(opkind.resolver(reg, op) for op in ops):
+        return ops, notes
+    if project is None:
+        raise ValueError(needs_project)
+    keep = opkind.named_beats_scope(reg, ops, notes, target=target)
+    name_of = document_names(client, project)
+    held = kept(ops) if kept is not None else frozenset()
+
+    def check(op, found):
+        # A rule must find what it found when it was staged, in every
+        # document (:func:`check_matched`): the plan is refused whole
+        # otherwise, saying which change finds what now and where. A scope
+        # staged without a digest is pinned to its documents whole.
+        if is_rule(op):
+            check_matched(op, digest([o for o in found if target(o) not in held] if held else found), name_of)
+    res = Resolution(client, project, load)
+    return opkind.resolve_ops(reg, res, ops, keep, check=check,
+                              final=None if final is None else lambda out: final(res, out)), notes
 
 
 def total(op: Dict[str, Any]) -> int:

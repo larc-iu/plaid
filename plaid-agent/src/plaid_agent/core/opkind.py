@@ -30,6 +30,8 @@ from collections import Counter
 from dataclasses import dataclass, field as _field
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from .tools import ValueRefusal
+
 # An operation that changes nothing about the shape of what it touches: the
 # ordinary case, and the default.
 ORDINARY = 'ordinary'
@@ -410,6 +412,21 @@ def doomed_writes(reg: Mapping[str, OpKind], ops: Sequence[Dict[str, Any]],
         count.update(ids)
     return [{i for i in written_to(reg, op) if count[i] > (i in mine)}
             for op, mine in zip(ops, removes)]
+
+
+def refuse_doomed_writes(reg: Mapping[str, OpKind], ops: Sequence[Dict[str, Any]]) -> None:
+    """Refuse a plan holding a change to something its OTHER ops delete
+    (:func:`doomed_writes`). A patch of a deleted span or relation is a 404
+    and the batch it shares is atomic, so it would refuse the whole plan after
+    the user approved it. The tools refuse the pair while it is being staged,
+    in both orders, and a scope drops what an explicit change already covers,
+    so reaching here means the plan was built some way neither covers.
+    Refusing the whole plan says so, where dropping the change left a card
+    promising it."""
+    for op, doomed in zip(ops, doomed_writes(reg, ops)):
+        if doomed:
+            raise ValueRefusal(f'{op.get("label") or op.get("kind")}: this plan deletes what it writes to',
+                               kind='conflict')
 
 
 def delete_clash(reg: Mapping[str, OpKind], planned: Sequence[Dict[str, Any]],

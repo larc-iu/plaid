@@ -26,7 +26,7 @@ from ..core import rules, work
 from ..core.opkind import OpKind
 from ..core.java_regex import matcher
 from ..core.plan import (run_plan, Minter, PlanError, Resolution, Stamps, TrackingBatcher, docs_of_op,
-                         document_names, executed, executing, summarize_plan)
+                         executed, executing, summarize_plan)
 from .project import load_document, node_ref, with_attribute
 from ..core.tools import ValueRefusal
 
@@ -472,7 +472,7 @@ def later_rule_over_earlier(res: Resolution, ops: List[Dict[str, Any]]) -> List[
 
 def matched(found: List[Dict[str, Any]]) -> List[list]:
     """What a scope resolved to, as its digest (`core.rules.matched`)."""
-    return rules.matched(KIND, found, lambda o: o.get('document_id'), lambda o: int(o.get(work.FLAG) or 0))
+    return rules.matched_in_documents(KIND, found)
 
 
 def _attrs_scope_summary(op, n):
@@ -760,16 +760,7 @@ def validate_ops(ops: List[Dict[str, Any]]) -> None:
     if crowded:
         raise ValueRefusal('this plan holds two separate changes to one sentence graph: '
                            + ', '.join(crowded), kind='conflict')
-    # A change to something the plan deletes. The tools refuse the pair in
-    # either order as it is staged; reaching here means the plan was built some
-    # way neither covers.
-    for op, doomed in zip(ops, ok.doomed_writes(KIND, ops)):
-        # What the OTHER ops remove: an op never clashes with its own
-        # deletion, since a delete of a relation names it so that a SECOND
-        # delete of the same one is refused (ok.doomed_writes).
-        if doomed:
-            raise ValueRefusal(f'{op.get("label") or op.get("kind")}: this plan deletes what '
-                               f'it writes to', kind='conflict')
+    ok.refuse_doomed_writes(KIND, ops)
 
 
 def normalize_ops(ops: List[Dict[str, Any]]):
@@ -797,36 +788,11 @@ def execute_plan(client, ops: List[Dict[str, Any]], *, source: str, label: str, 
 
 
 def resolve_scopes(client, project, ops: List[Dict[str, Any]]):
-    """The per-node ops a scope stands for, read from the document NOW.
-    Returns (ops, notes).
-
-    Each scope kind declares its own resolver and this dispatches on that, so
-    a kind added later is resolved without being named here.
-
-    A scope is a rule (core/rules.py): what it finds here is compared with
-    what it found when it was staged, and the plan is refused whole when
-    anything differs, so what is written is what the card counted. Nothing is
-    written: this only reads, and a document that cannot be read refuses the
-    whole plan before any batch opens.
-    """
-    notes: List[str] = []
-    if not any(ok.resolver(KIND, op) for op in ops):
-        return ops, notes
-    if project is None:
-        raise ValueError('a change over a whole document needs the project to read it with')
-    keep = ok.named_beats_scope(KIND, ops, notes)
-    name_of = document_names(client, project)
-
-    def check(op, found):
-        # A rule must find what it found when it was staged
-        # (`core.rules.check_matched`): the plan is refused whole otherwise,
-        # saying which change finds what now. A scope staged without a
-        # digest is pinned to its document whole.
-        if rules.is_rule(op):
-            rules.check_matched(op, matched(found), name_of)
-    res = Resolution(client, project, load_document)
-    return ok.resolve_ops(KIND, res, ops, keep, check=check,
-                          final=lambda out: later_rule_over_earlier(res, out)), notes
+    """The per-node ops a scope stands for, read from the document NOW
+    (:func:`core.rules.resolve_scopes`). Returns (ops, notes)."""
+    return rules.resolve_scopes(KIND, client, project, ops, load_document, matched,
+                                'a change over a whole document needs the project to read it with',
+                                final=later_rule_over_earlier)
 
 
 def _execute(client, project, ops, *, label, counts, notes, stamps: Stamps,
