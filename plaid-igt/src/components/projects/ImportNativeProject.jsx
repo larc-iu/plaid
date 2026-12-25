@@ -196,13 +196,10 @@ export const ImportNativeProject = () => {
                   })}
                 </p>
                 {results.warnings.length > 0 && (
-                  <ul className="mt-2 list-disc pl-5">
-                    {results.warnings.slice(0, 8).map((w, i) => (
+                  <ul className="mt-2 max-h-64 list-disc overflow-y-auto ps-5">
+                    {results.warnings.map((w, i) => (
                       <li key={i}>{tm(w)}</li>
                     ))}
-                    {results.warnings.length > 8 && (
-                      <li>{t('…and {n} more', { n: results.warnings.length - 8 })}</li>
-                    )}
                   </ul>
                 )}
               </Notice>
