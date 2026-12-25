@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useFollowEnd } from './useFollowEnd.js';
 import { replyLanded } from './replyLanded.js';
 import { primeTurnSignals } from './turnSignal.js';
-import { RotateCcw, Check, X, Loader2, PanelRightClose } from 'lucide-react';
+import { RotateCcw, X, Loader2, PanelRightClose } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '../ui/button.jsx';
 import { cn } from '../../lib/utils.js';
@@ -380,7 +380,6 @@ export const AssistantChat = ({
   }, [answeringId, active?.id, client]);
   const [busy, setBusy] = useState(null); // null | 'turn' | 'apply'
   const [progress, setProgress] = useState('');
-  const [liveSteps, setLiveSteps] = useState([]); // an approval's progress messages so far
   const [liveTrace, setLiveTrace] = useState([]); // a turn's steps so far
   const [partial, setPartial] = useState(''); // the reply so far, while it is written
   const [liveThinking, setLiveThinking] = useState(''); // the end of the model's reasoning, as it streams
@@ -426,7 +425,6 @@ export const AssistantChat = ({
     setBusy(j.kind);
     setStartedAt(j.startedAt ?? null);
     setProgress(j.progress);
-    setLiveSteps(j.steps);
     setLiveTrace(j.trace || []);
     setPartial(j.partial || '');
     setLiveThinking(j.thinking || '');
@@ -437,7 +435,6 @@ export const AssistantChat = ({
     setBusy(null);
     setStartedAt(null);
     setProgress('');
-    setLiveSteps([]);
     setLiveTrace([]);
     setPartial('');
     setLiveThinking('');
@@ -1402,15 +1399,6 @@ export const AssistantChat = ({
                         firstRound={liveTrace[0]?.round}
                       />
                     </div>
-                  </div>
-                )}
-                {busy === 'apply' && liveSteps.length > 0 && (
-                  <div className="flex flex-col gap-1 text-sm text-muted-foreground">
-                    {liveSteps.map((m, i) => (
-                      <div key={i} className="flex items-center gap-2 pl-6 text-xs">
-                        <Check className="h-3 w-3" /> {m}
-                      </div>
-                    ))}
                   </div>
                 )}
                 {busy === 'turn' && partial && (

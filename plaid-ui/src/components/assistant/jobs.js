@@ -123,8 +123,8 @@ const newId = uuidv4;
 // job runs here, at module level, and the component only subscribes to
 // whatever is in flight for the conversation it shows. A job is {id (the
 // conversation), projectId, serviceId, kind: 'turn' | 'apply', requestId,
-// planId, conv, controller, progress, steps, stopping, stopped, error,
-// outcome, done, result}. At most one job runs per conversation.
+// planId, conv, controller, progress, stopping, stopped, error, outcome,
+// done, result}. At most one job runs per conversation.
 //
 // The registry lives on globalThis rather than in this module's scope, so a
 // hot update of this file in development (which re-evaluates the module
@@ -304,11 +304,9 @@ export const followable = (p) => (p?.requestId && p.kind !== 'discard' ? p : nul
 // as they will be stored (`trace`, with `stored` on those whose round is
 // written), the text of the model call under way (`text`) and the end of its
 // reasoning (`thinking`), and the model call under way with when it began
-// (`round`). An approval's
-// carries only its message, which the step list keeps.
+// (`round`). An approval's carries only its message.
 // `recorded` says the service has the message in the record.
 const progressOf = (j) => (p) => {
-  const msg = p?.message || '';
   // The plan was refused as out of date and the service now asks the
   // assistant for a new one in the same request (plaid-agent core/approval.py
   // `_replan`): from here the job is a turn, and the record, which now says
@@ -318,7 +316,7 @@ const progressOf = (j) => (p) => {
     j.replanned = true;
     if (j.onReplan) j.onReplan();
   }
-  j.progress = msg;
+  j.progress = p?.message || '';
   if (typeof p?.text === 'string') j.partial = p.text;
   if (Array.isArray(p?.trace)) j.trace = p.trace;
   if (typeof p?.thinking === 'string') j.thinking = p.thinking;
@@ -335,14 +333,6 @@ const progressOf = (j) => (p) => {
     j.recorded = true;
     j.unsent = null;
     if (j.onRecorded) j.onRecorded();
-  }
-  if (
-    j.kind === 'apply' &&
-    msg &&
-    !/^(Thinking|Done|Planning|Planned|Applying|Writing)/.test(msg) &&
-    j.steps[j.steps.length - 1] !== msg
-  ) {
-    j.steps = [...j.steps, msg];
   }
   notifyJob(j);
 };
@@ -541,7 +531,6 @@ const finishJob = async (j, store) => {
 const newJob = (fields) => ({
   controller: new AbortController(),
   startedAt: Date.now(),
-  steps: [],
   trace: [],
   partial: '',
   thinking: '',
