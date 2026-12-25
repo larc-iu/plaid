@@ -39,7 +39,8 @@
             [plaid.query.clauses :as clauses]
             [plaid.sql.common :as psc]
             [plaid.sql.query.exec :as exec]
-            [plaid.sql.query.resolve :as resolve])
+            [plaid.sql.query.resolve :as resolve]
+            [plaid.util.codepoint :as cp])
   (:import [java.util.regex Pattern]))
 
 (def ^:dynamic *timeout-ms*
@@ -145,15 +146,12 @@
   (let [toks (rest (rows db {:select [:begin :end_ :text_id] :from [:tokens]
                              :where [:and [:= :token_layer_id layer] [:= :document_id doc]]}))
         text (nth (first toks) 2 nil)
-        ^String body (or (when text
+        body (or (when text
                            (ffirst (rest (rows db {:select [:body] :from [:texts] :where [:= :id text]}))))
                          "")
-        ^ints cps (.toArray (.codePoints body))
-        n (alength cps)]
+        cut (cp/slicer body)]
     (reduce (fn [acc [begin end]]
-              (let [b (max 0 (min n (long begin)))
-                    e (max b (min n (long end)))]
-                (if (matches? (String. cps (int b) (int (- e b)))) (inc acc) acc)))
+              (if (matches? (cut (long begin) (long end))) (inc acc) acc))
             0 toks)))
 
 (defn counts

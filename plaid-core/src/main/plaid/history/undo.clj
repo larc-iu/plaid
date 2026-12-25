@@ -91,6 +91,7 @@
             [plaid.sql.metadata :as metadata]
             [plaid.sql.operation :as op]
             [plaid.sql.vocab-item :as vocab-item]
+            [plaid.util.codepoint :as cp]
             [taoensso.timbre :as log])
   (:import (clojure.lang ExceptionInfo)))
 
@@ -918,10 +919,11 @@
         (op/touch-vocab-layers! tx (distinct (keep #(when (= "vocab_items" (:table %)) (:vocab %)) applied)))
         (sort-by str shaped)))))
 
-(defn- cp-slice [^String s b e]
-  (when (and s (<= 0 b e (.codePointCount s 0 (.length s))))
-    (let [cps (.toArray (.codePoints s))]
-      (String. cps (int b) (int (- e b))))))
+(defn- cp-slice
+  "`s` cut by code point, or nil for a nil `s` or offsets outside it."
+  [s b e]
+  (when (and s (<= 0 b e (cp/cp-count s)))
+    (cp/cp-subs s b e)))
 
 (defn- body-before
   "Text `text-id`'s body just before the operation stamped `ts`, from its

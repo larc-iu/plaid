@@ -54,6 +54,7 @@
             [plaid.sql.metadata :as metadata]
             [plaid.sql.operation :refer [submit-operation!]]
             [plaid.util.canonical :as canonical]
+            [plaid.util.codepoint :as cp]
             [taoensso.timbre :as log])
   (:import (clojure.lang ExceptionInfo)))
 
@@ -364,8 +365,8 @@
 ;; Validating the result
 ;; ============================================================
 
-(defn- code-points [^String s]
-  (if s (.codePointCount s 0 (.length s)) 0))
+(defn- code-points [s]
+  (if s (cp/cp-count s) 0))
 
 (defn- violation
   "The 409 a misfit rolls back with. The restore dialog shows its message
