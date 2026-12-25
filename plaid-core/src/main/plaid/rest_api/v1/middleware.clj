@@ -875,15 +875,24 @@
       (str/lower-case)
       (str/replace #"[-_]" "")))
 
+(defn- password-key?
+  "A body key that holds a password, at any depth. A secret is compared as
+  it was typed, so it is never composed, and it is never written into the
+  history."
+  [k]
+  (boolean (re-find #"(?i)password" (if (keyword? k) (name k) (str k)))))
+
 (defn- template-lookup-map
   "Merge the request's path/query/body params into one normalized-key map
   for `{placeholder}` substitution. Coerced `:parameters` (keyword keys)
   are the primary source; raw `:path-params` (string keys) are folded in
   as a fallback. Only an associative (JSON object) body contributes — a
-  vector/scalar/multipart body simply yields no body keys."
+  vector/scalar/multipart body simply yields no body keys. A password is
+  left out, since the message is kept in the history."
   [request]
   (let [{:keys [path query body]} (:parameters request)]
-    (reduce (fn [acc [k v]] (assoc acc (normalize-template-key k) v))
+    (reduce (fn [acc [k v]]
+              (cond-> acc (not (password-key? k)) (assoc (normalize-template-key k) v)))
             {}
             (concat (when (map? path) path)
                     (when (map? query) query)
@@ -1035,12 +1044,6 @@
 ;; ============================================================
 ;; Text is stored composed
 ;; ============================================================
-
-(defn- password-key?
-  "A body key that holds a password, at any depth: a secret is compared as
-  it was typed, so it is never composed."
-  [k]
-  (boolean (re-find #"(?i)password" (if (keyword? k) (name k) (str k)))))
 
 (defn- compose-request
   "`request` with every string of its body, every query parameter and every
