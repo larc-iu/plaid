@@ -41,6 +41,8 @@ import {
   MIN_SEGMENT,
   mayOverlap,
   rangeProblem,
+  timeBeginOf,
+  timeEndOf,
   timesToStore,
   toMs,
 } from '../../../domain/alignmentTimes.js';
@@ -123,8 +125,6 @@ const ROW_SELECTED = 'border-ring/70 ring-1 ring-inset ring-ring/70';
 const CheckSlot = () => <span aria-hidden="true" className="h-8 w-8 shrink-0" />;
 // Whether a box holds other than the stored value, spaces at its edges aside.
 const differs = (typed, stored) => typed !== stored && typed.trim() !== stored;
-const timeBeginOf = (tok) => tok.metadata?.timeBegin ?? 0;
-const timeEndOf = (tok) => tok.metadata?.timeEnd ?? timeBeginOf(tok);
 const byTime = (a, b) => timeBeginOf(a) - timeBeginOf(b);
 // The id of a row's segment or proposal.
 const idOfRow = (row) => (row.kind === 'segment' ? row.token.id : row.proposal.id);

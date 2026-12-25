@@ -1,15 +1,19 @@
 import { formatTime } from '@/domain/media/formatTime.js';
 import { t } from '@ui/lib/i18n.js';
-import { MIN_SEGMENT, mayOverlap, overlapProblem, toMs } from '../../../domain/alignmentTimes.js';
+import {
+  MIN_SEGMENT,
+  mayOverlap,
+  overlapProblem,
+  timeBeginOf,
+  timeEndOf,
+  toMs,
+} from '../../../domain/alignmentTimes.js';
 import { proposalId } from '../../../domain/media/keptProposals.js';
 
 // Splitting and merging speech detection's proposals, and a proposal with a
 // segment. A proposal is a stretch of time and nothing else (useVadProposals),
 // so its split and its merge change times only. These are the fixed rules,
 // on the region lists the hook keeps, with no React in them.
-
-const timeBeginOf = (tok) => tok.metadata?.timeBegin ?? 0;
-const timeEndOf = (tok) => tok.metadata?.timeEnd ?? timeBeginOf(tok);
 
 /**
  * Why `proposal` may not be split at `time`, or null: the refusals a

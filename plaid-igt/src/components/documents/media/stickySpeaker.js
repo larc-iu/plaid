@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { timeBeginOf, timeEndOf } from '../../../domain/alignmentTimes.js';
 
 // Sticky speaker for fast diarization: a new segment defaults to the speaker of
 // the segment saved last in the same document, so labeling a run of
@@ -39,8 +40,8 @@ export const offeredSpeaker = (sticky, segments, stretch) => {
   const clash = (segments || []).some(
     (tok) =>
       (tok.metadata?.speaker || '').trim() === sticky &&
-      (tok.metadata?.timeBegin ?? 0) < stretch.end &&
-      (tok.metadata?.timeEnd ?? tok.metadata?.timeBegin ?? 0) > stretch.start,
+      timeBeginOf(tok) < stretch.end &&
+      timeEndOf(tok) > stretch.start,
   );
   return clash ? '' : sticky;
 };
