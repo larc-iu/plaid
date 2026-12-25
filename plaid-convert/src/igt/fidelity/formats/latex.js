@@ -8,15 +8,7 @@
 // the examples is an invisible PDF link to its entry in the chapter. The fidelity validator
 // (e2e/fidelity/validators.mjs) compiles the bundle with LuaLaTeX when one is installed.
 
-const PARITY_RULING =
-  'user, 2026-09-17: only the native archive must round-trip, and a loss in another format is a wart to record, not a bug to chase';
-
-const inherent = (why) => ({ carried: false, kind: 'inherent', why });
-const foreign = (why) => ({ carried: false, kind: 'foreign', why });
-const ruled = (why, ruling) => ({ carried: false, kind: 'ruled', why, ruling });
-// A loss the 2026-09-17 ruling accepts as a wart: whatever the import gives back
-// passes, so the comparison takes it out of both sides (expect/index.js).
-const wart = (why) => ({ carried: false, kind: 'ruled', why, ruling: PARITY_RULING, wart: true });
+import { COMMENTS, GUIDELINES, foreign, inherent, ruled, wart } from '../entries.js';
 
 const PROJECT_CONFIG = inherent(
   'The book is the texts. Project configuration is not written, except the project name as its title.',
@@ -26,14 +18,6 @@ const VOCAB_CONFIG = inherent(
 );
 const PROVENANCE = inherent(
   'Values are printed without any mark of who or what made them. A printed book has no place for provenance.',
-);
-const COMMENTS = ruled(
-  'Comments go into no interchange format, only the native archive.',
-  'plaid_comments.md, ruled out 2026-08-31 in commit 87cb70e3. A non-native preset says so in ExportPresetEditor.jsx: "Comments left on a document (the Comments tab) are not exported." runExport.js loads comments for the native archive only.',
-);
-const GUIDELINES = ruled(
-  'Guidelines go into the native archive only.',
-  'runExport.js: "The project\'s annotation manual, on the same terms as comments: the native archive only." plaid_guidelines.md, 2026-09-15.',
 );
 const UNDECLARED = ruled(
   'Entry metadata no field declares is not printed.',
