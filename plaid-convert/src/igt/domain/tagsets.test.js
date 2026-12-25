@@ -157,6 +157,11 @@ describe('governedFields', () => {
     expect(Object.keys(by).sort()).toEqual(['Leipzig', 'POS']);
     expect(by.POS.map((x) => x.field)).toEqual(['POS', 'POS', 'Genre']);
   });
+
+  it('groups the fields of a tagset named constructor', () => {
+    const field = { tagsetName: 'constructor', name: 'Gloss' };
+    expect(byTagsetName([field]).constructor).toEqual([field]);
+  });
 });
 
 describe('missingAffixDelimiters', () => {
