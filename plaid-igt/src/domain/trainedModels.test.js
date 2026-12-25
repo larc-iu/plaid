@@ -1,9 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import {
-  alignedGlosses,
-  characterDiff,
-  speechSegments,
-  speechTsv,
   controlServiceId,
   documentRows,
   findTraining,
@@ -22,20 +18,26 @@ import {
   readTrainings,
   recipeTsv,
   trainingDetails,
-  reportMixUps,
-  reportSentences,
-  reportTsv,
   scoreMetrics,
   controlService,
   entryScores,
   fieldLanguage,
   fieldSwitchesValue,
   fieldsSwitchedOn,
-  isTranslationReport,
   scoreOf,
+} from './trainedModels.js';
+import {
+  alignedGlosses,
+  characterDiff,
+  isTranslationReport,
+  reportMixUps,
+  reportSentences,
+  reportTsv,
+  speechSegments,
+  speechTsv,
   translationSentences,
   translationTsv,
-} from './trainedModels.js';
+} from './trainedModelReports.js';
 
 // The trainer's status, version 2, as project config carries it.
 const config = (status, igt = {}) => ({ igt: { trainedModelsStatus: status, ...igt } });

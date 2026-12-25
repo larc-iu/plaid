@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { renderComponent, all } from '@ui/test/renderComponent.jsx';
+import { JOB_ACTIVE_POLL_MS, JOB_POLL_MS } from '@ui/domain/jobs.js';
 import { AdminJobs } from './AdminJobs.jsx';
 
 // Admin > Jobs: every project's jobs in one list and whether a job worker is
@@ -37,6 +38,8 @@ const mount = async (jobs, worker) => {
 };
 const rows = () => all(document.body, 'tbody tr').map((tr) => [...tr.querySelectorAll('td')]);
 const workerText = () => document.body.querySelector('[data-worker]').textContent;
+
+afterEach(() => vi.useRealTimers());
 
 describe('Admin jobs', () => {
   it('lists every project’s jobs, each a link to its page, its project to the project’s jobs', async () => {
@@ -133,6 +136,62 @@ describe('Admin jobs', () => {
       /^No job worker is running\. The last one asked for work .+ ago\.$/,
     );
     expect(document.body.textContent).toContain('No jobs.');
+    await view.unmount();
+  });
+
+  it('reads the list again while a job is active, past a read that fails, and not once none is', async () => {
+    vi.useFakeTimers();
+    const running = [job({ state: 'running', finishedAt: null })];
+    const answers = [running, new Error('offline'), running, [job()]];
+    const jobs = vi.fn(async () => {
+      const answer = answers.shift();
+      if (answer instanceof Error) throw answer;
+      return answer;
+    });
+    const client = {
+      admin: { jobs },
+      jobs: { worker: async () => ({ seenAt: null, model: null }) },
+    };
+    const view = await renderComponent(
+      <MemoryRouter>
+        <AdminJobs client={client} />
+      </MemoryRouter>,
+    );
+    expect(rows()[0][0].textContent).toBe('Running');
+    for (const [calls, state] of [
+      [2, 'Running'],
+      [3, 'Running'],
+      [4, 'Done'],
+    ]) {
+      await view.step(() => vi.advanceTimersByTimeAsync(JOB_POLL_MS));
+      expect(jobs).toHaveBeenCalledTimes(calls);
+      expect(rows()[0][0].textContent).toBe(state);
+    }
+    await view.step(() => vi.advanceTimersByTimeAsync(10 * JOB_ACTIVE_POLL_MS));
+    expect(jobs).toHaveBeenCalledTimes(4);
+    await view.unmount();
+  });
+
+  it('says a first read failed, and reads again on Try again', async () => {
+    let fail = true;
+    const client = {
+      admin: {
+        jobs: async () => {
+          if (fail) throw new Error('offline');
+          return [job()];
+        },
+      },
+      jobs: { worker: async () => ({ seenAt: null, model: null }) },
+    };
+    const view = await renderComponent(
+      <MemoryRouter>
+        <AdminJobs client={client} />
+      </MemoryRouter>,
+    );
+    expect(document.body.textContent).toContain('Failed to list the jobs');
+    fail = false;
+    await view.step(async () => document.body.querySelector('button').click());
+    expect(rows()).toHaveLength(1);
     await view.unmount();
   });
 });

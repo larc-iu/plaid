@@ -19,7 +19,6 @@ import { EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY, rereadEquals, equalsOfClitic } from
 import { isZeroMorph } from '../zeroMorph.js';
 import { removeTokensLocally } from '../textEdits.js';
 import { entryMorphTypesOf } from '../vocabLookup.js';
-import { morphemeMorphType } from '@ui/domain/morphemes.js';
 import { pendingId, settledId } from '@ui/domain/pendingIds.js';
 import { isVirtualMorphemeId, virtualMorphemeId } from '../virtualMorpheme.js';
 import { recordMade } from '../madeMorphemes.js';
@@ -60,11 +59,6 @@ const sendChanges = (b, pairs) =>
   pairs.forEach(([m, change]) => b.tokens.patchMetadata(settledId(m.id), metadataOps(change)));
 
 export const morphemeMutations = {
-  // Append a new morpheme to a word, past every morpheme it holds.
-  async createMorpheme(wordTokenId, form) {
-    return this.createMorphemes(wordTokenId, [form]);
-  },
-
   // Append N morphemes to a word, in one batch. The fidelity kitchen sink
   // (e2e/fidelity/kitchenSink.mjs) segments its words with it. Precedences go from
   // one past the highest stored, after each morpheme storing none is numbered
@@ -136,11 +130,6 @@ export const morphemeMutations = {
       if (link) return entryMorphTypesOf(v.items).get(link.vocabItem?.id) ?? null;
     }
     return null;
-  },
-
-  // The morph type a stored morpheme goes by: its linked entry's, else its own.
-  _morphemeGoesBy(token) {
-    return morphemeMorphType(token.metadata, this._morphemeEntryType(token));
   },
 
   // The "=" rule (R47) read over a word's chain once its pieces change:

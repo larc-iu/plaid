@@ -28,6 +28,7 @@ import { cpSlice, entryForm, sameStoredValue } from '@larc-iu/plaid-client';
 import { extractAnalysis, analysisSignature } from '../../../domain/analysisMemory.js';
 import { morphemeJoiner } from '../../../domain/affixMarkers.js';
 import { jointTypes, piecesInOrder, slotPieces } from '../../../domain/wordPieces.js';
+import { morphFormOf } from '../../../domain/igtExport.js';
 import {
   PIECE_SEPARATOR,
   pieceGapsOf,
@@ -71,12 +72,6 @@ export const OPERATIONS = [
 ];
 
 export { buildReplacer };
-
-const morphFormOf = (m) => {
-  const meta = m?.metadata;
-  if (meta && Object.prototype.hasOwnProperty.call(meta, 'form')) return meta.form ?? '';
-  return m?.content ?? '';
-};
 
 // Does this morpheme carry its OWN form (set away from the word's surface), as
 // opposed to deriving it from the baseline? Only own forms need rewriting

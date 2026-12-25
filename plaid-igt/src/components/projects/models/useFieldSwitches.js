@@ -72,12 +72,8 @@ export const useFieldSwitches = ({ project, projectId, client, onProjectUpdate, 
         notifyError(humanizeError(err, t('Failed to switch model training.')));
         // Read again, so the switches show what is stored and the next flip
         // builds on it.
-        try {
-          const fresh = await onProjectUpdate?.();
-          if (fresh?.config) configRef.current = fresh.config;
-        } catch {
-          // The page keeps what it had.
-        }
+        const fresh = await onProjectUpdate?.();
+        if (fresh?.config) configRef.current = fresh.config;
       }
       const left = new Map(pendingRef.current);
       for (const [field, e] of sent) if (left.get(field)?.mark === e.mark) left.delete(field);

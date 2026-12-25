@@ -5,7 +5,7 @@ import { Button } from '@ui/components/ui/button';
 import { Label } from '@ui/components/ui/label';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { notifyError, notifySuccess, notifyWarning, humanizeError } from '@/utils/feedback';
-import { readExportPresets, EXPORT_FORMATS, exportFormat } from '@/export/presets';
+import { readExportPresets, exportFormat } from '@/export/presets';
 import { runExport, ExportCancelled } from '@/export/runExport';
 import { byFolded } from '@/view/order';
 import { saveBlob } from '@ui/lib/download.js';
@@ -15,11 +15,7 @@ import { TYPE } from '@ui/lib/typeScale.js';
 import { cn } from '@ui/lib/utils';
 import { t, tm } from '@ui/lib/i18n.js';
 import { holdReload } from '@ui/lib/holdReload.js';
-
-const formatLabel = (id) => {
-  const label = EXPORT_FORMATS.find((f) => f.id === id)?.label;
-  return label ? t(label) : id;
-};
+import { formatLabel } from './formatLabel.js';
 
 // Run an export with one of the project's saved presets. Presets themselves
 // (format, layers, options) are configured by ExportPresetsSettings, which sits

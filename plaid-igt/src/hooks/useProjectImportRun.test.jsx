@@ -9,27 +9,6 @@ import { renderComponent } from '@ui/test/renderComponent.jsx';
 // project, and core deletes them with it. Deleting it is what lets the same
 // page import again, into a project of its own.
 
-const made = vi.hoisted(() => ({ count: 0 }));
-// Setup as the hook sees it: the project, then each new vocabulary, each
-// reported as it is made.
-vi.mock('@/components/projects/setup/executeSetup', () => ({
-  executeProjectSetup: async ({ client, onProjectCreated, onVocabCreated }) => {
-    made.count += 1;
-    const projectId = `p${made.count}`;
-    client.made.add(projectId);
-    await onProjectCreated(projectId);
-    const vocabId = `v${made.count}`;
-    client.vocabs.set(vocabId, {
-      id: vocabId,
-      name: `Lexicon ${made.count}`,
-      project: projectId,
-      config: {},
-    });
-    client.links.set(projectId, [vocabId]);
-    await onVocabCreated(vocabId);
-    return { projectId, failures: [], resources: {} };
-  },
-}));
 vi.mock('@/utils/feedback', () => ({
   notifyError: vi.fn(),
   notifySuccess: vi.fn(),
@@ -39,12 +18,14 @@ vi.mock('@/utils/feedback', () => ({
 
 const { useProjectImportRun } = await import('./useProjectImportRun.js');
 const { FinishPending, ImportRunPanel } = await import('@/components/projects/ImportPanels.jsx');
-const { ImportCancelled } = await import('@/import/stamps.js');
 const { reloadHeld } = await import('@ui/lib/holdReload.js');
 const { UnfinishedImport } = await import('@/components/projects/UnfinishedImport.jsx');
 
 // A server holding each project's igt config, its vocabularies (each with its
 // home project) and which project links which.
+// `imports.ingest` takes the requests of a planned import as core does, the
+// first making the project and its vocabularies, and `client.onIngest(n)` runs
+// before the n-th request is stored, to refuse it or to stop the run.
 const serverClient = () => {
   const config = new Map(); // projectId -> igt config
   const deleted = [];
@@ -75,11 +56,37 @@ const serverClient = () => {
     made: new Set(),
     vocabs: new Map(),
     links: new Map(), // projectId -> [vocabId]
-    failSet: false,
     failClears: 0,
+    ingests: 0,
+    onIngest: () => {},
+    withOperation: async (_label, fn) => fn(),
+    imports: {
+      ingest: async ({ project }) => {
+        client.ingests += 1;
+        await client.onIngest(client.ingests);
+        if (project.name) {
+          client.made.add(project.id);
+          config.set(project.id, project.config?.igt ?? {});
+          client.links.set(
+            project.id,
+            (project.vocabs || []).map((v) => v.id),
+          );
+        }
+        for (const v of project.vocabs || []) {
+          if (v.name) {
+            client.vocabs.set(v.id, {
+              id: v.id,
+              name: v.name,
+              project: project.id,
+              config: v.config ?? {},
+            });
+          }
+        }
+        return { projectId: project.id, documents: [] };
+      },
+    },
     projects: {
       setConfig: async (id, ns, key, value) => {
-        if (client.failSet) throw new Error('offline');
         config.set(id, { ...(config.get(id) || {}), [key]: value });
       },
       deleteConfig: async (id, ns, key) => {
@@ -147,7 +154,28 @@ const serverClient = () => {
   return client;
 };
 
-const Page = ({ client, run, onRun }) => {
+// What a wizard starts with: a project of two documents, so of two requests,
+// with a new vocabulary, and a new project each time it is planned.
+let plans = 0;
+const halfPlan = (extra = {}) => {
+  plans += 1;
+  const { vocabs = [], results = {} } = extra;
+  return {
+    project: {
+      id: `p${plans}`,
+      name: 'Half',
+      config: { igt: { initialized: true } },
+      vocabs: [{ id: `v${plans}`, name: `Lexicon ${plans}` }, ...vocabs],
+    },
+    documents: ['a', 'b'].map((d) => ({ id: `${d}${plans}`, name: d, textLayers: [] })),
+    media: [],
+    warnings: [],
+    results: { imported: 2, recordingsAdded: 0, ...results },
+  };
+};
+const OPERATION = { label: 'Import CLDF dataset', kind: 'import' };
+
+const Page = ({ client, plan, onRun }) => {
   const r = useProjectImportRun({ client, kind: 'CLDF' });
   onRun(r);
   return (
@@ -160,10 +188,7 @@ const Page = ({ client, run, onRun }) => {
         client={client}
         onDeleted={r.clearUnfinished}
       >
-        <button
-          type="button"
-          onClick={() => r.start({ setupData: { basicInfo: { projectName: 'Half' } }, run })}
-        >
+        <button type="button" onClick={() => r.start({ planned: plan, operation: OPERATION })}>
           Go
         </button>
       </ImportRunPanel>
@@ -193,20 +218,26 @@ const confirmDelete = async (view, name) => {
   await view.step(async () => confirm.click());
 };
 
-const mount = async (client, run) => {
+const mount = async (client, plan = () => halfPlan()) => {
   let r = null;
-  const view = await renderComponent(<Page client={client} run={run} onRun={(x) => (r = x)} />);
+  const view = await renderComponent(<Page client={client} plan={plan} onRun={(x) => (r = x)} />);
   return { view, read: () => r };
 };
 
-const stopping = async () => {
-  throw new ImportCancelled();
+// The Stop button pressed while the first request is with the server: that
+// request lands, and the second is never sent.
+const mountStopping = async (plan) => {
+  const client = serverClient();
+  const mounted = await mount(client, plan);
+  client.onIngest = (n) => {
+    if (n === 1) mounted.read().stop();
+  };
+  return { client, ...mounted };
 };
 
 describe('a project import that stops', () => {
   it('leaves its project marked unfinished, offers Delete, and Delete removes it and the vocabulary the import made', async () => {
-    const client = serverClient();
-    const { view, read } = await mount(client, stopping);
+    const { client, view, read } = await mountStopping();
     await view.step(async () => buttons('Go')[0].click());
 
     expect(read().stopped).toBe(true);
@@ -246,8 +277,7 @@ describe('a project import that stops', () => {
   // import made, readable by the person deleting or not, and the confirm
   // says so with Cancel only.
   it('is refused while another project uses a vocabulary the import made, even one the deleter cannot read', async () => {
-    const client = serverClient();
-    const { view, read } = await mount(client, stopping);
+    const { client, view, read } = await mountStopping();
     await view.step(async () => buttons('Go')[0].click());
     const { id } = read().unfinished;
     const [vocab] = client.config.get(id).import.vocabsMade;
@@ -271,8 +301,7 @@ describe('a project import that stops', () => {
   // A project borrowed the vocabulary after the confirm opened: the delete's
   // own refusal turns the confirm into it.
   it('shows the refusal when the delete itself is refused', async () => {
-    const client = serverClient();
-    const { view, read } = await mount(client, stopping);
+    const { client, view, read } = await mountStopping();
     await view.step(async () => buttons('Go')[0].click());
     const { id } = read().unfinished;
     const [vocab] = client.config.get(id).import.vocabsMade;
@@ -294,14 +323,14 @@ describe('a project import that stops', () => {
   // R59: entries the import added to a lexicon the person keeps stay there,
   // and the screen says how many.
   it('says how many entries it added to a lexicon the person keeps', async () => {
-    const client = serverClient();
+    const items = ['x', 'y', 'z'].map((form) => ({ id: form, form }));
+    const { client, view } = await mountStopping(() =>
+      halfPlan({
+        vocabs: [{ id: 'kept', link: true, items }],
+        results: { entriesAdded: { kept: 3 } },
+      }),
+    );
     client.vocabs.set('kept', { id: 'kept', name: 'Our lexicon', project: 'ours', config: {} });
-    const run = async ({ onEntriesMade }) => {
-      await onEntriesMade('kept', 2);
-      await onEntriesMade('kept', 1);
-      throw new ImportCancelled();
-    };
-    const { view } = await mount(client, run);
     await view.step(async () => buttons('Go')[0].click());
     await view.step(async () => {});
     expect(view.container.textContent).toContain(
@@ -313,8 +342,7 @@ describe('a project import that stops', () => {
   });
 
   it('deletes nothing until the project name is typed', async () => {
-    const client = serverClient();
-    const { view } = await mount(client, stopping);
+    const { client, view } = await mountStopping();
     await view.step(async () => buttons('Go')[0].click());
     await view.step(async () => buttons('Delete')[0].click());
     await typeName(view, 'Hal');
@@ -327,28 +355,26 @@ describe('a project import that stops', () => {
   });
 
   it('leaves the error of one file behind when another is read', async () => {
-    const run = async () => {
-      throw new Error('refused');
+    const client = serverClient();
+    client.onIngest = (n) => {
+      if (n === 2) throw new Error('refused');
     };
-    const { view, read } = await mount(serverClient(), run);
+    const { view, read } = await mount(client);
     await view.step(async () => buttons('Go')[0].click());
-    expect(read().runError).toBeTruthy();
+    expect([read().stage, read().runError, read().stopped]).toEqual(['review', 'refused', false]);
+    expect(view.container.textContent).toContain('Failed to import');
+    // The first request made the project, so it is offered for Delete.
+    expect(read().unfinished).toEqual({ id: `p${plans}`, name: 'Half' });
     await view.step(async () => read().setStage('parsing'));
     expect([read().stage, read().runError, read().stopped]).toEqual(['parsing', null, false]);
     await view.unmount();
   });
 
   it('makes a new project when it runs again, and clears the record once the whole run is in', async () => {
-    const client = serverClient();
-    let stop = true;
-    const run = async () => {
-      if (stop) throw new ImportCancelled();
-      return { imported: 1, warnings: [] };
-    };
-    const { view, read } = await mount(client, run);
+    const { client, view, read } = await mountStopping();
     await view.step(async () => buttons('Go')[0].click());
     const first = read().unfinished.id;
-    stop = false;
+    client.onIngest = () => {};
     await view.step(async () => read().clearUnfinished());
     await view.step(async () => buttons('Go')[0].click());
     expect(read().stage).toBe('done');
@@ -367,13 +393,11 @@ describe('a project import that stops', () => {
 // tried again, and failing that the page says so and offers Try again,
 // never Delete.
 describe('a whole import whose record cannot be cleared', () => {
-  const whole = async () => ({ imported: 1, warnings: [] });
-
   it('tries the clear again and finishes when one lands', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const client = serverClient();
     client.failClears = 2;
-    const { view, read } = await mount(client, whole);
+    const { view, read } = await mount(client);
     await view.step(async () => {
       buttons('Go')[0].click();
       await vi.runAllTimersAsync();
@@ -390,7 +414,7 @@ describe('a whole import whose record cannot be cleared', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const client = serverClient();
     client.failClears = 99;
-    const { view, read } = await mount(client, whole);
+    const { view, read } = await mount(client);
     await view.step(async () => {
       buttons('Go')[0].click();
       await vi.runAllTimersAsync();
@@ -419,7 +443,7 @@ describe('a whole import whose record clear failed, read again later', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const client = serverClient();
     client.failClears = 99;
-    const { view, read } = await mount(client, async () => ({ imported: 1, warnings: [] }));
+    const { view, read } = await mount(client);
     await view.step(async () => {
       buttons('Go')[0].click();
       await vi.runAllTimersAsync();
@@ -445,22 +469,6 @@ describe('a whole import whose record clear failed, read again later', () => {
     expect(client.config.get(id).import).toBeUndefined();
     expect(onFinished).toHaveBeenCalled();
     await again.unmount();
-  });
-});
-
-// S4: a record that cannot be written stops the import before anything else.
-describe('a record that cannot be written', () => {
-  it('stops the import with an error, before the engine runs', async () => {
-    const client = serverClient();
-    client.failSet = true;
-    const run = vi.fn(async () => ({ imported: 1, warnings: [] }));
-    const { view, read } = await mount(client, run);
-    await view.step(async () => buttons('Go')[0].click());
-    expect(run).not.toHaveBeenCalled();
-    expect(read().stage).toBe('review');
-    expect(read().runError).toBe('offline');
-    expect(view.container.textContent).toContain('Failed to import');
-    await view.unmount();
   });
 });
 
@@ -597,16 +605,16 @@ describe('a planned import', () => {
 describe('the new-version dialog', () => {
   it('is held off while the run goes, and let go however it ends', async () => {
     const client = serverClient();
-    let finish;
-    const run = () =>
-      new Promise((resolve, reject) => {
-        finish = { resolve, reject };
+    let refuse;
+    client.onIngest = () =>
+      new Promise((_, reject) => {
+        refuse = reject;
       });
-    const { view } = await mount(client, run);
+    const { view } = await mount(client);
     expect(reloadHeld()).toBe(false);
     await view.step(async () => buttons('Go')[0].click());
     expect(reloadHeld()).toBe(true);
-    await view.step(async () => finish.reject(new ImportCancelled()));
+    await view.step(async () => refuse(new Error('refused')));
     expect(reloadHeld()).toBe(false);
     await view.unmount();
   });

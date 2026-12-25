@@ -1,4 +1,5 @@
 import { settledId } from '@ui/domain/pendingIds.js';
+import { timeBeginOf, timeEndOf } from '../../../domain/alignmentTimes.js';
 
 // What the Media tab has selected. A box or a row picked (a click on the
 // timeline, a row entered, the result of a split or a merge) is
@@ -6,9 +7,6 @@ import { settledId } from '@ui/domain/pendingIds.js';
 // speakers' segments over the same times are two selections, and every
 // command acts on the one picked. A stretch dragged out on the timeline is
 // times alone, `{ start, end, free: true }`.
-
-const timeBeginOf = (tok) => tok.metadata?.timeBegin ?? 0;
-const timeEndOf = (tok) => tok.metadata?.timeEnd ?? timeBeginOf(tok);
 
 /** The selection of a transcript row (`transcriptOrder`'s `{ kind, id, timeBegin, timeEnd }`). */
 export const rowSelection = (row) => ({

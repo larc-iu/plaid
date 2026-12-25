@@ -4,6 +4,8 @@ import { tm } from '../../../plaid-ui/src/lib/i18n.js';
 import {
   overlapProblem as overlapSaid,
   rangeProblem as rangeSaid,
+  timeBeginOf,
+  timeEndOf,
 } from '../../../plaid-convert/src/igt/domain/alignmentTimes.js';
 
 export * from '../../../plaid-convert/src/igt/domain/alignmentTimes.js';
@@ -13,9 +15,6 @@ export const rangeProblem = (...args) => tm(rangeSaid(...args));
 
 /** Why a segment may not overlap another, or null, in the app's language. */
 export const overlapProblem = (...args) => tm(overlapSaid(...args));
-
-const timeBeginOf = (tok) => tok.metadata?.timeBegin ?? 0;
-const timeEndOf = (tok) => tok.metadata?.timeEnd ?? timeBeginOf(tok);
 
 /** A time to the millisecond, as every screen shows it and every segment made here stores it. */
 export const toMs = (seconds) => Math.round(seconds * 1000) / 1000;

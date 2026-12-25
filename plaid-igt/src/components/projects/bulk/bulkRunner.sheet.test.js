@@ -51,7 +51,7 @@ const sheetFor = (raws, edit = () => {}) => {
   const docs = raws.map((raw) => new IgtDocument({ raw, project: PROJECT, vocabularies: {} }));
   const header = hitsHeader(docs[0].layerInfo, 'word', false);
   const rows = docs.flatMap((d) =>
-    hitsRows(d, { kind: 'token' }, new Set(d.sentences[0].tokens.map((t) => t.id)), {
+    hitsRows(d, 'word', new Set(d.sentences[0].tokens.map((t) => t.id)), {
       layerInfo: d.layerInfo,
       translation: false,
       linkOf: () => '',
@@ -145,7 +145,7 @@ describe('planSheet', () => {
     const project = { ...PROJECT, vocabs: [{ id: 'v-mixed' }] };
     const doc = new IgtDocument({ raw: structuredClone(raw), project, vocabularies: {} });
     const header = hitsHeader(doc.layerInfo, 'morpheme', false);
-    const cells = hitsRows(doc, { kind: 'morpheme' }, new Set(['m-1']), {
+    const cells = hitsRows(doc, 'morpheme', new Set(['m-1']), {
       layerInfo: doc.layerInfo,
       translation: false,
       linkOf: () => '',

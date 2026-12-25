@@ -17,7 +17,6 @@ import {
 // The project is the page's, and a save or a refusal reads the page's project
 // again (onProjectUpdate), so every section shows the same one.
 export const OrthographiesSettings = ({ project, client, onProjectUpdate }) => {
-  const [, setIsLoading] = useState(false);
   const [hasError, setHasError] = useState(false);
   // Word token layer id, for usage counts at delete time (set during load).
   const wordLayerIdRef = useRef(null);
@@ -32,7 +31,6 @@ export const OrthographiesSettings = ({ project, client, onProjectUpdate }) => {
   // The list as the page's project holds it.
   const handleLoadData = async () => {
     try {
-      setIsLoading(true);
       setHasError(false);
 
       if (!project.textLayers || project.textLayers.length === 0) {
@@ -79,15 +77,12 @@ export const OrthographiesSettings = ({ project, client, onProjectUpdate }) => {
       console.error('Failed to load orthographies configuration:', error);
       setHasError(true);
       throw error;
-    } finally {
-      setIsLoading(false);
     }
   };
 
   // Save changes to the API
   const handleSaveChanges = async (data) => {
     try {
-      setIsLoading(true);
       setHasError(false);
 
       if (!project.textLayers || project.textLayers.length === 0) {
@@ -125,21 +120,15 @@ export const OrthographiesSettings = ({ project, client, onProjectUpdate }) => {
         return nonBaselineOrthographies;
       });
       // The save has landed, so a read that fails is not a failed save.
-      await Promise.resolve(onProjectUpdate?.()).catch((err) =>
-        console.error('Failed to reload the project:', err),
-      );
+      await onProjectUpdate?.();
     } catch (error) {
       console.error('Failed to save orthographies configuration:', error);
       // Someone else saved since: show what is stored now.
       if (isConfigConflict(error)) {
-        await Promise.resolve(onProjectUpdate?.()).catch((err) =>
-          console.error('Failed to reload the project:', err),
-        );
+        await onProjectUpdate?.();
         setReloads((n) => n + 1);
       } else setHasError(true);
       throw error;
-    } finally {
-      setIsLoading(false);
     }
   };
 

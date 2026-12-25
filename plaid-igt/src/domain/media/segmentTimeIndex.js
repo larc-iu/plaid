@@ -9,8 +9,7 @@
 // latest end so far was still at or before `begin`, so the walk back from
 // `end` stops there. Segments seldom overlap, so it stops at once.
 
-const timeBeginOf = (t) => t.metadata?.timeBegin ?? 0;
-const timeEndOf = (t) => t.metadata?.timeEnd ?? timeBeginOf(t);
+import { timeBeginOf, timeEndOf } from '../alignmentTimes.js';
 
 /**
  * `tokens` (alignment tokens with `metadata.timeBegin`/`timeEnd`) indexed by

@@ -20,6 +20,7 @@
 
 import { canNameWord, equalsBefore, joinMorphemes } from './affixMarkers.js';
 import { layoutPieces, pieceGapsOf } from '../../ui/domain/pieces.js';
+import { morphFormOf } from './morphForm.js';
 import { boundByPieces, glossSmallCaps } from './tagsets.js';
 import { isTexSpecial, texEscape, texLine } from './tex.js';
 import { displayWidth, padToWidth } from '../../ui/lib/displayWidth.js';
@@ -27,6 +28,9 @@ import { htmlText } from '../../ui/lib/html.js';
 import { tsvCell } from '../export/vocabTsv.js';
 import { translationFieldOf } from './sentenceRole.js';
 import { msg } from '../../messages.js';
+
+// Read by the document and .flextext exporters in ../export/ too.
+export { morphFormOf };
 
 // The formats' labels are messages, shown through t().
 
@@ -39,15 +43,6 @@ export const COPY_FORMATS = [
 ];
 
 export const COPY_FORMAT_STORAGE_KEY = 'plaid_igt_copy_format';
-
-/** A morpheme's display form: the user-editable metadata.form when the key
- * exists (it may legitimately be ''), else the raw baseline content. Shared
- * with the document/flextext exporters in src/export/. */
-export const morphFormOf = (m) => {
-  const meta = m?.metadata;
-  if (meta && Object.prototype.hasOwnProperty.call(meta, 'form')) return meta.form ?? '';
-  return m?.content ?? '';
-};
 
 /**
  * A word's pieces in the order they are said (layoutPieces), one a morpheme

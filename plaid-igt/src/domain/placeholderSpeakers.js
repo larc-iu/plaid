@@ -9,8 +9,8 @@
 // labelled first. Only two segments with the same speaker are still kept
 // apart. A placeholder is an ordinary speaker afterwards.
 
-const timeBeginOf = (tok) => tok.metadata?.timeBegin ?? 0;
-const timeEndOf = (tok) => tok.metadata?.timeEnd ?? timeBeginOf(tok);
+import { timeBeginOf, timeEndOf } from './alignmentTimes.js';
+
 const speakerOf = (tok) => (tok.metadata?.speaker || '').trim();
 const overlap = (a, b) => timeBeginOf(a) < timeEndOf(b) && timeEndOf(a) > timeBeginOf(b);
 

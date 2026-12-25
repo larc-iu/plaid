@@ -36,8 +36,10 @@ export const hasValidTimes = (tok) => {
  */
 export const MIN_SEGMENT = 0.01;
 
-const timeBeginOf = (tok) => tok.metadata?.timeBegin ?? 0;
-const timeEndOf = (tok) => tok.metadata?.timeEnd ?? timeBeginOf(tok);
+/** Where a segment starts, in seconds: 0 without a time. */
+export const timeBeginOf = (tok) => tok.metadata?.timeBegin ?? 0;
+/** Where a segment ends, in seconds: its start when it has no end. */
+export const timeEndOf = (tok) => tok.metadata?.timeEnd ?? timeBeginOf(tok);
 const speakerOf = (tok) => (tok.metadata?.speaker || '').trim();
 const byTime = (a, b) => timeBeginOf(a) - timeBeginOf(b);
 

@@ -19,6 +19,7 @@ import { notifyError, notifySuccess, humanizeError } from '@/utils/feedback';
 import { ownVocabularies } from '@/import/analysisVocabulary';
 import { doneForRetry, ELAN_OPERATION, planElanAddition } from '../../../import/elan/plan';
 import { ingestLimitsFor, ingestStructure, splitForIngest } from '../../../import/ingest';
+import { plannedImportProgress } from '../../../import/progress';
 import { ImportCancelled } from '../../../import/stamps';
 import { elanTally } from '../../../import/elan/tally';
 import { mixFiles } from '@/domain/media/mixRecordings';
@@ -164,32 +165,10 @@ export function useElanAdditionRun({ client, projectId, onProject, limits }) {
             if (!made.current.some((m) => m.id === d.id)) made.current.push(d);
           }
         },
-        onProgress: (p) => {
-          if (p.phase === 'ingest') {
-            setProgress({
-              label: p.doc
-                ? t('{doc}: {step} ({n, number}/{total, number})', {
-                    doc: p.doc,
-                    step: t(p.step),
-                    n: p.part + 1,
-                    total: p.parts,
-                  })
-                : t('Importing documents'),
-              pct: 10 + (p.part / p.parts) * 75,
-            });
-          } else if (p.phase === 'media') {
-            const n = (p.index ?? 0) + 1;
-            setProgress({
-              label: t('{doc}: {step} ({n, number}/{total, number})', {
-                doc: p.doc,
-                step: t(p.step),
-                n,
-                total: p.total,
-              }),
-              pct: 85 + (n / p.total) * 15,
-            });
-          }
-        },
+        onProgress: plannedImportProgress(setProgress, {
+          from: 10,
+          unnamed: t('Importing documents'),
+        }),
       });
       res = {
         ...structure.results,

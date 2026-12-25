@@ -72,7 +72,7 @@ const PROJECT = {
 const fileText = () => {
   const doc = makeIgtDoc({ raw: rawDoc() });
   const header = hitsHeader(doc.layerInfo, 'word', false);
-  const rows = hitsRows(doc, { kind: 'token' }, new Set(['w-1', 'w-2', 'w-3']), {
+  const rows = hitsRows(doc, 'word', new Set(['w-1', 'w-2', 'w-3']), {
     layerInfo: doc.layerInfo,
     translation: false,
     linkOf: () => '',

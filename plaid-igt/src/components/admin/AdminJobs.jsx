@@ -1,18 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { DataTable } from '@ui/components/shared/data-table';
 import { LoadError } from '@ui/components/shared/LoadError.jsx';
 import { textIncludes } from '@ui/domain/collation.js';
-import { formatNumber } from '@ui/lib/formatNumber.js';
-import { fullTimestamp, timeAgo } from '@ui/lib/formatTime.js';
-import {
-  JOB_POLL_MS,
-  isJobActive,
-  jobSilentText,
-  jobStateText,
-  workerSeen,
-} from '@ui/domain/jobs.js';
-import { jobPath, jobsTabPath } from '../projects/jobs/jobText.js';
+import { timeAgo } from '@ui/lib/formatTime.js';
+import { workerSeen } from '@ui/domain/jobs.js';
+import { jobColumns } from '../projects/jobs/jobColumns.jsx';
+import { jobsTabPath } from '../projects/jobs/jobText.js';
+import { useJobsList } from '../projects/jobs/useJobsList.js';
 import { t, msg } from '@ui/lib/i18n.js';
 
 // Every project's assistant jobs in one list, newest first, and whether a
@@ -51,72 +46,20 @@ const workerSettings = (worker) =>
     : [];
 
 export const AdminJobs = ({ client }) => {
-  const [jobs, setJobs] = useState(null);
-  const [worker, setWorker] = useState(null);
-  const [error, setError] = useState(null);
-  const [attempt, setAttempt] = useState(0);
+  const read = useCallback(async () => {
+    const [jobs, worker] = await Promise.all([client.admin.jobs(), client.jobs.worker()]);
+    return { jobs, worker };
+  }, [client]);
+  const { answer, error, retry } = useJobsList(read);
+  const { jobs = null, worker = null } = answer ?? {};
 
-  useEffect(() => {
-    let live = true;
-    let timer = null;
-    let loaded = false;
-    const read = async () => {
-      try {
-        const [next, w] = await Promise.all([client.admin.jobs(), client.jobs.worker()]);
-        if (!live) return;
-        loaded = true;
-        setJobs(next);
-        setWorker(w);
-        setError(null);
-        if (next.some(isJobActive)) timer = setTimeout(read, JOB_POLL_MS);
-      } catch (err) {
-        if (!live) return;
-        if (loaded) timer = setTimeout(read, JOB_POLL_MS);
-        else setError(err);
-      }
-    };
-    read();
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [client, attempt]);
-
-  // Each cell is the link, since an anchor cannot wrap a table row.
-  const cell = (job, children) => (
-    <Link to={jobPath(job.project, job.id)} className="block">
-      {children}
-    </Link>
-  );
-  const when = (job, at) =>
-    cell(job, at ? <span title={fullTimestamp(at)}>{timeAgo(at)}</span> : '');
-
+  // A job whose worker has gone silent says so beside its state.
+  const { cell, state, instructions, documents, startedBy, createdAt, finishedAt } = jobColumns({
+    projectOf: (j) => j.project,
+    silent: true,
+  });
   const columns = [
-    {
-      key: 'state',
-      label: t('State'),
-      // A job whose worker has gone silent says so beside its state, and one
-      // that stands undone says that, both muted.
-      render: (j) =>
-        cell(
-          j,
-          <>
-            {jobStateText(j.state) ?? j.state}
-            {(j.lapsed || j.undone) && ' '}
-            {j.lapsed && (
-              <span data-silent className="text-muted-foreground">
-                {jobSilentText(j)}
-              </span>
-            )}
-            {j.undone && (
-              <span data-undone className="text-muted-foreground">
-                {t('Undone')}
-              </span>
-            )}
-          </>,
-        ),
-      sort: (j) => jobStateText(j.state) ?? j.state,
-    },
+    state,
     {
       key: 'project',
       label: t('Project'),
@@ -127,49 +70,20 @@ export const AdminJobs = ({ client }) => {
       ),
       sort: (j) => (j.projectName || '').toLowerCase(),
     },
-    {
-      key: 'instructions',
-      label: t('Instructions'),
-      render: (j) => cell(j, <span className="line-clamp-1">{j.instructions}</span>),
-      sort: (j) => j.instructions || '',
-    },
-    {
-      key: 'documents',
-      label: t('Documents'),
-      align: 'right',
-      render: (j) => cell(j, formatNumber(j.documentCount)),
-      sort: (j) => j.documentCount,
-    },
-    {
-      key: 'startedBy',
-      label: t('Initiated by'),
-      render: (j) => cell(j, j.startedByName),
-      sort: (j) => j.startedByName,
-    },
+    instructions,
+    documents,
+    startedBy,
     {
       key: 'model',
       label: t('Model'),
       render: (j) => cell(j, j.model ?? ''),
       sort: (j) => j.model || '',
     },
-    {
-      key: 'createdAt',
-      label: t('Initiated on'),
-      render: (j) => when(j, j.createdAt),
-      sort: (j) => j.createdAt,
-    },
-    {
-      key: 'finishedAt',
-      label: t('Ended'),
-      render: (j) => when(j, j.finishedAt),
-      sort: (j) => j.finishedAt,
-    },
+    createdAt,
+    finishedAt,
   ];
 
-  if (error)
-    return (
-      <LoadError onRetry={() => setAttempt((n) => n + 1)}>{t('Failed to list the jobs')}</LoadError>
-    );
+  if (error) return <LoadError onRetry={retry}>{t('Failed to list the jobs')}</LoadError>;
 
   const line = workerLine(worker);
   const settings = workerSettings(worker);

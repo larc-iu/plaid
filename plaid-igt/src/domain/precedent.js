@@ -44,6 +44,7 @@ import { trimIgnoredEdges } from './igtConfig.js';
 import { caseSpellings } from './lowerForm.js';
 import { isMweType } from './mwe.js';
 import { isZeroMorph } from './zeroMorph.js';
+import { morphFormOf } from '../../../plaid-convert/src/igt/domain/morphForm.js';
 
 /** The two kinds of token a decision can hang off (token-layer roles). */
 export const KINDS = Object.freeze({ WORD: ROLES.WORD, MORPHEME: ROLES.MORPHEME });
@@ -61,12 +62,6 @@ const ANY = 'any';
 // its own, while the same word imported from FLEx arrives precomposed. Both
 // writes and reads come through here, so one call covers every consumer.
 const keyOf = (kind, form, slot) => `${kind}\u0000${nfc(form)}\u0000${slot}`;
-
-const morphFormOf = (m) => {
-  const meta = m?.metadata;
-  if (meta && Object.prototype.hasOwnProperty.call(meta, 'form')) return meta.form ?? '';
-  return m?.content ?? '';
-};
 
 /** The tally key form for a token of `kind` (see the header). */
 export const precedentForm = (text, kind, ignoredCfg = null) =>

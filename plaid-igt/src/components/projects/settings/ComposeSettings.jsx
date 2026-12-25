@@ -353,9 +353,7 @@ export const ComposeSettings = ({ project, projectId, client, onProjectUpdate })
       // Save stays held until the project is read again, so a next save
       // expects what this one stored. The save has landed by now, so a read
       // that fails is not a failed save.
-      await Promise.resolve(onProjectUpdate?.()).catch((err) =>
-        console.error('Failed to reload the project:', err),
-      );
+      await onProjectUpdate?.();
     } catch (err) {
       console.error('Failed to save the project codes:', err);
       // Someone else saved since: show what is stored now, the edits on it.

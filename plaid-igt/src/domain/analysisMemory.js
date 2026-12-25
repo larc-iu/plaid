@@ -31,6 +31,7 @@ import { morphemeMorphType } from '@ui/domain/morphemes.js';
 import { PIECE_GAPS_KEY, pieceGapsOf } from '@ui/domain/pieces.js';
 import { liftShownLink } from './wordLink.js';
 import { caseSpellings, sameButForCase, smallForms, smallLetterings } from './lowerForm.js';
+import { morphFormOf } from '../../../plaid-convert/src/igt/domain/morphForm.js';
 
 const recordsOf = (metadata) => {
   const r = equalsRecords(metadata);
@@ -38,12 +39,6 @@ const recordsOf = (metadata) => {
 };
 
 export const ANALYSIS_COPY_SOURCE = 'rule:analysis-precedent';
-
-const morphFormOf = (m) => {
-  const meta = m?.metadata;
-  if (meta && Object.prototype.hasOwnProperty.call(meta, 'form')) return meta.form ?? '';
-  return m?.content ?? '';
-};
 
 // Non-empty annotation values of a derived token/morpheme: name -> span.
 const filledAnnotations = (annotations) => {

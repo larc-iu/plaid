@@ -111,9 +111,7 @@ export const VocabularySettings = ({ project, projectId, client, onProjectUpdate
       );
     } else return;
     // The link has landed, so a read that fails is not a failed send.
-    await Promise.resolve(onProjectUpdate?.()).catch((err) =>
-      console.error('Failed to reload the project:', err),
-    );
+    await onProjectUpdate?.();
   };
 
   // How many links this project has into a vocabulary: an unlink removes them.

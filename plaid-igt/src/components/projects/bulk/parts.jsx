@@ -31,26 +31,14 @@ import { MATCH_TYPES } from '../search/searchQueries.js';
 import { MarkedText } from '@ui/components/shared/MarkedText.jsx';
 import { hitTo, rememberCaret } from '../search/hitLinks.js';
 import { groupByDoc } from './bulkPlan.js';
+import { Checkbox } from '../../shared/Checkbox.jsx';
 import { t, tx } from '@ui/lib/i18n.js';
 import { isEnter } from '@ui/lib/chords.js';
 
-// The chrome every Bulk Edit panel is built from: the tick box, the grouped
-// match list, the selection summary, the apply bar, the find/replace fields,
-// the progress line, and the before/after grid.
+// The chrome every Bulk Edit panel is built from: the grouped match list, the
+// selection summary, the apply bar, the find/replace fields, the progress
+// line, and the before/after grid.
 const strong = (c) => <strong>{c}</strong>;
-
-export const Checkbox = ({ checked, onChange, indeterminate = false, ...rest }) => (
-  <input
-    type="checkbox"
-    checked={checked}
-    ref={(el) => {
-      if (el) el.indeterminate = indeterminate && !checked;
-    }}
-    onChange={(e) => onChange(e.target.checked)}
-    className="h-4 w-4 cursor-pointer accent-primary"
-    {...rest}
-  />
-);
 
 export const Change = ({ from, to }) => (
   <span className="inline-flex items-center gap-1 font-mono text-sm">

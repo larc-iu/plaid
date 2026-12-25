@@ -6,7 +6,7 @@ import { humanizeError } from '@/utils/feedback';
 import { PatternError, PatternField } from '@/components/projects/search/PatternBox.jsx';
 import { PatternHelp } from '@/components/projects/search/PatternHelp.jsx';
 import { t } from '@ui/lib/i18n.js';
-import { Checkbox } from '../bulk/parts.jsx';
+import { Checkbox } from '../../shared/Checkbox.jsx';
 
 /**
  * A search of a note being written: its pattern and label, and

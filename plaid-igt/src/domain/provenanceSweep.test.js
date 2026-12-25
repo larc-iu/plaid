@@ -320,7 +320,6 @@ const TABLE = {
   },
 
   // morphemes.js
-  createMorpheme: { run: (d) => d.createMorpheme('w-5', 'ran'), contributor: C, verifier: PLAIN },
   createMorphemes: {
     run: (d) => d.createMorphemes('w-5', ['ra', 'n']),
     contributor: C,
