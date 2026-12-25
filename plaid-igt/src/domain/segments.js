@@ -5,6 +5,7 @@
 
 import { cpSlice, cpSlicer } from '@larc-iu/plaid-client';
 import { lossPhrase } from '@ui/domain/annotationLoss.js';
+import { isInvisible, isWordSpace as isSpace } from '@ui/domain/igtWordBreaks.js';
 import { t, msg } from '@ui/lib/i18n.js';
 
 /**
@@ -26,15 +27,13 @@ export const segmentsWithText = (tokens, body, value) => {
   return (tokens || []).filter((tok) => segmentText(body, tok, slice) === want);
 };
 
-const isSpace = (c) => /\s/u.test(c);
-
 /**
  * Where the sentence layer would be split so that each segment starts a
  * sentence. A segment's start qualifies when it lies strictly inside a
  * sentence (a sentence already beginning there needs nothing) and not inside
  * a word, since a word belongs to one sentence and the server refuses a cut
- * through it. A cut that would leave a sentence of whitespace alone is not
- * taken either: a transcription ends a sentence at its last word, so the space
+ * through it. A cut that would leave a sentence showing nothing (whitespace,
+ * direction marks) is not taken either: a transcription ends a sentence at its last word, so the space
  * before the next segment opens that segment's sentence. Splits only: a
  * segment that spans several sentences leaves them as they are. `body` is the
  * text all of these lie in.
@@ -46,10 +45,7 @@ const isSpace = (c) => /\s/u.test(c);
 export function splitPointsFromSegments({ sentences, words, alignments, body }) {
   const starts = new Set((sentences || []).map((s) => s.begin));
   const cps = alignments?.length ? Array.from(body ?? '') : [];
-  const blank = (a, z) => {
-    for (let x = a; x < z; x++) if (!isSpace(cps[x])) return false;
-    return true;
-  };
+  const blank = (a, z) => isInvisible(cps.slice(a, z).join(''));
   const positions = [];
   let insideWord = 0;
   for (const { begin: p } of [...(alignments || [])].sort((a, b) => a.begin - b.begin)) {
@@ -113,7 +109,7 @@ export function sentenceOfSegment(sentences, body, segment) {
  *
  * A cut is taken as Split at segments takes a segment's start
  * (`splitPointsFromSegments`): strictly inside a sentence, never inside a
- * word, and never one that would leave a sentence of whitespace alone.
+ * word, and never one that would leave a sentence showing nothing.
  * The cuts are made in turn, each on the sentences the one before leaves.
  * When the piece before a cut is new text alone, cut off the front of a
  * sentence that was there, that sentence keeps its own text, the piece after
