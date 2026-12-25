@@ -5,21 +5,13 @@
 // Reads a JSON file of cases as argv[2] and writes the answers to stdout.
 // affixMarkers.js imports through the app's `@ui` alias, which is mapped here
 // to plaid-ui's source as vite maps it.
+import "../../plaid-agent/tests/appAliases.mjs";
 import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const UI = resolve(ROOT, "plaid-ui/src");
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier.startsWith("@ui/")) {
-      return next(pathToFileURL(resolve(UI, specifier.slice(4))).href, context);
-    }
-    return next(specifier, context);
-  },
-});
 
 const DOMAIN = resolve(ROOT, "plaid-igt/src/domain");
 const tagsets = await import(pathToFileURL(resolve(DOMAIN, "tagsets.js")).href);

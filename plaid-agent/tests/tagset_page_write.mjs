@@ -6,22 +6,11 @@
 //
 // Reads {url, token, projectId, ops, operation} as JSON on stdin and writes
 // {wrote, notInForce} or {error, status} to stdout.
-import { registerHooks } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import './appAliases.mjs';
+import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-// plaid-igt's domain imports through the app's `@ui` alias, as vite maps it.
-const UI = resolve(HERE, '../../plaid-ui/src');
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier.startsWith('@ui/')) {
-      return next(pathToFileURL(resolve(UI, specifier.slice(4))).href, context);
-    }
-    return next(specifier, context);
-  },
-});
-
 const DOMAIN = resolve(HERE, '../../plaid-igt/src/domain');
 const { writeTagsetPlan } = await import(`${DOMAIN}/tagsetPlan.js`);
 const { declareIgtRules } = await import(`${DOMAIN}/igtConstraints.js`);

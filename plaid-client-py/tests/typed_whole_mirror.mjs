@@ -4,26 +4,12 @@
 //
 // Reads a JSON file of cases as argv[2] and writes the answers to stdout. The
 // `@ui` alias is mapped to plaid-ui's source as vite maps it.
+import "../../plaid-agent/tests/appAliases.mjs";
 import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier.startsWith("@ui/")) {
-      const name = specifier.slice(4);
-      const path = resolve(
-        ROOT,
-        "plaid-ui/src",
-        /\.\w+$/.test(name) ? name : `${name}.js`,
-      );
-      return next(pathToFileURL(path).href, context);
-    }
-    return next(specifier, context);
-  },
-});
 
 const memory = await import(
   pathToFileURL(resolve(ROOT, "plaid-igt/src/domain/analysisMemory.js")).href
