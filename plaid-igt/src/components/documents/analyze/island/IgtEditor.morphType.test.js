@@ -206,8 +206,8 @@ describe('the morpheme type control (R48)', () => {
 
 describe('the type control while + Create is open (R56)', () => {
   const createInput = () => popover().querySelector('.igt-vocab-pop__create-input');
-  // A single click on the create row opens its form once the double-click
-  // window has passed.
+  // A single click on the create row opens its form, which a second click
+  // within the double-click window would create.
   const openCreate = async () => {
     click(popover().querySelector('.igt-vocab-pop__create'));
     await new Promise((r) => setTimeout(r, 300));
@@ -386,9 +386,9 @@ describe('the new entry’s type starts on the morpheme’s stored type (M2-1)',
   it('gives the stored type to an entry created as is, by double-click', async () => {
     const { client } = mount({ own2: fromEquals });
     openOn('m-2');
-    const row = popover().querySelector('.igt-vocab-pop__create');
-    click(row);
-    click(row);
+    // The first click makes the row the form's, where the second one lands.
+    click(popover().querySelector('.igt-vocab-pop__create'));
+    click(createInput());
     await settle(6);
     expect(created(client).args[2]).toMatchObject({ morphType: 'enclitic' });
   });

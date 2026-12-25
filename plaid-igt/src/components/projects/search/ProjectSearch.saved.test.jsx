@@ -150,6 +150,23 @@ describe('saving a search', () => {
     await view.unmount();
   });
 
+  // The focus used to go to the row a frame later, away from the box clicked.
+  it.each([
+    ['saved', () => nameField().form.requestSubmit()],
+    ['given up', () => one('button', /^Cancel$/).click()],
+  ])('leaves a box clicked right after one is %s the focus', async (_what, end) => {
+    const view = await mount(fakeUserData(), '/?tab=search&q=ka');
+    await press(view, /^Save search$/);
+    await type(view, nameField(), 'Mine');
+    await view.step(async () => {
+      end();
+      (field() ?? box()).focus();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(document.activeElement).toBe(field() ?? box());
+    await view.unmount();
+  });
+
   it('is not said to be saved while the server cannot be reached', async () => {
     const { client, held, fail } = fakeUserData();
     const view = await mount(client, '/?q=w%5B%5D');

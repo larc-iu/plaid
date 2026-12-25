@@ -49,7 +49,7 @@ const open = async (doc, request) => {
   const view = await renderComponent(
     <SentenceLinkPopover doc={doc} request={{ ...request, anchor }} onClose={onClose} />,
   );
-  return { view, onClose };
+  return { view, onClose, anchor };
 };
 
 const panel = () => document.querySelector('[data-sentence-link-popover]');
@@ -236,5 +236,14 @@ describe('changing a link', () => {
     );
     await view.step(() => remove.click());
     expect(spy).toHaveBeenCalledWith('r-1');
+  });
+});
+
+describe('closing it', () => {
+  it('gives the focus back to the control that opened it, on Escape', async () => {
+    const { view, onClose, anchor } = await open(docWith(), { mode: 'create', sentenceId: 's-1' });
+    await view.step(() => key(search(), 'Escape'));
+    expect(onClose).toHaveBeenCalled();
+    expect(document.activeElement).toBe(anchor);
   });
 });

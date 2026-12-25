@@ -489,9 +489,8 @@ describe('gathering words into a multi-word expression', () => {
     click(form('w-2'), { shiftKey: true });
     click(form('w-4'), { shiftKey: true });
     key(label('mwe:new'), 'Enter');
-    const create = popover().querySelector('.igt-vocab-pop__create');
-    click(create);
-    click(create);
+    click(popover().querySelector('.igt-vocab-pop__create'));
+    click(popover().querySelector('.igt-vocab-pop__create-input'));
     await settle(4);
     const item = client.calls.find((c) => c.kind === 'vocabItems.create');
     expect(item.args.slice(0, 3)).toEqual(['v1', 'cat down', { morphType: 'phrase' }]);

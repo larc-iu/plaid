@@ -472,6 +472,36 @@ describe('as a verifier over contributed work', () => {
       expect([provOf(0), provOf(1)]).toEqual([true, true]);
     });
 
+    it('gives any key pressed during the beat to the cell it moves to', async () => {
+      const { doc } = mount();
+      await doc.updateMorphemeSpan('m-1', 'Gloss', 'PL', CONTRIBUTED);
+      await settle(6);
+      const c = wordCell('ma:m-1:Gloss');
+      const seen = [];
+      host.addEventListener('keydown', (e) => seen.push([e.key, e.target.dataset.cellKey]));
+      focus(c);
+      key(c, 'Enter', { ctrlKey: true });
+      key(c, 'Escape');
+      expect(seen.at(-1)).toEqual(['Escape', 'ma:m-2:Gloss']);
+      await settle(6);
+    });
+
+    it('leaves focus on a control outside the grid taken during the beat', async () => {
+      const { doc } = mount();
+      await doc.updateMorphemeSpan('m-1', 'Gloss', 'PL', CONTRIBUTED);
+      await settle(6);
+      const c = wordCell('ma:m-1:Gloss');
+      focus(c);
+      key(c, 'Enter', { ctrlKey: true });
+      const box = document.createElement('input');
+      document.body.appendChild(box);
+      box.focus();
+      editor._flushBeat();
+      expect(document.activeElement).toBe(box);
+      box.remove();
+      await settle(6);
+    });
+
     it('flushes the beat the moment anything else is typed', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
