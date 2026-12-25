@@ -1,18 +1,22 @@
 // What an importer plans of the project it fills, whatever its format: the
 // setup wizard's input it implies (setupDataFor), the layers it writes to
-// (resolveIgtTargets), and the fields and orthographies it adds to a project
-// that has them not (planNewFields, planOrthographies). Pure: the writers
-// that send a plan are in project.js.
+// (resolveIgtTargets), the fields and orthographies it adds to a project that
+// has them not (planNewFields, planOrthographies), and the project's layers
+// with them (withFields, additionLayers). Pure: the writers that send a plan are
+// in project.js.
 
 import { requireMint } from './mint.js';
 import { FormatError, message } from '../../messages.js';
 import {
+  IGT_NAMESPACE,
+  LEXICON_FIELD_KEY,
   defaultIgnoredTokensSetup,
   findAlignmentTokenLayer,
   findBaselineTextLayer,
   findMorphemeTokenLayer,
   findSentenceTokenLayer,
   findWordTokenLayer,
+  readLexiconField,
   readOrthographies,
   readScope,
 } from '../domain/igtConfig.js';
@@ -206,4 +210,74 @@ export function planOrthographies(project, names) {
     expected: current ?? null,
     missing,
   };
+}
+
+/** `project` with each of `added` (`planNewFields`) under its parent. */
+export function withFields(project, added) {
+  return {
+    ...project,
+    textLayers: (project.textLayers || []).map((tl) => ({
+      ...tl,
+      tokenLayers: (tl.tokenLayers || []).map((kl) => ({
+        ...kl,
+        spanLayers: [
+          ...(kl.spanLayers || []),
+          ...added.filter((a) => a.parentLayerId === kl.id).map((a) => a.layer),
+        ],
+      })),
+    })),
+  };
+}
+
+/**
+ * The existing layers an addition writes under or on, named by id: the new
+ * fields' parents with the fields, the word layer with its orthography list
+ * when one is added, and the morpheme fields named in `ties` (a gloss or a
+ * part of speech the project has, by name) with their Lexicon field set to
+ * the key `ties` gives.
+ */
+export function additionLayers(project, added, orthographies, ties = new Map()) {
+  const out = [];
+  for (const tl of project.textLayers || []) {
+    const tokenLayers = [];
+    for (const kl of tl.tokenLayers || []) {
+      const tied = (kl.spanLayers || [])
+        .filter((sl) => readScope(sl.config) === 'Morpheme' && ties.has(sl.name))
+        .map((sl) => ({
+          id: sl.id,
+          setConfig: [
+            {
+              namespace: IGT_NAMESPACE,
+              key: LEXICON_FIELD_KEY,
+              value: ties.get(sl.name),
+              expected: readLexiconField(sl.config),
+            },
+          ],
+        }));
+      const spanLayers = [
+        ...tied,
+        ...added.filter((a) => a.parentLayerId === kl.id).map((a) => a.layer),
+      ];
+      const orth = orthographies?.layerId === kl.id ? orthographies : null;
+      if (!spanLayers.length && !orth) continue;
+      tokenLayers.push({
+        id: kl.id,
+        ...(orth
+          ? {
+              setConfig: [
+                {
+                  namespace: IGT_NAMESPACE,
+                  key: 'orthographies',
+                  value: orth.value,
+                  expected: orth.expected,
+                },
+              ],
+            }
+          : {}),
+        spanLayers,
+      });
+    }
+    if (tokenLayers.length) out.push({ id: tl.id, tokenLayers });
+  }
+  return out;
 }
