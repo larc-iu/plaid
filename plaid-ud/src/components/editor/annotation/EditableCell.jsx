@@ -147,8 +147,16 @@ export const EditableCell = React.memo(
       if (edits && !e.ctrlKey && !e.metaKey && !e.altKey) settleArrival();
       else if (CARET_KEYS.includes(e.key)) selectPendingRef.current = false;
     };
-    // The other two ways text goes in, on both inputs a cell can be.
-    const arrivalInput = { onPaste: settleArrival, onCompositionStart: settleArrival };
+    // The other two ways text goes in, on both inputs a cell can be. A press in
+    // the cell that already has the caret places it, so a select still to come
+    // from the press before is called off.
+    const arrivalInput = {
+      onPaste: settleArrival,
+      onCompositionStart: settleArrival,
+      onMouseDown: () => {
+        if (document.activeElement === inputRef.current) selectPendingRef.current = false;
+      },
+    };
     const selectOnArrival = () => {
       selectPendingRef.current = true;
       setTimeout(settleArrival, 0);
