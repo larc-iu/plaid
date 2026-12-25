@@ -444,14 +444,23 @@ const DocumentEditor = ({ app, documentClient }) => {
   // the landing leaves it alone. So does a press in the tab row (`onPick`),
   // which may name nothing yet: a click on the tab already showing, or one
   // whose address the router has not committed when the document arrives.
+  // The router draws the landing a moment after it is set. Until then the tab
+  // row is told where the page is heading (`headingRef`), so a press in that
+  // moment on the tab still showing is a move away from the landing, and not
+  // a press on the open tab, which the row drops.
   const landedRef = useRef(!query || searchParams.has('tab'));
   const picked = searchParams.has('tab');
+  const headingRef = useRef(null);
+  if (picked) headingRef.current = null;
   useEffect(() => {
     if (picked) landedRef.current = true;
     if (!doc || history.asOf || landedRef.current) return;
     landedRef.current = true;
     const to = query.landing?.(doc);
-    if (to && to !== queryTab) setQueryTab(to, { replace: true });
+    if (to && to !== queryTab) {
+      headingRef.current = to;
+      setQueryTab(to, { replace: true });
+    }
   }, [doc, history.asOf, picked, query, queryTab, setQueryTab]);
 
   // The check on open, where the app has the shell run it. It writes
@@ -638,6 +647,7 @@ const DocumentEditor = ({ app, documentClient }) => {
           count: entry.value === 'comments' ? (comments?.count ?? 0) : 0,
         }))}
         active={tab}
+        heading={headingRef}
         onPick={() => {
           landedRef.current = true;
         }}

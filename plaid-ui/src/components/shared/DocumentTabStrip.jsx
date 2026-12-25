@@ -49,6 +49,9 @@ import { t } from '../../lib/i18n.js';
  * back names the project as far as it is known, and there is no heading,
  * since the document's name is not known, no tabs and no actions.
  *
+ * `heading` is a ref to the tab the page is on its way to and has not drawn
+ * yet, where the page moved itself (a landing): see `Tabs`.
+ *
  * `onPick` is called when the reader presses a tab, or a key in the tab row,
  * or picks from More, before any tab changes. A press on the tab already
  * showing changes nothing, and it is still a pick: the shell's landing tab
@@ -85,6 +88,7 @@ export const DocumentTabStrip = ({
   sticky = false,
   inset = '',
   onPick = undefined,
+  heading = undefined,
 }) => {
   const location = useLocation();
   const navigate = useNavigate();
@@ -190,6 +194,7 @@ export const DocumentTabStrip = ({
           value={active}
           onValueChange={(v) => !disabled && navigate(to[v])}
           guard={guard}
+          heading={heading}
           className="flex min-w-0 max-w-full items-center gap-1"
         >
           <div className="min-w-0" onPointerDown={onPick} onKeyDown={onPick}>

@@ -32,7 +32,10 @@ const usePressTab = () => React.useContext(PressContext);
 // trigger has its click prevented either way, so nothing navigates behind the
 // question. Both the mouse (Radix acts on mousedown) and the keyboard come
 // through here.
-const Tabs = React.forwardRef(({ value, onValueChange, guard, ...props }, ref) => {
+// `heading`, where a group has one, is a ref to a value the page set for
+// itself and the router has not drawn yet. A press in that moment is measured
+// against it, so one on the tab still showing goes back to that tab.
+const Tabs = React.forwardRef(({ value, onValueChange, guard, heading, ...props }, ref) => {
   const sentRef = React.useRef(null);
   // Counts the presses, so a guard's answer knows whether its own is the last.
   const pressRef = React.useRef(0);
@@ -42,7 +45,7 @@ const Tabs = React.forwardRef(({ value, onValueChange, guard, ...props }, ref) =
 
   const handleValueChange = React.useCallback(
     (next) => {
-      if (!onValueChange || next === (sentRef.current ?? value)) return;
+      if (!onValueChange || next === (sentRef.current ?? heading?.current ?? value)) return;
       sentRef.current = next;
       const press = ++pressRef.current;
       if (!guard || next === value) {
@@ -58,7 +61,7 @@ const Tabs = React.forwardRef(({ value, onValueChange, guard, ...props }, ref) =
         else if (sentRef.current === next) sentRef.current = null;
       });
     },
-    [guard, onValueChange, value],
+    [guard, heading, onValueChange, value],
   );
 
   return (

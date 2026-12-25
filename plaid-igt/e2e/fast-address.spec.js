@@ -40,3 +40,38 @@ test('a tab clicked right before a History entry stays the tab open', async ({ p
   await expect(page).toHaveURL(/[?&]tab=tokenize/);
   await expect(tab).toHaveAttribute('data-state', 'active');
 });
+
+// A document opened with no tab named lands on Analyze a moment after it
+// loads. A press on Baseline in that moment, while Baseline is still the tab
+// showing, stays on Baseline. The press is made as soon as the landing is in
+// the address, before the page has drawn it.
+test('a press on the tab still showing while the landing is drawn stays there', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const replace = history.replaceState.bind(history);
+    let pressed = false;
+    history.replaceState = (...args) => {
+      replace(...args);
+      if (pressed || !/[?&]tab=analyze/.test(String(args[2] ?? ''))) return;
+      pressed = true;
+      queueMicrotask(() => {
+        const tab = [...document.querySelectorAll('[role="tab"]')].find(
+          (x) => x.textContent === 'Baseline',
+        );
+        const press = { bubbles: true, cancelable: true, button: 0 };
+        tab.dispatchEvent(new PointerEvent('pointerdown', press));
+        tab.dispatchEvent(new MouseEvent('mousedown', press));
+        window.pressedBaseline = true;
+      });
+    };
+  });
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}`);
+  await page.waitForFunction(() => window.pressedBaseline === true);
+  await expect(page).toHaveURL(/[?&]tab=baseline/);
+  await expect(page.getByRole('tab', { name: 'Baseline' })).toHaveAttribute('data-state', 'active');
+  await expect(page.getByRole('tab', { name: 'Analyze' })).toHaveAttribute(
+    'data-state',
+    'inactive',
+  );
+});
