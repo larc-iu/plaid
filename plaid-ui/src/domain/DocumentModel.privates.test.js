@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { repoRoot, sourceFiles } from '../test/apps.js';
 
 // The write queue and the derived cache are the parts of DocumentModel most
 // likely to change, so only DocumentModel touches them. A subclass or a screen
@@ -9,35 +9,12 @@ import { fileURLToPath } from 'node:url';
 // `_reloadInSend` (which answers what it read), `_invalidate`, `user` and
 // `reload`.
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-
-// The repo root, found rather than counted: this package is reached through a
-// node_modules symlink, so how many levels up it sits depends on the app.
-const repoRoot = () => {
-  let dir = here;
-  while (dir !== path.dirname(dir)) {
-    if (fs.existsSync(path.join(dir, 'plaid-igt', 'src'))) return dir;
-    dir = path.dirname(dir);
-  }
-  throw new Error(`No repo root above ${here}`);
-};
 const repo = repoRoot();
 
 const ROOTS = ['plaid-ui/src', 'plaid-igt/src', 'plaid-ud/src', 'plaid-umr/src', 'plaid-dict/src'];
 
-const sources = (dir) =>
-  fs.existsSync(dir)
-    ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-        const full = path.join(dir, e.name);
-        if (e.isDirectory()) return e.name === 'node_modules' ? [] : sources(full);
-        return e.isFile() && /\.jsx?$/.test(e.name) && !/\.(test|spec)\.jsx?$/.test(e.name)
-          ? [full]
-          : [];
-      })
-    : [];
-
 const hits = (pattern, allowed) =>
-  ROOTS.flatMap((root) => sources(path.join(repo, root)))
+  ROOTS.flatMap((root) => sourceFiles(path.join(repo, root)))
     .map((file) => path.relative(repo, file))
     .filter((rel) => !allowed.includes(rel))
     .flatMap((rel) =>

@@ -26,8 +26,8 @@
 // "ELAN", a unit, a sample of data.
 
 import fs from 'node:fs';
-import path from 'node:path';
 import * as espree from 'espree';
+import { sourceFiles } from './apps.js';
 
 // message() is plaid-convert's: it makes a message as data
 // (plaid-convert/src/messages.js), shown later where a screen calls tm().
@@ -290,19 +290,10 @@ export function scanSource(code, fileName = 'file.jsx') {
   return { keys, unwrapped };
 }
 
-/** Every non-test .js and .jsx under a directory, `test` directories left out. */
-function sourceFiles(dir) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) return e.name === 'test' || e.name === 'locales' ? [] : sourceFiles(full);
-    return e.isFile() && /\.jsx?$/.test(e.name) && !/\.(test|spec)\.jsx?$/.test(e.name)
-      ? [full]
-      : [];
-  });
-}
-
 /** scanSource over a directory or a file: [{file, keys, unwrapped}]. */
 export function scanPath(target) {
-  const files = fs.statSync(target).isDirectory() ? sourceFiles(target) : [target];
+  const files = fs.statSync(target).isDirectory()
+    ? sourceFiles(target, { skip: ['test', 'locales'] })
+    : [target];
   return files.map((file) => ({ file, ...scanSource(fs.readFileSync(file, 'utf8'), file) }));
 }

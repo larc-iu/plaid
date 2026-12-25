@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { repoRoot, withMoved } from './apps.js';
+import { repoRoot, sourceFiles, withMoved } from './apps.js';
 
 // Every confirm's title is a question ("Delete segment?", "Revoke this
 // token?"), by ruling (2026-09-27). The titles are strings at the call sites,
@@ -33,13 +33,6 @@ const GIVEN_A_TITLE = [
   'plaid-ui/src/components/shared/ConfirmDeleteDialog.jsx',
   'plaid-ui/src/components/shared/ConfirmProvider.jsx',
 ];
-
-const sources = (dir) =>
-  fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) return e.name === 'node_modules' ? [] : sources(full);
-    return e.isFile() && /\.jsx?$/.test(e.name) && !/\.test\.jsx?$/.test(e.name) ? [full] : [];
-  });
 
 // The string literals in an expression: a ternary's two branches, a template.
 const LITERAL = /'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g;
@@ -177,9 +170,7 @@ describe('confirm titles', () => {
     const found = [];
     const wrong = [];
     for (const tree of TREES) {
-      const dir = path.join(root, tree);
-      if (!fs.existsSync(dir)) continue;
-      for (const file of sources(dir)) {
+      for (const file of sourceFiles(path.join(root, tree))) {
         const rel = path.relative(root, file);
         if (GIVEN_A_TITLE.includes(rel)) continue;
         const text = fs.readFileSync(file, 'utf8');

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { appTrees, repoRoot, withMoved } from './apps.js';
+import { appTrees, repoRoot, sourceFiles, withMoved } from './apps.js';
 
 // The provenance convention's rules live in plaid-client's provenance.js, and
 // the apps read them from there (beta review A7-1, A7-4, A7-8). Each pattern
@@ -51,19 +51,12 @@ const codeOf = (line) => line.replace(/(^|\s)\/\/.*$/, '');
 const broken = (line) =>
   isComment(line) ? [] : PATTERNS.filter(([p]) => p.test(codeOf(line))).map(([, why]) => why);
 
-const sources = (dir) =>
-  fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) return e.name === 'test' || e.name === 'node_modules' ? [] : sources(full);
-    return e.isFile() && /\.jsx?$/.test(e.name) && !/\.test\.jsx?$/.test(e.name) ? [full] : [];
-  });
-
 describe('the provenance rules have one home', () => {
   it('no app or plaid-ui source restates them', () => {
     const repo = repoRoot();
     const found = [];
     for (const tree of withMoved([...appTrees('src'), 'plaid-ui/src'])) {
-      for (const file of sources(path.join(repo, tree))) {
+      for (const file of sourceFiles(path.join(repo, tree), { skip: ['test'] })) {
         fs.readFileSync(file, 'utf8')
           .split('\n')
           .forEach((line, i) => {
@@ -158,7 +151,7 @@ const callCounts = (re) => {
   const repo = repoRoot();
   const out = {};
   for (const tree of withMoved([...appTrees('src'), 'plaid-ui/src'])) {
-    for (const file of sources(path.join(repo, tree))) {
+    for (const file of sourceFiles(path.join(repo, tree), { skip: ['test'] })) {
       const n = callsIn(fs.readFileSync(file, 'utf8'), re);
       if (n) out[path.relative(repo, file)] = n;
     }

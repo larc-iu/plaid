@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { appTrees, repoRoot } from '../../test/apps.js';
+import { appTrees, repoRoot, sourceFiles } from '../../test/apps.js';
 
 // Invariants every DataTable call site has to hold, checked against the source
 // rather than by rendering. Both DataTable bugs that reached master were of
@@ -24,18 +24,9 @@ const repo = repoRoot();
 // which is not on the roster but still draws tables.
 const TREES = [...appTrees('src'), 'plaid-dict/src'];
 
-const sources = (dir) =>
-  fs.existsSync(dir)
-    ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-        const full = path.join(dir, e.name);
-        if (e.isDirectory()) return sources(full);
-        return e.isFile() && /\.jsx$/.test(e.name) && !/\.test\.jsx$/.test(e.name) ? [full] : [];
-      })
-    : [];
-
 // Every `<DataTable ... />` across the apps, as {file, line, props-text}.
 const callSites = () =>
-  TREES.flatMap((tree) => sources(path.join(repo, tree))).flatMap((file) => {
+  TREES.flatMap((tree) => sourceFiles(path.join(repo, tree), { ext: /\.jsx$/ })).flatMap((file) => {
     const text = fs.readFileSync(file, 'utf8');
     return [...text.matchAll(/<DataTable\b([\s\S]*?)\/>/g)]
       .filter((m) => !m[1].includes('{...props}'))
@@ -101,7 +92,9 @@ describe('DataTable call sites', () => {
     // most screens declare `columns` outside the JSX entirely, so both would
     // hide from anything simpler.
     const offenders = [];
-    for (const file of TREES.flatMap((tree) => sources(path.join(repo, tree)))) {
+    for (const file of TREES.flatMap((tree) =>
+      sourceFiles(path.join(repo, tree), { ext: /\.jsx$/ }),
+    )) {
       const text = fs.readFileSync(file, 'utf8');
       if (!text.includes('<DataTable')) continue;
       for (const block of objectLiterals(text)) {
