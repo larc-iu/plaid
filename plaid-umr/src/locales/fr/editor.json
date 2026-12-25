@@ -217,5 +217,6 @@
   "{role} of {name}": "{role} de {name}",
   "{shift}+{tab} out of the sentence": "{shift}+{tab} hors de la phrase",
   "{tab} child of the focused node": "{tab} enfant du nœud sélectionné",
-  "{up} {down} parent / first child": "{up} {down} parent / premier enfant"
+  "{up} {down} parent / first child": "{up} {down} parent / premier enfant",
+  "The document could not be read again. Recent changes may not be in this file.": "Le document n’a pas pu être relu. Des modifications récentes peuvent manquer dans ce fichier."
 }

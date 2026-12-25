@@ -181,4 +181,19 @@ describe('ExportEditor', () => {
     await reader.unmount();
     state.reload = () => {};
   });
+
+  it('says so when the document could not be read again, until it is', async () => {
+    state.reload = vi.fn(async () => false);
+    state.project = { name: 'P' };
+    state.doc = { id: 'd3', name: 'Lunch', exportProblems: [], toUmr: () => '(s2t / tree)' };
+    const r = await renderComponent(<ExportEditor />);
+    const said = 'Recent changes may not be in this file.';
+    expect(r.container.textContent).toContain(said);
+    expect(r.container.querySelector('textarea').value).toBe('(s2t / tree)');
+    state.reload.mockImplementation(async () => true);
+    await act(async () => buttons(r).Retry.click());
+    expect(r.container.textContent).not.toContain(said);
+    await r.unmount();
+    state.reload = () => {};
+  });
 });
