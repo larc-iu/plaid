@@ -107,11 +107,11 @@ export async function freshDoc(client, projectId, opts = {}) {
 
   // Re-fetch to get the text id, then seed tokens in code-point offsets.
   const raw = await client.documents.get(docId, true);
-  const tl = (raw.textLayers || []).find((l) => l.config?.plaid?.primary);
-  const textId = tl?.text?.id;
+  const textId = (raw.textLayers || []).find((l) => l.id === L.textLayerId)?.text?.id;
   const len = cpLength(body);
 
-  if (textId && len > 0) {
+  if (len > 0) {
+    if (!textId) throw new Error('The text just made is not in the document');
     if (L.sentenceLayerId) {
       await client.tokens.bulkCreate([
         { tokenLayerId: L.sentenceLayerId, text: textId, begin: 0, end: len },

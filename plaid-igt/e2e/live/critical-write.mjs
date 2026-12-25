@@ -27,6 +27,7 @@ const BODY = Array.from(
 ).join(' ');
 
 const roleOf = (l) => l?.config?.plaid?.role;
+const baselineOf = (raw) => raw.textLayers.find((l) => roleOf(l) === 'baseline');
 
 /** Same reported fields as the control run (ids and counts may differ). */
 const sameKeys = (a, b) =>
@@ -35,7 +36,7 @@ const sameKeys = (a, b) =>
 /** The countable shape of a document: body length and tokens per layer. */
 async function shape(documentId) {
   const raw = await client.documents.get(documentId, true);
-  const text = raw.textLayers.find((l) => l.config?.plaid?.primary) || raw.textLayers[0];
+  const text = baselineOf(raw);
   const counts = {};
   for (const tl of text.tokenLayers || []) counts[roleOf(tl)] = (tl.tokens || []).length;
   return JSON.stringify({ body: (text.text?.body || '').length, ...counts });
@@ -49,7 +50,7 @@ async function makeDoc(name) {
     seedMorphemes: false,
   });
   const raw = await client.documents.get(documentId, true);
-  const text = raw.textLayers.find((l) => l.config?.plaid?.primary) || raw.textLayers[0];
+  const text = baselineOf(raw);
   return {
     documentId,
     data: {
