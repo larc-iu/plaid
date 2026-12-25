@@ -33,7 +33,7 @@ import { gapChangesOf } from './morphemeRows.js';
 import { entryMorphTypesOf } from '../vocabLookup.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
-import { writeLabel } from '../writeLabel.js';
+import { writeLabel } from '@ui/domain/writeLabel.js';
 
 // Entities per chunk. A chunk is one atomic batch, and the writes inside it go
 // to the BULK endpoints, so its op count is a handful (one per entity kind,

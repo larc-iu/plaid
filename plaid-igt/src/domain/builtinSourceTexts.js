@@ -42,12 +42,12 @@ import s35 from './virtualMorpheme.js?raw';
 import s36 from './vocabDictionary.js?raw';
 import s37 from './vocabLookup.js?raw';
 import s38 from './wordLink.js?raw';
-import s39 from './writeLabel.js?raw';
 import s40 from './zeroMorph.js?raw';
 import s41 from '../../../plaid-ui/src/domain/collation.js?raw';
 import s42 from '../../../plaid-ui/src/domain/morphemes.js?raw';
 import s43 from '../../../plaid-ui/src/domain/pendingIds.js?raw';
 import s44 from '../../../plaid-ui/src/domain/setupGuard.js?raw';
+import s39 from '../../../plaid-ui/src/domain/writeLabel.js?raw';
 import s45 from '../../../plaid-ui/src/lib/i18n.js?raw';
 import s46 from '../../../plaid-ui/src/lib/i18nMarkup.js?raw';
 import s47 from '../../../plaid-convert/src/igt/domain/iso639.js?raw';
@@ -104,13 +104,13 @@ export const SOURCE_TEXTS = {
   'plaid-igt/src/domain/vocabDictionary.js': s36,
   'plaid-igt/src/domain/vocabLookup.js': s37,
   'plaid-igt/src/domain/wordLink.js': s38,
-  'plaid-igt/src/domain/writeLabel.js': s39,
   'plaid-igt/src/domain/zeroMorph.js': s40,
   'plaid-ui/src/domain/collation.js': s41,
   'plaid-ui/src/domain/morphemes.js': s42,
   'plaid-ui/src/domain/pendingIds.js': s43,
   'plaid-ui/src/domain/pieces.js': s52,
   'plaid-ui/src/domain/setupGuard.js': s44,
+  'plaid-ui/src/domain/writeLabel.js': s39,
   'plaid-ui/src/lib/i18n.js': s45,
   'plaid-ui/src/lib/i18nMarkup.js': s46,
 };

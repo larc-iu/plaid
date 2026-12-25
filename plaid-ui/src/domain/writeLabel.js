@@ -5,15 +5,14 @@
 //
 // So a label is the English message: a plain string, marked msg() where it
 // is written, or `writeLabel(msg(message), values, shownValues)` for one with
-// values in it. ConlluDocument's `_queueWrite` and `_canWrite` take either,
-// and hand the translation to the screen and the English to the audit log.
+// values in it. An app's document model (igt's IgtDocument, ud's
+// ConlluDocument) takes either in `_queueWrite` and `_canWrite`, and hands the
+// translation to the screen and the English to the audit log.
 //
-// As igt's src/domain/writeLabel.js, with one difference: a value that is
-// itself a word of the interface (a field's name, "Lemma") is English in the
-// audit log and translated on screen, so it may be given twice.
-//
-// By its real path: the `node --test` suite has no `@ui` alias.
-import { t } from '../../../plaid-ui/src/lib/i18n.js';
+// A value that is itself a word of the interface (a field's name, "Lemma") is
+// English in the audit log and translated on screen, so it may be given twice.
+
+import { t } from '../lib/i18n.js';
 
 /**
  * A label with values, `{field}` each:

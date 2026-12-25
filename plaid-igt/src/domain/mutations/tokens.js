@@ -67,7 +67,7 @@ import { reshapeVocabLinks } from './document.js';
 import { pendingId, settledId } from '@ui/domain/pendingIds.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
-import { writeLabel } from '../writeLabel.js';
+import { writeLabel } from '@ui/domain/writeLabel.js';
 import { builtinRun } from '../builtinVersion.js';
 import { isTokenIgnored, orthographyKey, readIgnoredTokens } from '../igtConfig.js';
 import { isInvisible } from '@ui/domain/igtWordBreaks.js';

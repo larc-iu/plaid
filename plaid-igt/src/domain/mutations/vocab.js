@@ -18,7 +18,7 @@ import { pendingId, settledId } from '@ui/domain/pendingIds.js';
 import { findSpanLayer, planSpan, showSpan } from './spans.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
-import { writeLabel } from '../writeLabel.js';
+import { writeLabel } from '@ui/domain/writeLabel.js';
 import { entryMorphTypesOf, entryName } from '../vocabLookup.js';
 import { EQUALS_TYPE_KEY } from './equalsRule.js';
 

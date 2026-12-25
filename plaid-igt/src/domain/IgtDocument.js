@@ -36,7 +36,7 @@ import { linkFootprint, linksUntouched, tokenIdsOf } from './linkRebase.js';
 import { linkChangedTo } from '@ui/lib/cellConflict.js';
 import { buildItemNumbers, itemLabel } from './vocabDictionary.js';
 import { t } from '@ui/lib/i18n.js';
-import { operationOf, shownLabel } from './writeLabel.js';
+import { operationOf, shownLabel } from '@ui/domain/writeLabel.js';
 
 // The mutation mixins whose public methods are the writes (WRITES).
 // pendingMutations holds only the pending-id helpers, and pieceReaders only

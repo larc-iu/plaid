@@ -83,7 +83,7 @@ import { fieldName } from '../utils/fieldNames.js';
 import { isProvKey } from '../utils/provenanceUi.js';
 import { SENT_ID } from '../utils/udMetadata.js';
 import { isEmptyMachineLemma } from './reviewTargets.js';
-import { operationOf, shownLabel, writeLabel } from './writeLabel.js';
+import { operationOf, shownLabel, writeLabel } from '../../../plaid-ui/src/domain/writeLabel.js';
 // By its real path: the `node --test` suite has no `@ui` alias.
 import { msg, t } from '../../../plaid-ui/src/lib/i18n.js';
 

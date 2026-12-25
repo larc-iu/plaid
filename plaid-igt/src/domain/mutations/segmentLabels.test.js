@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { operationOf } from '../writeLabel.js';
+import { operationOf } from '@ui/domain/writeLabel.js';
 
 // A segment's writes are named for what people know them as. Their labels are
 // the toast's title when one is refused and, through operationOf, the name of

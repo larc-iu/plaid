@@ -9,7 +9,7 @@ import { mergeMetadata, metadataOps, createdId, sameStoredValue } from '@larc-iu
 import { pendingId, settledId } from '@ui/domain/pendingIds.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
-import { writeLabel } from '../writeLabel.js';
+import { writeLabel } from '@ui/domain/writeLabel.js';
 import { blankAsEmpty } from '../blankValue.js';
 
 export const findSpanLayer = (doc, scope, fieldName) => {
