@@ -32,6 +32,14 @@ export default defineConfig({
       '@larc-iu/plaid-client': fileURLToPath(
         new URL('../plaid-client-js/src/index.js', import.meta.url),
       ),
+      // tailwindPreset.test.js reads another app's Tailwind config, whose own
+      // packages need not be installed.
+      ...Object.fromEntries(
+        ['tailwindcss-animate', '@tailwindcss/typography'].map((name) => [
+          name,
+          fileURLToPath(new URL(`./node_modules/${name}`, import.meta.url)),
+        ]),
+      ),
     },
   },
   test: {
