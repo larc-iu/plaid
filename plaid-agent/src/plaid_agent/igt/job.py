@@ -1533,6 +1533,19 @@ class Stretch:
 ONLY_NEW_KINDS = frozenset({'values', 'analyses', 'links'})
 
 
+def _hits_of(op: Dict[str, Any], docs: Iterable[Any]):
+    """Each token ``op`` names that ``docs`` hold, as ``(sentence, word,
+    morpheme)``: the word it writes on, or the token, and every word of a
+    multi-word expression."""
+    from .jobapply import _found, token_of
+    tokens = [op.get('analysis_word_id') or op.get('word_id') or token_of(op)]
+    tokens += [t for t in op.get('token_ids') or [] if t not in tokens]
+    for token in tokens:
+        hit = next((h for d in docs for h in [_found(d, token)] if h is not None), None)
+        if hit is not None:
+            yield hit
+
+
 def not_added(op: Dict[str, Any], only_new: Optional[Tuple[set, set]],
               docs: Iterable[Any]) -> Optional[Tuple[Optional[str]]]:
     """THE rule of a job set up to fill only the words it adds (RPF-A7, the
@@ -1554,7 +1567,6 @@ def not_added(op: Dict[str, Any], only_new: Optional[Tuple[set, set]],
     from . import jobapply
     if only_new is None or jobapply.change_kind(op) not in ONLY_NEW_KINDS:
         return None
-    from .jobapply import _found, token_of
     from .retyped import PLANNED
     words, sentences = only_new
     planned = op.get(PLANNED)
@@ -1562,13 +1574,7 @@ def not_added(op: Dict[str, Any], only_new: Optional[Tuple[set, set]],
         if planned.get('word_id') is None:
             return None
         return None if planned.get('word_id') in words else (planned.get('sentence_id'),)
-    tokens = [op.get('analysis_word_id') or op.get('word_id') or token_of(op)]
-    tokens += [t for t in op.get('token_ids') or [] if t not in tokens]
-    for token in tokens:
-        hit = next((h for d in docs for h in [_found(d, token)] if h is not None), None)
-        if hit is None:
-            continue
-        s, w, _m = hit
+    for s, w, _m in _hits_of(op, docs):
         sid = s.id if s is not None else None
         if not ((w.id in words) if w is not None else (sid in sentences)):
             return (sid,)
@@ -1589,21 +1595,15 @@ def outside_piece(op: Dict[str, Any], stretch: Optional['Stretch'], docs: Iterab
     from . import jobapply
     if stretch is None or jobapply.change_kind(op) not in ONLY_NEW_KINDS | {'text'}:
         return None
-    from .jobapply import _found, token_of
     from .retyped import PLANNED
     own = stretch.sentence_ids
     planned = op.get(PLANNED)
     if planned is not None:
         sid = planned.get('sentence_id')
         return None if sid is None or sid in own else (sid,)
-    tokens = [op.get('analysis_word_id') or op.get('word_id') or token_of(op)]
-    tokens += [t for t in op.get('token_ids') or [] if t not in tokens]
-    for token in tokens:
-        hit = next((h for d in docs for h in [_found(d, token)] if h is not None), None)
-        if hit is None or hit[0] is None:
-            continue
-        if hit[0].id not in own:
-            return (hit[0].id,)
+    for s, _w, _m in _hits_of(op, docs):
+        if s is not None and s.id not in own:
+            return (s.id,)
     return None
 
 
