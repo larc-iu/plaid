@@ -24,3 +24,11 @@
       (is (= #{:second} (events/get-project-clients :project)))
       (events/unregister-client! :project :second)
       (is (not (contains? @registry :project))))))
+
+(deftest an-operation-names-no-document-of-another-project
+  (let [event {:event/type :audit-log
+               :audit/ops [{:op/type "document:update" :op/project "p" :op/document "d"}]}
+        op-for (fn [pid] (-> (events/for-project event pid) :audit/ops first))]
+    (is (= "d" (:op/document (op-for "p"))))
+    (is (nil? (:op/document (op-for "q"))))
+    (is (nil? (:op/project (op-for "q"))))))

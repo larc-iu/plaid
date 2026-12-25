@@ -95,7 +95,7 @@
 (deftest an-answer-kept-before-the-refusal-is-not-replayed
   (let [ops [{:path "/api/v1/users/admin@example.com/tokens" :method "post" :body {:name "t"}}]
         k (str (psc/new-uuid))
-        fp (idem-mw/fingerprint {:request-method :post :uri "/api/v1/batch" :body-params ops} true)]
+        fp (idem-mw/fingerprint {:secret-key "fake-secret" :request-method :post :uri "/api/v1/batch" :body-params ops} true)]
     ;; A row as a keyed batch stored it before batches refused the mint.
     (idem/store! db "admin@example.com" k
                  {:fingerprint fp :method "POST" :path "/api/v1/batch" :status 200
