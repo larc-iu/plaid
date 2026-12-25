@@ -477,6 +477,13 @@ export const MergePanel = ({ project, client }) => {
               },
             )}
           </span>
+          {/* Core moves links and the references in metadata. The pattern of a
+              search is a person's own text, which nothing here rewrites. */}
+          <span className="block text-sm">
+            {t(
+              'Saved searches and grammar notes that name a merged entry by its id will no longer find it.',
+            )}
+          </span>
           {typing?.take && (
             <span className="block text-sm">
               {tx('“{entry}” takes the type {type}.', {

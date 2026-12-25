@@ -258,6 +258,17 @@ describe('Merge', () => {
     await view.unmount();
   });
 
+  // A search names an entry by its id inside its pattern, and the merge leaves
+  // people's searches and notes alone.
+  it('says that searches naming a merged entry by its id stop finding it', async () => {
+    const view = await mount(makeClient({ merged: { moved: 1, duplicates: 0, removed: ['d2'] } }));
+    await previewDogs(view);
+    expect(document.body.textContent).toContain(
+      'Saved searches and grammar notes that name a merged entry by its id will no longer find it.',
+    );
+    await view.unmount();
+  });
+
   it('says how many of the links it moved are in projects this person cannot open', async () => {
     feedback.notifySuccess.mockClear();
     const client = makeClient({ merged: { moved: 3, duplicates: 0, removed: ['d2'] } });
