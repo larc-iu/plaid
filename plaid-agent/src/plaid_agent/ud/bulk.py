@@ -151,7 +151,9 @@ def replace_ops(found: List[Dict[str, Any]], field: str) -> List[Dict[str, Any]]
         if field == 'deprel':
             out.append({'kind': 'set_deprel', 'relation_id': ch['id'], 'deprel': ch['new'],
                         'document_id': ch['document_id'], 'ref': None,
-                        'label': f'deprel {qv(ch["old"])} → {qv(ch["new"])}', **flag})
+                        'label': f'deprel {qv(ch["old"])} → {qv(ch["new"])}',
+                        # The kind has no target, so the digest names the relation here.
+                        rules.FOUND_ON: ['relation', ch['id']], **flag})
         else:
             out.append({'kind': 'set_span', 'layer_id': ch['layer_id'], 'token_id': ch['token_id'],
                         'span_id': ch['id'], 'value': ch['new'], 'field': field,
