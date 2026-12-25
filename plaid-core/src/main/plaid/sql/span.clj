@@ -139,8 +139,9 @@
                         {:layer-ids token-layer-ids :code 400})))
       (let [tokl-id (first token-layer-ids)]
         (when-not (= tokl-id (:token_layer_id layer-row))
-          (throw (ex-info (str "Token layer " tokl-id
-                               " is not linked to span layer " span-layer-id)
+          ;; Which layer the tokens are in is not said: it may be another
+          ;; project's, since the gate of a token edit reads the span alone.
+          (throw (ex-info (str "The tokens are not in the token layer of span layer " span-layer-id)
                           {:token-layer-id tokl-id
                            :span-layer-id span-layer-id
                            :code 400}))))
