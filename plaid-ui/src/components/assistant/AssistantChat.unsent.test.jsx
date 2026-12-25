@@ -259,6 +259,30 @@ describe('a first message never taken', () => {
 });
 
 describe('a file still being read', () => {
+  it('lets the message be typed, and sends it once the file is there', async () => {
+    const client = chatClient({ conv: CONV, answer: 'Yes.' });
+    let read;
+    const text = vi
+      .spyOn(File.prototype, 'arrayBuffer')
+      .mockImplementation(() => new Promise((resolve) => (read = resolve)));
+    const m = await mountChat(client);
+    await flush(m);
+    await attach(m);
+    await flush(m);
+    expect(box(m).readOnly).toBe(false);
+    await typeAndSend(m, 'what is in it');
+    await flush(m);
+    expect(sends(client)).toHaveLength(0);
+    expect(box(m).value).toBe('what is in it');
+    await m.step(() => read(new TextEncoder().encode('a note').buffer));
+    await flush(m);
+    await typeAndSend(m, 'what is in it');
+    await flush(m);
+    expect(sends(client).at(-1).files).toHaveLength(1);
+    text.mockRestore();
+    await m.unmount();
+  });
+
   it('is not attached to the new conversation started meanwhile', async () => {
     const client = chatClient({ conv: CONV });
     let read;

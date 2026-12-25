@@ -290,7 +290,7 @@ export const AssistantChat = ({
     window.addEventListener('beforeunload', ask);
     return () => window.removeEventListener('beforeunload', ask);
   }, [typing]);
-  const [attaching, setAttaching] = useState(false); // reading or storing one
+  const [attaching, setAttaching] = useState(null); // 'reading' or 'storing' one
   // The other projects the reader added to this conversation, held with the
   // conversation they were added to. Until the reader changes them, they are
   // whatever the conversation's last message carried, so opening a thread
@@ -736,7 +736,10 @@ export const AssistantChat = ({
 
   // Not while a conversation is being opened: the message would go into the
   // new one on screen until the record arrives, not the one being opened.
-  const canSend = !!service && !busy && !attaching && !readOnly && !opening;
+  // Typing goes on while a file is read. Not while one is stored: that is a
+  // message being sent, and the box is emptied once it is.
+  const canType = !!service && !busy && attaching !== 'storing' && !readOnly && !opening;
+  const canSend = canType && !attaching;
 
   // What clicking the notification of a turn that ended while the page was
   // hidden does besides focusing the window: shows its conversation, when
@@ -774,7 +777,7 @@ export const AssistantChat = ({
       // The files before the message: a file that cannot be stored stops the
       // send, and the composer is left exactly as it was, with the file still
       // on it, so pressing Enter again is the whole of the retry.
-      setAttaching(true);
+      setAttaching('storing');
       try {
         for (const f of pending) {
           const result = await ask(
@@ -798,7 +801,7 @@ export const AssistantChat = ({
         notifyError(humanizeError(e, t('Failed to attach the file. Nothing was sent.')));
         return;
       } finally {
-        setAttaching(false);
+        setAttaching(null);
       }
       // The reader moved to another conversation while the file was being
       // stored. Its parts are under the conversation they were meant for, and
@@ -860,7 +863,7 @@ export const AssistantChat = ({
   const addFiles = async (picked) => {
     const chosen = Array.from(picked || []);
     if (!chosen.length) return;
-    setAttaching(true);
+    setAttaching('reading');
     const seq = filesSeq.current;
     try {
       const budget = await valueBudget(client);
@@ -893,7 +896,7 @@ export const AssistantChat = ({
     } catch (e) {
       notifyError(humanizeError(e, t('Failed to read that file.')));
     } finally {
-      setAttaching(false);
+      setAttaching(null);
     }
   };
 
@@ -1229,7 +1232,7 @@ export const AssistantChat = ({
     !!d.plan && (applyingPlanId === d.plan.id || (markedPlanId === d.plan.id && d.status == null));
   // A plan or a job card is decided through the assistant, so its buttons
   // wait while none is online, as they do while something else is under way.
-  const cardsWait = !!busy || !service || attaching || !!opening;
+  const cardsWait = !!busy || !service || !!attaching || !!opening;
   // What the surface's own chrome is drawn from.
   const chrome = {
     conversation: active,
@@ -1463,6 +1466,7 @@ export const AssistantChat = ({
           rows={tall ?? undefined}
           inputRef={inputRef}
           canSend={canSend}
+          canType={canType}
           pendingPlan={pendingPlan}
           notice={noticeHere?.text ?? null}
           held={readOnly && !!service}
@@ -1477,7 +1481,7 @@ export const AssistantChat = ({
           attachments={attachments}
           onAttach={addFiles}
           onRemoveAttachment={removeAttachment}
-          attaching={attaching}
+          attaching={!!attaching}
           projects={reach}
           maxProjects={maxProjects}
           opensProject={adapter.opensProject}

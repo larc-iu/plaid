@@ -40,6 +40,9 @@ export const AssistantComposer = ({
   // The textarea itself, so the chat can put the caret back when a turn lands.
   inputRef,
   canSend,
+  // Whether the box takes typing: also while a file is read for the message,
+  // which waits to be sent.
+  canType = canSend,
   // A plan is waiting to be approved or discarded, which the placeholder says.
   pendingPlan = false,
   // Why the last message or decision was not taken (work under way in
@@ -89,7 +92,7 @@ export const AssistantComposer = ({
   const mentions = useMentions({
     client,
     projectId,
-    enabled: canSend,
+    enabled: canType,
     text,
     setText,
     inputRef,
@@ -320,8 +323,8 @@ export const AssistantComposer = ({
           // Read-only rather than disabled while a turn runs: a disabled box
           // loses the keyboard focus, and the reader would have to find it
           // again after every answer.
-          readOnly={!canSend}
-          aria-disabled={!canSend || undefined}
+          readOnly={!canType}
+          aria-disabled={!canType || undefined}
           rows={rows}
           className="min-h-[2.5rem] flex-1 resize-none border-0 bg-transparent p-1 shadow-none focus-visible:ring-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         />
