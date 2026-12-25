@@ -35,8 +35,10 @@ until its token limit.
 """
 
 import email.utils
+import importlib.util
 import random
 import re
+import sys
 import threading
 import time
 import traceback
@@ -696,7 +698,11 @@ def setup_service(service, args) -> ChatModel:
     """Build the model, take the operator's identity overrides, declare the
     model pool in the service's extras when one is named, and keep the
     provider key out of everything a requester sees. Returns the model, which
-    it has also set as ``service.model``."""
+    it has also set as ``service.model``. Without litellm the service stops
+    here: it would register and then fail every request."""
+    if 'litellm' not in sys.modules and importlib.util.find_spec('litellm') is None:
+        print('This service needs the litellm package: pip install litellm')
+        raise SystemExit(1)
     service.model = ChatModel(args.model, api_base=args.api_base, api_key=args.api_key,
                               temperature=args.temperature, max_tokens=args.max_tokens,
                               timeout=args.timeout)

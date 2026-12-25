@@ -1351,3 +1351,11 @@ def test_a_split_is_handed_to_stanza_word_by_word_however_many_parts():
     # An empty Form reads as the token's text, the rule every reader has.
     assert service.pipeline_provider.inputs == [[['vamos', 'vámonos', 'nos', 'ya']]]
     assert not any(kind.startswith('tokens.') for kind, _ in _writes(service))
+
+
+def test_the_script_without_stanza_says_what_to_install(monkeypatch):
+    import runpy
+    import sys
+    monkeypatch.setitem(sys.modules, 'stanza', None)  # as if it were not installed
+    with pytest.raises(SystemExit, match='pip install stanza'):
+        runpy.run_path(str(pathlib.Path(__file__).resolve().parents[1] / 'ud_parse_stanza.py'))

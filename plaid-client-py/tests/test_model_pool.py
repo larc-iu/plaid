@@ -5,6 +5,9 @@ can tell a job worker sharing the key that people are using it
 
 import argparse
 import json
+import sys
+
+import pytest
 
 from plaid_client.service_schema import build_extras
 from plaid_client.transforms import transform_request
@@ -57,3 +60,13 @@ def test_a_model_caller_without_add_model_arguments_takes_the_same_flag():
     assert parser.parse_args([]).model_pool is None
     assert parser.parse_args(['--model-pool', 'reallms']).model_pool == 'reallms'
     assert 'waits while they work' in parser.format_help().replace('\n', ' ').replace('  ', ' ')
+
+
+def test_a_model_service_without_litellm_stops_and_names_it(monkeypatch, capsys):
+    """It registered, was offered in the app and failed every request."""
+    monkeypatch.delitem(sys.modules, 'litellm', raising=False)
+    monkeypatch.setattr(llm.importlib.util, 'find_spec', lambda name: None)
+    with pytest.raises(SystemExit) as stopped:
+        llm.setup_service(_Service(), _args())
+    assert stopped.value.code == 1
+    assert 'pip install litellm' in capsys.readouterr().out

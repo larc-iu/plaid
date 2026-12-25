@@ -36,7 +36,7 @@ output parsing + alignment, batched writes with the recorded prediction) is
 
     python services/igt_analyze_llm.py --url http://localhost:8085 --model openai/gpt-4o-mini
     python services/igt_analyze_llm.py --url ... --model ollama/llama3.1
-    python services/igt_analyze_llm.py --url ... --model openai/my-model --api-base http://gpu-box:8000/v1
+    python services/igt_analyze_llm.py --url ... --model openai/my-model --api-base http://gpu-box:8000/v1 --api-key none
 
 Keys come from the provider's environment variable or --api-key.
 Requirements (on top of plaid-client): litellm.

@@ -7,7 +7,6 @@ Complete Whisper ASR implementation with both model and service in one file.
 import argparse
 import tempfile
 import shutil
-import whisper
 from typing import List, Dict, Any
 from plaid_client.workflows.asr import (ASRModel, Alignment, AlignmentProcessor, SamplesRecording,
                                         Written, apart, extract_channel, read_regions,
@@ -15,6 +14,13 @@ from plaid_client.workflows.asr import (ASRModel, Alignment, AlignmentProcessor,
 from plaid_client import BaseService, TASKS, PRODUCTS, Param, service_source, PROV_DETAIL_KEY, ROLES, find_by_role
 from plaid_client.service import Refusal, held_run, progress_heartbeat
 from plaid_client.workflows.requester import requester_of
+
+try:
+    import whisper
+except ModuleNotFoundError as e:
+    if e.name != 'whisper':
+        raise
+    raise SystemExit('This service needs the openai-whisper package and the ffmpeg program: pip install openai-whisper') from None
 
 
 WHISPER_MODEL_SIZES = [
