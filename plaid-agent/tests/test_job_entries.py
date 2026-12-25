@@ -22,7 +22,7 @@ def _ws(project=None):
     p = load_project(client, 'p1')
     ws = JobWorkspace(client, p)
     doc = ws.doc('d1')
-    ws.stretch = Stretch(doc, p, doc.sentences, 'J1')
+    ws.stretch = Stretch(doc, p, doc.sentences)
     return ws
 
 

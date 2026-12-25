@@ -24,7 +24,7 @@ def test_parse_keeps_the_expression_apart_from_own_links():
     assert w2.link is None and w3.link is None
     assert [l.id for l in w2.mwes] == [MWE_LINK] and w2.mwes[0] is w3.mwes[0]
     l = w2.mwes[0]
-    assert l.tokens == ['w-2', 'w-3'] and l.members == [(1, 2), (1, 3)] and l.is_mwe
+    assert l.tokens == ['w-2', 'w-3'] and l.members == [(1, 2), (1, 3)]
     assert doc.find(MWE_LINK) == (doc.sentences[0], w2, None)
     out = render_document(doc, w.project)
     assert '  w2 gam | mwe=gam akuna (w2+w3)\n' in out and '  w3 akuna | mwe=gam akuna (w2+w3)\n' in out

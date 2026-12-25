@@ -16,7 +16,9 @@ a reading that guessed would put a value on a word nobody named.
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import List, Optional, Sequence
+from typing import Callable, List, Optional, Sequence
+
+from .tools import ValueRefusal
 
 # A form after the number, set off the way a model quotes one: in quotes, in
 # brackets, after "=" or ":", or after a space.
@@ -154,3 +156,22 @@ def clip(form: str, n: int = 24) -> str:
     sentence it is quoted in."""
     form = form or ''
     return form if len(form) <= n else form[:n - 1] + '…'
+
+
+def nth_of_form(ref: str, r: Ref, sentence: int, addresses: Sequence[str], has: Callable[[], str]) -> int:
+    """Which of the words spelled as ``r`` names its word it means, as an
+    index into ``addresses`` (theirs, in order). Refused, saying what the
+    sentence holds (``has``), when none is spelled so, when ``#n`` is past
+    them, or when there are several and no ``#n``."""
+    n = len(addresses)
+    if r.nth is not None:
+        if 1 <= r.nth <= n:
+            return r.nth - 1
+        raise ValueRefusal(f'{ref}: s{sentence} has {n} word(s) spelled "{clip(r.form)}", so there is no #{r.nth}. '
+                           f'{has()}.', kind='not-found')
+    if n == 1:
+        return 0
+    if not n:
+        raise ValueRefusal(f'{ref}: s{sentence} has no word "{clip(r.form)}". {has()}.', kind='not-found')
+    raise ValueRefusal(f'{ref}: s{sentence} has {n} words spelled "{clip(r.form)}": ' + ', '.join(addresses)
+                       + '. Name one by its number.', kind='ambiguous')

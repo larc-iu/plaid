@@ -281,12 +281,11 @@ def test_a_job_keeps_at_most_the_tables_its_report_holds_and_counts_the_rest():
     from plaid_agent.igt import job as igt_job
     client, job = _job()
     r = runner(job)
-    project = r.project()
     pieces = JOB_TABLES_MAX // JOB_TABLES_PER_PIECE + 2
     for p in range(pieces):
         tables = [{'title': f'T{p}.{t}', 'columns': ['a'], 'rows': [['x']], 'more': 0}
                   for t in range(JOB_TABLES_PER_PIECE)]
-        r.record_piece(project, {'document': 'd1', 'first': f's{p}', 'whole': False}, 'note', tables)
+        r.record_piece({'document': 'd1', 'first': f's{p}', 'whole': False}, 'note', tables)
     kept = {f[len(igt_job.TABLE_FORM):].rsplit(' ', 1)[0] for (f, _), _r in client.jobs.decision_rows[job.id].items()
             if f.startswith(igt_job.TABLE_FORM)}
     assert len(kept) == JOB_TABLES_MAX
@@ -340,14 +339,13 @@ def test_a_piece_taken_again_counts_the_tables_it_dropped_once():
     from plaid_agent.core.limits import JOB_TABLES_MAX, JOB_TABLES_PER_PIECE
     client, job = _job()
     r = runner(job)
-    project = r.project()
     pieces = JOB_TABLES_MAX // JOB_TABLES_PER_PIECE + 1
     for p in range(pieces):
         tables = [{'title': f'T{p}.{t}', 'columns': ['a'], 'rows': [['x']], 'more': 0}
                   for t in range(JOB_TABLES_PER_PIECE)]
-        r.record_piece(project, {'document': 'd1', 'first': f's{p}', 'whole': False}, 'note', tables)
+        r.record_piece({'document': 'd1', 'first': f's{p}', 'whole': False}, 'note', tables)
         if p == pieces - 1:
-            r.record_piece(project, {'document': 'd1', 'first': f's{p}', 'whole': False}, 'note', tables)
+            r.record_piece({'document': 'd1', 'first': f's{p}', 'whole': False}, 'note', tables)
     assert runner(job).report_parts(job)['tables_more'] == pieces * JOB_TABLES_PER_PIECE - JOB_TABLES_MAX
 
 
@@ -360,11 +358,10 @@ def test_a_piece_taken_again_that_drops_another_number_of_tables_is_counted_once
     client, job = _job()
     r = runner(job)
     monkeypatch.setattr(igt_job, 'JOB_TABLES_MAX', 0)
-    project = r.project()
     piece = {'document': 'd1', 'first': None, 'whole': True}
     t = {'title': 'T', 'columns': ['a'], 'rows': [['1']], 'more': 0}
-    r.record_piece(project, piece, 'first run', [t])
-    r.record_piece(project, piece, 'second run', [t, t])
+    r.record_piece(piece, 'first run', [t])
+    r.record_piece(piece, 'second run', [t, t])
     assert runner(job).report_parts(job)['tables_more'] == 1
 
 

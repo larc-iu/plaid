@@ -115,7 +115,7 @@ def fits(v: Dict[str, Any], items: Iterable[Dict[str, Any]], form: str, gloss: s
             and (morph_type is None or item_morph_type(it, by_id) in (None, morph_type))]
 
 
-def spelled(v: Dict[str, Any], items: Iterable[Dict[str, Any]], form: str) -> List[Dict[str, Any]]:
+def spelled(items: Iterable[Dict[str, Any]], form: str) -> List[Dict[str, Any]]:
     """The ``items`` whose form is ``form`` as the pair picker finds it,
     whatever their gloss."""
     want = form_key(form)

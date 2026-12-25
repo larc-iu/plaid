@@ -11,27 +11,14 @@ import re
 from typing import Any, Dict, List, Optional
 
 from ..core.scope import is_all
-from ..core.trace import count, in_doc, plural, q, tracer_for
+from ..core.trace import count, in_doc, in_documents, named_documents, plural, q, tracer_for
 from .toolkit import WEB_TOOLS, WRITE_TOOLS
-
-
-def _named(docs: Any) -> List[str]:
-    """The documents a ``documents`` argument names, each once: a name given
-    twice, or in another case, is one document to the read (core/scope.py)."""
-    docs = [docs] if isinstance(docs, str) else list(docs) if isinstance(docs, list) else []
-    out: Dict[str, str] = {}
-    for d in docs:
-        out.setdefault(str(d).strip().casefold(), str(d).strip())
-    return list(out.values())
 
 
 def in_docs(a: Dict[str, Any]) -> str:
     """For a read: ' in "<document>"', ' in 3 documents' when it is held to
     several (core/scope.py), or nothing when it was project-wide."""
-    docs = _named(a.get('documents'))
-    if docs and not a.get('document'):
-        return f' in {q(docs[0])}' if len(docs) == 1 else f' in {plural(len(docs), "document")}'
-    return in_doc(a)
+    return in_documents([] if a.get('document') else named_documents(a.get('documents')), a)
 
 
 def across(a: Dict[str, Any]) -> str:
@@ -43,7 +30,7 @@ def across(a: Dict[str, Any]) -> str:
         return ''
     if is_all(docs):
         return ' across every document with something waiting'
-    named = _named(docs)
+    named = named_documents(docs)
     if len(named) == 1:
         return f' in {q(named[0])}'
     return f' across {plural(len(named), "document")}'

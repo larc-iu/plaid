@@ -136,7 +136,7 @@ from plaid_client.service import requester_message
 
 from ..core.plan import (run_plan, CLEAR_PROV, Minter, PlanError, PlanOutOfDate, Stamps,  # noqa: F401 - PlanError is re-exported
                          TrackingBatcher, apply_add_comment, apply_restore_document, applying,
-                         check_reach, confirm_note, ConfirmRows, executed, executing, expand_ops,
+                         confirm_note, ConfirmRows, executed, executing, expand_ops,
                          summarize_plan)
 from .project import VIRTUAL_PREFIX, is_virtual, virtual_morpheme_id
 from .retyped import PLANNED
@@ -3095,12 +3095,6 @@ def _region_gaps(old: str, new: str, at: int, cfg=None) -> List[Dict[str, Any]]:
     between words."""
     from .retyped import word_gaps
     return word_gaps(old, new, at, cfg)
-
-
-def _region_edits(old: str, new: str, at: int) -> List[Dict[str, Any]]:
-    """``_region_gaps`` as running edit ops."""
-    from plaid_client import gaps_to_ops
-    return gaps_to_ops(_region_gaps(old, new, at))
 
 
 def summarize(ops: List[Dict[str, Any]]) -> str:

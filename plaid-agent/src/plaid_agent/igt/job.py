@@ -32,14 +32,13 @@ import logging
 import os
 import re
 import unicodedata
-import uuid
 from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from plaid_client import DocumentLockLost, PlaidAPIError, read_ignored_tokens
 from plaid_client.ids import uuid7
-from plaid_client.provenance import PROV_CONFIRMED_KEY, PROV_DETAIL_KEY, project_role, prov_state, service_source
+from plaid_client.provenance import PROV_DETAIL_KEY, project_role, prov_state, service_source
 from plaid_client.service import locked_for_writes
 
 from ..core import job as core_job
@@ -75,6 +74,7 @@ from .prompt import JOB_SYSTEM, build_job_prompt
 from .tools import trim_ignored_edges
 from .trace import TRACER
 from .items import STAGED_TAIL
+from .tagsets import MACHINE_STATUS
 from .targets import Target, typed_whole, word_state  # noqa: F401 (word_state: tests)
 from .fit import entry_gloss as _entry_gloss, fitting_entry, surface_key  # noqa: F401 (fitting_entry: tests)
 from .vocab import ROLE_GLOSS, ROLE_STATUS
@@ -94,8 +94,6 @@ _BODIES = docload.DocCache(JOB_BODIES_KEPT)
 
 #: The phase of the work on the documents (CONTRACT 2.1).
 WORK_PHASE = 'working'
-#: The Status value of an entry a job creates (CONTRACT 10).
-MACHINE_STATUS = 'machine'
 #: How many words of its instructions name a job in History (CONTRACT, added by JG).
 LABEL_WORDS = 6
 HARMONIZE_LABEL = 'Assistant job: analyses made consistent'
@@ -104,9 +102,6 @@ HARMONIZE_LABEL = 'Assistant job: analyses made consistent'
 #: The form of a sentence's record among the job's decisions: a space, then
 #: words no word form has (a word never holds a space), then the sentence id.
 RECORD_FORM = ' sentence '
-#: The form of an entry the model staged and nothing linked (``propose``),
-#: kept among the decisions the same way, so a resumed job still reports it.
-PROPOSED_FORM = ' proposed '
 #: The form of a writing row: a try of the job's writes in a sentence (or,
 #: with the document's id, changes of no sentence). Every row of a write is in
 #: core before its first request, naming the try's key, so whether the job
@@ -608,20 +603,7 @@ def _job_of(metadata) -> Optional[str]:
         if isinstance((metadata or {}).get(PROV_DETAIL_KEY), dict) else None
 
 
-def translation_state(s: Sentence, project: IgtProject, job_id: str) -> str:
-    """``empty``, ``machine``, ``protected`` (the translation service's rule,
-    ``sentence_state`` in plaid-igt/services/igt_translate_llm.py), or
-    ``own`` for a translation this job wrote, never a target again."""
-    f = translation_field(project)
-    sp = s.fields.get(f.name) if f else None
-    if sp is None or (sp.value or '') == '':
-        return 'empty'
-    if prov_state(sp.metadata) != 'machine':
-        return 'protected'
-    return 'own' if _job_of(sp.metadata) == job_id else 'machine'
-
-
-def translation_target(s: Sentence, project: IgtProject, job_id: str) -> bool:
+def translation_target(s: Sentence, project: IgtProject) -> bool:
     """An empty translation, by THE rule (:func:`targets.empty`): what a
     write the job made and a person cleared is known by (``Written``)."""
     f = translation_field(project)
@@ -638,7 +620,7 @@ class Written:
     def __init__(self, words=frozenset(), translations=frozenset()):
         self.words, self.translations = frozenset(words), frozenset(translations)
 
-    def undone(self, op: Dict[str, Any], doc, project: IgtProject, job_id: str) -> bool:
+    def undone(self, op: Dict[str, Any], doc, project: IgtProject) -> bool:
         """Whether ``op`` writes again on a word or a translation the job
         wrote that reads blank in ``doc``: never written (counted as
         ``changed``, a person changed it during the job)."""
@@ -649,12 +631,11 @@ class Written:
             return word_tag(w.id) in self.words and tg.empty(tg.SEGMENTED, w=w)
         if hit is not None and op.get('kind') == 'set_span' and op.get('layer_id') == translation_layer(project) \
                 and hit[0] is not None and hit[0].id == op.get('token_id'):
-            return hit[0].id in self.translations and translation_target(hit[0], project, job_id)
+            return hit[0].id in self.translations and translation_target(hit[0], project)
         return False
 
 
-def sentence_targets(s: Sentence, project: IgtProject, job_id: str, known=frozenset(),
-                     written: Optional[Written] = None,
+def sentence_targets(s: Sentence, project: IgtProject, known=frozenset(), written: Optional[Written] = None,
                      targets: List[Target] = ()) -> Tuple[List[Word], List[Target]]:
     """What is empty in ``s`` of what the job fills (``targets``, by THE rule,
     :mod:`.targets`): the words empty for a word or morpheme level target,
@@ -1504,7 +1485,7 @@ class Stretch:
     sentence level targets empty in each sentence, and where every token of
     the document sits."""
 
-    def __init__(self, doc, project: IgtProject, sentences: List[Sentence], job_id: str, known=frozenset(),
+    def __init__(self, doc, project: IgtProject, sentences: List[Sentence], known=frozenset(),
                  written: Optional['Written'] = None, targets: List[Target] = (),
                  only: Optional[Tuple[set, set]] = None):
         self.doc = doc
@@ -1523,7 +1504,7 @@ class Stretch:
                     self.where[m.id] = s
         self.word_of: Dict[str, str] = {}
         for s in sentences:
-            words, fields = sentence_targets(s, project, job_id, known, written, self.targets)
+            words, fields = sentence_targets(s, project, known, written, self.targets)
             if only is not None:
                 # A job that fills only the words it adds: nothing else is
                 # empty of what it fills (RPF-A7).
@@ -1552,6 +1533,19 @@ class Stretch:
 ONLY_NEW_KINDS = frozenset({'values', 'analyses', 'links'})
 
 
+def _hits_of(op: Dict[str, Any], docs: Iterable[Any]):
+    """Each token ``op`` names that ``docs`` hold, as ``(sentence, word,
+    morpheme)``: the word it writes on, or the token, and every word of a
+    multi-word expression."""
+    from .jobapply import _found, token_of
+    tokens = [op.get('analysis_word_id') or op.get('word_id') or token_of(op)]
+    tokens += [t for t in op.get('token_ids') or [] if t not in tokens]
+    for token in tokens:
+        hit = next((h for d in docs for h in [_found(d, token)] if h is not None), None)
+        if hit is not None:
+            yield hit
+
+
 def not_added(op: Dict[str, Any], only_new: Optional[Tuple[set, set]],
               docs: Iterable[Any]) -> Optional[Tuple[Optional[str]]]:
     """THE rule of a job set up to fill only the words it adds (RPF-A7, the
@@ -1573,7 +1567,6 @@ def not_added(op: Dict[str, Any], only_new: Optional[Tuple[set, set]],
     from . import jobapply
     if only_new is None or jobapply.change_kind(op) not in ONLY_NEW_KINDS:
         return None
-    from .jobapply import _found, token_of
     from .retyped import PLANNED
     words, sentences = only_new
     planned = op.get(PLANNED)
@@ -1581,13 +1574,7 @@ def not_added(op: Dict[str, Any], only_new: Optional[Tuple[set, set]],
         if planned.get('word_id') is None:
             return None
         return None if planned.get('word_id') in words else (planned.get('sentence_id'),)
-    tokens = [op.get('analysis_word_id') or op.get('word_id') or token_of(op)]
-    tokens += [t for t in op.get('token_ids') or [] if t not in tokens]
-    for token in tokens:
-        hit = next((h for d in docs for h in [_found(d, token)] if h is not None), None)
-        if hit is None:
-            continue
-        s, w, _m = hit
+    for s, w, _m in _hits_of(op, docs):
         sid = s.id if s is not None else None
         if not ((w.id in words) if w is not None else (sid in sentences)):
             return (sid,)
@@ -1608,21 +1595,15 @@ def outside_piece(op: Dict[str, Any], stretch: Optional['Stretch'], docs: Iterab
     from . import jobapply
     if stretch is None or jobapply.change_kind(op) not in ONLY_NEW_KINDS | {'text'}:
         return None
-    from .jobapply import _found, token_of
     from .retyped import PLANNED
     own = stretch.sentence_ids
     planned = op.get(PLANNED)
     if planned is not None:
         sid = planned.get('sentence_id')
         return None if sid is None or sid in own else (sid,)
-    tokens = [op.get('analysis_word_id') or op.get('word_id') or token_of(op)]
-    tokens += [t for t in op.get('token_ids') or [] if t not in tokens]
-    for token in tokens:
-        hit = next((h for d in docs for h in [_found(d, token)] if h is not None), None)
-        if hit is None or hit[0] is None:
-            continue
-        if hit[0].id not in own:
-            return (hit[0].id,)
+    for s, _w, _m in _hits_of(op, docs):
+        if s is not None and s.id not in own:
+            return (s.id,)
     return None
 
 
@@ -2634,7 +2615,7 @@ class Write:
         s = now.get(sid) or self.st.where.get(sid)
         return [word_tag(x.id) for x in (s.words if s is not None else []) if word_tag(x.id) not in words]
 
-    def _sentence_row(self, sid: str, seed: str, ops: List[Dict[str, Any]], replaces: Optional[str]):
+    def _sentence_row(self, sid: str, seed: str, ops: List[Dict[str, Any]]):
         counts = self.counts_of(ops)
         row = {'write': self.id, 'try': seed, 'piece': self.piece, 'own': sid in self.own}
         words = self.words_of(ops)
@@ -2676,9 +2657,9 @@ class Write:
                 continue
             by.setdefault(s.id if s is not None else None, []).append(o)
         loose = by.pop(None, [])
-        out = [(sid, self._sentence_row(sid, seed, sops, replaces)) for sid, sops in by.items()]
+        out = [(sid, self._sentence_row(sid, seed, sops)) for sid, sops in by.items()]
         for sid, sops in after.items():
-            row = {**self._sentence_row(sid, seed, sops, replaces), 'req': 1}
+            row = {**self._sentence_row(sid, seed, sops), 'req': 1}
             # The sentence is counted as written in by the edit's own row.
             row['counts'] = {k: n for k, n in row['counts'].items() if k != 'analyzed'}
             out.append((sid, row))
@@ -3479,10 +3460,10 @@ class IgtRunner:
         # The piece's note and tables, tried again on their own: a passing
         # error on their row never runs the model context again (REV-JG3-9).
         core_job.through_core(job, lambda: self.record_piece(
-            project, {'document': None, 'first': None, 'whole': True}, note, ws.tables,
+            {'document': None, 'first': None, 'whole': True}, note, ws.tables,
             findings=ws.reply if nothing else None))
         core_job.through_core(job, lambda: self.record_refusals(ws, None))
-        by_doc = self.ops_by_document(ws, live)
+        by_doc = self.ops_by_document(ws)
         # A tool that finds its words by a query stages changes in documents
         # the piece never opened: opened now, so each is written as any other.
         for d in [d for d in live if d in by_doc and d not in ws._docs]:
@@ -3656,7 +3637,7 @@ class IgtRunner:
         out = self.excluded(document_id)
         part = [s for s in doc.sentences if s.id not in out]
         if part:
-            st = Stretch(doc, project, part, self.job.id, targets=[])
+            st = Stretch(doc, project, part, targets=[])
             self.manifest(Write(document_id, piece_tag({'document': document_id, 'whole': True}), st,
                                 [s.id for s in part], [], Counter(), doc))
         self.ran_out[document_id] = how
@@ -3680,8 +3661,8 @@ class IgtRunner:
                 continue
             done = self.excluded(d)
             part = [s for s in doc.sentences if s.id not in done]
-            st = Stretch(doc, project, part, self.job.id, self.known_words(d), self.written(d),
-                         self.targets(project), only=self.only_new(project))
+            st = Stretch(doc, project, part, self.known_words(d), self.written(d),
+                         self.targets(project), only=self.only_new())
             left = self.unreached(ws, doc, part, st, True, selection=True)
             if left:
                 out[d] = left
@@ -3717,7 +3698,7 @@ class IgtRunner:
         left = {s.id for s in leave}
         part = [s for s in doc.sentences if s.id not in out and s.id not in again and s.id not in left]
         if part:
-            st = Stretch(doc, project, part, self.job.id, targets=[])
+            st = Stretch(doc, project, part, targets=[])
             self.manifest(Write(document_id, SELECTION_TAG, st, [s.id for s in part], [], Counter(), doc))
         if left:
             self.go_on(document_id, doc, [s for s in doc.sentences if s.id in left])
@@ -3837,7 +3818,7 @@ class IgtRunner:
         return ws, note
 
     @staticmethod
-    def ops_by_document(ws: JobWorkspace, documents: List[str]) -> Dict[Optional[str], List[Dict[str, Any]]]:
+    def ops_by_document(ws: JobWorkspace) -> Dict[Optional[str], List[Dict[str, Any]]]:
         """A piece's ops by the document each writes in (the document it
         names, else by the token it names, among the documents the piece
         read), None for an op of no
@@ -4126,7 +4107,7 @@ class IgtRunner:
                 # (REV-RPF3-5).
                 self.after_text(project, document_id)
                 continue
-            self.settle(project, document_id, doc)
+            self.settle(document_id)
             made = [s for s in self.unclosed(document_id, doc) if s.id not in self.taken_after]
             if made:
                 # The worker was lost, or put off twice, between a text edit
@@ -4354,7 +4335,7 @@ class IgtRunner:
                 if not wrote_in(s, known):
                     out.append(s)
                 continue
-            words, fields = sentence_targets(s, project, self.job.id, known, written, self.targets(project))
+            words, fields = sentence_targets(s, project, known, written, self.targets(project))
             if words or fields:
                 out.append(s)
         return out
@@ -4540,7 +4521,8 @@ class IgtRunner:
             self.text_edited.pop(document_id, None)
             return
         if self.unknown(document_id):
-            self.settle(project, document_id, self.read(project, document_id))
+            self.read(project, document_id)  # raises when the document is gone or refused
+            self.settle(document_id)
         self.text_edited.pop(document_id, None)
         try:
             self.after_text_piece(project, document_id, ids)
@@ -4578,7 +4560,7 @@ class IgtRunner:
         part = self.unclosed(document_id, doc)
         if part:
             piece = piece_tag({'document': document_id, 'first': part[0].id, 'whole': False, 'after_text': True})
-            self.manifest(Write(document_id, piece, Stretch(doc, project, part, self.job.id, targets=[]),
+            self.manifest(Write(document_id, piece, Stretch(doc, project, part, targets=[]),
                                 [s.id for s in part], [], Counter(), doc))
         row = self.job.rows.get(document_id) or {}
         self.job.update_row(document_id, **self.tally(document_id, row.get('skipped')))
@@ -4604,8 +4586,8 @@ class IgtRunner:
         ws._docs[document_id] = doc
         doc = ws.doc(document_id)
         part = [s for s in doc.sentences if s.id in ids]
-        st = Stretch(doc, project, part, job.id, frozenset(), self.written(document_id), self.targets(project),
-                     only=self.only_new(project))
+        st = Stretch(doc, project, part, frozenset(), self.written(document_id), self.targets(project),
+                     only=self.only_new())
         if not part or st.empty():
             return
         ws.stretch = st
@@ -4655,7 +4637,7 @@ class IgtRunner:
                 return
             # Each step after the model tried again on its own: a passing
             # error never runs the model context again (D21).
-            core_job.through_core(job, lambda: self.record_piece(project, piece, note, ws.tables, doc, part))
+            core_job.through_core(job, lambda: self.record_piece(piece, note, ws.tables, doc, part))
             core_job.through_core(job, lambda: self.record_refusals(ws, document_id))
             if ws.ops:
                 try:
@@ -4708,8 +4690,8 @@ class IgtRunner:
         ws._docs[document_id] = doc
         doc = ws.doc(document_id)
         part = [s for s in doc.sentences if s.id in sentence_ids]
-        st = Stretch(doc, project, part, job.id, self.known_words(document_id), self.written(document_id),
-                     self.targets(project), only=self.only_new(project))
+        st = Stretch(doc, project, part, self.known_words(document_id), self.written(document_id),
+                     self.targets(project), only=self.only_new())
         whole = self.whole_document(project, doc)
         # People's work as it is when the piece starts (REV-DAY-S-10): one
         # listing of the documents, and a read of those whose version moved
@@ -4718,7 +4700,7 @@ class IgtRunner:
         if st.empty() and not self.every_sentence():
             # Nothing to do: rows that say so, as a write that sends nothing.
             self.manifest(Write(document_id, '', st, [s.id for s in part], [], Counter(), doc))
-            self.record(project, document_id, doc, part, st)
+            self.record(document_id, doc, part)
             return None
         ws.stretch = st
         # A piece of a plan in sentences is offered the short list of tools
@@ -4751,7 +4733,7 @@ class IgtRunner:
             return None
         # The piece's note and refusals, tried again on their own: a passing
         # error on their row never runs the model context again (D21).
-        core_job.through_core(job, lambda: self.record_piece(project, piece, note, ws.tables, doc, part,
+        core_job.through_core(job, lambda: self.record_piece(piece, note, ws.tables, doc, part,
                                                              findings=ws.reply if self.fills_nothing() else None))
         core_job.through_core(job, lambda: self.record_refusals(ws, document_id))
         if ws.ended is not None:
@@ -4793,7 +4775,7 @@ class IgtRunner:
         ws.edits_text = self.edits_text() and text
         ws.fills = self.targets(project)
         # A setup that fills only the words the job adds (RPF-A7).
-        ws.only_new = self.only_new(project)
+        ws.only_new = self.only_new()
         # A plan that fills nothing ends each piece with its findings (RPF-A5).
         system = build_job_prompt(project, sentences=sentences, edits_text=ws.edits_text, targets=ws.fills,
                                   findings=self.fills_nothing(), evidence=ws.handed_evidence,
@@ -4976,7 +4958,7 @@ class IgtRunner:
         hidden = [f's{s.index}' for s in doc.sentences if whole and s.id in ws.too_long]
         if hidden:
             lines.append(f'Too long for a job, not shown, and nothing is written there: {", ".join(hidden)}.')
-        if self.only_new(project) is not None:
+        if self.only_new() is not None:
             lines.append(ONLY_NEW_TEXT_LINE if self.edits_text() and not self.following else ONLY_NEW_LINE)
         # A piece of a plan in sentences is handed the evidence its model
         # would otherwise look up (igt/evidence.py), a document's or a
@@ -5269,7 +5251,7 @@ class IgtRunner:
         plan = self.plan_made or {}
         return plan.get('by') != NO_PLAN and not plan.get('fills')
 
-    def only_new(self, project: Optional[IgtProject] = None) -> Optional[Tuple[set, set]]:
+    def only_new(self) -> Optional[Tuple[set, set]]:
         """For a job set up to fill only the words it adds (the setup's
         ``onlynew``, RPF-A7, read as :func:`targets.readable` reads a setup):
         the ids of the words and sentences its text edits added so far
@@ -5525,9 +5507,12 @@ class IgtRunner:
         this reads nothing."""
         if not self.unsettled(document_id):
             return
-        self.settle(project, document_id, self.read(project, document_id, client or self.job.client()))
+        # Read for its refusal alone: a document that is gone, or that the job
+        # may not read, raises here, before its lock.
+        self.read(project, document_id, client or self.job.client())
+        self.settle(document_id)
 
-    def settle(self, project: IgtProject, document_id: str, doc) -> None:
+    def settle(self, document_id: str) -> None:
         """Before a document's pieces: core is asked which of the
         document's tries of unknown fate landed (:meth:`look_up`), and what
         follows is knowledge, never read from the document (SPEC 3.8, BRIEF
@@ -5708,16 +5693,16 @@ class IgtRunner:
         # never writes it again (REV-JG-1, REV-LNW-1). Counted as changed
         # during the job.
         written = self.written(document_id)
-        kept = [o for o in ops if not written.undone(o, doc, project, job.id)]
+        kept = [o for o in ops if not written.undone(o, doc, project)]
         undone, ops = len(ops) - len(kept), kept
         # A piece after a text edit fills words of sentences the job has
         # finished: they are its own to vouch for all the same.
-        vouch = Stretch(doc, project, part, job.id, frozenset(), written, self.targets(project),
-                        only=self.only_new(project)) if self.following else None
+        vouch = Stretch(doc, project, part, frozenset(), written, self.targets(project),
+                        only=self.only_new()) if self.following else None
         out = self.excluded(document_id)
         part = [s for s in part if s.id not in out]
-        st = Stretch(doc, project, part, job.id, self.known_words(document_id), written,
-                     self.targets(project), only=self.only_new(project))
+        st = Stretch(doc, project, part, self.known_words(document_id), written,
+                     self.targets(project), only=self.only_new())
         vouch = vouch or st
         row = job.rows.get(document_id) or {}
         group = row.get('gloss_group')
@@ -5816,7 +5801,7 @@ class IgtRunner:
             # Not tried again on its own: it counts sentences changed during
             # the piece as it goes. A call core fails here leaves the
             # document to be settled again from what core holds.
-            self.record(project, document_id, after, part, st, changed, vouched,
+            self.record(document_id, after, part, changed, vouched,
                         self.made_entries(ws, after, vouch, w.ops))
         except BaseException as e:
             self.settled.discard(document_id)
@@ -6147,7 +6132,7 @@ class IgtRunner:
             if s is None or ws.sentence_print(fresh, s) != p:
                 changed.add(sid)
         live = []
-        only = self.only_new(project)
+        only = self.only_new()
         refused = []
         for op in ops:
             s = jobapply.sentence_of(op, st.doc) if st.doc is not None else None
@@ -6355,8 +6340,8 @@ class IgtRunner:
                 return text
             limit //= 2
 
-    def record_piece(self, project: IgtProject, piece: Dict[str, Any], note: str, tables, doc=None,
-                     part=(), findings: Optional[str] = None) -> None:
+    def record_piece(self, piece: Dict[str, Any], note: str, tables, doc=None, part=(),
+                     findings: Optional[str] = None) -> None:
         """Keep a piece's note and the tables its code made among the job's
         decisions, keyed by the piece (its document and first sentence), so a
         piece done again after a put-off write keeps its first note, and,
@@ -6670,7 +6655,7 @@ class IgtRunner:
 
     # --- the record of a write (SPEC 3.8, 7.3) -----------------------------------------
 
-    def record(self, project: IgtProject, document_id: str, doc, part: List[Sentence], st: Stretch,
+    def record(self, document_id: str, doc, part: List[Sentence],
                changed=frozenset(), vouched=frozenset(), made: frozenset = frozenset()) -> None:
         """After a piece's write landed: the cursor, a sentence changed
         since the piece read it taken again once and then skipped, what the
@@ -7057,7 +7042,7 @@ class IgtRunner:
                 with locked_for_writes(client, document_id):
                     ws = JobWorkspace(client, project)
                     # Harmonize asks the job's own rule too (REV-RPF-W-1).
-                    ws.only_new = self.only_new(project)
+                    ws.only_new = self.only_new()
                     doc = self.read(project, document_id, client)
                     ws._docs[document_id] = doc
                     doc = ws.doc(document_id)
@@ -7669,7 +7654,7 @@ class IgtRunner:
         out: Dict[str, Optional[Dict[str, List[Dict[str, Any]]]]] = {}
         fill = self.targets(project)
         # A job that fills only the words it adds leaves nothing else blank (RPF-A7).
-        only = self.only_new(project)
+        only = self.only_new()
         # Every document the plan works is read, those it never reached too:
         # their blanks are not reached (REV-DF-S-3). A document the plan
         # left out is not the job's work.
@@ -7717,7 +7702,7 @@ class IgtRunner:
                     where = 'not_reached'
                 # THE rule over the plan's targets (:func:`sentence_targets`),
                 # each entry naming the targets it is empty for.
-                words, fields = sentence_targets(s, project, job.id, written=written, targets=fill)
+                words, fields = sentence_targets(s, project, written=written, targets=fill)
                 if only is not None:
                     words = [w for w in words if w.id in only[0]]
                     fields = fields if s.id in only[1] else []
@@ -7770,11 +7755,8 @@ class IgtRunner:
             # morpheme field's values and blanks sum). A target the plan
             # does not fill has no row, so nothing claims "0 left" of it
             # (REV-DAY-P-4, S-9).
-            lists['blank'] = [{'target': t.name, 'unit': UNIT[t.scope], **tally[t.id]} for t in fill]
+            lists['blank'] = [{'target': t.name, 'unit': tg.LEVEL[t.scope], **tally[t.id]} for t in fill]
         return out
-
-#: The unit a target's blanks are counted in, by its level.
-UNIT = {'Word': 'word', 'Morpheme': 'morpheme', 'Sentence': 'sentence'}
 
 
 def job_version() -> str:

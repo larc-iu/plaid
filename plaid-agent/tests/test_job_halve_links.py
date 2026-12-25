@@ -20,7 +20,7 @@ def test_a_cut_in_one_sentence_keeps_each_link_with_its_analysis():
               'vocab_item_id': 'vi-gam'} for w in words]
     # Each analysis is staged in the first half of the try, its link in the second.
     ops = analyses + links
-    st = Stretch(doc, project, list(doc.sentences), job.id, frozenset(), r.written('d1'), r.targets(project))
+    st = Stretch(doc, project, list(doc.sentences), frozenset(), r.written('d1'), r.targets(project))
     halves = Write('d1', 'p', st, [s.id for s in doc.sentences], ops, None).halve(ops)
     assert halves and len(halves) == 2
     for half in halves:
@@ -40,7 +40,7 @@ def test_a_cut_in_one_sentence_keeps_a_link_on_a_derived_morpheme_with_its_words
     links = [{'kind': 'link', 'token_id': f'virtual:{w}', 'vocab_item_id': 'vi-gam'} for w in words]
     analyses = [{'kind': 'set_analysis', 'word_id': w, 'morphemes': [{'form': 'x'}]} for w in words]
     ops = links + analyses
-    st = Stretch(doc, project, list(doc.sentences), job.id, frozenset(), r.written('d1'), r.targets(project))
+    st = Stretch(doc, project, list(doc.sentences), frozenset(), r.written('d1'), r.targets(project))
     halves = Write('d1', 'p', st, [s.id for s in doc.sentences], ops, None).halve(ops)
     assert halves and len(halves) == 2
     for half in halves:

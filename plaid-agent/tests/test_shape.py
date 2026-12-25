@@ -645,9 +645,11 @@ def test_a_single_delete_never_repeats_what_a_bulk_already_took():
 def test_a_text_edit_is_sent_at_its_place_so_a_twin_word_is_not_taken_for_it():
     """REV-dumb-edits M1: `ab ab` with the first word deleted went as a whole
     body, which the server's diff read as the second word deleted."""
-    from plaid_agent.igt.plan import _region_edits
-    assert _region_edits('ab ', '', 0) == [{'type': 'delete', 'index': 0, 'value': 3}]
-    assert _region_edits('cat sat', 'cot sat', 10) == [{'type': 'replace', 'index': 11, 'length': 1, 'value': 'o'}]
+    from plaid_client import gaps_to_ops
+    from plaid_agent.igt.plan import _region_gaps
+    assert gaps_to_ops(_region_gaps('ab ', '', 0)) == [{'type': 'delete', 'index': 0, 'value': 3}]
+    assert gaps_to_ops(_region_gaps('cat sat', 'cot sat', 10)) == [
+        {'type': 'replace', 'index': 11, 'length': 1, 'value': 'o'}]
 
 
 def _two_word_token():

@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from ..core import guidelines as _guidelines
 from ..core import keep as _keep
 from ..core import opkind as ok
-from ..core import rules, work
+from ..core import rules
 from ..core.bidi import qv
 from ..core.opkind import OpKind
 from plaid_client import metadata_ops
@@ -34,7 +34,7 @@ from .project import LEMMA_FROM_FORM, VIRTUAL_PREFIX, is_virtual
 
 from ..core.plan import (run_plan, Minter, PlanError, Resolution, Stamps, TrackingBatcher,
                          apply_add_comment, apply_restore_document, confirm_note, ConfirmRows,
-                         docs_of_op, document_names, document_phrase, executed, executing, summarize_plan)
+                         docs_of_op, document_phrase, executed, executing, summarize_plan)
 from .project import feature_key, load_document, word_ref
 from .review import all_words, confirm_targets, discard_targets, drop_arcs
 from ..core.tools import ValueRefusal
@@ -929,18 +929,7 @@ def _less_confirms(ops: List[Dict[str, Any]], notes: List[str]) -> List[Dict[str
 def normalize_ops(ops: List[Dict[str, Any]]):
     """Drop ops a later op supersedes and confirmations with nothing left to
     confirm, and say so. Returns (ops, notes)."""
-    for op, doomed in zip(ops, ok.doomed_writes(KIND, ops)):
-        kind = op.get('kind')
-        # A change to something the OTHER ops of this plan delete. A patch of
-        # a deleted span or relation is a 404 and the batch it shares is
-        # atomic, so it would refuse the whole plan after the user approved
-        # it. The tools refuse the pair while it is being staged, in both
-        # orders, and a scope drops what an explicit change already covers,
-        # so reaching here means the plan was built some way neither covers.
-        # Refusing the whole plan says so, where dropping the change left a
-        # card promising it.
-        if doomed:
-            raise ValueRefusal(f'{op.get("label") or kind}: this plan deletes what it writes to', kind='conflict')
+    ok.refuse_doomed_writes(KIND, ops)
     # What an op writes to is the registry's own declaration, the same one
     # the workspace supersedes by while the plan is built. Written here as
     # well, the two drifted: a kind declared with a target was deduped while
@@ -969,35 +958,12 @@ def execute_plan(client, ops: List[Dict[str, Any]], *, source: str, label: str, 
 
 
 def resolve_scopes(client, project, ops: List[Dict[str, Any]]):
-    """The per-span ops a scope stands for, read from the document NOW.
-    Returns (ops, notes).
-
-    Each scope kind declares its own resolver and this dispatches on that, so
-    a kind added later is resolved without being named here.
-
-    A scope is a rule (core/rules.py): what it finds here is compared with
-    what it found when it was staged, and the plan is refused whole when
-    anything differs, so what is written is what the card counted. Nothing is
-    written: this only reads, and a document that cannot be read refuses the
-    whole plan before any batch opens."""
-    notes: List[str] = []
-    if not any(ok.resolver(KIND, op) for op in ops):
-        return ops, notes
-    if project is None:
-        raise ValueError('a whole-document review needs the project to read the document with')
-    keep = ok.named_beats_scope(KIND, ops, notes, target=entity_of)
-    names = document_names(client, project)
-    kept = kept_entities(ops)
-
-    def check(op, found):
-        # A rule must find what it found when it was staged, in every
-        # document (`core.rules.check_matched`): the plan is refused whole
-        # otherwise, saying which change finds what now and where. A value
-        # the plan keeps out of it is no part of it, whatever it holds now.
-        # A scope staged without a digest is pinned to its documents whole.
-        if rules.is_rule(op):
-            rules.check_matched(op, matched([o for o in found if entity_of(o) not in kept]), names)
-    return ok.resolve_ops(KIND, Resolution(client, project, load_document), ops, keep, check=check), notes
+    """The per-span ops a scope stands for, read from the document NOW
+    (:func:`core.rules.resolve_scopes`). Returns (ops, notes). A value the
+    plan keeps out of a scope is no part of it, whatever it holds now."""
+    return rules.resolve_scopes(KIND, client, project, ops, load_document, matched,
+                                'a whole-document review needs the project to read the document with',
+                                target=entity_of, kept=kept_entities)
 
 
 def kept_entities(ops: List[Dict[str, Any]]) -> set:
@@ -1010,7 +976,7 @@ def matched(found: List[Dict[str, Any]]) -> List[list]:
     """What a scope resolved to, as its digest (`core.rules.matched`): by
     document, each change as found and whether it replaces a person's work
     (``work.FLAG``, set by the resolver from what it read)."""
-    return rules.matched(KIND, found, lambda o: o.get('document_id'), lambda o: int(o.get(work.FLAG) or 0))
+    return rules.matched_in_documents(KIND, found)
 
 
 def _execute(client, ops, *, label, counts, notes, stamps: Stamps, tracker=None,

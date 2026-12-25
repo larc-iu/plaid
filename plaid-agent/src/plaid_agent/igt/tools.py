@@ -9,7 +9,6 @@ about interlinear text (a word cannot be reshaped and re-analysed at once, a
 respelling cannot overlap another) live here.
 """
 
-import copy
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -667,14 +666,6 @@ def surface_misfit(surface: str, forms: List[str], cfg) -> Optional[str]:
 # or its MORPHEME CHAIN does. Never both in one plan. Both sets are the
 # registry's shape tags, so a new kind of either joins them by being declared.
 _ANALYSIS_KINDS = opkind.shaped(KIND, ANALYSIS)
-
-
-def _reshaped_words(ws: Workspace) -> set:
-    """Words a planned op re-cuts: what a word-shape op splits, merges or
-    deletes (the keys its kind declares), and what a text edit names as gone.
-    The second set carries the edit's morphemes too, which no caller's word
-    ids can collide with."""
-    return reshaped_subjects(ws.ops, WORD_SHAPE) | _text_edit_names(ws)
 
 
 def _sentence_of_word(ws: Workspace, ids: set) -> Optional[str]:

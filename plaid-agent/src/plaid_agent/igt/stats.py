@@ -454,7 +454,7 @@ def t_check_lexicon(ws: Workspace, lexicon: Optional[str] = None, section: Optio
              + (f' ({not_shown_said(not_shown)})' if not_shown else '')
              + (f'; section "{only}"' if only else '; each section capped, ask for one section for the full list') + '.']
 
-    def listing(title, forms, noun='entries'):
+    def listing(title, forms):
         forms = list(forms)
         lines.append(f'{len(forms)} {title}' + (': ' + ', '.join(forms[:cap]) + (f' … ({len(forms) - cap} more)' if len(forms) > cap else '') if forms else '.'))
 
@@ -537,7 +537,7 @@ def t_check_lexicon(ws: Workspace, lexicon: Optional[str] = None, section: Optio
                 near.append(f'{fm} / {other}')
     if want('near'):
         listing('pairs of forms one character apart, a replaced one only in forms of five or more characters (possible '
-                'variants or duplicates)', near, 'pairs')
+                'variants or duplicates)', near)
 
     if want('refs'):
         # A reference that resolves to nothing: an entry deleted through the

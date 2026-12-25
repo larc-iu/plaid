@@ -27,8 +27,7 @@ import pytest
 
 from umr_fixtures import document_raw, umr_client, umr_ws
 
-from plaid_agent.umr.diff import round_trip
-
+from plaid_agent.umr.project import penman_of
 
 CONCEPTS = 'm-concept'
 NODES = 'm-node'
@@ -114,4 +113,4 @@ def test_a_node_outside_every_sentence_that_records_a_live_one_is_in_it():
 def test_an_unhealed_document_still_renders_its_penman(anchor):
     """The read every tool is built on, over each of the three shapes."""
     document = _load(_with_unaligned(anchor, 'ms-DELETED'))
-    assert '(s2r / run-01' in round_trip(document, document.sentences[1])
+    assert '(s2r / run-01' in penman_of(document, document.sentences[1])

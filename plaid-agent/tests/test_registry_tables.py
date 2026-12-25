@@ -60,7 +60,7 @@ def test_a_merge_is_the_registry_s_flag_not_a_name():
 def test_a_text_edit_is_a_sentence_shape_to_the_guard_and_a_word_guess_to_approval():
     """Its WORD ids are a guess (`certain=False`), so a split of one is dropped
     when the plan is applied rather than refused as it is built. It must not
-    reach `reshaped_subjects`, and it must reach `_reshaped_words`."""
+    reach `reshaped_subjects`, and it must reach `removed_tokens`."""
     from plaid_agent.igt import plan as igt_plan
     from plaid_agent.igt.plan import KIND
     assert KIND['edit_text'].extra['reshapes'] == ('sentence_id',)

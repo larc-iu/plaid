@@ -36,7 +36,8 @@ from .project import SCOPES, Field, IgtProject, Morpheme, Sentence, Word
 SEGMENTATION = 'segmentation'
 #: How an orthography's target id begins.
 ORTHOGRAPHY = 'orthography'
-#: How a level is named to the model.
+#: How a level is named to the model, and the unit a target's blanks are
+#: counted in (igt/job.py).
 LEVEL = {'Word': 'word', 'Morpheme': 'morpheme', 'Sentence': 'sentence'}
 
 
@@ -433,26 +434,6 @@ def outside_setup(project: IgtProject, setup: Setup, chosen: Iterable[Target], e
     if edits_text and not setup.text:
         out.append('edits_text: this job was set up not to edit the text. Give false.')
     return ' '.join(out) or None
-
-
-def targets_of(op: Dict[str, object]) -> set:
-    """The target ids a plan op writes or clears (a field's layer id,
-    ``segmentation``, ``orthography:<name>``), by the op's kind and its
-    ids, never a name: a value set or cleared under its layer, an
-    orthography's under its key, an analysis under segmentation and each
-    value it carries under its field's layer, a morpheme's form, type or a
-    discarded analysis under segmentation. None for any other op."""
-    from plaid_client.workflows.igt.config import is_orthography_key, orthography_name
-    kind = op.get('kind')
-    if kind == 'set_span':
-        return {op.get('layer_id')}
-    if kind == 'set_orthography':
-        return {f'{ORTHOGRAPHY}:{orthography_name(op["key"])}'} if is_orthography_key(op.get('key')) else set()
-    if kind == 'set_analysis':
-        return {SEGMENTATION} | {fv.get('layer_id') for m in op.get('morphemes') or [] for fv in m.get('fields') or []}
-    if kind in ('set_morpheme_form', 'set_morph_type', 'discard_analysis'):
-        return {SEGMENTATION}
-    return set()
 
 
 def holds_nothing(metadata: Optional[dict], values, link) -> bool:

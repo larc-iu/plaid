@@ -14,7 +14,7 @@ in a graph and never an id.
 
 import re
 from dataclasses import dataclass, field as dc_field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from plaid_client.workflows.umr import (
     COREF_RELATIONS, CYCLE_ROLES, DOC_CONSTANTS, Edge, GROUPS, GlossLayer,  # noqa: F401

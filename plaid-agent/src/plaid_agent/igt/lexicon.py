@@ -13,7 +13,7 @@ from typing import Any, Dict, Optional
 from ..core.bidi import qv
 from ..core.args import whole
 from ..core.plan import change_of, labelled
-from ..core.tools import ADVICE, ToolError, next_step
+from ..core.tools import ToolError, next_step
 
 from .plan import NEW_ENTRY
 from .project import word_ref

@@ -142,6 +142,27 @@ def in_doc(a: Dict[str, Any]) -> str:
     return f' in {q(a["document"])}' if a.get('document') else ''
 
 
+def named_documents(docs: Any) -> List[str]:
+    """The documents a ``documents`` argument names, each once: a name given
+    twice, or in another case, is one document to the read (core/scope.py).
+    The turn hands over the documents as resolved (core.agent), so an id and a
+    name of one document are one too."""
+    docs = [docs] if isinstance(docs, str) else list(docs) if isinstance(docs, list) else []
+    named: Dict[str, str] = {}
+    for d in docs:
+        named.setdefault(str(d).strip().casefold(), str(d).strip())
+    return list(named.values())
+
+
+def in_documents(named: List[str], a: Dict[str, Any]) -> str:
+    """For a read held to ``named`` (:func:`named_documents`): ' in
+    "<document>"', ' in 3 documents', or what :func:`in_doc` says when it
+    names none."""
+    if named:
+        return f' in {q(named[0])}' if len(named) == 1 else f' in {plural(len(named), "document")}'
+    return in_doc(a)
+
+
 def count(a: Dict[str, Any], key: str = 'refs') -> int:
     """How many things an argument names, whether it is a list or one value."""
     v = a.get(key)

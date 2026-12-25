@@ -50,6 +50,6 @@ def test_every_op_naming_its_document_by_doc_is_routed_to_it():
     ws = N(_docs=docs, ops=[{'kind': 'respell', 'text_id': 'tdB', 'begin': 0, 'end': 3, 'value': 'x', 'doc': 'dB'},
                             {'kind': 'confirm', 'doc': 'dB'},
                             {'kind': 'set_morpheme_form', 'morpheme_id': 'mdB', 'form': 'x'}])
-    out = igt_job.IgtRunner.ops_by_document(ws, ['dA', 'dB'])
+    out = igt_job.IgtRunner.ops_by_document(ws)
     assert {k: [o['kind'] for o in v] for k, v in out.items()} == {'dB': ['respell', 'confirm', 'set_morpheme_form']}
 

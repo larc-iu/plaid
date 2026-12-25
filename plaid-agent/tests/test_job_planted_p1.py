@@ -224,7 +224,7 @@ def _people_write(spec, word_link=None):
     client = JobClient({'d1': raw})
     project = load_project(client, 'p1')
     doc = parse_document(client.documents.get('d1', include_body=True), project)
-    return igt_job.Write('d1', '', igt_job.Stretch(doc, project, doc.sentences, J), [], [], Counter(), doc)
+    return igt_job.Write('d1', '', igt_job.Stretch(doc, project, doc.sentences), [], [], Counter(), doc)
 
 
 def test_a_sentence_merge_counts_the_translation_people_wrote_on_the_sentence_it_removes():

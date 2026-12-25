@@ -113,7 +113,7 @@ def test_the_word_a_landed_text_edit_added_is_filled_whatever_core_does_after_th
         # piece's old prints, so the job's own sentence never reads as changed.
         real_record = igt_job.IgtRunner.record
 
-        def record(self, project, document_id, doc, part, st, changed=frozenset(), vouched=frozenset(),
+        def record(self, document_id, doc, part, changed=frozenset(), vouched=frozenset(),
                    made=frozenset()):
             seen.append(sorted(changed))
             if not state['failed'] and state['edited']:
@@ -126,7 +126,7 @@ def test_the_word_a_landed_text_edit_added_is_filled_whatever_core_does_after_th
                     self.job.update_row = real_up
                     raise PlaidAPIError('HTTP 502', status=502)
                 self.job.update_row = up
-            return real_record(self, project, document_id, doc, part, st, changed, vouched, made)
+            return real_record(self, document_id, doc, part, changed, vouched, made)
         monkeypatch.setattr(igt_job.IgtRunner, 'record', record)
 
     def answer(asked, n, kwargs):

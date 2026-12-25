@@ -9,8 +9,6 @@ written, and so is one that no longer reaches a document it did.
 
 import copy
 
-import pytest
-
 import fixtures as igt_fx
 import ud_fixtures as ud_fx
 from test_stale_by_sentence import _approve, APPS
@@ -191,24 +189,6 @@ def test_ud_a_replacement_that_reaches_what_it_did_writes_every_document_under_i
     assert held and all(h == (True, True) for h in held), held
 
 
-# --- the check itself --------------------------------------------------------------
-
-def test_a_scope_over_one_named_document_is_not_held_to_a_recorded_set():
-    """A scope that names its document (a whole-document confirm, a UMR
-    attribute change) records no set: it can reach nothing else."""
-    from plaid_agent.core.plan import check_reach
-    check_reach({'kind': 'confirm_scope', 'document_id': 'd1'}, [{'document_id': 'd1'}],
-                lambda o: o.get('document_id'))
-
-
-def test_the_check_names_what_was_gained_and_lost():
-    from plaid_agent.core.plan import ScopeMoved, check_reach
-    with pytest.raises(ScopeMoved) as e:
-        check_reach({'documents': ['a', 'b']}, [{'doc': 'a'}, {'doc': 'c'}, {'doc': None}],
-                    lambda o: o.get('doc'))
-    assert (e.value.gained, e.value.lost) == (['c'], ['b'])
-
-
 # --- UD, a stored replacement is a rule (core/rules.py) ---------------------------
 #
 # A replacement keeps a digest of what it matched in each document, and its
@@ -266,3 +246,28 @@ def test_ud_an_edit_to_a_matched_value_refuses_the_replacement_saying_what_it_fi
             '(other values in "Viaje")') in said, said
     assert _writes(client, before) == []
     assert replanned and replanned[-1] is True, replanned
+
+
+def test_ud_a_value_typed_after_the_replacement_refuses_a_plan_that_also_names_a_change_there(replanned):
+    """The turn reads the document again after a person typed a value the
+    replacement would match: the change named there is pinned to that read,
+    and the replacement still to what its query found."""
+    from plaid_agent.ud.toolkit import call_tool
+    client, ws = _ud_ws()
+    _ud_engine(client, UD1)
+    _ud_replace(ws)
+    ws._docs.clear()  # as a document the answer's sample did not open
+    [lemmas] = [sl for tl in client._documents['ud1']['text_layers'] for k in tl['token_layers']
+                for sl in k.get('span_layers') or [] if sl['id'] == ud_fx.LEMMA]
+    lemmas['spans'].append({'id': 'sp-l5', 'value': 'mar', 'tokens': ['uw-5']})
+    client._documents['ud1']['version'] += 1
+    _ud_engine(client, UD1 + [('sp-l5', 'mar', 'uw-5', 'ud1')])
+    assert 'Planned' in call_tool(ws, 'set_field', {'document': 'Viaje', 'refs': ['s1.w3'], 'field': 'upos',
+                                                    'value': 'NOUN'})
+    plan = _store(ws, client, ud_fx.PID, 'ud')
+    assert [(d['id'], d['version'], 'rule' in d) for d in plan['documents']] == [('ud1', 4, False)]
+    before = len(client.calls)
+    helper = _approve(APPS['ud'](), client, plan)
+    [said] = said_by(helper)
+    assert 'matches 3 places in 1 document, not the 2 shown (1 more in "Viaje")' in said, said
+    assert _writes(client, before) == [] and replanned == [True]

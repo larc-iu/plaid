@@ -2006,17 +2006,6 @@ def test_a_parse_in_a_language_the_parser_does_not_offer_is_refused(ws, monkeypa
     assert ws.ops[0]['language'] == 'de'
 
 
-def test_a_plan_from_a_query_is_pinned_to_the_version_the_query_saw(ws):
-    """Someone edits between a corpus-wide change's query and the turn's first
-    read of the document: approval has to refuse the plan."""
-    doc = next(d for d in ws.documents() if d['name'].startswith('Viaje'))
-    ws.note_staged_versions({doc['id']: -1})
-    out = run(ws, 'set_head', document='Viaje', ref='s1.w4', head=1, deprel='nmod')
-    assert ws.ops, out
-    [entry] = ws.touched_documents()
-    assert entry['version'] == -1 and 'sentences' not in entry
-
-
 @pytest.mark.parametrize('source, target', [('sp-l1', 'sp-l4'), ('sp-l4', 'sp-l1')])
 def test_a_discard_leaves_a_machine_lemma_that_a_persons_enhanced_edge_hangs_on(source, target):
     """As the editor's Discard predictions leaves it: it walks both graphs."""

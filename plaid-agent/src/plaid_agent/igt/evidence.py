@@ -25,7 +25,7 @@ forms analysed nowhere from the last ("and N more"), and one line says what
 was left out and which tool reads it.
 """
 
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List
 
 from ..core.limits import JOB_EVIDENCE_CHARS, JOB_EVIDENCE_MIN_ENTRY, JOB_PRECEDENT_PER_FORM
 from . import fit

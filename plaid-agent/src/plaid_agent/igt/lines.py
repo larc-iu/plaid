@@ -527,7 +527,7 @@ def _stage_sentence(ws: Workspace, doc: IgtDoc, item: Dict[str, Any], new_entrie
     # Each word it writes is named by its number alone, which must name it in
     # every numbering of the sentence the conversation showed: a retype's listing
     # dropped from the plan numbers it too (REV2-GUARD M1).
-    off = run_listed_otherwise(ws, doc, s, [w for w, p in zip(words, parsed) if p is not None])
+    off = run_listed_otherwise(ws, s, [w for w, p in zip(words, parsed) if p is not None])
     if off is not None:
         raise _Refused(advised(ws, f'{label} not staged: {off[0]}', numbered_otherwise(s) if off[1] else None,
                                 s.id, 'text'))
@@ -740,7 +740,7 @@ def _answer(ws: Workspace, n: int, said: List[str], notes: List[str], listed: Di
             if shown >= MAX_LISTED:
                 break
             shown += 1
-            out.append(head(e) + '.' + _none_detail(ws, e['form'], e['gloss']))
+            out.append(head(e) + '.' + _none_detail(ws, e['form']))
     if shown < len(several) + len(none):
         out.append(f'{len(several) + len(none) - shown} more not listed.')
     if made:
@@ -757,10 +757,10 @@ def _candidate_lines(ws: Workspace, hits: List[tuple]) -> List[str]:
                                      else [])
 
 
-def _none_detail(ws: Workspace, form: str, gloss: str) -> str:
+def _none_detail(ws: Workspace, form: str) -> str:
     """For a morpheme no entry fits: the entries spelled as it is (other
     glosses), else the headwords spelled close to it."""
-    same = [(v, it) for v in ws.project.vocabs for it in spelled(v, ws.view(v).items, form)]
+    same = [(v, it) for v in ws.project.vocabs for it in spelled(ws.view(v).items, form)]
     if same:
         lines = ws.entry_lines(same[:MAX_CANDIDATES], [])
         return (' Spelled so:\n' + '\n'.join('  ' + line for line in lines)
