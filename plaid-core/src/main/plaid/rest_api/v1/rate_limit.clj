@@ -127,9 +127,8 @@
              (enforce-size-cap (assoc m k (conj bucket now)) k)))))
 
 (defn- client-ip
-  "Best-effort client IP. We don't trust X-Forwarded-For here — if a
-  proxy fronts the server, the operator should configure the proxy to
-  set :remote-addr on the request."
+  "The caller's address, as `plaid.server.middleware/wrap-client-address`
+  leaves it on the request: never one the caller can choose."
   [request]
   (or (:remote-addr request) "unknown"))
 

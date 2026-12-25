@@ -15,6 +15,7 @@
             [clojure.string :as str]
             [taoensso.timbre :as log])
   (:import (java.io File)
+           (java.net InetAddress)
            (java.nio.file Files)
            (java.nio.file.attribute PosixFilePermission)
            (java.util EnumSet)))
@@ -665,6 +666,28 @@
              :access-control-expose-headers (str "X-Document-Versions, X-Document-Versions-Omitted, "
                                                  "Idempotent-Replayed, Content-Encoding, Content-Range")))
 
+(defn- proxy-address?
+  "Whether `address` (an IP literal) is this machine or a private network,
+  where a reverse proxy sits."
+  [address]
+  (try
+    (let [a (InetAddress/getByName address)]
+      (or (.isLoopbackAddress a) (.isSiteLocalAddress a)))
+    (catch Exception _ false)))
+
+(defn wrap-client-address
+  "Set `:remote-addr` to the caller's address when a reverse proxy passed the
+  request on. The last X-Forwarded-For entry is the one the proxy added, and
+  the entries before it are whatever the caller sent. The header is read only
+  from a proxy's connection (`proxy-address?`), so a caller that reaches the
+  server directly cannot name an address."
+  [handler]
+  (fn [{:keys [remote-addr headers] :as request}]
+    (let [forwarded (some-> (get headers "x-forwarded-for") (str/split #",") last str/trim not-empty)]
+      (handler (if (and forwarded remote-addr (proxy-address? remote-addr))
+                 (assoc request :remote-addr forwarded)
+                 request)))))
+
 (mount/defstate middleware
   :start
   (let [defaults-config (:ring.middleware/defaults-config config)
@@ -729,4 +752,5 @@
         ;; should never trip this cap.
         (wrap-json-body-cap max-json-body-bytes
                             {imports/path (max imports/max-import-body-bytes max-json-body-bytes)})
-        (wrap-cross-origin cors-config))))
+        (wrap-cross-origin cors-config)
+        wrap-client-address)))
