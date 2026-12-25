@@ -86,6 +86,24 @@
                  "npm 10 cannot read the lockfiles in this repo. "
                  "Activate a newer Node (e.g. `nvm use 24.1.0`), then re-run.")))))
 
+(defn- need-clojure!
+  "For the runs that boot a plaid-core of their own."
+  []
+  (when-not (fs/which "clojure")
+    (fail "clojure not found on PATH: the run boots a plaid-core from source")))
+
+(defn- need-igt!
+  "For the runs that use what plaid-igt has installed."
+  []
+  (when-not (fs/exists? "plaid-igt/node_modules")
+    (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first")))
+
+(defn- run-igt-node!
+  "A script run by plain node in plaid-igt, with the `@/` and `@ui/`
+  specifiers Vite gives the app (plaid-igt/e2e/live/aliases.mjs)."
+  [script & args]
+  (apply p/shell {:dir "plaid-igt"} "node" "--import" "./e2e/live/aliases.mjs" script args))
+
 ;; Apps whose own `npm test` is part of the gate, in the order they fail fastest.
 ;; The four SPAs, each with the path the jar serves it under.
 (def ^:private spa-apps [["plaid-ud" "ud"] ["plaid-igt" "igt"] ["plaid-dict" "dict"] ["plaid-umr" "umr"]])
@@ -320,13 +338,10 @@
   []
   (ensure-repo-root!)
   (ensure-node!)
-  (when-not (fs/which "clojure")
-    (fail "clojure not found on PATH: the run boots a plaid-core from source"))
-  (when-not (fs/exists? "plaid-igt/node_modules")
-    (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
+  (need-clojure!)
+  (need-igt!)
   (step "Converter parity: a plan reads as core makes it")
-  (p/shell {:dir "plaid-igt"}
-           "node" "--import" "./e2e/live/aliases.mjs" "../plaid-convert/e2e/parity.mjs"))
+  (run-igt-node! "../plaid-convert/e2e/parity.mjs"))
 
 (defn run-convert-losses!
   "The converter's loss report against what its conversions really lose:
@@ -336,13 +351,10 @@
   []
   (ensure-repo-root!)
   (ensure-node!)
-  (when-not (fs/which "clojure")
-    (fail "clojure not found on PATH: the run boots a plaid-core from source"))
-  (when-not (fs/exists? "plaid-igt/node_modules")
-    (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
+  (need-clojure!)
+  (need-igt!)
   (step "Converter losses: the loss report says what a conversion loses")
-  (p/shell {:dir "plaid-igt"}
-           "node" "--import" "./e2e/live/aliases.mjs" "../plaid-convert/e2e/losses.mjs"))
+  (run-igt-node! "../plaid-convert/e2e/losses.mjs"))
 
 (defn run-export-identity!
   "The identity proof of a change to the export side: every export of the
@@ -353,10 +365,8 @@
   (ensure-repo-root!)
   (ensure-node!)
   (when-not base (fail "Name the commit to compare with: bb export-identity <commit> [--real]"))
-  (when-not (fs/which "clojure")
-    (fail "clojure not found on PATH: the run boots a plaid-core from source"))
-  (when-not (fs/exists? "plaid-igt/node_modules")
-    (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
+  (need-clojure!)
+  (need-igt!)
   (step (str "Export identity: " base " against the working tree"))
   (apply p/shell {} "node" "plaid-convert/e2e/exportIdentity.mjs" "--base" base args))
 
@@ -369,10 +379,8 @@
   (ensure-repo-root!)
   (ensure-node!)
   (when-not base (fail "Name the commit to compare with: bb import-identity-cldf <commit> [--real]"))
-  (when-not (fs/which "clojure")
-    (fail "clojure not found on PATH: the run boots a plaid-core from source"))
-  (when-not (fs/exists? "plaid-igt/node_modules")
-    (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
+  (need-clojure!)
+  (need-igt!)
   (step (str "Import identity (CLDF, sheets, tables): " base " against the working tree"))
   (apply p/shell {} "node" "plaid-convert/e2e/identityCldf.mjs" "--base" base args))
 
@@ -382,11 +390,9 @@
   []
   (ensure-repo-root!)
   (ensure-node!)
-  (when-not (fs/exists? "plaid-igt/node_modules")
-    (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
+  (need-igt!)
   (step "Converter in the browser: the same outputs as in Node")
-  (p/shell {:dir "plaid-igt"}
-           "node" "--import" "./e2e/live/aliases.mjs" "../plaid-convert/e2e/browser.mjs"))
+  (run-igt-node! "../plaid-convert/e2e/browser.mjs"))
 
 (declare build-convert-page!)
 
@@ -398,15 +404,13 @@
   []
   (ensure-repo-root!)
   (ensure-node!)
-  (when-not (fs/exists? "plaid-igt/node_modules")
-    (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
+  (need-igt!)
   (let [site (fs/absolutize "_site")]
     (fs/create-dirs site)
     (fs/copy "plaid-ui/public/plaid.svg" (fs/path site "plaid.svg") {:replace-existing true})
     (build-convert-page! site))
   (step "The converter's page: the same outputs as in Node, with the network cut")
-  (p/shell {:dir "plaid-igt"}
-           "node" "--import" "./e2e/live/aliases.mjs" "../plaid-convert/e2e/page.mjs"))
+  (run-igt-node! "../plaid-convert/e2e/page.mjs"))
 
 (defn- check-convert!
   "The converter's tarball checked from outside the repository on the running
@@ -417,9 +421,7 @@
   tarball to on Node 22 and 20."
   [tgz dir]
   (step "Check the converter's tarball from outside the repository")
-  (p/shell {:dir "plaid-igt"}
-           "node" "--import" "./e2e/live/aliases.mjs" "../plaid-convert/test/outside.mjs"
-           "inputs" (str (fs/path dir "inputs")))
+  (run-igt-node! "../plaid-convert/test/outside.mjs" "inputs" (str (fs/path dir "inputs")))
   (p/shell {} "node" "plaid-convert/test/outside.mjs" "check"
            (str tgz) (str (fs/path dir "inputs")) (str (fs/path dir "node"))))
 
@@ -437,8 +439,7 @@
   [version]
   (ensure-repo-root!)
   (ensure-node!)
-  (when-not (fs/exists? "plaid-igt/node_modules")
-    (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
+  (need-igt!)
   (let [art  (fs/absolutize "dist-artifacts")
         pkg  "plaid-convert/package.json"
         lock "plaid-convert/package-lock.json"
@@ -463,16 +464,11 @@
 (defn run-fidelity! []
   (ensure-repo-root!)
   (ensure-node!)
-  (when-not (fs/which "clojure")
-    (fail "clojure not found on PATH — each run boots a plaid-core from source"))
-  (when-not (fs/exists? "plaid-igt/node_modules")
-    (fail "plaid-igt/node_modules is missing — run `npm ci` there (or `bb test`) first"))
+  (need-clojure!)
+  (need-igt!)
   (doseq [[script what] fidelity-runs]
     (step (str "Fidelity: " what))
-    ;; `--import ./e2e/live/aliases.mjs` is what gives plain node the `@/` and
-    ;; `@ui/` specifiers Vite gives the app. See e2e/live/aliases.mjs.
-    (p/shell {:dir "plaid-igt"}
-             "node" "--import" "./e2e/live/aliases.mjs" (str "e2e/fidelity/" script))))
+    (run-igt-node! (str "e2e/fidelity/" script))))
 
 (defn run-latex-book!
   "The exported LaTeX book compiled with LuaLaTeX
@@ -482,8 +478,7 @@
   []
   (ensure-repo-root!)
   (ensure-node!)
-  (when-not (fs/exists? "plaid-igt/node_modules")
-    (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
+  (need-igt!)
   (step "The LaTeX book compiles, with its contents and links")
   (p/shell {:dir "plaid-igt" :extra-env {"PLAID_LATEX_REQUIRED" "1"}}
            "node" "node_modules/vitest/vitest.mjs" "run" "src/export/latexBook.compile.test.js"))

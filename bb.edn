@@ -112,7 +112,7 @@
        (fail "Usage: bb release <version>   e.g. bb release 0.2.0-alpha.1"))
      ;; Version shape: X.Y.Z, optionally -alpha.N / -beta.N / -rc.N (lock-step
      ;; alpha scheme — keep it identical to what release.yml expects to parse).
-     (when-not (re-matches (re-pattern "\\d+\\.\\d+\\.\\d+(-(?:alpha|beta|rc)\\.\\d+)?") version)
+     (when-not (re-matches pl/version-pattern version)
        (fail (str "'" version "' is not X.Y.Z or X.Y.Z-(alpha|beta|rc).N")))
      ;; Must be on master (releases cut from master per repo convention).
      (let [branch (git-out "rev-parse" "--abbrev-ref" "HEAD")]
