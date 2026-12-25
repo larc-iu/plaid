@@ -167,6 +167,27 @@ test('a key right after going to the next sentence goes to that sentence', async
   await expect(node(page, 'run-02')).toHaveCount(0);
 });
 
+test('a key right after Escape closes a comment thread goes to its button', async ({ page }) => {
+  const button = page.locator('.sentence-comments').first();
+  await button.click();
+  const thread = page.getByLabel('Add a comment');
+  await expect(thread).toBeFocused();
+  await rush(page, ['Escape', 'Enter', 'h', 'i']);
+  await expect(thread).toHaveValue('hi');
+});
+
+test('letters typed right after Enter saves a document name stay in the box', async ({ page }) => {
+  await page.goto(`/#/projects/${S.projectId}/documents/${S.documentId}/details`);
+  const name = page.locator('#document-name');
+  await expect(name).toBeVisible();
+  const before = await name.inputValue();
+  await name.click();
+  await page.keyboard.press('End');
+  await rush(page, ['x', 'Enter', 'y', 'z']);
+  await expect(page.getByText('Document renamed')).toBeVisible();
+  await expect(name).toHaveValue(`${before}xyz`);
+});
+
 test('a click on the tab still showing takes back a pick from More', async ({ page }) => {
   await page.getByTestId('tab-row-more').click();
   const details = page.getByRole('menuitem', { name: 'Details' });

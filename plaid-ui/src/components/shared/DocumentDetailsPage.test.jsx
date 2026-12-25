@@ -173,8 +173,10 @@ const typeAName = async (view) => {
 // that follows the refusal, as the write queue does it. `renaming` is the
 // rename in flight, so a test waits for its answer rather than for a clock:
 // under a loaded run a fixed wait ended between the reload and the refusal.
+// `gate` holds the answer back until it resolves.
 class RefusingDoc extends Doc {
   renaming = null;
+  gate = null;
 
   rename(name) {
     this.renaming = (async () => {
@@ -182,6 +184,7 @@ class RefusingDoc extends Doc {
         raw.name = name;
       });
       await new Promise((resolve) => setTimeout(resolve, 0));
+      await this.gate;
       this._swapRaw({ ...this.raw, name: 'One' });
       await new Promise((resolve) => setTimeout(resolve, 0));
       return false;
@@ -204,6 +207,23 @@ describe('the document details screen', () => {
     expect(editor.doc.name).toBe('One');
     expect(view.container.querySelector('#document-name').value).toBe('Two');
     expect(hasUnsavedDraft()).toBe('The name you have typed');
+  });
+
+  it('keeps what is typed while a rename that is then refused is on its way', async () => {
+    editor.doc = new RefusingDoc({ id: 'd1', name: 'One', metadata: {} });
+    let answer;
+    editor.doc.gate = new Promise((resolve) => (answer = resolve));
+    const view = await mount();
+    await typeAName(view);
+    const field = view.container.querySelector('#document-name');
+    await view.step(() => click(button(view.container, 'Save')));
+    await view.step(() => typeInto(field, 'Two more'));
+    await view.step(async () => {
+      answer();
+      await editor.doc.renaming;
+    });
+    expect(editor.doc.name).toBe('One');
+    expect(field.value).toBe('Two more');
   });
 
   it('shows the document’s name, its id and what it can do', async () => {

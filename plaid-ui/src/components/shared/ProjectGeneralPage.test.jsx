@@ -132,6 +132,28 @@ describe('ProjectGeneralPage', () => {
     vi.restoreAllMocks();
   });
 
+  it('keeps what is typed while a rename is on its way', async () => {
+    let answer;
+    client.projects.update = vi.fn(() => new Promise((resolve) => (answer = resolve)));
+    await mount();
+    const field = view.container.querySelector('#project-name');
+    await view.step(() => typeInto(field, 'Lezgian'));
+    await view.step(() => saves(view.container)[0].click());
+    expect(field.disabled).toBe(false);
+    await view.step(() => typeInto(field, 'Lezgian texts'));
+    await view.step(() => answer());
+    const renamed = (name) => (
+      <MemoryRouter>
+        <ProjectGeneralPage project={{ id: 'p1', name }} onSaved={vi.fn()} />
+      </MemoryRouter>
+    );
+    await view.rerender(renamed('Lezgian'));
+    expect(field.value).toBe('Lezgian texts');
+    // A name someone else gives it is still followed.
+    await view.rerender(renamed('Kabardian'));
+    expect(field.value).toBe('Kabardian');
+  });
+
   it('asks before a typed language tag is left', async () => {
     await mount({ language: { namespace: 'ud', saved: 'lez' } });
     expect(hasUnsavedDraft()).toBe(null);

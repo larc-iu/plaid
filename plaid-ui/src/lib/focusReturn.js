@@ -95,8 +95,11 @@ function focusReturnTarget(snapshot, content) {
  * it closed from a timer, and a key typed right after the one that closed it
  * came first and went to the page. `onCloseAutoFocus` is the dialog's own
  * handler, asked once, at that same moment.
+ *
+ * With `ownOnly` (a popover), only the handler given moves focus early, and
+ * without one Radix does what it always did.
  */
-export function useFocusReturn(forwardedRef, onCloseAutoFocus) {
+export function useFocusReturn(forwardedRef, onCloseAutoFocus, { ownOnly = false } = {}) {
   const saved = useRef(null);
   const node = useRef(null);
   // Whether Radix's default was prevented when the content left, once it has.
@@ -105,7 +108,7 @@ export function useFocusReturn(forwardedRef, onCloseAutoFocus) {
   own.current = onCloseAutoFocus;
   const giveBack = (event, content) => {
     own.current?.(event);
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || ownOnly) return;
     const id = content?.id;
     if (id && document.querySelector(`[aria-controls="${CSS.escape(id)}"]`)) return;
     // What the dialog did already put focus somewhere on the page (a confirmed

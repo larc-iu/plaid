@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   PLAID_NAMESPACE,
   RESEARCH_KEY,
@@ -62,8 +62,14 @@ export const ProjectGeneralPage = ({
   const [name, setName] = useState(project.name ?? '');
   const [savingName, setSavingName] = useState(false);
   // Follow the stored name whenever it changes (our own rename included), so
-  // the field shows what the server has rather than a stale edit.
-  useEffect(() => setName(project.name ?? ''), [project.name]);
+  // the field shows what the server has rather than a stale edit. What was
+  // typed while our own rename was on its way stays.
+  const sentName = useRef(null);
+  useEffect(() => {
+    const stored = project.name ?? '';
+    const sent = sentName.current;
+    setName((now) => (sent !== null && sent.trim() === stored && now !== sent ? now : stored));
+  }, [project.name]);
 
   const trimmedName = name.trim();
   // Against the stored name trimmed too: an imported name with a trailing space
@@ -78,6 +84,7 @@ export const ProjectGeneralPage = ({
     event.preventDefault();
     if (!nameChanged || !nameValid || savingName) return;
     setSavingName(true);
+    sentName.current = name;
     try {
       await getClient().projects.update(project.id, trimmedName);
       await onSaved?.();
@@ -102,12 +109,7 @@ export const ProjectGeneralPage = ({
               <Label htmlFor="project-name" className="sr-only">
                 {t('Project name')}
               </Label>
-              <Input
-                id="project-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                disabled={savingName}
-              />
+              <Input id="project-name" value={name} onChange={(e) => setName(e.target.value)} />
               {nameChanged && !nameValid && (
                 <p className="text-xs text-destructive">{t('Project name cannot be empty')}</p>
               )}
