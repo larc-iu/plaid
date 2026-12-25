@@ -44,8 +44,20 @@ const filled = (morphs, field) => {
   return Object.keys(all).length ? all : null;
 };
 
-/** A word's morphs with each circumfix in it one morph, `pieceGaps` its gaps. */
-export function joinCircumfixes(morphs, circumfixOf, baselineWs) {
+// Whether a piece says something the joined morph does not: another sense, or
+// another gloss or category in a language both have one in.
+const saysOther = (morph, joined) =>
+  (morph.senseGuid && morph.senseGuid !== joined.senseGuid) ||
+  ['gloss', 'pos'].some((field) =>
+    Object.entries(morph[field] ?? {}).some(([ws, text]) => text && text !== joined[field][ws]),
+  );
+
+/**
+ * A word's morphs with each circumfix in it one morph, `pieceGaps` its gaps.
+ * Pieces that differ in sense, gloss or category keep the first one's, and
+ * `onDropped` is called for each circumfix that lost another's.
+ */
+export function joinCircumfixes(morphs, circumfixOf, baselineWs, onDropped = () => {}) {
   const formOf = (m) =>
     readAffixMarkers(m.morphType, m.forms?.[baselineWs] ?? pickEn(m.forms)).form;
   const groups = new Map();
@@ -71,6 +83,7 @@ export function joinCircumfixes(morphs, circumfixOf, baselineWs) {
       morphType: 'circumfix',
       senseGuid: group.morphs.find((m) => m.senseGuid)?.senseGuid ?? null,
     };
+    if (group.morphs.some((m) => saysOther(m, joined))) onDropped();
     for (const m of group.morphs) groupOf.set(m, joined);
   }
   if (!groupOf.size) return morphs;
