@@ -43,11 +43,7 @@ import {
 } from '@/export/presets';
 import { isEnter } from '@ui/lib/chords.js';
 import { t, tc } from '@ui/lib/i18n.js';
-
-const formatLabel = (id) => {
-  const label = EXPORT_FORMATS.find((f) => f.id === id)?.label;
-  return label ? t(label) : id;
-};
+import { formatLabel } from '@/components/export/formatLabel.js';
 
 // The lower half of the project's Export tab: the project's named export
 // presets, persisted at config.igt.export.presets. This is the list: create

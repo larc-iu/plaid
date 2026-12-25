@@ -10,12 +10,7 @@ import { useUnsavedDraft, useUnsavedGuard } from '@ui/hooks/useUnsavedDraft.js';
 import { notifySuccess, notifyError } from '@/utils/feedback';
 import { discoverExportLayers } from '@/export/exportLayers';
 import { readLanguages } from '@/domain/igtConfig';
-import {
-  readExportPresets,
-  updateExportPresets,
-  EXPORT_FORMATS,
-  exportFormat,
-} from '@/export/presets';
+import { readExportPresets, updateExportPresets, exportFormat } from '@/export/presets';
 import { isConfigConflict, sameConfig } from '@ui/domain/configCells.js';
 import { ExportRunner } from '@/components/export/ExportRunner.jsx';
 import { PlainTextOptions } from '@/components/export/PlainTextOptions.jsx';
@@ -27,11 +22,7 @@ import { SubtitleOptions } from '@/components/export/SubtitleOptions.jsx';
 import { NativeOptions } from '@/components/export/NativeOptions.jsx';
 import { LatexOptions } from '@/components/export/LatexOptions.jsx';
 import { t } from '@ui/lib/i18n.js';
-
-const formatLabel = (id) => {
-  const label = EXPORT_FORMATS.find((f) => f.id === id)?.label;
-  return label ? t(label) : id;
-};
+import { formatLabel } from '@/components/export/formatLabel.js';
 
 // Each format's options editor. A format with no entry edits plain text's.
 const OPTIONS_EDITORS = {

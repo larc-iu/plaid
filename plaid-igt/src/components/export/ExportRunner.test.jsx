@@ -170,6 +170,18 @@ describe('ExportRunner', () => {
     }
   });
 
+  it('says each preset’s format by its name', async () => {
+    const view = await renderComponent(element({}));
+    const said = [...view.container.querySelectorAll('input[name="export-preset"]')].map((i) =>
+      [...i.closest('label').querySelectorAll('span')].map((x) => x.textContent),
+    );
+    expect(said).toEqual([
+      ['Archive', 'Plaid IGT JSON (lossless .zip archive)'],
+      ['Tiers', 'ELAN annotation file (.eaf)'],
+    ]);
+    await view.unmount();
+  });
+
   it('shows why nothing can be run, and still the run under way and how it ended', async () => {
     run.result = { filename: 'P.zip', blob: new Blob([]), warnings: ['one'] };
     let finish;
