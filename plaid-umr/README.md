@@ -58,7 +58,7 @@ python services/umr_draft_llm.py --url http://localhost:8085 --model ollama/llam
 
 # Any OpenAI-compatible server (vLLM, llama.cpp, a proxy)
 python services/umr_draft_llm.py --url http://localhost:8085 \
-    --model openai/my-model --api-base http://gpu-box:8000/v1
+    --model openai/my-model --api-base http://gpu-box:8000/v1 --api-key none
 ```
 
 Pass one or more project ids to serve just those projects; with none it serves every

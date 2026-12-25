@@ -264,6 +264,7 @@ jobs:
 
           ## Clients
           - npm: \`npm install @larc-iu/plaid-client@$VER\`
+          - npm, the file converter: \`npm install -g @larc-iu/plaid-convert@$VER\`
           - PyPI: \`pip install --pre larc-plaid-client==$PYVER\`
           - PyPI, trained models: \`pip install --pre 'larc-plaid-models[cwomp]==$PYVER'\`
 
@@ -283,7 +284,7 @@ jobs:
              plaid-ud-agent  --url https://plaid.example.org --model openai/gpt-4o    # UD treebanks
              plaid-umr-agent --url https://plaid.example.org --model openai/gpt-4o    # UMR documents
              plaid-igt-agent --url https://plaid.example.org --model ollama/llama3.1
-             plaid-igt-agent --url https://plaid.example.org --model openai/my-model --api-base http://gpu-box:8000/v1
+             plaid-igt-agent --url https://plaid.example.org --model openai/my-model --api-base http://gpu-box:8000/v1 --api-key none
              \`\`\`
              It asks for the token on first run and caches it in \`./.token\`. With no project ids it serves every project the token can access (new ones included); pass project ids to serve only those. Run several instances with different \`--model\`s to give users a choice; each registers as its own service.
           4. Optional: \`delegated_token_ttl_seconds\` under \`[auth]\` in \`config.toml\` bounds the per-request token the server mints for each user (default one hour).

@@ -137,11 +137,12 @@ pip install ../plaid-client-py .        # or -e both, to develop against them
 # a named API token for the service account goes in ./.token (or you are prompted)
 plaid-igt-agent --url http://localhost:8080 --model openai/gpt-4o
 plaid-igt-agent --url http://localhost:8080 --model ollama/llama3.1
-plaid-igt-agent --url http://localhost:8080 --model openai/my-model --api-base http://gpu-box:8000/v1
+plaid-igt-agent --url http://localhost:8080 --model openai/my-model --api-base http://gpu-box:8000/v1 --api-key none
 ```
 
 Provider keys come from the provider's usual environment variable
-(`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, ...) or `--api-key`. At startup the
+(`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, ...) or `--api-key`. An `openai/...` model
+needs one even where the server behind `--api-base` asks for none: any word does. At startup the
 service asks the model one question and stops if it gets no answer, so a typo
 in `--model`, a missing key or an `--api-base` pointing at nothing is a
 message to the operator rather than a chat that fails on every question. (A
