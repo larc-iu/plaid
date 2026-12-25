@@ -31,7 +31,8 @@
 // vocabulary, documents to delete) is refused with a PlanGap, so the
 // converter fails loudly rather than exporting less.
 
-import { composeBody, composeData } from './served/compose.js';
+import { composeText } from './client/codepoint.js';
+import { composeData } from './served/compose.js';
 import { configAsServed, decoded, metadataAsServed } from './served/order.js';
 import { LIMITS, byString, byUtf8, foldName, mediaTypeOf, refused } from './served/server.js';
 import { assertMetadata, assertName, assertStorable } from './served/limits.js';
@@ -469,7 +470,7 @@ export async function readPlan(structure, { where = {}, checked = false, split =
         assertStorable('Text body', xl.text.body);
         // Core composes a text's body as its text route does: a character
         // one of the token edges falls inside stays as sent.
-        const body = composeBody(xl.text.body, xl.text.tokenEdges ?? null).text;
+        const body = composeText(xl.text.body, xl.text.tokenEdges).text;
         rows.texts.set(xl.id, {
           id: xl.text.id,
           body,
