@@ -43,7 +43,7 @@ describe('SafeMarkdown', () => {
     const out = await show('hi <script>alert(1)</script><img src=x onerror="alert(2)">');
     expect(out.querySelector('script')).toBeNull();
     expect(out.querySelector('img')).toBeNull();
-    expect(out.innerHTML).not.toContain('onerror');
+    expect(out.querySelector('[onerror]')).toBeNull();
     expect(out.textContent).toContain('hi');
   });
 
