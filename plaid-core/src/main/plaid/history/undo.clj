@@ -933,7 +933,7 @@
                         :order-by [:ts :seq]})]
     (if (empty? rows)
       (:body (psc/fetch-by-id tx :texts text-id))
-      (:body (reduce (fn [m r] (if (= "delete" (:change_type r)) nil (merge m (hread/parse-image r)))) nil rows)))))
+      (:body (reduce hread/fold-row nil rows)))))
 
 (defn- offsets-misread
   "`{key reason}` for each token the undo put offsets back on that does not

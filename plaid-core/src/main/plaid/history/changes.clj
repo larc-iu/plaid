@@ -130,11 +130,7 @@
   "The row as `rows` (one target's audit rows, in order) leave it, or nil
   when they leave it absent."
   [rows]
-  (reduce (fn [m r]
-            (if (= "delete" (:change_type r))
-              nil
-              (merge m (hread/parse-image r))))
-          nil rows))
+  (reduce hread/fold-row nil rows))
 
 (defn- with-metadata [built row]
   (let [m (:metadata row)]
@@ -213,7 +209,7 @@
       (let [first-i (first idx)
             last-i (peek idx)
             ;; the fold after each row from the unit's first write on
-            folds (reductions (fn [m r] (if (= "delete" (:change_type r)) nil (merge m (hread/parse-image r))))
+            folds (reductions hread/fold-row
                               (fold (subvec hist 0 first-i))
                               (subvec hist first-i))
             folds (vec folds)
