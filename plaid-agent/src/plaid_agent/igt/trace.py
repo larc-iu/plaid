@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from ..core.scope import is_all
 from ..core.tools import ToolError
-from ..core.trace import META, PLAN, READ, count, in_doc as _in_one_doc, plural, q, tracer_for
+from ..core.trace import META, PLAN, READ, count, in_documents, named_documents, plural, q, tracer_for
 from .items import places
 from .reads import WHERE_WORDS
 from .toolkit import WEB_TOOLS, WRITE_TOOLS
@@ -20,26 +20,15 @@ from .workspace import _refs
 
 def _named(a: Dict[str, Any]) -> List[str]:
     """The documents a call's ``documents`` names when it gives no
-    ``document``, each once. A name given twice, or in another case, is one
-    document. The turn hands over the documents as resolved (core.agent), so
-    an id and a name of one document are one too."""
+    ``document``, each once."""
     docs = a.get('documents')
-    if not docs or a.get('document'):
-        return []
-    docs = [docs] if isinstance(docs, str) else list(docs) if isinstance(docs, list) else []
-    named: Dict[str, str] = {}
-    for d in docs:
-        named.setdefault(str(d).strip().casefold(), str(d).strip())
-    return list(named.values())
+    return named_documents(docs) if docs and not a.get('document') else []
 
 
 def in_doc(a: Dict[str, Any]) -> str:
     """' in "<document>"', ' in 3 documents' for a read held to several
     (core/scope.py), or nothing when the call was project-wide."""
-    docs = _named(a)
-    if docs:
-        return f' in {q(docs[0])}' if len(docs) == 1 else f' in {plural(len(docs), "document")}'
-    return _in_one_doc(a)
+    return in_documents(_named(a), a)
 
 
 def _action(a: Dict[str, Any]) -> str:
