@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { useState } from 'react';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { fakeClient, refusal } from '../../../../../plaid-client-js/src/testing.js';
 import { buildRawDoc } from '@/domain/test-helpers.js';
@@ -97,6 +98,45 @@ describe('a project with sentence links', () => {
     expect(rules.args[2]).toEqual([{ type: 'value-set', values: [...labels, 'response to'] }]);
     expect(client.calls.filter((c) => c.kind === 'batch.submit')).toHaveLength(1);
     expect(onProjectUpdate).toHaveBeenCalled();
+  });
+
+  it('adds labels typed one after another, each while the one before is being saved', async () => {
+    let stored = labels;
+    const client = fakeClient({
+      answer: ({ kind, args }) => {
+        if (kind === 'relationLayers.setConfig') stored = args[3];
+        return undefined;
+      },
+    });
+    const Page = () => {
+      const [read, setRead] = useState(labels);
+      return (
+        <SentenceLinksSettings
+          project={projectWith({ labels: read })}
+          projectId="proj-1"
+          client={client}
+          onProjectUpdate={async () => {
+            await new Promise((resolve) => setTimeout(resolve, 30));
+            setRead(stored);
+          }}
+        />
+      );
+    };
+    const view = await renderComponent(<Page />);
+    const input = view.container.querySelector('input');
+    for (const label of ['one', 'two', 'three']) {
+      await view.step(() => type(input, input.value + label));
+      await view.step(() =>
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+      );
+    }
+    // Each step draws what came back in it.
+    for (let i = 0; i < 8; i++) {
+      await view.step(() => new Promise((resolve) => setTimeout(resolve, 40)));
+    }
+    expect(rows(view.container)).toEqual([...labels, 'one', 'two', 'three']);
+    expect(stored).toEqual([...labels, 'one', 'two', 'three']);
+    expect(input.value).toBe('');
   });
 
   it('does not add a label listed already, whatever its case', async () => {
