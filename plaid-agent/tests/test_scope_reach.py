@@ -9,6 +9,8 @@ written, and so is one that no longer reaches a document it did.
 
 import copy
 
+import pytest
+
 import fixtures as igt_fx
 import ud_fixtures as ud_fx
 from test_stale_by_sentence import _approve, APPS
@@ -328,3 +330,95 @@ def test_ud_keeping_a_value_typed_after_a_replacement_leaves_the_card_counting_w
     assert sorted(_updated(client, before)) == ['sp-l1', 'sp-l3']
     [rule] = [c['rule'] for c in plan['changes'] if c.get('rule')]
     assert rule['total'] == 2 and rule['transitions'][0]['count'] == 2
+
+
+# --- the same steps against the other corpus-wide changes -------------------------
+
+def test_ud_a_machine_value_made_after_a_discard_is_not_discarded_beside_a_keep(replanned):
+    """A discard is counted and held to the document as the turn read it."""
+    from plaid_agent.ud.toolkit import call_tool
+    client, ws = _ud_ws()
+    machine = {'prov': 'inferred', 'provSource': 'service:ud:parse'}
+    raw = client._documents['ud1']
+    [upos] = [sl for tl in raw['text_layers'] for k in tl['token_layers'] for sl in k.get('span_layers') or []
+              if sl['id'] == ud_fx.UPOS]
+    for i, sp in enumerate(upos['spans']):
+        sp['metadata'] = dict(machine) if i < 2 else {}
+    call_tool(ws, 'discard_predictions', {'document': 'Viaje', 'field': 'upos'})
+    assert ws.ops[0]['count'] == 2
+    upos['spans'].append({'id': 'sp-u5', 'value': 'VERB', 'tokens': ['uw-5'], 'metadata': dict(machine)})
+    raw['version'] += 1
+    out = call_tool(ws, 'set_field', {'document': 'Viaje', 'refs': ['s1.w1'], 'field': 'upos',
+                                      'value': upos['spans'][0]['value']})
+    assert out.startswith('Kept'), out
+    plan = _store(ws, client, ud_fx.PID, 'ud')
+    assert plan['changes'][0]['rule']['total'] == 1
+    before = len(client.calls)
+    helper = _approve(APPS['ud'](), client, plan)
+    [said] = said_by(helper)
+    assert 'matches 2 places in 1 document, not the 1 shown (1 more in "Viaje")' in said, said
+    assert _writes(client, before) == [] and replanned == [True]
+
+
+@pytest.mark.parametrize('read_before', [False, True])
+def test_igt_a_value_typed_after_a_replacement_is_on_the_card_when_a_keep_finds_it_again(monkeypatch, replanned,
+                                                                                         read_before):
+    """igt finds a rule again when a value is kept out of it, and makes its
+    count, card and digest from that one finding: the typed value is counted
+    and sampled on the card, and approval writes the card's two. In a document
+    the turn had not read before the edit, the plan is refused as well."""
+    from plaid_agent.igt.toolkit import call_tool
+    rows = [_gloss_row('sp-g1', 'Ali', 'w-1'), _gloss_row('sp-x2', 'Ali', 'w-2')]
+    client, ws = _igt_ws(monkeypatch, rows)
+    [glosses] = [sl for tl in client._documents['d1']['text_layers'] for k in tl['token_layers']
+                 for sl in k.get('span_layers') or [] if sl['id'] == igt_fx.GLOSS]
+    glosses['spans'].append({'id': 'sp-x2', 'value': 'Ali', 'tokens': ['w-2']})
+    if read_before:
+        ws.doc('Text 1')
+    _replace(ws)
+    assert ws.ops[0]['count'] == 2
+    glosses['spans'].append({'id': 'sp-x4', 'value': 'Ali', 'tokens': ['w-4']})
+    client._documents['d1']['version'] += 1
+    _requery(client, rows + [_gloss_row('sp-x4', 'Ali', 'w-4')])
+    out = call_tool(ws, 'set_field', {'document': 'Text 1', 'refs': ['s1.w2'], 'field': 'Gloss', 'value': 'Ali'})
+    assert out.startswith('Kept'), out
+    plan = _store(ws, client, igt_fx.PID, 'igt')
+    [rule] = [c['rule'] for c in plan['changes'] if c.get('rule')]
+    before = len(client.calls)
+    helper = _approve(APPS['igt'](), client, plan)
+    assert rule['total'] == 2
+    assert [(c['where']['sentence'], c['where']['word']) for c in rule['sample']] == [(1, 1), (2, 1)]
+    if read_before:
+        assert sorted(_updated(client, before)) == ['sp-g1', 'sp-x4'], (said_by(helper), client.calls[before:])
+        return
+    [said] = said_by(helper)
+    assert said.startswith('Nothing was written. Document "Text 1" has changed since the plan was made.'), said
+    assert _writes(client, before) == [] and replanned == [True]
+
+
+def test_umr_a_node_changed_after_a_concept_wide_change_refuses_the_plan(replanned):
+    """umr keeps nothing out of a change over a concept: a node named with
+    what it holds is refused as it is planned, and what the change found is
+    counted and digested once."""
+    from plaid_agent.umr.toolkit import call_tool
+    spec = APPS['umr']()
+    client = spec['client']()
+    ws = spec['workspace'](client, spec['load'](client, spec['pid']))
+    call_tool(ws, 'set_attribute_for_concept', {'document': 'Story', 'concept': 'dog|thing', 'regex': True,
+                                                'rel': ':polarity', 'value': '-'})
+    assert [op['count'] for op in ws.ops] == [2]
+    raw = client._documents['umr1']
+    [run] = [sp for tl in raw['text_layers'] for k in tl['token_layers'] for sl in k.get('span_layers') or []
+             for sp in sl['spans'] if sp['id'] == 'mc-r']
+    run['value'] = 'thing'
+    raw['version'] += 1
+    out = call_tool(ws, 'set_attributes', {'document': 'Story', 'sentence': 1, 'var': 's1d',
+                                           'line': ':refer-number singular'})
+    assert 'To leave it out, discard_plan' in out, out
+    plan = _store(ws, client, spec['pid'], 'umr')
+    assert plan['changes'][0]['rule']['total'] == 2
+    before = len(client.calls)
+    helper = _approve(spec, client, plan)
+    [said] = said_by(helper)
+    assert 'matches 3 places in 1 document, not the 2 shown (1 more in "Story")' in said, said
+    assert _writes(client, before) == [] and replanned == [True]
