@@ -300,7 +300,15 @@
                                      " has an unrecognized spec " (pr-str v)
                                      (if (seq accepts)
                                        (str " (expected " (str/join " or " accepts) ")")
-                                       " (this constraint takes a literal or list, not a map value)"))))))))
+                                       " (this constraint takes a literal or list, not a map value)")))))
+
+            ;; anything else must be a literal. A body that is not JSON can carry
+            ;; a keyword or a symbol, which HoneySQL writes into the statement as
+            ;; SQL and never as a value.
+            (not (or (nil? v) (clauses/scalar-literal? v) (uuid? v)
+                     (and (clauses/var-slots k) (var? v))))
+            (err! :validate (str ":" (name head) " constraint :" (name k)
+                                 " must be a string, a number or a boolean, got: " (pr-str v))))))
 
       (contains? clauses/rel-clauses head)
       (let [arity (count (clauses/rel-clauses head))]
