@@ -1,4 +1,4 @@
-import { test, expect, seedAuth } from './fixtures.js';
+import { test, expect, seedAuth, openAnalyzeTab } from './fixtures.js';
 import { getFixture } from './fixtureProject.js';
 
 // Escape closes the comment popover. It is not enough for the popover to carry
@@ -12,10 +12,7 @@ import { getFixture } from './fixtureProject.js';
 async function openAnalyze(page) {
   const { projectId, documentId } = await getFixture();
   await seedAuth(page);
-  await page.goto(`/#/projects/${projectId}/documents/${documentId}`);
-  await page.waitForLoadState('networkidle');
-  await page.getByRole('tab', { name: 'Analyze' }).click();
-  await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
+  await openAnalyzeTab(page, projectId, documentId);
 }
 
 test('Escape closes the comment popover, and hands focus back to its badge', async ({ page }) => {

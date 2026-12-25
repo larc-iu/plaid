@@ -4,7 +4,7 @@ import PlaidClient, {
   cpLength,
   PROVENANCE_KEYS,
 } from '@larc-iu/plaid-client';
-import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
+import { test, expect, seedAuth, readToken, CORE, openAnalyzeTab } from './fixtures.js';
 import { isWrite } from '../../plaid-ui/e2e/writeDelay.js';
 import { getFixture, roleOf } from './fixtureProject.js';
 
@@ -102,13 +102,8 @@ test.afterAll(async () => {
 });
 
 async function openAnalyze(page) {
-  // A goto to the SAME hash URL is a same-document navigation (no reload), so
-  // bounce through about:blank to guarantee a fresh load of the document.
-  if (page.url() !== 'about:blank') await page.goto('about:blank');
   await seedAuth(page);
-  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
-  await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
-  await page.waitForLoadState('networkidle');
+  await openAnalyzeTab(page, projectId, documentId);
 }
 
 const writes = (page) => {

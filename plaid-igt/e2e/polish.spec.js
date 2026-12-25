@@ -1,5 +1,5 @@
 import PlaidClient, { ROLES, cpLength } from '@larc-iu/plaid-client';
-import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
+import { test, expect, seedAuth, readToken, CORE, openAnalyzeTab } from './fixtures.js';
 import { getFixture, roleOf } from './fixtureProject.js';
 
 // The 2026-08-27 polish batch (ALPHA_TRIAGE "Polish"): rapid multi-hyphen
@@ -56,11 +56,8 @@ test.afterAll(async () => {
 });
 
 async function openAnalyze(page) {
-  if (page.url() !== 'about:blank') await page.goto('about:blank');
   await seedAuth(page);
-  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
-  await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
-  await page.waitForLoadState('networkidle');
+  await openAnalyzeTab(page, projectId, documentId);
 }
 const morphForms = async (wordId) => {
   const raw = await client.documents.get(documentId, true);

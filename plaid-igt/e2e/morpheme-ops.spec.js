@@ -1,17 +1,10 @@
-import { test, expect, seedAuth, collectClientErrors } from './fixtures.js';
+import { test, expect, seedAuth, collectClientErrors, openAnalyzeTab } from './fixtures.js';
 import { getFixture, makeClient, roleOf } from './fixtureProject.js';
 
 // Exercises the morpheme structural keyboard ops in the island as a clean
 // round-trip: split a morpheme with '-' (caret mid-string) then merge it back
 // with Backspace-at-start. Net-neutral on the fixture. Validates the H1-H4
 // mutation-safety fix + that multi-op batches work (non-strict client).
-
-async function openAnalyze(page, projectId, documentId) {
-  await page.goto(`/#/projects/${projectId}/documents/${documentId}`);
-  await page.waitForLoadState('networkidle');
-  await page.getByRole('tab', { name: 'Analyze' }).click();
-  await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
-}
 
 // Retyping the first morpheme's form, as the tests below do to put it back,
 // writes metadata.form, which a seeded morpheme does not have: the form of an
@@ -39,7 +32,7 @@ test('split a morpheme with "-" then merge it back', async ({ page }) => {
   const { projectId, documentId } = await getFixture();
   const diag = collectClientErrors(page);
   await seedAuth(page);
-  await openAnalyze(page, projectId, documentId);
+  await openAnalyzeTab(page, projectId, documentId);
 
   const first = page.locator('.igt-morph-field[data-prec="1"]').first();
   const word = await first.getAttribute('data-word');
@@ -94,7 +87,7 @@ test('split a morpheme with "=" types an enclitic, then merge it back', async ({
   const { projectId, documentId } = await getFixture();
   const diag = collectClientErrors(page);
   await seedAuth(page);
-  await openAnalyze(page, projectId, documentId);
+  await openAnalyzeTab(page, projectId, documentId);
 
   const first = page.locator('.igt-morph-field[data-prec="1"]').first();
   const word = await first.getAttribute('data-word');
@@ -145,7 +138,7 @@ test('"=" is read again over the word when it is split and merged (R47)', async 
   const { projectId, documentId } = await getFixture();
   const diag = collectClientErrors(page);
   await seedAuth(page);
-  await openAnalyze(page, projectId, documentId);
+  await openAnalyzeTab(page, projectId, documentId);
 
   const first = page.locator('.igt-morph-field[data-prec="1"]').first();
   const word = await first.getAttribute('data-word');

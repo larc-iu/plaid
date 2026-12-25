@@ -1,5 +1,13 @@
 import PlaidClient, { ROLES, cpLength } from '@larc-iu/plaid-client';
-import { test, expect, seedAuth, readToken, collectClientErrors, CORE } from './fixtures.js';
+import {
+  test,
+  expect,
+  seedAuth,
+  readToken,
+  collectClientErrors,
+  CORE,
+  openAnalyzeTab,
+} from './fixtures.js';
 import { getFixture, roleOf } from './fixtureProject.js';
 
 // The split paths that depend on real timing, so a headless DOM cannot vouch
@@ -60,9 +68,7 @@ test.afterAll(async () => {
 
 async function openAnalyze(page) {
   await seedAuth(page);
-  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
-  await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
-  await page.waitForLoadState('networkidle');
+  await openAnalyzeTab(page, projectId, documentId);
 }
 
 // The stored forms of word `i`, in precedence order, straight from the server.

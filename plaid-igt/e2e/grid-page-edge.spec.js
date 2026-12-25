@@ -1,5 +1,5 @@
 import PlaidClient, { ROLES } from '@larc-iu/plaid-client';
-import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
+import { test, expect, seedAuth, readToken, CORE, openAnalyzeTab } from './fixtures.js';
 import { getFixture, roleOf } from './fixtureProject.js';
 
 // H2-2: Enter and Tab from the last cell of a row on an Analyze page go on to
@@ -58,9 +58,7 @@ test.afterAll(async () => {
 
 async function openAnalyze(page) {
   await seedAuth(page);
-  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
-  await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
-  await page.waitForLoadState('networkidle');
+  await openAnalyzeTab(page, projectId, documentId);
 }
 
 const inSentence = (page, n, tier) =>

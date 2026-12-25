@@ -1,5 +1,5 @@
 import PlaidClient, { ROLES, cpLength, stampInferred } from '@larc-iu/plaid-client';
-import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
+import { test, expect, seedAuth, readToken, CORE, openAnalyzeTab } from './fixtures.js';
 import { getFixture, roleOf } from './fixtureProject.js';
 
 // TEST_PLAN A1: gloss guesses are placeholder suggestions from precedent (this
@@ -102,13 +102,8 @@ test.afterAll(async () => {
 });
 
 async function openAnalyze(page) {
-  // A goto to the SAME hash URL is a same-document navigation (no reload), so
-  // bounce through about:blank to guarantee a fresh load of the document.
-  if (page.url() !== 'about:blank') await page.goto('about:blank');
   await seedAuth(page);
-  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
-  await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
-  await page.waitForLoadState('networkidle');
+  await openAnalyzeTab(page, projectId, documentId);
 }
 
 // Every request that can change something. A query is a POST but only reads, and

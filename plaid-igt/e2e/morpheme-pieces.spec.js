@@ -1,5 +1,5 @@
 import PlaidClient, { ROLES, cpLength } from '@larc-iu/plaid-client';
-import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
+import { test, expect, seedAuth, readToken, CORE, openAnalyzeTab } from './fixtures.js';
 import { getFixture, roleOf } from './fixtureProject.js';
 
 // A morpheme in several pieces (a circumfix) through the real grid: made by
@@ -66,11 +66,8 @@ test.afterAll(async () => {
 });
 
 async function openAnalyze(page) {
-  if (page.url() !== 'about:blank') await page.goto('about:blank');
   await seedAuth(page);
-  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
-  await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
-  await page.waitForLoadState('networkidle');
+  await openAnalyzeTab(page, projectId, documentId);
 }
 
 const word = (page, n) => page.locator('.igt-token-col').nth(n);
@@ -272,9 +269,7 @@ test.afterAll(async () => {
 });
 async function openDoc(page, id) {
   await seedAuth(page);
-  await page.goto(`/#/projects/${projectId}/documents/${id}?tab=analyze`);
-  await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
-  await page.waitForLoadState('networkidle');
+  await openAnalyzeTab(page, projectId, id);
 }
 
 test('in a right-to-left text the pieces run right to left, tied the same way', async ({

@@ -34,3 +34,18 @@ export const cleanDiagnostics = (diag) => cleanAppDiagnostics('igt', diag);
 // PLAID_E2E_WRITE_DELAY_MS holds the page's writes (see plaid-ui/e2e/writeDelay.js).
 export const test = base.extend(writeDelayFixtures);
 export { expect };
+
+/**
+ * The document's Analyze tab, loaded afresh and at rest: its first word drawn
+ * and the network quiet. The caller signs in first (`seedAuth`). It goes to the
+ * tab by its address: a click made as the document lands raced its landing tab
+ * (FLK3-6).
+ */
+export async function openAnalyzeTab(page, projectId, documentId) {
+  // A goto to an address that differs only after the hash loads nothing, and
+  // the document already open stays in memory, so the page is left first.
+  if (page.url() !== 'about:blank') await page.goto('about:blank');
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
+  await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
+  await page.waitForLoadState('networkidle');
+}

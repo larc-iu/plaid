@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.js';
+import { test, expect, openAnalyzeTab } from './fixtures.js';
 import { adminClient, buildWorld, dropWorld, signInAs } from './vocabHome.js';
 
 // What each role sees of a vocabulary that belongs to project A and that
@@ -35,9 +35,7 @@ const entryType = (page) =>
 
 async function openAnalyze(page, who, project) {
   await signInAs(page, who);
-  await page.goto(`/#/projects/${project.id}/documents/${project.documentId}?tab=analyze`);
-  await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
-  await page.waitForLoadState('networkidle');
+  await openAnalyzeTab(page, project.id, project.documentId);
 }
 
 async function openPopover(page, tokenId) {

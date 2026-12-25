@@ -1,5 +1,13 @@
 import PlaidClient, { ROLES, cpLength } from '@larc-iu/plaid-client';
-import { test, expect, seedAuth, readToken, signInAdmin, CORE } from './fixtures.js';
+import {
+  test,
+  expect,
+  seedAuth,
+  readToken,
+  signInAdmin,
+  CORE,
+  openAnalyzeTab,
+} from './fixtures.js';
 import { roleOf } from './fixtureProject.js';
 import { executeProjectSetup } from '../src/components/projects/setup/executeSetup.js';
 
@@ -110,11 +118,8 @@ test.afterAll(async () => {
 });
 
 async function openAnalyze(page, auth) {
-  if (page.url() !== 'about:blank') await page.goto('about:blank');
   await seedAuth(page, auth);
-  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
-  await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
-  await page.waitForLoadState('networkidle');
+  await openAnalyzeTab(page, projectId, documentId);
 }
 const opener = (page, tokenId) => page.locator(`button[data-vocab-opener="${tokenId}"]`);
 const createRow = (page) => page.locator('.igt-vocab-pop__create');

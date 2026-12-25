@@ -34,7 +34,8 @@ not clobber each other's and fail with `browserContext.close: ENOENT`.
   A spec that writes into it puts it back; `node e2e/scripts/reset-fixture.mjs`
   says whether one did not.
 - `fixtures.js`: the Playwright helpers (`test`, `expect`, `seedAuth`, `readToken`,
-  `collectClientErrors`), most of them handed on from
+  `collectClientErrors`, and `openAnalyzeTab`, a document's Analyze tab loaded
+  afresh), most of them handed on from
   `../../plaid-ui/e2e/appFixtures.js`. Every spec here navigates by relative path,
   so the base URL stays Playwright's own. `fixtureProject.js`: the fixture project
   builder. Each spec seeds what it needs itself (the fixture through

@@ -1,5 +1,5 @@
 import PlaidClient, { ROLES, cpLength, stampInferred } from '@larc-iu/plaid-client';
-import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
+import { test, expect, seedAuth, readToken, CORE, openAnalyzeTab } from './fixtures.js';
 import { getFixture, roleOf } from './fixtureProject.js';
 
 // Does the confirmation wash actually PAINT? The unit tests only prove the
@@ -82,11 +82,8 @@ test.afterAll(async () => {
 });
 
 async function openAnalyze(page) {
-  if (page.url() !== 'about:blank') await page.goto('about:blank');
   await seedAuth(page);
-  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
-  await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
-  await page.waitForLoadState('networkidle');
+  await openAnalyzeTab(page, projectId, documentId);
 }
 
 // The painted background of the cell's pulse wrapper a few frames into the

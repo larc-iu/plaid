@@ -1,4 +1,4 @@
-import { test, expect, seedAuth, collectClientErrors } from './fixtures.js';
+import { test, expect, seedAuth, collectClientErrors, openAnalyzeTab } from './fixtures.js';
 import { getFixture } from './fixtureProject.js';
 
 // Vocab-link popover round-trip: link a lexicon item to the first word, confirm
@@ -7,18 +7,11 @@ import { getFixture } from './fixtureProject.js';
 // The save-status pill no longer says a write is on its way.
 const settled = (page) => expect(page.locator('.igt-status[data-state="saving"]')).toHaveCount(0);
 
-async function openAnalyze(page, projectId, documentId) {
-  await page.goto(`/#/projects/${projectId}/documents/${documentId}`);
-  await page.waitForLoadState('networkidle');
-  await page.getByRole('tab', { name: 'Analyze' }).click();
-  await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
-}
-
 test('link then unlink a lexicon item on a word', async ({ page }) => {
   const { projectId, documentId } = await getFixture();
   const diag = collectClientErrors(page);
   await seedAuth(page);
-  await openAnalyze(page, projectId, documentId);
+  await openAnalyzeTab(page, projectId, documentId);
 
   // Open the popover on the first word and link the first offered entry,
   // reading the form off the row instead of hard-coding one.
@@ -33,7 +26,7 @@ test('link then unlink a lexicon item on a word', async ({ page }) => {
   await expect(page.locator('.igt-token-form .igt-vocab__hint').first()).toHaveText(form);
 
   // Persists across a full reload.
-  await openAnalyze(page, projectId, documentId);
+  await openAnalyzeTab(page, projectId, documentId);
   await expect(page.locator('.igt-token-form .igt-vocab__hint').first()).toHaveText(form);
 
   // Unlink via the popover (click the linked item again).
