@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildRawDoc, makeIgtDoc } from '@/domain/test-helpers.js';
-import { hitsHeader, hitsRows, toSpreadsheetCsv } from '../search/hitsCsv.js';
-import { planSheetDoc, readSheet, repeatedIds, sheetApplyLabel, tokensById } from './sheetPlan.js';
+import { hitsHeader, hitsRows, tokensById, toSpreadsheetCsv } from '../search/hitsCsv.js';
+import { planSheetDoc, readSheet, repeatedIds, sheetApplyLabel } from './sheetPlan.js';
 
 // "the cat sat", POS on the first two words, a machine POS on the third,
 // Gloss on the cat's morpheme.
@@ -27,14 +27,11 @@ const rawDoc = () => {
 };
 const docOf = (raw = rawDoc()) => makeIgtDoc({ raw });
 
-const WORDS = { kind: 'token', layerId: 'wordL' };
 const linkOf = () => 'https://x/';
 // The file Search downloads for the three words, as text.
-const download = (doc = docOf(), domain = WORDS, ids = ['w-1', 'w-2', 'w-3']) => {
-  const level =
-    domain.kind === 'token' ? 'word' : domain.kind === 'morpheme' ? 'morpheme' : domain.scope;
+const download = (doc = docOf(), level = 'word', ids = ['w-1', 'w-2', 'w-3']) => {
   const header = hitsHeader(doc.layerInfo, level, true);
-  const rows = hitsRows(doc, domain, new Set(ids), {
+  const rows = hitsRows(doc, level, new Set(ids), {
     layerInfo: doc.layerInfo,
     translation: true,
     linkOf,
@@ -251,7 +248,7 @@ describe('planning a spreadsheet against a document', () => {
 
   it('a morpheme file writes to the stored morpheme', () => {
     const doc = docOf();
-    const file = download(doc, { kind: 'morpheme', layerId: 'morphL' }, ['m-2']);
+    const file = download(doc, 'morpheme', ['m-2']);
     const changed = edited(file, (c, h) => (c[col(h, 'Gloss')] = 'feline'));
     const gloss = { layerId: 'msl-0', scope: 'morpheme', field: 'Gloss', tagset: null };
     const [row] = plan(changed, [['Gloss', gloss]], doc).rows;
@@ -337,9 +334,8 @@ describe('the review round', () => {
       { id: 't-1', tokens: ['s-1'], value: 'le, chat, assis', metadata: {} },
     ];
     const doc = docOf(raw);
-    const domain = { kind: 'span', scope: 'sentence', field: 'Translation', layerId: 'ssl-0' };
     const header = hitsHeader(doc.layerInfo, 'sentence', true);
-    const rows = hitsRows(doc, domain, new Set(['t-1']), {
+    const rows = hitsRows(doc, 'sentence', new Set(['s-1']), {
       layerInfo: doc.layerInfo,
       translation: true,
       linkOf,

@@ -232,8 +232,7 @@ export async function downloadPattern(client, project, layerInfo, pattern, { onP
     async (docId) => {
       const doc = await openDocument(client, project, docId, layers);
       const hitIds = new Set(found.byDoc.get(docId).flat());
-      const units = { kind: 'units', scope: level };
-      return hitsRows(doc, units, hitIds, { layerInfo, translation, linkOf });
+      return hitsRows(doc, level, hitIds, { layerInfo, translation, linkOf });
     },
     { onProgress },
   );

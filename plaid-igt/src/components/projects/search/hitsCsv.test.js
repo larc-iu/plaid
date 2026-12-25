@@ -178,8 +178,7 @@ describe('the columns of a hits file', () => {
 describe('the rows of a hits file', () => {
   it('one row per hit word, with its context bounded by the sentence', () => {
     const d = doc();
-    const domain = { kind: 'token', layerId: 'wordL' };
-    const rows = hitsRows(d, domain, new Set(['w-2']), {
+    const rows = hitsRows(d, 'word', new Set(['w-2']), {
       layerInfo: d.layerInfo,
       translation: true,
       linkOf,
@@ -191,20 +190,16 @@ describe('the rows of a hits file', () => {
     expect(row[11]).toMatch(/^k[0-9a-f]{8}$/);
   });
 
-  it('a field hit is the token its span is on, and a morpheme keeps its own id', () => {
-    const d = doc();
-    const field = { kind: 'span', scope: 'morpheme', field: 'Gloss', layerId: 'msl-0' };
-    const [h] = hitEntities(d, field, new Set(['g-2']));
+  it('a morpheme hit carries its word', () => {
+    const [h] = hitEntities(doc(), 'morpheme', new Set(['m-2']));
     expect(h.level).toBe('morpheme');
     expect(h.entity.id).toBe('m-2');
     expect(h.word.id).toBe('w-2');
-    const sentence = { kind: 'span', scope: 'sentence', field: 'Translation', layerId: 'ssl-0' };
-    expect(hitEntities(d, sentence, new Set(['t-1'])).map((x) => x.entity.id)).toEqual(['s-1']);
   });
 
   it('a unit is found by its own id, at each level', () => {
     const ids = new Set(['s-1', 'w-2', 'm-2', 'g-2']);
-    const at = (scope) => hitEntities(doc(), { kind: 'units', scope }, ids).map((h) => h.entity.id);
+    const at = (level) => hitEntities(doc(), level, ids).map((h) => h.entity.id);
     expect(at('sentence')).toEqual(['s-1']);
     expect(at('word')).toEqual(['w-2']);
     expect(at('morpheme')).toEqual(['m-2']);
@@ -212,8 +207,7 @@ describe('the rows of a hits file', () => {
 
   it('a morpheme field value that starts with = is guarded in the file', () => {
     const d = doc();
-    const domain = { kind: 'morpheme', layerId: 'morphL' };
-    const rows = hitsRows(d, domain, new Set(['m-2']), {
+    const rows = hitsRows(d, 'morpheme', new Set(['m-2']), {
       layerInfo: d.layerInfo,
       translation: false,
       linkOf,
@@ -265,9 +259,8 @@ describe('the check of a row', () => {
 
   it('survives the file: the check read back is the one written', () => {
     const d = doc();
-    const domain = { kind: 'token', layerId: 'wordL' };
     const header = hitsHeader(d.layerInfo, 'word', true);
-    const rows = hitsRows(d, domain, new Set(['w-1', 'w-2', 'w-3']), {
+    const rows = hitsRows(d, 'word', new Set(['w-1', 'w-2', 'w-3']), {
       layerInfo: d.layerInfo,
       translation: true,
       linkOf,

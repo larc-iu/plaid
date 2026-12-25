@@ -16,7 +16,14 @@ import {
   readingTagset,
   tagsetEnforces,
 } from '@/domain/tagsets.js';
-import { COLUMNS, CSV_ROW_CAP, FIXED_HEADERS, levelLayers, rowCheck } from '../search/hitsCsv.js';
+import {
+  COLUMNS,
+  CSV_ROW_CAP,
+  FIXED_HEADERS,
+  levelLayers,
+  rowCheck,
+  tokensById,
+} from '../search/hitsCsv.js';
 import { unguardCell } from '@/utils/csv.js';
 import { fieldNameIn } from './bulkPlan.js';
 
@@ -126,43 +133,6 @@ export const repeatedIds = (rows) => {
   }
   return twice;
 };
-
-/**
- * Every stored token of a derived document by id, at its level: Map id ->
- * { level, sentence, sentenceIndex, word, morpheme, entity, form }, as
- * hitEntities gives a hit. A virtual morpheme is not stored and has no id a
- * file could hold.
- */
-export function tokensById(doc, slice = cpSlicer(doc.body || '')) {
-  const out = new Map();
-  (doc.sentences || []).forEach((sentence, sentenceIndex) => {
-    const form = slice(sentence.begin, sentence.end);
-    out.set(sentence.id, { level: 'sentence', sentence, sentenceIndex, entity: sentence, form });
-    for (const word of sentence.tokens || []) {
-      out.set(word.id, {
-        level: 'word',
-        sentence,
-        sentenceIndex,
-        word,
-        entity: word,
-        form: word.content,
-      });
-      for (const morpheme of word.morphemes || []) {
-        if (morpheme.virtual) continue;
-        out.set(morpheme.id, {
-          level: 'morpheme',
-          sentence,
-          sentenceIndex,
-          word,
-          morpheme,
-          entity: morpheme,
-          form: morphFormOf(morpheme),
-        });
-      }
-    }
-  });
-  return out;
-}
 
 // A preview row's sentence, as Bulk Edit's other rows carry it. `slice` is
 // the document's cpSlicer.

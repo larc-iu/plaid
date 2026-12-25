@@ -36,16 +36,6 @@ export const COLUMNS = Object.freeze({
 });
 export const FIXED_HEADERS = Object.freeze(Object.values(COLUMNS));
 
-// The level a search domain's hits are at, which is what a row is: a word, a
-// stored morpheme or a sentence. A pattern's hits are units, found by their own
-// ids: { kind: 'units', scope }. Null for the lexicon, which has no download.
-const hitLevel = (domain) => {
-  if (domain?.kind === 'token') return 'word';
-  if (domain?.kind === 'morpheme') return 'morpheme';
-  if (domain?.kind === 'span' || domain?.kind === 'units') return domain.scope;
-  return null;
-};
-
 // A field's column header: its name, with " (field)" after one that is
 // already a fixed column's, as the vocabulary TSV handles a field named Number.
 export const fieldHeader = (name) => (FIXED_HEADERS.includes(name) ? `${name} (field)` : name);
@@ -97,47 +87,30 @@ export const rowCheck = (form, annotations, layers) => {
 // ---- where the hits are ----------------------------------------------------------
 
 /**
- * The hits of `domain` in one derived document, in reading order, each at
- * its level: { level, sentence, sentenceIndex, word, morpheme, entity, form }.
- * `entity` is the token the row is about (a word, a stored morpheme, or the
- * sentence), whose id the file carries, and `form` what it reads as. A field
- * hit is the token its span sits on. `hitIds` holds what the queries
- * answered: token ids, or span ids for a field.
+ * Every stored token of a derived document by id, at its level: Map id ->
+ * { level, sentence, sentenceIndex, word, morpheme, entity, form }, in reading
+ * order. `entity` is the token itself (a sentence, a word or a stored
+ * morpheme), `form` what it reads as, and `slice` the document's cpSlicer. A
+ * virtual morpheme is not stored and has no id a file could hold.
  */
-export function hitEntities(doc, domain, hitIds) {
-  const level = hitLevel(domain);
-  const out = [];
-  const seen = new Set();
-  const field = domain.kind === 'span' ? domain.field : null;
-  const hit = (entity, own) => {
-    const id = field ? entity.annotations?.[field]?.id : own;
-    return id != null && hitIds.has(String(id)) && !seen.has(entity.id);
-  };
-  // The body spread into code points once, not once per slice.
-  const slice = cpSlicer(doc.body || '');
+export function tokensById(doc, slice = cpSlicer(doc.body || '')) {
+  const out = new Map();
   (doc.sentences || []).forEach((sentence, sentenceIndex) => {
-    if (level === 'sentence') {
-      if (hit(sentence, sentence.id)) {
-        seen.add(sentence.id);
-        const form = slice(sentence.begin, sentence.end);
-        out.push({ level, sentence, sentenceIndex, entity: sentence, form });
-      }
-      return;
-    }
+    const form = slice(sentence.begin, sentence.end);
+    out.set(sentence.id, { level: 'sentence', sentence, sentenceIndex, entity: sentence, form });
     for (const word of sentence.tokens || []) {
-      if (level === 'word') {
-        if (hit(word, word.id)) {
-          seen.add(word.id);
-          out.push({ level, sentence, sentenceIndex, word, entity: word, form: word.content });
-        }
-        continue;
-      }
+      out.set(word.id, {
+        level: 'word',
+        sentence,
+        sentenceIndex,
+        word,
+        entity: word,
+        form: word.content,
+      });
       for (const morpheme of word.morphemes || []) {
-        // A virtual morpheme is not stored, and no search finds one.
-        if (morpheme.virtual || !hit(morpheme, morpheme.id)) continue;
-        seen.add(morpheme.id);
-        out.push({
-          level,
+        if (morpheme.virtual) continue;
+        out.set(morpheme.id, {
+          level: 'morpheme',
           sentence,
           sentenceIndex,
           word,
@@ -150,6 +123,16 @@ export function hitEntities(doc, domain, hitIds) {
   });
   return out;
 }
+
+/**
+ * The hits at `level` ('word', 'morpheme' or 'sentence') in one derived
+ * document, in reading order, as tokensById gives a token. `hitIds` holds the
+ * ids of the tokens the queries answered, as strings.
+ */
+export const hitEntities = (doc, level, hitIds) =>
+  [...tokensById(doc)]
+    .filter(([id, h]) => h.level === level && hitIds.has(String(id)))
+    .map(([, h]) => h);
 
 // ---- the table -------------------------------------------------------------------
 
@@ -183,16 +166,15 @@ export const hasTranslation = (layerInfo) =>
   translationFieldsOf(layerInfo?.spanLayers?.sentence).length > 0;
 
 /**
- * The rows of one document's hits, cells in hitsHeader's order. `linkOf(docId,
+ * The rows of one document's hits at `level`, cells in hitsHeader's order. `linkOf(docId,
  * sentenceId)` is the absolute address that opens the sentence in Analyze.
  */
-export function hitsRows(doc, domain, hitIds, { layerInfo, translation, linkOf }) {
-  const level = hitLevel(domain);
+export function hitsRows(doc, level, hitIds, { layerInfo, translation, linkOf }) {
   const layers = levelLayers(layerInfo, level);
   const translationNames = translationFieldsOf(doc.layerInfo?.spanLayers?.sentence);
   const slice = cpSlicer(doc.body || '');
   const docName = doc.document?.name || '(untitled)';
-  return hitEntities(doc, domain, hitIds).map((h) => {
+  return hitEntities(doc, level, hitIds).map((h) => {
     const s = h.sentence;
     const lead =
       level === 'sentence'
