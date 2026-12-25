@@ -505,6 +505,32 @@ export const PlanCard = ({
   );
 };
 
+// The marks before what a row changes: a check if it was written in full, that
+// it rewrites the text, and that it replaces accepted work.
+const ChangeMarks = ({ written, row }) => (
+  <>
+    {written && (
+      <Check className="mr-1 inline h-3 w-3 align-[-2px] text-success" aria-label={t('Written')} />
+    )}
+    {row.writesText > 0 && (
+      <Badge
+        variant="outline"
+        className="mr-1.5 border-warning/40 px-1 py-0 align-[1px] text-[10px] font-medium text-warning-foreground"
+      >
+        {t('Rewrite')}
+      </Badge>
+    )}
+    {row.replacesWork > 0 && (
+      <Badge
+        variant="outline"
+        className="mr-1.5 border-warning/40 px-1 py-0 align-[1px] text-[10px] font-medium text-warning-foreground"
+      >
+        {t('Accepted')}
+      </Badge>
+    )}
+  </>
+);
+
 // One rule: a stored change standing for many (core/rules.py in plaid-agent).
 // The rule in its own words, its count and how it matches, every distinct
 // change it makes (the surprising ones first), then, unfolded, each document
@@ -525,28 +551,7 @@ const RuleRow = ({ row, projectId, adapter, open: openFirst = false, written }) 
         data-written={written === undefined ? undefined : String(written)}
       >
         <td colSpan={2} className="pt-2 pb-0.5">
-          {written && (
-            <Check
-              className="mr-1 inline h-3 w-3 align-[-2px] text-success"
-              aria-label={t('Written')}
-            />
-          )}
-          {row.writesText > 0 && (
-            <Badge
-              variant="outline"
-              className="mr-1.5 border-warning/40 px-1 py-0 align-[1px] text-[10px] font-medium text-warning-foreground"
-            >
-              {t('Rewrite')}
-            </Badge>
-          )}
-          {row.replacesWork > 0 && (
-            <Badge
-              variant="outline"
-              className="mr-1.5 border-warning/40 px-1 py-0 align-[1px] text-[10px] font-medium text-warning-foreground"
-            >
-              {t('Accepted')}
-            </Badge>
-          )}
+          <ChangeMarks written={written} row={row} />
           <span className="font-medium text-foreground">{row.change ?? row.label}</span>
           <span className="ml-1.5 text-muted-foreground">
             {ruleCountLine(row.rule, row.replacesWork, row.count)}
@@ -733,28 +738,7 @@ const ChangeRow = ({
         </span>
       </td>
       <td className="py-0.5">
-        {written && (
-          <Check
-            className="mr-1 inline h-3 w-3 align-[-2px] text-success"
-            aria-label={t('Written')}
-          />
-        )}
-        {row.writesText > 0 && (
-          <Badge
-            variant="outline"
-            className="mr-1.5 border-warning/40 px-1 py-0 align-[1px] text-[10px] font-medium text-warning-foreground"
-          >
-            {t('Rewrite')}
-          </Badge>
-        )}
-        {row.replacesWork > 0 && (
-          <Badge
-            variant="outline"
-            className="mr-1.5 border-warning/40 px-1 py-0 align-[1px] text-[10px] font-medium text-warning-foreground"
-          >
-            {t('Accepted')}
-          </Badge>
-        )}
+        <ChangeMarks written={written} row={row} />
         {/* An adapter that draws no place may say the row its own way. */}
         {adapter.rowText ? adapter.rowText(row) : (row.change ?? row.label)}
         {nothingWritten && <span className="ml-1.5">{t('(nothing written)')}</span>}
