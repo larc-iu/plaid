@@ -173,8 +173,10 @@ const typeAName = async (view) => {
 // that follows the refusal, as the write queue does it. `renaming` is the
 // rename in flight, so a test waits for its answer rather than for a clock:
 // under a loaded run a fixed wait ended between the reload and the refusal.
+// `gate` holds the answer back until it resolves.
 class RefusingDoc extends Doc {
   renaming = null;
+  gate = null;
 
   rename(name) {
     this.renaming = (async () => {
@@ -182,6 +184,7 @@ class RefusingDoc extends Doc {
         raw.name = name;
       });
       await new Promise((resolve) => setTimeout(resolve, 0));
+      await this.gate;
       this._swapRaw({ ...this.raw, name: 'One' });
       await new Promise((resolve) => setTimeout(resolve, 0));
       return false;

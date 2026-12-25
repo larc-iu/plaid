@@ -225,7 +225,7 @@ export const DocumentDetailsPage = ({
                   setName(e.target.value);
                 }}
                 onKeyDown={(e) => isEnter(e) && handleRename()}
-                disabled={readOnly || doc.isSaving}
+                disabled={readOnly}
               />
               {!readOnly && (
                 <Button onClick={handleRename} disabled={!dirty || doc.isSaving}>

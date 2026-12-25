@@ -267,11 +267,14 @@ describe('SentenceBlock text mode', () => {
 
   // Apply shows the plan at once and closes text mode. A write that does not
   // land (refused, or skipped behind an earlier refused edit) takes the plan
-  // off the canvas again, so the typed text is all that is left of it.
+  // off the canvas again, so the typed text is all that is left of it. It takes
+  // the keyboard only from this sentence or the page: a box typed in meanwhile
+  // would write what it holds as it lost it.
   it.each([
-    ['refused', false, 'reopens with the typed text'],
-    ['landed', 1, 'stays closed'],
-  ])('an apply that is %s %s', async (_what, outcome) => {
+    ['refused', 'reopens with the typed text', false, false],
+    ['refused', 'leaves focus in a box typed in meanwhile', false, true],
+    ['landed', 'stays closed', 1, false],
+  ])('an apply that is %s %s', async (_what, _does, outcome, elsewhere) => {
     const { sentence, nodesById } = fixture();
     let settle;
     const doc = {
@@ -311,6 +314,8 @@ describe('SentenceBlock text mode', () => {
       cb(0);
       return 0;
     });
+    const other = document.body.appendChild(document.createElement('input'));
+    if (elsewhere) other.focus();
     const focused = [];
     const focus = vi.spyOn(HTMLTextAreaElement.prototype, 'focus').mockImplementation(function () {
       focused.push(!this.closest('[hidden]'));
@@ -318,11 +323,12 @@ describe('SentenceBlock text mode', () => {
     await r.step(() => settle(outcome));
     frame.mockRestore();
     focus.mockRestore();
+    other.remove();
     const box = r.container.querySelector('textarea');
     if (outcome === false) {
       expect(box).toBe(typedIn);
       expect(box.closest('[hidden]')).toBeNull();
-      expect(focused).toEqual([true]);
+      expect(focused).toEqual(elsewhere ? [] : [true]);
       expect(box.value).toBe(typed);
       // Still typed and not applied, so Apply is offered again.
       expect(button(r.container, 'Apply').disabled).toBe(false);

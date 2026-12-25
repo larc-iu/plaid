@@ -169,6 +169,25 @@ describe('ProjectTabStrip and More', () => {
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(path).toBe('/projects/p1/documents');
   });
+
+  it('opens the tab pressed after a pick when the question is answered late', async () => {
+    const answers = [];
+    confirm.mockReset();
+    confirm.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    await mount({ draft: true });
+    await openMore();
+    const item = menuItems().find((i) => i.textContent === 'Validation');
+    await view.step(() => item.click());
+    await flush();
+    const search = all(view.container, '[role="tab"]')[1];
+    await view.step(() =>
+      search.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })),
+    );
+    await flush();
+    await view.step(() => answers.forEach((answer) => answer(true)));
+    await flush();
+    expect(path).toBe('/projects/p1/search');
+  });
 });
 
 // igt-services-jobs-r4#1: a plan approved beside a project tab reached no

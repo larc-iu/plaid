@@ -11,11 +11,14 @@ const DialogTrigger = DialogPrimitive.Trigger;
 const DialogClose = DialogPrimitive.Close;
 const DialogPortal = DialogPrimitive.Portal;
 
+// The backdrop fades as the dialog closes, and takes no clicks while it does. The
+// dialog itself goes at once: still there while it faded, it kept the keyboard,
+// and the first keys typed after it went nowhere.
 const DialogOverlay = React.forwardRef(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      'fixed inset-0 z-50 bg-foreground/40 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+      'fixed inset-0 z-50 bg-foreground/40 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:!pointer-events-none',
       className,
     )}
     {...props}
@@ -29,7 +32,7 @@ const DialogContent = React.forwardRef(
     ref,
   ) => {
     // Most dialogs have no Trigger to go back to (focusReturn.js).
-    const back = useFocusReturn(ref);
+    const back = useFocusReturn(ref, onCloseAutoFocus);
     return (
       <DialogPortal>
         <DialogOverlay />
@@ -44,13 +47,10 @@ const DialogContent = React.forwardRef(
             // overrides with `overflow-y-hidden` + grid rows and scrolls its own
             // body instead (see AutoAnalyzeDialog).
             'max-h-[calc(100dvh-2rem)] overflow-y-auto',
-            'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
+            'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
             className,
           )}
-          onCloseAutoFocus={(event) => {
-            onCloseAutoFocus?.(event);
-            if (!event.defaultPrevented) back.onClose(event);
-          }}
+          onCloseAutoFocus={back.onClose}
           {...props}
         >
           {children}
