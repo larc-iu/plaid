@@ -99,3 +99,35 @@
       (assert-status 201 (create-relation user1-request (:relation-layer p) (first (:spans p)) (second (:spans p)) "w"))
       (assert-status 201 (post user1-request "/api/v1/tokens/bulk"
                                [{:token-layer-id (:token-layer p) :text (:text p) :begin 0 :end 3}])))))
+
+(deftest an-edit-naming-another-projects-rows-is-refused-naming-nothing-of-it
+  ;; The path names P's row, so the gate passes, and the refusal is the write's
+  ;; own. Its words said which token layer Q's token is in.
+  (let [p (world "P")
+        q (world "Q")
+        _ (assert-status 204 (add-project-writer admin-request (:project p) "user1@example.com"))
+        relation (id (create-relation admin-request (:relation-layer p) (first (:spans p)) (second (:spans p)) "v"))
+        q-version (version-of (:document q))
+        refused (fn [label method path body]
+                  (testing label
+                    (let [a (api-call user1-request {:method method :path path :body body})
+                          sent (pr-str body)
+                          said (str (:body a))]
+                      (is (<= 400 (:status a) 499) (pr-str a))
+                      (doseq [fact (flatten (vals q))
+                              :when (not (clojure.string/includes? sent (str fact)))]
+                        (is (not (clojure.string/includes? said (str fact))) (str "names " fact ": " said))))))
+        [s1] (:spans p)
+        [t1] (:tokens p)
+        [q-t1] (:tokens q)
+        [q-s1] (:spans q)]
+    (refused "a span's tokens" :put (str "/api/v1/spans/" s1 "/tokens") {:tokens [q-t1]})
+    (refused "a span's tokens, one of them its own" :put (str "/api/v1/spans/" s1 "/tokens") {:tokens [t1 q-t1]})
+    (refused "a relation's source" :put (str "/api/v1/relations/" relation "/source") {:span-id q-s1})
+    (refused "a relation's target" :put (str "/api/v1/relations/" relation "/target") {:span-id q-s1})
+    (refused "a merge of two tokens" :post (str "/api/v1/tokens/" t1 "/merge") {:other-token-id q-t1})
+    (refused "a text saved into another project's token layer" :patch (str "/api/v1/texts/" (:text p))
+             {:body "alpha beta gamma" :tokenize-layer (:token-layer q)})
+    (is (= q-version (version-of (:document q))) "nothing was written in Q")
+    (is (= [t1] (-> (api-call admin-request {:method :get :path (str "/api/v1/spans/" s1)}) :body :span/tokens))
+        "P's span keeps its token")))

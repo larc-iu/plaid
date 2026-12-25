@@ -6,11 +6,18 @@ build-backend = "hatchling.build"
 name = "larc-plaid-client"
 version = "0.0.0"
 description = "Python client for the Plaid annotation API"
+readme = "README.md"
+license = "MIT"
 requires-python = ">=3.11"
 dependencies = ["requests>=2.28"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+
+[project.urls]
+Homepage = "https://larc-iu.github.io/plaid/"
+Documentation = "https://larc-iu.github.io/plaid/manual.html"
+Source = "https://github.com/larc-iu/plaid"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/plaid_client"]

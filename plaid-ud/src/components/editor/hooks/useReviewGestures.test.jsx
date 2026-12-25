@@ -137,6 +137,18 @@ describe('the hop, when the caret has moved on', () => {
     });
   }
 
+  // The first letter went in this word and the rest in the next one.
+  it('stays in the cell typed in before the answer', async () => {
+    const { view, land } = await setUp();
+    await view.step(async () => press(cell(view, 'w1'), 'Enter', { ctrlKey: true }));
+    await view.step(async () => press(cell(view, 'w1'), 'r'));
+    await land();
+    await view.step(async () => press(cell(view, 'w1'), 'u'));
+    await view.step(() => vi.advanceTimersByTime(250));
+    expect(focusedId()).toBe('w1-lemma');
+    await view.unmount();
+  });
+
   it('leaves it where it went during the beat', async () => {
     const { view, land } = await setUp();
     await view.step(async () => press(cell(view, 'w1'), 'Enter', { ctrlKey: true }));
@@ -144,5 +156,88 @@ describe('the hop, when the caret has moved on', () => {
     await view.step(async () => cell(view, 'w3').focus());
     await view.step(async () => press(cell(view, 'w3'), 'r'));
     expect(focusedId()).toBe('w3-lemma');
+  });
+});
+
+// Ctrl+Enter or Ctrl+Backspace pressed twice quickly is for two words, as in
+// igt's grid. The second press came on the word already done and did nothing.
+describe('a second Ctrl+Enter', () => {
+  const setUp = async () => {
+    const answers = [];
+    const confirmTokens = vi.fn(() => new Promise((resolve) => answers.push(resolve)));
+    const doc = { writer: { reviewable: (meta) => !!meta?.prov }, confirmTokens };
+    const view = await renderComponent(<Probe doc={doc} />);
+    await view.step(async () => cell(view, 'w1').focus());
+    const enter = (init) =>
+      view.step(async () => press(document.activeElement, 'Enter', { ctrlKey: true, ...init }));
+    const answer = (ok) => view.step(async () => answers.shift()(ok));
+    const asked = () => confirmTokens.mock.calls.map(([ids]) => ids[0]);
+    return { view, enter, answer, asked };
+  };
+
+  it('during the beat accepts the word moved to', async () => {
+    const { view, enter, answer, asked } = await setUp();
+    await enter();
+    await answer(true);
+    await enter();
+    expect(asked()).toEqual(['w1', 'w2']);
+    expect(focusedId()).toBe('w2-lemma');
+    await view.unmount();
+  });
+
+  it('before the answer accepts the next word once it has come', async () => {
+    const { view, enter, answer, asked } = await setUp();
+    await enter();
+    await enter();
+    expect(asked()).toEqual(['w1']);
+    await answer(true);
+    expect(asked()).toEqual(['w1', 'w2']);
+    expect(focusedId()).toBe('w2-lemma');
+    await view.unmount();
+  });
+
+  it('accepts nothing more when the first was refused', async () => {
+    const { view, enter, answer, asked } = await setUp();
+    await enter();
+    await enter();
+    await answer(false);
+    await view.step(() => vi.advanceTimersByTime(250));
+    expect(asked()).toEqual(['w1']);
+    expect(focusedId()).toBe('w1-lemma');
+    await view.unmount();
+  });
+
+  it('is not for a word the caret was taken to meanwhile', async () => {
+    const { view, enter, answer, asked } = await setUp();
+    await enter();
+    await enter();
+    await view.step(async () => cell(view, 'w3').focus());
+    await answer(true);
+    expect(asked()).toEqual(['w1']);
+    expect(focusedId()).toBe('w3-lemma');
+    await view.unmount();
+  });
+
+  it('has a second Ctrl+Backspace like it', async () => {
+    const discardTokens = vi.fn(() => Promise.resolve(true));
+    const doc = { writer: { reviewable: (meta) => !!meta?.prov }, discardTokens };
+    const view = await renderComponent(<Probe doc={doc} />);
+    await view.step(async () => cell(view, 'w1').focus());
+    for (let i = 0; i < 2; i++) {
+      await view.step(async () => press(document.activeElement, 'Backspace', { ctrlKey: true }));
+    }
+    expect(discardTokens.mock.calls).toEqual([[['w1']], [['w2']]]);
+    await view.unmount();
+  });
+
+  it('of a key held down only moves on', async () => {
+    const { view, enter, answer, asked } = await setUp();
+    await enter();
+    await enter({ repeat: true });
+    await answer(true);
+    await enter({ repeat: true });
+    expect(asked()).toEqual(['w1']);
+    expect(focusedId()).toBe('w2-lemma');
+    await view.unmount();
   });
 });

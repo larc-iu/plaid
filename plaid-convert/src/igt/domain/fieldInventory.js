@@ -28,7 +28,7 @@ export function existingFields(project) {
   for (const tl of textLayer?.tokenLayers || []) {
     for (const sl of tl.spanLayers || []) {
       const scope = readScope(sl.config);
-      if (out[scope]) out[scope].push({ name: sl.name, id: sl.id });
+      if (SCOPES.includes(scope)) out[scope].push({ name: sl.name, id: sl.id });
     }
   }
   return out;
@@ -67,7 +67,9 @@ export const fieldRolesOf = (project) => {
       const scope = readScope(sl.config);
       const role =
         scope === 'Sentence' ? readSentenceRole(sl.config) : roleOfKey[readLexiconField(sl.config)];
-      if (scope && role) (out[scope] ??= {})[sl.name] = role;
+      // Only a scope there is: a layer's settings can say `__proto__`, which
+      // would write on the prototype every object shares.
+      if (SCOPES.includes(scope) && role) (out[scope] ??= {})[sl.name] = role;
     }
   }
   return out;

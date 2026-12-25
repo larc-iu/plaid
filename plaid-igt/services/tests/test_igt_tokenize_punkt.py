@@ -3,6 +3,8 @@ Run: pytest plaid-igt/services/tests"""
 import pathlib
 import types
 
+import pytest
+
 from plaid_client import testing as servicetest
 from plaid_client.service import service_version
 from plaid_client.workflows.messages import SETUP_INCOMPLETE
@@ -186,3 +188,11 @@ def test_punkt_downloads_nothing_when_punkt_tab_is_there():
     module = servicetest.load_service(SERVICES / 'igt_tokenize_punkt.py', {'nltk': nltk})
     module.NLTKPunktTokenizer()
     assert nltk.downloaded == []
+
+
+def test_the_script_without_nltk_says_what_to_install(monkeypatch):
+    import runpy
+    import sys
+    monkeypatch.setitem(sys.modules, 'nltk', None)  # as if it were not installed
+    with pytest.raises(SystemExit, match='pip install nltk'):
+        runpy.run_path(str(pathlib.Path(__file__).resolve().parents[1] / 'igt_tokenize_punkt.py'))

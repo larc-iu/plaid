@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from plaid_client.workflows.llm import add_model_pool_argument, add_timeout_argument, is_busy, provider_secrets
 
 from .agent import (DEFAULT_MAX_OUTPUT_TOKENS, KEEP_REASONING_ENV, ModelConfig, ModelTooSlow, PING_TIMEOUT_S,
-                    caches_prompts, context_window, output_cap, ping_model)
+                    caches_prompts, context_window, missing_key, missing_key_line, output_cap, ping_model)
 from .limits import MAX_PROJECTS
 from .fill import FILL_PROTOCOL
 from .ops import RECORD_PROTOCOL
@@ -189,7 +189,9 @@ class ServiceCli:
                       f'each question waits for a free slot.')
             else:
                 print(f'  The model did not answer: {e}')
-                print('  Check --model (a litellm model string), --api-base, and the provider key '
+                names = missing_key(self.cfg)
+                print(missing_key_line(self.cfg, names) if names else
+                      '  Check --model (a litellm model string), --api-base, and the provider key '
                       '(--api-key or the provider\'s environment variable).')
                 raise SystemExit(1)
         else:

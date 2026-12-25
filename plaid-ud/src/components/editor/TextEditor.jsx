@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { APP_ROUTES } from '../../appRoutes.js';
 import { Button } from '@ui/components/ui/button';
@@ -462,9 +462,10 @@ export const TextEditor = () => {
   const readOnly = !canWrite || !!writeLockHeld;
 
   // A document with no text yet opens with the caret in the text box, as
-  // igt's Baseline does: typing the text is the only thing to do here.
+  // igt's Baseline does: typing the text is the only thing to do here. In the
+  // draw that shows the box, before a key can be pressed at it.
   const focusedFor = useRef(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (focusedFor.current === documentId) return;
     focusedFor.current = documentId;
     if (!readOnly && !serverText.trim()) textareaRef.current?.focus();

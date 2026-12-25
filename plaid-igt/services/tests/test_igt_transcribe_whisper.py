@@ -1136,3 +1136,11 @@ def test_no_proposals_with_no_language_runs_as_before(monkeypatch):
     assert 'language' not in helper.results[0]
     assert not [c for c in whisper.calls if c[0] == 'detect_language']
     assert [c[2] for c in whisper.calls if c[0] == 'transcribe'] == [{}]
+
+
+def test_the_script_without_whisper_says_what_to_install(monkeypatch):
+    import runpy
+    import sys
+    monkeypatch.setitem(sys.modules, 'whisper', None)  # as if it were not installed
+    with pytest.raises(SystemExit, match='pip install openai-whisper'):
+        runpy.run_path(str(pathlib.Path(__file__).resolve().parents[1] / 'igt_transcribe_whisper.py'))

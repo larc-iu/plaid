@@ -9,6 +9,8 @@ It has no dependencies and runs in browsers and in Node.
 npm install @larc-iu/plaid-client@beta
 ```
 
+In a file whose name ends in `.mjs`, or in a package with `"type": "module"`:
+
 ```js
 import { PlaidClient } from "@larc-iu/plaid-client";
 

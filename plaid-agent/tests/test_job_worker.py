@@ -357,11 +357,14 @@ def test_a_worker_told_a_small_window_asks_for_at_most_half_of_it(monkeypatch, f
 
 # --- the worker's start (BRIEF PF, C) -------------------------------------------------
 
-def _start(monkeypatch, failures, once=False):
+def _start(monkeypatch, failures, once=False, key='k'):
     """main() with a model whose ping raises each of ``failures`` in turn,
-    then answers. Returns what it returned (None once it reached core), the
-    waits it made and the pings."""
+    then answers, and ``key`` in OPENAI_API_KEY. Returns what it returned
+    (None once it reached core), the waits it made and the pings."""
     pings, waits = [], []
+    monkeypatch.delenv('OPENAI_API_KEY', raising=False)
+    if key:
+        monkeypatch.setenv('OPENAI_API_KEY', key)
 
     def ping(cfg):
         pings.append(1)
@@ -434,3 +437,15 @@ def test_a_worker_whose_model_refuses_it_for_what_waiting_does_not_heal_exits_at
     out, waits, pings = _start(monkeypatch, [failure()])
     assert out == 1 and waits == [] and len(pings) == 1
     assert 'The model did not answer:' in capsys.readouterr().out
+
+
+def test_a_worker_started_with_no_provider_key_exits_and_names_the_variable(monkeypatch, capsys):
+    """litellm raises a missing OpenAI key as InternalServerError, the class of
+    a server that is down, so the worker asked again every five minutes for
+    ever."""
+    failure = litellm.InternalServerError(message='Missing credentials.', llm_provider='openai', model='m')
+    out, waits, pings = _start(monkeypatch, [failure], key=None)
+    assert out == 1 and waits == [] and len(pings) == 1
+    said = capsys.readouterr().out
+    assert 'Set OPENAI_API_KEY, or pass --api-key.' in said
+    assert '--api-key none' in said, 'the worker was given an --api-base'

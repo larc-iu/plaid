@@ -5,13 +5,19 @@ Simplified tokenization service using the tokenization framework.
 This demonstrates how easy it is to create new tokenization services.
 """
 
-import nltk
 from typing import List, Dict, Any, Tuple
 from plaid_client import BaseService, PRODUCTS, TASKS, Param, service_source
 from plaid_client.service import held_run
 from plaid_client.workflows.messages import setup_incomplete
 from plaid_client.workflows.requester import requester_of
 from plaid_client.workflows.tokenization import TokenizerModel, TokenSpan, TokenProcessor, helpers
+
+try:
+    import nltk
+except ModuleNotFoundError as e:
+    if e.name != 'nltk':
+        raise
+    raise SystemExit('This service needs the nltk package: pip install nltk') from None
 
 
 # Punkt ships pretrained sentence models for these languages. (value, label)

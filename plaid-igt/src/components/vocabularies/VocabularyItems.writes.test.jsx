@@ -970,6 +970,35 @@ describe('a refused entry write', () => {
     expect(feedback.notifyError).toHaveBeenCalledTimes(1);
   });
 
+  // Create takes the unsaved question's history entry back first, and what was
+  // typed until the form was the new entry's was written over.
+  it('keeps what is typed right after Create, as a change to the new entry', async () => {
+    const { client, calls } = stub([{ id: 'a', form: 'uno' }]);
+    const view = (mounted = await mount(client, '/vocabularies/v1?item=new'));
+    expect(document.activeElement).toBe(formInput());
+    await view.step(() => setValue(formInput(), '-s'));
+    const box = glossInput();
+    box.focus();
+    await view.step(async () => {
+      button('Create').click();
+      setValue(glossInput(), 'PL');
+      await settle(5);
+    });
+    expect(calls.map(([kind]) => kind)).toEqual(['create']);
+    expect(calls[0][2]).toBe('s');
+    expect(formInput().value).toBe('s');
+    expect(glossInput().value).toBe('PL');
+    expect(glossInput()).toBe(box);
+    expect(document.activeElement).toBe(box);
+    expect(hasUnsavedDraft()).toBe('The entry you have typed');
+    await view.step(async () => {
+      button('Save').click();
+      await settle(5);
+    });
+    expect(calls.map(([kind]) => kind)).toEqual(['create', 'bulkUpdate']);
+    expect(hasUnsavedDraft()).toBeFalsy();
+  });
+
   it('puts a refused new entry back in the new-entry form, ready to send again', async () => {
     const { client, calls, holds } = stub([{ id: 'a', form: 'uno' }]);
     const refused = deferred();

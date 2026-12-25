@@ -32,7 +32,8 @@
             [plaid.sql.operation :as op])
   (:import (java.io InputStream)
            (java.nio.charset StandardCharsets)
-           (java.security MessageDigest)))
+           (javax.crypto Mac)
+           (javax.crypto.spec SecretKeySpec)))
 
 (def header-name "idempotency-key")
 
@@ -96,9 +97,14 @@
   (if (keyword? k) (subs (str k) 1) (str k)))
 
 (defn fingerprint
-  "Hex SHA-256 over what makes two sends one request: the method, the path,
-  the query without its labels, and the body. `document-version` is kept,
-  so a resend that claims another version is another request."
+  "Hex HMAC-SHA-256 over what makes two sends one request: the method, the
+  path, the query without its labels, and the body. `document-version` is kept,
+  so a resend that claims another version is another request.
+
+  Keyed with the server's secret because the row is kept in the database and
+  its backups, and a body can hold a password: a plain hash of it would let
+  whoever holds the file test guesses far faster than the stored password
+  hash does."
   [request batch?]
   (let [body (cond-> (:body-params request) batch? normalized-batch-body)
         text (json/write-str [(name (:request-method request))
@@ -106,8 +112,10 @@
                               (normalized-query (:query-string request))
                               (sorted-deep body)]
                              :key-fn key-name)
-        digest (.digest (MessageDigest/getInstance "SHA-256")
-                        (.getBytes ^String text StandardCharsets/UTF_8))]
+        mac (doto (Mac/getInstance "HmacSHA256")
+              (.init (SecretKeySpec. (.getBytes ^String (:secret-key request) StandardCharsets/UTF_8)
+                                     "HmacSHA256")))
+        digest (.doFinal mac (.getBytes ^String text StandardCharsets/UTF_8))]
     (apply str (map #(format "%02x" %) digest))))
 
 (defn- refusal [status body]

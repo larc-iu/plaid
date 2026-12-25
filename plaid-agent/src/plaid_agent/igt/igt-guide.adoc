@@ -1889,7 +1889,7 @@ A full conversation sends nothing more, and **New conversation** beside the mess
 
 == Assistant availability
 
-The assistant is a service that your server's operator runs and picks the model for.
+The assistant is a service that your server's operator runs and picks the model for (see link:manual.html#_assistants_and_services[Assistants and services] in the Plaid manual).
 In a project with none connected, the tab, the **Assistant** buttons, the handle and **Ask** are not shown.
 On the project list the button is shown whether or not an assistant is connected, and the panel says so when the project you pick has none.
 Conversations already saved still open from their own links.

@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import { Trash2 } from 'lucide-react';
 import { Input } from '@ui/components/ui/input';
 import { Label } from '@ui/components/ui/label';
@@ -70,6 +70,11 @@ export const EntryEditor = ({
   // (clicking the label focuses it) even with another copy on the page.
   const uid = useId();
   const formRef = useRef(null);
+  // The form of a new entry opens with the caret in it. The same form goes on
+  // as the entry's once it is created, which moves nothing.
+  useLayoutEffect(() => {
+    if (isNew) formRef.current?.focus();
+  }, [isNew]);
   const setFields = (fieldsNext) => dispatch({ type: 'draft/fields', fields: fieldsNext });
 
   // One field input for the entry form. morphType is a controlled vocab, a
@@ -250,7 +255,6 @@ export const EntryEditor = ({
               compose
               className="h-8 font-text"
               value={draft.form}
-              autoFocus={isNew}
               placeholder={t('Form')}
               spellCheck={false}
               disabled={!(canEdit && (isNew || canManage))}

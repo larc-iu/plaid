@@ -12,6 +12,9 @@ const TIMELINE_HEIGHT = 100;
 // A wheel event in line mode (Firefox, some Windows mice) reports lines, not
 // pixels. Roughly one text line.
 const WHEEL_LINE_HEIGHT = 16;
+// The pixels in one unit of a wheel event's deltas, over `box`.
+const wheelScale = ({ deltaMode }, box) =>
+  deltaMode === 1 ? WHEEL_LINE_HEIGHT : deltaMode === 2 ? box.clientWidth : 1;
 
 // The caret out of whatever box held it, as a press on a part of the page that
 // takes no focus moves it.
@@ -26,8 +29,15 @@ const leaveTextBox = () => {
 // millisecond by eye, as the time boxes place it by hand.
 export const MIN_ZOOM = 4;
 export const MAX_ZOOM = 1000;
-// What one step of the wheel multiplies or divides the zoom by.
+// What one step of the wheel multiplies or divides the zoom by, and the most
+// any one wheel event does.
 const WHEEL_ZOOM_STEP = 1.1;
+// What a Ctrl+wheel event of `delta` pixels multiplies the zoom by. A pinch on
+// a trackpad comes as such events, many a second, and Chrome reports the
+// fingers' spread in each as 100 * ln(scale): a pinch zooms by that scale. A
+// notch of a mouse wheel reports far more (100 or 120) and is one step.
+const wheelZoom = (delta) =>
+  Math.min(WHEEL_ZOOM_STEP, Math.max(1 / WHEEL_ZOOM_STEP, Math.exp(-delta / 100)));
 // How long a zoom or a scroll rests before the view is kept.
 const VIEW_SAVE_DELAY_MS = 400;
 // How far a press may move and still be a click on the track.
@@ -667,7 +677,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
         // read the new scroll with the old zoom and the view jumped.
         const drawnAt = pixelsPerSecondRef.current;
         const from = zoomAnchorRef.current?.pixelsPerSecond ?? drawnAt;
-        const next = clampZoom(event.deltaY > 0 ? from / WHEEL_ZOOM_STEP : from * WHEEL_ZOOM_STEP);
+        const next = clampZoom(from * wheelZoom(event.deltaY * wheelScale(event, container)));
         if (next === from) return;
         const rect = container.getBoundingClientRect();
         const x = Math.min(
@@ -687,14 +697,8 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
         // through `deltaY > 0 ? +50 : -50` made every horizontal swipe on a
         // Mac, where deltaY is then 0, take the negative branch: the timeline
         // crawled to 0:00 whichever way the fingers went.
-        const scale =
-          event.deltaMode === 1
-            ? WHEEL_LINE_HEIGHT
-            : event.deltaMode === 2
-              ? container.clientWidth
-              : 1;
         const raw = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-        container.scrollLeft += raw * scale;
+        container.scrollLeft += raw * wheelScale(event, container);
       }
     };
 

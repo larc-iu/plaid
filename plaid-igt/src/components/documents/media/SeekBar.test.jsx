@@ -1,3 +1,5 @@
+import { startTransition, useState } from 'react';
+import { createRoot } from 'react-dom/client';
 import { describe, it, expect } from 'vitest';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { SeekBar } from './MediaPlayer.jsx';
@@ -63,4 +65,51 @@ describe('SeekBar', () => {
     expect(Number(thumb.getAttribute('aria-valuenow'))).toBeCloseTo(12.6, 5);
     await r.unmount();
   });
+});
+
+// The router draws another tab at a low priority, a piece at a time. The seek
+// bar moving in between must not make it start over.
+describe('SeekBar while another tab is being drawn', () => {
+  it('lets the drawing go on, where every move of the thumb started it over', async () => {
+    const acting = globalThis.IS_REACT_ACT_ENVIRONMENT;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+    const clock = createPlaybackClock();
+    const container = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(container);
+    let starts = 0;
+    const Piece = ({ n }) => {
+      if (n === 0) starts += 1;
+      const until = performance.now() + 3;
+      while (performance.now() < until);
+      return <i />;
+    };
+    let leave;
+    const Page = () => {
+      const [left, setLeft] = useState(false);
+      leave = () => startTransition(() => setLeft(true));
+      return left ? (
+        <p>
+          {Array.from({ length: 80 }, (_, n) => (
+            <Piece key={n} n={n} />
+          ))}
+        </p>
+      ) : (
+        <SeekBar clock={clock} max={30} onSeek={() => {}} playing />
+      );
+    };
+    root.render(<Page />);
+    let ticks = null;
+    try {
+      await expect.poll(() => container.querySelector('[role="slider"]')).toBeTruthy();
+      ticks = setInterval(() => clock.set(clock.get() + 0.016), 16);
+      leave();
+      await expect.poll(() => container.querySelector('p'), { timeout: 10000 }).toBeTruthy();
+      expect(starts).toBeLessThan(4);
+    } finally {
+      clearInterval(ticks);
+      root.unmount();
+      container.remove();
+      globalThis.IS_REACT_ACT_ENVIRONMENT = acting;
+    }
+  }, 15000);
 });

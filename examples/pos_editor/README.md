@@ -39,8 +39,8 @@ A React-based Part-of-Speech (POS) tagging editor that demonstrates the capabili
 ## Usage
 
 ### 1. Login
-- Enter your Plaid server URL (default: http://localhost:8080)
-- Provide your username and password
+- Leave the server URL empty: the development server passes requests to http://localhost:8080 (`proxy` in `package.json`)
+- Provide your email address and password
 - Click "Login" to authenticate
 
 ### 2. Project Management
@@ -78,7 +78,7 @@ The application demonstrates key Plaid API concepts:
 
 The app uses the `PlaidClient` JavaScript client to interact with the Plaid API:
 
-- `client.login.create()` - User authentication
+- `PlaidClient.login()` - User authentication
 - `client.projects.*` - Project CRUD operations
 - `client.*Layers.*` - Layer management and configuration
 - `client.documents.*` - Document operations

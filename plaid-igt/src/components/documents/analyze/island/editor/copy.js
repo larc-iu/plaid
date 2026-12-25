@@ -43,7 +43,7 @@ export const copy = {
 
   async _copySentence(sentence, ctx, format) {
     // Picking a format closes the menu too, so it hands focus back the same way.
-    const back = this._copyMenuAnchor();
+    const caret = this._copyMenuAnchor();
     const fields = {
       morphFields: ctx.morphFields,
       wordFields: ctx.wordFields,
@@ -54,6 +54,10 @@ export const copy = {
     };
     const text = formatSentence(sentence, fields, format);
     const written = await this._writeClipboard(text);
+    // The clipboard can answer late: focus that went on to a cell meanwhile
+    // stays there.
+    const at = document.activeElement;
+    const back = !at || at === document.body || this._copyMenuAnchor() ? caret : null;
     this._copyMenu = null;
     if (!written) {
       this._render(true);

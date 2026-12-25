@@ -630,14 +630,17 @@
 
 (defn- op-for-project
   "One operation of an audit event as `project-id`'s subscribers get it: no
-  other project's id, and the anonymous sentence when its description names
-  a project other than theirs (a move into another project, a borrow ended
-  by the vocabulary's project), since a subscriber need not read that one."
+  other project's id nor its document's, and the anonymous sentence when its
+  description names a project other than theirs (a move into another project,
+  a borrow ended by the vocabulary's project), since a subscriber need not
+  read that one."
   [op project-id]
   (let [mine? (fn [pid] (= (str pid) (str project-id)))
-        named (:op/named-project op)]
+        named (:op/named-project op)
+        elsewhere? (and (:op/project op) (not (mine? (:op/project op))))]
     (cond-> (dissoc op :op/named-project :op/anonymous-description)
-      (and (:op/project op) (not (mine? (:op/project op)))) (assoc :op/project nil)
+      elsewhere? (assoc :op/project nil)
+      (and elsewhere? (:op/document op)) (assoc :op/document nil)
       (and named (not (mine? named)) (:op/anonymous-description op))
       (assoc :op/description (:op/anonymous-description op)))))
 

@@ -26,7 +26,7 @@
 ++++
 
 This page is for people working on Plaid itself.
-If you only want to *run* Plaid, download `plaid.jar` from https://github.com/larc-iu/plaid/releases[the releases page] and follow the link:index.html[Quick Start] instead. You do not need any of the tooling below.
+If you only want to *run* Plaid, download `plaid-<version>.jar` from https://github.com/larc-iu/plaid/releases[the releases page] and follow the link:index.html[Quick Start] instead. You do not need any of the tooling below.
 
 == Ports
 
@@ -59,6 +59,7 @@ Plaid is a monorepo:
 | `plaid-client-js/` | The official JavaScript client, published to npm as `@larc-iu/plaid-client`.
 | `plaid-client-py/` | The official Python client, published to PyPI as `larc-plaid-client`.
 | `plaid-convert/` | The file converter, Plaid IGT's importers and exporters with no server, published to npm as `@larc-iu/plaid-convert`.
+| `plaid-models/` | The models trained on a project's own analyses, published to PyPI as `larc-plaid-models`.
 | `examples/` | Small standalone demos built against the clients.
 | `bb/`, `bb.edn` | The babashka task runner that drives builds, tests, and releases.
 |===

@@ -72,6 +72,26 @@ describe('EditableCell select on arrival', () => {
       await unmount();
     });
 
+    // The press that places the caret came before the first press's select,
+    // which then took the whole value, and the next key replaced it.
+    it(`keeps the caret a second press places in a ${field} cell`, async () => {
+      const { container, step, unmount } = await renderComponent(
+        <EditorSessionContext.Provider value={{ ...SESSION, vocab: { upos: ['NOUN'] } }}>
+          {cell('a', field, 'dog')}
+        </EditorSessionContext.Provider>,
+      );
+      const [a] = all(container, 'input');
+      await step(async () => {
+        a.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        a.focus();
+        a.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        a.setSelectionRange(1, 1);
+      });
+      await step(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      expect([a.selectionStart, a.selectionEnd]).toEqual([1, 1]);
+      await unmount();
+    });
+
     // Backspace took one letter out of the middle of the value, a paste and an
     // input method went in there, and leaving the cell saved the mixture.
     for (const [what, act] of [

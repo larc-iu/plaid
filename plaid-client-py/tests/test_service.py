@@ -322,6 +322,21 @@ class _Helper:
         self.errors.append(str(err))
 
 
+def test_a_service_with_no_token_and_no_terminal_says_where_the_token_goes(tmp_path, monkeypatch, capsys):
+    """Started by systemd or nohup, the prompt read the end of input and the
+    service died with a traceback."""
+    monkeypatch.chdir(tmp_path)
+
+    def no_terminal(prompt):
+        raise EOFError
+    monkeypatch.setattr('builtins.input', no_terminal)
+    with pytest.raises(SystemExit) as stopped:
+        BaseService.get_client('http://plaid.test')
+    assert stopped.value.code == 1
+    assert str(tmp_path / '.token') in capsys.readouterr().out
+    assert not (tmp_path / '.token').exists()
+
+
 def test_delegating_service_builds_requester_client_and_adopts_group_on_it():
     seen = {}
 

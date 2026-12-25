@@ -8,7 +8,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { Check, Pause, Play, Trash2, X } from 'lucide-react';
@@ -47,7 +46,7 @@ import {
 } from '../../../domain/alignmentTimes.js';
 import { allAsLabelled } from '../../../domain/placeholderSpeakers.js';
 import { TimecodeField } from './TimecodeField.jsx';
-import { useRunningTime } from './playbackClock.js';
+import { useClockValue, useRunningTime } from './playbackClock.js';
 import { offeredSpeaker, setStickySpeaker, useStickySpeaker } from './stickySpeaker.js';
 import { keys } from '@/lib/keymap.js';
 import { settledId, stableKey } from '@ui/domain/pendingIds.js';
@@ -1885,7 +1884,7 @@ export const TranscriptList = memo(function TranscriptList({
     },
     [segments, proposals],
   );
-  const activeId = useSyncExternalStore(clock.subscribe, () => activeAt(clock.get()));
+  const activeId = useClockValue(clock, activeAt);
 
   const playingId = useMemo(() => {
     if (!isPlaying || !playingSelection) return null;

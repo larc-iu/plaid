@@ -11,7 +11,10 @@
   namespace starts or stops a real state."
   (:require [clojure.test :refer :all]
             [mount.core :as mount]
-            [plaid.server.boot :as boot]))
+            [org.httpkit.server :as http-kit]
+            [plaid.server.boot :as boot]
+            [taoensso.timbre :as log])
+  (:import [java.net ServerSocket]))
 
 (deftest a-failed-startup-stops-what-started-and-names-an-exit-code
   (let [stops (atom 0)]
@@ -57,3 +60,24 @@
                         [["--config" "a.toml" "--port"] #"--port"]
                         [["--config"] #"--config needs a path"]]]
     (is (thrown-with-msg? clojure.lang.ExceptionInfo named (boot/parse-args args)) (pr-str args))))
+
+(deftest a-port-in-use-is-refused-in-words-that-name-it
+  (with-open [taken (ServerSocket. 0)]
+    (let [port (.getLocalPort taken)
+          refusal (try (boot/listen! port #(http-kit/run-server (constantly nil) {:port port}))
+                       (catch clojure.lang.ExceptionInfo e (ex-message e)))]
+      (is (re-find (re-pattern (str "cannot listen on port " port)) refusal))
+      (is (re-find #"\[server\] port in config\.toml" refusal)))))
+
+(deftest the-failure-line-of-the-log-says-why
+  ;; mount wraps what a state threw, and a stack trace follows the line.
+  (let [lines (atom [])]
+    (with-redefs [mount.core/start-with-args
+                  (fn [_] (throw (RuntimeException. "could not start [http-server] due to"
+                                                    (ex-info "Plaid cannot listen on port 8080." {}))))
+                  mount.core/stop (fn [& _] nil)]
+      (log/with-config {:min-level :error
+                        :appenders {:lines {:enabled? true
+                                            :fn (fn [{:keys [vargs]}] (swap! lines conj (apply str vargs)))}}}
+        (boot/start-cleanly! {})))
+    (is (= ["Startup failed: Plaid cannot listen on port 8080."] @lines))))

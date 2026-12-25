@@ -6,7 +6,7 @@
 // several tokens).
 
 import { describe, expect, it, vi } from 'vitest';
-import { readPlan, readsOfPlan } from './planReads.js';
+import { configAsRead, readPlan, readsOfPlan } from './planReads.js';
 import { convert as convertWith } from './convert.js';
 import { uuidv7 } from './client/ids.js';
 import { answered, eaf, wav } from '../test/fixtures.js';
@@ -681,6 +681,23 @@ describe('a recording', () => {
     expect(reads.media.has('d1')).toBe(false);
     expect(warnings.map((w) => formatMessage(w))).toEqual([
       expect.stringContaining('"One": media upload failed. The type of talk.wma is not known.'),
+    ]);
+  });
+});
+
+// An archive's settings are whatever its file holds, and a namespace is a key.
+describe('settings under a name every object has', () => {
+  it.each(['__proto__', 'constructor'])('writes nothing outside the config for %s', (ns) => {
+    configAsRead(JSON.parse(`{"${ns}": {"planted": "x"}}`));
+    const planted = [{}.planted, Object.planted];
+    delete Object.prototype.planted;
+    delete Object.planted;
+    expect(planted).toEqual([undefined, undefined]);
+  });
+
+  it('keeps a namespace named constructor', () => {
+    expect(Object.entries(configAsRead({ constructor: { a: 1 } }))).toEqual([
+      ['constructor', { a: 1 }],
     ]);
   });
 });

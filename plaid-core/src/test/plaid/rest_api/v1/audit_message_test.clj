@@ -112,3 +112,11 @@
       (let [descs (descriptions "span/patch-metadata")]
         (is (= [(str "First " span)] (filter #(= % (str "First " span)) descs)))
         (is (some #{"Second op"} descs))))))
+
+(deftest a-template-never-writes-a-password-into-the-history
+  (let [r (api-call admin-request
+                    {:method :post
+                     :path "/api/v1/users?audit-message=Made%20%7Bemail%7D%20with%20%7Bpassword%7D"
+                     :body {:email "tpl@example.com" :password "correct horse battery" :is-admin false}})]
+    (is (= 201 (:status r)))
+    (is (= "Made tpl@example.com with {password}" (latest-description "user/create")))))

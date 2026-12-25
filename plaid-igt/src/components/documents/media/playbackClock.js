@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 // Where the recording is, every frame, outside React.
 //
@@ -31,13 +31,42 @@ export function createPlaybackClock() {
 }
 
 /**
+ * What `read` makes of the clock's time, re-rendering the caller only when that
+ * changes. `read` is stable while what it reads by is.
+ *
+ * State, not useSyncExternalStore: React draws a store's change at once and
+ * throws away any low-priority drawing under way, which the router's drawing
+ * of another tab is. With a change every frame, leaving the tab while the
+ * recording played started over at each one, until React's limit of 5 s.
+ */
+export function useClockValue(clock, read) {
+  const [value, setValue] = useState(() => read(clock.get()));
+  const shown = useRef(value);
+  // A layout effect, so a new `read` (the seek bar taking the focus) shows its
+  // value before a key can be pressed on the old one.
+  useLayoutEffect(() => {
+    // Compared here: set to the value it has, React may still call the caller
+    // once more.
+    const show = () => {
+      const next = read(clock.get());
+      if (Object.is(next, shown.current)) return;
+      shown.current = next;
+      setValue(next);
+    };
+    show();
+    return clock.subscribe(show);
+  }, [clock, read]);
+  return value;
+}
+
+/**
  * The clock's time, re-rendering the caller on every change, or with `step`
- * only when the time rounded to a multiple of `step` changes. The snapshot is
- * that rounded time, so a frame that leaves it as it was renders nothing.
+ * only when the time rounded to a multiple of `step` changes.
  */
 export const useClockTime = (clock, step = 0) =>
-  useSyncExternalStore(clock.subscribe, () =>
-    step > 0 ? Math.round(clock.get() / step) * step : clock.get(),
+  useClockValue(
+    clock,
+    useCallback((time) => (step > 0 ? Math.round(time / step) * step : time), [step]),
   );
 
 /**

@@ -503,9 +503,10 @@ export const vocabPopover = {
         e.preventDefault();
       }
     };
-    // Click on the create row: a single click opens the editor, a double
-    // click (second click within 250ms) creates immediately. While editing,
-    // the row's "+ Create" button creates the typed form.
+    // Click on the create row: a click opens the editor at once, so what is
+    // typed next is the form, and a second click within 250ms (a double click)
+    // creates it. While editing, the row's "+ Create" button creates the typed
+    // form.
     const onCreateClick = (e) => {
       e.stopPropagation();
       if (editingCreate) {
@@ -515,20 +516,12 @@ export const vocabPopover = {
       }
       // Shift+click creates as typed and takes the others along, like the chip.
       if (e.shiftKey && canTakeAll) {
-        clearTimeout(this._createClickTimer);
-        this._createClickTimer = null;
         act.create(createForm, false, true);
         return;
       }
-      if (this._createClickTimer) {
-        clearTimeout(this._createClickTimer);
-        this._createClickTimer = null;
-        act.create(createForm);
-        return;
-      }
+      this._openCreateEdit(createForm);
       this._createClickTimer = setTimeout(() => {
         this._createClickTimer = null;
-        if (this._popover) this._openCreateEdit(createForm);
       }, 250);
     };
     const onSearchKey = (e) => {
@@ -589,8 +582,6 @@ export const vocabPopover = {
           title=${allTitle}
           @click=${(e) => {
             e.stopPropagation();
-            clearTimeout(this._createClickTimer);
-            this._createClickTimer = null;
             if (effectiveForm) act.create(effectiveForm, false, true);
           }}
           >${t('all ×{n}', { n: others.length + 1 })}</span
@@ -727,7 +718,11 @@ export const vocabPopover = {
                 class="igt-vocab-pop__create is-editing ${activeIdx === limited.length
                   ? 'is-active'
                   : ''}"
-                @click=${(e) => e.stopPropagation()}
+                @click=${(e) => {
+                  // The second click of a double click on the row lands here.
+                  if (this._createClickTimer) onCreateClick(e);
+                  else e.stopPropagation();
+                }}
               >
                 <button
                   type="button"
