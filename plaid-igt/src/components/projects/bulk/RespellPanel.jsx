@@ -14,12 +14,12 @@ import {
   ApplyBar,
   Change,
   ChangeGrid,
-  Checkbox,
   MatchGroups,
   Progress,
   SelectionSummary,
   SubstitutionFields,
 } from './parts.jsx';
+import { Checkbox } from '../../shared/Checkbox.jsx';
 import { usePreviewFocus } from './usePreviewFocus.js';
 import { respellLabel } from '@/domain/editLabels.js';
 

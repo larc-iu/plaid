@@ -38,6 +38,7 @@ import { readVocabulary } from '@/domain/vocabCache';
 import { Loading } from '@ui/components/shared/Loading.jsx';
 import { skippedNote } from '../projects/bulk/bulkShared.js';
 import { replaceLabel } from '@/domain/editLabels.js';
+import { Checkbox } from '@/components/shared/Checkbox.jsx';
 import { formatNumber } from '@ui/lib/formatNumber.js';
 
 // The search tab's kinds, plus filling a blank. That last one is Replace's
@@ -47,19 +48,6 @@ import { formatNumber } from '@ui/lib/formatNumber.js';
 const REPLACE_MATCH_TYPES = [...MATCH_TYPES, { id: MATCH_EMPTY, label: msg('is empty') }];
 
 const strong = (c) => <strong>{c}</strong>;
-
-const Checkbox = ({ checked, onChange, indeterminate = false, ...rest }) => (
-  <input
-    type="checkbox"
-    checked={checked}
-    ref={(el) => {
-      if (el) el.indeterminate = indeterminate && !checked;
-    }}
-    onChange={(e) => onChange(e.target.checked)}
-    className="h-4 w-4 cursor-pointer accent-primary"
-    {...rest}
-  />
-);
 
 const Change = ({ from, to }) => (
   <span className="inline-flex min-w-0 items-center gap-1 font-mono text-sm">
