@@ -2,6 +2,7 @@
 // that button when it closes, instead of leaving it on the page's body.
 import { describe, it, expect, vi } from 'vitest';
 import { act, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { renderComponent } from '../../test/renderComponent.jsx';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from './dialog.jsx';
 import {
@@ -12,6 +13,7 @@ import {
   AlertDialogCancel,
   AlertDialogAction,
 } from './alert-dialog.jsx';
+import { Popover, PopoverAnchor, PopoverContent } from './popover.jsx';
 
 const settle = () => act(() => new Promise((r) => setTimeout(r, 20)));
 
@@ -190,6 +192,45 @@ describe('Dialog focus return', () => {
     expect(close.className).toContain('focus-visible:ring-2');
     expect(close.className).not.toMatch(/(^|\s)focus:outline-none/);
     await escape();
+    await view.unmount();
+  });
+
+  // Radix tells the first popover it closed from a timer, which runs once the
+  // second is on the page.
+  it('leaves a popover opened again at once alone', async () => {
+    const onClose = vi.fn((event) => {
+      event.preventDefault();
+      document.body.querySelector('[data-id=opener]').focus();
+    });
+    const Harness = () => {
+      const [open, setOpen] = useState(false);
+      return (
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverAnchor asChild>
+            <button data-id="opener" onClick={() => setOpen((now) => !now)}>
+              Comment
+            </button>
+          </PopoverAnchor>
+          <PopoverContent onCloseAutoFocus={onClose}>
+            <input data-id="field" />
+          </PopoverContent>
+        </Popover>
+      );
+    };
+    const view = await renderComponent(<Harness />);
+    const opener = document.body.querySelector('[data-id=opener]');
+    const field = () => document.body.querySelector('[data-id=field]');
+    await view.step(() => opener.click());
+    await view.step(async () => {
+      flushSync(() => opener.click());
+      await Promise.resolve();
+      expect(document.activeElement).toBe(opener);
+      flushSync(() => opener.click());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(field()).not.toBe(null);
+    expect(document.activeElement).toBe(field());
     await view.unmount();
   });
 });

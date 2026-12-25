@@ -102,8 +102,10 @@ function focusReturnTarget(snapshot, content) {
 export function useFocusReturn(forwardedRef, onCloseAutoFocus, { ownOnly = false } = {}) {
   const saved = useRef(null);
   const node = useRef(null);
-  // Whether Radix's default was prevented when the content left, once it has.
-  const answered = useRef(null);
+  // Whether Radix's default was prevented when each content left. Kept by
+  // content, because one opened again at once is on the page before Radix's
+  // timer for the last one runs, and focus taken back then closed it.
+  const answered = useRef(new WeakMap());
   const own = useRef(null);
   own.current = onCloseAutoFocus;
   const giveBack = (event, content) => {
@@ -131,14 +133,13 @@ export function useFocusReturn(forwardedRef, onCloseAutoFocus, { ownOnly = false
       node.current = el;
       if (el) {
         saved.current = focusSnapshot();
-        answered.current = null;
       } else if (left) {
         // After the commit: the dialog no longer holds focus by then.
         queueMicrotask(() => {
           if (left.isConnected || node.current) return;
           const event = new Event('closeAutoFocus', { cancelable: true });
           giveBackRef.current(event, left);
-          answered.current = event.defaultPrevented;
+          answered.current.set(left, event.defaultPrevented);
         });
       }
       if (typeof forwardedRef === 'function') forwardedRef(el);
@@ -147,8 +148,9 @@ export function useFocusReturn(forwardedRef, onCloseAutoFocus, { ownOnly = false
     [forwardedRef],
   );
   const onClose = (event) => {
-    if (answered.current === null) giveBack(event, event.target);
-    else if (answered.current) event.preventDefault();
+    const prevented = answered.current.get(event.target);
+    if (prevented === undefined) giveBack(event, event.target);
+    else if (prevented) event.preventDefault();
   };
   return { ref, onClose };
 }
