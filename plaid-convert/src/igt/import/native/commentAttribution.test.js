@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { attributedBody, formatAuthor, formatDate, MAX_BODY_LENGTH } from './commentAttribution.js';
+import { COMMENT_BODY_LENGTH } from '../coreLimits.js';
+import { attributedBody, formatAuthor, formatDate } from './commentAttribution.js';
 
 const ADA = { id: 'honestlyada@aol.com', name: 'Ada Lovelace' };
 
@@ -73,11 +74,11 @@ describe('attributedBody', () => {
   });
 
   it('drops the note rather than truncating words that would breach the ceiling', () => {
-    const long = 'x'.repeat(MAX_BODY_LENGTH - 10);
+    const long = 'x'.repeat(COMMENT_BODY_LENGTH - 10);
     const { body, attributed } = attributedBody(comment({ body: long }));
     expect(attributed).toBe(false);
     expect(body).toBe(long);
-    expect(body.length).toBeLessThanOrEqual(MAX_BODY_LENGTH);
+    expect(body.length).toBeLessThanOrEqual(COMMENT_BODY_LENGTH);
   });
 
   it('still posts something when the archived body is empty', () => {

@@ -5,16 +5,17 @@
 // where core counts with `count`.
 
 import { refused } from './server.js';
-import { METADATA_STRING_LENGTH } from '../igt/import/coreLimits.js';
+import {
+  METADATA_DEPTH,
+  METADATA_KEY_COUNT,
+  METADATA_STRING_LENGTH,
+  METADATA_TOTAL_BYTES,
+} from '../igt/import/coreLimits.js';
 
 const bad = (error) => refused(400, { error });
 
 const MAX_NAME = 500;
 const MAX_KEY = 200;
-const MAX_DEPTH = 10;
-const MAX_KEYS = 500;
-const MAX_STRING = METADATA_STRING_LENGTH;
-const MAX_BYTES = 1024 * 1024;
 
 /** What a plain-text column cannot hold in `s` (NUL, an unpaired surrogate), or null. */
 function storableProblem(s) {
@@ -53,7 +54,6 @@ const IGNORABLE =
 const DRAWN = /[\u0600-\u0605\u06DD\u070F\u0890\u0891\u08E2\u{110BD}\u{110CD}]/u;
 const visible = (s) => [...s].some((ch) => !IGNORABLE.test(ch) || DRAWN.test(ch));
 
-/** Refuses a name core would refuse: not a string, over 500 long, empty, unstorable or invisible. */
 /** Why core refuses `s` as a name, in core's words, or null. */
 export function nameProblem(s) {
   if (typeof s !== 'string') return 'Name must be a string';
@@ -65,6 +65,7 @@ export function nameProblem(s) {
   return null;
 }
 
+/** Refuses a name core would refuse: not a string, over 500 long, empty, unstorable or invisible. */
 export function assertName(s) {
   const p = nameProblem(s);
   if (p) throw bad(p);
@@ -88,7 +89,7 @@ function assertMetadataKeys(m) {
 function metadataShapeError(m) {
   let keys = 0;
   const walk = (v, depth) => {
-    if (depth > MAX_DEPTH) return `Metadata exceeds max depth of ${MAX_DEPTH}`;
+    if (depth > METADATA_DEPTH) return `Metadata exceeds max depth of ${METADATA_DEPTH}`;
     if (Array.isArray(v)) {
       for (const x of v) {
         const e = walk(x, depth + 1);
@@ -98,22 +99,23 @@ function metadataShapeError(m) {
     }
     if (v !== null && typeof v === 'object') {
       keys += Object.keys(v).length;
-      if (keys > MAX_KEYS) return `Metadata exceeds max key count of ${MAX_KEYS}`;
+      if (keys > METADATA_KEY_COUNT)
+        return `Metadata exceeds max key count of ${METADATA_KEY_COUNT}`;
       for (const x of Object.values(v)) {
         const e = walk(x, depth + 1);
         if (e) return e;
       }
       return null;
     }
-    if (typeof v === 'string' && v.length > MAX_STRING) {
-      return `Metadata string value exceeds max length of ${MAX_STRING} characters`;
+    if (typeof v === 'string' && v.length > METADATA_STRING_LENGTH) {
+      return `Metadata string value exceeds max length of ${METADATA_STRING_LENGTH} characters`;
     }
     return null;
   };
   const e = walk(m, 0);
   if (e) return e;
-  if (JSON.stringify(m).length > MAX_BYTES)
-    return `Metadata exceeds max total size of ${MAX_BYTES} bytes`;
+  if (JSON.stringify(m).length > METADATA_TOTAL_BYTES)
+    return `Metadata exceeds max total size of ${METADATA_TOTAL_BYTES} bytes`;
   return null;
 }
 

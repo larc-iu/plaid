@@ -4,24 +4,30 @@
 // a recording under, and the shape of its refusals.
 
 import CASEFOLD_TABLE from './casefold.txt?raw';
-import { METADATA_STRING_LENGTH } from '../igt/import/coreLimits.js';
+import {
+  COMMENT_BODY_LENGTH,
+  METADATA_DEPTH,
+  METADATA_KEY_COUNT,
+  METADATA_STRING_LENGTH,
+  METADATA_TOTAL_BYTES,
+} from '../igt/import/coreLimits.js';
 
 /** The limits `/api/v1/info` serves, as a server with the default settings serves them. */
 export const LIMITS = {
   announcementBodyLength: 20000,
   announcementTitleLength: 200,
   batchOperations: 1000,
-  commentBodyLength: 10000,
+  commentBodyLength: COMMENT_BODY_LENGTH,
   guidelineBodyLength: 20000,
   guidelineTitleLength: 100,
   importBodyBytes: 16777216,
   jsonBodyBytes: 10485760,
   lockExpirationMs: 60000,
   mediaFileBytes: 209715200,
-  metadataDepth: 10,
-  metadataKeyCount: 500,
+  metadataDepth: METADATA_DEPTH,
+  metadataKeyCount: METADATA_KEY_COUNT,
   metadataStringLength: METADATA_STRING_LENGTH,
-  metadataTotalBytes: 1048576,
+  metadataTotalBytes: METADATA_TOTAL_BYTES,
   passwordMinLength: 8,
   queryBranches: 128,
   queryClauseDepth: 64,
