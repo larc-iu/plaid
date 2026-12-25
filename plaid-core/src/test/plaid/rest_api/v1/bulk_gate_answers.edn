@@ -106,7 +106,7 @@
     {:status 400,
      :body
      {:error
-      "Token layer q/token-layer is not linked to span layer p/span-layer"},
+      "The tokens are not in the token layer of span layer p/span-layer"},
      :versions nil,
      :omitted nil}]
    ["spans: P's layer, Q's token"
@@ -114,7 +114,7 @@
     {:status 400,
      :body
      {:error
-      "Token layer q/token-layer is not linked to span layer p/span-layer"},
+      "The tokens are not in the token layer of span layer p/span-layer"},
      :versions nil,
      :omitted nil}]
    ["spans: Q's layer, P's token"
@@ -122,7 +122,7 @@
     {:status 400,
      :body
      {:error
-      "Token layer p/token-layer is not linked to span layer q/span-layer"},
+      "The tokens are not in the token layer of span layer q/span-layer"},
      :versions nil,
      :omitted nil}]
    ["spans: Q's layer, P's token"
@@ -130,7 +130,7 @@
     {:status 400,
      :body
      {:error
-      "Token layer p/token-layer is not linked to span layer q/span-layer"},
+      "The tokens are not in the token layer of span layer q/span-layer"},
      :versions nil,
      :omitted nil}]
    ["spans: all in Q"
@@ -174,7 +174,7 @@
     {:status 400,
      :body
      {:error
-      "Token layer q/token-layer is not linked to span layer p/span-layer"},
+      "The tokens are not in the token layer of span layer p/span-layer"},
      :versions nil,
      :omitted nil}]
    ["spans: nineteen in P, then P's layer on Q's token"
@@ -182,7 +182,7 @@
     {:status 400,
      :body
      {:error
-      "Token layer q/token-layer is not linked to span layer p/span-layer"},
+      "The tokens are not in the token layer of span layer p/span-layer"},
      :versions nil,
      :omitted nil}]
    ["spans: P's layer on Q's token, then nineteen in P"
@@ -190,7 +190,7 @@
     {:status 400,
      :body
      {:error
-      "Token layer q/token-layer is not linked to span layer p/span-layer"},
+      "The tokens are not in the token layer of span layer p/span-layer"},
      :versions nil,
      :omitted nil}]
    ["spans: P's layer on Q's token, then nineteen in P"
@@ -198,7 +198,7 @@
     {:status 400,
      :body
      {:error
-      "Token layer q/token-layer is not linked to span layer p/span-layer"},
+      "The tokens are not in the token layer of span layer p/span-layer"},
      :versions nil,
      :omitted nil}]
    ["spans: an unknown layer first, then P"
@@ -266,7 +266,7 @@
     {:status 400,
      :body
      {:error
-      "Token layer h/token-layer is not linked to span layer p/span-layer"},
+      "The tokens are not in the token layer of span layer p/span-layer"},
      :versions nil,
      :omitted nil}]
    ["spans: P's layer, H's token"
@@ -274,7 +274,7 @@
     {:status 400,
      :body
      {:error
-      "Token layer h/token-layer is not linked to span layer p/span-layer"},
+      "The tokens are not in the token layer of span layer p/span-layer"},
      :versions nil,
      :omitted nil}]
    ["spans: H's layer, P's token"
@@ -294,7 +294,7 @@
     {:status 400,
      :body
      {:error
-      "Token layer h/token-layer is not linked to span layer q/span-layer"},
+      "The tokens are not in the token layer of span layer q/span-layer"},
      :versions nil,
      :omitted nil}]
    ["spans: Q's layer, H's token"
@@ -302,7 +302,7 @@
     {:status 400,
      :body
      {:error
-      "Token layer h/token-layer is not linked to span layer q/span-layer"},
+      "The tokens are not in the token layer of span layer q/span-layer"},
      :versions nil,
      :omitted nil}]
    ["spans: twenty in P, document-version=1"
@@ -780,7 +780,7 @@
     {:status 400,
      :body
      {:error
-      "Token layer q/token-layer is not linked to span layer p/span-layer"},
+      "The tokens are not in the token layer of span layer p/span-layer"},
      :versions nil,
      :omitted nil}]
    ["batch: spans in P, then spans with P's layer on Q's token"
@@ -788,7 +788,7 @@
     {:status 400,
      :body
      {:error
-      "Token layer q/token-layer is not linked to span layer p/span-layer"},
+      "The tokens are not in the token layer of span layer p/span-layer"},
      :versions nil,
      :omitted nil}]
    ["batch: spans in P twice"
