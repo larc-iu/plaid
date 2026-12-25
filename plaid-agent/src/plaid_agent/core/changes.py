@@ -3,7 +3,7 @@
 A row is ``{label, where, change, writes_text, replaces_work}`` and, for a
 rule, the card built when it was staged (``rule``). What an app says of its
 own is where a change lands, the words of it beside that place, and what it
-counts (``igt.changes``, ``ud.changes``, ``umr.changes``).
+counts (each app's ``changes`` module).
 """
 
 from typing import Any, Dict, Optional
