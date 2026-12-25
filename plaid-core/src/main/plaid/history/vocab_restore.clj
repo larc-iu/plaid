@@ -19,7 +19,6 @@
   stamps the vocabulary's `modified_at`, which is what a client checks
   before reusing its copy of the entries."
   (:require [plaid.history.read :as hread]
-            [plaid.sql.audit-write :as psaw]
             [plaid.sql.common :as psc]
             [plaid.sql.crud :as crud]
             [plaid.sql.metadata :as metadata]
@@ -63,15 +62,7 @@
 (defn- apply-plan! [tx vocab-id item-id tgt {:keys [insert? form? metadata?]}]
   (cond
     insert?
-    ;; One insert row whose image carries the fields, as a create does, so
-    ;; the history fold rebuilds the entry from it alone.
-    (let [m (meta-of tgt)]
-      (psc/execute! tx {:insert-into :vocab_items
-                        :values [{:id item-id :form (:form tgt) :vocab_layer_id vocab-id}]})
-      (metadata/insert-metadata! tx "vocab-item" item-id m {:skip-parent-audit? true})
-      (let [row (psc/fetch-by-id tx :vocab_items item-id)]
-        (psaw/record-audit-write! tx :vocab_items item-id :insert nil
-                                  (cond-> row (seq m) (assoc :metadata m)))))
+    (vocab-item/insert-item! tx {:id item-id :form (:form tgt) :vocab_layer_id vocab-id} (meta-of tgt))
 
     :else
     (do

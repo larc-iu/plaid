@@ -151,6 +151,17 @@
   [tx doc-id]
   (psaw/check-expected-document-version! tx doc-id :conflict))
 
+(defn insert-item!
+  "Insert the entry `row` with its `metadata` (a map, or nil) under the id
+  it carries, and record ONE :insert audit row whose image folds the
+  metadata in, so history rebuilds the entry from it alone."
+  [tx {:keys [id] :as row} metadata]
+  (psc/execute! tx {:insert-into :vocab_items :values [row]})
+  (metadata/insert-metadata! tx "vocab-item" id metadata {:skip-parent-audit? true})
+  (psaw/record-audit-write! tx :vocab_items id :insert nil
+                            (cond-> (psc/fetch-by-id tx :vocab_items id)
+                              (seq metadata) (assoc :metadata metadata))))
+
 (defn create
   "Create a new vocab item.
 
@@ -182,19 +193,7 @@
                           (throw (ex-info (psc/err-msg-not-found "Vocab layer" layer)
                                           {:code 400 :id layer})))
                         (if (seq metadata-map)
-                          ;; Manual insert + audit so the post_image folds
-                          ;; in :metadata, avoiding a separate :update
-                          ;; audit row from the metadata helper.
-                          (do
-                            (psc/execute! tx {:insert-into :vocab_items
-                                              :values [row]})
-                            (metadata/insert-metadata! tx "vocab-item" new-id
-                                                       metadata-map
-                                                       {:skip-parent-audit? true})
-                            (let [post-row (psc/fetch-by-id tx :vocab_items new-id)
-                                  post-image (assoc post-row :metadata metadata-map)]
-                              (psaw/record-audit-write! tx :vocab_items new-id
-                                                        :insert nil post-image)))
+                          (insert-item! tx row metadata-map)
                           ;; No metadata: use the audited insert! helper as before.
                           (crud/insert! tx :vocab_items row))
                         (op/touch-vocab-layer! tx layer)
