@@ -26,7 +26,7 @@
                                     assert-not-found
                                     assert-forbidden
                                     assert-bad-request with-clean-db]]
-            [plaid.test-helpers :refer [delete-tree! create-test-project delete-test-project
+            [plaid.test-helpers :refer [create-vocab-layer delete-tree! create-test-project delete-test-project
                                         create-test-document
                                         create-text-layer create-token-layer
                                         create-span-layer create-relation-layer]]
@@ -518,6 +518,13 @@
           _ (add-reader admin-request project-id "user1@example.com")
           _ (add-writer admin-request project-id "user2@example.com")
           _ (add-maintainer admin-request project-id "user1@example.com")
+          ;; Two vocabularies of its own, and a second layer at every level
+          _ (doseq [n ["V1" "V2"]]
+              (assert-created (create-vocab-layer admin-request project-id n)))
+          _ (create-text-layer admin-request project-id "TL2")
+          _ (create-token-layer admin-request text-layer-id "TokL2")
+          _ (create-span-layer admin-request token-layer-id "SL2")
+          _ (create-relation-layer admin-request span-layer-id "RL2")
           db fix/db
           ;; The single-id read path
           single (prj/get db project-id)
@@ -542,7 +549,9 @@
       (is (= (set (:project/maintainers single)) (set (:project/maintainers batched))))
       (is (= (:project/text-layers single) (:project/text-layers batched))
           "nested layer tree must be identical (order_idx preserved)")
-      (is (= (:project/vocabs single) (:project/vocabs batched)))))
+      (is (= #{"V1" "V2"} (set (map :vocab/name (:project/vocabs single)))))
+      (is (= (set (:project/vocabs single)) (set (:project/vocabs batched))))
+      (is (= (count (:project/vocabs single)) (count (:project/vocabs batched))))))
 
   (testing "get-accessible always returns a vector"
     ;; The empty-ids early-out must preserve the vector return type so the
