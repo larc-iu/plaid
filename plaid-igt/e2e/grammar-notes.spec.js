@@ -659,6 +659,33 @@ test('what is typed while the editor is still loading is kept', async ({ page })
   await expect(page.locator('[data-reading] .md-body')).toHaveText('Typed early, and on.');
 });
 
+test('a link chosen while the editor is still loading goes in the text', async ({ page }) => {
+  await seedAuth(page);
+  let load;
+  const loading = new Promise((resolve) => (load = resolve));
+  await page.route(/GuidelineEditor/, async (route) => {
+    await loading;
+    await route.continue();
+  });
+  await newNote(page, 'Linked while loading', 'Negation is a prefix.');
+  await addSearch(page, claimAt(page), NEGATED);
+  await count(page, 'q1').click();
+  await claimAt(page).getByRole('button', { name: 'Add argument' }).click();
+  await page.keyboard.type('See here.');
+  for (let i = 0; i < 'here.'.length; i += 1) await page.keyboard.press('ArrowLeft');
+  await search(page, 'q1').getByRole('button', { name: 'Link in text' }).first().click();
+  await page.getByRole('menuitem', { name: 'Whole sentence', exact: true }).click();
+  await page.keyboard.type(' and ');
+  await expect(page.locator('[data-writing] textarea')).toHaveValue('See {r1} and here.');
+  load();
+  const writing = page.locator('.guideline-editor__doc');
+  await expect(writing).toBeFocused();
+  await expect(writing).toHaveText('See #1 karu metola and here.');
+  await page.keyboard.press('Escape');
+  await expect(claimAt(page).locator('.md-body')).toHaveText('See #1 karu metola and here.');
+  await saved(page);
+});
+
 test('what is typed goes where the text was clicked, though it is left before the editor is there', async ({
   page,
 }) => {

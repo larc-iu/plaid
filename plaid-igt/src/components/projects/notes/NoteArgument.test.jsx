@@ -76,7 +76,7 @@ const open = async (first, how = {}) => {
       expect(view.container.querySelector('[data-writing]')).toBeNull();
     });
   };
-  return { ...view, stored, doc, type, stand, left, arrive: come };
+  return { ...view, page, stored, doc, type, stand, left, arrive: come };
 };
 
 it('keeps what is typed before the editor stands, once, and gives it the keyboard', async () => {
@@ -141,6 +141,23 @@ it('opens one left before the editor stands again, with the key pressed on it', 
   await stand();
   expect(stored.value).toBe('abcd');
   await unmount();
+});
+
+it('puts a link chosen before the editor stands at the caret, and later ones in the editor', async () => {
+  const { page, stored, doc, type, step, stand, unmount } = await open('Always.');
+  await type(' As in here.');
+  await step(() => {
+    document.activeElement.setSelectionRange(7, 7);
+    page.insert.current('{r1} ');
+  });
+  expect(document.activeElement.tagName).toBe('TEXTAREA');
+  expect(stored.value).toBe('Always. As in {r1} here.');
+  await stand();
+  expect(doc().textContent).toBe('Always. As in {r1} here.');
+  await step(() => page.insert.current(' {r2}'));
+  expect(stored.value).toContain('{r2}');
+  await unmount();
+  expect(page.insert.current).toBeNull();
 });
 
 it('takes a paste as the editor does', async () => {

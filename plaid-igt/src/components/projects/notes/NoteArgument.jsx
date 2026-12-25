@@ -123,6 +123,21 @@ const WrittenText = ({
     box.current.setSelectionRange(box.current.value.length, box.current.value.length);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
+  // A link chosen now goes where the box has the caret. The editor may have put
+  // its own function here by the time this one goes.
+  useLayoutEffect(() => {
+    if (!active || !early) return undefined;
+    const insertEarly = (text) => {
+      const el = box.current;
+      el.setRangeText(text, el.selectionStart, el.selectionEnd, 'end');
+      typeEarly(el.value, el.selectionEnd);
+      el.focus({ preventScroll: true });
+    };
+    insertRef.current = insertEarly;
+    return () => {
+      if (insertRef.current === insertEarly) insertRef.current = null;
+    };
+  });
   const waiting = !!early?.typed;
   useLayoutEffect(() => onWaiting(waiting), [onWaiting, waiting]);
   const takeTyped = () => {
