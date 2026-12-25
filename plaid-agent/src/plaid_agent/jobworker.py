@@ -127,7 +127,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument('--api-base', default=None, help='Provider base URL (OpenAI-compatible servers, proxies)')
     p.add_argument('--api-key', default=None, help='Provider API key (else the provider\'s env var)')
     p.add_argument('--context-window', type=int, default=None, metavar='TOKENS',
-                   help='How many tokens the model can be sent')
+                   help='How many tokens the model can be sent. When it is given, one model call may write at '
+                        'most half of it, unless --max-output-tokens says otherwise')
     p.add_argument('--max-output-tokens', dest='max_tokens', type=int, default=None, metavar='N',
                    help='The most one model call may write, its reasoning included')
     p.add_argument('--piece-output-tokens', type=_ceiling, default=JOB_PIECE_OUTPUT_TOKENS, metavar='N',
