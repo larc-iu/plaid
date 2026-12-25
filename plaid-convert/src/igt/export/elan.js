@@ -156,7 +156,7 @@ export const nameAllocator = () => {
 // "ana@radio" as "ana [radio]": what follows the last "@" of a tier's name is
 // its speaker, to ELAN and to our import. The PARTICIPANT keeps the name as it
 // is.
-const withoutAt = (name) =>
+export const withoutAt = (name) =>
   String(name ?? '')
     .replace(/@([^@]*)/g, ' [$1]')
     .trim();

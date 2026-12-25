@@ -52,7 +52,7 @@
 import { tiers as igtLines } from '../domain/igtExport.js';
 import { containedIn, sentenceSpeaker, sentenceTiming } from '../domain/sentenceSegments.js';
 import { hasValidTimes } from '../domain/alignmentTimes.js';
-import { nameAllocator } from './elan.js';
+import { nameAllocator, withoutAt } from './elan.js';
 import { message } from '../../messages.js';
 
 /** Default names for the structural tiers. */
@@ -91,15 +91,6 @@ const lineText = (cells, isWord) => {
 // exponent notation.
 const seconds = (s) => String(Math.round(s * 1e6) / 1e6);
 const micro = (s) => Math.round(s * 1e6);
-
-// An "@" in the name of a field or a speaker is written as brackets,
-// "Gloss@en" as "Gloss [en]": a TextGrid has no header to say what a tier is,
-// and the importer reads what follows the last "@" of a tier's name as its
-// speaker.
-const withoutAt = (name) =>
-  String(name ?? '')
-    .replace(/@([^@]*)/g, ' [$1]')
-    .trim();
 
 /**
  * An interval tier from timed annotations [{begin, end, text}], sorted and
@@ -237,6 +228,8 @@ export function buildTextGrid(igtDoc, options = {}, context = {}) {
   // Field names first, so a field called "Sentence" keeps its name and the
   // structural tier is the one renamed (the .eaf export's rule).
   const alloc0 = nameAllocator();
+  // An "@" in the name of a field, too, is written as brackets, "Gloss@en" as
+  // "Gloss [en]": a TextGrid has no header to say what a tier is.
   const alloc = (n, fallback, scope) => alloc0(withoutAt(n), fallback, scope);
   const orthNames = selection.orthographies.map((n) => alloc(n, 'Orthography', 'Orthography'));
   const morphNames = selection.morphFields.map((n) => alloc(n, 'MorphField', 'Morpheme'));
