@@ -209,9 +209,9 @@ export class ConlluDocument extends DocumentModel {
     return this._entryTypesRead;
   }
 
-  // The rows `buildSentenceRows` gives, which need nothing but the body and
-  // the layer info, worked out again only where an edit changed what they
-  // read (`keptSentenceRows`).
+  // The sentence rows, which need nothing but the body and the layer info,
+  // worked out again only where an edit changed what they read
+  // (`keptSentenceRows`).
   _buildSentences() {
     this._rowMemo ??= sentenceRowMemo();
     return keptSentenceRows(this.body, this.layerInfo, this._rowMemo);

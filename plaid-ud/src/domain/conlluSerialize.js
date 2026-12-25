@@ -39,7 +39,7 @@ const tokenRowForm = (entry) => {
 
 /**
  * The document as CoNLL-U text. `sentences` are the rows from
- * buildSentenceRows, `layerInfo` the document's, `name` the document's name.
+ * keptSentenceRows, `layerInfo` the document's, `name` the document's name.
  * A document whose project is not configured for UD gets a `#`-prefixed
  * sentinel line rather than a throw, which is what the export screens render.
  */

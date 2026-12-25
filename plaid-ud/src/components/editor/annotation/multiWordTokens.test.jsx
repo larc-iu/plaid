@@ -23,7 +23,7 @@ const SESSION = {
   reviewable: () => false,
 };
 
-// A word row as buildSentenceRows makes it. `word` is the written token the
+// A word row as keptSentenceRows makes it. `word` is the written token the
 // word belongs to, and `parts` how many words that token has.
 const row = (id, form, word, parts = 1, wordForm = form) => ({
   token: { id, begin: 0, end: 1, metadata: {} },

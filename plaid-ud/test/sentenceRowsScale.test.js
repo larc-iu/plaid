@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { timed, withinFactorOf } from '../../plaid-client-js/src/testing.js';
-import { buildSentenceRows } from '../src/domain/sentenceRows.js';
+import { keptSentenceRows, sentenceRowMemo } from '../src/domain/sentenceRows.js';
 
 // The builder as it was before the sweep, kept as the oracle.
 const cpSlice = (s, b, e) => [...s].slice(b, e).join('');
@@ -200,7 +200,7 @@ test('the sweep builds the same rows as a filter per sentence and per word', () 
   for (let seed = 1; seed <= 2000; seed++) {
     const { body, info } = randomDoc(seed);
     assert.deepStrictEqual(
-      buildSentenceRows(body, info),
+      keptSentenceRows(body, info, sentenceRowMemo()),
       referenceRows(body, info),
       `seed ${seed}`,
     );
@@ -249,7 +249,7 @@ const longDocument = (words) => {
 
 test('a 20,000-word document builds in about ten times what 2,000 words take', () => {
   const build = ({ body, info }) =>
-    timed(() => buildSentenceRows(body, info), { warm: 1, runs: 5 });
+    timed(() => keptSentenceRows(body, info, sentenceRowMemo()), { warm: 1, runs: 5 });
   const [, small] = build(longDocument(2000));
   const [rows, ms] = build(longDocument(20000));
   assert.equal(rows.length, 800);

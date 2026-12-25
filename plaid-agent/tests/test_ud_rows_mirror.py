@@ -1,7 +1,7 @@
 """The ud assistant numbers a sentence's words as the app's grid does.
 
 A surface token another app made has no UD word until a write makes one, and
-plaid-ud's ``buildSentenceRows`` (sentenceRows.js) shows it as one stand-in
+plaid-ud's ``keptSentenceRows`` (sentenceRows.js) shows it as one stand-in
 word with no annotation, numbered in its place, in the grid, a reader's view
 and the export. The assistant's reader (``ud/project.py`` ``parse_document``)
 must show the same words under the same CoNLL-U ids, or a plan row titled

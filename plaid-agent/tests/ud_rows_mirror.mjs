@@ -1,4 +1,4 @@
-// plaid-ud's own sentence rows (`buildSentenceRows`, through a ConlluDocument
+// plaid-ud's own sentence rows (`keptSentenceRows`, through a ConlluDocument
 // opened as the editor opens it), over the documents test_ud_rows_mirror.py
 // generates, so the ud assistant's reader can be held to the numbering the
 // grid's ID column and the export show, stand-ins for words with no UD word

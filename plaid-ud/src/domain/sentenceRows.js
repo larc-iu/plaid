@@ -91,155 +91,6 @@ const virtualWord = (word) => ({
   precedence: 0,
 });
 
-/** The sentence rows for a document body under the given layer info. */
-export function buildSentenceRows(body, layerInfo) {
-  if (!body) return [];
-
-  const {
-    sentenceTokenLayer,
-    wordTokenLayer,
-    morphemeTokenLayer,
-    formLayer,
-    lemmaLayer,
-    uposLayer,
-    xposLayer,
-    featuresLayer,
-    relationLayer,
-    enhancedRelationLayer,
-  } = layerInfo;
-
-  const sentenceTokens = [...(sentenceTokenLayer?.tokens || [])].sort(byPosition);
-  const wordTokens = [...(wordTokenLayer?.tokens || [])].sort(byPosition);
-  const morphemeTokens = [...(morphemeTokenLayer?.tokens || [])].sort(byPosition);
-
-  if (!morphemeTokenLayer) return [];
-
-  // One code-point spread of the body for every slice below. `cpSlice`
-  // spreads the whole body per call.
-  const slice = cpSlicer(body);
-
-  const formIndex = buildSpanIndex(formLayer);
-  const lemmaIndex = buildSpanIndex(lemmaLayer);
-  const uposIndex = buildSpanIndex(uposLayer);
-  const xposIndex = buildSpanIndex(xposLayer);
-  const featuresIndex = buildSpanIndex(featuresLayer);
-
-  const relationList = relationLayer?.relations || [];
-  // The enhanced layer's rows, extras and suppressors alike, kept apart from
-  // the tree: everything that reads `relations` reads a tree, one head a word.
-  const enhancedList = enhancedRelationLayer?.relations || [];
-
-  const buildMorphemeEntry = (morphemeToken, tokenIndex, word) => {
-    const id = morphemeToken.id;
-    const substring = slice(morphemeToken.begin, morphemeToken.end);
-    const formSpan = (formIndex.get(id) || [])[0] || null;
-    const lemma = (lemmaIndex.get(id) || [])[0] || null;
-    const upos = (uposIndex.get(id) || [])[0] || null;
-    const xpos = (xposIndex.get(id) || [])[0] || null;
-    const feats = (featuresIndex.get(id) || []).filter((span) => span.value);
-
-    const tokenForm = formOf({ form: formSpan?.value, text: substring });
-
-    return {
-      token: morphemeToken,
-      tokenForm,
-      form: formSpan,
-      lemma,
-      upos,
-      xpos,
-      feats,
-      word: word || null,
-      wordForm: word ? slice(word.begin, word.end) : tokenForm,
-      spanIds: {
-        form: formSpan?.id || null,
-        lemma: lemma?.id || null,
-        upos: upos?.id || null,
-        xpos: xpos?.id || null,
-        features: feats.map((span) => ({ value: span.value, spanId: span.id })),
-      },
-      tokenIndex,
-    };
-  };
-
-  const effectiveSentences =
-    sentenceTokens.length > 0 ? sentenceTokens : [{ id: '__all__', begin: 0, end: cpLength(body) }];
-
-  const rows = [];
-  const rowsByMorpheme = new Map();
-
-  effectiveSentences.forEach((sentence, sentenceIdx) => {
-    if (!sentenceHoldsWords(sentence, wordTokens, morphemeTokens)) return;
-    const wordsInSentence = tokensWithin(wordTokens, sentence);
-
-    const morphemeEntries = [];
-    let tokenIndex = 0;
-
-    if (wordsInSentence.length > 0) {
-      wordsInSentence.forEach((word) => {
-        const stored = tokensWithin(morphemeTokens, word);
-        const wordMorphemes = stored.length > 0 ? stored : [virtualWord(word)];
-        wordMorphemes.forEach((morpheme, i) => {
-          const entry = buildMorphemeEntry(morpheme, tokenIndex + 1, word);
-          if (stored.length === 0) entry.virtual = true;
-          entry.isFirstMorphemeOfWord = i === 0;
-          entry.wordHasMultipleMorphemes = wordMorphemes.length > 1;
-          morphemeEntries.push(entry);
-          tokenIndex += 1;
-        });
-      });
-    } else {
-      tokensWithin(morphemeTokens, sentence).forEach((morpheme) => {
-        const entry = buildMorphemeEntry(morpheme, tokenIndex + 1, null);
-        entry.isFirstMorphemeOfWord = true;
-        entry.wordHasMultipleMorphemes = false;
-        morphemeEntries.push(entry);
-        tokenIndex += 1;
-      });
-    }
-
-    const rowIndex = rows.length;
-    morphemeEntries.forEach((entry) => {
-      const id = entry.token.id;
-      if (!rowsByMorpheme.has(id)) rowsByMorpheme.set(id, []);
-      rowsByMorpheme.get(id).push(rowIndex);
-    });
-
-    rows.push({
-      id: sentence.id ?? sentenceIdx,
-      text: slice(sentence.begin, sentence.end),
-      sentenceToken: sentenceTokens.length > 0 ? sentence : null,
-      tokens: morphemeEntries,
-      relations: [],
-      enhancedRelations: [],
-      lemmaSpans: [],
-    });
-  });
-
-  // A row's lemma spans are those on any of its morphemes, and its relations
-  // those whose source is one of its lemma spans, each in layer order. One
-  // pass over each layer rather than one per sentence.
-  const rowsByLemmaSpan = new Map();
-  (lemmaLayer?.spans || []).forEach((span) => {
-    const spanTokens = Array.isArray(span.tokens) ? span.tokens : [];
-    const into = new Set();
-    spanTokens.forEach((tokenId) => {
-      (rowsByMorpheme.get(tokenId) || []).forEach((i) => into.add(i));
-    });
-    if (into.size === 0) return;
-    into.forEach((i) => rows[i].lemmaSpans.push(span));
-    const known = rowsByLemmaSpan.get(span.id);
-    rowsByLemmaSpan.set(span.id, known ? [...new Set([...known, ...into])] : [...into]);
-  });
-  const placeRelations = (list, key) =>
-    list.forEach((rel) => {
-      (rowsByLemmaSpan.get(rel.source) || []).forEach((i) => rows[i][key].push(rel));
-    });
-  placeRelations(relationList, 'relations');
-  placeRelations(enhancedList, 'enhancedRelations');
-
-  return rows;
-}
-
 // ----- rows kept from one build to the next -----
 
 /**
@@ -308,8 +159,8 @@ const indexKept = (memo, key, layer) => {
 };
 
 // Which word, morpheme or stand-in sits at each place of each sentence that
-// holds words, as `buildSentenceRows` lays them out, and the rows each
-// morpheme is in.
+// holds words, and the rows each morpheme is in. A text with no sentence is
+// one row of the whole of it.
 const layOut = (body, slice, sentenceTokens, wordTokens, morphemeTokens) => {
   const effectiveSentences =
     sentenceTokens.length > 0 ? sentenceTokens : [{ id: '__all__', begin: 0, end: cpLength(body) }];
@@ -355,12 +206,12 @@ const layOut = (body, slice, sentenceTokens, wordTokens, morphemeTokens) => {
 };
 
 /**
- * The rows `buildSentenceRows(body, layerInfo)` gives, read exactly as it
- * gives them, worked out again only where what they read changed since the
- * last build with `memo` (`sentenceRowMemo`): an edit to one word's lemma
- * works out that word's entry and its sentence's row, and every other row
- * is the object it was. What changed is told by which objects are new, so
- * nothing is compared deeper than by identity.
+ * The sentence rows for a document body under the given layer info, worked
+ * out again only where what they read changed since the last build with
+ * `memo` (`sentenceRowMemo`): an edit to one word's lemma works out that
+ * word's entry and its sentence's row, and every other row is the object it
+ * was. What changed is told by which objects are new, so nothing is compared
+ * deeper than by identity. With a fresh memo every row is worked out.
  */
 export function keptSentenceRows(body, layerInfo, memo) {
   if (!body) return [];
@@ -472,8 +323,9 @@ export function keptSentenceRows(body, layerInfo, memo) {
   });
   memo.entries = entries;
 
-  // Each row's lemma spans, in layer order, and the rows each lemma span is
-  // in, kept while the layout and the lemma spans are.
+  // Each row's lemma spans (those on any of its morphemes), in layer order,
+  // and the rows each lemma span is in, kept while the layout and the lemma
+  // spans are. One pass over the layer rather than one per sentence.
   const lemmaList = lemmaLayer?.spans || [];
   let lemmas = memo.lemmas;
   if (!(sameLayout && lemmas?.list === lemmaList)) {
@@ -502,7 +354,10 @@ export function keptSentenceRows(body, layerInfo, memo) {
     memo.lemmas = lemmas;
   }
 
-  // Each row's relations, in layer order, kept while what they are placed by is.
+  // Each row's relations, those whose source is one of its lemma spans, in
+  // layer order, kept while what they are placed by is. The enhanced layer's
+  // rows, extras and suppressors alike, are placed apart from the tree:
+  // everything that reads `relations` reads a tree, one head a word.
   const placed = (key, list) => {
     const kept = memo.relations.get(key);
     if (kept && kept.lemmas === lemmas && kept.list === list) return kept.lists;
