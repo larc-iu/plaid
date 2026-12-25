@@ -24,7 +24,7 @@ parser.add_argument('--url', default='http://localhost:8085')
 parser.add_argument('--token', default=None)
 args = parser.parse_args()
 
-token = args.token or open(os.path.join(os.path.dirname(__file__), '..', '.token')).read().strip()
+token = args.token or open(os.path.join(os.path.dirname(__file__), '..', '..', '.token')).read().strip()
 client = PlaidClient(args.url, token)
 project = next(p for p in client.projects.list() if p['name'] == 'E2E IGT Fixture')
 project_id = project['id']
