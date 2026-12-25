@@ -14,7 +14,7 @@ from job_fixtures import (MPOS, NOTE, ROLE, JobClient, Model, call, document, fi
 
 from plaid_agent.core.job import run_job
 from plaid_agent.igt import job as igt_job, targets as tg
-from plaid_agent.igt.job import sentence_targets, translation_state, word_state
+from plaid_agent.igt.job import sentence_targets, word_state
 from plaid_agent.igt.project import load_project, parse_document
 
 # Each test runs as scripted and with set_field and link_entry in the items form (BRIEF SP item 2).
@@ -72,7 +72,7 @@ def test_the_one_rule_for_each_kind_of_target():
     assert [w.surface for w in words] == ['ka', 'sa'] and fields == []
     words, fields = sentence_targets(s1, project, J, targets=[_target(project, NOTE)])
     assert words == [] and [t.name for t in fields] == ['Note']
-    assert translation_state(s2, project, J) == 'empty'
+    assert tg.empty(_target(project, TRANS), s=s2)
 
 
 def test_what_a_piece_is_told_is_empty():

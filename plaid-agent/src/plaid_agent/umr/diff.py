@@ -37,7 +37,7 @@ from plaid_client.workflows.umr import Graph, cycle_edges, parse_penman, words_u
 from plaid_client.workflows.umr.graph import CYCLE_ROLES, next_order
 
 from .plan import attr_line, placed_key
-from .project import Sentence, UmrDoc, UmrProject, attrs_change, penman_of, reachable_from_root
+from .project import Sentence, UmrDoc, UmrProject, attrs_change, reachable_from_root
 
 
 def _children(node) -> Tuple[List[dict], List[dict]]:
@@ -617,9 +617,3 @@ def plan_penman(doc: UmrDoc, sentence: Sentence, text: str, project: UmrProject,
         op.setdefault('sentence_id', sentence.id)
         op['graph_of'] = f'{did}:{sentence.index}'
     return GraphDiff(ops, [], order_kept)
-
-
-def round_trip(doc: UmrDoc, sentence: Sentence) -> str:
-    """The sentence's own PENMAN. Re-applying it must plan nothing, which is
-    the property every other diff rests on."""
-    return penman_of(doc, sentence)

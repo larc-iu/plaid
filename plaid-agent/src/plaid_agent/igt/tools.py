@@ -669,14 +669,6 @@ def surface_misfit(surface: str, forms: List[str], cfg) -> Optional[str]:
 _ANALYSIS_KINDS = opkind.shaped(KIND, ANALYSIS)
 
 
-def _reshaped_words(ws: Workspace) -> set:
-    """Words a planned op re-cuts: what a word-shape op splits, merges or
-    deletes (the keys its kind declares), and what a text edit names as gone.
-    The second set carries the edit's morphemes too, which no caller's word
-    ids can collide with."""
-    return reshaped_subjects(ws.ops, WORD_SHAPE) | _text_edit_names(ws)
-
-
 def _sentence_of_word(ws: Workspace, ids: set) -> Optional[str]:
     """The id of the sentence that holds one of the words ``ids``, among the
     documents the workspace read, or None."""

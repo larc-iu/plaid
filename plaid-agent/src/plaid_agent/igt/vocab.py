@@ -78,9 +78,6 @@ def stored_entry_form(form: str, morph_type: Optional[str]) -> Tuple[str, Option
 HOMOGRAPH_KEY = 'homograph'
 EXAMPLES_KEY = 'examples'
 
-def _str(v) -> str:
-    return v.strip() if isinstance(v, str) else ''
-
 
 def _is_id(v) -> bool:
     return isinstance(v, str) and v.strip() != ''

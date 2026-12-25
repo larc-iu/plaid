@@ -3097,12 +3097,6 @@ def _region_gaps(old: str, new: str, at: int, cfg=None) -> List[Dict[str, Any]]:
     return word_gaps(old, new, at, cfg)
 
 
-def _region_edits(old: str, new: str, at: int) -> List[Dict[str, Any]]:
-    """``_region_gaps`` as running edit ops."""
-    from plaid_client import gaps_to_ops
-    return gaps_to_ops(_region_gaps(old, new, at))
-
-
 def summarize(ops: List[Dict[str, Any]]) -> str:
     """The plan in one phrase, for the card, the audit label and the applied
     message. A rule is named in its own words (`core.rules.phrase`), the

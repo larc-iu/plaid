@@ -542,10 +542,6 @@ class Link:
     # index), filled in when the document is parsed.
     members: List[Tuple[int, int]] = field(default_factory=list)
 
-    @property
-    def is_mwe(self) -> bool:
-        return len(self.tokens) >= 2
-
 
 def mwe_ref(link: 'Link', sentence_index: int) -> str:
     """How a read names the members of a multi-word expression from inside

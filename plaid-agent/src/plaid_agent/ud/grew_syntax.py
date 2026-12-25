@@ -411,9 +411,6 @@ class _Parser:
     def at(self, type_: str, k: int = 0) -> bool:
         return self.peek(k)['type'] == type_
 
-    def at_kw(self, word: str, k: int = 0) -> bool:
-        return self.at(IDENT, k) and self.peek(k)['value'] == word
-
     def next(self) -> Dict[str, Any]:
         tok = self.tokens[self.pos]
         self.pos += 1

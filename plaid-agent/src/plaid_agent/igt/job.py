@@ -104,9 +104,6 @@ HARMONIZE_LABEL = 'Assistant job: analyses made consistent'
 #: The form of a sentence's record among the job's decisions: a space, then
 #: words no word form has (a word never holds a space), then the sentence id.
 RECORD_FORM = ' sentence '
-#: The form of an entry the model staged and nothing linked (``propose``),
-#: kept among the decisions the same way, so a resumed job still reports it.
-PROPOSED_FORM = ' proposed '
 #: The form of a writing row: a try of the job's writes in a sentence (or,
 #: with the document's id, changes of no sentence). Every row of a write is in
 #: core before its first request, naming the try's key, so whether the job
@@ -606,19 +603,6 @@ def translation_layer(project: IgtProject) -> Optional[str]:
 def _job_of(metadata) -> Optional[str]:
     return ((metadata or {}).get(PROV_DETAIL_KEY) or {}).get(JOB_DETAIL_KEY) \
         if isinstance((metadata or {}).get(PROV_DETAIL_KEY), dict) else None
-
-
-def translation_state(s: Sentence, project: IgtProject, job_id: str) -> str:
-    """``empty``, ``machine``, ``protected`` (the translation service's rule,
-    ``sentence_state`` in plaid-igt/services/igt_translate_llm.py), or
-    ``own`` for a translation this job wrote, never a target again."""
-    f = translation_field(project)
-    sp = s.fields.get(f.name) if f else None
-    if sp is None or (sp.value or '') == '':
-        return 'empty'
-    if prov_state(sp.metadata) != 'machine':
-        return 'protected'
-    return 'own' if _job_of(sp.metadata) == job_id else 'machine'
 
 
 def translation_target(s: Sentence, project: IgtProject, job_id: str) -> bool:

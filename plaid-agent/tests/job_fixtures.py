@@ -371,12 +371,15 @@ def recorded(job):
     r = runner(job)
     project = r.project()
     docs = {d: r.read(project, d) for d in job.order}
+    translation = igt_job.translation_field(project)
     for d, doc in docs.items():
         rows = []
         for s in doc.sentences:
             mine = [w for w in s.words if igt_job.job_owned(w, job.id)]
             words = [igt_job.word_tag(w.id) for w in mine]
-            own = igt_job.translation_state(s, project, job.id) == 'own'
+            # A translation this job wrote and nobody confirmed.
+            sp = s.fields.get(translation.name) if translation else None
+            own = sp is not None and (sp.value or '') != '' and igt_job.job_piece(sp.metadata, job.id)
             if not (words or own):
                 continue
             counts = {'words': len(words), 'analyzed': 1, **({'translations': 1} if own else {})}
