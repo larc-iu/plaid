@@ -691,7 +691,7 @@
       (crud/delete-entity-metadata! tx "text" text-ids)))
   ;; Defensive sweep: any spans/relations/vocab_links left attached to
   ;; the document but not removed via the token cascade (orphans the
-  ;; partition-spans-by-deletion split can't see because their token
+  ;; partition-by-deletion split can't see because their token
   ;; lists were already empty). Each reads the document's rows by its
   ;; document_id index and deletes them in audited chunks by id, not a
   ;; per-row SELECT + delete-by-id! loop.

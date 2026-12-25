@@ -237,10 +237,18 @@
        :else acc))
    m m))
 
+(defn fold-row
+  "Entity map `m` (nil when absent) after audit row `row` of it: nil after a
+  delete, else the row's image merged on. Reducing a target's rows with it
+  in (ts, seq) order gives the entity they leave."
+  [m row]
+  (when-not (= "delete" (:change_type row))
+    (clojure.core/merge m (parse-image row))))
+
 (defn- fold-rows
   "Reduce audit rows (already in (ts, seq) order) into
-  `{[table id-string] <entity map>}`: key-merge of post-images, absent
-  after a delete. Full-row images mean intrinsic columns fully replace
+  `{[table id-string] <entity map>}` by `fold-row`: key-merge of
+  post-images, absent after a delete. Full-row images mean intrinsic columns fully replace
   on every update (and explicit JSON nulls null correctly); junction
   folds (`:tokens`, `:metadata`, ...) appear only on synthetic rows and
   last-write-wins-merge across them."
@@ -249,7 +257,7 @@
             (let [k [target_table (str target_id)]]
               (if (= change_type "delete")
                 (dissoc m k)
-                (update m k clojure.core/merge (parse-image row)))))
+                (update m k fold-row row))))
           {} rows))
 
 (defn- with-unrecorded
@@ -283,6 +291,33 @@
   (->> folded
        (keep (fn [[[t _] m]] (when (= t table) m)))
        (mapv coerce-entity)))
+
+(defn- entity-of
+  "Folded entity `id` of `table`, coerced, or nil."
+  [folded table id]
+  (some-> (clojure.core/get folded [table (str id)]) coerce-entity))
+
+(defn- entity-at
+  "Entity `id` of `table` up to `bound`, coerced, or nil."
+  [db table id bound]
+  (entity-of (fold-rows (q-target-rows db table [id] bound)) table id))
+
+(defn- layer-rows-at
+  "The layers of project `project-id` up to `bound`, as
+  `{:text-layers [row ...] :token-layers ... :span-layers ...
+  :relation-layers ...}`, a layer being there only when its parent is."
+  [db project-id bound]
+  (let [folded (fold-rows (q-layer-rows db bound))
+        children (fn [table fk parent-ids]
+                   (filterv #(contains? parent-ids (str (fk %))) (entities-of folded table)))
+        ids (fn [rows] (into #{} (map (comp str :id)) rows))
+        text-layers (children "text_layers" :project_id #{(str project-id)})
+        token-layers (children "token_layers" :text_layer_id (ids text-layers))
+        span-layers (children "span_layers" :token_layer_id (ids token-layers))]
+    {:text-layers text-layers
+     :token-layers token-layers
+     :span-layers span-layers
+     :relation-layers (children "relation_layers" :span_layer_id (ids span-layers))}))
 
 ;; ============================================================
 ;; Builders for the document row itself. The layer tree under it is
@@ -350,9 +385,7 @@
   (deleted projects are not time-travelable — see `project-live?`)."
   [db doc-id ts]
   (let [bound (bound-at db ts)
-        folded (fold-rows (q-doc-row-only db doc-id bound))
-        entity (some-> (clojure.core/get folded ["documents" (str doc-id)])
-                       coerce-entity)]
+        entity (entity-of (fold-rows (q-doc-row-only db doc-id bound)) "documents" doc-id)]
     (when (and entity (project-live? db (:project_id entity)))
       (build-document db entity))))
 
@@ -361,9 +394,7 @@
   project)?"
   [db doc-id ts]
   (let [bound (bound-at db ts)
-        entity (some-> (clojure.core/get (fold-rows (q-doc-row-only db doc-id bound))
-                                         ["documents" (str doc-id)])
-                       coerce-entity)]
+        entity (entity-of (fold-rows (q-doc-row-only db doc-id bound)) "documents" doc-id)]
     (boolean (and entity (project-live? db (:project_id entity))))))
 
 (defn document-rows-at
@@ -380,8 +411,7 @@
   (let [bound (bound-at db ts)
         rows (q-doc-rows db doc-id bound)
         folded (fold-rows rows)
-        doc-entity (some-> (clojure.core/get folded ["documents" (str doc-id)])
-                           coerce-entity)]
+        doc-entity (entity-of folded "documents" doc-id)]
     (when (and doc-entity (project-live? db (:project_id doc-entity)))
       (let [folded (with-unrecorded db doc-id bound rows folded)]
         {:document doc-entity
@@ -404,26 +434,16 @@
   (let [bound (bound-at db ts)
         rows (q-doc-rows db doc-id bound)
         recorded (fold-rows rows)
-        doc-entity (some-> (clojure.core/get recorded ["documents" (str doc-id)])
-                           coerce-entity)
+        doc-entity (entity-of recorded "documents" doc-id)
         folded (when doc-entity (with-unrecorded db doc-id bound rows recorded))]
     ;; A deleted project is not time-travelable (see `project-live?`): refuse
     ;; the read so reconstruction never serves a document whose project — and
     ;; thus the document itself — has been truly deleted.
     (when (and doc-entity (project-live? db (:project_id doc-entity)))
       (let [doc (build-document db doc-entity)
-            prj-id (:project_id doc-entity)
-            ;; --- the layer skeleton at T, filtered to this project ---
-            layer-folded (fold-rows (q-layer-rows db bound))
-            text-layer-rows (->> (entities-of layer-folded "text_layers")
-                                 (filterv #(= prj-id (:project_id %))))
-            tl-ids (set (map :id text-layer-rows))
-            token-layer-rows (->> (entities-of layer-folded "token_layers")
-                                  (filterv #(contains? tl-ids (:text_layer_id %))))
-            tokl-ids (set (map :id token-layer-rows))
-            span-layer-rows (->> (entities-of layer-folded "span_layers")
-                                 (filterv #(contains? tokl-ids (:token_layer_id %))))
-            sl-ids (set (map :id span-layer-rows))
+            ;; --- the layer skeleton at T ---
+            layers (layer-rows-at db (:project_id doc-entity) bound)
+            tl-ids (set (map :id (:text-layers layers)))
             ;; --- the vocabulary the document's links name, by referenced id ---
             vl-rows (entities-of folded "vocab_links")
             vi-ids (->> vl-rows (map :vocab_item_id) distinct (remove nil?) vec)
@@ -438,19 +458,15 @@
         ;; cannot drift apart.
         (drows/assemble
          doc
-         {:text-layers text-layer-rows
-          :token-layers token-layer-rows
-          :span-layers span-layer-rows
-          :relation-layers (->> (entities-of layer-folded "relation_layers")
-                                (filterv #(contains? sl-ids (:span_layer_id %))))
-          :texts (->> (entities-of folded "texts")
-                      (filterv #(contains? tl-ids (:text_layer_id %))))
-          :tokens (entities-of folded "tokens")
-          :spans (entities-of folded "spans")
-          :relations (entities-of folded "relations")
-          :vocab-links vl-rows
-          :vocab-items vi-rows
-          :vocab-layers vlayer-rows})))))
+         (assoc layers
+                :texts (->> (entities-of folded "texts")
+                            (filterv #(contains? tl-ids (:text_layer_id %))))
+                :tokens (entities-of folded "tokens")
+                :spans (entities-of folded "spans")
+                :relations (entities-of folded "relations")
+                :vocab-links vl-rows
+                :vocab-items vi-rows
+                :vocab-layers vlayer-rows))))))
 
 ;; ============================================================
 ;; Vocabularies
@@ -492,8 +508,7 @@
   (let [bound (bound-at db ts)
         rows (q-vocab-rows db vocab-id bound)
         folded (fold-rows rows)
-        layer (some-> (clojure.core/get folded ["vocab_layers" (str vocab-id)])
-                      coerce-entity)]
+        layer (entity-of folded "vocab_layers" vocab-id)]
     (when layer
       (let [order (insertion-order rows)]
         {:vocab-layer layer
@@ -531,9 +546,7 @@
   exist then, or was in another vocabulary."
   [db vocab-id item-id ts]
   (let [bound (bound-at db ts)
-        entity (some-> (fold-rows (q-target-rows db "vocab_items" [item-id] bound))
-                       (clojure.core/get ["vocab_items" (str item-id)])
-                       coerce-entity)]
+        entity (entity-at db "vocab_items" item-id bound)]
     (when (and entity (= (str vocab-id) (str (:vocab_layer_id entity))))
       entity)))
 
@@ -553,12 +566,6 @@
 ;; time is the document's own read (`document-rows-at`).
 ;; ============================================================
 
-(defn- entity-at
-  [db table id bound]
-  (some-> (fold-rows (q-target-rows db table [id] bound))
-          (clojure.core/get [table (str id)])
-          coerce-entity))
-
 (defn project-rows-at
   "Project `project-id` at time `ts`, as the audit log folds it:
   `{:project row :acl {:readers [...] :writers [...] :maintainers [...]}
@@ -571,22 +578,11 @@
   (let [bound (bound-at db ts)
         project (entity-at db "projects" project-id bound)]
     (when (and project (project-live? db project-id))
-      (let [pid (str project-id)
-            layers (fold-rows (q-layer-rows db bound))
-            children (fn [table fk parents]
-                       (let [ids (into #{} (map (comp str :id)) parents)]
-                         (filterv #(contains? ids (str (fk %))) (entities-of layers table))))
-            text-layers (filterv #(= pid (str (:project_id %))) (entities-of layers "text_layers"))
-            token-layers (children "token_layers" :text_layer_id text-layers)
-            span-layers (children "span_layers" :token_layer_id token-layers)]
-        {:project (dissoc project :readers :writers :maintainers :vocabs)
-         :acl (select-keys project [:readers :writers :maintainers])
-         :text-layers text-layers
-         :token-layers token-layers
-         :span-layers span-layers
-         :relation-layers (children "relation_layers" :span_layer_id span-layers)
-         :vocab-layers (entities-of (fold-rows (q-target-rows db "vocab_layers" (:vocabs project) bound))
-                                    "vocab_layers")}))))
+      (assoc (layer-rows-at db project-id bound)
+             :project (dissoc project :readers :writers :maintainers :vocabs)
+             :acl (select-keys project [:readers :writers :maintainers])
+             :vocab-layers (entities-of (fold-rows (q-target-rows db "vocab_layers" (:vocabs project) bound))
+                                        "vocab_layers")))))
 
 (defn get-project-at
   "Shape of `plaid.sql.project/get` at time `ts`, or nil (see

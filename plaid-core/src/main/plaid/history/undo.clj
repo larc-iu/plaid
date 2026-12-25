@@ -91,6 +91,7 @@
             [plaid.sql.metadata :as metadata]
             [plaid.sql.operation :as op]
             [plaid.sql.vocab-item :as vocab-item]
+            [plaid.util.codepoint :as cp]
             [taoensso.timbre :as log])
   (:import (clojure.lang ExceptionInfo)))
 
@@ -808,13 +809,8 @@
       (metadata/insert-metadata! tx "document" (:id i) (meta-of b)))))
 
 (defn- insert-entry! [tx i]
-  (let [b (:before i)
-        m (meta-of b)]
-    (psc/execute! tx {:insert-into :vocab_items
-                      :values [{:id (:id i) :form (:form b) :vocab_layer_id (:vocab_layer_id b)}]})
-    (metadata/insert-metadata! tx "vocab-item" (:id i) m {:skip-parent-audit? true})
-    (psaw/record-audit-write! tx :vocab_items (:id i) :insert nil
-                              (cond-> (psc/fetch-by-id tx :vocab_items (:id i)) (seq m) (assoc :metadata m)))))
+  (let [b (:before i)]
+    (vocab-item/insert-item! tx {:id (:id i) :form (:form b) :vocab_layer_id (:vocab_layer_id b)} (meta-of b))))
 
 (defn- set-entry-back!
   "Returns the documents a form set back restates."
@@ -923,10 +919,11 @@
         (op/touch-vocab-layers! tx (distinct (keep #(when (= "vocab_items" (:table %)) (:vocab %)) applied)))
         (sort-by str shaped)))))
 
-(defn- cp-slice [^String s b e]
-  (when (and s (<= 0 b e (.codePointCount s 0 (.length s))))
-    (let [cps (.toArray (.codePoints s))]
-      (String. cps (int b) (int (- e b))))))
+(defn- cp-slice
+  "`s` cut by code point, or nil for a nil `s` or offsets outside it."
+  [s b e]
+  (when (and s (<= 0 b e (cp/cp-count s)))
+    (cp/cp-subs s b e)))
 
 (defn- body-before
   "Text `text-id`'s body just before the operation stamped `ts`, from its
@@ -938,7 +935,7 @@
                         :order-by [:ts :seq]})]
     (if (empty? rows)
       (:body (psc/fetch-by-id tx :texts text-id))
-      (:body (reduce (fn [m r] (if (= "delete" (:change_type r)) nil (merge m (hread/parse-image r)))) nil rows)))))
+      (:body (reduce hread/fold-row nil rows)))))
 
 (defn- offsets-misread
   "`{key reason}` for each token the undo put offsets back on that does not

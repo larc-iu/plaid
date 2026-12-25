@@ -151,6 +151,17 @@
   [tx doc-id]
   (psaw/check-expected-document-version! tx doc-id :conflict))
 
+(defn insert-item!
+  "Insert the entry `row` with its `metadata` (a map, or nil) under the id
+  it carries, and record ONE :insert audit row whose image folds the
+  metadata in, so history rebuilds the entry from it alone."
+  [tx {:keys [id] :as row} metadata]
+  (psc/execute! tx {:insert-into :vocab_items :values [row]})
+  (metadata/insert-metadata! tx "vocab-item" id metadata {:skip-parent-audit? true})
+  (psaw/record-audit-write! tx :vocab_items id :insert nil
+                            (cond-> (psc/fetch-by-id tx :vocab_items id)
+                              (seq metadata) (assoc :metadata metadata))))
+
 (defn create
   "Create a new vocab item.
 
@@ -182,19 +193,7 @@
                           (throw (ex-info (psc/err-msg-not-found "Vocab layer" layer)
                                           {:code 400 :id layer})))
                         (if (seq metadata-map)
-                          ;; Manual insert + audit so the post_image folds
-                          ;; in :metadata, avoiding a separate :update
-                          ;; audit row from the metadata helper.
-                          (do
-                            (psc/execute! tx {:insert-into :vocab_items
-                                              :values [row]})
-                            (metadata/insert-metadata! tx "vocab-item" new-id
-                                                       metadata-map
-                                                       {:skip-parent-audit? true})
-                            (let [post-row (psc/fetch-by-id tx :vocab_items new-id)
-                                  post-image (assoc post-row :metadata metadata-map)]
-                              (psaw/record-audit-write! tx :vocab_items new-id
-                                                        :insert nil post-image)))
+                          (insert-item! tx row metadata-map)
                           ;; No metadata: use the audited insert! helper as before.
                           (crud/insert! tx :vocab_items row))
                         (op/touch-vocab-layer! tx layer)
@@ -279,30 +278,6 @@
     (op/bump-document-versions! tx (mapv :document_id live))
     (crud/delete-entities! tx :vocab_items ids)))
 
-(defn- delete*
-  "The operation of `delete`. `links-found` is an atom it sets to the number
-  of links the entry has, read inside the transaction. A link in a project
-  being deleted is not counted, as no reader counts it."
-  [db eid user-id expected-link-count]
-  (submit-operation! [tx db {:type :vocab-item/delete
-                             :project (op-project (homes-of-items db [eid]))
-                             :document nil
-                             :description (str "Delete vocab item " eid)
-                             :user user-id}]
-                     (let [existing (psc/fetch-by-id tx :vocab_items eid)]
-                       (when (nil? existing)
-                         (throw (ex-info (psc/err-msg-not-found "Vocab item" eid)
-                                         {:code 404 :id eid})))
-                       (let [vl-count (count (:live (links-by-visibility tx [eid])))]
-                         (when (and (some? expected-link-count)
-                                    (not= expected-link-count vl-count))
-                           (throw (ex-info (str "This entry has " vl-count " links now, not "
-                                                expected-link-count)
-                                           {:code 409 :id eid :plaid/body {:links vl-count}}))))
-                       (delete-items! tx [eid])
-                       (op/touch-vocab-layer! tx (:vocab_layer_id existing))
-                       eid)))
-
 (defn delete
   "Delete a vocab item. Walks the descendant subtree (vocab_links
   pointing at this item) and audits each row deletion through the
@@ -311,12 +286,31 @@
   cleaned up alongside each link; this item's own entity_metadata is
   swept here too (no FK on entity_metadata). With `expected-link-count`
   the delete is refused (409) when the entry has any other number of
-  links, read inside the transaction, and the refusal's `:error-body` carries
-  that number as `:links` beside its message, for the dialog to show."
+  links, read inside the transaction (a link in a project being deleted is
+  not counted, as no reader counts it), and the refusal's `:error-body`
+  carries that number as `:links` beside its message, for the dialog to
+  show."
   ([db eid user-id]
    (delete db eid user-id nil))
   ([db eid user-id expected-link-count]
-   (delete* db eid user-id expected-link-count)))
+   (submit-operation! [tx db {:type :vocab-item/delete
+                              :project (op-project (homes-of-items db [eid]))
+                              :document nil
+                              :description (str "Delete vocab item " eid)
+                              :user user-id}]
+                      (let [existing (psc/fetch-by-id tx :vocab_items eid)]
+                        (when (nil? existing)
+                          (throw (ex-info (psc/err-msg-not-found "Vocab item" eid)
+                                          {:code 404 :id eid})))
+                        (let [vl-count (count (:live (links-by-visibility tx [eid])))]
+                          (when (and (some? expected-link-count)
+                                     (not= expected-link-count vl-count))
+                            (throw (ex-info (str "This entry has " vl-count " links now, not "
+                                                 expected-link-count)
+                                            {:code 409 :id eid :plaid/body {:links vl-count}}))))
+                        (delete-items! tx [eid])
+                        (op/touch-vocab-layer! tx (:vocab_layer_id existing))
+                        eid))))
 
 ;; ============================================================
 ;; Bulk create / delete

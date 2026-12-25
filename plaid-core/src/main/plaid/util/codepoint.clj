@@ -31,3 +31,19 @@
    (subs s (cp->utf16 s cp-begin)))
   (^String [^String s ^long cp-begin ^long cp-end]
    (subs s (cp->utf16 s cp-begin) (cp->utf16 s cp-end))))
+
+(defn slicer
+  "A function cutting `body` from code point `begin` to `end`, both clipped
+  to the text, as the query language's surface is cut
+  (`plaid.sql.query.exec`). For many cuts of one text, where `cp-subs`
+  walks it from its start each time."
+  [^String body]
+  (let [n (.codePointCount body 0 (.length body))]
+    (if (= n (.length body))
+      (fn [^long b ^long e]
+        (let [hi (min (max b e) n) lo (min (max 0 (min b e)) hi)]
+          (.substring body (int lo) (int hi))))
+      (let [^ints cps (.toArray (.codePoints body))]
+        (fn [^long b ^long e]
+          (let [hi (min (max b e) n) lo (min (max 0 (min b e)) hi)]
+            (String. cps (int lo) (int (- hi lo)))))))))

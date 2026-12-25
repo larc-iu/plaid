@@ -430,3 +430,20 @@
   Does not audit (see add-join!)."
   [tx table where-map]
   (psc/execute! tx {:delete-from table :where (where-map->vector where-map)}))
+
+(defn add-token-list!
+  "Insert the ordered join rows linking row `id` of `table` (`:spans`,
+  `:vocab_links`) to `token-ids`. Does not audit (see add-join!)."
+  [tx table id token-ids]
+  (let [[jtable jcol] (junction table)]
+    (doseq [[idx tid] (map-indexed vector token-ids)]
+      (add-join! tx jtable {jcol id :token_id tid :order_idx idx}))))
+
+(defn fetch-tokens-by-ids
+  "Return a vector of token rows matching `token-ids`, preserving the
+  input order. Missing ids show up as `nil` slots so the caller can
+  detect them."
+  [tx token-ids]
+  (let [rows (psc/fetch-ids tx :tokens token-ids)
+        by-id (into {} (map (juxt :id identity)) rows)]
+    (mapv #(get by-id %) token-ids)))

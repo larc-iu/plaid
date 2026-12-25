@@ -197,10 +197,8 @@
   already present, depending on dedup).
 
   `parent-table` is the parent entity table (`:spans` /
-  `:vocab_links`) — needed so the audit row can target the right
-  table. `junction-table` is the junction (`:span_tokens` /
-  `:vocab_link_tokens`). `parent-id-col` is the FK column on the
-  junction pointing at the parent (`:span_id` / `:vocab_link_id`).
+  `:vocab_links`), which the audit rows target. `crud/junction` names
+  its junction table and the FK column there.
 
   Portability: the UPDATE target carries an explicit alias (`j1`) so
   the EXISTS-subquery correlation is unambiguous on Postgres as well
@@ -210,8 +208,9 @@
   alias` form). HoneySQL's `:update` clause doesn't render the
   `AS alias` header for us, so we hand-build the UPDATE SQL with a
   HoneySQL subquery embedded for the EXISTS clause."
-  [tx parent-table junction-table parent-id-col surviving-id dying-id]
-  (let [junction-name (name junction-table)
+  [tx parent-table surviving-id dying-id]
+  (let [[junction-table parent-id-col] (crud/junction parent-table)
+        junction-name (name junction-table)
         parent-col-name (name parent-id-col)
         ;; 0. Snapshot the parents whose token list will change — we
         ;;    need the OLD ordered token vector for the audit pre-image
@@ -233,13 +232,8 @@
           (let [parent-rows (psc/fetch-ids-as-map tx parent-table :id affected-parent-ids)]
             (into {}
                   (map (fn [pid]
-                         (let [row (clojure.core/get parent-rows pid)
-                               toks (->> (psc/q tx {:select [:token_id]
-                                                    :from junction-table
-                                                    :where [:= parent-id-col pid]
-                                                    :order-by [:order_idx]})
-                                         (mapv :token_id))]
-                           [pid {:row row :tokens toks}])))
+                         [pid {:row (clojure.core/get parent-rows pid)
+                               :tokens (crud/junction-token-ids tx parent-table pid)}]))
                   affected-parent-ids)))
         _ (psaw/ensure-recorded! tx parent-table affected-parent-ids)
         ;; Format the EXISTS subquery via HoneySQL — only the outer
@@ -271,11 +265,7 @@
     ;;    dedup-DELETE produced.
     (doseq [pid affected-parent-ids]
       (let [{:keys [row tokens]} (clojure.core/get pre-images pid)
-            post-tokens (->> (psc/q tx {:select [:token_id]
-                                        :from junction-table
-                                        :where [:= parent-id-col pid]
-                                        :order-by [:order_idx]})
-                             (mapv :token_id))]
+            post-tokens (crud/junction-token-ids tx parent-table pid)]
         (psaw/record-audit-write! tx parent-table pid :update
                                   (assoc row :tokens tokens)
                                   (assoc row :tokens post-tokens))))))
@@ -284,122 +274,70 @@
 ;; Cascade delete
 ;; ============================================================
 
-(defn- partition-spans-by-deletion
-  "For the set of spans that reference any token in `token-ids`,
-  partition into (a) fully orphaned (every token in token-ids — DELETE,
-  along with relations referencing them), and (b) partially trimmed
-  (some tokens remain — emit a synthetic audit row carrying the trimmed
-  :tokens vector).
+(def ^:private junction-token-index
+  "The index of each junction table (see `crud/junction`) by token id, by
+  parent table."
+  {:spans "idx_span_tokens_token"
+   :vocab_links "idx_vocab_link_tokens_token"})
 
-  Returns {:orphan-span-ids [...] :span-trim-plan [{:span-id :span-row
-                                                    :pre-tokens :post-tokens} ...]}.
+(defn- partition-by-deletion
+  "For the rows of `table` (`:spans`, `:vocab_links`) that reference any
+  token in `token-ids`, partition into (a) fully orphaned (every token in
+  token-ids — DELETE, a span with the relations referencing it), and (b)
+  partially trimmed (some tokens remain — emit a synthetic audit row
+  carrying the trimmed :tokens vector).
 
-  Same contract as partition-vocab-links-by-deletion below. The partial
-  trim previously relied silently on FK CASCADE on span_tokens.token_id,
-  which is audit-invisible: the audit log was not row-complete, and the
-  history replica kept the span's stale :tokens vector forever (as-of
-  reads showed spans referencing tokens that no longer existed at that
-  snapshot)."
-  [tx token-ids token-ids-set]
-  (if (empty? token-ids)
-    {:orphan-span-ids [] :span-trim-plan []}
-    (let [touched-span-ids (->> (crud/select-in tx :span_tokens "span_id" :token_id
-                                                "idx_span_tokens_token" token-ids)
-                                (map :span_id)
-                                distinct
-                                vec)]
-      (if (empty? touched-span-ids)
-        {:orphan-span-ids [] :span-trim-plan []}
-        (let [span-rows-by-id (crud/rows-by-id tx :spans touched-span-ids)
-              tokens-of (crud/junction-token-ids-of tx :spans touched-span-ids)
-              plans (for [span-id touched-span-ids
-                          :let [pre-tokens (clojure.core/get tokens-of span-id [])
-                                post-tokens (vec (remove token-ids-set pre-tokens))]]
-                      {:span-id span-id
-                       :span-row (clojure.core/get span-rows-by-id span-id)
-                       :pre-tokens pre-tokens
-                       :post-tokens post-tokens})
-              {orphans true trims false} (group-by #(empty? (:post-tokens %)) plans)]
-          {:orphan-span-ids (mapv :span-id orphans)
-           :span-trim-plan (vec trims)})))))
+  Returns {:orphan-ids [...] :trim-plan [{:id :row :pre-tokens
+                                          :post-tokens} ...]}.
 
-(defn- trim-span-tokens!
-  "Emit a synthetic audit row on :spans carrying the trimmed :tokens
-  vector, then rewrite the junction table to match. Same pattern (and
-  rationale) as trim-vocab-link-tokens! below; the pre/post image shape
-  matches span/set-tokens' synthetic audit row, so the replayer consumes
-  both identically."
-  [tx {:keys [span-id span-row pre-tokens post-tokens]}]
-  (let [pre-image  (assoc span-row :tokens pre-tokens)
-        post-image (assoc span-row :tokens post-tokens)]
-    (psaw/record-audit-write! tx :spans span-id :update pre-image post-image)
-    (psc/execute! tx
-                  {:delete-from :span_tokens
-                   :where [:and
-                           [:= :span_id span-id]
-                           [:not-in :token_id (if (seq post-tokens) (vec post-tokens) [nil])]]})))
+  A row keeps its remaining tokens and is deleted only when its token
+  list is fully consumed. The trim is audited here, where an FK CASCADE
+  on the junction's token_id is invisible to the audit log: as-of reads
+  would show the row referencing tokens that no longer existed at that
+  snapshot."
+  [tx table token-ids token-ids-set]
+  (let [[junction-table parent-id-col] (crud/junction table)
+        touched-ids (when (seq token-ids)
+                      (->> (crud/select-in tx junction-table (name parent-id-col) :token_id
+                                           (junction-token-index table) token-ids)
+                           (map parent-id-col)
+                           distinct
+                           vec))]
+    (if (empty? touched-ids)
+      {:orphan-ids [] :trim-plan []}
+      (let [rows-by-id (crud/rows-by-id tx table touched-ids)
+            tokens-of (crud/junction-token-ids-of tx table touched-ids)
+            plans (for [id touched-ids
+                        :let [pre-tokens (clojure.core/get tokens-of id [])]]
+                    {:id id
+                     :row (clojure.core/get rows-by-id id)
+                     :pre-tokens pre-tokens
+                     :post-tokens (vec (remove token-ids-set pre-tokens))})
+            {orphans true trims false} (group-by #(empty? (:post-tokens %)) plans)]
+        {:orphan-ids (mapv :id orphans)
+         :trim-plan (vec trims)}))))
 
-(defn- partition-vocab-links-by-deletion
-  "For the set of vocab_links that reference any token in `token-ids`,
-  partition into (a) fully orphaned (every token in token-ids — DELETE),
-  and (b) partially trimmed (some tokens remain — emit a synthetic
-  audit row carrying the trimmed :tokens vector).
-
-  Returns {:orphan-vl-ids [...] :vl-trim-plan [{:vl-id :vl-row
-                                                :pre-tokens :post-tokens} ...]}.
-
-  A vocab link keeps its remaining tokens and is deleted only when its
-  token list is fully consumed. The trim is audited here, where an FK
-  CASCADE on vocab_link_tokens.token_id would leave the audit log
-  without it."
-  [tx token-ids token-ids-set]
-  (if (empty? token-ids)
-    {:orphan-vl-ids [] :vl-trim-plan []}
-    (let [;; Vocab_link ids touched by the delete set.
-          touched-vl-ids (->> (crud/select-in tx :vocab_link_tokens "vocab_link_id" :token_id
-                                              "idx_vocab_link_tokens_token" token-ids)
-                              (map :vocab_link_id)
-                              distinct
-                              vec)]
-      (if (empty? touched-vl-ids)
-        {:orphan-vl-ids [] :vl-trim-plan []}
-        (let [vl-rows-by-id (crud/rows-by-id tx :vocab_links touched-vl-ids)
-              tokens-of (crud/junction-token-ids-of tx :vocab_links touched-vl-ids)
-              plans (for [vl-id touched-vl-ids
-                          :let [pre-tokens (clojure.core/get tokens-of vl-id [])
-                                post-tokens (vec (remove token-ids-set pre-tokens))]]
-                      {:vl-id vl-id
-                       :vl-row (clojure.core/get vl-rows-by-id vl-id)
-                       :pre-tokens pre-tokens
-                       :post-tokens post-tokens})
-              {orphans true trims false} (group-by #(empty? (:post-tokens %)) plans)]
-          {:orphan-vl-ids (mapv :vl-id orphans)
-           :vl-trim-plan (vec trims)})))))
-
-(defn- trim-vocab-link-tokens!
-  "Emit a synthetic audit row on :vocab_links carrying the trimmed
-  :tokens vector, then rewrite the junction table to match. The
-  junction rewrite is itself unaudited (the synthetic audit row IS
-  the change record for ETL); we explicitly DELETE the gone-token
-  junction rows rather than relying on FK CASCADE to ensure the
-  pre/post in the audit row matches the DB state regardless of
-  cascade ordering nuances.
-
-  `plan` keys: :vl-id, :vl-row (the spans-style row, includes
-  :id :vocab_item_id :document_id), :pre-tokens, :post-tokens."
-  [tx {:keys [vl-id vl-row pre-tokens post-tokens]}]
-  (let [pre-image  (assoc vl-row :tokens pre-tokens)
-        post-image (assoc vl-row :tokens post-tokens)]
-    (psaw/record-audit-write! tx :vocab_links vl-id :update pre-image post-image)
-    ;; Drop junction rows whose token no longer survives. FK CASCADE
-    ;; on vocab_link_tokens.token_id (when the token row goes away
-    ;; below) would handle this anyway, but doing it here keeps the
-    ;; junction state self-consistent immediately after the audit row.
-    (psc/execute! tx
-                  {:delete-from :vocab_link_tokens
-                   :where [:and
-                           [:= :vocab_link_id vl-id]
-                           [:not-in :token_id (if (seq post-tokens) (vec post-tokens) [nil])]]})))
+(defn- trim-tokens!
+  "Emit a synthetic audit row on `table` for each entry of `trim-plan`
+  (see `partition-by-deletion`) carrying the trimmed :tokens vector, then
+  rewrite the junction table to match. The junction rewrite is itself
+  unaudited (the synthetic audit row IS the change record for ETL). The
+  gone-token junction rows are deleted here rather than left to the FK
+  CASCADE, so the pre/post in the audit row matches the DB state as soon
+  as it is written. The pre/post image shape matches span/set-tokens'
+  synthetic audit row, so the replayer consumes both identically."
+  [tx table trim-plan]
+  (psaw/ensure-recorded! tx table (map :id trim-plan))
+  (let [[junction-table parent-id-col] (crud/junction table)]
+    (doseq [{:keys [id row pre-tokens post-tokens]} trim-plan]
+      (psaw/record-audit-write! tx table id :update
+                                (assoc row :tokens pre-tokens)
+                                (assoc row :tokens post-tokens))
+      (psc/execute! tx
+                    {:delete-from junction-table
+                     :where [:and
+                             [:= parent-id-col id]
+                             [:not-in :token_id (if (seq post-tokens) (vec post-tokens) [nil])]]}))))
 
 (defn multi-delete!
   "Delete every token in `eids`, AND cascade to the visible entities
@@ -435,11 +373,11 @@
           ;; 1. Spans touched by this delete set — split into
           ;;    fully-orphaned (DELETE, plus their relations) vs
           ;;    partial-trim (synthetic audit row).
-          {:keys [orphan-span-ids span-trim-plan]}
-          (partition-spans-by-deletion tx eids eids-set)
+          {orphan-span-ids :orphan-ids span-trim-plan :trim-plan}
+          (partition-by-deletion tx :spans eids eids-set)
           ;; 2. Vocab_links touched by this delete set — same split.
-          {:keys [orphan-vl-ids vl-trim-plan]}
-          (partition-vocab-links-by-deletion tx eids eids-set)]
+          {orphan-link-ids :orphan-ids link-trim-plan :trim-plan}
+          (partition-by-deletion tx :vocab_links eids eids-set)]
       ;; Order: relations → spans → vocab_links → tokens.
       ;; Each cascade phase is a chunked DELETE ... WHERE id IN (...)
       ;; RETURNING * by the primary key, with per-id audit rows
@@ -447,16 +385,10 @@
       ;; relations on them first.
       (when (seq orphan-span-ids)
         (span/delete-spans! tx orphan-span-ids))
-      ;; Span partial trim: emit synthetic audit + rewrite junctions.
-      (psaw/ensure-recorded! tx :spans (map :span-id span-trim-plan))
-      (doseq [plan span-trim-plan]
-        (trim-span-tokens! tx plan))
-      ;; Vocab_link partial trim: emit synthetic audit + rewrite junctions.
-      (psaw/ensure-recorded! tx :vocab_links (map :vl-id vl-trim-plan))
-      (doseq [plan vl-trim-plan]
-        (trim-vocab-link-tokens! tx plan))
+      (trim-tokens! tx :spans span-trim-plan)
+      (trim-tokens! tx :vocab_links link-trim-plan)
       ;; Vocab_link full-orphan delete.
-      (crud/delete-entities! tx :vocab_links orphan-vl-ids)
+      (crud/delete-entities! tx :vocab_links orphan-link-ids)
       (crud/delete-entities! tx :tokens eids))))
 
 ;; ============================================================
@@ -1020,9 +952,9 @@
                                       :token/begin merged-begin
                                       :token/end merged-end)]})
        ;; Reparent spans referencing the right token onto the left.
-       (reparent-junction! tx :spans :span_tokens :span_id (:id left) (:id right))
+       (reparent-junction! tx :spans (:id left) (:id right))
        ;; Same for vocab_links.
-       (reparent-junction! tx :vocab_links :vocab_link_tokens :vocab_link_id (:id left) (:id right))
+       (reparent-junction! tx :vocab_links (:id left) (:id right))
        ;; Grow the left token to the union extent.
        (crud/update-by-id! tx :tokens (:id left)
                            {:begin merged-begin :end_ merged-end})

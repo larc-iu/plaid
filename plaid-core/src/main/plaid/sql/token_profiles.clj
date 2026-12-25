@@ -25,7 +25,8 @@
             [next.jdbc.result-set :as rs]
             [plaid.sql.common :as psc]
             [plaid.sql.query.exec :as exec]
-            [plaid.util.canonical :as canonical])
+            [plaid.util.canonical :as canonical]
+            [plaid.util.codepoint :as cp])
   (:import [java.util ArrayList HashMap HashSet TreeMap]))
 
 (def row-cap
@@ -105,20 +106,6 @@
 
 ;; --- Surfaces ---------------------------------------------------------------
 
-(defn- slicer
-  "A function cutting `body` from code point `begin` to `end`, both clipped
-  to the text, as the query language's surface is cut."
-  [^String body]
-  (let [n (.codePointCount body 0 (.length body))]
-    (if (= n (.length body))
-      (fn [^long b ^long e]
-        (let [hi (min (max b e) n) lo (min (max 0 (min b e)) hi)]
-          (.substring body (int lo) (int hi))))
-      (let [^ints cps (.toArray (.codePoints body))]
-        (fn [^long b ^long e]
-          (let [hi (min (max b e) n) lo (min (max 0 (min b e)) hi)]
-            (String. cps (int lo) (int (- hi lo)))))))))
-
 (defn- matched-tokens
   "The tokens of `layer-id` outside the `excluded` documents whose surface is
   one of `values`, canonically equivalent spellings comparing equal:
@@ -141,7 +128,7 @@
                (fn [[text doc] [id b e]]
                  (when-not (contains? excluded doc)
                    (let [cut (or (.get cuts text)
-                                 (let [f (slicer (or (get bodies text) ""))] (.put cuts text f) f))
+                                 (let [f (cp/slicer (or (get bodies text) ""))] (.put cuts text f) f))
                          b (Long/parseLong b)
                          e (Long/parseLong e)
                          s (cut b e)]

@@ -256,10 +256,9 @@
                        :limit 1})))
 
 (defn- batch-hydrate-projects
-  "Hydrate `project-ids` into the same per-project shape as `(get db id)`
-  — :project/readers/writers/maintainers, :project/text-layers (with
-  nested token/span/relation layers), and :project/vocabs. Preserves the
-  order of `project-ids`.
+  "Hydrate `project-ids` into the same per-project shape as `(get db id)`,
+  which `assemble` gives both, with two summary fields. Preserves the order
+  of `project-ids`.
 
   Round-trip count is O(layer-kinds) instead of O(projects × layer-kinds):
   one SELECT for projects, one per layer-kind (text/token/span/relation,
@@ -279,7 +278,7 @@
           project-rows (psc/q db {:select [:*]
                                   :from [:projects]
                                   :where [:in :id project-ids]})
-          project-by-id (into {} (map (juxt :id row->project-bare) project-rows))
+          project-by-id (into {} (map (juxt :id identity)) project-rows)
           ;; 2) project_users — ACL grouped per project / role
           acl-rows (psc/q db {:select [:project_id :user_id :role]
                               :from [:project_users]
@@ -292,27 +291,21 @@
                                :from [:text_layers]
                                :where [:in :project_id project-ids]
                                :order-by [:order_idx]})
-          txtl-by-project (group-by :project_id txtl-rows)
-          ;; 4) token layers — flattened under text_layer_id (mirrors
-          ;; `read-rows`; token-layer hierarchy via
-          ;; parent_token_layer_id is NOT nested in this response shape)
+          ;; 4) token layers
           tokl-rows (psc/q db {:select [:*]
                                :from [:token_layers]
                                :where [:in :project_id project-ids]
                                :order-by [:order_idx]})
-          tokl-by-txtl (group-by :text_layer_id tokl-rows)
           ;; 5) span layers
           sl-rows (psc/q db {:select [:*]
                              :from [:span_layers]
                              :where [:in :project_id project-ids]
                              :order-by [:order_idx]})
-          sl-by-tokl (group-by :token_layer_id sl-rows)
           ;; 6) relation layers
           rl-rows (psc/q db {:select [:*]
                              :from [:relation_layers]
                              :where [:in :project_id project-ids]
                              :order-by [:order_idx]})
-          rl-by-sl (group-by :span_layer_id rl-rows)
           ;; 7) vocab layers granted to these projects (one join query
           ;; carrying the project_id back so we can re-bucket Clojure-side)
           ;; (`linking_project_id`, as the row's own `project_id` is the
@@ -334,34 +327,23 @@
                                    :where [:in :project_id project-ids]
                                    :group-by [:project_id]})
           doc-stats-by-project (into {} (map (juxt :project_id identity)) doc-stat-rows)
-          ;; Bottom-up layer builders — identical shape to `assemble`.
-          build-rl (fn [rl-row] (row->relation-layer rl-row))
-          build-sl (fn [sl-row]
-                     (assoc (row->span-layer sl-row)
-                            :span-layer/relation-layers
-                            (mapv build-rl (clojure.core/get rl-by-sl (:id sl-row) []))))
-          build-tokl (fn [tokl-row]
-                       (assoc (row->token-layer tokl-row)
-                              :token-layer/span-layers
-                              (mapv build-sl (clojure.core/get sl-by-tokl (:id tokl-row) []))))
-          build-txtl (fn [txtl-row]
-                       (assoc (row->text-layer txtl-row)
-                              :text-layer/token-layers
-                              (mapv build-tokl (clojure.core/get tokl-by-txtl (:id txtl-row) []))))
+          [txtl-by-project tokl-by-project sl-by-project rl-by-project]
+          (map #(group-by :project_id %) [txtl-rows tokl-rows sl-rows rl-rows])
           hydrate-one (fn [pid]
-                        (when-let [bare (clojure.core/get project-by-id pid)]
-                          (let [role-map (clojure.core/get acl-by-project pid {})
-                                txt-layers (mapv build-txtl
-                                                 (clojure.core/get txtl-by-project pid []))
-                                vocabs (mapv row->vocab-layer (clojure.core/get vocab-by-project pid []))]
-                            (assoc bare
-                                   :project/readers     (vec (clojure.core/get role-map "reader" []))
-                                   :project/writers     (vec (clojure.core/get role-map "writer" []))
-                                   :project/maintainers (vec (clojure.core/get role-map "maintainer" []))
-                                   :project/text-layers txt-layers
-                                   :project/vocabs      vocabs
-                                   :project/document-count (or (:doc_count (clojure.core/get doc-stats-by-project pid)) 0)
-                                   :project/last-modified  (:last_modified (clojure.core/get doc-stats-by-project pid))))))]
+                        (when-let [row (clojure.core/get project-by-id pid)]
+                          (let [role-map (clojure.core/get acl-by-project pid)
+                                stats (clojure.core/get doc-stats-by-project pid)]
+                            (assoc (assemble row {:acl {:readers (clojure.core/get role-map "reader")
+                                                        :writers (clojure.core/get role-map "writer")
+                                                        :maintainers (clojure.core/get role-map "maintainer")}
+                                                  :text-layers (clojure.core/get txtl-by-project pid)
+                                                  :token-layers (clojure.core/get tokl-by-project pid)
+                                                  :span-layers (clojure.core/get sl-by-project pid)
+                                                  :relation-layers (clojure.core/get rl-by-project pid)})
+                                   ;; in the order they were read, where `assemble` sorts by id
+                                   :project/vocabs (mapv row->vocab-layer (clojure.core/get vocab-by-project pid))
+                                   :project/document-count (or (:doc_count stats) 0)
+                                   :project/last-modified (:last_modified stats)))))]
       (->> project-ids
            (mapv hydrate-one)
            (filterv some?)))))
