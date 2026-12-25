@@ -27,6 +27,7 @@ for, and ``replaces_work`` how many of a person's things each one replaces
 from typing import Any, Dict, List, Optional
 
 from ..core import opkind, work
+from ..core.changes import at_document, row
 from ..core.keep import is_keep
 from ..core.plan import change_of
 from .notes import NOTE_KINDS, describe_note_op
@@ -53,25 +54,18 @@ def describe_changes(ws, ops: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 def describe_change(ws, op: Dict[str, Any]) -> Dict[str, Any]:
     if op.get('kind') in NOTE_KINDS:
         return describe_note_op(op)
-    label = op.get('label') or ''
     if op.get('card') is not None:
         # A rule: its row was built when it was staged (core.rules.card).
         docs = op.get('documents') or []
-        where = ({'kind': 'document', 'document_id': docs[0], 'document_name': _doc_name(ws, docs[0])}
-                 if len(docs) == 1 else None)
-        return {'label': label, 'where': where, 'change': op.get('change'),
-                'writes_text': writes_text(op), 'replaces_work': int(op.get(work.COUNTED) or 0),
-                'rule': op['card'],
-                # Settled to no value (bulk.settle_rules): no count counts it.
-                **({'writes_nothing': True} if op.get('count') == 0 else {})}
+        return row(op, at_document(docs[0], _doc_name(ws, docs[0])) if len(docs) == 1 else None,
+                   change=op.get('change'), writes_text=writes_text(op), replaces=op.get(work.COUNTED),
+                   # Settled to no value (bulk.settle_rules).
+                   writes_nothing=op.get('count') == 0)
     where = locate(ws, op)
     # An op built by `labelled` says where its change starts. Nothing to place
     # it at shows the label whole, as a label with no place does.
-    change = change_of(op) if where else None
-    return {'label': label, 'where': where, 'change': change,
-            'writes_text': writes_text(op), 'replaces_work': int(op.get(work.FLAG) or 0),
-            # A value kept out of a corpus-wide change: a row, not a change.
-            **({'kept': True} if is_keep(op) else {})}
+    return row(op, where, change=change_of(op) if where else None, writes_text=writes_text(op),
+               replaces=op.get(work.FLAG), kept=is_keep(op))
 
 
 def writes_text(op: Dict[str, Any]) -> int:
@@ -96,7 +90,7 @@ def locate(ws, op: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if op.get('compact') or kind in SCOPES:
         docs = op.get('documents') or []
         doc_id = op.get('doc') or (docs[0] if len(docs) == 1 else None)
-        return {'kind': 'document', 'document_id': doc_id, 'document_name': _doc_name(ws, doc_id)} if doc_id else None
+        return at_document(doc_id, _doc_name(ws, doc_id)) if doc_id else None
     if kind == 'create_entry':
         v = _vocab(ws, op.get('vocab_id'))
         return _entry_where(v, None, op.get('form'))
@@ -142,7 +136,7 @@ def locate(ws, op: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 break
     doc_id = op.get('document_id') or op.get('doc') or _doc_of(ws, op)
     if doc_id:
-        return {'kind': 'document', 'document_id': doc_id, 'document_name': _doc_name(ws, doc_id)}
+        return at_document(doc_id, _doc_name(ws, doc_id))
     return None
 
 

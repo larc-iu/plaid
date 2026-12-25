@@ -11,6 +11,7 @@ addressing inside a document: UD locates a change by its CoNLL-U reference
 from typing import Any, Dict, List, Optional
 
 from ..core import opkind, work
+from ..core.changes import at_document, row, rule_place
 from ..core.keep import is_keep
 from .plan import KIND
 from .project import Token, resolve
@@ -28,25 +29,16 @@ def describe_changes(ws, ops: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 def describe_change(ws, op: Dict[str, Any]) -> Dict[str, Any]:
     if op.get('card') is not None:
         # A field-wide replace: its row was built when it was staged (bulk._card).
-        docs = op['card'].get('documents') or []
-        where = ({'kind': 'document', 'document_id': docs[0][0], 'document_name': docs[0][1]}
-                 if len(docs) == 1 else None)
-        return {'label': op.get('label') or '', 'where': where, 'change': op.get('change'),
-                'writes_text': 0, 'replaces_work': int(op.get(work.COUNTED) or 0),
-                'rule': op['card'], **writes_nothing(op)}
-    return {'label': op.get('label') or '', 'where': locate(ws, op),
-            'writes_text': int(op.get('kind') in _PROSE_KINDS),
-            'replaces_work': int(op.get(work.FLAG) or 0),
-            # A value kept out of a corpus-wide change: a row, not a change.
-            **({'kept': True} if is_keep(op) else {}), **writes_nothing(op)}
+        return row(op, rule_place(op), change=op.get('change'), replaces=op.get(work.COUNTED),
+                   writes_nothing=writes_nothing(op))
+    return row(op, locate(ws, op), writes_text=int(op.get('kind') in _PROSE_KINDS), replaces=op.get(work.FLAG),
+               kept=is_keep(op), writes_nothing=writes_nothing(op))
 
 
-def writes_nothing(op: Dict[str, Any]) -> Dict[str, Any]:
-    """The flag on the row of a corpus-wide change that settled to no
-    value (``ud.settle``): it stays on the card, so its keeps hold, and no
-    count of changes counts it."""
+def writes_nothing(op: Dict[str, Any]) -> bool:
+    """Whether a corpus-wide change settled to no value (``ud.settle``)."""
     from .settle import SETTLED
-    return {'writes_nothing': True} if op.get('kind') in SETTLED and op.get('count') == 0 else {}
+    return op.get('kind') in SETTLED and op.get('count') == 0
 
 
 def locate(ws, op: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -62,7 +54,7 @@ def locate(ws, op: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     name = doc.name if doc else did
     ref = op.get('ref')
     if not ref:
-        return {'kind': 'document', 'document_id': did, 'document_name': name}
+        return at_document(did, name)
 
     where: Dict[str, Any] = {
         'kind': 'token',

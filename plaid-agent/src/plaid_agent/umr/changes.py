@@ -11,6 +11,7 @@ there is one, the node's variable.
 from typing import Any, Dict, List, Optional
 
 from ..core import opkind, work
+from ..core.changes import at_document, row, rule_place
 from .plan import KIND
 
 # Changes that replace prose a person wrote. UMR annotates graphs rather than
@@ -23,17 +24,11 @@ def describe_changes(ws, ops: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def describe_change(ws, op: Dict[str, Any]) -> Dict[str, Any]:
-    label = op.get('label') or ''
     if op.get('card') is not None:
         # A rule: its row was built when it was staged (core.rules.card).
-        docs = op['card'].get('documents') or []
-        where = ({'kind': 'document', 'document_id': docs[0][0], 'document_name': docs[0][1]}
-                 if len(docs) == 1 else None)
-        return {'label': label, 'where': where, 'change': op.get('change'), 'writes_text': 0,
-                'replaces_work': int(op.get(work.FLAG) or 0), 'rule': op['card']}
-    return {'label': label, 'where': locate(ws, op), 'change': _change(op, label),
-            'writes_text': int(op.get('kind') in _PROSE_KINDS),
-            'replaces_work': int(op.get(work.FLAG) or 0)}
+        return row(op, rule_place(op), change=op.get('change'), replaces=op.get(work.FLAG))
+    return row(op, locate(ws, op), change=_change(op, op.get('label') or ''),
+               writes_text=int(op.get('kind') in _PROSE_KINDS), replaces=op.get(work.FLAG))
 
 
 def _change(op: Dict[str, Any], label: str) -> Optional[str]:
@@ -63,7 +58,7 @@ def locate(ws, op: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     name = doc.name if doc else did
     sentence = op.get('sentence')
     if not sentence:
-        return {'kind': 'document', 'document_id': did, 'document_name': name}
+        return at_document(did, name)
 
     where: Dict[str, Any] = {
         'kind': 'token',
