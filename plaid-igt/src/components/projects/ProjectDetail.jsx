@@ -251,6 +251,8 @@ const ProjectBody = ({ project, projectId, client, documents, reload }) => {
   // A settings page reads the project again after each save and waits for that
   // read before it lets the next save go. Only the project, quietly: the
   // screen stays as it is meanwhile.
+  // It never rejects: a read that fails answers null (useProject), so a save
+  // that landed is never told as failed by the read after it.
   const refreshProject = () => reload({ quiet: true });
 
   // A non-maintainer who lands on a settings URL has nothing to manage; bounce

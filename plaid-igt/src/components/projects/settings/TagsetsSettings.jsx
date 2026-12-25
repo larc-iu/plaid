@@ -101,9 +101,7 @@ export const TagsetsSettings = ({ project, projectId, client, onProjectUpdate })
       notifyError(tagsetRefusal(error) ?? said, t('Failed to save the tagsets'));
       // Someone else saved since: show what is stored now.
       if (isConfigConflict(error)) {
-        Promise.resolve(onProjectUpdate?.()).catch((err) =>
-          console.error('Failed to reload the project:', err),
-        );
+        onProjectUpdate?.();
       }
       throw error;
     }

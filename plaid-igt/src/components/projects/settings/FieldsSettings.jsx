@@ -97,9 +97,7 @@ export const FieldsSettings = ({
     // project" button. Without this, pointing a field at a tagset here left
     // that button disabled until a page reload. The save has landed by now,
     // so a reload that fails is not a failed save.
-    await Promise.resolve(onProjectUpdate?.()).catch((err) =>
-      console.error('Failed to reload the project:', err),
-    );
+    await onProjectUpdate?.();
   };
 
   // Move a field one place among the fields of its scope. Order lives on the
@@ -125,9 +123,7 @@ export const FieldsSettings = ({
         for (let i = from; i !== to; i += step) b.spanLayers.shift(layer.id, direction);
       });
     }
-    await Promise.resolve(onProjectUpdate?.()).catch((err) =>
-      console.error('Failed to reload the project:', err),
-    );
+    await onProjectUpdate?.();
   };
 
   // Count existing annotations in a field's span layer (one aggregate query).
@@ -206,9 +202,7 @@ export const FieldsSettings = ({
         next ? 'Turn on “Tokenize new text”' : 'Turn off “Tokenize new text”',
         { expected: storedConfig(primary, IGT_NAMESPACE, TOKENIZE_NEW_TEXT_KEY) },
       );
-      await Promise.resolve(onProjectUpdate?.()).catch((err) =>
-        console.error('Failed to reload the project:', err),
-      );
+      await onProjectUpdate?.();
     });
 
   // "Enable morphemes" on the morpheme layer, written over what this page
@@ -230,9 +224,7 @@ export const FieldsSettings = ({
         next ? 'Turn on “Enable morphemes”' : 'Turn off “Enable morphemes”',
         { expected: storedConfig(morpheme, IGT_NAMESPACE, SHOW_MORPHEMES_KEY) },
       );
-      await Promise.resolve(onProjectUpdate?.()).catch((err) =>
-        console.error('Failed to reload the project:', err),
-      );
+      await onProjectUpdate?.();
     });
 
   // A refused save or move: say why, and read the project again, so the
@@ -240,9 +232,7 @@ export const FieldsSettings = ({
   const handleError = (error) => {
     if (error?.refusedValues) setRefused(error.refusedValues);
     else notifyError(tagsetRefusal(error) ?? error, t('Not saved'));
-    Promise.resolve(onProjectUpdate?.()).catch((err) =>
-      console.error('Failed to reload the project:', err),
-    );
+    onProjectUpdate?.();
   };
 
   // The two cards (Annotation Fields + Ignored Tokens) come from the manager

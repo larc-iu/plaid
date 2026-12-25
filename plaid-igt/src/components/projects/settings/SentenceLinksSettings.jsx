@@ -65,10 +65,7 @@ export const SentenceLinksSettings = ({ project, client, onProjectUpdate }) => {
     null,
     { one: t('Typed text here is not saved. Leaving loses it.') },
   );
-  const reload = () =>
-    Promise.resolve(onProjectUpdate?.()).catch((err) =>
-      console.error('Failed to reload the project:', err),
-    );
+  const reload = () => onProjectUpdate?.();
 
   // The list saved whole with the rule that holds links to it, in one batch.
   // The server refuses a list that leaves out a label links use.

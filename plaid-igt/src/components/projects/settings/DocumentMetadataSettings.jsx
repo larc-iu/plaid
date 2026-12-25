@@ -152,9 +152,7 @@ export const DocumentMetadataSettings = ({
       console.error('Failed to save document metadata configuration:', error);
       // Someone else saved since: show what is stored now.
       if (isStale(error)) {
-        Promise.resolve(onProjectUpdate?.()).catch((err) =>
-          console.error('Failed to reload the project:', err),
-        );
+        onProjectUpdate?.();
       } else if (!error?.refusedValues) {
         // A refused list wrote nothing, and the table puts the field back.
         setHasError(true);

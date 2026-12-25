@@ -125,16 +125,12 @@ export const OrthographiesSettings = ({ project, client, onProjectUpdate }) => {
         return nonBaselineOrthographies;
       });
       // The save has landed, so a read that fails is not a failed save.
-      await Promise.resolve(onProjectUpdate?.()).catch((err) =>
-        console.error('Failed to reload the project:', err),
-      );
+      await onProjectUpdate?.();
     } catch (error) {
       console.error('Failed to save orthographies configuration:', error);
       // Someone else saved since: show what is stored now.
       if (isConfigConflict(error)) {
-        await Promise.resolve(onProjectUpdate?.()).catch((err) =>
-          console.error('Failed to reload the project:', err),
-        );
+        await onProjectUpdate?.();
         setReloads((n) => n + 1);
       } else setHasError(true);
       throw error;
