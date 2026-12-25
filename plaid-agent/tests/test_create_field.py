@@ -8,6 +8,9 @@ writes the field through the save its Fields settings make, core decides
 whether the approver may, and the approval only reads it back.
 """
 
+import os
+import re
+
 import pytest
 from fixtures import project_raw, document_raw, lexicon_raw, VOCAB, FakeClient
 from live import _Session, live_client, seed  # noqa: F401 - fixture
@@ -16,6 +19,7 @@ from test_tagset_tools import _user, declare_igt_rules
 
 from plaid_agent.core.plan import PlanError
 from plaid_agent.igt import jobapply, prompt, toolkit
+from plaid_agent.igt.fields import OWN_ENTRY_FIELDS
 from plaid_agent.igt.plan import KIND, SETTINGS_KINDS, execute_plan
 from plaid_agent.igt.project import load_project
 from plaid_agent.igt.toolkit import call_tool
@@ -129,6 +133,35 @@ def test_an_entry_field_that_cannot_be_is_refused(name, said):
     ws = _ws()
     out = _create(ws, 'entry', name)
     assert said in out and ws.ops == []
+
+
+def test_the_apps_own_entry_fields_are_the_apps():
+    src = open(os.path.join(os.path.dirname(__file__), '../../plaid-igt/src/domain/vocabFieldLabels.js'),
+               encoding='utf-8').read()
+    shown = dict(re.findall(r"(\w+): msg\('([^']*)'\)", src.split('const SHOWN = {')[1].split('};')[0]))
+    # Left out there too: any field may hold the Status role.
+    del shown['status']
+    assert shown == OWN_ENTRY_FIELDS
+
+
+@pytest.mark.parametrize('typed, key, label', [
+    ('POS', 'pos', 'POS'), ('pos', 'pos', 'POS'), ('Definition', 'definition', 'Definition'),
+    ('lexeme form', 'lexemeForm', 'Lexeme Form'), ('Part of speech', 'Part of speech', 'Part of speech')])
+def test_a_built_in_entry_field_is_staged_under_its_own_key(typed, key, label):
+    ws = _ws()
+    lex = ws.project.vocabs[0]
+    lex['fields'] = [f for f in lex['fields'] if f['name'] in ('morphType', 'gloss')]
+    assert 'Planned' in _create(ws, 'entry', typed)
+    assert ws.ops == [{'kind': 'create_field', 'owner': lex['id'], 'scope': None, 'name': key,
+                       'label': f'New entry field "{label}" in the lexicon "{lex["name"]}"'}]
+
+
+def test_a_built_in_entry_field_held_under_its_label_is_not_added_again():
+    ws = _ws()
+    lex = ws.project.vocabs[0]
+    lex['fields'] = [{**lex['fields'][0], 'name': 'Lexeme Form'}]
+    assert 'already has an entry field "Lexeme Form"' in _create(ws, 'entry', 'Lexeme form')
+    assert ws.ops == []
 
 
 def test_a_borrowed_lexicon_is_refused():
@@ -258,6 +291,25 @@ def test_an_entry_field_is_added_to_the_lexicon(proj):
     assert fields['Etymology'] == {'inline': False}
     assert execute_plan(proj.client, ws.ops, source='test', label='fields', project=ws.project) == {
         'new fields': 1}
+
+
+def test_an_entry_field_typed_pos_is_stored_as_the_apps_own(proj):
+    """The field the lexicon's Fields table adds for "POS": the key `pos`
+    with its role, and no second field called "POS"."""
+    ws = _ws_of(proj)
+    lexicon = ws.project.vocab(None)['id']
+    fields = proj.client.vocab_layers.get(lexicon)['config']['igt']['fields']
+    proj.client.vocab_layers.set_config(lexicon, 'igt', 'fields', {k: v for k, v in fields.items() if k != 'pos'})
+    try:
+        ws = _ws_of(proj)
+        assert 'Planned' in _create(ws, 'entry', 'POS')
+        assert field_page_write(proj.client, proj.project_id, ws.ops) is True
+        stored = proj.client.vocab_layers.get(lexicon)['config']['igt']['fields']
+        assert stored['pos']['role'] == 'pos' and 'POS' not in stored, stored
+        assert execute_plan(proj.client, ws.ops, source='test', label='fields', project=ws.project) == {
+            'new fields': 1}
+    finally:
+        proj.client.vocab_layers.set_config(lexicon, 'igt', 'fields', fields)
 
 
 def test_a_name_with_a_trailing_byte_order_mark_is_read_back(proj):
