@@ -36,7 +36,8 @@ from .project import SCOPES, Field, IgtProject, Morpheme, Sentence, Word
 SEGMENTATION = 'segmentation'
 #: How an orthography's target id begins.
 ORTHOGRAPHY = 'orthography'
-#: How a level is named to the model.
+#: How a level is named to the model, and the unit a target's blanks are
+#: counted in (igt/job.py).
 LEVEL = {'Word': 'word', 'Morpheme': 'morpheme', 'Sentence': 'sentence'}
 
 

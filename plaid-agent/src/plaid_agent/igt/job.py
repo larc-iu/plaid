@@ -75,6 +75,7 @@ from .prompt import JOB_SYSTEM, build_job_prompt
 from .tools import trim_ignored_edges
 from .trace import TRACER
 from .items import STAGED_TAIL
+from .tagsets import MACHINE_STATUS
 from .targets import Target, typed_whole, word_state  # noqa: F401 (word_state: tests)
 from .fit import entry_gloss as _entry_gloss, fitting_entry, surface_key  # noqa: F401 (fitting_entry: tests)
 from .vocab import ROLE_GLOSS, ROLE_STATUS
@@ -94,8 +95,6 @@ _BODIES = docload.DocCache(JOB_BODIES_KEPT)
 
 #: The phase of the work on the documents (CONTRACT 2.1).
 WORK_PHASE = 'working'
-#: The Status value of an entry a job creates (CONTRACT 10).
-MACHINE_STATUS = 'machine'
 #: How many words of its instructions name a job in History (CONTRACT, added by JG).
 LABEL_WORDS = 6
 HARMONIZE_LABEL = 'Assistant job: analyses made consistent'
@@ -7754,11 +7753,8 @@ class IgtRunner:
             # morpheme field's values and blanks sum). A target the plan
             # does not fill has no row, so nothing claims "0 left" of it
             # (REV-DAY-P-4, S-9).
-            lists['blank'] = [{'target': t.name, 'unit': UNIT[t.scope], **tally[t.id]} for t in fill]
+            lists['blank'] = [{'target': t.name, 'unit': tg.LEVEL[t.scope], **tally[t.id]} for t in fill]
         return out
-
-#: The unit a target's blanks are counted in, by its level.
-UNIT = {'Word': 'word', 'Morpheme': 'morpheme', 'Sentence': 'sentence'}
 
 
 def job_version() -> str:
