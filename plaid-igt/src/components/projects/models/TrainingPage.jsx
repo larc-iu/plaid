@@ -10,9 +10,8 @@ import { detectDirection } from '@ui/domain/textDirection.js';
 import { cn } from '@ui/lib/utils.js';
 import { t, tc } from '@ui/lib/i18n.js';
 import { APP_ROUTES } from '@/appRoutes';
+import { SPEECH_TASK, TAG_TASK } from '@/domain/trainedModels';
 import {
-  SPEECH_TASK,
-  TAG_TASK,
   alignedGlosses,
   characterDiff,
   isSpeechReport,
@@ -28,7 +27,7 @@ import {
   tagTsv,
   translationSentences,
   translationTsv,
-} from '@/domain/trainedModels';
+} from '@/domain/trainedModelReports';
 import {
   failureLine,
   liveLine,
