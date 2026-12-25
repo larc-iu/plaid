@@ -45,7 +45,12 @@ export const segmentsWithText = (tokens, body, value) => {
 export function splitPointsFromSegments({ sentences, words, alignments, body }) {
   const starts = new Set((sentences || []).map((s) => s.begin));
   const cps = alignments?.length ? Array.from(body ?? '') : [];
-  const blank = (a, z) => isInvisible(cps.slice(a, z).join(''));
+  // One character at a time: nearly every piece shows something in its first,
+  // and a long text in one sentence is asked about once per segment.
+  const blank = (a, z) => {
+    for (let x = a; x < z; x++) if (!isInvisible(cps[x])) return false;
+    return true;
+  };
   const positions = [];
   let insideWord = 0;
   for (const { begin: p } of [...(alignments || [])].sort((a, b) => a.begin - b.begin)) {
