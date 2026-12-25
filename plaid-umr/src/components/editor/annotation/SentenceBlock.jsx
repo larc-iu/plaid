@@ -218,7 +218,7 @@ export const SentenceBlock = React.memo(function SentenceBlock({
         returnFocus: false,
       });
       if (!ok) {
-        requestAnimationFrame(() => sectionRef.current?.querySelector('.umr-penman-text')?.focus());
+        sectionRef.current?.querySelector('.umr-penman-text')?.focus();
         return;
       }
     }
@@ -255,9 +255,9 @@ export const SentenceBlock = React.memo(function SentenceBlock({
   // graph coordinates.
   const [menu, setMenu] = useFollowedState(null);
   // The node the block last handed focus to, or that took it. The menu hands
-  // focus back only after its exit animation, by which time the action it ran
-  // may have moved focus on (a delete hands it to the parent), so it reads
-  // this then and not the node it was opened on.
+  // focus back once it is gone, by which time the action it ran may have moved
+  // focus on (a delete hands it to the parent), so it reads this then and not
+  // the node it was opened on.
   const focusTargetRef = useRef(null);
   const takeFocus = useCallback(
     (id) => {
@@ -359,23 +359,33 @@ export const SentenceBlock = React.memo(function SentenceBlock({
   }, [focusedId, nodesById, sentence, setFocusedId]);
 
   // Focus back into the box when a refused apply brings it back.
+  // Not from a box the person has gone on to type in meanwhile, or from
+  // another part of the page (offerAgain asks the same).
   const boxFocusRef = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!textMode || !boxFocusRef.current) return;
     boxFocusRef.current = false;
+    const active = document.activeElement;
+    if (active && active !== document.body && !sectionRef.current?.contains(active)) return;
     sectionRef.current?.querySelector('.umr-penman-text')?.focus();
   });
 
-  // Focus back from text mode (leaveTextMode). A node the document has and
-  // this block has not drawn yet is waited for. With none, or once it has
-  // gone (a refused apply taken back), focus rests in the block.
-  useEffect(() => {
+  // Focus back from text mode (leaveTextMode), and to a node just made
+  // (focusWhenDrawn). A node the document has and this block has not drawn yet
+  // is waited for. With none, or once it has gone (a refused apply taken
+  // back), focus rests in the block. As the node is drawn and not a frame
+  // later: the key typed next came first and went to the page.
+  useLayoutEffect(() => {
     const want = refocusRef.current;
     if (!want || textMode) return;
     const el = want.id ? nodeRefs.current.get(followIds(want.id)) : null;
     if (want.id && !el && doc?.node?.(want.id)) return;
     refocusRef.current = null;
-    if (el) el.focus();
+    if (want.made) {
+      // Not from a box the person has gone on to type in, another sentence's
+      // among them: its blur would write what it holds (H3-9-3).
+      if (el && !document.activeElement?.matches?.('input, textarea')) focusNode(want.id);
+    } else if (el) el.focus();
     else restFocus();
   });
 
@@ -582,15 +592,11 @@ export const SentenceBlock = React.memo(function SentenceBlock({
     [nodeRefs, takeFocus],
   );
 
-  // A node just made is in the document before React has drawn it, so its
-  // element exists only from the next frame. Not from a box the person has
-  // gone on to type in, another sentence's among them: its blur would write
-  // what it holds (H3-9-3).
-  const focusWhenDrawn = ({ nodeId }) =>
-    requestAnimationFrame(() => {
-      if (document.activeElement?.matches?.('input, textarea')) return;
-      focusNode(nodeId);
-    });
+  // A node just made is in the document before React has drawn it: the effect
+  // above focuses it as it is drawn.
+  const focusWhenDrawn = ({ nodeId }) => {
+    refocusRef.current = { id: nodeId, made: true };
+  };
 
   const treeEdgeInto = (id) => {
     const node = nodesById.get(id);
@@ -974,7 +980,7 @@ export const SentenceBlock = React.memo(function SentenceBlock({
       });
       // The dialog had nothing to hand focus back to.
       if (!ok) {
-        requestAnimationFrame(() => focusNode(node.id));
+        focusNode(node.id);
         return;
       }
     }
@@ -1014,10 +1020,8 @@ export const SentenceBlock = React.memo(function SentenceBlock({
   const acceptGraph = () => {
     doc.confirmSentence(sentence.index);
     const first = sentence.roots[0]?.id ?? sentence.nodes[0]?.id;
-    requestAnimationFrame(() => {
-      if (first) focusNode(first);
-      else unfocus();
-    });
+    if (first) focusNode(first);
+    else unfocus();
   };
 
   // Discard graph: the sentence's drafted nodes and relations go, after a
@@ -1053,16 +1057,14 @@ export const SentenceBlock = React.memo(function SentenceBlock({
       destructive: true,
     });
     if (!ok) {
-      requestAnimationFrame(() => discardRef.current?.focus());
+      discardRef.current?.focus();
       return;
     }
     const gone = new Set(nodes.map((n) => n.id));
     doc.discardSentence(sentence.index);
     const left = sentence.nodes.find((n) => !gone.has(n.id));
-    requestAnimationFrame(() => {
-      if (left) focusNode(left.id);
-      else unfocus();
-    });
+    if (left) focusNode(left.id);
+    else unfocus();
   };
 
   // ----- keys -----
@@ -1709,21 +1711,21 @@ export const SentenceBlock = React.memo(function SentenceBlock({
   // Once the menu has gone: whatever it opened takes focus, and failing that
   // the node the block last focused, so a mode's Escape and the next shortcut
   // reach the block.
-  const menuClosed = () =>
-    requestAnimationFrame(() => {
-      // A menu opened again meanwhile keeps the focus it took.
-      if (latest.current.menu) return;
-      // The inline editor is in place, the attribute picker is portaled out
-      // of the canvas (it would be clipped there), so they are looked for in
-      // different places. Focusing the node instead would dismiss the picker
-      // as an interaction outside it.
-      const input = canvasRef.current?.querySelector('.umr-inline-editor input');
-      const picker = document.querySelector('.umr-attr-popover');
-      if (input) input.focus();
-      else if (picker) focusValue(picker);
-      else if (focusTargetRef.current) focusNode(focusTargetRef.current);
-      else sectionRef.current?.focus({ preventScroll: true });
-    });
+  const menuClosed = () => {
+    // A menu opened again meanwhile keeps the focus it took.
+    if (latest.current.menu) return;
+    // The inline editor is in place, the attribute picker is portaled out
+    // of the canvas (it would be clipped there), so they are looked for in
+    // different places. Focusing the node instead would dismiss the picker
+    // as an interaction outside it.
+    const input = canvasRef.current?.querySelector('.umr-inline-editor input');
+    const picker = document.querySelector('.umr-attr-popover');
+    if (input) input.focus();
+    else if (picker) {
+      if (!picker.contains(document.activeElement)) focusValue(picker);
+    } else if (focusTargetRef.current) focusNode(focusTargetRef.current);
+    else sectionRef.current?.focus({ preventScroll: true });
+  };
   // A document tag clicked on a node: its relation, to change or delete.
   const docTagClick = (nodeId, tr) => askTriple(tr, positionBelow(nodeId));
 
