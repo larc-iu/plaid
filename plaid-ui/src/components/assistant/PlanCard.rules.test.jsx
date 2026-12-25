@@ -116,6 +116,25 @@ describe('a rule on the plan card', () => {
     await view.unmount();
   });
 
+  it('marks a rule and a row of its own the same way, a check for a written one first', async () => {
+    const view = await mount(
+      plan([
+        ruleRow({ writesText: 2, replacesWork: 1 }),
+        { label: 'Text 0 s1.w1: respell "Ali" → "Äli"', writesText: 1, replacesWork: 1 },
+      ]),
+      { status: 'partial', written: [0, 1], outcome: '2 of 2 changes written.' },
+    );
+    const rows = all(view.container, 'tr[data-written="true"]');
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      const cell = row.lastElementChild;
+      expect(cell.children[0].getAttribute('aria-label')).toBe('Written');
+      expect(cell.children[1].textContent).toBe('Rewrite');
+      expect(cell.children[2].textContent).toBe('Accepted');
+    }
+    await view.unmount();
+  });
+
   it('shows no count of rewrites for a rule that rewrites none', async () => {
     const view = await mount(plan([ruleRow({ writesText: 0 })]));
     expect(view.container.textContent).not.toMatch(/rewrites? the text/);

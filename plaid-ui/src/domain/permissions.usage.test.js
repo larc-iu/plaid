@@ -1,9 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { MAINTAINER_HINT } from './permissions.js';
-import { withMoved } from '../test/apps.js';
+import { repoRoot, sourceFiles, withMoved } from '../test/apps.js';
 
 // Two things about the project roles that no rendered screen can check, because
 // the point is agreement BETWEEN screens in two apps.
@@ -14,31 +13,9 @@ import { withMoved } from '../test/apps.js';
 // something else. Three of the four were already written out in full and the
 // fourth named the levels and nothing else.
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-
-// The repo root, found rather than counted: this package is reached through a
-// node_modules symlink, so how many levels up it sits depends on which app's
-// test run this is.
-const repoRoot = () => {
-  let dir = here;
-  while (dir !== path.dirname(dir)) {
-    if (fs.existsSync(path.join(dir, 'plaid-igt', 'src'))) return dir;
-    dir = path.dirname(dir);
-  }
-  throw new Error(`No repo root above ${here}`);
-};
 const repo = repoRoot();
 
 const APPS = withMoved(['plaid-igt/src', 'plaid-ud/src']);
-
-const sources = (dir) =>
-  fs.existsSync(dir)
-    ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-        const full = path.join(dir, e.name);
-        if (e.isDirectory()) return sources(full);
-        return e.isFile() && /\.jsx?$/.test(e.name) ? [full] : [];
-      })
-    : [];
 
 // Every screen where a project role is CHOSEN. A role offered without a line
 // saying what it grants leaves "a Reader cannot comment" to be learned by
@@ -90,7 +67,7 @@ describe('who may do what', () => {
   it('is asked here and nowhere else', () => {
     const offenders = [];
     for (const app of APPS) {
-      for (const file of sources(path.join(repo, app))) {
+      for (const file of sourceFiles(path.join(repo, app), { tests: true })) {
         if (/\.test\.jsx?$/.test(file)) continue;
         fs.readFileSync(file, 'utf8')
           .split('\n')
@@ -105,7 +82,7 @@ describe('who may do what', () => {
 
 describe('project role copy', () => {
   it('writes the maintainer line once, here', () => {
-    const copies = APPS.flatMap((app) => sources(path.join(repo, app)))
+    const copies = APPS.flatMap((app) => sourceFiles(path.join(repo, app), { tests: true }))
       .filter((file) => fs.readFileSync(file, 'utf8').includes(MAINTAINER_HINT))
       .map((file) => path.relative(repo, file));
     expect(copies).toEqual([]);
@@ -139,7 +116,7 @@ describe('project role copy', () => {
   it('hints every role in a picker, wherever the picker is', () => {
     const bare = [];
     for (const app of APPS) {
-      for (const file of sources(path.join(repo, app))) {
+      for (const file of sourceFiles(path.join(repo, app), { tests: true })) {
         if (/\.test\.jsx?$/.test(file)) continue;
         const text = fs.readFileSync(file, 'utf8');
         for (const m of text.matchAll(/GRANT_ROLES\.map\(/g)) {

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { APPS, repoRoot, withMoved } from './apps.js';
+import { APPS, repoRoot, sourceFiles, withMoved } from './apps.js';
 
 // The success and warning hues (index.css) are for a tint, a border or an
 // icon. As the colour of words they read at 3.7:1 and 2.1:1 on a card, under
@@ -15,18 +15,11 @@ const ROOTS = withMoved(['plaid-ui/src', ...APPS.map((a) => `${a.dir}/src`)]);
 const BARE = /\btext-(success|warning)(?![-\w])/;
 const ICON = /<[A-Z][A-Za-z]*(Icon)?\b[^>]*className=|iconClass|<Check|<AlertTriangle|<Circle/;
 
-const sources = (dir) =>
-  fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) return entry.name === 'node_modules' ? [] : sources(full);
-    return /\.(jsx?|ts)$/.test(entry.name) && !/\.test\./.test(entry.name) ? [full] : [];
-  });
-
 describe('success and warning colours', () => {
   it('colour icons and tints only, never words', () => {
     const found = [];
     for (const root of ROOTS) {
-      for (const file of sources(path.join(repo, root))) {
+      for (const file of sourceFiles(path.join(repo, root), { ext: /\.(jsx?|ts)$/ })) {
         const lines = fs.readFileSync(file, 'utf8').split('\n');
         lines.forEach((line, i) => {
           const opener = /^\s*<[A-Z][A-Za-z]*\s*$/.test(lines[i - 1] ?? '') ? lines[i - 1] : '';

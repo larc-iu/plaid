@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { appTrees, repoRoot } from '../../test/apps.js';
+import { appTrees, repoRoot, sourceFiles } from '../../test/apps.js';
 
 // H10-SCRIPTS-2: an address with a letter outside ASCII before the `@`
 // (`müller@x.de`) or in its domain (`a@bücher.de`) is a valid user id, and
@@ -14,16 +14,7 @@ import { appTrees, repoRoot } from '../../test/apps.js';
 const repo = repoRoot();
 const TREES = ['plaid-ui/src', ...appTrees('src'), 'plaid-dict/src'];
 
-const sources = (dir) =>
-  fs.existsSync(dir)
-    ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-        const full = path.join(dir, e.name);
-        if (e.isDirectory()) return sources(full);
-        return e.isFile() && /\.jsx?$/.test(e.name) && !/\.test\.jsx?$/.test(e.name) ? [full] : [];
-      })
-    : [];
-
-const files = TREES.flatMap((t) => sources(path.join(repo, t)));
+const files = TREES.flatMap((t) => sourceFiles(path.join(repo, t)));
 
 describe('address fields', () => {
   it('are never type="email"', () => {

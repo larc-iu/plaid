@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { repoRoot, withMoved } from '../test/apps.js';
+import { repoRoot, sourceFiles, withMoved } from '../test/apps.js';
 
 // Three things a file in this package must not know, each of which has already
 // cost something:
@@ -29,13 +29,6 @@ const SIBLING_APPS = path.join(trees[0], 'domain', 'siblingApps.js');
 // whose fake screens sit at app routes as the tests' own do.
 const TEST_HELPERS = path.join(trees[0], 'test');
 
-const sources = (dir) =>
-  fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) return full === TEST_HELPERS ? [] : sources(full);
-    return e.isFile() && /\.jsx?$/.test(e.name) && !/\.test\.jsx?$/.test(e.name) ? [full] : [];
-  });
-
 // A line of code, or a line of prose about it.
 const isComment = (line) => /^\s*(\/\/|\/?\*)/.test(line);
 
@@ -46,7 +39,7 @@ const isSpecifier = (line) => /^\s*(import\b|export\b.*\bfrom\b|\}\s*from\b)/.te
 
 const offenders = (pattern, { skip = [] } = {}) => {
   const found = [];
-  for (const file of trees.flatMap(sources)) {
+  for (const file of trees.flatMap((dir) => sourceFiles(dir, { skip: [TEST_HELPERS] }))) {
     if (skip.includes(file)) continue;
     fs.readFileSync(file, 'utf8')
       .split('\n')

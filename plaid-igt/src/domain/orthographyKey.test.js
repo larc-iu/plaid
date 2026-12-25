@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { repoRoot, withMoved } from '@ui/test/apps.js';
+import { repoRoot, sourceFiles, withMoved } from '@ui/test/apps.js';
 import { isOrthographyKey, orthographyKey, orthographyName } from './igtConfig.js';
 
 // A word's spelling in an orthography is stored under a token-metadata key
@@ -10,13 +10,6 @@ import { isOrthographyKey, orthographyKey, orthographyName } from './igtConfig.j
 // the pure code that moved to plaid-convert.
 
 const trees = withMoved(['plaid-igt/src']).map((t) => path.join(repoRoot(), t));
-
-const sources = (dir) =>
-  fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) return sources(full);
-    return e.isFile() && /\.(m?js|jsx)$/.test(e.name) ? [full] : [];
-  });
 
 // Tests and fixtures spell the stored shape on purpose: they say what is
 // stored, not how the app builds it.
@@ -42,7 +35,7 @@ describe('the orthography key', () => {
 
   it('is spelled only in igtConfig.js', () => {
     const files = trees.flatMap((tree) =>
-      sources(tree).map((file) => ({
+      sourceFiles(tree, { ext: /\.(m?js|jsx)$/, tests: true }).map((file) => ({
         rel: path.relative(tree, file).split(path.sep).join('/'),
         text: fs.readFileSync(file, 'utf8'),
       })),

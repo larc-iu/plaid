@@ -60,3 +60,22 @@ export const appTrees = (...kinds) => {
     fs.existsSync(path.join(repo, tree)),
   );
 };
+
+/**
+ * Every source file under `dir` (an absolute path), for a test that reads the
+ * source: .js and .jsx, the tests left out. `ext` reads other kinds, `tests`
+ * the tests too, and `skip` leaves out directories, by name or by full path. A
+ * directory that is not there throws, so a tree that moved cannot leave a test
+ * with nothing to read.
+ */
+export const sourceFiles = (dir, { ext = /\.jsx?$/, tests = false, skip = [] } = {}) => {
+  const left = new Set(['node_modules', '__pycache__', ...skip]);
+  const walk = (at) =>
+    fs.readdirSync(at, { withFileTypes: true }).flatMap((e) => {
+      const full = path.join(at, e.name);
+      if (e.isDirectory()) return left.has(e.name) || left.has(full) ? [] : walk(full);
+      if (!e.isFile() || !ext.test(e.name)) return [];
+      return tests || !/\.(test|spec)\./.test(e.name) ? [full] : [];
+    });
+  return walk(dir);
+};

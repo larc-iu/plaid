@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { appTrees, repoRoot } from '../../test/apps.js';
+import { appTrees, repoRoot, sourceFiles } from '../../test/apps.js';
 
 // What every screen that publishes an assistant subject has to say about the
 // reader, checked against the source rather than by rendering.
@@ -28,19 +28,10 @@ const repo = repoRoot();
 // alone would find four call sites and pass on a false floor.
 const TREES = ['plaid-ui/src', ...appTrees('src'), 'plaid-dict/src'];
 
-const sources = (dir) =>
-  fs.existsSync(dir)
-    ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-        const full = path.join(dir, e.name);
-        if (e.isDirectory()) return sources(full);
-        return e.isFile() && /\.jsx?$/.test(e.name) && !/\.test\.jsx?$/.test(e.name) ? [full] : [];
-      })
-    : [];
-
 // Every `useAssistantSubject({ … })` across the apps, as {file, line, args}.
 // Brace-balanced, since the argument holds callbacks full of JSX.
 const callSites = () =>
-  TREES.flatMap((tree) => sources(path.join(repo, tree))).flatMap((file) => {
+  TREES.flatMap((tree) => sourceFiles(path.join(repo, tree))).flatMap((file) => {
     const text = fs.readFileSync(file, 'utf8');
     const out = [];
     const marker = 'useAssistantSubject({';
