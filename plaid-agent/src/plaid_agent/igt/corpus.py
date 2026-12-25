@@ -275,7 +275,9 @@ class Corpus(BaseCorpus):
 
     def locate(self, doc_id: str, entity_id: str):
         """(doc, sentence, word|None, morpheme|None) for a token or span id,
-        loading the document (cached for the turn)."""
+        loading the document (cached for the turn). What it finds is printed
+        by its number, so its sentence is kept for a later turn's numbers
+        (``BaseWorkspace.note_printed``)."""
         doc = self.ws.doc(doc_id)
         hit = doc.find(entity_id)
         if hit is None:
@@ -287,6 +289,7 @@ class Corpus(BaseCorpus):
             if self.changed_since(doc):
                 self.note_unplaced(doc.id, entity_id)
             return doc, None, None, None
+        self.ws.note_printed(doc, hit[0])
         return (doc,) + hit
 
     def changed_since(self, doc) -> bool:

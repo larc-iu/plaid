@@ -198,6 +198,7 @@ def t_grew_search(ws: Workspace, pattern: str = None, document: str = None, limi
             ws.corpus.note_unplaced(did, *(i for i, w in zip(named, words) if w is None))
             words = [w for w in words if isinstance(w, Word)]
             refs = sorted({w.index for w in words})
+            ws.note_printed(doc, s)
             ref = f's{s.index}' + ('.' + ','.join(f'w{i}' for i in refs) if refs else '')
             binds = ', '.join(_binding(m, doc, enhanced) for m in ms[:MATCHES_PER_LINE])
             if len(ms) > MATCHES_PER_LINE:

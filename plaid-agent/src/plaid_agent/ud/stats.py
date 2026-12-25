@@ -35,7 +35,8 @@ def _named(ws, doc_id: str) -> str:
     return doc_label(ws, doc_id, plain_quote)
 
 
-def _hit_line(doc: UdDoc, s: Sentence, w: Word, value: str) -> str:
+def _hit_line(ws, doc: UdDoc, s: Sentence, w: Word, value: str) -> str:
+    ws.note_printed(doc, s)
     return f'  {word_ref(s, w)}  {value}   {kwic(doc, s, w)}'
 
 
@@ -103,7 +104,7 @@ def t_search(ws: Workspace, field: str = None, pattern: str = None, document: st
             return f'No {field} matches "{pattern}" in {_named(ws, doc.id)}.'
         out = [f'{len(hits)} match(es) for {field} "{pattern}" in {_named(ws, doc.id)}'
                + (f', showing {limit}' if len(hits) > limit else '') + ':']
-        out += [_hit_line(doc, s, w, _value(w, field)) for s, w in hits[:limit]]
+        out += [_hit_line(ws, doc, s, w, _value(w, field)) for s, w in hits[:limit]]
         return truncate('\n'.join(out))
 
     c = ws.corpus
@@ -132,7 +133,7 @@ def t_search(ws: Workspace, field: str = None, pattern: str = None, document: st
             continue
         out.append(f'{doc_label(ws, did, grew_string)} ({len(hits)})')
         for s, w in hits[:min(quota, limit - shown)]:
-            out.append(_hit_line(doc, s, w, _value(w, field)))
+            out.append(_hit_line(ws, doc, s, w, _value(w, field)))
             shown += 1
         if len(hits) > quota:
             out.append(f'  … {len(hits) - quota} more in this document (name it to see them all)')
@@ -574,7 +575,7 @@ def _worklist(ws: Workspace, kind: str, field: Optional[str], document: Optional
                 listed[0] += min(len(hits), limit)
                 listed[1] += len(hits)
                 for sent, w in hits[:limit]:
-                    out.append(_hit_line(doc, sent, w, w.form))
+                    out.append(_hit_line(ws, doc, sent, w, w.form))
                 if len(hits) > limit:
                     out.append(f'  … and {len(hits) - limit} more (raise limit)')
             return truncate('\n'.join(out))
@@ -624,7 +625,7 @@ def _worklist(ws: Workspace, kind: str, field: Optional[str], document: Optional
             listed[0] += min(len(hits), limit)
             listed[1] += len(hits)
             for sent, w in hits[:limit]:
-                out.append(_hit_line(doc, sent, w, _value(w, f)))
+                out.append(_hit_line(ws, doc, sent, w, _value(w, f)))
             if len(hits) > limit:
                 out.append(f'  … and {len(hits) - limit} more ' + ('words ' if n != len(hits) else '') + '(raise limit)')
         if not out:

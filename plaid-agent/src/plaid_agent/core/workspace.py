@@ -232,6 +232,11 @@ class BaseWorkspace:
         #: (REV-SVB-R2-6).
         self.code_now: Dict[str, Dict[int, str]] = {}
         self.in_code = False
+        #: The sentences a line of this turn printed a word number of without
+        #: printing them whole (:meth:`note_printed`): document id ->
+        #: sentence number -> print. Kept on the reply for a sentence that has
+        #: no print there, and never a reason not to ask.
+        self.printed_now: Dict[str, Dict[int, str]] = {}
         #: Whether the tool call under way stages (a plan tool), set by the
         #: toolkit around each call.
         self.planning = False
@@ -553,8 +558,8 @@ class BaseWorkspace:
         it (REV-SVB-R2-1): only a read that prints all of them calls this
         (read_document and the app's whole-sentence reads, through
         :meth:`note_shown`, and run_code's load()). A line that prints one
-        word's number records nothing, since a print records the whole
-        sentence and would let another number remembered from it pass. A
+        word's number calls :meth:`note_printed` instead, since a print here
+        would let another number remembered from the sentence pass. A
         staging call by the numbers is then held to the sentence as shown
         (:meth:`refuse_moved_sentence`). Unlike :meth:`note_shown` it says
         nothing of what a job counts as read."""
@@ -565,6 +570,19 @@ class BaseWorkspace:
                 if printed is None:
                     return
                 held[i] = printed
+
+    def note_printed(self, doc, sentence) -> None:
+        """Keep the print of ``sentence`` of ``doc``, of which a line (a
+        search hit, an example) shows the model one word's number. A later
+        turn holds a number into the sentence to it when no read of the whole
+        sentence is kept (:meth:`reads_kept`). An older print is never
+        replaced by this one: the model may still hold a number from then, and
+        only a read of the whole sentence shows it the others."""
+        held = self.printed_now.setdefault(doc.id, {})
+        if sentence.index not in held:
+            printed = self.words_print(sentence)
+            if printed is not None:
+                held[sentence.index] = printed
 
     # --- numbers read in an earlier turn ------------------------------------
 
@@ -586,15 +604,20 @@ class BaseWorkspace:
         over it, document id -> sentence number as text -> print (REV-SVB-6).
         A document no longer listed goes (all are kept when the list cannot
         be read), and so does a number past the end of a document this turn
-        loaded. At most :data:`READ_PRINTS_MAX`
-        sentences, this turn's first: a sentence past it keeps no print at
-        all and is not checked, never against an older one (REV-SVB-5)."""
+        loaded. A sentence only part of which this turn printed
+        (:meth:`note_printed`) is added where the map has none. At most
+        :data:`READ_PRINTS_MAX` sentences, this turn's reads first and those
+        printed in part last: a sentence past it keeps no print at all and is
+        not checked, never against an older one (REV-SVB-5)."""
         merged: Dict[str, Dict[str, str]] = {d: dict(p) for d, p in self.read_before.items() if p}
         turn = [self.code_now, self.read_now]
         for read in turn:
             for doc_id, prints in read.items():
                 for n, printed in prints.items():
                     merged.setdefault(doc_id, {})[str(n)] = printed
+        for doc_id, prints in self.printed_now.items():
+            for n, printed in prints.items():
+                merged.setdefault(doc_id, {}).setdefault(str(n), printed)
         if not merged:
             return {}
         try:

@@ -466,6 +466,7 @@ def query_tool(ws, query: Any, limit: Any, layer_index: Callable, display: Calla
     doc_names = doc_labels(ws)
     rows = res.get('results') or [] if isinstance(res, dict) else []
     refs = ref_index(ws, documents_in(rows, limit))
+    note_places(ws, rows[:limit])
     if entry_refs is not None:
         entries = [c for r in rows[:limit] if isinstance(r, list) for c in r
                    if isinstance(c, dict) and 'form' in c and 'tokens' not in c and c.get('id')]
@@ -474,6 +475,20 @@ def query_tool(ws, query: Any, limit: Any, layer_index: Callable, display: Calla
     layer_names = {h[1]: h[2] for hs in idx.values() for h in hs}
     note_rows(ws, res, limit)
     return truncate(render(res, q, limit, refs, layer_names, doc_names, own))
+
+
+def note_places(ws, rows: List[Any]) -> None:
+    """Keep each sentence the shown rows print a reference into
+    (``BaseWorkspace.note_printed``), in the documents loaded to name them."""
+    for r in rows:
+        for c in r if isinstance(r, list) else ():
+            doc = ws._docs.get(c.get('document')) if isinstance(c, dict) else None
+            if doc is None:
+                continue
+            held = ws.sentence_index(doc).get(c.get('id')) or ()
+            for s in doc.sentences if held else ():
+                if s.id in held:
+                    ws.note_printed(doc, s)
 
 
 def note_rows(ws, res: Any, limit: int) -> None:
