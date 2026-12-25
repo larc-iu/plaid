@@ -13,7 +13,7 @@ import {
   reviewSelector,
   reviewStates,
 } from './shared.js';
-import { isEnter } from '@ui/lib/chords.js';
+import { isEnter, isImeKey } from '@ui/lib/chords.js';
 import { AUTO_LINK_SOURCE } from '@/domain/autoLink';
 import { SLOT_LINK } from '@/domain/precedent';
 
@@ -44,22 +44,25 @@ export const review = {
     if (!beat) return false;
     this._beat = null;
     clearTimeout(beat.timer);
+    // Someone who went on to a control outside the grid during the beat keeps
+    // their place there.
+    const at = document.activeElement;
+    if (at && at !== document.body && !this.container.contains(at)) return true;
     beat.run();
     return true;
   },
 
   // A key pressed during the beat. A keydown keeps the target it was fired at
-  // though the flush moves focus, so a second accept or discard is given to
-  // the cell focus moved to. A character typed needs nothing: the browser puts
-  // it where focus is.
+  // though the flush moves focus, so the key is given to the cell focus moved
+  // to, whose handlers then answer it. What they leave to the browser (a
+  // character typed) it does where focus is.
   _flushBeatOnKey(e) {
     if (!this._flushBeat()) return;
     const to = document.activeElement;
-    if (!keys.which(['analyze.accept', 'analyze.discard'], e)) return;
+    if (isImeKey(e)) return;
     if (!to || to === e.target || !this.container.contains(to)) return;
-    e.preventDefault();
     e.stopPropagation();
-    to.dispatchEvent(new KeyboardEvent('keydown', e));
+    if (!to.dispatchEvent(new KeyboardEvent('keydown', e))) e.preventDefault();
   },
 
   // Something says it took the confirmation. Restarted rather than queued, so a
