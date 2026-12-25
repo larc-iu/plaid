@@ -215,6 +215,26 @@ test('punctuation typed after a word stays out of it, and the word keeps its mor
   await showsStored(page, doc);
 });
 
+test('what is typed as soon as Edit text is pressed goes in the text', async ({ page }) => {
+  const doc = await makeDocument('uno dos');
+  await openBaseline(page, doc);
+  // A slow machine, where a frame comes long after the keys.
+  await page.evaluate(() => {
+    window.requestAnimationFrame = (fn) => setTimeout(() => fn(performance.now()), 1000);
+  });
+  const box = page.getByLabel('Document text');
+  const edit = page.getByRole('button', { name: 'Edit text' });
+  await edit.click();
+  await page.keyboard.type('x');
+  await expect(box).toHaveValue(/x/);
+  expect((await box.inputValue()).length).toBe('uno dos'.length + 1);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(edit).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('y');
+  await expect(box).toHaveValue(/^[^\n]*y[^\n]*$/);
+});
+
 test('Backspace over the space between two words keeps both words', async ({ page }) => {
   const doc = await makeDocument('uno dos tres');
   await openBaseline(page, doc);
