@@ -33,10 +33,14 @@
   block waiting for stdin when the test DB has no users yet."
   [db-path]
   (mount/stop)
-  (mount/start-with-states
-   {#'scfg/config {:start (fn []
-                            {:plaid.server.sql/config {:main-db-path db-path}})
-                   :stop  (fn [] nil)}})
+  ;; Only the config: every other state loaded in this JVM (the web server
+  ;; among them) would start on this stub and fail on what it leaves out.
+  (-> (mount/only #{#'scfg/config})
+      (mount/swap-states
+       {#'scfg/config {:start (fn []
+                                {:plaid.server.sql/config {:main-db-path db-path}})
+                       :stop  (fn [] nil)}})
+      (mount/start))
   (mount/start #'ssql/datasource)
   ssql/datasource)
 
