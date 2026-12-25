@@ -15,7 +15,7 @@
             [clojure.string :as str]
             [taoensso.timbre :as log])
   (:import (java.io File)
-           (java.net InetAddress)
+           (java.net Inet6Address InetAddress)
            (java.nio.file Files)
            (java.nio.file.attribute PosixFilePermission)
            (java.util EnumSet)))
@@ -668,11 +668,15 @@
 
 (defn- proxy-address?
   "Whether `address` (an IP literal) is this machine or a private network,
-  where a reverse proxy sits."
+  where a reverse proxy sits. Java's site-local test does not know IPv6's
+  private range, fc00::/7, which Docker's IPv6 networks use."
   [address]
   (try
     (let [a (InetAddress/getByName address)]
-      (or (.isLoopbackAddress a) (.isSiteLocalAddress a)))
+      (or (.isLoopbackAddress a)
+          (.isSiteLocalAddress a)
+          (and (instance? Inet6Address a)
+               (= 0xfc (bit-and (first (.getAddress a)) 0xfe)))))
     (catch Exception _ false)))
 
 (defn wrap-client-address
