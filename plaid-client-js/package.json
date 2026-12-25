@@ -2,6 +2,7 @@
   "name": "@larc-iu/plaid-client",
   "version": "0.0.0",
   "description": "JavaScript client for the Plaid annotation API",
+  "license": "MIT",
   "type": "module",
   "repository": {
     "type": "git",
