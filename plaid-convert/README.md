@@ -92,7 +92,8 @@ for (const f of files) await writeFile(f.name, f.bytes);
 console.log(warnings, losses.targets[0].sentence);
 ```
 
-`files` holds one file, a zip where the format makes several. `warnings` are
+`files` holds one file, a zip whatever the format, with each text in a file
+of its own. `warnings` are
 what Plaid IGT would show after the import and the export, and `losses`
 says what the conversion lost. Inputs may be `{name, bytes}` objects with
 `bytes` a Uint8Array, File objects or a FileList.
@@ -120,7 +121,10 @@ would use, as JSON. Change a `"value"` in that file and give it back with
 `--choices`. The file may be UTF-8, or UTF-16 with a byte order mark as
 Windows PowerShell 5.1 writes it. `--name` names the project, by default
 the first file's name, or a Plaid IGT archive's own project name.
-`--force` replaces files that exist, and `--json` prints the report and
+`--force` replaces files that exist.
+The zip of a TextGrid, subtitle, ELAN, plain text or Plaid IGT archive
+conversion is named `<project name>-export.zip` for each of them, so give
+each format a folder of its own with `--out`. `--json` prints the report and
 the files written as JSON. A
 conversion prints its loss report after the files it wrote, and `losses`
 prints it for every output format without converting.

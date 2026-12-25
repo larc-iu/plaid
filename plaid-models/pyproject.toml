@@ -6,6 +6,8 @@ build-backend = "hatchling.build"
 name = "larc-plaid-models"
 version = "0.0.0"
 description = "Models trained on a Plaid IGT project's own analyses, offered back to it as services"
+readme = "README.md"
+license = "MIT"
 requires-python = ">=3.11"
 # A model's own libraries are not base dependencies: a plug-in imports them
 # only when it trains or loads a model, so the package and its tests run
@@ -57,6 +59,11 @@ crf = [
 
 [project.scripts]
 plaid-models = "plaid_models.cli:main"
+
+[project.urls]
+Homepage = "https://larc-iu.github.io/plaid/"
+Documentation = "https://larc-iu.github.io/plaid/manual.html#_trained_models"
+Source = "https://github.com/larc-iu/plaid"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/plaid_models"]

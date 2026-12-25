@@ -1,5 +1,4 @@
 import json
-import stanza
 from plaid_client import (BaseService, TASKS, Param, ROLES, find_by_role,
                           is_protected, service_source)
 from plaid_client.provenance import PROVENANCE_KEYS
@@ -8,6 +7,13 @@ from plaid_client.service import (PhasedProgress, Refusal, batch_body_budget, lo
                                   requester_message)
 from plaid_client.workflows.messages import setup_incomplete
 from plaid_client.workflows.requester import Requester, requester_of
+
+try:
+    import stanza
+except ModuleNotFoundError as e:
+    if e.name != 'stanza':
+        raise
+    raise SystemExit('This service needs the stanza package: pip install stanza') from None
 
 
 # Stanza ships UD models for many languages; offer a common subset. (value, label)

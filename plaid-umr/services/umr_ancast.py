@@ -43,8 +43,10 @@ Requirements (on top of plaid-client): ancast (numpy).
 import contextlib
 import datetime
 import importlib.metadata
+import importlib.util
 import logging
 import re
+import sys
 import unicodedata
 from typing import Any, Dict, List, Optional
 
@@ -813,6 +815,11 @@ class UmrAncastService(BaseService):
                                        'as well as the sentence graphs, or the graphs alone.'),
             ],
         )
+
+    def setup(self, args) -> None:
+        if 'ancast' not in sys.modules and importlib.util.find_spec('ancast') is None:
+            print('This service needs the ancast package: pip install ancast')
+            raise SystemExit(1)
 
     def process_request(self, request_data: Dict[str, Any], response_helper) -> None:
         document_id = request_data.get('document_id')

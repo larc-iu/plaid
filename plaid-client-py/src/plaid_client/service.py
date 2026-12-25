@@ -21,6 +21,7 @@ import argparse
 import contextlib
 import hashlib
 import importlib.metadata
+import os
 import sys
 import threading
 import time
@@ -480,8 +481,14 @@ class BaseService(ABC):
                 # doesn't expire, survives password changes, can be revoked on
                 # its own, and its name shows up as the actor in the audit log,
                 # so rows a service writes are attributable to the machine.
-                token = input("Enter Plaid API token (create one in the web UI: "
-                              "Profile → API Tokens): ").strip()
+                try:
+                    token = input("Enter Plaid API token (create one in the web UI: "
+                                  "Profile → API Tokens): ").strip()
+                except EOFError:
+                    # Started with no terminal, as by systemd or nohup.
+                    print("\nNo Plaid API token. Create one in the web UI (Profile → API Tokens) "
+                          f"and put it in {os.path.abspath('.token')}.")
+                    raise SystemExit(1) from None
                 client = PlaidClient(api_url, token)
                 # A token the server REJECTS means "try again". A server that
                 # cannot be reached says nothing about the token, so take it on
