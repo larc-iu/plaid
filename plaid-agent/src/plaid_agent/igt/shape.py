@@ -13,7 +13,7 @@ extra links in the merge's own transaction, so the plan writes only the merge
 and the card says what it will combine."""
 
 import dataclasses
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from plaid_client.constraints import value_set_allows
 from plaid_client.workflows.igt.word_breaks import is_kept_out
@@ -593,14 +593,31 @@ def t_merge_sentences(ws: Workspace, document: str, ref: str) -> str:
     return ws.planned_note(1)
 
 
-def deleted_stretch(body: str, begin: int, end: int) -> tuple:
-    """The stretch of ``body`` deleting the text at ``begin``-``end`` takes,
-    as plaid-igt deletes a segment with its text (``planDeleteText``): the
-    text and the whitespace around it, keeping one separator when text is
-    left on both sides. ``(begin, end)``, code points."""
-    before, after = body[:begin].rstrip(), body[end:].lstrip()
-    b = len(before) + (1 if before and after else 0)
-    return b, max(b, len(body) - len(after))
+def delete_text_ops(body: str, begin: int, end: int) -> Tuple[List[Dict[str, Any]], Tuple[int, int]]:
+    """The text ops deleting the text at ``begin``-``end`` of ``body``, and
+    the stretch they delete, in code points. Mirror of plaid-igt's
+    ``planDeleteText`` (``domain/mutations/alignment.js``): the text and the
+    whitespace around it go, keeping one separator when text is left on both
+    sides, at the end of the text before. It is a line break when there is
+    one on either side or in the deleted text's own ends, else the first
+    whitespace there is, and none where there is none."""
+    before, after, text = body[:begin], body[end:], body[begin:end]
+    space_before = before[len(before.rstrip()):]
+    space_after = after[:len(after) - len(after.lstrip())]
+    start, stop = begin - len(space_before), end + len(space_after)
+    both = start > 0 and stop < len(body)
+    lead = text[:len(text) - len(text.lstrip())]
+    trail = text[len(lead):][len(text.strip()):]
+    spaces = space_before + lead + trail + space_after if both else ''
+    separator = '\n' if '\n' in spaces else spaces[:1]
+    kept = 1 if both and space_before else 0
+    index = start + kept
+    ops: List[Dict[str, Any]] = [{'type': 'delete', 'index': index, 'value': stop - index}]
+    if separator and not (kept and space_before[0] == separator):
+        ops.append({'type': 'insert', 'index': start, 'value': separator})
+        if kept:
+            ops.append({'type': 'delete', 'index': start + 1, 'value': 1})
+    return ops, (index, stop)
 
 
 def _tokens_within(raw, begin: int, end: int) -> List[str]:
@@ -651,7 +668,7 @@ def t_delete_sentence(ws: Workspace, document: str, refs) -> str:
                 if 0 < _members_left(ws, l, word_ids) < 2]
         # What the deletion takes of the layers this assistant does not read:
         # every token with no letter left.
-        others = count_delete_loss(full, _tokens_within(full, *deleted_stretch(doc.body, s.begin, s.end)),
+        others = count_delete_loss(full, _tokens_within(full, *delete_text_ops(doc.body, s.begin, s.end)[1]),
                                    skip=_own_layers(ws))
         cut = s.text[:40] + ('…' if len(s.text) > 40 else '')
         staged.append({'kind': 'delete_sentence', 'document_id': doc.id, 'sentence_id': s.id, 'old': s.text,

@@ -4,10 +4,11 @@ executor through the fake client. On a real core: test_delete_sentence_live.py."
 
 import pytest
 from fixtures import FakeClient, document_raw, fake_ws
+from plaid_client import apply_text_ops
 
 from plaid_agent.igt.plan import KIND, PlanError, execute_plan
 from plaid_agent.igt.project import load_project
-from plaid_agent.igt.shape import deleted_stretch
+from plaid_agent.igt.shape import delete_text_ops
 from plaid_agent.igt.toolkit import call_tool
 from test_shape import _TextServer
 
@@ -16,15 +17,36 @@ def ws(raw=None):
     return fake_ws(FakeClient(documents={'d1': raw or document_raw()}))
 
 
-def test_the_stretch_is_the_one_the_app_deletes_with_a_segment():
-    # plaid-igt's planDeleteText: the whitespace around the text goes, one
-    # separator kept when text is left on both sides.
-    body = 'ka ta.\n\nsa.\n\nga.'
-    assert deleted_stretch(body, 8, 13) == (7, 13)  # "sa.\n\n" in the middle: one "\n" kept
-    assert deleted_stretch(body, 0, 8) == (0, 8)  # the first: nothing before it
-    assert deleted_stretch(body, 13, 16) == (11, 16)  # the last: the whitespace before it goes
-    assert deleted_stretch('sa.', 0, 3) == (0, 3)  # the only one
-    assert deleted_stretch('  ', 0, 2) == (0, 2)
+@pytest.mark.parametrize('body, begin, end, stretch, left', [
+    ('ka ta.\n\nsa.\n\nga.', 8, 13, (7, 13), 'ka ta.\nga.'),  # in the middle: one line break kept
+    ('ka ta.\n\nsa.\n\nga.', 0, 8, (0, 8), 'sa.\n\nga.'),  # the first: nothing before it
+    ('ka ta.\n\nsa.\n\nga.', 13, 16, (11, 16), 'ka ta.\n\nsa.'),  # the last: the whitespace before it goes
+    ('foo bar\nbaz', 4, 8, (4, 8), 'foo\nbaz'),  # the sentence's own line break is kept over a space
+    ('foo bar\nbaz', 4, 7, (4, 8), 'foo\nbaz'),  # and one after it
+    ('foo\nbar baz', 4, 8, (4, 8), 'foo\nbaz'),
+    ('foo.bar baz', 4, 8, (4, 8), 'foo. baz'),  # no space before, the one after is kept
+    ('一。二。三。', 2, 4, (2, 4), '一。三。'),  # a script without spaces: none
+    ('sa.', 0, 3, (0, 3), ''),  # the only one
+    ('  ', 0, 2, (0, 2), ''),
+])
+def test_the_text_left_is_the_one_the_app_leaves_with_a_segment_deleted(body, begin, end, stretch, left):
+    # plaid-igt's planDeleteText (domain/mutations/alignment.js).
+    ops, taken = delete_text_ops(body, begin, end)
+    assert taken == stretch
+    assert apply_text_ops(body, ops) == left
+
+
+def test_a_sentence_ending_in_its_line_break_leaves_the_break_in_the_stored_text():
+    raw = document_raw()
+    tl = raw['text_layers'][0]
+    tl['text']['body'] = 'Ali-di gam akuna. Gam-ar.\nSa.'
+    sentences = tl['token_layers'][0]['tokens']
+    sentences[1]['end'] = 26
+    sentences.append({**sentences[1], 'id': 's-3', 'begin': 26, 'end': 29})
+    w = ws(raw)
+    call_tool(w, 'delete_sentence', {'document': 'd1', 'refs': ['s2']})
+    c, _s, _n = _executed(w.ops, raw)
+    assert c._documents['d1']['text_layers'][0]['text']['body'] == 'Ali-di gam akuna.\nSa.'
 
 
 def test_it_stages_one_deletion_per_sentence_named_with_its_text():

@@ -2928,15 +2928,14 @@ def _planned_spans(project, op: Dict[str, Any], raw, values, new_id, stamps: Sta
 def _write_sentence_delete(client, project, op: Dict[str, Any]) -> None:
     """Delete a sentence's text as plaid-igt deletes text, through the text
     edit with the digest of the text read (``texts.edit``, as the Baseline
-    saves): the stretch :func:`shape.deleted_stretch` gives, the sentence and
-    the whitespace around it with one separator kept. Core's rules take every
+    saves): the ops :func:`shape.delete_text_ops` gives, the sentence and the
+    whitespace around it gone with one separator kept. Core's rules take every
     token left with no letter (the sentence, its words, their morphemes) and
     everything on them. The sentence is found by its id in the text as it is
     now and must still read ``old``, so a deletion sent again after its answer
     was lost, or one whose sentence was edited meanwhile, deletes nothing."""
-    from plaid_client import gaps_to_ops
     from .project import find_layer
-    from .shape import deleted_stretch
+    from .shape import delete_text_ops
     raw = client.documents.get(op['document_id'], include_body=True)
     tl, layer = find_layer(raw.get('text_layers'), project.sentence_layer_id)
     text = (tl or {}).get('text') or {}
@@ -2945,9 +2944,8 @@ def _write_sentence_delete(client, project, op: Dict[str, Any]) -> None:
     if s is None or body[s['begin']:s['end']].strip() != op['old']:
         raise ValueRefusal(f'the sentence "{op["old"][:40]}" is no longer there as it was; the document changed '
                            'since the plan was made', kind='conflict')
-    b, e = deleted_stretch(body, s['begin'], s['end'])
-    client.texts.edit(text['id'], gaps_to_ops([{'start': b, 'end': e, 'value': ''}]), None,
-                      base=text.get('digest'), versioned=True)
+    ops, _ = delete_text_ops(body, s['begin'], s['end'])
+    client.texts.edit(text['id'], ops, None, base=text.get('digest'), versioned=True)
 
 
 # Forms written per request, as the app's Baseline save sends them.

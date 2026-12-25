@@ -142,6 +142,31 @@ def test_a_person_s_sentence_goes_with_everything_on_it_and_its_neighbours_stay_
         s.delete()
 
 
+def test_a_sentence_ending_in_its_line_break_leaves_the_break_to_the_sentence_before():
+    admin = _admin()
+    email, writer = _user(admin, 'del-break')
+    s = seed(admin, _project(), {'dA': document('dA', 'Alpha', SENTENCES)}, LEXICON,
+             name=f'delete break {uuid.uuid4().hex[:6]}')
+    try:
+        admin.projects.add_writer(s.project_id, email)
+        text = admin.documents.get(s.ids['dA'], include_body=True)['text_layers'][0]['text']
+        admin.texts.edit(text['id'], [{'type': 'delete', 'index': 13, 'value': 1},
+                                      {'type': 'insert', 'index': 13, 'value': '\n'}])
+        before = _state(admin, s)
+        assert before['body'] == 'ka ta. ka ta.\nsa.'
+        assert before['texts'][s.ids['dA-s2']] == 'ka ta.\n'
+        _p, h = _approve(writer, email, s.project_id, _stage(writer, s))
+        assert not h.errors, h.errors
+        after = _state(admin, s)
+        assert after['body'] == 'ka ta.\nsa.'
+        assert after['sentences'] == [s.ids['dA-s1'], s.ids['dA-s3']]
+        assert after['texts'][s.ids['dA-s1']] == 'ka ta.\n' and after['texts'][s.ids['dA-s3']] == 'sa.'
+        assert after['words'] == [s.ids[k] for k in ('dA-s1w1', 'dA-s1w2', 'dA-s3w1')]
+        assert after['glosses'] == [('one', 'ka'), ('two', 'sa')]
+    finally:
+        s.delete()
+
+
 def test_the_only_sentences_go_and_the_document_stays_with_an_empty_text():
     admin = _admin()
     email, writer = _user(admin, 'del-all')
