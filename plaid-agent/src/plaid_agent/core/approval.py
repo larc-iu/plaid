@@ -14,7 +14,7 @@ from .ops import busy_why
 from . import rules
 from .opkind import ROW
 from .provenance import Requester
-from .plan import DocumentsBusy, PlanError, PlanOutOfDate, ScopeMoved, holding, plan_changes
+from .plan import DocumentsBusy, PlanError, PlanOutOfDate, holding, plan_changes
 from .conversation import WROTE
 from .staleness import _named, stale_documents
 from .record_ops import _marks
@@ -404,10 +404,6 @@ class Approving:
                         partly_label = self.partial_label(ops, e.written or [], ap.summary)
                         operation.set_message(partly_label)
                     raise
-        except ScopeMoved as e:
-            # A corpus-wide change found again reaches documents the plan was
-            # not made over: never checked, never locked, not on the card.
-            return out_of_date(_reach_moved(client, documents, e))
         except PlanOutOfDate as e:
             # Something the plan names outside its documents is gone, which no
             # document version says. Asked before the first write.
@@ -614,30 +610,6 @@ def _document_name(client, documents: list, document_id: str) -> Optional[str]:
         return None
 
 
-# Names a message lists before it counts the rest.
-_NAMES_SHOWN = 3
-
-
-def _documents_named(client, documents: list, ids: List[str]) -> str:
-    """Documents as a reader says them: document "A", documents "A" and "B",
-    documents "A", "B", "C" and 4 more."""
-    if len(ids) == 1:
-        return _named(_document_name(client, documents, ids[0]))
-    shown = []
-    for i in ids:
-        if len(shown) == _NAMES_SHOWN:
-            break
-        name = _document_name(client, documents, i)
-        if name:
-            shown.append(f'"{name}"')
-    rest = len(ids) - len(shown)
-    if not shown:
-        return f'{rest} documents'
-    if rest:
-        shown.append(f'{rest} more')
-    return 'documents ' + (shown[0] if len(shown) == 1 else ', '.join(shown[:-1]) + ' and ' + shown[-1])
-
-
 # How each of core's refusals of a stale document version begins
 # (plaid.sql.audit-write/version-mismatch and its variant in
 # plaid.rest-api.v1.middleware). Core's other 409s say what they refuse.
@@ -668,18 +640,3 @@ def _failure(client, documents: list, e: PlanError) -> str:
         return f'{which} was changed while the plan was written'
     said = str(e).rstrip()
     return said[:-1] if said.endswith('.') and not said.endswith('..') else said
-
-
-def _reach_moved(client, documents: list, e) -> List[str]:
-    """What a corpus-wide change found again at approval reaches that it did
-    not, and what it no longer reaches, in the reader's words."""
-    out = []
-    if e.gained:
-        many = len(e.gained) > 1
-        out.append(f'{_documents_named(client, documents, e.gained)} now also '
-                   f'{"match" if many else "matches"} a change in the plan')
-    if e.lost:
-        many = len(e.lost) > 1
-        out.append(f'{_documents_named(client, documents, e.lost)} no longer '
-                   f'{"match" if many else "matches"} a change in the plan')
-    return out

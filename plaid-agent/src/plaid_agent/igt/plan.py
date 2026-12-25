@@ -136,7 +136,7 @@ from plaid_client.service import requester_message
 
 from ..core.plan import (run_plan, CLEAR_PROV, Minter, PlanError, PlanOutOfDate, Stamps,  # noqa: F401 - PlanError is re-exported
                          TrackingBatcher, apply_add_comment, apply_restore_document, applying,
-                         check_reach, confirm_note, ConfirmRows, executed, executing, expand_ops,
+                         confirm_note, ConfirmRows, executed, executing, expand_ops,
                          summarize_plan)
 from .project import VIRTUAL_PREFIX, is_virtual, virtual_morpheme_id
 from .retyped import PLANNED

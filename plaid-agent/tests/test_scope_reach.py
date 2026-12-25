@@ -9,8 +9,6 @@ written, and so is one that no longer reaches a document it did.
 
 import copy
 
-import pytest
-
 import fixtures as igt_fx
 import ud_fixtures as ud_fx
 from test_stale_by_sentence import _approve, APPS
@@ -189,24 +187,6 @@ def test_ud_a_replacement_that_reaches_what_it_did_writes_every_document_under_i
     helper = _approve(APPS['ud'](), client, plan)
     assert helper.done and helper.done[-1]['kind'] == 'applied', helper.errors
     assert held and all(h == (True, True) for h in held), held
-
-
-# --- the check itself --------------------------------------------------------------
-
-def test_a_scope_over_one_named_document_is_not_held_to_a_recorded_set():
-    """A scope that names its document (a whole-document confirm, a UMR
-    attribute change) records no set: it can reach nothing else."""
-    from plaid_agent.core.plan import check_reach
-    check_reach({'kind': 'confirm_scope', 'document_id': 'd1'}, [{'document_id': 'd1'}],
-                lambda o: o.get('document_id'))
-
-
-def test_the_check_names_what_was_gained_and_lost():
-    from plaid_agent.core.plan import ScopeMoved, check_reach
-    with pytest.raises(ScopeMoved) as e:
-        check_reach({'documents': ['a', 'b']}, [{'doc': 'a'}, {'doc': 'c'}, {'doc': None}],
-                    lambda o: o.get('doc'))
-    assert (e.value.gained, e.value.lost) == (['c'], ['b'])
 
 
 # --- UD, a stored replacement is a rule (core/rules.py) ---------------------------

@@ -143,22 +143,6 @@ def test_a_deleted_document_is_a_change_too(monkeypatch, replanned):
     assert 'was deleted' in conv['display'][1]['reason'] and conv['display'][1]['replanned'] is True
 
 
-def test_a_rule_that_now_matches_elsewhere_is_planned_again(monkeypatch, replanned):
-    seen = _turns(monkeypatch)
-    client = FakeClient()
-    store = _seed_plan(client)
-    svc = _service()
-
-    def moved(*a, **k):
-        from plaid_agent.core.plan import ScopeMoved
-        raise ScopeMoved(gained=['d1'], lost=[])
-    monkeypatch.setattr(svc, 'execute_plan', moved)
-    helper = _approve(client, svc=svc)
-    assert len(seen) == 1 and replanned == [True] and helper.errors == []
-    conv, _ = store.load('c1')
-    assert conv['display'][1]['replanned'] is True and 'now also matches' in conv['display'][1]['reason']
-
-
 def test_the_spend_cap_holds_on_the_new_plan(monkeypatch, replanned):
     seen = _turns(monkeypatch)
     client = FakeClient()
