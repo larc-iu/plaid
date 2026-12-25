@@ -593,7 +593,7 @@
          (every? #{:project-ids} (keys (:scope b))))))
 
 (defn run
-  "Execute a query. `raw` is the (JSON- or EDN-dialect) request body. See
+  "Execute a query. `raw` is the parsed JSON request body. See
   `run-query` for the result envelope.
 
   On a transaction's connection (a query inside a batch) the query is held to
@@ -608,7 +608,7 @@
     (refusing-too-large #(run-query db user-id raw))))
 
 (defn- run-query
-  "Execute a query. `raw` is the (JSON- or EDN-dialect) request body. Returns a
+  "Execute a query. `raw` is the parsed JSON request body. Returns a
   result envelope:
     {:return :ids|:entities  :columns [...] :results [[...] ...] :count N
      :truncated bool}

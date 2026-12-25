@@ -387,7 +387,7 @@
   [:find :where :scope :limit :order-by :having :return :bindings])
 
 (defn parse
-  "Normalize a raw request map (string- or keyword-keyed; JSON or EDN dialect)
+  "Normalize a raw request map (string- or keyword-keyed)
   into the canonical EDN AST. Pure; does not validate semantics beyond the
   shape needed to normalize. Throws `:code 400` on gross malformation.
 

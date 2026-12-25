@@ -522,7 +522,7 @@
 ;; inbound request is held to the same ceiling. We size that ceiling for
 ;; multipart media uploads (200MB default) so legitimate large binaries
 ;; can come through, then layer this middleware on top to enforce a
-;; tighter limit for non-multipart JSON/EDN bodies. Without the split a
+;; tighter limit for non-multipart (JSON) bodies. Without the split a
 ;; client could submit a 200MB JSON document that the body parser fully
 ;; materializes in memory.
 ;; ---------------------------------------------------------------------------
@@ -534,9 +534,10 @@
 (defn- json-content-type?
   "True iff the request's Content-Type is a non-multipart JSON-ish media
   type. Heuristic: anything that ISN'T multipart/form-data falls under
-  the JSON cap. The actual handlers we care about (REST/EDN/JSON) all
-  carry small structured bodies; the only legitimate large-body path is
-  multipart media uploads, and those are explicitly excluded here."
+  the JSON cap. The routes take small JSON bodies (any other type is refused
+  with 415, `plaid.rest-api.v1.middleware/json-body-only`); the only
+  legitimate large-body path is multipart media uploads, and those are
+  explicitly excluded here."
   [content-type]
   (let [ct (or content-type "")]
     (and (not (str/blank? ct))

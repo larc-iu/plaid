@@ -68,6 +68,8 @@ A project may also mark members whose work needs review, whatever their role, as
 == Clients
 Plaid's functionality is exposed for development as a REST API.
 This allows you to use Plaid from any programming language with an HTTP client library.
+A request body is JSON, sent with `Content-Type: application/json`, except for the two file uploads (a recording and a profile picture), which are `multipart/form-data`.
+Any other body is refused with 415.
 
 Additionally, we provide official clients for two programming languages, in `plaid-client-py/` (Python) and `plaid-client-js/` (JavaScript).
 These clients provide an API for interacting with Plaid that is idiomatic for each programming language and frees you from concern about low-level details of HTTP requests.

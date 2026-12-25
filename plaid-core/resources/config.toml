@@ -21,7 +21,7 @@
 # Port the HTTP API listens on.
 port = 8080
 
-# Maximum size (in megabytes) of a non-multipart request body (e.g. JSON/EDN
+# Maximum size (in megabytes) of a non-multipart request body (the JSON
 # REST payloads). Multipart media uploads are capped separately by
 # [media] max_file_size_mb. Must be at least 1 more than
 # [user_data] max_value_mb, or the server refuses to start.
