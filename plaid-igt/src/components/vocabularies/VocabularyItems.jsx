@@ -591,6 +591,10 @@ export const VocabularyItems = ({
   // a round trip later and need to know what the form was filled from.
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  // The entry being created and the draft as it was sent, `{ id, draft }`. What
+  // is typed between Create and the form becoming that entry's is a change to
+  // the entry, and stays in the form.
+  const sentRef = useRef(null);
   // A refused new entry's draft, held until the form it goes back to opens.
   const refusedNewRef = useRef(null);
 
@@ -599,13 +603,14 @@ export const VocabularyItems = ({
   // what the draft was last filled from, so a re-fetch of the SAME entry
   // leaves the user's typing alone; the writes that do want a re-seed (a
   // save, an import, a repair) unseed it first.
+  //
+  // Keyed on the id the entry was first shown under, so a new entry's draft
+  // is not filled again, over what is being typed, when its server id
+  // replaces the pending one in the URL.
+  // A past state is its own seed, so moving to it or back to now fills the
+  // form from what is shown.
+  const seedKey = seedKeyFor(stableKey(selectedId), newParent) + (pastTime ? `@${pastTime}` : '');
   useEffect(() => {
-    // Keyed on the id the entry was first shown under, so a new entry's draft
-    // is not filled again, over what is being typed, when its server id
-    // replaces the pending one in the URL.
-    // A past state is its own seed, so moving to it or back to now fills the
-    // form from what is shown.
-    const seedKey = seedKeyFor(stableKey(selectedId), newParent) + (pastTime ? `@${pastTime}` : '');
     if (draft.seedKey === seedKey) return;
     if (selectedId === NEW_ID && refusedNewRef.current?.seedKey === seedKey) {
       // A new entry the server refused, back in the form as it was typed.
@@ -627,15 +632,21 @@ export const VocabularyItems = ({
       dispatch({ type: 'draft/seed', seedKey, form: parent?.form ?? '', fields: {} });
       return;
     }
-    const item = items.find((i) => i.id === selectedId);
+    const item = selectedItem;
     if (!item) return; // not loaded yet (or gone); leave the draft as it is
-    dispatch({
-      type: 'draft/seed',
-      seedKey,
-      form: item.form,
-      fields: editableMetadata(readMetadata.get(item.id) ?? item.metadata),
-    });
-  }, [selectedId, newParent, items, tree, readMetadata, draft.seedKey, pastTime, loading]);
+    const fields = editableMetadata(readMetadata.get(item.id) ?? item.metadata);
+    dispatch({ type: 'draft/seed', seedKey, form: item.form, fields });
+    const sent = sentRef.current;
+    sentRef.current = null;
+    if (!sent || sent.id !== stableKey(selectedId)) return;
+    const since = draftChanges(draftRef.current, sent.draft);
+    if (since.form) dispatch({ type: 'draft/form', form: draftRef.current.form });
+    if (since.keys.length)
+      dispatch({
+        type: 'draft/fields',
+        fields: overlayChanges(fields, draftRef.current, since),
+      });
+  }, [selectedId, newParent, selectedItem, tree, readMetadata, draft.seedKey, seedKey, loading]);
 
   // A row of the roleset band whose name is not an ARG or repeats another
   // (RolesetBand's onProblem). The draft's fields keep that argument as it was
@@ -647,7 +658,12 @@ export const VocabularyItems = ({
     (isNew ? isDirty(draft, null) : selectedAsRead ? isDirty(draft, selectedAsRead) : false);
   // What leaving would lose. A new sense still holding only its headword's
   // form can be saved, but leaving it loses nothing.
-  const typed = isNew ? !!argProblem || hasTyped(draft, null) : dirty;
+  // Nor does the step from the new-entry form to the entry made from it, whose
+  // draft is not the entry's yet: what was typed since counts once it is, and
+  // is asked about anew (Create took the first question back).
+  const typed = isNew
+    ? !!argProblem || hasTyped(draft, null)
+    : dirty && !(sentRef.current?.id === stableKey(selectedId) && draft.seedKey !== seedKey);
   // The draft's fields read as the morph type it has now: its own, else its
   // headword's (morphTypeOf), as the list above reads a saved entry.
   const draftTagsetFor = entryTagsetFor(
@@ -839,9 +855,9 @@ export const VocabularyItems = ({
       // first: replaced, it would be a step of its own, and Back from the
       // new entry would land on the empty form.
       creatingRef.current = id;
+      sentRef.current = { id, draft };
       await dropUnsavedDrafts();
       goItem(id, { replace: true });
-      showSaved();
       // Back to the new-entry form holding what is typed there, so Create
       // sends it again.
       const backToNew = ({ form: typedForm, fields: typedFields }) => {
@@ -1202,10 +1218,10 @@ export const VocabularyItems = ({
               {canEdit ? t('Select an entry, or click “New” to add one.') : t('Select an entry.')}
             </p>
           </div>
-        ) : isNew ? (
-          entryEditor
         ) : (
-          <Tabs value={pane} onValueChange={setPane}>
+          // The new-entry form stands where the entry's own does, without the
+          // tabs, so Create keeps the boxes, the caret and what is being typed.
+          <Tabs value={isNew ? 'entry' : pane} onValueChange={setPane}>
             {/* Ask shares the tab strip's row rather than taking one of its
                   own. In its own row it floated in the right margin with
                   nothing around it, and because it comes and goes with the
@@ -1214,90 +1230,92 @@ export const VocabularyItems = ({
                   reflows either way. Just "Ask": the entry it is about is the
                   heading directly below, so naming it in the label repeated a
                   fact from a centimetre away. */}
-            <div className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-              <TabsList>
-                <TabsTrigger value="entry" to={paneTo('entry')}>
-                  {t('Entry')}
-                </TabsTrigger>
-                <TabsTrigger value="concordance" to={paneTo('concordance')}>
-                  {t('Concordance')}
-                  {conc.concPlan && (
-                    <span className="rounded-full bg-muted px-1.5 text-[10px] leading-4 tabular-nums">
-                      {conc.concPlan.totalHits.toLocaleString()}
-                    </span>
+            {!isNew && (
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                <TabsList>
+                  <TabsTrigger value="entry" to={paneTo('entry')}>
+                    {t('Entry')}
+                  </TabsTrigger>
+                  <TabsTrigger value="concordance" to={paneTo('concordance')}>
+                    {t('Concordance')}
+                    {conc.concPlan && (
+                      <span className="rounded-full bg-muted px-1.5 text-[10px] leading-4 tabular-nums">
+                        {conc.concPlan.totalHits.toLocaleString()}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                  <TabsTrigger value="comments" to={paneTo('comments')}>
+                    {t('Comments')}
+                    {(comments?.countFor(selectedId) ?? 0) > 0 && (
+                      <span className="rounded-full bg-muted px-1.5 text-[10px] leading-4 tabular-nums">
+                        {comments.countFor(selectedId)}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                </TabsList>
+                <div className="flex shrink-0 items-center gap-2">
+                  {past && selectedItem && !liveItem && (
+                    <span className="text-xs text-muted-foreground">{t('Deleted since')}</span>
                   )}
-                </TabsTrigger>
-                <TabsTrigger value="comments" to={paneTo('comments')}>
-                  {t('Comments')}
-                  {(comments?.countFor(selectedId) ?? 0) > 0 && (
-                    <span className="rounded-full bg-muted px-1.5 text-[10px] leading-4 tabular-nums">
-                      {comments.countFor(selectedId)}
-                    </span>
-                  )}
-                </TabsTrigger>
-              </TabsList>
-              <div className="flex shrink-0 items-center gap-2">
-                {past && selectedItem && !liveItem && (
-                  <span className="text-xs text-muted-foreground">{t('Deleted since')}</span>
-                )}
-                {past && selectedItem && canRestore && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setRestoring(true)}
-                  >
-                    {t('Restore')}
-                  </Button>
-                )}
-                {!past && selectedItem && onOpenHistory && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="gap-1.5"
-                    onClick={() => onOpenHistory(selectedItem.id)}
-                  >
-                    <History className="h-3.5 w-3.5" /> {t('History')}
-                  </Button>
-                )}
-                {!past && assistantAvailable && selectedItem && wideEnoughForAssistant && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="shrink-0 gap-1.5"
-                    onClick={askAboutEntry}
-                    title={t('Ask the assistant about this entry')}
-                  >
-                    <AssistantMark className="h-3.5 w-3.5" />
-                    {t('Ask')}
-                  </Button>
-                )}
-                {/* No panel on a window this narrow, so no Ask: the project's
-                    Assistant tab in its place, the one way to the assistant here. */}
-                {!past &&
-                  assistantProject &&
-                  assistantAvailable &&
-                  selectedItem &&
-                  !wideEnoughForAssistant && (
-                    <Button variant="ghost" size="sm" className="shrink-0 gap-1.5" asChild>
-                      <Link to={assistantTabPath(assistantProject.id)}>
-                        <AssistantMark className="h-3.5 w-3.5" />
-                        {t('Assistant')}
-                      </Link>
+                  {past && selectedItem && canRestore && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setRestoring(true)}
+                    >
+                      {t('Restore')}
                     </Button>
                   )}
+                  {!past && selectedItem && onOpenHistory && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="gap-1.5"
+                      onClick={() => onOpenHistory(selectedItem.id)}
+                    >
+                      <History className="h-3.5 w-3.5" /> {t('History')}
+                    </Button>
+                  )}
+                  {!past && assistantAvailable && selectedItem && wideEnoughForAssistant && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="shrink-0 gap-1.5"
+                      onClick={askAboutEntry}
+                      title={t('Ask the assistant about this entry')}
+                    >
+                      <AssistantMark className="h-3.5 w-3.5" />
+                      {t('Ask')}
+                    </Button>
+                  )}
+                  {/* No panel on a window this narrow, so no Ask: the project's
+                    Assistant tab in its place, the one way to the assistant here. */}
+                  {!past &&
+                    assistantProject &&
+                    assistantAvailable &&
+                    selectedItem &&
+                    !wideEnoughForAssistant && (
+                      <Button variant="ghost" size="sm" className="shrink-0 gap-1.5" asChild>
+                        <Link to={assistantTabPath(assistantProject.id)}>
+                          <AssistantMark className="h-3.5 w-3.5" />
+                          {t('Assistant')}
+                        </Link>
+                      </Button>
+                    )}
+                </div>
               </div>
-            </div>
+            )}
 
-            <TabsContent value="entry">
+            <TabsContent value="entry" className={isNew ? 'mt-0' : undefined}>
               <div className="flex flex-col gap-4">
                 {/* An entry the URL names that is not among the entries: deleted
                     elsewhere (a save to it is refused), or not made yet at the
                     past state shown. No form, so nothing invites edits that
                     cannot land. */}
-                {selectedItem ? (
+                {isNew || selectedItem ? (
                   entryEditor
                 ) : (
                   <div className="flex min-h-[12rem] items-center justify-center rounded-lg border border-dashed bg-card/50">
