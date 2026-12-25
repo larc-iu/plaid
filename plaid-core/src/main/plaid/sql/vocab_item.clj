@@ -278,30 +278,6 @@
     (op/bump-document-versions! tx (mapv :document_id live))
     (crud/delete-entities! tx :vocab_items ids)))
 
-(defn- delete*
-  "The operation of `delete`. `links-found` is an atom it sets to the number
-  of links the entry has, read inside the transaction. A link in a project
-  being deleted is not counted, as no reader counts it."
-  [db eid user-id expected-link-count]
-  (submit-operation! [tx db {:type :vocab-item/delete
-                             :project (op-project (homes-of-items db [eid]))
-                             :document nil
-                             :description (str "Delete vocab item " eid)
-                             :user user-id}]
-                     (let [existing (psc/fetch-by-id tx :vocab_items eid)]
-                       (when (nil? existing)
-                         (throw (ex-info (psc/err-msg-not-found "Vocab item" eid)
-                                         {:code 404 :id eid})))
-                       (let [vl-count (count (:live (links-by-visibility tx [eid])))]
-                         (when (and (some? expected-link-count)
-                                    (not= expected-link-count vl-count))
-                           (throw (ex-info (str "This entry has " vl-count " links now, not "
-                                                expected-link-count)
-                                           {:code 409 :id eid :plaid/body {:links vl-count}}))))
-                       (delete-items! tx [eid])
-                       (op/touch-vocab-layer! tx (:vocab_layer_id existing))
-                       eid)))
-
 (defn delete
   "Delete a vocab item. Walks the descendant subtree (vocab_links
   pointing at this item) and audits each row deletion through the
@@ -310,12 +286,31 @@
   cleaned up alongside each link; this item's own entity_metadata is
   swept here too (no FK on entity_metadata). With `expected-link-count`
   the delete is refused (409) when the entry has any other number of
-  links, read inside the transaction, and the refusal's `:error-body` carries
-  that number as `:links` beside its message, for the dialog to show."
+  links, read inside the transaction (a link in a project being deleted is
+  not counted, as no reader counts it), and the refusal's `:error-body`
+  carries that number as `:links` beside its message, for the dialog to
+  show."
   ([db eid user-id]
    (delete db eid user-id nil))
   ([db eid user-id expected-link-count]
-   (delete* db eid user-id expected-link-count)))
+   (submit-operation! [tx db {:type :vocab-item/delete
+                              :project (op-project (homes-of-items db [eid]))
+                              :document nil
+                              :description (str "Delete vocab item " eid)
+                              :user user-id}]
+                      (let [existing (psc/fetch-by-id tx :vocab_items eid)]
+                        (when (nil? existing)
+                          (throw (ex-info (psc/err-msg-not-found "Vocab item" eid)
+                                          {:code 404 :id eid})))
+                        (let [vl-count (count (:live (links-by-visibility tx [eid])))]
+                          (when (and (some? expected-link-count)
+                                     (not= expected-link-count vl-count))
+                            (throw (ex-info (str "This entry has " vl-count " links now, not "
+                                                 expected-link-count)
+                                            {:code 409 :id eid :plaid/body {:links vl-count}}))))
+                        (delete-items! tx [eid])
+                        (op/touch-vocab-layer! tx (:vocab_layer_id existing))
+                        eid))))
 
 ;; ============================================================
 ;; Bulk create / delete
