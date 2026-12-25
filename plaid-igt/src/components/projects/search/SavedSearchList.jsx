@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Pencil, Trash2 } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
@@ -51,9 +52,9 @@ export const SavedSearchList = ({
       id === renaming || `${name}\n${pattern}`.normalize('NFC').toLowerCase().includes(wanted),
   );
   const doneRenaming = (id) => {
-    setRenaming(null);
-    // The button is back in the row on the next frame.
-    requestAnimationFrame(() => document.getElementById(renameId(id))?.focus());
+    // Drawn at once, so the button is back in the row to take the focus.
+    flushSync(() => setRenaming(null));
+    document.getElementById(renameId(id))?.focus();
   };
   const remove = async (search) => {
     const ok = await confirm({

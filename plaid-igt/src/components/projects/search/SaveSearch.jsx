@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Button } from '@ui/components/ui/button';
 import { t, tx } from '@ui/lib/i18n.js';
 import { NotSaved } from './SavedSearchList.jsx';
@@ -32,13 +33,15 @@ export const SaveSearch = ({ saved, pattern, onSave }) => {
     return (
       <SearchNameForm
         onSave={(name) => {
-          setNaming(false);
-          onSave(name);
-          requestAnimationFrame(() => said.current?.focus());
+          flushSync(() => {
+            setNaming(false);
+            onSave(name);
+          });
+          said.current?.focus();
         }}
         onCancel={() => {
-          setNaming(false);
-          requestAnimationFrame(() => button.current?.focus());
+          flushSync(() => setNaming(false));
+          button.current?.focus();
         }}
       />
     );
