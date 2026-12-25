@@ -1178,9 +1178,14 @@ export const useMediaOperations = () => {
     if (!el) return undefined;
     let keptAt = -Infinity;
     const keep = () => {
-      if (loadedUrlRef.current && el.currentTime > 0) {
-        keptAt = el.currentTime;
-        writePlaybackPosition(mediaDocumentId, loadedVersionRef.current, el.currentTime);
+      // While the element takes another source of the recording it is at 0,
+      // and the place it goes on from stands in for its own.
+      const { resume } = relinkRef.current;
+      const taking = resume && loadedUrlRef.current !== srcUrlRef.current;
+      const at = taking ? resume.time : el.currentTime;
+      if (taking || (loadedUrlRef.current && at > 0)) {
+        keptAt = at;
+        writePlaybackPosition(mediaDocumentId, loadedVersionRef.current, at);
       }
     };
     const onTimeUpdate = () => {

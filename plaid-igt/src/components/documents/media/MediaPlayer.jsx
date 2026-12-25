@@ -1,4 +1,4 @@
-import { memo, useState, useRef, useCallback, useEffect } from 'react';
+import { memo, useState, useRef, useCallback, useDeferredValue, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@ui/components/ui/button';
 import { Slider } from '@ui/components/ui/slider';
@@ -32,20 +32,38 @@ const MEDIA_ERR_DECODE = 3;
 const SEEK_BAR_STEPS = 2000;
 export const SeekBar = ({ clock, max, onSeek, disabled, playing = false }) => {
   const [focused, setFocused] = useState(false);
-  const time = useClockTime(clock, playing && !focused && max > 0 ? max / SEEK_BAR_STEPS : 0);
+  const running = playing && !focused;
+  const time = useClockTime(clock, running && max > 0 ? max / SEEK_BAR_STEPS : 0);
+  // On a slow machine one drawing of the slider takes a whole frame, and at
+  // one every frame nothing of a lower priority was ever drawn: another tab
+  // clicked while the recording played did not open. Deferred, the slider
+  // waits for that instead, and this component alone is drawn every frame.
+  const deferred = useDeferredValue(time);
+  return (
+    <SeekSlider
+      time={running ? deferred : time}
+      max={max}
+      onSeek={onSeek}
+      onFocusChange={setFocused}
+      disabled={disabled}
+    />
+  );
+};
+
+const SeekSlider = memo(function SeekSlider({ time, max, onSeek, onFocusChange, disabled }) {
   return (
     <Slider
       value={[time || 0]}
       max={max}
       onValueChange={([v]) => onSeek(v)}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
+      onFocus={() => onFocusChange(true)}
+      onBlur={() => onFocusChange(false)}
       disabled={disabled}
       className="flex-1"
       aria-label={t('Playback position')}
     />
   );
-};
+});
 
 // Where playback is, as text. Its digits redraw a few times a second while the
 // recording plays, and only they do: the player around them does not.

@@ -2929,6 +2929,45 @@ describe('useMediaOperations: the playback position kept', () => {
     await again.unmount();
   });
 
+  // The element drops its place with the source it had, and is at 0 until it
+  // has read the next one.
+  const takeFile = async (h, el, { pause = false } = {}) => {
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+    });
+    if (pause) {
+      el.paused = true;
+      await h.step(() => el.dispatchEvent(new Event('pause')));
+    }
+    expect(h.api.authenticatedMediaUrl).toMatch(/^blob:/);
+    expect(h.api.mediaReady).toBe(false);
+    el.currentTime = 0;
+  };
+
+  it('a tab left at the pause that hands the element the whole file goes on from there', async () => {
+    const h = await mountKept();
+    const el = playingElement({ currentTime: 0 });
+    await loadRecording(h, el);
+    el.paused = false;
+    await h.step(() => h.api.handlePlayingChange(true));
+    el.currentTime = 31.4;
+    await takeFile(h, el, { pause: true });
+    await h.unmount();
+    expect(keptPosition()).toBe(31.4);
+  });
+
+  it('a place asked for while the element takes the whole file is kept when the tab is left', async () => {
+    const h = await mountKept();
+    const el = playingElement({ currentTime: 0 });
+    await loadRecording(h, el);
+    el.currentTime = 7.5;
+    await takeFile(h, el);
+    await h.step(() => h.api.moveTo(20));
+    await h.unmount();
+    expect(keptPosition()).toBe(20);
+  });
+
   it('keeps the place while playing, every two seconds of it, and when the page is hidden', async () => {
     const h = await mountKept();
     const el = playingElement({ currentTime: 0 });

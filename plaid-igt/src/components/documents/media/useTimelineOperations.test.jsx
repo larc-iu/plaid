@@ -540,6 +540,34 @@ describe('useTimelineOperations: Ctrl+wheel holds the time under the pointer', (
     await h.unmount();
   });
 
+  // A pinch on a trackpad comes as many small Ctrl+wheel events, each the
+  // fingers' own spread since the last: 100 * ln(scale) in Chrome.
+  it('a pinch zooms by as much as the fingers spread, however many events it comes in', async () => {
+    for (const events of [10, 40]) {
+      const { h, send, draw, timeAt } = await setup();
+      for (let i = 0; i < events; i++) {
+        send((-100 * Math.log(1.5)) / events, 700);
+        await draw();
+      }
+      expect(await draw()).toBeCloseTo(150, 6);
+      expect(timeAt(700)).toBeCloseTo(25, 6);
+      for (let i = 0; i < events; i++) send((100 * Math.log(1.5)) / events, 700);
+      expect(await draw()).toBeCloseTo(100, 6);
+      await h.unmount();
+    }
+  });
+
+  it('a notch of a mouse wheel is one step, whatever distance it reports', async () => {
+    for (const delta of [100, 120, 53]) {
+      const { h, send, draw } = await setup();
+      send(-delta, 700);
+      expect(await draw()).toBeCloseTo(110, 6);
+      send(delta, 700);
+      expect(await draw()).toBeCloseTo(100, 6);
+      await h.unmount();
+    }
+  });
+
   it('moves nothing at the ends of the zoom, or for a wheel turned sideways', async () => {
     const { h, ops, box, send } = await setup({ pixelsPerSecond: 1000 });
     expect(send(-100, 700).defaultPrevented).toBe(true);
