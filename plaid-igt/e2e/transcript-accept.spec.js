@@ -72,8 +72,28 @@ test('a machine segment is accepted as it is, by Enter and by the check', async 
   const boxes = () => Promise.all([1, 2, 3, 4].map((n) => text(n).boundingBox()));
   const before = await boxes();
   expect(new Set(before.map((b) => b.width)).size).toBe(1);
+  // Its lines too break where they did: the words are as wide without the mark.
+  const wide = () =>
+    text(1).evaluate(async (el) => {
+      const line = document.createElement('span');
+      line.className = el.className;
+      line.style.cssText = 'position:absolute;width:max-content;white-space:nowrap;padding:0';
+      line.textContent = 'ka-metola ʃɪkáŋ ngai va fifth affix '.repeat(8);
+      el.parentElement.append(line);
+      await document.fonts.load(getComputedStyle(line).font, line.textContent);
+      await document.fonts.ready;
+      const { width } = line.getBoundingClientRect();
+      const slanted = getComputedStyle(line).fontStyle;
+      line.remove();
+      return { width, slanted };
+    });
+  const marked = await wide();
+  expect(marked.slanted).toBe('italic');
   await page.keyboard.press('Enter');
   await expect(text(1)).not.toHaveClass(MACHINE);
+  const plain = await wide();
+  expect(plain.slanted).toBe('normal');
+  expect(plain.width).toBeCloseTo(marked.width, 1);
   await expect(accept(1)).toHaveCount(0);
   await expect(text(2)).toBeFocused();
 
