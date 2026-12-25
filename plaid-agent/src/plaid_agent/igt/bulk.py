@@ -20,12 +20,10 @@ from ..core.plan import PLAN_MAX_OPS, by_document, change_of, labelled
 from ..core.replace import replacer as _replacer
 from ..core.provenance import unmark
 from .plan import KIND, REFS_READ, REPAIR_OF, SENSES_READ, SCOPES, analysed_morphemes, move_phrase, removed_entries, settle_merges
-from .project import word_ref
 from ..core.tools import ADVICE, ToolError, next_step
 from .lexicon import _meta_patch, _refuse_doomed_entry, _refuse_removing_survivor
 from .tools import (back_to_stored, planned_instead, parse_analysis, analysis_op, ANALYSIS_OF, confirm_hint, entries_note, take_back, holds_nothing, in_place, in_place_back, keep_typed, fits_kept, asked_to_replace, in_place_form, plan_retypes, value_op, surface_misfit, stage_equals, no_scope_reaches, refuse_shape_and_analysis,
-                    said_forms, with_pieces, in_own_spelling,
-                    edit_planned_morpheme, left_for_analysis, _planned_place)
+                    said_forms, with_pieces, in_own_spelling, left_for_analysis)
 from .lexview import entry_line
 from .targets import Kept, kept_of, kept_segmentation
 from .workspace import Workspace, _matcher, op_target

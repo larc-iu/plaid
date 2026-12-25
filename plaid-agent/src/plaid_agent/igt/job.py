@@ -32,14 +32,13 @@ import logging
 import os
 import re
 import unicodedata
-import uuid
 from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from plaid_client import DocumentLockLost, PlaidAPIError, read_ignored_tokens
 from plaid_client.ids import uuid7
-from plaid_client.provenance import PROV_CONFIRMED_KEY, PROV_DETAIL_KEY, project_role, prov_state, service_source
+from plaid_client.provenance import PROV_DETAIL_KEY, project_role, prov_state, service_source
 from plaid_client.service import locked_for_writes
 
 from ..core import job as core_job

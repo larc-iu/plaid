@@ -18,7 +18,7 @@ go into the note.
 
 import json
 import unicodedata
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List
 
 from . import pdftext
 from .args import clamp_limit, whole

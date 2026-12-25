@@ -9,7 +9,6 @@ about interlinear text (a word cannot be reshaped and re-analysed at once, a
 respelling cannot overlap another) live here.
 """
 
-import copy
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 

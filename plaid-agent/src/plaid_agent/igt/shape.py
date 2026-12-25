@@ -16,7 +16,6 @@ import dataclasses
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from plaid_client.constraints import value_set_allows
-from plaid_client.workflows.igt.word_breaks import is_kept_out
 
 from ..core.bidi import plain_quote, qv
 from ..core.args import whole

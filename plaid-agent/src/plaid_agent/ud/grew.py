@@ -34,7 +34,7 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional
 
-from .grew_syntax import (ANY, GrewError, GrewParseError, GrewUnsupportedError, bare_label,
+from .grew_syntax import (GrewError, GrewParseError, GrewUnsupportedError, bare_label,
                           nodes_of, parse, server_regex, split_label)
 
 __all__ = ['GrewError', 'GrewParseError', 'GrewUnsupportedError', 'GrewLayers', 'Compiled',

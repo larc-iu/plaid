@@ -9,7 +9,6 @@ This is the last module in the app to be imported: it reads every tool module,
 so nothing here may be imported back by one of them.
 """
 
-import copy
 import inspect
 import json
 import re

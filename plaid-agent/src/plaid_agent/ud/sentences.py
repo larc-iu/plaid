@@ -48,7 +48,7 @@ from ..core.bidi import qv
 from ..core.loss import _token_layers, other_layers_crossing
 from ..core.plan import held_of
 from ..core.refs import clip
-from .project import Sentence, UdDoc, Word, resolve, space_refusal, word_ref
+from .project import Sentence, UdDoc, Word, space_refusal, word_ref
 from .tools import ToolError, Workspace, resolve_in
 
 
