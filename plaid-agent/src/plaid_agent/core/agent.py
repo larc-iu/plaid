@@ -324,6 +324,22 @@ def cache_marked(cfg: ModelConfig, kwargs: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def missing_key(cfg: ModelConfig) -> Optional[str]:
+    """The environment variables a key for ``cfg``'s model could be in, when
+    there is a key to give and none was given, else None. Read once the ping
+    has failed: litellm gives a missing key the class of a provider that is
+    down for some providers (OpenAI, Gemini), and waiting does not heal it."""
+    if cfg.api_key:
+        return None
+    missing = litellm.validate_environment(cfg.model).get('missing_keys') or []
+    return ' or '.join(k for k in missing if k.endswith('_API_KEY')) or None
+
+
+def missing_key_line(cfg: ModelConfig, names: str) -> str:
+    return (f'  No provider key was given. Set {names}, or pass --api-key.'
+            + (' For a server that asks for no key, pass --api-key none.' if cfg.api_base else ''))
+
+
 def ping_model(cfg: ModelConfig, timeout: float = PING_TIMEOUT_S):
     """One tiny completion, before the service registers on any project.
 
@@ -346,6 +362,9 @@ def ping_model(cfg: ModelConfig, timeout: float = PING_TIMEOUT_S):
     Returns the provider's answer. Each try is charged to the operator's
     spending limit (`charge_try`).
     """
+    # litellm prints a banner to its issue tracker at every failed call,
+    # around the line that says what failed.
+    litellm.suppress_debug_info = True
     kwargs = {**_provider_kwargs(cfg), 'timeout': timeout, 'max_tokens': PING_MAX_TOKENS,
               'messages': [{'role': 'user', 'content': 'ping'}]}
 

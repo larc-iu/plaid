@@ -34,7 +34,8 @@ from types import SimpleNamespace
 from plaid_client import BaseService, PlaidClient
 from plaid_client.workflows.llm import add_model_pool_argument, add_timeout_argument
 
-from .core.agent import ModelConfig, ModelTooSlow, context_window, output_cap, ping_model
+from .core.agent import (ModelConfig, ModelTooSlow, context_window, missing_key, missing_key_line, output_cap,
+                         ping_model)
 from .core.job import Worker, not_answering
 from .core.limits import JOB_IDLE_POLL_S, JOB_MODEL_RETRY_S, JOB_PIECE_OUTPUT_TOKENS
 from .igt.job import job_version as igt_job_version, runner_factory
@@ -87,8 +88,8 @@ def answered(cfg: ModelConfig, wait: bool = True) -> bool:
     by the provider's error class, never its message) is logged in one line
     and asked again after JOB_MODEL_RETRY_S, so a worker a script starts
     while the endpoint is full is there once it is not (BRIEF PF). Any
-    other failure (a refused key, an unknown model, another 4xx) does not
-    heal by waiting: False, and the worker exits. With ``wait`` False
+    other failure (a refused key, a key nobody gave, an unknown model,
+    another 4xx) does not heal by waiting: False, and the worker exits. With ``wait`` False
     (``--once``, one job and exit) the ping is asked once and any failure
     is False (REV-L2-6)."""
     while True:
@@ -99,8 +100,11 @@ def answered(cfg: ModelConfig, wait: bool = True) -> bool:
             print('  No answer to the ping in time. Running anyway: the first stretch will wait for it.')
             return True
         except Exception as e:  # noqa: BLE001 - the provider's own complaint is what the operator needs
-            if not wait or not not_answering(e):
+            names = missing_key(cfg)
+            if names or not wait or not not_answering(e):
                 print(f'  The model did not answer: {e}')
+                if names:
+                    print(missing_key_line(cfg, names))
                 return False
             logging.getLogger(__name__).warning('The model did not answer (%s). Asking it again in %s s.',
                                                 ' '.join(str(e).split())[:200], JOB_MODEL_RETRY_S)
