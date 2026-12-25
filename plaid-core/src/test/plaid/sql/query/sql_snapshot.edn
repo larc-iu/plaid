@@ -39,6 +39,11 @@
    "<id>"
    "\"HIDDEN\""
    "1001"]],
+ "plaid.rest-api.v1.query-test/a-keyword-in-a-query-is-refused-and-never-becomes-sql"
+ [["SELECT DISTINCT d_1.id AS __f_0 FROM documents AS d_1 WHERE (d_1.project_id IN (?)) AND (d_1.name = ?) LIMIT ?"
+   "<id>"
+   "'d_1.name) UNION SELECT id FROM documents WHERE (1=1"
+   "1001"]],
  "plaid.rest-api.v1.query-test/query-endpoint-acl"
  [["SELECT DISTINCT s_1.id AS __f_0, s_4.id AS __f_1 FROM spans AS s_1, tokens AS t_2, tokens AS t_3, spans AS s_4, span_tokens AS st_5, span_tokens AS st_6 WHERE (s_1.span_layer_id IN (SELECT id FROM span_layers WHERE project_id IN (?))) AND (t_2.token_layer_id IN (SELECT id FROM token_layers WHERE project_id IN (?))) AND (t_3.token_layer_id IN (SELECT id FROM token_layers WHERE project_id IN (?))) AND (s_4.span_layer_id IN (SELECT id FROM span_layers WHERE project_id IN (?))) AND (s_1.value = ?) AND (s_4.value = ?) AND (st_5.span_id = s_1.id) AND (st_5.token_id = t_2.id) AND (st_6.span_id = s_4.id) AND (st_6.token_id = t_3.id) AND (t_3.id = (SELECT pt_7.id FROM tokens AS pt_7 WHERE (pt_7.text_id = t_2.text_id) AND (pt_7.token_layer_id = t_2.token_layer_id) AND ((pt_7.begin, CASE WHEN pt_7.precedence IS NULL THEN ? ELSE ? END, COALESCE(pt_7.precedence, ?), pt_7.end_, pt_7.id) > (t_2.begin, CASE WHEN t_2.precedence IS NULL THEN ? ELSE ? END, COALESCE(t_2.precedence, ?), t_2.end_, t_2.id)) ORDER BY pt_7.begin ASC, pt_7.precedence ASC NULLS LAST, pt_7.end_ ASC, pt_7.id ASC LIMIT ?)) LIMIT ?"
    "<id>"
