@@ -9,10 +9,10 @@ declared tool reaches that fallback.
 
 from typing import Any, Dict, List, Optional
 
-from ..core.refs import read_ref
 from ..core.scope import is_all
 from ..core.tools import ToolError
 from ..core.trace import META, PLAN, READ, count, in_doc as _in_one_doc, plural, q, tracer_for
+from .items import places
 from .reads import WHERE_WORDS
 from .toolkit import WEB_TOOLS, WRITE_TOOLS
 from .workspace import _refs
@@ -95,10 +95,6 @@ def _ranked(what: Any) -> str:
     return _RANKED.get(name.lower(), f'the values of {name}')
 
 
-#: What a reference names, by how deep it goes, singular and plural.
-_PLACES = (('sentence', 'sentences'), ('word', 'words'), ('morpheme', 'morphemes'))
-
-
 def _counted(a: Dict[str, Any]) -> str:
     """The places a call's ``refs`` name, counted by what they are: "2 words",
     "1 word and 2 morphemes", cut as the tool cuts them (a document name
@@ -109,19 +105,7 @@ def _counted(a: Dict[str, Any]) -> str:
         refs = _refs(refs)
     except ToolError:
         refs = refs if isinstance(refs, list) else [refs] if refs else []
-    tally: Dict[tuple, int] = {}
-    for ref in refs:
-        r = read_ref(ref, 'wm')
-        if r is None:
-            place = ('reference', 'references')
-        else:
-            depth = 2 if r.parts[1] is not None else 1 if (r.parts[0] is not None or r.by_form) else 0
-            place = _PLACES[depth]
-        tally[place] = tally.get(place, 0) + 1
-    if not tally:
-        return plural(0, 'word')
-    parts = [plural(n, one, many) for (one, many), n in tally.items()]
-    return parts[0] if len(parts) == 1 else ', '.join(parts[:-1]) + ' and ' + parts[-1]
+    return places(refs, 'word')
 
 
 def _own(name: str, a: Dict[str, Any]) -> Optional[str]:

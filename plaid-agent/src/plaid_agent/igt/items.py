@@ -200,9 +200,10 @@ def _beyond_staged(text: str) -> str:
 _PLACES = (('sentence', 'sentences'), ('word', 'words'), ('morpheme', 'morphemes'))
 
 
-def _places(refs: List[str]) -> str:
+def places(refs: List[str], unit: str) -> str:
     """The places ``refs`` name, counted by what they are: "9 morphemes",
-    "2 words and 7 morphemes"."""
+    "2 words and 7 morphemes". No place at all counts none of ``unit``. A
+    reference that does not read as one is counted as a reference."""
     tally: Dict[tuple, int] = {}
     for ref in refs:
         r = read_ref(ref, 'wm')
@@ -214,7 +215,7 @@ def _places(refs: List[str]) -> str:
         tally[place] = tally.get(place, 0) + 1
     parts = [plural(n, one, many) for (one, many), n in tally.items()]
     if not parts:
-        return plural(0, 'link')
+        return plural(0, unit)
     return parts[0] if len(parts) == 1 else ', '.join(parts[:-1]) + ' and ' + parts[-1]
 
 
@@ -224,7 +225,7 @@ def _label(name: str, staged: List[str], refused_n: int, others: int, replaced: 
     refusals counted ("Set 14 values", "Linked 9 morphemes, 2 refused") and
     the items a later item of the same call superseded or took back
     (REV-SP-4)."""
-    did = f'Set {plural(len(staged), "value")}' if name == 'set_field' else f'Linked {_places(staged)}'
+    did = f'Set {plural(len(staged), "value")}' if name == 'set_field' else f'Linked {places(staged, "link")}'
     tail = ''.join(f', {n} {w}' for n, w in ((refused_n, 'refused'), (others, 'not staged'),
                                              (replaced, 'replaced in this call')) if n)
     return did + tail

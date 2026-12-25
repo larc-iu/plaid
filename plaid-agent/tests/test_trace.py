@@ -120,6 +120,16 @@ def test_a_plan_names_what_it_counts():
         == 'Planned Gloss = “x” on 1 word and 1 morpheme'
 
 
+def test_a_call_that_names_no_place_counts_none():
+    """A plan with no reference counts words, a batch of links counts links."""
+    from plaid_agent.igt.items import _label
+    assert describe_step('set_field', {'field': 'Gloss', 'value': 'x'}) == 'Planned Gloss = “x” on 0 words'
+    assert describe_step('link_entry', {'items': []}) == 'Planned linking 0 words'
+    assert _label('link_entry', [], 0, 1) == 'Linked 0 links, 1 not staged'
+    assert _label('link_entry', ['s1.w2', 's1.w3.m1', 's2', '?'], 0, 0) \
+        == 'Linked 1 word, 1 morpheme, 1 sentence and 1 reference'
+
+
 def test_summary_counts_documents_searches_and_changes():
     steps = [trace_step(TRACER, 'a', 'read_document', {'document': 'Text 1'}),
              trace_step(TRACER, 'b', 'read_document', {'document': 'Text 1'}),
