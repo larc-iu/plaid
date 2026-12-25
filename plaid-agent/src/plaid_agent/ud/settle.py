@@ -10,9 +10,11 @@ applied message and History would count values approval never writes.
 :func:`settle_scopes` takes them out, as igt's ``settle_rules`` does for a
 rule: each scope keeps what its preview found (:data:`FOUND`) and its count,
 line and card are that less every value a named op or a keep of the plan
-stands on. Asked of the documents the turn has read, through each scope
-kind's own ``takes`` (:func:`ud.plan.scope_taking`), so a value counts out
-exactly when approval would leave it out.
+stands on. A discard is asked of the document the turn has read, through its
+kind's own ``takes`` (:func:`ud.plan.scope_taking`). A replacement is asked of
+what it found when it was planned (``ws.replace_found``) and never searched
+for again, so a value a person types while the turn runs joins neither its
+card nor its digest, and refuses the plan at approval.
 """
 
 import copy
@@ -125,23 +127,25 @@ def _settle_changes(ws) -> None:
         place = value_place(ws, op, cache)
         if place is not None:
             named.append((ent, place))
+    names = {ent for ent, _place in named}
     later = _later_replaced(ws, idx)
     for i in idx:
         op = ws.ops[i]
-        takes = KIND[op['kind']].extra['takes']
-        taken: Dict[Any, tuple] = {}
-        for ent, place in named:
-            if ent not in taken and takes(op, *place):
-                taken[ent] = place
         found = _found(op)
-        again = [ch for ent, ch in later.get(i, ()) if ent not in taken]
-        if not taken and not again and op.get(FOUND) is None:
-            continue
         if op['kind'] == 'discard_scope':
+            takes = KIND[op['kind']].extra['takes']
+            taken: Dict[Any, tuple] = {}
+            for ent, place in named:
+                if ent not in taken and takes(op, *place):
+                    taken[ent] = place
+            if not taken and op.get(FOUND) is None:
+                continue
             out = _discard(ws, op, found, taken)
         else:
-            out = _replace(ws, op, _less_again(ws, op, found, again) if again else found, list(taken.values()))
-            out[FOUND] = found
+            less = [ch for ent, ch in _replaced(ws, op) if ent in names or ent in later.get(i, ())]
+            if not less and op.get(FOUND) is None:
+                continue
+            out = _replace(ws, op, found, less)
         if out != op:
             ws.ops[i] = out
 
@@ -159,8 +163,8 @@ def rewritten_ids(ws, removed: bool = True) -> set:
     for op in ws.ops:
         if op.get('kind') == 'replace_scope' and (op.get('replacement') or ''):
             from .bulk import replace_ops
-            chs = _replace_found(ws, op)
-            out |= {rewritten_id(o) for o in replace_ops(chs, op['field']) if entity_of(o) not in kept}
+            out |= {rewritten_id(o) for o in replace_ops(_replace_found(ws, op), op['field'])
+                    if entity_of(o) not in kept}
     return out - {None}
 
 
@@ -207,60 +211,50 @@ def _settle_confirms(ws) -> None:
         ws.ops[i] = out
 
 
-def _later_replaced(ws, idx: List[int]) -> Dict[int, List[tuple]]:
-    """For each replacement at ``idx`` in the plan, the changes it found that
-    a later replacement of the same field finds too, as ``(entity, change)``:
-    approval writes the later one there, so the value is counted once, on the
-    later row, as igt counts a value two rules change."""
-    from .bulk import replace_ops
-    found: Dict[int, List[tuple]] = {}
-    for i in idx:
+def _later_replaced(ws, idx: List[int]) -> Dict[int, set]:
+    """For each replacement at ``idx`` in the plan, the values (entities) it
+    found that a later replacement of the same field finds too: approval
+    writes the later one there, so the value is counted once, on the later
+    row, as igt counts a value two rules change."""
+    out: Dict[int, set] = {}
+    seen: Dict[str, set] = {}
+    for i in reversed(idx):
         op = ws.ops[i]
         if op['kind'] != 'replace_scope':
             continue
-        chs = _replace_found(ws, op)
-        found[i] = [(entity_of(o), ch) for o, ch in zip(replace_ops(chs, op['field']), chs)]
-    out: Dict[int, List[tuple]] = {}
-    seen: Dict[str, set] = {}
-    for i in sorted(found, reverse=True):
-        field = ws.ops[i]['field']
-        mine = seen.setdefault(field, set())
-        hit = [(ent, ch) for ent, ch in found[i] if ent in mine]
-        if hit:
-            out[i] = hit
-        mine.update(ent for ent, _ch in found[i])
+        mine = {ent for ent, _ch in _replaced(ws, op)}
+        after = seen.setdefault(op['field'], set())
+        out[i] = mine & after
+        after |= mine
     return out
 
 
 def _replace_found(ws, op: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """What the replacement ``op`` found when it was staged, or, for one
-    carried from an earlier turn, what its query finds."""
-    from .bulk import REPLACE_MAX, changes, matches, spec_of
-    from ..core import opkind
-    key = opkind.target_of(KIND, op)
-    store = getattr(ws, 'replace_found', None)
-    if store is None:
-        return []
-    if key not in store:
-        spec, rep = spec_of(op)
-        store[key] = changes(matches(ws.corpus, op['field'], spec, op.get('document_id'), REPLACE_MAX),
-                             op['field'], rep)
-    return store[key]
+    """What the replacement ``op`` found when it was planned."""
+    return ws.replace_found[ws.op_target(op)]
 
 
-def _less_again(ws, op: Dict[str, Any], found: Dict[str, Any], again: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """``found`` less the changes ``again`` a later replacement makes, which
-    its row counts: the count, the person's work among them, the card's
-    documents and changes, and its sample's rows."""
+def _replaced(ws, op: Dict[str, Any]) -> List[tuple]:
+    """:func:`_replace_found`, each change with the value it is on, as
+    ``(entity, change)``."""
+    from .bulk import replace_ops
+    chs = _replace_found(ws, op)
+    return [(entity_of(o), ch) for o, ch in zip(replace_ops(chs, op['field']), chs)]
+
+
+def _less_changes(ws, op: Dict[str, Any], found: Dict[str, Any], less: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """``found`` less the changes ``less``, which approval does not make: the
+    count, the person's work among them, the card's documents and changes,
+    and its sample's rows."""
     out = copy.deepcopy(found)
-    out['count'] = max(0, out['count'] - len(again))
-    out['counted'] = max(0, out['counted'] - sum(1 for ch in again if work.protected(ch.get('metadata'))))
+    out['count'] = max(0, out['count'] - len(less))
+    out['counted'] = max(0, out['counted'] - sum(1 for ch in less if work.protected(ch.get('metadata'))))
     card = out.get('card')
     if card is not None:
-        for ch in again:
+        for ch in less:
             _less(card, ch['document_id'], ch['old'], ch['new'])
         gone = {(ch['document_id'], _ref_of(ws, op['field'], ch), f'{op["field"]} {qv(ch["old"])} → {qv(ch["new"])}')
-                for ch in again}
+                for ch in less}
         card['sample'] = [r for r in card.get('sample') or []
                           if ((r.get('where') or {}).get('document_id'), (r.get('where') or {}).get('ref'),
                               r.get('label')) not in gone]
@@ -362,26 +356,10 @@ def replace_label(ws, op: Dict[str, Any], n: int, docs: int, accepted: int) -> s
             + work.counted_phrase(accepted))
 
 
-def _replace(ws, op, found, taken) -> Dict[str, Any]:
-    from .bulk import spec_of
-    _spec, rep = spec_of(op)
-    n = max(0, found['count'] - len(taken))
-    accepted = found['counted']
-    card = copy.deepcopy(found.get('card'))
-    for doc_id, sentence, w, field, span in taken:
-        meta = w.relation_metadata if field == 'deprel' else (span.metadata if span is not None else None)
-        if work.protected(meta):
-            accepted -= 1
-        if card is None:
-            continue
-        old = (w.deprel if field == 'deprel' else (span.value if span is not None else '')) or ''
-        _less(card, doc_id, old, rep(old))
-        # Nor is it in the sample, which shows what approval writes.
-        line = f'{op["field"]} {qv(old)} → {qv(rep(old))}'
-        card['sample'] = [r for r in card.get('sample') or []
-                          if not ((r.get('where') or {}).get('document_id') == doc_id
-                                  and (r.get('where') or {}).get('ref') == word_ref(sentence, w) and r.get('label') == line)]
-    out = {**op, FOUND: found, 'count': n, work.COUNTED: max(0, accepted)}
+def _replace(ws, op, found, less: List[Dict[str, Any]]) -> Dict[str, Any]:
+    left = _less_changes(ws, op, found, less)
+    n, accepted, card = left['count'], left['counted'], left.get('card')
+    out = {**op, FOUND: found, 'count': n, work.COUNTED: accepted}
     if card is not None:
         card['total'] = n
         card['kinds'] = {k: n for k in card.get('kinds') or {}}
@@ -389,7 +367,7 @@ def _replace(ws, op, found, taken) -> Dict[str, Any]:
         docs = len(card.get('documents') or []) + int((card.get('documents_more') or [0, 0])[0])
     else:
         docs = len(op.get('documents') or [])
-    out['label'] = replace_label(ws, op, n, docs, max(0, accepted))
+    out['label'] = replace_label(ws, op, n, docs, accepted)
     return out
 
 
@@ -418,53 +396,21 @@ def _less(card: Dict[str, Any], doc_id: str, old: str, new: str) -> None:
 
 def digested(ws, ops: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """``ops``, a copy of the plan for its record, with each rule's digest
-    (``matched``) taken over what it finds less the values the plan keeps out
-    of it (core.keep), as approval reads it (``ud.plan.resolve_scopes``): a
-    kept value is no part of the change, whatever it holds by then. Only the
-    documents a keep is in are read again, by the rule's own reader."""
-    from .plan import kept_entities, matched
-    keeps = [op for op in ops if is_keep(op)]
-    if not keeps:
-        return ops
+    (``matched``) taken over what it found when it was planned less the values
+    the plan keeps out of it (core.keep), as approval reads it
+    (``ud.plan.resolve_scopes``): a kept value is no part of the change,
+    whatever it holds by then."""
+    from .bulk import replace_ops
+    from .plan import matched
     kept = kept_entities(ops)
-    places = []
-    for k in keeps:
-        if k.get('document_id'):
-            ws.doc(k['document_id'])
-        place = value_place(ws, k)
-        if place is not None:
-            places.append(place)
+    if not kept:
+        return ops
     for op in ops:
-        if not rules.is_rule(op):
-            continue
-        takes = KIND[op['kind']].extra.get('takes')
-        docs = {p[0] for p in places if takes is not None and takes(op, *p)}
-        if not docs:
-            continue
-        by = {m[0]: m for m in op['matched']}
-        for d in sorted(docs):
-            got = matched([o for o in _found_in(ws, op, d)
-                           if o.get('document_id') == d and entity_of(o) not in kept])
-            if got:
-                by[d] = got[0]
-            else:
-                by.pop(d, None)
-        op['matched'] = [by[d] for d in sorted(by, key=lambda d: (d is None, d or ''))]
-    return ops
-
-
-def _found_in(ws, op: Dict[str, Any], doc_id: str) -> List[Dict[str, Any]]:
-    """What a rule resolves to in one document now, read once a turn."""
-    held = ws.__dict__.setdefault('_rule_found_in', {})
-    key = (rules.fingerprint_args({k: v for k, v in op.items() if k in ('kind', 'field', 'pattern', 'replacement',
-                                                                         'regex', 'whole', 'case_sensitive',
-                                                                         'document_id', 'fields')}), doc_id)
-    if key not in held:
-        if op['kind'] == 'replace_scope':
-            from .bulk import REPLACE_MAX, changes, matches, replace_ops, spec_of
-            spec, rep = spec_of(op)
-            held[key] = replace_ops(changes(matches(ws.corpus, op['field'], spec, doc_id, REPLACE_MAX),
-                                            op['field'], rep), op['field'])
+        if op.get('kind') == 'replace_scope':
+            found = replace_ops(_replace_found(ws, op), op['field'])
+        elif op.get('kind') == 'discard_scope':
+            found = scope_found(ws, op)
         else:
-            held[key] = scope_found(ws, op)
-    return held[key]
+            continue
+        op['matched'] = matched([o for o in found if entity_of(o) not in kept])
+    return ops

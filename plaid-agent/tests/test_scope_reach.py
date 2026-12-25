@@ -271,3 +271,60 @@ def test_ud_a_value_typed_after_the_replacement_refuses_a_plan_that_also_names_a
     [said] = said_by(helper)
     assert 'matches 3 places in 1 document, not the 2 shown (1 more in "Viaje")' in said, said
     assert _writes(client, before) == [] and replanned == [True]
+
+
+def _ud_type(client, span, token, value='mar', others=UD1):
+    """A person types the lemma ``value`` on ``token``: the document and the
+    query engine both hold it from here on."""
+    raw = client._documents['ud1']
+    [lemmas] = [sl for tl in raw['text_layers'] for k in tl['token_layers'] for sl in k.get('span_layers') or []
+                if sl['id'] == ud_fx.LEMMA]
+    lemmas['spans'].append({'id': span, 'value': value, 'tokens': [token]})
+    raw['version'] += 1
+    _ud_engine(client, list(others) + [(span, value, token, 'ud1')])
+
+
+def _updated(client, since):
+    return [u['id'] for c in client.calls[since:] if c[0] == 'spans.bulk_update' for u in c[1]]
+
+
+def test_ud_a_value_typed_after_a_replacement_is_not_written_beside_a_keep(replanned):
+    """The replacement found two values, a person types a third while the
+    turn runs, and one of the two is then kept: the plan stays held to the two
+    it found, so the third refuses it."""
+    from plaid_agent.ud.toolkit import call_tool
+    client, ws = _ud_ws()
+    _ud_engine(client, UD1)
+    _ud_replace(ws)
+    _ud_type(client, 'sp-l5', 'uw-5')
+    out = call_tool(ws, 'set_field', {'document': 'Viaje', 'refs': ['s1.w4'], 'field': 'lemma', 'value': 'mar'})
+    assert out.startswith('Kept'), out
+    plan = _store(ws, client, ud_fx.PID, 'ud')
+    assert plan['changes'][0]['rule']['total'] == 1
+    before = len(client.calls)
+    helper = _approve(APPS['ud'](), client, plan)
+    assert _updated(client, before) == []
+    [said] = said_by(helper)
+    assert 'matches 2 places in 1 document, not the 1 shown (1 more in "Viaje")' in said, said
+    assert replanned == [True]
+
+
+def test_ud_keeping_a_value_typed_after_a_replacement_leaves_the_card_counting_what_it_found():
+    """The value kept is the one the person typed, in a document the turn
+    reads only then: the replacement never found it, so it is not taken off
+    the count of what approval writes."""
+    from plaid_agent.ud.toolkit import call_tool
+    client, ws = _ud_ws()
+    _ud_engine(client, UD1)
+    _ud_replace(ws)
+    ws._docs.clear()  # as a document the answer's sample did not open
+    _ud_type(client, 'sp-l5', 'uw-5')
+    out = call_tool(ws, 'set_field', {'document': 'Viaje', 'refs': ['s2.w1'], 'field': 'lemma', 'value': 'mar'})
+    assert out.startswith('Kept'), out
+    plan = _store(ws, client, ud_fx.PID, 'ud')
+    before = len(client.calls)
+    helper = _approve(APPS['ud'](), client, plan)
+    assert helper.done and helper.done[-1]['kind'] == 'applied', helper.errors
+    assert sorted(_updated(client, before)) == ['sp-l1', 'sp-l3']
+    [rule] = [c['rule'] for c in plan['changes'] if c.get('rule')]
+    assert rule['total'] == 2 and rule['transitions'][0]['count'] == 2
