@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
@@ -61,6 +62,25 @@ describe('the Text Editor', () => {
     const view = await mount();
     expect(document.activeElement).toBe(view.container.querySelector('textarea'));
     expect(document.activeElement.placeholder).toContain('Type or paste the text.');
+    await view.unmount();
+  });
+
+  // A frame later, the first letters typed at the box went nowhere.
+  it('has the caret there in the draw that shows the box', async () => {
+    setup('');
+    let first;
+    const Page = () => {
+      useLayoutEffect(() => {
+        first = document.activeElement.tagName;
+      }, []);
+      return (
+        <MemoryRouter>
+          <TextEditor />
+        </MemoryRouter>
+      );
+    };
+    const view = await renderComponent(<Page />);
+    expect(first).toBe('TEXTAREA');
     await view.unmount();
   });
 

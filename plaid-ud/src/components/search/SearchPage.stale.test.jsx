@@ -254,6 +254,33 @@ describe('the search results', () => {
     await view.unmount();
   });
 
+  // The second was dropped: its pattern stood over the first one's results.
+  it('runs a search asked for while another is running once that one ends', async () => {
+    compiled.fn = (text) => ({ query: { text }, warnings: [], nodes: ['X'], edges: [] });
+    const asked = [];
+    query.fn = (q) => new Promise((ok) => asked.push({ text: q.text, ok }));
+    const view = await mount();
+    await type(view, 'pattern { X [upos=NOUN] }');
+    await press(view, 'Search');
+    await type(view, 'pattern { X [upos=VERB] }');
+    await view.step(() =>
+      box(view).dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }),
+      ),
+    );
+    expect(asked.length).toBe(1);
+    await view.step(async () => asked[0].ok({ results: [], count: 0 }));
+    expect(asked.map((a) => a.text)).toEqual([
+      'pattern { X [upos=NOUN] }',
+      'pattern { X [upos=VERB] }',
+    ]);
+    await view.step(async () => asked[1].ok({ results: [], count: 0 }));
+    // The first one's address is not a link to run again.
+    expect(asked.length).toBe(2);
+    expect(box(view).value).toBe('pattern { X [upos=VERB] }');
+    await view.unmount();
+  });
+
   it('drops a count that comes back after another search has run', async () => {
     compiled.fn = (text, li, opts) => ({
       query: { counted: Boolean(opts.countBy) },

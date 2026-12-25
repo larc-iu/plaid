@@ -125,3 +125,43 @@ test('the review sweep crosses a page boundary', async ({ page }) => {
     .toBe(`${S.morphIds[0]}-upos`);
   await expect(page.getByText(`1–25 of ${COUNT}`).first()).toBeVisible();
 });
+
+// The page is turned in the press itself, so the keys after it go in the cell
+// moved to. They were pressed before the new page was drawn, and went nowhere.
+test('keys pressed right after a jump to another page are typed there', async ({ page }) => {
+  await open(page);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  await page.locator(`[id="${S.morphIds[0]}-upos"]`).focus();
+  // Sent in order without waiting for the page to answer each, as a hand sends
+  // them.
+  const keys = [
+    ['down', 'Control'],
+    ['down', 'Shift'],
+    ['down', 'ArrowDown'],
+    ['up', 'ArrowDown'],
+    ['up', 'Shift'],
+    ['up', 'Control'],
+    ['down', 'V'],
+    ['up', 'V'],
+    ['down', 'E'],
+    ['up', 'E'],
+  ];
+  await Promise.all(keys.map(([way, key]) => page.keyboard[way](key)));
+  const landed = page.locator(`[id="${S.morphIds[COUNT - 1]}-upos"]`);
+  await expect(landed).toBeFocused({ timeout: 8000 });
+  await expect(landed).toHaveValue('VE');
+  await page.keyboard.press('Escape');
+});
+
+// Last, since it accepts the tag the sweeps above stop at.
+test('accepting the last word of a page moves on to the next page', async ({ page }) => {
+  const { client, layers, morphIds } = S;
+  await client.spans.create(layers.upos, [morphIds[24]], 'NOUN', { ...MACHINE });
+  await open(page);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  await page.locator(`[id="${morphIds[24]}-upos"]`).focus();
+  await page.keyboard.press('Control+Enter');
+  await expect(page.locator(`[id="${morphIds[25]}-upos"]`)).toBeFocused({ timeout: 8000 });
+});

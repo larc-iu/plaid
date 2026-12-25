@@ -1,4 +1,5 @@
 import { useCallback, useRef, useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import {
   adjacentWord,
   findWord,
@@ -27,60 +28,55 @@ import { isEnter } from '@ui/lib/chords.js';
 // character typed in the window belongs to the cell being moved to.
 const ADVANCE_BEAT_MS = 200;
 
+// name-ok: DOM id, the cell ids this editor gives
+const CELL_ID = /^(.*)-(lemma|xpos|upos|feats)$/;
+const cellOf = (el) => {
+  const m = CELL_ID.exec(el?.id || '');
+  return m && { tokenId: m[1], field: m[2] };
+};
+const MODIFIERS = ['Control', 'Meta', 'Shift', 'Alt'];
+
 export function useReviewGestures({ sentences, doc, readOnly, visibleFields, revealSentence }) {
   const beatRef = useRef(null);
-  const rafRef = useRef(null);
+  // The gesture whose write has not been answered yet, `{ cell, again }`. Any
+  // other key takes it off, and then nothing hops: what is typed before the
+  // answer goes in the cell the caret is in, all of it. `again` is a second
+  // accept or discard pressed meanwhile, which is for the word hopped to.
+  const waitingRef = useRef(null);
 
   const cancelPending = useCallback(() => {
-    if (beatRef.current) {
-      clearTimeout(beatRef.current.timer);
-      const { run } = beatRef.current;
-      beatRef.current = null;
-      run();
-    }
-    if (rafRef.current) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
+    if (!beatRef.current) return;
+    clearTimeout(beatRef.current.timer);
+    const { run } = beatRef.current;
+    beatRef.current = null;
+    run();
   }, []);
 
   useEffect(
     () => () => {
       if (beatRef.current) clearTimeout(beatRef.current.timer);
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
     },
     [],
   );
 
   // Focus `${tokenId}-${field}`, turning to the sentence's page and scrolling
-  // it into view. A sentence on the current page is in the DOM already, so the
-  // first attempt lands it. One on another page exists only once the page turn
-  // has rendered, so a miss is retried on the next frame and then given up on:
-  // a sweep that dead-ends quietly is better than one that throws.
+  // it into view. The page is drawn at once, so the caret is in the cell
+  // before the next key: a cell looked for a frame later was not always there,
+  // and the keys pressed until then went nowhere.
   const focusCell = useCallback(
     (sentenceId, tokenId, field) => {
-      const land = () => {
-        const row = document.querySelector(
-          `[data-sentence-row="${CSS.escape(String(sentenceId))}"]`,
-        );
-        if (!row) return false;
-        row.scrollIntoView({ block: 'center' });
-        const el = document.getElementById(`${tokenId}-${field}`);
-        if (!el) return false;
-        el.focus();
-        try {
-          el.select?.();
-        } catch {
-          /* not a text input */
-        }
-        return true;
-      };
-      revealSentence?.(sentenceId);
-      if (land()) return;
-      rafRef.current = requestAnimationFrame(() => {
-        rafRef.current = null;
-        land();
-      });
+      flushSync(() => revealSentence?.(sentenceId));
+      const row = document.querySelector(`[data-sentence-row="${CSS.escape(String(sentenceId))}"]`);
+      if (!row) return;
+      row.scrollIntoView({ block: 'center' });
+      const el = document.getElementById(`${tokenId}-${field}`);
+      if (!el) return;
+      el.focus();
+      try {
+        el.select?.();
+      } catch {
+        /* not a text input */
+      }
     },
     [revealSentence],
   );
@@ -131,9 +127,52 @@ export function useReviewGestures({ sentences, doc, readOnly, visibleFields, rev
     [cancelPending, hopToNextWord],
   );
 
+  // Send a gesture's write for the word of `cell`, and hop once it has landed.
+  // A write that did not land (refused, or after a conflict refused unsent)
+  // resolves false, and hopping anyway carries the reader past a word that was
+  // never confirmed. During a held-down sweep that is every second word.
+  const send = useCallback(
+    (write, cell, tokenId, field) => {
+      const waiting = { cell, again: null };
+      waitingRef.current = waiting;
+      write([tokenId]).then((ok) => {
+        if (waitingRef.current !== waiting) return;
+        waitingRef.current = null;
+        if (!ok) return;
+        hopFrom(cell, tokenId, field);
+        if (!waiting.again || document.activeElement !== cell) return;
+        cancelPending();
+        if (document.activeElement !== cell) actRef.current[waiting.again](document.activeElement);
+      });
+    },
+    [hopFrom, cancelPending],
+  );
+
+  // What each gesture does to the word of a cell. This render's, for a press
+  // acted on after others.
+  const actRef = useRef(null);
+  actRef.current = {
+    // Nothing to accept: hold position. A hop with no visible change reads
+    // exactly like a confirmation that never happened.
+    accept: (cell) => {
+      const at = cellOf(cell);
+      if (!at || !wordHasMaterial(sentences, at.tokenId, doc.writer.reviewable)) return;
+      send((ids) => doc.confirmTokens(ids), cell, at.tokenId, at.field);
+    },
+    // Discard takes MACHINE material only, whoever is looking, so the
+    // "anything to do" test is that and not the writer's review scope.
+    discard: (cell) => {
+      const at = cellOf(cell);
+      if (!at || !wordHasDiscardable(sentences, at.tokenId)) return;
+      send((ids) => doc.discardTokens(ids), cell, at.tokenId, at.field);
+    },
+  };
+
   const onKeyDown = useCallback(
     (e) => {
       if (readOnly || !doc) return;
+      const waiting = waitingRef.current;
+      if (!MODIFIERS.includes(e.key)) waitingRef.current = null;
       const ctrl = e.ctrlKey || e.metaKey;
       if (!ctrl) {
         // Any other keystroke during the beat flushes it, so a character never
@@ -145,57 +184,43 @@ export function useReviewGestures({ sentences, doc, readOnly, visibleFields, rev
       // Ctrl/Cmd+Shift+↑/↓: the sweep. Reads the caret's word off the event
       // target, so it works from any cell.
       if (e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-        // name-ok: DOM id, the cell ids this editor gives
-        const m = /^(.*)-(lemma|xpos|upos|feats)$/.exec(e.target?.id || '');
+        const from = cellOf(e.target);
         e.preventDefault();
         cancelPending();
         const dir = e.key === 'ArrowDown' ? 'next' : 'previous';
-        const stop = nextReviewWord(sentences, doc.writer.reviewable, m?.[1] ?? null, dir);
+        const stop = nextReviewWord(sentences, doc.writer.reviewable, from?.tokenId ?? null, dir);
         if (!stop) return;
-        const field = landingField(stop.tokenId, m?.[2]);
+        const field = landingField(stop.tokenId, from?.field);
         if (field) focusCell(stop.sentenceId, stop.tokenId, field);
         return;
       }
 
-      // name-ok: DOM id, the cell ids this editor gives
-      const m = /^(.*)-(lemma|xpos|upos|feats)$/.exec(e.target?.id || '');
-      if (!m) return;
-      const [, tokenId, field] = m;
       const cell = e.target;
-
-      if (isEnter(e)) {
-        e.preventDefault();
-        cancelPending();
-        // Nothing to accept: hold position. A hop with no visible change reads
-        // exactly like a confirmation that never happened.
-        if (!wordHasMaterial(sentences, tokenId, doc.writer.reviewable)) return;
-        // A confirm that did not land (refused, or after a conflict refused unsent)
-        // resolves false, and hopping anyway carries the reader past a word
-        // that was never confirmed. During a held-down sweep that is every
-        // second word.
-        doc.confirmTokens([tokenId]).then((ok) => {
-          if (ok) hopFrom(cell, tokenId, field);
-        });
+      if (!cellOf(cell)) return;
+      const accepts = isEnter(e);
+      if (!accepts && e.key !== 'Backspace' && e.key !== 'Delete') return;
+      // Discard is claimed only over an UNTOUCHED input: with text typed and
+      // not yet saved this chord is the browser's own delete-a-word, and taking
+      // it would drop what was typed. `data-orig` is what the cell shows at
+      // rest, which for a lemma with no lemma yet is the token's own form.
+      if (!accepts && cell.value !== (cell.dataset.orig ?? '')) return;
+      e.preventDefault();
+      const gesture = accepts ? 'accept' : 'discard';
+      if (waiting?.cell === cell) {
+        waitingRef.current = waiting;
+        if (!e.repeat) waiting.again = gesture;
         return;
       }
-
-      if (e.key === 'Backspace' || e.key === 'Delete') {
-        // Claimed only over an UNTOUCHED input: with text typed and not yet
-        // saved this chord is the browser's own delete-a-word, and taking it
-        // would drop what was typed. `data-orig` is what the cell shows at
-        // rest, which for a lemma with no lemma yet is the token's own form.
-        if (cell.value !== (cell.dataset.orig ?? '')) return;
-        e.preventDefault();
-        cancelPending();
-        // Discard takes MACHINE material only, whoever is looking, so the
-        // "anything to do" test is that and not the writer's review scope.
-        if (!wordHasDiscardable(sentences, tokenId)) return;
-        doc.discardTokens([tokenId]).then((ok) => {
-          if (ok) hopFrom(cell, tokenId, field);
-        });
-      }
+      const beating = !!beatRef.current;
+      cancelPending();
+      // Pressed in the beat, it is for the word just moved to. A held key's
+      // repeat only moves there.
+      const now = document.activeElement;
+      const hopped = beating && now !== cell && !!cellOf(now);
+      if (hopped && e.repeat) return;
+      actRef.current[gesture](hopped ? now : cell);
     },
-    [readOnly, doc, sentences, landingField, focusCell, hopFrom, cancelPending],
+    [readOnly, doc, sentences, landingField, focusCell, cancelPending],
   );
 
   return onKeyDown;
