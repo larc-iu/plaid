@@ -7,70 +7,26 @@
 //
 // At most KEEP_BYTES of peaks are kept, the recordings drawn longest ago going
 // first, and a recording whose peaks alone are more is not kept. An hour of
-// one channel is about 14 MB. Everything here is quiet on failure (a private
-// window, blocked site data, a browser without IndexedDB): the waveform is
-// then read from the recording as if nothing had been kept. Signing out
+// one channel is about 14 MB. Where nothing can be kept (keptStore.js), the
+// waveform is read from the recording as if nothing had been. Signing out
 // forgets them all, as it does the precedent counts.
 
-const DB_NAME = 'plaid-igt-waveforms';
+import { keptStore } from '@/lib/keptStore.js';
+
 // 2: an envelope from a decode keeps its sound's length (`sound`), and is
 // drawn at the sound's own times. Those kept before are dropped.
 const DB_VERSION = 2;
-const ENVELOPES = 'envelopes';
-// key -> {at, bytes}: when each was last drawn, and its size.
-const USED = 'used';
 export const KEEP_BYTES = 100 * 1024 * 1024;
 
-let dbPromise = null;
+// `used`: key -> {at, bytes}, when each was last drawn, and its size.
+const run = keptStore({
+  name: 'plaid-igt-waveforms',
+  version: DB_VERSION,
+  stores: ['envelopes', 'used'],
+});
+
 // Set on sign-out: nothing more is kept until the page loads again.
 let closed = false;
-
-function openDb() {
-  if (dbPromise) return dbPromise;
-  dbPromise = new Promise((resolve) => {
-    let req;
-    try {
-      if (typeof indexedDB === 'undefined') return resolve(null);
-      req = indexedDB.open(DB_NAME, DB_VERSION);
-    } catch {
-      return resolve(null);
-    }
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      for (const name of [ENVELOPES, USED]) {
-        if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
-        db.createObjectStore(name);
-      }
-    };
-    req.onsuccess = () => {
-      req.result.onversionchange = () => req.result.close();
-      resolve(req.result);
-    };
-    req.onerror = () => resolve(null);
-    req.onblocked = () => resolve(null);
-  });
-  return dbPromise;
-}
-
-// `fn(envelopes, used)` makes its requests in one transaction over both
-// stores, and returns a function giving the result once it has completed.
-function run(mode, fn) {
-  return openDb().then(
-    (db) =>
-      new Promise((resolve) => {
-        if (!db) return resolve(null);
-        try {
-          const tx = db.transaction([ENVELOPES, USED], mode);
-          const result = fn(tx.objectStore(ENVELOPES), tx.objectStore(USED));
-          tx.oncomplete = () => resolve(result ? result() : null);
-          tx.onerror = () => resolve(null);
-          tx.onabort = () => resolve(null);
-        } catch {
-          resolve(null);
-        }
-      }),
-  );
-}
 
 const bytesOf = (drawn) =>
   drawn.envelope.peaks.byteLength +
