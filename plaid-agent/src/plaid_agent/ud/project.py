@@ -41,7 +41,7 @@ from ..core.guidelines import Guideline, load as load_guidelines
 from ..core.project import declares, find_layer, value_set_rules, word_ref  # noqa: F401  (re-exported: the tools import it from here)
 from ..core.provenance import review_mark
 from ..core.args import sentence_number
-from ..core.refs import clip, read_ref, same_form
+from ..core.refs import clip, nth_of_form, read_ref, same_form
 from ..core.tools import ToolError
 # A lemma copied from its word's form is a rule's guess, stamped as the editor
 # stamps it, so a parse may replace it (re-exported: the plan and shape import
@@ -795,19 +795,8 @@ def _by_form(s: 'Sentence', ref: str, r) -> Any:
     words = [w for w in s.words if same_form(r.form, w.form)]
     if not words:
         words = [t for t in s.tokens if len(t.words) > 1 and same_form(r.form, t.surface)]
-    if r.nth is not None:
-        if 1 <= r.nth <= len(words):
-            return words[r.nth - 1]
-        raise ValueRefusal(f'{ref}: s{s.index} has {len(words)} word(s) spelled "{clip(r.form)}", '
-                           f'so there is no #{r.nth}. {has_words(s, "Sentence")}.', kind='not-found')
-    if len(words) == 1:
-        return words[0]
-    if not words:
-        raise ValueRefusal(f'{ref}: s{s.index} has no word "{clip(r.form)}". '
-                           f'{has_words(s, "Sentence")}.', kind='not-found')
     addrs = [f's{s.index}.{x.ref_range}' if isinstance(x, Token) else f's{s.index}.w{x.index}' for x in words]
-    raise ValueRefusal(f'{ref}: s{s.index} has {len(words)} words spelled "{clip(r.form)}": '
-                       + ', '.join(addrs) + '. Name one by its number.', kind='ambiguous')
+    return words[nth_of_form(ref, r, s.index, addrs, lambda: has_words(s, 'Sentence'))]
 
 
 def _check_form(s: 'Sentence', ref: str, thing, form: str) -> None:

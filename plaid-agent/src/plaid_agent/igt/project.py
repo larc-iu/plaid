@@ -20,7 +20,7 @@ from ..core.guidelines import Guideline, load as load_guidelines
 from ..core.limits import MAX_SENTENCES_PER_READ
 from ..core.project import declares, find_layer, join_with, value_set_rules, word_ref  # noqa: F401  (re-exported: the tools import it from here)
 from ..core.bidi import plain_quote, visible
-from ..core.refs import clip, read_ref, same_form
+from ..core.refs import clip, nth_of_form, read_ref, same_form
 from ..core.provenance import CONTRIBUTED, UNVERIFIED, mark as _mark, review_mark  # noqa: F401
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -988,19 +988,8 @@ def _example(doc: 'IgtDoc') -> str:
 
 def _word_by_form(s: 'Sentence', ref: str, r) -> 'Word':
     words = [w for w in s.words if same_form(r.form, w.surface)]
-    if r.nth is not None:
-        if 1 <= r.nth <= len(words):
-            return words[r.nth - 1]
-        raise ValueRefusal(f'{ref}: s{s.index} has {len(words)} word(s) spelled "{clip(r.form)}", '
-                           f'so there is no #{r.nth}. {_has_words(s, "Sentence")}.', kind='not-found')
-    if len(words) == 1:
-        return words[0]
-    if not words:
-        raise ValueRefusal(f'{ref}: s{s.index} has no word "{clip(r.form)}". {_has_words(s, "Sentence")}.',
-                           kind='not-found')
-    raise ValueRefusal(f'{ref}: s{s.index} has {len(words)} words spelled "{clip(r.form)}": '
-                       + ', '.join(f's{s.index}.w{w.index}' for w in words) + '. Name one by its number.',
-                       kind='ambiguous')
+    return words[nth_of_form(ref, r, s.index, [f's{s.index}.w{w.index}' for w in words],
+                             lambda: _has_words(s, 'Sentence'))]
 
 
 def plain_ref(doc: IgtDoc, ref: str) -> str:

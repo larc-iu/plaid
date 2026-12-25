@@ -234,6 +234,22 @@ def test_a_word_named_by_its_form_reaches_the_link_tools():
     assert out.startswith('Error: s1."kwa": s1 has no word "kwa"'), out
 
 
+def test_a_form_that_does_not_say_which_word_is_refused_naming_what_is_there():
+    """Two words spelled so with no number, a number past them, and a form the
+    sentence has not (test_ud_addressing pins ud's)."""
+    from job_fixtures import document
+    w = fake_ws(FakeClient(documents={'d1': document('d1', 'Text 1', [{'words': ['gam', 'akuna', 'gam']}])}))
+    has = 'Sentence s1 has 3 words: w1 "gam", w2 "akuna", w3 "gam".'
+
+    def link(ref):
+        return call_tool(w, 'link_entry', {'document': 'Text 1', 'refs': [ref], 'entry_form': 'gam#1'})
+    assert link('s1.gam') == 'Error: s1.gam: s1 has 2 words spelled "gam": s1.w1, s1.w3. Name one by its number.'
+    assert link('s1.gam#3') == f'Error: s1.gam#3: s1 has 2 word(s) spelled "gam", so there is no #3. {has}'
+    assert link('s1.kwa') == f'Error: s1.kwa: s1 has no word "kwa". {has}'
+    assert not w.ops
+    assert 'Error' not in link('s1.gam#2') and [op['token_id'] for op in w.ops] == ['d1-s1w3']
+
+
 def test_sequence_search_reads_a_shared_name_as_either_field_and_lists_its_keys():
     """The tool's own example, {"Gloss":"ERG"}, was refused as ambiguous in
     most projects, and an invented "form_regex" key got a list of fields
