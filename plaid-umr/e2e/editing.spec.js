@@ -326,6 +326,37 @@ test.describe('editing', () => {
 
   // Every gesture has a mouse path: the node's own parts are click targets,
   // and the rest is on the menu, by right-click or by the ⋯ button.
+  test('what is typed as soon as a refused value is clicked away from reaches its box', async ({
+    page,
+  }) => {
+    await seedAuth(page);
+    await page.goto(`/#/projects/${ids.projectId}/documents/${ids.documentId}/annotate`);
+    const block = page.locator('.umr-block').first();
+    const label = block.locator('.umr-edge-label').first();
+    await label.click();
+    await expect(editor(page)).toBeFocused();
+    // A slow machine, where a timer comes long after the keys.
+    await page.evaluate(() => {
+      const { setTimeout } = window;
+      window.setTimeout = (fn, ms = 0, ...args) => setTimeout(fn, ms + 1000, ...args);
+    });
+    const canvas = await block.locator('.umr-canvas').first().boundingBox();
+    const eat = await nodeByConcept(page, 'eat-01').first().boundingBox();
+    for (const [x, y] of [
+      [canvas.x + 5, canvas.y + 5],
+      [eat.x + 5, eat.y + eat.height / 2],
+    ]) {
+      await page.keyboard.type('zzqq');
+      await page.mouse.click(x, y);
+      await page.keyboard.type('yyx');
+      await expect(editor(page)).toHaveValue('yyx');
+      await expect(block.locator('.umr-inline-problem')).toHaveCount(0);
+      await editor(page).selectText();
+    }
+    await page.keyboard.press('Escape');
+    await expect(editor(page)).toHaveCount(0);
+  });
+
   test('the mouse reaches every action', async ({ page }) => {
     const own = await makeDocument();
     try {
