@@ -200,6 +200,18 @@ describe('Edit text', () => {
     expect(box()).toBe(null);
   });
 
+  // Typed there, the text would join the first word of the next sentence.
+  it('is not offered on a sentence of whitespace only', async () => {
+    await open(['uno', ' ', 'dos']);
+    expect(editButton(1)).toBeTruthy();
+    expect(editButton(2)).toBe(null);
+    expect(editButton(3)).toBeTruthy();
+    view.container.querySelector('.igt-sentence[data-sentence-id="s-2"]').tabIndex = -1;
+    sentence(2).focus();
+    await press(sentence(2), 'F2', { shiftKey: true });
+    expect(box()).toBe(null);
+  });
+
   it('keeps an open box and its text while a run holds the document, and saves nothing', async () => {
     await open();
     await click(editButton(1));
@@ -354,5 +366,28 @@ describe('text typed at the very edge of a sentence with no space beside it', ()
     await press(box(), 'Enter');
     await untilSaved(doc);
     expect(sentOps()).toEqual([{ type: 'insert', index: 4, value: 'y ', side: 'after' }]);
+  });
+
+  // The server keeps what a retyped stretch shares with the old text, so this
+  // is text typed at the edge too.
+  it('joins its sentence when the character at the edge is deleted and typed again first', async () => {
+    await open(lines, { between: '' });
+    await click(editButton(1));
+    await typeOver(box(), 3, 4, '');
+    await typeOver(box(), 3, 3, '. ya');
+    await press(box(), 'Enter');
+    await untilSaved(doc);
+    expect(sentOps()).toEqual([
+      { type: 'replace', index: 3, length: 1, value: '. ya', side: 'before' },
+    ]);
+    await view.unmount();
+    await open(lines, { between: '' });
+    await click(editButton(2));
+    await typeOver(box(), 0, 1, 'y d');
+    await press(box(), 'Enter');
+    await untilSaved(doc);
+    expect(sentOps()).toEqual([
+      { type: 'replace', index: 4, length: 1, value: 'y d', side: 'after' },
+    ]);
   });
 });

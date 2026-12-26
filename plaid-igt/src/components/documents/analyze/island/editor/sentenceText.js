@@ -40,13 +40,20 @@ export const sentenceText = {
     return this._textBox != null && settledId(this._textBox) === settledId(sentenceId);
   },
 
+  // Whether a sentence has a letter to edit. In one of whitespace only the
+  // place for new text would be against the next sentence's first word.
+  _hasText({ pieces }) {
+    return pieces.some((piece) => /[^\s\u0085]/u.test(piece.content));
+  },
+
   _askEditText(sentenceId) {
     const index = (this.doc.sentences || []).findIndex((s) => s.id === sentenceId);
-    if (index >= 0) this.onEditSentenceText({ sentenceId, n: index + 1 });
+    if (index >= 0 && this._hasText(this.doc.sentences[index]))
+      this.onEditSentenceText({ sentenceId, n: index + 1 });
   },
 
   _editTextControl(sentence, index) {
-    if (!this._canEditText()) return nothing;
+    if (!this._canEditText() || !this._hasText(sentence)) return nothing;
     return html`
       <button
         type="button"
