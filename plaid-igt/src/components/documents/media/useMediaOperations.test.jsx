@@ -460,6 +460,8 @@ describe('useMediaOperations: the recording', () => {
     expect(h.api.authenticatedMediaUrl).toBe('link:a2');
     expect(fetches).toHaveLength(0);
     await h.step(() => h.api.handleMediaLoaded('link:a2'));
+    // It plays from the link, as it would have from the first.
+    expect(h.api.mediaReady).toBe(true);
     expect(fetches.map((f) => f.url)).toEqual(['link:a2']);
     await h.step(async () => {
       fetches[0].resolve(recording('a'));

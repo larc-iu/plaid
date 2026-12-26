@@ -557,10 +557,6 @@ export const useMediaOperations = () => {
         if (cancelled) return;
         setMedia((m) => ({ ...m, url: link.url, key: mediaSrcUrl }));
         waitingWholeRef.current = readWhole;
-        // Beside the element's own first read, so nothing waits longer for it.
-        isVariableMp3At(link.url, { signal: reading.signal }).then((variable) => {
-          if (!cancelled) setMedia((m) => ({ ...m, variable }));
-        });
       } catch (error) {
         if (cancelled) return;
         readWholeRef.current = readWhole;
@@ -577,6 +573,20 @@ export const useMediaOperations = () => {
       reading.abort();
     };
   }, [client, documentId, mediaSrcUrl, setCurrentTime]);
+
+  // Asked of every link, beside the element's own first read, so nothing waits
+  // longer for it: the first may never have come, or have stopped working
+  // before it answered.
+  useEffect(() => {
+    if (!media.url) return undefined;
+    const reading = new AbortController();
+    isVariableMp3At(media.url, { signal: reading.signal }).then((variable) => {
+      if (!reading.signal.aborted) {
+        setMedia((m) => ({ ...m, variable: m.variable || variable }));
+      }
+    });
+    return () => reading.abort();
+  }, [media.url]);
 
   // The whole-file read, once the element is done with its first one, up to
   // PLAY_FROM_FILE_LIMIT when nothing has asked for it.
