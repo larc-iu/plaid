@@ -206,7 +206,7 @@ const esds = (version) => {
  * left out by the track's edit list, and its length is the one the MP3 names,
  * so a copy cut off part way is as long as before (soundLength.js).
  */
-export function mp4Head(frames, size) {
+function mp4Head(frames, size) {
   const { rate, channels, version, samples, named, delay, padding, offsets, sizes } = frames;
   const count = offsets.length;
   const whole = Math.max(count, named) * samples;
