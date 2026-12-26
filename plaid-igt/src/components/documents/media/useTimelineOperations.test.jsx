@@ -18,6 +18,12 @@ import { readTimelineView, writePlaybackPosition, writeTimelineView } from './ti
 // `act` commit nothing until the act ends, which is a state the real timeline
 // is never in.
 
+// Whether the recording is an MP3 of variable bitrate is read from its link
+// (mp3Seekable.js, tested on its own). Here it is none.
+vi.mock('../../../domain/media/mp3Seekable.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isVariableMp3At: async () => false,
+}));
 let raf;
 beforeEach(() => {
   raf = fakeRaf().install();

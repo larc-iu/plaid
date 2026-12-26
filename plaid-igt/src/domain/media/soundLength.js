@@ -3,10 +3,9 @@
 //
 // The two agree for every file a browser plays as it should. They differ for
 // a file cut off after its header (the player counts the header's length and
-// stops where the sound does), for an MP3 whose frames vary in size with no
-// header naming its length (the player estimates its length from the first
-// frames, and a seek lands by that estimate, not where the sound is), and for
-// an ADTS .aac, whose length is estimated too but whose seeks land right. No
+// stops where the sound does) and for an ADTS .aac, whose length is estimated
+// but whose seeks land right. An MP3 that names no length is handed to the
+// player with its frames listed (mp3Seekable.js), and so has its sound's. No
 // such file is refused: the Media tab says so under the player, to whoever
 // can replace the recording. A video's length is its picture's, which its
 // sound may be shorter than, so nothing is said of a video.

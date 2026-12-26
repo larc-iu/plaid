@@ -375,6 +375,15 @@
   border-color: hsl(var(--primary));
   color: hsl(var(--primary-foreground));
 }
+/* Pressed, and the recording is still being read. */
+.igt-play[aria-busy='true'] {
+  animation: igt-play-waiting 1.2s ease-in-out infinite;
+}
+@keyframes igt-play-waiting {
+  50% {
+    opacity: 0.4;
+  }
+}
 @media print {
   .igt-play {
     display: none;

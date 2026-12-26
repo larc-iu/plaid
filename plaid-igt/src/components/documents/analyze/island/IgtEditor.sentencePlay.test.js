@@ -20,6 +20,12 @@ vi.mock('@/utils/feedback', () => ({
   notifyError: vi.fn(),
 }));
 
+// Whether the recording is an MP3 of variable bitrate is read from its link
+// (mp3Seekable.js, tested on its own). Here it is none.
+vi.mock('@/domain/media/mp3Seekable.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isVariableMp3At: async () => false,
+}));
 // The audio elements the player makes, newest last.
 const elements = [];
 const fakeElement = () => {

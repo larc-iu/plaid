@@ -54,6 +54,13 @@ vi.mock('./readAhead.js', async (importOriginal) => ({
     };
   },
 }));
+// Whether the recording is an MP3 of variable bitrate is read from its link
+// (mp3Seekable.js, tested on its own). Here it is none unless a test says so.
+const mp3 = vi.hoisted(() => ({ variable: false }));
+vi.mock('../../../domain/media/mp3Seekable.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isVariableMp3At: async () => mp3.variable,
+}));
 vi.mock('../../../domain/media/transcodeToMp3.js', () => ({ transcodeToMp3: vi.fn() }));
 // The built-in detector's model, as a seam: each run waits for the test, and a
 // stop ends it at once, as the real one does (speechProbabilities.test.js).
@@ -453,6 +460,8 @@ describe('useMediaOperations: the recording', () => {
     expect(h.api.authenticatedMediaUrl).toBe('link:a2');
     expect(fetches).toHaveLength(0);
     await h.step(() => h.api.handleMediaLoaded('link:a2'));
+    // It plays from the link, as it would have from the first.
+    expect(h.api.mediaReady).toBe(true);
     expect(fetches.map((f) => f.url)).toEqual(['link:a2']);
     await h.step(async () => {
       fetches[0].resolve(recording('a'));
@@ -639,6 +648,72 @@ describe('useMediaOperations: playing from the whole file', () => {
     await h.unmount();
   });
 
+  // The element seeks wrong in an MP3 of variable bitrate, by seconds, until it
+  // is handed the file with its frames listed (mp3Seekable.js).
+  describe('an MP3 of variable bitrate', () => {
+    beforeEach(() => {
+      mp3.variable = true;
+    });
+    afterEach(() => {
+      mp3.variable = false;
+    });
+
+    it('plays nothing from the link, and plays once the file is here', async () => {
+      const h = await mountMedia();
+      const el = element({ currentTime: 42 });
+      await loadRecording(h, el);
+      expect(h.api.mediaReady).toBe(false);
+      expect(h.api.isLoadingMedia).toBe(true);
+      await h.step(() => h.api.playRange({ start: 1, end: 2 }));
+      await h.step(() => h.api.togglePlayback());
+      expect(el.play).not.toHaveBeenCalled();
+      expect(el.currentTime).toBe(42);
+      await h.step(async () => {
+        fetches[0].resolve(recording('a'));
+        await settle();
+      });
+      const file = h.api.authenticatedMediaUrl;
+      expect(file).toMatch(/^blob:/);
+      expect(h.api.isLoadingMedia).toBe(false);
+      el.currentTime = 0;
+      await h.step(() => h.api.handleMediaLoaded(file));
+      expect(h.api.mediaReady).toBe(true);
+      expect(el.currentTime).toBe(42);
+      await h.step(() => h.api.playRange({ start: 1, end: 2 }));
+      expect(el.currentTime).toBe(1);
+      expect(el.play).toHaveBeenCalledTimes(1);
+      await h.unmount();
+    });
+
+    it('says so when the file cannot be read, and reads it again on Try again', async () => {
+      const h = await mountMedia();
+      const el = element();
+      await loadRecording(h, el);
+      expect(h.api.mediaLoadError).toBeNull();
+      await h.step(async () => {
+        fetches[0].reject(new Error('gone'));
+        await settle();
+      });
+      expect(h.api.mediaLoadError).toMatch(/gone/);
+      expect(h.api.isLoadingMedia).toBe(false);
+      expect(h.api.mediaReady).toBe(false);
+      await h.step(async () => {
+        h.api.retryMedia();
+        links[1].resolve(link('b'));
+        await settle();
+      });
+      await h.step(() => h.api.handleMediaLoaded('link:b'));
+      expect(fetches.map((f) => f.url)).toEqual(['link:a', 'link:b']);
+      expect(h.api.mediaLoadError).toBeNull();
+      await h.step(async () => {
+        fetches[1].resolve(recording('a'));
+        await settle();
+      });
+      expect(h.api.authenticatedMediaUrl).toMatch(/^blob:/);
+      await h.unmount();
+    });
+  });
+
   // The element drops a seek with its old source, and with it the event of one
   // made a moment before: the place is read as the file is handed over
   // (media-segment-sentences.spec.js failed on it now and then).
@@ -648,9 +723,7 @@ describe('useMediaOperations: playing from the whole file', () => {
     await loadRecording(h, el);
     const make = URL.createObjectURL;
     vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
-      queueMicrotask(() => {
-        el.currentTime = 7;
-      });
+      el.currentTime = 7;
       return make.call(URL, blob);
     });
     await h.step(async () => {

@@ -84,6 +84,7 @@ import { channelGains, createChannelMixer } from '../../../domain/media/channelM
 import { readWavInfo } from '../../../domain/media/wavAdpcm.js';
 import { lengthsDisagree } from '../../../domain/media/soundLength.js';
 import { createReadAhead, holds } from './readAhead.js';
+import { isVariableMp3At, seekableMp3 } from '../../../domain/media/mp3Seekable.js';
 
 // See readAhead below.
 const READ_AHEADS_UNPLAYED = 60;
@@ -436,6 +437,10 @@ export const useMediaOperations = () => {
   // and a read by range gave none. An hour of WAV is 700 MB, which the
   // waveform no longer waits on and a reader who only reads the transcript
   // never fetches.
+  //
+  // An MP3 of variable bitrate is the exception: the element seeks wrong in it
+  // by seconds, so it is always read whole and nothing plays until it is here
+  // and the element has it in a form it seeks right in (mp3Seekable.js).
   const mediaSrcUrl = doc.document.mediaUrl;
   const documentId = doc.document.id;
   // `url` is the link the element plays. `key` is the versioned media URL,
@@ -443,7 +448,9 @@ export const useMediaOperations = () => {
   // waveform). `blob` is the whole file, once it has arrived, and `reading`
   // the read of it under way (recordingRead.js), which the waveform draws
   // from as it comes. `print` is the recording's print (mediaFingerprint.js),
-  // read from the link by range as the whole-file read starts.
+  // read from the link by range as the whole-file read starts. `variable` is
+  // whether it is an MP3 of variable bitrate, undefined until known, and
+  // `readError` why the whole file could not be read.
   const [media, setMedia] = useState({ url: null, blob: null, key: null });
   const [isLoadingMedia, setIsLoadingMedia] = useState(false);
   const [mediaLoadError, setMediaLoadError] = useState(null);
@@ -510,7 +517,7 @@ export const useMediaOperations = () => {
           signal: reading.signal,
           limit,
         });
-        setMedia((m) => ({ ...m, reading: read }));
+        setMedia((m) => ({ ...m, reading: read, readError: null }));
         const blob = await read.blob;
         if (!cancelled) setMedia((m) => ({ ...m, blob }));
       } catch (error) {
@@ -523,10 +530,12 @@ export const useMediaOperations = () => {
           else readWholeRef.current = readWhole;
           return;
         }
-        // The player does not need it. The waveform draws a flat line and
-        // detection stays off, which say enough, until a renewed link reads
-        // it again.
+        // The waveform draws a flat line and detection stays off, which say
+        // enough, until a renewed link reads it again. Only an MP3 of
+        // variable bitrate does not play without it, and says so.
         readWholeRef.current = readWhole;
+        const readError = humanizeError(error, t('The media could not be loaded.'));
+        setMedia((m) => ({ ...m, readError }));
         for (const resolve of blobWaitersRef.current.splice(0)) resolve(null);
         console.error('Failed to read the whole recording:', error);
       }
@@ -565,6 +574,20 @@ export const useMediaOperations = () => {
     };
   }, [client, documentId, mediaSrcUrl, setCurrentTime]);
 
+  // Asked of every link, beside the element's own first read, so nothing waits
+  // longer for it: the first may never have come, or have stopped working
+  // before it answered.
+  useEffect(() => {
+    if (!media.url) return undefined;
+    const reading = new AbortController();
+    isVariableMp3At(media.url, { signal: reading.signal }).then((variable) => {
+      if (!reading.signal.aborted) {
+        setMedia((m) => ({ ...m, variable: m.variable || variable }));
+      }
+    });
+    return () => reading.abort();
+  }, [media.url]);
+
   // The whole-file read, once the element is done with its first one, up to
   // PLAY_FROM_FILE_LIMIT when nothing has asked for it.
   const startWaitingWhole = useCallback(() => {
@@ -591,6 +614,9 @@ export const useMediaOperations = () => {
       readWholeRef.current(mediaUrlRef.current);
     }
   }, [startWaitingWhole]);
+  useEffect(() => {
+    if (media.variable) wantWhole();
+  }, [media.variable, wantWhole]);
   // The whole file, read for whoever asks: null when its read fails or the
   // recording changes first.
   const loadMediaBlob = useCallback(() => {
@@ -609,11 +635,13 @@ export const useMediaOperations = () => {
   const loadedVersionRef = useRef(null);
   // The URL the element is given (`srcUrl` below, set at each render).
   const srcUrlRef = useRef(null);
-  // The element, only once it has its file.
+  // Whether the element seeks right in what it is given (`seeksRight` below).
+  const seeksRightRef = useRef(false);
+  // The element, only once it has its file and seeks right in it.
   const playableElement = useCallback(() => {
     const el = mediaElementRef.current;
     const url = srcUrlRef.current;
-    return el && url && loadedUrlRef.current === url ? el : null;
+    return el && url && loadedUrlRef.current === url && seeksRightRef.current ? el : null;
   }, []);
 
   // Ask for a new link and carry on from where playback was. `force` is the
@@ -700,18 +728,22 @@ export const useMediaOperations = () => {
 
   // The whole file, once it is here and no longer than PLAY_FROM_FILE_LIMIT,
   // is what the element plays (`fileUrl`, a blob: URL of it), so that a seek
-  // anywhere plays at once. The element is handed it at its next pause, never
-  // in the middle of a play, and goes on from where it was (handleMediaLoaded).
+  // anywhere plays at once. An MP3 is handed over in a form the element seeks
+  // right in (mp3Seekable.js), one of variable bitrate whatever its length.
+  // The element is handed it at its next pause, never in the middle of a play,
+  // and goes on from where it was (handleMediaLoaded).
   // The URL is let go with the file: another recording, or the tab left.
   // Kept with the file it is a URL of, and used only while that file is the
   // one on screen: the render after another recording comes in, before the
   // effect below lets the URL go, would otherwise still hand the element the
   // old one.
   const [file, setFile] = useState(null); // { blob, url }
+  const variableMp3 = media.variable;
+  const playsFile = !!media.blob && (media.blob.size <= PLAY_FROM_FILE_LIMIT || !!variableMp3);
   useEffect(() => {
     const blob = media.blob;
-    if (!blob || blob.size > PLAY_FROM_FILE_LIMIT) return undefined;
-    const url = URL.createObjectURL(blob);
+    if (!playsFile) return undefined;
+    let url = null;
     const el = mediaElementRef.current;
     // The recording this file is. A pause that comes once another recording
     // is on its way (the replace pauses the element) is not this file's
@@ -737,20 +769,32 @@ export const useMediaOperations = () => {
     };
     // After this effect: nothing can be rendered at once inside one.
     let gone = false;
-    queueMicrotask(() => {
+    const seekable = seekableMp3(blob).catch((error) => {
+      console.error('Could not list the frames of the recording:', error);
+      return null;
+    });
+    seekable.then((mp4) => {
       if (gone) return;
+      url = URL.createObjectURL(mp4 ?? blob);
       if (!el || el.paused) swap();
       else el.addEventListener('pause', onPause);
     });
     return () => {
       gone = true;
       el?.removeEventListener('pause', onPause);
+      if (!url) return;
       setFile((f) => (f?.url === url ? null : f));
       URL.revokeObjectURL(url);
     };
-  }, [media.blob]);
+  }, [media.blob, playsFile]);
   const fileUrl = file && file.blob === media.blob ? file.url : null;
   const srcUrl = fileUrl ?? media.url;
+  // Whether the element plays from the time it is sent to in `srcUrl`: not
+  // known for the link until a short read of it has answered, and never in an
+  // MP3 of variable bitrate, which waits for its file.
+  const seeksRight = !!fileUrl || variableMp3 === false;
+  seeksRightRef.current = seeksRight;
+  const waitingForFile = !!media.url && !!variableMp3 && !fileUrl;
   const authenticatedMediaUrl = srcUrl;
   const mediaBlob = media.blob;
   const mediaBlobKey = media.key;
@@ -885,11 +929,12 @@ export const useMediaOperations = () => {
   // reports it from `loadedmetadata`. The ref is for the callbacks below, which
   // keep their identity across renders.
   const [loadedUrl, setLoadedUrl] = useState(null);
-  const mediaReady = !!srcUrl && loadedUrl === srcUrl;
+  const mediaReady = !!srcUrl && loadedUrl === srcUrl && seeksRight;
   // Whether the element is taking the whole file in place of the link it has
   // loaded. A play can be asked for then: it is kept until the file has loaded
   // (`swapping`).
   const mediaSwapping = !!fileUrl && !!loadedUrl && loadedUrl === media.url;
+  const waitError = waitingForFile ? (media.readError ?? null) : null;
   // The link, for what reads the recording over the network. The element
   // plays `srcUrl`, the link or the file once it is here.
   const mediaUrlRef = useRef(media.url);
@@ -2825,8 +2870,8 @@ export const useMediaOperations = () => {
     retryMedia,
     mediaBlob,
     mediaBlobKey,
-    isLoadingMedia,
-    mediaLoadError,
+    isLoadingMedia: isLoadingMedia || (waitingForFile && !waitError),
+    mediaLoadError: mediaLoadError ?? waitError,
     lengthMismatch,
     alignmentTokenLayer,
     alignmentTokens,

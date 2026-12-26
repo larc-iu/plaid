@@ -250,9 +250,9 @@ Any other WAV the browser cannot play is refused, as in `story.wav cannot be pla
 Any other file the browser cannot open is refused, as in `story.mp3 cannot be played in this browser. Convert it to MP3 or PCM WAV first.`
 Convert such a file to MP3 or PCM WAV with an audio editor first.
 
-Some files hold more or less sound than the length the browser reads from them, such as a copy cut off part way or an MP3 that does not record its length.
+Some files hold more or less sound than the length the browser reads from them, such as a copy cut off part way.
 They are accepted, and a note under the player gives both lengths.
-The waveform is drawn at the times of the sound, but playback, seeking and segments' times follow the browser's length, so after a seek they may not match what you hear.
+The waveform is drawn at the times of the sound, and the timeline runs to the browser's length.
 To fix it, convert the file to MP3 or PCM WAV and upload it again.
 
 The player is one row at the top of the tab, with **Speech-to-text**, **Keys and marks** and the trash for the recording at its end.
@@ -265,6 +265,7 @@ A sentence's stretch of the recording can also be played from the Analyze tab (s
 A recording of up to 200 MB is downloaded whole in the background when the tab opens, and plays from that copy once it has arrived.
 From then on, playback starts at once after any seek.
 Until then, and for a larger recording, playback streams the file and may wait a moment after a seek.
+An MP3 of variable bitrate, whatever its size, plays only once it has arrived.
 
 A large recording can be sent as audio only.
 Choosing one under **Single** offers to convert it to MP3 in the browser, mono at 16 kHz, about 14 MB an hour.

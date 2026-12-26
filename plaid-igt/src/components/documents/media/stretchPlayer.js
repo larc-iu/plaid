@@ -3,8 +3,12 @@
 // buttons). The recording is reached as the Media tab reaches it, through
 // `documents.mediaLink` (useMediaOperations.js), and streamed from that link
 // by an audio element of the player's own, made on the first play: nothing is
-// fetched until then. A stretch ends as the Media tab's does, snapped to its
-// end and paused. Nothing loops.
+// fetched until then. An MP3 of variable bitrate, which the element seeks
+// wrong in by seconds, is read whole instead on that first play and played
+// from the copy (mp3Seekable.js). A stretch ends as the Media tab's does,
+// snapped to its end and paused. Nothing loops.
+
+import { isVariableMp3At, seekableMp3 } from '../../../domain/media/mp3Seekable.js';
 
 // A link is asked for again this long before it expires.
 const LINK_MARGIN_MS = 60_000;
@@ -17,12 +21,16 @@ const LINK_MARGIN_MS = 60_000;
  *   told the id of the stretch playing, or null, and the one before, whenever
  *   that changes
  * @param {(error: unknown) => void} [opts.onError] - told when a play fails
+ * @param {(id: string | null) => void} [opts.onWaiting] - told the id of the
+ *   stretch waiting for the whole recording to be read, and null once it is
+ *   not waiting any more
  * @param {() => HTMLMediaElement} [opts.makeElement] - for tests
  */
 export function createStretchPlayer({
   getLink,
   onChange = () => {},
   onError = () => {},
+  onWaiting = () => {},
   makeElement = () => new Audio(),
 }) {
   let el = null;
@@ -31,8 +39,11 @@ export function createStretchPlayer({
   // link is on its way too.
   let current = null;
   // The link in hand: the recording it is for (`key`), its URL and when it
-  // expires, in ms.
+  // expires, in ms. `source` resolves to what the element plays: the link, or
+  // the recording read whole (`file`, a blob: URL), which never expires.
   let held = null;
+  let waiting = null;
+  let closed = false;
   let frame = null;
   // Whether the element plays the current stretch: from its play() on, until
   // a halt. The end is watched only then, since a pause or a seek of an
@@ -46,6 +57,16 @@ export function createStretchPlayer({
     current = next;
     const now = next?.id ?? null;
     if (now !== was) onChange(now, was);
+  };
+  const setWaiting = (id) => {
+    if (id === waiting) return;
+    waiting = id;
+    onWaiting(id);
+  };
+  const letGo = () => {
+    held?.reading.abort();
+    if (held?.file) URL.revokeObjectURL(held.file);
+    held = null;
   };
   const halt = () => {
     running = false;
@@ -72,18 +93,52 @@ export function createStretchPlayer({
   const fresh = (key) =>
     held &&
     held.key === key &&
-    (held.expiresAt == null || Date.now() < held.expiresAt - LINK_MARGIN_MS);
-  const urlFor = async (key) => {
-    if (fresh(key)) return held.url;
+    (held.wholeFile || held.expiresAt == null || Date.now() < held.expiresAt - LINK_MARGIN_MS);
+  const sourceOf = async (link) => {
+    const { signal } = link.reading;
+    if (!(await isVariableMp3At(link.url, { signal }))) return link.url;
+    link.wholeFile = true;
+    if (current && held === link) setWaiting(current.id);
+    // Out of the HTTP cache, as the Media tab reads it (recordingReadWorker.js).
+    const response = await fetch(link.url, { signal, cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const blob = await response.blob();
+    const file = URL.createObjectURL((await seekableMp3(blob)) ?? blob);
+    if (signal.aborted) URL.revokeObjectURL(file);
+    else link.file = file;
+    return file;
+  };
+  const linkFor = async (key) => {
+    if (fresh(key)) return held;
     const link = await getLink();
+    // Nothing is read for a page that has gone.
+    if (closed) throw new Error('closed');
+    // Two presses can each have asked before either link came. The second one
+    // to come would stop the read begun from the first.
+    if (fresh(key)) return held;
+    letGo();
     const expires = Date.parse(link?.expiresAt ?? '');
-    held = { key, url: link.url, expiresAt: Number.isFinite(expires) ? expires : null };
-    return held.url;
+    const mine = {
+      key,
+      url: link.url,
+      expiresAt: Number.isFinite(expires) ? expires : null,
+      reading: new AbortController(),
+      wholeFile: false,
+      file: null,
+      source: null,
+    };
+    held = mine;
+    mine.source = sourceOf(mine);
+    // Told by whoever plays it, if anyone still does.
+    mine.source.catch(() => {
+      if (held === mine) letGo();
+    });
+    return mine;
   };
   const onElementError = () => {
     // A link that stopped working (expired, or the session ended) is asked
     // for again at the next play.
-    held = null;
+    letGo();
     src = null;
     if (!current) return;
     ask += 1;
@@ -95,6 +150,7 @@ export function createStretchPlayer({
   const stop = () => {
     ask += 1;
     halt();
+    setWaiting(null);
     set(null);
   };
 
@@ -115,15 +171,19 @@ export function createStretchPlayer({
       const mine = ask;
       // The link is asked for before anyone is told, so the redraw that
       // shows the press does not hold the request up.
-      const linked = urlFor(key);
+      const linked = linkFor(key);
       set({ id, start: range.start, end: range.end });
-      let url;
-      try {
-        url = await linked;
-      } catch (error) {
+      const failed = (error) => {
         if (mine !== ask) return;
+        setWaiting(null);
         set(null);
         onError(error);
+      };
+      let link;
+      try {
+        link = await linked;
+      } catch (error) {
+        failed(error);
         return;
       }
       if (mine !== ask) return;
@@ -137,17 +197,24 @@ export function createStretchPlayer({
         el.addEventListener('error', onElementError);
         el.addEventListener('timeupdate', checkEnd);
       }
-      if (src !== url) {
+      const give = (url) => {
+        if (src === url) return;
         src = url;
         el.src = url;
-      }
-      el.currentTime = range.start;
+      };
+      // The element reads the link's header while a short read tells whether
+      // the link is what it plays.
+      if (!link.file) give(link.url);
+      if (link.wholeFile && !link.file) setWaiting(id);
       try {
+        const source = await link.source;
+        if (mine !== ask) return;
+        setWaiting(null);
+        give(source);
+        el.currentTime = range.start;
         await el.play();
       } catch (error) {
-        if (mine !== ask) return;
-        set(null);
-        onError(error);
+        failed(error);
         return;
       }
       if (mine !== ask) return;
@@ -159,6 +226,7 @@ export function createStretchPlayer({
 
     /** Stop and let the element go. */
     destroy() {
+      closed = true;
       stop();
       if (el) {
         el.removeEventListener('error', onElementError);
@@ -168,7 +236,7 @@ export function createStretchPlayer({
       }
       el = null;
       src = null;
-      held = null;
+      letGo();
     },
   };
 }

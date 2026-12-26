@@ -6,6 +6,12 @@ import { useMediaOperations } from './useMediaOperations.js';
 // The Web Audio graph, faked: what matters here is whether the element is
 // routed into it at all.
 const mixer = vi.hoisted(() => ({ made: 0, last: null }));
+// Whether the recording is an MP3 of variable bitrate is read from its link
+// (mp3Seekable.js, tested on its own). Here it is none.
+vi.mock('../../../domain/media/mp3Seekable.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isVariableMp3At: async () => false,
+}));
 vi.mock('@/domain/media/channelMixer.js', async (importOriginal) => ({
   ...(await importOriginal()),
   createChannelMixer: () => {
