@@ -893,6 +893,20 @@ Each entry it would change is listed with its old and new value, and only the ti
 
 Plain text ignores case, and keeps each match's capitals when both boxes are typed in small letters: `ka` to `ga` makes `Kalamang` `Galamang`.
 
+=== Merge
+
+A maintainer of the vocabulary's project can merge duplicate entries into one.
+Tick two or more entries in the list, then press **Merge** below it.
+An entry stays ticked when a search or another page takes it off the list.
+
+The entries are shown in full, with a choice of the one to keep, the survivor.
+Until you choose another, it is the first one ticked.
+Every link and reference to the others moves to the survivor, in every document, and it takes their examples from documents.
+The values in their fields are lost, and the entries are deleted.
+Saved searches and grammar notes that name a merged entry by its id no longer find it.
+
+**Undo** in the vocabulary's history takes a merge back (see <<_vocabulary_history>>).
+
 == Entry fields
 
 Every entry has a **Form**, its reference form or headword, which is required.
@@ -1285,7 +1299,7 @@ There are five operations:
 * **Respell words**: change the spelling of a word everywhere it occurs, keeping its morphemes, glosses, links, and other annotations. Optionally respell the same string inside morpheme forms and lexicon entry forms too.
 * **Replace in a field**: replace, set, or clear the values of one field, or morpheme forms, wherever a search pattern matches (see <<_replace_in_a_field>>).
 * **Re-analyze a word**: give every occurrence of a word the same analysis, chosen from the analyses it already has in the project.
-* **Merge lexicon entries**: fold duplicate entries into one, moving every link and reference to the survivor. Saved searches and grammar notes that name a merged entry by its id no longer find it.
+* **Merge lexicon entries**: fold duplicate entries into one, moving every link and reference to the survivor. Saved searches and grammar notes that name a merged entry by its id no longer find it. The vocabulary's own page has the same action (see <<_merge>>).
 * **Update from a spreadsheet**: write the values of a downloaded hits file back to its words, morphemes, or sentences.
 
 Respelling and replacing match the way Search does: a match **contains** the text, **is exactly** it, or **matches** a regular expression.
