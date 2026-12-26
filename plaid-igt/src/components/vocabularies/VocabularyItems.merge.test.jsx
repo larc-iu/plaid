@@ -281,6 +281,34 @@ describe('merging the entries ticked in the Entries list', () => {
     await view.unmount();
   });
 
+  it('shows the entries as someone else left them since the list was read', async () => {
+    const client = makeClient();
+    const view = await mount(client, { at: '/v?item=d2' });
+    await tick(view, 'dog 1', 'dog 2');
+    client.items.find((it) => it.id === 'd2').metadata.gloss = 'hound';
+    await press(view, button('Merge'));
+    expect(dialog().textContent).toContain('hound');
+    expect(dialog().textContent).not.toContain('cane');
+    expect(inDialog('Merge').disabled).toBe(false);
+    await press(view, inDialog('Cancel'));
+    // The open entry follows, and does not read as typed in.
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(button('Save').disabled).toBe(true);
+    await view.unmount();
+  });
+
+  it('merges nothing when the other entry went before the dialog opened', async () => {
+    const client = makeClient();
+    const view = await mount(client);
+    await tick(view, 'dog 1', 'dog 2');
+    client.items = client.items.filter((it) => it.id !== 'd2');
+    await press(view, button('Merge'));
+    expect(dialog().textContent).toContain('Merge 1 entry');
+    expect(inDialog('Merge').disabled).toBe(true);
+    expect(client.ops).toEqual([]);
+    await view.unmount();
+  });
+
   it('goes to the survivor when the open entry is merged away', async () => {
     const view = await mount(makeClient(), { at: '/v?item=d2' });
     await openMerge(view, 'dog 1', 'dog 2');

@@ -197,6 +197,7 @@ export const VocabularyItems = ({
     readableProjects,
     vocabLinked,
     fetchItems,
+    readNow,
     fetchUsageCounts,
     selectedIdRef,
     settleEntries,
@@ -1111,6 +1112,14 @@ export const VocabularyItems = ({
     }
     dispatch({ type: 'dialog/open', kind: 'merge' });
   };
+  // The entries as stored now, behind the saves still on their way, so the
+  // dialog shows what is lost as someone else left it, however long ago this
+  // page read the list. Typing in the open entry stays.
+  const readForMerge = async () => {
+    const typing = typedRef.current;
+    await readNow();
+    if (!typing) dispatch({ type: 'draft/unseed' });
+  };
   const handleMerged = async (merged, survivorId) => {
     const open = settledId(selectedIdRef.current);
     setItems(merged);
@@ -1503,10 +1512,11 @@ export const VocabularyItems = ({
           numbers={numbers}
           client={client}
           vocabularyId={vocabularyId}
-          ready={() => writes.whenIdle()}
+          ready={readForMerge}
           linked={vocabLinked}
           onMerged={handleMerged}
           onReread={handleMergeReread}
+          focusAfterClose={focusEntryList}
           onClose={() => dispatch({ type: 'dialog/close' })}
         />
       )}

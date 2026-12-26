@@ -15,7 +15,8 @@ import { useRun } from './bulkShared.js';
  * `fields` and `numbers` the vocabulary's as the caller shows them. `inputs`
  * is useRun's: all the preview is made from, as one string.
  *
- * `ready()` resolves once the caller's own entry writes have landed, and
+ * `ready()` resolves once the caller's own entry writes have landed (and, for
+ * a list that can be old, once it has been read again), and
  * `linked()` to whether a project this person can read links the vocabulary:
  * core refuses the link query when none does, and then there is no link here
  * to count.
