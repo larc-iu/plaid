@@ -385,7 +385,7 @@
   "{key} to respell the word": "{key} pour modifier la graphie du mot",
   "click a row label to pick the rows shown": "cliquez sur le nom d’une ligne pour choisir les lignes affichées",
   "click the entry or link under a word or morpheme to manage its link": "cliquez sur l’entrée ou le lien sous un mot ou un morphème pour gérer son lien",
-  "{hyphen} to split, {equals} to split at a clitic (a pasted {example} too)": "{hyphen} pour couper, {equals} pour couper à un clitique ({example} collé aussi)",
+  "{hyphen} to split, {equals} to split at a clitic": "{hyphen} pour couper, {equals} pour couper à un clitique",
   "Characters": "Caractères",
   "{backslash} and a two-letter code in any text field: {sw} → ə, {ng} → ŋ, {glottal} → ʔ, {zero} → ∅": "{backslash} et un code de deux lettres dans n’importe quel champ de texte : {sw} → ə, {ng} → ŋ, {glottal} → ʔ, {zero} → ∅",
   "highlighted: a token": "surligné : un token",

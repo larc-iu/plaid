@@ -679,8 +679,8 @@ export const chrome = {
         ${ctx.hasMorphemes
           ? legendRow(t('Morphemes'), {
               clauses: [
-                tlit({ hyphen: cap('-'), equals: cap('='), example: html`<em>a-b=c</em>` }, (m) =>
-                  t('{hyphen} to split, {equals} to split at a clitic (a pasted {example} too)', m),
+                tlit({ hyphen: cap('-'), equals: cap('=') }, (m) =>
+                  t('{hyphen} to split, {equals} to split at a clitic', m),
                 ),
                 tlit({ backspace: cap('⌫') }, (m) =>
                   t('{backspace} at the start to merge with the previous', m),
