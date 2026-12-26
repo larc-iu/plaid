@@ -247,7 +247,9 @@ describe('merging other entries with the open one', () => {
     await openMerge(view);
     expect(dialog().textContent).toContain('Merge entries');
     expect(inDialog('Merge').disabled).toBe(true);
+    expect(dialog().textContent).toContain('Add an entry to merge.');
     await add(view, 'cane');
+    expect(dialog().textContent).not.toContain('Add an entry to merge.');
     expect(dialog().textContent).toContain('dog2 → dog1: 2 links in 2 documents will follow.');
     expect(dialog().textContent).toContain('takes the type stem.');
     // Each entry in full, so what is lost is plain.
@@ -303,6 +305,33 @@ describe('merging other entries with the open one', () => {
     expect(box('Keep dog 2')).not.toBeNull();
     expect(options()).toEqual([]);
     expect(document.activeElement).toBe(search());
+    await view.unmount();
+  });
+
+  it('adds one entry for a held Enter and for a double click', async () => {
+    const view = await mount(makeClient());
+    await openMerge(view);
+    const send = (el, event) => view.step(() => el.dispatchEvent(event));
+    const init = { bubbles: true, cancelable: true };
+    // The Enter that pressed Merge, still held down.
+    await send(search(), new KeyboardEvent('keydown', { ...init, key: 'Enter', repeat: true }));
+    expect(all(dialog(), 'input[type="radio"]')).toHaveLength(1);
+    // The next entry moves up under the second press.
+    for (const detail of [1, 2])
+      await send(
+        dialog().querySelector('[role="option"]'),
+        new MouseEvent('mousedown', { ...init, detail }),
+      );
+    await wait(view);
+    expect(all(dialog(), 'input[type="radio"]')).toHaveLength(2);
+    await view.unmount();
+  });
+
+  it('says so when no other entry is spelled alike', async () => {
+    const view = await mount(makeClient(), { at: '/v?item=b1' });
+    await openMerge(view);
+    expect(options()).toEqual([]);
+    expect(dialog().textContent).toContain('No other entry is spelled alike.');
     await view.unmount();
   });
 
@@ -422,6 +451,7 @@ describe('merging other entries with the open one', () => {
     await openMerge(view, 'cane');
     expect(all(dialog(), 'input[type="radio"]')).toHaveLength(1);
     expect(inDialog('Merge').disabled).toBe(true);
+    expect(dialog().textContent).toContain('“dog 2” was deleted.Add an entry to merge.');
     expect(client.ops).toEqual([]);
     await view.unmount();
   });
@@ -541,6 +571,7 @@ describe('a merge that does not land', () => {
     await press(view, inDialog('Merge'));
     expect(all(dialog(), 'input[type="radio"]').map((x) => x.checked)).toEqual([false, false]);
     expect(inDialog('Merge').disabled).toBe(true);
+    expect(dialog().textContent).toContain('“dog 1” was deleted.Choose the entry to keep.');
     await view.unmount();
   });
 
@@ -564,8 +595,10 @@ describe('a merge that does not land', () => {
     await openMerge(view, 'cane');
     expect(feedback.notifyError).toHaveBeenCalledTimes(1);
     expect(inDialog('Merge').disabled).toBe(true);
+    expect(dialog().textContent).toContain('The links were not counted.');
     client.failCount = false;
     await press(view, inDialog('Preview'));
+    expect(dialog().textContent).not.toContain('The links were not counted.');
     expect(inDialog('Merge').disabled).toBe(false);
     await view.unmount();
   });

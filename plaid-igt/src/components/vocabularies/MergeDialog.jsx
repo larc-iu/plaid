@@ -45,15 +45,23 @@ export const MergeDialog = ({
   // the same). After a merge the caller puts focus on the entry kept.
   focusAfterClose,
 }) => {
+  const nameOf = (id) =>
+    itemLabel(
+      items.find((it) => it.id === id),
+      numbers,
+    );
   const [opened] = useState(openedId);
   // The entries to merge with it, in the order they were added. One that is
-  // gone from the vocabulary is not among them any more.
+  // gone from the vocabulary is not among them any more, and is named as gone.
   const [added, setAdded] = useState([]);
   const [kept, setKept] = useState(opened);
+  // The name each entry had as it came into the merge.
+  const names = useRef(new Map([[opened, nameOf(settledId(opened))]]));
   const entries = [opened, ...added]
     .map((id) => items.find((it) => it.id === settledId(id)))
     .filter(Boolean);
   const ids = entries.map((it) => it.id);
+  const gone = [opened, ...added].filter((id) => !ids.includes(settledId(id)));
   const isOpened = (id) => id === settledId(opened);
   const survivor = ids.includes(settledId(kept)) ? settledId(kept) : null;
   const inputs = JSON.stringify([ids, survivor]);
@@ -117,6 +125,7 @@ export const MergeDialog = ({
     return [...alike.filter((it) => !own(it)), ...alike.filter(own)];
   }, [items, tree, opened]);
   const searchId = useId();
+  const keepId = useId();
   const drop = (id) => {
     setAdded((prev) => prev.filter((x) => settledId(x) !== id));
     if (survivor === id) setKept(opened);
@@ -125,16 +134,23 @@ export const MergeDialog = ({
     // The Remove button goes with the entry.
     document.getElementById(searchId)?.focus();
   };
-  const nameOf = (id) =>
-    itemLabel(
-      items.find((it) => it.id === id),
-      numbers,
-    );
+  const uncounted = countable && counted === inputs;
+  // Why Merge is off, except while the links are counted, which Progress says.
+  const why =
+    entries.length < 2
+      ? t('Add an entry to merge.')
+      : !survivor
+        ? t('Choose the entry to keep.')
+        : uncounted
+          ? t('The links were not counted.')
+          : null;
 
   return (
     <Dialog open onOpenChange={(o) => !o && !applying && onClose()}>
       <DialogContent
-        className="max-w-2xl"
+        // Where the dialog is as high as the window, the entries scroll, and
+        // what the merge does stays in view with its button.
+        className="flex max-w-2xl flex-col [&>*]:shrink-0"
         onCloseAutoFocus={(e) => {
           if (merged.current || ((openedGone.current || !ids.some(isOpened)) && focusAfterClose()))
             e.preventDefault();
@@ -159,65 +175,81 @@ export const MergeDialog = ({
             suggested={suggested}
             exclude={new Set(ids)}
             disabled={applying}
-            onPick={(id) => setAdded((prev) => [...prev, id])}
+            noneSuggested={t('No other entry is spelled alike.')}
+            onPick={(id) => {
+              names.current.set(id, nameOf(id));
+              setAdded((prev) => [...prev, id]);
+            }}
           />
         </div>
-        <fieldset disabled={applying} className="min-w-0">
-          <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
+        <div className="flex min-h-28 min-w-0 !shrink flex-col gap-1.5">
+          <p id={keepId} className="text-xs font-medium text-muted-foreground">
             {t('Entry to keep')}
-          </legend>
-          <div className="max-h-[45vh] divide-y overflow-y-auto rounded-lg border">
-            {entries.map((it) => (
-              <div key={it.id} className="relative px-3 py-2">
-                <label className="flex cursor-pointer items-center gap-2 pr-8 text-sm">
-                  <input
-                    type="radio"
-                    name="vocab-merge-survivor"
-                    checked={survivor === it.id}
-                    onChange={() => setKept(it.id)}
-                    className="accent-primary"
-                    aria-label={t('Keep {name}', { name: nameOf(it.id) })}
-                  />
-                  <FormLabel form={it.form} index={numbers.get(it.id)} className="font-medium" />
-                  {survivor === it.id && (
-                    <span className="text-xs text-muted-foreground">{t('Survivor')}</span>
+          </p>
+          <div className="max-h-[45vh] min-h-0 overflow-y-auto rounded-lg border">
+            <fieldset disabled={applying} aria-labelledby={keepId} className="min-w-0 divide-y">
+              {entries.map((it) => (
+                <div key={it.id} className="relative px-3 py-2">
+                  <label className="flex cursor-pointer items-center gap-2 pr-8 text-sm">
+                    <input
+                      type="radio"
+                      name="vocab-merge-survivor"
+                      checked={survivor === it.id}
+                      onChange={() => setKept(it.id)}
+                      className="accent-primary"
+                      aria-label={t('Keep {name}', { name: nameOf(it.id) })}
+                    />
+                    <FormLabel form={it.form} index={numbers.get(it.id)} className="font-medium" />
+                    {survivor === it.id && (
+                      <span className="text-xs text-muted-foreground">{t('Survivor')}</span>
+                    )}
+                  </label>
+                  {!isOpened(it.id) && (
+                    <button
+                      type="button"
+                      aria-label={t('Remove {name}', { name: nameOf(it.id) })}
+                      onClick={() => drop(it.id)}
+                      className="absolute right-3 top-2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
                   )}
-                </label>
-                {!isOpened(it.id) && (
-                  <button
-                    type="button"
-                    aria-label={t('Remove {name}', { name: nameOf(it.id) })}
-                    onClick={() => drop(it.id)}
-                    className="absolute right-3 top-2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-                <div className="pl-6 pt-1">
-                  <EntryDetail item={it} fields={fields} nameOf={nameOf} client={client} />
+                  <div className="pl-6 pt-1">
+                    <EntryDetail item={it} fields={fields} nameOf={nameOf} client={client} />
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </fieldset>
           </div>
-        </fieldset>
-        {plan && survivor && (
+        </div>
+        {/* As high as what a merge says, so counting again moves nothing. */}
+        <div className="flex min-h-12 flex-col gap-1 text-sm">
           <div className="flex flex-col gap-1" role="status">
-            <MergeSummary
-              items={items}
-              numbers={numbers}
-              survivor={survivor}
-              losers={losers}
-              plan={plan}
-              typing={typing}
-            />
+            {gone.map((id) => (
+              <span key={id}>{t('“{name}” was deleted.', { name: names.current.get(id) })}</span>
+            ))}
+            {why && <span>{why}</span>}
+            {plan && survivor && (
+              <MergeSummary
+                items={items}
+                numbers={numbers}
+                survivor={survivor}
+                losers={losers}
+                plan={plan}
+                typing={typing}
+              />
+            )}
           </div>
-        )}
-        <Progress text={r.previewing ? t('Counting links…') : r.progress} startedAt={r.startedAt} />
+          <Progress
+            text={r.previewing ? t('Counting links…') : r.progress}
+            startedAt={r.startedAt}
+          />
+        </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={applying}>
             {t('Cancel')}
           </Button>
-          {countable && counted === inputs && (
+          {uncounted && (
             <Button variant="outline" onClick={preview}>
               {t('Preview')}
             </Button>

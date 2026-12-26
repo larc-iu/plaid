@@ -372,5 +372,10 @@
   "Merge entries": "Fusionner des entrées",
   "Merging opens the survivor.": "La fusion ouvre l’entrée gardée.",
   "Remove {name}": "Retirer {name}",
-  "Survivor": "Entrée gardée"
+  "Survivor": "Entrée gardée",
+  "“{name}” was deleted.": "« {name} » a été supprimée.",
+  "Add an entry to merge.": "Ajoutez une entrée à fusionner.",
+  "Choose the entry to keep.": "Choisissez l’entrée à garder.",
+  "The links were not counted.": "Les liens n’ont pas été comptés.",
+  "No other entry is spelled alike.": "Aucune autre entrée ne s’écrit de la même façon."
 }
