@@ -924,11 +924,12 @@ Plain text ignores case, and keeps each match's capitals when both boxes are typ
 === Merge
 
 A maintainer of the vocabulary's project can merge duplicate entries into one.
-Tick two or more entries in the list, then press **Merge** below it.
-An entry stays ticked when a search or another page takes it off the list.
+Open one of them and press **Merge**, beside **Set parent** under its name.
+Add the others in the box: entries spelled like the open one are listed at once, and typing part of a form or gloss finds any other.
+In the box, **↑** and **↓** choose an entry and **Enter** adds it.
 
 The entries are shown in full, with a choice of the one to keep, the survivor.
-Until you choose another, it is the first one ticked.
+Until you choose another, it is the open entry.
 Every link and reference to the others moves to the survivor, in every document, and it takes their examples from documents.
 The values in their fields are lost, and the entries are deleted.
 Saved searches and grammar notes that name a merged entry by its id no longer find it.
@@ -1037,7 +1038,7 @@ A sentence worth citing that is not in any text belongs in a document, where it 
 === Deleting, merging and importing
 
 Deleting an entry makes its senses entries of their own, and clears the fields that named it.
-Merging entries (see <<_merge>>) moves their senses and the references to them onto the surviving entry.
+**Merge**, on an open entry (see <<_merge>>), moves the senses of the entries merged away, and the references to them, onto the surviving entry.
 
 A FLEx or CLDF import keeps the sense structure of the lexicon, and so does every export of it.
 FLEx's variants and complex forms come in when you tick **Variants and complex forms** on the review screen, as *variantOf* and *components* fields.
@@ -1328,7 +1329,7 @@ There are five operations:
 * **Respell words**: change the spelling of a word everywhere it occurs, keeping its morphemes, glosses, links, and other annotations. Optionally respell the same string inside morpheme forms and lexicon entry forms too.
 * **Replace in a field**: replace, set, or clear the values of one field, or morpheme forms, wherever a search pattern matches (see <<_replace_in_a_field>>).
 * **Re-analyze a word**: give every occurrence of a word the same analysis, chosen from the analyses it already has in the project.
-* **Merge lexicon entries**: fold duplicate entries into one, moving every link and reference to the survivor. Saved searches and grammar notes that name a merged entry by its id no longer find it. The vocabulary's own page has the same action (see <<_merge>>).
+* **Merge lexicon entries**: fold duplicate entries into one, moving every link and reference to the survivor. Saved searches and grammar notes that name a merged entry by its id no longer find it. An open entry of the vocabulary has the same action (see <<_merge>>).
 * **Update from a spreadsheet**: write the values of a downloaded hits file back to its words, morphemes, or sentences.
 
 Respelling and replacing match the way Search does: a match **contains** the text, **is exactly** it, or **matches** a regular expression.
