@@ -100,11 +100,11 @@ describe('mp3Frames', () => {
 
 describe('seekableMp3', () => {
   it('is an MP4 that lists each frame where it is, as long as the sound', async () => {
-    const sound = varied(300);
+    const sound = varied(1100);
     const mp3 = fileOf(headerFrame('Xing'), sound);
     const mp4 = await seekableMp3(mp3);
     expect(mp4.type).toBe('audio/mp4');
-    expect(await mp4Duration(mp4)).toBeCloseTo((300 * 1152 - 1105 - 95) / 48000, 5);
+    expect(await mp4Duration(mp4)).toBeCloseTo((1099 * 1152) / 48000, 5);
     const bytes = new Uint8Array(await mp4.arrayBuffer());
     // The MP3 itself is the end of it, untouched.
     const head = mp4.size - mp3.size;
@@ -121,16 +121,28 @@ describe('seekableMp3', () => {
     const places = table('stco')(0);
     expect(sizes).toEqual(sound.map((f) => f.length));
     expect(places.map((p) => [bytes[p], bytes[p + 1]])).toEqual(sound.map(() => [0xff, 0xfb]));
-    expect(places[299] + sizes[299]).toBe(mp4.size);
+    expect(places[1099] + sizes[1099]).toBe(mp4.size);
     // The frames decoding may start from.
-    expect(table('stss')(0)).toEqual([1, 129, 257]);
+    expect(table('stss')(0)).toEqual([1, 513, 1025]);
+  });
+
+  // Within a frame, Chrome trims the delay twice and leaves out the last frame.
+  it('begins and ends its sound with a whole frame', async () => {
+    const mp4 = await seekableMp3(fileOf(headerFrame('Xing'), varied(10)));
+    const bytes = Buffer.from(await mp4.arrayBuffer());
+    const at = bytes.indexOf('elst', 0, 'latin1') + 8;
+    expect([0, 4, 8].map((n) => bytes.readUInt32BE(at + n))).toEqual([1, 9 * 1152, 1152]);
+    const plain = await seekableMp3(fileOf(varied(10)));
+    const other = Buffer.from(await plain.arrayBuffer());
+    const from = other.indexOf('elst', 0, 'latin1') + 8;
+    expect([4, 8].map((n) => other.readUInt32BE(from + n))).toEqual([10 * 1152, 0]);
   });
 
   it('is as long as its header says when the copy was cut off part way', async () => {
     const header = headerFrame('Info');
     header.set([0, 0, 1, 44], 4 + 32 + 8); // 300 frames
     const mp4 = await seekableMp3(fileOf(header, constant(50)));
-    expect(await mp4Duration(mp4)).toBeCloseTo((300 * 1152 - 1105 - 95) / 48000, 5);
+    expect(await mp4Duration(mp4)).toBeCloseTo((299 * 1152) / 48000, 5);
   });
 
   it('is null for a file that is not an MP3', async () => {

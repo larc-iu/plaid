@@ -30,9 +30,10 @@ const FRAME_ROOM = 4096;
 // quiet file of low bitrate, so the first frames decoded after a seek are
 // silent. The player starts decoding at the last frame named as one to start
 // from (the `stss` box) and drops what comes before the time asked for. With
-// one frame in this many named, all but a few times in a hundred have the
-// frames they borrow from decoded.
-const START_EVERY = 128;
+// one frame in this many named, all but a few times in a thousand have the
+// frames they borrow from decoded. A seek decodes up to 18 s of sound, some 15
+// ms more work than with one in 128.
+const START_EVERY = 512;
 // A decoder's own delay, trimmed with the encoder's (ffmpeg's mp3dec.c, which
 // Chrome plays and decodes by).
 const DECODER_DELAY = 529;
@@ -202,7 +203,7 @@ const esds = (version) => {
 /**
  * What goes before an MP3's own bytes to make an MP4 of them, for the frames
  * `mp3Frames` lists in a file of `size` bytes. The times in it are those a
- * decoder gives the MP3: the samples it trims from the start and the end are
+ * decoder gives the MP3: the frames it trims from the start and the end are
  * left out by the track's edit list, and its length is the one the MP3 names,
  * so a copy cut off part way is as long as before (soundLength.js).
  */
@@ -211,7 +212,14 @@ function mp4Head(frames, size) {
   const count = offsets.length;
   const whole = Math.max(count, named) * samples;
   const starts = offsets.map((_, i) => i + 1).filter((n) => n % START_EVERY === 1);
-  const heard = Math.max(1, whole - delay - padding);
+  // The sound begins and ends with a whole frame, so all of it is up to 1 ms
+  // early for LAME's delay at 44.1 and 48 kHz (3 ms at 16), and up to a frame
+  // of silence follows it. Told to begin within a frame, Chrome trims the
+  // delay twice, and what it plays from the start on is 23 ms early. Told to
+  // end within one, it leaves that frame out.
+  const begin = Math.ceil(delay / samples) * samples;
+  const end = Math.ceil((whole - padding) / samples) * samples;
+  const heard = Math.max(1, end - begin);
   const sound = box(
     'mp4a',
     zeros(6),
@@ -287,7 +295,7 @@ function mp4Head(frames, size) {
           MATRIX,
           zeros(8),
         ),
-        box('edts', fullBox('elst', 0, u32(1), u32(heard), u32(delay), u32(0x10000))),
+        box('edts', fullBox('elst', 0, u32(1), u32(heard), u32(begin), u32(0x10000))),
         media(dataAt),
       ),
     );
