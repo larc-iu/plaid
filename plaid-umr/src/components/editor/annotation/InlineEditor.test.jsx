@@ -338,6 +338,33 @@ describe('InlineEditor', () => {
     button.remove();
   });
 
+  // Enter and Escape close it, and the block hands focus to the node within the
+  // press. The blur that makes is no refusal: taking focus back lost the next key.
+  it.each(['Enter', 'Escape'])(
+    'leaves focus where it is handed when %s closes the editor',
+    async (key) => {
+      const node = document.createElement('div');
+      node.tabIndex = -1;
+      document.body.appendChild(node);
+      const r = await renderComponent(
+        <InlineEditor
+          x={0}
+          y={0}
+          value="lunch"
+          onCommit={() => node.focus()}
+          onCancel={() => node.focus()}
+        />,
+      );
+      const input = r.container.querySelector('input');
+      const back = vi.spyOn(input, 'focus');
+      await r.step(() => press(input, key));
+      expect(back).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(node);
+      await r.unmount();
+      node.remove();
+    },
+  );
+
   // Delete the edge is a row of the keymap (node.delete), read there: both its
   // defaults work in the box, and a chord the person bound in their place is
   // the one that does (R2-RULES-8).

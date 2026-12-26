@@ -143,8 +143,11 @@ export function InlineEditor({
   // left on it or on the page would leave nothing that answers the keyboard.
   // At once, before the next key: a moment later, a key typed straight after the
   // click went to the page.
+  //
+  // Once Enter or Escape has closed it, the blur is the block handing focus to
+  // the node, not a refusal: taken back, the next key went to the page.
   const blurred = (e) => {
-    if (attempt(chosen(null))) return;
+    if (doneRef.current || attempt(chosen(null))) return;
     // The window losing focus leaves the box its own.
     if (document.activeElement === e.target || !fellToPage(e.relatedTarget)) return;
     e.target.focus();

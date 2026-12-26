@@ -87,6 +87,26 @@ test('a key right after a new node goes to that node', async ({ page }) => {
   await expect(node(page, 'fox')).toBeFocused();
 });
 
+// The editor's going hands focus to the node, and the editor kept it for itself
+// until it was gone: the next key went to the page.
+test('a key right after Enter saves a concept goes to the node', async ({ page }) => {
+  await node(page, 'cat').click();
+  await page.keyboard.press('Enter');
+  await expect(editor(page)).toBeFocused();
+  await rush(page, ['d', 'o', 'g', 'Enter', 'a']);
+  await expect(node(page, 'dog')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Attributes' })).toBeVisible();
+});
+
+test('a key right after Escape leaves a concept goes to the node', async ({ page }) => {
+  await node(page, 'cat').click();
+  await page.keyboard.press('Enter');
+  await expect(editor(page)).toBeFocused();
+  await rush(page, ['Escape', 'a']);
+  await expect(page.getByRole('dialog', { name: 'Attributes' })).toBeVisible();
+  await expect(node(page, 'cat')).toBeVisible();
+});
+
 test('a key right after a delete is refused goes to the node', async ({ page }) => {
   await node(page, 'cat').click();
   await page.keyboard.press('Shift+Backspace');
