@@ -906,6 +906,7 @@ The values in their fields are lost, and the entries are deleted.
 Saved searches and grammar notes that name a merged entry by its id no longer find it.
 
 **Undo** in the vocabulary's history takes a merge back (see <<_vocabulary_history>>).
+Links in a project you do not maintain stay on the survivor.
 
 == Entry fields
 
@@ -1008,7 +1009,7 @@ A sentence worth citing that is not in any text belongs in a document, where it 
 === Deleting, merging and importing
 
 Deleting an entry makes its senses entries of their own, and clears the fields that named it.
-Merging entries with **Bulk Edit** moves their senses and the references to them onto the surviving entry.
+Merging entries (see <<_merge>>) moves their senses and the references to them onto the surviving entry.
 
 A FLEx or CLDF import keeps the sense structure of the lexicon, and so does every export of it.
 FLEx's variants and complex forms come in when you tick **Variants and complex forms** on the review screen, as *variantOf* and *components* fields.
@@ -1746,7 +1747,7 @@ Selecting a history entry shows the vocabulary's entries as they were at that po
 To put one entry back as it was, open it in the past state and click **Restore**.
 An entry deleted since comes back whole, but without its links in documents.
 
-**Undo** over a history entry's changes takes back what it did to the vocabulary's entries and to every link to them, in any document.
+**Undo** over a history entry's changes takes back what it did to the vocabulary's entries and to every link to them, in any document of a project you maintain.
 An entry it merged or deleted comes back with its links, and an entry it created goes.
 As in a document, the dialog lists what is left and why.
 
