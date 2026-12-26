@@ -38,10 +38,19 @@ export { DocumentTooLarge, ingestLimitsFor, splitForIngest } from './ingestParts
  * without one.
  *
  * `onWritten()` is awaited once every request has landed, before the
- * recordings. A stop after that sends no more recordings and says how many
- * were not added, rather than failing a run whose documents are written.
+ * recordings.
  *
- * Answers `{projectId, documents, warnings, recordingsAdded, stopped}`: the stored
+ * `signal` is the run's Stop. Aborted while a request is out, that request
+ * lands and the run throws ImportCancelled before the next. Aborted during
+ * the recordings, the one going up is cut off (uploadRecording) and no more
+ * are sent: the run ends and says how many were not added, rather than
+ * failing with its documents written.
+ *
+ * `onProgress` hears `{phase: 'ingest', part, parts, doc, step}` before each
+ * request, and `{phase: 'media', index, total, doc, step, bytes}` as each
+ * recording is read, mixed and sent, `bytes` `{loaded, total}` where known.
+ *
+ * Answers `{projectId, documents, warnings, recordingsAdded, recordingsLeft, stopped}`: the stored
  * name of each document, the upload warnings (strings, each also told to
  * `onWarning(text, {document})`), and how many recordings went to
  * documents that existed.
@@ -56,13 +65,13 @@ export async function ingestStructure(
     onWritten = () => {},
     onProgress = () => {},
     onWarning = () => {},
-    shouldStop = () => false,
+    signal = undefined,
     mix = null,
     mixQuality = 'full',
   },
 ) {
   const check = () => {
-    if (shouldStop()) throw new ImportCancelled();
+    if (signal?.aborted) throw new ImportCancelled();
   };
   return client.withOperation(
     operation.label,
@@ -95,70 +104,76 @@ export async function ingestStructure(
       const fail = (text, document) => warn(text, document, true);
       let recordingsAdded = 0;
       const media = structure.media || [];
+      let stopped = false;
+      // The recordings a stop left out, said as one failure.
+      let recordingsLeft = 0;
       for (let i = 0; i < media.length; i += 1) {
-        // A stop once the documents are written leaves the recordings not
-        // yet sent, and says how many: the documents are whole.
-        if (shouldStop()) {
+        const m = media[i];
+        const progress = (p) =>
+          onProgress({ phase: 'media', index: i, total: media.length, doc: m.name, ...p });
+        try {
+          if (signal?.aborted) throw new ImportCancelled();
+          if (m.existing) {
+            if (await addRecording(client, m, { mix, mixQuality, progress, signal, fail })) {
+              recordingsAdded += 1;
+            }
+            continue;
+          }
+          // A recording read only now (Copy project reads each from the
+          // project it copies when its turn comes). A stop inside a read is
+          // taken once it is over.
+          let file = m.file;
+          if (!file && m.load) {
+            const step = msg('Reading recording');
+            progress({ step });
+            try {
+              file = await m.load(
+                () => {
+                  if (signal?.aborted) throw new ImportCancelled();
+                },
+                (bytes) => progress({ step, bytes }),
+              );
+            } catch (err) {
+              if (err instanceof ImportCancelled) throw err;
+              fail(
+                t('"{name}": the recording could not be read from the original project. {reason}', {
+                  name: m.name,
+                  reason: humanizeError(err),
+                }),
+                m.name,
+              );
+              continue;
+            }
+          }
+          await finishDocument({
+            client,
+            documentId: m.documentId,
+            name: m.name,
+            media: file,
+            tracks: m.tracks,
+            // An ADPCM WAV goes up as PCM, and one no browser plays not at all.
+            prepare: !!m.prepare,
+            mix,
+            mixQuality,
+            onProgress: progress,
+            signal,
+            warnings: { push: (...w) => w.forEach((x) => warn(x, m.name)) },
+            failures: { push: (...w) => w.forEach((x) => fail(x, m.name)) },
+          });
+        } catch (err) {
+          if (!(err instanceof ImportCancelled)) throw err;
+          // A stop once the documents are written leaves out this recording
+          // and those after it, and says how many: the documents are whole.
+          recordingsLeft = media.length - i;
           fail(
             t('{n, plural, one {# recording not added.} other {# recordings not added.}}', {
-              n: media.length - i,
+              n: recordingsLeft,
             }),
             null,
           );
-          return {
-            projectId: structure.project.id,
-            documents,
-            warnings,
-            failures,
-            recordingsAdded,
-            stopped: true,
-          };
+          stopped = true;
+          break;
         }
-        const m = media[i];
-        const progress = (p) =>
-          onProgress({ ...p, phase: 'media', index: i, total: media.length, doc: m.name });
-        const step = (s) => progress({ step: s });
-        if (m.existing) {
-          if (await addRecording(client, m, { mix, mixQuality, step, progress, fail })) {
-            recordingsAdded += 1;
-          }
-          continue;
-        }
-        // A recording read only now (Copy project reads each from the
-        // project it copies when its turn comes). A stop is read at the top
-        // of the loop, never inside a read.
-        let file = m.file;
-        if (!file && m.load) {
-          try {
-            file = await m.load(() => {});
-          } catch (err) {
-            fail(
-              t('"{name}": the recording could not be read from the original project. {reason}', {
-                name: m.name,
-                reason: humanizeError(err),
-              }),
-              m.name,
-            );
-            continue;
-          }
-        }
-        await finishDocument({
-          client,
-          documentId: m.documentId,
-          name: m.name,
-          media: file,
-          tracks: m.tracks,
-          // An ADPCM WAV goes up as PCM, and one no browser plays not at all.
-          prepare: !!m.prepare,
-          mix,
-          mixQuality,
-          onProgress: progress,
-          progress: step,
-          // A stop is read at the top of the loop, never inside an upload.
-          check: () => {},
-          warnings: { push: (...w) => w.forEach((x) => warn(x, m.name)) },
-          failures: { push: (...w) => w.forEach((x) => fail(x, m.name)) },
-        });
       }
       return {
         projectId: structure.project.id,
@@ -166,7 +181,8 @@ export async function ingestStructure(
         warnings,
         failures,
         recordingsAdded,
-        stopped: false,
+        recordingsLeft,
+        stopped,
       };
     },
     { kind: operation.kind, ref: operation.ref },
@@ -174,17 +190,22 @@ export async function ingestStructure(
 }
 
 // A recording chosen for a file whose document is kept, to that document.
-async function addRecording(client, m, { mix, mixQuality, step, progress, fail }) {
+async function addRecording(client, m, { mix, mixQuality, progress, signal, fail }) {
   if (!m.file && !(m.tracks?.length >= 2 && mix)) return false;
   try {
     const recording =
       m.tracks?.length >= 2
-        ? await mixedRecording(m.tracks, { mix, quality: mixQuality, progress: step })
+        ? await mixedRecording(m.tracks, { mix, quality: mixQuality, onProgress: progress, signal })
         : { file: m.file, speakers: null };
     if (!recording.file) return false;
-    await uploadRecording(client, m.documentId, m.name, { ...recording, onProgress: progress });
+    await uploadRecording(client, m.documentId, m.name, {
+      ...recording,
+      onProgress: progress,
+      signal,
+    });
     return true;
   } catch (err) {
+    if (err instanceof ImportCancelled) throw err;
     const reason = await mediaUploadFailure(client, err);
     fail(
       t('"{name}": the recording could not be added to it: {reason}', { name: m.name, reason }),

@@ -3,7 +3,7 @@
 
 import { Link } from 'react-router-dom';
 import { Button } from '@ui/components/ui/button';
-import { Panel, WarningLog } from '../ImportPanels.jsx';
+import { Panel, RunProgress, WarningLog } from '../ImportPanels.jsx';
 import { elanTally } from '../../../import/elan/tally';
 import { listOf, t } from '@ui/lib/i18n.js';
 import { changesOf } from '@/import/elan/changes';
@@ -76,17 +76,7 @@ export const AdditionStatus = ({ run }) => (
 
     {run.log.some((e) => e.failed) && <WarningLog log={run.log.filter((e) => e.failed)} />}
 
-    {run.running && run.progress && (
-      <div className="flex flex-col gap-2">
-        <div className="h-2 overflow-hidden rounded-full bg-muted">
-          <div
-            className="h-full bg-primary transition-all"
-            style={{ width: `${Math.min(100, Math.round(run.progress.pct))}%` }}
-          />
-        </div>
-        <p className="text-xs text-muted-foreground">{run.progress.label}</p>
-      </div>
-    )}
+    {run.running && <RunProgress progress={run.progress} />}
   </>
 );
 

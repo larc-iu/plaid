@@ -117,17 +117,21 @@ export async function mixTracks(tracks, { quality = 'full', onProgress, signal }
 /**
  * Files straight to a mix: `[{file, offset}]` read and mixed, for a path
  * with no dialog between the two (an ELAN import). `onProgress(step)` is
- * told what is happening, as "Decoding ana.wav" or "Writing the mix".
+ * told what is happening, as "Decoding ana.wav" or "Writing the mix". Stops
+ * with an AbortError once `signal` is aborted.
  */
-export async function mixFiles(entries, { quality = 'full', onProgress, read = readTrack } = {}) {
+export async function mixFiles(
+  entries,
+  { quality = 'full', onProgress, signal, read = readTrack } = {},
+) {
   const tracks = [];
   for (const { file, offset } of entries) {
     // Said with the file's name, so in the interface's language already: the
     // progress line's t() finds no message for it and shows it as it is.
     onProgress?.(t('Decoding {name}', { name: file.name }));
-    tracks.push({ ...(await read(file)), file, offset: offset || 0 });
+    tracks.push({ ...(await read(file, { signal })), file, offset: offset || 0 });
   }
   // A step as the engines name theirs, translated where it is shown.
   onProgress?.(msg('Writing the mix'));
-  return mixTracks(tracks, { quality });
+  return mixTracks(tracks, { quality, signal });
 }

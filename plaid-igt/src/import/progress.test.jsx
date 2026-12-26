@@ -3,13 +3,35 @@ import { act } from 'react';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 
 // What a run sends, as events: a document, a request with none (a
-// vocabulary's entries that do not fit beside the first document), and the
-// recordings.
+// vocabulary's entries that do not fit beside the first document), a mix, and
+// a recording's bytes.
+const MB = 1_000_000;
+const media = { phase: 'media', total: 2, step: 'Uploading media' };
 const EVENTS = [
   { phase: 'ingest', part: 0, parts: 4, doc: null, step: 'Saving…' },
   { phase: 'ingest', part: 2, parts: 4, doc: 'b', step: 'Saving…' },
-  { phase: 'media', index: 0, total: 2, doc: 'b', step: 'Uploading media' },
-  { phase: 'media', index: 1, total: 2, doc: 'c', step: 'Uploading media' },
+  { ...media, index: 0, doc: 'b', step: 'Mixing recordings' },
+  { ...media, index: 0, doc: 'b', bytes: { loaded: 0, total: 20 * MB } },
+  { ...media, index: 0, doc: 'b', bytes: { loaded: 5 * MB, total: 20 * MB } },
+  { ...media, index: 1, doc: 'c', bytes: { loaded: 15 * MB, total: 30 * MB } },
+  {
+    ...media,
+    index: 1,
+    doc: 'c',
+    step: 'Checking recording',
+    bytes: { loaded: 30 * MB, total: 30 * MB },
+  },
+  { phase: 'finish' },
+];
+const SHOWN = [
+  { label: 'Saving…', detail: null, pct: null, busy: true },
+  { label: 'b: Saving… (3/4)', detail: null, pct: 50, busy: true },
+  { label: 'b: Mixing recordings (1/2)', detail: null, pct: null, busy: true },
+  { label: 'b: Uploading media (1/2)', detail: '0 bytes of 20 MB', pct: 0, busy: false },
+  { label: 'b: Uploading media (1/2)', detail: '5.0 MB of 20 MB', pct: 12.5, busy: false },
+  { label: 'c: Uploading media (2/2)', detail: '15 MB of 30 MB', pct: 75, busy: false },
+  { label: 'c: Checking recording (2/2)', detail: null, pct: 100, busy: true },
+  { label: 'Finishing import', detail: null, pct: null, busy: true },
 ];
 
 vi.mock('./ingest', () => ({
@@ -40,23 +62,14 @@ vi.mock('@/utils/feedback', () => ({
 const { plannedImportProgress } = await import('./progress.js');
 const { useElanAdditionRun } = await import('@/components/projects/elan/useElanAdditionRun.js');
 
-const shown = (options) => {
-  const seen = [];
-  EVENTS.forEach(plannedImportProgress((p) => seen.push(p), options));
-  return seen;
-};
-
 describe('the bar of a planned import', () => {
-  it('goes to 85 over the requests and to 100 over the recordings', () => {
-    expect(shown()).toEqual([
-      { label: 'Saving…', pct: 0 },
-      { label: 'b: Saving… (3/4)', pct: 42.5 },
-      { label: 'b: Uploading media (1/2)', pct: 92.5 },
-      { label: 'c: Uploading media (2/2)', pct: 100 },
-    ]);
+  it('fills over the requests, then over the bytes of the recordings, never still at 0', () => {
+    const seen = [];
+    EVENTS.forEach(plannedImportProgress((p) => seen.push(p)));
+    expect(seen).toEqual(SHOWN);
   });
 
-  it('starts at 10 for files imported into a project, and names a request with no document', async () => {
+  it('is the same for files imported into a project', async () => {
     const seen = [];
     let run = null;
     const client = { projects: { get: async () => ({ id: 'p' }) } };
@@ -76,11 +89,6 @@ describe('the bar of a planned import', () => {
     }
     EVENTS.splice(0, EVENTS.length, ...events);
     await view.unmount();
-    expect(seen).toEqual([
-      { label: 'Importing documents', pct: 10 },
-      { label: 'b: Saving… (3/4)', pct: 47.5 },
-      { label: 'b: Uploading media (1/2)', pct: 92.5 },
-      { label: 'c: Uploading media (2/2)', pct: 100 },
-    ]);
+    expect(seen).toEqual(SHOWN);
   });
 });

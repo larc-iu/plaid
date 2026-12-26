@@ -175,10 +175,10 @@ describe('a project made in one request', () => {
   });
 
   it('finishes when stopped during the recordings, saying how many were not added', async () => {
-    let stop = false;
+    const stop = new AbortController();
     const client = fakeClient({
       answer: ({ kind }) => {
-        if (kind === 'imports.ingest') stop = true;
+        if (kind === 'imports.ingest') stop.abort();
         return undefined;
       },
     });
@@ -193,7 +193,7 @@ describe('a project made in one request', () => {
         ],
       }),
       operation: OPERATION,
-      shouldStop: () => stop,
+      signal: stop.signal,
     });
     expect(out.result.stopped).toBe(true);
     // A failure, not a notice: the documents lack their recordings.
@@ -312,12 +312,112 @@ describe('ingestStructure', () => {
     expect(out.recordingsAdded).toBe(1);
   });
 
+  // A client whose upload goes as the test says: `upload({onProgress, signal})`.
+  const uploading = (upload) => {
+    const client = fakeClient();
+    client.documents.uploadMedia = (id, _file, _audit, options) => upload(options, id);
+    return client;
+  };
+  // An upload that sends its first bytes and then waits, as xhrSend does,
+  // for its signal.
+  const heldUpload = ({ onProgress, signal }) =>
+    new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason));
+      onProgress({ loaded: 1, total: 10 });
+    });
+  const twoRecordings = () =>
+    structure([document('a'), document('b')], {
+      media: [
+        { documentId: 'a', name: 'A', file: wav('a.wav') },
+        { documentId: 'b', name: 'B', file: wav('b.wav') },
+      ],
+    });
+
+  it('tells the bytes of a recording as it goes up, then that it is checked', async () => {
+    const seen = [];
+    const client = uploading(async ({ onProgress }) => {
+      onProgress({ loaded: 4, total: 10 });
+      onProgress({ loaded: 10, total: 10 });
+    });
+    await ingestStructure(
+      client,
+      structure([document('a')], {
+        media: [{ documentId: 'a', name: 'A', file: wav('a.wav') }],
+      }),
+      { operation: OPERATION, onProgress: (p) => p.phase === 'media' && seen.push(p) },
+    );
+    const at = { phase: 'media', index: 0, total: 1, doc: 'A' };
+    expect(seen).toEqual([
+      { ...at, step: 'Uploading media' },
+      { ...at, step: 'Uploading media', bytes: { loaded: 4, total: 10 } },
+      { ...at, step: 'Checking recording', bytes: { loaded: 10, total: 10 } },
+    ]);
+  });
+
+  it('cuts the upload off when stopped during it, and counts it with those not sent', async () => {
+    const stop = new AbortController();
+    const sent = [];
+    const client = uploading((options, id) => {
+      sent.push(id);
+      return heldUpload(options);
+    });
+    const out = await ingestStructure(client, twoRecordings(), {
+      operation: OPERATION,
+      signal: stop.signal,
+      onProgress: (p) => p.bytes && queueMicrotask(() => stop.abort()),
+    });
+    expect(sent).toEqual(['a']);
+    expect(out.stopped).toBe(true);
+    expect(out.documents).toHaveLength(2);
+    expect(out.failures).toEqual(['2 recordings not added.']);
+  });
+
+  it('lets a recording that is all up land when stopped, and sends no more', async () => {
+    const stop = new AbortController();
+    const client = uploading(async ({ onProgress, signal }) => {
+      onProgress({ loaded: 10, total: 10 });
+      stop.abort();
+      await new Promise((r) => setTimeout(r));
+      if (signal.aborted) throw signal.reason;
+    });
+    const out = await ingestStructure(client, twoRecordings(), {
+      operation: OPERATION,
+      signal: stop.signal,
+    });
+    expect(out.stopped).toBe(true);
+    expect(out.failures).toEqual(['1 recording not added.']);
+  });
+
+  it('mixes no further once stopped', async () => {
+    const stop = new AbortController();
+    const client = fakeClient();
+    const s = structure([document('a')], {
+      media: [
+        {
+          documentId: 'a',
+          name: 'A',
+          tracks: [{ file: wav('l.wav') }, { file: wav('r.wav') }],
+        },
+      ],
+    });
+    const out = await ingestStructure(client, s, {
+      operation: OPERATION,
+      signal: stop.signal,
+      mix: async (_tracks, { signal }) => {
+        stop.abort();
+        signal.throwIfAborted();
+      },
+    });
+    expect(out.failures).toEqual(['1 recording not added.']);
+    expect(writes(client)).toEqual(['imports.ingest']);
+  });
+
   it('stops before the next request when asked', async () => {
     const client = fakeClient();
     await expect(
       ingestStructure(client, structure([document('a')]), {
         operation: OPERATION,
-        shouldStop: () => true,
+        signal: AbortSignal.abort(),
       }),
     ).rejects.toBeInstanceOf(ImportCancelled);
     expect(writes(client)).toEqual([]);

@@ -43,7 +43,7 @@ const RETRY_WAITS = [500, 1500, 3000];
 
 export function useProjectImportRun({ client, kind, notify = true }) {
   const [stage, enterStage] = useState('pick'); // pick | parsing | review | running | done
-  const [progress, setProgress] = useState(null); // {label, pct} | null
+  const [progress, setProgress] = useState(null); // import/progress.js's, or null
   const [runError, setRunError] = useState(null);
   // Whether that error was the Stop button rather than a failure. The run
   // knows; the screen must not have to guess it from the wording.
@@ -56,7 +56,10 @@ export function useProjectImportRun({ client, kind, notify = true }) {
   // A whole run whose record could not be cleared: the project holds
   // everything and does not open until the clear lands.
   const [finishPending, setFinishPending] = useState(false);
-  const stopRef = useRef(false);
+  // The run's Stop: an AbortController, new for each run.
+  const stopRef = useRef(null);
+  // Whether Stop was pressed and what it waits for is still out.
+  const [stopping, setStopping] = useState(false);
   // The new-version dialog waits while the run goes.
   const running = stage === 'running';
   useEffect(() => (running ? holdReload() : undefined), [running]);
@@ -87,7 +90,9 @@ export function useProjectImportRun({ client, kind, notify = true }) {
     setRunError(null);
     setStopped(false);
     setUnfinished(null);
-    stopRef.current = false;
+    setProgress(null);
+    setStopping(false);
+    const { signal } = (stopRef.current = new AbortController());
     projectIdRef.current = null;
     setFinishPending(false);
     let name = null;
@@ -106,7 +111,7 @@ export function useProjectImportRun({ client, kind, notify = true }) {
         },
         onProgress: (event) => onProgress(event, setProgress),
         onWarning,
-        shouldStop: () => stopRef.current,
+        signal,
         mix,
         mixQuality,
       });
@@ -159,7 +164,8 @@ export function useProjectImportRun({ client, kind, notify = true }) {
   };
 
   const stop = () => {
-    stopRef.current = true;
+    setStopping(true);
+    stopRef.current?.abort();
   };
 
   // The record clear at the end of a whole run, tried again after a pause.
@@ -192,6 +198,7 @@ export function useProjectImportRun({ client, kind, notify = true }) {
     setStage,
     progress,
     setProgress,
+    stopping,
     runError,
     stopped,
     results,

@@ -9,6 +9,7 @@ const auth = vi.hoisted(() => ({
   user: { id: 'u', isAdmin: true },
 }));
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => auth }));
+vi.mock('@/hooks/useClientApart', () => ({ useClientApart: (c) => c }));
 // Reading a chosen recording, held until a test lets it through.
 const reading = vi.hoisted(() => ({ held: null }));
 vi.mock('@/utils/readyRecordings', () => ({
@@ -225,6 +226,25 @@ const timed = {
 };
 
 describe('the review screen of a backup', () => {
+  it('says that your lexicons are being read, that they could not be, and reads them again', async () => {
+    const answers = [];
+    const list = () => new Promise((resolve, reject) => answers.push({ resolve, reject }));
+    const { view, button, text } = await reviewBackup(
+      { words: [{ form: 'kai' }] },
+      { vocabLayers: { list } },
+    );
+    expect(text()).toContain('Add to a lexicon you maintainLoading…');
+    expect(text()).not.toContain('(none available)');
+    await view.step(async () => answers[0].reject(new Error('no connection')));
+    expect(text()).toContain('Could not load your lexicons.');
+    expect(text()).not.toContain('(none available)');
+    await view.step(async () => button(/^Retry$/).click());
+    await view.step(async () => answers[1].resolve([]));
+    expect(text()).not.toContain('Could not load your lexicons.');
+    expect(text()).toContain('(none available)');
+    await view.unmount();
+  });
+
   // Every count its reader makes has a label.
   it('says what is not imported', async () => {
     const { view, text } = await reviewBackup({
