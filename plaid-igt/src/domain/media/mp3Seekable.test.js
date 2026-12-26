@@ -92,6 +92,10 @@ describe('mp3Frames', () => {
   it('is null for other files', async () => {
     expect(await mp3Frames(new Blob([ascii('RIFF'), new Uint8Array(500)]))).toBeNull();
     expect(await mp3Frames(new Blob([new Uint8Array(5000)]))).toBeNull();
+    // An MP4 with an MP3's frames as its sound track, a video perhaps.
+    const ftyp = new Uint8Array(32);
+    ftyp.set([0, 0, 0, 32, ...ascii('ftypisom')]);
+    expect(await mp3Frames(fileOf(ftyp, varied(300)))).toBeNull();
     // A few frames in a file of something else.
     expect(await mp3Frames(fileOf(varied(3), new Uint8Array(9000)))).toBeNull();
     expect(await mp3Frames(new Blob([]))).toBeNull();

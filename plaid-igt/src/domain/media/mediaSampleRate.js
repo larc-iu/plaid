@@ -98,6 +98,9 @@ const NOT_MP3 = ['OggS', '\x1aE\xdf\xa3', 'fLaC', 'RIFF', 'FORM'];
  */
 export function mp3Start(head) {
   if (head.byteLength >= 4 && NOT_MP3.includes(typeAt(head, 0))) return null;
+  // An MP4, whose sound can be an MP3's frames: a video with such a sound track
+  // would be taken for an MP3 and lose its picture.
+  if (head.byteLength >= 8 && typeAt(head, 4) === 'ftyp') return null;
   if (head.byteLength < 10 || !typeAt(head, 0).startsWith('ID3')) return 0;
   return (
     10 +
