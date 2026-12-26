@@ -159,9 +159,9 @@ export function baselineChangeSentence(doc, ranges) {
 // - a save that deletes nothing asks nothing, and one that landed says so by
 //   the grid's own status and not a toast
 // - `check(base, gaps)` false keeps a save from being sent
-// - `onRebased(stored, gaps)` is told when what was typed during a save is
-//   moved onto the text stored since
-export const useBaselineOperations = ({ sentence, onClosed, check, onRebased } = {}) => {
+// - its box takes no typing while a save is on its way (SentenceTextBox.jsx),
+//   so what follows here on text typed during one is the Baseline tab's
+export const useBaselineOperations = ({ sentence, onClosed, check } = {}) => {
   const { doc } = useDocumentCtx();
   useDocumentModel(doc);
   const confirm = useConfirm();
@@ -333,8 +333,7 @@ export const useBaselineOperations = ({ sentence, onClosed, check, onRebased } =
     const sent = editLog.send();
     at.sent = sent;
     // What was sent, as the base of what is typed while it is on its way.
-    const sentText = applyTextOps(sent.base, gapsToOps(sent.gaps));
-    setBase(shown(sentText));
+    setBase(shown(applyTextOps(sent.base, gapsToOps(sent.gaps))));
     const outcome = {};
     const ok = await doc.editBaselineText(sentence ? { ...sent, sentence } : sent, outcome);
     at.settled = true;
@@ -359,7 +358,6 @@ export const useBaselineOperations = ({ sentence, onClosed, check, onRebased } =
       setChangedElsewhere(true);
       return;
     }
-    if (stored !== sentText) onRebased?.(stored, editLog.gaps());
     setBase(shown(stored));
     setEditedText(moved.body);
   };

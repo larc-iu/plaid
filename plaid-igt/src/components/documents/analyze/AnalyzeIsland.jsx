@@ -92,9 +92,9 @@ export const AnalyzeIsland = () => {
       editorRef.current?.openTextBox(request.sentenceId);
     });
   };
-  const closeText = () => {
+  const closeText = (typedAhead) => {
     setTextEdit(null);
-    editorRef.current?.closeTextBox();
+    editorRef.current?.closeTextBox(typedAhead);
   };
 
   // What the island asks of the page, read through refs because the island is

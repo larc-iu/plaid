@@ -26,17 +26,6 @@ const windowOn = (body, sentence) => {
   };
 };
 
-const NO_WINDOW = { front: Infinity, back: Infinity };
-
-// The window that also holds every one of `gaps`, so nothing typed is unseen.
-const widened = ({ front, back }, body, gaps) => {
-  if (!gaps.length) return { front, back };
-  return {
-    front: Math.min(front, shown(cpSlice(body, 0, gaps[0].start)).length),
-    back: Math.min(back, shown(cpSlice(body, gaps[gaps.length - 1].end)).length),
-  };
-};
-
 const LINE_BREAK = /[\n\r\u0085\u2028\u2029]/u;
 const LETTERS = /[^\s\u0085]/u;
 
@@ -66,11 +55,6 @@ export function useSentenceText({ id, n: openedAs, onClosed }) {
         : t('Type at least one character.');
       setError(refusal);
       return !refusal;
-    },
-    // The text stored since is another one before or after the sentence too.
-    onRebased: (stored, gaps) => {
-      const now = (doc.sentences || []).find((s) => settledId(s.id) === settledId(id));
-      view.current = widened(now ? windowOn(stored, now) : NO_WINDOW, stored, gaps);
     },
   });
 

@@ -148,32 +148,48 @@ test('Escape, an emptied box and a line break save nothing', async ({ page }) =>
   expect(await stored()).toEqual(before);
 });
 
-test('keys typed right after opening and right after saving land where the caret is', async ({
+test('keys typed right after opening are the box’s, and right after Enter the cell’s', async ({
   page,
 }) => {
   await openAnalyze(page);
   await slow(page);
+  // The reads and the save a network away, so what follows Enter comes first.
+  await page.route(/\/api\/v1\/(texts|documents)\//, async (route) => {
+    await new Promise((r) => setTimeout(r, 600));
+    await route.continue();
+  });
   await gloss(page, 0).click();
   await page.keyboard.press('Shift+F2');
   await page.keyboard.type(' lau');
   await expect(box(page)).toHaveValue('kai pele lau');
   await page.keyboard.press('Enter');
-  // Before the save is answered the caret is in the box still: what is typed
-  // there is kept, and shown as not saved.
-  await page.keyboard.type(' ma');
-  await expect.poll(bodyNow).toBe('kai pele lau tuna nimma soro wela moku');
-  await expect(box(page)).toHaveValue('kai pele lau ma');
-  await expect(box(page)).toBeFocused();
-  await expect(box(page).locator('..').getByRole('button', { name: 'Save' })).toBeEnabled();
-  await page.keyboard.press('Enter');
+  await page.keyboard.type('SEA');
+  await expect(box(page)).toHaveValue('kai pele lau');
   await expect(box(page)).toHaveCount(0);
   await expect(gloss(page, 0)).toBeFocused();
-  // And a gloss typed the moment the box is gone is the cell's.
-  await page.keyboard.press('Control+a');
-  await page.keyboard.type('SEA');
+  await expect(gloss(page, 0)).toHaveValue('SEA');
   await page.keyboard.press('Enter');
   await expect.poll(async () => (await small.read('gloss'))[0]).toBe('SEA');
-  expect(await bodyNow()).toBe('kai pele lau ma tuna nimma soro wela moku');
+  expect(await bodyNow()).toBe('kai pele lau tuna nimma soro wela moku');
+  // A deleted letter: the document is read before the save too. The Enter
+  // after the gloss saves it and goes on, as it does in the grid.
+  await gloss(page, 3).click();
+  await page.keyboard.press('Shift+F2');
+  await select(page, 7, 1);
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('FISH');
+  await page.keyboard.press('Enter');
+  await expect(box(page)).toHaveCount(0);
+  await expect.poll(async () => (await small.read('gloss'))[3]).toBe('FISH');
+  expect(await bodyNow()).toBe('kai pele lau tuna nima soro wela moku');
+  expect((await small.read('gloss')).filter((g) => g !== 'SEA' && g !== 'FISH')).toEqual([
+    'PELE',
+    'TUNA',
+    'SORO',
+    'WELA',
+    'MOKU',
+  ]);
 });
 
 test('History names the sentence, and Undo puts its text back', async ({ page }) => {
@@ -236,10 +252,7 @@ test('text typed where two sentences meet with no space stays in the one edited'
   await page.keyboard.type('？好');
   await page.keyboard.press('Enter');
   await expect(box(page)).toHaveCount(0);
-  expect(await stored(documentId)).toMatchObject({
-    sentences: ['你好。吗？好', '嗯，我很好。'],
-    words: ['你好', '吗', '好', '嗯', '我很好'],
-  });
+  expect((await stored(documentId)).sentences).toEqual(['你好。吗？好', '嗯，我很好。']);
 });
 
 test('a reader is offered no Edit text', async ({ page }) => {

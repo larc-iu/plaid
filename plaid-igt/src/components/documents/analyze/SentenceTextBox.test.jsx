@@ -124,33 +124,83 @@ describe('Edit text', () => {
     expect(toasts.list).toEqual([]);
   });
 
-  it('keeps focus and what is typed while a save is on its way', async () => {
-    await open();
-    await click(editButton(2));
-    await type('s');
-    let land;
+  // A save held on its way: `land` lets it go.
+  const heldSave = () => {
+    const held = { land: null };
     const { edit } = server.client.texts;
     server.client.texts.edit = async (...args) => {
+      server.client.texts.edit = edit;
       await new Promise((r) => {
-        land = r;
+        held.land = r;
       });
       return edit(...args);
     };
-    await press(box(), 'Enter');
-    await vi.waitFor(() => expect(land).toBeTypeOf('function'));
+    return held;
+  };
+  const pressAll = async (typed) => {
+    for (const key of typed) await press(document.activeElement, key);
+  };
+
+  it('takes no typing while a save is on its way, and gives the keys to the cell it was opened from', async () => {
+    await open();
+    cell('w-4').focus();
+    await press(cell('w-4'), 'F2', { shiftKey: true });
+    await type('s');
+    const held = heldSave();
+    // Enter pressed twice is no key of the cell's.
+    await pressAll(['Enter', 'Enter']);
+    await vi.waitFor(() => expect(held.land).toBeTypeOf('function'));
     expect(document.activeElement).toBe(box());
-    await type(' ya');
-    await act(async () => land());
+    expect(box().readOnly).toBe(true);
+    await pressAll(['d', 'o', 'g']);
+    expect(box().value).toBe('tres cuatros');
+    await act(async () => held.land());
     await untilSaved(doc);
-    // The first edit is stored, and the rest is in the box, not saved.
     expect(server.body).toBe('uno dos\ntres cuatros\ncinco');
-    expect(box().value).toBe('tres cuatros ya');
-    expect(document.activeElement).toBe(box());
-    server.client.texts.edit = edit;
-    await press(box(), 'Enter');
-    await untilSaved(doc);
-    expect(server.body).toBe('uno dos\ntres cuatros ya\ncinco');
     expect(box()).toBe(null);
+    expect(document.activeElement).toBe(cell('w-4'));
+    expect(cell('w-4').value).toContain('dog');
+  });
+
+  it('takes none either while the document is read before a save that deletes', async () => {
+    await open();
+    cell('w-4').focus();
+    await press(cell('w-4'), 'F2', { shiftKey: true });
+    await typeOver(box(), 10, 11, '');
+    let read;
+    const reload = doc.reload.bind(doc);
+    doc.reload = async () => {
+      await new Promise((r) => {
+        read = r;
+      });
+      return reload();
+    };
+    await press(box(), 'Enter');
+    await vi.waitFor(() => expect(read).toBeTypeOf('function'));
+    expect(box().readOnly).toBe(true);
+    await act(async () => read());
+    await untilSaved(doc);
+    expect(server.body).toBe('uno dos\ntres cuatr\ncinco');
+    expect(box()).toBe(null);
+  });
+
+  it('gives a key pressed during a save that is refused to no cell', async () => {
+    await open();
+    cell('w-4').focus();
+    await press(cell('w-4'), 'F2', { shiftKey: true });
+    await type('s');
+    const held = heldSave();
+    await press(box(), 'Enter');
+    await vi.waitFor(() => expect(held.land).toBeTypeOf('function'));
+    await pressAll(['d']);
+    server.otherSaves([{ type: 'insert', index: 19, value: 'z' }]);
+    await act(async () => held.land());
+    await untilSaved(doc);
+    expect(box().value).toBe('tres cuatros');
+    expect(box().readOnly).toBe(false);
+    await press(box(), 'Escape');
+    expect(document.activeElement).toBe(cell('w-4'));
+    expect(cell('w-4').value).not.toContain('d');
   });
 
   it('saves nothing for a text left as it was', async () => {
@@ -301,31 +351,6 @@ describe('a text changed by someone else meanwhile', () => {
     await press(box(), 'Escape');
     await click(editButton(2));
     expect(box().value).toBe('tres cuatroz');
-  });
-
-  it('shows its own sentence still when text typed during a save is kept over a longer text', async () => {
-    await open();
-    await click(editButton(2));
-    await type('s');
-    let land;
-    const { edit } = server.client.texts;
-    server.client.texts.edit = async (...args) => {
-      server.client.texts.edit = edit;
-      await new Promise((r) => {
-        land = r;
-      });
-      server.otherSaves([{ type: 'insert', index: 0, value: 'hoy ' }]);
-      return edit(...args);
-    };
-    await press(box(), 'Enter');
-    await vi.waitFor(() => expect(land).toBeTypeOf('function'));
-    await type(' ya');
-    await act(async () => land());
-    await untilSaved(doc);
-    expect(box().value).toBe('tres cuatros ya');
-    await press(box(), 'Enter');
-    await untilSaved(doc);
-    expect(server.body).toBe('hoy uno dos\ntres cuatros ya\ncinco');
   });
 
   it('closes when the sentence is gone, and says the text is not saved', async () => {

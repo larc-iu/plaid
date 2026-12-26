@@ -15,6 +15,11 @@ import { useSentenceText } from './useSentenceText.js';
  * (island/editor/sentenceText.js), and keeps what is typed while there is
  * none: the sentence is on another page, or a past version is on screen.
  *
+ * While a save is on its way the box takes no typing, and the grid is
+ * read-only until the server has said what became of the words. A person who
+ * pressed Enter types on in the cell he came from, so the keys are kept, and
+ * `onClosed` is told them (`{ key, shiftKey }`) for that cell to get.
+ *
  * `handleRef` gets `{ dirty, focus }`: whether the box holds text not saved,
  * and the caret put in it, now or as soon as it is drawn.
  */
@@ -26,7 +31,16 @@ export const SentenceTextBox = ({
   handleRef,
   onClosed,
 }) => {
-  const edit = useSentenceText({ id: sentenceId, n: openedAs, onClosed });
+  const typedAhead = useRef([]);
+  const edit = useSentenceText({
+    id: sentenceId,
+    n: openedAs,
+    onClosed: () => onClosed(typedAhead.current),
+  });
+  const cancel = () => {
+    typedAhead.current = [];
+    edit.cancel();
+  };
   const { n } = edit;
   const boxRef = useRef(null);
 
@@ -57,26 +71,44 @@ export const SentenceTextBox = ({
     if (edit.dirty) {
       notifyWarning(t('Sentence {n} was removed elsewhere. The typed text is not saved.', { n }));
     }
-    edit.cancel();
+    cancel();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gone]);
 
   if (!host) return null;
 
   const save = () => {
-    if (!readOnly && !edit.saving) edit.save();
+    if (readOnly || edit.saving) return;
+    typedAhead.current = [];
+    edit.save();
+  };
+  // A character, and once there is one, the Enter or Tab that leaves the cell.
+  const typeAhead = (e) => {
+    const letter =
+      [...e.key].length === 1 &&
+      !e.metaKey &&
+      (!e.ctrlKey || !!e.nativeEvent.getModifierState?.('AltGraph'));
+    const leaves = isEnter(e) || e.key === 'Tab';
+    if (!letter && !leaves) return;
+    e.preventDefault();
+    if (letter || (typedAhead.current.length && !e.repeat)) {
+      typedAhead.current.push({ key: e.key, shiftKey: e.shiftKey });
+    }
   };
   const onKeyDown = (e) => {
     edit.editLogHandlers.onKeyDown(e);
     if (isImeKey(e)) return;
+    if (edit.saving) return typeAhead(e);
     if (isEnter(e)) {
       e.preventDefault();
       save();
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      if (!edit.saving) edit.cancel();
+      cancel();
     }
   };
+  // A press of a button keeps focus in the box, for the keys that follow it.
+  const keepFocus = (e) => e.preventDefault();
 
   return createPortal(
     <>
@@ -88,7 +120,7 @@ export const SentenceTextBox = ({
         title={t('Enter to save, Esc to cancel')}
         rows={1}
         spellCheck={false}
-        readOnly={readOnly}
+        readOnly={readOnly || edit.saving}
         value={edit.text}
         {...edit.editLogHandlers}
         onKeyDown={onKeyDown}
@@ -96,19 +128,25 @@ export const SentenceTextBox = ({
       />
       {edit.error && (
         <p role="alert" className="igt-sentence-text__error">
-          {edit.error}
+          <bdi>{edit.error}</bdi>
         </p>
       )}
       {edit.changedElsewhere && (
         <Notice tone="warning" role="alert">
-          {t('Changed elsewhere in the same passage.')}
+          <bdi>{t('Changed elsewhere in the same passage.')}</bdi>
         </Notice>
       )}
       <div className="flex justify-end gap-2" dir="ltr">
-        <Button variant="outline" size="sm" onClick={edit.cancel} disabled={edit.saving}>
+        <Button
+          variant="outline"
+          size="sm"
+          onMouseDown={keepFocus}
+          onClick={cancel}
+          disabled={edit.saving}
+        >
           {t('Cancel')}
         </Button>
-        <Button size="sm" onClick={save} disabled={edit.saving || readOnly}>
+        <Button size="sm" onMouseDown={keepFocus} onClick={save} disabled={edit.saving || readOnly}>
           {edit.saving ? t('Saving…') : t('Save')}
         </Button>
       </div>

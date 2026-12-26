@@ -3,6 +3,7 @@ import { ref } from 'lit-html/directives/ref.js';
 import { SENTENCE_ACTION } from '@ui/components/shared/sentenceActions.js';
 import { settledId } from '@ui/domain/pendingIds.js';
 import { keys } from '@/lib/keymap.js';
+import { typeText } from '@/lib/composeInput.js';
 import { t } from '@ui/lib/i18n.js';
 import { cellByKey } from './shared.js';
 
@@ -126,9 +127,12 @@ export const sentenceText = {
     if (el) this._scrollSentenceIntoView(el, { nearest: true });
   },
 
-  closeTextBox() {
+  // `typedAhead` are the keys pressed while the save was on its way
+  // (SentenceTextBox), for the cell that gets focus back.
+  closeTextBox(typedAhead = []) {
     if (this._textBox == null) return;
     this._textBox = null;
+    this._typedAhead = typedAhead;
     this._render(true);
     this._focusAfterTextBox();
   },
@@ -151,6 +155,26 @@ export const sentenceText = {
       (!from.cellKey && from.el?.isConnected && from.el) ||
       this._sentenceEl(from.sentenceId)?.querySelector('.igt-text-edit');
     back?.focus({ preventScroll: true });
+    if (from.cellKey && document.activeElement?.dataset.cellKey === from.cellKey) {
+      this._typeKeys(this._typedAhead);
+    }
+  },
+
+  // Keys pressed before their cell could take them, pressed now: a character
+  // typed over the selection, an Enter or a Tab as the grid's own handlers
+  // take it.
+  _typeKeys(typed = []) {
+    for (const { key, shiftKey } of typed) {
+      const el = document.activeElement;
+      if (!this.container.contains(el)) return;
+      const press = new KeyboardEvent('keydown', {
+        key,
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
+      if (el.dispatchEvent(press) && [...key].length === 1) typeText(el, key);
+    }
   },
 };
 

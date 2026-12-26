@@ -646,7 +646,7 @@ export class IgtEditor {
     // readOnly, so blurring after setting it would silently drop the
     // in-progress edit at the read-only/time-travel transition.
     // The box of a sentence's text keeps focus: it is the save it sent that
-    // takes the grid read-only, and it holds what is typed meanwhile.
+    // takes the grid read-only, and it keeps the keys typed meanwhile.
     const active = document.activeElement;
     if (this.container.contains(active) && !this._textBoxEl?.contains(active)) active.blur();
     this.readOnly = ro;
