@@ -64,11 +64,11 @@ test('a document has one band: the way back, its name, and its tabs as a track',
   await band.getByRole('button', { name: 'More' }).click();
   const items = page.getByRole('menuitem');
   await expect(items).toHaveText(['Export', 'Details']);
-  await expect(items.first()).toHaveAttribute('href', /tab=export$/);
+  await expect(items.first()).toHaveAttribute('href', /[?&]tab=export(&|$)/);
   await page.keyboard.press('Escape');
 
   await openTab(page, 'Details');
-  await expect(page).toHaveURL(/tab=details$/);
+  await expect(page).toHaveURL(/[?&]tab=details(&|$)/);
   await expect(band.getByRole('tab', { name: 'Details' })).toHaveAttribute('data-state', 'active');
   await expect(page.getByLabel('Name', { exact: true })).toBeVisible();
 });

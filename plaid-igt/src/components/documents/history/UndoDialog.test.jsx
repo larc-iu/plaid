@@ -240,13 +240,13 @@ describe('UndoDialog', () => {
         },
       ]),
     );
-    await mount(undo, { vocabularies: [{ id: 'v1', name: 'Story lexicon' }] });
+    await mount(undo, { vocabularies: [{ id: 'v1', name: 'Story lexicon' }], from: 'p1.d1' });
     const note = dialog().querySelector('[data-testid="undo-entries-note"]');
     expect(note.textContent).toBe(
       'Lexicon entries are undone from the vocabulary’s History, with every link to them: Story lexicon',
     );
     expect(note.querySelector('a').getAttribute('href')).toBe(
-      '/vocabularies/v1?history=e1&historyView=changes',
+      '/vocabularies/v1?history=e1&historyView=changes&from=p1.d1',
     );
     await view.unmount();
     // Nothing of a vocabulary's, nothing said.

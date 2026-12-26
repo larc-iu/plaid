@@ -30,7 +30,9 @@ export function useSentenceFocus({ documentId, onEditor }) {
   // The sentence last handed over: a later render does not re-arm a request
   // the island consumed, and a link to another sentence (the Comments tab's
   // jumps, with this screen kept mounted) is handed over again.
+  // One whose sentence left the address (the reader moved on) is new again.
   const seededRef = useRef(null);
+  if (!focusParam) seededRef.current = null;
   if (focusParam && seededRef.current !== focusParam) {
     seededRef.current = focusParam;
     try {

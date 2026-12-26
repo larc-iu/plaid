@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DOCUMENTS_KEPT } from '../perDocument.js';
 import {
   readPlaybackPosition,
   readTimelineView,
-  TIMELINE_VIEWS_KEPT,
   writePlaybackPosition,
   writeTimelineView,
 } from './timelineView.js';
@@ -24,14 +24,14 @@ describe('the timeline view kept per document', () => {
   });
 
   it('forgets the documents used longest ago past the cap', () => {
-    for (let i = 0; i <= TIMELINE_VIEWS_KEPT; i += 1) {
+    for (let i = 0; i <= DOCUMENTS_KEPT; i += 1) {
       writeTimelineView(`d${i}`, { pixelsPerSecond: 10, left: i });
     }
     // d1 used again, so it stays when d0 goes.
     writeTimelineView('d1', { pixelsPerSecond: 10, left: 1 });
     expect(readTimelineView('d0')).toBeNull();
     expect(readTimelineView('d1')).toEqual({ pixelsPerSecond: 10, left: 1 });
-    expect(readTimelineView(`d${TIMELINE_VIEWS_KEPT}`)).not.toBeNull();
+    expect(readTimelineView(`d${DOCUMENTS_KEPT}`)).not.toBeNull();
   });
 
   it('reads nothing from a store it cannot parse or a view that makes no sense', () => {

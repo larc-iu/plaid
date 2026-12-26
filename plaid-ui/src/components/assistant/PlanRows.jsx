@@ -11,6 +11,7 @@ import {
 } from './planChanges.js';
 import { t } from '../../lib/i18n.js';
 import { formatNumber } from '../../lib/formatNumber.js';
+import { useHrefFrom } from './useHrefFrom.js';
 
 // The rows of a plan's card (PlanCard.jsx): a rule, and a single change.
 
@@ -208,6 +209,7 @@ export const ChangeRow = ({
   documentName = null,
 }) => {
   const place = adapter.changePlace(projectId, row.where);
+  const hrefFrom = useHrefFrom(adapter);
   const { ChangeDetail } = adapter;
   if (row.detail && ChangeDetail) {
     return (
@@ -232,7 +234,7 @@ export const ChangeRow = ({
             <>
               {place.href ? (
                 <a
-                  href={place.href}
+                  href={hrefFrom(place.href)}
                   title={place.title}
                   className="font-medium text-foreground hover:underline"
                 >

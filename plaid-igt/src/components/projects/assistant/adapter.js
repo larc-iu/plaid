@@ -5,6 +5,7 @@
 // This is the whole of IGT's side of the tab. The generic half is
 // plaid-ui/src/components/assistant/, and plaid-ud has an adapter of its own.
 import { APP_ROUTES, parseSentenceHref } from '../../../appRoutes.js';
+import { fromTextValue, withFromText } from '../../../domain/fromText.js';
 import { readInitialized, readLanguages } from '../../../domain/igtConfig.js';
 import { isTagsetPlan, writeTagsetPlan } from '../../../domain/tagsetPlan.js';
 import { isFieldPlan, writeFieldPlan } from '../../../domain/fieldPlan.js';
@@ -122,6 +123,13 @@ const changePlace = (projectId, where) => {
   return null;
 };
 
+// A change's link as the panel beside a document shows it: one to the lexicon
+// carries the document, so the lexicon page has the way back to it.
+const hrefFrom = (href, subject) =>
+  subject?.kind === 'document' && href?.startsWith('#/vocabularies/')
+    ? withFromText(href, fromTextValue({ projectId: subject.projectId, documentId: subject.id }))
+    : href;
+
 // A link back into a document this app is showing: the document it names and
 // the sentence to put in view, or null when it points somewhere else.
 // The same link, read back. `focusWord` has to come with it: the island uses
@@ -166,6 +174,7 @@ export const IGT_ASSISTANT = {
   ChangeDetail: NoteChange,
   changePlace,
   groupOf,
+  hrefFrom,
   parseCitationHref,
   // The assistant reads a project set up for IGT, and no other.
   opensProject: (project) => readInitialized(project?.config),

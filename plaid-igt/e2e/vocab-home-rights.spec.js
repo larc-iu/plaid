@@ -78,7 +78,7 @@ test('in Analyze, a writer of the home project adds entries and changes their ty
 }) => {
   await openAnalyze(page, 'hw', world.A);
   await openPopover(page, world.A.morphemes.perro);
-  await expect(createRow(page)).toHaveText(/Create\s*“perro”/);
+  await expect(createRow(page)).toHaveText(/New entry “perro”/);
   await expect(pop(page).locator('.igt-vocab-pop__borrowed')).toHaveCount(0);
   await page.keyboard.press('Escape');
 
@@ -102,7 +102,7 @@ test("in Analyze of the borrowing project, a writer of the lexicon's project add
   await openAnalyze(page, 'xw', world.B);
   await openPopover(page, world.B.morphemes.zorro);
   await expect(pop(page).locator('.igt-vocab-pop__borrowed')).toHaveCount(0);
-  await expect(createRow(page)).toHaveText(/Create\s*“zorro”/);
+  await expect(createRow(page)).toHaveText(/New entry “zorro”/);
   await createRow(page).click();
   await expect(page.locator('.igt-vocab-pop__create-input')).toBeVisible();
   await page.keyboard.press('Enter');

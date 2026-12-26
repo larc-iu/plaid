@@ -23,6 +23,7 @@ import {
 } from '@ui/components/ui/dialog';
 import { Loading } from '@ui/components/shared/Loading.jsx';
 import { historyChangesHref } from '@ui/hooks/useHistoryParam.js';
+import { withFromText } from '@/domain/fromText.js';
 import { notifyError, notifyInfo, notifySuccess, notifyWarning } from '@/utils/feedback';
 import { isUnknownOutcome } from '@ui/lib/errors.js';
 import { IsolatedLabel } from '@ui/components/shared/IsolatedLabel.jsx';
@@ -57,7 +58,8 @@ const UNKNOWN_UNDO = msg(
  * `tokenRows`, says what the tokens are (undoneLine). `errorText(err,
  * fallback)` words a refusal, undoError by default. `onUndone(summary)` is
  * called after the undo, with core's answer, or with null when it is not
- * known whether the undo was made.
+ * known whether the undo was made. `from` is the text the dialog was opened in
+ * (domain/fromText.js), which each link to a lexicon carries.
  */
 export const UndoDialog = ({
   open,
@@ -72,6 +74,7 @@ export const UndoDialog = ({
   tokenRows,
   tokens,
   vocabularies = [],
+  from = null,
   onUndone,
 }) => {
   const [preview, setPreview] = useState(null);
@@ -208,7 +211,15 @@ export const UndoDialog = ({
                         {g.places.map((p) => (
                           <li key={p.key ?? ''} data-place={p.key ?? ''}>
                             {p.to ? (
-                              <Link to={p.to} className="font-text hover:underline" dir="auto">
+                              <Link
+                                to={
+                                  p.to.startsWith('/vocabularies/')
+                                    ? withFromText(p.to, from)
+                                    : p.to
+                                }
+                                className="font-text hover:underline"
+                                dir="auto"
+                              >
                                 {p.label}
                               </Link>
                             ) : (
@@ -248,7 +259,10 @@ export const UndoDialog = ({
                         <span key={v.id}>
                           {i > 0 && ', '}
                           <Link
-                            to={historyChangesHref(`/vocabularies/${v.id}`, entryId)}
+                            to={withFromText(
+                              historyChangesHref(`/vocabularies/${v.id}`, entryId),
+                              from,
+                            )}
                             className="font-text text-primary hover:underline"
                             dir="auto"
                           >

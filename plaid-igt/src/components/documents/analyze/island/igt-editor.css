@@ -1434,26 +1434,39 @@
   outline: 2px solid var(--igt-blue);
   outline-offset: 0;
 }
-/* Thin lexicon selector at the bottom: each chip scopes the whole popover to
-   one vocab (on a morpheme's chip, where "+ Create" puts a new entry, and a
-   label says so); the active chip is a link to the full vocab view (new tab).
-   The label keeps its width and the tabs shrink and scroll, so the row is
-   never wider than the popover. A tab shows its whole name while the row has
-   room, and names are cut only when it has not. */
+/* The popover's foot. With several lexicons, a chip for each scopes the whole
+   popover to one (on a morpheme's chip, where a new entry goes, which the
+   create row names). At the end, a link to the lexicon in a new tab. The link
+   goes to a line of its own when the chips need the whole row, and they then
+   shrink and scroll, so the row is never wider than the popover. A tab
+   shows its whole name while the row has room, and names are cut only when it
+   has not. */
 .igt-vocab-pop__vocabsel {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-top: 5px;
   padding-top: 5px;
   border-top: 1px solid var(--igt-line);
 }
-.igt-vocab-pop__vocabsel-label {
-  flex: none;
+.igt-vocab-pop__open {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  margin-left: auto;
   font-size: 10px;
   line-height: 18px;
   color: var(--igt-gray-500);
-  white-space: nowrap;
+  text-decoration: none;
+}
+.igt-vocab-pop__vocabtabs + .igt-vocab-pop__open {
+  flex: none;
+}
+.igt-vocab-pop__open:hover {
+  color: var(--igt-gray-700);
+  text-decoration: underline;
 }
 .igt-vocab-pop__vocabtabs {
   display: flex;

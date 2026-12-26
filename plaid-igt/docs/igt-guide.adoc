@@ -544,6 +544,9 @@ A select beside the pager, or beside the sentence count when the document fits o
 A page holds 25 until you choose, and the choice holds for every document, in this browser.
 A page number in a link counts pages at the size of whoever opens it, so to point someone at a sentence, link to the sentence.
 
+A document opens at the sentence you last worked on, in this browser.
+A link to a sentence or to a page opens there instead.
+
 Click a row's label to choose which rows show.
 A minimized row stays as a thin stripe you can click back open.
 
@@ -828,10 +831,13 @@ So a morpheme linked to an entry glossed `dog` is offered `dog` in its Gloss cel
 Editing an entry changes it for every document linked to it, in every project that links the vocabulary.
 A value already in a document's field stays as it was.
 
-In the link popover, the linked entry's form opens the entry in its vocabulary.
-When no entry fits, the **+** row under the list adds one with the word's or morpheme's form and links it.
+In the link popover, the linked entry's form opens the entry in its vocabulary, and the link at the foot opens the whole vocabulary in a new tab.
+A vocabulary opened from a text has a **Back to** link with the document's name, which returns to the same sentence.
+
+When no entry fits, the **New entry** row under the list adds one with the word's or morpheme's form and links it.
+Where the project has several lexicons, the tabs at the foot set the one it goes into, and the row names it.
 The new entry also takes the values the word or morpheme holds in fields that have a lexicon field, such as its gloss.
-Writers and maintainers of the vocabulary's project can add an entry this way, in any project that links it, and nobody else is offered the **+** row.
+Writers and maintainers of the vocabulary's project can add an entry this way, in any project that links it, and nobody else is offered the **New entry** row.
 
 An entry can carry a morpheme **type**: stem, prefix, suffix, enclitic, and so on, following the FieldWorks inventory.
 A linked morpheme takes its type from the entry, or goes by its own when the entry has none (see <<_morpheme_types>>).
@@ -3413,7 +3419,7 @@ In the grid, a `=` that is not a proclitic's or an enclitic's sits in the middle
 | The morpheme's own type, not the entry's.
 |===
 
-While the form of the **+** row is open, the list reads **Type (new entry)** and sets the type of the entry being created:
+While the form of the **New entry** row is open, the list reads **Type (new entry)** and sets the type of the entry being created:
 
 * It starts on the type the list showed before (the linked entry's, else the morpheme's own), or on **—** when there is none.
 * An entry created as is takes that type.
@@ -3427,7 +3433,7 @@ In a project with no lexicon, the **set type** button under a morpheme opens the
 
 === Link popover
 
-On a word or multi-word expression that no entry is spelled like or starts with, the popover starts on the **+** row.
+On a word or multi-word expression that no entry is spelled like or starts with, the popover starts on the **New entry** row.
 
 === A vocabulary's project
 

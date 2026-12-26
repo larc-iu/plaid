@@ -52,6 +52,9 @@ export const ADAPTER_MEMBERS = [
 // Read in place of `textName`, which only fills a sentence built around it.
 // Optional: `rowText(row)`, what a plan row says beside its place, where the
 // default (`change`, else `label`) does not fit (PLAIN_ASSISTANT).
+// Optional: `hrefFrom(href, subject)`, a change's link as it stands on the
+// screen the panel is beside (`subject`, null for none), for an app whose link
+// carries the way back to it (igt's lexicon).
 // Optional: `writesFirst(plan)`, whether `writeFirst` writes this plan, so a
 // preflight is asked before it. Optional: `writeFirst({client, projectId, plan,
 // operation})`, the app's own

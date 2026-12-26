@@ -6,9 +6,10 @@ import { SubjectContext } from '@ui/components/assistant/subject.js';
 import { DOCK_MIN_WINDOW } from '@ui/components/assistant/panelWidth.js';
 import { buildRawDoc, makeFakeClient, resetIds, makeIgtDoc } from '@/domain/test-helpers.js';
 import { DocumentProvider } from '../contexts/DocumentContext.jsx';
-import { askSentenceFocus } from '../hooks/focusHandoff.js';
+import { analyzeFocus, askSentenceFocus } from '../hooks/focusHandoff.js';
 import { IgtEditor } from './island/IgtEditor.js';
 import { AnalyzeIsland } from './AnalyzeIsland.jsx';
+import { readLastSentence, writeLastSentence } from './lastSentence.js';
 
 // The React side of the island's asks. The island is built once, so what it
 // is handed has to reach what the page holds NOW: a goToTab made under an
@@ -81,6 +82,7 @@ const makeDoc = (raw) => {
 beforeEach(() => {
   resetIds();
   sessionStorage.clear();
+  localStorage.clear();
   window.innerWidth = DOCK_MIN_WINDOW;
   doc = makeDoc(buildRawDoc({}));
 });
@@ -194,11 +196,13 @@ describe('the page of sentences', () => {
     doc = makeDoc(sentences(5));
     view = await renderComponent(page({ goToTab: vi.fn() }));
     expect(label()).toBe('1–2 of 5');
+    // Page 1 too: an address copied from it opens page 1 for whoever has it.
+    expect(seen.search).toBe('?page=1');
     await view.step(() => click(pagerButton('Next page')));
     expect(label()).toBe('3–4 of 5');
     expect(seen.search).toBe('?page=2');
     await view.step(() => seen.navigate(-1));
-    expect(seen.search).toBe('');
+    expect(seen.search).toBe('?page=1');
     expect(label()).toBe('1–2 of 5');
   });
 
@@ -213,5 +217,139 @@ describe('the page of sentences', () => {
     doc = makeDoc(sentences(5));
     view = await renderComponent(page({ goToTab: vi.fn(), url: '/doc?page=3' }));
     expect(label()).toBe('5–5 of 5');
+  });
+
+  // A text reopens at the sentence last worked on (2026-12-26).
+  describe('and the sentence last worked on', () => {
+    const open = async (url) => {
+      doc = makeDoc(sentences(9));
+      view = await renderComponent(page({ goToTab: vi.fn(), url }));
+      await view.step(() => new Promise((r) => requestAnimationFrame(() => r())));
+    };
+    const at = (i) => ({ sentenceId: `s-${i}`, index: i });
+    const keep = (i) => writeLastSentence('doc-1', at(i));
+    const last = () => readLastSentence('doc-1');
+    const cellOf = (i) =>
+      view.container.querySelector(`[data-sentence-id="s-${i}"] input.igt-morph-field`);
+    let scrolled;
+    beforeEach(() => {
+      scrolled = [];
+      // A sentence past the first of the page stands below the window.
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect() {
+        const first = !this.previousElementSibling?.classList.contains('igt-sentence');
+        const top = first ? 100 : 5000;
+        return { top, bottom: top + 50, height: 50, left: 0, right: 0, width: 0 };
+      });
+      HTMLElement.prototype.scrollIntoView = function scroll() {
+        if (this.dataset.sentenceId) scrolled.push(this.dataset.sentenceId);
+      };
+    });
+
+    it('opens on its page with the sentence in view, and takes no focus', async () => {
+      doc = makeDoc(sentences(1));
+      expect(doc.id).toBe('doc-1');
+      keep(5);
+      await open('/doc');
+      expect(label()).toBe('5–6 of 9');
+      expect(seen.search).toBe('?page=3');
+      expect(scrolled).toContain('s-5');
+      expect(document.activeElement).toBe(document.body);
+      // Back leaves the document, not the turn to the page.
+      expect(last()).toEqual(at(5));
+    });
+
+    it('leaves a sentence already in view where it is', async () => {
+      keep(4);
+      await open('/doc');
+      expect(label()).toBe('5–6 of 9');
+      expect(scrolled).toEqual([]);
+    });
+
+    it('keeps the page an address names, and shows the sentence when it is on it', async () => {
+      keep(5);
+      await open('/doc?page=2');
+      expect(label()).toBe('3–4 of 9');
+      expect(scrolled).toEqual([]);
+      await view.unmount();
+      await open('/doc?page=3');
+      expect(label()).toBe('5–6 of 9');
+      expect(scrolled).toContain('s-5');
+    });
+
+    it('stays on page 1 when the address says page 1', async () => {
+      keep(5);
+      await open('/doc?page=1');
+      expect(label()).toBe('1–2 of 9');
+      expect(scrolled).toEqual([]);
+      await view.unmount();
+      keep(1);
+      await open('/doc?page=1');
+      expect(label()).toBe('1–2 of 9');
+      expect(scrolled).toContain('s-1');
+      expect(seen.search).toBe('?page=1');
+    });
+
+    it('is where a link to a sentence that is gone opens', async () => {
+      keep(5);
+      analyzeFocus.write({ docId: 'doc-1', sentenceId: 'gone', begin: null });
+      await open('/doc?focusSentence=gone');
+      expect(label()).toBe('5–6 of 9');
+      expect(scrolled).toContain('s-5');
+      expect(analyzeFocus.read()).toBeNull();
+    });
+
+    it('gives way to a sentence handed over, and to one the address names', async () => {
+      keep(5);
+      analyzeFocus.write({ docId: 'doc-1', sentenceId: 's-8', begin: null });
+      await open('/doc');
+      expect(label()).toBe('9–9 of 9');
+      await view.unmount();
+      // The tab come back to: the handoff was used, the address still says it.
+      await open('/doc?focusSentence=s-3');
+      expect(label()).toBe('3–4 of 9');
+    });
+
+    it('opens on the page of its place when it is gone, and at the start past the end', async () => {
+      writeLastSentence('doc-1', { sentenceId: 'gone', index: 6 });
+      await open('/doc');
+      expect(label()).toBe('7–8 of 9');
+      await view.unmount();
+      writeLastSentence('doc-1', { sentenceId: 'gone', index: 60 });
+      await open('/doc');
+      expect(label()).toBe('1–2 of 9');
+    });
+
+    it('is the one a cell takes focus in, or the first of a page turned to', async () => {
+      await open('/doc');
+      expect(last()).toBeNull();
+      await view.step(() => cellOf(1).focus());
+      expect(last()).toEqual(at(1));
+      await view.step(() => click(pagerButton('Next page')));
+      expect(last()).toEqual(at(2));
+      await view.step(() => cellOf(3).focus());
+      expect(last()).toEqual(at(3));
+      await view.step(() => seen.navigate(-1));
+      expect(label()).toBe('1–2 of 9');
+      expect(last()).toEqual(at(0));
+    });
+
+    it('drops the sentence a link named from the address once another is worked on', async () => {
+      analyzeFocus.write({ docId: 'doc-1', sentenceId: 's-2', begin: null });
+      await open('/doc?tab=analyze&focusSentence=s-2&focusWord=6');
+      expect(label()).toBe('3–4 of 9');
+      await view.step(() => cellOf(2).focus());
+      expect(seen.search).toContain('focusSentence=s-2');
+      await view.step(() => cellOf(3).focus());
+      expect(seen.search).toBe('?tab=analyze&page=2');
+    });
+
+    it('follows a link to another sentence without the turn counting as a place', async () => {
+      await open('/doc?page=4');
+      await view.step(() => cellOf(7).focus());
+      await view.step(() => seen.navigate('/doc?focusSentence=s-1'));
+      expect(label()).toBe('1–2 of 9');
+      expect(seen.search).toBe('?focusSentence=s-1&page=1');
+      expect(last()).toEqual(at(7));
+    });
   });
 });

@@ -67,7 +67,7 @@ test('the size picked beside the count pages the document, and a reload keeps it
   await sizeSelect(page).selectOption('5');
   await expect(label(page)).toHaveText('1–5 of 12');
   await expect(page.locator('.igt-sentence')).toHaveCount(5);
-  expect(new URL(page.url().replace('/#/', '/')).searchParams.get('page')).toBeNull();
+  await expect(page).toHaveURL(/[?&]page=1(&|$)/);
 
   await page.locator('.igt-toolbar .igt-pager__btn[aria-label="Next page"]').click();
   await expect(label(page)).toHaveText('6–10 of 12');
@@ -84,7 +84,7 @@ test('the size picked beside the count pages the document, and a reload keeps it
   // the URL says so in place.
   await sizeSelect(page).selectOption('10');
   await expect(label(page)).toHaveText('1–10 of 12');
-  await expect(page).not.toHaveURL(/[?&]page=/);
+  await expect(page).toHaveURL(/[?&]page=1(&|$)/);
   // The foot pager carries the same select.
   await expect(page.locator('.igt-pager-foot select.igt-pager__size')).toHaveValue('10');
 });

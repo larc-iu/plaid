@@ -1083,41 +1083,56 @@ describe('the two doors dress a row alike', () => {
     expect(names.map((n) => n.title)).toEqual(names.map((n) => n.textContent));
   });
 
-  it('names the vocabulary tabs for where + Create puts a new entry', async () => {
+  // A user read "New entry in" beside the lexicon's name, a link, as the way to
+  // make the entry, and lost the text (2026-12-26).
+  const label = (el) => el.textContent.replace(/\s+/g, ' ').trim();
+  const twoLexicons = async () => {
     const { doc } = mount();
     doc.vocabularies.v2 = { id: 'v2', name: 'Loans', items: [], vocabLinks: [] };
     await settle(4);
     openChip('m-2');
-    const tab = host.querySelector('button.igt-vocab-pop__vocabtab');
-    expect(tab?.title).toBe('Create in “Loans”');
+  };
+  const lexTabs = () => [...host.querySelectorAll('button.igt-vocab-pop__vocabtab')];
+
+  it('names the lexicon a new entry goes into on the create row, and the tabs change it', async () => {
+    await twoLexicons();
+    expect(lexTabs()).toHaveLength(2);
+    expect(host.querySelector('[role="tablist"]').getAttribute('aria-label')).toBe(
+      'Lexicon for new entry',
+    );
+    const loans = lexTabs().find((b) => label(b) === 'Loans');
+    expect(loans.title).toBe('Create in “Loans”');
+    expect(label(host.querySelector('.igt-vocab-pop__create'))).not.toContain('Loans');
+    click(loans);
+    expect(label(host.querySelector('.igt-vocab-pop__create'))).toMatch(
+      /^\+ New entry “.+” in .*Loans/,
+    );
+    expect(host.querySelector('a.igt-vocab-pop__open').getAttribute('href')).toMatch(
+      /^#\/vocabularies\/v2/,
+    );
   });
 
-  it('says before the vocabulary tabs that they choose where a new entry goes (M2-3)', async () => {
+  it('has no tabs for one lexicon, only the link that opens it', async () => {
     mount();
+    await settle(4);
+    for (const kind of ['morpheme', 'word']) {
+      if (kind === 'morpheme') openChip('m-2');
+      else editor._openPopover('w-2', 'word', host.querySelector('[data-vocab-opener="m-2"]'));
+      expect(host.querySelector('.igt-vocab-pop__vocabtab')).toBeNull();
+      expect(label(host.querySelector('.igt-vocab-pop__create'))).toMatch(/^\+ New entry “[^”]+”/);
+      const open = host.querySelector('a.igt-vocab-pop__open');
+      expect(label(open)).toMatch(/^Open “.+”/);
+      expect(open.target).toBe('_blank');
+    }
+  });
+
+  it('carries the text and the sentence on each link to a lexicon', async () => {
+    const { doc } = mount();
     await settle(4);
     openChip('m-2');
-    const sel = host.querySelector('.igt-vocab-pop__vocabsel');
-    expect(sel.firstElementChild.className).toBe('igt-vocab-pop__vocabsel-label');
-    expect(sel.firstElementChild.textContent).toBe('New entry in');
-    expect(sel.querySelector('[role="tablist"] .igt-vocab-pop__vocabtab')).not.toBeNull();
-  });
-
-  it('gives a screen reader the label once, as the name of the tab list (REV-FX-M2)', async () => {
-    mount();
-    await settle(4);
-    openChip('m-2');
-    const sel = host.querySelector('.igt-vocab-pop__vocabsel');
-    expect(sel.querySelector('[role="tablist"]').getAttribute('aria-label')).toBe('New entry in');
-    expect(sel.firstElementChild.getAttribute('aria-hidden')).toBe('true');
-  });
-
-  it('puts no such label on a word’s popover, whose tabs choose the list', async () => {
-    mount();
-    await settle(4);
-    editor._openPopover('w-2', 'word', host.querySelector('[data-vocab-opener="m-2"]'));
-    editor._render(true);
-    expect(host.querySelector('.igt-vocab-pop:not(.igt-vocab-pop--pairs)')).not.toBeNull();
-    expect(host.querySelector('.igt-vocab-pop__vocabtab')).not.toBeNull();
-    expect(host.querySelector('.igt-vocab-pop__vocabsel-label')).toBeNull();
+    const from = `from=${doc.project.id}.${doc.id}.${doc.sentences[0].id}`;
+    const links = [...host.querySelectorAll('.igt-vocab-pop a')].map((a) => a.getAttribute('href'));
+    expect(links.length).toBeGreaterThan(0);
+    for (const href of links) expect(href).toContain(from);
   });
 });

@@ -22,6 +22,8 @@ import { numHtml, tlit } from './shared.js';
 import { keys } from '@/lib/keymap.js';
 import { isEnter, isImeKey } from '@ui/lib/chords.js';
 import { t, tc, listOf } from '@ui/lib/i18n.js';
+import { isolate } from '@ui/lib/bidi.js';
+import { fromTextValue, withFromText } from '@/domain/fromText.js';
 
 // Lines short enough to keep their element on one line, so it holds the
 // sentence and no whitespace around it.
@@ -569,11 +571,18 @@ export const vocabPopover = {
       this._focusPopover();
     };
 
+    // The create row reads + New entry “magko”, and where the project has
+    // several lexicons, the one it goes into: the tabs at the foot change that.
+    // While its form is edited the box holds the form, and + is the button
+    // beside it.
+    const createLabel = tlit(
+      { form: html`${createForm}${numHtml(newFormSub, 'igt-vocab-pop')}` },
+      (m) =>
+        activeVocab && vocabs.length > 1
+          ? t('New entry “{form}” in {name}', { ...m, name: isolate(activeVocab.name) })
+          : t('New entry “{form}”', m),
+    );
     // The create row's tail, the same whether its form is being edited or not.
-    // The row reads "+" and the form (Luke 2026-11-10). A screen reader is
-    // given the verb, which the mark alone does not say.
-    const createMark = html`<span aria-hidden="true">+</span
-      ><span class="igt-sr-only">${t('Create')}</span>`;
     const createExtras = html`${canTakeAll && activeIdx === limited.length
       ? html`<span
           class="igt-vocab-pop__take-all"
@@ -641,7 +650,7 @@ export const vocabPopover = {
                     main: this._pairRowCells(it, {
                       multiVocab: vocabs.length > 1,
                       morphId: tokenId,
-                      entryLink: linked ? `#/vocabularies/${it.vocabId}?item=${it.itemId}` : null,
+                      entryLink: linked ? this._lexiconHref(it.vocabId, it.itemId) : null,
                       extra: html`${canTakeAll && i === activeIdx && it.named && it.itemId
                         ? this._takeAllMark(allTitle, others.length + (it.linkChange ? 1 : 0), () =>
                             act.pick(it, false, true),
@@ -670,7 +679,7 @@ export const vocabPopover = {
                       ${linked
                         ? html`<a
                             class="igt-vocab-pop__form igt-vocab-pop__goto"
-                            href=${`#/vocabularies/${activeVocab.id}?item=${it.id}`}
+                            href=${this._lexiconHref(activeVocab.id, it.id)}
                             title=${t('Open this entry in the lexicon')}
                             @click=${(e) => e.stopPropagation()}
                             >${it.form}${numHtml(it._sub, 'igt-vocab-pop')}</a
@@ -730,7 +739,7 @@ export const vocabPopover = {
                   title=${t('Create the entry as typed · Enter')}
                   @click=${onCreateClick}
                 >
-                  ${createMark}
+                  <span aria-hidden="true">+</span><span class="igt-sr-only">${t('Create')}</span>
                 </button>
                 <input
                   class="igt-vocab-pop__create-input"
@@ -760,7 +769,7 @@ export const vocabPopover = {
                 title=${t('Click to edit the form before creating · double-click to create as is')}
                 @click=${onCreateClick}
               >
-                ${createMark} “${createForm}${numHtml(newFormSub, 'igt-vocab-pop')}” ${createExtras}
+                <span aria-hidden="true">+</span> ${createLabel} ${createExtras}
               </button>`
           : readOnlyLexicons.length
             ? this._borrowedNote(readOnlyLexicons)
@@ -851,47 +860,24 @@ export const vocabPopover = {
           : isMwe
             ? this._mweTypeRow(editingCreate ? null : currentItem)
             : nothing}
-        ${tabVocabs.length
+        ${activeVocab
           ? html`<div class="igt-vocab-pop__vocabsel">
-              ${
-                // On a morpheme's chip the tabs only choose where "+ Create"
-                // puts a new entry (M2-3). Elsewhere they choose the list.
-                // The tab list carries the same words as its name, so the
-                // visible ones are kept from a screen reader.
-                pairs
-                  ? html`<span class="igt-vocab-pop__vocabsel-label" aria-hidden="true"
-                      >${t('New entry in')}</span
-                    >`
-                  : nothing
-              }
-              <div
-                class="igt-vocab-pop__vocabtabs"
-                role="tablist"
-                aria-label=${pairs ? t('New entry in') : t('Choose lexicon')}
-              >
-                ${tabVocabs.map((v) => {
-                  const isActive = v.id === activeVocab?.id;
-                  // An inactive chip scopes the popover to that lexicon; the active
-                  // chip is a link to the full vocab view (new tab). So the first
-                  // click selects, a second click on the now-active chip opens.
-                  return isActive
-                    ? html`<a
-                        class="igt-vocab-pop__vocabtab is-active"
-                        role="tab"
-                        aria-selected="true"
-                        href=${`#/vocabularies/${v.id}`}
-                        target="_blank"
-                        rel="noopener"
-                        title=${t('Open “{name}” in a new tab', { name: v.name })}
-                        @click=${(e) => e.stopPropagation()}
-                        ><span class="igt-vocab-pop__vtab-name">${v.name}</span
-                        ><span class="igt-vocab-pop__vtab-ext">↗</span></a
-                      >`
-                    : html`<button
+              ${tabVocabs.length > 1
+                ? // Which lexicon the list shows, and on a morpheme's chip,
+                  // whose list is every lexicon's, only which one a new entry
+                  // goes into (M2-3), which the create row names.
+                  html`<div
+                    class="igt-vocab-pop__vocabtabs"
+                    role="tablist"
+                    aria-label=${pairs ? t('Lexicon for new entry') : t('Choose lexicon')}
+                  >
+                    ${tabVocabs.map((v) => {
+                      const isActive = v.id === activeVocab.id;
+                      return html`<button
                         type="button"
-                        class="igt-vocab-pop__vocabtab"
+                        class="igt-vocab-pop__vocabtab ${isActive ? 'is-active' : ''}"
                         role="tab"
-                        aria-selected="false"
+                        aria-selected=${isActive ? 'true' : 'false'}
                         title=${pairs
                           ? t('Create in “{name}”', { name: v.name })
                           : t('Switch to “{name}”', { name: v.name })}
@@ -902,15 +888,42 @@ export const vocabPopover = {
                       >
                         <span class="igt-vocab-pop__vtab-name">${v.name}</span>
                       </button>`;
-                })}
-              </div>
+                    })}
+                  </div>`
+                : nothing}
+              <a
+                class="igt-vocab-pop__open"
+                href=${this._lexiconHref(activeVocab.id)}
+                target="_blank"
+                rel="noopener"
+                title=${t('Open “{name}” in a new tab', { name: activeVocab.name })}
+                @click=${(e) => e.stopPropagation()}
+                ><span class="igt-vocab-pop__vtab-name"
+                  >${tabVocabs.length > 1
+                    ? t('Open lexicon')
+                    : t('Open “{name}”', { name: activeVocab.name })}</span
+                ><span class="igt-vocab-pop__vtab-ext" aria-hidden="true">↗</span></a
+              >
             </div>`
           : nothing}
       </div>
     `;
   },
 
-  // The line in place of "+ Create" when the lexicons a new entry would go
+  // A lexicon's address, or one of its entries', with the sentence the popover
+  // is on, so the lexicon page has the way back to it (domain/fromText.js).
+  _lexiconHref(vocabId, itemId = null) {
+    return withFromText(
+      `#/vocabularies/${vocabId}${itemId ? `?item=${itemId}` : ''}`,
+      fromTextValue({
+        projectId: this.doc.project?.id,
+        documentId: this.doc.id,
+        sentenceId: this._popoverSentence,
+      }),
+    );
+  },
+
+  // The line in place of the create row when the lexicons a new entry would go
   // into belong to other projects: “X” belongs to another project. Each
   // name is data and takes its own direction.
   _borrowedNote(list) {
