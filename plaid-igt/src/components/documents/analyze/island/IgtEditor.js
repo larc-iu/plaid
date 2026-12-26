@@ -84,6 +84,8 @@ export class IgtEditor {
       onAskAssistant = null,
       page = 0,
       onPageChange = null,
+      openAt = null,
+      onPlace = null,
       onSentenceLink = null,
     } = {},
   ) {
@@ -140,6 +142,10 @@ export class IgtEditor {
     // Told `(page, { replace })`, replace for a turn the reader did not make
     // with the pager (a citation landing on another page).
     this.onPageChange = onPageChange;
+    // Told `(sentenceId, index)`, the sentence the reader is on: the one that
+    // took focus, or the first of a page they turned to.
+    this.onPlace = onPlace;
+    this._placeTold = null;
     // The pages told the URL and not yet echoed back (setPage).
     this._told = [];
     // And whether the window has room for the panel that Ask opens. Read once
@@ -191,6 +197,7 @@ export class IgtEditor {
     // How many sentences a page holds: the size this person picked in this
     // browser (editor/pageSize.js), else PAGE_SIZE. Read through _perPage.
     this._pageSize = readPageSize();
+    const openOn = this._pageToOpen(openAt);
     // Pluggable gloss-guess source (see domain/glossGuess.js): assign a
     // different (sentences, fields) => { id, guessFor } factory to swap the
     // algorithm (e.g. a service-backed one). The default asks the linked
@@ -405,8 +412,74 @@ export class IgtEditor {
     document.fonts?.ready?.then(() => {
       if (!this._destroyed) this._sizeSentenceFields();
     });
+    this._onPlaceFocus = (e) => {
+      const id = this._sentenceOf(e.target);
+      if (id) this._tellPlace(id);
+    };
+    this.container.addEventListener('focusin', this._onPlaceFocus);
+    if (this._page !== page) this._tell(this._page, { replace: true });
     this._render(true);
     this._consumeFocusRequest();
+    if (openOn) this._showSentence(openOn);
+  }
+
+  // Where the document opens: `openAt` is `{sentenceId, index, keepPage}`, the
+  // sentence last worked on. Turns to its page, or, with `keepPage` (the
+  // address names a page), leaves the page as it is. The sentence to put in
+  // view is returned when it is on the page shown. One that is gone leaves the
+  // page its place in the text is on, and past the end, the page as it was. A
+  // handoff to a sentence of this document goes before all of it.
+  _pageToOpen(openAt) {
+    if (!openAt || this._focusRequest()) return null;
+    const sentences = this.doc.sentences || [];
+    const found = sentences.findIndex((s) => s.id === openAt.sentenceId);
+    const at = found >= 0 ? found : openAt.index;
+    if (!(at < sentences.length)) return null;
+    const page = Math.floor(at / this._perPage());
+    if (!openAt.keepPage) this._page = page;
+    return found >= 0 && page === this._page ? openAt.sentenceId : null;
+  }
+
+  // Tell the page around the sentence the reader is on, once per sentence.
+  _tellPlace(sentenceId) {
+    if (sentenceId === this._placeTold) return;
+    const index = (this.doc.sentences || []).findIndex((s) => s.id === sentenceId);
+    if (index < 0) return;
+    this._placeTold = sentenceId;
+    this.onPlace?.(sentenceId, index);
+  }
+
+  // The reader turned to the page shown: its first sentence is where they are
+  // until a cell takes focus.
+  _tellPagePlace() {
+    const first = (this.doc.sentences || [])[this._page * this._perPage()];
+    if (first) this._tellPlace(first.id);
+  }
+
+  _sentenceEl(sentenceId) {
+    return this.container.querySelector(`.igt-sentence[data-sentence-id="${sentenceId}"]`);
+  }
+
+  // Put the sentence the document opens at in view, unless all of it is.
+  _showSentence(sentenceId) {
+    requestAnimationFrame(() => {
+      if (this._destroyed) return;
+      const el = this._sentenceEl(sentenceId);
+      if (el) this._scrollAndSettle(el, { nearest: true });
+    });
+  }
+
+  // Scroll to a sentence, and once more when the fonts of a page just loaded
+  // arrive and the sentences are sized again for them, which moves it, unless
+  // the reader has scrolled since.
+  _scrollAndSettle(el, opts) {
+    this._scrollSentenceIntoView(el, opts);
+    const landed = window.scrollY;
+    document.fonts?.ready?.then(() => {
+      if (!this._destroyed && el.isConnected && window.scrollY === landed) {
+        this._scrollSentenceIntoView(el, opts);
+      }
+    });
   }
 
   // Puts a sentence in the middle of the window's part below the pinned
@@ -415,12 +488,14 @@ export class IgtEditor {
   // until it is drawn (content-visibility), and a scroll over guesses lands
   // in the wrong place once the real heights arrive. So every sentence of the
   // page is drawn for the scroll, and each keeps the height it was drawn at
-  // when the rule comes back.
-  _scrollSentenceIntoView(el) {
+  // when the rule comes back. With `nearest`, one wholly in view stays put.
+  _scrollSentenceIntoView(el, { nearest = false } = {}) {
     this.container.classList.add('igt-editor--all-drawn');
     const header = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
-    const fits = el.getBoundingClientRect().height <= window.innerHeight - header;
-    el.scrollIntoView({ block: fits ? 'center' : 'start' });
+    const { top, bottom, height } = el.getBoundingClientRect();
+    if (!nearest || top < header || bottom > window.innerHeight) {
+      el.scrollIntoView({ block: height <= window.innerHeight - header ? 'center' : 'start' });
+    }
     requestAnimationFrame(() => this.container?.classList.remove('igt-editor--all-drawn'));
   }
 
@@ -431,13 +506,8 @@ export class IgtEditor {
   // StrictMode's dev-mode throwaway double-mount consume it before the real
   // mount runs.
   _consumeFocusRequest() {
-    let req = null;
-    try {
-      req = analyzeFocus.read();
-    } catch {
-      /* noop */
-    }
-    if (!req || req.docId !== this.doc.id) return;
+    const req = this._focusRequest();
+    if (!req) return;
     const idx = (this.doc.sentences || []).findIndex((s) => s.id === req.sentenceId);
     if (idx < 0) {
       analyzeFocus.clear(); // stale target — drop it
@@ -445,21 +515,11 @@ export class IgtEditor {
     }
     this._setPage(Math.floor(idx / this._perPage()), false, { replace: true });
     requestAnimationFrame(() => {
-      const el = this.container.querySelector(
-        `.igt-sentence[data-sentence-id="${req.sentenceId}"]`,
-      );
+      const el = this._sentenceEl(req.sentenceId);
       if (!el) return; // throwaway mount already torn down — leave the key for the real one
+      this._placeTold = null;
       analyzeFocus.clear();
-      this._scrollSentenceIntoView(el);
-      // On a page just loaded the fonts arrive after this and the sentences
-      // are sized again for them, which moves the target. It is put in view
-      // once more then, unless the reader has scrolled since.
-      const landed = window.scrollY;
-      document.fonts?.ready?.then(() => {
-        if (!this._destroyed && el.isConnected && window.scrollY === landed) {
-          this._scrollSentenceIntoView(el);
-        }
-      });
+      this._scrollAndSettle(el);
       el.classList.add('igt-sentence--flash');
       setTimeout(() => el.classList.remove('igt-sentence--flash'), 2400);
       // Land on the hit word itself so a long sentence doesn't leave the user
@@ -493,6 +553,16 @@ export class IgtEditor {
         }
       }
     });
+  }
+
+  // The handoff waiting for this document, or null.
+  _focusRequest() {
+    try {
+      const req = analyzeFocus.read();
+      return req?.docId === this.doc.id ? req : null;
+    } catch {
+      return null;
+    }
   }
 
   // Permissions can change without the document identity changing (a role
@@ -539,13 +609,17 @@ export class IgtEditor {
   // the cell just focused (REV-HFT-R2-1). So a page that is the first one
   // told and not yet echoed is dropped, and any other page lets the list go
   // and turns. `pop` (Back or Forward) is never an echo.
-  setPage(page, { pop = false } = {}) {
+  // `place` says the reader is on the page from then on, which a link to a
+  // sentence says for itself.
+  setPage(page, { pop = false, place = true } = {}) {
     if (!pop && this._told.length && page === this._told[0]) {
       this._told.shift();
       return;
     }
     this._told = [];
+    if (page === this._page) return;
     this._setPage(page, false, { tell: false });
+    if (place) this._tellPagePlace();
   }
 
   setReadOnly(ro) {
@@ -602,6 +676,7 @@ export class IgtEditor {
     if (this._beat) clearTimeout(this._beat.timer);
     this._beat = null;
     this.container.removeEventListener('beforeinput', this._onBeforeInput);
+    this.container.removeEventListener('focusin', this._onPlaceFocus);
     this.container.removeEventListener('mouseover', this._onMweHover);
     this.container.removeEventListener('mouseout', this._onMweHover);
     this._resizeObserver?.disconnect();

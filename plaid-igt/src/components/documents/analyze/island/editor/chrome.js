@@ -380,6 +380,7 @@ export const chrome = {
         @click=${(e) => {
           e.stopPropagation();
           this._setPage(target, where === 'bottom');
+          this._tellPagePlace();
         }}
       >
         ${ICON(icon, '', 'h-3.5 w-3.5')}

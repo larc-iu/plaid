@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useNavigationType, useSearchParams } from 'react-router-dom';
+import { useNavigationType } from 'react-router-dom';
+import { useAddressParams } from '@ui/hooks/useAddressParams.js';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { heldBy } from '@ui/components/services/runHeld.js';
 import { IgtEditor } from './island/IgtEditor.js';
@@ -11,6 +12,7 @@ import { canEditVocabularyEntries } from '@ui/domain/permissions.js';
 import { useVocabularyHomes, vocabularyHome } from '../../../hooks/useVocabularyHomes.js';
 import { useAskAssistant } from '@ui/components/assistant/subject.js';
 import { onSentenceFocus } from '../hooks/focusHandoff.js';
+import { readLastSentence, writeLastSentence } from './lastSentence.js';
 import { t } from '@ui/lib/i18n.js';
 
 // Thin React shell around the vanilla IgtEditor island. Consumes the single
@@ -25,6 +27,14 @@ const PAGE_PARAM = 'page';
 const pageFromParam = (raw) => {
   const n = Number(raw);
   return Number.isInteger(n) && n >= 1 ? n - 1 : 0;
+};
+
+// The params that name a sentence (useSentenceFocus.js). They leave the
+// address once the reader is on another sentence, so a reload opens where they
+// are and not where the link led.
+const dropFocus = (params) => {
+  for (const key of ['focusSentence', 'focusWord', 'focusMorpheme']) params.delete(key);
+  return params;
 };
 
 export const AnalyzeIsland = () => {
@@ -69,7 +79,7 @@ export const AnalyzeIsland = () => {
   // The page of sentences lives in the URL as `?page=`, 1-based with page 1
   // unwritten, as every paged list does. Turning a page is a push, so Back
   // undoes it.
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useAddressParams();
   const urlPage = pageFromParam(params.get(PAGE_PARAM));
   const urlPageRef = useRef(urlPage);
   urlPageRef.current = urlPage;
@@ -80,8 +90,14 @@ export const AnalyzeIsland = () => {
   const navigationType = useNavigationType();
   const navigationTypeRef = useRef(navigationType);
   navigationTypeRef.current = navigationType;
+  const focusParam = params.get('focusSentence');
+  const focusParamRef = useRef(focusParam);
+  focusParamRef.current = focusParam;
   useEffect(() => {
-    editorRef.current?.setPage(urlPage, { pop: navigationTypeRef.current === 'POP' });
+    editorRef.current?.setPage(urlPage, {
+      pop: navigationTypeRef.current === 'POP',
+      place: !focusParamRef.current,
+    });
   }, [urlPage]);
 
   // A citation in the panel into this document, while the grid is up.
@@ -91,12 +107,12 @@ export const AnalyzeIsland = () => {
   // link chip): the page wrote the handoff as the URL changed, and the island
   // built before it has to be told. The sentence the island was built on it
   // found for itself.
-  const focusParam = params.get('focusSentence');
   const focusSeenRef = useRef(focusParam);
   useEffect(() => {
-    if (!focusParam || focusParam === focusSeenRef.current) return;
+    if (focusParam === focusSeenRef.current) return;
     focusSeenRef.current = focusParam;
-    if (doc) editorRef.current?.focusSentence({ documentId: doc.id, focus: focusParam });
+    if (doc && focusParam)
+      editorRef.current?.focusSentence({ documentId: doc.id, focus: focusParam });
   }, [focusParam, doc]);
 
   // Adding an entry and changing a linked entry's type are for a writer of
@@ -121,8 +137,27 @@ export const AnalyzeIsland = () => {
   const confirmRef = useRef(confirm);
   confirmRef.current = confirm;
 
+  // The document last built, and whether the address names a page, read when
+  // the island is built.
+  const builtRef = useRef(null);
+  const pageAskedRef = useRef(false);
+  pageAskedRef.current = params.has(PAGE_PARAM);
+
   useEffect(() => {
     if (!doc || !hostRef.current) return undefined;
+    // The document opens at the sentence the address names (a tab come back
+    // to), else the one last worked on, kept to the page the address names.
+    // Another state of the document already open (a History entry) keeps the
+    // page and the scroll the reader has.
+    const built = builtRef.current;
+    builtRef.current = doc;
+    let openAt = null;
+    if (!built || built === doc || built.id !== doc.id) {
+      const last = readLastSentence(doc.id);
+      openAt = focusParamRef.current
+        ? { sentenceId: focusParamRef.current }
+        : last && { ...last, keepPage: pageAskedRef.current };
+    }
     editorRef.current = new IgtEditor(hostRef.current, doc, {
       readOnly,
       // Not `!readOnly`: an Auto-analyze run takes the document read-only for
@@ -154,6 +189,13 @@ export const AnalyzeIsland = () => {
         if (subject) askRef.current(subject);
       },
       page: urlPageRef.current,
+      openAt,
+      onPlace: (sentenceId, index) => {
+        if (!doc.asOf) writeLastSentence(doc.id, { sentenceId, index });
+        if (focusParamRef.current && focusParamRef.current !== sentenceId) {
+          setParamsRef.current(dropFocus, { replace: true });
+        }
+      },
       onPageChange: (next, { replace }) =>
         setParamsRef.current(
           (prev) => {
