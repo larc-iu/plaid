@@ -6,8 +6,8 @@ import { ROLES } from '@larc-iu/plaid-client';
 // one linked from words of two documents, are ticked and merged into the
 // other. The words then link to the survivor, in the documents as the server
 // has them and in Analyze, the merged entry is gone, and History shows the
-// merge in the document and in the vocabulary. Each test has a project of its
-// own, since each writes.
+// merge in the document and in the vocabulary, where Undo takes it back. Each
+// test has a project of its own, since each writes.
 //
 // PLAID_E2E_SCREENS, when set, is a directory each view is saved to.
 
@@ -92,6 +92,8 @@ test('two entries become one, and every text follows', async ({ page }) => {
   await expect(page.locator('input[id$="-form"]')).toHaveValue('kai');
   await expect(page.getByRole('link', { name: /^kai/ })).toHaveCount(1);
   await expect(page.getByText(/entr(y|ies) ticked/)).toHaveCount(0);
+  // The Merge button went with the ticks, so focus is on the survivor's row.
+  await expect(page.getByRole('link', { name: /^kai/ })).toBeFocused();
   await shot(page, 'merge-after');
 
   const entries = await entryIds();
@@ -118,6 +120,16 @@ test('two entries become one, and every text follows', async ({ page }) => {
   await expect(page.getByTestId('link-counts')).toContainText('Story one');
   await expect(page.getByTestId('link-counts')).toContainText('Story two');
   await shot(page, 'merge-history');
+
+  // Undo there: the merged entry is back, with its links.
+  await changes.getByRole('button', { name: 'Undo', exact: true }).click();
+  const undo = page.getByRole('dialog', { name: 'Undo this entry?' });
+  await expect(undo.getByText('Comparing…')).toHaveCount(0, { timeout: 20_000 });
+  await undo.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(undo).toHaveCount(0, { timeout: 20_000 });
+  await expect(tick(page, 'kai 2')).toBeVisible({ timeout: 20_000 });
+  expect(await entryIds()).toEqual(expect.arrayContaining([keep, lose]));
+  for (const id of docIds) expect(await linkedEntries(id)).toEqual([lose, null]);
 });
 
 test('someone else deletes the entry to keep: nothing is merged', async ({ page }) => {

@@ -35,6 +35,9 @@ export const MergeDialog = ({
   onMerged,
   onReread,
   onClose,
+  // Where focus goes when the Merge button that opened this is gone with the
+  // ticks. Returns whether it found a place (EntryDialogs does the same).
+  focusAfterClose,
 }) => {
   const [kept, setKept] = useState(() => entries[0]?.id ?? null);
   const ids = entries.map((it) => it.id);
@@ -43,6 +46,7 @@ export const MergeDialog = ({
   // The inputs last counted for. A count that failed is not tried again by
   // itself: Preview is there for that.
   const [counted, setCounted] = useState(null);
+  const openerRef = useRef(null);
   // A merge that lands after this screen is left says so and moves no one.
   const shown = useRef(false);
   useEffect(() => {
@@ -88,7 +92,16 @@ export const MergeDialog = ({
 
   return (
     <Dialog open onOpenChange={(o) => !o && !applying && onClose()}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent
+        className="max-w-2xl"
+        onOpenAutoFocus={() => {
+          openerRef.current = document.activeElement;
+        }}
+        onCloseAutoFocus={(e) => {
+          if (openerRef.current?.isConnected) return;
+          if (focusAfterClose()) e.preventDefault();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>
             {t('Merge {n, plural, one {# entry} other {# entries}}', { n: entries.length })}

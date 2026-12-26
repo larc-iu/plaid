@@ -1013,7 +1013,7 @@ export const VocabularyItems = ({
   });
 
   // The open entry's row in the list, else the list's first, for focus to
-  // land on when the Delete entry question closes with nothing under it.
+  // land on when a dialog closes and what opened it is gone.
   const focusEntryList = () => {
     const pane = list.listRef.current;
     const row = pane?.querySelector('a[data-selected="true"]') ?? pane?.querySelector('a');
