@@ -400,7 +400,7 @@ describe('a whole import whose record cannot be cleared', () => {
     const { view, read } = await mount(client);
     await view.step(async () => {
       buttons('Go')[0].click();
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(6000);
     });
     vi.useRealTimers();
     expect(read().stage).toBe('done');
@@ -417,7 +417,7 @@ describe('a whole import whose record cannot be cleared', () => {
     const { view, read } = await mount(client);
     await view.step(async () => {
       buttons('Go')[0].click();
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(6000);
     });
     vi.useRealTimers();
     expect(read().stage).toBe('done');
@@ -446,7 +446,7 @@ describe('a whole import whose record clear failed, read again later', () => {
     const { view, read } = await mount(client);
     await view.step(async () => {
       buttons('Go')[0].click();
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(6000);
     });
     vi.useRealTimers();
     const id = read().projectIdRef.current;

@@ -504,6 +504,40 @@ describe('a discard that is lost with the connection', () => {
   });
 });
 
+describe('a plan discarded', () => {
+  it('says nothing was written and that the assistant waits, until the next message, with the keyboard in the composer', async () => {
+    const plan = { id: 'plan-1', summary: '1 change', labels: ['Set a gloss'] };
+    const client = fakeClient({
+      conv: {
+        ...CONV,
+        display: [...CONV.display, { kind: 'assistant', text: 'A plan.', plan, status: null }],
+      },
+    });
+    const real = client.messages.requestService.getMockImplementation();
+    client.messages.requestService.mockImplementation(async (pid, sid, data, ...rest) => {
+      if (data.op !== 'discard') return real(pid, sid, data, ...rest);
+      const conv = client.records.get(KEYS.conv);
+      conv.display.at(-1).status = 'discarded';
+      return { kind: 'done', meta: client.records.get(KEYS.meta) };
+    });
+    const m = await mount(client);
+    await flush(m, 10);
+    const line = 'Nothing written. The assistant is waiting for your next message.';
+    expect(m.container.textContent).not.toContain(line);
+    await m.step(() => button(m, 'Discard').click());
+    await flush(m, 10);
+    expect(m.container.textContent).toContain('Discarded');
+    expect(m.container.textContent).toContain(line);
+    // The discard is recorded, and no turn is asked for.
+    expect(ops(client)).toContain('discard');
+    expect(ops(client)).not.toContain('send');
+    await typeAndSend(m, 'Only the first one.');
+    await flush(m, 10);
+    expect(m.container.textContent).not.toContain(line);
+    await m.unmount();
+  });
+});
+
 describe('a conversation opened while the last one is still being taken', () => {
   it('is taken by this tab too', async () => {
     const client = fakeClient();

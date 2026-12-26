@@ -117,9 +117,11 @@ export async function runProjectImport({
  * once the rules are in force and the recordings sent, so a failure or a
  * closed tab before then leaves a project that does not open, as
  * `runProjectImport` does. `onProjectCreated` is told the project as soon
- * as the first request lands, in every case. A stop once every document is
- * written sends no more recordings and finishes, saying how many were not
- * added.
+ * as the first request lands, in every case. A stop (`signal` aborted) once
+ * every document is written cuts off the recording going up, sends no more
+ * and finishes, saying how many were not added.
+ *
+ * `onProgress` hears what ingestStructure tells, then `{phase: 'finish'}`.
  *
  * Answers `{projectId, result, cleared}`, `result` being the structure's
  * `results` with `warnings` (the plan's, then the uploads'),
@@ -135,7 +137,7 @@ export async function runPlannedImport({
   onProjectCreated = () => {},
   onProgress = () => {},
   onWarning = () => {},
-  shouldStop = () => false,
+  signal = undefined,
   mix = null,
   mixQuality = 'full',
 }) {
@@ -182,12 +184,13 @@ export async function runPlannedImport({
     },
     onProgress,
     onWarning,
-    shouldStop,
+    signal,
     mix,
     mixQuality,
   });
   // Cleared once the rules and the recordings are done, a stop during the
   // recordings included: the project is whole but for what was not sent.
+  onProgress({ phase: 'finish' });
   if (recorded) cleared = await markImportFinished(client, structure.project.id);
   return {
     projectId: structure.project.id,

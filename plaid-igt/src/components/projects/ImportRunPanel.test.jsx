@@ -7,14 +7,15 @@ import { ImportRunPanel, ProjectNameField } from './ImportPanels.jsx';
 // and three did not, so a run whose phase reported past its share of the bar
 // drew a fill wider than the track.
 
-const width = (container) => container.querySelector('.bg-primary')?.style.width;
+const bar = (container) => container.querySelector('[role="progressbar"]');
+const width = (container) => bar(container).firstElementChild.style.width;
 
 describe('ImportRunPanel', () => {
   it('draws the bar and the step while a run goes', async () => {
     const { container, unmount } = await renderComponent(
       <ImportRunPanel stage="running" progress={{ label: 'Creating words', pct: 42.6 }} />,
     );
-    expect(width(container)).toBe('43%');
+    expect(width(container)).toBe('42.6%');
     expect(byText(container, 'p', 'Creating words')).not.toBeNull();
     await unmount();
   });
@@ -23,7 +24,6 @@ describe('ImportRunPanel', () => {
     for (const [pct, expected] of [
       [140, '100%'],
       [-5, '0%'],
-      [undefined, '0%'],
     ]) {
       const { container, unmount } = await renderComponent(
         <ImportRunPanel stage="running" progress={{ label: 'x', pct }} />,
@@ -33,11 +33,55 @@ describe('ImportRunPanel', () => {
     }
   });
 
-  it('says a run is starting before a phase has reported', async () => {
+  it('says a run is starting before a phase has reported, its bar pulsing', async () => {
     const { container, unmount } = await renderComponent(
       <ImportRunPanel stage="running" progress={null} />,
     );
     expect(byText(container, 'p', 'Starting…')).not.toBeNull();
+    expect(bar(container).hasAttribute('aria-valuenow')).toBe(false);
+    expect(bar(container).firstElementChild.className).toContain('animate-pulse');
+    await unmount();
+  });
+
+  it('pulses where it stands during a wait that tells nothing, and not while bytes go up', async () => {
+    const show = async (progress) => {
+      const view = await renderComponent(<ImportRunPanel stage="running" progress={progress} />);
+      const seen = [width(view.container), bar(view.container).className.includes('animate-pulse')];
+      const { textContent } = view.container;
+      await view.unmount();
+      return [...seen, textContent];
+    };
+    expect(await show({ label: 'Saving', pct: 50, busy: true })).toEqual([
+      '50%',
+      true,
+      'Saving0:00',
+    ]);
+    expect(
+      await show({ label: 'Uploading', detail: '5.0 MB of 20 MB', pct: 25, busy: false }),
+    ).toEqual(['25%', false, 'Uploading5.0 MB of 20 MB0:00']);
+  });
+
+  it('ticks while the run says nothing', async () => {
+    vi.useFakeTimers();
+    const { container, step, unmount } = await renderComponent(
+      <ImportRunPanel stage="running" progress={{ label: 'Saving', pct: null, busy: true }} />,
+    );
+    await step(async () => vi.advanceTimersByTime(65_000));
+    expect(container.textContent).toContain('1:05');
+    await unmount();
+    vi.useRealTimers();
+  });
+
+  it('says Stopping… once Stop is pressed, and takes no second press', async () => {
+    const { container, unmount } = await renderComponent(
+      <ImportRunPanel
+        stage="running"
+        progress={{ label: 'x', pct: 1 }}
+        onStop={() => {}}
+        stopping
+      />,
+    );
+    expect(byText(container, 'button', 'Stopping…').disabled).toBe(true);
     await unmount();
   });
 

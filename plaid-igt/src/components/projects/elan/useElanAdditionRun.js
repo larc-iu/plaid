@@ -68,7 +68,10 @@ export function useElanAdditionRun({ client, projectId, onProject, limits }) {
   // The documents the runs of this screen made, `{id, name}` with the name
   // core stored, a failed run's included.
   const made = useRef([]);
-  const stopRef = useRef(false);
+  // The run's Stop: an AbortController, new for each run.
+  const stopRef = useRef(null);
+  // Whether Stop was pressed and what it waits for is still out.
+  const [stopping, setStopping] = useState(false);
   const running = status === 'running';
 
   /**
@@ -106,7 +109,9 @@ export function useElanAdditionRun({ client, projectId, onProject, limits }) {
     setRunError(null);
     setStale(false);
     setLog([]);
-    stopRef.current = false;
+    setProgress(null);
+    setStopping(false);
+    const { signal } = (stopRef.current = new AbortController());
     // The names of the documents of the requests that landed.
     const landed = [];
     // The ids of the documents this run sends, once it sends any.
@@ -157,7 +162,7 @@ export function useElanAdditionRun({ client, projectId, onProject, limits }) {
         parts,
         mix: mixFiles,
         mixQuality,
-        shouldStop: () => stopRef.current,
+        signal,
         onWarning,
         onPart: (i, answer) => {
           for (const d of answer.documents || []) {
@@ -165,10 +170,7 @@ export function useElanAdditionRun({ client, projectId, onProject, limits }) {
             if (!made.current.some((m) => m.id === d.id)) made.current.push(d);
           }
         },
-        onProgress: plannedImportProgress(setProgress, {
-          from: 10,
-          unnamed: t('Importing documents'),
-        }),
+        onProgress: plannedImportProgress(setProgress),
       });
       res = {
         ...structure.results,
@@ -177,6 +179,7 @@ export function useElanAdditionRun({ client, projectId, onProject, limits }) {
         documents: made.current.map((d) => d.name),
         warnings: [...structure.warnings.map((w) => w.text), ...ingested.warnings],
         failures: ingested.failures,
+        recordingsLeft: ingested.recordingsLeft,
       };
     } catch (e) {
       console.error('ELAN import failed:', e);
@@ -214,7 +217,8 @@ export function useElanAdditionRun({ client, projectId, onProject, limits }) {
       // A recording not added: the documents went in, not all of it.
       notifyError(
         t('{n, plural, one {# recording not added.} other {# recordings not added.}}', {
-          n: res.failures.length,
+          // Those a stop left out are one failure between them.
+          n: res.failures.length + Math.max(0, res.recordingsLeft - 1),
         }),
         t('Import finished'),
       );
@@ -235,13 +239,15 @@ export function useElanAdditionRun({ client, projectId, onProject, limits }) {
     status,
     running,
     progress,
+    stopping,
     log,
     runError,
     results,
     stale,
     start,
     stop: () => {
-      stopRef.current = true;
+      setStopping(true);
+      stopRef.current?.abort();
     },
   };
 }

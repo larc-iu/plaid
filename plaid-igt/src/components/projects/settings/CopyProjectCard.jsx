@@ -64,10 +64,12 @@ export const CopyProjectCard = ({ project }) => {
   const [name, setName] = useState('');
   // Whether the dialog's name is still being read.
   const [readingNames, setReadingNames] = useState(false);
-  // While the project is read: {label, pct}.
+  // While the project is read: its progress, as RunProgress draws it.
   const [reading, setReading] = useState(null);
   const [readError, setReadError] = useState(null);
   const stopRef = useRef(false);
+  // Whether Stop was pressed while the project is read.
+  const [stopping, setStopping] = useState(false);
   // Whether the card is still on screen: a copy left by Back ends silently.
   const mounted = useRef(true);
   useEffect(() => {
@@ -113,8 +115,9 @@ export const CopyProjectCard = ({ project }) => {
     if (!canCopy) return;
     const copyName = trimmed;
     stopRef.current = false;
+    setStopping(false);
     setReadError(null);
-    setReading({ label: t('Reading the project…'), pct: 0 });
+    setReading({ label: t('Reading the project…'), pct: null });
     let read;
     try {
       const source = await client.projects.get(project.id);
@@ -131,7 +134,8 @@ export const CopyProjectCard = ({ project }) => {
                   total,
                 })
               : t('Reading the project…'),
-            pct: total ? (n / total) * READ_SHARE : 0,
+            pct: total && n ? (n / total) * READ_SHARE : null,
+            busy: true,
           }),
       });
     } catch (e) {
@@ -143,11 +147,12 @@ export const CopyProjectCard = ({ project }) => {
       }
       return;
     }
-    setReading(null);
     const { archive, warnings: readWarnings } = read;
     // The server's request size, read when the copy starts: nothing is read
     // for a dialog that is only opened.
     const limits = await client.server?.limits?.().catch(() => null);
+    // The run takes over the bar with no gap: Copy is never there to press again.
+    setReading(null);
     const res = await run.start({
       source: project.name ?? null,
       // The read's warnings first, then the plan's.
@@ -172,8 +177,10 @@ export const CopyProjectCard = ({ project }) => {
 
   // Reading the project fills the bar to READ_SHARE, the import the rest.
   const progress = reading ?? {
-    label: run.progress?.label,
-    pct: READ_SHARE + ((run.progress?.pct ?? 0) * (100 - READ_SHARE)) / 100,
+    ...run.progress,
+    pct: Number.isFinite(run.progress?.pct)
+      ? READ_SHARE + (run.progress.pct * (100 - READ_SHARE)) / 100
+      : null,
   };
 
   return (
@@ -243,9 +250,11 @@ export const CopyProjectCard = ({ project }) => {
               reading
                 ? () => {
                     stopRef.current = true;
+                    setStopping(true);
                   }
                 : run.stop
             }
+            stopping={reading ? stopping : run.stopping}
           />
 
           {done && run.finishPending && (

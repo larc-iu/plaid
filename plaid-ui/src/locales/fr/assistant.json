@@ -113,6 +113,7 @@
   "New conversation": "Nouvelle conversation",
   "New plan requested": "Nouveau plan demandé",
   "No answer came back for this message.": "Aucune réponse n’est revenue pour ce message.",
+  "Nothing written. The assistant is waiting for your next message.": "Rien n’a été écrit. L’assistant attend votre prochain message.",
   "No assistant is running for “{name}”.": "Aucun assistant ne fonctionne pour « {name} ».",
   "No assistant online": "Aucun assistant en ligne",
   "No assistant online.": "Aucun assistant en ligne.",

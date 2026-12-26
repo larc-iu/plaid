@@ -51,7 +51,7 @@ export async function runArchiveImport({
   onProjectCreated,
   onProgress,
   onWarning,
-  shouldStop,
+  signal,
 }) {
   return runPlannedImport({
     client,
@@ -63,6 +63,6 @@ export async function runArchiveImport({
     onProjectCreated,
     onProgress,
     onWarning,
-    shouldStop,
+    signal,
   });
 }

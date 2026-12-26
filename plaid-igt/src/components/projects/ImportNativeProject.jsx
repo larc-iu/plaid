@@ -58,6 +58,7 @@ export const ImportNativeProject = () => {
     stage,
     setStage,
     progress,
+    stopping,
     runError,
     stopped,
     results,
@@ -182,6 +183,7 @@ export const ImportNativeProject = () => {
               onDeleted={clearUnfinished}
               progress={progress}
               onStop={stop}
+              stopping={stopping}
             />
 
             {stage === 'done' && finishPending && <FinishPending onRetry={retryFinish} />}

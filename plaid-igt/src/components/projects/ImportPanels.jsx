@@ -8,16 +8,18 @@
 // progress bar and three did not, and the same failure was reported in four
 // wordings.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Square, Upload } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { Input } from '@ui/components/ui/input';
 import { Label } from '@ui/components/ui/label';
+import { Progress } from '@ui/components/ui/progress';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { FileDropzone } from '@ui/components/shared/FileDropzone.jsx';
 import { cn } from '@ui/lib/utils';
 import { Breadcrumb } from '@ui/components/shared/Breadcrumb.jsx';
 import { Loading } from '@ui/components/shared/Loading.jsx';
+import { formatElapsed } from '@ui/hooks/useRunProgress.js';
 import { notifySuccess } from '@/utils/feedback';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { documentNames } from './documentNames.js';
@@ -258,12 +260,53 @@ export const FinishPending = ({ onRetry, title = null }) => {
   );
 };
 
-// The one formula. A phase that reports past its share of the bar (a corpus
-// whose document count grew between runs) fills it rather than overflowing it.
-const barWidth = (pct) => Math.min(100, Math.max(0, Math.round(pct ?? 0)));
+/**
+ * A run while it goes: its bar, what it is doing, how much of that is done,
+ * and a clock that ticks from the moment this is shown, whether or not the
+ * run says anything, so no wait looks like a hang. `progress` is
+ * `{label, detail, pct, busy}` (import/progress.js), null before the run has
+ * said anything. With no `pct` the whole bar pulses, and with `busy` it
+ * pulses where it stands. `children` go at the end of the line.
+ */
+export const RunProgress = ({ progress, children }) => {
+  const [startedAt] = useState(() => Date.now());
+  const [now, setNow] = useState(startedAt);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(id);
+  }, []);
+  const known = Number.isFinite(progress?.pct);
+  return (
+    <div className="flex flex-col gap-2" data-run-progress>
+      <Progress
+        value={known ? progress.pct : undefined}
+        label={t('Progress')}
+        className={cn(known && progress.busy && 'animate-pulse')}
+      />
+      <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
+        <p role="status">{progress?.label ?? t('Starting…')}</p>
+        <span className="flex shrink-0 items-center gap-3 tabular-nums">
+          {progress?.detail && <span data-run-detail>{progress.detail}</span>}
+          <span>{formatElapsed(now - startedAt)}</span>
+          {children}
+        </span>
+      </div>
+    </div>
+  );
+};
 
 /**
- * What a run shows: the bar and the step while it goes, and why it stopped
+ * Stop, for a run. Once pressed (`stopping`) it says so until what it waits
+ * for is over: a request on its way to the server lands first.
+ */
+export const StopButton = ({ stopping = false, onStop, ...rest }) => (
+  <Button type="button" variant="outline" disabled={stopping} onClick={onStop} {...rest}>
+    <Square className="h-3.5 w-3.5" /> {stopping ? t('Stopping…') : t('Stop')}
+  </Button>
+);
+
+/**
+ * What a run shows: its progress (RunProgress) while it goes, and why it stopped
  * once it has. `children` sit between the two, which is where ELAN puts its
  * warning log.
  *
@@ -291,6 +334,7 @@ export const ImportRunPanel = ({
   onDeleted,
   progress,
   onStop,
+  stopping = false,
   children,
 }) => (
   <>
@@ -318,20 +362,9 @@ export const ImportRunPanel = ({
     {children}
     {stage === 'running' && (
       <div className="rounded-lg border bg-card p-4">
-        <div className="mb-2 h-2 w-full overflow-hidden rounded-full bg-muted">
-          <div
-            className="h-full rounded-full bg-primary transition-all"
-            style={{ width: `${barWidth(progress?.pct)}%` }}
-          />
-        </div>
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm text-muted-foreground">{progress?.label ?? t('Starting…')}</p>
-          {onStop && (
-            <Button type="button" variant="outline" size="sm" onClick={onStop}>
-              <Square className="h-3.5 w-3.5" /> {t('Stop')}
-            </Button>
-          )}
-        </div>
+        <RunProgress progress={progress}>
+          {onStop && <StopButton size="sm" stopping={stopping} onStop={onStop} />}
+        </RunProgress>
       </div>
     )}
   </>

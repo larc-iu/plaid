@@ -10,7 +10,7 @@ import { serviceCache } from '@ui/components/assistant/jobs.js';
 // the run.
 
 const project = vi.hoisted(() => ({ vocabs: [], documents: [], textLayers: undefined }));
-const vocabularies = vi.hoisted(() => ({ byId: {}, reads: [], down: false }));
+const vocabularies = vi.hoisted(() => ({ byId: {}, reads: [], down: false, held: null }));
 const auth = vi.hoisted(() => ({
   client: {
     server: { limits: async () => null },
@@ -26,6 +26,7 @@ const auth = vi.hoisted(() => ({
     vocabLayers: {
       get: async (id) => {
         vocabularies.reads.push(id);
+        if (vocabularies.held) await vocabularies.held;
         if (vocabularies.down) throw new Error('no connection');
         return vocabularies.byId[id];
       },
@@ -209,7 +210,8 @@ const open = async (morphemes = WORDS) => {
   })) {
     if (becomes(tier)?.value !== value) await onSelect(becomes(tier), value);
   }
-  await wait(() => !!importButton() && !importButton().disabled);
+  if (vocabularies.held) await wait(() => !!importButton());
+  else await wait(() => !!importButton() && !importButton().disabled);
 };
 
 describe('the vocabulary line of the Import card', () => {
@@ -398,6 +400,40 @@ describe('a retry after a run that made the vocabulary', () => {
     await click(button('Retry import'));
     await wait(() => plans.length > 0);
     expect(plans[0].options.vocabulary.target).toBe('v1');
+  });
+
+  it('says why Import is off while the vocabulary is read, and turns it on once it is', async () => {
+    project.vocabs = [listed(LEXICON)];
+    let answer;
+    vocabularies.held = new Promise((resolve) => {
+      answer = resolve;
+    });
+    try {
+      await open();
+      await wait(() => text().includes('Import is off until “Lexicon” is read.'));
+      expect(text()).toContain('Import is off until “Lexicon” is read.');
+      expect(importButton().disabled).toBe(true);
+    } finally {
+      vocabularies.held = null;
+      await view.step(async () => answer());
+    }
+    await wait(() => !importButton().disabled);
+    expect(importButton().disabled).toBe(false);
+    expect(text()).not.toContain('Import is off until');
+  });
+
+  it('has a Retry that reads a vocabulary it could not read, without starting the import', async () => {
+    project.vocabs = [listed(LEXICON)];
+    vocabularies.down = true;
+    await open();
+    expect(text()).toContain('Could not read “Lexicon”. Import reads it again.');
+    expect(importButton().disabled).toBe(false);
+    vocabularies.down = false;
+    await click(button('Retry'));
+    await wait(() => !text().includes('Could not read'));
+    expect(text()).not.toContain('Could not read');
+    expect(importButton().disabled).toBe(false);
+    expect(plans).toEqual([]);
   });
 
   it('reads a vocabulary the card could not read, and imports nothing where it still cannot', async () => {

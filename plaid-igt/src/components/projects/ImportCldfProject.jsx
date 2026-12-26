@@ -85,6 +85,7 @@ export const ImportCldfProject = () => {
     stage,
     setStage,
     progress,
+    stopping,
     runError,
     stopped,
     results,
@@ -441,6 +442,7 @@ export const ImportCldfProject = () => {
               onDeleted={clearUnfinished}
               progress={progress}
               onStop={stop}
+              stopping={stopping}
             />
 
             {stage === 'done' && finishPending && <FinishPending onRetry={retryFinish} />}
