@@ -189,3 +189,22 @@ test('typing in the open entry is asked about first', async ({ page }) => {
   await expect(row(page, keep)).toBeFocused();
   expect(await entryIds()).not.toContain(lose);
 });
+
+test('the arrow keys choose down the whole list, with the pointer resting on it', async ({
+  page,
+}) => {
+  for (let i = 0; i < 9; i += 1) await client.vocabItems.create(vocabId, 'kai', { gloss: `g${i}` });
+  await page.goto(`/#/vocabularies/${vocabId}?item=${keep}`);
+  await mergeAction(page).click({ timeout: 20_000 });
+  const options = mergeDialog(page).getByRole('option');
+  await expect(options).toHaveCount(10);
+  await options.nth(3).hover();
+  await expect(options.nth(3)).toHaveAttribute('aria-selected', 'true');
+  for (let i = 4; i < 10; i += 1) {
+    await page.keyboard.press('ArrowDown');
+    // The rows scroll under the pointer, which the browser reports a moment later.
+    await page.waitForTimeout(150);
+    await expect(options.nth(i)).toHaveAttribute('aria-selected', 'true');
+  }
+  await expect(options.nth(9)).toBeInViewport();
+});
