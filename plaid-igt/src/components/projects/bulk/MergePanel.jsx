@@ -1,5 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
-import { PROVENANCE_KEYS } from '@larc-iu/plaid-client';
+import { useEffect, useMemo, useState } from 'react';
 import { Input } from '@ui/components/ui/input';
 import { Label } from '@ui/components/ui/label';
 import { Button } from '@ui/components/ui/button';
@@ -11,82 +10,29 @@ import {
   SelectItem,
 } from '@ui/components/ui/select';
 import { cn } from '@ui/lib/utils';
-import { notifySuccess, notifyError, humanizeError } from '@/utils/feedback';
-import { buildItemNumbers } from '@/domain/vocabDictionary';
+import { notifyError, humanizeError } from '@/utils/feedback';
+import { buildItemNumbers, itemLabel, refIds } from '@/domain/vocabDictionary';
 import { FormLabel } from '@/components/vocabularies/FormLabel';
-import { ExamplesPanel } from '@/components/vocabularies/DictionaryPanels';
-import { normalizeVocabFields, editableMetadata, FIELD_TYPES } from '@/domain/vocabFields';
-import { fieldDisplayName, morphTypeDisplayLabel } from '@/domain/vocabFieldLabels';
-import { itemLabel, mergeMorphType, planMergeRefs, refIds } from '@/domain/vocabDictionary';
-import { metadataUpdates } from '@/domain/metadataPatch';
+import { normalizeVocabFields, FIELD_TYPES } from '@/domain/vocabFields';
 import { readVocabFields } from '@/domain/igtConfig';
-import { planMerge, applyMerge } from './bulkRunner.js';
-import { useRun } from './bulkShared.js';
 import { t, tx } from '@ui/lib/i18n.js';
 import { Checkbox } from '../../shared/Checkbox.jsx';
 import { ApplyBar, Progress } from './parts.jsx';
+import { EntryDetail, MergeSummary } from './mergeParts.jsx';
+import { useMergeEntries } from './useMergeEntries.js';
 import { usePreviewFocus } from './usePreviewFocus.js';
-import { countOf } from '@ui/lib/plural.js';
 import { textIncludes } from '@ui/domain/collation.js';
 import { canManageVocabulary } from '@ui/domain/permissions.js';
 import { useVocabularyHomes, vocabularyHome } from '../../../hooks/useVocabularyHomes.js';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { useAuth } from '@/contexts/AuthContext';
 import { readVocabulary } from '@/domain/vocabCache';
-import { isChangedElsewhere } from '@ui/lib/errors.js';
 
-// Merge entries: fold one lexicon entry into another, relinking its uses.
-// Provenance keys are bookkeeping rather than content. The structural keys
-// (the sense tree, the examples, the import identity) are set apart by
-// editableMetadata, and the two the panel draws itself are drawn below.
 const strong = (c) => <strong>{c}</strong>;
 
-const isBookkeepingKey = (k) => PROVENANCE_KEYS.includes(k);
-
-// The whole of one lexicon entry (minus its attestations): every configured
-// field in schema order, then any other content the entry carries (custom
-// keys), then its examples as the entry screen shows
-// them, promoted and imported alike. Shown under a ticked row so what survives
-// and what is lost in a merge is plain to see: the survivor takes the others'
-// promoted examples (planMergeRefs). `nameOf` names another entry of the
-// vocabulary, for the fields that refer to one.
-const EntryDetail = ({ item, fields, nameOf, client }) => {
-  const meta = item.metadata || {};
-  const known = new Set(fields.map((f) => f.name));
-  const extras = Object.keys(editableMetadata(meta)).filter(
-    (k) => !known.has(k) && !isBookkeepingKey(k),
-  );
-  const show = (v) =>
-    v == null || String(v).trim() === '' ? (
-      <span className="text-muted-foreground">—</span>
-    ) : (
-      String(v)
-    );
-  return (
-    <div className="flex flex-col gap-2">
-      <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-0.5 text-sm">
-        {fields.map((f) => (
-          <Fragment key={f.name}>
-            <dt className="text-xs text-muted-foreground">{fieldDisplayName(f.name)}</dt>
-            <dd>
-              {f.type === FIELD_TYPES.ITEM
-                ? show(refIds(item, f).map(nameOf).filter(Boolean).join(', '))
-                : show(meta[f.name])}
-            </dd>
-          </Fragment>
-        ))}
-        {extras.map((k) => (
-          <Fragment key={k}>
-            <dt className="text-xs text-muted-foreground">{fieldDisplayName(k)}</dt>
-            <dd>{show(typeof meta[k] === 'object' ? JSON.stringify(meta[k]) : meta[k])}</dd>
-          </Fragment>
-        ))}
-      </dl>
-      <ExamplesPanel item={item} client={client} linkedTokenIds={null} canEdit={false} />
-    </div>
-  );
-};
-
+// Merge entries: fold one lexicon entry into another, relinking its uses. The
+// Entries screen of a vocabulary merges the entries ticked there the same way
+// (vocabularies/MergeDialog.jsx), through the same useMergeEntries.
 export const MergePanel = ({ project, client }) => {
   const vocabs = project.vocabs || [];
   const [vocabId, setVocabId] = useState(vocabs[0]?.id ?? '');
@@ -105,7 +51,6 @@ export const MergePanel = ({ project, client }) => {
   const [chosen, setChosen] = useState(() => new Set());
   const [survivor, setSurvivor] = useState(null);
   const inputs = JSON.stringify([vocabId, filter, [...chosen], survivor]);
-  const r = useRun(inputs);
 
   useEffect(() => {
     let cancelled = false;
@@ -151,24 +96,34 @@ export const MergePanel = ({ project, client }) => {
     if (!on && survivor === id) setSurvivor(null);
   };
 
-  const losers = [...chosen].filter((id) => id !== survivor);
-  // What type the survivor ends with (Luke 2026-11-01): an untyped survivor
-  // takes the one type its losers go by, else the losers' morphemes go by
-  // the survivor's.
-  const typing =
-    items && survivor && losers.length ? mergeMorphType(items, survivor, losers) : null;
+  const { r, losers, typing, preview, apply } = useMergeEntries({
+    client,
+    vocabId,
+    items,
+    fields,
+    numbers,
+    chosen: [...chosen],
+    survivor,
+    canMerge,
+    inputs,
+    onMerged: (entries) => {
+      setItems(entries);
+      setChosen(new Set());
+      setSurvivor(null);
+    },
+    // The list, the ticks and the survivor follow what is there now.
+    onReread: (entries) => {
+      const ids = new Set(entries.map((it) => it.id));
+      setItems(entries);
+      setChosen((prev) => new Set([...prev].filter((id) => ids.has(id))));
+      if (survivor && !ids.has(survivor)) setSurvivor(null);
+    },
+  });
 
   const results = usePreviewFocus(inputs);
-  const preview = async () => {
-    if (!canMerge || !survivor || losers.length === 0) return;
+  const showPreview = async () => {
     results.begin();
-    const plan = await r.run('Preview', () => planMerge(client, vocabId, losers, survivor), {
-      reset: true,
-    });
-    if (plan) {
-      r.setPlan(plan);
-      results.shown();
-    }
+    if (await preview()) results.shown();
   };
 
   const plan = r.plan;
@@ -185,109 +140,6 @@ export const MergePanel = ({ project, client }) => {
       )
       .filter((v) => v != null && String(v).trim() !== '')
       .join(' · ');
-
-  // The entries read again after a merge refused because one of them changed
-  // or went: the list, the ticks and the survivor follow what is there now.
-  const reloadAfterRefusal = async () => {
-    let read;
-    try {
-      read = await readVocabulary(client, vocabId);
-    } catch (err) {
-      console.error('Load vocabulary failed:', err);
-      return;
-    }
-    const fresh = read.items || [];
-    const ids = new Set(fresh.map((it) => it.id));
-    setItems(fresh);
-    setChosen((prev) => new Set([...prev].filter((id) => ids.has(id))));
-    if (survivor && !ids.has(survivor)) setSurvivor(null);
-    r.setPlan(null);
-  };
-
-  const doApply = async () => {
-    if (!canMerge) return;
-    const survivorItem = itemById.get(survivor);
-    // Written out, as the History entry and the toast carry it: "dog 1".
-    const survivorName = itemLabel(survivorItem, numbers);
-    let now = null;
-    let refused = false;
-    const res = await r.run('Apply', async () => {
-      // The vocabulary's own references to the losers (senses, reference
-      // fields) follow the links to the survivor. They are planned against
-      // the entries read now, so a reference made since this list was drawn
-      // follows too. planMergeRefs returns the whole map each entry ends up
-      // with. The write is the patch against what it carries, so a
-      // vocabulary with a thousand references to a merged entry repoints
-      // them in one request.
-      now = (await readVocabulary(client, vocabId)).items || [];
-      const refPlans = planMergeRefs(now, fields, survivor, losers);
-      const refUpdates = metadataUpdates(refPlans, new Map(now.map((it) => [it.id, it.metadata])));
-      // The links this person can see, counted again now: the merge moves
-      // the ones in projects they cannot open as well, and the toast says
-      // how many of those there were.
-      const seen = await planMerge(client, vocabId, losers, survivor);
-      try {
-        const out = await applyMerge(
-          client,
-          { refUpdates },
-          {
-            survivorId: survivor,
-            loserIds: losers,
-            // i18n-ignore: an audit label, stored on the server
-            label: `Merge ${countOf(losers.length, 'lexicon entry')} into “${survivorName}”`,
-          },
-        );
-        return { ...out, refPlans, seen };
-      } catch (err) {
-        refused = isChangedElsewhere(err);
-        throw err;
-      }
-    });
-    if (!res) {
-      if (refused) await reloadAfterRefusal();
-      return;
-    }
-    // The links moved that this person could not count: every link moved,
-    // less the ones counted that were moved rather than dropped as
-    // duplicates.
-    const hidden = Math.max(0, res.linksMoved - (res.seen.links - res.seen.duplicates));
-    const said = [
-      t('{n, plural, one {# entry} other {# entries}} merged.', { n: res.entriesRemoved }),
-      hidden
-        ? t(
-            '{n, plural, one {# link} other {# links}} moved to “{name}”, {hidden} of them in projects you cannot open.',
-            { n: res.linksMoved, name: survivorName, hidden },
-          )
-        : t('{n, plural, one {# link} other {# links}} moved to “{name}”.', {
-            n: res.linksMoved,
-            name: survivorName,
-          }),
-    ];
-    if (res.duplicatesRemoved)
-      said.push(
-        t('{n, plural, one {# duplicate link} other {# duplicate links}} removed.', {
-          n: res.duplicatesRemoved,
-        }),
-      );
-    if (res.entriesRepointed)
-      said.push(
-        t('{n, plural, one {# entry now points} other {# entries now point}} at it.', {
-          n: res.entriesRepointed,
-        }),
-      );
-    notifySuccess(said.join(' '), t('Merged'));
-    // The maps the plan ends at, for the list on screen. The WRITE was the
-    // patch against what each entry carried.
-    const patched = new Map(res.refPlans.map((p) => [p.id, p.metadata]));
-    setItems(
-      now
-        .filter((it) => !chosen.has(it.id) || it.id === survivor)
-        .map((it) => (patched.has(it.id) ? { ...it, metadata: patched.get(it.id) } : it)),
-    );
-    setChosen(new Set());
-    setSurvivor(null);
-    r.setPlan(null);
-  };
 
   if (vocabs.length === 0) {
     return (
@@ -435,7 +287,7 @@ export const MergePanel = ({ project, client }) => {
           <Button
             className="ml-auto"
             variant="outline"
-            onClick={preview}
+            onClick={showPreview}
             disabled={!canMerge || r.busy || !survivor || losers.length === 0}
           >
             {r.previewing ? t('Counting links…') : t('Preview')}
@@ -448,7 +300,7 @@ export const MergePanel = ({ project, client }) => {
           focusRef={results.ref}
           count={losers.length}
           busy={r.busy}
-          onApply={doApply}
+          onApply={apply}
           summary={tx(
             '{n, plural, one {# entry} other {# entries}} will be merged into “{entry}”: their links move to it, and the merged entries are deleted.',
             {
@@ -459,47 +311,14 @@ export const MergePanel = ({ project, client }) => {
             },
           )}
         >
-          <span className="text-sm">
-            {tx(
-              '{losers} → <strong>{entry}</strong>: {n, plural, one {# link} other {# links}} in {docs, plural, one {# document} other {# documents}} will follow.',
-              {
-                losers: losers.map((id, i) => (
-                  <Fragment key={id}>
-                    {i > 0 && ', '}
-                    <FormLabel form={itemById.get(id)?.form} index={numbers.get(id)} />
-                  </Fragment>
-                )),
-                entry: (
-                  <FormLabel form={itemById.get(survivor)?.form} index={numbers.get(survivor)} />
-                ),
-                n: plan.links,
-                docs: plan.docs,
-                strong,
-              },
-            )}
-          </span>
-          {/* Core moves links and the references in metadata. The pattern of a
-              search is a person's own text, which nothing here rewrites. */}
-          <span className="block text-sm">
-            {t(
-              'Saved searches and grammar notes that name a merged entry by its id will no longer find it.',
-            )}
-          </span>
-          {typing?.take && (
-            <span className="block text-sm">
-              {tx('“{entry}” takes the type {type}.', {
-                entry: (
-                  <FormLabel form={itemById.get(survivor)?.form} index={numbers.get(survivor)} />
-                ),
-                type: morphTypeDisplayLabel(typing.take),
-              })}
-            </span>
-          )}
-          {typing?.differs && (
-            <span className="block text-sm">
-              {t('The merged entries’ morphemes will go by the survivor’s type.')}
-            </span>
-          )}
+          <MergeSummary
+            items={items}
+            numbers={numbers}
+            survivor={survivor}
+            losers={losers}
+            plan={plan}
+            typing={typing}
+          />
         </ApplyBar>
       )}
     </div>
