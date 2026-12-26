@@ -203,7 +203,7 @@ const esds = (version) => {
 /**
  * What goes before an MP3's own bytes to make an MP4 of them, for the frames
  * `mp3Frames` lists in a file of `size` bytes. The times in it are those a
- * decoder gives the MP3: the frames it trims from the start and the end are
+ * decoder gives the MP3: the samples it trims from the start and the end are
  * left out by the track's edit list, and its length is the one the MP3 names,
  * so a copy cut off part way is as long as before (soundLength.js).
  */
@@ -212,14 +212,14 @@ function mp4Head(frames, size) {
   const count = offsets.length;
   const whole = Math.max(count, named) * samples;
   const starts = offsets.map((_, i) => i + 1).filter((n) => n % START_EVERY === 1);
-  // The sound begins and ends with a whole frame, so all of it is up to 1 ms
-  // early for LAME's delay at 44.1 and 48 kHz (3 ms at 16), and up to a frame
-  // of silence follows it. Told to begin within a frame, Chrome trims the
-  // delay twice, and what it plays from the start on is 23 ms early. Told to
-  // end within one, it leaves that frame out.
+  // As long as the file says, which the timeline runs to. Of a last frame with
+  // sound in part of it Chrome then plays nothing, up to 26 ms at 44.1 kHz.
+  const heard = Math.max(1, whole - delay - padding);
+  // The sound begins with a whole frame, so all of it is up to 1 ms early for
+  // LAME's delay at 44.1 and 48 kHz (3 ms at 16). Told to begin within a frame,
+  // Chrome trims the delay twice, and what it plays from the start on is 23 ms
+  // early.
   const begin = Math.ceil(delay / samples) * samples;
-  const end = Math.ceil((whole - padding) / samples) * samples;
-  const heard = Math.max(1, end - begin);
   const sound = box(
     'mp4a',
     zeros(6),
