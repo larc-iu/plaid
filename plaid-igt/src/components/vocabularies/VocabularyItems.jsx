@@ -1122,6 +1122,10 @@ export const VocabularyItems = ({
   };
   const handleMerged = async (merged, survivorId) => {
     const open = settledId(selectedIdRef.current);
+    // Ticks last through searches, so the search in the box can be the merged
+    // entries' alone. It is cleared then, or the list would hide the survivor.
+    if (!list.filteredItems.some((it) => it.id === survivorId))
+      dispatch({ type: 'scope/search', search: '' });
     setItems(merged);
     setTicks([]);
     dispatch({ type: 'dialog/close' });

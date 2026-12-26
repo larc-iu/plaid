@@ -281,6 +281,32 @@ describe('merging the entries ticked in the Entries list', () => {
     await view.unmount();
   });
 
+  it('clears a search that would hide the survivor, and keeps one that lists it', async () => {
+    const type = async (view, text) => {
+      const search = document.body.querySelector('input[placeholder="Search entries…"]');
+      await view.step(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, text);
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await wait(view);
+      return search;
+    };
+    for (const [first, last, left] of [
+      ['bird', 'cat', ''],
+      ['dog', 'dog', 'dog'],
+    ]) {
+      const view = await mount(makeClient());
+      await type(view, first);
+      await tick(view, first === 'dog' ? 'dog 1' : first);
+      const search = await type(view, last);
+      await openMerge(view, last === 'dog' ? 'dog 2' : last);
+      await press(view, inDialog('Merge'));
+      expect(search.value).toBe(left);
+      expect(document.body.querySelector('li a[data-selected="true"]')).not.toBeNull();
+      await view.unmount();
+    }
+  });
+
   it('shows the entries as someone else left them since the list was read', async () => {
     const client = makeClient();
     const view = await mount(client, { at: '/v?item=d2' });
