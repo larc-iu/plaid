@@ -54,6 +54,7 @@ import { useItemConcordance } from './useItemConcordance';
 import { serializeVocabTsv } from '@/export/vocabTsv';
 import { BulkAddDialog } from './BulkAddDialog';
 import { ReplaceDialog } from './ReplaceDialog';
+import { MergeDialog } from './MergeDialog';
 import { fieldText, fieldEmpty } from '@/domain/vocabItemFilter';
 import { EntryComments } from './EntryComments';
 import { useCommentStore } from '@ui/domain/useCommentStore';
@@ -196,6 +197,7 @@ export const VocabularyItems = ({
     readableProjects,
     vocabLinked,
     fetchItems,
+    fetchUsageCounts,
     selectedIdRef,
     settleEntries,
     unseedUnlessTyped,
@@ -1083,6 +1085,54 @@ export const VocabularyItems = ({
     if (!typedRef.current) dispatch({ type: 'draft/unseed' });
   };
 
+  // ---- merging the ticked entries (MergeDialog) ----
+  // Ticked in the list, in the order ticked. An entry that is gone is not
+  // ticked any more, and one made a moment ago stays ticked when its server
+  // id replaces the pending one.
+  const [ticks, setTicks] = useState([]);
+  const tickedItems = useMemo(
+    () => ticks.map((id) => items.find((it) => it.id === settledId(id))).filter(Boolean),
+    [ticks, items],
+  );
+  const tickedIds = useMemo(() => new Set(tickedItems.map((it) => it.id)), [tickedItems]);
+  const handleTick = (id, on) =>
+    setTicks((prev) => [...prev.filter((x) => settledId(x) !== id), ...(on ? [id] : [])]);
+  // The merge ends on the survivor, so typing in the open entry is asked
+  // about before it starts.
+  const openMerge = async () => {
+    if (typed) {
+      const ok = await confirm({
+        title: t('Discard unsaved changes?'),
+        description: t('Merging opens the survivor.'),
+        confirmLabel: t('Discard changes'),
+        destructive: true,
+      });
+      if (!ok) return;
+    }
+    dispatch({ type: 'dialog/open', kind: 'merge' });
+  };
+  const handleMerged = async (merged, survivorId) => {
+    const open = settledId(selectedIdRef.current);
+    setItems(merged);
+    setTicks([]);
+    dispatch({ type: 'dialog/close' });
+    if (open === survivorId) dispatch({ type: 'draft/unseed' });
+    else {
+      await dropUnsavedDrafts();
+      // An entry merged away is no step to go Back to.
+      goItem(survivorId, { replace: !!open && !merged.some((it) => it.id === open) });
+    }
+    fetchUsageCounts();
+  };
+  // A merge that was refused, or whose answer never came: the entries as they
+  // are now. With fewer than two still ticked there is nothing left to merge.
+  const handleMergeReread = (fresh) => {
+    setItems(fresh);
+    unseedUnlessTyped();
+    if (fresh.filter((it) => tickedIds.has(it.id)).length < 2) dispatch({ type: 'dialog/close' });
+    fetchUsageCounts();
+  };
+
   // Replace works on the form (a maintainer's) and on each text field.
   const replaceable =
     canManage ||
@@ -1210,6 +1260,10 @@ export const VocabularyItems = ({
         onBulkAdd={() => dispatch({ type: 'dialog/open', kind: 'bulk' })}
         onReplace={() => dispatch({ type: 'dialog/open', kind: 'replace' })}
         onExport={handleExportTsv}
+        ticked={tickedIds}
+        onTick={canManage ? handleTick : null}
+        onTickNone={() => setTicks([])}
+        onMerge={openMerge}
       />
 
       {/* ---- right pane: the entry, its concordance, its comments ---- */}
@@ -1438,6 +1492,22 @@ export const VocabularyItems = ({
           client={client}
           send={sendPlanned}
           onApplied={handleImported}
+        />
+      )}
+
+      {dialog?.kind === 'merge' && canManage && (
+        <MergeDialog
+          entries={tickedItems}
+          items={items}
+          fields={fields}
+          numbers={numbers}
+          client={client}
+          vocabularyId={vocabularyId}
+          ready={() => writes.whenIdle()}
+          linked={vocabLinked}
+          onMerged={handleMerged}
+          onReread={handleMergeReread}
+          onClose={() => dispatch({ type: 'dialog/close' })}
         />
       )}
 

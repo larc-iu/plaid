@@ -118,7 +118,7 @@ export const initialState = {
   // reset), so a part of the form holding its own draft knows to start again.
   draft: { seedKey: undefined, seeds: 0, form: '', fields: {} },
   scope: { search: '', field: ANY_FIELD, emptyOnly: false, offTagsetOnly: false },
-  // null | { kind: 'bulk' | 'replace' | 'delete' | 'homograph' }
+  // null | { kind: 'bulk' | 'replace' | 'delete' | 'homograph' | 'merge' }
   dialog: null,
 };
 

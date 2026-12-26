@@ -11,6 +11,7 @@ import {
   Bot,
   Check,
   Trash2,
+  Merge,
 } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { SearchInput, ListCount, ListPager, SortHeader } from '@ui/components/shared/list-search';
@@ -29,6 +30,8 @@ import { NEW_ID } from './vocabItemsState';
 import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
 import { t, tc } from '@ui/lib/i18n.js';
 import { formatNumber } from '@ui/lib/formatNumber.js';
+import { Checkbox } from '@/components/shared/Checkbox.jsx';
+import { itemLabel } from '@/domain/vocabDictionary';
 
 // The left pane: the search box and its scope, the view toggle, the paged
 // rows, and the footer's bulk actions. `list` is a useEntryList; `scope` and
@@ -64,6 +67,13 @@ export const EntryList = ({
   onBulkAdd,
   onReplace,
   onExport,
+  // The ticked entries, by id, and what is done with them: `onTick(id, on)`,
+  // or null for someone who may do none of it, whose rows have no tick boxes.
+  // They stay ticked when a search or another page takes them off the list.
+  ticked,
+  onTick = null,
+  onTickNone,
+  onMerge,
 }) => {
   const { filteredItems, paged, setPage, sort, onSort, treeView, setTreeView, listRef } = list;
   // The heading and each row are grids of their own, so every column has one
@@ -224,6 +234,7 @@ export const EntryList = ({
           className={cn(
             'grid shrink-0 items-center gap-2 overflow-hidden border-b px-3 py-1 [scrollbar-gutter:stable] text-[10px] font-medium uppercase tracking-wide text-muted-foreground',
             listCols,
+            onTick && 'pl-9',
           )}
         >
           <SortHeader field="form" label={t('Form')} sort={sort} onSort={onSort} />
@@ -252,7 +263,15 @@ export const EntryList = ({
         ) : (
           <ul className="divide-y">
             {paged.pageItems.map(({ item, depth, context }) => (
-              <li key={item.id}>
+              <li key={item.id} className={cn(onTick && 'relative')}>
+                {onTick && (
+                  <Checkbox
+                    checked={ticked.has(item.id)}
+                    onChange={(on) => onTick(item.id, on)}
+                    aria-label={t('Select {name}', { name: itemLabel(item, numbers) })}
+                    className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 cursor-pointer accent-primary"
+                  />
+                )}
                 <Link
                   to={itemTo(item.id)}
                   data-selected={selectedId === item.id || undefined}
@@ -265,7 +284,11 @@ export const EntryList = ({
                     // Not a hit, only the entry a hit sits under.
                     context && 'opacity-50',
                   )}
-                  style={depth ? { paddingLeft: `${0.75 + depth * 1.25}rem` } : undefined}
+                  style={
+                    depth || onTick
+                      ? { paddingLeft: `${(onTick ? 2.25 : 0.75) + depth * 1.25}rem` }
+                      : undefined
+                  }
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
                     <FormLabel
@@ -306,6 +329,27 @@ export const EntryList = ({
       </div>
 
       <ListPager {...paged} onPage={setPage} />
+
+      {/* Under the list, so the first tick moves no row. */}
+      {onTick && ticked.size > 0 && (
+        <div className="flex items-center gap-3 border-t bg-muted/30 px-3 py-2 text-sm">
+          <span>
+            {t('{n, plural, one {# entry} other {# entries}} ticked', { n: ticked.size })}
+          </span>
+          <button
+            type="button"
+            className="text-xs text-primary underline-offset-2 hover:underline"
+            onClick={onTickNone}
+          >
+            {t('select none')}
+          </button>
+          {ticked.size > 1 && (
+            <Button variant="outline" size="sm" className="ml-auto h-7" onClick={onMerge}>
+              <Merge className="h-3.5 w-3.5" /> {t('Merge')}
+            </Button>
+          )}
+        </div>
+      )}
 
       <div className="flex items-center gap-2 border-t p-2">
         {canEdit && (
