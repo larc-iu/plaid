@@ -471,5 +471,12 @@
   "Piece {p} of morpheme {form}": "Morceau {p} du morphème {form}",
   "Piece {p} of morpheme {k} of \"{word}\" in sentence {n}": "Morceau {p} du morphème {k} de « {word} » dans la phrase {n}",
   "A piece of “{form}” cannot be merged with the piece before it": "Un morceau de « {form} » ne peut pas être fusionné avec le morceau précédent",
-  "A piece of “{form}” cannot be split": "Un morceau de « {form} » ne peut pas être scindé"
+  "A piece of “{form}” cannot be split": "Un morceau de « {form} » ne peut pas être scindé",
+  "Edit text of sentence {n} ({key})": "Modifier le texte de la phrase {n} ({key})",
+  "Text of sentence {n}": "Texte de la phrase {n}",
+  "No line breaks. Use Tokenize to split a sentence.": "Pas de sauts de ligne. Utilisez Tokeniser pour couper une phrase.",
+  "Sentence {n} was removed elsewhere. The typed text is not saved.": "La phrase {n} a été supprimée ailleurs. Le texte saisi n’est pas enregistré.",
+  "The text of sentence {n} is not saved.": "Le texte de la phrase {n} n’est pas enregistré.",
+  "The text typed for sentence {n} is not saved. Leaving loses it.": "Le texte saisi pour la phrase {n} n’est pas enregistré. Partir le fait perdre.",
+  "{key} to edit the text of the sentence": "{key} pour modifier le texte de la phrase"
 }

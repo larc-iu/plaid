@@ -19,7 +19,7 @@ import { existingFields } from '../../../domain/fieldInventory';
 import { getIgnoredTokensConfig } from '@/utils/tokenizationUtils';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import { useServerLimits } from '@/hooks/useServerLimits';
-import { FileDropZone } from '../ImportPanels.jsx';
+import { FileDropZone, StopButton } from '../ImportPanels.jsx';
 import { ElanFiles } from './ElanFiles.jsx';
 import { ElanScreen } from './ElanScreen.jsx';
 import { CARD, screenSet, useImportChanges, useOnceBuilt } from './screenState.js';
@@ -569,11 +569,21 @@ export const ElanImport = ({ client, userId, project, onProject, newProject = fa
             {hasGloss && makeVocab && (
               <VocabularyPreview preview={vocab.preview} className="mt-2" />
             )}
-            {vocab.failed && (
-              <p className="mt-1 text-sm text-destructive">
-                {t('Could not read “{name}”. Import reads it again.', {
-                  name: vocab.target.name,
-                })}
+            {vocab.failed && makeVocab && !run.running && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-destructive">
+                <p role="alert">
+                  {t('Could not read “{name}”. Import reads it again.', {
+                    name: vocab.target.name,
+                  })}
+                </p>
+                <Button type="button" variant="outline" size="sm" onClick={vocab.retry}>
+                  {t('Retry')}
+                </Button>
+              </div>
+            )}
+            {vocab.reading && makeVocab && !run.running && (
+              <p className="mt-2 text-sm text-muted-foreground" role="status" data-waits-vocabulary>
+                {t('Import is off until “{name}” is read.', { name: vocab.target.name })}
               </p>
             )}
             {converting && (
@@ -595,9 +605,7 @@ export const ElanImport = ({ client, userId, project, onProject, newProject = fa
               </Button>
               <span className="flex-1" />
               {run.running && (
-                <Button type="button" variant="outline" data-import-stop onClick={run.stop}>
-                  <Square className="h-4 w-4" /> {t('Stop')}
-                </Button>
+                <StopButton data-import-stop stopping={run.stopping} onStop={run.stop} />
               )}
               <Button
                 type="button"

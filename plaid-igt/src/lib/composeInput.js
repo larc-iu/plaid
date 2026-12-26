@@ -91,6 +91,9 @@ const replaceRange = (el, start, end, text) => {
   el.dispatchEvent(new Event('input', { bubbles: true }));
 };
 
+/** `text` typed into a text box by code: over its selection, or at its caret. */
+export const typeText = (el, text) => replaceRange(el, el.selectionStart, el.selectionEnd, text);
+
 /**
  * The `beforeinput` handler. Returns true when it consumed the event, so a
  * caller that wants to know can branch on it.

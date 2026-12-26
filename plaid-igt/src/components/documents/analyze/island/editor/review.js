@@ -645,6 +645,7 @@ export const review = {
     }
     if (this.readOnly) return;
     if (this._respellKey(e)) return;
+    if (this._editTextKey(e)) return;
     // Enter on a gray link suggestion accepts it (suggestions.js), on a chip
     // showing part of an analysis suggestion the analysis.
     if (this._analysisKeydown(e)) return;

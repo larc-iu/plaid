@@ -34,17 +34,19 @@ const noRecording = async () => ({ bytes: new Uint8Array(0), ext: '', mime: '' }
  * its bytes, and the name the export would give it, extension and all, from
  * which the import tells what kind of recording it is. Read as the export
  * reads one, tried again after a blip (`readAgainOnBlip`). `checkStop` is the
- * import's, called between the tries.
+ * import's, called between the tries, and `onProgress` hears `{loaded, total}`
+ * bytes as it comes down.
  */
-const recordingLoader = (client, documentId, mediaFile, retryDelaysMs) => async (checkStop) => {
-  const blob = await readAgainOnBlip(
-    () => client.documents.getMedia(documentId, { timeout: null }),
-    retryDelaysMs,
-    checkStop ?? (() => {}),
-  );
-  const stem = mediaFile.split('/').at(-1);
-  return new File([blob], `${stem}${extensionForMediaType(blob.type)}`);
-};
+const recordingLoader =
+  (client, documentId, mediaFile, retryDelaysMs) => async (checkStop, onProgress) => {
+    const blob = await readAgainOnBlip(
+      () => client.documents.getMedia(documentId, { timeout: null, onProgress }),
+      retryDelaysMs,
+      checkStop ?? (() => {}),
+    );
+    const stem = mediaFile.split('/').at(-1);
+    return new File([blob], `${stem}${extensionForMediaType(blob.type)}`);
+  };
 
 /**
  * Read `project` (a project read, as the export takes it) as the archive

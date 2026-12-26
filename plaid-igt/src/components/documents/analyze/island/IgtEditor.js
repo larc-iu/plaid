@@ -56,6 +56,7 @@ import { redraw } from './editor/redraw.js';
 import { suggestions } from './editor/suggestions.js';
 import { analysisSuggestions } from './editor/analysisSuggestions.js';
 import { sentencePlay } from './editor/sentencePlay.js';
+import { sentenceText } from './editor/sentenceText.js';
 import { readPageSize } from './editor/pageSize.js';
 import { sentenceLinks } from './editor/sentenceLinks.js';
 import { canonicalCellKey, cellKeyParts } from './editor/cellKeys.js';
@@ -87,6 +88,9 @@ export class IgtEditor {
       openAt = null,
       onPlace = null,
       onSentenceLink = null,
+      onEditSentenceText = null,
+      onTextBoxHost = null,
+      textBox = null,
     } = {},
   ) {
     // Event handlers handed to lit templates, bound so `this` survives.
@@ -102,6 +106,7 @@ export class IgtEditor {
       '_basicKeydown',
       '_onSentenceInput',
       '_sentenceKeydown',
+      '_onTextBoxPlace',
     ])
       this[m] = this[m].bind(this);
     // The comment store is the SAME instance the Comments tab renders from, so
@@ -134,6 +139,16 @@ export class IgtEditor {
     // (editor/sentenceLinks.js), told `{mode, sentenceId, linkId?, anchor}`.
     // Without it no sentence offers Link and no chip offers a change.
     this.onSentenceLink = onSentenceLink;
+    // Opens the page's box for a sentence's text (editor/sentenceText.js),
+    // told `{sentenceId, n}`. Without it no sentence offers Edit text.
+    // `onTextBoxHost` is told the element to draw the box in, or null, and
+    // `textBox` is the sentence whose box is open already, on an island built
+    // again.
+    this.onEditSentenceText = onEditSentenceText;
+    this.onTextBoxHost = onTextBoxHost;
+    this._textBox = textBox;
+    this._textBoxEl = null;
+    this._textBoxFrom = null;
     // The page of sentences turned to, which the page around keeps in its URL
     // (`?page=`), so a reload and Back open the same page. The number is a
     // page at the reader's own size (_perPage): a shared link, or a history
@@ -630,13 +645,17 @@ export class IgtEditor {
     // commit handlers (_commitField/_commitMorphForm) early-return when
     // readOnly, so blurring after setting it would silently drop the
     // in-progress edit at the read-only/time-travel transition.
-    if (this.container.contains(document.activeElement)) document.activeElement.blur();
+    // The box of a sentence's text keeps focus: it is the save it sent that
+    // takes the grid read-only, and it keeps the keys typed meanwhile.
+    const active = document.activeElement;
+    if (this.container.contains(active) && !this._textBoxEl?.contains(active)) active.blur();
     this.readOnly = ro;
     // Close any open popover, its openers are disabled in read-only mode.
     this._resetPopover();
     this._respell = null;
     this._mweSel = null;
     this._render(true);
+    this._focusAfterTextBox();
   }
 
   destroy() {
@@ -1198,6 +1217,7 @@ Object.assign(
   suggestions,
   analysisSuggestions,
   sentencePlay,
+  sentenceText,
 );
 
 // ---------------------------------------------------------------------------

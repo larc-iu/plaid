@@ -544,3 +544,84 @@ test('a first answer that leaves the number tier out is asked once more, and the
     expect(words).toHaveLength(NUMBERED_SENTENCES.flatMap((x) => x.words).length);
   });
 });
+
+// The two ways to say no to what the assistant suggests: each leaves the page
+// saying where things are and what to do next.
+test('Stop on the first read leaves the table to assign by hand, with Retry', async ({ page }) => {
+  test.setTimeout(180_000);
+  await withAssistant(
+    page,
+    'igt:assist:e2e-elan-stop',
+    [{ ...SCRIPT[0], wait: 30_000, pace: 100, pieces: 2 }],
+    async () => {
+      await chooseFiles(page, [{ name: 'a.eaf', mimeType: 'text/xml', buffer: eaf() }]);
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      const waiting = page.locator('section[aria-label="Assistant"][aria-busy]');
+      await expect(waiting).toBeVisible({ timeout: 30_000 });
+      await waiting.getByRole('button', { name: 'Stop', exact: true }).click();
+      await expect(waiting).toHaveCount(0, { timeout: 10_000 });
+      const chat = page.getByRole('region', { name: 'Assistant' });
+      await expect(chat.getByText('Stopped. Nothing assigned.')).toBeVisible();
+      await expect(chat.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+      await expect(becomes(page, 'tx')).toBeEnabled();
+      await shoot(page, 'stopped-first-read');
+      // Assigned by hand, the import goes on.
+      await becomes(page, 'tx').selectOption('sentences');
+      await becomes(page, 'wd').selectOption('words');
+      await becomes(page, 'ft').selectOption('out');
+      await importAll(page, 1);
+    },
+  );
+});
+
+test('a cleanup plan discarded says nothing was written and that the assistant waits', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const cleanup = [
+    ...NOTICED,
+    {
+      content: 'I propose deleting the sentence.',
+      calls: [{ name: 'delete_sentence', arguments: { document: 'cleanup', refs: ['s1'] } }],
+    },
+    { content: 'One sentence would go.' },
+    { content: 'Then I leave it as it is.' },
+  ];
+  await withAssistant(page, 'igt:assist:e2e-elan-cleanup', cleanup, async (service) => {
+    await chooseFiles(page, [
+      {
+        name: 'cleanup.eaf',
+        mimeType: 'text/xml',
+        buffer: eaf({
+          sentence: 'hola &lt;p:&gt; amigos',
+          words: ['hola', '&lt;p:&gt;', 'amigos'],
+        }),
+      },
+    ]);
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    const chat = page.getByRole('region', { name: 'Assistant' });
+    await expect(chat.getByText('Does the sentence look right?')).toBeVisible({ timeout: 60_000 });
+    await importAll(page, 1);
+    await page.getByRole('main').getByRole('link', { name: 'Clean up', exact: true }).click();
+    const box = page.getByRole('textbox', { name: 'Message' });
+    await expect(box).toHaveValue(/^Help me clean up “cleanup”/, { timeout: 30_000 });
+    await box.press('Enter');
+    const waits = page.getByText(
+      'Nothing written. The assistant is waiting for your next message.',
+    );
+    await expect(page.getByText('One sentence would go.')).toBeVisible({ timeout: 60_000 });
+    await expect(waits).toHaveCount(0);
+    const asked = service.asked().length;
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
+    await expect(page.getByText('Discarded')).toBeVisible();
+    await expect(waits).toBeVisible();
+    await expect(box).toBeFocused();
+    await shoot(page, 'discarded');
+    // The model is asked nothing by a discard, only by the next message.
+    expect(service.asked()).toHaveLength(asked);
+    await page.keyboard.type('Leave it');
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('Then I leave it as it is.')).toBeVisible({ timeout: 60_000 });
+    await expect(waits).toHaveCount(0);
+  });
+});

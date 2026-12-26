@@ -23,14 +23,15 @@ import { vocabularyPreview } from '@/import/elan/preview';
  * @param glossFields  the names of the fields answered as the gloss
  * @param entryFields  the names of the fields kept once per vocabulary entry
  * @param again  read the vocabulary again whenever this changes (a failed run)
- * @returns {{target, choices, choose, read, counts, preview, reading, failed}}
+ * @returns {{target, choices, choose, read, counts, preview, reading, failed, retry}}
  *   `target` the project's vocabulary the entries go into, null for a new
  *   one, `choices` the project's own vocabularies (a menu where there are
  *   two or more), `choose` given the id of one of them, `read` the target as
  *   read with its entries, `counts` `{entries, links}` and `preview`
  *   (vocabularyPreview), both null while there is no gloss or the
  *   vocabulary is being read or could not be, `reading` while it is being
- *   read for a gloss, and `failed` when it could not be
+ *   read for a gloss, `failed` when it could not be, and `retry()` reads it
+ *   again
  */
 export function useImportVocabulary({
   client,
@@ -48,6 +49,7 @@ export function useImportVocabulary({
   );
   const [read, setRead] = useState(null);
   const [failed, setFailed] = useState(null);
+  const [tries, setTries] = useState(0);
   // By the target's id, so the project read again as a run starts keeps the
   // read the card shows and the run plans from.
   const targetId = target?.id ?? null;
@@ -66,7 +68,7 @@ export function useImportVocabulary({
     return () => {
       cancelled = true;
     };
-  }, [client, targetId, again]);
+  }, [client, targetId, again, tries]);
   const key = [...glossFields, '', ...entryFields].join('\u0000');
   const wanted = !!build && glossFields.length > 0;
   // A read of another vocabulary than the target counts for nothing.
@@ -95,5 +97,6 @@ export function useImportVocabulary({
     preview: plan?.preview ?? null,
     reading: wanted && missing && !unread,
     failed: unread,
+    retry: () => setTries((n) => n + 1),
   };
 }

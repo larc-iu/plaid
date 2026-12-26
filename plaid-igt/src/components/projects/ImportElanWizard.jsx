@@ -11,6 +11,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { Breadcrumb } from '@ui/components/shared/Breadcrumb.jsx';
+import { Loading } from '@ui/components/shared/Loading.jsx';
 import { ProjectTartan } from '@ui/components/shared/ProjectTartan.jsx';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { TYPE } from '@ui/lib/typeScale.js';
@@ -63,7 +64,13 @@ export const ImportElanWizard = ({ praat = false }) => {
       </div>
     );
   }
-  if (allowed !== true || !project) return <div className={FORM_PAGE_WIDTH} />;
+  if (allowed !== true || !project) {
+    return (
+      <div className={FORM_PAGE_WIDTH}>
+        <Loading />
+      </div>
+    );
+  }
   if (readImportState(project.config)) {
     return <UnfinishedImportScreen client={client} project={project} />;
   }

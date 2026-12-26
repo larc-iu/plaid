@@ -26,7 +26,7 @@ export async function runFlexImport({
   onProjectCreated,
   onProgress,
   onWarning,
-  shouldStop,
+  signal,
 }) {
   const ran = await runPlannedImport({
     client,
@@ -38,7 +38,7 @@ export async function runFlexImport({
     onProjectCreated,
     onProgress,
     onWarning,
-    shouldStop,
+    signal,
   });
   return { ...ran, plan };
 }

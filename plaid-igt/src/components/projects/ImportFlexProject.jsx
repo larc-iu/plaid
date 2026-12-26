@@ -115,6 +115,8 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
   const [importVariants, setImportVariants] = useState(VARIANTS_BY_DEFAULT);
   const [lexiconName, setLexiconName] = useState(null);
   const [existingVocabs, setExistingVocabs] = useState([]);
+  // 'reading' while they are read, 'failed' when they could not be, else null.
+  const [vocabsState, setVocabsState] = useState(null);
   const [existingVocabId, setExistingVocabId] = useState('');
   // Recordings picked with the backup or added on review. Each goes to the
   // text whose sentences FLEx timed against a file of that name.
@@ -130,6 +132,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
     stage,
     setStage,
     progress,
+    stopping,
     runError,
     stopped,
     results,
@@ -152,6 +155,21 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
       // Let the spinner paint before the synchronous parse occupies the thread.
       beforeParse: () => new Promise((r) => setTimeout(r, 50)),
     });
+
+  const readExistingVocabs = async () => {
+    setVocabsState('reading');
+    try {
+      const [all, projects] = await Promise.all([
+        client.vocabLayers.list().then((list) => withLiveMarks(client, list || [])),
+        client.projects.list(),
+      ]);
+      setExistingVocabs(maintainedLexicons(all, projects, user));
+      setVocabsState(null);
+    } catch (err) {
+      console.error('Could not list vocabularies:', err);
+      setVocabsState('failed');
+    }
+  };
 
   const handleFiles = async (fileList) => {
     const files = [...(fileList ?? [])];
@@ -185,14 +203,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
       // Adding to a lexicon writes its fields too, which takes a maintainer
       // of the project it belongs to, so only offer those. The new project
       // borrows it.
-      if (!flextext) {
-        Promise.all([
-          client.vocabLayers.list().then((all) => withLiveMarks(client, all || [])),
-          client.projects.list(),
-        ])
-          .then(([all, projects]) => setExistingVocabs(maintainedLexicons(all, projects, user)))
-          .catch((err) => console.warn('Could not list vocabularies:', err));
-      }
+      if (!flextext) readExistingVocabs();
     } catch (e) {
       console.error('FLEx parse failed:', e);
       notifyError(
@@ -529,10 +540,25 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                       onChange={() => setLexiconMode('existing')}
                     />
                     {t('Add to a lexicon you maintain')}
-                    {existingVocabs.length === 0 && (
-                      <span className="text-xs">{t('(none available)')}</span>
+                    {existingVocabs.length === 0 && vocabsState !== 'failed' && (
+                      <span className="text-xs">
+                        {vocabsState === 'reading' ? t('Loading…') : t('(none available)')}
+                      </span>
                     )}
                   </label>
+                  {vocabsState === 'failed' && (
+                    <div className="ml-6 flex flex-wrap items-center gap-2 text-sm text-destructive">
+                      <p role="alert">{t('Could not load your lexicons.')}</p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={readExistingVocabs}
+                      >
+                        {t('Retry')}
+                      </Button>
+                    </div>
+                  )}
                   {lexiconMode === 'existing' && (
                     <div className="ml-6 flex flex-col gap-1.5">
                       <select
@@ -804,6 +830,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
               onDeleted={clearUnfinished}
               progress={progress}
               onStop={stop}
+              stopping={stopping}
             />
 
             {stage === 'review' && (

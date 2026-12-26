@@ -623,7 +623,7 @@ The buttons on a plan decide how its values are recorded:
 | The values are your own work.
 
 | **Discard**
-| Nothing is written.
+| Nothing is written, and the assistant reads of it with your next message.
 |===
 
 Approved changes are written under your account.

@@ -178,6 +178,8 @@ So what happens to its analysis depends on how alike the two are:
 |===
 
 A save that deletes words, segments, or sentences with something on them asks first, with counts.
+
+To change the text of one sentence while glossing, press **Edit text** beside it in Analyze (see <<_editing_the_text_of_a_sentence>>).
 The remaining rules, such as those for a paste over several words, are in the reference chapter, under <<_ref_baseline>>.
 
 === Two people editing
@@ -624,7 +626,26 @@ A word with one morpheme spelled as the word gets the new spelling there too.
 A word split into morphemes keeps their forms as they are.
 
 A spelling must have at least one character and no space.
-To split a word, use the Tokenize tab, and make larger changes on the Baseline tab.
+To split a word, use the Tokenize tab.
+To add or delete words, edit the text of the sentence.
+
+== Editing the text of a sentence
+
+**Edit text** among a sentence's tools, or **Shift+F2** on any of its cells, opens the sentence's text in a box above its words.
+**Enter** or **Save** saves it, and **Esc** or **Cancel** leaves it as it was.
+Then you are back where you were in the grid.
+
+The words follow the change by the rules of the Baseline tab (see <<_later_edits>>), and a save that deletes words or segments with something on them asks first, with counts.
+The sentence keeps its translation and its other fields.
+Text typed at either end of the box stays in this sentence, and the sentences beside it stay as they are.
+
+The box takes no line break, and at least one character must be left.
+A period typed in it does not start a new sentence.
+To split or merge sentences, use the Tokenize tab, and to delete one or work on the whole text, the Baseline tab.
+
+One box is open at a time, and it stays open when you click elsewhere.
+If someone else has changed the same passage meanwhile, nothing is saved, and the box keeps what you typed.
+History names the edit after the sentence, as in "Edit text of sentence 12", and Undo there takes it back.
 
 == Morpheme types
 
@@ -1815,7 +1836,7 @@ The buttons on a plan decide how its values are recorded:
 | The values are your own work.
 
 | **Discard**
-| Nothing is written.
+| Nothing is written, and the assistant reads of it with your next message.
 |===
 
 Applying a plan needs Writer access.
@@ -2652,6 +2673,7 @@ An annotation that ends before or where it starts, or starts before 0, is read w
 
 Each import is one request, or a few past the server's request size, and a request that fails writes nothing.
 If a request fails, the card names the documents written before it, and **Retry import** makes the rest and adds the recordings of them all.
+Recordings are uploaded one at a time after the documents, and the bar shows how much of each is sent. **Stop** then keeps every document and leaves out the recording being sent and those after it. Add those on each document's **Media** tab.
 Leaving before **Import** keeps the project the import created, empty.
 The browser's Back goes from the drawings to the Files step with the files still chosen, and Forward comes back as **Next** does. The browser's Back while the assistant reads stops its turn, as **Stop** does. A reload or a new tab starts the import over with no files, and the browser asks before a reload loses files chosen and not imported. While the import runs, leaving asks first too, and the import goes on to its end without the page, its result not shown.
 A link that leaves the import, such as the breadcrumb, asks first too, and so does the browser's Back or Forward to another page. A second Back pressed at once may leave without asking, since the browser does not let the page hold it, and the files chosen are then lost.
@@ -3135,6 +3157,8 @@ Moving and editing:
 | **Enter** (sentence field) | Save the value and leave the field, accepting a marked value you have not changed. **Shift+Enter** starts a new line, and **Tab** moves to the same field of the next sentence.
 
 | **F2** | Respell the current word in a box over it, its text selected. **Enter** saves, **Esc** or clicking elsewhere cancels.
+
+| **Shift+F2** | Edit the text of the sentence in a box above its words. **Enter** saves, and **Esc** cancels.
 
 | **\** + a two-character code | Type a character the keyboard lacks, anywhere language data is typed: `\sw` gives ə. See <<_typing_special_characters>>.
 

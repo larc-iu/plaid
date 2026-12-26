@@ -95,7 +95,7 @@ export const ImportElanNewProject = ({ praat = false }) => {
         <ProjectNameField id="project-name" value={name} onChange={setName} disabled={busy} />
         <div>
           <Button type="submit" disabled={!name.trim() || busy}>
-            {t('Create')}
+            {busy ? t('Creating…') : t('Create')}
           </Button>
         </div>
       </form>

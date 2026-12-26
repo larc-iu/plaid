@@ -304,5 +304,6 @@
   "{n, plural, one {# proposed segment} other {# proposed segments}}, {discarded, number} discarded, {time} of speech": "{n, plural, one {# segment proposé} other {# segments proposés}}, {discarded, plural, one {# abandonné} other {# abandonnés}}, {time} de parole",
   "Channel {n}: {speaker}": "Canal {n} : {speaker}",
   "Channel {n}: no speaker": "Canal {n} : aucun locuteur",
-  "{summary}. Proposed segments edited.": "{summary}. Segments proposés modifiés."
+  "{summary}. Proposed segments edited.": "{summary}. Segments proposés modifiés.",
+  "Edit the text of the sentence": "Modifier le texte de la phrase"
 }
