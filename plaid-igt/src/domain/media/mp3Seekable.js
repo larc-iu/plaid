@@ -228,7 +228,16 @@ export function mp4Head(frames, size) {
     box(
       'stbl',
       fullBox('stsd', 0, u32(1), sound),
-      fullBox('stts', 0, u32(1), u32(count), u32(samples)),
+      // The last frame lasts to the end of the length named.
+      fullBox(
+        'stts',
+        0,
+        u32(2),
+        u32(count - 1),
+        u32(samples),
+        u32(1),
+        u32(whole - (count - 1) * samples),
+      ),
       fullBox('stss', 0, u32(starts.length), numbers(starts)),
       // A chunk to a frame, so that each has its own place in the file.
       fullBox('stsc', 0, u32(1), u32(1), u32(1), u32(1)),
