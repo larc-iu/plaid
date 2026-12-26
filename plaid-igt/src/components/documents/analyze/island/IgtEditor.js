@@ -428,10 +428,12 @@ export class IgtEditor {
   // address names a page), leaves the page as it is. The sentence to put in
   // view is returned when it is on the page shown. One that is gone leaves the
   // page its place in the text is on, and past the end, the page as it was. A
-  // handoff to a sentence of this document goes before all of it.
+  // handoff to a sentence the document has goes before all of it.
   _pageToOpen(openAt) {
-    if (!openAt || this._focusRequest()) return null;
+    if (!openAt) return null;
     const sentences = this.doc.sentences || [];
+    const asked = this._focusRequest();
+    if (asked && sentences.some((s) => s.id === asked.sentenceId)) return null;
     const found = sentences.findIndex((s) => s.id === openAt.sentenceId);
     const at = found >= 0 ? found : openAt.index;
     if (!(at < sentences.length)) return null;

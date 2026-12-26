@@ -76,9 +76,10 @@ export const AnalyzeIsland = () => {
   const askRef = useRef(ask);
   askRef.current = ask;
 
-  // The page of sentences lives in the URL as `?page=`, 1-based with page 1
-  // unwritten, as every paged list does. Turning a page is a push, so Back
-  // undoes it.
+  // The page of sentences lives in the URL as `?page=`, 1-based. Turning a
+  // page is a push, so Back undoes it. Page 1 is written too, unlike a paged
+  // list's: an address with no page opens at the sentence its reader last
+  // worked on, and one copied from page 1 has to open page 1.
   const [params, setParams] = useAddressParams();
   const urlPage = pageFromParam(params.get(PAGE_PARAM));
   const urlPageRef = useRef(urlPage);
@@ -146,15 +147,17 @@ export const AnalyzeIsland = () => {
   useEffect(() => {
     if (!doc || !hostRef.current) return undefined;
     // The document opens at the sentence the address names (a tab come back
-    // to), else the one last worked on, kept to the page the address names.
+    // to), else, with none named or that one gone, at the one last worked on,
+    // kept to the page the address names.
     // Another state of the document already open (a History entry) keeps the
     // page and the scroll the reader has.
     const built = builtRef.current;
     builtRef.current = doc;
     let openAt = null;
     if (!built || built === doc || built.id !== doc.id) {
+      const named = (doc.sentences || []).some((s) => s.id === focusParamRef.current);
       const last = readLastSentence(doc.id);
-      openAt = focusParamRef.current
+      openAt = named
         ? { sentenceId: focusParamRef.current }
         : last && { ...last, keepPage: pageAskedRef.current };
     }
@@ -200,8 +203,7 @@ export const AnalyzeIsland = () => {
         setParamsRef.current(
           (prev) => {
             const out = new URLSearchParams(prev);
-            if (next <= 0) out.delete(PAGE_PARAM);
-            else out.set(PAGE_PARAM, String(next + 1));
+            out.set(PAGE_PARAM, String(next + 1));
             return out;
           },
           { replace },
@@ -217,6 +219,20 @@ export const AnalyzeIsland = () => {
     // tearing down the island. doc identity changes on (re)load / time-travel.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc, comments]);
+
+  // An address that names no page is given page 1, in place. Any other page
+  // the island opened on or landed on it has told by now, and that stands.
+  const pageAsked = params.has(PAGE_PARAM);
+  useEffect(() => {
+    if (!doc || pageAsked) return;
+    setParams(
+      (prev) => {
+        if (!prev.has(PAGE_PARAM)) prev.set(PAGE_PARAM, '1');
+        return prev;
+      },
+      { replace: true },
+    );
+  }, [doc, pageAsked, setParams]);
 
   useEffect(() => {
     if (editorRef.current) editorRef.current.setReadOnly(readOnly);

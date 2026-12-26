@@ -80,6 +80,51 @@ test('a reload and a tab switch keep the sentence', async ({ page }) => {
   await expectThere(page);
 });
 
+test('an address copied from page 1 opens page 1, and Back leaves the text in one press', async ({
+  page,
+}) => {
+  await page.goto(`/#/projects/${small.projectId}`);
+  await page.getByRole('link', { name: 'Doc', exact: true }).first().click();
+  await drawn(page);
+  await expect(page).toHaveURL(/[?&]tab=analyze(&|$)/);
+  await expect(page).toHaveURL(/[?&]page=1(&|$)/);
+  const copied = page.url();
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`projects/${small.projectId}$`));
+  await workThere(page);
+  await page.goto('about:blank');
+  await page.goto(copied);
+  await drawn(page);
+  await expect(label(page)).toHaveText('1–25 of 60');
+  // On page 1 a reload stays there, at the sentence worked on.
+  await cell(page, 20).click();
+  await page.reload();
+  await drawn(page);
+  await expect(label(page)).toHaveText('1–25 of 60');
+  await expect(sentence(page, 20)).toBeInViewport({ ratio: 0.9 });
+});
+
+test('a word pressed on Tokenize opens there, whatever page the address names', async ({
+  page,
+}) => {
+  await workThere(page);
+  await page.goto('about:blank');
+  await page.goto(docUrl('?tab=tokenize&page=2'));
+  await page.locator('.token', { hasText: word(2) }).click();
+  await page.getByRole('tab', { name: 'Analyze' }).click();
+  await drawn(page);
+  await expect(label(page)).toHaveText('1–25 of 60');
+  await expect(page).toHaveURL(/[?&]page=1(&|$)/);
+  await expect(sentence(page, 2)).toHaveClass(/igt-sentence--flash/);
+});
+
+test('a link to a sentence that is gone opens at the one last worked on', async ({ page }) => {
+  await workThere(page);
+  await page.goto('about:blank');
+  await page.goto(docUrl('?tab=analyze&focusSentence=00000000-0000-4000-8000-000000000000'));
+  await expectThere(page);
+});
+
 test('a link to a page or to a sentence opens there', async ({ page }) => {
   await workThere(page);
   await page.goto('about:blank');

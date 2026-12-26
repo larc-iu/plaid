@@ -196,11 +196,13 @@ describe('the page of sentences', () => {
     doc = makeDoc(sentences(5));
     view = await renderComponent(page({ goToTab: vi.fn() }));
     expect(label()).toBe('1–2 of 5');
+    // Page 1 too: an address copied from it opens page 1 for whoever has it.
+    expect(seen.search).toBe('?page=1');
     await view.step(() => click(pagerButton('Next page')));
     expect(label()).toBe('3–4 of 5');
     expect(seen.search).toBe('?page=2');
     await view.step(() => seen.navigate(-1));
-    expect(seen.search).toBe('');
+    expect(seen.search).toBe('?page=1');
     expect(label()).toBe('1–2 of 5');
   });
 
@@ -274,6 +276,28 @@ describe('the page of sentences', () => {
       expect(scrolled).toContain('s-5');
     });
 
+    it('stays on page 1 when the address says page 1', async () => {
+      keep(5);
+      await open('/doc?page=1');
+      expect(label()).toBe('1–2 of 9');
+      expect(scrolled).toEqual([]);
+      await view.unmount();
+      keep(1);
+      await open('/doc?page=1');
+      expect(label()).toBe('1–2 of 9');
+      expect(scrolled).toContain('s-1');
+      expect(seen.search).toBe('?page=1');
+    });
+
+    it('is where a link to a sentence that is gone opens', async () => {
+      keep(5);
+      analyzeFocus.write({ docId: 'doc-1', sentenceId: 'gone', begin: null });
+      await open('/doc?focusSentence=gone');
+      expect(label()).toBe('5–6 of 9');
+      expect(scrolled).toContain('s-5');
+      expect(analyzeFocus.read()).toBeNull();
+    });
+
     it('gives way to a sentence handed over, and to one the address names', async () => {
       keep(5);
       analyzeFocus.write({ docId: 'doc-1', sentenceId: 's-8', begin: null });
@@ -324,7 +348,7 @@ describe('the page of sentences', () => {
       await view.step(() => cellOf(7).focus());
       await view.step(() => seen.navigate('/doc?focusSentence=s-1'));
       expect(label()).toBe('1–2 of 9');
-      expect(seen.search).toBe('?focusSentence=s-1');
+      expect(seen.search).toBe('?focusSentence=s-1&page=1');
       expect(last()).toEqual(at(7));
     });
   });
