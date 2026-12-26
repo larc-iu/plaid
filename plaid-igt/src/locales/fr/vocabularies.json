@@ -369,8 +369,8 @@
   "Entry to keep": "Entrée à garder",
   "Keep {name}": "Garder {name}",
   "Links and references to the other entries move to the survivor, which also takes their examples from documents. Their field values are lost, and the entries are deleted.": "Les liens et les références aux autres entrées passent à l’entrée gardée, qui reçoit aussi leurs exemples tirés des documents. Les valeurs de leurs champs sont perdues, et ces entrées sont supprimées.",
-  "Merge {n, plural, one {# entry} other {# entries}}": "Fusionner {n, plural, one {# entrée} other {# entrées}}",
+  "Merge entries": "Fusionner des entrées",
   "Merging opens the survivor.": "La fusion ouvre l’entrée gardée.",
-  "Select {name}": "Sélectionner {name}",
+  "Remove {name}": "Retirer {name}",
   "Survivor": "Entrée gardée"
 }

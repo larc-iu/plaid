@@ -144,5 +144,22 @@ export function useEntryList({
     if (r.top < pane.top || r.bottom > pane.bottom) row.scrollIntoView({ block: 'center' });
   }, [selectedId, listRows, currentPage, setPage]);
 
-  return { filteredItems, listRows, paged, setPage, sort, onSort, treeView, setTreeView, listRef };
+  // Turns the list to the open entry at the next change of its rows, also when
+  // that entry was open already.
+  const turnToSelected = () => {
+    positionedRef.current = null;
+  };
+
+  return {
+    filteredItems,
+    listRows,
+    paged,
+    setPage,
+    sort,
+    onSort,
+    treeView,
+    setTreeView,
+    listRef,
+    turnToSelected,
+  };
 }

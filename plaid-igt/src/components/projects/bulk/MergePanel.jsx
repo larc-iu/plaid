@@ -31,8 +31,8 @@ import { readVocabulary } from '@/domain/vocabCache';
 const strong = (c) => <strong>{c}</strong>;
 
 // Merge entries: fold one lexicon entry into another, relinking its uses. The
-// Entries screen of a vocabulary merges the entries ticked there the same way
-// (vocabularies/MergeDialog.jsx), through the same useMergeEntries.
+// Merge dialog of an open entry (vocabularies/MergeDialog.jsx) merges the same
+// way, through the same useMergeEntries.
 export const MergePanel = ({ project, client }) => {
   const vocabs = project.vocabs || [];
   const [vocabId, setVocabId] = useState(vocabs[0]?.id ?? '');

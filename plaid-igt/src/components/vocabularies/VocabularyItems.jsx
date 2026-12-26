@@ -1086,18 +1086,7 @@ export const VocabularyItems = ({
     if (!typedRef.current) dispatch({ type: 'draft/unseed' });
   };
 
-  // ---- merging the ticked entries (MergeDialog) ----
-  // Ticked in the list, in the order ticked. An entry that is gone is not
-  // ticked any more, and one made a moment ago stays ticked when its server
-  // id replaces the pending one.
-  const [ticks, setTicks] = useState([]);
-  const tickedItems = useMemo(
-    () => ticks.map((id) => items.find((it) => it.id === settledId(id))).filter(Boolean),
-    [ticks, items],
-  );
-  const tickedIds = useMemo(() => new Set(tickedItems.map((it) => it.id)), [tickedItems]);
-  const handleTick = (id, on) =>
-    setTicks((prev) => [...prev.filter((x) => settledId(x) !== id), ...(on ? [id] : [])]);
+  // ---- merging other entries with the open one (MergeDialog) ----
   // The merge ends on the survivor, so typing in the open entry is asked
   // about before it starts.
   const openMerge = async () => {
@@ -1120,29 +1109,36 @@ export const VocabularyItems = ({
     await readNow();
     if (!typing) dispatch({ type: 'draft/unseed' });
   };
+  // The entry a merge just kept, until its row has focus. The list can take a
+  // render or two to turn to it.
+  const focusKeptRef = useRef(null);
+  useEffect(() => {
+    if (!focusKeptRef.current || dialog || settledId(selectedId) !== focusKeptRef.current) return;
+    const drawn = list.listRef.current?.querySelector('a[data-selected="true"]');
+    if (!drawn && list.listRows.some((r) => r.item.id === focusKeptRef.current)) return;
+    focusKeptRef.current = null;
+    focusEntryList();
+  });
   const handleMerged = async (merged, survivorId) => {
     const open = settledId(selectedIdRef.current);
-    // Ticks last through searches, so the search in the box can be the merged
-    // entries' alone. It is cleared then, or the list would hide the survivor.
+    if (open !== survivorId) await dropUnsavedDrafts();
+    // A search that does not hold the survivor would hide it from the list.
     if (!list.filteredItems.some((it) => it.id === survivorId))
       dispatch({ type: 'scope/search', search: '' });
     setItems(merged);
-    setTicks([]);
-    dispatch({ type: 'dialog/close' });
     if (open === survivorId) dispatch({ type: 'draft/unseed' });
-    else {
-      await dropUnsavedDrafts();
-      // An entry merged away is no step to go Back to.
-      goItem(survivorId, { replace: !!open && !merged.some((it) => it.id === open) });
-    }
+    // An entry merged away is no step to go Back to.
+    else goItem(survivorId, { replace: !!open && !merged.some((it) => it.id === open) });
+    list.turnToSelected();
+    focusKeptRef.current = survivorId;
+    dispatch({ type: 'dialog/close' });
     fetchUsageCounts();
   };
   // A merge that was refused, or whose answer never came: the entries as they
-  // are now. With fewer than two still ticked there is nothing left to merge.
+  // are now.
   const handleMergeReread = (fresh) => {
     setItems(fresh);
     unseedUnlessTyped();
-    if (fresh.filter((it) => tickedIds.has(it.id)).length < 2) dispatch({ type: 'dialog/close' });
     fetchUsageCounts();
   };
 
@@ -1216,6 +1212,7 @@ export const VocabularyItems = ({
       onSave={handleSave}
       onCancel={cancelEdit}
       onDelete={openDelete}
+      onMerge={openMerge}
       onMoveUnder={handleMoveUnder}
       onRaiseHeadword={handleRaiseHeadword}
       onSenseDrop={handleSenseDrop}
@@ -1273,10 +1270,6 @@ export const VocabularyItems = ({
         onBulkAdd={() => dispatch({ type: 'dialog/open', kind: 'bulk' })}
         onReplace={() => dispatch({ type: 'dialog/open', kind: 'replace' })}
         onExport={handleExportTsv}
-        ticked={tickedIds}
-        onTick={canManage ? handleTick : null}
-        onTickNone={() => setTicks([])}
-        onMerge={openMerge}
       />
 
       {/* ---- right pane: the entry, its concordance, its comments ---- */}
@@ -1510,8 +1503,10 @@ export const VocabularyItems = ({
 
       {dialog?.kind === 'merge' && canManage && (
         <MergeDialog
-          entries={tickedItems}
+          openedId={selectedId}
           items={items}
+          tree={tree}
+          usageCounts={usageCounts}
           fields={fields}
           numbers={numbers}
           client={client}

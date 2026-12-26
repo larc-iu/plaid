@@ -2,9 +2,9 @@ import { test, expect, seedAuth } from './fixtures.js';
 import { createScratchProject, makeClient, roleOf } from './fixtureProject.js';
 import { ROLES } from '@larc-iu/plaid-client';
 
-// Merging entries from a vocabulary's Entries tab: two entries spelled alike,
-// one linked from words of two documents, are ticked and merged into the
-// other. The words then link to the survivor, in the documents as the server
+// Merging entries from an open entry of a vocabulary: of two entries spelled
+// alike, one linked from words of two documents, one is open and the other is
+// added in the Merge dialog and merged. The words then link to the survivor, in the documents as the server
 // has them and in Analyze, the merged entry is gone, and History shows the
 // merge in the document and in the vocabulary, where Undo takes it back. Each
 // test has a project of its own, since each writes.
@@ -66,33 +66,56 @@ test.afterEach(async () => {
   await client.projects.delete(projectId).catch(() => {});
 });
 
-const tick = (page, name) => page.getByRole('checkbox', { name: `Select ${name}`, exact: true });
-const openMerge = async (page) => {
-  await tick(page, 'kai 1').check({ timeout: 20_000 });
-  await expect(page.getByText('1 entry ticked')).toBeVisible();
-  await tick(page, 'kai 2').check();
-  await page.getByRole('button', { name: 'Merge', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Merge 2 entries' });
-  await expect(dialog.getByText('2 links in 2 documents will follow.')).toBeVisible();
-  return dialog;
-};
+const mergeAction = (page) => page.getByRole('button', { name: 'Merge', exact: true });
+const mergeDialog = (page) => page.getByRole('dialog', { name: 'Merge entries' });
+const row = (page, id) => page.locator(`li a[href*="item=${id}"]`);
 
 test('two entries become one, and every text follows', async ({ page }) => {
-  // The entry merged away is the one open.
+  // The entry merged away is the one open. Keyboard only.
   await page.goto(`/#/vocabularies/${vocabId}?item=${lose}`);
-  const dialog = await openMerge(page);
+  const dialog = mergeDialog(page);
+  const search = dialog.getByRole('combobox');
+  await mergeAction(page).focus({ timeout: 20_000 });
+  await page.keyboard.press('Enter');
+  await expect(search).toBeFocused();
+  // Escape closes it, and focus is on Merge again.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(mergeAction(page)).toBeFocused();
+
+  // The entry spelled alike is offered before anything is typed.
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('option')).toHaveCount(1);
+  await expect(dialog.getByRole('option')).toContainText('eat');
+  await expect(dialog).toHaveCSS('opacity', '1');
+  await shot(page, 'merge-suggested');
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('radio', { name: 'Keep kai 2' })).toBeChecked();
+  await expect(dialog.getByText('0 links in 0 documents will follow.')).toBeVisible();
+  // Any other entry is found by typing, and one added can be taken out.
+  await page.keyboard.type('lav');
+  await expect(dialog.getByRole('option')).toHaveCount(1);
+  await shot(page, 'merge-search');
+  await page.keyboard.press('Enter');
+  await dialog.getByRole('button', { name: 'Remove pele' }).press('Enter');
+  await expect(dialog.getByRole('radio')).toHaveCount(2);
+  await expect(search).toBeFocused();
+
+  // From the box, Tab and the arrows choose the one to keep.
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('radio', { name: 'Keep kai 2' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
   await expect(dialog.getByRole('radio', { name: 'Keep kai 1' })).toBeChecked();
+  await expect(dialog.getByText('2 links in 2 documents will follow.')).toBeVisible();
   await shot(page, 'merge-dialog');
-  await dialog.getByRole('button', { name: 'Merge', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Merge', exact: true }).press('Enter');
   await expect(page.getByText('1 entry merged. 2 links moved to “kai 1”.')).toBeVisible();
 
-  // The survivor is open and listed, and nothing is ticked.
+  // The survivor is open and listed, with focus on its row.
   await expect(dialog).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`item=${keep}`));
   await expect(page.locator('input[id$="-form"]')).toHaveValue('kai');
   await expect(page.getByRole('link', { name: /^kai/ })).toHaveCount(1);
-  await expect(page.getByText(/entr(y|ies) ticked/)).toHaveCount(0);
-  // The Merge button went with the ticks, so focus is on the survivor's row.
   await expect(page.getByRole('link', { name: /^kai/ })).toBeFocused();
   await shot(page, 'merge-after');
 
@@ -127,14 +150,17 @@ test('two entries become one, and every text follows', async ({ page }) => {
   await expect(undo.getByText('Comparing…')).toHaveCount(0, { timeout: 20_000 });
   await undo.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(undo).toHaveCount(0, { timeout: 20_000 });
-  await expect(tick(page, 'kai 2')).toBeVisible({ timeout: 20_000 });
+  await expect(row(page, lose)).toBeVisible({ timeout: 20_000 });
   expect(await entryIds()).toEqual(expect.arrayContaining([keep, lose]));
   for (const id of docIds) expect(await linkedEntries(id)).toEqual([lose, null]);
 });
 
 test('someone else deletes the entry to keep: nothing is merged', async ({ page }) => {
-  await page.goto(`/#/vocabularies/${vocabId}`);
-  const dialog = await openMerge(page);
+  await page.goto(`/#/vocabularies/${vocabId}?item=${keep}`);
+  await mergeAction(page).click({ timeout: 20_000 });
+  const dialog = mergeDialog(page);
+  await dialog.getByRole('option').click();
+  await expect(dialog.getByText('2 links in 2 documents will follow.')).toBeVisible();
   await client.vocabItems.delete(keep);
   await dialog.getByRole('button', { name: 'Merge', exact: true }).click();
   await expect(page.getByText('Failed to apply')).toBeVisible();
@@ -142,4 +168,24 @@ test('someone else deletes the entry to keep: nothing is merged', async ({ page 
   await expect(page.getByRole('link', { name: /^kai/ })).toHaveCount(1);
   expect(await entryIds()).toContain(lose);
   for (const id of docIds) expect(await linkedEntries(id)).toEqual([lose, null]);
+});
+
+test('typing in the open entry is asked about first', async ({ page }) => {
+  await page.goto(`/#/vocabularies/${vocabId}?item=${keep}`);
+  const form = page.locator('input[id$="-form"]');
+  await form.fill('kaia', { timeout: 20_000 });
+  await mergeAction(page).click();
+  const ask = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' });
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(mergeDialog(page)).toHaveCount(0);
+  await expect(form).toHaveValue('kaia');
+  await mergeAction(page).click();
+  await ask.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(mergeDialog(page).getByRole('combobox')).toBeFocused();
+  await mergeDialog(page).getByRole('option').click();
+  await mergeDialog(page).getByRole('button', { name: 'Merge', exact: true }).click();
+  await expect(page.getByText('1 entry merged.')).toBeVisible();
+  await expect(form).toHaveValue('kai');
+  await expect(row(page, keep)).toBeFocused();
+  expect(await entryIds()).not.toContain(lose);
 });

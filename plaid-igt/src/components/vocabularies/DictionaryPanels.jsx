@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronDown, ChevronRight, CornerLeftUp, X, FileText, Plus } from 'lucide-react';
+import { ChevronDown, ChevronRight, CornerLeftUp, X, FileText, Merge, Plus } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@ui/components/ui/popover';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@ui/components/ui/dialog';
 import { cn } from '@ui/lib/utils';
@@ -124,6 +124,8 @@ export const EntryPlace = ({
   onDrop,
   onReorderHomographs,
   newSenseTo,
+  // Opens the Merge dialog on this entry, or null for someone who may not.
+  onMerge = null,
 }) => {
   // Which item the picker is choosing a parent for: this one (the lone
   // entry's link) or one dropped on Another entry.
@@ -213,6 +215,15 @@ export const EntryPlace = ({
           >
             <Plus className="h-3 w-3" /> {t('Add sense')}
           </Link>
+        )}
+        {onMerge && (
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 text-primary hover:underline"
+            onClick={onMerge}
+          >
+            <Merge className="h-3 w-3" /> {t('Merge')}
+          </button>
         )}
       </div>
       {treeOpen && senseCount > 0 && root && (

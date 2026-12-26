@@ -173,6 +173,7 @@ describe('the vocabulary page, by role', () => {
     expect(formInput().disabled).toBe(!see.manage);
     expect(!!byLabel('Save')).toBe(see.edit);
     expect(!!byLabel('Delete')).toBe(see.manage);
+    expect(!!byLabel('Merge')).toBe(see.manage);
     expect(!!byLabel('Add sense')).toBe(see.edit);
     for (const note of [READER, BORROWED]) {
       expect(text().includes(note)).toBe(note === see.note);

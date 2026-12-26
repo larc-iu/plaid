@@ -45,7 +45,7 @@ export const EntryEditor = ({
   saveAllowed,
   onRolesetProblem,
   // A writer edits the fields and the entry's place, and makes entries. A
-  // maintainer (`canManage`) also changes an entry's form and deletes it.
+  // maintainer (`canManage`) also changes an entry's form, merges and deletes it.
   canEdit,
   canManage,
   readOnlyNote,
@@ -61,6 +61,7 @@ export const EntryEditor = ({
   onSave,
   onCancel,
   onDelete,
+  onMerge,
   onMoveUnder,
   onRaiseHeadword,
   onSenseDrop,
@@ -229,6 +230,7 @@ export const EntryEditor = ({
             onDrop={onSenseDrop}
             onReorderHomographs={homographs.length > 1 ? onOpenHomographs : null}
             newSenseTo={newSenseTo}
+            onMerge={canManage ? onMerge : null}
           />
         </div>
       )}

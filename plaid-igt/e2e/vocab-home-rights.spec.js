@@ -155,6 +155,8 @@ async function openVocabulary(page, who) {
 
 const newEntry = (page) => page.getByRole('link', { name: 'New', exact: true });
 const settingsTab = (page) => page.getByRole('tab', { name: 'Settings' });
+// On the open entry, a maintainer's alone, as Delete is.
+const mergeEntry = (page) => page.getByRole('button', { name: 'Merge', exact: true });
 
 for (const who of ['bw', 'br']) {
   test(`on the vocabulary's page, a member of the borrowing project (${who}) reads it only`, async ({
@@ -166,6 +168,7 @@ for (const who of ['bw', 'br']) {
       page.getByText('Read only: this vocabulary belongs to another project.'),
     ).toBeVisible();
     await expect(newEntry(page)).toHaveCount(0);
+    await expect(mergeEntry(page)).toHaveCount(0);
     await expect(settingsTab(page)).toHaveCount(0);
     await expect(page.getByRole('tab', { name: 'Maintainers' })).toHaveCount(0);
   });
@@ -180,6 +183,7 @@ test("on the vocabulary's page, a reader of its project reads it only, and is to
     page.getByText(`Read only: you have reader access to “${world.A.name}”.`),
   ).toBeVisible();
   await expect(newEntry(page)).toHaveCount(0);
+  await expect(mergeEntry(page)).toHaveCount(0);
   await expect(settingsTab(page)).toHaveCount(0);
 });
 
@@ -188,6 +192,7 @@ test("on the vocabulary's page, a writer of its project adds entries and has no 
 }) => {
   await openVocabulary(page, 'hw');
   await expect(newEntry(page)).toBeVisible();
+  await expect(mergeEntry(page)).toHaveCount(0);
   await expect(page.getByText(/^Read only:/)).toHaveCount(0);
   await expect(settingsTab(page)).toHaveCount(0);
 });
@@ -197,6 +202,7 @@ test("on the vocabulary's page, a maintainer of its project has Settings and the
 }) => {
   await openVocabulary(page, 'hm');
   await expect(newEntry(page)).toBeVisible();
+  await expect(mergeEntry(page)).toBeVisible();
   await settingsTab(page).click();
   await expect(page.getByRole('heading', { name: 'Used by other projects' })).toBeVisible();
   // hm has no role in B: the borrower is counted, not named.

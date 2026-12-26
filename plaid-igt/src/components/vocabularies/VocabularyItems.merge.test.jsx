@@ -3,9 +3,9 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { renderComponent, all } from '@ui/test/renderComponent.jsx';
 import { settle } from '@/domain/test-helpers.js';
 
-// Merging entries from the Entries screen: a maintainer ticks two or more,
-// presses Merge, picks the one to keep, and what is sent is what Bulk Edit's
-// Merge panel sends for the same entries (one implementation,
+// Merging entries from an open entry: a maintainer presses Merge, adds the other
+// entries in the dialog, picks the one to keep, and what is sent is what Bulk
+// Edit's Merge panel sends for the same entries (one implementation,
 // projects/bulk/useMergeEntries.js).
 
 const feedback = vi.hoisted(() => ({
@@ -127,7 +127,7 @@ const Location = () => {
   where.current = `${loc.pathname}${loc.search}`;
   return null;
 };
-const mount = async (client, { at = '/v', canManage = true } = {}) => {
+const mount = async (client, { at = '/v?item=d1', canManage = true } = {}) => {
   auth.client = client;
   const view = await renderComponent(
     <MemoryRouter initialEntries={[at]}>
@@ -162,12 +162,32 @@ const press = async (view, el) => {
   await view.step(() => el.click());
   await wait(view);
 };
-const tick = async (view, ...names) => {
-  for (const name of names) await press(view, box(`Select ${name}`));
+const type = async (view, input, text) => {
+  await view.step(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, text);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await wait(view);
 };
-const openMerge = async (view, ...names) => {
-  await tick(view, ...names);
+const key = async (view, el, name) => {
+  await view.step(() =>
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })),
+  );
+  await wait(view);
+};
+const search = () => dialog().querySelector('[role="combobox"]');
+const options = () => all(dialog(), '[role="option"]').map((o) => o.textContent);
+const listSearch = () => document.body.querySelector('input[placeholder="Search entries…"]');
+const row = (id) => all(document.body, 'li a').find((a) => a.getAttribute('href').endsWith(id));
+// Types part of an entry's form or gloss and adds the first entry found.
+const add = async (view, text) => {
+  await type(view, search(), text);
+  await key(view, search(), 'Enter');
+};
+// Merge pressed on the open entry, and an entry added for each text.
+const openMerge = async (view, ...texts) => {
   await press(view, button('Merge'));
+  for (const text of texts) await add(view, text);
 };
 
 beforeEach(() => {
@@ -176,7 +196,7 @@ beforeEach(() => {
   confirm.mockImplementation(async () => true);
 });
 
-describe('merging the entries ticked in the Entries list', () => {
+describe('merging other entries with the open one', () => {
   it('sends what Bulk Edit sends for the same merge', async () => {
     const bulk = makeClient();
     auth.client = bulk;
@@ -205,7 +225,7 @@ describe('merging the entries ticked in the Entries list', () => {
 
     const client = makeClient();
     const view = await mount(client);
-    await openMerge(view, 'dog 1', 'dog 2');
+    await openMerge(view, 'cane');
     await press(view, inDialog('Merge'));
 
     expect(client.ops).toEqual(bulk.ops);
@@ -222,13 +242,12 @@ describe('merging the entries ticked in the Entries list', () => {
     await view.unmount();
   });
 
-  it('says what will happen, then lists the survivor, open, with nothing ticked', async () => {
+  it('says what will happen, then has the kept entry open and focused in the list', async () => {
     const view = await mount(makeClient());
-    await tick(view, 'dog 1');
-    expect(document.body.textContent).toContain('1 entry ticked');
-    expect(button('Merge')).toBeNull();
-    await openMerge(view, 'dog 2');
-    expect(dialog().textContent).toContain('Merge 2 entries');
+    await openMerge(view);
+    expect(dialog().textContent).toContain('Merge entries');
+    expect(inDialog('Merge').disabled).toBe(true);
+    await add(view, 'cane');
     expect(dialog().textContent).toContain('dog2 → dog1: 2 links in 2 documents will follow.');
     expect(dialog().textContent).toContain('takes the type stem.');
     // Each entry in full, so what is lost is plain.
@@ -237,71 +256,145 @@ describe('merging the entries ticked in the Entries list', () => {
     await press(view, inDialog('Merge'));
     expect(dialog()).toBeNull();
     expect(where.current).toBe('/v?item=d1');
-    expect(all(document.body, 'li a').map((a) => a.getAttribute('href'))).not.toContain(
-      '/v?item=d2',
-    );
-    expect(document.body.textContent).not.toContain('ticked');
+    expect(row('item=d2')).toBeUndefined();
+    expect(document.activeElement).toBe(row('item=d1'));
     await view.unmount();
   });
 
-  it('keeps the entry chosen, and counts again for it', async () => {
+  it('starts in the search box, on the entries spelled alike, its own senses last', async () => {
+    const view = await mount(makeClient(), { at: '/v?item=d2' });
+    await openMerge(view);
+    expect(document.activeElement).toBe(search());
+    expect(options()).toEqual(['dog1chien0 uses', 'dog2.10 uses']);
+    await view.unmount();
+  });
+
+  it('finds any other entry by its form or gloss, and says when there is none', async () => {
+    const view = await mount(makeClient());
+    await openMerge(view);
+    await type(view, search(), 'bir');
+    expect(options()).toEqual(['bird0 uses']);
+    await type(view, search(), 'cane');
+    expect(options()).toEqual(['dog2cane0 uses']);
+    await type(view, search(), 'zzz');
+    expect(options()).toEqual([]);
+    expect(dialog().textContent).toContain('No matches');
+    // The open entry is in the merge already.
+    await type(view, search(), 'chien');
+    expect(options()).toEqual([]);
+    await view.unmount();
+  });
+
+  it('adds an entry with the arrow keys and Enter, or with a press', async () => {
+    const view = await mount(makeClient());
+    await openMerge(view);
+    await key(view, search(), 'ArrowDown');
+    await key(view, search(), 'Enter');
+    expect(box('Keep dog 2.1')).not.toBeNull();
+    // It is offered no more, and the box is ready for the next.
+    expect(options()).toEqual(['dog2cane0 uses']);
+    expect(document.activeElement).toBe(search());
+    await view.step(() =>
+      dialog()
+        .querySelector('[role="option"]')
+        .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })),
+    );
+    await wait(view);
+    expect(box('Keep dog 2')).not.toBeNull();
+    expect(options()).toEqual([]);
+    expect(document.activeElement).toBe(search());
+    await view.unmount();
+  });
+
+  it('takes an added entry out again, and never the open one', async () => {
     const client = makeClient();
     const view = await mount(client);
-    await openMerge(view, 'dog 1', 'dog 2');
+    await openMerge(view, 'cane', 'cat');
+    const remove = (name) => dialog().querySelector(`button[aria-label="Remove ${name}"]`);
+    expect(remove('dog 1')).toBeNull();
+    await press(view, box('Keep dog 2'));
+    await press(view, remove('dog 2'));
+    expect(document.activeElement).toBe(search());
+    expect(box('Keep dog 2')).toBeNull();
+    // It was the one to keep: the open entry is again.
+    expect(box('Keep dog 1').checked).toBe(true);
+    expect(dialog().textContent).toContain('cat → dog1: 0 links in 0 documents will follow.');
+    await press(view, inDialog('Merge'));
+    expect(client.ops.at(-1)).toEqual(['merge', 'd1', ['c1']]);
+    await view.unmount();
+  });
+
+  it('counts again for an entry taken out and added again', async () => {
+    const view = await mount(makeClient());
+    await openMerge(view, 'cane');
+    await press(view, dialog().querySelector('button[aria-label="Remove dog 2"]'));
+    expect(inDialog('Merge').disabled).toBe(true);
+    await add(view, 'cane');
+    expect(dialog().textContent).toContain('dog2 → dog1: 2 links in 2 documents will follow.');
+    expect(inDialog('Merge').disabled).toBe(false);
+    await view.unmount();
+  });
+
+  it('merges nothing on Escape, and focus is on Merge again', async () => {
+    const client = makeClient();
+    const view = await mount(client);
+    await view.step(() => button('Merge').focus());
+    await openMerge(view, 'cane');
+    await key(view, search(), 'Escape');
+    expect(dialog()).toBeNull();
+    expect(client.ops).toEqual([]);
+    expect(document.activeElement).toBe(button('Merge'));
+    await view.unmount();
+  });
+
+  it('keeps the entry chosen, counts again for it, and opens it', async () => {
+    const client = makeClient();
+    const view = await mount(client);
+    await openMerge(view, 'cane');
     await press(view, box('Keep dog 2'));
     expect(dialog().textContent).toContain('dog1 → dog2: 0 links in 0 documents will follow.');
     await press(view, inDialog('Merge'));
     expect(client.ops.at(-1)).toEqual(['merge', 'd2', ['d1']]);
+    // It is not the first row of the list, so focus was put there for it.
+    expect(where.current).toBe('/v?item=d2');
+    expect(row('item=')).not.toBe(row('item=d2'));
+    expect(document.activeElement).toBe(row('item=d2'));
     await view.unmount();
   });
 
-  it('merges more than two, ticked across searches', async () => {
+  it('turns the list to the kept entry when that is on another page', async () => {
     const client = makeClient();
+    for (let i = 0; i < 250; i += 1)
+      client.items.push({ id: `x${i}`, form: `x${i}`, metadata: {} });
+    client.items.push({ id: 'zz', form: 'zebra', metadata: {} });
     const view = await mount(client);
-    await tick(view, 'bird');
-    const search = document.body.querySelector('input[placeholder="Search entries…"]');
-    await view.step(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'cat');
-      search.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await wait(view);
-    expect(box('Select bird')).toBeNull();
-    await tick(view, 'cat');
-    await view.step(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(
-        search,
-        'chien',
-      );
-      search.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await wait(view);
-    await openMerge(view, 'dog 1');
+    expect(row('item=zz')).toBeUndefined();
+    await openMerge(view, 'zebra');
+    await press(view, box('Keep zebra'));
+    await press(view, inDialog('Merge'));
+    expect(document.activeElement).toBe(row('item=zz'));
+    await view.unmount();
+  });
+
+  it('merges more than two', async () => {
+    const client = makeClient();
+    const view = await mount(client, { at: '/v?item=b1' });
+    await openMerge(view, 'cat', 'chien');
     await press(view, inDialog('Merge'));
     expect(client.ops.at(-1)).toEqual(['merge', 'b1', ['c1', 'd1']]);
     await view.unmount();
   });
 
-  it('clears a search that would hide the survivor, and keeps one that lists it', async () => {
-    const type = async (view, text) => {
-      const search = document.body.querySelector('input[placeholder="Search entries…"]');
-      await view.step(() => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, text);
-        search.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-      await wait(view);
-      return search;
-    };
-    for (const [first, last, left] of [
-      ['bird', 'cat', ''],
-      ['dog', 'dog', 'dog'],
+  it('clears a list search that would hide the survivor, and keeps one that lists it', async () => {
+    for (const [text, left] of [
+      ['cat', ''],
+      ['dog', 'dog'],
     ]) {
       const view = await mount(makeClient());
-      await type(view, first);
-      await tick(view, first === 'dog' ? 'dog 1' : first);
-      const search = await type(view, last);
-      await openMerge(view, last === 'dog' ? 'dog 2' : last);
+      await type(view, listSearch(), text);
+      await openMerge(view, 'bird');
       await press(view, inDialog('Merge'));
-      expect(search.value).toBe(left);
+      expect(listSearch().value).toBe(left);
       expect(document.body.querySelector('li a[data-selected="true"]')).not.toBeNull();
       await view.unmount();
     }
@@ -310,9 +403,8 @@ describe('merging the entries ticked in the Entries list', () => {
   it('shows the entries as someone else left them since the list was read', async () => {
     const client = makeClient();
     const view = await mount(client, { at: '/v?item=d2' });
-    await tick(view, 'dog 1', 'dog 2');
     client.items.find((it) => it.id === 'd2').metadata.gloss = 'hound';
-    await press(view, button('Merge'));
+    await openMerge(view, 'chien');
     expect(dialog().textContent).toContain('hound');
     expect(dialog().textContent).not.toContain('cane');
     expect(inDialog('Merge').disabled).toBe(false);
@@ -323,13 +415,12 @@ describe('merging the entries ticked in the Entries list', () => {
     await view.unmount();
   });
 
-  it('merges nothing when the other entry went before the dialog opened', async () => {
+  it('merges nothing when the other entry went before it was added', async () => {
     const client = makeClient();
     const view = await mount(client);
-    await tick(view, 'dog 1', 'dog 2');
     client.items = client.items.filter((it) => it.id !== 'd2');
-    await press(view, button('Merge'));
-    expect(dialog().textContent).toContain('Merge 1 entry');
+    await openMerge(view, 'cane');
+    expect(all(dialog(), 'input[type="radio"]')).toHaveLength(1);
     expect(inDialog('Merge').disabled).toBe(true);
     expect(client.ops).toEqual([]);
     await view.unmount();
@@ -337,7 +428,8 @@ describe('merging the entries ticked in the Entries list', () => {
 
   it('goes to the survivor when the open entry is merged away', async () => {
     const view = await mount(makeClient(), { at: '/v?item=d2' });
-    await openMerge(view, 'dog 1', 'dog 2');
+    await openMerge(view, 'chien');
+    await press(view, box('Keep dog 1'));
     await press(view, inDialog('Merge'));
     expect(where.current).toBe('/v?item=d1');
     expect(document.body.textContent).not.toContain('This entry was deleted.');
@@ -353,7 +445,7 @@ describe('merging the entries ticked in the Entries list', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(form, 'birds');
       form.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await openMerge(view, 'dog 1', 'dog 2');
+    await press(view, button('Merge'));
     expect(confirm.mock.calls[0][0].title).toBe('Discard unsaved changes?');
     expect(dialog()).toBeNull();
     expect(form.value).toBe('birds');
@@ -369,20 +461,20 @@ describe('merging the entries ticked in the Entries list', () => {
       form.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await press(view, button('Save'));
-    await openMerge(view, 'dog 1', 'dog 2');
+    await openMerge(view, 'cane');
     expect(client.log).toEqual([]);
     expect(inDialog('Merge').disabled).toBe(true);
     client.landSave();
     await wait(view);
-    expect(client.log).toEqual(['save', 'count d2', 'count d1']);
+    expect(client.log).toEqual(['save', 'count d2']);
     expect(inDialog('Merge').disabled).toBe(false);
     await view.unmount();
   });
 
-  it('gives a writer no tick boxes', async () => {
+  it('has no Merge for a writer', async () => {
     const view = await mount(makeClient(), { canManage: false });
-    expect(all(document.body, 'li')).not.toHaveLength(0);
-    expect(all(document.body, 'input[type="checkbox"]')).toHaveLength(0);
+    expect(button('Set parent')).not.toBeNull();
+    expect(button('Merge')).toBeNull();
     await view.unmount();
   });
 
@@ -390,7 +482,7 @@ describe('merging the entries ticked in the Entries list', () => {
     const client = makeClient();
     client.linked = false;
     const view = await mount(client);
-    await openMerge(view, 'dog 1', 'dog 2');
+    await openMerge(view, 'cane');
     expect(client.log).toEqual([]);
     expect(dialog().textContent).toContain('0 links in 0 documents will follow.');
     await press(view, inDialog('Merge'));
@@ -403,23 +495,23 @@ describe('a merge that does not land', () => {
   it('changes nothing on a server error, says so, and can be pressed again', async () => {
     const client = makeClient();
     const view = await mount(client);
-    await openMerge(view, 'dog 1', 'dog 2');
+    await openMerge(view, 'cane');
     client.refuse = Object.assign(new Error('HTTP 500'), { status: 500, method: 'POST' });
     await press(view, inDialog('Merge'));
     expect(feedback.notifyError).toHaveBeenCalledWith('said: HTTP 500', 'Failed to apply');
     expect(feedback.notifySuccess).not.toHaveBeenCalled();
-    expect(box('Select dog 2').checked).toBe(true);
+    expect(box('Keep dog 2')).not.toBeNull();
     client.refuse = null;
     await press(view, inDialog('Merge'));
     expect(dialog()).toBeNull();
-    expect(box('Select dog 2')).toBeNull();
+    expect(row('item=d2')).toBeUndefined();
     await view.unmount();
   });
 
-  it('closes and shows the entries as they are when someone deleted the survivor', async () => {
+  it('closes and shows the entries as they are when someone deleted the open entry', async () => {
     const client = makeClient();
     const view = await mount(client);
-    await openMerge(view, 'dog 1', 'dog 2');
+    await openMerge(view, 'cane');
     client.items = client.items.filter((it) => it.id !== 'd1');
     client.refuse = Object.assign(new Error('HTTP 403'), {
       status: 403,
@@ -429,15 +521,17 @@ describe('a merge that does not land', () => {
     await press(view, inDialog('Merge'));
     expect(feedback.notifyError).toHaveBeenCalledWith('said: HTTP 403', 'Failed to apply');
     expect(dialog()).toBeNull();
-    // One dog left, so it has no number, and it is still ticked.
-    expect(document.body.textContent).toContain('1 entry ticked');
+    expect(document.body.textContent).toContain('This entry was deleted.');
+    expect(row('item=d2')).not.toBeUndefined();
+    // Its Merge went with it, so focus is in the list.
+    expect(document.activeElement.closest('li a')).not.toBeNull();
     await view.unmount();
   });
 
-  it('asks for the survivor again when it went and two others are ticked', async () => {
+  it('asks for the survivor again when it went and two others are left', async () => {
     const client = makeClient();
     const view = await mount(client);
-    await openMerge(view, 'dog 1', 'bird', 'cat');
+    await openMerge(view, 'bird', 'cat');
     client.items = client.items.filter((it) => it.id !== 'd1');
     client.refuse = Object.assign(new Error('HTTP 403'), {
       status: 403,
@@ -454,7 +548,7 @@ describe('a merge that does not land', () => {
   it('reads the entries again when no answer came', async () => {
     const client = makeClient();
     const view = await mount(client);
-    await openMerge(view, 'dog 1', 'dog 2');
+    await openMerge(view, 'cane');
     client.items = client.items.filter((it) => it.id !== 'd2');
     client.refuse = Object.assign(new Error('HTTP 504'), { status: 504, method: 'POST' });
     await press(view, inDialog('Merge'));
@@ -467,7 +561,7 @@ describe('a merge that does not land', () => {
     const client = makeClient();
     client.failCount = true;
     const view = await mount(client);
-    await openMerge(view, 'dog 1', 'dog 2');
+    await openMerge(view, 'cane');
     expect(feedback.notifyError).toHaveBeenCalledTimes(1);
     expect(inDialog('Merge').disabled).toBe(true);
     client.failCount = false;
