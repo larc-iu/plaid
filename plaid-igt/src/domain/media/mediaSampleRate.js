@@ -57,9 +57,12 @@ const MP3_SCAN_BYTES = 64 * 1024;
 // Past the scan, room for the longest frame (Layer II at 160 kbit/s, 8 kHz).
 const MP3_FRAME_ROOM = 4096;
 
-// The frame header at `i`: its version, layer, rate and length in bytes (null
-// for a free-format frame), or null when the bytes are not a frame header.
-function mp3Frame(view, i) {
+/**
+ * The frame header at `i`: its version, layer, rate, channels, bitrate and
+ * length in bytes (null for a free-format frame), or null when the bytes are
+ * not a frame header.
+ */
+export function mp3Frame(view, i) {
   if (i + 4 > view.byteLength) return null;
   const b1 = view.getUint8(i + 1);
   const b2 = view.getUint8(i + 2);
@@ -79,7 +82,8 @@ function mp3Frame(view, i) {
     const perFrame = layer === 1 && version !== 3 ? 72 : 144;
     length = Math.floor((perFrame * bitrate) / rate) + padding;
   }
-  return { version, layer, rate, length };
+  const channels = view.getUint8(i + 3) >> 6 === 3 ? 1 : 2;
+  return { version, layer, rate, channels, bitrate, length };
 }
 
 // The first bytes of containers that are not MPEG audio, so a frame-like pair
@@ -87,19 +91,30 @@ function mp3Frame(view, i) {
 // reader could not read, a RIFF or AIFF that is not a readable WAV.
 const NOT_MP3 = ['OggS', '\x1aE\xdf\xa3', 'fLaC', 'RIFF', 'FORM'];
 
-async function mp3Rate(file) {
-  const head = await readSlice(file, 0, 10);
+/**
+ * Where an MPEG audio file's sound starts, from its first bytes (`head`, ten
+ * or more): past an ID3v2 tag, whose size is four 7-bit bytes, else 0. Null
+ * for a container that is not MPEG audio.
+ */
+export function mp3Start(head) {
   if (head.byteLength >= 4 && NOT_MP3.includes(typeAt(head, 0))) return null;
-  let at = 0;
-  // Past an ID3v2 tag, whose size is four 7-bit bytes.
-  if (head.byteLength >= 10 && typeAt(head, 0).startsWith('ID3')) {
-    at =
-      10 +
-      ((head.getUint8(6) << 21) |
-        (head.getUint8(7) << 14) |
-        (head.getUint8(8) << 7) |
-        head.getUint8(9));
-  }
+  if (head.byteLength < 10 || !typeAt(head, 0).startsWith('ID3')) return 0;
+  return (
+    10 +
+    ((head.getUint8(6) << 21) |
+      (head.getUint8(7) << 14) |
+      (head.getUint8(8) << 7) |
+      head.getUint8(9))
+  );
+}
+
+/** Whether two frame headers can be of one stream: the same version, layer and rate. */
+export const sameMp3Stream = (a, b) =>
+  a.version === b.version && a.layer === b.layer && a.rate === b.rate;
+
+async function mp3Rate(file) {
+  const at = mp3Start(await readSlice(file, 0, 10));
+  if (at === null) return null;
   const view = await readSlice(file, at, at + MP3_SCAN_BYTES + MP3_FRAME_ROOM);
   // A frame where the audio starts is taken as it is.
   const first = mp3Frame(view, 0);
@@ -110,14 +125,7 @@ async function mp3Rate(file) {
     const frame = mp3Frame(view, i);
     if (!frame?.length) continue;
     const next = mp3Frame(view, i + frame.length);
-    if (
-      next &&
-      next.version === frame.version &&
-      next.layer === frame.layer &&
-      next.rate === frame.rate
-    ) {
-      return frame.rate;
-    }
+    if (next && sameMp3Stream(next, frame)) return frame.rate;
   }
   return null;
 }

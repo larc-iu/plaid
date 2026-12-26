@@ -37,6 +37,12 @@ vi.mock('../../../domain/vad/speechProbabilities.js', () => ({
   ),
 }));
 const { rangePrint } = vi.hoisted(() => ({ rangePrint: { next: null, calls: [] } }));
+// Whether the recording is an MP3 of variable bitrate is read from its link
+// (mp3Seekable.js, tested on its own). Here it is none.
+vi.mock('../../../domain/media/mp3Seekable.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isVariableMp3At: async () => false,
+}));
 vi.mock('../../../domain/media/mediaFingerprint.js', () => ({
   mediaFingerprint: async (blob) => (blob ? `print:${blob.name}` : null),
   mediaFingerprintByRange: async (url) => {

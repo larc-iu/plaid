@@ -40,6 +40,11 @@ export const sentencePlay = {
         this._playingSentence = id;
         this._render(true, [was, id].filter(Boolean));
       },
+      onWaiting: (id) => {
+        const was = this._waitingSentence;
+        this._waitingSentence = id;
+        this._render(true, [was, id].filter(Boolean));
+      },
       onError: (error) => {
         notifyError(humanizeError(error, t('The recording could not be played.')));
       },
@@ -62,18 +67,21 @@ export const sentencePlay = {
     this._stretchPlayer?.destroy();
     this._stretchPlayer = null;
     this._playingSentence = null;
+    this._waitingSentence = null;
   },
 
   _playControl(sentence) {
     if (!this._sentenceStretch(sentence)) return nothing;
     const on = this._playingSentence === sentence.id;
+    const waiting = on && this._waitingSentence === sentence.id;
     const label = on ? t('Stop') : t('Play sentence');
     return html`
       <button
         type="button"
         class=${on ? 'igt-play is-playing' : 'igt-play'}
-        title=${label}
+        title=${waiting ? t('Loading media…') : label}
         aria-label=${label}
+        aria-busy=${waiting ? 'true' : nothing}
         @click=${(e) => {
           e.stopPropagation();
           this._toggleSentencePlay(sentence);
