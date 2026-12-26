@@ -223,6 +223,7 @@ export const DocumentHistoryChanges = ({ context, user = null }) => {
           place={place}
           tokenRows={undoRows?.tokenRows}
           vocabularies={undoRows?.vocabularies}
+          from={fromTextValue({ projectId, documentId })}
           onUndone={async () => {
             // Links may have moved, and with them what the grid proposes.
             dropPrecedent();

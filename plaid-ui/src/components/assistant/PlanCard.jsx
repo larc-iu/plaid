@@ -18,6 +18,7 @@ import {
 } from './planChanges.js';
 import { ChangeRow, RuleRow } from './PlanRows.jsx';
 import { useExport } from './exportContext.js';
+import { useHrefFrom } from './useHrefFrom.js';
 import { t, tx } from '../../lib/i18n.js';
 import { humanizeError } from '../../lib/errors.js';
 import { formatNumber } from '../../lib/formatNumber.js';
@@ -87,6 +88,7 @@ export const PlanCard = ({
     () => groupRows(allRows, projectId, adapter),
     [allRows, projectId, adapter],
   );
+  const hrefFrom = useHrefFrom(adapter);
   // The web page export shows every change, unscrolled: it has no button to
   // show the rest and may be printed.
   const exported = !!useExport();
@@ -290,7 +292,7 @@ export const PlanCard = ({
                       className="pt-2 text-left font-medium text-foreground"
                     >
                       {g.href ? (
-                        <a href={g.href} className="hover:underline">
+                        <a href={hrefFrom(g.href)} className="hover:underline">
                           {g.title}
                         </a>
                       ) : (

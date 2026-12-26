@@ -168,6 +168,7 @@ export const VocabHistoryChanges = ({
           entry={entry}
           scope={{ vocabLayerId: vocabularyId }}
           place={place}
+          from={new URLSearchParams(search).get(FROM_PARAM)}
           onUndone={onUndone}
         />
       )}

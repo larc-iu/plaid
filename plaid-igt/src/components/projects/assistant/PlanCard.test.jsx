@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { PlanCard } from '@ui/components/assistant/PlanCard.jsx';
+import { SubjectContext } from '@ui/components/assistant/subject.js';
 import { IGT_ASSISTANT } from './adapter.js';
 
 // A plan that rewrites the baseline says so before it is approved.
@@ -123,5 +124,46 @@ describe('PlanCard and a change to the baseline', () => {
     ]);
     expect(container.textContent).toContain('2 changes rewrite your baseline text.');
     await unmount();
+  });
+});
+
+// Rule of 2026-12-26: every way from a text to the lexicon has the way back.
+describe('a change to a lexicon entry', () => {
+  const entry = {
+    label: 'Lexicon: kai',
+    where: { kind: 'entry', vocabId: 'v1', vocabName: 'Story lexicon', form: 'kai' },
+    change: 'gloss = "walk"',
+    count: 1,
+  };
+  const beside = async (subject) => {
+    const view = await renderComponent(
+      <SubjectContext.Provider value={{ subject }}>
+        <PlanCard
+          plan={{ id: 'p1', summary: '', labels: [], ops: [{}, {}], changes: [entry, gloss(1)] }}
+          status={null}
+          canWrite
+          projectId="p"
+          adapter={IGT_ASSISTANT}
+          onApprove={() => {}}
+          onDiscard={() => {}}
+        />
+      </SubjectContext.Provider>,
+    );
+    const hrefs = [...view.container.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+    await view.unmount();
+    return hrefs;
+  };
+  const inText = (hrefs) => hrefs.filter((h) => h.includes('/documents/'));
+  const inLexicon = (hrefs) => hrefs.filter((h) => h.includes('/vocabularies/'));
+
+  it('links to the lexicon with the document the panel is beside', async () => {
+    const hrefs = await beside({ projectId: 'p', kind: 'document', id: 'd1' });
+    expect(inLexicon(hrefs)).toEqual(Array(2).fill('#/vocabularies/v1?from=p.d1'));
+    for (const href of inText(hrefs)) expect(href).not.toContain('from=');
+  });
+
+  it('links to it plainly beside anything else', async () => {
+    for (const subject of [null, { projectId: 'p', kind: null }])
+      expect(inLexicon(await beside(subject))).toEqual(Array(2).fill('#/vocabularies/v1'));
   });
 });
