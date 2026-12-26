@@ -185,9 +185,12 @@ test('History names the sentence, and Undo puts its text back', async ({ page })
   await expect(box(page)).toHaveCount(0);
   await expect.poll(bodyNow).toBe('kai pele tuna nima soro wela moku');
   await page.getByRole('button', { name: 'History', exact: true }).click();
-  const entry = page.getByText('Edit text of sentence 2', { exact: true }).first();
-  await expect(entry).toBeVisible({ timeout: 15_000 });
-  await entry.click();
+  const newest = page
+    .getByRole('region', { name: 'History' })
+    .locator('[data-history-item^="u:"]')
+    .first();
+  await expect(newest).toContainText('Edit text of sentence 2', { timeout: 15_000 });
+  await newest.getByText('Edit text of sentence 2').click();
   await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Changes' }).click();
   const changes = page.getByTestId('history-changes');
   await changes.getByRole('button', { name: 'Undo', exact: true }).click();
