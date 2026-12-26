@@ -5,6 +5,8 @@
 // print, which a stamp of when it was uploaded would not. Reading a few dozen
 // kilobytes of a file already in memory costs nothing next to playing it.
 
+import { readRange } from './mediaRange.js';
+
 const SAMPLES = 32;
 const SAMPLE_BYTES = 4096;
 
@@ -73,36 +75,7 @@ const RANGE_PRINT_MIN_BYTES = 1024 * 1024;
  * @returns {Promise<string|null>}
  */
 export async function mediaFingerprintByRange(url, { signal } = {}) {
-  // Bytes `from` to `to` of the file, and its whole length, or null.
-  const ranged = async (from, to) => {
-    if (signal?.aborted) return null;
-    const controller = new AbortController();
-    const stop = () => controller.abort();
-    signal?.addEventListener('abort', stop);
-    try {
-      // Past the browser's cache. Chrome lets one request at a time use a
-      // URL's cache entry, and this is the player's own link: the 32 reads
-      // went one round trip after another, and a seek of the player's,
-      // queued behind them, played seconds late. Each is read once.
-      const response = await fetch(url, {
-        headers: { Range: `bytes=${from}-${to - 1}` },
-        cache: 'no-store',
-        signal: controller.signal,
-      });
-      const range = response.headers?.get('Content-Range') ?? '';
-      const size = Number(/\/(\d+)$/.exec(range)?.[1]);
-      if (response.status !== 206 || !(size > 0)) {
-        controller.abort();
-        return null;
-      }
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      return bytes.length === Math.min(to, size) - from ? { bytes, size } : null;
-    } catch {
-      return null;
-    } finally {
-      signal?.removeEventListener('abort', stop);
-    }
-  };
+  const ranged = (from, to) => readRange(url, from, to, { signal });
   const first = await ranged(0, SAMPLE_BYTES);
   if (!first) return null;
   const { size } = first;
