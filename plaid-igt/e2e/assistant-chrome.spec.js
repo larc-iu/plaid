@@ -41,10 +41,10 @@ const chrome = assistantHarness({
 const { withAssistant, panelOf, toggle, openDock, gotoDocument, dropConversations } = chrome;
 
 // Every seeded conversation is remembered so afterAll can take it away again.
-const seedConversation = (title, text, updatedAt, inProject) => {
+const seedConversation = (title, text, updatedAt, plan, inProject) => {
   const id = randomUUID();
   seeded.push(id);
-  return chrome.seedConversation({ id, title, text, updatedAt, inProject });
+  return chrome.seedConversation({ id, title, text, updatedAt, plan, inProject });
 };
 
 const seeContent = async (page) =>
@@ -180,6 +180,7 @@ test('the tab can list conversations from every project, and links them there', 
     'chrome thread elsewhere',
     'asked in the other project',
     '2029-01-01T00:00:00.000Z',
+    null,
     other.id,
   );
 

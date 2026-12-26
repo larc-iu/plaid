@@ -548,11 +548,11 @@ export const WorkTrace = ({
   open = false,
 }) => {
   const exported = !!useExport();
-  const [shown, setShown] = useState(open);
-  // A turn that landed in the tab that watched it stays open there.
-  useEffect(() => {
-    if (open) setShown(true);
-  }, [open]);
+  // A turn that landed in the tab that watched it is open there (`open`) until
+  // the reader folds it. Read as it is drawn, so the chat that opens it can
+  // keep its end in view.
+  const [chosen, setChosen] = useState(null);
+  const shown = chosen ?? open;
   const id = useId();
   const label = (
     <>
@@ -586,7 +586,7 @@ export const WorkTrace = ({
         type="button"
         aria-expanded={shown}
         aria-controls={id}
-        onClick={() => setShown((o) => !o)}
+        onClick={() => setChosen(!shown)}
         className="flex items-center gap-1 rounded px-1 py-0.5 text-left hover:bg-muted hover:text-foreground"
       >
         {shown ? (

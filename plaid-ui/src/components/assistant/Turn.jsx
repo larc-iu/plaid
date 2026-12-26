@@ -221,6 +221,9 @@ export const Turn = ({
   // The conversation the card is in, which a job started from it remembers.
   conversationId = null,
   onSettleJob = null,
+  // Called when the app's card drew more of itself after a read, so the chat
+  // keeps its end in view.
+  onGrow = null,
   // The project a plan on this reply writes in, when the conversation reads
   // others at this turn (PlanCard `planProject`).
   planProject = null,
@@ -570,6 +573,7 @@ export const Turn = ({
             readOnly={readOnly || !onSettleJob}
             busy={busy}
             onSettle={onSettleJob}
+            onGrow={onGrow}
           />
         )}
       </div>

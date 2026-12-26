@@ -72,10 +72,12 @@ export const ADAPTER_MEMBERS = [
 // `{detail, projectId, applied}`, `applied` once the change was written.
 // Optional: `JobCard`, the component drawing a job card a reply carries (an
 // unattended job the app's assistant drafted), given `{card, projectId, client,
-// conversationId, readOnly, busy, onSettle}`, `conversationId` the
+// conversationId, readOnly, busy, onSettle, onGrow}`, `conversationId` the
 // conversation the card is in. `busy` is the plan card's: a turn runs, so the card
 // waits. `onSettle({outcome, brief, reason, activeJob})` tells the service how
-// the card ended once the page has started the job, or did not.
+// the card ended once the page has started the job, or did not. `onGrow()` is
+// called once the card has drawn more of itself after a read of its own, so
+// the chat keeps the card's buttons in view.
 // An app with no jobs has none, and its replies carry no card.
 // Optional: `SearchCard`, the component drawing a search a reply wrote for the
 // reader to run in the app (one of the reply's `searches`), given `{card}`. A

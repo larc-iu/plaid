@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useState } from 'react';
 import { PenLine, Play, X } from 'lucide-react';
 import { Badge } from '@ui/components/ui/badge';
 import { Button } from '@ui/components/ui/button';
@@ -125,6 +125,7 @@ export const JobCard = ({
   readOnly = false,
   busy = false,
   onSettle,
+  onGrow = null,
 }) => {
   const user = useContext(AuthContext)?.user ?? null;
   const undecided = card.status == null;
@@ -211,6 +212,12 @@ export const JobCard = ({
     ? ['secondary', notStarted]
     : BADGES[card.status] && [BADGES[card.status][0], t(BADGES[card.status][1])];
   const setup = jobSetupOf(card, conversationId);
+
+  // The box for the instructions, Start job and the line on the worker are
+  // drawn once these are read.
+  useLayoutEffect(() => {
+    if (project || worker) onGrow?.();
+  }, [project, worker, onGrow]);
 
   // Every press makes the job under the card's own id. A press after a reload,
   // or after a start whose answer or record was lost, is refused for that very

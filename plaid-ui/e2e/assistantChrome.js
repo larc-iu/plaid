@@ -79,7 +79,15 @@ export const assistantHarness = ({
   // A conversation is a record in the user's own key/value store that the
   // service writes, so one can be put straight in and the panel driven from
   // there. No model and no service needed.
-  const seedConversation = async ({ id, title, text, updatedAt, inProject = projectId() }) => {
+  // `plan`: one the reply proposes, not yet decided.
+  const seedConversation = async ({
+    id,
+    title,
+    text,
+    updatedAt,
+    plan = null,
+    inProject = projectId(),
+  }) => {
     const c = client();
     await c.userData.put(userId(), convKey('conv', id, inProject), {
       messages: [
@@ -91,7 +99,7 @@ export const assistantHarness = ({
         {
           kind: 'assistant',
           text: `Reply to ${title}`,
-          plan: null,
+          plan,
           citations: [],
           status: null,
           model: 'e2e/model',
@@ -205,7 +213,8 @@ export const assistantChromeTests = ({
   // 800px and `show` after widening again, because one app's grid does not
   // repaint on a resize and has to be reloaded to be read.
   ask,
-  // (title, text, updatedAt) => Promise<id>, remembered by the spec for cleanup.
+  // (title, text, updatedAt, plan) => Promise<id>, remembered by the spec for
+  // cleanup.
   seedConversation,
 }) => {
   const { withAssistant, panelOf, toggle, rail, openDock, gotoDocument, contentSelector } = chrome;
@@ -528,6 +537,40 @@ export const assistantChromeTests = ({
       // Still on the document. The conversation is not in this URL because the
       // URL belongs to the screen behind the panel.
       expect(page.url()).toBe(url);
+    });
+
+    test('a conversation ending with a plan opens with the buttons of the plan in view', async ({
+      page,
+    }) => {
+      // A card longer than the panel shows its end, where it is decided.
+      await seedAuth(page);
+      await withAssistant(page);
+      await page.setViewportSize({ width: 1280, height: 750 });
+      await seedConversation(
+        'chrome planned thread',
+        'asked for a plan',
+        '2020-01-01T00:00:00.000Z',
+        {
+          id: 'e2e-plan',
+          summary: '30 changes',
+          opCount: 30,
+          changes: Array.from({ length: 30 }, (_, i) => ({
+            label: `change ${i + 1}`,
+            change: `change ${i + 1}`,
+            where: {},
+          })),
+        },
+      );
+      await gotoDocument(page, documentId());
+      await openDock(page);
+      const panel = panelOf(page);
+      await panel.getByTitle('New conversation').click();
+      await panel.getByTitle('Past conversations').click();
+      await page.getByRole('dialog').getByText('chrome planned thread').click();
+      const button = (name) => panel.getByRole('button', { name, exact: true });
+      await expect(button('Discard')).toBeInViewport({ ratio: 1 });
+      await expect(button('Approve as verified')).toBeInViewport({ ratio: 1 });
+      await expect(button('Approve as unverified')).toBeInViewport({ ratio: 1 });
     });
 
     test('the panel is reachable on the screen a reader lands on, and asks which project', async ({

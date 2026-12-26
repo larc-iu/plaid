@@ -638,21 +638,6 @@ export const AssistantChat = ({
   }, [fresh]);
 
   // --- turns -----------------------------------------------------------------
-  // The thread keeps to its newest text only while the reader is at the end
-  // of it, and scrolls only itself, never the page.
-  const thread = useFollowEnd([
-    active?.display.length,
-    busy,
-    progress,
-    partial,
-    liveThinking,
-    roundSince,
-  ]);
-  useLayoutEffect(() => {
-    thread.toEnd();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active?.id]);
-
   // Turns still running in another project. Navigating never stops one (the
   // record gets the outcome either way), and a reader who walked away from a
   // question should not have to remember which project they asked it in.
@@ -1221,6 +1206,27 @@ export const AssistantChat = ({
   const lastItem = display.at(-1);
   const discardedLast =
     idle && !!lastItem?.plan && (lastItem.status === 'discarded' || !!lastItem.dismissed);
+  // The thread keeps to its newest text only while the reader is at the end
+  // of it, and scrolls only itself, never the page. Everything Plaid itself
+  // draws at the end is named here, or its last lines (a plan's buttons) stay
+  // below the box. What the reader folds open is not: it stays where they
+  // opened it.
+  const thread = useFollowEnd([
+    active?.display.length,
+    busy,
+    progress,
+    partial,
+    liveTrace,
+    liveThinking,
+    roundSince,
+    openTraces,
+    discardedLast,
+    readOnly,
+  ]);
+  useLayoutEffect(() => {
+    thread.toEnd();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.id]);
   const noticeHere = notice && notice.convId === active?.id ? notice : null;
   const stoppedHere = stoppedIn(stopped, active?.id);
   const applyingPlanId = busy === 'apply' ? jobFor(active?.id)?.planId || null : null;
@@ -1372,6 +1378,7 @@ export const AssistantChat = ({
                   onDiscard={() => discard(i)}
                   client={client}
                   conversationId={active?.id ?? null}
+                  onGrow={thread.follow}
                   onSettleJob={d.job ? (ended) => settleJob(active.id, d.job, ended) : null}
                   onOpenPlan={() =>
                     client.events?.record?.('plan.opened', {

@@ -8,9 +8,11 @@ const NEAR_END_PX = 40;
  * is there: scrolled up to read something, the box stays put until they come
  * back down. Only the box scrolls, never the page around it.
  *
- * `deps` are what grows the content. Returns `{ ref, onScroll, toEnd }`: the
- * box's ref and scroll handler, and `toEnd()`, which takes the box to its end
- * and follows it again (a turn the reader just sent, another conversation).
+ * `deps` are what grows the content. Returns `{ ref, onScroll, follow, toEnd }`:
+ * the box's ref and scroll handler, `follow()`, which keeps a box at its end
+ * there after growth `deps` cannot name (a card that read something), and
+ * `toEnd()`, which takes the box to its end and follows it again (a turn the
+ * reader just sent, another conversation).
  */
 export function useFollowEnd(deps, { enabled = true } = {}) {
   const ref = useRef(null);
@@ -28,11 +30,15 @@ export function useFollowEnd(deps, { enabled = true } = {}) {
     if (el) el.scrollTop = el.scrollHeight;
   }, []);
 
-  useLayoutEffect(() => {
+  const follow = useCallback(() => {
     const el = ref.current;
-    if (enabled && el && atEnd.current) el.scrollTop = el.scrollHeight;
+    if (el && atEnd.current) el.scrollTop = el.scrollHeight;
+  }, []);
+
+  useLayoutEffect(() => {
+    if (enabled) follow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, ...deps]);
 
-  return { ref, onScroll, toEnd };
+  return { ref, onScroll, follow, toEnd };
 }

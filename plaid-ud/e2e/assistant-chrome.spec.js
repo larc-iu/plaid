@@ -53,10 +53,10 @@ const chrome = assistantHarness({
 const { dropConversations } = chrome;
 
 // Every seeded conversation is remembered so afterAll can take it away again.
-const seedConversation = (title, text, updatedAt) => {
+const seedConversation = (title, text, updatedAt, plan) => {
   const id = randomUUID();
   seeded.push(id);
-  return chrome.seedConversation({ id, title, text, updatedAt });
+  return chrome.seedConversation({ id, title, text, updatedAt, plan });
 };
 
 const tabSeen = (name) => (page) => expect(page.getByRole('tab', { name })).toBeVisible();
