@@ -55,16 +55,22 @@ const sentenceSeed = (tokenLayerId, text, body) =>
 
 // `gaps` over `body`, typed in the box of `sentence` alone (Analyze's Edit
 // text): text typed at its front or end where no whitespace parts it from its
-// neighbour says it joins this sentence. Anywhere else the place says so
-// itself, and the gap is the Baseline tab's.
+// neighbour says it joins this sentence. Text deleted there and typed again
+// with more is the same, since the server takes what a gap shares with the
+// old text as kept. Anywhere else the place says so itself, and the gap is
+// the Baseline tab's.
 const typedInSentence = (gaps, sentence, body) => {
   if (!sentence) return gaps;
   const slice = cpSlicer(body);
   const glued = (at) => at > 0 && /^[^\s\u0085]{2}$/u.test(slice(at - 1, at + 1));
   return gaps.map((gap) => {
-    if (gap.start !== gap.end || !glued(gap.start)) return gap;
-    if (gap.start === sentence.begin) return { ...gap, side: 'after' };
-    if (gap.start === sentence.end) return { ...gap, side: 'before' };
+    const old = slice(gap.start, gap.end);
+    if (gap.end === sentence.end && gap.value.startsWith(old) && glued(gap.end)) {
+      return { ...gap, side: 'before' };
+    }
+    if (gap.start === sentence.begin && gap.value.endsWith(old) && glued(gap.start)) {
+      return { ...gap, side: 'after' };
+    }
     return gap;
   });
 };

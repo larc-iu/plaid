@@ -230,6 +230,16 @@ test('text typed where two sentences meet with no space stays in the one edited'
   await page.keyboard.press('Enter');
   await expect(box(page)).toHaveCount(0);
   expect((await stored(documentId)).sentences).toEqual(['你好。吗？', '嗯，我很好。']);
+  // The last character deleted and typed again with more is text at the end too.
+  await editText(page, 1);
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('？好');
+  await page.keyboard.press('Enter');
+  await expect(box(page)).toHaveCount(0);
+  expect(await stored(documentId)).toMatchObject({
+    sentences: ['你好。吗？好', '嗯，我很好。'],
+    words: ['你好', '吗', '好', '嗯', '我很好'],
+  });
 });
 
 test('a reader is offered no Edit text', async ({ page }) => {
