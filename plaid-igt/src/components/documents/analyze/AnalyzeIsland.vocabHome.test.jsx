@@ -185,6 +185,8 @@ const note = () =>
   null;
 const tabs = () =>
   [...popover().querySelectorAll('.igt-vocab-pop__vocabtab')].map((t) => t.textContent.trim());
+const openLink = () =>
+  popover().querySelector('.igt-vocab-pop__open').textContent.replace(/\s+/g, ' ').trim();
 const typeOf = (morphId) => {
   openOn(morphId);
   const select = popover().querySelector('.igt-vocab-pop__type select');
@@ -233,7 +235,9 @@ describe('a writer of the home project', () => {
     await asHw();
     openOn('m-1');
     expect(createRow()).not.toBeNull();
-    expect(tabs()).toEqual(['LA↗']);
+    expect(tabs()).toEqual([]);
+    expect(openLink()).toBe('Open “LA”↗');
+    expect(createRow().textContent).toContain('LA');
   });
 
   it('changes the type of an entry of its own vocabulary, not of a borrowed one', async () => {
@@ -271,6 +275,14 @@ describe('a writer of a project that borrows the vocabulary', () => {
     gather();
     expect(createRow()).toBeNull();
     expect(note()).toBe('“LA” belongs to another project.');
+  });
+
+  it('opens a morpheme’s popover where no lexicon of several takes a new entry', async () => {
+    await open({ project: B, user: { id: 'nobody' } });
+    openOn('m-1');
+    expect(popover()).not.toBeNull();
+    expect(createRow()).toBeNull();
+    expect(note()).toContain('LA');
   });
 
   it('makes no entry from the keyboard', async () => {
@@ -363,7 +375,8 @@ describe('standing in a project that borrows the vocabulary, by the role in its 
       expect(madeIn().map((c) => c.args.slice(0, 2))).toEqual([['la', 'the']]);
       openOn('m-1');
       expect(createRow()).not.toBeNull();
-      expect(tabs()).toEqual(['LA↗']);
+      expect(tabs()).toEqual([]);
+      expect(openLink()).toBe('Open “LA”↗');
       close();
       gather();
       expect(createRow()).not.toBeNull();

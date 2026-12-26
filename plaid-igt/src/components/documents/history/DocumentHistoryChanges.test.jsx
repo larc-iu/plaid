@@ -394,10 +394,10 @@ describe('DocumentHistoryChanges', () => {
     expect(count()).toBe('3 lexicon entries changed, 0 replaced a person’s value');
     const entries = all(view.container, '[data-entry]');
     expect(entries.map((e) => e.querySelector('a').getAttribute('href'))).toEqual([
-      '/vocabularies/v1?item=i1',
-      '/vocabularies/v1?item=i2',
+      '/vocabularies/v1?item=i1&from=proj-1.doc-1',
+      '/vocabularies/v1?item=i2&from=proj-1.doc-1',
       // Gone, so its vocabulary's History at this entry.
-      '/vocabularies/v1?history=g1&historyView=changes',
+      '/vocabularies/v1?history=g1&historyView=changes&from=proj-1.doc-1',
     ]);
     const heads = entries.map((e) =>
       [...e.querySelector('div').children].map((c) => c.textContent).join(' '),

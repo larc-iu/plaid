@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { historyChangesHref } from '@ui/hooks/useHistoryParam.js';
+import { withFromText } from '@/domain/fromText.js';
 import { t, tx, msg } from '@ui/lib/i18n.js';
 import { ChangeValue } from './ChangeValue.jsx';
 
@@ -24,15 +25,19 @@ const plain = (f) => ({
  * The lexicon entries an entry changed (`entries`, from entryChanges): each
  * by its name, a link to it, or for one that is gone to its vocabulary's
  * History at this entry (`entryId`), what happened to it, and each field it
- * changed, the new value over the old one.
+ * changed, the new value over the old one. `from` is the text the list stands
+ * in (domain/fromText.js), which each link carries.
  */
-export const EntryChangeList = ({ entries, entryId }) => (
+export const EntryChangeList = ({ entries, entryId, from = null }) => (
   <ul className="flex flex-col gap-2">
     {entries.map((e) => {
       const gone = e.state === 'deleted' || e.state === 'merged';
-      const to = gone
-        ? historyChangesHref(`/vocabularies/${e.vocabId}`, entryId)
-        : `/vocabularies/${e.vocabId}?item=${encodeURIComponent(e.id)}`;
+      const to = withFromText(
+        gone
+          ? historyChangesHref(`/vocabularies/${e.vocabId}`, entryId)
+          : `/vocabularies/${e.vocabId}?item=${encodeURIComponent(e.id)}`,
+        from,
+      );
       return (
         <li key={e.id} data-entry={e.id} className="rounded-lg border bg-card px-3 py-2 text-sm">
           <div className="flex flex-wrap items-baseline gap-x-2">
@@ -45,7 +50,10 @@ export const EntryChangeList = ({ entries, entryId }) => (
                     name: e.into.name,
                     a: (c) => (
                       <Link
-                        to={`/vocabularies/${e.vocabId}?item=${encodeURIComponent(e.into.id)}`}
+                        to={withFromText(
+                          `/vocabularies/${e.vocabId}?item=${encodeURIComponent(e.into.id)}`,
+                          from,
+                        )}
                         className="font-text hover:underline"
                         dir="auto"
                       >

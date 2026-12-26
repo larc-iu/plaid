@@ -94,12 +94,11 @@ describe('the create row', () => {
       .replace(/\s+/g, ' ')
       .trim();
 
-  it('reads "+" and the form, with the verb for a screen reader only', () => {
+  it('says it makes a new entry of the form', () => {
     mount();
     openOn('m-1');
     const create = popover().querySelector('.igt-vocab-pop__create');
-    expect(shown(create)).toBe('+ “the”');
-    expect(create.querySelector('.igt-sr-only').textContent).toBe('Create');
+    expect(shown(create)).toBe('+ New entry “the”');
     expect(create.querySelector('[aria-hidden="true"]').textContent).toBe('+');
   });
 

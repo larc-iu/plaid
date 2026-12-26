@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { CommentsBrowser } from '@ui/components/shared/CommentsBrowser';
 import { buildEntryAnchorIndex } from '@/domain/commentAnchors';
+import { FROM_PARAM, withFromText } from '@/domain/fromText.js';
 import { humanizeError } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
 
@@ -16,6 +18,8 @@ export const VocabularyCommentsTab = ({
   canWrite,
   canDeleteAny,
 }) => {
+  const [searchParams] = useSearchParams();
+  const from = searchParams.get(FROM_PARAM);
   const [items, setItems] = useState(null);
   const [failed, setFailed] = useState(null);
 
@@ -63,7 +67,7 @@ export const VocabularyCommentsTab = ({
       anchors={anchors}
       canWrite={canWrite}
       canDeleteAny={canDeleteAny}
-      jumpHref={(itemId) => `/vocabularies/${vocabularyId}?item=${itemId}`}
+      jumpHref={(itemId) => withFromText(`/vocabularies/${vocabularyId}?item=${itemId}`, from)}
       jumpTitle={t('Open the entry')}
       emptyText={t('No entry has comments yet. Open an entry to add one.')}
       positionLabel={t('By entry')}

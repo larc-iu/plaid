@@ -10,6 +10,7 @@ import { entryChanges, linkCounts } from '@/domain/historyChanges.js';
 import { vocabularyPlacer } from '@/domain/undoPlaces.js';
 import { isJobUndo } from '@/domain/undoSummary.js';
 import { APP_ROUTES } from '@/appRoutes.js';
+import { FROM_PARAM } from '@/domain/fromText.js';
 import { EntryChangeList } from '../documents/history/EntryChangeList.jsx';
 import { useChangeRows } from '../documents/history/useChangeRows.js';
 import { UndoDialog } from '../documents/history/UndoDialog.jsx';
@@ -185,7 +186,13 @@ export const VocabHistoryChanges = ({
         </dl>
       )}
 
-      {view.entries.length > 0 && <EntryChangeList entries={view.entries} entryId={entry.id} />}
+      {view.entries.length > 0 && (
+        <EntryChangeList
+          entries={view.entries}
+          entryId={entry.id}
+          from={new URLSearchParams(search).get(FROM_PARAM)}
+        />
+      )}
 
       {!view.links && (
         <section>

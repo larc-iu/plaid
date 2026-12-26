@@ -80,6 +80,7 @@ import {
   tagsetsChangedError,
 } from '@/domain/tagsetsSave';
 import { useConfigCell } from '@ui/hooks/useConfigCell.js';
+import { BackToText } from './BackToText.jsx';
 import { VocabularyItems } from './VocabularyItems';
 import { VocabularyBorrowers } from './VocabularyBorrowers';
 import { VocabularyCommentsTab } from './VocabularyCommentsTab';
@@ -1520,6 +1521,7 @@ export const VocabularyDetail = () => {
       />
       {/* As close together as a project's strip (ProjectTabStrip). */}
       <div className="flex flex-col gap-2">
+        <BackToText client={client} />
         <Breadcrumb items={[{ label: t('Vocabularies'), to: '/vocabularies', fixed: true }]} />
 
         {!isNewVocabulary && (

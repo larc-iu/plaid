@@ -11,6 +11,7 @@ import { TYPE } from '@ui/lib/typeScale.js';
 import { documentViewSearch } from '@ui/hooks/useHistoryParam.js';
 import { documentRowChanges, entryChanges, sentenceChanges } from '@/domain/historyChanges.js';
 import { documentPlacer } from '@/domain/undoPlaces.js';
+import { fromTextValue } from '@/domain/fromText.js';
 import { isJobUndo } from '@/domain/undoSummary.js';
 import { dropPrecedent } from '@/domain/precedentCache';
 import { SentenceChange } from './SentenceChange.jsx';
@@ -261,7 +262,11 @@ export const DocumentHistoryChanges = ({ context, user = null }) => {
       {!persons && view.entries.length > 0 && (
         <section>
           <h3 className={`${TYPE.card} mb-2`}>{t('Lexicon')}</h3>
-          <EntryChangeList entries={view.entries} entryId={pastEntry.id} />
+          <EntryChangeList
+            entries={view.entries}
+            entryId={pastEntry.id}
+            from={fromTextValue({ projectId, documentId })}
+          />
         </section>
       )}
 
