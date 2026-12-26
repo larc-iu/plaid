@@ -665,6 +665,9 @@ export const chrome = {
             tlit({ esc }, (m) => t('{esc} to cancel the edit', m)),
             tlit({ key: kbd('analyze.alternatives') }, (m) => t('{key} to list earlier values', m)),
             tlit({ key: kbd('analyze.respell') }, (m) => t('{key} to respell the word', m)),
+            tlit({ key: kbd('analyze.editText') }, (m) =>
+              t('{key} to edit the text of the sentence', m),
+            ),
             tlit(
               { alt: cap('Alt') }, // i18n-ignore: a key's name
               (m) => t('{alt}+click a word to open it in Tokenize', m),
@@ -781,12 +784,18 @@ export const chrome = {
           ${this._commentBadge('token', sentence.id, t('sentence {n}', { n: index + 1 }))}
         </span>
         ${this._playControl(sentence)}
-        <div class="igt-sentence__tools">
-          <div class="igt-sentence__toolrow" dir="ltr">
-            ${this._assistantControl(sentence, index)} ${this._linkControl(sentence, index)}
-            ${this._copyControl(sentence, ctx)}
-          </div>
-        </div>
+        ${
+          // The box of the sentence's text stands where its tools float.
+          this._hasTextBox(sentence.id)
+            ? this._textBoxPlace()
+            : html`<div class="igt-sentence__tools">
+                <div class="igt-sentence__toolrow" dir="ltr">
+                  ${this._assistantControl(sentence, index)}
+                  ${this._editTextControl(sentence, index)} ${this._linkControl(sentence, index)}
+                  ${this._copyControl(sentence, ctx)}
+                </div>
+              </div>`
+        }
         <div class="igt-grid">
           <div
             class=${

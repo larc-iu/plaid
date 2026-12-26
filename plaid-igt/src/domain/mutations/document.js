@@ -24,12 +24,12 @@ import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
 import { isTextChanged, isUnknownOutcome, isUnreachable, statusOf } from '@ui/lib/errors.js';
 import { makeTextPlan, planOn, sendTextPlan, sendingPlan } from '@ui/lib/textSave.js';
-import { pendingId } from '@ui/domain/pendingIds.js';
+import { pendingId, settledId } from '@ui/domain/pendingIds.js';
 import { storedHolds } from '@ui/lib/editLog.js';
 import { applyReshape } from '@ui/domain/textReshape.js';
 import { getIgtLayerInfo } from '../layerInfo.js';
 import { readTokenizeNewText } from '../igtConfig.js';
-import { underKeys } from './alignment.js';
+import { sidedOps, underKeys } from './alignment.js';
 import { VAD_METADATA_KEY } from '../media/speechDetectionKey.js';
 import { CHANNEL_SPEAKERS_KEY } from '../media/channelSpeakers.js';
 import { followedForms, soleForms } from '../soleMorphemeForms.js';
@@ -52,6 +52,22 @@ const segmentTexts = (info, body) => {
 // partition in step with later edits; the Tokenize tab moves the breaks.
 const sentenceSeed = (tokenLayerId, text, body) =>
   lineSentenceRanges(body).map(({ begin, end }) => ({ tokenLayerId, text, begin, end }));
+
+// `gaps` over `body`, typed in the box of `sentence` alone (Analyze's Edit
+// text): text typed at its front or end where no whitespace parts it from its
+// neighbour says it joins this sentence. Anywhere else the place says so
+// itself, and the gap is the Baseline tab's.
+const typedInSentence = (gaps, sentence, body) => {
+  if (!sentence) return gaps;
+  const slice = cpSlicer(body);
+  const glued = (at) => at > 0 && /^[^\s\u0085]{2}$/u.test(slice(at - 1, at + 1));
+  return gaps.map((gap) => {
+    if (gap.start !== gap.end || !glued(gap.start)) return gap;
+    if (gap.start === sentence.begin) return { ...gap, side: 'after' };
+    if (gap.start === sentence.end) return { ...gap, side: 'before' };
+    return gap;
+  });
+};
 
 // What a save whose draft cannot be put onto the stored text is refused with.
 const BASELINE_CONFLICT = msg('The same passage was changed elsewhere. Cancel and redo the edit.');
@@ -236,7 +252,11 @@ export const documentMutations = {
   // the same passage changed elsewhere. A lost answer is no outcome: the
   // queue sends the save again until it is answered, for as long as the page
   // is open.
-  async editBaselineText({ base, digest, gaps }, outcome = {}) {
+  //
+  // `sentence`, `{ id, n }`, says the edits were typed in the box of that one
+  // sentence in Analyze: text typed at its very edge stays in it
+  // (`typedInSentence`), and History names the sentence.
+  async editBaselineText({ base, digest, gaps, sentence = null }, outcome = {}) {
     const info = this.layerInfo;
     const primaryTextLayer = info.primaryTextLayer;
     if (!primaryTextLayer) {
@@ -259,6 +279,7 @@ export const documentMutations = {
     // again after a refusal takes new ones.
     const plan = {
       ...makeTextPlan({ base, digest, gaps }),
+      sentenceId: sentence?.id ?? null,
       seed: false,
       landed: false,
       // The document before the edit, for the steps after it
@@ -267,7 +288,7 @@ export const documentMutations = {
     };
     Object.assign(outcome, { landed: false, conflict: false });
     this._baselineSaves = (this._baselineSaves || 0) + 1;
-    const saving = this._queueWrite(msg('Failed to save baseline text'), async () => {
+    const send = async () => {
       Object.assign(outcome, { landed: false, conflict: false });
       try {
         await this._saveBaselineEdit(textId, plan);
@@ -277,7 +298,12 @@ export const documentMutations = {
           !plan.landed && (err?.message === t(BASELINE_CONFLICT) || isTextChanged(err));
         throw err;
       }
-    });
+    };
+    const saving = this._queueWrite(
+      msg('Failed to save baseline text'),
+      send,
+      sentence ? `Edit text of sentence ${sentence.n}` : undefined, // i18n-ignore: an audit label, project data
+    );
     try {
       return await saving;
     } finally {
@@ -433,7 +459,7 @@ export const documentMutations = {
     let replayed = false;
     let batched = false;
     const sendOnce = async () => {
-      const ops = gapsToOps(plan.gaps);
+      const ops = sidedOps(plan.gaps);
       again = sendingPlan(plan);
       replayed = false;
       batched = plan.seed;
@@ -531,6 +557,14 @@ export const documentMutations = {
       conflict: t(BASELINE_CONFLICT),
       unread: t(NO_DIGEST),
     });
+    plan.gaps = typedInSentence(
+      plan.gaps,
+      plan.sentenceId &&
+        (this.layerInfo.sentenceTokenLayer?.tokens || []).find(
+          (s) => settledId(s.id) === settledId(plan.sentenceId),
+        ),
+      plan.base,
+    );
     plan.before = {
       // The sole morphemes spelled as their word (`_followSoleForms`).
       forms: soleForms(this.layerInfo, this.body),

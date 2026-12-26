@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import { useNavigationType } from 'react-router-dom';
 import { useAddressParams } from '@ui/hooks/useAddressParams.js';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
@@ -6,6 +7,8 @@ import { heldBy } from '@ui/components/services/runHeld.js';
 import { IgtEditor } from './island/IgtEditor.js';
 import { AutoAnalyzeDialog } from './AutoAnalyzeDialog.jsx';
 import { SentenceLinkPopover } from './SentenceLinkPopover.jsx';
+import { SentenceTextBox } from './SentenceTextBox.jsx';
+import { notifyInfo } from '@/utils/feedback';
 import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { useAuth } from '../../../contexts/AuthContext.jsx';
 import { canEditVocabularyEntries } from '@ui/domain/permissions.js';
@@ -65,6 +68,34 @@ export const AnalyzeIsland = () => {
   // A sentence's Link action and a link chip's change button open this
   // React-side popover, anchored on the control pressed.
   const [linkRequest, setLinkRequest] = useState(null);
+  // The sentence whose text is being edited, `{ sentenceId, n }`, and the
+  // element the island keeps for its box, null while it draws none. One box
+  // at a time: with text not saved in it, Edit text elsewhere goes back to it.
+  const [textEdit, setTextEdit] = useState(null);
+  const [textBoxHost, setTextBoxHost] = useState(null);
+  const textEditRef = useRef(textEdit);
+  textEditRef.current = textEdit;
+  const textBoxRef = useRef(null);
+  // Drawn before the press is over, so the key that comes next is typed in it.
+  const editText = (request) => {
+    const open = textEditRef.current;
+    if (open && (open.sentenceId === request.sentenceId || textBoxRef.current?.dirty)) {
+      if (open.sentenceId !== request.sentenceId) {
+        notifyInfo(t('The text of sentence {n} is not saved.', { n: open.n }));
+      }
+      flushSync(() => editorRef.current?.showTextBox());
+      textBoxRef.current?.focus();
+      return;
+    }
+    flushSync(() => {
+      setTextEdit(request);
+      editorRef.current?.openTextBox(request.sentenceId);
+    });
+  };
+  const closeText = () => {
+    setTextEdit(null);
+    editorRef.current?.closeTextBox();
+  };
 
   // What the island asks of the page, read through refs because the island is
   // built once. goToTab changes with the query string it closes over, and a
@@ -188,6 +219,9 @@ export const AnalyzeIsland = () => {
       },
       onOpenAutoAnalyze: () => setAutoAnalyzeOpen(true),
       onSentenceLink: (request) => setLinkRequest(request),
+      onEditSentenceText: editText,
+      onTextBoxHost: setTextBoxHost,
+      textBox: doc.asOf ? null : (textEditRef.current?.sentenceId ?? null),
       onAskAssistant: (subject) => {
         if (subject) askRef.current(subject);
       },
@@ -275,6 +309,16 @@ export const AnalyzeIsland = () => {
       )}
       {doc && linkRequest && (
         <SentenceLinkPopover doc={doc} request={linkRequest} onClose={() => setLinkRequest(null)} />
+      )}
+      {doc && textEdit && (
+        <SentenceTextBox
+          key={textEdit.sentenceId}
+          {...textEdit}
+          host={textBoxHost}
+          readOnly={noWrites}
+          handleRef={textBoxRef}
+          onClosed={closeText}
+        />
       )}
     </div>
   );

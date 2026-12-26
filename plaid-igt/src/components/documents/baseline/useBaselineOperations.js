@@ -152,7 +152,16 @@ export function baselineChangeSentence(doc, ranges) {
     : '';
 }
 
-export const useBaselineOperations = () => {
+// `sentence`, `{ id, n }`, is the one sentence whose text is edited, in
+// Analyze (analyze/useSentenceText.js). The save is the same, over the same
+// document text, with these differences:
+// - the box is open from the start, and `onClosed` is told when it closes
+// - a save that deletes nothing asks nothing, and one that landed says so by
+//   the grid's own status and not a toast
+// - `check(base, gaps)` false keeps a save from being sent
+// - `onRebased(stored, gaps)` is told when what was typed during a save is
+//   moved onto the text stored since
+export const useBaselineOperations = ({ sentence, onClosed, check, onRebased } = {}) => {
   const { doc } = useDocumentCtx();
   useDocumentModel(doc);
   const confirm = useConfirm();
@@ -160,15 +169,18 @@ export const useBaselineOperations = () => {
   const body = doc.body || '';
   const primaryTextLayer = doc.layerInfo?.primaryTextLayer || null;
 
-  const [isEditing, setIsEditing] = useState(false);
+  const [isEditing, setIsEditing] = useState(!!sentence);
   const [saving, setSaving] = useState(false);
-  const [editedText, setEditedText] = useState('');
+  const [editedText, setEditedText] = useState(sentence ? body : '');
   // The body the draft was typed over. A save moves the draft's changes onto
   // the body stored by then (see editBaselineText), so a passage someone else
   // saved meanwhile is not put back as it was here.
-  const [base, setBase] = useState('');
+  const [base, setBase] = useState(sentence ? body : '');
   const [changedElsewhere, setChangedElsewhere] = useState(false);
-  const editLog = useEditLog();
+  const editLog = useEditLog(
+    sentence ? body : '',
+    sentence ? (primaryTextLayer?.text?.digest ?? null) : null,
+  );
 
   const handleEdit = () => {
     setEditedText(body);
@@ -183,6 +195,7 @@ export const useBaselineOperations = () => {
     setBase('');
     editLog.reset('');
     setIsEditing(false);
+    onClosed?.();
   };
 
   // `text` as the box shows it: every line break a `\n`.
@@ -237,6 +250,7 @@ export const useBaselineOperations = () => {
     const removed = removedOn(stored, moved.gaps);
     if (!removed.length) return null;
     const lost = baselineLossSentence(doc, removed);
+    if (sentence && !lost) return null;
     const said = lost || baselineChangeSentence(doc, removed);
     return said ? { said, loses: !!lost } : null;
   };
@@ -292,6 +306,10 @@ export const useBaselineOperations = () => {
       const question = await questionOfSave(gaps);
       if (signal.aborted) return;
       if (JSON.stringify(gaps) !== JSON.stringify(editLog.gaps())) continue;
+      if (check && gaps.length > 0 && !check(editLog.log.base, gaps)) {
+        setSaving(false);
+        return;
+      }
       if (!question || question.said === asked) break;
       const yes = await confirm({
         title: t('Save baseline changes?'),
@@ -315,9 +333,10 @@ export const useBaselineOperations = () => {
     const sent = editLog.send();
     at.sent = sent;
     // What was sent, as the base of what is typed while it is on its way.
-    setBase(shown(applyTextOps(sent.base, gapsToOps(sent.gaps))));
+    const sentText = applyTextOps(sent.base, gapsToOps(sent.gaps));
+    setBase(shown(sentText));
     const outcome = {};
-    const ok = await doc.editBaselineText(sent, outcome);
+    const ok = await doc.editBaselineText(sentence ? { ...sent, sentence } : sent, outcome);
     at.settled = true;
     setSaving(false);
     if (!ok && !outcome.landed) {
@@ -326,7 +345,7 @@ export const useBaselineOperations = () => {
       setChangedElsewhere(!!outcome.conflict);
       return;
     }
-    if (ok) notifySuccess(t('Baseline text saved'));
+    if (ok && !sentence) notifySuccess(t('Baseline text saved'));
     if (editLog.gaps().length === 0) {
       handleCancel();
       return;
@@ -340,6 +359,7 @@ export const useBaselineOperations = () => {
       setChangedElsewhere(true);
       return;
     }
+    if (stored !== sentText) onRebased?.(stored, editLog.gaps());
     setBase(shown(stored));
     setEditedText(moved.body);
   };
@@ -348,11 +368,12 @@ export const useBaselineOperations = () => {
   // a whole document's baseline, and it used to go without a word. What a
   // save on its way sends is not asked about: it lands whether or not the tab
   // is left. What was typed since is.
-  useUnsavedDraft(
-    isEditing && editedText !== base ? 'The baseline text you have typed' : null,
-    null,
-    { one: t('The baseline text you have typed is not saved. Leaving loses it.') },
-  );
+  const dirty = isEditing && editedText !== base;
+  useUnsavedDraft(dirty ? 'The baseline text you have typed' : null, null, {
+    one: sentence
+      ? t('The text typed for sentence {n} is not saved. Leaving loses it.', { n: sentence.n })
+      : t('The baseline text you have typed is not saved. Leaving loses it.'),
+  });
 
   // The box's change, with the selection before it (editLogHandlers) and the
   // caret after it, kept as an edit.
@@ -366,6 +387,7 @@ export const useBaselineOperations = () => {
     primaryTextLayer,
     isEditing,
     saving,
+    dirty,
     editedText,
     changedElsewhere,
 

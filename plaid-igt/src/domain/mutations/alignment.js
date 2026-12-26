@@ -468,9 +468,9 @@ const planEdit = (info, segment, gaps, next, timeBegin) => {
   };
 };
 
-// The ops of a row's gaps (plaid-client `gapsToOps`, one op per gap), each
+// The ops of gaps (plaid-client `gapsToOps`, one op per gap), each
 // with the `side` its gap was typed on.
-const sidedOps = (gaps) =>
+export const sidedOps = (gaps) =>
   gapsToOps(gaps).map((op, i) => (gaps[i]?.side ? { ...op, side: gaps[i].side } : op));
 
 // The metadata patch of a row edit: each of the row's keys `mine` sets to

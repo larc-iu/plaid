@@ -110,6 +110,14 @@ export const KEY_ACTIONS = [
     keys: ['F2'],
   },
   {
+    // Beside F2, for the whole sentence. Excel's Shift+F2 edits a note.
+    id: 'analyze.editText',
+    scope: 'analyze',
+    group: 'analyze',
+    label: msg('Edit the text of the sentence'),
+    keys: ['Shift+F2'],
+  },
+  {
     id: 'analyze.gatherLeft',
     scope: 'analyze',
     group: 'analyze',

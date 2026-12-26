@@ -406,6 +406,30 @@
 .igt-sentence__tools:focus-within {
   opacity: 1;
 }
+/* The box a sentence's Edit text opens over its words (sentenceText.js,
+   SentenceTextBox.jsx), in the type of the words below it. Clear of the play
+   button, which stays beside it. */
+.igt-sentence-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-block-end: 12px;
+}
+.igt-sentence-text__box {
+  field-sizing: content;
+  min-height: 0;
+  max-height: 40vh;
+  resize: none;
+  background: var(--igt-surface);
+  font-size: 15px;
+}
+.igt-sentence-text__box[aria-invalid='true'] {
+  border-color: var(--igt-warning);
+}
+.igt-sentence-text__error {
+  font-size: 12px;
+  color: var(--igt-warning);
+}
 /* Still positioned, so the format menu below anchors to it as it always did. */
 .igt-copy {
   position: relative;
