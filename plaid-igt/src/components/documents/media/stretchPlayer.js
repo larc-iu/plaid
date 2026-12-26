@@ -113,6 +113,9 @@ export function createStretchPlayer({
     const link = await getLink();
     // Nothing is read for a page that has gone.
     if (closed) throw new Error('closed');
+    // Two presses can each have asked before either link came. The second one
+    // to come would stop the read begun from the first.
+    if (fresh(key)) return held;
     letGo();
     const expires = Date.parse(link?.expiresAt ?? '');
     const mine = {

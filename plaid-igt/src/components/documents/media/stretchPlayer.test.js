@@ -200,6 +200,26 @@ describe('the stretch player', () => {
       expect(el.currentTime).toBe(5);
     });
 
+    it('plays the stretch asked for last when its link comes before the first one’s', async () => {
+      const links = [];
+      getLink.mockImplementation(() => new Promise((resolve) => links.push(resolve)));
+      const first = player.play('s-1', { start: 1, end: 2 }, 'rec-1');
+      const second = player.play('s-2', { start: 3, end: 4 }, 'rec-1');
+      links[1]({ url: 'https://core.test/m?link=2', expiresAt: later(3600_000) });
+      await flush();
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const { signal } = fetch.mock.calls[0][1];
+      links[0]({ url: 'https://core.test/m?link=1', expiresAt: later(3600_000) });
+      await flush();
+      expect(signal.aborted).toBe(false);
+      answer();
+      await Promise.all([first, second]);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(el.src).toMatch(/^blob:/);
+      expect(el.currentTime).toBe(3);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
     it('reads nothing when the page has gone before its link comes', async () => {
       const playing = player.play('s-1', { start: 1, end: 2 }, 'rec-1');
       player.destroy();
