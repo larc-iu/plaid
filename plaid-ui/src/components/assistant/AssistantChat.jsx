@@ -1033,6 +1033,9 @@ export const AssistantChat = ({
       setActive(shown);
     }
     setNotice(null);
+    // The buttons go with the decision: the keyboard goes to the composer,
+    // where the next step is, not to the page.
+    inputRef.current?.focus();
     // `undecided`: the plan was not discarded, so when the record cannot be
     // read either, the card goes back to what it was.
     const back = async (undecided = false) => {
@@ -1212,6 +1215,12 @@ export const AssistantChat = ({
     !answeredLast(display) &&
     !(notice?.gone && notice.convId === active?.id) &&
     (lastKind === 'user' || (lastKind === 'error' && !display.at(-1).unsaved));
+  // Nothing follows a discarded plan until the reader writes: the assistant is
+  // not asked anything by it, which the line under the card says, since the
+  // card alone reads as a reply still to come.
+  const lastItem = display.at(-1);
+  const discardedLast =
+    idle && !!lastItem?.plan && (lastItem.status === 'discarded' || !!lastItem.dismissed);
   const noticeHere = notice && notice.convId === active?.id ? notice : null;
   const stoppedHere = stoppedIn(stopped, active?.id);
   const applyingPlanId = busy === 'apply' ? jobFor(active?.id)?.planId || null : null;
@@ -1379,6 +1388,11 @@ export const AssistantChat = ({
                 note={retryNote(display, stoppedHere)}
                 onRetry={retryTurn}
                 disabled={!canSend}
+              />
+            )}
+            {discardedLast && (
+              <RetryLine
+                note={t('Nothing written. The assistant is waiting for your next message.')}
               />
             )}
             {/* What the turn has done so far, then the reply as it is being
