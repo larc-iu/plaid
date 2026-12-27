@@ -70,6 +70,21 @@ const mergeAction = (page) => page.getByRole('button', { name: 'Merge', exact: t
 const mergeDialog = (page) => page.getByRole('dialog', { name: 'Merge entries' });
 const row = (page, id) => page.locator(`li a[href*="item=${id}"]`);
 
+test('the kept entry, left open, shows the uses it took', async ({ page }) => {
+  await page.goto(`/#/vocabularies/${vocabId}?item=${keep}`);
+  const tab = page.getByRole('tab', { name: /^Concordance/ });
+  await expect(tab).toContainText('0', { timeout: 20_000 });
+  await mergeAction(page).click();
+  const dialog = mergeDialog(page);
+  await dialog.getByRole('option').click();
+  // The entry spelled alike stands below now, so the list does not deny it.
+  await expect(dialog.getByText('No other entry is spelled alike.')).toHaveCount(0);
+  await expect(dialog.getByText('2 links in 2 documents will follow.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Merge', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(tab).toContainText('2');
+});
+
 test('two entries become one, and every text follows', async ({ page }) => {
   // The entry merged away is the one open. Keyboard only.
   await page.goto(`/#/vocabularies/${vocabId}?item=${lose}`);

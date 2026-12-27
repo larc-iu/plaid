@@ -18,6 +18,9 @@ export function useItemConcordance({ client, vocabularyId, selectedId, skipId, l
   const [concLoading, setConcLoading] = useState(false); // plan + first batch
   const [concLoadingMore, setConcLoadingMore] = useState(false);
   const [concError, setConcError] = useState('');
+  // Raised to load the same entry's concordance again, after a merge moved
+  // other entries' uses to it.
+  const [turn, setTurn] = useState(0);
   const concReq = useRef(0);
   const loadingMoreRef = useRef(false);
   const sentinelRef = useRef(null);
@@ -71,7 +74,7 @@ export function useItemConcordance({ client, vocabularyId, selectedId, skipId, l
       });
     // Runs once per selection; the client is read fresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, vocabularyId]);
+  }, [selectedId, vocabularyId, turn]);
 
   // Load the next batch of documents (called by the infinite-scroll sentinel or
   // its Load-more button). A synchronous ref guards against double-firing.
@@ -122,6 +125,7 @@ export function useItemConcordance({ client, vocabularyId, selectedId, skipId, l
     concError,
     concHasMore,
     loadMore,
+    reload: () => setTurn((n) => n + 1),
     sentinelRef,
   };
 }

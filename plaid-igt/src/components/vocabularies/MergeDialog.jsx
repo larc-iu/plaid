@@ -175,7 +175,12 @@ export const MergeDialog = ({
             suggested={suggested}
             exclude={new Set(ids)}
             disabled={applying}
-            noneSuggested={t('No other entry is spelled alike.')}
+            // Not said once the entries spelled alike stand below, added.
+            noneSuggested={
+              suggested.every((it) => it.id === settledId(opened))
+                ? t('No other entry is spelled alike.')
+                : null
+            }
             onPick={(id) => {
               names.current.set(id, nameOf(id));
               setAdded((prev) => [...prev, id]);

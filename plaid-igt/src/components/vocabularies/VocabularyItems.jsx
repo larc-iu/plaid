@@ -1126,7 +1126,11 @@ export const VocabularyItems = ({
     if (!list.filteredItems.some((it) => it.id === survivorId))
       dispatch({ type: 'scope/search', search: '' });
     setItems(merged);
-    if (open === survivorId) dispatch({ type: 'draft/unseed' });
+    if (open === survivorId) {
+      dispatch({ type: 'draft/unseed' });
+      // The kept entry stays open, with the others' uses now its own.
+      conc.reload();
+    }
     // An entry merged away is no step to go Back to.
     else goItem(survivorId, { replace: !!open && !merged.some((it) => it.id === open) });
     list.turnToSelected();
