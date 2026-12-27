@@ -10,8 +10,8 @@
 // - `batch`: what the same call did on a batch: "queued" with the queued
 //   operations, "wire" when it went out at once, "threw" or "nothing".
 // - `outcome`: "ok", "threw" or "pending" for the call on the client.
-// - `args`: the stub arguments it was called with, "$fn" for a callback and
-//   "$undefined" for undefined. The probe calls a method the snapshot holds
+// - `args`: the stub arguments it was called with, "$fn" for a callback, "$file"
+//   for a file and "$undefined" for undefined. The probe calls a method the snapshot holds
 //   with these, so a refactor that renames a parameter compares the same call.
 //   A method that gains a parameter is given it by deleting its line before
 //   regenerating.
@@ -87,8 +87,10 @@ function paramsOf(fn) {
   return [];
 }
 
-const encodeArg = (a) => (typeof a === "function" ? "$fn" : a === undefined ? "$undefined" : a);
-const decodeArg = (a) => (a === "$fn" ? async () => {} : a === "$undefined" ? undefined : a);
+const encodeArg = (a) =>
+  typeof a === "function" ? "$fn" : a === undefined ? "$undefined" : a instanceof Blob ? "$file" : a;
+const decodeArg = (a) =>
+  a === "$fn" ? async () => {} : a === "$undefined" ? undefined : a === "$file" ? new Blob(["x"]) : a;
 
 export function stubArgs(fn) {
   return paramsOf(fn).flatMap((param, i) => {
@@ -114,6 +116,7 @@ export function stubArgs(fn) {
     const name = param.split("=")[0].trim();
     if (SKIPPED_OPTIONS.has(name)) return [undefined];
     if (name === "fn" || name === "callback" || /^on[A-Z]/.test(name)) return [async () => {}];
+    if (name === "file") return [new Blob(["x"])];
     if (name === "baseUrl") return ["http://wire.test"];
     return [`a${i}`];
   });

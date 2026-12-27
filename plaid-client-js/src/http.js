@@ -47,7 +47,7 @@ import { nextIdempotencyKey } from "./operations.js";
 // request with the version the one before it left (see submitBatch).
 //
 // `noBatch` is not part of that judgment. It marks the calls a batch cannot
-// carry at all (the multipart media and avatar uploads, the user-data store's
+// carry at all (the multipart media, file and avatar uploads, the user-data store's
 // put and delete, and minting an API token or an invite, whose answer is a
 // secret the server refuses to keep with a keyed batch's answer) and raises
 // so the caller finds out. A

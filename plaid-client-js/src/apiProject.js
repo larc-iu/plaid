@@ -1,12 +1,20 @@
 /**
- * The project bundles: projects, their guidelines, comments and events, and
+ * The project bundles: projects, their guidelines, files, comments and events, and
  * the logical-operation groups of the audit log, each a factory of the
  * client (client.js installs them).
  */
 
 import { apiPath } from "./path.js";
 import { recorderFor } from "./events.js";
-import { auditMethods, bodyOf, configMethods, refuseUnknownOptions } from "./families.js";
+import {
+  auditMethods,
+  bodyOf,
+  configMethods,
+  refuseUnknownOptions,
+  uploadForm,
+} from "./families.js";
+import { isUnknownOutcome, mintedTaken } from "./http.js";
+import { uuidv7 } from "./ids.js";
 import { iterPages, listAll, listPage } from "./pagination.js";
 
 /** The query of an events read: `types` as the wire's comma-separated list. */
@@ -49,6 +57,7 @@ function eventQuery(types, startTime, endTime) {
  * @typedef {import("./types.js").CommentableType} CommentableType
  * @typedef {import("./types.js").Comment} Comment
  * @typedef {import("./types.js").Guideline} Guideline
+ * @typedef {import("./types.js").ProjectFile} ProjectFile
  * @typedef {import("./types.js").ClientEventType} ClientEventType
  * @typedef {import("./types.js").ClientEvent} ClientEvent
  * @typedef {import("./types.js").Invite} Invite
@@ -530,6 +539,137 @@ export function guidelinesApi(client) {
      */
     delete: (id, auditMessage) =>
       client._request("DELETE", apiPath`/api/v1/guidelines/${id}`, { auditMessage }),
+  };
+}
+
+/**
+ * `name` as the server keeps an upload's: NFC, the part after the last slash
+ * or backslash, each control character a `_`. Sent so, the stored name can be
+ * compared with it.
+ */
+const uploadName = (name) =>
+  name.normalize("NFC").split(/[\\/]/).at(-1).replace(/\p{Cc}/gu, "_");
+
+// A multipart file name carries a double quote as %22, and nothing says which
+// of the two it was.
+const sameName = (a, b) => a.replaceAll("%22", '"') === b.replaceAll("%22", '"');
+
+/**
+ * The file an upload that failed with `error` left on the server under its id,
+ * or null. Its answer was lost, or it had landed on an earlier send and this
+ * one was refused 409 `id-taken`. Another size or name is another file.
+ */
+async function landedUpload(client, error, { id, name, size, signal }) {
+  const taken = mintedTaken(error?.status, error?.responseData, new Set([id]));
+  if (!taken && !isUnknownOutcome(error)) return null;
+  try {
+    const stored = await client._request("GET", apiPath`/api/v1/files/${id}`, { signal });
+    return stored.size === size && sameName(stored.name, name) ? stored : null;
+  } catch (_) {
+    if (signal?.aborted) throw signal.reason;
+    return null;
+  }
+}
+
+/** @param {import("./client.js").PlaidClient} client */
+export function filesApi(client) {
+  return {
+    /**
+     * List a project's files, by name, its documents' recordings among them.
+     * Transparently follows pagination cursors and returns the full flat
+     * array.
+     * @param {string} projectId - The project to read
+     * @returns {Promise<ProjectFile[]>}
+     */
+    list: (projectId) => listAll(client, apiPath`/api/v1/projects/${projectId}/files`),
+    /**
+     * Read what is known of one file. `download` answers its bytes.
+     * @param {string} fileId - The file id
+     * @returns {Promise<ProjectFile>}
+     */
+    get: (fileId) => client._request("GET", apiPath`/api/v1/files/${fileId}`),
+    /**
+     * Upload a file of any type to a project. The server drops any folder
+     * part of the name. A file over the server's limit (`mediaFileBytes` of
+     * `server.limits()`) is refused with a 413 and `max-bytes`, an empty one
+     * with a 400. Cannot be made on a batch.
+     *
+     * An upload whose answer was lost is looked up by its id, and answers as
+     * made when it had landed. To try a failed upload again, pass the `id` of
+     * the first try: if that one landed after all, the project still gets one
+     * file.
+     * @param {string} projectId - The project the file belongs to
+     * @param {File | Blob} file - The file to upload
+     * @param {object} [opts]
+     * @param {string} [opts.id] - The new file's id, minted by the caller (see uuidv7)
+     * @param {string} [opts.name] - The name to keep it under, in place of the file's own. A Blob, which has none, needs it.
+     * @param {(progress: {loaded: number, total: number | null}) => void} [opts.onProgress] - Called with
+     *   `{ loaded, total }` (bytes) as the file goes up. In a browser the upload then travels by
+     *   XMLHttpRequest, and the request timeout only fires when the upload stalls, not on total time.
+     * @param {AbortSignal} [opts.signal] - Aborting it cuts the upload off and rejects with an AbortError.
+     *   Aborted once the whole file has gone up, the server may still store it: `get` its `id` to know.
+     * @param {string} [auditMessage] - Audit message for this write
+     * @returns {Promise<ProjectFile>}
+     */
+    create: async (projectId, file, { id, name, onProgress, signal } = {}, auditMessage) => {
+      const given = name ?? /** @type {File} */ (file).name;
+      if (typeof given !== "string") throw new TypeError("A file with no name of its own needs `name`");
+      const upload = { id: id ?? uuidv7(), name: uploadName(given), size: file.size, signal };
+      const fd = new FormData();
+      fd.append("id", upload.id);
+      fd.append("file", file, upload.name);
+      try {
+        return await uploadForm(client, "POST", apiPath`/api/v1/projects/${projectId}/files`, fd, {
+          auditMessage,
+          onProgress,
+          signal,
+        });
+      } catch (error) {
+        const stored = await landedUpload(client, error, upload);
+        if (stored) return stored;
+        throw error;
+      }
+    },
+    /**
+     * Get a file's bytes, as a Blob whose `type` is the served media type.
+     * @param {string} fileId - The file id
+     * @param {object} [options]
+     * @param {number | null} [options.timeout] - This read's timeout in ms, in place of the client's. A
+     *   large file can take longer than the default 30 s to come down: null or 0 waits as long as it takes.
+     * @param {(progress: {loaded: number, total: number | null}) => void} [options.onProgress] - Called with
+     *   `{ loaded, total }` (bytes, total null when unknown) as the file comes down.
+     * @returns {Promise<Blob>}
+     */
+    download: (fileId, { timeout, onProgress } = {}) =>
+      client._request("GET", apiPath`/api/v1/files/${fileId}/content`, {
+        blobResponse: true,
+        onDownloadProgress: onProgress,
+        timeout,
+      }),
+    /**
+     * Rename a file, a document's recording too. A blank name, one over 255
+     * characters, or one with a slash, a backslash or a control character is
+     * refused with a 400. Two files of a project may share a name.
+     * @param {string} fileId - The file id
+     * @param {string} name - The new name
+     * @param {string} [auditMessage] - Audit message for this write
+     * @returns {Promise<ProjectFile>}
+     */
+    rename: (fileId, name, auditMessage) =>
+      client._request("PATCH", apiPath`/api/v1/files/${fileId}`, {
+        auditMessage,
+        body: bodyOf({ name }),
+      }),
+    /**
+     * Delete a file. A document's recording is refused with a 409 whose
+     * `responseData` holds `in-use` and the `document` (`{id, name}`): delete
+     * it with `documents.deleteMedia`.
+     * @param {string} fileId - The file id
+     * @param {string} [auditMessage] - Audit message for this write
+     * @returns {Promise<void>}
+     */
+    delete: (fileId, auditMessage) =>
+      client._request("DELETE", apiPath`/api/v1/files/${fileId}`, { auditMessage }),
   };
 }
 

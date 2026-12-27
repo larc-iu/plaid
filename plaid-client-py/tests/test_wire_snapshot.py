@@ -10,7 +10,8 @@ the client inside an open logical operation and on a batch. Per method:
 - ``batch``: what the same call did on a batch: ``queued`` with the queued
   operations, ``wire`` when it went out at once, ``threw`` or ``nothing``.
 - ``outcome``: ``ok``, ``threw`` or ``pending`` for the call on the client.
-- ``args`` and ``kwargs``: the stub arguments, ``$fn`` for a callback. The
+- ``args`` and ``kwargs``: the stub arguments, ``$fn`` for a callback and
+  ``$file`` for a file's bytes. The
   probe calls a method the snapshot holds with these, so a refactor that
   renames a parameter compares the same call. A method that gains a parameter
   is given it by deleting its line before regenerating.
@@ -37,8 +38,8 @@ FIXTURE = os.path.join(os.path.dirname(__file__), 'fixtures', 'wire.json')
 BASE = 'http://wire.test'
 
 #: Left out of the stub arguments (their defaults stand), since a string
-#: there would be a timer or a callback.
-SKIPPED = {'timeout', 'on_progress', 'on_upload_progress', 'should_renew', 'signal', 'cancel'}
+#: there would be a timer, a callback or a file written on disk.
+SKIPPED = {'timeout', 'to_path', 'on_progress', 'on_upload_progress', 'should_renew', 'signal', 'cancel'}
 
 _UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
 
@@ -168,6 +169,8 @@ def _stub_args(fn):
             value = BASE
         elif p.name in ('fn', 'callback') or p.name.startswith('on_') and p.name not in SKIPPED:
             value = '$fn'
+        elif p.name == 'file':
+            value = '$file'
         elif p.name in SKIPPED:
             if p.default is p.empty and p.kind != p.KEYWORD_ONLY:
                 value = '$none'
@@ -186,7 +189,7 @@ def _stub_args(fn):
 
 
 def _decode(v):
-    return _noop if v == '$fn' else None if v == '$none' else v
+    return _noop if v == '$fn' else None if v == '$none' else b'x' if v == '$file' else v
 
 
 def _drive(result):

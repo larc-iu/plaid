@@ -421,3 +421,18 @@ export function valueSetMethods(client, kind) {
       }),
   };
 }
+
+/**
+ * Send a multipart upload: never on a batch, `onProgress` told the bytes as
+ * they go up, `signal` cutting it off.
+ */
+export function uploadForm(client, method, path, form, { auditMessage, onProgress, signal }) {
+  return client._request(method, path, {
+    auditMessage,
+    body: form,
+    formData: true,
+    noBatch: true,
+    onUploadProgress: onProgress,
+    signal,
+  });
+}

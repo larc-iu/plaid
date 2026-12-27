@@ -236,6 +236,26 @@
     "sends": [{"method": "DELETE", "path": "/api/v1/guidelines/g1", "query": {"audit-message": "tidying up"}}]
   },
   {
+    "name": "a file list reads the project's files a thousand at a time",
+    "js": ["files.list", "p1"],
+    "sends": [{"method": "GET", "path": "/api/v1/projects/p1/files", "query": {"limit": "1000"}}]
+  },
+  {
+    "name": "a file get addresses one file by id",
+    "js": ["files.get", "f1"],
+    "sends": [{"method": "GET", "path": "/api/v1/files/f1"}]
+  },
+  {
+    "name": "a file rename sends the name alone",
+    "js": ["files.rename", "f1", "Style guide.pdf", "tidying up"],
+    "sends": [{"method": "PATCH", "path": "/api/v1/files/f1", "query": {"audit-message": "tidying up"}, "body": {"name": "Style guide.pdf"}}]
+  },
+  {
+    "name": "a file delete addresses one file by id",
+    "js": ["files.delete", "f1", "tidying up"],
+    "sends": [{"method": "DELETE", "path": "/api/v1/files/f1", "query": {"audit-message": "tidying up"}}]
+  },
+  {
     "name": "an announcement create sends only the fields it was given",
     "js": ["announcements.create", "Downtime", "Down on **Friday**."],
     "sends": [{"method": "POST", "path": "/api/v1/announcements", "body": {"title": "Downtime", "body": "Down on **Friday**."}}]
