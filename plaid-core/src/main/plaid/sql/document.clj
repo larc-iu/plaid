@@ -11,8 +11,8 @@
             [plaid.sql.operation :as op :refer [submit-operation!]]
             [plaid.sql.document-rows :as drows]
             [plaid.sql.document-names :as names]
+            [plaid.sql.file :as pfile]
             [plaid.sql.metadata :as metadata]
-            [plaid.media.duration :as duration]
             [plaid.media.storage :as media])
   (:refer-clojure :exclude [get merge]))
 
@@ -43,12 +43,7 @@
   :metadata when entity_metadata has rows for the document."
   [db id]
   (when-let [doc (row->document (psc/fetch-by-id db :documents id))]
-    (let [with-media (if-let [url (media/media-url id)]
-                       (let [secs (duration/stored db id)]
-                         (cond-> (assoc doc :document/media-url url)
-                           secs (assoc :document/media-duration secs)))
-                       doc)]
-      (metadata/add-metadata-to-response db with-media "document" id))))
+    (metadata/add-metadata-to-response db (into doc (media/document-fields db id)) "document" id)))
 
 (defn project-id
   "Look up the project ID for a given document. Used by metadata + REST
@@ -509,9 +504,10 @@
 
   What does not come across: comments (the copy's entities are new, so
   an old thread has nothing to be about) and, unless `include-media?`,
-  the media file. The media copy waits for the commit and is best
-  effort, the way `delete` treats the same file: nothing writes a file
-  for a document a rollback is about to take away.
+  the recording. The recording is copied after the commit, into a file of
+  the copy's own, and is best effort: nothing holds the write lock while
+  hundreds of megabytes are copied, and nothing writes a file for a document
+  a rollback is about to take away.
 
   Returns `{:success true :extra {:id <new-id>}}`, with `:media-error`
   alongside the id when the source had media the copy could not take.
@@ -612,8 +608,6 @@
                                                :modified_at now})
                                 (when (seq doc-metadata)
                                   (metadata/insert-metadata! tx "document" new-id doc-metadata))
-                                (when include-media?
-                                  (duration/copy! tx src-id new-id))
                                 (drows/insert-rows!
                                  tx :texts
                                  (mapv (fn [r] (assoc (with-refs r) :id (text-ids (:id r))
@@ -645,16 +639,18 @@
                                                       :tokens (mapv token-ids (drows/tokens-of r))))
                                        (:vocab-links rows)))
                                 {:id new-id :name new-name})))]
-     (if (and (:success result) include-media? (media/media-exists? src-id))
+     (if-let [recording (when (and (:success result) include-media?)
+                          (media/recording db src-id))]
        ;; `after-commit!` runs this inline outside an atomic batch (where
        ;; the operation above has already committed), and holds it until
        ;; the outer commit inside one. The atom therefore carries the
        ;; error back only on the inline path — a deferred copy has no
        ;; response left to put it in, and says so in the log.
-       (let [media-error (atom nil)]
+       (let [media-error (atom nil)
+             root-db (op/root-db db)]
          (op/after-commit!
           (fn []
-            (let [{:keys [success error]} (media/copy-media-file! src-id new-id)]
+            (let [{:keys [success error]} (pfile/copy-recording! root-db recording new-id user-id)]
               (when-not success
                 (log/warn "Failed to copy media file for" src-id "to" new-id ":" error)
                 (reset! media-error error)))))
@@ -711,10 +707,11 @@
   token/multi-delete!, then any orphan spans/relations/vocab_links
   still attached to the doc by document_id) and audits each row
   deletion through the audited helpers — FK ON DELETE CASCADE would
-  otherwise silently sweep them. Also deletes the on-disk media file
-  (if any) after a successful tx commit."
+  otherwise silently sweep them. Its recording goes with it: the row by the
+  cascade, the bytes once the delete is durable."
   [db eid user-id]
   (let [prj-id (project-id db eid)
+        recording (volatile! nil)
         result (submit-operation! [tx db {:type :document/delete
                                           :project prj-id
                                           :document eid
@@ -730,15 +727,11 @@
                                     (when (nil? existing)
                                       (throw (ex-info (psc/err-msg-not-found "Document" eid)
                                                       {:code 404 :id eid})))
+                                    (vreset! recording (media/recording tx eid))
                                     (cascade-delete! tx eid)
                                     eid))]
-    (when (and (:success result) (media/media-exists? eid))
-      (op/after-commit!
-       (fn []
-         (try
-           (media/delete-media-file! eid)
-           (catch Exception e
-             (log/warn e "Failed to delete media file for" eid))))))
+    (when-let [row (when (:success result) @recording)]
+      (pfile/remove-bytes-after-commit! db row))
     result))
 
 ;; ============================================================

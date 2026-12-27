@@ -154,6 +154,9 @@
    "text_layers"
    ;; document_media: FK-cascades off documents, listed for the same reason.
    "document_media"
+   ;; files: FK-cascades off documents and projects, and before the users wipe
+   ;; (created_by has no ON DELETE).
+   "files"
    "documents"
    "project_users"
    ;; seen_services: persistent service-discovery rows (FK → projects).

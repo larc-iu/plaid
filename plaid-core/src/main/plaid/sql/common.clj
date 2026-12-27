@@ -449,7 +449,7 @@
    :tokens "token" :spans "span" :relations "relation"
    :vocab_items "vocabulary item" :vocab_links "vocabulary link"
    :guidelines "guideline" :comments "comment" :jobs "job"
-   :announcements "announcement"})
+   :announcements "announcement" :files "file"})
 
 (defn- first-holder-sql
   "One statement answering which of `tables` (pairs of table and kind) is

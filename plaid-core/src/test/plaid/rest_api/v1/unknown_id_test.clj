@@ -33,6 +33,8 @@
    [:get (str "/api/v1/projects/" p "/documents")]
    [:get (str "/api/v1/projects/" p "/guidelines")]
    [:post (str "/api/v1/projects/" p "/guidelines") {:title "t"}]
+   [:get (str "/api/v1/projects/" p "/files")]
+   [:post (str "/api/v1/projects/" p "/files")]
    [:get (str "/api/v1/projects/" p "/comments")]
    [:get (str "/api/v1/projects/" p "/comments/counts")]
    [:get (str "/api/v1/projects/" p "/events")]
@@ -66,6 +68,14 @@
    [:put (str "/api/v1/documents/" d "/metadata") {:a 1}]
    [:post (str "/api/v1/documents/" d "/copy") {:name "c"}]])
 
+(defn- file-routes
+  "[method path body] for each route that names file `f`."
+  [f]
+  [[:get (str "/api/v1/files/" f)]
+   [:get (str "/api/v1/files/" f "/content")]
+   [:patch (str "/api/v1/files/" f) {:name "n"}]
+   [:delete (str "/api/v1/files/" f)]])
+
 (defn- vocab-routes
   "[method path body] for each route that names vocabulary `v`."
   [v]
@@ -82,6 +92,7 @@
 (deftest an-unknown-id-answers-an-admin-404-and-a-non-member-403
   (doseq [route (concat (project-routes (random-uuid))
                         (document-routes (random-uuid))
+                        (file-routes (random-uuid))
                         (vocab-routes (random-uuid)))]
     (testing (str (name (first route)) " " (second route))
       (assert-status 404 (call admin-request route))

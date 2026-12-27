@@ -1,14 +1,25 @@
 (ns plaid.media.storage
+  "The bytes of the files projects hold, on disk beside the database, and
+  what can be said of a file by looking at it. The rows, and every operation
+  that writes one, are `plaid.sql.file`'s.
+
+  Bytes are put in place last inside the transaction that inserts their row,
+  and removed after the one that deletes it commits. So a crash at any point
+  leaves a row with all its bytes, or bytes with no row, which the sweep
+  takes at the next start."
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [plaid.media.duration :as duration]
             [plaid.media.envelope :as envelope]
             [plaid.server.config :refer [config]]
             [plaid.sql.common :as psc]
+            [plaid.sql.datasource :as psd]
             [taoensso.timbre :as log])
-  (:import [java.io File]
-           [java.nio.file Files StandardCopyOption]
-           [java.util UUID]
+  (:import [java.io BufferedInputStream File FileInputStream FileOutputStream InputStream]
+           [java.nio.file Files Path StandardCopyOption]
+           [java.nio.file.attribute FileAttribute]
+           [java.security DigestInputStream MessageDigest]
+           [java.util HexFormat UUID]
            [org.apache.tika Tika]))
 
 (def error-kinds
@@ -51,22 +62,12 @@
                    "data")]
     (str parent File/separator "media")))
 
-(defn ensure-media-dir!
-  "Ensure the media directory exists"
-  []
-  (let [media-dir (get-media-dir)
-        dir-file (io/file media-dir)]
-    (when-not (.exists dir-file)
-      (.mkdirs dir-file)
-      (log/info "Created media directory:" media-dir))
-    media-dir))
-
 (def ^:private canonical-media-type
   "Tika reports some formats under IANA/vendor MIME names that browser <audio>/
   <video> elements refuse to play (`canPlayType` returns \"\"). Map those to the
   canonical, widely-supported spelling so an uploaded file actually loads. Keyed
   by the detected subtype after stripping any parameters. Affects both the served
-  Content-Type AND the on-disk extension (both derive from this)."
+  Content-Type and the reader of its length (both derive from this)."
   {"audio/vnd.wave" "audio/wav"       ; Tika's name for WAV — unplayable as-is
    "audio/wave" "audio/wav"
    "audio/x-wav" "audio/wav"
@@ -129,60 +130,110 @@
                         str/lower-case)]
       (mime-to-extension mime-type))))
 
-(defn get-media-file-path
-  "Build the full path for a media file"
-  [doc-id extension]
-  (let [media-dir (get-media-dir)
-        filename (str doc-id "." extension)]
-    (str media-dir File/separator filename)))
+;; ------------------------------------------------------------------
+;; The bytes of a file: `media/files/<id>`, one copy per `files` row
+;; ------------------------------------------------------------------
 
-(defn recording-name?
-  "Whether `filename` names a document's recording: `<id>.<ext>`, where the
-  extension is whatever core named it from the content type and may hold a
-  dot (`prs.sid`), and not a file being staged beside it (`<id>.<n>.upload`
-  while an upload is copied in, `<id>.<n>.copy` while a document copy is),
-  which is not the document's recording until it is moved into place."
-  ([filename]
-   (let [filename (str filename)]
-     (boolean (and (re-matches #"[0-9a-fA-F-]{36}\..+" filename)
-                   (not (re-matches #"[0-9a-fA-F-]{36}\.\d+\.(upload|copy)" filename))))))
-  ([filename doc-id]
-   (and (recording-name? filename)
-        (str/starts-with? filename (str doc-id ".")))))
+(defn files-dir
+  "Where the bytes of every file live, each under its row's id with no
+  extension. A folder of its own, so nothing that reads the media directory
+  itself takes one of them for something else."
+  ^File []
+  (io/file (get-media-dir) "files"))
 
-(defn recording-extension
-  "The extension of a recording's file name, everything after `<id>.`."
-  [filename]
-  (subs filename 37))
+(defn- staging-dir
+  "Where an upload or a copy is written before it is moved into place. In
+  the files folder, so the move is a rename. What a crash leaves here is
+  swept."
+  ^File []
+  (io/file (files-dir) ".staging"))
 
-(defn find-existing-media-file
-  "Find existing media file for document, return [path extension] or nil"
-  [doc-id]
-  (let [media-dir (get-media-dir)
-        dir-file (io/file media-dir)]
-    (when (.exists dir-file)
-      (->> (.listFiles dir-file)
-           (filter #(.isFile %))
-           (map #(.getName %))
-           (filter #(recording-name? % doc-id))
-           first
-           (#(when %
-               [(str media-dir File/separator %) (recording-extension %)]))))))
+(defn bytes-of
+  "The file holding the bytes of file `file-id`, whether or not it is there."
+  ^File [file-id]
+  (io/file (files-dir) (str file-id)))
 
-(defn media-exists?
-  "Check if a media file exists for the given document ID"
-  [doc-id]
-  (some? (find-existing-media-file doc-id)))
+(defn stage!
+  "Copy `source` into the staging folder. Returns `{:path :size :sha256}`.
+  The copy is on the disk when this returns, not only in its cache, so a row
+  that outlives a power cut has its bytes. Throws when the filesystem refuses."
+  [^File source]
+  (let [dir (.toPath (staging-dir))
+        _ (Files/createDirectories dir (make-array FileAttribute 0))
+        path (Files/createTempFile dir "" "" (make-array FileAttribute 0))]
+    (try
+      (let [digest (MessageDigest/getInstance "SHA-256")]
+        (with-open [out (FileOutputStream. (.toFile path))]
+          (with-open [in (DigestInputStream. (io/input-stream source) digest)]
+            (io/copy in out :buffer-size 65536))
+          (.force (.getChannel out) true))
+        {:path path
+         :size (Files/size path)
+         :sha256 (.formatHex (HexFormat/of) (.digest digest))})
+      (catch Exception e
+        (Files/deleteIfExists path)
+        (throw e)))))
+
+(defn unstage!
+  "Remove what is left of a staged copy: nothing once it is in place."
+  [{:keys [path]}]
+  (try
+    (Files/deleteIfExists path)
+    (catch Exception e
+      (log/warn e "Could not remove a staged file" path))))
+
+(defn put-in-place!
+  "Move a staged copy to where file `file-id`'s bytes live. Call it last in
+  the transaction that inserts the row, after `psc/claim-ids!`: the write
+  lock then keeps every other upload away, and no row points at the path.
+
+  Bytes already there are those of a deleted file, not removed yet. They are
+  never overwritten, or that removal would take the new file's bytes: the id
+  counts as used (409)."
+  [{:keys [^Path path]} file-id]
+  (let [target (bytes-of file-id)]
+    (when (.exists target)
+      (throw (psc/id-taken "file" file-id true)))
+    (Files/move path (.toPath target)
+                (into-array StandardCopyOption [StandardCopyOption/ATOMIC_MOVE]))))
+
+(defn delete-bytes!
+  "Remove the bytes of file `file-id`. True unless the filesystem refused,
+  which is logged. The sweep takes what is left. Never throws."
+  [file-id]
+  (try
+    (Files/deleteIfExists (.toPath (bytes-of file-id)))
+    true
+    (catch Exception e
+      (log/warn e "Could not delete the bytes of file" file-id)
+      false)))
+
+(defn bytes-version
+  "A cache key for the bytes of file `file-id`: their last-modified time and
+  size. nil, and logged, when they are missing."
+  [file-id]
+  (let [f (bytes-of file-id)]
+    (if (.isFile f)
+      (str (.lastModified f) "-" (.length f))
+      (do (log/error "The bytes of file" file-id "are missing") nil))))
+
+;; ------------------------------------------------------------------
+;; A document's recording: the file whose row names the document
+;; ------------------------------------------------------------------
+
+(defn recording
+  "The `files` row that is `doc-id`'s recording, or nil."
+  [db doc-id]
+  (psc/fetch-by-id db :files :document_id doc-id))
 
 (defn media-version
-  "A cache key for the media file currently on disk for `doc-id`, or nil when
-  there is none: its last-modified time and size, which a delete and re-upload
-  always changes. Cheap (one directory listing, no content sniffing), so the
-  document read can afford it."
-  [doc-id]
-  (when-let [[file-path _] (find-existing-media-file doc-id)]
-    (let [file (io/file file-path)]
-      (str (.lastModified file) "-" (.length file)))))
+  "The version of `doc-id`'s recording (`bytes-version`), or nil when there
+  is none. A delete and re-upload always changes it."
+  [db doc-id]
+  (some-> (recording db doc-id) :id bytes-version))
+
+(defn- url-of-version [doc-id version]
+  (str "/api/v1/documents/" doc-id "/media?v=" version))
 
 (defn media-url
   "The URL clients fetch a document's media from, or nil when it has none. The
@@ -190,18 +241,28 @@
   the bytes under it kept serving the deleted file. The file's version rides
   along as `?v=` so the URL changes the moment the file does, and the media
   route may then let a versioned response be cached for good."
-  [doc-id]
-  (when-let [v (media-version doc-id)]
-    (str "/api/v1/documents/" doc-id "/media?v=" v)))
+  [db doc-id]
+  (some->> (media-version db doc-id) (url-of-version doc-id)))
+
+(defn document-fields
+  "What a read of document `doc-id` says of its recording: its
+  `:document/media-url`, and its `:document/media-duration` in seconds when
+  the file's header gave one. Empty when it has none, or none whose bytes
+  are there."
+  [db doc-id]
+  (let [{:keys [id duration]} (recording db doc-id)
+        version (some-> id bytes-version)]
+    (cond-> {}
+      version (assoc :document/media-url (url-of-version doc-id version))
+      (and version duration) (assoc :document/media-duration duration))))
 
 (def served-types
-  "The Content-Type a recording is served with, by the extension it was
-  stored under (`get-extension-from-content-type` of the type accepted at
-  upload). Every value is an audio or video type, the one the upload's
-  detected type maps to. A stored extension not listed here is served as
+  "The Content-Type a recording is served with, by the extension that belongs
+  to its stored type (`get-extension-from-content-type`). Every value is an
+  audio or video type. A type whose extension is not listed here is served as
   application/octet-stream, which a media element still plays. The served type
-  is never read from the stored bytes again: a page stored by hand under a
-  recording's name is served as that recording's type, with nosniff, never as
+  is never read from the stored bytes again: a page stored by hand in a
+  recording's place is served as that recording's type, with nosniff, never as
   a page."
   {"mp3" "audio/mpeg"
    "wav" "audio/wav"
@@ -229,21 +290,28 @@
    "x-ms-asf" "video/x-ms-asf"})
 
 (defn served-content-type
-  "The Content-Type a recording stored under `extension` is served with."
+  "The Content-Type a recording of extension `extension` is served with."
   [extension]
   (get served-types (str/lower-case (str extension)) "application/octet-stream"))
 
+(defn recording-type
+  "The type stored for a recording accepted as `content-type`: the one it is
+  served with, else (an extension `served-types` does not list) the detected
+  one itself."
+  [content-type]
+  (get served-types (str/lower-case (str (get-extension-from-content-type content-type))) content-type))
+
 (defn get-media-info
-  "Get information about a media file (size, extension, content-type)"
-  [doc-id]
-  (when-let [[file-path extension] (find-existing-media-file doc-id)]
-    (let [file (io/file file-path)]
-      (when (.exists file)
-        {:file-path file-path
-         :extension extension
-         :content-type (served-content-type extension)
-         :size (.length file)
-         :last-modified (.lastModified file)}))))
+  "What the media route says of the recording whose `files` row is `row`:
+  its file, the type it is served with, its size and last-modified time. nil
+  when its bytes are missing."
+  [{:keys [id type]}]
+  (let [file (bytes-of id)]
+    (when (bytes-version id)
+      {:file file
+       :content-type (served-content-type (get-extension-from-content-type type))
+       :size (.length file)
+       :last-modified (.lastModified file)})))
 
 (def ^:private wav-format-names
   "Names for the WAV format tags a refusal may have to name. Any other tag is
@@ -387,258 +455,127 @@
        :detected detected-type
        :filename-ext filename-ext})))
 
-(def ^:private upload-locks
-  "A small striped lock table. Plaid enforces one server process per database,
-  so process-local serialization is sufficient for the upload check+move."
-  (vec (repeatedly 256 #(Object.))))
+(def octet-stream "application/octet-stream")
 
-(defn- upload-lock-for [doc-id]
-  (nth upload-locks (mod (hash doc-id) (count upload-locks))))
-
-(defn store-media-file!
-  "Store a media file for a document. Returns {:success true ...}, with the
-  recording's `:duration` in seconds when its header says (see
-  `plaid.media.duration`), or
-  {:success false :error-kind <kind> :error <msg>}. See `error-kinds`."
-  [doc-id temp-file filename]
-  (locking (upload-lock-for doc-id)
-    (let [staged-path (volatile! nil)]
-      (try
-        (cond
-          (media-exists? doc-id)
-          {:success false :error-kind :exists
-           :error "Media file already exists. Delete existing file first."}
-
-          ;; An empty file is no recording, whatever its name says.
-          (zero? (.length temp-file))
-          {:success false :error-kind :unsupported :error "The file is empty."}
-
-          (> (.length temp-file) (get-max-file-size))
-          ;; The sizes ride along so the refusal can say what the limit is.
-          {:success false :error-kind :too-large :error "File too large"
-           :max-bytes (get-max-file-size) :size (.length temp-file)}
-
-          :else
-          (let [validation (validate-media-file temp-file filename)]
-            (if (:valid? validation)
-              (let [content-type (:content-type validation)
-                    extension (get-extension-from-content-type content-type)]
-                (if extension
-                  (let [media-dir (ensure-media-dir!)
-                        file-path (get-media-file-path doc-id extension)
-                        final-path (.toPath (io/file file-path))
-                        temp-path (Files/createTempFile
-                                   (.toPath (io/file media-dir))
-                                   (str doc-id ".")
-                                   ".upload"
-                                   (make-array java.nio.file.attribute.FileAttribute 0))]
-                    (vreset! staged-path temp-path)
-                    (Files/copy (.toPath temp-file)
-                                temp-path
-                                (into-array StandardCopyOption [StandardCopyOption/REPLACE_EXISTING]))
-                    ;; No REPLACE_EXISTING: even if an unexpected external
-                    ;; writer creates the target, this upload cannot overwrite it.
-                    (Files/move temp-path final-path (make-array StandardCopyOption 0))
-                    (vreset! staged-path nil)
-                    (log/info "Stored media file:" file-path "method:" (:method validation))
-                    ;; Under the upload lock, so the envelope written is always
-                    ;; of the recording now stored. Never fails the upload.
-                    (envelope/compute! media-dir doc-id (io/file file-path))
-                    {:success true :file-path file-path :extension extension :content-type content-type
-                     ;; nil for a format whose header is not read here
-                     :duration (duration/seconds (io/file file-path) extension)})
-                  {:success false :error-kind :unsupported
-                   :error "Could not determine file extension"}))
-              {:success false :error-kind :unsupported :error (:error validation)})))
+(defn label-type
+  "The type a project file is listed with, from its bytes and `filename`
+  together. A label only: no file is served to be shown."
+  [^File file ^String filename]
+  (or (try
+        (with-open [in (BufferedInputStream. (FileInputStream. file))]
+          (canonicalize-content-type (.detect tika-instance ^InputStream in filename)))
         (catch Exception e
-          (log/error e "Failed to store media file for document" doc-id)
-          {:success false :error-kind :io :error "Could not store the media file."})
-        (finally
-          (when-let [path @staged-path]
-            (try
-              (Files/deleteIfExists path)
-              (catch Exception cleanup-error
-                (log/warn cleanup-error "Failed to remove staged media upload" path)))))))))
+          (log/warn "Failed to detect content type:" (.getMessage e))
+          nil))
+      octet-stream))
 
-(defn copy-media-file!
-  "Copy one document's media file to another document, keeping the
-  extension. Staged through a temp file in the media dir and moved into
-  place, as `store-media-file!` does, so a crash mid-copy cannot leave a
-  truncated file under the target's name. Refuses to overwrite media the
-  target already has. Returns {:success true} or {:success false :error msg}."
-  [src-doc-id dst-doc-id]
-  (locking (upload-lock-for dst-doc-id)
-    (let [staged-path (volatile! nil)]
-      (try
-        (cond
-          (media-exists? dst-doc-id)
-          {:success false :error-kind :exists
-           :error "Media file already exists. Delete existing file first."}
+(defn too-large
+  "The refusal of a `file` over the upload limit, or nil. The sizes ride
+  along so the refusal can say what the limit is."
+  [^File file]
+  (let [max-bytes (get-max-file-size)]
+    (when (> (.length file) max-bytes)
+      {:error-kind :too-large :error "File too large" :max-bytes max-bytes :size (.length file)})))
 
-          :else
-          (if-let [[src-path extension] (find-existing-media-file src-doc-id)]
-            (let [media-dir (ensure-media-dir!)
-                  final-path (.toPath (io/file (get-media-file-path dst-doc-id extension)))
-                  temp-path (Files/createTempFile
-                             (.toPath (io/file media-dir))
-                             (str dst-doc-id ".")
-                             ".copy"
-                             (make-array java.nio.file.attribute.FileAttribute 0))]
-              (vreset! staged-path temp-path)
-              (Files/copy (.toPath (io/file src-path))
-                          temp-path
-                          (into-array StandardCopyOption [StandardCopyOption/REPLACE_EXISTING]))
-              ;; No REPLACE_EXISTING, as in store-media-file!: this copy
-              ;; must never overwrite a file that appeared under the name.
-              (Files/move temp-path final-path (make-array StandardCopyOption 0))
-              (vreset! staged-path nil)
-              (log/info "Copied media file for" src-doc-id "to" dst-doc-id)
-              ;; Computed again, not copied: the copy is another file, with
-              ;; its own version. Never fails the copy.
-              (envelope/compute! media-dir dst-doc-id (.toFile final-path))
-              {:success true :extension extension})
-            {:success false :error-kind :not-found :error "No media file found"}))
-        (catch Exception e
-          (log/error e "Failed to copy media file from" src-doc-id "to" dst-doc-id)
-          {:success false :error-kind :io :error "Could not copy the media file."})
-        (finally
-          (when-let [path @staged-path]
-            (try
-              (Files/deleteIfExists path)
-              (catch Exception cleanup-error
-                (log/warn cleanup-error "Failed to remove staged media copy" path)))))))))
+(defn check-recording
+  "Whether `file` can be stored as a recording. `{:content-type :extension
+  :duration}`, the length in seconds nil for a format whose header is not
+  read (`plaid.media.duration`), or `{:error-kind :error}`. See `error-kinds`."
+  [^File file filename]
+  (if (zero? (.length file))
+    ;; An empty file is no recording, whatever its name says.
+    {:error-kind :unsupported :error "The file is empty."}
+    (or (too-large file)
+        (let [{:keys [valid? content-type error method]} (validate-media-file file filename)
+              extension (when valid? (get-extension-from-content-type content-type))]
+          (cond
+            (not valid?) {:error-kind :unsupported :error error}
+            (nil? extension) {:error-kind :unsupported :error "Could not determine file extension"}
+            :else (do (log/debug "Accepted a recording, method:" method)
+                      {:content-type content-type
+                       :extension extension
+                       :duration (duration/seconds file extension)}))))))
 
-(declare delete-media-file!)
-
-(defn delete-media-file-version!
-  "Delete the media file of `doc-id` only while it is still the recording
-  `version` names (`media-version`), under the upload lock, so a recording
-  uploaded after the delete that checked `version` is never the one removed.
-  Returns as `delete-media-file!` does, with `:error-kind :changed` when
-  another recording is there."
-  [doc-id version]
-  (locking (upload-lock-for doc-id)
-    (if (= version (media-version doc-id))
-      (delete-media-file! doc-id)
-      {:success false :error-kind :changed :error "Another recording is stored now."})))
-
-(defn delete-media-file!
-  "Delete a media file for a document, and its waveform envelope with it.
-  Returns {:success true} or {:success false :error-kind <kind> :error <msg>}."
-  [doc-id]
+(defn- uuid-name
+  "The id a file in the files folder is named by, or nil."
+  [^File file]
   (try
-    (if-let [[file-path _] (find-existing-media-file doc-id)]
-      (let [file (io/file file-path)]
-        (if (.delete file)
-          (do
-            (log/info "Deleted media file:" file-path)
-            (envelope/delete! (get-media-dir) doc-id)
-            {:success true})
-          {:success false :error-kind :io :error "Could not delete the media file."}))
-      {:success false :error-kind :not-found :error "No media file found"})
-    (catch Exception e
-      (log/error e "Failed to delete media file for document" doc-id)
-      {:success false :error-kind :io :error "Could not delete the media file."})))
+    (UUID/fromString (.getName file))
+    (catch IllegalArgumentException _ nil)))
 
-(defn delete-media-files!
-  "Best-effort deletion for a collection of document media files. Returns
-  counts so callers can surface partial cleanup without failing a committed DB
-  transaction. Missing files are ignored."
-  [doc-ids]
-  (reduce (fn [{:keys [deleted failed] :as result} doc-id]
-            (if (media-exists? doc-id)
-              (if (:success (delete-media-file! doc-id))
-                (assoc result :deleted (inc deleted))
-                (assoc result :failed (inc failed)))
-              result))
-          {:deleted 0 :failed 0}
-          doc-ids))
+(defn- plain-files [^File dir]
+  (filterv #(.isFile ^File %) (or (seq (.listFiles dir)) [])))
 
-(defn- filename-document-id [^File file]
-  (let [filename (.getName file)
-        dot (.indexOf filename ".")]
-    (when (pos? dot)
-      (try
-        (UUID/fromString (subs filename 0 dot))
-        (catch IllegalArgumentException _
-          nil)))))
+(defn- orphans-of
+  "Those of `files` with no `files` row."
+  [db files]
+  (let [live (into #{} (map :id) (psc/q db {:select [:id] :from :files}))]
+    (filterv #(when-let [id (uuid-name %)] (not (contains? live id))) files)))
 
 (defn stats
-  "What the media directory holds: file count, total bytes, and how many of
-   those files no longer have a documents row behind them.
+  "What the files folder holds: file count, total bytes, and how many of
+   those files no longer have a row behind them.
 
    Orphans are swept at startup and shutdown (`plaid.server.media-maintenance`),
    so a non-zero count here means files that went stale during this run and
    will be collected at the next boundary. It is reported rather than acted on
    for exactly that reason."
   [db]
-  (let [dir (io/file (get-media-dir))
-        files (if (.isDirectory dir)
-                (filterv #(.isFile ^File %) (or (seq (.listFiles dir)) []))
-                [])
-        live-docs (into #{} (map :id) (psc/q db {:select [:id] :from :documents}))
-        orphans (filterv (fn [^File file]
-                           (when-let [doc-id (filename-document-id file)]
-                             (not (contains? live-docs doc-id))))
-                         files)]
+  (let [dir (files-dir)
+        files (plain-files dir)
+        orphans (orphans-of db files)]
     {:directory    (.getAbsolutePath dir)
      :files        (count files)
      :bytes        (reduce + 0 (map #(.length ^File %) files))
      :orphans      (count orphans)
      :orphan-bytes (reduce + 0 (map #(.length ^File %) orphans))}))
 
-(defn sweep-orphaned-media!
-  "Delete media-directory files whose UUID filename prefix has no documents
-  row, and the waveform envelopes of such documents. Intended for quiet
-  lifecycle boundaries (startup and shutdown), not a periodic hot-path job.
-  Logs prominently only when it finds actual orphans."
+(defn- sweep-files!
+  "Delete staged copies and the bytes of no file. Listed and compared under
+  the write lock: an upload moves its bytes into place inside its own
+  transaction, so no file seen here is waiting for its row."
   [db phase]
-  (let [dir (io/file (get-media-dir))
-        live-docs (into #{} (map :id) (psc/q db {:select [:id] :from :documents}))
-        envelopes (envelope/sweep-orphans! (get-media-dir) #(contains? live-docs %))
-        _ (when (pos? envelopes)
-            (log/info "Deleted orphaned waveform envelopes" {:phase phase :count envelopes}))
-        files (if (.isDirectory dir)
-                (or (seq (.listFiles dir)) [])
-                [])
-        orphans (->> files
-                     (filter #(.isFile ^File %))
-                     (keep (fn [^File file]
-                             (when-let [doc-id (filename-document-id file)]
-                               (when-not (contains? live-docs doc-id)
-                                 file))))
-                     vec)]
-    (if (empty? orphans)
-      {:found 0 :deleted 0 :failed 0}
-      (do
-        (log/warn "Found orphaned media files; starting lifecycle sweep"
-                  {:phase phase :directory (.getAbsolutePath dir) :count (count orphans)})
-        (let [result (reduce (fn [{:keys [deleted failed] :as acc} ^File file]
-                               (if (.delete file)
-                                 (do
-                                   (log/info "Deleted orphaned media file"
-                                             {:phase phase :file (.getName file)})
-                                   (assoc acc :deleted (inc deleted)))
-                                 (do
-                                   (log/warn "Could not delete orphaned media file"
-                                             {:phase phase :file (.getAbsolutePath file)})
-                                   (assoc acc :failed (inc failed)))))
-                             {:found (count orphans) :deleted 0 :failed 0}
-                             orphans)]
-          (log/info "Orphaned media lifecycle sweep complete"
-                    (assoc result :phase phase :directory (.getAbsolutePath dir)))
-          result)))))
+  (let [{:keys [staged orphans]}
+        (psd/with-tx [tx db]
+          {:staged (plain-files (staging-dir))
+           :orphans (orphans-of tx (plain-files (files-dir)))})
+        delete (fn [^File file]
+                 (or (.delete file)
+                     (do (log/warn "Could not delete a file no row names"
+                                   {:phase phase :file (.getAbsolutePath file)})
+                         false)))
+        deleted (count (filterv delete orphans))]
+    (run! delete staged)
+    (when (or (seq staged) (seq orphans))
+      (log/warn "Swept files left by an upload or a delete cut short"
+                {:phase phase :staged (count staged) :orphans (count orphans) :deleted deleted}))
+    {:found (count orphans) :deleted deleted :failed (- (count orphans) deleted)}))
+
+(defn sweep-orphaned-media!
+  "Delete the bytes in the files folder no `files` row names, every staged
+  copy, and the waveform envelopes of documents that are gone. Intended for
+  quiet lifecycle boundaries (startup and shutdown), not a periodic hot-path
+  job. Skipped, and logged, when the write lock cannot be had. Files directly
+  in the media directory are not this server's and stay."
+  [db phase]
+  (let [live-docs (into #{} (map :id) (psc/q db {:select [:id] :from :documents}))
+        envelopes (envelope/sweep-orphans! (get-media-dir) #(contains? live-docs %))]
+    (when (pos? envelopes)
+      (log/info "Deleted orphaned waveform envelopes" {:phase phase :count envelopes}))
+    (try
+      (sweep-files! db phase)
+      (catch Exception e
+        (if (psd/sqlite-busy? e)
+          (do (log/warn e "The database was busy, so no file was swept" {:phase phase})
+              {:found 0 :deleted 0 :failed 0})
+          (throw e))))))
 
 (defn get-media-file
-  "Get a media file for streaming. Returns {:success true :file file :content-type ct} or error"
-  [doc-id]
+  "Get a document's recording for streaming. Returns {:success true :file file :content-type ct} or error"
+  [db doc-id]
   (try
-    (if-let [info (get-media-info doc-id)]
-      {:success true
-       :file (io/file (:file-path info))
-       :content-type (:content-type info)
-       :size (:size info)
-       :last-modified (:last-modified info)}
+    (if-let [info (some-> (recording db doc-id) get-media-info)]
+      (assoc info :success true)
       {:success false :error-kind :not-found :error "Media file not found"})
     (catch Exception e
       (log/error e "Failed to get media file for document" doc-id)

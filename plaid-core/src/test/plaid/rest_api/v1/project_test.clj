@@ -26,7 +26,7 @@
                                     assert-not-found
                                     assert-forbidden
                                     assert-bad-request with-clean-db]]
-            [plaid.test-helpers :refer [create-vocab-layer delete-tree! create-test-project delete-test-project
+            [plaid.test-helpers :refer [create-vocab-layer delete-tree! put-file! create-test-project delete-test-project
                                         create-test-document
                                         create-text-layer create-token-layer
                                         create-span-layer create-relation-layer]]
@@ -625,12 +625,9 @@
       (with-redefs [config/config cfg]
         (let [project-id (create-test-project admin-request "Media cleanup project")
               document-id (create-test-document admin-request project-id "Media document")
-              media-dir (Files/createDirectories
-                         (.toPath (java.io.File. (media/get-media-dir)))
-                         (make-array FileAttribute 0))
-              media-file (.resolve media-dir (str document-id ".mp3"))]
-          (Files/writeString media-file "media" (make-array java.nio.file.OpenOption 0))
+              media-file (media/bytes-of (put-file! project-id {:document document-id :type "audio/mpeg"}))]
+          (is (.exists media-file))
           (assert-no-content (delete-project admin-request project-id))
-          (is (not (Files/exists media-file (make-array java.nio.file.LinkOption 0))))))
+          (is (not (.exists media-file)))))
       (finally
         (delete-tree! tmp)))))

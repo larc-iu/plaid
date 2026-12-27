@@ -88,6 +88,7 @@
             [plaid.sql.crud :as crud]
             [plaid.sql.document :as document]
             [plaid.sql.document-names :as names]
+            [plaid.sql.file :as pfile]
             [plaid.sql.metadata :as metadata]
             [plaid.sql.operation :as op]
             [plaid.sql.vocab-item :as vocab-item]
@@ -1315,6 +1316,14 @@
                                         :project_id str))
                              vocabs))}))
 
+(defn- recordings-taken
+  "The `files` rows of the recordings that go with the documents `applied`
+  deletes, read before they do."
+  [tx applied]
+  (vec (keep #(when (and (= "documents" (:table %)) (= :delete (:op %)))
+                (media/recording tx (:id %)))
+             applied)))
+
 (defn- undo*
   "Undo entry `entry-id` as one operation of type `audit-entry/undo`, or with
   `:dry-run?` say what that would do without writing. nil when no entry has
@@ -1376,6 +1385,7 @@
         (loop [excluded {}
                n 1]
           (let [out (atom nil)
+                recordings (atom nil)
                 result (in-savepoint
                         db (fn [{:keys [success]}] (and success (not dry-run?)))
                         #(binding [*entry* entry-id
@@ -1398,7 +1408,8 @@
                                   (do (reset! out a)
                                       (throw (ex-info "too many" {:code 413})))
                                   (let [bad (try (when (seq applied)
-                                                   (let [written (apply! tx applied live)]
+                                                   (let [written (do (reset! recordings (recordings-taken tx applied))
+                                                                     (apply! tx applied live))]
                                                      (misfits tx written (into #{} (map :k) applied) applied)))
                                                  (catch ExceptionInfo e
                                                    (or (::bad (ex-data e)) (throw e))))]
@@ -1436,15 +1447,8 @@
                     permitted (count (filter #(if (:doc %) (may-document? (:doc %)) (may-vocab? (:vocab %))) items))
                     operation (when (and (not dry-run?) (:success result)) (:extra result))]
                 (when operation
-                  (doseq [d (keep #(when (and (= "documents" (:table %)) (= :delete (:op %))
-                                              (not (contains? left (:k %))))
-                                     (:id %))
-                                  items)]
-                    (when (media/media-exists? d)
-                      ;; after the outer transaction commits, when there is one
-                      (op/after-commit!
-                       #(try (media/delete-media-file! d)
-                             (catch Exception e (log/warn e "Failed to delete media file for" d)))))))
+                  ;; after the outer transaction commits, when there is one
+                  (run! #(pfile/remove-bytes-after-commit! db %) @recordings))
                 {:summary (cond-> (assoc summary
                                          (if several? :entries :entry) entry-id
                                          :dry-run (boolean dry-run?)

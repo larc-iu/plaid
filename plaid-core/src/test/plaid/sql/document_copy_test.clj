@@ -20,6 +20,7 @@
             [plaid.sql.common :as psc]
             [plaid.sql.document :as doc]
             [plaid.sql.document-rows :as drows]
+            [plaid.sql.file :as pfile]
             [plaid.test-helpers :refer :all]
             [ring.mock.request :as mock])
   (:import [java.nio.file Files]
@@ -340,9 +341,9 @@
 ;; ============================================================
 
 (defn- media-files
-  "The names of the files sitting in the media directory."
+  "The names of the files holding bytes."
   []
-  (->> (.listFiles (io/file (media/ensure-media-dir!)))
+  (->> (.listFiles (media/files-dir))
        (filter #(.isFile ^java.io.File %))
        (map #(.getName ^java.io.File %))
        set))
@@ -373,7 +374,7 @@
     (fn []
       (let [proj (create-test-project admin-request "CopyMedia")
             doc-id (create-test-document admin-request proj "Recorded")
-            _ (spit (io/file (media/ensure-media-dir!) (str doc-id ".mp3")) "audio bytes")
+            source (put-file! proj {:document doc-id :name "talk.mp3" :type "audio/mpeg" :bytes "audio bytes"})
             before (media-files)
             docs-before (count (:body (api-call admin-request
                                                 {:method :get
@@ -403,13 +404,17 @@
     (fn []
       (let [proj (create-test-project admin-request "CopyMedia")
             doc-id (create-test-document admin-request proj "Recorded")
-            _ (spit (io/file (media/ensure-media-dir!) (str doc-id ".mp3")) "audio bytes")
+            source (put-file! proj {:document doc-id :name "talk.mp3" :type "audio/mpeg" :bytes "audio bytes"})
             res (copy! admin-request doc-id {:name "Copy"})
             new-id (-> res :body :id)]
         (assert-created res)
         (is (nil? (-> res :body :media-error)))
-        (is (= #{(str doc-id ".mp3") (str new-id ".mp3")} (media-files))
-            "the copy has its own file")))))
+        (let [copied (media/recording db new-id)]
+          (is (= #{(str source) (str (:id copied))} (media-files))
+              "the copy has its own file")
+          (is (= "audio bytes" (slurp (media/bytes-of (:id copied)))))
+          (is (= ["talk.mp3" "audio/mpeg" "admin@example.com" 11]
+                 ((juxt :name :type :created_by :size) copied))))))))
 
 (deftest a-copy-that-could-not-take-its-media-answers-as-documented
   ;; H2-6-1: without an Idempotency-Key the copy answers media-error. With
@@ -419,7 +424,7 @@
     (fn []
       (let [proj (create-test-project admin-request "CopyMedia")
             doc-id (create-test-document admin-request proj "Recorded")
-            _ (spit (io/file (media/ensure-media-dir!) (str doc-id ".mp3")) "audio bytes")
+            source (put-file! proj {:document doc-id :name "talk.mp3" :type "audio/mpeg" :bytes "audio bytes"})
             keyed (fn [name key]
                     (let [resp (rest-handler
                                 (-> (admin-request :post (str "/api/v1/documents/" doc-id "/copy"))
@@ -428,8 +433,8 @@
                       {:status (:status resp) :body (parse-response-body resp)}))
             media-url (fn [id] (-> (api-call admin-request {:method :get :path (str "/api/v1/documents/" id)})
                                    :body :document/media-url))]
-        (with-redefs [media/copy-media-file! (fn [_ _] {:success false
-                                                        :error "Could not copy the media file."})]
+        (with-redefs [pfile/copy-recording! (fn [& _] {:success false
+                                                       :error "Could not copy the media file."})]
           (let [plain (copy! admin-request doc-id {:name "Plain"})
                 with-key (keyed "Keyed" "copy-key-0001")]
             (assert-created plain)

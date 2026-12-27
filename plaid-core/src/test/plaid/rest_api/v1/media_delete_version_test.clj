@@ -87,9 +87,8 @@
           (is (= 404 (:status (delete! did "1-1")))))))))
 
 (deftest a-delete-removes-only-the-recording-it-checked
-  ;; The file goes after the commit. If, in between, someone else deletes the
-  ;; recording and uploads another, the first delete's file removal must leave
-  ;; the new one alone.
+  ;; The file goes after the commit. If, in between, someone else uploads
+  ;; another, the first delete's file removal must leave the new one alone.
   (with-media-dir
     (fn []
       (let [pid (create-test-project admin-request "Media delete after commit")
@@ -101,8 +100,9 @@
                       (fn [f]
                         (if (compare-and-set! intercepted false true)
                           (do
-                            ;; Between this delete's commit and its file removal.
-                            (is (= 204 (:status (delete! did nil))))
+                            ;; Between this delete's commit and its file removal
+                            ;; the document has no recording to delete.
+                            (is (= 404 (:status (delete! did nil))))
                             (is (= 201 (:status (upload! did "second, and longer"))))
                             (f))
                           (real-after-commit f)))]

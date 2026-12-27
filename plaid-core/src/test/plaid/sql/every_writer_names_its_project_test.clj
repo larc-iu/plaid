@@ -1,6 +1,6 @@
 (ns plaid.sql.every-writer-names-its-project-test
-  "Every writer of texts, tokens and token layers records an operation naming
-  the project they belong to, and for a text or token write its document
+  "Every writer of texts, tokens, token layers and files records an operation
+  naming the project they belong to, and for a text or token write its document
   (for a token layer write no document). A standing rule (R2-RULES, Text
   edits) that these read the operation's project and document for:
   - the being-deleted guard in `plaid.sql.operation/submit-operation*`, which
@@ -13,7 +13,7 @@
   - the operation-group grant rule (`ensure-group-row!`, D27), which treats a
     write naming no project otherwise."
   (:require [clojure.test :refer :all]
-            [plaid.fixtures :refer [with-db with-mount-states with-rest-handler admin-request api-call
+            [plaid.fixtures :refer [with-db with-mount-states with-rest-handler rest-handler admin-request api-call
                                     assert-created with-admin with-clean-db]]
             [plaid.test-helpers :refer :all]))
 
@@ -116,3 +116,31 @@
                     project)]
     (is (= #{"texts" "tokens" "token_layers"} (set (map :t audited))) "every table was written")
     (is (empty? stray))))
+
+(deftest every-write-to-files-names-its-project
+  ;; A file has no row image, so its operation is all its history. A
+  ;; recording's write is its document's too, a project file's is no document's.
+  (with-temp-media
+    (fn []
+      (let [req admin-request
+            proj (create-test-project req "Files")
+            doc (create-test-document req proj "Doc")
+            upload! (fn [method path]
+                      (let [file (mp3-file "x")]
+                        (assert-created (-> (rest-handler
+                                             (assoc (req method path)
+                                                    :multipart-params {"file" {:filename "a.mp3" :tempfile file
+                                                                               :size (.length file)}}))
+                                            (update :body (constantly nil))))))
+            _ (upload! :post (str "/api/v1/projects/" proj "/files"))
+            file (:id (first (rows "SELECT id FROM files")))
+            _ (upload! :put (str "/api/v1/documents/" doc "/media"))
+            path (str "/api/v1/files/" file)]
+        (api-call req {:method :patch :path path :body {:name "b.mp3"}})
+        (api-call req {:method :delete :path path})
+        (api-call req {:method :delete :path (str "/api/v1/documents/" doc "/media")})
+        (is (= #{["file/create" proj nil] ["file/rename" proj nil] ["file/delete" proj nil]
+                 ["media/upload" proj doc] ["media/delete" proj doc]}
+               (set (map (juxt :op_type :project_id :document_id)
+                         (rows (str "SELECT op_type, project_id, document_id FROM operations"
+                                    " WHERE op_type LIKE 'file/%' OR op_type LIKE 'media/%'"))))))))))

@@ -119,7 +119,7 @@
         (and (some? length) (not (re-matches #"\s*0*\s*" length))))))
 
 (def json-body-only
-  "Refuse a request body that is not JSON with 415, on every route. The two
+  "Refuse a request body that is not JSON with 415, on every route. The
   upload routes, which declare `multipart/form-data` in their `:openapi` data,
   take that and nothing else.
 

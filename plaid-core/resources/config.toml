@@ -22,7 +22,7 @@
 port = 8080
 
 # Maximum size (in megabytes) of a non-multipart request body (the JSON
-# REST payloads). Multipart media uploads are capped separately by
+# REST payloads). Multipart file uploads are capped separately by
 # [media] max_file_size_mb. Must be at least 1 more than
 # [user_data] max_value_mb, or the server refuses to start.
 max_json_body_mb = 10
@@ -98,7 +98,8 @@ expose_openapi = true
 # Media uploads
 # -----------------------------------------------------------------------------
 [media]
-# Maximum size (in megabytes) of a single uploaded media file, at most 2047.
+# Maximum size (in megabytes) of a single uploaded file, a recording or any
+# other, at most 2047.
 # An upload is held in memory whole: the server needs about this much Java
 # heap (-Xmx) for every upload under way at once.
 max_file_size_mb = 200

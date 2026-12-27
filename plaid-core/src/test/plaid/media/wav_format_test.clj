@@ -4,7 +4,7 @@
   played. Checked on the storage function and through the upload route."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]
-            [plaid.fixtures :refer [with-db with-mount-states with-rest-handler
+            [plaid.fixtures :refer [db with-db with-mount-states with-rest-handler
                                     rest-handler with-admin with-test-users
                                     admin-request with-clean-db parse-response-body]]
             [plaid.media.storage :as media]
@@ -131,11 +131,11 @@
               (is (= (str "WAV encoded as IMA ADPCM cannot be played in a browser. "
                           "Only PCM, 32-bit float, A-law and mu-law WAV are accepted.")
                      (:error body)))
-              (is (not (media/media-exists? did)))))
+              (is (not (media/media-version db did)))))
           (testing "whatever the file is called"
             (is (= 415 (:status (upload! "story.mp3" (wav 0xFFFE :subformat 0x11))))))
           (testing "a PCM WAV is stored"
             (is (= 201 (:status (upload! "story.wav" (wav 0xFFFE :subformat 1)))))
-            (is (media/media-exists? did)))))
+            (is (media/media-version db did)))))
       (finally
         (delete-tree! tmp)))))

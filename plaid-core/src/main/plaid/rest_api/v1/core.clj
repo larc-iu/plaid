@@ -42,6 +42,7 @@
             [plaid.rest-api.v1.announcement :refer [announcement-routes]]
             [plaid.rest-api.v1.notification :refer [notification-routes project-notification-routes]]
             [plaid.rest-api.v1.client-event :refer [client-event-routes]]
+            [plaid.rest-api.v1.file :refer [file-routes]]
             [plaid.rest-api.v1.guideline :refer [guideline-routes]]
             [plaid.rest-api.v1.job :refer [job-routes]]
             [plaid.rest-api.v1.query :refer [query-routes]]
@@ -168,6 +169,7 @@
              project-notification-routes
              ["" {:plaid/raw-text true} client-event-routes]
              guideline-routes
+             file-routes
              job-routes
              ["" {:plaid/token-scope pra/query-token-scope :plaid/raw-text true} query-routes]]
 

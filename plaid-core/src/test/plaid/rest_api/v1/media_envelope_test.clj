@@ -106,7 +106,7 @@
   (with-media-dir*
     (fn []
       (let [[_ did] (doc-with-wav! "pcm16-stereo.wav")
-            version (media/media-version did)
+            version (media/media-version fix/db did)
             resp (get-envelope admin-request did (str "?v=" version))
             buckets (.getInt (doto (java.nio.ByteBuffer/wrap (:bytes resp))
                                (.order java.nio.ByteOrder/LITTLE_ENDIAN))
@@ -140,7 +140,7 @@
   (with-media-dir*
     (fn []
       (let [[_ did] (doc-with-wav! "pcm16-stereo.wav")
-            version (media/media-version did)
+            version (media/media-version fix/db did)
             gz-get (fn [query & [etag]]
                      (rest-handler (cond-> (-> (admin-request :get (str (envelope-path did) query))
                                                (mock/header "accept-encoding" "gzip, deflate, br"))
@@ -197,7 +197,7 @@
         (testing "a replacement by another WAV is its envelope"
           (is (= 204 (:status (delete-media! did))))
           (is (= 201 (:status (upload-wav! did "pcm8-mono.wav"))))
-          (let [resp (get-envelope admin-request did (str "?v=" (media/media-version did)))]
+          (let [resp (get-envelope admin-request did (str "?v=" (media/media-version fix/db did)))]
             (is (= 200 (:status resp)))
             (is (= (peaks-of (Files/readAllBytes (.toPath (io/file fixtures "pcm8-mono.peaks"))))
                    (peaks-of (:bytes resp))))))
@@ -205,7 +205,7 @@
           (let [res (api-call admin-request {:method :post :path (str "/api/v1/documents/" did "/copy")
                                              :body {:name "Copy"}})
                 copy-id (some (:body res) [:id :document/id])
-                resp (get-envelope admin-request copy-id (str "?v=" (media/media-version copy-id)))]
+                resp (get-envelope admin-request copy-id (str "?v=" (media/media-version fix/db copy-id)))]
             (is (= 200 (:status resp)))
             (is (= (peaks-of (Files/readAllBytes (.toPath (io/file fixtures "pcm8-mono.peaks"))))
                    (peaks-of (:bytes resp))))

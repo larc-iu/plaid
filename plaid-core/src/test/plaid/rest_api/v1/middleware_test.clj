@@ -420,11 +420,11 @@
         tl (-> (create-text-layer admin-request proj "TL") :body :id)
         text1 (-> (create-text admin-request tl doc1 "one") :body :id)
         text2 (-> (create-text admin-request tl doc2 "two") :body :id)
-        real-find media/find-existing-media-file
-        walks (atom 0)]
-    (with-redefs [media/find-existing-media-file (fn [doc-id]
-                                                   (swap! walks inc)
-                                                   (real-find doc-id))]
+        real-recording media/recording
+        lookups (atom 0)]
+    (with-redefs [media/recording (fn [db doc-id]
+                                    (swap! lookups inc)
+                                    (real-recording db doc-id))]
       (let [res (api-call admin-request
                           {:method :post
                            :path "/api/v1/batch"
@@ -440,8 +440,8 @@
           (is (contains? versions doc1))
           (is (contains? versions doc2))
           (is (every? integer? (vals versions))))
-        (testing "and no media directory was walked to find them"
-          (is (zero? @walks)))))))
+        (testing "and no recording was looked up to find them"
+          (is (zero? @lookups)))))))
 
 (deftest document-versions-is-one-query-for-many-documents
   (let [proj (create-test-project admin-request "VersionBatchReadProj")

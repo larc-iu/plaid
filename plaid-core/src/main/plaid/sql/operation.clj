@@ -317,6 +317,18 @@
   runs it once the outer tx commits, or drops it on rollback."
   nil)
 
+(def ^:dynamic *root-db*
+  "The pool, bound by the atomic batch handler while a transaction of its own
+  is open. See `root-db`."
+  nil)
+
+(defn root-db
+  "The database for work that runs after the commit (`after-commit!`): the
+  pool even inside an atomic batch, where `db` is the batch's connection,
+  which is closed by then."
+  [db]
+  (or *root-db* db))
+
 (defn after-commit!
   "Run `f` once the write it belongs to is durable: at once outside an atomic
   batch, where each write commits on its own, and after the outer tx commits

@@ -9,13 +9,9 @@
   Anything else (WebM, Ogg, AVI, ...) is of unknown length: nil, and nothing
   is stored. Only headers are read, never the samples.
 
-  The length lives in `document_media`, one row a document whose length was
-  read, outside the audit log as the file is (see its migration). The upload
-  and delete operations write it in their transactions, a copy takes it
-  along, and a read names it only beside the `media-url` of a file that is
-  there."
+  The length is kept on the recording's `files` row (`plaid.sql.file`), and a
+  document read names it only beside the `media-url` of a file that is there."
   (:require [clojure.string :as str]
-            [plaid.sql.common :as psc]
             [taoensso.timbre :as log])
   (:import [java.io File RandomAccessFile]))
 
@@ -208,31 +204,3 @@
       (catch Exception e
         (log/warn "Could not read a recording's length:" (.getMessage e))
         nil))))
-
-;; ------------------------------------------------------------------
-;; Stored
-;; ------------------------------------------------------------------
-
-(defn stored
-  "The stored length of `doc-id`'s recording in seconds, or nil."
-  [db doc-id]
-  (:duration (psc/q1 db {:select [:duration]
-                         :from :document_media
-                         :where [:= :document_id doc-id]})))
-
-(defn store!
-  "Keep `secs` as the length of `doc-id`'s recording, or forget any length
-  when `secs` is nil (a format not read here). Inside the write's
-  transaction."
-  [tx doc-id secs]
-  (if secs
-    (psc/execute! tx {:insert-into :document_media
-                      :values [{:document_id doc-id :duration (double secs)}]
-                      :on-conflict :document_id
-                      :do-update-set [:duration]})
-    (psc/execute! tx {:delete-from :document_media :where [:= :document_id doc-id]})))
-
-(defn copy!
-  "Give `dst-id` the stored length of `src-id`'s recording, if it has one."
-  [tx src-id dst-id]
-  (store! tx dst-id (stored tx src-id)))

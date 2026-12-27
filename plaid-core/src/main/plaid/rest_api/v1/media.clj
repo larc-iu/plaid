@@ -2,10 +2,10 @@
   (:require [clojure.string :as str]
             [plaid.rest-api.v1.auth :as pra]
             [plaid.rest-api.v1.middleware :as prm]
-            [plaid.media.duration :as duration]
             [plaid.media.envelope :as envelope]
             [plaid.media.storage :as media]
             [plaid.sql.document :as doc]
+            [plaid.sql.file :as pfile]
             [plaid.sql.common :as psc]
             [plaid.sql.operation :as op]
             [plaid.util.canonical :as canonical]
@@ -41,56 +41,53 @@
   [result]
   (throw (ex-info (:error result)
                   {:code (get error-status (:error-kind result) 500)
-                   :plaid/body (select-keys result [:max-bytes :size])})))
+                   :plaid/body (dissoc result :error-kind :error)})))
+
+(defn- already-there
+  "The refusal of an upload to a document that has a recording: one someone
+  else added since the caller read the document is named as such, with its
+  `media-url`, as a delete's `media-changed` is, so the page can say so and
+  show it."
+  [db document-id]
+  {:error-kind :exists
+   :error "Media file already exists. Delete existing file first."
+   :media-exists true
+   :media-url (media/media-url db document-id)})
 
 (defn upload!
   "Store `temp-file` as the media of `document-id`, and record it as one
   operation in the audit log (`:media/upload`), so History and Activity say
   who added a recording and when, and the document's version moves, which
-  tells a page holding the document that it changed. The recording's length,
-  when its header says, is kept in the same transaction
-  (`plaid.media.duration`). The file is stored
-  before the operation, so the write lock is not held while hundreds of
-  megabytes are copied, and taken back out when the operation is refused."
+  tells a page holding the document that it changed. How the row and the
+  bytes stay together is `plaid.sql.file`'s. Whether the document has a
+  recording is asked first, to refuse without reading the file, and settled
+  inside the operation, where of two uploads at once the second is refused."
   [db document-id temp-file filename user-id]
-  (let [stored (media/store-media-file! document-id temp-file filename)]
-    (if-not (:success stored)
+  (let [checked (if (media/media-version db document-id)
+                  (already-there db document-id)
+                  (media/check-recording temp-file filename))]
+    (if (:error-kind checked)
       {:success false
-       :code (get error-status (:error-kind stored) 500)
-       :error (:error stored)
-       ;; A recording someone else added since the caller read the document
-       ;; is named as such, with its `media-url`, as a delete's
-       ;; `media-changed` is, so the page can say so and show it.
-       :error-body (cond-> (select-keys stored [:max-bytes :size])
-                     (= :exists (:error-kind stored))
-                     (assoc :media-exists true
-                            :media-url (media/media-url document-id)))}
-      (let [result (op/submit-operation!
-                    [tx db {:type :media/upload
-                            :project (doc/project-id db document-id)
-                            :document document-id
-                            :description (str "Upload media file \"" filename "\" to document " document-id)
-                            :user user-id}]
-                    (duration/store! tx document-id (:duration stored))
-                    (select-keys stored [:extension :content-type]))]
-        (when-not (:success result)
-          (media/delete-media-file! document-id))
-        result))))
-
-(defn- deleting-in-this-batch?
-  "Whether an earlier delete in the same atomic batch already took this
-  document's recording. Its file waits for the commit, so it is still on
-  disk, but the recording is gone for the rest of the batch."
-  [document-id]
-  (some #(= document-id (::deletes (meta %)))
-        (some-> op/*deferred-files* deref)))
+       :code (get error-status (:error-kind checked) 500)
+       :error (:error checked)
+       :error-body (dissoc checked :error-kind :error)}
+      (let [result (pfile/store-recording!
+                    db
+                    {:type :media/upload
+                     :project (doc/project-id db document-id)
+                     :document document-id
+                     :description (str "Upload media file \"" filename "\" to document " document-id)
+                     :user user-id}
+                    document-id temp-file filename checked
+                    #(refused! (already-there % document-id)))]
+        (cond-> result
+          (= 500 (:code result)) (assoc :error "Could not store the media file."))))))
 
 (defn delete!
   "Delete the media of `document-id`, as one operation in the audit log
-  (`:media/delete`). The file goes once the operation is durable: in an
+  (`:media/delete`). The bytes go once the operation is durable: in an
   atomic batch a later failure rolls the batch back, and nothing brings a
-  file back. A second delete of it in the same batch is refused 404, as a
-  delete of anything already gone is.
+  file back.
 
   `media-version`, when given, names the recording the caller means: the
   `?v=` of the `media-url` it holds. A delete is refused 409 when the stored
@@ -100,30 +97,28 @@
   page is refused as `:exists` already."
   ([db document-id user-id] (delete! db document-id user-id nil))
   ([db document-id user-id media-version]
-   (let [;; The recording the operation checked and deleted. Only that file
-         ;; goes after the commit, never one uploaded since.
-         deleted (volatile! nil)
+   (let [deleted (volatile! nil)
          result (op/submit-operation!
                  [tx db {:type :media/delete
                          :project (doc/project-id db document-id)
                          :document document-id
-                         :description (str "Delete media file of document " document-id)
+                         :description (str "Delete media file \"" (:name (media/recording db document-id))
+                                           "\" of document " document-id)
                          :user user-id}]
-                 (when (or (not (media/media-exists? document-id))
-                           (deleting-in-this-batch? document-id))
-                   (refused! {:error-kind :not-found :error "No media file found"}))
-                 (when (and (some? media-version)
-                            (not= media-version (media/media-version document-id)))
-                   (throw (ex-info "The recording changed"
-                                   {:code 409
-                                    :plaid/body {:media-changed true
-                                                 :media-url (media/media-url document-id)}})))
-                 (vreset! deleted (media/media-version document-id))
-                 (duration/store! tx document-id nil)
-                 nil)]
+                 (let [row (media/recording tx document-id)]
+                   (when (nil? row)
+                     (refused! {:error-kind :not-found :error "No media file found"}))
+                   (when (and (some? media-version)
+                              (not= media-version (media/bytes-version (:id row))))
+                     (throw (ex-info "The recording changed"
+                                     {:code 409
+                                      :plaid/body {:media-changed true
+                                                   :media-url (media/media-url tx document-id)}})))
+                   (pfile/delete-row! tx row)
+                   (vreset! deleted row)
+                   nil))]
      (when (:success result)
-       (op/after-commit! (with-meta (fn [] (media/delete-media-file-version! document-id @deleted))
-                           {::deletes document-id})))
+       (pfile/remove-bytes-after-commit! db @deleted))
      result)))
 
 (defn- parse-byte-range [range-header size]
@@ -236,8 +231,8 @@
            :parameters {:query [:map [:media-token {:optional true} string?]]}
            :middleware [[pra/wrap-reader-required get-project-id]]
            :handler (fn [{{{:keys [document-id]} :path} :parameters headers :headers
-                          query-params :query-params}]
-                      (let [result (media/get-media-file document-id)
+                          query-params :query-params db :db}]
+                      (let [result (media/get-media-file db document-id)
                             range-header (get headers "range")]
                         (if (:success result)
                           (let [etag (media-etag result)
@@ -337,8 +332,8 @@
                                 [:lanes {:optional true} boolean?]]}
            :middleware [[pra/wrap-reader-required get-project-id]]
            :handler (fn [{{{:keys [document-id]} :path {:keys [v lanes]} :query} :parameters
-                          headers :headers}]
-                      (let [version (media/media-version document-id)
+                          headers :headers db :db}]
+                      (let [version (media/media-version db document-id)
                             served (when (and version (or (str/blank? v) (= v version)))
                                      (envelope/served (media/get-media-dir) document-id version (boolean lanes)))]
                         (if-let [{:keys [file length raw-length]} served]
@@ -381,7 +376,7 @@
             :middleware [[pra/wrap-reader-required get-project-id]]
             :handler (fn [{{{:keys [document-id]} :path} :parameters
                            db :db user-id :user/id secret-key :secret-key jwt-data :jwt-data}]
-                       (if-let [url (media/media-url document-id)]
+                       (if-let [url (media/media-url db document-id)]
                          (if-let [{:keys [token exp]} (pra/issue-media-token! db secret-key user-id
                                                                               document-id jwt-data)]
                            {:status 200

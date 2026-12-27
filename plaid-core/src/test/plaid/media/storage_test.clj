@@ -1,84 +1,47 @@
 (ns plaid.media.storage-test
-  (:require [clojure.string :as str]
-            [plaid.test-helpers :refer [delete-tree!]]
-            [clojure.test :refer [deftest is use-fixtures]]
-            [plaid.fixtures :refer [db with-clean-db with-db]]
+  "The bytes of files on disk, and what is said of a file by looking at it.
+  What a crash leaves behind is `plaid.media.file-sweep-test`'s."
+  (:require [clojure.test :refer [deftest is testing]]
             [plaid.media.storage :as media]
-            [plaid.server.config :as config]
-            [plaid.sql.common :as psc])
-  (:import [java.nio.file FileVisitOption Files]
-           [java.nio.file.attribute FileAttribute]))
+            [plaid.sql.common :as psc]
+            [plaid.test-helpers :refer [staged-names with-temp-media]])
+  (:import [java.io File]))
 
-(use-fixtures :once with-db)
-(use-fixtures :each with-clean-db)
+(deftest staged-bytes-are-put-in-place-whole
+  (with-temp-media
+    (fn []
+      (let [source (doto (File/createTempFile "plaid-stage-" ".tmp") (.deleteOnExit) (spit "abc"))
+            id (psc/new-uuid)
+            staged (media/stage! source)]
+        (is (= 3 (:size staged)))
+        (is (= "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" (:sha256 staged)))
+        (is (not (.exists (media/bytes-of id))) "nothing is in place yet")
+        (media/put-in-place! staged id)
+        (is (= "abc" (slurp (media/bytes-of id))))
+        (is (empty? (staged-names)))
+        (testing "unstaging what is in place does nothing"
+          (media/unstage! staged)
+          (is (.exists (media/bytes-of id))))
+        (testing "bytes there are never overwritten"
+          (spit source "others")
+          (let [again (media/stage! source)
+                refusal (try (media/put-in-place! again id) nil
+                             (catch clojure.lang.ExceptionInfo e (ex-data e)))]
+            (is (= 409 (:code refusal)))
+            (is (true? (get-in refusal [:plaid/body :deleted])))
+            (is (= "abc" (slurp (media/bytes-of id))))
+            (media/unstage! again)
+            (is (empty? (staged-names)))))
+        (testing "nothing to delete is no failure"
+          (is (true? (media/delete-bytes! id)))
+          (is (true? (media/delete-bytes! id)))
+          (is (nil? (media/bytes-version id))))))))
 
-(deftest lifecycle-sweep-removes-only-orphaned-media
-  (let [tmp (Files/createTempDirectory "plaid-media-sweep-" (make-array FileAttribute 0))
-        pid (psc/new-uuid)
-        live-id (psc/new-uuid)
-        orphan-id (psc/new-uuid)
-        cfg {:plaid.server.sql/config {:main-db-path (str (.resolve tmp "plaid.db"))}
-             :plaid.media/config {:max-file-size-mb 200}}]
-    (try
-      (psc/execute! db {:insert-into :projects
-                        :values [{:id pid :name "Sweep Project"}]})
-      (let [now (psc/now-iso)]
-        (psc/execute! db {:insert-into :documents
-                          :values [{:id live-id
-                                    :project_id pid
-                                    :name "Live"
-                                    :created_at now
-                                    :modified_at now}]}))
-      (with-redefs [config/config cfg]
-        (let [media-dir (Files/createDirectories
-                         (.toPath (java.io.File. (media/get-media-dir)))
-                         (make-array FileAttribute 0))
-              live-file (.resolve media-dir (str live-id ".mp3"))
-              orphan-file (.resolve media-dir (str orphan-id ".mp3"))
-              unrelated-file (.resolve media-dir "README.txt")]
-          (doseq [path [live-file orphan-file unrelated-file]]
-            (Files/writeString path "x" (make-array java.nio.file.OpenOption 0)))
-          (is (= {:found 1 :deleted 1 :failed 0}
-                 (media/sweep-orphaned-media! db :test)))
-          (is (Files/exists live-file (make-array java.nio.file.LinkOption 0)))
-          (is (not (Files/exists orphan-file (make-array java.nio.file.LinkOption 0))))
-          (is (Files/exists unrelated-file (make-array java.nio.file.LinkOption 0)))))
-      (finally
-        (delete-tree! tmp)))))
-
-(deftest concurrent-uploads-cannot-overwrite-one-another
-  (let [tmp (Files/createTempDirectory "plaid-media-upload-" (make-array FileAttribute 0))
-        source-a (.resolve tmp "a.tmp")
-        source-b (.resolve tmp "b.tmp")
-        doc-id (psc/new-uuid)
-        cfg {:plaid.server.sql/config {:main-db-path (str (.resolve tmp "plaid.db"))}
-             :plaid.media/config {:max-file-size-mb 200}}]
-    (try
-      (Files/writeString source-a "first" (make-array java.nio.file.OpenOption 0))
-      (Files/writeString source-b "second" (make-array java.nio.file.OpenOption 0))
-      (with-redefs [config/config cfg
-                    media/validate-media-file (fn [_ _]
-                                                {:valid? true
-                                                 :content-type "audio/mpeg"
-                                                 :method :test})]
-        (let [start (promise)
-              upload (fn [source]
-                       (future
-                         @start
-                         (media/store-media-file! doc-id (.toFile source) "audio.mp3")))
-              first-upload (upload source-a)
-              second-upload (upload source-b)]
-          (deliver start true)
-          (let [results [@first-upload @second-upload]
-                media-files (->> (.listFiles (java.io.File. (media/get-media-dir)))
-                                 (filter #(.isFile %))
-                                 vec)]
-            (is (= 1 (count (filter :success results))))
-            (is (= 1 (count (remove :success results))))
-            (is (= 1 (count media-files)))
-            (is (not (str/ends-with? (.getName (first media-files)) ".upload"))))))
-      (finally
-        (delete-tree! tmp)))))
+(deftest a-stored-type-reads-back-as-the-type-it-is-served-with
+  (doseq [[ext served] media/served-types]
+    (testing ext
+      (is (= served (media/recording-type served)))
+      (is (= served (media/served-content-type (media/get-extension-from-content-type served)))))))
 
 (deftest canonicalize-content-type-maps-browser-hostile-mimes
   ;; Tika reports WAV as "audio/vnd.wave", which browser <audio>/<video>
@@ -97,17 +60,3 @@
   (is (nil? (media/canonicalize-content-type nil)))
   ;; The canonical WAV type must also map to a sane on-disk extension.
   (is (= "wav" (media/get-extension-from-content-type "audio/wav"))))
-
-(deftest a-recording-is-any-extension-but-a-staged-name
-  ;; REV-UI-4: core names a recording's extension from the content type's
-  ;; subtype, which may hold a dot, a plus or capitals.
-  (let [id "01a140c7-f4ca-7000-9413-4d54d065a53e"]
-    (doseq [ext ["wav" "WAV" "prs.sid" "vnd.dlna.mpeg-tts" "amr-wb+" "x-m4v"]]
-      (is (media/recording-name? (str id "." ext)) ext)
-      (is (media/recording-name? (str id "." ext) id) ext)
-      (is (= ext (media/recording-extension (str id "." ext)))))
-    (doseq [staged ["955191104604315271.upload" "8932601735559940386.copy" "1.upload"]]
-      (is (not (media/recording-name? (str id "." staged))) staged))
-    (is (not (media/recording-name? "README.txt")))
-    (is (not (media/recording-name? (str id "."))))
-    (is (not (media/recording-name? (str id ".wav") "01a140c7-f4ca-7000-9413-4d54d065a53f")))))

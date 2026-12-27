@@ -292,6 +292,7 @@
             ;; own work. See plaid.sql.datasource/with-tx*.
             (psd/with-tx [tx db]
               (binding [op/*current-batch-id* batch-id
+                        op/*root-db* (if nested? op/*root-db* db)
                         op/*deferred-events* deferred-events
                         op/*deferred-files* deferred-files
                         psaw/*batch-validated-document-versions* (atom {})]

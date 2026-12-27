@@ -17,9 +17,8 @@
             [plaid.fixtures :refer [with-db with-mount-states with-rest-handler
                                     rest-handler with-admin with-test-users
                                     admin-request with-clean-db parse-response-body]]
-            [plaid.media.storage :as media]
             [plaid.server.config :as config]
-            [plaid.test-helpers :refer [delete-tree! create-test-project create-test-document]])
+            [plaid.test-helpers :refer [delete-tree! create-test-project create-test-document put-file!]])
   (:import [java.io File]
            [java.nio.file Files]
            [java.nio.file.attribute FileAttribute]))
@@ -155,22 +154,22 @@
           (is (= "The file is empty." (:error (parse-response-body res))) name)
           (is (= 404 (:status (get-media did))) (str name " is not stored")))))))
 
-(deftest a-stored-page-is-served-as-the-type-of-its-extension
-  ;; A file already in the media folder (stored before SEC-1, or put there by
-  ;; hand) is served as the type its extension names, never as what its bytes
-  ;; read as, and an extension that names no recording type is served as bytes.
+(deftest a-stored-page-is-served-as-the-type-of-its-row
+  ;; A recording put there by hand is served as the type its row names, never
+  ;; as what its bytes read as, and a type that is no recording's is served as
+  ;; bytes.
   (with-media-dir
-    (let [pid (create-test-project admin-request "Media stored pages")
-          dir (media/ensure-media-dir!)]
-      (doseq [[ext served] [["mp3" "audio/mpeg"] ["mp4" "video/mp4"] ["webm" "video/webm"]
-                            ["html" "application/octet-stream"] ["svg" "application/octet-stream"]
-                            ["xhtml" "application/octet-stream"] ["js" "application/octet-stream"]
-                            ["wave" "application/octet-stream"]]]
-        (let [did (create-test-document admin-request pid ext)]
-          (spit (io/file dir (str did "." ext)) (get pages "page.mp3"))
+    (let [pid (create-test-project admin-request "Media stored pages")]
+      (doseq [[type served] [["audio/mpeg" "audio/mpeg"] ["video/mp4" "video/mp4"] ["video/webm" "video/webm"]
+                             ["text/html" "application/octet-stream"] ["image/svg+xml" "application/octet-stream"]
+                             ["application/xhtml+xml" "application/octet-stream"]
+                             ["text/javascript" "application/octet-stream"]
+                             ["audio/wave" "application/octet-stream"]]]
+        (let [did (create-test-document admin-request pid type)]
+          (put-file! pid {:document did :type type :bytes (get pages "page.mp3")})
           (let [res (get-media did)]
-            (is (= 200 (:status res)) ext)
-            (is (= served (get-in res [:headers "Content-Type"])) ext)))))))
+            (is (= 200 (:status res)) type)
+            (is (= served (get-in res [:headers "Content-Type"])) type)))))))
 
 (deftest every-media-response-says-nosniff-and-sandbox
   (with-media-dir

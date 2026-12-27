@@ -4,6 +4,8 @@
             [mount.core :as mount]
             [ring.mock.request]
             [plaid.fixtures :refer [admin-request api-call assert-created assert-status db]]
+            [plaid.media.storage :as media]
+            [plaid.server.config :as config]
             [plaid.server.events]
             [plaid.sql.common :as psc])
   (:import [java.io File]
@@ -732,6 +734,44 @@
     (with-open [paths (Files/walk root (make-array FileVisitOption 0))]
       (doseq [^Path path (reverse (vec (.toList paths)))]
         (Files/deleteIfExists path)))))
+
+;; Files on disk
+(defn with-temp-media
+  "Run `f` with the media directory in a temporary folder and an upload limit
+  of 200 MB."
+  [f]
+  (let [tmp (Files/createTempDirectory "plaid-media-" (make-array java.nio.file.attribute.FileAttribute 0))]
+    (try
+      (with-redefs [config/config {:plaid.server.sql/config {:main-db-path (str (.resolve tmp "plaid.db"))}
+                                   :plaid.media/config {:max-file-size-mb 200}}]
+        (f))
+      (finally (delete-tree! tmp)))))
+
+(defn stored-names
+  "The names of the files holding bytes."
+  []
+  (set (map #(.getName ^File %) (filter #(.isFile ^File %) (.listFiles (media/files-dir))))))
+
+(defn staged-names
+  "The names of what is staged."
+  []
+  (set (.list (File. ^File (media/files-dir) ".staging"))))
+
+;; A file a project holds, put there by hand
+(defn put-file!
+  "Insert a `files` row and, unless `:bytes` is nil, write its bytes under it,
+  as if an upload had stored it whatever it is. Takes the project, and any of
+  `:document`, `:name`, `:type`, `:bytes`, a string. Returns the file's id."
+  [project {:keys [document name type bytes] :or {name "file.bin" type "application/octet-stream" bytes "bytes"}}]
+  (let [id (psc/new-uuid)]
+    (psc/execute! db {:insert-into :files
+                      :values [{:id id :project_id project :document_id document :name name :type type
+                                :size (count bytes) :sha256 (str "hash of " id)
+                                :created_by "admin@example.com" :created_at (psc/now-iso)}]})
+    (when bytes
+      (.mkdirs (media/files-dir))
+      (spit (media/bytes-of id) bytes))
+    id))
 
 ;; Mount states
 (defn with-rpc-state-started

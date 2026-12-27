@@ -8,6 +8,7 @@
                                     rest-handler with-admin with-test-users db
                                     admin-request with-clean-db parse-response-body]]
             [plaid.media.duration :as duration]
+            [plaid.media.storage :as media]
             [plaid.server.config :as config]
             [plaid.test-helpers :refer [delete-tree! create-test-project create-test-document]])
   (:import [java.io File]
@@ -152,7 +153,6 @@
                 (is (nil? (length-of (read-doc (some res [:id :document/id])))))))))
         (testing "a delete takes the length with the recording"
           (is (= 204 (:status (rest-handler (admin-request :delete (str "/api/v1/documents/" did "/media"))))))
-          (is (nil? (duration/stored db did)))
           (is (nil? (length-of (read-doc did)))))
         (testing "a recording of a format not read here has a media-url and no length"
           (is (= 201 (:status (upload! did "talk.ogg" (bytes-of "OggS" (byte-array 400)))))))
@@ -162,7 +162,7 @@
 
 (deftest an-m4v-upload-gets-its-length
   (with-media-dir
-    (fn [tmp]
+    (fn [_]
       (let [pid (create-test-project admin-request "M4V project")
             did (create-test-document admin-request pid "M4V")
             mvhd (bytes-of (byte-array 4) (be 0 4) (be 0 4) (be 1000 4) (be 12345 4) (byte-array 80))
@@ -171,50 +171,5 @@
                           (box "mdat" (byte-array 2000)))]
         (is (= 201 (:status (upload! did "clip.m4v" m4v))))
         (let [body (read-doc did)]
-          (is (= [(str did ".x-m4v")] (vec (.list (.toFile (.resolve tmp "media"))))))
+          (is (= "video/x-m4v" (:type (media/recording db did))))
           (is (near? (length-of body) 12.345)))))))
-
-(deftest a-staged-upload-or-copy-is-not-the-recording
-  ;; REV-UI-2: while an upload or a copy is staged in the media directory as
-  ;; `<id>.<n>.upload` or `<id>.<n>.copy`, the document has no recording yet.
-  (with-media-dir
-    (fn [tmp]
-      (let [pid (create-test-project admin-request "Staged project")
-            did (create-test-document admin-request pid "Staged")
-            media-dir (.toFile (.resolve tmp "media"))
-            _ (.mkdirs media-dir)
-            staged (vec (for [n ["123.upload" "456.copy"]]
-                          (doto (File. media-dir (str did "." n))
-                            (-> .toPath (Files/write ^bytes (wav-bytes 1.0) (make-array java.nio.file.OpenOption 0))))))]
-        (testing "a read names no recording"
-          (is (nil? (some (read-doc did) [:document/media-url :media-url])))
-          (is (= 404 (:status (rest-handler (admin-request :get (str "/api/v1/documents/" did "/media")))))))
-        (testing "a delete finds nothing to delete and leaves the staged files"
-          (is (= 404 (:status (rest-handler (admin-request :delete (str "/api/v1/documents/" did "/media"))))))
-          (is (every? #(.exists ^File %) staged)))
-        (testing "a copy carries no recording"
-          (let [res (parse-response-body
-                     (rest-handler (-> (admin-request :post (str "/api/v1/documents/" did "/copy"))
-                                       (assoc :body-params {:name "Copy"}))))
-                copy-id (some res [:id :document/id])]
-            (is copy-id)
-            (is (nil? (some (read-doc copy-id) [:document/media-url :media-url])))
-            (is (empty? (filter #(.startsWith ^String % (str copy-id)) (.list media-dir))))))
-        (testing "an upload is not refused as if a recording were there"
-          (is (= 201 (:status (upload! did "talk.wav" (wav-bytes 2.0)))))
-          (is (near? (length-of (read-doc did)) 2.0)))))))
-
-(deftest a-recording-whose-extension-holds-a-dot-is-the-recording
-  ;; REV-UI-4: `<id>.prs.sid`, as core names a SID file, is the document's
-  ;; recording: the read names it and a second upload is refused.
-  (with-media-dir
-    (fn [tmp]
-      (let [pid (create-test-project admin-request "Dotted project")
-            did (create-test-document admin-request pid "Dotted")
-            media-dir (.toFile (.resolve tmp "media"))]
-        (.mkdirs media-dir)
-        (Files/write (.toPath (File. media-dir (str did ".prs.sid")))
-                     (bytes-of "PSID" (byte-array 200)) (make-array java.nio.file.OpenOption 0))
-        (is (some (read-doc did) [:document/media-url :media-url]))
-        (is (= 409 (:status (upload! did "talk.wav" (wav-bytes 1.0)))))
-        (is (= [(str did ".prs.sid")] (vec (.list media-dir))))))))

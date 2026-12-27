@@ -7,8 +7,9 @@
   removed here, ONE DOCUMENT PER TRANSACTION with a pause between them, so the
   write lock is never held for longer than one document takes: removing a
   400-document project in one transaction held it for 18 s, and every save on
-  the server waited. With each document its media files, then the project's
-  history (`purge-history?`), then last the project row and its layers.
+  the server waited. First the bytes of the project's files, then the
+  documents, then the project's history (`purge-history?`), then last the
+  project row and its layers.
 
   A project whose removal or purge did not finish (a crash, a restart) keeps
   its `deleted_at`, and `resume!` takes it up again at startup. History left
@@ -18,9 +19,9 @@
   Inline by default, so the test suite sees a deleted project fully removed
   when the DELETE returns. The HTTP server switches `background?` on at
   startup, a path tests never run."
-  (:require [plaid.media.storage :as media]
-            [plaid.server.sql :as server-sql]
+  (:require [plaid.server.sql :as server-sql]
             [plaid.sql.datasource :as psd]
+            [plaid.sql.file :as pfile]
             [plaid.sql.project :as prj]
             [plaid.sql.project-purge :as purge]
             [taoensso.timbre :as log])
@@ -74,7 +75,8 @@
     (log/info "Purged history for deleted project" pid went)))
 
 (defn remove-project!
-  "Remove everything under project `pid`, which `prj/delete` has hidden, then
+  "Remove everything under project `pid`, which `prj/delete` has hidden: the
+  bytes of its files, whose rows go with their documents and the project, then
   its history (when `purge-history?`), then the project row. The row goes
   last, so a removal or a purge cut short leaves the project marked deleted
   and `resume!` takes it up again. Returns the number of documents removed."
@@ -89,13 +91,13 @@
          (catch Exception e
            (log/warn e "ANALYZE before a project removal failed; removing with the statistics there are"))))
   (let [t0 (System/nanoTime)
+        failed (pfile/delete-project-bytes! datasource pid)
+        _ (when (pos? failed)
+            (log/warn "Files of a deleted project could not be deleted; the next startup sweeps them"
+                      {:project-id pid :files failed}))
         n (loop [n 0]
             (if-let [doc-id (with-retries "a document" datasource #(purge/remove-hidden-document! datasource pid))]
               (do
-                (let [{:keys [failed]} (media/delete-media-files! [doc-id])]
-                  (when (pos? failed)
-                    (log/warn "A deleted project's media file could not be deleted"
-                              {:project-id pid :document-id doc-id})))
                 (when @background? (Thread/sleep pause-ms))
                 (recur (inc n)))
               n))]

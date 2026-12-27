@@ -45,10 +45,11 @@
                                                    :body {:entity-type "document" :entity-id document :body "hi"}})))
         guideline (id (api-call req {:method :post :path (str "/api/v1/projects/" project "/guidelines")
                                      :body {:title "Guide"}}))
+        file (h/put-file! project {:name "notes.txt" :bytes nil})
         w {:project project :document document :text-layer text-layer :token-layer token-layer
            :span-layer span-layer :relation-layer relation-layer :text text :t1 t1 :t2 t2 :s1 s1 :s2 s2
            :relation relation :vocab vocab :item item :item2 item2 :link link :comment comment
-           :guideline guideline}]
+           :guideline guideline :file file}]
     (is (every? some? (vals w)) "the world was built")
     (assoc w :now (str (java.time.Instant/now)))))
 
@@ -94,6 +95,9 @@
       [:reader :get "/vocab-layers/:id/items/:item-id" (str "as-of=" now)]
       [:reader :get "/comments/:comment-id"]
       [:reader :get "/guidelines/:guideline-id"]
+      [:reader :get "/projects/:id/files"]
+      [:reader :get "/files/:file-id"]
+      [:reader :get "/files/:file-id/content"]
       [:reader :post "/token-layers/:token-layer-id/profiles" nil {:values ["alpha"]}]
       [:reader :post "/span-layers/:span-layer-id/constraints/refused-values" nil {:values ["a"]}]
       [:reader :post "/relation-layers/:relation-layer-id/constraints/refused-values" nil {:values ["a"]}]]
@@ -109,6 +113,9 @@
      [[:writer :post "/projects/:id/guidelines" nil {:title "New"}]
       [:writer :patch "/guidelines/:guideline-id" nil {:title "Renamed"}]
       [:writer :delete "/guidelines/:guideline-id"]
+      [:writer :post "/projects/:id/files"]
+      [:writer :patch "/files/:file-id" nil {:name "Renamed"}]
+      [:writer :delete "/files/:file-id"]
       [:writer :post "/comments" nil {:entity-type "document" :entity-id document :body "x"}]
       [:writer :post "/documents" nil {:project-id project :name "New"}]
       [:writer :patch "/documents/:document-id" nil {:name "Renamed"}]
@@ -244,7 +251,7 @@
               ":text-layer-id" (:text-layer w) ":token-layer-id" (:token-layer w)
               ":span-layer-id" (:span-layer w) ":relation-layer-id" (:relation-layer w)
               ":vocab-id" (:vocab w) ":item-id" (:item w) ":comment-id" (:comment w)
-              ":guideline-id" (:guideline w) ":user-id" "admin@example.com"
+              ":guideline-id" (:guideline w) ":file-id" (:file w) ":user-id" "admin@example.com"
               ":namespace" "app" ":config-key" "k"}]
     (str "/api/v1" (str/replace route #":[a-z-]+" (fn [p] (str (or (fill p) (throw (ex-info p {}))))))
          (when query (str "?" query)))))
