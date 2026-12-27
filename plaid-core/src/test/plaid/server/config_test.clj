@@ -376,9 +376,9 @@
         bytes (fn [media json] (config/max-body-bytes {:plaid.media/config {:max-file-size-mb media}
                                                        :plaid.server.http-server {:max-json-body-mb json}}
                                                       (mb 16)))]
-    (is (= (mb 200) (bytes 200 10)))
-    (is (= (mb 16) (bytes 8 10)) "an import, where recordings are held smaller")
+    (is (= (mb 201) (bytes 200 10)) "a file of exactly the limit, in its multipart body")
+    (is (= (mb 16) (bytes 8 10)) "an import, where files are held smaller")
     (is (= (mb 30) (bytes 8 30)))
     (is (= (mb 16) (bytes 0.5 10)))
-    (is (= Integer/MAX_VALUE (bytes 200 4000)) "http-kit counts a body in an int")
+    (is (= Integer/MAX_VALUE (bytes 2047 10) (bytes 200 4000)) "http-kit counts a body in an int")
     (is (integer? (bytes 20.5 10)))))

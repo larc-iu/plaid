@@ -307,13 +307,15 @@
 
 (defn max-body-bytes
   "The largest request body any route takes, which is the web server's one cap
-  on all of them (it counts bytes in an int): a recording, a JSON body or an
-  import (`import-bytes`). Each route holds its own requests to its own limit."
+  on all of them (it counts bytes in an int): a file, a JSON body or an import
+  (`import-bytes`). A file of exactly the limit comes in a multipart body some
+  hundred bytes longer, so there is 1 MB more for that. Each route holds its own
+  requests to its own limit, and only that refusal names it (`max-bytes`)."
   [cfg import-bytes]
   (let [mb->bytes #(long (* % 1024 1024))]
     (min Integer/MAX_VALUE
          (max import-bytes
-              (mb->bytes (get-in cfg [:plaid.media/config :max-file-size-mb]))
+              (mb->bytes (inc (get-in cfg [:plaid.media/config :max-file-size-mb])))
               (mb->bytes (get-in cfg [:plaid.server.http-server :max-json-body-mb]))))))
 
 (def ^:private csp-modes
