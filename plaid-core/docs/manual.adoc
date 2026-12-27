@@ -68,7 +68,7 @@ A project may also mark members whose work needs review, whatever their role, as
 == Clients
 Plaid's functionality is exposed for development as a REST API.
 This allows you to use Plaid from any programming language with an HTTP client library.
-A request body is JSON, sent with `Content-Type: application/json`, except for the two file uploads (a recording and a profile picture), which are `multipart/form-data`.
+A request body is JSON, sent with `Content-Type: application/json`, except for the file uploads (a recording, a project's file and a profile picture), which are `multipart/form-data`.
 Any other body is refused with 415.
 
 Additionally, we provide official clients for two programming languages, in `plaid-client-py/` (Python) and `plaid-client-js/` (JavaScript).
@@ -417,6 +417,7 @@ An id that is not a layer of the document's project is an error.
 
 A document may carry one audio or video recording, which the apps use for transcription.
 Uploading or deleting it appears in the audit log, but the file itself is not kept there, so a deleted recording cannot be brought back.
+A recording is also one of its project's <<Files,files>>, listed with the others.
 An upload is refused with 409 when the document already has a recording, and with 415 when the file is not audio or video that a browser can play.
 
 A document with a recording has `media-url` (`mediaUrl` in JavaScript, `media_url` in Python), the address to fetch it from.
@@ -1742,6 +1743,43 @@ Readers may read them and writers may edit them.
 A PATCH that passes `updated-at`, the value the caller last read, is refused with 409 if someone else saved in between.
 Writes appear in the project's audit log, but guidelines have no time travel.
 
+== Files
+
+A project may hold **files** of any type (`/projects/{id}/files`), for example earlier publications or a style guide.
+The recordings of its documents are among them.
+Readers may list and download files, and writers may add, rename and delete them.
+
+Each file has a `name`, a `type`, a `size` in bytes, the `sha256` of its content, `created-by` and `created-at`.
+A recording also has `document`, the id and name of the document it belongs to, and `duration` in seconds when it is known.
+The `type` is a label found from the content and the name.
+
+[cols="1,1,2"]
+|===
+| JavaScript | Python | Use
+
+| `files.list` | `files.list` | The files of a project, by name
+| `files.get` | `files.get` | One file's record, without its content
+| `files.create` | `files.create` | Uploads a file
+| `files.download` | `files.download` | Fetches a file's content
+| `files.rename` | `files.rename` | Changes a file's name
+| `files.delete` | `files.delete` | Deletes a file
+|===
+
+An upload is `multipart/form-data` with the content as `file` and, optionally, a UUIDv7 as `id`, which becomes the new file's id.
+An upload with an `id` that is already in use is refused with 409 and `id-taken`, so a client that lost the answer can read the file by its id, or send the upload again, without making a second one.
+A file larger than `[media] max_file_size_mb` is refused with 413, and an empty one with 400.
+
+A name is at most 255 characters, with no slash, backslash or control character.
+An upload drops any folder part of the name and replaces control characters with `_`, and a rename that has one is refused with 400.
+Two files may have the same name.
+
+A document's recording is uploaded and deleted through its document.
+Deleting it as a file is refused with 409, `in-use` and the `document`.
+
+`GET /files/{id}/content` always answers with an attachment, never a page to show.
+
+Uploading, renaming and deleting a file appear in the project's audit log, but files have no time travel, and a deleted file cannot be brought back.
+
 == Announcements
 
 An admin may post an **announcement** to every user of the server (`/announcements`), for example to give notice of downtime.
@@ -2710,7 +2748,7 @@ Plaid is one process with one SQLite database, so a small machine that stays on 
 * `plaid-<version>.jar` from https://github.com/larc-iu/plaid/releases[the releases page], saved as `plaid.jar`.
 * A hostname, if you want HTTPS (and you do, for anything that leaves your desk).
 
-Everything Plaid stores lives in one directory, `data/`, in the directory Plaid is started from: the database, uploaded recordings, nightly backups, the configuration file and the signing secret.
+Everything Plaid stores lives in one directory, `data/`, in the directory Plaid is started from: the database, uploaded files, nightly backups, the configuration file and the signing secret.
 Keep that directory private to the account that runs Plaid.
 Beside it, Plaid writes `services/`, the bundled Python services (see <<_assistants_and_services>>).
 
@@ -2775,7 +2813,7 @@ plaid.example.edu {
 }
 ----
 
-Any proxy must allow request bodies as large as `[media] max_file_size_mb`, since recordings are uploaded whole, and must pass the server's event streams through without buffering.
+Any proxy must allow request bodies as large as `[media] max_file_size_mb`, since files are uploaded whole, and must pass the server's event streams through without buffering.
 Caddy does both with the configuration above, while nginx needs `client_max_body_size` raised and `proxy_buffering off` on the `/api/` location.
 
 Plaid limits failed sign-ins by the caller's address, which it takes from the last entry of the `X-Forwarded-For` header the proxy sends.
@@ -2889,7 +2927,7 @@ $ python3 -c "import sqlite3; sqlite3.connect('data/plaid.db').execute('VACUUM')
 
 A copy of the database is started as a server of its own, in a new directory outside the live server's and on a port of its own.
 Never start it beside the live database.
-A server deletes every recording in the `media/` directory next to its database that its database does not know, so a copy started in the live `data/` directory deletes the recordings uploaded since the backup.
+A server deletes every file in the `media/files/` directory next to its database that its database does not know, so a copy started in the live `data/` directory deletes the files uploaded since the backup.
 Without a port of its own, it also takes the live server's.
 
 [source,console]
@@ -3503,7 +3541,7 @@ The same lines can be read on the **Logs** tab of the IGT app's admin area, whic
 == Settings worth a look
 
 * `[auth] jwt_ttl_seconds`: how long a login lasts. The default is thirty days, and a shared lab machine may want a day. Every token lifetime setting must be a positive whole number of seconds, or the server refuses to start.
-* `[media] max_file_size_mb`: the largest recording a document may carry. The default is 200 MB and the ceiling is 2047. Raise the proxy's limit with it. The server holds an upload in memory whole, so give Java about the limit's size for every upload under way at once (`java -Xmx2g -jar plaid.jar`). The server warns at startup when the limit is more than half its memory.
+* `[media] max_file_size_mb`: the largest file that may be uploaded, a recording or any other. The default is 200 MB and the ceiling is 2047. Raise the proxy's limit with it. The server holds an upload in memory whole, so give Java about the limit's size for every upload under way at once (`java -Xmx2g -jar plaid.jar`). The server warns at startup when the limit is more than half its memory.
 * `[user_data] max_value_mb`: the largest private data value, which is how long an assistant conversation can grow before it is full. The default is 5 MB. `[server] max_json_body_mb` must be at least 1 more, or the server refuses to start, so raise the two together.
 * `[api] expose_openapi`: turn off if the API description should not be public.
 * `[backup] directory`: point it at a mounted volume or a synced folder to get backups off the machine for free.
