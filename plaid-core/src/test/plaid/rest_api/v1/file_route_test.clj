@@ -131,6 +131,11 @@
         (is (= 400 (:status (upload! admin-request p "a.txt" "x" "not-an-id"))))
         (is (= 400 (:status (upload! admin-request p "a.txt" "x" (random-uuid)))) "a v4 id")
         (is (= 400 (:status (rest-handler (assoc (admin-request :post post) :multipart-params {})))))
+        (testing "an id sent twice, or as a file"
+          (let [file {:filename "a.txt" :tempfile (text-file "x") :size 1}]
+            (doseq [id [["a" "b"] file]]
+              (is (= 400 (:status (rest-handler (assoc (admin-request :post post)
+                                                       :multipart-params {"file" file "id" id}))))))))
         (testing "over the limit, and exactly at it"
           (with-redefs [media/get-max-file-size (constantly 3)]
             (let [r (upload! admin-request p "a.txt" "abcd")]

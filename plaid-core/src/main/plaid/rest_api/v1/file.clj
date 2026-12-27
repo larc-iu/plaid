@@ -72,11 +72,14 @@
 
 (defn- client-id
   "The `id` field of an upload: a UUID, nil when none was sent, or
-  `::invalid`."
+  `::invalid`, which a field sent twice or as a file is too."
   [sent]
-  (when-not (str/blank? sent)
-    (try (UUID/fromString (str/trim sent))
-         (catch IllegalArgumentException _ ::invalid))))
+  (cond
+    (nil? sent) nil
+    (not (string? sent)) ::invalid
+    (str/blank? sent) nil
+    :else (try (UUID/fromString (str/trim sent))
+               (catch IllegalArgumentException _ ::invalid))))
 
 (def file-routes
   [["/projects/:id/files"
@@ -99,7 +102,7 @@
                            "uploaded one without any folder part. An empty file or a blank name is refused 400, "
                            "and a file over the server's limit 413 with <body>max-bytes</body>. "
                            "<body>id</body>, optional, is the new file's id, a UUIDv7 the client minted (else the "
-                           "server mints one). An id used before is refused with 409 and <body>id-taken</body>, so "
+                           "server mints one). An id in use is refused with 409 and <body>id-taken</body>, so "
                            "an upload whose answer was lost can be sent again.")
              :middleware [[pra/wrap-writer-required get-project-id]]
              :openapi {:requestBody {:content {"multipart/form-data"

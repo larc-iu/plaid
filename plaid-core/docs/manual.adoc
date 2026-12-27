@@ -1229,6 +1229,7 @@ Both clients take care of this, using the two tools below.
 
 Every create of project data takes an optional `id`, so the client can choose a new row's id before sending it.
 A create sent again with the same id is refused with 409 and `"error": "id-taken"`, even if the row was deleted meanwhile, so a late retry never brings back a deleted row.
+A project's <<Files,file>> is the exception: its id is free again once it is deleted.
 The id must be a UUIDv7, which both clients mint (`uuidv7()` in JavaScript, `uuid7()` in Python):
 
 [,js]
@@ -1767,6 +1768,7 @@ The `type` is a label found from the content and the name.
 
 An upload is `multipart/form-data` with the content as `file` and, optionally, a UUIDv7 as `id`, which becomes the new file's id.
 An upload with an `id` that is already in use is refused with 409 and `id-taken`, so a client that lost the answer can read the file by its id, or send the upload again, without making a second one.
+The id of a deleted file is not kept, so an upload sent again after someone deleted the file stores it again.
 A file larger than `[media] max_file_size_mb` is refused with 413, and an empty one with 400.
 
 A name is at most 255 characters, with no slash, backslash or control character.
