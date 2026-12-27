@@ -19,6 +19,8 @@ const ARGS_BEFORE_AUDIT_MESSAGE = {
   // `acquireLock(documentId, auditMessage, newLockId)`.
   'documents.acquireLock': 1,
 };
+// The arguments before `auditMessage` of a method that takes other than strings.
+const ARGS = { 'files.create': ['x', new File(['x'], 'x'), {}] };
 // `setConfig` and `deleteConfig` take an options object after `auditMessage`.
 for (const b of ['projects', 'textLayers', 'tokenLayers', 'spanLayers', 'relationLayers', 'vocabLayers']) {
   ARGS_BEFORE_AUDIT_MESSAGE[`${b}.setConfig`] = 4;
@@ -44,7 +46,7 @@ const UNAUDITED_WRITES = new Set(['projects.notify']);
 const BUNDLES = [
   'vocabLinks', 'vocabLayers', 'relations', 'spanLayers', 'spans',
   'texts', 'users', 'apiTokens', 'tokenLayers', 'documents', 'projects',
-  'textLayers', 'vocabItems', 'relationLayers', 'tokens',
+  'textLayers', 'vocabItems', 'relationLayers', 'tokens', 'files',
 ];
 
 test('every CRUD write method threads a per-call auditMessage', async () => {
@@ -63,7 +65,7 @@ test('every CRUD write method threads a per-call auditMessage', async () => {
   const checked = [];
   const probe = async (label, fn) => {
     const before = ARGS_BEFORE_AUDIT_MESSAGE[label] ?? Math.max(fn.length - 1, 0);
-    const args = Array(before).fill('x');
+    const args = [...(ARGS[label] ?? Array(before).fill('x'))];
     args.push(SENT);
     lastCall = null;
     try { await fn(...args); } catch { return; } // GET pagination chokes on the stub — skip

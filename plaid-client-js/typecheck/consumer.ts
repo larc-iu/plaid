@@ -109,6 +109,9 @@ export async function use(c: PlaidClient): Promise<void> {
   notAny(await c.comments.list("p"), true);
   notAny(await c.comments.listPage("p"), true);
   notAny(await c.guidelines.get("g"), true);
+  notAny(await c.files.list("p"), true);
+  const addedBy: string = (await c.files.create("p", new Blob(["x"]), { name: "x.txt" })).createdBy;
+  notAny(await c.files.download("f"), true);
   notAny(await c.announcements.get("a"), true);
   notAny(await c.announcements.list(), true);
   notAny(await c.notifications.list(), true);
@@ -223,7 +226,7 @@ export async function use(c: PlaidClient): Promise<void> {
   );
   console.log(lockHolder, edits, counts, n, s);
   console.log(ends, made, label, spanTokens, tokenText, linked, form);
-  console.log(docVersion, relationsRead, digest, maintainers, parent, unread, notified);
+  console.log(docVersion, relationsRead, digest, maintainers, parent, unread, notified, addedBy);
   console.log(overSpans, vocabHome, borrower, moved, admin, lockId, restored, right);
   console.log(group, queryCount, stats, nothing);
 }

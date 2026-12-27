@@ -5,7 +5,7 @@
 
 import { apiPath } from "./path.js";
 import { withDocumentLock } from "./documentLock.js";
-import { auditMethods, bodyOf, csvParam, metadataMethods } from "./families.js";
+import { auditMethods, bodyOf, csvParam, metadataMethods, uploadForm } from "./families.js";
 
 /**
  * @typedef {import("./types.js").TextEditOp} TextEditOp
@@ -392,12 +392,9 @@ export function documentsApi(client) {
     uploadMedia: (documentId, file, auditMessage, { onProgress, signal } = {}) => {
       const fd = new FormData();
       fd.append("file", file);
-      return client._request("PUT", apiPath`/api/v1/documents/${documentId}/media`, {
+      return uploadForm(client, "PUT", apiPath`/api/v1/documents/${documentId}/media`, fd, {
         auditMessage,
-        body: fd,
-        formData: true,
-        noBatch: true,
-        onUploadProgress: onProgress,
+        onProgress,
         signal,
       });
     },

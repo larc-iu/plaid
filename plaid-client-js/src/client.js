@@ -23,6 +23,7 @@ import { messagesApi } from "./apiMessages.js";
 import {
   commentsApi,
   eventsApi,
+  filesApi,
   guidelinesApi,
   importsApi,
   operationGroupsApi,
@@ -79,6 +80,7 @@ import { bodyOf } from "./families.js";
  * @typedef {import("./types.js").CommentableType} CommentableType
  * @typedef {import("./types.js").Comment} Comment
  * @typedef {import("./types.js").Guideline} Guideline
+ * @typedef {import("./types.js").ProjectFile} ProjectFile
  * @typedef {import("./types.js").Announcement} Announcement
  * @typedef {import("./types.js").Notification} Notification
  * @typedef {import("./types.js").NotificationPage} NotificationPage
@@ -368,6 +370,7 @@ class PlaidClient {
 
     this.projects = projectsApi(this);
     this.guidelines = guidelinesApi(this);
+    this.files = filesApi(this);
     this.comments = commentsApi(this);
     this.events = eventsApi(this);
     this.operationGroups = operationGroupsApi(this);

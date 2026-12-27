@@ -188,6 +188,24 @@
  */
 
 /**
+ * One file a project holds. `type` is the media type the server read from the
+ * file, `size` its bytes, `sha256` their hash in hex, and `createdBy` a user
+ * id. `document` is there when the file is that document's recording, and
+ * `duration` is a recording's length in seconds, when the server could read it.
+ * @typedef {object} ProjectFile
+ * @property {string} id
+ * @property {string} project
+ * @property {string} name
+ * @property {string} type
+ * @property {number} size
+ * @property {string} sha256
+ * @property {string} createdBy
+ * @property {string} createdAt
+ * @property {{id: string, name: string}} [document]
+ * @property {number} [duration]
+ */
+
+/**
  * A message a server admin posted to every user. `body` is Markdown.
  * `important`: the apps show it in a dialog once per user. `expiresAt` is
  * null for one that never expires. `read` and `readAt` are the caller's own

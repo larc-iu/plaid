@@ -222,7 +222,8 @@ JS_ONLY_PARAMS = {
                     'takes none, and throws on any given (a dryRun from before), which Python\'s signature does'),
 }
 PY_ONLY_PARAMS = {
-    ('documents.get_media', 'to_path'): 'writes the file to disk, which a browser does not',
+    **dict.fromkeys([('documents.get_media', 'to_path'), ('files.download', 'to_path')],
+                    'writes the file to disk, which a browser does not'),
 }
 
 #: A JS positional parameter whose Python twin is named otherwise, keyed (method, parameter).

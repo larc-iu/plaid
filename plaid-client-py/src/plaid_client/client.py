@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import threading
 import time
+import unicodedata
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any
@@ -17,10 +19,10 @@ from plaid_client.batch import MAX_BATCH_OPS, PlaidBatch, send_chunks
 from plaid_client.document_lock import with_document_lock
 from plaid_client.operations import _Operations
 from plaid_client.http import (
-    _UNSET as _HTTP_UNSET, PlaidAPIError, make_request, build_api_error, network_error,
-    DEFAULT_TIMEOUT_S, DEFAULT_BATCH_TIMEOUT_S, json_body, wire_timeout, query_timeout, segment,
+    _UNSET as _HTTP_UNSET, PlaidAPIError, make_request, build_api_error, is_unknown_outcome, minted_taken,
+    network_error, DEFAULT_TIMEOUT_S, DEFAULT_BATCH_TIMEOUT_S, json_body, wire_timeout, query_timeout, segment,
 )
-from plaid_client.ids import normalize_user_id
+from plaid_client.ids import normalize_user_id, uuid7
 from plaid_client.pagination import iter_pages, list_all, list_page
 from plaid_client.transforms import transform_response
 from plaid_client.sse import SSEConnection
@@ -1761,6 +1763,160 @@ class GuidelinesResource(_Resource):
         """Delete a guideline."""
         return self._request('DELETE', f'/api/v1/guidelines/{segment(guideline_id)}',
                              audit_message=audit_message)
+
+
+def _upload_name(name):
+    """``name`` as the server keeps an upload's: NFC, the part after the last
+    slash or backslash, each control character a ``_``. Sent so, the stored
+    name can be compared with it."""
+    last = re.split(r'[\\/]', unicodedata.normalize('NFC', name))[-1]
+    return ''.join('_' if unicodedata.category(c) == 'Cc' else c for c in last)
+
+
+def _same_name(a, b):
+    """A multipart file name carries a double quote as %22, and nothing says
+    which of the two it was."""
+    return a.replace('%22', '"') == b.replace('%22', '"')
+
+
+class FilesResource(_Resource):
+    """The files a project holds, its documents' recordings among them.
+
+    Reading takes READ access to the project and writing takes WRITE access.
+    Writes are audited, so a change shows in the project's activity. They are
+    NOT time-travelable: a deleted file's bytes are gone."""
+
+    def list(self, project_id: str) -> Any:
+        """List a project's files, by name, its documents' recordings among them.
+
+        Transparently follows server-side pagination cursors and returns the
+        full flat list. Each entry has ``id``, ``project``, ``name``, ``type``
+        (the media type the server read from the file), ``size`` (bytes),
+        ``sha256``, ``created_by`` (a user id) and ``created_at``.
+        ``document`` (``id``, ``name``) is there when the file is that
+        document's recording, and ``duration`` is a recording's length in
+        seconds, when the server could read it.
+
+        Args:
+            project_id: The project to read
+        """
+        return list_all(self._client, f'/api/v1/projects/{segment(project_id)}/files')
+
+    def get(self, file_id: str) -> Any:
+        """Read what is known of one file. :meth:`download` answers its bytes.
+
+        Args:
+            file_id: The file id
+        """
+        return self._request('GET', f'/api/v1/files/{segment(file_id)}')
+
+    def create(self, project_id: str, file, audit_message=None, *,
+               id: str | None = None, name: str | None = None,
+               on_progress=None, signal=None) -> Any:
+        """Upload a file of any type to a project. The server drops any folder
+        part of the name. A file over the server's limit (``media_file_bytes``
+        of ``server.limits()``) is refused with a 413 and ``max-bytes``, an
+        empty one with a 400. Cannot be made on a batch.
+
+        An upload whose answer was lost is looked up by its id, and answers as
+        made when it had landed. To try a failed upload again, pass the ``id``
+        of the first try: if that one landed after all, the project still gets
+        one file.
+
+        Args:
+            project_id: The project the file belongs to
+            file: The path of the file to upload, or its bytes
+            audit_message: Audit message for this write
+            id: The new file's id, a UUIDv7 this client minted
+                (``plaid_client.uuid7()``)
+            name: The name to keep it under, in place of the path's own.
+                Bytes, which have none, need it.
+            on_progress: Optional callback called with
+                ``{'loaded': bytes_sent, 'total': body_bytes}`` as the file
+                goes up
+            signal: Optional ``threading.Event`` (the JS client's AbortSignal).
+                Once it is set the upload stops and the call raises
+                :class:`UploadAborted`. Set once the whole file has gone up,
+                the server may still store it: :meth:`get` its ``id`` to know.
+        """
+        if isinstance(file, (bytes, bytearray, memoryview)):
+            if name is None:
+                raise TypeError('Bytes have no name of their own: pass name')
+            data = bytes(file)
+        else:
+            name = os.path.basename(os.fspath(file)) if name is None else name
+            with open(file, 'rb') as f:
+                data = f.read()
+        new_id = uuid7() if id is None else id
+        name = _upload_name(name)
+        try:
+            return self._request('POST', f'/api/v1/projects/{segment(project_id)}/files',
+                                 body={'id': (None, new_id), 'file': (name, data)},
+                                 form_data=True, no_batch=True, audit_message=audit_message,
+                                 on_upload_progress=on_progress, signal=signal)
+        except PlaidAPIError as e:
+            stored = self._landed(e, new_id, name, len(data), signal)
+            if stored is None:
+                raise
+            return stored
+
+    def _landed(self, error, file_id, name, size, signal):
+        """The file an upload that failed with ``error`` left on the server
+        under its id, or None. Its answer was lost, or it had landed on an
+        earlier send and this one was refused 409 ``id-taken``. Another size
+        or name is another file."""
+        # An error with no url is this client's own refusal (a batch), sent nowhere.
+        lost = bool(error.url) and is_unknown_outcome(error)
+        if not lost and not minted_taken(error.status, error.response_data, {file_id}):
+            return None
+        try:
+            stored = self._request('GET', f'/api/v1/files/{segment(file_id)}', signal=signal)
+        except PlaidAPIError:
+            return None
+        return stored if stored['size'] == size and _same_name(stored['name'], name) else None
+
+    def download(self, file_id: str, *, to_path: str | None = None, on_progress=None,
+                 timeout=_UNSET) -> Any:
+        """Get a file's bytes.
+
+        Args:
+            file_id: The file id
+            to_path: Write the file here as it arrives and answer the path,
+                rather than hold it in memory
+            on_progress: Optional callback called with
+                ``{'loaded': bytes_read, 'total': content_length}`` as the
+                file comes down (total None when unknown)
+            timeout: This read's timeout in seconds, in place of the client's.
+                None or 0 waits as long as it takes.
+        """
+        opts = {} if timeout is _UNSET else {'timeout': timeout}
+        return self._request('GET', f'/api/v1/files/{segment(file_id)}/content', binary_response=True,
+                             to_path=to_path, on_download_progress=on_progress, **opts)
+
+    def rename(self, file_id: str, name: str, audit_message=None) -> Any:
+        """Rename a file, a document's recording too. A blank name, one over
+        255 characters, or one with a slash, a backslash or a control
+        character is refused with a 400. Two files of a project may share a
+        name.
+
+        Args:
+            file_id: The file id
+            name: The new name
+            audit_message: Audit message for this write
+        """
+        return self._request('PATCH', f'/api/v1/files/{segment(file_id)}',
+                             body=_body_of(name=name), audit_message=audit_message)
+
+    def delete(self, file_id: str, audit_message=None) -> Any:
+        """Delete a file. A document's recording is refused with a 409 whose
+        ``response_data`` holds ``in-use`` and the ``document`` (``id``,
+        ``name``): delete it with ``documents.delete_media``.
+
+        Args:
+            file_id: The file id
+            audit_message: Audit message for this write
+        """
+        return self._request('DELETE', f'/api/v1/files/{segment(file_id)}', audit_message=audit_message)
 
 
 class InvitesResource(_Resource):
@@ -4464,6 +4620,7 @@ def _install_resources(target):
     target.comments = CommentsResource(target)
     target.events = EventsResource(target)
     target.guidelines = GuidelinesResource(target)
+    target.files = FilesResource(target)
     target.token_layers = TokenLayersResource(target)
     target.documents = DocumentsResource(target)
     target.messages = MessagesResource(target)
