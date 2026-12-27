@@ -480,6 +480,7 @@ const TABLES = {
   document_media: notData(
     'a recording’s length, read again from the file when an archive’s recording is uploaded',
   ),
+  files: notData('project files, carried by the archive in a later lane'),
   idempotency_keys: notData('stored answers to retried writes, kept a day'),
   invites: notData('access, not data'),
   notifications: notData('notices to one person, not project data'),
