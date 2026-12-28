@@ -89,7 +89,7 @@ A path in `files/` keeps the ending of the file's name.
 | `otherLayers` | `{config, spanLayers, tokenLayers}`: other apps' layers and settings on the baseline text layer. See Other apps' layers |
 | `documents` | manifest: `[{id, name, file, mediaFile, mediaName?, trainModelSide?}]` (`mediaFile` null when no media was embedded). `mediaName` is the name the project keeps the recording under, present only with an embedded recording. An import gives the recording that name, and without the key it is named after its file in the archive. `trainModelSide` is `train` or `held-out` when a maintainer put the document on that side of the model trainer's split (`config.igt.trainedModelsSplit`), absent when it is automatic. An import writes it back by the new document id. The trainer's status (`config.igt.trainedModelsStatus`) is not carried, since its models stay on the server |
 | `vocabularies` | manifest: `[{id, name, file}]` |
-| `files` | `[{id, name, type, file}]`: the files the project holds that are no document's recording, in the order of their names, `file` the path of the bytes in the archive. **Omitted when there are none**, when media is left out, and from an export of chosen documents. See Project files |
+| `files` | `[{id, name, type, file}]`: the files the project holds that are no document's recording, in the order of their names, `file` the path of the bytes in the archive. **Omitted when there are none**, when media is left out, and from an export of chosen documents or of a past state. See Project files |
 
 ## Project files
 

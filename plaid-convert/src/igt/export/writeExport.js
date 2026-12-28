@@ -463,7 +463,8 @@ export async function writeExport(
   }
   // The archive takes the project's files with its recordings. A recording
   // stays on its document's row, under the name it is stored by, and the rest
-  // are files of the project, which only an export of the whole project is.
+  // are files of the project, which only an export of the whole project is. A
+  // past state has none, as it has no guidelines: only today's can be read.
   const mediaNames = new Map();
   let projectFiles = [];
   if (format.archive && includeMedia) {
@@ -477,7 +478,7 @@ export async function writeExport(
       );
     }
     for (const f of listed) if (f.document) mediaNames.set(f.document.id, f.name);
-    if (scope.type === 'project') projectFiles = listed.filter((f) => !f.document);
+    if (scope.type === 'project' && !asOf) projectFiles = listed.filter((f) => !f.document);
   }
   checkStop();
 

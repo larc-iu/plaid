@@ -1197,11 +1197,15 @@ describe('runExport — native plaid-igt-json', () => {
       expect(manifest.formatVersion).toBe(1);
     });
 
-    it('stay out of an archive of chosen documents and of one without media', async () => {
+    it('stay out of an archive of chosen documents, of a past state and of one without media', async () => {
       const one = await archived({ scope: { type: 'document', id: 'd1' } });
       expect(one.manifest).not.toHaveProperty('files');
       expect(listing(one.entries)).toEqual([]);
       expect(one.manifest.documents[0].mediaName).toBe('Interview');
+
+      const past = await archived({ asOf: '2026-01-01T00:00:00Z' });
+      expect(past.manifest).not.toHaveProperty('files');
+      expect(listing(past.entries)).toEqual([]);
 
       const made = nativePreset();
       const none = await archived(
