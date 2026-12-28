@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect, seedAuth } from './fixtures.js';
 import { createScratchProject, makeClient } from './fixtureProject.js';
+import { openMedia } from './mediaFixture.js';
 import { wavBytes } from './bugbash/harness.mjs';
 
 // A Plaid IGT archive of a project with a recording renamed to a name with no
@@ -80,11 +81,11 @@ test('an archive brings back a renamed recording, which plays, and the projectâ€
   expect(await content(client, id)).toEqual(await content(client, source.projectId));
 
   const [doc] = await client.projects.listDocuments(id);
-  await page.goto(`/#/projects/${id}/documents/${doc.id}/media`);
-  const player = page.locator('audio, video').first();
+  await openMedia(page, id, doc.id);
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect
-    .poll(() => player.evaluate((el) => el.readyState >= 1 && el.duration), { timeout: 20_000 })
-    .toBeCloseTo(1, 1);
+    .poll(() => page.evaluate(() => document.querySelector('video')?.currentTime ?? 0))
+    .toBeGreaterThan(0.3);
 });
 
 test('Stop while a file goes up keeps what is in and says how many files are not', async ({
