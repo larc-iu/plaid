@@ -65,7 +65,7 @@ The editor has three levels:
 * **Documents** lists a project's documents, beside the project's other tabs.
 * A document opens on its **Annotate** tab, beside **Compare**, **Comments**, **Export**, **Details** and **History**.
 
-Every member of a project sees its **Guidelines**, **Assistant** and **Import and export** tabs.
+Every member of a project sees its **Guidelines**, **Files**, **Assistant** and **Import and export** tabs.
 **Validation**, **Activity** and **Settings** are for maintainers.
 
 = Projects
@@ -463,6 +463,21 @@ The copy has the words and glosses but no UMR graphs.
 * A document's **Comments** tab holds comments on the document and on its sentences.
 * **Activity** shows who has been working on the project and on what.
 * **Settings → Access** manages the project's members, invitation links and named tokens for scripts.
+
+= Files
+
+The **Files** tab, under **More**, holds the files that belong to a project as a whole, such as earlier publications, style guides and scans.
+A document's recording, uploaded in another app, is listed there too, with the document it belongs to under **Used in**.
+Everyone who can open the project can download a file by clicking its name, and anyone who can annotate can upload, rename and delete.
+
+**Upload** takes files of any type, several at once, and dropping them on the list does the same.
+They go up one at a time, each with its progress and **Cancel**, and go on if you move to another tab or document of the project meanwhile.
+The server sets a size limit, the same as for recordings, which is 200 MB unless its administrator changed it.
+
+**Rename** and **Delete** are in the menu at the end of a file's row.
+A deleted file cannot be brought back, and a document's recording cannot be deleted here.
+Uploads, renames and deletions are recorded in the project's Activity.
+Files are not part of a project export.
 
 = History
 

@@ -59,7 +59,7 @@ Your name at the top right opens your account, with your **Profile** and **Sign 
 The editor has three levels you move between:
 
 * **Projects**: the list of all projects you can access. This is your home screen after signing in.
-* **Documents**: the texts inside one project. Beside the document list sit the project's own tabs: **Search**, **Guidelines**, **Assistant** and **Import and export** for everyone, and **Validation**, **Activity** and **Settings** for maintainers.
+* **Documents**: the texts inside one project. Beside the document list sit the project's own tabs: **Search**, **Guidelines**, **Files**, **Assistant** and **Import and export** for everyone, and **Validation**, **Activity** and **Settings** for maintainers.
 * **A document's tabs**: **Text Editor**, **Annotate**, **Comments**, **Export** and **Details**, switched at the top of an open document.
 
 The **Assistant** tab appears only when an assistant is running.
@@ -535,6 +535,21 @@ It can also draft a guideline, or change one, and you approve or discard the cha
 
 Every change to a guideline is recorded in the project's Activity.
 Guidelines are not part of a project export.
+
+= Files
+
+The **Files** tab, under **More**, holds the files that belong to a project as a whole, such as earlier publications, style guides and scans.
+A document's recording, uploaded in another app, is listed there too, with the document it belongs to under **Used in**.
+Everyone who can open the project can download a file by clicking its name, and anyone who can annotate can upload, rename and delete.
+
+**Upload** takes files of any type, several at once, and dropping them on the list does the same.
+They go up one at a time, each with its progress and **Cancel**, and go on if you move to another tab or document of the project meanwhile.
+The server sets a size limit, the same as for recordings, which is 200 MB unless its administrator changed it.
+
+**Rename** and **Delete** are in the menu at the end of a file's row.
+A deleted file cannot be brought back, and a document's recording cannot be deleted here.
+Uploads, renames and deletions are recorded in the project's Activity.
+Files are not part of a project export.
 
 = History
 

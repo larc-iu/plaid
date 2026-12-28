@@ -65,7 +65,7 @@ On your profile you set a display name and a picture, change your password, and 
 The editor has a few levels you move between:
 
 * **Projects**: the list of all projects you can access. This is your home screen after signing in.
-* **Documents**: the texts inside one project. Beside the document list sit the project's own tabs: **Search**, **Guidelines**, **Grammar notes**, **Assistant** (when an assistant is running), **Jobs**, **Models** (when the server trains models), and **Export** for everyone, and **Bulk Edit**, **Validation**, **Activity**, and **Settings** for maintainers.
+* **Documents**: the texts inside one project. Beside the document list sit the project's own tabs: **Search**, **Guidelines**, **Files**, **Grammar notes**, **Assistant** (when an assistant is running), **Jobs**, **Models** (when the server trains models), and **Export** for everyone, and **Bulk Edit**, **Validation**, **Activity**, and **Settings** for maintainers.
 * **A document's tabs**: **Baseline**, **Media**, **Tokenize**, **Analyze**, **Comments**, **Export**, and **Details**, switched at the top of an open document.
 
 The **Vocabularies** link in the header leads to the vocabularies (see <<_vocabularies>>), and **Guide** opens this document.
@@ -1514,6 +1514,23 @@ When it changes a guideline that already exists, the card shows the passage it i
 
 Every change to a guideline is recorded in the project's Activity, with who made it and when.
 Guidelines travel in the Plaid IGT archive and come back on import, so a project handed to somebody else arrives with the conventions it was annotated under.
+
+= Files
+
+The **Files** tab, under **More**, holds the files that belong to a project as a whole, such as earlier publications, style guides and scans, with its documents' recordings among them.
+Each file is listed with its size, who added it and when, and **Used in** names the document of a recording and opens it on its Media tab.
+Everyone who can open the project can download a file by clicking its name, and anyone who can annotate can upload, rename and delete.
+
+**Upload** takes files of any type, several at once, and dropping them on the list does the same.
+They go up one at a time, each with its progress and **Cancel**, and go on if you move to another tab or document of the project meanwhile.
+The server sets a size limit, the same as for recordings, which is 200 MB unless its administrator changed it.
+
+**Rename** and **Delete** are in the menu at the end of a file's row.
+A deleted file cannot be brought back.
+A recording can be renamed here but not deleted: delete it on its document's **Media** tab, or with the document.
+Uploads, renames and deletions are recorded in the project's Activity.
+
+// Files in the Plaid IGT archive and in Copy project: the sentences go here.
 
 = Grammar notes
 
