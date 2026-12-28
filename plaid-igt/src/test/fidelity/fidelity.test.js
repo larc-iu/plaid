@@ -275,6 +275,7 @@ const TABLES = {
     name: notData('named by whoever runs the import'),
     config: notData('checked key by key against the setConfig call sites below'),
     deleted_at: notData('bookkeeping, set only while a deleted project is removed'),
+    files_max_bytes: notData("an admin's limit on this server's storage"),
   },
   documents: {
     id: notData('identity'),
