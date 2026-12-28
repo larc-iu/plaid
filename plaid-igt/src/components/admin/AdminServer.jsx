@@ -457,6 +457,15 @@ export const AdminServer = ({ client }) => {
                     })
                   : t('None'),
               ],
+              [
+                t('Not in the database'),
+                media.unclaimed
+                  ? t('{n, number} files, {size}, never deleted', {
+                      n: media.unclaimed,
+                      size: formatBytes(media.unclaimedBytes),
+                    })
+                  : t('None'),
+              ],
             ]}
           />
         </Section>

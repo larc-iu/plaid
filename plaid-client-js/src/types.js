@@ -538,7 +538,10 @@
  *   slowQueryThresholdMs?: number, journalMode?: string, maxPoolSize?: number,
  *   migrations: {applied: number, latest: string} | null,
  *   tables: Record<string, number | null>}} database
- * @property {{directory: string, files: number, bytes: number, orphans: number, orphanBytes: number}} media
+ * @property {{directory: string, files: number, bytes: number, orphans: number, orphanBytes: number,
+ *   unclaimed: number, unclaimedBytes: number}} media - What the files folder
+ *   holds. `orphans` are deleted files whose content the next start removes.
+ *   `unclaimed` are files the database has no record of, never deleted.
  * @property {BackupStatus} backup
  * @property {Record<string, any>} settings
  */
