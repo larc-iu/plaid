@@ -124,11 +124,11 @@
 
 (defn- max-bytes
   "The limit in force for a project whose `files_max_bytes` is `own`, in
-  bytes, or nil for none. nil in `own` is the server's setting, whose
-  megabytes are of a million bytes. 0 is no limit in both."
+  bytes, or nil for none. nil in `own` is the server's setting. 0 is no limit
+  in both."
   [own]
   (let [n (if (nil? own)
-            (some-> config :plaid.media/config :max-project-files-mb (* 1000000))
+            (some-> config :plaid.media/config :max-project-files-mb media/mb->bytes)
             own)]
     (when (and n (pos? n)) n)))
 
@@ -158,21 +158,63 @@
                       :own-limit (some? files_max_bytes)}]))
           projects)))
 
-(defn refuse-over-limit!
+(defonce ^:private awaited
+  ;; The recordings of document copies already made, whose own rows come after
+  ;; the copy has committed: the copy's id -> {:project :size}.
+  (atom {}))
+
+(defn- awaited-bytes
+  "What the recordings still to come of the copies made in project `pid` will
+  take. A copy that is not there was rolled back or deleted, and is forgotten:
+  whoever asks holds the write lock, so no copy is half made."
+  [tx pid]
+  (let [here (into {} (filter #(= pid (:project (val %)))) @awaited)]
+    (if (empty? here)
+      0
+      (let [made (into {} (map (juxt :id :file))
+                       (psc/q tx {:select [:d.id [:f.id :file]]
+                                  :from [[:documents :d]]
+                                  :left-join [[:files :f] [:= :f.document_id :d.id]]
+                                  :where [:in :d.id (vec (keys here))]}))]
+        (swap! awaited #(apply dissoc % (remove (partial contains? made) (keys here))))
+        (transduce (keep (fn [[id {:keys [size]}]]
+                           (when (and (contains? made id) (nil? (made id))) size)))
+                   + 0 here)))))
+
+(defn- used-bytes-of
+  "What project `pid`'s files take, with the recordings on their way."
+  [tx pid]
+  (+ (or (:used (psc/q1 tx {:select [[[:sum :size] :used]] :from [:files] :where [:= :project_id pid]})) 0)
+     (awaited-bytes tx pid)))
+
+(defn- refuse-over-limit!
   "Throw the refusal of `size` more bytes in project `pid` when they would
   take its files over its limit: 413, as a file too large is, told from that
   one by `project-full`. Called in the transaction that inserts the row, so
-  of two uploads at once the second counts the first."
-  [tx pid size]
+  of two uploads at once the second counts the first. `before` is what the
+  files took before this write removed any: a write that leaves them taking no
+  more than that is let through, over the limit or not."
+  [tx pid size before]
   (when-let [row (psc/fetch-by-id tx :projects pid)]
-    (let [{:keys [used-bytes max-bytes]} (clojure.core/get (usage tx [row]) (:id row))]
-      (when (and max-bytes (> (+ used-bytes size) max-bytes))
+    (let [max-bytes (max-bytes (:files_max_bytes row))
+          used-bytes (used-bytes-of tx pid)]
+      (when (and max-bytes (> (+ used-bytes size) (max max-bytes before)))
         (throw (ex-info (str "Over the project's file limit: " used-bytes " of " max-bytes " bytes are used.")
                         {:code 413
                          :plaid/body {:project-full true
                                       :project-max-bytes max-bytes
                                       :project-used-bytes used-bytes
                                       :size size}}))))))
+
+(defn hold-room!
+  "Refuse a document's copy, with nothing copied, when its `recording` has no
+  room in the project (`refuse-over-limit!`), else keep the room until
+  `copy-recording!` has stored it. The copy `doc-id` is made in `tx` and its
+  recording after the commit, so the limit is asked here and only here: a copy
+  is refused whole or made whole, however the project fills between."
+  [tx {:keys [project_id size]} doc-id]
+  (refuse-over-limit! tx project_id size 0)
+  (swap! awaited assoc doc-id {:project project_id :size size}))
 
 ;; ============================================================
 ;; Storing
@@ -193,10 +235,9 @@
 
 (defn- insert-with-bytes!
   "Insert `row` and move `staged` into place, last. `put?` is set once the
-  bytes are there. A filesystem failure throws a 500, logged here. Every new
-  file goes through here, so the project's limit is held to here."
+  bytes are there. A filesystem failure throws a 500, logged here. The caller
+  has held the file to the project's limit."
   [tx row staged put?]
-  (refuse-over-limit! tx (:project_id row) (:size staged))
   (psc/execute! tx {:insert-into :files :values [(merge row (select-keys staged [:size :sha256]))]})
   (try
     (media/put-in-place! staged (:id row))
@@ -209,8 +250,8 @@
   "Store `temp-file` as the file `row` describes, as the one operation
   `op-attrs`. `row` lacks the size, the hash, who and when, filled in here.
   `check!` is called with the transaction before the insert, and refuses by
-  throwing. Returns `submit-operation*`'s result, `:extra` what `check!`
-  returned."
+  throwing. Refused too when the project's limit has no room for it. Returns
+  `submit-operation*`'s result, `:extra` what `check!` returned."
   [db op-attrs temp-file row check!]
   (if-let [staged (try (media/stage! temp-file)
                        (catch Exception e
@@ -219,7 +260,10 @@
     (let [put? (volatile! false)
           result (try
                    (submit-operation! [tx db op-attrs]
-                                      (let [checked (check! tx)]
+                                      (let [pid (:project_id row)
+                                            before (used-bytes-of tx pid)
+                                            checked (check! tx)]
+                                        (refuse-over-limit! tx pid (:size staged) before)
                                         (insert-with-bytes! tx
                                                             (assoc row
                                                                    :created_by (:user op-attrs)
@@ -311,15 +355,16 @@
   one. Returns `{:success true}` or `{:success false :error msg}`.
 
   Nothing is stored for a document gone by now, or one that has a recording,
-  or in a project being deleted, whose files are already being removed, or one
-  whose limit it would go over by now."
+  or in a project being deleted, whose files are already being removed. The
+  project's limit was asked when the document was copied (`hold-room!`)."
   [db source doc-id user-id]
   (let [source-bytes (media/bytes-of (:id source))
         id (psc/new-uuid)
         put? (volatile! false)
         failed {:success false :error "Could not copy the media file."}]
     (if-not (.isFile source-bytes)
-      {:success false :error "No media file found"}
+      (do (swap! awaited dissoc doc-id)
+          {:success false :error "No media file found"})
       (try
         (let [staged (media/stage! source-bytes)]
           (try
@@ -345,10 +390,11 @@
         {:success true}
         (catch Exception e
           (when @put? (drop-unnamed-bytes! db id))
-          (if (or (::refused (ex-data e)) (:project-full (:plaid/body (ex-data e))))
+          (if (::refused (ex-data e))
             (assoc failed :error (ex-message e))
             (do (log/error e "Failed to copy the recording" (:id source) "to document" doc-id)
-                failed)))))))
+                failed)))
+        (finally (swap! awaited dissoc doc-id))))))
 
 ;; ============================================================
 ;; Renaming and deleting

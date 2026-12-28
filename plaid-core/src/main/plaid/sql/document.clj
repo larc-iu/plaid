@@ -525,7 +525,9 @@
   server mints one. The rows inside the copy always get server ids.
 
   Refused (413) with nothing copied when the recording would take the
-  project's files over their limit (`plaid.sql.file/refuse-over-limit!`).
+  project's files over their limit. That is asked once, in the copy's own
+  transaction, and the room is kept for the recording from then on
+  (`plaid.sql.file/hold-room!`).
 
   A name another document of the project holds, ignoring case
   (`plaid.sql.document-names/fold`), is refused (422), unless
@@ -536,6 +538,7 @@
   ([db src-id new-name user-id {:keys [include-media? id free-name?] :or {include-media? true}}]
    (let [new-id (or id (psc/new-uuid))
          now (psc/now-iso)
+         recording (volatile! nil)
          ;; The history names the source as a reader knows it, by its name.
          ;; A missing source fails inside the operation, before anything is
          ;; written under this description.
@@ -563,9 +566,10 @@
                               (when (nil? src)
                                 (throw (ex-info (psc/err-msg-not-found "Document" src-id)
                                                 {:code 404 :id src-id})))
-                              (when-let [recording (when include-media? (media/recording tx src-id))]
-                                (when (media/bytes-version (:id recording))
-                                  (pfile/refuse-over-limit! tx (:project_id src) (:size recording))))
+                              (when-let [row (when include-media? (media/recording tx src-id))]
+                                (when (media/bytes-version (:id row))
+                                  (pfile/hold-room! tx row new-id))
+                                (vreset! recording row))
                               (let [new-name (names/settle! tx (:project_id src) new-name {:free? free-name?})
                                     _ (psc/assert-valid-name! new-name)
                                     rows (drows/read-rows tx src-id)
@@ -645,8 +649,7 @@
                                                       :tokens (mapv token-ids (drows/tokens-of r))))
                                        (:vocab-links rows)))
                                 {:id new-id :name new-name})))]
-     (if-let [recording (when (and (:success result) include-media?)
-                          (media/recording db src-id))]
+     (if-let [recording (when (:success result) @recording)]
        ;; `after-commit!` runs this inline outside an atomic batch (where
        ;; the operation above has already committed), and holds it until
        ;; the outer commit inside one. The atom therefore carries the

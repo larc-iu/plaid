@@ -7,9 +7,12 @@
                                     user2-request with-admin with-clean-db with-db with-mount-states
                                     with-rest-handler with-test-users]]
             [plaid.media.storage :as media]
+            [plaid.rest-api.v1.auth :as auth]
             [plaid.server.config :as config]
+            [plaid.sql.common :as psc]
             [plaid.sql.file :as file]
             [plaid.sql.project :as prj]
+            [ring.mock.request :as mock]
             [plaid.test-helpers :refer [add-project-reader add-project-writer
                                         create-test-document create-test-project mp3-file put-file! staged-names
                                         stored-names with-temp-media]])
@@ -119,23 +122,117 @@
         (set-limit! admin-request p 10)
         (is (= 201 (:status (copy! {:name "Copy"}))))
         (is (= 10 (:used-bytes (usage admin-request p))))
-        (testing "a recording taken after the copy, when the project has filled meanwhile, is not stored"
-          (let [bare (create-test-document admin-request p "Bare")]
-            (is (= {:success false :error "Over the project's file limit: 10 of 10 bytes are used."}
-                   (file/copy-recording! db (media/recording db d) bare "admin@example.com")))
-            (is (= 2 (count (stored-names))))))))))
+        (testing "in a batch, the whole batch is refused with it"
+          (let [before (documents)]
+            (is (= 413 (:status (api-call admin-request
+                                          {:method :post :path "/api/v1/batch"
+                                           :body [{:path "/api/v1/documents" :method "post"
+                                                   :body {:project-id p :name "First"}}
+                                                  {:path (str "/api/v1/documents/" d "/copy") :method "post"
+                                                   :body {:name "Second"}}]}))))
+            (is (= before (documents)))))))))
+
+(deftest a-copy-has-its-room-from-the-moment-it-is-made
+  ;; The recording is stored after the copy has committed. A project that
+  ;; fills in between used to leave the copy without it.
+  (with-temp-media
+    (fn []
+      (let [p (create-test-project admin-request "P")
+            d (create-test-document admin-request p "Recorded")
+            _ (put-file! p {:document d :name "talk.mp3" :type "audio/mpeg" :bytes "audio"})
+            copy-recording! file/copy-recording!
+            between (atom nil)
+            copy! (fn [name key]
+                    (let [r (rest-handler (cond-> (mock/json-body
+                                                   (admin-request :post (str "/api/v1/documents/" d "/copy")) {:name name})
+                                            key (mock/header "Idempotency-Key" key)))]
+                      {:status (:status r) :body (parse-response-body r)}))
+            recorded? (fn [r] (some? (media/recording db (:id (:body r)))))]
+        (doseq [[name key limit] [["Plain" nil 10] ["Keyed" "copy-key-0001" 15]]]
+          (set-limit! admin-request p limit)
+          (with-redefs [file/copy-recording! (fn [& args]
+                                               (reset! between (upload! admin-request p "1"))
+                                               (apply copy-recording! args))]
+            (let [r (copy! name key)]
+              (is (= 201 (:status r)))
+              (is (recorded? r))))
+          (is (= [413 {:project-full true :project-max-bytes limit :project-used-bytes limit :size 1}]
+                 (refusal @between))
+              "the upload in between is the one refused")
+          (is (= limit (:used-bytes (usage admin-request p)))))
+        (testing "a copy rolled back, or whose recording could not be copied, keeps no room"
+          (set-limit! admin-request p 20)
+          (is (<= 400 (:status (api-call admin-request
+                                         {:method :post :path "/api/v1/batch"
+                                          :body [{:path (str "/api/v1/documents/" d "/copy") :method "post"
+                                                  :body {:name "Undone"}}
+                                                 {:path (str "/api/v1/documents/" (random-uuid)) :method "get"}]}))))
+          (with-redefs [media/stage! (fn [_] (throw (java.io.IOException. "disk full")))]
+            (is (= 201 (:status (copy! "Silent" nil)))))
+          (is (= 201 (:status (upload! admin-request p "12345"))))
+          (is (= 20 (:used-bytes (usage admin-request p)))))))))
+
+(deftest copies-in-one-batch-count-each-other
+  (with-temp-media
+    (fn []
+      (let [p (create-test-project admin-request "P")
+            d (create-test-document admin-request p "Recorded")
+            _ (put-file! p {:document d :name "talk.mp3" :type "audio/mpeg" :bytes "audio"})
+            batch! (fn [names]
+                     (:status (api-call admin-request
+                                        {:method :post :path "/api/v1/batch"
+                                         :body (mapv (fn [n] {:path (str "/api/v1/documents/" d "/copy")
+                                                              :method "post" :body {:name n}})
+                                                     names)})))]
+        (set-limit! admin-request p 14)
+        (is (= 413 (batch! ["A" "B"])))
+        (is (= 5 (:used-bytes (usage admin-request p))))
+        (set-limit! admin-request p 15)
+        (is (= 200 (batch! ["A" "B"])))
+        (is (= 15 (:used-bytes (usage admin-request p))))))))
+
+(deftest what-replaces-a-recording-may-be-smaller-while-the-project-is-over
+  ;; A recording whose bytes are missing is replaced in one write.
+  (with-temp-media
+    (fn []
+      (let [p (create-test-project admin-request "P")
+            d (create-test-document admin-request p "One")
+            lose! #(.delete (media/bytes-of (:id (media/recording db d))))
+            _ (is (= 201 (:status (record! d "xyz"))))
+            size (:used-bytes (usage admin-request p))]
+        (set-limit! admin-request p 1)
+        (lose!)
+        (is (= 413 (:status (record! d "wxyz"))) "a larger one")
+        (is (= 201 (:status (record! d "xy"))))
+        (is (= (dec size) (:used-bytes (usage admin-request p))))))))
 
 (deftest two-uploads-at-once-do-not-pass-the-limit-together
   (with-temp-media
     (fn []
       (let [p (create-test-project admin-request "P")]
         (set-limit! admin-request p 10)
-        (let [statuses (->> (range 6)
+        (let [statuses (->> (range 12)
                             (mapv (fn [_] (future (:status (upload! admin-request p "1234")))))
                             (mapv deref))]
-          (is (= {201 2 413 4} (frequencies statuses)))
+          (is (= {201 2 413 10} (frequencies statuses)))
           (is (= 8 (:used-bytes (usage admin-request p))))
           (is (= 2 (count (stored-names)))))))))
+
+(deftest an-upload-sent-again-counts-once
+  (with-temp-media
+    (fn []
+      (let [p (create-test-project admin-request "P")
+            id (str (psc/new-uuid))
+            send! #(:status (rest-handler
+                             (assoc (admin-request :post (str "/api/v1/projects/" p "/files"))
+                                    :multipart-params
+                                    {"id" id
+                                     "file" {:filename "a.txt" :size 4
+                                             :tempfile (doto (File/createTempFile "plaid-file-" ".tmp")
+                                                         (.deleteOnExit) (spit "1234"))}})))]
+        (set-limit! admin-request p 4)
+        (is (= [201 409 409] (repeatedly 3 send!)) "named as taken, and not as over the limit")
+        (is (= 4 (:used-bytes (usage admin-request p))))))))
 
 (deftest the-servers-limit-holds-until-a-project-has-its-own
   (with-temp-media
@@ -173,6 +270,17 @@
                                    :body {:name "Mine" :files-max-bytes 0 :files_max_bytes 0}})
           (api-call user1-request {:method :put :path (str "/api/v1/projects/" p "/config/files/max-bytes") :body 0})
           (is (false? (:own-limit (usage admin-request p)))))
+        (testing "nor an admin's token that is scoped to the project, or one handed to a job"
+          (let [token (auth/issue-delegated-token! db "fake-secret" "admin@example.com" [p])
+                with-token (fn [method path] (-> (mock/request method path)
+                                                 (mock/header "accept" "application/edn")
+                                                 (mock/header "Authorization" (str "Bearer " token))))]
+            (is (= 200 (:status (api-call with-token {:method :get :path (str "/api/v1/projects/" p)}))))
+            (is (= 403 (:status (set-limit! with-token p 0))))
+            (is (= 403 (:status (api-call with-token {:method :post :path "/api/v1/batch"
+                                                      :body [{:path (str "/api/v1/projects/" p "/files-limit")
+                                                              :method "put" :body {:max-bytes 0}}]}))))
+            (is (false? (:own-limit (usage admin-request p))))))
         (testing "a project that is not there: 403, and 404 to an admin"
           (is (= [403 404] (map #(:status (set-limit! % (random-uuid) 10)) [user1-request admin-request]))))
         (testing "what is not a limit"
