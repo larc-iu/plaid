@@ -799,7 +799,7 @@ try {
     'every anchor type resolved on import',
     [...new Set(commentsB.map((c) => c.entityType))].join(','),
   );
-  const vocabIdB = setupB.resources.vocabularies[0].id;
+  const vocabIdB = (await client.projects.get(setupB.projectId)).vocabs[0].id;
   const entryCommentsB = await client.comments.listInVocab(vocabIdB);
   const entryB = entryCommentsB[0]
     ? await client.vocabItems.get(entryCommentsB[0].entityId).catch(() => null)
