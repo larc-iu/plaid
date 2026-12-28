@@ -22,7 +22,7 @@ const mount = async ({ files = FILES, download, ...props } = {}) => {
       download: vi.fn(download ?? (async () => new Blob(['form,gloss\n']))),
     },
   };
-  const onPick = vi.fn(async () => true);
+  const onPick = vi.fn();
   const onClose = vi.fn();
   const view = await renderComponent(
     <ProjectFilePicker
@@ -63,21 +63,13 @@ describe('choosing one of the project files', () => {
     expect(view.client.files.download).not.toHaveBeenCalled();
   });
 
-  it('hands over the chosen file, read, and closes', async () => {
+  it('hands over the chosen file, read', async () => {
     const view = await mount();
     await view.choose('words.csv');
     expect(view.client.files.download.mock.calls.map(([id]) => id)).toEqual(['f2']);
     const [[file]] = view.onPick.mock.calls;
     expect(file.name).toBe('words.csv');
     expect(await file.text()).toBe('form,gloss\n');
-    expect(view.onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('stays open when the file was not taken', async () => {
-    const view = await mount({ onPick: async () => false });
-    await view.choose('Atlas.pdf');
-    expect(view.onClose).not.toHaveBeenCalled();
-    expect(view.rows()[0].hasAttribute('aria-disabled')).toBe(false);
   });
 
   it('hands over nothing once it is closed', async () => {

@@ -1917,8 +1917,8 @@ A citation into another project carries that project's name.
 
 == Files and PDFs
 
-The paperclip in the message box attaches up to five files to a question, with **Choose from computer** or with **Choose from project files**, which lists the project's **Files** tab.
-Dropping or pasting a file attaches it too.
+The paperclip in the message box attaches up to five files to a question, and dropping or pasting a file does the same.
+**Attach from project files**, beside the paperclip, lists the files on the project's **Files** tab and attaches the one you choose.
 The assistant reads tables (`.csv`, `.tsv`), text (`.txt`, `.md`), JSON, XML, `.flextext`, `.eaf` and `.lift` files, and PDFs.
 Reading a `.flextext`, `.eaf` or `.lift` file does not bring it into the project. Import it for that.
 A reply can also give you a file the assistant made, such as a cleaned table, to download.

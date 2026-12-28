@@ -594,8 +594,8 @@ A citation into another project carries that project's name.
 
 == Files and PDFs
 
-The paperclip in the message box attaches up to five files to a question, with **Choose from computer** or with **Choose from project files**, which lists the project's **Files** tab.
-Dropping or pasting a file attaches it too.
+The paperclip in the message box attaches up to five files to a question, and dropping or pasting a file does the same.
+**Attach from project files**, beside the paperclip, lists the files on the project's **Files** tab and attaches the one you choose.
 The assistant reads tables (`.csv`, `.tsv`), text (`.txt`, `.md`), JSON, XML, `.umr` files and PDFs with text in them.
 An attached `.umr` file is only read, so use **Import and export** to bring it into the project.
 A reply can also give you a file the assistant made, such as a table, to download.

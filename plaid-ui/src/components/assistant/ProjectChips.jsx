@@ -133,7 +133,7 @@ export const AddProject = ({
           variant="ghost"
           disabled={disabled}
           aria-disabled={full || undefined}
-          className={full ? 'cursor-not-allowed opacity-50' : undefined}
+          className={full ? 'cursor-not-allowed px-2 opacity-50' : 'px-2'}
           onClick={(e) => {
             if (full) e.preventDefault();
           }}

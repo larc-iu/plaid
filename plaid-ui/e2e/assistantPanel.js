@@ -455,12 +455,17 @@ export const assistantPanelTests = ({
         await open(page);
         await toggle(page).click();
         const panel = panelOf(page);
-        await panel.getByRole('button', { name: 'Attach a file' }).click();
-        await page.getByRole('menuitem', { name: 'Choose from project files' }).click();
-        // Typed straight after the menu, with no wait for the box.
+        const button = panel.getByRole('button', { name: 'Attach from project files' });
+        await button.click();
+        // Typed straight after the press, with no wait for the box.
         await page.keyboard.type('s');
         const dialog = page.getByRole('dialog', { name: 'Project files' });
         await expect(dialog.getByRole('textbox')).toHaveValue('s');
+        // Closed with none chosen, the keyboard is back on the button.
+        await page.keyboard.press('Escape');
+        await expect(dialog).toHaveCount(0);
+        await expect(button).toBeFocused();
+        await page.keyboard.press('Enter');
         const wav = dialog.getByRole('button', { name: /^nasu\.wav/ });
         await expect(wav).toBeDisabled();
         await expect(wav).toContainText('Not a kind the assistant reads');
@@ -477,9 +482,9 @@ export const assistantPanelTests = ({
       await open(page);
       await toggle(page).click();
       const panel = panelOf(page);
-      await panel.getByRole('button', { name: 'Attach a file' }).click();
       const choosing = page.waitForEvent('filechooser');
-      await page.getByRole('menuitem', { name: 'Choose from computer' }).click();
+      await panel.getByRole('button', { name: 'Attach a file' }).focus();
+      await page.keyboard.press('Enter');
       await (
         await choosing
       ).setFiles([{ name: 'own.txt', mimeType: 'text/plain', buffer: Buffer.from('ka') }]);

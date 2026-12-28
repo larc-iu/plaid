@@ -106,8 +106,9 @@ describe('a file of the project', () => {
     const m = await mountChat(client, { canWrite: false });
     await flush(m);
     expect(client.files.list).not.toHaveBeenCalled();
-    const [, project] = await openMenu(m, 'Attach a file');
-    await m.step(() => project.click());
+    await m.step(() =>
+      m.container.querySelector('[aria-label="Attach from project files"]').click(),
+    );
     await flush(m);
     expect(client.files.download).not.toHaveBeenCalled();
     await m.step(() => document.querySelector('[role="dialog"] li button').click());

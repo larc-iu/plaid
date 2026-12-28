@@ -843,11 +843,10 @@ export const AssistantChat = ({
 
   // Files picked, dropped or pasted. They are READ here and stored nowhere:
   // the text is held with the message being typed until it is sent, so a file
-  // added and then removed leaves nothing behind anywhere. Answers whether any
-  // was attached.
+  // added and then removed leaves nothing behind anywhere.
   const addFiles = async (picked) => {
     const chosen = Array.from(picked || []);
-    if (!chosen.length) return false;
+    if (!chosen.length) return;
     setAttaching('reading');
     const seq = filesSeq.current;
     try {
@@ -877,12 +876,9 @@ export const AssistantChat = ({
           notifyError(humanizeError(e, t('Failed to read {name}.', { name: file.name })));
         }
       }
-      if (!read.length || seq !== filesSeq.current) return false;
-      setAttachments((prev) => [...prev, ...read]);
-      return true;
+      if (read.length && seq === filesSeq.current) setAttachments((prev) => [...prev, ...read]);
     } catch (e) {
       notifyError(humanizeError(e, t('Failed to read that file.')));
-      return false;
     } finally {
       setAttaching(null);
     }

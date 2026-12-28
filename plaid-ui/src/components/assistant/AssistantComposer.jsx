@@ -1,14 +1,7 @@
 import { useRef, useState } from 'react';
-import { Paperclip, Send, X } from 'lucide-react';
+import { FileStack, Paperclip, Send, X } from 'lucide-react';
 import { Button } from '../ui/button.jsx';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '../ui/dropdown-menu.jsx';
 import { Textarea } from '../ui/textarea.jsx';
-import { useAfterMenu } from '../../hooks/useAfterMenu.js';
 import { cn } from '../../lib/utils.js';
 import { isEnter, isImeKey } from '../../lib/chords.js';
 import { ACCEPT, MAX_FILES } from './attachments.js';
@@ -74,9 +67,9 @@ export const AssistantComposer = ({
   // What the screen behind the chat offers to `@` (see subject.js).
   mentionOffer = null,
   // The files waiting to go with this message, and the ways one arrives: the
-  // paperclip (from the computer, or from the project's files), a drop anywhere
-  // on this box, and a paste. The chat owns them, the way it owns the message;
-  // this owns the gestures. `onAttach(files)` resolves to whether any was taken.
+  // paperclip, the button beside it for one of the project's files, a drop
+  // anywhere on this box, and a paste. The chat owns them, the way it owns the
+  // message; this owns the gestures.
   attachments = [],
   onAttach = null,
   onRemoveAttachment = null,
@@ -125,9 +118,9 @@ export const AssistantComposer = ({
   };
 
   const fileInput = useRef(null);
-  const paperclip = useAfterMenu();
   // The project whose files are listed to choose from, or null.
   const [choosingFrom, setChoosingFrom] = useState(null);
+  const chose = useRef(false);
   const [over, setOver] = useState(false);
   const canAttach = !!onAttach && canSend;
 
@@ -340,69 +333,80 @@ export const AssistantComposer = ({
           rows={rows}
           className="min-h-[2.5rem] flex-1 resize-none border-0 bg-transparent p-1 shadow-none focus-visible:ring-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         />
-        {onAttach && (
-          <>
-            <input
-              ref={fileInput}
-              type="file"
-              multiple
-              accept={ACCEPT.join(',')}
-              className="hidden"
-              onChange={(e) => {
-                onAttach(e.target.files);
-                // So the same file picked twice in a row is picked twice.
-                e.target.value = '';
-              }}
-            />
-            <DropdownMenu {...paperclip.menu}>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  disabled={!canAttach}
-                  title={t('Attach')}
-                  aria-label={t('Attach a file')}
-                >
-                  <Paperclip className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" side="top" {...paperclip.content}>
-                <DropdownMenuItem onSelect={() => fileInput.current?.click()}>
-                  {t('Choose from computer')}
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={paperclip.later(() => setChoosingFrom(projectId))}>
-                  {t('Choose from project files')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            {choosingFrom === projectId && (
-              <ProjectFilePicker
-                client={client}
-                projectId={projectId}
-                full={attachments.length >= MAX_FILES}
-                onPick={(file) => onAttach([file])}
-                onClose={() => setChoosingFrom(null)}
-                onCloseAutoFocus={(e) => {
-                  e.preventDefault();
-                  inputRef?.current?.focus();
+        <div className="flex shrink-0">
+          {onAttach && (
+            <>
+              <input
+                ref={fileInput}
+                type="file"
+                multiple
+                accept={ACCEPT.join(',')}
+                className="hidden"
+                onChange={(e) => {
+                  onAttach(e.target.files);
+                  // So the same file picked twice in a row is picked twice.
+                  e.target.value = '';
                 }}
               />
-            )}
-          </>
-        )}
-        {onAddProject && !!maxProjects && (
-          <AddProject
-            client={client}
-            homeId={projectId}
-            joined={projects}
-            max={maxProjects}
-            opens={opensProject}
-            language={projectLanguage}
-            disabled={!canSend}
-            onPick={onAddProject}
-          />
-        )}
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="px-2"
+                onClick={() => fileInput.current?.click()}
+                disabled={!canAttach}
+                title={t('Attach')}
+                aria-label={t('Attach a file')}
+              >
+                <Paperclip className="h-4 w-4" />
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="px-2"
+                onClick={() => setChoosingFrom(projectId)}
+                disabled={!canAttach}
+                title={t('Attach from project files')}
+                aria-label={t('Attach from project files')}
+              >
+                <FileStack className="h-4 w-4" />
+              </Button>
+              {choosingFrom === projectId && (
+                <ProjectFilePicker
+                  client={client}
+                  projectId={projectId}
+                  full={attachments.length >= MAX_FILES}
+                  onPick={(file) => {
+                    chose.current = true;
+                    setChoosingFrom(null);
+                    onAttach([file]);
+                  }}
+                  onClose={() => setChoosingFrom(null)}
+                  onCloseAutoFocus={(e) => {
+                    // Closed with none chosen, the keyboard goes back to the button.
+                    if (!chose.current) return;
+                    chose.current = false;
+                    e.preventDefault();
+                    inputRef?.current?.focus();
+                  }}
+                />
+              )}
+            </>
+          )}
+          {onAddProject && !!maxProjects && (
+            <AddProject
+              client={client}
+              homeId={projectId}
+              joined={projects}
+              max={maxProjects}
+              opens={opensProject}
+              language={projectLanguage}
+              disabled={!canSend}
+              onPick={onAddProject}
+            />
+          )}
+        </div>
         <Button
           type="button"
           size="sm"

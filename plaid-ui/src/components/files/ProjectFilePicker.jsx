@@ -37,8 +37,7 @@ const REASONS = {
  * that a message cannot carry is listed after the others with the reason.
  *
  * The chosen one is downloaded and handed to `onPick(file)` as a File, which
- * resolves to whether it was taken, and says itself why not. The dialog closes
- * once it was. Closed before that, nothing is handed over. `full` when the
+ * closes the dialog. Closed before that, nothing is handed over. `full` when the
  * message takes no more files.
  */
 export const ProjectFilePicker = ({
@@ -95,7 +94,7 @@ export const ProjectFilePicker = ({
           setTaking({ id: file.id, part: total ? loaded / total : null }),
       });
       if (!open.current) return;
-      if (await onPick(new File([blob], file.name, { type: blob.type }))) onClose();
+      onPick(new File([blob], file.name, { type: blob.type }));
     } catch (e) {
       if (!open.current) return;
       // Deleted by someone else, which a non-admin is answered 403 for.

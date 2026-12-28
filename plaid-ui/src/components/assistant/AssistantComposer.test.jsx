@@ -236,8 +236,8 @@ describe('AssistantComposer attachments', () => {
     await m.unmount();
   });
 
-  it('offers the computer and the project files under the paperclip', async () => {
-    const onAttach = vi.fn(async () => true);
+  it('opens the file chooser from the paperclip, and the project files from the button beside it', async () => {
+    const onAttach = vi.fn();
     const client = {
       ...fakeClient(),
       files: {
@@ -248,31 +248,32 @@ describe('AssistantComposer attachments', () => {
       },
     };
     const m = await mount({ onAttach, client });
-    const items = async () => {
-      await m.step(() =>
-        m.container
-          .querySelector('[aria-label="Attach a file"]')
-          .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
-      );
-      return all(document.body, '[role="menuitem"]');
-    };
-    let [computer, project] = await items();
-    expect([computer.textContent, project.textContent]).toEqual([
-      'Choose from computer',
-      'Choose from project files',
-    ]);
+    const button = (label) => m.container.querySelector(`[aria-label="${label}"]`);
+    const dialog = () => document.querySelector('[role="dialog"]');
     const click = vi.spyOn(m.container.querySelector('input[type="file"]'), 'click');
-    await m.step(() => computer.click());
+    await m.step(() => button('Attach a file').click());
     expect(click).toHaveBeenCalledTimes(1);
     expect(client.files.list).not.toHaveBeenCalled();
 
-    [, project] = await items();
+    // Closed with none chosen, the keyboard goes back to the button.
+    const project = button('Attach from project files');
+    project.focus();
     await m.step(() => project.click());
     expect(client.files.list).toHaveBeenCalledWith('p1');
-    await m.step(() => document.querySelector('[role="dialog"] li button').click());
+    await m.step(() =>
+      dialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    );
+    await m.step(() => new Promise((r) => setTimeout(r, 0)));
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(project);
+    expect(onAttach).not.toHaveBeenCalled();
+
+    await m.step(() => project.click());
+    await m.step(() => dialog().querySelector('li button').click());
+    await m.step(() => new Promise((r) => setTimeout(r, 0)));
     const [[[file]]] = onAttach.mock.calls;
     expect(file.name).toBe('style.md');
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(dialog()).toBeNull();
     expect(document.activeElement).toBe(m.box);
     await m.unmount();
   });
