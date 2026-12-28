@@ -1768,7 +1768,7 @@ The `type` is a label found from the content and the name.
 An upload is `multipart/form-data` with the content as `file` and, optionally, a UUIDv7 as `id`, which becomes the new file's id.
 An upload with an `id` that is already in use is refused with 409 and `id-taken`, so a client that lost the answer can read the file by its id, or send the upload again, without making a second one.
 The id of a deleted file stays in use: the answer then has `deleted: true`, and the file can be uploaded again under a new id.
-A file larger than `[media] max_file_size_mb` is refused with 413, and an empty one with 400.
+A file larger than `[media] max_file_size_mb` is refused with 413 and `max-bytes`, and an empty one with 400.
 
 A name is at most 255 characters, with no slash, backslash or control character.
 An upload drops any folder part of the name and replaces control characters with `_`, and a rename that has one is refused with 400.
@@ -1778,6 +1778,19 @@ A document's recording is uploaded and deleted through its document.
 Deleting it as a file is refused with 409, `in-use` and the `document`.
 
 `GET /files/{id}/content` always answers with an attachment, never a page to show.
+
+A project's files, its recordings among them, may take 5 GB together, or what `[media] max_project_files_mb` says.
+An admin may give one project a limit of its own with `PUT /projects/{id}/files-limit` (`projects.setFilesLimit`, or `projects.set_files_limit` in Python), whose `max-bytes` is the limit in bytes, 0 for no limit, or null for the server's setting again.
+A maintainer who is not an admin is refused with 403.
+Setting a limit appears in the project's audit log.
+
+A project has `file-usage`, with `used-bytes`, `max-bytes`, which is null when there is no limit, and `own-limit`, which is true when an admin has set the project's own.
+A read with `as-of` leaves it out.
+The server's own limit is `project-files-bytes` in `GET /info`, absent when there is none.
+
+An upload of a file or a recording that would take the project over its limit is refused with 413, `project-full: true`, `project-max-bytes`, `project-used-bytes` and the `size` of what was sent, and nothing of it is kept.
+So is the copy of a document whose recording does not fit, unless it is copied without its recording.
+A limit below what a project already uses removes nothing: its files can be read, renamed and deleted, and none can be added until enough are gone.
 
 The content of a file is kept in `data/media/files/`, under the file's id.
 Deleting a file, its document or its project deletes the content too, and if the server stops before it has done so, it does it at its next start.
@@ -3549,6 +3562,7 @@ The same lines can be read on the **Logs** tab of the IGT app's admin area, whic
 
 * `[auth] jwt_ttl_seconds`: how long a login lasts. The default is thirty days, and a shared lab machine may want a day. Every token lifetime setting must be a positive whole number of seconds, or the server refuses to start.
 * `[media] max_file_size_mb`: the largest file that may be uploaded, a recording or any other. The default is 200 MB and the ceiling is 2047. Raise the proxy's limit with it. The server holds an upload in memory whole, so give Java about the limit's size for every upload under way at once (`java -Xmx2g -jar plaid.jar`). The server warns at startup when the limit is more than half its memory.
+* `[media] max_project_files_mb`: the most the files of one project may take together, its recordings included. The default is 5000, counted in megabytes of a million bytes, so 5 GB. 0 is no limit. An admin can give one project another limit (see <<Files,files>>).
 * `[user_data] max_value_mb`: the largest private data value, which is how long an assistant conversation can grow before it is full. The default is 5 MB. `[server] max_json_body_mb` must be at least 1 more, or the server refuses to start, so raise the two together.
 * `[api] expose_openapi`: turn off if the API description should not be public.
 * `[backup] directory`: point it at a mounted volume or a synced folder to get backups off the machine for free.
