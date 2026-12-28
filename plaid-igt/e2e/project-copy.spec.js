@@ -5,8 +5,8 @@ import { snapshotProject, stableStringify } from '../src/fidelity/snapshot.js';
 
 // Copy project on the General settings: a project with two analysed
 // documents (one with a recording), a vocabulary with entries linked from
-// them, a guideline and a tagset is copied through the dialog. The copy holds
-// the same documents, analyses, entries and settings, its vocabulary is its
+// them, a guideline, a tagset and files of its own is copied through the
+// dialog. The copy holds the same documents, analyses, entries, files and settings, its vocabulary is its
 // own, the person copying is its only member, and the original is not written
 // to. Whole-project fidelity is the fidelity round trip's (format `copy`).
 // Strings are compared, never deepEqual (the 20GB OOM of 2026-08-31).
@@ -105,6 +105,12 @@ async function buildSource(stamp) {
     first,
     new File([wavBytes(1)], 'story-a.wav', { type: 'audio/wav' }),
   );
+  // Two files of one name, and a recording renamed to a name with no ending.
+  for (const text of ['The first notes.', 'The second notes.']) {
+    await client.files.create(projectId, new Blob([text]), { name: 'Notes “é”.txt' });
+  }
+  const recording = (await client.files.list(projectId)).find((f) => f.document);
+  await client.files.rename(recording.id, 'Interview');
   return { client, projectId, name, vocabId, documents: [first, second] };
 }
 
@@ -178,6 +184,10 @@ test('a project is copied whole as a new project of its own', async ({ page }) =
   // Texts, tokens, analyses, links and the recording, as the original holds them.
   expect(stableStringify(after.documents)).toBe(stableStringify(before.documents));
   expect(entriesOf(after)).toBe(entriesOf(before));
+  // The project's files, by name, type, size and content, and the recording's name.
+  expect(before.files).toHaveLength(2);
+  expect(stableStringify(after.files)).toBe(stableStringify(before.files));
+  expect(after.documents[0].media.name).toBe('Interview');
   // Settings: the tagset and the field it governs, the guideline.
   expect(stableStringify(copy.config.igt.tagsets)).toBe(
     stableStringify(sourceProject.config.igt.tagsets),

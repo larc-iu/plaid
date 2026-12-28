@@ -28,12 +28,17 @@ const MANIFEST = {
     },
     trainSpeechModel: true,
   },
+  files: [
+    { id: 'f1', name: 'notes.txt', type: 'text/plain', file: 'files/notes.txt' },
+    { id: 'f2', name: 'guide.pdf', type: 'application/pdf', file: 'files/guide.pdf' },
+  ],
   documents: [
     {
       id: 'd1',
       name: 'A',
       file: 'documents/A.json',
       mediaFile: 'media/A',
+      mediaName: 'Interview.wav',
       trainModelSide: 'held-out',
     },
     { id: 'd2', name: 'B', file: 'documents/B.json', mediaFile: null },
@@ -47,6 +52,8 @@ const withFiles = () => {
     { path: 'documents/B.json', data: JSON.stringify({ id: 'orig-b' }) },
     // What the export was given for the recording: no bytes.
     { path: 'media/A', data: new Uint8Array(0), opts: { level: 0 } },
+    { path: 'files/notes.txt', data: new Uint8Array(0), opts: { level: 0 } },
+    { path: 'files/guide.pdf', data: new Uint8Array(0), opts: { level: 0 } },
   ];
   exported.warnings = ['a warning'];
 };
@@ -113,8 +120,31 @@ describe('readProjectArchive', () => {
     const file = await archive.documents[0].loadMedia(() => {});
     expect(getMedia).toHaveBeenCalledTimes(2);
     expect(getMedia.mock.calls[0][0]).toBe('orig-a');
-    expect(file.name).toBe('A.wav');
+    expect(file.name).toBe('Interview.wav');
     expect(file.size).toBe(2);
+  });
+
+  it('reads no project file while the archive is made, and each by its id when asked', async () => {
+    withFiles();
+    const download = vi
+      .fn()
+      .mockRejectedValueOnce(unreachable())
+      .mockImplementation(async (id) => new Blob([id]));
+    const client = { documents: { getMedia: vi.fn() }, files: { download } };
+    const { archive } = await readProjectArchive({
+      client,
+      project: { vocabs: [] },
+      retryDelaysMs: [0, 0, 0],
+    });
+    expect([...(await exportCalls.at(-1).fetchFile(client, 'f1'))]).toEqual([]);
+    expect(download).not.toHaveBeenCalled();
+    expect(archive.files.map((f) => [f.name, f.bytes])).toEqual([
+      ['notes.txt', null],
+      ['guide.pdf', null],
+    ]);
+    expect(await (await archive.files[0].load(() => {})).text()).toBe('f1');
+    expect(download.mock.calls.map(([id]) => id)).toEqual(['f1', 'f1']);
+    expect(await (await archive.files[1].load(() => {})).text()).toBe('f2');
   });
 
   it('gives up on a recording after the tries the export makes', async () => {
