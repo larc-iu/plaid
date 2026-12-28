@@ -492,6 +492,7 @@ const TABLES = {
   audit_writes: notData('the audit log, document history is not carried by any format'),
   client_events: notData('research telemetry, outside the audit log'),
   data_migrations: notData('schema bookkeeping'),
+  deleted_files: notData('the ids of deleted files, by which the server removes their bytes'),
   document_media: notData(
     'a recording’s length, read again from the file when an archive’s recording is uploaded',
   ),

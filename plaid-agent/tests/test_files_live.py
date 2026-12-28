@@ -136,6 +136,15 @@ def test_a_file_goes_up_and_comes_back(files, project):
         assert e.value.status == 404
 
 
+def test_the_id_of_a_deleted_file_stays_in_use(files, project):
+    made = files('create', project=project, name='a.txt', data=b'abc')
+    files('delete', id=made['id'])
+    with pytest.raises(Refused) as e:
+        files('create', project=project, name='a.txt', data=b'abc', id=made['id'])
+    assert (e.value.status, e.value.data['error'], e.value.data['deleted']) == (409, 'id-taken', True)
+    assert files('list', project=project) == []
+
+
 def test_a_name_comes_back_as_it_was_given(files, project):
     for given, kept in NAMES.items():
         made = files('create', project=project, name=given, data=given.encode())

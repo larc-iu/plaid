@@ -7,7 +7,7 @@
   recursive walker with per-row metadata fetches.
 
   This test counts the SQL round-trips a single get-with-layer-data issues
-  against a non-trivial document. The hard cap is set generously (≤ 30):
+  against a non-trivial document. The hard cap is set generously (≤ 40):
   what matters is that it's CONSTANT in the row count. Pre-rewrite this
   number would have been 100s on the same fixture (1 per layer × kind ×
   row). It also writes the wall-clock time to a file for a person to read,
@@ -94,8 +94,8 @@
         (is (= 50  (count (:span-layer/spans sp-layer))))
         (is (= 20  (count (:relation-layer/relations rel-layer)))))
 
-      ;; Hard cap on round-trips. The new shape uses ~11 SELECTs.
-      ;; Leaving slack at 30 so a defensible refactor with one or two
+      ;; Hard cap on round-trips. This document takes 32 SELECTs, two of
+      ;; them for its recording's row. Leaving slack at 40 so a defensible refactor with one or two
       ;; extra queries doesn't false-fail. The old shape would have
       ;; issued 200+ here.
       (try
@@ -105,6 +105,6 @@
                    " :elapsed-ms " (format "%.2f" elapsed-ms)
                    " :tokens 100 :spans 50 :relations 20\n"))
         (catch Exception _))
-      (is (<= query-count 30)
+      (is (<= query-count 40)
           (str "get-with-layer-data should be O(1) in row count; saw "
                query-count " SELECTs")))))

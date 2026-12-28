@@ -11,7 +11,10 @@
   The order of every write is what keeps rows and bytes together. The bytes
   are staged before the operation, so the write lock is not held while
   hundreds of megabytes are copied, and moved into place last inside its
-  transaction. They are deleted only after the row's delete has committed."
+  transaction. They are deleted only after the row's delete has committed.
+  That delete, a cascade's too, also writes the id to `deleted_files` (a
+  trigger, see `20261228120000-deleted-files`), by which the sweep at the next
+  start removes bytes a crash left."
   (:require [clojure.string :as str]
             [plaid.media.envelope :as envelope]
             [plaid.media.storage :as media]
@@ -122,14 +125,14 @@
 
 (defn- drop-unnamed-bytes!
   "Remove the bytes this call put in place for file `id`, whose write failed.
-  Left for the sweep when a row names them after all, or when that cannot be
-  read: a commit can fail and yet have landed."
+  They stay when a row names them after all, or when that cannot be read: a
+  commit can fail and yet have landed."
   [db id]
   (try
     (when (nil? (psc/fetch-by-id db :files id))
       (media/delete-bytes! id))
     (catch Exception e
-      (log/warn e "Could not tell whether file" id "has a row, so its bytes stay for the sweep"))))
+      (log/warn e "Could not tell whether file" id "has a row, so its bytes stay"))))
 
 (defn- insert-with-bytes!
   "Insert `row` and move `staged` into place, last. `put?` is set once the
@@ -170,6 +173,16 @@
       result)
     {:success false :code 500 :error not-stored}))
 
+(defn- refuse-deleted-id!
+  "Throw a 409 when `id`, a client's for a new file, was a deleted file's. A
+  record in `deleted_files` then always speaks of bytes someone deleted, and
+  never of a later file's: a database put back from a backup made between the
+  two would have the sweep remove the only copy of the later one, and a media
+  folder put back would show the earlier one's bytes as the later one's."
+  [tx id]
+  (when (and id (psc/fetch-by-id tx :deleted_files id))
+    (throw (psc/id-taken "file" id true))))
+
 (defn create
   "Store `temp-file`, sent as `filename`, as a file of `project-id`. `:id` is
   a client's UUIDv7 for it, else the server mints one. Returns the operation's
@@ -198,6 +211,7 @@
                :type (media/label-type temp-file file-name)}
               (fn [tx]
                 (psc/claim-ids! tx :files "file" [id])
+                (refuse-deleted-id! tx id)
                 (when (nil? (psc/fetch-by-id tx :projects project-id))
                   (throw (ex-info (psc/err-msg-not-found "Project" project-id)
                                   {:code 400 :id project-id})))

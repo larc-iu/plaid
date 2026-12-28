@@ -1,5 +1,6 @@
 (ns plaid.server.media-maintenance
-  "Lifecycle-bound cleanup of file bytes and envelopes nothing names."
+  "Lifecycle-bound cleanup of the bytes of deleted files, and of envelopes
+  nothing names."
   (:require [mount.core :refer [defstate]]
             [plaid.media.storage :as media]
             [plaid.server.sql :refer [datasource]]))

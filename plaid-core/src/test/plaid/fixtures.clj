@@ -163,7 +163,9 @@
    "seen_services"
    ;; service_claims: who each service id belongs to (FK → projects, users).
    "service_claims"
-   "projects"])
+   "projects"
+   ;; deleted_files: written by the deletes of files above, so after them.
+   "deleted_files"])
 
 (defn reset-db!
   "TRUNCATE-equivalent for SQLite: delete all rows from data tables in

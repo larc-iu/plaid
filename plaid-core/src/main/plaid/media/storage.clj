@@ -5,8 +5,10 @@
 
   Bytes are put in place last inside the transaction that inserts their row,
   and removed after the one that deletes it commits. So a crash at any point
-  leaves a row with all its bytes, or bytes with no row, which the sweep
-  takes at the next start."
+  leaves a row with all its bytes, or bytes with no row. Those of a deleted
+  file, which `deleted_files` names, are removed by the sweep at the next
+  start. Any others stay: a missing row alone never costs a file its bytes
+  (`sweep-orphaned-media!`)."
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [plaid.media.duration :as duration]
@@ -199,7 +201,7 @@
 
 (defn delete-bytes!
   "Remove the bytes of file `file-id`. True unless the filesystem refused,
-  which is logged. The sweep takes what is left. Never throws."
+  which is logged. Bytes left of a deleted file are the sweep's. Never throws."
   [file-id]
   (try
     (Files/deleteIfExists (.toPath (bytes-of file-id)))
@@ -506,42 +508,58 @@
 (defn- plain-files [^File dir]
   (filterv #(.isFile ^File %) (or (seq (.listFiles dir)) [])))
 
-(defn- orphans-of
-  "Those of `files` with no `files` row."
+(defn- rowless
+  "Those of `files` named by an id with no `files` row: `:orphans`, whose
+  deletion this database records (`deleted_files`), and `:unclaimed`, of
+  which it knows nothing."
   [db files]
-  (let [live (into #{} (map :id) (psc/q db {:select [:id] :from :files}))]
-    (filterv #(when-let [id (uuid-name %)] (not (contains? live id))) files)))
+  (let [ids (fn [table] (into #{} (map :id) (psc/q db {:select [:id] :from table})))
+        live (ids :files)
+        deleted (ids :deleted_files)
+        {orphans true unclaimed false}
+        (group-by #(contains? deleted (uuid-name %))
+                  (filter #(when-let [id (uuid-name %)] (not (contains? live id))) files))]
+    {:orphans (vec orphans) :unclaimed (vec unclaimed)}))
+
+(defn- total-bytes [files]
+  (reduce + 0 (map #(.length ^File %) files)))
 
 (defn stats
   "What the files folder holds: file count, total bytes, and how many of
-   those files no longer have a row behind them.
+   those files have no row behind them, in two counts.
 
-   Orphans are swept at startup and shutdown (`plaid.server.media-maintenance`),
-   so a non-zero count here means files that went stale during this run and
-   will be collected at the next boundary. It is reported rather than acted on
-   for exactly that reason."
+   `:orphans` are deleted files whose bytes could not be removed. The sweep at
+   startup and shutdown (`plaid.server.media-maintenance`) tries again, so
+   they are reported here and not acted on.
+
+   `:unclaimed` are files this database knows nothing of. The server never
+   deletes them (`sweep-orphaned-media!`), so what becomes of them is the
+   operator's to say."
   [db]
   (let [dir (files-dir)
         files (plain-files dir)
-        orphans (orphans-of db files)]
-    {:directory    (.getAbsolutePath dir)
-     :files        (count files)
-     :bytes        (reduce + 0 (map #(.length ^File %) files))
-     :orphans      (count orphans)
-     :orphan-bytes (reduce + 0 (map #(.length ^File %) orphans))}))
+        {:keys [orphans unclaimed]} (rowless db files)]
+    {:directory       (.getAbsolutePath dir)
+     :files           (count files)
+     :bytes           (total-bytes files)
+     :orphans         (count orphans)
+     :orphan-bytes    (total-bytes orphans)
+     :unclaimed       (count unclaimed)
+     :unclaimed-bytes (total-bytes unclaimed)}))
 
 (defn- sweep-files!
-  "Delete staged copies and the bytes of no file. Listed and compared under
-  the write lock: an upload moves its bytes into place inside its own
-  transaction, so no file seen here is waiting for its row."
+  "Delete staged copies and the bytes of deleted files, and log how many
+  files are unclaimed. Listed and compared under the write lock: an upload
+  moves its bytes into place inside its own transaction, so no file seen here
+  is waiting for its row."
   [db phase]
-  (let [{:keys [staged orphans]}
+  (let [{:keys [staged orphans unclaimed]}
         (psd/with-tx [tx db]
-          {:staged (plain-files (staging-dir))
-           :orphans (orphans-of tx (plain-files (files-dir)))})
+          (assoc (rowless tx (plain-files (files-dir)))
+                 :staged (plain-files (staging-dir))))
         delete (fn [^File file]
                  (or (.delete file)
-                     (do (log/warn "Could not delete a file no row names"
+                     (do (log/warn "Could not delete the bytes of a deleted file"
                                    {:phase phase :file (.getAbsolutePath file)})
                          false)))
         deleted (count (filterv delete orphans))]
@@ -549,14 +567,23 @@
     (when (or (seq staged) (seq orphans))
       (log/warn "Swept files left by an upload or a delete cut short"
                 {:phase phase :staged (count staged) :orphans (count orphans) :deleted deleted}))
+    (when (seq unclaimed)
+      (log/warn "The files folder holds files this database knows nothing of. They are left alone"
+                {:phase phase :count (count unclaimed) :bytes (total-bytes unclaimed)}))
     {:found (count orphans) :deleted deleted :failed (- (count orphans) deleted)}))
 
 (defn sweep-orphaned-media!
-  "Delete the bytes in the files folder no `files` row names, every staged
-  copy, and the waveform envelopes of documents that are gone. Intended for
-  quiet lifecycle boundaries (startup and shutdown), not a periodic hot-path
-  job. Skipped, and logged, when the write lock cannot be had. Files directly
-  in the media directory are not this server's and stay."
+  "Finish what a crash cut short: delete the bytes of deleted files, every
+  staged copy, and the waveform envelopes of documents that are gone. Intended
+  for quiet lifecycle boundaries (startup and shutdown), not a periodic
+  hot-path job. Skipped, and logged, when the write lock cannot be had. Files
+  directly in the media directory are not this server's and stay.
+
+  Bytes with no `files` row go ONLY when this database records the deletion of
+  their file (`deleted_files`). A missing row by itself proves nothing: with a
+  backup put back, every file uploaded since has none, and its bytes may be
+  the only copy. So those stay for good, as do the bytes of an upload killed
+  between their move into place and its commit."
   [db phase]
   (let [live-docs (into #{} (map :id) (psc/q db {:select [:id] :from :documents}))
         envelopes (envelope/sweep-orphans! (get-media-dir) #(contains? live-docs %))]

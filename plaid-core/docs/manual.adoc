@@ -1229,7 +1229,6 @@ Both clients take care of this, using the two tools below.
 
 Every create of project data takes an optional `id`, so the client can choose a new row's id before sending it.
 A create sent again with the same id is refused with 409 and `"error": "id-taken"`, even if the row was deleted meanwhile, so a late retry never brings back a deleted row.
-A project's <<Files,file>> is the exception: its id is free again once it is deleted.
 The id must be a UUIDv7, which both clients mint (`uuidv7()` in JavaScript, `uuid7()` in Python):
 
 [,js]
@@ -1768,7 +1767,7 @@ The `type` is a label found from the content and the name.
 
 An upload is `multipart/form-data` with the content as `file` and, optionally, a UUIDv7 as `id`, which becomes the new file's id.
 An upload with an `id` that is already in use is refused with 409 and `id-taken`, so a client that lost the answer can read the file by its id, or send the upload again, without making a second one.
-The id of a deleted file is not kept, so an upload sent again after someone deleted the file stores it again.
+The id of a deleted file stays in use: the answer then has `deleted: true`, and the file can be uploaded again under a new id.
 A file larger than `[media] max_file_size_mb` is refused with 413, and an empty one with 400.
 
 A name is at most 255 characters, with no slash, backslash or control character.
@@ -1779,6 +1778,12 @@ A document's recording is uploaded and deleted through its document.
 Deleting it as a file is refused with 409, `in-use` and the `document`.
 
 `GET /files/{id}/content` always answers with an attachment, never a page to show.
+
+The content of a file is kept in `data/media/files/`, under the file's id.
+Deleting a file, its document or its project deletes the content too, and if the server stops before it has done so, it does it at its next start.
+A file there that the database has no record of is never deleted.
+There are some after an older backup of the database is put back: the files uploaded since.
+The log gives their number at each start, and `GET /admin/server` gives it as `media.unclaimed`.
 
 Uploading, renaming and deleting a file appear in the project's audit log, but files have no time travel, and a deleted file cannot be brought back.
 
@@ -2929,7 +2934,7 @@ $ python3 -c "import sqlite3; sqlite3.connect('data/plaid.db').execute('VACUUM')
 
 A copy of the database is started as a server of its own, in a new directory outside the live server's and on a port of its own.
 Never start it beside the live database.
-A server deletes every file in the `media/files/` directory next to its database that its database does not know, so a copy started in the live `data/` directory deletes the files uploaded since the backup.
+A copy started in the live `data/` directory shares its `media/` with the live server: deleting a document there deletes the live one's recording, and its start deletes the waveforms of documents made since the backup.
 Without a port of its own, it also takes the live server's.
 
 [source,console]
