@@ -63,7 +63,9 @@ const composedDocument = (data) => {
 /**
  * @param {Uint8Array} bytes - the .zip archive
  * @returns {{ manifest, vocabularies: [{id, name, file, data}],
- *             documents: [{id, name, file, mediaFile, data, mediaBytes}] }}
+ *             documents: [{id, name, file, mediaFile, mediaName, data, mediaBytes}],
+ *             files: [{id, name, type, file, bytes}] }}, `bytes` null for a file
+ *             the archive lists and does not hold
  */
 export function readNativeArchive(bytes) {
   let entries;
@@ -180,5 +182,12 @@ export function readNativeFiles(entries) {
     }
     docIds.add(String(id));
   }
-  return { manifest, vocabularies, documents };
+  // The project's own files. An archive's path is only looked up among its
+  // entries, never written to, so a path that climbs out of it is one more
+  // file that is not there.
+  const files = (Array.isArray(manifest.files) ? manifest.files : []).map((row, i) => {
+    const path = raw.files[i]?.file;
+    return { ...row, bytes: Object.hasOwn(entries, path) ? entries[path] : null };
+  });
+  return { manifest, vocabularies, documents, files };
 }

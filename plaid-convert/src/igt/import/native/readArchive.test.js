@@ -55,6 +55,40 @@ describe('readNativeArchive', () => {
     expect(readNativeArchive(bytes).documents[0].mediaBytes).toBeNull();
   });
 
+  it('reads the project files it lists, and one that is not in it as absent', () => {
+    const bytes = zipOf({
+      'project.json': JSON.stringify({
+        ...MANIFEST,
+        vocabularies: [],
+        documents: [],
+        files: [
+          { id: 'f1', name: 'Cafe\u0301.txt', type: 'text/plain', file: 'files/notes.txt' },
+          { id: 'f2', name: 'gone.txt', type: 'text/plain', file: 'files/gone.txt' },
+          { id: 'f3', name: 'up.txt', type: 'text/plain', file: '../project.json' },
+          { id: 'f4', name: 'proto', type: 'text/plain', file: 'constructor' },
+          { id: 'f5', name: 'none' },
+        ],
+      }),
+      'files/notes.txt': 'hello',
+      'files/unlisted.txt': 'not listed',
+    });
+    const { files } = readNativeArchive(bytes);
+    expect(files.map((f) => [f.id, f.bytes && new TextDecoder().decode(f.bytes)])).toEqual([
+      ['f1', 'hello'],
+      ['f2', null],
+      ['f3', null],
+      ['f4', null],
+      ['f5', null],
+    ]);
+  });
+
+  it('reads an archive with no files key as one that holds none', () => {
+    const bytes = zipOf({
+      'project.json': JSON.stringify({ ...MANIFEST, vocabularies: [], documents: [] }),
+    });
+    expect(readNativeArchive(bytes).files).toEqual([]);
+  });
+
   it('refuses an entry that is not UTF-8, naming it', () => {
     // "café" in Windows-1252: 0xE9 is not UTF-8.
     const vocab = new Uint8Array([...enc.encode('{"id":"v1","name":"caf'), 0xe9, 0x22, 0x7d]);

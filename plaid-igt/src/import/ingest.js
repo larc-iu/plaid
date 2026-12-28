@@ -1,6 +1,6 @@
 // Sending an import plan to core (the shape: PLAN-SHAPE.md, and
 // planShape.js's checkPlan): one request to `POST /imports` per document,
-// each one transaction, then the recordings.
+// each one transaction, then the recordings, then the project's own files.
 //
 //   ingestStructure(client, structure, opts) -> {projectId, documents, parts, warnings, recordingsAdded}
 //
@@ -13,7 +13,8 @@
 // refused before anything is sent (DocumentTooLarge). Recordings go up
 // afterwards, one upload per document, as the engines sent them: core's
 // uploads are not part of a transaction, and a failed one is a warning, as
-// it always was.
+// it always was. The project's files go up after them, each under its planned
+// id, and a failed one is said the same way.
 //
 // Relative imports only: the fidelity drivers and the converter run this
 // from plain node.
@@ -21,8 +22,9 @@
 import { msg, t } from '../../../plaid-ui/src/lib/i18n.js';
 import { humanizeError } from '../../../plaid-ui/src/lib/errors.js';
 import { ImportCancelled } from './stamps.js';
-import { mediaUploadFailure } from './mediaUpload.js';
-import { finishDocument, mixedRecording, uploadRecording } from './project.js';
+import { fileFailedNote, fileUploadFailure, mediaUploadFailure } from './mediaUpload.js';
+import { finishDocument, mixedRecording, uploadProjectFile, uploadRecording } from './project.js';
+import { nameAfterUpload } from '../domain/fileName.js';
 import { splitForIngest } from './ingestParts.js';
 
 export { DocumentTooLarge, ingestLimitsFor, splitForIngest } from './ingestParts.js';
@@ -49,6 +51,8 @@ export { DocumentTooLarge, ingestLimitsFor, splitForIngest } from './ingestParts
  * `onProgress` hears `{phase: 'ingest', part, parts, doc, step}` before each
  * request, and `{phase: 'media', index, total, doc, step, bytes}` as each
  * recording is read, mixed and sent, `bytes` `{loaded, total}` where known.
+ * The project's files (`structure.files`) follow the recordings in the same
+ * count, `doc` the file's name.
  *
  * Answers `{projectId, documents, warnings, recordingsAdded, recordingsLeft, stopped}`: the stored
  * name of each document, the upload warnings (strings, each also told to
@@ -104,13 +108,17 @@ export async function ingestStructure(
       const fail = (text, document) => warn(text, document, true);
       let recordingsAdded = 0;
       const media = structure.media || [];
+      const files = structure.files || [];
+      const uploads = media.length + files.length;
+      // The recordings that are up under another name than the archive's.
+      const toName = [];
       let stopped = false;
       // The recordings a stop left out, said as one failure.
       let recordingsLeft = 0;
       for (let i = 0; i < media.length; i += 1) {
         const m = media[i];
         const progress = (p) =>
-          onProgress({ phase: 'media', index: i, total: media.length, doc: m.name, ...p });
+          onProgress({ phase: 'media', index: i, total: uploads, doc: m.name, ...p });
         try {
           if (signal?.aborted) throw new ImportCancelled();
           if (m.existing) {
@@ -145,7 +153,7 @@ export async function ingestStructure(
               continue;
             }
           }
-          await finishDocument({
+          const added = await finishDocument({
             client,
             documentId: m.documentId,
             name: m.name,
@@ -160,6 +168,9 @@ export async function ingestStructure(
             warnings: { push: (...w) => w.forEach((x) => warn(x, m.name)) },
             failures: { push: (...w) => w.forEach((x) => fail(x, m.name)) },
           });
+          if (added && m.storedName && nameAfterUpload(file.name) !== m.storedName) {
+            toName.push({ ...m, stored: nameAfterUpload(file.name) });
+          }
         } catch (err) {
           if (!(err instanceof ImportCancelled)) throw err;
           // A stop once the documents are written leaves out this recording
@@ -168,6 +179,32 @@ export async function ingestStructure(
           fail(
             t('{n, plural, one {# recording not added.} other {# recordings not added.}}', {
               n: recordingsLeft,
+            }),
+            null,
+          );
+          stopped = true;
+          break;
+        }
+      }
+      if (toName.length) await nameRecordings(client, structure.project.id, toName, fail);
+      for (let i = 0; i < files.length; i += 1) {
+        const f = files[i];
+        const progress = (p) =>
+          onProgress({
+            phase: 'media',
+            index: media.length + i,
+            total: uploads,
+            doc: f.name,
+            ...p,
+          });
+        try {
+          if (signal?.aborted) throw new ImportCancelled();
+          await addFile(client, structure.project.id, f, { progress, signal, fail });
+        } catch (err) {
+          if (!(err instanceof ImportCancelled)) throw err;
+          fail(
+            t('{n, plural, one {# file not added.} other {# files not added.}}', {
+              n: files.length - i,
             }),
             null,
           );
@@ -187,6 +224,95 @@ export async function ingestStructure(
     },
     { kind: operation.kind, ref: operation.ref },
   );
+}
+
+// Run `rename`, which gives the file stored as `stored` its own `name`. Its
+// bytes are in the project either way, so a failure says only which name it kept.
+async function giveName(rename, { stored, name }, fail, document) {
+  try {
+    await rename();
+  } catch (err) {
+    fail(
+      t('"{name}" was added as "{stored}". {reason}', {
+        name,
+        stored,
+        reason: humanizeError(err),
+      }),
+      document,
+    );
+  }
+}
+
+// Give each recording of `media` the name the archive has for it, where its
+// upload could not (recordingUploadName, nameAfterUpload).
+async function nameRecordings(client, projectId, media, fail) {
+  let listed = null;
+  for (const m of media) {
+    const { stored, storedName: name } = m;
+    await giveName(
+      async () => {
+        listed ??= await client.files.list(projectId);
+        const f = listed.find((x) => x.document?.id === m.documentId);
+        if (f && f.name !== name) await client.files.rename(f.id, name);
+      },
+      { stored, name },
+      fail,
+      m.name,
+    );
+  }
+}
+
+// One of the project's own files. Its bytes are the archive's, or read only
+// now (Copy project), and let go when it is up.
+async function addFile(client, projectId, f, { progress, signal, fail }) {
+  let file;
+  if (f.load) {
+    const step = msg('Reading file');
+    progress({ step });
+    try {
+      file = await f.load(
+        () => {
+          if (signal?.aborted) throw new ImportCancelled();
+        },
+        (bytes) => progress({ step, bytes }),
+      );
+    } catch (err) {
+      if (err instanceof ImportCancelled) throw err;
+      fail(
+        t('"{name}": the file could not be read from the original project. {reason}', {
+          name: f.name,
+          reason: humanizeError(err),
+        }),
+        null,
+      );
+      return;
+    }
+  } else {
+    file = new Blob([f.bytes], { type: f.type });
+  }
+  let made;
+  try {
+    made = await uploadProjectFile(client, projectId, {
+      id: f.id,
+      name: f.name,
+      file,
+      onProgress: progress,
+      signal,
+    });
+  } catch (err) {
+    if (err instanceof ImportCancelled) throw err;
+    fail(fileFailedNote(f.name, await fileUploadFailure(client, err)), null);
+    return;
+  }
+  // name-ok: whether the server stored the name it was sent.
+  if (made.name !== f.name) {
+    await giveName(
+      () => client.files.rename(f.id, f.name),
+      { stored: made.name, name: f.name },
+      fail,
+      null,
+    );
+  }
 }
 
 // A recording chosen for a file whose document is kept, to that document.

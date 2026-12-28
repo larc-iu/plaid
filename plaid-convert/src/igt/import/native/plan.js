@@ -36,6 +36,7 @@ import { importStamp } from '../stamps.js';
 import { sameConfig } from '../../../ui/domain/configCells.js';
 import { sameName } from '../../../ui/lib/nameKey.js';
 import { joined, message } from '../../../messages.js';
+import { recordingUploadName, storedFileName } from '../../domain/fileName.js';
 import { metadataPatchTo } from '../../domain/metadataPatch.js';
 import { proposeEntryRole } from '../../domain/entryRole.js';
 import { lexiconFieldChoices } from '../../domain/lexiconField.js';
@@ -259,8 +260,10 @@ const setCell = (config, ns, key, value) => {
  *
  * Answers the plan, with `warnings` (`[{text, document}]`, in the order the
  * old engine gave them), `results: {imported}`, `media` (each recording,
- * read late through the archive's `loadMedia` where it has one) and
- * `rulesAfter` (IGT's rules, without repair, and other apps' rules).
+ * read late through the archive's `loadMedia` where it has one), `files` (the
+ * project's own files, each with its `bytes`, or read late through its `load`,
+ * to upload under a planned id) and `rulesAfter` (IGT's rules, without
+ * repair, and other apps' rules).
  */
 export function planNativeProject(
   archive,
@@ -449,12 +452,15 @@ export function planNativeProject(
     docIdMap.set(doc.data.id, p.document.id);
     docMaps.set(doc.data.id, { docId: p.document.id, tokenIdMap: p.maps.token });
     if (doc.mediaBytes || doc.loadMedia) {
-      const fileName = doc.mediaFile ? doc.mediaFile.split('/').at(-1) : 'media';
+      const archiveName = doc.mediaFile ? doc.mediaFile.split('/').at(-1) : 'media';
+      const storedName = storedFileName(doc.mediaName);
+      const sendAs = recordingUploadName(storedName, archiveName);
       media.push({
         documentId: p.document.id,
         name: doc.data.name,
-        file: doc.mediaBytes ? new File([doc.mediaBytes], fileName, { lastModified: 0 }) : null,
+        file: doc.mediaBytes ? new File([doc.mediaBytes], sendAs, { lastModified: 0 }) : null,
         ...(doc.loadMedia ? { load: doc.loadMedia } : {}),
+        ...(storedName ? { storedName } : {}),
         prepare: true,
       });
     }
@@ -522,10 +528,29 @@ export function planNativeProject(
     }
   }
 
+  // The project's own files, in the archive's order, which the ids keep for
+  // two of one name. A file the archive lists and does not hold is left out,
+  // and said.
+  const files = [];
+  for (const f of archive.files || []) {
+    const name = storedFileName(f?.name) || storedFileName(f?.file) || 'file';
+    if (!f?.bytes && !f?.load) {
+      warn(message('"{name}" is listed in the archive but is not in it.', { name }));
+      continue;
+    }
+    files.push({
+      id: mint(),
+      name,
+      type: typeof f.type === 'string' ? f.type : '',
+      ...(f.load ? { load: f.load } : { bytes: f.bytes }),
+    });
+  }
+
   return {
     project,
     documents: planned.map((p) => p.document),
     media,
+    ...(files.length ? { files } : {}),
     warnings,
     results: { imported: planned.length },
     ...(commentSources.size ? { commentSources: Object.fromEntries(commentSources) } : {}),

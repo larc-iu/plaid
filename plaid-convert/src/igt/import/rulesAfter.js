@@ -14,12 +14,13 @@ import { otherRulesInForce } from './native/otherLayers.js';
 /**
  * Whether the import of `structure`, sent as `parts` (splitForIngest), is
  * recorded: whenever anything is to be done after the first request, a
- * later request, rules to put in force or recordings to send.
+ * later request, rules to put in force, recordings or project files to send.
  */
 export const isRecorded = (structure, parts) =>
   parts.length > 1 ||
   !!(structure.rulesAfter?.igt || structure.rulesAfter?.other?.length) ||
-  !!structure.media?.length;
+  !!structure.media?.length ||
+  !!structure.files?.length;
 
 /** The warning for IGT's rules the server refused to put in force with `err`, for `me`. */
 const rulesNotSetNote = (err, me) =>

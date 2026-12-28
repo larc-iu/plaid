@@ -21,6 +21,18 @@ export function mediaUploadReason(err, maxBytes, me = null) {
     : message('The recording is over the size limit.');
 }
 
+/** Why a project file did not go up, as mediaUploadReason says it of a recording. */
+export function fileUploadReason(err, maxBytes, me = null) {
+  if (statusOf(err) !== 413) return humanizeError(err, undefined, { me });
+  return maxBytes
+    ? message('The file is over the {size} limit.', { size: formatBytes(maxBytes) })
+    : message('The file is over the size limit.');
+}
+
+/** The failure of a project file that did not go up, for `reason`. */
+export const fileFailedNote = (name, reason) =>
+  message('"{name}": file not added. {reason}', { name, reason });
+
 /** The warning for a document whose recording did not go up, for `reason`. */
 export const mediaFailedNote = (name, reason) =>
   message(

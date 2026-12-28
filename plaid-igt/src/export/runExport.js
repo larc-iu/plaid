@@ -56,17 +56,26 @@ async function fetchDocumentMedia(client, documentId) {
 }
 
 /**
+ * Read a project file's bytes through the client, as a recording is read: with
+ * no timeout, and as it is now.
+ */
+async function fetchProjectFile(client, fileId) {
+  const blob = await client.files.download(fileId, { timeout: null });
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+/**
  * The source writeExport reads (writeExport.js has its parts), over `client`.
  * Each read the run cannot do without is tried again on a blip, as
  * `reading` paces it: a document and its comments, a vocabulary, the
- * guidelines, a recording, a vocabulary's comments. The list of documents, an
+ * guidelines, a recording, the list of files and each file, a vocabulary's comments. The list of documents, an
  * example document outside the scope, an author's name and a token layer's
  * shape are read once. With `asOf`, `project` is the project as it was then
  * and `live` as it is now.
  */
 export function clientSource(
   client,
-  { project, live = project, asOf = null, reading, fetchMedia, onDocument = null },
+  { project, live = project, asOf = null, reading, fetchMedia, fetchFile, onDocument = null },
 ) {
   const projectId = project.id;
   // Each token layer's overlap mode and parent as a past state's document
@@ -115,6 +124,8 @@ export function clientSource(
       return { raw, comments: read };
     },
     media: (id) => reading(() => fetchMedia(client, id)),
+    files: () => reading(() => client.files.list(projectId)),
+    file: (id) => reading(() => fetchFile(client, id)),
     userName: (id) => client.users.get(id).then((u) => u?.displayName ?? null),
     vocabComments: (id) => reading(() => client.comments.listInVocab(id)),
     tokenLayer: (id) => shapesThen.get(id) ?? client.tokenLayers.get(id),
@@ -128,7 +139,8 @@ export function clientSource(
  * document scope, since the documents-list endpoint rejects `as-of`.
  * onProgress({ done, total, name }) fires before each document fetch, and
  * once more with `writing: true` when every document is read.
- * fetchMedia is injectable for tests.
+ * fetchMedia and fetchFile are injectable, for tests and for a project copy,
+ * which reads no recording or file while the archive is made.
  * onDocument(raw) hears each document as read (a project copy takes the
  * import marks the archive leaves out from it).
  * exportedAt: the time the files say they were written, now unless given.
@@ -147,6 +159,7 @@ export async function runExport({
   onProgress = () => {},
   shouldStop = () => false,
   fetchMedia = fetchDocumentMedia,
+  fetchFile = fetchProjectFile,
   retryDelaysMs = READ_RETRY_DELAYS_MS,
   zip = true,
   exportedAt = new Date().toISOString(),
@@ -166,6 +179,7 @@ export async function runExport({
     asOf,
     reading,
     fetchMedia,
+    fetchFile,
     onDocument,
   });
   return writeExport(source, {

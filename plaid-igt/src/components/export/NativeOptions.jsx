@@ -15,7 +15,7 @@ export const NativeOptions = ({ options, onChange }) => (
       )}
     </p>
     <label className="flex cursor-pointer items-center justify-between gap-2 text-sm">
-      <span>{t('Embed media files (audio/video) in the archive')}</span>
+      <span>{t('Embed recordings and project files in the archive')}</span>
       <Switch
         checked={options.includeMedia !== false}
         onCheckedChange={(v) => onChange({ ...options, includeMedia: v })}

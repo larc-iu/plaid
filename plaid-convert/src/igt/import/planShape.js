@@ -35,6 +35,7 @@ const KEYS = {
   top: ['project', 'deletedDocuments', 'documents'],
   clientOnly: [
     'media',
+    'files',
     'warnings',
     'results',
     'rulesAfter',

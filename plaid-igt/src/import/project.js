@@ -114,6 +114,25 @@ export async function uploadRecording(
   { file, speakers, onProgress = () => {}, signal },
 ) {
   const audit = `Import media for ${name}`; // i18n-ignore: an audit message, stored on the server
+  await sendUntilStopped(
+    (options) => client.documents.uploadMedia(documentId, file, audit, options),
+    { sending: msg('Uploading media'), sent: msg('Checking recording'), onProgress, signal },
+  );
+  if (speakers) {
+    await client.documents.patchMetadata(
+      documentId,
+      metadataOps({ [CHANNEL_SPEAKERS_KEY]: speakers }),
+      `Import speakers per channel for ${name}`, // i18n-ignore: an audit message, stored on the server
+    );
+  }
+}
+
+/**
+ * `send` (`({signal, onProgress}) => Promise`), an upload, cut off by `signal`
+ * as uploadRecording says, throwing ImportCancelled. `sending` and `sent` are
+ * the steps `onProgress` hears while the bytes go up and once they are all up.
+ */
+async function sendUntilStopped(send, { sending, sent, onProgress, signal }) {
   const cut = new AbortController();
   let allUp = false;
   const stop = () => {
@@ -121,15 +140,15 @@ export async function uploadRecording(
   };
   if (signal?.aborted) throw new ImportCancelled();
   signal?.addEventListener('abort', stop);
-  onProgress({ step: msg('Uploading media') });
+  onProgress({ step: sending });
   try {
-    await client.documents.uploadMedia(documentId, file, audit, {
+    return await send({
       signal: cut.signal,
       onProgress: (bytes) => {
         allUp = bytes.total !== null && bytes.loaded >= bytes.total;
         // Sent again from the first byte after a Stop that came once it was up.
         if (signal?.aborted) stop();
-        onProgress({ step: allUp ? msg('Checking recording') : msg('Uploading media'), bytes });
+        onProgress({ step: allUp ? sent : sending, bytes });
       },
     });
   } catch (err) {
@@ -138,11 +157,21 @@ export async function uploadRecording(
   } finally {
     signal?.removeEventListener('abort', stop);
   }
-  if (speakers) {
-    await client.documents.patchMetadata(
-      documentId,
-      metadataOps({ [CHANNEL_SPEAKERS_KEY]: speakers }),
-      `Import speakers per channel for ${name}`, // i18n-ignore: an audit message, stored on the server
-    );
-  }
+}
+
+/**
+ * Upload `file` (a Blob) to project `projectId` as its file `name`, under the
+ * planned `id`. Answers the file as stored. `onProgress` and `signal` as
+ * uploadRecording's.
+ */
+export async function uploadProjectFile(
+  client,
+  projectId,
+  { id, name, file, onProgress = () => {}, signal },
+) {
+  const audit = `Import file ${name}`; // i18n-ignore: an audit message, stored on the server
+  return sendUntilStopped(
+    (options) => client.files.create(projectId, file, { id, name, ...options }, audit),
+    { sending: msg('Uploading file'), sent: msg('Saving…'), onProgress, signal },
+  );
 }
