@@ -109,6 +109,12 @@ export const LOSS_GROUPS = {
     label: msg('Guidelines'),
     lost: msg('Guidelines: {n, plural, one {# kind of data lost} other {# kinds of data lost}}.'),
   },
+  files: {
+    label: msg('Project files'),
+    lost: msg(
+      'Project files: {n, plural, one {# kind of data lost} other {# kinds of data lost}}.',
+    ),
+  },
   otherApps: {
     label: msg('Other Plaid apps'),
     lost: msg(
@@ -2374,6 +2380,19 @@ export const FEATURE_COPY = {
     ),
     maybe: msg(
       'This format may not keep all of {n, plural, one {# guideline titled like another} other {# guidelines titled like another}}.',
+    ),
+  },
+  'files.present': {
+    group: 'files',
+    unit: 'file',
+    lost: msg(
+      'This format has no place for {n, plural, one {# project file} other {# project files}}.',
+    ),
+    partly: msg(
+      'This format keeps only {kept, number} of {n, plural, one {# project file} other {# project files}}.',
+    ),
+    maybe: msg(
+      'This format may not keep all of {n, plural, one {# project file} other {# project files}}.',
     ),
   },
   'project.foreignConfig': {

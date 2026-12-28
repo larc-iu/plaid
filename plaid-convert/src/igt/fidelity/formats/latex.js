@@ -8,7 +8,7 @@
 // the examples is an invisible PDF link to its entry in the chapter. The fidelity validator
 // (e2e/fidelity/validators.mjs) compiles the bundle with LuaLaTeX when one is installed.
 
-import { COMMENTS, GUIDELINES, foreign, inherent, ruled, wart } from '../entries.js';
+import { COMMENTS, FILES, GUIDELINES, foreign, inherent, ruled, wart } from '../entries.js';
 
 const PROJECT_CONFIG = inherent(
   'The book is the texts. Project configuration is not written, except the project name as its title.',
@@ -605,5 +605,8 @@ export default {
     'guideline.pinned': GUIDELINES,
     'guideline.emptyBody': GUIDELINES,
     'guideline.duplicateTitle': GUIDELINES,
+
+    // Project files
+    'files.present': FILES,
   },
 };

@@ -316,5 +316,8 @@ export default {
     'guideline.pinned': NOT_A_VOCABULARY,
     'guideline.emptyBody': NOT_A_VOCABULARY,
     'guideline.duplicateTitle': NOT_A_VOCABULARY,
+
+    // Project files
+    'files.present': NOT_A_VOCABULARY,
   },
 };

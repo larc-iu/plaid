@@ -78,15 +78,20 @@ const roleOf = (layer) => layer?.config?.plaid?.role ?? null;
 const layerLabel = (layer) => roleOf(layer) ?? `name=${layer.name}`;
 
 /**
- * A document's recording, its size and hash: as read (`readProject`'s
+ * A document's recording, its size, hash and stored name: as read (`readProject`'s
  * `media: 'digest'`), or worked out from its bytes.
  */
 async function recordingOf(reads, documentId) {
   const m = reads.media?.get(documentId);
   if (!m) throw new Error(`no recording read for document ${documentId}`);
-  if (m.sha256) return { bytes: m.size, sha256: m.sha256 };
-  return { bytes: m.bytes.byteLength, sha256: await sha256Hex(m.bytes) };
+  return { ...(await contentOf(m)), ...(m.name == null ? {} : { name: m.name }) };
 }
+
+/** The size and hash of a recording or a file, as read or from its bytes. */
+const contentOf = async (f) =>
+  f.sha256
+    ? { bytes: f.size, sha256: f.sha256 }
+    : { bytes: f.bytes.byteLength, sha256: await sha256Hex(f.bytes) };
 
 /** Item-reference fields of a vocabulary: name -> many. */
 function itemFields(vocabConfig) {
@@ -100,7 +105,7 @@ function itemFields(vocabConfig) {
 /**
  * Snapshot a project as it reads (view/reads.js). With `media: false` a
  * recording is recorded as there and not hashed, and `reads.media` is not
- * looked at.
+ * looked at, and a project file goes by its name and type.
  */
 export async function snapshotOfReads(reads, { media = true } = {}) {
   const { project } = reads;
@@ -389,6 +394,11 @@ export async function snapshotOfReads(reads, { media = true } = {}) {
     pinned: !!g.pinned,
   }));
 
+  const files = [];
+  for (const f of reads.files || []) {
+    files.push({ name: f.name, type: f.type, ...(media ? await contentOf(f) : {}) });
+  }
+
   // Each app's service defaults name their fields by span layer id.
   const config = { ...(project.config || {}) };
   for (const [ns, settings] of Object.entries(config)) {
@@ -421,6 +431,7 @@ export async function snapshotOfReads(reads, { media = true } = {}) {
     // empty unless that changes.
     unplacedComments: sortByKey(unplaced, stableStringify),
     guidelines,
+    files: sortByKey(files, stableStringify),
   };
   markReferences(snap, named);
   return snap;

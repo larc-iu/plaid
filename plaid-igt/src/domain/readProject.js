@@ -1,7 +1,7 @@
 // A whole project read from a server into what it reads as (view/reads.js has
 // the shape): the project, every document whole, every vocabulary with its
-// entries, the comments, the guidelines and, unless `media: false`, every
-// recording. What reads a project held in memory (the fidelity snapshot, the
+// entries, the comments, the guidelines, the files and, unless `media: false`,
+// the bytes of every recording and file. What reads a project held in memory (the fidelity snapshot, the
 // converter's export) reads this the same as a project an importer planned.
 //
 // Reads every document at once into memory, so it is for a check or a
@@ -10,14 +10,14 @@
 
 import { sha256Hex } from '../fidelity/snapshotReads.js';
 
-/** A recording's bytes from what `documents.getMedia` answers. */
-async function bytesOf(data, documentId) {
+/** The bytes of what `documents.getMedia` and `files.download` answer, `what` naming it. */
+async function bytesOf(data, what) {
   if (data instanceof ArrayBuffer) return new Uint8Array(data);
   if (ArrayBuffer.isView(data))
     return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
   if (data && typeof data.arrayBuffer === 'function')
     return new Uint8Array(await data.arrayBuffer());
-  throw new Error(`unrecognized media response for document ${documentId}`);
+  throw new Error(`unrecognized response for ${what}`);
 }
 
 /**
@@ -25,7 +25,8 @@ async function bytesOf(data, documentId) {
  * recording (a document's `mediaUrl` still says it has one). `media:
  * 'digest'` reads each recording, keeps its size and hash, `{size, sha256}`,
  * and lets its bytes go before the next document is read, so a corpus of
- * recordings is never held at once (the fidelity snapshot's way). `users: true`
+ * recordings is never held at once (the fidelity snapshot's way), and takes a
+ * project file's size and hash from the server's record of it. `users: true`
  * reads the display name of each comment's author, as an export names them,
  * and `tokenLayers: true` each token layer's overlap mode and parent, which
  * the archive needs for another app's layer.
@@ -40,6 +41,10 @@ export async function readProject(
     (project.vocabs || []).map((v) => client.vocabLayers.get(v.id, true)),
   );
   const listed = await client.projects.listDocuments(projectId);
+  const fileList = await client.files.list(projectId);
+  const mediaNames = new Map(
+    fileList.filter((f) => f.document).map((f) => [f.document.id, f.name]),
+  );
   const documents = [];
   const recordings = new Map();
   for (const ref of listed) {
@@ -49,14 +54,32 @@ export async function readProject(
       // No timeout: a long recording takes longer than the client's default
       // 30 s to come down, as the export's read (export/runExport.js).
       const data = await client.documents.getMedia(ref.id, { timeout: null });
-      const bytes = await bytesOf(data, ref.id);
+      const bytes = await bytesOf(data, `the recording of document ${ref.id}`);
       recordings.set(
         ref.id,
         media === 'digest'
-          ? { size: bytes.byteLength, sha256: await sha256Hex(bytes) }
-          : { bytes, type: data?.type ?? '' },
+          ? {
+              size: bytes.byteLength,
+              sha256: await sha256Hex(bytes),
+              name: mediaNames.get(ref.id),
+            }
+          : { bytes, type: data?.type ?? '', name: mediaNames.get(ref.id) },
       );
     }
+  }
+  // A document's recording is above. A file is read whole only for its bytes.
+  const files = [];
+  for (const { id, name, type, size, sha256 } of fileList.filter((f) => !f.document)) {
+    files.push(
+      media === true
+        ? {
+            id,
+            name,
+            type,
+            bytes: await bytesOf(await client.files.download(id, { timeout: null }), `file ${id}`),
+          }
+        : { id, name, type, size, sha256 },
+    );
   }
   const comments = await client.comments.list(projectId);
   const vocabComments = {};
@@ -92,6 +115,7 @@ export async function readProject(
     vocabComments,
     guidelines,
     media: recordings,
+    files,
     users: names,
     tokenLayers,
   };

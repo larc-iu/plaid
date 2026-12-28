@@ -73,6 +73,7 @@ function notInTheFile(s) {
   s.layers = [];
   s.comments = [];
   s.guidelines = [];
+  s.files = [];
   s.config = {};
 }
 

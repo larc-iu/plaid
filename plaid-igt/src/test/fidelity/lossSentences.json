@@ -219,7 +219,11 @@
     "This format keeps only 2 of 3 vocabularies.",
     "This format may not keep all of 3 vocabularies."
   ],
-  "vocab.second": ["This format has no place for more than one vocabulary.", null, null],
+  "vocab.second": [
+    "This format has no place for more than one vocabulary.",
+    null,
+    null
+  ],
   "vocab.customField": [
     "This format has no place for 3 vocabulary fields beyond the standard ones.",
     "This format keeps only 2 of 3 vocabulary fields beyond the standard ones.",
@@ -974,5 +978,10 @@
     "This format has no place for 3 links between sentences.",
     "This format keeps only 2 of 3 links between sentences.",
     "This format may not keep all of 3 links between sentences."
+  ],
+  "files.present": [
+    "This format has no place for 3 project files.",
+    "This format keeps only 2 of 3 project files.",
+    "This format may not keep all of 3 project files."
   ]
 }

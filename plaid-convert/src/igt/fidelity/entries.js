@@ -28,3 +28,7 @@ export const GUIDELINES = ruled(
   'Guidelines go into the native archive only.',
   'runExport.js: "The project\'s annotation manual, on the same terms as comments: the native archive only." plaid_guidelines.md, 2026-09-15.',
 );
+export const FILES = ruled(
+  'Project files go into the native archive only.',
+  'The project files contract, 2026-12-27, section 7: "Every other format carries none."',
+);

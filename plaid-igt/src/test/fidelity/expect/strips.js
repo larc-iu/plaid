@@ -736,6 +736,11 @@ export const STRIPS = {
     const seen = new Set();
     s.guidelines = (s.guidelines || []).filter((g) => !seen.has(g.title) && seen.add(g.title));
   },
+
+  // ---- project files ----
+  'files.present': (s) => {
+    s.files = [];
+  },
 };
 
 /** Whether a project's own ignored-tokens rule skips a word. */

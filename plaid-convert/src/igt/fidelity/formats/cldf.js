@@ -7,7 +7,7 @@
 // wrote for it (Surface_Word), and it reads the fields bound to CLDF terms back under the names the
 // export records for them. The 'changed' entries say exactly how.
 
-import { PARITY_RULING } from '../entries.js';
+import { FILES, PARITY_RULING } from '../entries.js';
 
 const COMMENTS_RULED = {
   carried: false,
@@ -687,5 +687,8 @@ export default {
     'guideline.pinned': GUIDELINES_RULED,
     'guideline.emptyBody': GUIDELINES_RULED,
     'guideline.duplicateTitle': GUIDELINES_RULED,
+
+    // Project files
+    'files.present': FILES,
   },
 };

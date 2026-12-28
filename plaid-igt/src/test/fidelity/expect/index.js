@@ -73,6 +73,9 @@ export function expectRoundTrip({ list, source, actual, bare = null, sameCore = 
   // import's own order is checked by the second export, where it shows.
   for (const d of [...(expected.documents || []), ...(got.documents || [])]) {
     for (const sp of d.spans) delete sp.order;
+    // The name a recording is stored under is the native archive's to carry.
+    // Every other format names the file after its document or its source.
+    if (list.id !== 'native' && d.media) delete d.media.name;
   }
   return { expected: finalize(expected), actual: finalize(got) };
 }
