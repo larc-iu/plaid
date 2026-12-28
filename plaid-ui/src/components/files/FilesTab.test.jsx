@@ -188,8 +188,8 @@ describe('the list of files', () => {
       expect(items.map((el) => el.textContent)).toEqual(['Download']);
       await step(() => items[0].click());
     }
-    const drop = new Event('drop', { bubbles: true });
-    drop.dataTransfer = { files: [file('a.txt')] };
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    drop.dataTransfer = { types: ['Files'], files: [file('a.txt')] };
     await step(() => container.querySelector('table').dispatchEvent(drop));
     expect(client.files.create).not.toHaveBeenCalled();
   });
@@ -246,6 +246,21 @@ describe('renaming', () => {
     await step(() => key(box(container), 'Enter'));
     expect(names(container)).toContain('style guide.pdf');
     expect(notify.notifyError).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that a file someone else deleted is gone, and takes its row away', async () => {
+    const client = fakeClient();
+    client.files.rename = vi.fn(async () => {
+      client.store.shift();
+      throw failure(403, { error: 'no', unresolved: true }, 'PATCH');
+    });
+    const view = await mount({ client });
+    const { container, step } = view;
+    await pick(view, 'f1', 'Rename');
+    await step(() => typeInto(box(container), 'Zeta.pdf'));
+    await step(() => key(box(container), 'Enter'));
+    expect(notify.notifyError).toHaveBeenCalledWith('style guide.pdf is no longer on the server.');
+    expect(names(container)).toEqual(['Article.docx', 'nasu.wav']);
   });
 
   it('writes nothing on Escape or for the same name', async () => {
@@ -373,10 +388,31 @@ describe('uploading', () => {
 
   it('takes files dropped on the table', async () => {
     const { container, step } = await mount();
-    const drop = new Event('drop', { bubbles: true });
-    drop.dataTransfer = { files: [file('dropped.csv')] };
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    drop.dataTransfer = { types: ['Files'], files: [file('dropped.csv')] };
     await step(() => container.querySelector('table').dispatchEvent(drop));
     expect(names(container)).toContain('dropped.csv');
+  });
+
+  // The browser opens a dropped file that nothing takes, which leaves the app.
+  it.each([
+    ['beside the table', true, 'body'],
+    ['on the table by a reader', false, 'table'],
+  ])('refuses a file dropped %s', async (_, canWrite, target) => {
+    const { client, unmount } = await mount({ canWrite });
+    const send = (type, at, types = ['Files']) => {
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      e.dataTransfer = { types, files: [file('dropped.csv')] };
+      document.querySelector(at).dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(send('dragover', target)).toBe(true);
+    expect(send('drop', target)).toBe(true);
+    // Text dragged into a box is the browser's to move.
+    expect(send('drop', target, ['text/plain'])).toBe(false);
+    expect(client.files.create).not.toHaveBeenCalled();
+    await unmount();
+    expect(send('drop', 'body')).toBe(false);
   });
 
   it('sends no file over the limit, empty, or unreadable, and says why', async () => {

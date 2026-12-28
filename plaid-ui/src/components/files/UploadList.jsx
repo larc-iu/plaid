@@ -13,7 +13,7 @@ const UploadRow = ({ item, uploads }) => {
         className="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-sm"
         data-upload={key}
       >
-        <span dir="auto" role="alert" className="min-w-0 flex-1 break-words text-destructive">
+        <span role="alert" className="min-w-0 flex-1 break-words text-destructive">
           {item.reason}
         </span>
         {!item.final && (

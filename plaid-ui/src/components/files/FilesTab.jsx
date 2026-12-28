@@ -73,9 +73,7 @@ const FileMenu = ({ file, canWrite, recordingReason, onDownload, onRename, onDel
               onSelect={(e) => e.preventDefault()}
             >
               <span className="opacity-50">{t('Delete')}</span>
-              <span dir="auto" className="w-full break-words text-xs text-muted-foreground">
-                {kept}
-              </span>
+              <span className="w-full break-words text-xs text-muted-foreground">{kept}</span>
             </DropdownMenuItem>
           ) : (
             <DropdownMenuItem onSelect={onDelete}>{t('Delete')}</DropdownMenuItem>
@@ -189,6 +187,22 @@ export function FilesTab({
     [uploads, load],
   );
 
+  // A file dropped anywhere but on a place that takes one: the browser would
+  // open it, and leave the app.
+  useEffect(() => {
+    const ignore = (e) => {
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'none';
+    };
+    document.addEventListener('dragover', ignore);
+    document.addEventListener('drop', ignore);
+    return () => {
+      document.removeEventListener('dragover', ignore);
+      document.removeEventListener('drop', ignore);
+    };
+  }, []);
+
   const adders = useMemo(() => (files ?? []).map((f) => f.createdBy), [files]);
   const people = usePeople(client, adders);
 
@@ -215,7 +229,12 @@ export function FilesTab({
     setFiles((prev) => prev.map((f) => (f.id === file.id ? { ...f, name } : f)));
     writes.push(() => client.files.rename(file.id, name), {
       resendWhenBack: isUnknownOutcome,
-      refused: (error) => notifyError(humanizeError(error, t('Failed to rename the file.'))),
+      refused: (error) =>
+        notifyError(
+          isGone(error)
+            ? t('{name} is no longer on the server.', { name: file.name })
+            : humanizeError(error, t('Failed to rename the file.')),
+        ),
       resync,
     });
   };

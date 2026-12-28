@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import PlaidClient from '@larc-iu/plaid-client';
 import { test, expect, seedAuth, signInAdmin, CORE } from './fixtures.js';
 import { fileRow, filesTests, openFileMenu } from '../../plaid-ui/e2e/files.js';
@@ -73,6 +74,39 @@ test.describe('Files (IGT)', () => {
     const downloading = page.waitForEvent('download');
     await menu.getByRole('menuitem').click();
     expect((await downloading).suggestedFilename()).toBe('nasu story.wav');
+  });
+
+  test('a file dropped on the list is uploaded, and one dropped beside it is refused', async ({
+    page,
+  }, testInfo) => {
+    const path = testInfo.outputPath('dropped.txt');
+    fs.writeFileSync(path, 'dropped');
+    await seedAuth(page);
+    await page.goto(filesOf(media.projectId));
+    await expect(fileRow(page, 'nasu story.wav')).toBeVisible();
+    const cdp = await page.context().newCDPSession(page);
+    const drop = async ({ x, y }) => {
+      const data = { items: [], files: [path], dragOperationsMask: 1 };
+      for (const type of ['dragEnter', 'dragOver', 'drop']) {
+        await cdp.send('Input.dispatchDragEvent', { type, x, y, data });
+      }
+    };
+    // A drop sent this way never opens the file, as a person's would, so the
+    // page's answer to it is read.
+    await page.evaluate(() =>
+      window.addEventListener('dragover', (e) => {
+        window.lastDrag = [e.defaultPrevented, e.dataTransfer.dropEffect];
+      }),
+    );
+    const { height } = page.viewportSize();
+    await drop({ x: 20, y: height - 20 });
+    expect(await page.evaluate(() => window.lastDrag)).toEqual([true, 'none']);
+    const box = await page.getByText('1 file', { exact: true }).boundingBox();
+    await drop({ x: box.x + 2, y: box.y + 2 });
+    await expect(fileRow(page, 'dropped.txt')).toBeVisible();
+    const files = await client.files.list(media.projectId);
+    expect(files.map((f) => f.name)).toEqual(['dropped.txt', 'nasu story.wav']);
+    await client.files.delete(files[0].id);
   });
 
   test('a slow upload shows its progress, goes on while the page is left, and stops on Cancel', async ({
