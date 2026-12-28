@@ -33,6 +33,7 @@
   "Deleted “this document”": "Document supprimé",
   "Deleted “{name}”": "« {name} » supprimé",
   "Deletes the document and its annotations. This cannot be undone.": "Supprime le document et ses annotations. Cette action est irréversible.",
+  "Deletes the document, its recording and its annotations. This cannot be undone.": "Supprime le document, son enregistrement et ses annotations. Cette action est irréversible.",
   "Deleting…": "Suppression…",
   "Details": "Détails",
   "Document or project not found": "Document ou projet introuvable",

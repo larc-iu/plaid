@@ -288,7 +288,11 @@ export const DocumentDetailsPage = ({
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <p className="text-sm text-muted-foreground">
-              {t('Deletes the document and its annotations. This cannot be undone.')}
+              {doc.raw?.mediaUrl
+                ? t(
+                    'Deletes the document, its recording and its annotations. This cannot be undone.',
+                  )
+                : t('Deletes the document and its annotations. This cannot be undone.')}
             </p>
             <Button
               variant="outline"
