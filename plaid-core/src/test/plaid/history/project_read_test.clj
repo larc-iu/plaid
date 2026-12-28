@@ -18,6 +18,10 @@
 (defn- live-documents [project]
   (set (:entries (prj/get-documents-page db project {:limit 1000}))))
 
+;; What the files take is counted now, so a read of a past time leaves it out.
+(defn- live-project [project]
+  (dissoc (prj/get db project) :project/file-usage))
+
 (defn- documents-at [project ts]
   (set (hread/get-project-documents-at db project ts)))
 
@@ -47,9 +51,9 @@
         _ (assert-ok (update-document-metadata admin-request gone {"lang" "en"}))
 
         t-mid (latest-op-ts)
-        project-mid (prj/get db proj)
+        project-mid (live-project proj)
         documents-mid (live-documents proj)
-        rest-mid (:body (get-json (str "/api/v1/projects/" proj)))
+        rest-mid (dissoc (:body (get-json (str "/api/v1/projects/" proj))) :project/file-usage)
 
         ;; ---- every part of the project changes after the snapshot ----
         _ (assert-ok (api-call admin-request {:method :patch :path (str "/api/v1/projects/" proj)
@@ -67,11 +71,11 @@
         t-now (latest-op-ts)]
 
     (testing "the scenario changed what the reads below must not show"
-      (is (not= project-mid (prj/get db proj)))
+      (is (not= project-mid (live-project proj)))
       (is (not= documents-mid (live-documents proj))))
 
     (testing "as of now: the live read"
-      (is (= (prj/get db proj) (hread/get-project-at db proj t-now)))
+      (is (= (live-project proj) (hread/get-project-at db proj t-now)))
       (is (= (live-documents proj) (documents-at proj t-now))))
 
     (testing "as of the middle: the read kept from then"

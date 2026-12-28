@@ -100,7 +100,9 @@
       :post {:plaid/idempotency false
              :summary (str "Upload a file of any type to a project, and answer its record. The name is the "
                            "uploaded one without any folder part. An empty file or a blank name is refused 400, "
-                           "and a file over the server's limit 413 with <body>max-bytes</body>. "
+                           "and a file over the server's limit 413 with <body>max-bytes</body>. One that would take the "
+                           "project's files over their limit is refused 413 with <body>project-full</body>, "
+                           "<body>project-max-bytes</body> and <body>project-used-bytes</body>. "
                            "<body>id</body>, optional, is the new file's id, a UUIDv7 the client minted (else the "
                            "server mints one). An id in use, or that a deleted file had, is refused with 409 "
                            "and <body>id-taken</body>, so an upload whose answer was lost can be sent again.")

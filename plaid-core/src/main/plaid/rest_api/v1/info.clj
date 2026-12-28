@@ -18,6 +18,7 @@
             [plaid.sql.metadata :as metadata]
             [plaid.server.config :refer [config]]
             [plaid.server.locks :as locks]
+            [plaid.sql.file :as file]
             [plaid.sql.guideline :as guideline]
             [plaid.sql.user :as user]
             [plaid.sql.user-data :as user-data]))
@@ -31,11 +32,15 @@
   A limit that this server's configuration does not set is left OUT rather
   than reported as null: a client reads the absence as \"unknown\" and falls
   back to acting and being refused, which is what it did before this existed.
+  `project-files-bytes` is left out where there is no such limit, too.
   Reporting the shape of the config is not worth failing the request over."
   []
   (into (sorted-map)
         (remove (comp nil? val))
         {:media-file-bytes       (mb->bytes (-> config :plaid.media/config :max-file-size-mb))
+         ;; What a project's files may take together where no admin has set
+         ;; the project's own. A project's read says which holds for it.
+         :project-files-bytes    (file/server-max-bytes)
          :json-body-bytes        (mb->bytes (-> config :plaid.server.http-server :max-json-body-mb))
          :batch-operations       batch/max-batch-ops
          ;; The largest body `POST /imports` takes, its own bound, so an

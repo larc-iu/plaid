@@ -215,12 +215,13 @@
   "Routes that carry no one role: the caller's own accessible list, a gate on
   what the body or the entry names (batch, import, query, undo and groups have
   their own ACL tests), administrators' routes, and the routes of accounts,
-  services, jobs, telemetry and recordings."
+  services, jobs, telemetry and recordings. A project's file limit is an
+  administrator's too (file-limit-test)."
   (re-pattern
    (str "^/(health|info|login|logout|invites|users|avatar-link|admin|jobs|announcements|notifications"
         "|openapi\\.json|docs|batch|imports|query|operation-groups|audit)(/.*)?$"
         "|^/(projects|vocab-layers)$"
-        "|^/projects/:id/(listen|heartbeat|message|services|service-requests|jobs|events|notifications)(/.*)?$"
+        "|^/projects/:id/(listen|heartbeat|message|services|service-requests|jobs|events|notifications|files-limit)(/.*)?$"
         "|^/documents/:document-id/media(/.*)?$")))
 
 (def ^:private open-to-anyone-signed-in

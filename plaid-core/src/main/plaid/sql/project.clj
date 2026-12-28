@@ -10,6 +10,7 @@
             [plaid.sql.cascade-statistics :as cascade-stats]
             [plaid.sql.common :as psc]
             [plaid.sql.crud :as crud]
+            [plaid.sql.file :as pfile]
             [plaid.sql.operation :as op :refer [submit-operation!]]
             [plaid.sql.pagination :as pagination]
             [plaid.sql.service-registry :as service-registry]
@@ -182,7 +183,8 @@
    (when-let [row (psc/q1 db {:select [:*]
                               :from [:projects]
                               :where [:and [:= :id id] [:= :deleted_at nil]]})]
-     (assemble row (read-rows db id)))))
+     (assoc (assemble row (read-rows db id))
+            :project/file-usage (clojure.core/get (pfile/usage db [row]) (:id row))))))
 
 (defn maintainer-ids [db id]
   (user-ids-for-role db id "maintainer"))
@@ -326,6 +328,8 @@
                                    :from [:documents]
                                    :where [:in :project_id project-ids]
                                    :group-by [:project_id]})
+          ;; 9) what each one's files take, and may take
+          usage (pfile/usage db project-rows)
           doc-stats-by-project (into {} (map (juxt :project_id identity)) doc-stat-rows)
           [txtl-by-project tokl-by-project sl-by-project rl-by-project]
           (map #(group-by :project_id %) [txtl-rows tokl-rows sl-rows rl-rows])
@@ -342,6 +346,7 @@
                                                   :relation-layers (clojure.core/get rl-by-project pid)})
                                    ;; in the order they were read, where `assemble` sorts by id
                                    :project/vocabs (mapv row->vocab-layer (clojure.core/get vocab-by-project pid))
+                                   :project/file-usage (clojure.core/get usage pid)
                                    :project/document-count (or (:doc_count stats) 0)
                                    :project/last-modified (:last_modified stats)))))]
       (->> project-ids
@@ -445,6 +450,28 @@
                          (when (seq attrs)
                            (crud/update-by-id! tx :projects eid attrs))
                          eid))))
+
+(defn set-files-limit
+  "Give project `eid` its own limit on what its files take together:
+  `max-bytes`, 0 for no limit, or nil for the server's setting again. An
+  admin's to call, which the route holds to. What is stored stays, whatever
+  the limit. The limit it already has writes nothing, no entry either."
+  [db eid max-bytes user-id]
+  (submit-operation! [tx db {:type :project/set-files-limit
+                             :project eid
+                             :document nil
+                             :description (cond
+                                            (nil? max-bytes) "Set the limit on the project's files to the server's"
+                                            (zero? max-bytes) "Remove the limit on the project's files"
+                                            :else (str "Set the limit on the project's files to "
+                                                       (.toPlainString (.stripTrailingZeros (/ (bigdec max-bytes) 1000000M)))
+                                                       " MB"))
+                             :user user-id
+                             :unrecorded-if-empty? true}]
+                     (when (nil? (psc/fetch-by-id tx :projects eid))
+                       (throw (ex-info (psc/err-msg-not-found "Project" eid) {:code 404 :id eid})))
+                     (crud/update-by-id! tx :projects eid {:files_max_bytes max-bytes})
+                     nil))
 
 (defn- borrowing-project-ids
   "The live projects other than `eid` that link a vocabulary whose home is

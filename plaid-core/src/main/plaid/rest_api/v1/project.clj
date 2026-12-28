@@ -15,6 +15,11 @@
 (defn get-project-id [{params :parameters}]
   (-> params :path :id))
 
+(def ^:private max-files-limit
+  "The largest limit on a project's files, in bytes: the largest whole number
+  a browser holds exactly."
+  9007199254740991)
+
 (def ^:private as-of-routes
   "The routes of this group that take `?as-of=` themselves, as
   [method path-regex]. Every other one refuses it (`prm/wrap-reject-as-of`)."
@@ -52,7 +57,10 @@
 
    ["/:id"
     {:parameters {:path [:map [:id :uuid]]}
-     :get {:summary (str "Get a project by ID. With <query>as-of</query> (an ISO-8601 instant), the project as it "
+     :get {:summary (str "Get a project by ID. <body>file-usage</body> has <body>used-bytes</body>, what its files "
+                         "take together, <body>max-bytes</body>, what they may take (null for no limit), and "
+                         "<body>own-limit</body>, whether an admin set that limit for this project "
+                         "(PUT /projects/{id}/files-limit). With <query>as-of</query> (an ISO-8601 instant), the project as it "
                          "was at that time, read from its history: its name, its settings, who held which role, its "
                          "layers and the vocabularies it had linked. 404 when it did not exist then. Rights are "
                          "always the live project's, and a deleted project has no history.")
@@ -102,6 +110,24 @@
                                (op/after-commit! #(removal/schedule! datasource id))
                                {:status 204})
                              (prm/op-error result {:extras? true}))))}}]
+
+   ["/:id/files-limit"
+    {:parameters {:path [:map [:id :uuid]]}
+     :put {:summary (str "Set how much a project's files may take together, its documents' recordings included, and "
+                         "answer the project. <body>max-bytes</body> is the limit in bytes, 0 is no limit, and null "
+                         "gives the project the server's setting again. Admins only: a maintainer of the project is "
+                         "refused 403. A limit below what the files already take removes none of them, and refuses "
+                         "new ones until enough are deleted.")
+           ;; The first gate answers for an unknown project and for a scoped or
+           ;; a delegated token, the second leaves the admins.
+           :middleware [[pra/wrap-maintainer-required get-project-id]
+                        [pra/wrap-admin-required]]
+           :parameters {:body [:map [:max-bytes [:maybe [:int {:min 0 :max max-files-limit}]]]]}
+           :handler (fn [{{{:keys [id]} :path {:keys [max-bytes]} :body} :parameters db :db user-id :user/id}]
+                      (let [result (prj/set-files-limit db id max-bytes user-id)]
+                        (if (:success result)
+                          {:status 200 :body (prj/get db id)}
+                          (prm/op-error result))))}}]
 
    ["/:id/deletion"
     {:parameters {:path [:map [:id :uuid]]}

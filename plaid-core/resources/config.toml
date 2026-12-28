@@ -104,6 +104,13 @@ expose_openapi = true
 # heap (-Xmx) for every upload under way at once.
 max_file_size_mb = 200
 
+# The most a project's files may take together, its recordings included, in
+# megabytes of a million bytes, as the apps show sizes. An upload that would
+# take a project over it is refused, and nothing already stored is removed.
+# 0 is no limit. An admin can give a single project another limit, on its
+# Files page.
+max_project_files_mb = 5000
+
 # Profile pictures. Every upload is decoded, center-cropped to a square,
 # scaled to avatar_size_px on each edge, and re-encoded before it is stored,
 # so these govern the stored result and not just what clients may send.

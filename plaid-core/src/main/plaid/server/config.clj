@@ -101,6 +101,7 @@
    [["api" "expose_openapi"]              [:plaid.api :expose-openapi?]                                      identity]
 
    [["media" "max_file_size_mb"]          [:plaid.media/config :max-file-size-mb]                            identity]
+   [["media" "max_project_files_mb"]      [:plaid.media/config :max-project-files-mb]                        identity]
    [["media" "avatar_size_px"]            [:plaid.media/config :avatar-size-px]                              identity]
    [["media" "avatar_max_upload_mb"]      [:plaid.media/config :avatar-max-upload-mb]                        identity]
    [["media" "link_ttl_seconds"]          [:plaid.media/config :link-ttl-seconds]                            identity]
@@ -284,6 +285,22 @@
                       {:max-file-size-mb v}))))
   cfg)
 
+(def ^:private max-project-files-mb
+  "The largest [media] max_project_files_mb: a petabyte, far below where a
+  count of bytes stops being exact in a browser."
+  1000000000)
+
+(defn- check-project-files-size!
+  "Refuse a limit on a project's files that is not a number of megabytes, 0
+  for none. A string or a negative number would fail every upload."
+  [cfg]
+  (let [v (get-in cfg [:plaid.media/config :max-project-files-mb] ::absent)]
+    (when-not (or (= v ::absent) (and (integer? v) (<= 0 v max-project-files-mb)))
+      (throw (ex-info (str "[media] max_project_files_mb must be a whole number of megabytes from 0 (no limit) to "
+                           max-project-files-mb ", not " (pr-str v))
+                      {:max-project-files-mb v}))))
+  cfg)
+
 (def ^:private max-heartbeat-interval-ms
   "The longest [events] heartbeat_interval_ms: both clients take a /listen
   stream that is silent for 60 seconds to be lost, and the ping has to arrive
@@ -380,6 +397,7 @@
                      check-limits!
                      check-lifetimes!
                      check-media-size!
+                     check-project-files-size!
                      check-heartbeat!
                      check-csp-mode!)
                  assoc ::source (or ov-src (str "the bundled defaults (" tpl-src ")"))))))

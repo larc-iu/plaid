@@ -339,6 +339,21 @@
                           [:plaid.media/config :max-file-size-mb])))
       (finally (.delete f)))))
 
+(deftest the-limit-on-a-projects-files
+  (let [load-with (fn [text]
+                    (let [f (temp-toml text)]
+                      (try
+                        (get-in (config/load-config! {:config-path (.getAbsolutePath f) :explicit? true})
+                                [:plaid.media/config :max-project-files-mb])
+                        (catch clojure.lang.ExceptionInfo e (ex-message e))
+                        (finally (.delete f)))))]
+    (is (= 5000 (load-with "[media]\nmax_file_size_mb = 100\n")) "a file written before the setting has the default")
+    (is (= 0 (load-with "[media]\nmax_project_files_mb = 0\n")) "no limit")
+    (is (= 20000 (load-with "[media]\nmax_project_files_mb = 20000\n")))
+    (doseq [v ["-1" "1.5" "\"5000\"" "1000000001"]]
+      (is (= (str "[media] max_project_files_mb must be a whole number of megabytes from 0 (no limit) to 1000000000, not " v)
+             (load-with (str "[media]\nmax_project_files_mb = " v "\n")))))))
+
 (deftest a-media-limit-over-half-the-servers-memory-is-warned-about
   ;; The web server holds an upload in memory whole. With the limit at 2047 on
   ;; a default 1 GB heap, a 1.1 GB upload was never answered and nothing in the

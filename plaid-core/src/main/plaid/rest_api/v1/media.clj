@@ -259,7 +259,9 @@
                          "<body>media-exists</body> and the current <body>media-url</body>. "
                          "A WAV whose samples are not PCM, 32-bit float, A-law or mu-law (IMA or MS ADPCM, GSM, "
                          "64-bit float and the rest), which browsers cannot play, is refused 415 with an "
-                         "<body>error</body> naming its coding.")
+                         "<body>error</body> naming its coding. One that would take the project's files over their "
+                         "limit is refused 413 with <body>project-full</body>, <body>project-max-bytes</body> and "
+                         "<body>project-used-bytes</body>.")
            ;; An admin naming a document that does not exist gets a 404, not
            ;; the 500 of a duration row for no document (ACL1-2).
            :middleware [[pra/wrap-writer-required get-project-id]

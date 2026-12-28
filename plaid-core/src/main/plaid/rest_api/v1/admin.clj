@@ -140,6 +140,7 @@
    :openapi-exposed      (-> config :plaid.api :expose-openapi?)
    :max-json-body-mb     (-> config :plaid.server.http-server :max-json-body-mb)
    :media-max-file-mb    (-> config :plaid.media/config :max-file-size-mb)
+   :project-files-max-mb (-> config :plaid.media/config :max-project-files-mb)
    ;; In bytes, through `user-data/max-value-bytes`, so the number shown is
    ;; the number enforced, default included. Same source as `GET /info`.
    :user-data-value-bytes (user-data/max-value-bytes)

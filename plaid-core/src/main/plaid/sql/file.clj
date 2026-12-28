@@ -18,6 +18,7 @@
   (:require [clojure.string :as str]
             [plaid.media.envelope :as envelope]
             [plaid.media.storage :as media]
+            [plaid.server.config :refer [config]]
             [plaid.sql.common :as psc]
             [plaid.sql.datasource :as psd]
             [plaid.sql.operation :as op :refer [submit-operation!]]
@@ -118,6 +119,62 @@
                            :row->entity row->file}))
 
 ;; ============================================================
+;; How much a project's files may take
+;; ============================================================
+
+(defn- max-bytes
+  "The limit in force for a project whose `files_max_bytes` is `own`, in
+  bytes, or nil for none. nil in `own` is the server's setting, whose
+  megabytes are of a million bytes. 0 is no limit in both."
+  [own]
+  (let [n (if (nil? own)
+            (some-> config :plaid.media/config :max-project-files-mb (* 1000000))
+            own)]
+    (when (and n (pos? n)) n)))
+
+(defn server-max-bytes
+  "The limit of a project that has none of its own, in bytes, nil for none."
+  []
+  (max-bytes nil))
+
+(defn usage
+  "What the files of each of `projects`, `projects` rows, take and may take,
+  by project id: `{:used-bytes :max-bytes :own-limit}`. `:max-bytes` is nil
+  for no limit, and `:own-limit` says whether an admin gave the project a
+  limit of its own, \"no limit\" being one. Added up from the rows each
+  time, recordings included, so no count is kept that could be wrong."
+  [db projects]
+  (let [ids (mapv :id projects)
+        used (when (seq ids)
+               (into {} (map (juxt :project_id :used))
+                     (psc/q db {:select [:project_id [[:sum :size] :used]]
+                                :from [:files]
+                                :where [:in :project_id ids]
+                                :group-by [:project_id]})))]
+    (into {}
+          (map (fn [{:keys [id files_max_bytes]}]
+                 [id {:used-bytes (clojure.core/get used id 0)
+                      :max-bytes (max-bytes files_max_bytes)
+                      :own-limit (some? files_max_bytes)}]))
+          projects)))
+
+(defn refuse-over-limit!
+  "Throw the refusal of `size` more bytes in project `pid` when they would
+  take its files over its limit: 413, as a file too large is, told from that
+  one by `project-full`. Called in the transaction that inserts the row, so
+  of two uploads at once the second counts the first."
+  [tx pid size]
+  (when-let [row (psc/fetch-by-id tx :projects pid)]
+    (let [{:keys [used-bytes max-bytes]} (clojure.core/get (usage tx [row]) (:id row))]
+      (when (and max-bytes (> (+ used-bytes size) max-bytes))
+        (throw (ex-info (str "Over the project's file limit: " used-bytes " of " max-bytes " bytes are used.")
+                        {:code 413
+                         :plaid/body {:project-full true
+                                      :project-max-bytes max-bytes
+                                      :project-used-bytes used-bytes
+                                      :size size}}))))))
+
+;; ============================================================
 ;; Storing
 ;; ============================================================
 
@@ -136,8 +193,10 @@
 
 (defn- insert-with-bytes!
   "Insert `row` and move `staged` into place, last. `put?` is set once the
-  bytes are there. A filesystem failure throws a 500, logged here."
+  bytes are there. A filesystem failure throws a 500, logged here. Every new
+  file goes through here, so the project's limit is held to here."
   [tx row staged put?]
+  (refuse-over-limit! tx (:project_id row) (:size staged))
   (psc/execute! tx {:insert-into :files :values [(merge row (select-keys staged [:size :sha256]))]})
   (try
     (media/put-in-place! staged (:id row))
@@ -252,7 +311,8 @@
   one. Returns `{:success true}` or `{:success false :error msg}`.
 
   Nothing is stored for a document gone by now, or one that has a recording,
-  or in a project being deleted, whose files are already being removed."
+  or in a project being deleted, whose files are already being removed, or one
+  whose limit it would go over by now."
   [db source doc-id user-id]
   (let [source-bytes (media/bytes-of (:id source))
         id (psc/new-uuid)
@@ -285,7 +345,7 @@
         {:success true}
         (catch Exception e
           (when @put? (drop-unnamed-bytes! db id))
-          (if (::refused (ex-data e))
+          (if (or (::refused (ex-data e)) (:project-full (:plaid/body (ex-data e))))
             (assoc failed :error (ex-message e))
             (do (log/error e "Failed to copy the recording" (:id source) "to document" doc-id)
                 failed)))))))

@@ -277,6 +277,8 @@
                            "and the response carries <body>media-error</body> only for a request sent without an "
                            "Idempotency-Key: with one (as both clients send), read the copy, whose "
                            "<body>media-url</body> is absent when it has no file. "
+                           "A recording that would take the project's files over their limit refuses the whole copy, 413 with "
+                           "<body>project-full</body>, as an upload is. "
                            "Requires writer privileges. <body>id</body>, optional, is the copy's id, a UUIDv7 "
                            "the client minted (else the server mints one). An id used before is refused with 409 "
                            "and <body>id-taken</body>. The rows inside the copy always get fresh server ids. "

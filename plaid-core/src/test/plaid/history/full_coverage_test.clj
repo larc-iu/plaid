@@ -171,7 +171,7 @@
     "project/add-maintainer" "project/add-reader" "project/add-vocab"
     "project/add-writer" "project/create" "project/delete"
     "project/remove-maintainer" "project/remove-reader" "project/remove-vocab"
-    "project/remove-writer" "project/update"
+    "project/remove-writer" "project/set-files-limit" "project/update"
     "relation/bulk-create" "relation/bulk-delete" "relation/bulk-update"
     "relation/create"
     "relation/delete" "relation/delete-metadata" "relation/patch-metadata"
@@ -330,6 +330,8 @@
             ;; ---- survivor project (parity target) ----
             proj (create-test-project admin-request "FC-Survivor")   ; project/create
             _ (assert-ok (update-project-name proj "FC-Survivor-2")) ; project/update
+            _ (assert-ok (api-call admin-request {:method :put :path (str "/api/v1/projects/" proj "/files-limit")
+                                                  :body {:max-bytes 1000}})) ; project/set-files-limit
 
             ;; project ACL lifecycle (folds :readers/:writers/:maintainers)
             _ (assert-status 204 (proj-role :post "readers" proj u-acl))     ; add-reader

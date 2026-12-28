@@ -524,6 +524,9 @@
   `:id` in the options names the copy's id (a client's UUIDv7), else the
   server mints one. The rows inside the copy always get server ids.
 
+  Refused (413) with nothing copied when the recording would take the
+  project's files over their limit (`plaid.sql.file/refuse-over-limit!`).
+
   A name another document of the project holds, ignoring case
   (`plaid.sql.document-names/fold`), is refused (422), unless
   `:free-name?` in the options, which takes the first free name instead.
@@ -560,6 +563,9 @@
                               (when (nil? src)
                                 (throw (ex-info (psc/err-msg-not-found "Document" src-id)
                                                 {:code 404 :id src-id})))
+                              (when-let [recording (when include-media? (media/recording tx src-id))]
+                                (when (media/bytes-version (:id recording))
+                                  (pfile/refuse-over-limit! tx (:project_id src) (:size recording))))
                               (let [new-name (names/settle! tx (:project_id src) new-name {:free? free-name?})
                                     _ (psc/assert-valid-name! new-name)
                                     rows (drows/read-rows tx src-id)
