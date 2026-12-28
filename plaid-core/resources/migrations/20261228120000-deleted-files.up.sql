@@ -14,8 +14,9 @@
 --
 -- An id stays for good and says nothing but itself. It outlives the project
 -- and its history, and bytes of a deleted file that come back with an older
--- copy of the media folder are removed by it as well. An id used again for a
--- new file has a row, and a file with a row is never swept.
+-- copy of the media folder are removed by it as well. No new file is given an
+-- id that is here (`plaid.sql.file/create`), and a file with a row is never
+-- swept.
 CREATE TABLE deleted_files (
   id TEXT NOT NULL PRIMARY KEY
 ) WITHOUT ROWID;

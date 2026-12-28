@@ -341,14 +341,35 @@
             (sweep!)
             (is (whole?))))))))
 
-(deftest an-id-used-again-is-a-file-like-any-other
+(deftest the-id-of-a-deleted-file-is-not-given-again
+  ;; Or the backup below, put back, would have the sweep remove the only copy
+  ;; of the later file.
   (with-temp-media
     (fn []
       (let [p (create-test-project admin-request "P")
             id (put-file! p {})]
         (is (true? (:success (pfile/delete db id me))))
-        (is (true? (:success (create! p "again.txt" :id id))))
-        (is (contains? (recorded) (str id)))
+        (let [again (create! p "again.txt" :id id)]
+          (is (= 409 (:code again)))
+          (is (= {:error "id-taken" :deleted true} (select-keys (:error-body again) [:error :deleted]))))
+        (is (empty? (rows)))
+        (is (empty? (stored-names)))
+        (is (empty? (staged-names)))
+        (testing "nor that of a deleted recording, or of a file gone with its project"
+          (let [d (create-test-document admin-request p "D")
+                recording (put-file! p {:document d :type "audio/mpeg"})
+                q (create-test-project admin-request "Q")
+                with-project (put-file! q {})]
+            (is (true? (:success (rest-media/delete! db d me))))
+            (is (= 204 (:status (api-call admin-request {:method :delete :path (str "/api/v1/projects/" q)}))))
+            (doseq [id [recording with-project]]
+              (is (= 409 (:code (create! p "again.txt" :id id)))))))))))
+
+(deftest a-file-with-a-row-is-never-swept
+  (with-temp-media
+    (fn []
+      (let [id (put-file! (create-test-project admin-request "P") {})]
+        (psc/execute! db {:insert-into :deleted_files :values [{:id id}]})
         (is (= nothing (sweep!)))
-        (is (= 0 (:orphans (media/stats db))))
+        (is (= {:orphans 0 :unclaimed 0} (select-keys (media/stats db) [:orphans :unclaimed])))
         (is (whole?))))))
