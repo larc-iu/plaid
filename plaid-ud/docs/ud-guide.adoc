@@ -546,9 +546,16 @@ Everyone who can open the project can download a file by clicking its name, and 
 They go up one at a time, each with its progress and **Cancel**, and go on if you move to another tab or document of the project meanwhile.
 The server sets a size limit, the same as for recordings, which is 200 MB unless its administrator changed it.
 
+The line above the list says how much the project's files take together, its recordings included, and the project's limit, such as "1.2 GB of 5 GB used".
+A file that would take the project over its limit is not sent, and the reason stands in its place, such as "atlas.pdf: Over the project's file limit (4.9 GB of 5 GB used).".
+Delete files to make room, or ask an administrator of the server for a higher limit.
+The limit is 5 GB unless the server's administrator changed it.
+Administrators have **Change limit** beside the line, which gives the project a limit of its own, no limit, or the server's setting again.
+A file kept with **Keep in project files** and the copy of a document with a recording are held to the same limit.
+
 **Rename** and **Delete** are in the menu at the end of a file's row.
 A deleted file cannot be brought back, and a document's recording cannot be deleted here.
-Uploads, renames and deletions are recorded in the project's Activity.
+Uploads, renames, deletions and changes to the limit are recorded in the project's Activity.
 Files are not part of a project export.
 
 = History
