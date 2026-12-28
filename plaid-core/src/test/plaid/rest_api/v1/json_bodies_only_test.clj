@@ -49,7 +49,7 @@
 (deftest every-route-refuses-a-body-that-is-not-json
   (let [routes (endpoints)]
     (is (< 150 (count routes)))
-    (is (= 2 (count (filter peek routes))) "the recording's and the profile picture's")
+    (is (= 3 (count (filter peek routes))) "the recording's, the project file's and the profile picture's")
     (doseq [[method path upload?] routes
             [content-type body] (cond-> not-json upload? (assoc "application/json" "{}"))
             :let [{:keys [status] :as response} (send-body method path content-type body)]]
