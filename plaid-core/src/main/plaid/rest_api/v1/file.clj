@@ -102,8 +102,8 @@
                            "uploaded one without any folder part. An empty file or a blank name is refused 400, "
                            "and a file over the server's limit 413 with <body>max-bytes</body>. "
                            "<body>id</body>, optional, is the new file's id, a UUIDv7 the client minted (else the "
-                           "server mints one). An id in use is refused with 409 and <body>id-taken</body>, so "
-                           "an upload whose answer was lost can be sent again.")
+                           "server mints one). An id in use, or that a deleted file had, is refused with 409 "
+                           "and <body>id-taken</body>, so an upload whose answer was lost can be sent again.")
              :middleware [[pra/wrap-writer-required get-project-id]]
              :openapi {:requestBody {:content {"multipart/form-data"
                                                {:schema {:type "object"
