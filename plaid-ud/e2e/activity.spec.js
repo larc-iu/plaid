@@ -114,8 +114,8 @@ test('a writer is not, and the route gives them nothing', async ({ page }) => {
   // The project has been read, so what the strip draws is its last word.
   await expect(projectHeading(page)).toBeVisible({ timeout: 15000 });
   await expect(page.getByRole('tab', { name: 'Activity' })).toHaveCount(0);
-  // Nothing under More is theirs either, so there is no More.
-  expect(await moreTabNames(page)).toEqual([]);
+  // Under More, only the files are theirs.
+  expect(await moreTabNames(page)).toEqual(['Files']);
 
   await page.goto(`/#/projects/${S.projectId}/activity`);
   // The page has read the project and sent them away, so the absences below
