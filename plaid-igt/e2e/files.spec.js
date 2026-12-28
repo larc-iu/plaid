@@ -69,6 +69,8 @@ test.describe('Files (IGT)', () => {
     await page.goto(filesOf(media.projectId));
     await expect(fileRow(page, 'nasu story.wav')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Upload' })).toHaveCount(0);
+    await expect(page.getByText(/of 5 GB used/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Change limit' })).toHaveCount(0);
     const menu = await openFileMenu(page, 'nasu story.wav');
     await expect(menu.getByRole('menuitem')).toHaveText(['Download']);
     const downloading = page.waitForEvent('download');

@@ -447,6 +447,8 @@ const ProjectBody = ({ project, projectId, client, documents, reload }) => {
           canWrite={canWrite}
           documentHref={APP_ROUTES.media}
           recordingReason={recordingReason}
+          canSetLimit={!!user?.isAdmin}
+          onLimitChanged={refreshProject}
         />
       </>
     );

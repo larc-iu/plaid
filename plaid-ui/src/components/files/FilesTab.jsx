@@ -32,8 +32,10 @@ import { humanizeError, isGone, isUnknownOutcome, statusOf } from '../../lib/err
 import { fullDate, fullTimestamp } from '../../lib/formatTime.js';
 import { holdReload } from '../../lib/holdReload.js';
 import { notifyError } from '../../lib/notify.js';
+import { byteSize } from '../../lib/byteSize.js';
 import { t } from '../../lib/i18n.js';
 import { fileSize } from '../assistant/attachments.js';
+import { ChangeLimitDialog } from './ChangeLimitDialog.jsx';
 import { fileUploads } from './fileUploads.js';
 import { RenameBox } from './RenameBox.jsx';
 import { UploadList } from './UploadList.jsx';
@@ -110,6 +112,10 @@ const usePeople = (client, ids) => {
  * and why a recording is not deleted here (`recordingReason({name, document})`,
  * for an app that has a place to do it).
  *
+ * How much the files take together shows above them, with the project's limit.
+ * An admin (`canSetLimit`) changes it there, and `onLimitChanged` has the app
+ * read the project again.
+ *
  * The list is read when the page opens, and shows nobody else's changes until
  * it is read again.
  */
@@ -120,10 +126,13 @@ export function FilesTab({
   canWrite,
   documentHref,
   recordingReason = plainRecordingReason,
+  canSetLimit = false,
+  onLimitChanged,
 }) {
   const [files, setFiles] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [renaming, setRenaming] = useState(null);
+  const [settingLimit, setSettingLimit] = useState(false);
   // file id -> how much of its download has come, 0 to 1, or null when unknown.
   const [downloads, setDownloads] = useState({});
   const confirm = useConfirm();
@@ -441,8 +450,36 @@ export function FilesTab({
     />
   );
 
+  const usage = project?.fileUsage;
+  // Counted from the list, so that a file that lands or is deleted shows here
+  // at once.
+  const used = byteSize(files ? files.reduce((n, f) => n + f.size, 0) : (usage?.usedBytes ?? 0));
+
   return (
     <div ref={box}>
+      {usage && !(loadError && !files) && (
+        <div className="mb-3 flex items-center gap-1 text-sm text-muted-foreground">
+          <span data-file-usage="" className="tabular-nums">
+            {usage.maxBytes == null
+              ? t('{used} used', { used })
+              : t('{used} of {max} used', { used, max: byteSize(usage.maxBytes) })}
+          </span>
+          {canSetLimit && (
+            <Button type="button" variant="link" size="sm" onClick={() => setSettingLimit(true)}>
+              {t('Change limit')}
+            </Button>
+          )}
+        </div>
+      )}
+      {settingLimit && (
+        <ChangeLimitDialog
+          client={client}
+          projectId={projectId}
+          usage={usage}
+          onClose={() => setSettingLimit(false)}
+          onSaved={onLimitChanged}
+        />
+      )}
       {loadError && (
         <LoadError onRetry={() => load()} className="mb-4">
           {loadError}

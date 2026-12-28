@@ -14,7 +14,7 @@ export const ProjectFilesPage = ({ tabs }) => {
   const { user } = useAuth();
   return (
     <ProjectTabPage title={t('Files')} tabs={tabs}>
-      {({ project, projectId, client }) => (
+      {({ project, projectId, client, reload }) => (
         <>
           <SectionHeader title={t('Files')} />
           <FilesTab
@@ -24,6 +24,8 @@ export const ProjectFilesPage = ({ tabs }) => {
             project={project}
             canWrite={canEditProject(project, user)}
             documentHref={appRoutes().document}
+            canSetLimit={!!user?.isAdmin}
+            onLimitChanged={() => reload({ quiet: true })}
           />
         </>
       )}

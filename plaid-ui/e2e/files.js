@@ -81,4 +81,52 @@ export const filesTests = ({
     ).toBeFocused();
     await expect.poll(names).toEqual(['style “guide” é.txt']);
   });
+  test('an admin sets the limit, and a file over it is refused before it is sent', async ({
+    page,
+  }) => {
+    const id = projectId();
+    await client().files.create(id, new Blob([Buffer.alloc(400_000)]), { name: 'scans.bin' });
+    await page.goto(projectPath(id));
+    await openTab(page, 'Files');
+    await expect(page.getByText('400 KB of 5 GB used')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Change limit' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByLabel('Server setting (5 GB)')).toBeChecked();
+    await dialog.getByLabel('Limit unit').selectOption('MB');
+    await dialog.getByLabel('Limit size').fill('0.5');
+    await page.keyboard.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('400 KB of 500 KB used')).toBeVisible();
+
+    const sent = [];
+    page.on('request', (r) => r.method() === 'POST' && sent.push(r.url()));
+    const file = (name, size) => ({ name, mimeType: '', buffer: Buffer.alloc(size) });
+    await page
+      .locator('input[type="file"]')
+      .setInputFiles([file('big.bin', 100_001), file('small.bin', 50_000)]);
+    await expect(page.locator('[data-upload]', { hasText: 'big.bin' })).toContainText(
+      "big.bin: Over the project's file limit (400 KB of 500 KB used).",
+    );
+    await expect(page.getByText('450 KB of 500 KB used')).toBeVisible();
+    expect(sent.filter((url) => /\/files(\?|$)/.test(url))).toHaveLength(1);
+    expect(await names()).toEqual(['scans.bin', 'small.bin']);
+
+    await page.getByRole('button', { name: 'Change limit' }).click();
+    await dialog.getByLabel('No limit').check();
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('450 KB used')).toBeVisible();
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(fileRow(page, 'big.bin')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Change limit' }).click();
+    await dialog.getByLabel('Server setting (5 GB)').check();
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('550 KB of 5 GB used')).toBeVisible();
+    expect((await client().projects.get(id)).fileUsage).toEqual({
+      usedBytes: 550_001,
+      maxBytes: 5_000_000_000,
+      ownLimit: false,
+    });
+  });
 };

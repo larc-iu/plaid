@@ -48,11 +48,24 @@ const failure = (status, responseData, method = 'POST') =>
   Object.assign(new Error(`HTTP ${status}`), { status, responseData, method });
 
 // A server that keeps what it is sent.
-const fakeClient = ({ files = FILES, max = 1000, ...overrides } = {}) => {
+const fakeClient = ({
+  files = FILES,
+  max = 1000,
+  room = null,
+  serverRoom = 5e9,
+  ...overrides
+} = {}) => {
   const store = files.map((f) => ({ ...f }));
+  const usedBytes = () => store.reduce((n, f) => n + f.size, 0);
   return {
     store,
-    server: { limits: vi.fn(async () => ({ mediaFileBytes: max })) },
+    server: {
+      limits: vi.fn(async () => ({ mediaFileBytes: max, projectFilesBytes: serverRoom })),
+    },
+    projects: {
+      get: vi.fn(async () => ({ fileUsage: { usedBytes: usedBytes(), maxBytes: room } })),
+      setFilesLimit: vi.fn(async () => ({})),
+    },
     users: {
       get: vi.fn(async (id) => ({ id, displayName: { 'ana@x': 'Ana', 'bo@x': 'Bo' }[id] })),
     },
@@ -529,5 +542,120 @@ describe('uploading', () => {
     await step(() => choose(container, [file('b.txt')]));
     await step(() => early.resolve(FILES));
     expect(names(container)).toContain('b.txt');
+  });
+
+  it('sends no file the project has no room for, and says how much is used', async () => {
+    const client = fakeClient({
+      files: [{ ...FILES[0], size: 1_240_000_000 }],
+      room: 1_240_000_010,
+    });
+    const { container, step } = await mount({ client });
+    await step(() => choose(container, [file('b.txt', 11), file('c.txt', 10), file('d.txt', 1)]));
+    expect(client.files.create.mock.calls.map(([, f]) => f.name)).toEqual(['c.txt']);
+    const said = (name) => `${name}: Over the project's file limit (1.2 GB of 1.2 GB used).`;
+    expect(uploads(container).map((li) => li.querySelector('span').textContent)).toEqual([
+      said('b.txt'),
+      said('d.txt'),
+    ]);
+    // Room made since is found on Retry.
+    await pick({ container, step }, 'f1', 'Delete');
+    await step(() => byText(uploads(container)[0], 'button', 'Retry').click());
+    expect(names(container)).toContain('b.txt');
+  });
+
+  it('says a refusal of the server in the same words, and sends when it cannot ask first', async () => {
+    const create = vi.fn().mockRejectedValue(
+      failure(413, {
+        'project-full': true,
+        'project-max-bytes': 5e9,
+        'project-used-bytes': 4_960_000,
+      }),
+    );
+    const client = fakeClient({ create });
+    client.projects.get.mockRejectedValue(failure(0, null));
+    const { container, step } = await mount({ client });
+    await step(() => choose(container, [file('b.txt')]));
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(uploads(container)[0].textContent).toContain(
+      "b.txt: Over the project's file limit (5 MB of 5 GB used).",
+    );
+  });
+});
+
+describe('how much the files take', () => {
+  const usage = (maxBytes, ownLimit = false) => ({
+    fileUsage: { usedBytes: 0, maxBytes, ownLimit },
+  });
+  const line = (root) => root.querySelector('[data-file-usage]')?.textContent;
+  const choices = () => all(document.body, '[role="radiogroup"] label').map((el) => el.textContent);
+  const chosen = () => document.querySelector('[role="radiogroup"] input:checked').value;
+  const press = (label) => byText(document.body, 'button', label);
+
+  it('is one line that follows the list, with the limit where there is one', async () => {
+    const view = await mount({ project: usage(5e9) });
+    expect(line(view.container)).toBe('10.2 MB of 5 GB used');
+    await pick(view, 'f2', 'Delete');
+    await pick(view, 'f1', 'Delete');
+    expect(line(view.container)).toBe('9 MB of 5 GB used');
+    expect(byText(view.container, 'button', 'Change limit')).toBeFalsy();
+    await view.unmount();
+    expect(line((await mount({ project: usage(null) })).container)).toBe('10.2 MB used');
+  });
+
+  it('lets an admin set a limit for the project, no limit, or the server’s again', async () => {
+    const client = fakeClient();
+    const onLimitChanged = vi.fn();
+    const { container, step } = await mount({
+      client,
+      project: usage(5e9),
+      canSetLimit: true,
+      onLimitChanged,
+    });
+    const open = () => step(() => byText(container, 'button', 'Change limit').click());
+    await open();
+    expect(choices()).toEqual(['Server setting (5 GB)', 'Limit for this project', 'No limit']);
+    expect(chosen()).toBe('server');
+    const size = document.querySelector('input[type="number"]');
+    expect(size.value).toBe('5');
+    await step(() => size.focus());
+    expect(chosen()).toBe('own');
+    await step(() => typeInto(size, '0'));
+    expect(press('Save').disabled).toBe(true);
+    await step(() => typeInto(size, '12.5'));
+    await step(() => press('Save').click());
+    expect(client.projects.setFilesLimit).toHaveBeenLastCalledWith('p1', 12_500_000_000);
+    expect(onLimitChanged).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    for (const [value, sent] of [
+      ['none', 0],
+      ['server', null],
+    ]) {
+      await open();
+      await step(() => document.querySelector(`input[value="${value}"]`).click());
+      await step(() => press('Save').click());
+      expect(client.projects.setFilesLimit).toHaveBeenLastCalledWith('p1', sent);
+    }
+  });
+
+  it('opens on the limit the project has, and stays open when the server refuses', async () => {
+    const client = fakeClient({ serverRoom: null });
+    client.projects.setFilesLimit.mockRejectedValue(failure(403, { error: 'no' }, 'PUT'));
+    const { container, step } = await mount({
+      client,
+      project: usage(750_000_000, true),
+      canSetLimit: true,
+    });
+    await step(() => byText(container, 'button', 'Change limit').click());
+    expect(chosen()).toBe('own');
+    expect(choices()[0]).toBe('Server setting (no limit)');
+    expect(document.querySelector('input[type="number"]').value).toBe('750');
+    expect(document.querySelector('[role="dialog"] select').value).toBe('MB');
+    await step(() => press('Save').click());
+    expect(notify.notifyError).toHaveBeenCalledWith(
+      expect.any(String),
+      'Failed to change the limit',
+    );
+    expect(press('Save').disabled).toBe(false);
   });
 });
