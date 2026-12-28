@@ -710,6 +710,11 @@ The assistant reads tables (`.csv`, `.tsv`), text (`.txt`, `.md`), JSON, XML, `.
 A `.conllu` file is only read. To bring it into the project, import it.
 A reply can also give you a file the assistant made, such as a cleaned table, to download.
 
+The files of a conversation are private to you.
+**Keep in project files**, in the menu beside a file, puts a copy on the project's **Files** tab, where everyone in the project can open it.
+Of a PDF only the text is kept.
+Keeping a file takes permission to annotate.
+
 A PDF must have text in it, so a scan is refused.
 Ask about "§9" or "page 41" and the assistant reads that part.
 Text taken from a PDF with old fonts can come out wrong, so check a form against the PDF before relying on it.

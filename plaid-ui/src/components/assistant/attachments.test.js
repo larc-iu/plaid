@@ -10,6 +10,7 @@ import {
   refOf,
   refuse,
   storedBytes,
+  textName,
 } from './attachments.js';
 
 // What an attached file becomes on its way to the store. The measure has to be
@@ -149,6 +150,13 @@ describe('what a message carries of a file', () => {
       chunks: pending.parts.length,
     });
     expect(JSON.stringify(ref)).not.toContain('вода');
+  });
+});
+
+describe('the name of a stored file as the text it is', () => {
+  it('is its own, and a PDF is named as text', () => {
+    expect(textName('words.csv')).toBe('words.csv');
+    expect(textName('Paper.PDF')).toBe('Paper.PDF.txt');
   });
 });
 

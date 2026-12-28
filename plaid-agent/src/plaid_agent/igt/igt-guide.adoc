@@ -1917,6 +1917,11 @@ The assistant reads tables (`.csv`, `.tsv`), text (`.txt`, `.md`), JSON, XML, `.
 Reading a `.flextext`, `.eaf` or `.lift` file does not bring it into the project. Import it for that.
 A reply can also give you a file the assistant made, such as a cleaned table, to download.
 
+The files of a conversation are private to you.
+**Keep in project files**, in the menu beside a file, puts a copy on the project's **Files** tab, where everyone in the project can open it.
+Of a PDF only the text is kept.
+Keeping a file takes permission to annotate.
+
 To add many lexicon entries from a table, load it with **Bulk Add** as it is, then ask the assistant to tidy the new entries: merge repeated forms, normalize values, mark where they came from.
 
 A PDF must have text in it, so a scan is refused.

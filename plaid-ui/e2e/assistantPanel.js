@@ -18,6 +18,7 @@
 // here, so `test`, `expect` and `seedAuth` come in as arguments.
 
 import { assistantStub, noSavedConversations } from './assistantChrome.js';
+import { fileRow } from './files.js';
 
 // Whose assistant stands in for "somebody else's" in the test below. Any app
 // but this one will do: the apps share projects, so an assistant belonging to
@@ -357,6 +358,88 @@ export const assistantPanelTests = ({
       // What it does carry: the conversation, and a way to the full tab.
       await expect(dock.getByRole('textbox')).toBeVisible();
       await expect(dock.getByRole('button', { name: 'New conversation' })).toBeVisible();
+    });
+
+    test('a file of the conversation is kept in the project, and only when asked', async ({
+      page,
+    }) => {
+      const c = client();
+      const id = `kept-${Date.now()}`;
+      const key = (kind) => `${app}:assistant:${projectId()}:${kind}`;
+      const at = new Date().toISOString();
+      const records = {
+        [key(`file:${id}:q1:part:0`)]: 'Page 1. Nasu.\n',
+        [key(`file:${id}:r1:part:0`)]: 'form,gloss\nnasu,bird\n',
+        [key(`conv:${id}`)]: {
+          messages: [
+            { role: 'user', content: 'Make a table.' },
+            { role: 'assistant', content: 'Here it is.' },
+          ],
+          display: [
+            {
+              kind: 'user',
+              text: 'Make a table.',
+              files: [{ id: 'q1', name: 'grammar.pdf', bytes: 14, lines: 1, chunks: 1 }],
+            },
+            {
+              kind: 'assistant',
+              text: 'Here it is.',
+              files: [{ id: 'r1', name: 'kept.csv', bytes: 21, lines: 2, chunks: 1, made: true }],
+            },
+          ],
+        },
+        [key(`meta:${id}`)]: {
+          id,
+          title: 'Make a table.',
+          createdAt: at,
+          updatedAt: at,
+          serviceId: stub[0].serviceId,
+          model: 'test/model',
+          turns: 1,
+          pending: null,
+        },
+      };
+      const names = async () => (await c.files.list(projectId())).map((f) => f.name).sort();
+      const before = await names();
+      try {
+        for (const [k, v] of Object.entries(records)) await c.userData.put(userId(), k, v);
+        await seedAuth(page);
+        await withAssistant(page);
+        await openDocument(page);
+        await toggle(page).click();
+        const panel = panelOf(page);
+        const actions = (name) => panel.getByRole('button', { name: `Actions for ${name}` });
+        const toast = page.locator('[data-sonner-toast]');
+
+        // Of a PDF only the text is there to be kept.
+        await actions('grammar.pdf').click();
+        await expect(page.getByRole('menuitem')).toHaveText(['Keep text in project files']);
+        expect(await names()).toEqual(before);
+        await page.getByRole('menuitem').click();
+        await expect(toast).toContainText('Kept grammar.pdf.txt in project files.');
+
+        await actions('kept.csv').click();
+        const downloading = page.waitForEvent('download');
+        await page.getByRole('menuitem', { name: 'Download' }).click();
+        const chunks = [];
+        for await (const chunk of await (await downloading).createReadStream()) chunks.push(chunk);
+        await actions('kept.csv').click();
+        await page.getByRole('menuitem', { name: 'Keep in project files' }).click();
+        const said = toast.filter({ hasText: 'Kept kept.csv in project files.' });
+        await expect(said).toBeVisible();
+        const kept = (await c.files.list(projectId())).find((f) => f.name === 'kept.csv');
+        const bytes = Buffer.from(await (await c.files.download(kept.id)).arrayBuffer());
+        expect(bytes.equals(Buffer.concat(chunks))).toBe(true);
+
+        await said.getByRole('link', { name: 'project files' }).click();
+        await expect(fileRow(page, 'kept.csv')).toBeVisible();
+        await expect(fileRow(page, 'grammar.pdf.txt')).toBeVisible();
+      } finally {
+        for (const k of Object.keys(records)) await c.userData.delete(userId(), k).catch(() => {});
+        for (const f of await c.files.list(projectId())) {
+          if (['kept.csv', 'grammar.pdf.txt'].includes(f.name)) await c.files.delete(f.id);
+        }
+      }
     });
 
     if (ask) {

@@ -599,6 +599,11 @@ The assistant reads tables (`.csv`, `.tsv`), text (`.txt`, `.md`), JSON, XML, `.
 An attached `.umr` file is only read, so use **Import and export** to bring it into the project.
 A reply can also give you a file the assistant made, such as a table, to download.
 
+The files of a conversation are private to you.
+**Keep in project files**, in the menu beside a file, puts a copy on the project's **Files** tab, where everyone in the project can open it.
+Of a PDF only the text is kept.
+Keeping a file takes permission to annotate.
+
 The assistant reads a PDF by section and by page, so you can ask about "§9" or "page 41".
 Text taken from a PDF can come out wrong, so check a form against the PDF before relying on it.
 

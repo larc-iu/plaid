@@ -21,6 +21,9 @@ import { fileSize } from '../assistant/attachments.js';
 // is replaced, never changed, except for what no screen shows: `mint`, the id
 // the file is made under (kept across tries, so that a try whose answer was
 // lost and the next one make one file), and `abort`.
+//
+// A private file kept in the project (`keep`) goes up in the same line, and its
+// item also has `source`, which names the private file, and `done`.
 
 const NAME_MAX = 255;
 
@@ -66,6 +69,8 @@ class FileUploads {
     // The Files pages open on the project: `{ landed(file), stale() }`.
     this._pages = new Set();
     this._running = false;
+    // The private files being read, to be kept: their `source`.
+    this._reading = new Set();
   }
 
   subscribe = (fn) => {
@@ -106,9 +111,44 @@ class FileUploads {
     }
   }
 
+  /** Whether the private file `source` is on its way to the project. */
+  isKeeping(source) {
+    return (
+      this._reading.has(source) ||
+      this.items.some((it) => it.source === source && it.state !== 'failed')
+    );
+  }
+
+  /**
+   * Send a copy of a private file, one of a conversation or of a note, which
+   * `source` names. `read()` resolves to it as a File, and what it throws is
+   * thrown on. `done(file)` is called once the project has it. While one is on
+   * its way nothing more is sent, and one that failed is sent again under its
+   * own id, so that a lost answer makes no second file.
+   */
+  async keep(source, read, done) {
+    if (this.isKeeping(source)) return;
+    const failed = this.items.find((it) => it.source === source);
+    if (failed && !failed.final) {
+      this.retry(failed.key);
+      return;
+    }
+    if (failed) this.remove(failed.key);
+    this._reading.add(source);
+    this._set(this.items);
+    try {
+      const file = await read();
+      this.add([file], { source, done });
+    } finally {
+      this._reading.delete(source);
+      this._set(this.items);
+    }
+  }
+
   /** Send `files`, after those already in the line. */
-  async add(files) {
+  async add(files, kept = {}) {
     const items = files.map((file) => ({
+      ...kept,
       key: (made += 1),
       file,
       state: 'checking',
@@ -164,7 +204,9 @@ class FileUploads {
       for (;;) {
         const item = this.items.find((it) => it.state === 'waiting');
         if (!item) break;
-        if (await this._send(item)) names.push(item.file.name);
+        if (!(await this._send(item))) continue;
+        if (item.done) item.done(item.file);
+        else names.push(item.file.name);
       }
     } finally {
       release.forEach((fn) => fn());

@@ -9,6 +9,7 @@ import { cn } from '../../lib/utils.js';
 import { notifyError, notifyWarning } from '../../lib/notify.js';
 import { humanizeError } from '../../lib/errors.js';
 import { saveBlob } from '../../lib/download.js';
+import { KeepMenu } from '../files/KeepMenu.jsx';
 import { AssistantComposer } from './AssistantComposer.jsx';
 import { draftRows } from './draftRows.js';
 import { AssistantMarkdown } from './AssistantMarkdown.jsx';
@@ -30,6 +31,7 @@ import {
   readStoredFile,
   refOf,
   refuse,
+  textName,
   valueBudget,
 } from './attachments.js';
 import { assertAdapter } from './adapterContract.js';
@@ -934,6 +936,24 @@ export const AssistantChat = ({
     [store, active?.id],
   );
 
+  // What someone who may add files to the project can do with a file of the
+  // conversation. It goes to the conversation's own project.
+  const fileMenu = canWrite
+    ? (file) => (
+        <KeepMenu
+          client={client}
+          projectId={projectId}
+          source={`${adapter.app}:conversation:${active.id}:${file.id}`}
+          name={file.name}
+          read={async () => ({
+            blob: blobOf(file.name, await readStoredFile(store, active.id, file)),
+            name: textName(file.name),
+          })}
+          onDownload={file.made ? () => downloadFile(file) : null}
+        />
+      )
+    : null;
+
   // Send the user's last message again, whether the turn was lost (its
   // request went away with the server or the service), failed or was stopped.
   // The attempt stays in the conversation above the message sent again: the
@@ -1374,6 +1394,7 @@ export const AssistantChat = ({
                   applying={applyingHere(d)}
                   replanning={i === replanningAt}
                   onDownloadFile={downloadFile}
+                  fileMenu={fileMenu}
                   onApprove={(opts) => approve(d.plan, opts, d.service)}
                   onDiscard={() => discard(i)}
                   client={client}

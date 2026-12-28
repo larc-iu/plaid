@@ -357,6 +357,11 @@ export const readStoredFile = async (store, convId, file) => {
   return parts.join('');
 };
 
+export const isPdf = (name) => suffixOf(name) === '.pdf';
+
+// The name of a stored file as the text it is. Of a PDF only its text is stored.
+export const textName = (name) => (isPdf(name) ? `${name}.txt` : name);
+
 const MIME = {
   '.csv': 'text/csv',
   '.tsv': 'text/tab-separated-values',

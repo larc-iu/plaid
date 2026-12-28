@@ -12,6 +12,7 @@ export const APP_ROUTES = {
   profile: '/profile',
   // The document list is the project screen's first tab, not a route of its own.
   documents: (projectId) => `/projects/${projectId}`,
+  files: (projectId) => `/projects/${projectId}?tab=files`,
   document: (projectId, documentId) => `/projects/${projectId}/documents/${documentId}`,
   // A document's Media tab, where its segments are heard. It takes no segment
   // or time to land on.

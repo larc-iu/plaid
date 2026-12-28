@@ -47,7 +47,7 @@ const DEFAULTS = {
   // /annotate. `packageBoundaries.test.js` is what keeps them from being
   // guessed at here.
   //
-  //   { projects, documents(projectId), document(projectId, documentId),
+  //   { projects, documents(projectId), files(projectId), document(projectId, documentId),
   //     sentence(projectId, documentId, sentenceId) }
   //
   // No default: a shared screen reads it only when it has a link to draw, and
