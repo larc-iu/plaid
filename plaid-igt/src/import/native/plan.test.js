@@ -532,6 +532,75 @@ describe('planNativeProject', () => {
     expect(p.media[0].file.name).toBe('Doc One.wav');
   });
 
+  it('sends a recording under the name it was stored by, unless that name hides its kind', () => {
+    const sent = (mediaName) => {
+      const archive = buildArchive();
+      archive.documents[0].mediaName = mediaName;
+      const [m] = plan(archive).media;
+      return [m.file.name, m.storedName];
+    };
+    expect(sent('Interview 1.WAV')).toEqual(['Interview 1.WAV', 'Interview 1.WAV']);
+    // Without its ending the server could not tell every kind of recording.
+    expect(sent('Interview')).toEqual(['Doc One.wav', 'Interview']);
+    expect(sent('../../x.wav')).toEqual(['x.wav', 'x.wav']);
+    expect(sent(' ')).toEqual(['Doc One.wav', undefined]);
+  });
+
+  describe("the project's files", () => {
+    const file = (id, name, extra = {}) => ({
+      id,
+      name,
+      type: 'text/plain',
+      file: `files/${id}.txt`,
+      bytes: new Uint8Array([1]),
+      ...extra,
+    });
+
+    it('go up under new ids in the order of the archive, two of one name both kept', () => {
+      const p = plan({ ...buildArchive(), files: [file('f1', 'a.txt'), file('f2', 'a.txt')] });
+      expect(p.files.map((f) => [f.name, f.type, [...f.bytes]])).toEqual([
+        ['a.txt', 'text/plain', [1]],
+        ['a.txt', 'text/plain', [1]],
+      ]);
+      const ids = p.files.map((f) => f.id);
+      expect(ids).toEqual([...new Set(ids)].sort());
+      expect(ids).not.toContain('f1');
+      expect(p.warnings).toEqual([]);
+    });
+
+    it('lose any folder in the name, and one with no name takes its file’s in the archive', () => {
+      const p = plan({
+        ...buildArchive(),
+        files: [
+          file('f1', '../../etc/passwd'),
+          file('f2', 'C:\\notes\\one\u0007.txt'),
+          file('f3', '..'),
+          file('f4', '  '),
+          file('f5', undefined, { file: undefined, type: 7 }),
+        ],
+      });
+      expect(p.files.map((f) => f.name)).toEqual(['passwd', 'one_.txt', '..', 'f4.txt', 'file']);
+      expect(p.files.at(-1).type).toBe('');
+    });
+
+    it('that the archive lists and does not hold are left out, and said', () => {
+      const p = plan({
+        ...buildArchive(),
+        files: [file('f1', 'gone.txt', { bytes: null }), file('f2', 'here.txt')],
+      });
+      expect(p.files.map((f) => f.name)).toEqual(['here.txt']);
+      expect(p.warnings.map((w) => english([w.text])[0])).toEqual([
+        '"gone.txt" is listed in the archive but is not in it.',
+      ]);
+    });
+
+    it('leave the plan of an archive made before them as it was', () => {
+      expect(plan(buildArchive())).not.toHaveProperty('files');
+      expect(plan({ ...buildArchive(), files: [] })).not.toHaveProperty('files');
+      expect(plan(buildArchive()).media[0]).not.toHaveProperty('storedName');
+    });
+  });
+
   it('keeps "Tokenize new text" off and the ignored-token rule as stored', () => {
     const archive = buildArchive();
     archive.manifest.schema.tokenizeNewText = false;

@@ -36,6 +36,7 @@ project.json                 manifest + project identity + IGT schema + layer-id
 vocabularies/<name>.json     one per project vocabulary
 documents/<name>.json        one per exported document
 media/<name>.<ext>           embedded document media (optional, default on)
+files/<name>.<ext>           the project's other files (with the media, whole-project exports only)
 ```
 
 The export is **always a zip**, even when a single document is exported: document
@@ -46,6 +47,7 @@ names are labels**; the manifest in `project.json` maps ids to archive paths.
 Media file extensions come from the served content type (the server's `mediaUrl`
 is a bare endpoint path with no filename); extensions matter on re-import, where
 the upload's media type is validated from its filename.
+A path in `files/` keeps the ending of the file's name.
 
 ## Global conventions
 
@@ -85,8 +87,28 @@ the upload's media type is validated from its filename.
 | `layers.tokenLayerOrder` | every token layer on the baseline text in the project's order, `{role}` for this app's and `{id}` (an `otherLayers.tokenLayers` id) for another app's. A re-importer shifts the layers into this order once they all exist |
 | `otherConfig` | every project config namespace other than `igt`, verbatim, `plaid` without its `review` key, `{}` when there is none. See Other apps' layers |
 | `otherLayers` | `{config, spanLayers, tokenLayers}`: other apps' layers and settings on the baseline text layer. See Other apps' layers |
-| `documents` | manifest: `[{id, name, file, mediaFile, trainModelSide?}]` (`mediaFile` null when no media was embedded). `trainModelSide` is `train` or `held-out` when a maintainer put the document on that side of the model trainer's split (`config.igt.trainedModelsSplit`), absent when it is automatic. An import writes it back by the new document id. The trainer's status (`config.igt.trainedModelsStatus`) is not carried, since its models stay on the server |
+| `documents` | manifest: `[{id, name, file, mediaFile, mediaName?, trainModelSide?}]` (`mediaFile` null when no media was embedded). `mediaName` is the name the project keeps the recording under, present only with an embedded recording. An import gives the recording that name, and without the key it is named after its file in the archive. `trainModelSide` is `train` or `held-out` when a maintainer put the document on that side of the model trainer's split (`config.igt.trainedModelsSplit`), absent when it is automatic. An import writes it back by the new document id. The trainer's status (`config.igt.trainedModelsStatus`) is not carried, since its models stay on the server |
 | `vocabularies` | manifest: `[{id, name, file}]` |
+| `files` | `[{id, name, type, file}]`: the files the project holds that are no document's recording, in the order of their names, `file` the path of the bytes in the archive. **Omitted when there are none**, when media is left out, and from an export of chosen documents or of a past state. See Project files |
+
+## Project files
+
+A file of the project (`files.list`) is either a document's recording, which is
+`mediaFile` and `mediaName` on that document's row, or a file of its own, which is
+a row of `files`. Two files may share a name, and each has its own path. Who added
+a file and when are not in the archive: after an import they are the importer and
+the time of the import.
+
+A reader treats the list by fixed rules:
+
+- `file` is only looked up among the archive's entries. A row whose path is not
+  there (`../notes.txt`, or an entry somebody deleted) is left out with a warning
+  that names it. An entry under `files/` that no row lists is ignored.
+- A name is kept as the server keeps an upload's: the part after the last `/` or
+  `\`, composed (NFC), each control character `_`. A row with no name takes the name
+  of its path.
+- `type` is informative: a server works a file's type out again from its bytes and
+  its name.
 
 ## vocabularies/*.json
 
@@ -505,7 +527,9 @@ is "corrected" or "written again" is written once, already corrected.
    `comments.create` per archived comment (anchors resolved through the same
    old→new maps; see Comments) → upload media from `mediaFile` → the document's
    metadata written again, now that what it names in the document exists.
-   Other apps' layers are made once per project, not per document.
+   Other apps' layers are made once per project, not per document. The project's
+   `files` are uploaded once every document and recording is in, one at a time,
+   each under a new id (see Project files).
 4. Per vocabulary, LAST, once every document exists: rewrite the ids inside item
    metadata as the entry holds it now, through the maps built above (`parent`,
    every `type: "item"` field,

@@ -80,6 +80,9 @@ function stubClient({
   vocabCommentsFail = false,
   guidelines = [],
   guidelinesFail = false,
+  // As files.list answers them, each project file with its `content`.
+  files = [],
+  filesFail = false,
   delays = {},
   // Reads that fail with a transient error the first n times: { 'documents.get': n, ... }.
   flaky = {},
@@ -99,6 +102,21 @@ function stubClient({
   return {
     calls,
     readLayers,
+    files: {
+      list: async (projectId) => {
+        calls.push(['files.list', projectId]);
+        blip('files.list');
+        if (filesFail) throw new Error('list boom');
+        return files.map(({ content: _, ...row }) => row);
+      },
+      download: async (id, options) => {
+        calls.push(['files.download', id, options]);
+        blip('files.download');
+        const { content } = files.find((f) => f.id === id);
+        if (content === undefined) throw new Error('file boom');
+        return new Blob([content]);
+      },
+    },
     guidelines: {
       list: async (projectId, opts) => {
         calls.push(['guidelines.list', projectId, opts]);
@@ -1127,6 +1145,95 @@ describe('runExport — native plaid-igt-json', () => {
     // trip into a manual of empty headings.
     expect(client.calls.find((c) => c[0] === 'guidelines.list')[2]).toEqual({
       includeBodies: true,
+    });
+  });
+
+  describe("the project's files", () => {
+    const FILES = [
+      { id: 'r1', name: 'Interview', type: 'audio/wav', document: { id: 'd1', name: 'A' } },
+      { id: 'f1', name: 'notes: one.txt', type: 'text/plain', content: 'first' },
+      { id: 'f2', name: 'notes: one.txt', type: 'text/plain', content: 'second' },
+      { id: 'f3', name: '..', type: 'application/octet-stream', content: 'third' },
+    ];
+    const doc = () => ({ ...rawDoc('d1', 'A', 'hi'), mediaUrl: '/media/d1' });
+    const archived = async (args, preset = nativePreset()) => {
+      const client = stubClient({ docs: [doc()], files: FILES, ...args.client });
+      const { blob } = await runExport({
+        client,
+        project: PROJECT,
+        preset,
+        scope: args.scope ?? { type: 'project' },
+        asOf: args.asOf,
+      });
+      const entries = await unzipBlob(blob);
+      return {
+        client,
+        entries,
+        manifest: JSON.parse(new TextDecoder().decode(entries['project.json'])),
+      };
+    };
+    const listing = (entries) => Object.keys(entries).filter((p) => p.startsWith('files/'));
+
+    it('go in under files/, each under its own path, with their names and types', async () => {
+      const { entries, manifest } = await archived({});
+      expect(manifest.files.map(({ id, name, type }) => [id, name, type])).toEqual([
+        ['f1', 'notes: one.txt', 'text/plain'],
+        ['f2', 'notes: one.txt', 'text/plain'],
+        ['f3', '..', 'application/octet-stream'],
+      ]);
+      const paths = manifest.files.map((f) => f.file);
+      expect(new Set(paths).size).toBe(3);
+      for (const p of paths) expect(p).toMatch(/^files\/[^/\\:]+$/);
+      expect(paths[0]).toMatch(/\.txt$/);
+      expect(paths[2]).not.toBe('files/..');
+      expect(paths.map((p) => new TextDecoder().decode(entries[p]))).toEqual([
+        'first',
+        'second',
+        'third',
+      ]);
+      // A recording stays with its document, under the name it is stored by.
+      expect(manifest.documents[0].mediaFile).toBe('media/A.wav');
+      expect(manifest.documents[0].mediaName).toBe('Interview');
+      expect(manifest.formatVersion).toBe(1);
+    });
+
+    it('stay out of an archive of chosen documents, of a past state and of one without media', async () => {
+      const one = await archived({ scope: { type: 'document', id: 'd1' } });
+      expect(one.manifest).not.toHaveProperty('files');
+      expect(listing(one.entries)).toEqual([]);
+      expect(one.manifest.documents[0].mediaName).toBe('Interview');
+
+      const past = await archived({ asOf: '2026-01-01T00:00:00Z' });
+      expect(past.manifest).not.toHaveProperty('files');
+      expect(listing(past.entries)).toEqual([]);
+
+      const made = nativePreset();
+      const none = await archived(
+        {},
+        { ...made, options: { ...made.options, includeMedia: false } },
+      );
+      expect(none.manifest).not.toHaveProperty('files');
+      expect(none.manifest.documents[0]).not.toHaveProperty('mediaName');
+      expect(listing(none.entries)).toEqual([]);
+      expect(none.client.calls.some(([c]) => c.startsWith('files.'))).toBe(false);
+    });
+
+    it('are read again after a blip, one at a time, and fail the export when they cannot be', async () => {
+      const { client } = await archived({
+        client: { flaky: { 'files.list': 1, 'files.download': 1 } },
+      });
+      expect(client.calls.filter(([c]) => c === 'files.download').map((c) => c[1])).toEqual([
+        'f1',
+        'f1',
+        'f2',
+        'f3',
+      ]);
+      await expect(archived({ client: { filesFail: true } })).rejects.toThrow(
+        'The project files could not be read: list boom',
+      );
+      await expect(
+        archived({ client: { files: [{ id: 'f9', name: 'a.pdf', type: 'application/pdf' }] } }),
+      ).rejects.toThrow('The file "a.pdf" could not be read: file boom');
     });
   });
 

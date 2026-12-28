@@ -314,5 +314,8 @@ export default {
     'guideline.pinned': carried,
     'guideline.emptyBody': carried,
     'guideline.duplicateTitle': carried,
+
+    // Project files
+    'files.present': carried,
   },
 };

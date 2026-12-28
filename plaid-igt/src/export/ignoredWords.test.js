@@ -115,6 +115,7 @@ const client = {
   vocabLayers: { get: async (id) => ({ id, items: [] }) },
   comments: { list: async () => [], listInVocab: async () => [] },
   guidelines: { list: async () => [] },
+  files: { list: async () => [] },
 };
 
 const allText = async (blob) => {

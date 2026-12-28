@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { fakeClient } from '../../../plaid-client-js/src/testing.js';
+import { fakeClient, refusal } from '../../../plaid-client-js/src/testing.js';
+import { isRecorded } from '../../../plaid-convert/src/igt/import/rulesAfter.js';
 import { DEFAULT_INGEST_BYTES } from './ingestParts.js';
 import { DocumentTooLarge, ingestLimitsFor, ingestStructure, splitForIngest } from './ingest.js';
 import { runPlannedImport } from './runProjectImport.js';
@@ -410,6 +411,146 @@ describe('ingestStructure', () => {
     });
     expect(out.failures).toEqual(['1 recording not added.']);
     expect(writes(client)).toEqual(['imports.ingest']);
+  });
+
+  describe("the project's files", () => {
+    const blob = (text) => new TextEncoder().encode(text);
+    // A client that stores each file under the name a server would.
+    const filesClient = (answer = () => undefined) =>
+      fakeClient({
+        answer: (request) => {
+          const refused = answer(request);
+          if (refused !== undefined) return refused;
+          const { kind, args } = request;
+          if (kind !== 'files.create') return undefined;
+          return { id: args[2].id, name: args[2].name.replaceAll('%22', '"') };
+        },
+      });
+    const run = (client, extra, opts = {}) =>
+      ingestStructure(client, structure([document('a')], extra), {
+        operation: OPERATION,
+        ...opts,
+      });
+
+    it('go up after the recordings, each under its planned id, in one count with them', async () => {
+      const seen = new Set();
+      const client = filesClient();
+      const out = await run(
+        client,
+        {
+          media: [{ documentId: 'a', name: 'A', file: wav('a.wav') }],
+          files: [
+            { id: 'f1', name: 'one.txt', type: 'text/plain', bytes: blob('1') },
+            { id: 'f2', name: 'one.txt', type: 'text/plain', bytes: blob('2') },
+          ],
+        },
+        { onProgress: (p) => p.phase === 'media' && seen.add(`${p.index}/${p.total} ${p.doc}`) },
+      );
+      expect(writes(client)).toEqual([
+        'imports.ingest',
+        'documents.uploadMedia',
+        'files.create',
+        'files.create',
+      ]);
+      const made = client.calls.filter((c) => c.kind === 'files.create');
+      expect(made.map((c) => [c.args[0], c.args[2].id, c.args[2].name])).toEqual([
+        ['p', 'f1', 'one.txt'],
+        ['p', 'f2', 'one.txt'],
+      ]);
+      expect([...seen]).toEqual(['0/3 A', '1/3 one.txt', '2/3 one.txt']);
+      expect(out.failures).toEqual([]);
+      expect(client.operations).toHaveLength(1);
+    });
+
+    it('that fail are named one line each, and the rest go up', async () => {
+      const client = filesClient(({ kind, args }) => {
+        if (kind === 'files.create' && args[2].id === 'f1') {
+          throw refusal(413, { error: 'too large', maxBytes: 1048576 });
+        }
+        if (kind === 'files.create' && args[2].id === 'f2') {
+          throw refusal(400, { error: 'The file is empty.' });
+        }
+        return undefined;
+      });
+      const files = ['f1', 'f2', 'f3'].map((id) => ({ id, name: `${id}.txt`, bytes: blob('x') }));
+      const out = await run(client, { files });
+      expect(out.failures.map((f) => tm(f))).toEqual([
+        expect.stringMatching(/^"f1\.txt": file not added\. The file is over the .*limit\.$/),
+        '"f2.txt": file not added. The file is empty.',
+      ]);
+      expect(out.stopped).toBe(false);
+      expect(writes(client).filter((k) => k === 'files.create')).toHaveLength(3);
+    });
+
+    it('are read one at a time, each only once the one before it is up', async () => {
+      const order = [];
+      const client = filesClient(({ kind, args }) => {
+        if (kind === 'files.create') order.push(`sent ${args[2].id}`);
+        return undefined;
+      });
+      const files = ['f1', 'f2', 'f3'].map((id) => ({
+        id,
+        name: `${id}.txt`,
+        load: async () => {
+          order.push(`read ${id}`);
+          if (id === 'f2') throw new Error('gone');
+          return new Blob([id]);
+        },
+      }));
+      const out = await run(client, { files });
+      expect(order).toEqual(['read f1', 'sent f1', 'read f2', 'read f3', 'sent f3']);
+      expect(out.failures).toEqual([
+        '"f2.txt": the file could not be read from the original project. gone',
+      ]);
+    });
+
+    it('left out by a stop are counted, with the recordings a line of their own', async () => {
+      const stop = new AbortController();
+      const client = filesClient(({ kind }) => {
+        if (kind === 'files.create') stop.abort();
+        return undefined;
+      });
+      const files = ['f1', 'f2', 'f3'].map((id) => ({ id, name: id, bytes: blob('x') }));
+      const out = await run(client, { files }, { signal: stop.signal });
+      expect(out.stopped).toBe(true);
+      expect(out.failures.map((f) => tm(f)).at(-1)).toMatch(/^[23] files not added\.$/);
+
+      const before = new AbortController();
+      const none = filesClient(({ kind }) => {
+        if (kind === 'documents.uploadMedia') before.abort();
+        return undefined;
+      });
+      const media = [1, 2].map((n) => ({ documentId: 'a', name: `A${n}`, file: wav('a.wav') }));
+      const early = await run(none, { media, files }, { signal: before.signal });
+      expect(writes(none)).not.toContain('files.create');
+      expect(early.failures.at(-1)).toBe('3 files not added.');
+    });
+
+    it('and the recordings are renamed where an upload cannot give the name', async () => {
+      const client = filesClient(({ kind }) =>
+        kind === 'files.list'
+          ? {
+              entries: [{ id: 'r', name: 'a.wav', document: { id: 'a', name: 'A' } }],
+              nextCursor: null,
+            }
+          : undefined,
+      );
+      const out = await run(client, {
+        media: [{ documentId: 'a', name: 'A', file: wav('a.wav'), storedName: 'Interview' }],
+        files: [{ id: 'f1', name: '100%22.txt', bytes: blob('x') }],
+      });
+      const renamed = client.calls.filter((c) => c.kind === 'files.rename');
+      expect(renamed.map((c) => c.args.slice(0, 2))).toEqual([
+        ['r', 'Interview'],
+        ['f1', '100%22.txt'],
+      ]);
+      expect(out.failures).toEqual([]);
+    });
+
+    it('keep the import record until they are up', () => {
+      expect(isRecorded(structure([document('a')]), [{}])).toBe(false);
+      expect(isRecorded(structure([document('a')], { files: [{ id: 'f' }] }), [{}])).toBe(true);
+    });
   });
 
   it('stops before the next request when asked', async () => {

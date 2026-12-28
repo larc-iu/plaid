@@ -10,7 +10,15 @@ vi.mock('@/hooks/useServerLimits', () => ({ useServerLimits: () => null }));
 const run = vi.hoisted(() => ({ now: null }));
 vi.mock('@/hooks/useProjectImportRun', () => ({ useProjectImportRun: () => run.now }));
 vi.mock('../../import/native/readArchive', () => ({
-  readNativeArchive: () => ({ manifest: {}, documents: [], vocabularies: [] }),
+  readNativeArchive: () => ({
+    manifest: {},
+    documents: [],
+    vocabularies: [],
+    files: [
+      { name: 'notes.txt', bytes: new Uint8Array(1) },
+      { name: 'absent.txt', bytes: null },
+    ],
+  }),
 }));
 
 const { ImportNativeProject } = await import('./ImportNativeProject.jsx');
@@ -31,6 +39,10 @@ it('lists every warning of a finished import', async () => {
     await new Promise((r) => setTimeout(r, 20));
   });
   expect(setStage).toHaveBeenLastCalledWith('review');
+  run.now = { ...run.now, stage: 'review' };
+  await view.rerender(page());
+  // A file the archive lists and does not hold is not counted.
+  expect(all(view.container, 'p').map((p) => p.textContent)).toContain('1 project file');
   const warnings = Array.from({ length: 12 }, (_, i) => `Recording ${i + 1} was not added`);
   run.now = { ...run.now, stage: 'done', results: { imported: 3, warnings, failures: [] } };
   await view.rerender(page());

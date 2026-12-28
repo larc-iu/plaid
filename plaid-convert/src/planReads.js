@@ -19,7 +19,8 @@
 // - The rules put in force after the last request (`rulesAfter`) are
 //   decided by the app's own functions over the planned rows (planRules.js),
 //   and a recording goes up as the sender sends it, made playable first
-//   where the plan says so (`prepare`).
+//   where the plan says so (`prepare`). The project's own files (`files`) go
+//   up after the recordings.
 // - A document's version is counted as core counts the writes the sender
 //   makes on it.
 //
@@ -48,7 +49,13 @@ import { rulesAfterOfPlan } from './planRules.js';
 import { ingestLimitsFor, splitForIngest } from './igt/import/ingestParts.js';
 import { checkPlan } from './igt/import/planShape.js';
 import { isRecorded } from './igt/import/rulesAfter.js';
-import { mediaFailedNote, mediaUploadReason } from './igt/import/mediaUpload.js';
+import {
+  fileFailedNote,
+  fileUploadReason,
+  mediaFailedNote,
+  mediaUploadReason,
+} from './igt/import/mediaUpload.js';
+import { nameAfterUpload } from './igt/domain/fileName.js';
 import { convertedNote, prepareRecordingWith } from './igt/domain/media/readyRecording.js';
 import { formatMessage, message } from './messages.js';
 
@@ -136,7 +143,7 @@ function refuseUnread(structure) {
  * playable first where it says `prepare` (an ADPCM WAV goes up as PCM, one
  * no browser plays not at all), then stored as core stores it, or refused
  * as core refuses it, each with the app's warning. Answers `{recordings,
- * warnings}`, `recordings` a Map of document id to `{bytes, type}`.
+ * warnings}`, `recordings` a Map of document id to `{bytes, type, name}`.
  */
 async function uploaded(structure) {
   const recordings = new Map();
@@ -172,13 +179,45 @@ async function uploaded(structure) {
       const type = mediaTypeOf(bytes.subarray(0, 64), file.name, () =>
         refused(415, { error: `The type of ${file.name} is not known.` }),
       );
-      recordings.set(m.documentId, { bytes, type });
+      recordings.set(m.documentId, {
+        bytes,
+        type,
+        name: m.storedName ?? nameAfterUpload(file.name),
+      });
     } catch (err) {
       if (err instanceof PlanGap) throw err;
       warnings.push(mediaFailedNote(m.name, mediaUploadReason(err, LIMITS.mediaFileBytes ?? null)));
     }
   }
   return { recordings, warnings };
+}
+
+/**
+ * The project's own files (`structure.files`) as the sender uploads them, in
+ * the order core lists them, by name then id. One core would refuse (empty, or
+ * over its limit) is left out with the sender's warning. A file's `type` is
+ * the one the plan gives, which core works out again from the bytes.
+ */
+function uploadedFiles(structure) {
+  const files = [];
+  const warnings = [];
+  for (const f of structure.files || []) {
+    if (!f.bytes) gap('a file read when its turn comes is not read');
+    const size = f.bytes.length;
+    const refusal = !size
+      ? refused(400, { error: 'The file is empty.' })
+      : size > LIMITS.mediaFileBytes
+        ? refused(413, { error: 'File too large' })
+        : null;
+    if (refusal) {
+      const reason = fileUploadReason(refusal, LIMITS.mediaFileBytes ?? null);
+      warnings.push(fileFailedNote(f.name, reason));
+      continue;
+    }
+    files.push({ id: f.id, name: f.name, type: f.type, bytes: f.bytes });
+  }
+  files.sort((a, b) => byUtf8(a.name, b.name) || byString(a.id, b.id));
+  return { files, warnings };
 }
 
 /**
@@ -403,6 +442,7 @@ export async function readPlan(structure, { where = {}, checked = false, split =
 
   // ---- the documents, as core stores them ------------------------------------
   const { recordings, warnings: mediaWarnings } = await uploaded(structure);
+  const projectFiles = uploadedFiles(structure);
   const taken = new Map();
   const docs = [];
   for (const [di, d] of (structure.documents || []).entries()) {
@@ -807,10 +847,11 @@ export async function readPlan(structure, { where = {}, checked = false, split =
       })
       .sort((a, b) => byUtf8(a.title, b.title) || byString(a.id, b.id)),
     media: recordings,
+    files: projectFiles.files,
     users,
     tokenLayers,
   };
-  return { reads, warnings: [...ruleWarnings, ...mediaWarnings] };
+  return { reads, warnings: [...ruleWarnings, ...mediaWarnings, ...projectFiles.warnings] };
 }
 
 /** What `readPlan` reads `structure` as, without the warnings. */

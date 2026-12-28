@@ -6,7 +6,7 @@
 // it. A project zip can add the vocabularies as TSV files, and the vocabTsv list answers for
 // those, so here every vocabulary feature is outside the format.
 
-import { COMMENTS, GUIDELINES, foreign, inherent, ruled, wart } from '../entries.js';
+import { COMMENTS, FILES, GUIDELINES, foreign, inherent, ruled, wart } from '../entries.js';
 
 const PROJECT_CONFIG = inherent(
   'The file is one document, its header and its sentences. Project configuration is not written.',
@@ -461,5 +461,8 @@ export default {
     'guideline.pinned': GUIDELINES,
     'guideline.emptyBody': GUIDELINES,
     'guideline.duplicateTitle': GUIDELINES,
+
+    // Project files
+    'files.present': FILES,
   },
 };

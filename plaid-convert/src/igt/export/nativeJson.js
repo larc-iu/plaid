@@ -113,12 +113,17 @@ const igtLayers = (project) => {
  * `guidelines` is the project's annotation manual, inline rather than in files
  * of its own: there are a handful, each capped at 20000 characters, and
  * nothing in the archive refers to one by id.
+ *
+ * `files` are the project's files that are no document's recording, as
+ * manifest rows ({id, name, type, file}). The key is left out when there are
+ * none.
  */
 export function buildProjectFile({
   project,
   documents,
   vocabularies,
   guidelines = [],
+  files = [],
   asOf = null,
   exportedAt,
 }) {
@@ -288,6 +293,7 @@ export function buildProjectFile({
       body: g.body ?? '',
       pinned: !!g.pinned,
     })),
+    ...(files.length ? { files } : {}),
   };
 }
 

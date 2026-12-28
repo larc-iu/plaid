@@ -89,6 +89,12 @@ function client(reads) {
         return [];
       },
     },
+    files: {
+      list: async () => {
+        reads.add('files');
+        return [];
+      },
+    },
     users: { get: async (id) => ({ id }) },
     projects: { listDocuments: async () => DOCS.map((d) => ({ id: d.id, name: d.name })) },
     documents: {
@@ -538,7 +544,7 @@ const ROWS = {
         'project.json': 'e3746f25e656',
         'vocabularies/Lexicon.json': '3bc4c6dfaaf8',
       },
-      reads: ['comments', 'guidelines', 'media', 'vocabComments'],
+      reads: ['comments', 'files', 'guidelines', 'media', 'vocabComments'],
     },
     noMedia: {
       filename: 'Alpha-export.zip',
@@ -561,7 +567,7 @@ const ROWS = {
         'project.json': '418dce391edc',
         'vocabularies/Lexicon.json': '3bc4c6dfaaf8',
       },
-      reads: ['comments', 'guidelines', 'media', 'vocabComments'],
+      reads: ['comments', 'files', 'guidelines', 'media', 'vocabComments'],
     },
     noVocabularies: {
       filename: 'Proj-export.zip',
@@ -574,7 +580,7 @@ const ROWS = {
         'project.json': '418dce391edc',
         'vocabularies/Lexicon.json': '3bc4c6dfaaf8',
       },
-      reads: ['comments', 'guidelines', 'media', 'vocabComments'],
+      reads: ['comments', 'files', 'guidelines', 'media', 'vocabComments'],
     },
   },
 };

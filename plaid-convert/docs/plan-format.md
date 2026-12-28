@@ -33,7 +33,7 @@ the same release, and `validate` states what that server takes.
   documents?: [Document],
 
   // The client's own keys, never sent (see Client keys).
-  media?, warnings?, results?, rulesAfter?, commentSources?, knownItems?,
+  media?, files?, warnings?, results?, rulesAfter?, commentSources?, knownItems?,
   review?, sources?, added?
 }
 
@@ -278,6 +278,7 @@ act on them:
 | key              | meaning                                                                                                   |
 | ---------------- | --------------------------------------------------------------------------------------------------------- |
 | `media`          | recordings to upload after the documents, `[{documentId, name, file?, prepare?, load?, ...}]`             |
+| `files`          | files of the project's own to upload after the recordings, `[{id, name, type, bytes?, load?}]`            |
 | `warnings`       | what planning found, `[{text, document}]`                                                                 |
 | `rulesAfter`     | rules put in force after the last request: `{igt: {repair}, other: [{kind, layerId, name, constraints}]}` |
 | `results`        | counts written on the import record, `entriesAdded` among them                                            |
@@ -302,7 +303,9 @@ requests: the project part with the first document, then each further
 document as `{project: {id}, documents: [next]}`, each a transaction of its
 own. It refuses, before sending anything, a document whose request would
 pass nine tenths of the cap. After the last request it puts the rules of
-`rulesAfter` in force and uploads the recordings of `media`.
+`rulesAfter` in force, uploads the recordings of `media`, each under
+`storedName` where the plan gives one, and then the project's own `files`, one at
+a time, each under its planned id.
 
 ## Limits
 

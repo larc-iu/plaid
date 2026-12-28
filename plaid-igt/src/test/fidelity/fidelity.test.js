@@ -57,6 +57,7 @@ describe('fidelity catalog', () => {
       vocabularies: [],
       documents: [],
       guidelines: [],
+      files: [],
     };
     const counted = FEATURES.filter((f) => f.detect(empty) !== 0).map((f) => f.key);
     expect(counted).toEqual([]);
@@ -192,6 +193,7 @@ describe('round-trip expectations', () => {
     ],
     unplacedComments: [],
     guidelines: [],
+    files: [],
   });
 
   it('finalize leaves a snapshot as it was', () => {
@@ -470,6 +472,19 @@ const TABLES = {
     updated_at: notData('bookkeeping'),
   },
 
+  files: {
+    id: notData('identity'),
+    project_id: notData('ownership'),
+    document_id: covers('document.media'),
+    name: covers('files.present', 'document.media'),
+    type: covers('files.present'),
+    size: notData('worked out from the bytes, which the archive carries'),
+    sha256: notData('worked out from the bytes, which the archive carries'),
+    duration: notData('read again from a recording’s bytes'),
+    created_by: notData('bookkeeping, whoever runs the import'),
+    created_at: notData('bookkeeping'),
+  },
+
   announcements: notData('server-wide messages from admins, not project data'),
   announcement_reads: notData('who has read an announcement'),
   api_tokens: notData('credentials'),
@@ -480,7 +495,6 @@ const TABLES = {
   document_media: notData(
     'a recording’s length, read again from the file when an archive’s recording is uploaded',
   ),
-  files: notData('project files, carried by the archive in a later lane'),
   idempotency_keys: notData('stored answers to retried writes, kept a day'),
   invites: notData('access, not data'),
   notifications: notData('notices to one person, not project data'),

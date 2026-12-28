@@ -68,6 +68,7 @@ const justTheVocabulary = (snapshot, key) => ({
   documents: [],
   comments: [],
   guidelines: [],
+  files: [],
   vocabularies: (snapshot.vocabularies || [])
     .filter((v) => v.key === key)
     .map((v) => ({ ...v, key: 'vocabulary#1', name: 'vocabulary', comments: [] })),

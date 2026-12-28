@@ -37,8 +37,26 @@ describe('media types and extensions', () => {
     expect(extensionForMediaType(null)).toBe('');
   });
 
+  // The server tells a Matroska recording by the ending of its name alone, so
+  // an archive that named one ".matroska" was imported without it.
+  it('ends a Matroska recording as the server takes it', () => {
+    expect(extensionForMediaType('video/x-matroska')).toBe('.mkv');
+  });
+
   it('round-trips every canonical pair', () => {
-    for (const ext of ['wav', 'mp3', 'm4a', 'aac', 'ogg', 'flac', 'weba', 'mp4', 'webm', 'mov']) {
+    for (const ext of [
+      'wav',
+      'mp3',
+      'm4a',
+      'aac',
+      'ogg',
+      'flac',
+      'weba',
+      'mp4',
+      'webm',
+      'mov',
+      'mkv',
+    ]) {
       expect(extensionForMediaType(mediaTypeForName(`a.${ext}`))).toBe(`.${ext}`);
     }
   });

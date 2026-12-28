@@ -103,6 +103,7 @@ export const ImportNativeProject = () => {
   const manifest = archive?.manifest;
   const itemCount = archive?.vocabularies.reduce((n, v) => n + (v.data.items?.length ?? 0), 0) ?? 0;
   const mediaCount = archive?.documents.filter((d) => d.mediaBytes).length ?? 0;
+  const fileCount = archive?.files.filter((f) => f.bytes).length ?? 0;
   const fieldCount = manifest
     ? ['sentence', 'word', 'morpheme'].reduce(
         (n, k) => n + (manifest.schema?.fields?.[k]?.length ?? 0),
@@ -115,7 +116,7 @@ export const ImportNativeProject = () => {
       <div className="flex flex-col gap-6">
         <ImportHeader title={t('Import a Plaid IGT archive')}>
           {t(
-            'Recreate a project from a “Plaid IGT JSON” export: texts, analyses, vocabularies, time alignment, media, and provenance.',
+            'Recreate a project from a “Plaid IGT JSON” export: texts, analyses, vocabularies, time alignment, media, files, and provenance.',
           )}
         </ImportHeader>
 
@@ -163,6 +164,9 @@ export const ImportNativeProject = () => {
                 </p>
                 <p>
                   {t('{n, plural, one {# media file} other {# media files}}', { n: mediaCount })}
+                </p>
+                <p>
+                  {t('{n, plural, one {# project file} other {# project files}}', { n: fileCount })}
                 </p>
               </div>
             </div>

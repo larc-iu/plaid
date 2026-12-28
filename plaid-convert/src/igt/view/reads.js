@@ -15,11 +15,16 @@
 //     comments,        // comments.list(projectId): oldest first
 //     vocabComments,   // {vocabularyId: comments.listInVocab(id)}
 //     guidelines,      // guidelines.list(projectId, {includeBodies: true})
-//     media,           // Map documentId -> {bytes: Uint8Array, type}, the
-//                      //   recordings there are. Read for a snapshot only
+//     media,           // Map documentId -> {bytes: Uint8Array, type, name},
+//                      //   the recordings there are, `name` the one each is
+//                      //   stored under. Read for a snapshot only
 //                      //   (readProject's media: 'digest'), each is
-//                      //   {size, sha256} instead, which no export can write
+//                      //   {size, sha256, name} instead, which no export can write
 //                      //   from (readsSource refuses it).
+//     files,           // the project's files that are no recording, in the
+//                      //   order files.list gives them (by name, then id):
+//                      //   [{id, name, type, bytes: Uint8Array}], or
+//                      //   {id, name, type, size, sha256} read for a snapshot
 //     users,           // {userId: displayName}, the comments' authors
 //     tokenLayers,     // {tokenLayerId: {overlapMode, parentTokenLayer}}, as
 //                      //   tokenLayers.get answers it (a project read leaves

@@ -1578,6 +1578,13 @@ export const FEATURES = [
       return titles.length - new Set(titles).size;
     },
   },
+
+  // Project files
+  {
+    key: 'files.present',
+    what: 'a file the project holds that is no document’s recording',
+    detect: (s) => (s.files || []).length,
+  },
 ];
 
 export const FEATURE_KEYS = FEATURES.map((f) => f.key);

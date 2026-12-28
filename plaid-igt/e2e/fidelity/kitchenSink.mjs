@@ -928,6 +928,20 @@ async function addGuidelines(client, projectId) {
   await client.guidelines.create(projectId, 'Orthography', { body: '' });
 }
 
+// Files of the project's own: two of one name, a name an upload cannot send (a
+// literal %22), and one no zip can hold as it is. The recording is renamed to a
+// name that does not say what kind of file it is.
+async function addFiles(client, projectId) {
+  const add = (name, content) => client.files.create(projectId, new Blob([content]), { name });
+  await add('Notes.txt', 'The first notes.');
+  await add('Notes.txt', 'The second notes.');
+  await add('Guide: "é" ʔaŋ?.txt', 'Written in the field.');
+  const odd = await add('odd.txt', 'Named with a percent sign.');
+  await client.files.rename(odd.id, '100%22.txt');
+  const recording = (await client.files.list(projectId)).find((f) => f.document);
+  await client.files.rename(recording.id, 'Story interview');
+}
+
 // ---- the other two projects -------------------------------------------------------------
 
 async function buildBlacklist(client, name) {
@@ -1134,6 +1148,7 @@ export async function buildKitchenSink(client, { suffix = '' } = {}) {
   await buildStory(ctx);
   await buildOtherDocuments(ctx);
   await addGuidelines(client, projectId);
+  await addFiles(client, projectId);
   // Another app's project settings naming the project's documents and layers
   // by id, alone and inside a longer string, as plaid-umr's import manifest does.
   const listed = await client.projects.listDocuments(projectId);

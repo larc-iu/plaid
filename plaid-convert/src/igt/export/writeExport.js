@@ -18,6 +18,10 @@
 //                             `layers` (null for all), and `comments` (when
 //                             asked) `{list}` or `{error}`
 //   media(id)                 {bytes, ext, mime} of the document's recording
+//   files()                   every file the project holds, as core lists them:
+//                             [{id, name, type, document?}], a recording's
+//                             `document` the {id} it belongs to
+//   file(id)                  the bytes of a project file that is no recording
 //   userName(id)              an author's display name, or null
 //   vocabComments(id)         a vocabulary's entry comments
 //   tokenLayer(id)            {overlapMode, parentTokenLayer} of a token layer
@@ -29,8 +33,8 @@
 // write the same export of the same data. Each document is read into the one
 // tree every exporter walks (view/documentView.js).
 //
-// An export is complete or it fails: a document, a vocabulary or a recording
-// the run includes that cannot be read or written throws, and so does
+// An export is complete or it fails: a document, a vocabulary, a recording or a
+// project file the run includes that cannot be read or written throws, and so does
 // anything the native archive carries, so no file ever goes out with a part
 // missing and nothing saying so. What is left in `warnings` changes no part's
 // presence: a value or character written differently, or a lexicon example's
@@ -82,6 +86,7 @@ import {
   serializeDocumentNative,
 } from './nativeJson.js';
 import { sanitizeFilename } from '../../ui/lib/filename.js';
+import { fileEnding } from '../domain/fileName.js';
 import { dedupeFilenames, assembleZip } from './files.js';
 import { exportFormat, formatExt } from './presets.js';
 import { countOf } from '../../ui/lib/plural.js';
@@ -285,6 +290,12 @@ function harvestExampleSentences(view, docId, tokenIds, out) {
   }
 }
 
+/** A project file's name inside the archive: safe on every system, its ending kept. */
+const archiveFileName = (name) => {
+  const ending = fileEnding(name);
+  return `${sanitizeFilename(name.slice(0, name.length - ending.length))}${ending}`;
+};
+
 /** Whether a run of `preset` reads the documents' recordings. */
 const readsMedia = (preset) => {
   const format = exportFormat(preset.format);
@@ -449,6 +460,25 @@ export async function writeExport(
         },
       );
     }
+  }
+  // The archive takes the project's files with its recordings. A recording
+  // stays on its document's row, under the name it is stored by, and the rest
+  // are files of the project, which only an export of the whole project is. A
+  // past state has none, as it has no guidelines: only today's can be read.
+  const mediaNames = new Map();
+  let projectFiles = [];
+  if (format.archive && includeMedia) {
+    let listed;
+    try {
+      listed = await source.files();
+    } catch (err) {
+      throw new FormatError(
+        message('The project files could not be read: {error}', { error: humanizeError(err) }),
+        { cause: err },
+      );
+    }
+    for (const f of listed) if (f.document) mediaNames.set(f.document.id, f.name);
+    if (scope.type === 'project' && !asOf) projectFiles = listed.filter((f) => !f.document);
   }
   checkStop();
 
@@ -679,9 +709,29 @@ export async function writeExport(
     }
   }
   if (placeholderDocs) warnings.push(placeholderTimesWarning(placeholderDocs));
-  // Every document is read: what is left is writing the file (and zipping it),
+  // Every document is read: what is left is the project's files and writing the
+  // export (and zipping it),
   // which on a large project takes seconds with nothing else to show (SCL5-3).
   onProgress({ done: progressTotal, total: progressTotal, name: null, writing: true });
+  // The project's files, one at a time, stored in the zip as a recording is.
+  const filePaths = dedupeFilenames(projectFiles.map((f) => archiveFileName(f.name))).map(
+    (name) => `files/${name}`,
+  );
+  const fileEntries = [];
+  for (const [i, f] of projectFiles.entries()) {
+    checkStop();
+    try {
+      fileEntries.push({ path: filePaths[i], data: await source.file(f.id), opts: { level: 0 } });
+    } catch (err) {
+      throw new FormatError(
+        message('The file "{name}" could not be read: {error}', {
+          name: f.name,
+          error: humanizeError(err),
+        }),
+        { cause: err },
+      );
+    }
+  }
   // A single .eaf that came with media becomes a zip, so its RELATIVE_MEDIA_URL
   // resolves to a file that is actually there.
   if (!wantZip && mediaEntries.length) wantZip = true;
@@ -861,7 +911,7 @@ export async function writeExport(
         ),
       });
     }
-    entries.push(...mediaEntries);
+    entries.push(...mediaEntries, ...fileEntries);
     checkStop();
     const described = await withTokenLayerShapes(source, project);
     entries.unshift({
@@ -874,6 +924,7 @@ export async function writeExport(
             name: f.docName,
             file: `documents/${docNames[i]}`,
             mediaFile: f.mediaFile,
+            ...(f.mediaFile && mediaNames.has(f.id) ? { mediaName: mediaNames.get(f.id) } : {}),
           })),
           vocabularies: vocabs.map((v, i) => ({
             id: v.id,
@@ -881,6 +932,12 @@ export async function writeExport(
             file: `vocabularies/${vocabNames[i]}`,
           })),
           guidelines,
+          files: projectFiles.map((f, i) => ({
+            id: f.id,
+            name: f.name,
+            type: f.type,
+            file: filePaths[i],
+          })),
           asOf,
           exportedAt,
         }),
@@ -956,6 +1013,17 @@ export function readsSource(reads) {
         );
       }
       return { bytes: m.bytes, ext: extensionForMediaType(m.type), mime: bareMediaType(m.type) };
+    },
+    files: () => [
+      ...(reads.files || []),
+      ...[...(reads.media || [])]
+        .filter(([, m]) => m.name)
+        .map(([id, m]) => ({ name: m.name, document: { id } })),
+    ],
+    file: (id) => {
+      const f = (reads.files || []).find((x) => x.id === id);
+      if (!f?.bytes) throw new Error(`The bytes of file ${id} were not read`);
+      return f.bytes;
     },
     userName: (id) => reads.users?.[id] ?? null,
     vocabComments: (id) => reads.vocabComments?.[id] || [],

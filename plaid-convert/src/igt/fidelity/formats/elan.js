@@ -7,7 +7,7 @@
 // rebuilds the baseline from the sentence annotations (token.sentence says how) and every offset
 // is compared against that rebuilt text. The 'changed' entries say exactly how.
 
-import { PARITY_RULING } from '../entries.js';
+import { FILES, PARITY_RULING } from '../entries.js';
 
 const carried = { carried: true };
 
@@ -637,5 +637,8 @@ export default {
     'guideline.pinned': GUIDELINES_RULED,
     'guideline.emptyBody': GUIDELINES_RULED,
     'guideline.duplicateTitle': GUIDELINES_RULED,
+
+    // Project files
+    'files.present': FILES,
   },
 };

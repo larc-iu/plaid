@@ -676,12 +676,52 @@ describe('a recording', () => {
     }
   });
 
+  it('has the name it is stored under, the plan’s own or that of its file', async () => {
+    const plan = withRecording(wavHeader(1), 'talk.wav');
+    expect((await readingPlan(plan)).reads.media.get('d1').name).toBe('talk.wav');
+    plan.media[0].storedName = 'Interview';
+    expect((await readingPlan(plan)).reads.media.get('d1').name).toBe('Interview');
+  });
+
   it('whose type the reader cannot tell is left out with a warning, never a guess', async () => {
     const { reads, warnings } = await readingPlan(withRecording(new Uint8Array(64), 'talk.wma'));
     expect(reads.media.has('d1')).toBe(false);
     expect(warnings.map((w) => formatMessage(w))).toEqual([
       expect.stringContaining('"One": media upload failed. The type of talk.wma is not known.'),
     ]);
+  });
+});
+
+describe("the project's files", () => {
+  const file = (id, name, text) => ({
+    id,
+    name,
+    type: 'text/plain',
+    bytes: new TextEncoder().encode(text),
+  });
+
+  it('are served by name, and an empty one is left out with the sender’s warning', async () => {
+    const { reads, warnings } = await readingPlan({
+      project,
+      documents: [doc('d1', 'One')],
+      files: [file('f3', 'b.txt', '3'), file('f2', 'a.txt', '2'), file('f1', 'c.txt', '')],
+    });
+    expect(reads.files.map((f) => [f.id, f.name, f.type])).toEqual([
+      ['f2', 'a.txt', 'text/plain'],
+      ['f3', 'b.txt', 'text/plain'],
+    ]);
+    expect(warnings.map((w) => formatMessage(w))).toEqual([
+      '"c.txt": file not added. The file is empty.',
+    ]);
+  });
+
+  it('read later are refused, never left out unsaid', async () => {
+    const plan = {
+      project,
+      documents: [],
+      files: [{ id: 'f', name: 'a.txt', type: '', load: () => {} }],
+    };
+    await expect(readingPlan(plan)).rejects.toThrow(/a file read when its turn comes/);
   });
 });
 

@@ -508,6 +508,61 @@ describe('an archive written with no server reads back as it was', () => {
   }
 });
 
+describe('an archive that holds files of the project', () => {
+  const at = { exportedAt: '2026-01-01T00:00:00.000Z' };
+  const named = { name: { value: 'Files' } };
+  const LISTED = [
+    { id: 'f1', name: 'Notes.txt', type: 'text/plain', file: 'files/Notes.txt' },
+    { id: 'f2', name: 'Notes.txt', type: 'text/plain', file: 'files/Notes (2).txt' },
+    { id: 'f3', name: 'Gone.txt', type: 'text/plain', file: '../Gone.txt' },
+  ];
+  const withFiles = async () => {
+    const out = await convert([eaf(), wav('lake.wav')], {
+      from: 'eaf',
+      to: 'plaid-igt-json',
+      choices: answered('eaf', named),
+      measure: false,
+      ...at,
+    });
+    const zip = unzipSync(out.files[0].bytes);
+    const manifest = JSON.parse(strFromU8(zip['project.json']));
+    expect(manifest).not.toHaveProperty('files');
+    expect(manifest.documents[0].mediaName).toBe('lake.wav');
+    manifest.files = LISTED;
+    manifest.documents[0].mediaName = 'Interview';
+    zip['project.json'] = strToU8(JSON.stringify(manifest));
+    zip['files/Notes.txt'] = strToU8('first');
+    zip['files/Notes (2).txt'] = strToU8('second');
+    return [{ name: 'a.zip', bytes: zipSync(zip) }];
+  };
+
+  it('gives them to an archive made from it, and says which one it does not hold', async () => {
+    const out = await convert(await withFiles(), {
+      from: 'native',
+      to: 'plaid-igt-json',
+      measure: false,
+      ...at,
+    });
+    const zip = unzipSync(out.files[0].bytes);
+    const manifest = JSON.parse(strFromU8(zip['project.json']));
+    expect(manifest.files.map((f) => [f.name, f.type, f.file, strFromU8(zip[f.file])])).toEqual([
+      ['Notes.txt', 'text/plain', 'files/Notes.txt', 'first'],
+      ['Notes.txt', 'text/plain', 'files/Notes (2).txt', 'second'],
+    ]);
+    expect(manifest.documents[0].mediaName).toBe('Interview');
+    expect(english(out.warnings)).toContain(
+      '"Gone.txt" is listed in the archive but is not in it.',
+    );
+  });
+
+  it('is told that another format has no place for them', async () => {
+    const out = await convert(await withFiles(), { from: 'native', to: 'elan', ...at });
+    expect(out.losses.features.map((f) => f.id)).toContain('files.present');
+    const [report] = out.losses.targets;
+    expect(JSON.stringify(report)).toContain('files.present');
+  });
+});
+
 describe('an archive with a link whose label is off its list', () => {
   it('reads back with its list and the link as they were', async () => {
     const at = { exportedAt: '2026-01-01T00:00:00.000Z', measure: false };
