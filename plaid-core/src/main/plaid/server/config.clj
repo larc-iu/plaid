@@ -326,7 +326,8 @@
   "The largest request body any route takes, which is the web server's one cap
   on all of them (it counts bytes in an int): a file, a JSON body or an import
   (`import-bytes`). A file of exactly the limit comes in a multipart body some
-  hundred bytes longer, so there is 1 MB more for that. Each route holds its own
+  hundred bytes longer, so there is more than 1 MB more for that (a file's
+  megabyte is a million bytes, a body's here is 1,048,576). Each route holds its own
   requests to its own limit, and only that refusal names it (`max-bytes`)."
   [cfg import-bytes]
   (let [mb->bytes #(long (* % 1024 1024))]

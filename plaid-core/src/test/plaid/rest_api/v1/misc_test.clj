@@ -4,6 +4,8 @@
                                     with-mount-states with-rest-handler admin-request
                                     assert-ok
                                     with-admin with-clean-db]]
+            [plaid.media.avatar :as avatar]
+            [plaid.media.storage :as media]
             [plaid.query.ast :as ast]
             [plaid.server.config :as config]
             [plaid.server.locks :as locks]
@@ -91,6 +93,19 @@
   (is (= (* 5 1024 1024) (-> (get-info) :body :limits :user-data-value-bytes)))
   (with-redefs [config/config (assoc-in (if (map? config/config) config/config {}) [:plaid.sql.user-data/config :max-value-mb] 20)]
     (is (= (* 20 1024 1024) (-> (get-info) :body :limits :user-data-value-bytes)))))
+
+(deftest a-files-megabyte-is-a-million-bytes
+  ;; The apps show sizes in units of a thousand, so a setting of 200 reads
+  ;; "200 MB" on every page (209.7 MB when a megabyte was 1,048,576 bytes).
+  (with-redefs [config/config {:plaid.media/config {:max-file-size-mb 200 :max-project-files-mb 5000
+                                                    :avatar-max-upload-mb 5}}]
+    (is (= {:media-file-bytes 200000000 :project-files-bytes 5000000000}
+           (select-keys (-> (get-info) :body :limits) [:media-file-bytes :project-files-bytes])))
+    (is (= 200000000 (media/get-max-file-size)))
+    (is (= 5000000 (avatar/max-upload-bytes))))
+  (testing "a fraction is a whole number of bytes"
+    (with-redefs [config/config {:plaid.media/config {:max-file-size-mb 0.5}}]
+      (is (= 500000 (-> (get-info) :body :limits :media-file-bytes))))))
 
 (deftest openapi-endpoint
   (testing "GET /openapi.json returns valid spec structure"

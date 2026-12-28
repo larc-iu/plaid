@@ -10,16 +10,16 @@ import { Input } from '../ui/input.jsx';
 import { LoadError } from '../shared/LoadError.jsx';
 import { Loading } from '../shared/Loading.jsx';
 import { compareNames, textIncludes } from '../../domain/collation.js';
+import { byteSize } from '../../lib/byteSize.js';
 import { humanizeError, statusOf } from '../../lib/errors.js';
 import { fullDate } from '../../lib/formatTime.js';
 import { notifyError } from '../../lib/notify.js';
-import { listOf, t } from '../../lib/i18n.js';
+import { listOf, t, tm } from '../../lib/i18n.js';
 import {
   ACCEPT,
   MAX_BYTES,
   MAX_FILES,
   MAX_PDF_BYTES,
-  fileSize,
   refusalOf,
 } from '../assistant/attachments.js';
 
@@ -163,7 +163,7 @@ export const ProjectFilePicker = ({
                       {file.name}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      {[fileSize(file.size), fullDate(file.createdAt), why && REASONS[why]()]
+                      {[tm(byteSize(file.size)), fullDate(file.createdAt), why && REASONS[why]()]
                         .filter(Boolean)
                         .join(' · ')}
                       {taking?.id === file.id && (

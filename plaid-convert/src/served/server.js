@@ -23,7 +23,7 @@ export const LIMITS = {
   importBodyBytes: 16777216,
   jsonBodyBytes: 10485760,
   lockExpirationMs: 60000,
-  mediaFileBytes: 209715200,
+  mediaFileBytes: 200000000,
   metadataDepth: METADATA_DEPTH,
   metadataKeyCount: METADATA_KEY_COUNT,
   metadataStringLength: METADATA_STRING_LENGTH,

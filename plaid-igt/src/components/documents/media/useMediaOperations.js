@@ -138,7 +138,7 @@ const RELINK_INTERVAL_MS = 5 * 60 * 1000;
 // it, the player streams it by range, and the whole file is read only when
 // something needs it. 200 MB is about 20 minutes of CD-quality stereo WAV,
 // and the copy is held for as long as the tab shows the recording.
-export const PLAY_FROM_FILE_LIMIT = 200 * 1024 * 1024;
+export const PLAY_FROM_FILE_LIMIT = 200_000_000;
 
 // How long an ASR service may say NOTHING before the page gives up waiting.
 // Not a cap on the run: the client's clock restarts on every progress event.

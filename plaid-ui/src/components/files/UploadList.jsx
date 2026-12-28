@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { Button } from '../ui/button.jsx';
 import { Progress } from '../ui/progress.jsx';
 import { t } from '../../lib/i18n.js';
-import { fileSize } from '../assistant/attachments.js';
+import { byteSize } from '../../lib/byteSize.js';
 
 const UploadRow = ({ item, uploads }) => {
   const { key, file, state, loaded, processing } = item;
@@ -45,7 +45,7 @@ const UploadRow = ({ item, uploads }) => {
           ? t('Waiting')
           : processing
             ? t('Processing…')
-            : t('{sent} of {total}', { sent: fileSize(loaded) || '0', total: fileSize(size) })}
+            : t('{sent} of {total}', { sent: byteSize(loaded), total: byteSize(size) })}
       </span>
       {/* Once every byte is up, the server stores the file whatever happens
           here. */}

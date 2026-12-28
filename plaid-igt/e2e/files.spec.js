@@ -141,7 +141,7 @@ test.describe('Files (IGT)', () => {
     await expect(line('stopped.wav')).toBeVisible();
     await expect(fileRow(page, 'kept.wav')).toBeVisible({ timeout: 20_000 });
 
-    await expect(line('stopped.wav')).toContainText(/[KM]B of 8\.0 MB/, { timeout: 5000 });
+    await expect(line('stopped.wav')).toContainText(/[KM]B of 8 MB/, { timeout: 5000 });
     await line('stopped.wav').getByRole('button', { name: 'Cancel' }).click();
     await expect(page.locator('[data-upload]')).toHaveCount(0);
     // Longer than the whole upload would have taken.

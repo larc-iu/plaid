@@ -11,6 +11,7 @@
   a client needs them before it has a session to ask with."
   (:require [plaid.rest-api.v1.batch :as batch]
             [plaid.rest-api.v1.imports :as imports]
+            [plaid.media.storage :as media]
             [plaid.query.ast :as query-ast]
             [plaid.query.desugar :as query-desugar]
             [plaid.sql.announcement :as announcement]
@@ -23,7 +24,10 @@
             [plaid.sql.user :as user]
             [plaid.sql.user-data :as user-data]))
 
-(defn- mb->bytes [mb]
+(defn- mb->bytes
+  "The megabytes of a request's body, 1,048,576 bytes each. A file's are a
+  million (`plaid.media.storage/mb->bytes`)."
+  [mb]
   (when (number? mb) (* mb 1024 1024)))
 
 (defn limits
@@ -37,7 +41,7 @@
   []
   (into (sorted-map)
         (remove (comp nil? val))
-        {:media-file-bytes       (mb->bytes (-> config :plaid.media/config :max-file-size-mb))
+        {:media-file-bytes       (some-> config :plaid.media/config :max-file-size-mb media/mb->bytes)
          ;; What a project's files may take together where no admin has set
          ;; the project's own. A project's read says which holds for it.
          :project-files-bytes    (file/server-max-bytes)

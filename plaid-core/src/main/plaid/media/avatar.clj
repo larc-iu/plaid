@@ -44,8 +44,7 @@
   arrives, not the file that is stored. Normalization shrinks nearly every real
   upload well below it."
   []
-  (* (or (-> config :plaid.media/config :avatar-max-upload-mb) default-max-upload-mb)
-     1024 1024))
+  (storage/mb->bytes (or (-> config :plaid.media/config :avatar-max-upload-mb) default-max-upload-mb)))
 
 (defn- sha256-hex
   "Hex SHA-256 of `ba`. This is the avatar's cache key: it goes on the user row,
@@ -99,8 +98,8 @@
         (> (.length temp-file) (max-upload-bytes))
         {:success false
          :code 413
-         :error (str "Image is larger than the " (quot (max-upload-bytes) (* 1024 1024))
-                     "MB upload limit")}
+         :error (str "Image is larger than the " (quot (max-upload-bytes) 1000000)
+                     " MB upload limit")}
 
         (not (contains? accepted-content-types detected))
         {:success false

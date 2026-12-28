@@ -45,11 +45,17 @@
    "video/quicktime" "mov"
    "audio/mp4" "m4a"})
 
+(defn mb->bytes
+  "A `[media]` setting's megabytes in bytes. A megabyte of a file is a million
+  bytes, as the apps show sizes, so that the number written in the config is
+  the number people read."
+  [mb]
+  (long (* mb 1000000)))
+
 (defn get-max-file-size
   "Get maximum file size in bytes from config"
   []
-  (let [max-mb (-> config :plaid.media/config :max-file-size-mb)]
-    (* max-mb 1024 1024)))
+  (mb->bytes (-> config :plaid.media/config :max-file-size-mb)))
 
 (def ^Tika tika-instance
   "Shared Tika instance for content detection"

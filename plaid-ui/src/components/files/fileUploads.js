@@ -11,7 +11,7 @@ import { holdReload } from '../../lib/holdReload.js';
 import { holdRun } from '../../hooks/useSavingGuard.js';
 import { notifyError, notifySuccess } from '../../lib/notify.js';
 import { t } from '../../lib/i18n.js';
-import { fileSize } from '../assistant/attachments.js';
+import { byteSize } from '../../lib/byteSize.js';
 
 // The files on their way to a project, one line of them per project.
 //
@@ -41,7 +41,7 @@ const refusalOf = (file, max) => {
   const { name } = file;
   if (file.size === 0) return t('{name} is empty.', { name });
   if (max && file.size > max) {
-    return t('{name} is over the {max} limit.', { name, max: fileSize(max) });
+    return t('{name} is over the {max} limit.', { name, max: byteSize(max) });
   }
   if ([...name].length > NAME_MAX) return t('{name} has a name over 255 characters.', { name });
   return null;
@@ -53,7 +53,7 @@ const failureOf = (file, error) => {
   if (statusOf(error) === 413 && !isProjectFull(error)) {
     const max = error.responseData?.['max-bytes'];
     return max
-      ? t('{name} is over the {max} limit.', { name, max: fileSize(max) })
+      ? t('{name} is over the {max} limit.', { name, max: byteSize(max) })
       : t('{name} is over the size limit.', { name });
   }
   // Whether the file arrived or not, sending it again makes no second one.

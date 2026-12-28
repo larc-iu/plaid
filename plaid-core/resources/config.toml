@@ -21,8 +21,8 @@
 # Port the HTTP API listens on.
 port = 8080
 
-# Maximum size (in megabytes) of a non-multipart request body (the JSON
-# REST payloads). Multipart file uploads are capped separately by
+# Maximum size of a non-multipart request body (the JSON REST payloads), in
+# megabytes of 1,048,576 bytes. Multipart file uploads are capped separately by
 # [media] max_file_size_mb. Must be at least 1 more than
 # [user_data] max_value_mb, or the server refuses to start.
 max_json_body_mb = 10
@@ -98,14 +98,14 @@ expose_openapi = true
 # Media uploads
 # -----------------------------------------------------------------------------
 [media]
-# Maximum size (in megabytes) of a single uploaded file, a recording or any
-# other, at most 2047.
+# Maximum size of a single uploaded file, a recording or any other, in
+# megabytes of 1,000,000 bytes, as the apps show sizes. At most 2047.
 # An upload is held in memory whole: the server needs about this much Java
 # heap (-Xmx) for every upload under way at once.
 max_file_size_mb = 200
 
 # The most a project's files may take together, its recordings included, in
-# megabytes of a million bytes, as the apps show sizes. An upload that would
+# megabytes of 1,000,000 bytes, so 5000 is 5 GB. An upload that would
 # take a project over it is refused, and nothing already stored is removed.
 # 0 is no limit. An admin can give a single project another limit, on its
 # Files page.
@@ -118,8 +118,8 @@ max_project_files_mb = 5000
 # the edge length they were uploaded at until they are replaced.
 avatar_size_px = 512
 
-# Largest profile-picture upload accepted, in megabytes. This bounds the file
-# that arrives, not the file that is kept: normalization takes nearly every
+# Largest profile-picture upload accepted, in megabytes of 1,000,000 bytes.
+# This bounds the file that arrives, not the file that is kept: normalization takes nearly every
 # real photo well under it.
 avatar_max_upload_mb = 5
 
@@ -140,7 +140,7 @@ avatar_max_upload_mb = 5
 # Each user's private store of application state (assistant conversations,
 # drafts, preferences). Not audited, deleted with the user.
 [user_data]
-# Largest single stored value, in megabytes. An assistant conversation is one
+# Largest single stored value, in megabytes of 1,048,576 bytes. An assistant conversation is one
 # value, so this is how long a conversation can grow before it is full and a
 # new one has to be started. A value is sent as one request, so
 # [server] max_json_body_mb must be at least this plus 1: raise them together.

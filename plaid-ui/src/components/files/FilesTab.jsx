@@ -33,8 +33,7 @@ import { fullDate, fullTimestamp } from '../../lib/formatTime.js';
 import { holdReload } from '../../lib/holdReload.js';
 import { notifyError } from '../../lib/notify.js';
 import { byteSize } from '../../lib/byteSize.js';
-import { t } from '../../lib/i18n.js';
-import { fileSize } from '../assistant/attachments.js';
+import { t, tm } from '../../lib/i18n.js';
 import { ChangeLimitDialog } from './ChangeLimitDialog.jsx';
 import { fileUploads } from './fileUploads.js';
 import { RenameBox } from './RenameBox.jsx';
@@ -353,7 +352,7 @@ export function FilesTab({
       sort: (f) => f.size,
       align: 'right',
       className: 'whitespace-nowrap tabular-nums text-muted-foreground',
-      render: (f) => fileSize(f.size),
+      render: (f) => tm(byteSize(f.size)),
     },
     {
       key: 'addedBy',
