@@ -153,7 +153,7 @@ describe('the list of files', () => {
   it('has name, size, who added it, when, and the document of a recording', async () => {
     const { container } = await mount();
     expect(names(container)).toEqual(['Article.docx', 'nasu.wav', 'style guide.pdf']);
-    expect(cells(container, 1)).toEqual(['nasu.wav', '9.0 MB', 'Ana', 'Dec 2, 2026', 'Nasu story']);
+    expect(cells(container, 1)).toEqual(['nasu.wav', '9 MB', 'Ana', 'Dec 2, 2026', 'Nasu story']);
     expect(cells(container, 0)[4]).toBe('');
     expect(byText(container, 'a', 'Nasu story').getAttribute('href')).toBe('/at/p1/d1');
   });
@@ -502,7 +502,7 @@ describe('uploading', () => {
     const create = vi.fn().mockRejectedValue(failure(413, { error: 'x', 'max-bytes': 2_000_000 }));
     const { container, step } = await mount({ client: fakeClient({ create }) });
     await step(() => choose(container, [file('b.txt')]));
-    expect(uploads(container)[0].textContent).toContain('b.txt is over the 2.0 MB limit.');
+    expect(uploads(container)[0].textContent).toContain('b.txt is over the 2 MB limit.');
   });
 
   it('goes on after the page is left, and is there on the way back', async () => {
@@ -618,8 +618,9 @@ describe('how much the files take', () => {
     const size = document.querySelector('input[type="number"]');
     expect(size.value).toBe('5');
     await step(() => size.focus());
-    expect(chosen()).toBe('own');
+    expect(chosen(), 'Tab passing through the field chooses nothing').toBe('server');
     await step(() => typeInto(size, '0'));
+    expect(chosen()).toBe('own');
     expect(press('Save').disabled).toBe(true);
     await step(() => typeInto(size, '12.5'));
     await step(() => press('Save').click());

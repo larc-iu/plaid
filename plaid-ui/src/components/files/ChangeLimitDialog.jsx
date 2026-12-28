@@ -88,6 +88,7 @@ export function ChangeLimitDialog({ client, projectId, usage, onClose, onSaved }
         checked={choice === value}
         disabled={saving}
         onChange={() => setChoice(value)}
+        onKeyDown={(e) => isEnter(e) && save()}
       />
       {label}
     </label>
@@ -112,8 +113,12 @@ export function ChangeLimitDialog({ client, projectId, usage, onClose, onSaved }
               aria-label={t('Limit size')}
               value={amount}
               disabled={saving}
-              onFocus={() => setChoice('own')}
-              onChange={(e) => setLimit({ amount: e.target.value, unit })}
+              // Not on focus: Tab passes through here on its way to Save.
+              onClick={() => setChoice('own')}
+              onChange={(e) => {
+                setChoice('own');
+                setLimit({ amount: e.target.value, unit });
+              }}
               onKeyDown={(e) => isEnter(e) && save()}
             />
             <select

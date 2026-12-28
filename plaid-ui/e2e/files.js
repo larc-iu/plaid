@@ -92,6 +92,10 @@ export const filesTests = ({
 
     await page.getByRole('button', { name: 'Change limit' }).click();
     const dialog = page.getByRole('dialog');
+    // Tabbed through to Save, the choice stays as it was.
+    await dialog.getByLabel('Server setting (5 GB)').focus();
+    for (let i = 0; i < 4; i += 1) await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name: 'Save' })).toBeFocused();
     await expect(dialog.getByLabel('Server setting (5 GB)')).toBeChecked();
     await dialog.getByLabel('Limit unit').selectOption('MB');
     await dialog.getByLabel('Limit size').fill('0.5');
