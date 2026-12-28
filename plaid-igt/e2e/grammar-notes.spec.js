@@ -1395,6 +1395,15 @@ test('a file is kept with its note, and goes with it', async ({ page }) => {
   // The note's files are private, until one is kept in the project.
   const project = () => client.files.list(corpus.projectId);
   expect(await project()).toEqual([]);
+  // One the project has no room for is refused, and kept once there is room.
+  await client.projects.setFilesLimit(corpus.projectId, 5);
+  await files.getByRole('button', { name: 'Actions for questionnaire.txt' }).click();
+  await page.getByRole('menuitem', { name: 'Keep in project files' }).click();
+  await expect(
+    page.getByText("questionnaire.txt: Over the project's file limit (0 MB of 5 bytes used)."),
+  ).toBeVisible();
+  expect(await project()).toEqual([]);
+  await client.projects.setFilesLimit(corpus.projectId, null);
   await files.getByRole('button', { name: 'Actions for questionnaire.txt' }).click();
   await page.getByRole('menuitem', { name: 'Keep in project files' }).click();
   const toast = page.locator('[data-sonner-toast]', { hasText: 'Kept questionnaire.txt' });

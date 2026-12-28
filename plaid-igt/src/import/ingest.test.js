@@ -482,6 +482,27 @@ describe('ingestStructure', () => {
       expect(writes(client).filter((k) => k === 'files.create')).toHaveLength(3);
     });
 
+    it('and a recording the project has no room for are not sent, and say how much is used', async () => {
+      const client = filesClient(({ kind }) =>
+        kind === 'projects.get'
+          ? { fileUsage: { usedBytes: 1_200_000_000, maxBytes: 1_200_000_002 } }
+          : undefined,
+      );
+      const out = await run(client, {
+        media: [{ documentId: 'a', name: 'A', file: wav('a.wav') }],
+        files: [
+          { id: 'f1', name: 'big.txt', bytes: blob('xyz') },
+          { id: 'f2', name: 'ok.txt', bytes: blob('x') },
+        ],
+      });
+      const reason = "Over the project's file limit (1.2 GB of 1.2 GB used).";
+      expect(out.failures.map((f) => tm(f))).toEqual([
+        expect.stringContaining(reason),
+        `"big.txt": file not added. ${reason}`,
+      ]);
+      expect(writes(client)).toEqual(['imports.ingest', 'files.create']);
+    });
+
     it('are read one at a time, each only once the one before it is up', async () => {
       const order = [];
       const client = filesClient(({ kind, args }) => {

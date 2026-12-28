@@ -9,6 +9,7 @@
 // is reached from plain node, and that module imports nothing of the page.
 import { violationsOf } from '../../client/constraints.js';
 import { formatMessage, isMessage, message, messageOf, msg } from '../../messages.js';
+import { byteSize } from './byteSize.js';
 
 // A write refused because the document moved on since it was read. A
 // message: the place that shows it makes it one.
@@ -121,6 +122,12 @@ export const isGone = (error) => {
 export const isIdTaken = (error) =>
   statusOf(error) === 409 &&
   (error?.responseData?.error === 'id-taken' || error?.responseData?.['id-taken'] === true);
+
+// A file, a recording or the copy of a document with a recording refused
+// because the project's files would take more than they may together (413
+// with `project-full`). Not a file too large by itself, which is a 413 too.
+export const isProjectFull = (error) =>
+  statusOf(error) === 413 && error?.responseData?.['project-full'] === true;
 
 // A write refused because its Idempotency-Key was sent before with another
 // request (422 with `error: "idempotency-key-reused"`).
@@ -240,6 +247,12 @@ export const humanizeError = (
     return error.responseData?.deleted
       ? message('This was deleted.')
       : message('This was saved already.');
+  }
+  if (isProjectFull(error)) {
+    return message("Over the project's file limit ({used} of {max} used).", {
+      used: byteSize(error.responseData['project-used-bytes']),
+      max: byteSize(error.responseData['project-max-bytes']),
+    });
   }
   if (isKeyReused(error)) return message('This change was not sent: try it again.');
   // An upload over a recording someone else added since this page read the

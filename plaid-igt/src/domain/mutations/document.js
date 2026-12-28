@@ -23,6 +23,7 @@ import { lineSentenceRanges } from '../../utils/tokenizationUtils.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
 import { isTextChanged, isUnknownOutcome, isUnreachable, statusOf } from '@ui/lib/errors.js';
+import { projectFullError } from '@ui/lib/projectRoom.js';
 import { makeTextPlan, planOn, sendTextPlan, sendingPlan } from '@ui/lib/textSave.js';
 import { pendingId, settledId } from '@ui/domain/pendingIds.js';
 import { storedHolds } from '@ui/lib/editLog.js';
@@ -662,6 +663,11 @@ export const documentMutations = {
       label,
       async () => {
         sends += 1;
+        // Asked before the first send only: a later one may find its own
+        // first, which counts by then.
+        const full =
+          sends === 1 && (await projectFullError(this._client, this._projectId, file.size));
+        if (full) throw full;
         try {
           const { behind } = await this._sendUnchecked(() =>
             this._client.documents.uploadMedia(this.id, file, undefined, {

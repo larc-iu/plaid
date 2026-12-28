@@ -1,5 +1,12 @@
-import { humanizeError, isUnknownOutcome, isUnreachable, statusOf } from '../../lib/errors.js';
+import {
+  humanizeError,
+  isProjectFull,
+  isUnknownOutcome,
+  isUnreachable,
+  statusOf,
+} from '../../lib/errors.js';
 import { createOnce } from '../../lib/createOnce.js';
+import { projectFullError } from '../../lib/projectRoom.js';
 import { holdReload } from '../../lib/holdReload.js';
 import { holdRun } from '../../hooks/useSavingGuard.js';
 import { notifyError, notifySuccess } from '../../lib/notify.js';
@@ -43,7 +50,7 @@ const refusalOf = (file, max) => {
 /** Why an upload of `file` failed with `error`, as a whole sentence. */
 const failureOf = (file, error) => {
   const { name } = file;
-  if (statusOf(error) === 413) {
+  if (statusOf(error) === 413 && !isProjectFull(error)) {
     const max = error.responseData?.['max-bytes'];
     return max
       ? t('{name} is over the {max} limit.', { name, max: fileSize(max) })
@@ -219,7 +226,7 @@ class FileUploads {
   }
 
   // Send one item. True when the server has it.
-  async _send({ key, file, mint }) {
+  async _send({ key, file, mint, sent }) {
     const abort = new AbortController();
     this._patch(key, { state: 'sending', abort });
     try {
@@ -232,7 +239,13 @@ class FileUploads {
       }
       return false;
     }
+    // Not for one sent before, which may be in the project already.
+    const full = !sent && (await projectFullError(this._client, this._projectId, file.size));
     if (abort.signal.aborted) return false;
+    if (full) {
+      this._failed(key, file, failureOf(file, full));
+      return false;
+    }
     try {
       const stored = await createOnce(mint, (id) =>
         this._client.files.create(this._projectId, file, {

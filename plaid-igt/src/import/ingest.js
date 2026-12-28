@@ -122,7 +122,15 @@ export async function ingestStructure(
         try {
           if (signal?.aborted) throw new ImportCancelled();
           if (m.existing) {
-            if (await addRecording(client, m, { mix, mixQuality, progress, signal, fail })) {
+            if (
+              await addRecording(client, structure.project.id, m, {
+                mix,
+                mixQuality,
+                progress,
+                signal,
+                fail,
+              })
+            ) {
               recordingsAdded += 1;
             }
             continue;
@@ -155,6 +163,7 @@ export async function ingestStructure(
           }
           const added = await finishDocument({
             client,
+            projectId: structure.project.id,
             documentId: m.documentId,
             name: m.name,
             media: file,
@@ -316,7 +325,7 @@ async function addFile(client, projectId, f, { progress, signal, fail }) {
 }
 
 // A recording chosen for a file whose document is kept, to that document.
-async function addRecording(client, m, { mix, mixQuality, progress, signal, fail }) {
+async function addRecording(client, projectId, m, { mix, mixQuality, progress, signal, fail }) {
   if (!m.file && !(m.tracks?.length >= 2 && mix)) return false;
   try {
     const recording =
@@ -325,6 +334,7 @@ async function addRecording(client, m, { mix, mixQuality, progress, signal, fail
         : { file: m.file, speakers: null };
     if (!recording.file) return false;
     await uploadRecording(client, m.documentId, m.name, {
+      projectId,
       ...recording,
       onProgress: progress,
       signal,

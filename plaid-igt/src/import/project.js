@@ -6,6 +6,7 @@
 
 import { metadataOps } from '@larc-iu/plaid-client';
 import { msg, t } from '@ui/lib/i18n.js';
+import { projectFullError } from '@ui/lib/projectRoom.js';
 import { convertedNote, prepareRecording } from '../domain/media/playableRecording.js';
 import { mediaFailedNote, mediaUploadFailure } from './mediaUpload.js';
 import { ImportCancelled } from './stamps.js';
@@ -29,6 +30,7 @@ import { CHANNEL_SPEAKERS_KEY } from '../domain/media/channelSpeakers.js';
  */
 export async function finishDocument({
   client,
+  projectId,
   documentId,
   name,
   media = null,
@@ -60,7 +62,12 @@ export async function finishDocument({
       recording.file = ready.refused ? null : ready.file;
     }
     if (!recording.file) return false;
-    await uploadRecording(client, documentId, name, { ...recording, onProgress, signal });
+    await uploadRecording(client, documentId, name, {
+      projectId,
+      ...recording,
+      onProgress,
+      signal,
+    });
     return true;
   } catch (err) {
     if (err instanceof ImportCancelled) throw err;
@@ -95,6 +102,12 @@ export async function mixedRecording(
   return { file, speakers: tracks.map((t) => t.speaker || '') };
 }
 
+/** Throw the server's refusal of `file` before it is sent, when the project has no room for it. */
+async function refuseUnlessRoom(client, projectId, file) {
+  const full = await projectFullError(client, projectId, file.size);
+  if (full) throw full;
+}
+
 /**
  * Upload `file` as the document's recording, then `speakers` (the speaker on
  * each channel of a mix) as its channelSpeakers. The list comes after the
@@ -111,8 +124,9 @@ export async function uploadRecording(
   client,
   documentId,
   name,
-  { file, speakers, onProgress = () => {}, signal },
+  { projectId, file, speakers, onProgress = () => {}, signal },
 ) {
+  await refuseUnlessRoom(client, projectId, file);
   const audit = `Import media for ${name}`; // i18n-ignore: an audit message, stored on the server
   await sendUntilStopped(
     (options) => client.documents.uploadMedia(documentId, file, audit, options),
@@ -169,6 +183,7 @@ export async function uploadProjectFile(
   projectId,
   { id, name, file, onProgress = () => {}, signal },
 ) {
+  await refuseUnlessRoom(client, projectId, file);
   const audit = `Import file ${name}`; // i18n-ignore: an audit message, stored on the server
   return sendUntilStopped(
     (options) => client.files.create(projectId, file, { id, name, ...options }, audit),

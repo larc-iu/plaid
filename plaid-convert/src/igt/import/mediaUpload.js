@@ -2,9 +2,10 @@
 //
 // The server answers 413 to a recording over its media limit. humanizeError's
 // 413 is about a document too long to save, which is the wrong advice for a
-// recording, so a 413 here names the recording and the limit instead.
+// recording, so a 413 here names the recording and the limit instead. One
+// that says the project has no room for it is humanizeError's own.
 
-import { humanizeError, statusOf } from '../../ui/lib/errors.js';
+import { humanizeError, isProjectFull, statusOf } from '../../ui/lib/errors.js';
 import { formatBytes } from '../utils/formatBytes.js';
 import { message } from '../../messages.js';
 
@@ -15,7 +16,7 @@ import { message } from '../../messages.js';
  * the server. `me` is the person it is worded for (humanizeError).
  */
 export function mediaUploadReason(err, maxBytes, me = null) {
-  if (statusOf(err) !== 413) return humanizeError(err, undefined, { me });
+  if (statusOf(err) !== 413 || isProjectFull(err)) return humanizeError(err, undefined, { me });
   return maxBytes
     ? message('The recording is over the {size} limit.', { size: formatBytes(maxBytes) })
     : message('The recording is over the size limit.');
@@ -23,7 +24,7 @@ export function mediaUploadReason(err, maxBytes, me = null) {
 
 /** Why a project file did not go up, as mediaUploadReason says it of a recording. */
 export function fileUploadReason(err, maxBytes, me = null) {
-  if (statusOf(err) !== 413) return humanizeError(err, undefined, { me });
+  if (statusOf(err) !== 413 || isProjectFull(err)) return humanizeError(err, undefined, { me });
   return maxBytes
     ? message('The file is over the {size} limit.', { size: formatBytes(maxBytes) })
     : message('The file is over the size limit.');

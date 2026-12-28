@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { humanizeError } from '@ui/lib/errors.js';
 import { buildRawDoc, resetIds, makeIgtDoc } from '../test-helpers.js';
 
 // The speaker on each channel of a mixed recording rides with the recording:
@@ -106,6 +107,21 @@ describe('uploadMedia with channelSpeakers', () => {
 // refused because a recording is stored. A stored recording of the size sent
 // is this upload's own: the upload has landed and its list is written. Any
 // other size is refused as before, and so is a first send.
+describe('uploadMedia into a project with no room for the recording', () => {
+  it('sends nothing, and says how much is used', async () => {
+    const doc = makeIgtDoc({ raw: buildRawDoc() });
+    doc._projectId = 'p1';
+    doc.client.projects.get = async () => ({ fileUsage: { usedBytes: 4000, maxBytes: 5000 } });
+    doc.onError = vi.fn();
+    expect(await doc.uploadMedia(new Blob(['x'.repeat(1001)]))).toBe(false);
+    expect(doc.client.calls.map((c) => c.kind)).not.toContain('documents.uploadMedia');
+    expect(humanizeError(doc.onError.mock.calls[0][1])).toBe(
+      "Over the project's file limit (4 KB of 5 KB used).",
+    );
+    expect(await doc.uploadMedia(new Blob(['x'.repeat(1000)]))).toBe(true);
+  });
+});
+
 describe('uploadMedia whose resend finds a recording stored', () => {
   const lost = () =>
     Object.assign(new Error('Network error at http://x/api/v1/documents/doc-1/media'), {

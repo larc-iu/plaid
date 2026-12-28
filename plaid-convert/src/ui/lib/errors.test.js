@@ -465,6 +465,18 @@ describe('a request too large for the server', () => {
     );
   });
 
+  it('says how full the project is when that is why', () => {
+    const full = {
+      'project-full': true,
+      'project-max-bytes': 5_000_000_000,
+      'project-used-bytes': 4_870_000_000,
+    };
+    const url = 'http://x/api/v1/documents/d1/media';
+    expect(humanizeError({ status: 413, method: 'PUT', url, responseData: full })).toBe(
+      "Over the project's file limit (4.9 GB of 5 GB used).",
+    );
+  });
+
   it('speaks of the recording when that is what was sent', () => {
     const err = Object.assign(new Error('HTTP 413 Request Entity Too Large at http://x'), {
       status: 413,

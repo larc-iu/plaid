@@ -265,5 +265,10 @@
   "{syntax} is past the last code point.": "{syntax} dépasse le dernier point de code.",
   "{syntax} takes hex digits.": "{syntax} prend des chiffres hexadécimaux.",
   "{what} is not saved. Leaving loses it.": "Non enregistré : {what}. Partir le fait perdre.",
-  "Too large to import. Split the longest documents into shorter ones.": "Trop volumineux pour être importé. Divisez les documents les plus longs en documents plus courts."
+  "Too large to import. Split the longest documents into shorter ones.": "Trop volumineux pour être importé. Divisez les documents les plus longs en documents plus courts.",
+  "Over the project's file limit ({used} of {max} used).": "Dépasse la limite de fichiers du projet ({used} sur {max} utilisés).",
+  "{n, number} KB": "{n, number} Ko",
+  "{n, number} MB": "{n, number} Mo",
+  "{n, number} GB": "{n, number} Go",
+  "{n, plural, one {# byte} other {# bytes}}": "{n, plural, one {# octet} other {# octets}}"
 }
