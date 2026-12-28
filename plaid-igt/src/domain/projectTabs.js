@@ -6,7 +6,8 @@
 // Bulk Edit, Validation and Activity are maintainers-only. The Assistant is
 // open to everyone, since it acts under the reader's own permissions, and so
 // are Guidelines: a reader reads the manual, and the writes inside it are
-// gated on the tab's own canWrite. Grammar notes are each person's own, a
+// gated on the tab's own canWrite. Files are the same, with their downloads
+// open to a reader. Grammar notes are each person's own, a
 // reader's too. So are Jobs: a reader sees what a job did,
 // and Start job and Stop are gated on their own. So are Models, whose switch is
 // gated on its own, and which exist only where a model server wrote its status
@@ -15,6 +16,7 @@ const CONTENT_TABS = [
   'documents',
   'search',
   'guidelines',
+  'files',
   'notes',
   'bulk',
   'validate',
@@ -26,7 +28,7 @@ const CONTENT_TABS = [
 
 // The query keys a tab keeps beside `tab`: the Models tab's own tab (`models`)
 // and a training's page (`training`), the grammar note open (`note`) at a
-// claim (`claim`) and the page of a list (`page`).
+// claim (`claim`) and the page of a list (`page`, the files' too).
 // Dropped when the project page moves to another tab.
 export const TAB_PARAMS = ['models', 'training', 'note', 'claim', 'page'];
 

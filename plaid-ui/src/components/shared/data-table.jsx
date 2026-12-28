@@ -51,6 +51,9 @@ import { ScrollEdgeCue } from './ScrollEdgeCue.jsx';
 // row summarises a set that is too long to inline, the way one service
 // summarises the projects it is registered on.
 //
+// `above` is drawn between the toolbar and the rows, for lines that are not rows
+// yet (the files on their way up, above a project's files).
+//
 // `more` is for rows the server holds past the ones loaded (ListPager's `more`):
 // Next page on the last loaded page fetches them.
 //
@@ -87,6 +90,7 @@ export const DataTable = ({
   empty = t('Nothing here.'),
   noMatch,
   loading = false,
+  above = null,
   more,
   expand,
   className,
@@ -171,6 +175,8 @@ export const DataTable = ({
           {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
         </div>
       )}
+
+      {above}
 
       <ListPager {...paged} onPage={paged.setPage} more={more} position="top" />
 

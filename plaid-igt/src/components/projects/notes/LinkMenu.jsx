@@ -11,7 +11,7 @@ import {
 import { t } from '@ui/lib/i18n.js';
 import { cn } from '@ui/lib/utils';
 import { morphemesOf, readingOf, targetOf } from './noteLinks.js';
-import { useAfterMenu } from './useAfterMenu.js';
+import { useAfterMenu } from '@ui/hooks/useAfterMenu.js';
 
 const Reading = ({ reads }) => (
   <>

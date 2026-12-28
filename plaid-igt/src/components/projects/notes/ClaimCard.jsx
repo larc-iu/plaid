@@ -30,7 +30,7 @@ import {
   removeClaim,
 } from './noteModel.js';
 import { checkOf, reviewOf } from './noteReview.js';
-import { useAfterMenu } from './useAfterMenu.js';
+import { useAfterMenu } from '@ui/hooks/useAfterMenu.js';
 import { WarningMark } from './WarningMark.jsx';
 
 /** One claim of a note: its text, its searches and examples, its argument.

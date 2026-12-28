@@ -12,7 +12,7 @@ import { t } from '@ui/lib/i18n.js';
 import { CopyItems } from './CopyMenu.jsx';
 import { addSearchId } from './noteFocus.js';
 import { LOOSE } from './noteModel.js';
-import { useAfterMenu } from './useAfterMenu.js';
+import { useAfterMenu } from '@ui/hooks/useAfterMenu.js';
 
 /** The actions on a whole note. Its button is the one that opens a new search
  * outside claims, which the keyboard goes back to. */

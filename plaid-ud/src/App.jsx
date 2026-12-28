@@ -40,6 +40,10 @@ const ProjectGuidelinesPage = lazyNamed(
   () => import('@ui/components/shared/ProjectGuidelinesPage.jsx'),
   'ProjectGuidelinesPage',
 );
+const ProjectFilesPage = lazyNamed(
+  () => import('@ui/components/shared/ProjectFilesPage.jsx'),
+  'ProjectFilesPage',
+);
 const ProjectActivity = lazyNamed(
   () => import('@ui/components/shared/ProjectActivityPage.jsx'),
   'ProjectActivityPage',
@@ -156,6 +160,17 @@ function App() {
               element={
                 <Suspended>
                   <ProjectGuidelinesPage tabs={ProjectTabs} />
+                </Suspended>
+              }
+            />
+
+            {/* The project's files. Anyone who can open the project downloads
+                them, and the rest is gated inside the tab and by the server. */}
+            <Route
+              path="projects/:projectId/files"
+              element={
+                <Suspended>
+                  <ProjectFilesPage tabs={ProjectTabs} />
                 </Suspended>
               }
             />

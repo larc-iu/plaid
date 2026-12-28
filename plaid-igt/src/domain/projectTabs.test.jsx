@@ -36,6 +36,7 @@ describe('contentTabsFor', () => {
       'documents',
       'search',
       'guidelines',
+      'files',
       'notes',
       'assistant',
       'jobs',
@@ -53,6 +54,15 @@ describe('contentTabsFor', () => {
     const { read, unmount } = await mount('/projects/p1?tab=jobs', false);
     expect(read().active).toBe('jobs');
     expect(read().search).toBe('?tab=jobs');
+    await unmount();
+  });
+});
+
+describe('the Files tab', () => {
+  it('opens to a reader from a link, on the page of the list it names', async () => {
+    const { read, unmount } = await mount('/projects/p1?tab=files&page=2', false);
+    expect(read().active).toBe('files');
+    expect(read().search).toBe('?tab=files&page=2');
     await unmount();
   });
 });

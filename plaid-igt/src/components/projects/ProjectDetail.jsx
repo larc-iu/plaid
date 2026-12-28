@@ -33,6 +33,7 @@ import { IGT_ASSISTANT } from './assistant/adapter.js';
 import { UnfinishedImport } from './UnfinishedImport.jsx';
 import { StartWithoutAssistant } from './jobs/StartJobDialog.jsx';
 import { AssistantButton } from './assistant/AssistantButton.jsx';
+import { APP_ROUTES } from '@/appRoutes';
 import { t, msg, tc } from '@ui/lib/i18n.js';
 
 // The tabs a visit rarely opens ride in their own chunks: Bulk Edit,
@@ -52,11 +53,19 @@ const GuidelinesTab = lazyNamed(
   () => import('@ui/components/guidelines/GuidelinesTab.jsx'),
   'GuidelinesTab',
 );
+const FilesTab = lazyNamed(() => import('@ui/components/files/FilesTab.jsx'), 'FilesTab');
 const ProjectNotes = lazyNamed(() => import('./notes/ProjectNotes.jsx'), 'ProjectNotes');
 const ProjectExport = lazyNamed(() => import('./ProjectExport.jsx'), 'ProjectExport');
 const ProjectJobs = lazyNamed(() => import('./jobs/ProjectJobs.jsx'), 'ProjectJobs');
 const JobPage = lazyNamed(() => import('./jobs/JobPage.jsx'), 'JobPage');
 const ProjectModels = lazyNamed(() => import('./models/ProjectModels.jsx'), 'ProjectModels');
+
+// Why a document's recording is not deleted on the Files tab.
+const recordingReason = ({ name, document }) =>
+  t("{name} is the recording of {document}. Delete it on the document's Media tab.", {
+    name,
+    document,
+  });
 
 // The settings sections live behind these path suffixes; keeping them in the
 // URL means deep links and the back button still land on the right section.
@@ -176,6 +185,7 @@ const ProjectTabs = ({ projectId, project, onApplied }) => {
     // The occasional work waits under More, so the row keeps to what is
     // opened every day.
     { value: 'guidelines', label: t('Guidelines'), to: tabHref(at, 'guidelines'), more: true },
+    { value: 'files', label: t('Files'), to: tabHref(at, 'files'), more: true },
     { value: 'notes', label: t('Grammar notes'), to: tabHref(at, 'notes'), more: true },
     { value: 'jobs', label: t('Jobs'), to: tabHref(at, 'jobs'), more: true },
     {
@@ -422,6 +432,21 @@ const ProjectBody = ({ project, projectId, client, documents, reload }) => {
           projectId={projectId}
           project={project}
           canWrite={canWrite}
+        />
+      </>
+    );
+  } else if (active === 'files') {
+    body = (
+      <>
+        <SectionHeader title={t('Files')} />
+        <FilesTab
+          key={projectId}
+          client={client}
+          projectId={projectId}
+          project={project}
+          canWrite={canWrite}
+          documentHref={APP_ROUTES.media}
+          recordingReason={recordingReason}
         />
       </>
     );

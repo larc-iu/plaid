@@ -7,7 +7,6 @@
   "A model drafts a free translation for every sentence, from the words and any glosses. Translations a person wrote are left alone. Earlier machine drafts are refreshed.": "Un modèle rédige une traduction libre pour chaque phrase, à partir des mots et des éventuelles gloses. Les traductions écrites par une personne restent intactes. Les ébauches automatiques antérieures sont actualisées.",
   "A person’s value replaced": "Valeur d’une personne remplacée",
   "Add another word first: Shift+click it, or {key} from a cell": "Ajoutez d’abord un autre mot : Maj+clic dessus, ou {key} depuis une cellule",
-  "Added": "Ajouté",
   "Added {n, plural, one {# sentence break} other {# sentence breaks}}": "{n, plural, one {# coupure de phrase ajoutée} other {# coupures de phrase ajoutées}}",
   "All changes": "Toutes les modifications",
   "Analysis complete": "Analyse terminée",

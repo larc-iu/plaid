@@ -1,4 +1,5 @@
 {
+  "{name} is the recording of {document}. Delete it on the document's Media tab.": "{name} est l’enregistrement de {document}. Supprimez-le dans l’onglet Média du document.",
   "(none available)": "(aucun disponible)",
   "<strong>{name}</strong> is deleted. This cannot be undone.": "<strong>{name}</strong> est supprimé. Cette action est irréversible.",
   "A dictionary without examples cannot be imported": "Un dictionnaire sans exemples ne peut pas être importé",

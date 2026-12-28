@@ -42,6 +42,7 @@ export const ProjectTabs = ({ projectId, project, onApplied }) => {
       alsoWhenActive: true,
     },
     // Opened now and then, so they wait under More.
+    { value: 'files', label: t('Files'), to: at('files'), more: true },
     { value: 'validate', label: t('Validation'), to: at('validate'), show: canManage, more: true },
     { value: 'activity', label: t('Activity'), to: at('activity'), show: canManage, more: true },
     { value: 'import-export', label: t('Import and export'), to: at('import-export') },

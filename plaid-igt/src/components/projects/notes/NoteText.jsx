@@ -17,7 +17,7 @@ import { NoteArgument } from './NoteArgument.jsx';
 import { argumentId } from './noteFocus.js';
 import { machineMade } from './noteMarks.js';
 import { acceptText, changeText, moveItem, removeText } from './noteModel.js';
-import { useAfterMenu } from './useAfterMenu.js';
+import { useAfterMenu } from '@ui/hooks/useAfterMenu.js';
 
 /** A text block of a note, between its claims. One left with nothing in it is
  * deleted (NotePage.jsx). */

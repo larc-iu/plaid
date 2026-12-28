@@ -292,7 +292,6 @@
   "{file} and {n} more": "{file} et {n, plural, one {# autre} other {# autres}}",
   "{n, plural, one {# tier left out} other {# tiers left out}}": "{n, plural, one {# tier non importé} other {# tiers non importés}}",
   "Destination for {tier}": "Destination de {tier}",
-  "Files": "Fichiers",
   "{n, plural, one {# tier} other {# tiers}}": "{n, plural, one {# tier} other {# tiers}}",
   "Example": "Exemple",
   "{n, plural, one {# value left out} other {# values left out}}": "{n, plural, one {# valeur laissée de côté} other {# valeurs laissées de côté}}",

@@ -4,7 +4,6 @@
   "Accept": "Accepter",
   "Accept graph": "Accepter le graphe",
   "Actions (or right-click)": "Actions (ou clic droit)",
-  "Actions for {name}": "Actions pour {name}",
   "Add a child": "Ajouter un enfant",
   "Add a second parent": "Ajouter un second parent",
   "Also removes {n, plural, one {# document relation} other {# document relations}}.": "Retire aussi {n, plural, one {# relation de document} other {# relations de document}}.",

@@ -6,7 +6,7 @@ import {
   DropdownMenuTrigger,
 } from '@ui/components/ui/dropdown-menu';
 import { t } from '@ui/lib/i18n.js';
-import { useAfterMenu } from './useAfterMenu.js';
+import { useAfterMenu } from '@ui/hooks/useAfterMenu.js';
 
 /** The gap above a claim or a text block, where another can go. It is all
  * button, and shows while the pointer or the keyboard is on it, or always where
