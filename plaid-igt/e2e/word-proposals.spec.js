@@ -91,7 +91,10 @@ test('words added on Baseline show their suggested analysis', async ({ page }) =
   await expect.poll(guesses, { timeout: 15000 }).toContain('dog.PL');
 
   await tab('Baseline').click();
-  await page.getByRole('button', { name: /^Edit/ }).first().click();
+  // Once Baseline is drawn: a sentence on Analyze has an Edit text of its own.
+  await expect(page.getByRole('heading', { name: 'Baseline text' })).toBeVisible();
+  await expect(page.locator('.igt-island')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit text', exact: true }).click();
   await text.fill('dogs\ngato');
   await save.click();
   await tab('Analyze').click();
