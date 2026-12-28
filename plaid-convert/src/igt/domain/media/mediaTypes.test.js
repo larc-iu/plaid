@@ -44,7 +44,19 @@ describe('media types and extensions', () => {
   });
 
   it('round-trips every canonical pair', () => {
-    for (const ext of ['wav', 'mp3', 'm4a', 'aac', 'ogg', 'flac', 'weba', 'mp4', 'webm', 'mov', 'mkv']) {
+    for (const ext of [
+      'wav',
+      'mp3',
+      'm4a',
+      'aac',
+      'ogg',
+      'flac',
+      'weba',
+      'mp4',
+      'webm',
+      'mov',
+      'mkv',
+    ]) {
       expect(extensionForMediaType(mediaTypeForName(`a.${ext}`))).toBe(`.${ext}`);
     }
   });
