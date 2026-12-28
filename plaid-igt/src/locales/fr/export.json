@@ -63,7 +63,7 @@
   "LaTeX book (.zip)": "Livre LaTeX (.zip)",
   "Language tag for {name}": "Étiquette de langue pour {name}",
   "Language tags": "Étiquettes de langue",
-  "Large media can make the export slow or fail. Untick to leave the media out. Time-aligned segments are exported either way.": "Des médias volumineux peuvent ralentir l’export ou le faire échouer. Décochez pour laisser les médias de côté. Les segments alignés dans le temps sont exportés dans tous les cas.",
+  "Large files can make the export slow or fail. Untick to leave them out. Project files are included only when the whole project is exported. Time-aligned segments are exported either way.": "Des fichiers volumineux peuvent ralentir l’export ou le faire échouer. Décochez pour les laisser de côté. Les fichiers du projet ne sont inclus que si tout le projet est exporté. Les segments alignés dans le temps sont exportés dans tous les cas.",
   "Lexicon as EntryTable and SenseTable": "Lexique en EntryTable et SenseTable",
   "Literal translation (lit)": "Traduction littérale (lit)",
   "Manage export presets": "Gérer les préréglages d’export",

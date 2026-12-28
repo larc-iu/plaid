@@ -1,7 +1,7 @@
 import { Switch } from '@ui/components/ui/switch';
 import { t } from '@ui/lib/i18n.js';
 
-// Step 2 (Plaid IGT JSON): the lossless archive has exactly one knob — media.
+// Step 2 (Plaid IGT JSON): the lossless archive has one knob: the recordings and the project's files.
 export const NativeOptions = ({ options, onChange }) => (
   <div className="flex flex-col gap-4">
     <p className="text-sm text-muted-foreground">
@@ -23,7 +23,7 @@ export const NativeOptions = ({ options, onChange }) => (
     </label>
     <p className="text-xs text-muted-foreground">
       {t(
-        'Large media can make the export slow or fail. Untick to leave the media out. Time-aligned segments are exported either way.',
+        'Large files can make the export slow or fail. Untick to leave them out. Project files are included only when the whole project is exported. Time-aligned segments are exported either way.',
       )}
     </p>
   </div>

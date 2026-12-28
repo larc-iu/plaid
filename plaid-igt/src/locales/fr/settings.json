@@ -371,7 +371,7 @@
   "Copy project": "Copier le projet",
   "Copy stopped": "Copie arrêtée",
   "Copied with {n, plural, one {# warning} other {# warnings}}": "Copié avec {n, plural, one {# avertissement} other {# avertissements}}",
-  "A new project with this one’s texts, analyses, comments, vocabularies and media. History and members are not copied.": "Un nouveau projet avec les textes, analyses, commentaires, vocabulaires et médias de celui-ci. L’historique et les membres ne sont pas copiés.",
+  "A new project with this one’s texts, analyses, comments, vocabularies, media and files. History and members are not copied.": "Un nouveau projet avec les textes, analyses, commentaires, vocabulaires, médias et fichiers de celui-ci. L’historique et les membres ne sont pas copiés.",
   "Two vocabularies are named \"{name}\". Rename one to copy the project.": "Deux vocabulaires s’appellent « {name} ». Renommez-en un pour copier le projet.",
   "This copy did not finish. Delete it and copy again.": "Cette copie n’a pas abouti. Supprimez-la et copiez à nouveau.",
   "The copy finished but could not be marked done.": "La copie s’est achevée mais n’a pas pu être marquée comme terminée.",

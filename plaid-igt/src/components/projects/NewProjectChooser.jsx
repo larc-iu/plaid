@@ -73,7 +73,7 @@ const OPTIONS = [
     icon: Archive,
     title: msg('Import a Plaid IGT archive'),
     description: msg(
-      'Recreate a project from a "Plaid IGT JSON" export (.zip): texts, analyses, vocabularies, time alignment, media, and provenance.',
+      'Recreate a project from a "Plaid IGT JSON" export (.zip): texts, analyses, vocabularies, time alignment, media, files, and provenance.',
     ),
   },
 ];

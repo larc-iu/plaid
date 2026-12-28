@@ -191,7 +191,7 @@ export const CopyProjectCard = ({ project }) => {
       <CardContent className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">
           {t(
-            'A new project with this one’s texts, analyses, comments, vocabularies and media. History and members are not copied.',
+            'A new project with this one’s texts, analyses, comments, vocabularies, media and files. History and members are not copied.',
           )}
         </p>
         <Button
