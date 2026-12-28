@@ -705,7 +705,8 @@ The heading of each example opens that sentence in the annotation editor.
 
 == Files and PDFs
 
-The paperclip in the message box attaches up to five files to a question, and dropping or pasting a file does the same.
+The paperclip in the message box attaches up to five files to a question, with **Choose from computer** or with **Choose from project files**, which lists the project's **Files** tab.
+Dropping or pasting a file attaches it too.
 The assistant reads tables (`.csv`, `.tsv`), text (`.txt`, `.md`), JSON, XML, `.conllu` files, and PDFs, up to 4 MB of text each.
 A `.conllu` file is only read. To bring it into the project, import it.
 A reply can also give you a file the assistant made, such as a cleaned table, to download.

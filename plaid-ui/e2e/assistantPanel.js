@@ -442,6 +442,50 @@ export const assistantPanelTests = ({
       }
     });
 
+    test('one of the project files is attached to a message', async ({ page }) => {
+      const c = client();
+      const made = [];
+      for (const [name, text] of [
+        ['style.md', '# Glosses'],
+        ['nasu.wav', 'x'],
+      ]) {
+        made.push(await c.files.create(projectId(), new Blob([text]), { name }));
+      }
+      try {
+        await open(page);
+        await toggle(page).click();
+        const panel = panelOf(page);
+        await panel.getByRole('button', { name: 'Attach a file' }).click();
+        await page.getByRole('menuitem', { name: 'Choose from project files' }).click();
+        // Typed straight after the menu, with no wait for the box.
+        await page.keyboard.type('s');
+        const dialog = page.getByRole('dialog', { name: 'Project files' });
+        await expect(dialog.getByRole('textbox')).toHaveValue('s');
+        const wav = dialog.getByRole('button', { name: /^nasu\.wav/ });
+        await expect(wav).toBeDisabled();
+        await expect(wav).toContainText('Not a kind the assistant reads');
+        await dialog.getByRole('button', { name: /^style\.md/ }).click();
+        await expect(dialog).toHaveCount(0);
+        await expect(panel.getByRole('button', { name: 'Remove style.md' })).toBeVisible();
+        await expect(panel.getByRole('textbox')).toBeFocused();
+      } finally {
+        for (const f of made) await c.files.delete(f.id);
+      }
+    });
+
+    test('a file of the computer is chosen from the paperclip', async ({ page }) => {
+      await open(page);
+      await toggle(page).click();
+      const panel = panelOf(page);
+      await panel.getByRole('button', { name: 'Attach a file' }).click();
+      const choosing = page.waitForEvent('filechooser');
+      await page.getByRole('menuitem', { name: 'Choose from computer' }).click();
+      await (
+        await choosing
+      ).setFiles([{ name: 'own.txt', mimeType: 'text/plain', buffer: Buffer.from('ka') }]);
+      await expect(panel.getByRole('button', { name: 'Remove own.txt' })).toBeVisible();
+    });
+
     if (ask) {
       test('Ask keeps the reader where they were', async ({ page }) => {
         // Opening the panel used to dump the reader at the top of the document:

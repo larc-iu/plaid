@@ -1,11 +1,19 @@
 import { useRef, useState } from 'react';
 import { Paperclip, Send, X } from 'lucide-react';
 import { Button } from '../ui/button.jsx';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../ui/dropdown-menu.jsx';
 import { Textarea } from '../ui/textarea.jsx';
+import { useAfterMenu } from '../../hooks/useAfterMenu.js';
 import { cn } from '../../lib/utils.js';
 import { isEnter, isImeKey } from '../../lib/chords.js';
-import { ACCEPT } from './attachments.js';
+import { ACCEPT, MAX_FILES } from './attachments.js';
 import { AttachmentChip } from './AttachmentChip.jsx';
+import { ProjectFilePicker } from '../files/ProjectFilePicker.jsx';
 import { AddProject, ProjectChip } from './ProjectChips.jsx';
 import { AssistantPicker } from './ConversationList.jsx';
 import { MentionList } from './MentionList.jsx';
@@ -65,9 +73,10 @@ export const AssistantComposer = ({
   onClearFocus,
   // What the screen behind the chat offers to `@` (see subject.js).
   mentionOffer = null,
-  // The files waiting to go with this message, and the three ways one arrives:
-  // the paperclip, a drop anywhere on this box, and a paste. The chat owns
-  // them, the way it owns the message; this owns the gestures.
+  // The files waiting to go with this message, and the ways one arrives: the
+  // paperclip (from the computer, or from the project's files), a drop anywhere
+  // on this box, and a paste. The chat owns them, the way it owns the message;
+  // this owns the gestures. `onAttach(files)` resolves to whether any was taken.
   attachments = [],
   onAttach = null,
   onRemoveAttachment = null,
@@ -116,6 +125,9 @@ export const AssistantComposer = ({
   };
 
   const fileInput = useRef(null);
+  const paperclip = useAfterMenu();
+  // The project whose files are listed to choose from, or null.
+  const [choosingFrom, setChoosingFrom] = useState(null);
   const [over, setOver] = useState(false);
   const canAttach = !!onAttach && canSend;
 
@@ -342,17 +354,41 @@ export const AssistantComposer = ({
                 e.target.value = '';
               }}
             />
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => fileInput.current?.click()}
-              disabled={!canAttach}
-              title={t('Attach')}
-              aria-label={t('Attach a file')}
-            >
-              <Paperclip className="h-4 w-4" />
-            </Button>
+            <DropdownMenu {...paperclip.menu}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={!canAttach}
+                  title={t('Attach')}
+                  aria-label={t('Attach a file')}
+                >
+                  <Paperclip className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" side="top" {...paperclip.content}>
+                <DropdownMenuItem onSelect={() => fileInput.current?.click()}>
+                  {t('Choose from computer')}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={paperclip.later(() => setChoosingFrom(projectId))}>
+                  {t('Choose from project files')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {choosingFrom === projectId && (
+              <ProjectFilePicker
+                client={client}
+                projectId={projectId}
+                full={attachments.length >= MAX_FILES}
+                onPick={(file) => onAttach([file])}
+                onClose={() => setChoosingFrom(null)}
+                onCloseAutoFocus={(e) => {
+                  e.preventDefault();
+                  inputRef?.current?.focus();
+                }}
+              />
+            )}
           </>
         )}
         {onAddProject && !!maxProjects && (

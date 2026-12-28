@@ -236,6 +236,47 @@ describe('AssistantComposer attachments', () => {
     await m.unmount();
   });
 
+  it('offers the computer and the project files under the paperclip', async () => {
+    const onAttach = vi.fn(async () => true);
+    const client = {
+      ...fakeClient(),
+      files: {
+        list: vi.fn(async () => [
+          { id: 'f1', name: 'style.md', size: 9, createdAt: '2026-12-01T10:00:00Z' },
+        ]),
+        download: vi.fn(async () => new Blob(['# Glosses'])),
+      },
+    };
+    const m = await mount({ onAttach, client });
+    const items = async () => {
+      await m.step(() =>
+        m.container
+          .querySelector('[aria-label="Attach a file"]')
+          .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+      );
+      return all(document.body, '[role="menuitem"]');
+    };
+    let [computer, project] = await items();
+    expect([computer.textContent, project.textContent]).toEqual([
+      'Choose from computer',
+      'Choose from project files',
+    ]);
+    const click = vi.spyOn(m.container.querySelector('input[type="file"]'), 'click');
+    await m.step(() => computer.click());
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(client.files.list).not.toHaveBeenCalled();
+
+    [, project] = await items();
+    await m.step(() => project.click());
+    expect(client.files.list).toHaveBeenCalledWith('p1');
+    await m.step(() => document.querySelector('[role="dialog"] li button').click());
+    const [[[file]]] = onAttach.mock.calls;
+    expect(file.name).toBe('style.md');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(m.box);
+    await m.unmount();
+  });
+
   it('hands over a picked file', async () => {
     const onAttach = vi.fn();
     const m = await mount({ onAttach });

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { all } from '../../test/renderComponent.jsx';
 
-// The files of a conversation, and one of them kept in the project.
+// The files of a conversation and the project's: one kept in the project, and
+// one of the project's attached to a message.
 
 vi.mock('../../lib/notify.js', () => ({
   notifySuccess: vi.fn(),
@@ -12,7 +13,7 @@ vi.mock('../../lib/notify.js', () => ({
 
 const { jobs, lastOpen, serviceCache, typed } = await import('./jobs.js');
 const chat = await import('../../test/assistantChat.jsx');
-const { chatClient, mountChat } = chat;
+const { chatClient, mountChat, typeAndSend } = chat;
 const flush = (m, times = 8) => chat.flush(m, times);
 
 const CONV = {
@@ -91,5 +92,36 @@ describe('a file of the conversation', () => {
     expect(m.container.textContent).toContain('grammar.pdf');
     expect(m.container.querySelector('[title="Download clean.csv"]')).not.toBeNull();
     expect(m.container.querySelector('[aria-label^="Actions for"]')).toBeNull();
+  });
+});
+
+describe('a file of the project', () => {
+  it('is attached as an uploaded one is, for a reader too', async () => {
+    const client = withFiles({
+      list: vi.fn(async () => [
+        { id: 'p7', name: 'style.md', size: 9, createdAt: '2026-12-01T10:00:00Z' },
+      ]),
+      download: vi.fn(async () => new Blob(['# Glosses'])),
+    });
+    const m = await mountChat(client, { canWrite: false });
+    await flush(m);
+    expect(client.files.list).not.toHaveBeenCalled();
+    const [, project] = await openMenu(m, 'Attach a file');
+    await m.step(() => project.click());
+    await flush(m);
+    expect(client.files.download).not.toHaveBeenCalled();
+    await m.step(() => document.querySelector('[role="dialog"] li button').click());
+    await flush(m);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(m.container.querySelector('[aria-label="Remove style.md"]')).not.toBeNull();
+    await typeAndSend(m, 'does this follow it?');
+    await flush(m);
+    const { ops } = client.assistant;
+    expect(ops.find((o) => o.op === 'attach')).toMatchObject({
+      file: { name: 'style.md' },
+    });
+    expect(ops.findLast((o) => o.op === 'send').files).toMatchObject([
+      { name: 'style.md', bytes: 9, lines: 1, chunks: 1 },
+    ]);
   });
 });
