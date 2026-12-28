@@ -30,7 +30,7 @@ export const DeleteProjectCard = ({ project, note = null }) => {
   const [open, setOpen] = useState(false);
 
   const consequence = tx(
-    '<strong>{name}</strong> and all of its documents, annotations and settings are deleted. This cannot be undone.',
+    '<strong>{name}</strong> and all of its documents, files, annotations and settings are deleted. This cannot be undone.',
     {
       name: project.name,
       strong: (c) => (

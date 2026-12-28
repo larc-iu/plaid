@@ -190,7 +190,7 @@ const mountDialog = async () => {
         onOpenChange={setOpen}
         project={project}
         client={auth.client}
-        consequence="Lezgian Texts and all of its documents, annotations and settings are deleted. This cannot be undone."
+        consequence="Lezgian Texts and all of its documents, files, annotations and settings are deleted. This cannot be undone."
         onDelete={async () => {
           await auth.client.projects.delete('p1');
           setOpen(false);

@@ -1,7 +1,7 @@
 {
   "(you)": "(vous)",
   "+{n, number} more": "{n, plural, one {+# autre} other {+# autres}}",
-  "<strong>{name}</strong> and all of its documents, annotations and settings are deleted. This cannot be undone.": "<strong>{name}</strong> et tous ses documents, annotations et paramètres sont supprimés. Cette action est irréversible.",
+  "<strong>{name}</strong> and all of its documents, files, annotations and settings are deleted. This cannot be undone.": "<strong>{name}</strong> et tous ses documents, fichiers, annotations et paramètres sont supprimés. Cette action est irréversible.",
   "Add a comment": "Ajouter un commentaire",
   "Add a comment…": "Ajouter un commentaire…",
   "All time": "Depuis le début",
