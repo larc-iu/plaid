@@ -382,7 +382,9 @@ export function documentsApi(client) {
      * (`media-exists`, and the current `media-url`): delete that one first.
      * A WAV whose samples are not PCM, 32-bit float, A-law or mu-law (IMA or
      * MS ADPCM, GSM, 64-bit float and the rest), which browsers cannot play,
-     * is refused with a 415 whose `error` names its coding.
+     * is refused with a 415 whose `error` names its coding. One that would
+     * take the project's files over their limit is refused with a 413 and
+     * `project-full`, as `files.create` says.
      * @param {string} documentId - The document ID
      * @param {File} file - The file to upload
      * @param {string} [auditMessage] - Custom audit-log message for this write
@@ -458,7 +460,8 @@ export function documentsApi(client) {
      * read the copy (`get`) and check its `mediaUrl` instead. A name another
      * document of the project holds, ignoring case, is refused with 422 and `name-taken`,
      * unless `freeName`, which takes the first free "name (2)", "name (3)"
-     * and on.
+     * and on. A recording that would take the project's files over their
+     * limit refuses the whole copy with a 413 and `project-full`.
      * @param {string} documentId - The document to copy
      * @param {string} name - The new document's name
      * @param {{includeMedia?: boolean, id?: string, freeName?: boolean}} [options] - `{ includeMedia }`: false leaves the media

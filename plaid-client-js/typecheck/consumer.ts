@@ -3,7 +3,7 @@
 // index.d.ts used to give, so the generated set cannot quietly weaken: an
 // answer that turns into `any` fails a `NotAny` check or makes a
 // `@ts-expect-error` line unused, and either fails the check.
-import { PlaidClient } from "./dts/index.js";
+import { PlaidClient, type FileUsage } from "./dts/index.js";
 
 type IsAny<T> = 0 extends 1 & T ? true : false;
 // Compiles only for a T that is not `any`.
@@ -110,6 +110,7 @@ export async function use(c: PlaidClient): Promise<void> {
   notAny(await c.comments.listPage("p"), true);
   notAny(await c.guidelines.get("g"), true);
   notAny(await c.files.list("p"), true);
+  const usage: FileUsage | undefined = (await c.projects.setFilesLimit("p", null)).fileUsage;
   const addedBy: string = (await c.files.create("p", new Blob(["x"]), { name: "x.txt" })).createdBy;
   notAny(await c.files.download("f"), true);
   notAny(await c.announcements.get("a"), true);
@@ -226,7 +227,7 @@ export async function use(c: PlaidClient): Promise<void> {
   );
   console.log(lockHolder, edits, counts, n, s);
   console.log(ends, made, label, spanTokens, tokenText, linked, form);
-  console.log(docVersion, relationsRead, digest, maintainers, parent, unread, notified, addedBy);
+  console.log(docVersion, relationsRead, digest, maintainers, parent, unread, notified, addedBy, usage);
   console.log(overSpans, vocabHome, borrower, moved, admin, lockId, restored, right);
   console.log(group, queryCount, stats, nothing);
 }

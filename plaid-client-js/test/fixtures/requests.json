@@ -236,6 +236,16 @@
     "sends": [{"method": "DELETE", "path": "/api/v1/guidelines/g1", "query": {"audit-message": "tidying up"}}]
   },
   {
+    "name": "a project's file limit is sent in bytes",
+    "js": ["projects.setFilesLimit", "p1", 20000000000, "room for the fieldwork"],
+    "sends": [{"method": "PUT", "path": "/api/v1/projects/p1/files-limit", "query": {"audit-message": "room for the fieldwork"}, "body": {"max-bytes": 20000000000}}]
+  },
+  {
+    "name": "a project's file limit given back to the server's is a null",
+    "js": ["projects.setFilesLimit", "p1", null],
+    "sends": [{"method": "PUT", "path": "/api/v1/projects/p1/files-limit", "body": {"max-bytes": null}}]
+  },
+  {
     "name": "a file list reads the project's files a thousand at a time",
     "js": ["files.list", "p1"],
     "sends": [{"method": "GET", "path": "/api/v1/projects/p1/files", "query": {"limit": "1000"}}]

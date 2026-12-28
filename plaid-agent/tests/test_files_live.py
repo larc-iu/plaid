@@ -62,6 +62,10 @@ class Py:
                     o = dict(o)
                     getattr(b.files, o.pop('op'))(**{'file_id' if k == 'id' else k: v for k, v in o.items()})
                 return len(b.submit())
+            if op == 'limit':
+                projects = PlaidClient(self.url, self.token).projects
+                assert projects.set_files_limit(a['project'], a['bytes'])['id'] == a['project']
+                return projects.get(a['project'])['file_usage']
             return {'list': lambda: files.list(a['project']), 'get': lambda: files.get(a['id']),
                     'rename': lambda: files.rename(a['id'], a['name']), 'delete': lambda: files.delete(a['id'])}[op]()
         except UploadAborted as e:
@@ -96,7 +100,8 @@ class Js:
 
     @staticmethod
     def _snake(f):
-        renamed = {'createdBy': 'created_by', 'createdAt': 'created_at'}
+        renamed = {'createdBy': 'created_by', 'createdAt': 'created_at', 'usedBytes': 'used_bytes',
+                   'maxBytes': 'max_bytes', 'ownLimit': 'own_limit'}
         return {renamed.get(k, k): v for k, v in f.items()} if isinstance(f, dict) else f
 
     def close(self):
@@ -173,6 +178,23 @@ def test_what_is_refused(files, project):
     assert (e.value.status, e.value.data['error'], e.value.data['id']) == (409, 'id-taken', made['id'])
     assert files('list', project=project) == [made]
     assert files('download', id=made['id']) == b'abc'
+
+
+def test_an_upload_is_held_to_the_projects_limit(files, project):
+    files('create', project=project, name='a.txt', data=b'abc')
+    usage = files('limit', project=project, bytes=5)
+    assert usage == {'used_bytes': 3, 'max_bytes': 5, 'own_limit': True}
+    with pytest.raises(Refused) as e:
+        files('create', project=project, name='b.txt', data=b'xyz')
+    said = e.value.data.pop('error')
+    assert isinstance(said, str)
+    assert (e.value.status, e.value.data) == (
+        413, {'project-full': True, 'project-max-bytes': 5, 'project-used-bytes': 3, 'size': 3})
+    assert files('limit', project=project, bytes=0) == {'used_bytes': 3, 'max_bytes': None, 'own_limit': True}
+    files('create', project=project, name='b.txt', data=b'xyz')
+    # The server's setting again, which the core's own configuration says.
+    usage = files('limit', project=project, bytes=None)
+    assert (usage['used_bytes'], usage['max_bytes'], usage['own_limit']) == (6, 5_000_000_000, False)
 
 
 def test_a_recording_is_named_with_its_document_when_its_delete_is_refused(files, project):

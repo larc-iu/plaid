@@ -239,6 +239,22 @@ export function projectsApi(client) {
         body: bodyOf({ name }),
       }),
     /**
+     * Set how much a project's files may take together, its documents'
+     * recordings included. Admins only: a maintainer is refused with a 403.
+     * A limit below what the files already take (the project's
+     * `fileUsage.usedBytes`) deletes none of them, and refuses new ones until
+     * enough are deleted.
+     * @param {string} id - The project ID
+     * @param {number | null} maxBytes - The limit in bytes, 0 for no limit, or null for the server's own setting
+     * @param {string} [auditMessage] - Audit message for this write
+     * @returns {Promise<Project>}
+     */
+    setFilesLimit: (id, maxBytes, auditMessage) =>
+      client._request("PUT", apiPath`/api/v1/projects/${id}/files-limit`, {
+        auditMessage,
+        body: bodyOf({ "max-bytes": maxBytes }),
+      }),
+    /**
      * Delete a project and everything in it, its own vocabularies included.
      * This is irrecoverable. The project is gone when this returns, and what
      * it holds is removed on the server afterwards. Refused (409) while
@@ -592,7 +608,10 @@ export function filesApi(client) {
      * Upload a file of any type to a project. The server drops any folder
      * part of the name. A file over the server's limit (`mediaFileBytes` of
      * `server.limits()`) is refused with a 413 and `max-bytes`, an empty one
-     * with a 400. Cannot be made on a batch.
+     * with a 400. One that would take the project's files over their limit
+     * (`fileUsage` of the project) is refused with a 413 whose `responseData`
+     * holds `project-full`, `project-max-bytes` and `project-used-bytes`, and
+     * so is a recording (`documents.uploadMedia`). Cannot be made on a batch.
      *
      * An upload whose answer was lost is looked up by its id, and answers as
      * made when it had landed. To try a failed upload again, pass the `id` of

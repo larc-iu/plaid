@@ -147,6 +147,17 @@ test("a refused upload is not looked up", async () => {
   assert.equal(sent.length, 1);
 });
 
+test("an upload the project has no room for says how much is used, and is not sent again", async () => {
+  const full = { error: "Over", "project-full": true, "project-max-bytes": 10, "project-used-bytes": 9, size: 3 };
+  const sent = await served([json(413, full)], (c) =>
+    assert.rejects(c.files.create("p1", pdf()), (e) => {
+      assert.equal(e.status, 413);
+      assert.deepEqual(e.responseData, full);
+      return true;
+    }));
+  assert.equal(sent.length, 1);
+});
+
 test("aborting `signal` stops the upload and nothing more is sent", async () => {
   const abort = new AbortController();
   const hung = (_request, init) =>

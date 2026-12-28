@@ -21,6 +21,10 @@ const ops = {
   },
   rename: (c, a) => c.files.rename(a.id, a.name),
   delete: async (c, a) => (await c.files.delete(a.id)) ?? null,
+  limit: async (c, a) => {
+    if ((await c.projects.setFilesLimit(a.project, a.bytes)).id !== a.project) throw new Error("another project");
+    return (await c.projects.get(a.project)).fileUsage;
+  },
   batch: async (c, a) => {
     const b = c.batch();
     for (const { op, ...args } of a.ops) ops[op](b, args);

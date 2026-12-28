@@ -1816,7 +1816,11 @@ class FilesResource(_Resource):
         """Upload a file of any type to a project. The server drops any folder
         part of the name. A file over the server's limit (``media_file_bytes``
         of ``server.limits()``) is refused with a 413 and ``max-bytes``, an
-        empty one with a 400. Cannot be made on a batch.
+        empty one with a 400. One that would take the project's files over
+        their limit (``file_usage`` of the project) is refused with a 413 whose
+        ``response_data`` holds ``project-full``, ``project-max-bytes`` and
+        ``project-used-bytes``, and so is a recording
+        (``documents.upload_media``). Cannot be made on a batch.
 
         An upload whose answer was lost is looked up by its id, and answers as
         made when it had landed. To try a failed upload again, pass the ``id``
@@ -2449,7 +2453,9 @@ class DocumentsResource(_MetadataMethods, _Resource):
         (``media-exists``, and the current ``media-url``): delete that one first.
         A WAV whose samples are not PCM, 32-bit float, A-law or mu-law (IMA or
         MS ADPCM, GSM, 64-bit float and the rest), which browsers cannot play,
-        is refused with a 415 whose ``error`` names its coding.
+        is refused with a 415 whose ``error`` names its coding. One that would
+        take the project's files over their limit is refused with a 413 and
+        ``project-full``, as ``files.create`` says.
 
         Args:
             document_id: The document ID
@@ -2588,7 +2594,9 @@ class DocumentsResource(_MetadataMethods, _Resource):
         sends one with every write: read the copy (``get``) and check its
         ``media_url`` instead. Writers only. A name another document of the project holds, ignoring case, is
         refused with 422 and ``name-taken``, unless ``free_name``, which takes
-        the first free "name (2)", "name (3)" and on.
+        the first free "name (2)", "name (3)" and on. A recording that would
+        take the project's files over their limit refuses the whole copy with a
+        413 and ``project-full``.
 
         Args:
             document_id: The document to copy
@@ -2800,6 +2808,12 @@ class ProjectsResource(_ConfigMethods, _Resource):
     def get(self, id: str, *, as_of: str | None = None) -> Any:
         """Get a project by ID.
 
+        ``file_usage`` has ``used_bytes``, what the project's files take
+        together, its documents' recordings included, ``max_bytes``, what they
+        may take (None for no limit), and ``own_limit``, whether an admin set
+        that limit for this project (:meth:`set_files_limit`). A read with
+        ``as_of`` has none.
+
         To fetch the project's document IDs and names, use ``list_documents``
         (the former ``include_documents`` param has been removed server-side).
 
@@ -2916,6 +2930,23 @@ class ProjectsResource(_ConfigMethods, _Resource):
         """
         return self._request('PATCH', f'/api/v1/projects/{segment(id)}',
                              body=_body_of(name=name), audit_message=audit_message)
+
+    def set_files_limit(self, id: str, max_bytes: int | None, audit_message=None) -> Any:
+        """Set how much a project's files may take together, its documents'
+        recordings included, and answer the project.
+
+        Admins only: a maintainer is refused with a 403. A limit below what
+        the files already take (the project's ``file_usage['used_bytes']``)
+        deletes none of them, and refuses new ones until enough are deleted.
+
+        Args:
+            id: The project ID
+            max_bytes: The limit in bytes, 0 for no limit, or None for the
+                server's own setting
+            audit_message: Audit message for this write
+        """
+        return self._request('PUT', f'/api/v1/projects/{segment(id)}/files-limit',
+                             body={'max-bytes': max_bytes}, audit_message=audit_message)
 
     def delete(self, id: str, audit_message=None, timeout=_UNSET) -> Any:
         """Delete a project and everything in it, its own vocabularies

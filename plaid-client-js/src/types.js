@@ -475,8 +475,11 @@
  * path, `lockExpirationMs` how long a document lock is held before it lapses.
  * `queryBranches` is the most branches a query's `or` and `seq` may expand
  * to, `queryClauseDepth` the deepest its clauses may nest.
+ * `projectFilesBytes` is what the files of a project may take together where
+ * no admin has set the project's own limit.
  * @typedef {object} ServerLimits
  * @property {number} [mediaFileBytes]
+ * @property {number} [projectFilesBytes]
  * @property {number} [jsonBodyBytes]
  * @property {number} [batchOperations]
  * @property {number} [metadataDepth]
@@ -606,6 +609,15 @@
  * @property {string[]} maintainers
  * @property {ProjectTextLayer[]} textLayers
  * @property {ProjectVocab[]} vocabs
+ * @property {FileUsage} [fileUsage] - Absent on a read as of a past time
+ */
+
+/**
+ * What a project's files take together, its documents' recordings included,
+ * and what they may take. `maxBytes` is null for no limit. `ownLimit`: an
+ * admin set the limit for this project (`projects.setFilesLimit`), and it is
+ * not the server's setting.
+ * @typedef {{usedBytes: number, maxBytes: number | null, ownLimit: boolean}} FileUsage
  */
 
 /**

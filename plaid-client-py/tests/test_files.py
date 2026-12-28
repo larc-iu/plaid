@@ -156,6 +156,15 @@ def test_a_refused_upload_is_not_looked_up():
     assert len(sent) == 1
 
 
+def test_an_upload_the_project_has_no_room_for_says_how_much_is_used():
+    full = {'error': 'Over', 'project-full': True, 'project-max-bytes': 10, 'project-used-bytes': 9, 'size': 3}
+    client, sent = _client(Response(413, full))
+    with pytest.raises(PlaidAPIError) as caught:
+        client.files.create('p1', b'abc', name='guide.pdf')
+    assert caught.value.status == 413 and caught.value.response_data == full
+    assert len(sent) == 1
+
+
 def test_a_set_signal_stops_the_upload_and_nothing_more_is_sent():
     client, sent = _client()
     signal = threading.Event()

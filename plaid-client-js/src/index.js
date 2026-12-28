@@ -37,6 +37,7 @@
  * @typedef {import("./types.js").CommentableType} CommentableType
  * @typedef {import("./types.js").Comment} Comment
  * @typedef {import("./types.js").Guideline} Guideline
+ * @typedef {import("./types.js").FileUsage} FileUsage
  * @typedef {import("./types.js").ProjectFile} ProjectFile
  * @typedef {import("./types.js").Announcement} Announcement
  * @typedef {import("./types.js").Notification} Notification
