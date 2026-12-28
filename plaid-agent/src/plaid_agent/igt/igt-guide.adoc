@@ -1530,8 +1530,6 @@ A deleted file cannot be brought back.
 A recording can be renamed here but not deleted: delete it on its document's **Media** tab, or with the document.
 Uploads, renames and deletions are recorded in the project's Activity.
 
-// Files in the Plaid IGT archive and in Copy project: the sentences go here.
-
 = Grammar notes
 
 The **Grammar notes** tab, under **More**, holds claims about the grammar with their evidence.
@@ -2513,7 +2511,7 @@ Six formats are supported:
 | SubRip and WebVTT files, each cue a sentence with its time (see <<_importing_subtitles>>).
 
 | **Plaid IGT archive** (`.zip`)
-| A project recreated exactly, with its vocabularies, media, comments, and guidelines.
+| A project recreated exactly, with its vocabularies, media, files, comments, and guidelines.
 |===
 
 To make a copy of a project in one step, use **Copy project** in its settings (see <<_general>>).
@@ -2859,7 +2857,7 @@ It has five sections, listed down the left side.
 The project's name, its languages, the **Research** and **Project plaid** switches, and the options to copy and to delete the project.
 Deleting a project deletes its vocabularies with it, and is refused while another project links one of them.
 
-**Copy project** makes a new project from this one, named in its dialog, as exporting the project as a Plaid IGT archive and importing that archive would make it: its texts, analyses, time alignment, media, comments, guidelines, settings and fields, and its vocabularies as vocabularies of the copy's own.
+**Copy project** makes a new project from this one, named in its dialog, as exporting the project as a Plaid IGT archive and importing that archive would make it: its texts, analyses, time alignment, media, files, comments, guidelines, settings and fields, and its vocabularies as vocabularies of the copy's own.
 History, assistant conversations, members and invitations are not copied, and whoever copies the project is the copy's maintainer.
 No field of a copy is turned on for trained models, so a copy trains none until a maintainer turns fields on.
 A copy that stops before it finishes is an unfinished import (see <<_unfinished_imports>>).
@@ -4083,6 +4081,7 @@ PolyGloss proposes each piece as a morpheme of its own.
 A text's recording is the first audio or video file the dataset lists for it.
 
 **Plaid IGT archive.**
+The project's files are added after the recordings. Whoever imports the archive is shown as having added them, at the time of the import.
 Which members' work is reviewed is not carried, since it names people.
 
 **ELAN recordings.**
@@ -4135,8 +4134,10 @@ When the import is complete, the changes on import are said again, with any the 
 | **Cue text** writes each segment's text, or a sentence field such as the translation. With a field, a cue shows the field of every sentence its segment overlaps, so a sentence of two segments shows its translation under both. **Speaker** writes the segment's speaker, as `Ana:` before the text in SubRip and as a voice, `<v Ana>`, in WebVTT. It is off in a new SubRip preset, since an imported `.srt` keeps `Ana:` in the text, and on in a new WebVTT preset, whose voices import as speakers. Overlapping segments stay overlapping cues. A segment with no time or no text is left out, and so is a sentence with no segment, and the export says how many. A document with no segments gives an empty file, and the export says so. Text that looks like a tag, such as `<i>`, is written as it is in SubRip, and a video player reads it as one.
 
 | **Plaid IGT JSON**
-| A project with two vocabularies of one name is refused: rename one first.
+| **Embed recordings and project files in the archive** puts each document's recording and the project's files in the `.zip`. Project files go into an export of the whole project only, not into one of chosen documents. A project with two vocabularies of one name is refused: rename one first.
 |===
+
+Only the Plaid IGT archive carries the project's files.
 
 Which field goes where in a new preset:
 
