@@ -1675,6 +1675,11 @@ Clicking a file downloads it.
 The text is kept and not the file itself, so a PDF downloads as its text.
 Deleting a note deletes its files.
 
+The files of a note are private, as the note is.
+**Keep in project files**, in the menu beside a file, puts a copy on the project's **Files** tab, where everyone in the project can open it.
+The copy stays when the note is deleted.
+Keeping a file takes permission to annotate.
+
 == Copying a note
 
 **Copy note**, in the menu beside the title, copies all its claims and text blocks, and the copy button of a claim copies that claim alone.
@@ -1913,9 +1918,15 @@ A citation into another project carries that project's name.
 == Files and PDFs
 
 The paperclip in the message box attaches up to five files to a question, and dropping or pasting a file does the same.
+**Attach from project files**, beside the paperclip, lists the files on the project's **Files** tab and attaches the one you choose.
 The assistant reads tables (`.csv`, `.tsv`), text (`.txt`, `.md`), JSON, XML, `.flextext`, `.eaf` and `.lift` files, and PDFs.
 Reading a `.flextext`, `.eaf` or `.lift` file does not bring it into the project. Import it for that.
 A reply can also give you a file the assistant made, such as a cleaned table, to download.
+
+The files of a conversation are private to you.
+**Keep in project files**, in the menu beside a file, puts a copy on the project's **Files** tab, where everyone in the project can open it.
+Of a PDF only the text is kept.
+Keeping a file takes permission to annotate.
 
 To add many lexicon entries from a table, load it with **Bulk Add** as it is, then ask the assistant to tidy the new entries: merge repeated forms, normalize values, mark where they came from.
 

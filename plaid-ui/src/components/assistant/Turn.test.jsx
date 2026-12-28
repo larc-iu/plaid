@@ -367,6 +367,44 @@ describe('Turn and what a reply kept', () => {
   });
 });
 
+describe('Turn and the menu of a file', () => {
+  const items = [
+    { kind: 'user', text: 'Read these.', files: [{ id: 'f1', name: 'a.csv', bytes: 9 }] },
+    {
+      kind: 'assistant',
+      text: 'Done.',
+      files: [
+        { id: 'f2', name: 'made.csv', bytes: 9, made: true },
+        { id: 'f3', name: 'web.pdf', bytes: 9, source: 'https://repo.example/web.pdf' },
+      ],
+    },
+  ];
+  const draw = (item, props) =>
+    renderComponent(
+      <Turn item={item} projectId="pA" adapter={adapter} movedHere={false} {...props} />,
+    );
+
+  it('is drawn beside every file of a question and of a reply', async () => {
+    const fileMenu = (f) => <button data-menu={f.id}>Menu</button>;
+    for (const [item, ids] of [
+      [items[0], ['f1']],
+      [items[1], ['f2', 'f3']],
+    ]) {
+      const view = await draw(item, { fileMenu, onDownloadFile: () => {} });
+      expect(all(view.container, '[data-menu]').map((el) => el.dataset.menu)).toEqual(ids);
+      await view.unmount();
+    }
+  });
+
+  it('is not there for someone who can do nothing more with a file', async () => {
+    for (const item of items) {
+      const view = await draw(item, { readOnly: true });
+      expect(all(view.container, 'button')).toHaveLength(0);
+      await view.unmount();
+    }
+  });
+});
+
 describe('Turn and when each message was sent', () => {
   // "Now" is 16:00 on 4 December, the viewer's local day. Only the clock is
   // faked: React's own timers run as usual.

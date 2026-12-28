@@ -81,8 +81,9 @@ const note = (over = {}) => ({
   ...over,
 });
 
-const mount = async (value, user = 'ann') => {
+const mount = async (value, user = 'ann', { canWrite, ...more } = {}) => {
   const fake = fakeUserData(new Map(value ? [[`ann igt:grammar-note:p1:${NOTE}`, value]] : []));
+  Object.assign(fake.client, more);
   const panel = { subject: null };
   const setSubject = (next) => {
     panel.subject = typeof next === 'function' ? next(panel.subject) : next;
@@ -94,7 +95,13 @@ const mount = async (value, user = 'ann') => {
       <SubjectContext.Provider value={scope}>
         <ConfirmProvider>
           <Link to={`/projects/p1?tab=notes&note=${OTHER}`}>Another note</Link>
-          <ProjectNotes project={project} projectId="p1" client={fake.client} userId={user} />
+          <ProjectNotes
+            project={project}
+            projectId="p1"
+            client={fake.client}
+            userId={user}
+            canWrite={canWrite}
+          />
         </ConfirmProvider>
       </SubjectContext.Provider>
     </MemoryRouter>,
@@ -430,6 +437,39 @@ describe('the Grammar notes tab', () => {
     await view.step(() => confirm().click());
     await view.settle();
     expect(boxes(view)).toEqual([]);
+  });
+
+  describe('the menu of a file', () => {
+    const withPdf = () => note({ files: [{ id: 'f1', name: 'paper.pdf', bytes: 9, chunks: 1 }] });
+    const trigger = (view) => button(view.container, 'Actions for paper.pdf');
+
+    it('keeps a copy in the project, and leaves the note as it was', async () => {
+      const create = vi.fn(async (_p, file, { id }) => ({ id, name: file.name }));
+      const view = await mount(withPdf(), 'ann', { canWrite: true, files: { create } });
+      view.held.set(`ann igt:grammar-note:p1:file:${NOTE}:f1:part:0`, 'The text.');
+      const before = structuredClone([...view.held]);
+      await view.step(() =>
+        trigger(view).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+      );
+      const items = [...document.querySelectorAll('[role="menuitem"]')];
+      expect(items.map((el) => el.textContent)).toEqual(['Download', 'Keep text in project files']);
+      expect(create).not.toHaveBeenCalled();
+      await view.step(() => items[1].click());
+      await view.settle();
+      const [[projectId, file]] = create.mock.calls;
+      expect([projectId, file.name, await file.text()]).toEqual([
+        'p1',
+        'paper.pdf.txt',
+        'The text.',
+      ]);
+      expect([...view.held]).toEqual(before);
+    });
+
+    it('is not there for someone who cannot add files to the project', async () => {
+      const view = await mount(withPdf(), 'ann', { canWrite: false });
+      expect(button(view.container, 'Download paper.pdf')).toBeTruthy();
+      expect(trigger(view)).toBeFalsy();
+    });
   });
 
   it('draws no argument again for a key typed in a claim', async () => {

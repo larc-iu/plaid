@@ -10,6 +10,7 @@ export const APP_ROUTES = {
   login: '/login',
   profile: '/profile',
   documents: (projectId) => `/projects/${projectId}/documents`,
+  files: (projectId) => `/projects/${projectId}/files`,
   document: (projectId, documentId) => `/projects/${projectId}/documents/${documentId}/annotate`,
   // Here a sentence is named by its NUMBER: `?sent=` is what the canvas reads,
   // and a comment anchor's jump is the number (domain/commentAnchors.js).

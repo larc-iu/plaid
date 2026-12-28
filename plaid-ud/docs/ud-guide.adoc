@@ -706,9 +706,15 @@ The heading of each example opens that sentence in the annotation editor.
 == Files and PDFs
 
 The paperclip in the message box attaches up to five files to a question, and dropping or pasting a file does the same.
+**Attach from project files**, beside the paperclip, lists the files on the project's **Files** tab and attaches the one you choose.
 The assistant reads tables (`.csv`, `.tsv`), text (`.txt`, `.md`), JSON, XML, `.conllu` files, and PDFs, up to 4 MB of text each.
 A `.conllu` file is only read. To bring it into the project, import it.
 A reply can also give you a file the assistant made, such as a cleaned table, to download.
+
+The files of a conversation are private to you.
+**Keep in project files**, in the menu beside a file, puts a copy on the project's **Files** tab, where everyone in the project can open it.
+Of a PDF only the text is kept.
+Keeping a file takes permission to annotate.
 
 A PDF must have text in it, so a scan is refused.
 Ask about "§9" or "page 41" and the assistant reads that part.

@@ -22,6 +22,18 @@ import { WorkTrace } from './WorkTrace.jsx';
 import { t, tx } from '../../lib/i18n.js';
 import { fullTimestamp, messageTime } from '../../lib/formatTime.js';
 
+// One file of a message, with what else can be done with it beside it, where
+// the surface offers anything (`menu(file)`).
+const FileWithMenu = ({ file, menu, children }) =>
+  menu ? (
+    <span className="flex max-w-full items-center">
+      <span className="flex min-w-0">{children}</span>
+      {menu(file)}
+    </span>
+  ) : (
+    children
+  );
+
 // One turn of a conversation as drawn: the reply with its citations, the
 // example cards a citation opens, the plan it proposed, and the tool trace
 // behind the answer. What a citation is called, where it links and how its card
@@ -232,6 +244,9 @@ export const Turn = ({
   // Saves a file this reply made for the user. Absent where the viewer cannot
   // read the owner's store, and then the file is only named.
   onDownloadFile = null,
+  // Draws the menu beside a file of the message, `(file) => node`. Absent where
+  // the viewer can do nothing more with one.
+  fileMenu = null,
   // An error item's kind in words, drawn before its line (the admin
   // Assistant tab names why each turn ended).
   errorKind = null,
@@ -327,7 +342,9 @@ export const Turn = ({
         {item.files?.length > 0 && (
           <div className="flex max-w-[85%] flex-wrap justify-end gap-1.5">
             {item.files.map((f) => (
-              <AttachmentChip key={f.id} file={f} />
+              <FileWithMenu key={f.id} file={f} menu={fileMenu}>
+                <AttachmentChip file={f} />
+              </FileWithMenu>
             ))}
           </div>
         )}
@@ -451,34 +468,35 @@ export const Turn = ({
             later replies read as they read an attachment. */}
         {item.files?.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
-            {item.files.map((f) =>
-              f.made && onDownloadFile ? (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDownloadFile(f);
-                  }}
-                  title={t('Download {name}', { name: f.name })}
-                  aria-label={t('Download {name}', { name: f.name })}
-                  className="max-w-full rounded-full"
-                >
-                  <AttachmentChip
-                    file={f}
-                    icon={Download}
-                    title={null}
-                    className="hover:bg-muted"
-                  />
-                </button>
-              ) : f.source ? (
-                <a key={f.id} href={f.source} target="_blank" rel="noreferrer" title={f.source}>
-                  <AttachmentChip file={f} title={null} className="hover:bg-muted" />
-                </a>
-              ) : (
-                <AttachmentChip key={f.id} file={f} />
-              ),
-            )}
+            {item.files.map((f) => (
+              <FileWithMenu key={f.id} file={f} menu={fileMenu}>
+                {f.made && onDownloadFile ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDownloadFile(f);
+                    }}
+                    title={t('Download {name}', { name: f.name })}
+                    aria-label={t('Download {name}', { name: f.name })}
+                    className="max-w-full rounded-full"
+                  >
+                    <AttachmentChip
+                      file={f}
+                      icon={Download}
+                      title={null}
+                      className="hover:bg-muted"
+                    />
+                  </button>
+                ) : f.source ? (
+                  <a href={f.source} target="_blank" rel="noreferrer" title={f.source}>
+                    <AttachmentChip file={f} title={null} className="hover:bg-muted" />
+                  </a>
+                ) : (
+                  <AttachmentChip file={f} />
+                )}
+              </FileWithMenu>
+            ))}
           </div>
         )}
         {/* The web page export shows a table the reply made, small enough. */}

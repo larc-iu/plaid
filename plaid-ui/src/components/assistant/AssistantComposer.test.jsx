@@ -236,6 +236,48 @@ describe('AssistantComposer attachments', () => {
     await m.unmount();
   });
 
+  it('opens the file chooser from the paperclip, and the project files from the button beside it', async () => {
+    const onAttach = vi.fn();
+    const client = {
+      ...fakeClient(),
+      files: {
+        list: vi.fn(async () => [
+          { id: 'f1', name: 'style.md', size: 9, createdAt: '2026-12-01T10:00:00Z' },
+        ]),
+        download: vi.fn(async () => new Blob(['# Glosses'])),
+      },
+    };
+    const m = await mount({ onAttach, client });
+    const button = (label) => m.container.querySelector(`[aria-label="${label}"]`);
+    const dialog = () => document.querySelector('[role="dialog"]');
+    const click = vi.spyOn(m.container.querySelector('input[type="file"]'), 'click');
+    await m.step(() => button('Attach a file').click());
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(client.files.list).not.toHaveBeenCalled();
+
+    // Closed with none chosen, the keyboard goes back to the button.
+    const project = button('Attach from project files');
+    project.focus();
+    await m.step(() => project.click());
+    expect(client.files.list).toHaveBeenCalledWith('p1');
+    await m.step(() =>
+      dialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    );
+    await m.step(() => new Promise((r) => setTimeout(r, 0)));
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(project);
+    expect(onAttach).not.toHaveBeenCalled();
+
+    await m.step(() => project.click());
+    await m.step(() => dialog().querySelector('li button').click());
+    await m.step(() => new Promise((r) => setTimeout(r, 0)));
+    const [[[file]]] = onAttach.mock.calls;
+    expect(file.name).toBe('style.md');
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(m.box);
+    await m.unmount();
+  });
+
   it('hands over a picked file', async () => {
     const onAttach = vi.fn();
     const m = await mount({ onAttach });

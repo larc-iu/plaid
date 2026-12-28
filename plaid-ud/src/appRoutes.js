@@ -10,6 +10,7 @@ export const APP_ROUTES = {
   login: '/login',
   profile: '/profile',
   documents: (projectId) => `/projects/${projectId}/documents`,
+  files: (projectId) => `/projects/${projectId}/files`,
   document: (projectId, documentId) => `/projects/${projectId}/documents/${documentId}/annotate`,
   // `?sent=` takes the sentence's TOKEN ID. With no sentence it is the
   // document's Annotate screen.

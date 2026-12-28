@@ -88,13 +88,21 @@ const suffixOf = (name) => {
   return cut > 0 ? name.slice(cut).toLowerCase() : '';
 };
 
+// What is against attaching this file: 'kind', 'pdf-size' or 'size', or null.
+export const refusalOf = (file) => {
+  const suffix = suffixOf(file?.name || '');
+  if (!ACCEPT.includes(suffix)) return 'kind';
+  if (suffix === '.pdf') return (file?.size ?? 0) > MAX_PDF_BYTES ? 'pdf-size' : null;
+  return (file?.size ?? 0) > MAX_BYTES ? 'size' : null;
+};
+
 // Why this file cannot be attached, or null. One sentence, naming the remedy:
 // it is shown where the file was dropped. `inNote` is for a file kept with a
 // note, which a person reads and not the assistant.
 export const refuse = (file, { inNote = false } = {}) => {
   const name = file?.name || '';
-  const suffix = suffixOf(name);
-  if (!ACCEPT.includes(suffix)) {
+  const why = refusalOf(file);
+  if (why === 'kind') {
     // The kinds are file extensions, listed as they are written.
     const kinds = ACCEPT.join(', ');
     if (inNote) {
@@ -104,16 +112,14 @@ export const refuse = (file, { inNote = false } = {}) => {
       ? t('{name} is not a kind the assistant can read. It reads {kinds}.', { name, kinds })
       : t('That file is not a kind the assistant can read. It reads {kinds}.', { kinds });
   }
-  if (suffix === '.pdf') {
-    return (file?.size ?? 0) > MAX_PDF_BYTES
-      ? t('{name} is {size} MB, over the {max} MB limit for a PDF.', {
-          name,
-          size: Math.round(file.size / 1_000_000),
-          max: MAX_PDF_BYTES / 1_000_000,
-        })
-      : null;
+  if (why === 'pdf-size') {
+    return t('{name} is {size} MB, over the {max} MB limit for a PDF.', {
+      name,
+      size: Math.round(file.size / 1_000_000),
+      max: MAX_PDF_BYTES / 1_000_000,
+    });
   }
-  if ((file?.size ?? 0) > MAX_BYTES) {
+  if (why === 'size') {
     return t(
       "{name} is {size} MB, over the {max} MB limit for an attachment. Import a file this size from the project's import screen instead.",
       { name, size: Math.round(file.size / 1_000_000), max: MAX_BYTES / 1_000_000 },
@@ -356,6 +362,11 @@ export const readStoredFile = async (store, convId, file) => {
   }
   return parts.join('');
 };
+
+export const isPdf = (name) => suffixOf(name) === '.pdf';
+
+// The name of a stored file as the text it is. Of a PDF only its text is stored.
+export const textName = (name) => (isPdf(name) ? `${name}.txt` : name);
 
 const MIME = {
   '.csv': 'text/csv',

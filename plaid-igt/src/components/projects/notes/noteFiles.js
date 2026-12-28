@@ -1,7 +1,7 @@
 // The files of a note, read as a message to the assistant reads its own, and
 // written back as they were.
 
-import { readAttachment } from '@ui/components/assistant/attachments.js';
+import { readAttachment, textName } from '@ui/components/assistant/attachments.js';
 
 const BOM = '\uFEFF';
 const BOM_BYTES = [0xef, 0xbb, 0xbf];
@@ -21,5 +21,5 @@ export const readFile = async (picked, budget) => {
  * text only, and is named so. */
 export const downloadOf = ({ name, bom }, text) => ({
   blob: new Blob([bom ? BOM + text : text], { type: 'text/plain;charset=utf-8' }),
-  name: /\.pdf$/i.test(name) ? `${name}.txt` : name,
+  name: textName(name),
 });
