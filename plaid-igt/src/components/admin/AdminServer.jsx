@@ -15,7 +15,8 @@ import { formatElapsed } from '@ui/hooks/useRunProgress.js';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { readInitialized } from '../../domain/igtConfig';
 import { projectTarget } from './projectTarget';
-import { t, msg } from '@ui/lib/i18n.js';
+import { byteSize } from '@ui/lib/byteSize.js';
+import { t, tm, msg } from '@ui/lib/i18n.js';
 
 // What the server is doing and what it is sitting on. Read-only except for
 // three buttons, each of which only ever unblocks something.
@@ -336,6 +337,12 @@ export const AdminServer = ({ client }) => {
                   media: settings.mediaMaxFileMb,
                   json: settings.maxJsonBodyMb,
                 }),
+              ],
+              [
+                t('Project files limit'),
+                settings.projectFilesMaxMb
+                  ? tm(byteSize(settings.projectFilesMaxMb * 1_000_000))
+                  : t('None'),
               ],
               [
                 t('Private data limit'),

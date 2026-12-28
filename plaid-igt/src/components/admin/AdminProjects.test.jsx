@@ -153,4 +153,17 @@ describe('AdminProjects', () => {
     expect(heads).toContain('Last document change');
     expect(heads).not.toContain('Last change');
   });
+
+  it("shows how much each project's files take, of its limit where it has one", async () => {
+    const usage = (usedBytes, maxBytes) => ({ fileUsage: { usedBytes, maxBytes } });
+    const view = await render([
+      udProject({ id: 'a', ...usage(1_240_000_000, 5_000_000_000) }),
+      udProject({ id: 'b', ...usage(300_000, null) }),
+    ]);
+    const at = texts(view.container, 'thead th').indexOf('Files') + 1;
+    expect(texts(view.container, `tbody tr td:nth-child(${at})`).sort()).toEqual([
+      '1.2 GB of 5 GB',
+      '300 KB',
+    ]);
+  });
 });

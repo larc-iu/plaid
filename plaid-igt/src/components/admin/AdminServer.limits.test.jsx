@@ -56,6 +56,15 @@ describe('the Server tab', () => {
     await view.unmount();
   });
 
+  it('shows how much the files of a project may take', async () => {
+    const view = await show({ projectFilesMaxMb: 5000 });
+    expect(fact('Project files limit')).toBe('5 GB');
+    await view.unmount();
+    const none = await show({ projectFilesMaxMb: 0 });
+    expect(fact('Project files limit')).toBe('None');
+    await none.unmount();
+  });
+
   it('leaves the row out for a server that does not report it', async () => {
     const view = await show({});
     expect(fact('Private data limit')).toBeNull();

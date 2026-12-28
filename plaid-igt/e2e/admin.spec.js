@@ -147,7 +147,7 @@ test('a blank sorts as the smallest value, not pinned to the bottom', async ({ p
   await expect(header).toBeVisible();
 
   const lastChange = async () =>
-    (await page.locator('tbody tr td:nth-child(5)').allTextContents()).map((s) => s.trim());
+    (await page.locator('tbody tr td:nth-child(6)').allTextContents()).map((s) => s.trim());
 
   await header.click();
   const first = await lastChange();

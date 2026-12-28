@@ -10,7 +10,8 @@ import { findBaselineTextLayer, readInitialized } from '../../domain/igtConfig';
 import { compareNames, textIncludes } from '@ui/domain/collation.js';
 import { ProjectLink } from './ProjectLink';
 import { projectRole } from '@larc-iu/plaid-client';
-import { t } from '@ui/lib/i18n.js';
+import { byteSize } from '@ui/lib/byteSize.js';
+import { t, tm } from '@ui/lib/i18n.js';
 
 // Every project on the server, including the ones this admin has no role in.
 // An admin's project list already returns all of them; what is missing
@@ -102,6 +103,20 @@ export const AdminProjects = ({ client, currentUser }) => {
       align: 'right',
       className: 'tabular-nums',
       render: (p) => (p.documentCount == null ? '' : formatNumber(p.documentCount)),
+    },
+    {
+      key: 'files',
+      label: t('Files'),
+      sort: (p) => p.fileUsage?.usedBytes ?? null,
+      align: 'right',
+      className: 'whitespace-nowrap tabular-nums',
+      render: ({ fileUsage: u }) => {
+        if (!u) return '';
+        const used = byteSize(u.usedBytes);
+        return u.maxBytes == null
+          ? tm(used)
+          : t('{used} of {max}', { used, max: byteSize(u.maxBytes) });
+      },
     },
     {
       key: 'updated',
