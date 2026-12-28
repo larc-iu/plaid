@@ -35,7 +35,7 @@ const UploadRow = ({ item, uploads }) => {
       </span>
       {sending && (
         <Progress
-          className="w-40"
+          className="w-20 sm:w-40"
           value={processing ? undefined : (loaded / size) * 100}
           label={t('Upload progress')}
         />
