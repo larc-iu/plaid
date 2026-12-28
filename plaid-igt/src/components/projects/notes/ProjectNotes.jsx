@@ -23,7 +23,8 @@ const COMPANIONS = ['claim'];
  * The project's Grammar notes tab: this person's own notes, listed by title,
  * and the one open, which `?note=` names. Anyone who opens the project keeps
  * notes, and nothing of them is written to it. `canWrite` and `contributor` are
- * what the assistant panel is told of the person.
+ * what the assistant panel is told of the person, and the first lets a file of a
+ * note be kept in the project.
  */
 export const ProjectNotes = ({ project, projectId, client, userId, canWrite, contributor }) => {
   const book = useMemo(() => noteBookFor(client, userId, projectId), [client, userId, projectId]);
@@ -124,6 +125,7 @@ export const ProjectNotes = ({ project, projectId, client, userId, canWrite, con
             projectId={projectId}
             userId={userId}
             applied={applied}
+            canWrite={canWrite}
             backTo={noteTo(null)}
             onDelete={() => {
               setNoteId(null, { replace: true });

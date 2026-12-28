@@ -1392,6 +1392,23 @@ test('a file is kept with its note, and goes with it', async ({ page }) => {
   expect(download.suggestedFilename()).toBe('questionnaire.txt');
   expect(readFileSync(await download.path())).toEqual(QUESTIONS);
 
+  // The note's files are private, until one is kept in the project.
+  const project = () => client.files.list(corpus.projectId);
+  expect(await project()).toEqual([]);
+  await files.getByRole('button', { name: 'Actions for questionnaire.txt' }).click();
+  await page.getByRole('menuitem', { name: 'Keep in project files' }).click();
+  const toast = page.locator('[data-sonner-toast]', { hasText: 'Kept questionnaire.txt' });
+  await expect(toast.getByRole('link', { name: 'project files' })).toHaveAttribute(
+    'href',
+    `#/projects/${corpus.projectId}?tab=files`,
+  );
+  const [kept] = await project();
+  expect(kept.name).toBe('questionnaire.txt');
+  const bytes = await (await client.files.download(kept.id)).arrayBuffer();
+  expect(Buffer.from(bytes)).toEqual(QUESTIONS);
+  await client.files.delete(kept.id);
+  await expect(files.getByRole('listitem')).toHaveCount(2);
+
   await files.getByRole('button', { name: 'Remove questionnaire.txt' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
   await expect(files.getByRole('listitem')).toHaveCount(1);

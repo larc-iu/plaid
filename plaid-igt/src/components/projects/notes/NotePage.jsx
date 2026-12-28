@@ -77,6 +77,7 @@ export const NotePage = ({
   projectId,
   userId,
   applied,
+  canWrite,
   backTo,
   onDelete,
 }) => {
@@ -464,7 +465,14 @@ export const NotePage = ({
       )}
 
       {(note.files.length > 0 || files.adding) && (
-        <NoteFiles note={note} book={book} adding={files.adding} />
+        <NoteFiles
+          note={note}
+          book={book}
+          adding={files.adding}
+          client={client}
+          projectId={projectId}
+          canWrite={canWrite}
+        />
       )}
 
       {moving && (
