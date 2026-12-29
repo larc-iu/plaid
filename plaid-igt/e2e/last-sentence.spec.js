@@ -52,6 +52,16 @@ const workThere = async (page) => {
   await drawn(page);
   await page.locator('.igt-toolbar .igt-pager__btn[aria-label="Next page"]').click();
   await expect(label(page)).toHaveText('26–50 of 60');
+  // The sentences above take their real heights only once drawn, which moves
+  // the page just after it is turned: be at the sentence, whole and still.
+  await expect(async () => {
+    const top = () => sentence(page, N).evaluate((el) => el.getBoundingClientRect().top);
+    await sentence(page, N).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    const before = await top();
+    await page.waitForTimeout(300);
+    expect(await top()).toBe(before);
+    await expect(sentence(page, N)).toBeInViewport({ ratio: 0.9, timeout: 100 });
+  }).toPass({ timeout: 15_000 });
   await cell(page, N).click();
   await expect(cell(page, N)).toBeFocused();
 };
