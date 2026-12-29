@@ -1,3 +1,4 @@
+import { stableKey } from '@ui/domain/pendingIds.js';
 import { html, svg, nothing } from 'lit-html';
 import { repeat } from 'lit-html/directives/repeat.js';
 import { guard } from 'lit-html/directives/guard.js';
@@ -664,7 +665,9 @@ export const chrome = {
             ),
             tlit({ esc }, (m) => t('{esc} to cancel the edit', m)),
             tlit({ key: kbd('analyze.alternatives') }, (m) => t('{key} to list earlier values', m)),
-            tlit({ key: kbd('analyze.respell') }, (m) => t('{key} to respell the word', m)),
+            tlit({ key: kbd('analyze.respell') }, (m) =>
+              t('{key} to respell the word, or split it with a space', m),
+            ),
             tlit({ key: kbd('analyze.editText') }, (m) =>
               t('{key} to edit the text of the sentence', m),
             ),
@@ -819,7 +822,10 @@ export const chrome = {
             ${this._labels(ctx)}
             ${repeat(
               units,
-              (u) => (u.token ? u.token.id : `gap:${u.before[0].begin}-${u.before[0].end}`),
+              // The new part of a word just split keeps its column, and the
+              // focus in it, when the server's id takes the place of its own.
+              (u) =>
+                u.token ? stableKey(u.token.id) : `gap:${u.before[0].begin}-${u.before[0].end}`,
               (u) => {
                 const gaps = (list) => list.map((p) => this._gapCol(p, sctx));
                 if (!u.token) return gaps(u.before);

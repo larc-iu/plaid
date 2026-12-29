@@ -9,6 +9,8 @@ import {
   RESPELL_UNCHANGED,
   respellOps,
   respellRefusal,
+  respellParts,
+  splitWord,
 } from './respell.js';
 import { buildRawDoc, makeFakeClient, makeIgtDoc, resetIds, settle } from './test-helpers.js';
 import { applyReplaceToTokens } from './textEdits.js';
@@ -412,5 +414,88 @@ describe('respellWord', () => {
     const doc = makeIgtDoc({ raw: rawWith(), client });
     await doc.respellWord('w-2', 'cat');
     expect(doc.layerInfo.primaryTextLayer.text.digest).toBe('digest-2');
+  });
+});
+
+// A space typed in the box splits the word (Luke, 2026-12-29).
+describe('a spelling with a space', () => {
+  const split = { splits: true };
+
+  it('is several words where the text splits at a space, its spaces trimmed and collapsed', () => {
+    expect(respellParts('imer', '  im \t\u00a0 er ', true)).toEqual(['im', 'er']);
+    expect(respellRefusal('imer', 'im er', null, split)).toBeNull();
+    expect(respellRefusal('imer', ' imer ', null, split)).toBe(RESPELL_UNCHANGED);
+    expect(respellRefusal('imer', 'im er')).toBe(RESPELL_SPACE);
+  });
+
+  it('is refused for a part that is no word', () => {
+    const ignored = { type: 'blacklist', blacklist: [','] };
+    expect(respellRefusal('imer', '  ', null, split)).toBe('Type at least one character.');
+    expect(respellRefusal('imer', 'im \u0301er', null, split)).toMatch(/combining mark/);
+    expect(respellRefusal('imer', 'im , er', ignored, split)).toMatch(/Ignored token/);
+  });
+
+  it('does not split a word merged over a space', () => {
+    expect(respellRefusal('im er', 'im erx', null, split)).toBe(RESPELL_SPACE);
+  });
+
+  const of = (old, typed) => {
+    const { gaps, parts, home } = splitWord(old, typed.split(' '), 10);
+    return { gaps, home, kept: parts.map((p) => p.kept) };
+  };
+  it('sends each space as an insert of its own, the larger part keeping the word', () => {
+    expect(of('imerda', 'im er da')).toEqual({
+      gaps: [
+        { start: 12, end: 12, value: ' ' },
+        { start: 14, end: 14, value: ' ' },
+      ],
+      home: 0,
+      kept: [2, 2, 2],
+    });
+    expect(of('imerda', 'im erda').home).toBe(1);
+  });
+
+  it('sends the letters changed beside the space with it', () => {
+    expect(of('imer', 'im ar')).toEqual({
+      gaps: [{ start: 12, end: 13, value: ' a' }],
+      home: 0,
+      kept: [2, 1],
+    });
+    expect(of('im', 'im er')).toEqual({
+      gaps: [{ start: 12, end: 12, value: ' er', side: 'before' }],
+      home: 0,
+      kept: [2, 0],
+    });
+    expect(of('er', 'im er')).toMatchObject({
+      gaps: [{ start: 10, end: 10, value: 'im ', side: 'after' }],
+      home: 1,
+    });
+    expect(of('im', 'ko ta')).toMatchObject({ home: -1, kept: [0, 0] });
+  });
+
+  // Every gap applied to the old word gives what was typed, and the parts
+  // stand where the typed words do.
+  it('gives the text typed, for every way of cutting and changing a word', () => {
+    const olds = ['abab', 'aab', 'a𝒳b', 'aaaa'];
+    const typeds = [
+      'a b ab',
+      'aa a b',
+      'a a',
+      'b aab a',
+      'a𝒳 b',
+      'a 𝒳 b',
+      'aa aa',
+      'x y',
+      'aaa aaa',
+    ];
+    for (const old of olds) {
+      for (const typed of typeds) {
+        const { gaps, parts } = splitWord(old, typed.split(' '), 0);
+        const out = [...old];
+        for (const g of [...gaps].reverse()) out.splice(g.start, g.end - g.start, ...g.value);
+        expect(out.join('')).toBe(typed);
+        for (const p of parts) expect([...typed].slice(p.begin, p.end).join('')).toBe(p.form);
+      }
+    }
   });
 });

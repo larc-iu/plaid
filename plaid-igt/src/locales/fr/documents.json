@@ -386,7 +386,7 @@
   "{left} {right} along the row, from the ends of a value": "{left} {right} le long de la ligne, depuis les bords d’une valeur",
   "{esc} to cancel the edit": "{esc} pour annuler la modification",
   "{key} to list earlier values": "{key} pour lister les valeurs déjà données",
-  "{key} to respell the word": "{key} pour modifier la graphie du mot",
+  "{key} to respell the word, or split it with a space": "{key} pour modifier la graphie du mot, ou le couper par une espace",
   "click a row label to pick the rows shown": "cliquez sur le nom d’une ligne pour choisir les lignes affichées",
   "click the entry or link under a word or morpheme to manage its link": "cliquez sur l’entrée ou le lien sous un mot ou un morphème pour gérer son lien",
   "{hyphen} to split, {equals} to split at a clitic": "{hyphen} pour couper, {equals} pour couper à un clitique",
@@ -483,5 +483,10 @@
   "Accept word · {key}": "Accepter le mot · {key}",
   "Accept {word}": "Accepter {word}",
   "Accept {field} · {key}": "Accepter {field} · {key}",
-  "Accept {field} of sentence {n}": "Accepter {field} de la phrase {n}"
+  "Accept {field} of sentence {n}": "Accepter {field} de la phrase {n}",
+  "Join words?": "Fusionner les mots ?",
+  "Join [words]": "Fusionner",
+  "Join with next word": "Fusionner avec le mot suivant",
+  "Join “{word}” and “{next}” into one word": "Fusionner « {word} » et « {next} » en un seul mot",
+  "A cell of these words is not saved": "Une cellule de ces mots n’est pas enregistrée"
 }

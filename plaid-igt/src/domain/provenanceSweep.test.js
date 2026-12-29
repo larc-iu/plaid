@@ -287,6 +287,15 @@ const TABLE = {
     contributor: C,
     verifier: CONFIRMED,
   },
+  // The same merge, with the space between them deleted: the segment whose
+  // text that changes is stamped as a respell's is, so a verifier's write
+  // leaves two kinds of mark (analyzeWords.test.js holds each to its own).
+  joinWithNextWord: {
+    run: (d) => d.joinWithNextWord('w-1'),
+    writes: { contributor: ['w-1', 'p-1', 'a-1'], verifier: ['w-1', 'a-1'] },
+    contributor: C,
+    verifier: null,
+  },
   deleteToken: { run: (d) => d.deleteToken('w-3'), contributor: NONE, verifier: NONE },
   createToken: { run: (d) => d.createToken(20, 24), contributor: NONE, verifier: NONE },
   tokenize: { run: (d) => d.tokenize(), contributor: NONE, verifier: NONE },

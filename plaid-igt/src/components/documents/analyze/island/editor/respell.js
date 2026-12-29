@@ -1,5 +1,12 @@
 import { html, nothing } from 'lit-html';
-import { RESPELL_UNCHANGED, respellIgnoredRule, respellRefusal } from '@/domain/respell.js';
+import {
+  RESPELL_UNCHANGED,
+  respellIgnoredRule,
+  respellParts,
+  respellRefusal,
+  splitsOnSpace,
+  splitWord,
+} from '@/domain/respell.js';
 import { keys } from '@/lib/keymap.js';
 import { isEnter, isImeKey } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
@@ -7,11 +14,13 @@ import { t } from '@ui/lib/i18n.js';
 // Respell one word in place (R51): the word's popover's Respell row, or the
 // respell key on any of the word's cells and chips, opens a small box over the
 // word holding its text, selected. Enter saves, Escape and leaving the box
-// cancel. A plain click on a word never opens it. The write is the document's
+// cancel. A space typed in it splits the word (Luke, 2026-12-29), after the
+// question Edit text asks when that deletes something. A plain click on a word never opens it. The write is the document's
 // `respellWord`, shown at once. Not offered while the grid is read-only (a
 // reader, or a past state).
 export const respell = {
   // The word whose box is open: { tokenId, old, error, returnTo }, or null.
+  // `asking` while a question about what is typed in it is open.
   _respellOf(tokenId) {
     return this._respell?.tokenId === tokenId ? this._respell : null;
   },
@@ -71,21 +80,51 @@ export const respell = {
   },
 
   // Enter: refused in the box with its reason, or the box closed and the
-  // word respelled. The same spelling sends nothing.
-  _commitRespell() {
+  // word respelled. The same spelling sends nothing. With a question first,
+  // the box stays as it is until the answer, and through a cancel.
+  async _commitRespell() {
     const open = this._respell;
     const box = this._respellBox();
-    if (!open || !box) return;
+    if (!open || !box || open.asking) return;
     const typed = box.value;
-    const refusal = respellRefusal(open.old, typed, respellIgnoredRule(this.doc.layerInfo));
+    const info = this.doc.layerInfo;
+    const splits = splitsOnSpace(info);
+    const refusal = respellRefusal(open.old, typed, respellIgnoredRule(info), { splits });
     if (refusal && refusal !== RESPELL_UNCHANGED) {
       open.error = refusal;
       this._render(true);
       return;
     }
+    const word = this.doc.tokenLookup?.get(open.tokenId);
+    const parts = refusal ? [] : respellParts(open.old, typed, splits);
+    if (parts.length > 1 && word) {
+      const asked = this.confirmWordSplit?.(splitWord(open.old, parts, word.begin).gaps);
+      if (asked) {
+        open.asking = true;
+        const yes = await asked;
+        open.asking = false;
+        // The grid went read-only, or the tab was left.
+        if (this._destroyed || this._respell !== open) return;
+        if (!yes) {
+          this._respellBox()?.focus();
+          return;
+        }
+      }
+    }
     this._closeRespell();
     if (refusal === RESPELL_UNCHANGED) return;
     this.doc.respellWord(open.tokenId, typed);
+    if (parts.length > 1 && word) this._focusFirstPart(word.begin, open.tokenId);
+  },
+
+  // Focus on the first word of a split, where the person was: left alone when
+  // that is the word itself.
+  _focusFirstPart(begin, tokenId) {
+    this._render(true);
+    const first = (this.doc.sentences || [])
+      .flatMap((s) => s.tokens || [])
+      .find((w) => w.begin === begin);
+    if (first && first.id !== tokenId) this._focusWord(first.id);
   },
 
   _respellKeydown(e) {
@@ -122,7 +161,7 @@ export const respell = {
         size=${Math.max(4, [...open.old].length + 2)}
         @keydown=${(e) => this._respellKeydown(e)}
         @blur=${() => {
-          if (this._respell !== open) return;
+          if (this._respell !== open || open.asking) return;
           // A drawing that takes the box away (its word went to another
           // sentence in a split or merge read from the server) fires this
           // blur inside lit's render, and closing draws again: the close
