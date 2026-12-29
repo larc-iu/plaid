@@ -28,6 +28,7 @@ const open = (user, client = {}) => {
   words.config.plaid = { ...words.config.plaid, splitOnSpace: true };
   words.spanLayers[0].spans = [
     { id: 'pos-1', tokens: ['w-1'], value: 'N' },
+    { id: 'pos-2', tokens: ['w-2'], value: 'V' },
     { id: 'pos-3', tokens: ['w-3'], value: 'V' },
   ];
   const morphemes = layers.find((l) => l.tokens?.some((t) => t.id === 'm-1'));
@@ -76,7 +77,11 @@ describe('a value a save joined with another', () => {
     const doc = open(user, client);
     const before = wordValues(doc.layerInfo);
     doc._applyRawPatch((next, info) => {
-      info.spanLayers.word[0].spans[0].value = 'N | V';
+      const [layer] = info.spanLayers.word;
+      layer.spans[0].value = 'N | V';
+      layer.spans = layer.spans.filter((s) => s.id !== 'pos-2');
+      // Changed by someone else meanwhile.
+      layer.spans.find((s) => s.id === 'pos-3').value = 'ADV';
     });
     await doc._stampJoinedValues(before);
     return { sent, spans: doc.layerInfo.spanLayers.word[0].spans };

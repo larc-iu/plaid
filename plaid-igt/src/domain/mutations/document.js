@@ -455,14 +455,19 @@ export const documentMutations = {
 
   // A value the save joined with another's, on a word it made of two, is a
   // contributor's edit of it, as after a merge on the Tokenize tab
-  // (`joinedSpanStamp`). `before` is `wordValues` of the document as it was:
-  // a text edit changes no other value.
+  // (`joinedSpanStamp`). `before` is `wordValues` of the document as it was.
+  // The document may have been read since with what someone else changed, so a
+  // value counts as joined when it holds one whose annotation is gone.
   async _stampJoinedValues(before) {
     const stamp = this.joinedSpanStamp;
     if (!stamp || !before?.size) return;
+    const now = wordValues(this.layerInfo);
+    const gone = new Set([...before].filter(([id]) => !now.has(id)).map(([, v]) => String(v)));
     const joined = new Set();
-    for (const [id, value] of wordValues(this.layerInfo)) {
-      if (before.has(id) && !sameStoredValue(before.get(id), value)) joined.add(id);
+    for (const [id, value] of now) {
+      if (!before.has(id) || sameStoredValue(before.get(id), value)) continue;
+      const parts = String(value).split(' | ');
+      if (parts.some((part) => gone.has(part)) || gone.has(String(value))) joined.add(id);
     }
     if (!joined.size) return;
     this._applyRawPatch((next, infoNext) => {

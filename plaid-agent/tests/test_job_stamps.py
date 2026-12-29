@@ -83,7 +83,7 @@ def test_a_value_a_retype_joined_takes_the_approvals_word_as_a_merges_does():
         spans = [{'id': 'sp', 'value': value, 'metadata': metadata}, {'id': 'other', 'value': 'O', 'metadata': machine}]
         return {'text_layers': [{'token_layers': [{'id': 'w', 'span_layers': [{'id': 'g', 'spans': spans}]}]}]}
     machine = {'prov': 'inferred', 'provSource': 'service:x'}
-    before = {'sp': ('N', {}), 'other': ('O', machine)}
+    before = {'sp': ('N', {}), 'taken': ('P', {}), 'other': ('O', machine)}
 
     def written(stamps, value='N | P', metadata=machine):
         return _joined_values(raw(value, metadata), project, before, stamps)
@@ -95,3 +95,5 @@ def test_a_value_a_retype_joined_takes_the_approvals_word_as_a_merges_does():
     assert written(Stamps('machine', SOURCE, detail=DETAIL)) == []
     assert written(Stamps('unverified', SOURCE, detail=DETAIL)) == []
     assert written(Stamps('verified', SOURCE, detail=DETAIL), value='N') == []
+    # Changed by someone else between the two reads: no join.
+    assert written(Stamps('verified', SOURCE, detail=DETAIL), value='V') == []

@@ -2865,14 +2865,18 @@ def _word_values(raw, project) -> Dict[str, tuple]:
 def _joined_values(raw, project, before: Dict[str, tuple], stamps: Optional[Stamps]) -> List[Dict[str, Any]]:
     """The bulk updates that give the approval's word on each value the edit
     joined with another when it made two words one, as :func:`_confirm_merged`
-    gives it on a merge's. A text edit changes no other value. ``raw`` is the
-    document read after the edit, ``before`` :func:`_word_values` of it as it
-    was."""
+    gives it on a merge's. ``raw`` is the document read after the edit,
+    ``before`` :func:`_word_values` of it as it was. Someone else may have
+    changed a value between the two, so one counts as joined when it holds
+    one whose annotation is gone."""
     if stamps is None or stamps.machine or stamps.unverified:
         return []
     out = []
-    for sid, (value, md) in _word_values(raw, project).items():
-        if sid not in before or same_stored_value(before[sid][0], value):
+    now = _word_values(raw, project)
+    gone = {str(value) for sid, (value, _md) in before.items() if sid not in now}
+    for sid, (value, md) in now.items():
+        if sid not in before or same_stored_value(before[sid][0], value) \
+                or gone.isdisjoint([str(value), *str(value).split(' | ')]):
             continue
         if stamps.contributed:
             frag = stamps.policy.edit_stamp(md)
