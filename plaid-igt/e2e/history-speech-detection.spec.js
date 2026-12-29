@@ -49,9 +49,7 @@ test('a detection and a discard are titled and shown in words', async ({ page })
   await page.getByRole('button', { name: 'History', exact: true }).click();
   await page.getByText('Detect speech (2 proposed segments)').click();
   // An entry picked in the rail opens on the document as of it.
-  const showChanges = () =>
-    page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Changes' }).click();
-  await showChanges();
+  await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Changes' }).click();
   const changes = page.getByTestId('history-changes');
   await expect(changes.locator('dt')).toHaveText(['Speech detection'], { timeout: 15_000 });
   await expect(changes.locator('[data-change="added"]')).toHaveText(FOUND);
@@ -59,9 +57,8 @@ test('a detection and a discard are titled and shown in words', async ({ page })
   await expect(changes).not.toContainText('{');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/history-speech.png` });
 
+  // The next one on Changes, the view last chosen.
   await page.getByText('Discard proposed segment', { exact: true }).first().click();
-  await expect(page.getByText(/This is the document as of/)).toBeVisible({ timeout: 15_000 });
-  await showChanges();
   await expect(changes.locator('[data-change="changed"] > span')).toHaveText(LEFT, {
     timeout: 15_000,
   });
