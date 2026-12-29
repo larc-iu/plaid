@@ -2,7 +2,8 @@
 // /texts/:id), instead of reading the whole document again. The answer names
 // every row the edit wrote, read from the edit's own audit rows: the new body
 // and its digest, each token's new extent, each span's and vocab link's new
-// token list (and a span's value when a layer rule's remedy changed it), and
+// token list (and a span's value when a layer rule's remedy changed it), the
+// metadata of a token or span the edit wrote it for (a joined word), and
 // every row deleted with them.
 //
 // Generic over the document read's tree (text layers, their token layers,
@@ -47,10 +48,13 @@ function patchRows(list, deleted, patch) {
 const sameList = (a, b) =>
   Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]);
 
+const sameMetadata = (a, b) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
+
 /**
  * `raw` (a document read with its bodies, as plaid-client returns it) with
  * the answer to a text edit of text `textId` applied: the text's body and
  * digest, token extents, span and vocab-link token lists (and span values),
+ * the metadata of each token and span whose metadata the edit wrote,
  * and the rows the edit deleted removed. `raw` is not changed, and a part of
  * it the answer does not touch is shared with the result.
  */
@@ -78,13 +82,23 @@ export function applyReshape(raw, textId, answer) {
     return relations === layer.relations ? layer : { ...layer, relations };
   };
 
+  // An entry gives its row's metadata only when the edit wrote it (the
+  // provenance of a joined word and of the values joined on it).
+  const withMetadata = (row, next) =>
+    next?.metadata && !sameMetadata(next.metadata, row.metadata)
+      ? { ...row, metadata: next.metadata }
+      : row;
+
   // A span's entry gives its value too when a layer rule's remedy changed it.
   const withTokensAndValue = (row) => {
     const moved = withTokens(spanTokens)(row);
     const next = spanTokens.get(row.id);
-    return next && 'value' in next && !Object.is(next.value, moved.value)
-      ? { ...moved, value: next.value }
-      : moved;
+    return withMetadata(
+      next && 'value' in next && !Object.is(next.value, moved.value)
+        ? { ...moved, value: next.value }
+        : moved,
+      next,
+    );
   };
 
   const patchSpanLayer = (layer) => {
@@ -103,9 +117,12 @@ export function applyReshape(raw, textId, answer) {
   const patchTokenLayer = (layer) => {
     let tokens = patchRows(layer.tokens, deleted.tokens, (token) => {
       const extent = extents.get(token.id);
-      return extent && (extent.begin !== token.begin || extent.end !== token.end)
-        ? { ...token, begin: extent.begin, end: extent.end }
-        : token;
+      return withMetadata(
+        extent && (extent.begin !== token.begin || extent.end !== token.end)
+          ? { ...token, begin: extent.begin, end: extent.end }
+          : token,
+        extent,
+      );
     });
     // A token the edit made (the core names its layer, text, precedence and
     // metadata): a sentence over a line typed before the first one, or a part

@@ -39,8 +39,9 @@ const setup = () => {
     },
     textDeleteLoss: vi.fn((ranges) => {
       const n = TOKENS.filter((t) => ranges.some(([b, e]) => b <= t.begin && t.end <= e)).length;
-      return { tokens: n, words: n, annotations: 2 * n, relations: n };
+      return { tokens: n, words: n, annotations: 2 * n, relations: n, links: 0 };
     }),
+    tokensJoinedBySave: vi.fn(() => []),
     saveText: vi.fn(async () => false),
   };
   editor.current = {
@@ -93,7 +94,7 @@ describe('the Text Editor asking before a save deletes tokens', () => {
 
   it('asks before a token typed over whole goes, and Cancel keeps the typed text', async () => {
     const { doc, view, box } = await typeAndSave('the dog sat');
-    expect(doc.textDeleteLoss).toHaveBeenCalledWith([[4, 7, true]]);
+    expect(doc.textDeleteLoss).toHaveBeenCalledWith([[4, 7, true]], []);
     expect(dialog().textContent).toContain('Save text?');
     expect(dialog().textContent).toContain(
       'Deletes 1 token and 1 word, with 2 annotations and 1 relation.',
@@ -131,7 +132,7 @@ describe('the Text Editor asking before a save deletes tokens', () => {
     await act(async () => {
       buttonIn(view.container, 'Save').click();
     });
-    expect(doc.textDeleteLoss).toHaveBeenCalledWith([[4, 11, true]]);
+    expect(doc.textDeleteLoss).toHaveBeenCalledWith([[4, 11, true]], []);
     expect(dialog().textContent).toContain('Deletes 2 tokens and 2 words');
     await view.unmount();
   });
@@ -152,6 +153,7 @@ describe('the Text Editor asking before a save deletes tokens', () => {
       relations: 3,
       sentences: 1,
       sentenceFields: 2,
+      links: 0,
     };
     const { view } = await typeAndSave('a', loss);
     expect(dialog().textContent).toContain(
@@ -168,10 +170,26 @@ describe('the Text Editor asking before a save deletes tokens', () => {
       relations: 0,
       sentences: 1,
       sentenceFields: 1,
+      links: 0,
     };
     const { view } = await typeAndSave('the cat sa', loss);
     expect(dialog().textContent).toContain('Deletes 1 sentence, with 1 sentence field.');
     await view.unmount();
+  });
+
+  it('asks before tokens are joined with anything on them, and not otherwise', async () => {
+    const loss = { tokens: 0, words: 0, annotations: 2, relations: 1, links: 1, joined: 2 };
+    const { view } = await typeAndSave('thecat sat', loss);
+    expect(dialog().textContent).toContain(
+      'Joins 2 tokens. Deletes 2 annotations, 1 relation and 1 vocabulary link.',
+    );
+    await view.unmount();
+    document.body.innerHTML = '';
+    const none = { ...loss, annotations: 0, relations: 0, links: 0 };
+    const bare = await typeAndSave('thecat sat', none);
+    expect(dialog()).toBeNull();
+    expect(bare.doc.saveText).toHaveBeenCalledTimes(1);
+    await bare.view.unmount();
   });
 
   it('asks nothing for a save that only adds text or only cuts a token', async () => {
@@ -180,7 +198,7 @@ describe('the Text Editor asking before a save deletes tokens', () => {
     expect(doc.saveText).toHaveBeenCalledTimes(1);
     await view.unmount();
     ({ doc, view } = await typeAndSave('the ct sat'));
-    expect(doc.textDeleteLoss).toHaveBeenCalledWith([[5, 6, false]]);
+    expect(doc.textDeleteLoss).toHaveBeenCalledWith([[5, 6, false]], []);
     expect(dialog()).toBeNull();
     expect(doc.saveText).toHaveBeenCalledTimes(1);
     await view.unmount();

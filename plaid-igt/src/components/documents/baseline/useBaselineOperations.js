@@ -9,6 +9,7 @@ import { notifyError, notifySuccess } from '@/utils/feedback';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { countDeleteLoss, holdsPersonsWork, lossPhrase } from '@ui/domain/annotationLoss.js';
 import { t, listOf } from '@ui/lib/i18n.js';
+import { withJoinedWordLoss, wordsJoinedBySave } from '@/domain/annotationLoss.js';
 import {
   SENTENCE_ROLES,
   isTokenIgnored,
@@ -59,6 +60,9 @@ const shownWords = (doc) => {
 //   stretch that types letters is exactly its text or reaches into it, which
 //   keeps it and what is on it (R42 Q1)
 // - each sentence's translations, and each segment's times
+// - for the words the save joins (`joined`, wordsJoinedBySave), what a merge of
+//   them on the Tokenize tab counts: what lies under them, and what one word
+//   cannot hold of their own
 // - the shared loss counter's count of what else hangs off every token that
 //   goes (a word's or morpheme's own content included), and what is only cut
 //   down
@@ -68,7 +72,7 @@ const shownWords = (doc) => {
 // such token gets (ruling 29). A sentence with nothing on it asks nothing
 // when it goes alone. A stretch that only cuts a word down changes that word
 // (baselineChangeSentence).
-export function baselineLossSentence(doc, ranges) {
+export function baselineLossSentence(doc, ranges, joined = []) {
   const info = doc.layerInfo;
   const layer = info?.primaryTokenLayer;
   const tokenLayers = info?.primaryTextLayer?.tokenLayers || [];
@@ -92,16 +96,15 @@ export function baselineLossSentence(doc, ranges) {
         : inside(tok);
     }),
   );
-  const loss = countDeleteLoss(
-    tokenLayers,
-    dying.map((tok) => tok.id),
-    {
-      vocabLinks: Object.values(doc.vocabularies || {}).flatMap((v) => v?.vocabLinks || []),
-      // A token's own content counts as one annotation, as for the Tokenize
-      // tab's word delete, but for the sentences and segments named apart.
-      content: (tok, layerId) => !held.has(layerId) && holdsPersonsWork(tok),
-    },
-  );
+  const stay = new Set(joined.flat().map((tok) => tok.id));
+  const counted = countDeleteLoss(tokenLayers, [...dying.map((tok) => tok.id), ...stay], {
+    under: stay,
+    vocabLinks: Object.values(doc.vocabularies || {}).flatMap((v) => v?.vocabLinks || []),
+    // A token's own content counts as one annotation, as for the Tokenize
+    // tab's word delete, but for the sentences and segments named apart.
+    content: (tok, layerId) => !held.has(layerId) && holdsPersonsWork(tok),
+  });
+  const loss = withJoinedWordLoss(counted, doc.vocabularies, joined);
   const gone = (tl) => (tl?.tokens || []).filter(goes);
   const sentences = gone(info?.sentenceTokenLayer).length;
   const segments = gone(info?.alignmentTokenLayer);
@@ -133,7 +136,12 @@ export function baselineLossSentence(doc, ranges) {
     ].filter(Boolean),
   );
   const cut = lossPhrase(loss.shortened);
-  return [asks && what && t('Deletes {what}.', { what }), cut && t('Shortens {cut}.', { cut })]
+  const merged = joined.filter((words) => words.length > 1).flat().length;
+  return [
+    asks && merged && t('Joins {n} words.', { n: merged }),
+    asks && what && t('Deletes {what}.', { what }),
+    cut && t('Shortens {cut}.', { cut }),
+  ]
     .filter(Boolean)
     .join(' ');
 }
@@ -249,7 +257,8 @@ export const useBaselineOperations = ({ sentence, onClosed, check } = {}) => {
     if (moved.conflict) return null;
     const removed = removedOn(stored, moved.gaps);
     if (!removed.length) return null;
-    const lost = baselineLossSentence(doc, removed);
+    const joined = wordsJoinedBySave(doc.layerInfo, stored, moved.gaps);
+    const lost = baselineLossSentence(doc, removed, joined);
     if (sentence && !lost) return null;
     const said = lost || baselineChangeSentence(doc, removed);
     return said ? { said, loses: !!lost } : null;

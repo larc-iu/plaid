@@ -2219,10 +2219,10 @@ export const TranscriptList = memo(function TranscriptList({
         // A row's text is saved as the Baseline tab saves it, and asks in the
         // Baseline tab's words when it deletes annotations or links, as the
         // row's trash asks only then.
-        const { stretches, loss } = doc.segmentEditLoss(id, { text, edits });
+        const { stretches, joined, loss } = doc.segmentEditLoss(id, { text, edits });
         const loses =
           hasLoss(loss) && !coveredBy(answered.current.get(id), text, loss)
-            ? baselineLossSentence(doc, stretches)
+            ? baselineLossSentence(doc, stretches, joined)
             : '';
         if (loses) {
           const times = { timeBegin: timeBeginOf(token), timeEnd: timeEndOf(token) };

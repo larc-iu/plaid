@@ -42,6 +42,8 @@ test('a token typed over whole goes with its word, its annotations and its relat
     words: 1,
     annotations: 2,
     relations: 3,
+    links: 0,
+    joined: 0,
     sentences: 0,
     sentenceFields: 0,
   });
@@ -55,6 +57,8 @@ test('a relation between two tokens that go is counted once', () => {
     words: 2,
     annotations: 3,
     relations: 3,
+    links: 0,
+    joined: 0,
     sentences: 0,
     sentenceFields: 0,
   });
@@ -66,6 +70,8 @@ test('a stretch that only cuts a token, or takes only a space, deletes nothing',
     words: 0,
     annotations: 0,
     relations: 0,
+    links: 0,
+    joined: 0,
     sentences: 0,
     sentenceFields: 0,
   };
@@ -81,6 +87,8 @@ test("a multi-word token goes with every word and every word's form", () => {
     words: 2,
     annotations: 4,
     relations: 2,
+    links: 0,
+    joined: 0,
     sentences: 0,
     sentenceFields: 0,
   });
@@ -153,4 +161,27 @@ test('a paste over two tokens gives back their shared letters only to a token ed
     one.map(([b, e]) => [b, e]),
     [[7, 8]],
   );
+});
+
+// Luke (2026-12-29): the space between two tokens deleted makes one token.
+test('two tokens a save joins lose their words, annotations and relations', () => {
+  const doc = open();
+  doc.layerInfo.wordTokenLayer.config = { plaid: { splitOnSpace: true } };
+  const gaps = [{ start: 12, end: 13, value: '' }];
+  const joined = doc.tokensJoinedBySave(doc.body, gaps);
+  assert.deepEqual(
+    joined.map((g) => g.map((tok) => doc.body.slice(tok.begin, tok.end))),
+    [['and', 'left']],
+  );
+  // and + left, as when both are deleted, but neither token goes
+  assert.deepEqual(doc.textDeleteLoss(removedStretches(doc.body, gaps), joined), {
+    tokens: 0,
+    words: 0,
+    annotations: 3,
+    relations: 3,
+    links: 0,
+    joined: 2,
+    sentences: 0,
+    sentenceFields: 0,
+  });
 });

@@ -346,6 +346,18 @@ export function trimToWordEdges(start, end, front, back, words = []) {
  * sentence or a row see `deletesSentenceOrRow`.
  */
 export function removedStretches(base, gaps, words = []) {
+  return changedStretches(base, gaps, words).flatMap(({ start, end, value }) =>
+    start < end ? [[start, end, [...value].some((c) => !/\s/u.test(c))]] : [],
+  );
+}
+
+/**
+ * `gaps` (over `base`, code points) as the core reads them (plaid-core
+ * `trim-gap`): each less what it gives back at its front and end (see
+ * `trimToWordEdges`, `words` the text's words as `[begin, end]`), and none
+ * where nothing is left.
+ */
+export function changedStretches(base, gaps, words = []) {
   const cps = Array.from(base);
   return gaps.flatMap(({ start, end, value }) => {
     const old = cps.slice(start, end);
@@ -361,14 +373,9 @@ export function removedStretches(base, gaps, words = []) {
       back += 1;
     }
     [front, back] = trimToWordEdges(start, end, front, back, words);
-    return front + back < old.length
-      ? [
-          [
-            start + front,
-            end - back,
-            typed.slice(front, typed.length - back).some((c) => !/\s/u.test(c)),
-          ],
-        ]
+    const left = typed.slice(front, typed.length - back).join('');
+    return front + back < old.length || left
+      ? [{ start: start + front, end: end - back, value: left }]
       : [];
   });
 }

@@ -33,6 +33,7 @@ import { readTokenizeNewText } from '../igtConfig.js';
 import { sidedOps, underKeys } from './alignment.js';
 import { VAD_METADATA_KEY } from '../media/speechDetectionKey.js';
 import { CHANNEL_SPEAKERS_KEY } from '../media/channelSpeakers.js';
+import { sendJoinedStamps } from '../igtConstraints.js';
 import { followedForms, soleForms } from '../soleMorphemeForms.js';
 import { storedMediaSize } from '../media/storedMediaSize.js';
 
@@ -114,6 +115,13 @@ export function reshapeVocabLinks(vocabs, reshape) {
       );
   }
 }
+
+// Each value on a word by its span's id, for what a save joins
+// (`_stampJoinedValues`).
+export const wordValues = (info) =>
+  new Map(
+    (info.spanLayers?.word || []).flatMap((l) => (l.spans || []).map((s) => [s.id, s.value])),
+  );
 
 // The one edit that turns `base` into `body`, as gaps of `base` in code
 // points: the start and end the two share are kept. None when they are equal.
@@ -328,6 +336,7 @@ export const documentMutations = {
     const { before } = plan;
     await this._followSoleForms(before.forms);
     await this._stampRetypedSegments(before.segments);
+    await this._stampJoinedValues(before.values);
     const body = this.body;
     const sentenceLayer = this.layerInfo.sentenceTokenLayer;
     const sentencesAfter = sentenceLayer?.tokens || [];
@@ -442,6 +451,28 @@ export const documentMutations = {
         ids.slice(i, i + FORM_CHUNK).map((id) => ({ id, metadata: ops.get(id) })),
       );
     }
+  },
+
+  // A value the save joined with another's, on a word it made of two, is a
+  // contributor's edit of it, as after a merge on the Tokenize tab
+  // (`joinedSpanStamp`). `before` is `wordValues` of the document as it was:
+  // a text edit changes no other value.
+  async _stampJoinedValues(before) {
+    const stamp = this.joinedSpanStamp;
+    if (!stamp || !before?.size) return;
+    const joined = new Set();
+    for (const [id, value] of wordValues(this.layerInfo)) {
+      if (before.has(id) && !sameStoredValue(before.get(id), value)) joined.add(id);
+    }
+    if (!joined.size) return;
+    this._applyRawPatch((next, infoNext) => {
+      for (const layer of infoNext.spanLayers?.word || []) {
+        for (const span of layer.spans || []) if (joined.has(span.id)) this.stampJoinedSpan(span);
+      }
+    });
+    await this._client.batched(async (b) => {
+      sendJoinedStamps(b, joined, stamp);
+    });
   },
 
   // The edit half of `editBaselineText`, from inside its send. The edit names
@@ -576,6 +607,7 @@ export const documentMutations = {
       // The sole morphemes spelled as their word (`_followSoleForms`).
       forms: soleForms(this.layerInfo, this.body),
       segments: segmentTexts(this.layerInfo, this.body),
+      values: wordValues(this.layerInfo),
       sentences: new Set((this.layerInfo.sentenceTokenLayer?.tokens || []).map((s) => s.id)),
       // A text of whitespace only (H1-3): its one sentence is cut per line as
       // a new text's is, as the Baseline tab's hint says.

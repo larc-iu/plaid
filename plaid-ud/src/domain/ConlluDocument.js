@@ -48,6 +48,7 @@ import {
   storedHolds,
 } from '../../../plaid-ui/src/lib/editLog.js';
 import { applyReshape } from '../../../plaid-ui/src/domain/textReshape.js';
+import { joinsOnSave } from '../../../plaid-ui/src/domain/wordJoins.js';
 import { isUnknownOutcome, isUnreachable } from '../../../plaid-ui/src/lib/errors.js';
 import { joinSpansOn, singleSpanRule } from '../../../plaid-ui/src/domain/mergeRules.js';
 import {
@@ -58,7 +59,7 @@ import {
   dropRelations,
   holdsPersonsWork,
 } from '../../../plaid-ui/src/domain/annotationLoss.js';
-import { otherDeleteLoss } from './otherLoss.js';
+import { otherDeleteLoss, otherJoinLoss } from './otherLoss.js';
 import { newUdWord, lemmaFromForm } from './newUdWord.js';
 import { relationsCrossing } from '../utils/udReconcile.js';
 import { makeValidators } from '../utils/udVocabMode.js';
@@ -1246,6 +1247,17 @@ export class ConlluDocument extends DocumentModel {
     };
   }
 
+  // The tokens a save of `gaps` over `body` joins (plaid-ui wordJoins.js), as
+  // groups, each one token after it.
+  tokensJoinedBySave(body, gaps) {
+    const { textLayer, wordTokenLayer, sentenceTokenLayer } = this.layerInfo;
+    return joinsOnSave(body, gaps, {
+      tokenLayers: textLayer?.tokenLayers,
+      wordLayer: wordTokenLayer,
+      sentenceLayer: sentenceTokenLayer,
+    });
+  }
+
   // What a save of the text deletes on this editor's layers, as the Text
   // Editor asks before it sends one (R44): the tokens wholly inside one of
   // `ranges` (plaid-ui removedStretches: code points of the stored body,
@@ -1255,9 +1267,12 @@ export class ConlluDocument extends DocumentModel {
   // deletesSentenceOrRow: one whose letters all go, unless a stretch that
   // types letters is exactly its text or reaches into it). A
   // sentence's fields are its metadata lines but `sent_id`, `text` and
-  // provenance. `{ tokens, words, annotations, relations, sentences,
-  // sentenceFields }`.
-  textDeleteLoss(ranges) {
+  // provenance. `joined` are the tokens the save makes one, in groups
+  // (`tokensJoinedBySave`): they stay, and lose the words under them with
+  // everything on those, and what else one token cannot hold, on any layer.
+  // `{ tokens, words, annotations, relations, links, joined, sentences,
+  // sentenceFields }`, `joined` how many tokens become one with another.
+  textDeleteLoss(ranges, joined = []) {
     const inside = (tok) => ranges.some(([b, e]) => b <= tok.begin && tok.end <= e);
     const tokens = (this.layerInfo.wordTokenLayer?.tokens || []).filter(inside);
     const sentences = (this.layerInfo.sentenceTokenLayer?.tokens || []).filter((tok) =>
@@ -1273,11 +1288,21 @@ export class ConlluDocument extends DocumentModel {
       annotations += loss.annotations + loss.forms;
       for (const id of loss.relations) relations.add(id);
     }
+    for (const token of joined.flat()) {
+      const loss = this._wordLoss(token);
+      annotations += loss.annotations + loss.forms;
+      for (const id of loss.relations) relations.add(id);
+    }
+    const other = joined.length
+      ? otherJoinLoss(this.layerInfo, joined)
+      : { annotations: 0, links: 0 };
     return {
       tokens: tokens.length,
       words,
-      annotations,
+      annotations: annotations + other.annotations,
       relations: relations.size,
+      links: other.links,
+      joined: joined.filter((group) => group.length > 1).flat().length,
       sentences: sentences.length,
       sentenceFields,
     };

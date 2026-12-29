@@ -241,6 +241,81 @@ describe('useBaselineOperations, the counts in the confirm', () => {
     }
   });
 
+  // Luke (2026-12-29): the space between two words deleted makes one word,
+  // which loses what a merge of them on the Tokenize tab loses. The save asks
+  // only when that is anything.
+  describe('a save that joins two words', () => {
+    const imEr = ({ glossed = false, metadata = {}, split = true } = {}) => {
+      const doc = withLayers('im er da', [
+        { id: 'w1', begin: 0, end: 2, metadata: { 'orthog:IPA': 'im' } },
+        { id: 'w2', begin: 3, end: 5, metadata },
+        { id: 'w3', begin: 6, end: 8 },
+      ]);
+      doc.layerInfo.primaryTokenLayer.config = { plaid: { ...PUNCT.plaid, splitOnSpace: split } };
+      doc.layerInfo.primaryTextLayer.tokenLayers.push({
+        id: 'm',
+        parentTokenLayer: 'w',
+        tokens: [
+          { id: 'm1', begin: 0, end: 2 },
+          { id: 'm2', begin: 3, end: 5 },
+          { id: 'm3', begin: 6, end: 8 },
+        ],
+        spanLayers: [
+          {
+            id: 'gl',
+            spans: glossed
+              ? ['m1', 'm2', 'm3'].map((id) => ({ id: `g-${id}`, tokens: [id], value: 'G' }))
+              : [],
+          },
+        ],
+      });
+      return doc;
+    };
+
+    it('asks nothing when there is nothing to lose', async () => {
+      const doc = imEr();
+      const h = await save(doc, (h) => change(h, 3, 3, 'imer da', 2));
+      expect(asks()).toBe(false);
+      expect(doc.editBaselineText).toHaveBeenCalled();
+      await h.unmount();
+    });
+
+    it('names what the two words lose, the space deleted or the words typed again', async () => {
+      for (const [from, to, caret] of [
+        [3, 3, 2],
+        [0, 5, 4],
+      ]) {
+        const h = await save(imEr({ glossed: true }), (h) => change(h, from, to, 'imer da', caret));
+        expect(question()).toContain('Joins 2 words. Deletes 2 annotations.');
+        await h.unmount();
+        document.body.innerHTML = '';
+      }
+    });
+
+    it('counts an orthography of the second word, and one link of two', async () => {
+      const doc = imEr({ metadata: { 'orthog:IPA': 'er' } });
+      doc.vocabularies = {
+        v: {
+          vocabLinks: [
+            { id: 'l1', tokens: ['w1'] },
+            { id: 'l2', tokens: ['w2'] },
+          ],
+        },
+      };
+      const h = await save(doc, (h) => change(h, 3, 3, 'imer da', 2));
+      expect(question()).toContain('Joins 2 words. Deletes 1 annotation and 1 vocabulary link.');
+      await h.unmount();
+    });
+
+    it('asks nothing on a word layer that joins none', async () => {
+      const h = await save(imEr({ glossed: true, split: false }), (h) =>
+        change(h, 3, 3, 'imer da', 2),
+      );
+      expect(asks()).toBe(false);
+      await h.unmount();
+    });
+  });
+
   // P4-1: a morpheme's own content (its form, a person's stamp) went with its
   // word uncounted, where the Tokenize tab's word delete counts it.
   it("counts a morpheme's own content as an annotation, and provenance alone not", () => {
