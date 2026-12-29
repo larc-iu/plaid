@@ -68,3 +68,30 @@ def _metadata_written(c):
             for entry in payload if isinstance(payload, list) else []:
                 out.append(entry.get('metadata'))
     return out
+
+
+def test_a_value_a_retype_joined_takes_the_approvals_word_as_a_merges_does():
+    """Two words a retype made one: their joined value is a contributor's
+    when a contributor approves, confirmed when a verifier does and a machine
+    made it, and left as core stamped it otherwise."""
+    from types import SimpleNamespace
+
+    from plaid_agent.igt.plan import _joined_values
+    project = SimpleNamespace(word_layer_id='w')
+
+    def raw(value, metadata):
+        spans = [{'id': 'sp', 'value': value, 'metadata': metadata}, {'id': 'other', 'value': 'O', 'metadata': machine}]
+        return {'text_layers': [{'token_layers': [{'id': 'w', 'span_layers': [{'id': 'g', 'spans': spans}]}]}]}
+    machine = {'prov': 'inferred', 'provSource': 'service:x'}
+    before = {'sp': ('N', {}), 'other': ('O', machine)}
+
+    def written(stamps, value='N | P', metadata=machine):
+        return _joined_values(raw(value, metadata), project, before, stamps)
+    [by_contributor] = written(Stamps('contributed', SOURCE, contributor='bob@x.com', detail=DETAIL))
+    assert by_contributor['id'] == 'sp' and "contributed" in str(by_contributor['metadata'])
+    [by_verifier] = written(Stamps('verified', SOURCE, detail=DETAIL))
+    assert by_verifier['id'] == 'sp'
+    assert written(Stamps('verified', SOURCE, detail=DETAIL), metadata={}) == []
+    assert written(Stamps('machine', SOURCE, detail=DETAIL)) == []
+    assert written(Stamps('unverified', SOURCE, detail=DETAIL)) == []
+    assert written(Stamps('verified', SOURCE, detail=DETAIL), value='N') == []
